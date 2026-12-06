@@ -2710,6 +2710,7 @@ function startLaunch(){
  var assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
  if(!launchActive){enterLaunchPad(); if(!launchActive){lcAutoLaunch=true; return}}
  assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
+ if(new URLSearchParams(location.search).get('realearth')==='1'&&!assetL?.continuous?.ready){lcSetMsg('Global Earth terrain still initializing; ignition is held.');return;}
  resetSurfaceFalcon();                    // a fresh rocket on the pad for every flight
  lcAudioStart();
  launchState={t:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0};
@@ -2819,17 +2820,17 @@ function updateLaunch(dt){
    smokeAmt=Math.max(thrust,thrust2)*Math.max(0,0.8-snap.altitude/60000);
    if(!st.sep){
     lcScenePos(L,snap.altitude,snap.downrangeM,L.falcon.position);
-    L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad);
+    L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
     st.trackPos.copy(L.falcon.position);st.trackPos.y+=30;
    }else{
     lcScenePos(L,snap.altitude,snap.downrangeM,L.s2.position);
-    L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad);
+    L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
     if(!L.continuous?.ready&&L.s2.position.distanceTo(surfCamera.position)>4200)L.s2.visible=false;else if(L.continuous?.ready)L.s2.visible=true;
     lcScenePos(L,b.altitude,b.downrangeM,L.s1.position);
     /* booster pitch from physics; blend to upright near touchdown */
     var bp=Math.PI/2-(b.pitchRad||Math.PI/2);
     if(b.phase==='landed'){L.s1.position.copy(L.lzPos);bp=0}
-    L.s1.quaternion.setFromAxisAngle(L.axis,bp);
+    L.s1.quaternion.setFromAxisAngle(L.axis,bp+(L.continuous?.ready&&b.phase!=='landed'?b.downrangeM/UniverseContinuousEarth.R:0));
     if(b.altitude<3000)L.s1.userData.legs.forEach(function(lg){lg.visible=true});
     st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position);st.trackPos.y+=lcTrackS2?12:20;
    }
@@ -2907,7 +2908,7 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
  };
 
 // Read-only simulation snapshot for regression checks and diagnostics.
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};
  updatePositions(); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
 })();

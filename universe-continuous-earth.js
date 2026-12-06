@@ -29,10 +29,11 @@ async function attach(T,L,group,scene){
  const globe=new T.Mesh(g,new T.MeshStandardMaterial({map:tex,roughness:1,metalness:0,side:T.DoubleSide,fog:false}));globe.position.copy(origin);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';group.add(globe);
  const clouds=new T.Mesh(new T.SphereGeometry(R+8500,128,64),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.14,depthWrite:false,side:T.FrontSide,fog:false}));clouds.position.copy(origin).add(new T.Vector3(0,-R,0));clouds.visible=false;group.add(clouds);
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
+ if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,group,origin,tex,d);globe.visible=false;}catch(e){console.warn('Global tile fallback',e);}}
  state.update=(camera)=>{const p=camera.position.clone().sub(origin);const h=Math.max(0,altitude(p.toArray()));const mix=1-Math.exp(-h/14500);
  scene.background.setRGB(.42*(1-mix)+.003*mix,.65*(1-mix)+.005*mix,.9*(1-mix)+.012*mix);
  if(scene.fog){scene.fog.near=1000+h*.5;scene.fog.far=60000+h*20;scene.fog.color.copy(scene.background);}
- if(L.lunxSky)L.lunxSky.visible=false;
+ if(L.lunxSky)L.lunxSky.visible=false;state.tiles?.update(camera);
  if(camera.far!==40000000){camera.far=40000000;camera.updateProjectionMatrix();}
  return h;};
  return state;
