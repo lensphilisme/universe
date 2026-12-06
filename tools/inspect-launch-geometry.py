@@ -29,7 +29,12 @@ lo=np.min([x['min'] for x in rows],axis=0);hi=np.max([x['max'] for x in rows],ax
 print('PAD GLOBAL BOUNDS',lo,hi,'span',hi-lo)
 print('LARGEST FOOTPRINTS',json.dumps(sorted(rows,key=lambda x:(x['max'][0]-x['min'][0])*(x['max'][2]-x['min'][2]),reverse=True)[:22]))
 print('HIGHEST PARTS',json.dumps(sorted(rows,key=lambda x:x['max'][1],reverse=True)[:12]))
-print('ROOTS',json.dumps([d['nodes'][i].get('name','') for i in d['scenes'][d.get('scene',0)]['nodes']]))
+for i in d['scenes'][d.get('scene',0)]['nodes']:
+ n=d['nodes'][i]
+ if n.get('name') in ('pad_apron','env_terrain','env_roads','env_asphalt_ring','env_pad_detail','env_dl_mast_ne','env_dl_watertower'):
+  rows=[];walk(i,np.eye(4))
+  if rows:print('ROOT DETAIL',n.get('name'), 'transform',json.dumps({k:n[k] for k in ('matrix','translation','rotation','scale') if k in n}), 'accessor bounds',np.min([x['min'] for x in rows],axis=0),np.max([x['max'] for x in rows],axis=0))
+
 # Inspect actual encoded image dimensions from the complete master and pad.
 def texture_audit(kind):
  p=root/kind;mf=json.loads((p/'manifest.json').read_text())
