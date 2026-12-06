@@ -1,0 +1,43 @@
+name: Import original launch assets
+on:
+  push:
+    paths:
+      - '.github/workflows/import-launch-assets.yml'
+  workflow_dispatch:
+    inputs:
+      v60_url:
+        description: Optional direct HTTPS URL for the exact original V60 GLB
+        required: false
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: launch-asset-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download and validate launchpad
+        run: |
+          curl --fail --location --retry 2 --connect-timeout 20 --max-time 300 'https://muse.ai/files/1235464609659893/1732322601823706/xoeppteb4j7f2mj6z4szxihg/launchpad.glb' -o /tmp/launchpad.glb
+          python3 tools/pack-glb.py launchpad /tmp/launchpad.glb
+      - name: Import exact V60 if URL supplied
+        if: ${{ inputs.v60_url != '' }}
+        env:
+          V60_URL: ${{ inputs.v60_url }}
+        run: |
+          curl --proto '=https' --fail --location --retry 2 --max-time 600 "$V60_URL" -o /tmp/falcon-v60.glb
+          python3 tools/pack-glb.py falcon-v60 /tmp/falcon-v60.glb
+      - name: Commit lossless original binaries
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/models
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Import validated launch model binaries'
+          git push origin HEAD:main

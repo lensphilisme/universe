@@ -342,7 +342,7 @@ function fitFov(){var a=innerWidth/innerHeight;return a<0.7?80:a<1.2?66:55}
 function framePos(){var a=innerWidth/innerHeight;return a<0.7?[0,720,1980]:a<1.2?[0,560,1640]:[0,470,1420]}
 var camera=new THREE.PerspectiveCamera(fitFov(),innerWidth/innerHeight,0.05,24000);
 var _fp=framePos(); camera.position.set(_fp[0],_fp[1],_fp[2]);
-var renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15; container.appendChild(renderer.domElement);
+var renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true}); renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15; container.appendChild(renderer.domElement);
 var controls=new THREE.OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.dampingFactor=0.06; controls.minDistance=2.5; controls.maxDistance=12000;
 scene.add(new THREE.AmbientLight(0x334155,1.1));
 var sunLight=new THREE.PointLight(0xfff2cc,3.2,0,0); scene.add(sunLight);   // decay 0: in a true-scale system a decaying point light would white-out Mercury and black-out Neptune (real sunlight falls ~6,000× across that span) — every world gets the same sun, and the distances themselves stay honest
@@ -2644,6 +2644,7 @@ var LC_EVENTS=[
  {t:185,phase:'Booster landing burn',msg:'The booster lights its centre Merlin for the last time and unfolds its landing legs…',fx:'landburn'},
  {t:205,phase:'TOUCHDOWN — the Falcon has landed',msg:'TOUCHDOWN. The booster stands back on Earth, flown twice by physics and once by fire. Stage 2 and Dragon circle overhead. Mission complete.',fx:'landed'}];
 function startLaunch(){
+ var assetL=lcSurf();if(assetL&&assetL.assetLoading)return;
  if(!launchActive){enterLaunchPad(); if(!launchActive){lcAutoLaunch=true; return}}
  resetSurfaceFalcon();                    // a fresh rocket on the pad for every flight
  lcAudioStart();
@@ -2666,6 +2667,7 @@ function beginLaunchAtPad(){
  var L=lcSurf(); if(!L)return;
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); controls.enabled=false;
+ if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth);
  if(surfScene.fog)surfScene.fog.far=6000;          // a clear launch day: the rocket stays in sight high into the blue
  resetSurfaceFalcon();
  /* stand on the land with the pad in view — unless you are already near
@@ -2808,6 +2810,7 @@ function updateLaunch(dt){
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */
+document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
 document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};

@@ -142,7 +142,7 @@
 <label>Grid <select id="lcGrid"><option value="16">16³</option><option value="24" selected>24³</option><option value="32">32³</option><option value="48">48³</option></select></label>
 <label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120" selected>120 m</option><option value="180">180 m</option></select></label>
 <label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
-<label class="lcAsset">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original model until LUNX import</small><small id="lcGpu">Starting fluid</small></div></details>
+<label class="lcAsset">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original model until LUNX import</small><small id="lcGpu">Starting fluid</small><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
   <button id="lcExit" type="button">✕ Leave launch</button>
 </div>
 
@@ -183,7 +183,9 @@
 <script src="lib/satellite.min.js"></script>
 <script src="lunx-launch.js"></script>
 <script src="lunx-model.js"></script>
-<script src="app.js"></script>
+<script src="lunx-assets.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.tsl.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script src="renderer-bootstrap.js"></script>
 
 </body>
 </html>
