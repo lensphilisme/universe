@@ -44,6 +44,61 @@ function applyMesh(T,group,mesh,reset=false){
  const box=new T.Box3().setFromBufferAttribute(p);mesh.geometry.boundingBox=box;mesh.geometry.boundingSphere=box.getBoundingSphere(new T.Sphere());
  mesh.userData.siteGradeReport={margin,changed,checked,maxExcess};
 }
+/* Imported scene dressing is independent of DEM grading. The source
+ * actually contains env_grass_cards, env_scrub_patches and individually
+ * authored fence panels. Use measured world-space bounds, not guessed
+ * fence coordinates. Preserve all original asset files. */
+const fenceName=n=>/^env_dl_fence_\d+_\d+$/.test(n);
+const plantName=n=>/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/.test(n);
+function rect(b){return {minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z};}
+function overlaps(a,b,pad=0){return a.minX<=b.maxX+pad&&a.maxX>=b.minX-pad&&a.minZ<=b.maxZ+pad&&a.maxZ>=b.minZ-pad;}
+function segmentHits(a,b,box,pad=0){
+ let lo=0,hi=1;
+ for(const [k,mn,mx] of [['x','minX','maxX'],['z','minZ','maxZ']]){
+  const v=b[k]-a[k],l=box[mn]-pad,h=box[mx]+pad;
+  if(Math.abs(v)<1e-9){if(a[k]<l||a[k]>h)return false;continue;}
+  const t1=(l-a[k])/v,t2=(h-a[k])/v;lo=Math.max(lo,Math.min(t1,t2));hi=Math.min(hi,Math.max(t1,t2));if(lo>hi)return false;
+ }return true;
+}
+function layout(T,L,group,obj,s){
+ const fences=[],plants=[],scatter=[];
+ obj.updateMatrixWorld(true);
+ obj.traverse(o=>{
+  if(!fenceName(o.name)&&!plantName(o.name)&&!['env_grass_cards','env_scrub_patches','env_puddles'].includes(o.name))return;
+  if(['env_grass_cards','env_scrub_patches','env_puddles'].includes(o.name)){scatter.push(o);return;}
+  const b=new T.Box3().setFromObject(o);if(b.isEmpty()||!Number.isFinite(b.min.x+b.max.x+b.min.z+b.max.z))return;
+  const entry={o,box:rect(b)};
+  if(fenceName(o.name))fences.push(entry);else plants.push(entry);
+ });
+ if(!fences.length)throw Error('Original perimeter fence not found');
+ const fence={minX:Math.min(...fences.map(v=>v.box.minX)),maxX:Math.max(...fences.map(v=>v.box.maxX)),minZ:Math.min(...fences.map(v=>v.box.minZ)),maxZ:Math.max(...fences.map(v=>v.box.maxZ))};
+ if(fence.maxZ-fence.minZ>600||fence.maxX-fence.minX>600)throw Error('Unexpected fence extent');
+ const lz=L.lzPos,cx=L.padPos.x,cz=L.padPos.z;
+ // 24 m original landing disc; reserve a 20 m paved/cleared envelope,
+ // plus 12 m separation from the existing perimeter. Keep the pad in
+ // the local 680 m measured terrain rather than placing it on a fence.
+ lz.x=78;lz.z=Math.max(128,fence.maxZ+32);
+ const dx=lz.x-cx,dz=lz.z-cz,len=Math.hypot(dx,dz),ux=dx/len,uz=dz/len;
+ L.dirH.set(ux,0,uz);L.axis.set(uz,0,-ux);
+ const roadA={x:cx+ux*54,z:cz+uz*54},roadB={x:lz.x-ux*11,z:lz.z-uz*11};
+ const landing={minX:lz.x-20,maxX:lz.x+20,minZ:lz.z-20,maxZ:lz.z+20};
+ const compound={minX:fence.minX-3,maxX:fence.maxX+3,minZ:fence.minZ-3,maxZ:fence.maxZ+3};
+ const clear=b=>overlaps(b,compound)||overlaps(b,landing,2)||segmentHits(roadA,roadB,b,5);
+ // The grass cards and scrub patches are batched meshes, so disable
+ // those source layers as a whole. Preserve individually authored
+ // trees outside the cleared industrial site.
+ for(const o of scatter)o.visible=false;
+ let plantsHidden=0,panelsHidden=0;
+ for(const v of plants){v.o.visible=!clear(v.box);if(!v.o.visible)plantsHidden++;}
+ for(const v of fences){v.o.visible=!overlaps(v.box,landing,2)&&!segmentHits(roadA,roadB,v.box,4.5);if(!v.o.visible)panelsHidden++;}
+ // No other fence panels are removed. The opening remains accessible.
+ const violations=()=>({vegetation:scatter.filter(o=>o.visible).length+plants.filter(v=>v.o.visible&&clear(v.box)).length,fence:fences.filter(v=>v.o.visible&&(overlaps(v.box,landing,2)||segmentHits(roadA,roadB,v.box,4.5))).length});
+ s.clutter={fence,landing,compound,roadA,roadB,scatterHidden:scatter.length,plantsHidden,panelsHidden,panelsRetained:fences.length-panelsHidden,landingClearance:lz.z-20-fence.maxZ,violations};
+ for(const o of L.legacyLanding||[]){o.position.x=lz.x;o.position.z=lz.z;}
+ if(L.siteTags?.[1]){L.siteTags[1].position.x=lz.x;L.siteTags[1].position.z=lz.z;}
+ return s.clutter;
+}
+
 function install(T,L,group,obj,apron){
  const s=state(group),padBox=new T.Box3().setFromObject(apron),boxes=[];
  for(const name of ['env_asphalt_ring','env_roads','env_pad_detail']){
@@ -58,14 +113,14 @@ function install(T,L,group,obj,apron){
  const half=Math.max(76,(padBox.max.x-padBox.min.x)*.8);
  s.zones=[{minX:cx-half,maxX:cx+half,minZ:cz-half,maxZ:cz+half,cap,blend:36}];
  for(const b of boxes)s.zones.push(boxZone(b.box,Math.min(cap,b.box.min.y-.06),32,3));
- const lz=L.lzPos;
- s.zones.push({minX:lz.x-17,maxX:lz.x+17,minZ:lz.z-17,maxZ:lz.z+17,cap,blend:26});
+ const clutter=layout(T,L,group,obj,s),lz=L.lzPos;
+ s.zones.push({...clutter.landing,cap,blend:26});
  // Connect the landing zone to the original asphalt ring with a short
  // separate service road. This is an authored simulator site improvement,
  // not a claim about the surveyed real Kennedy road network.
  if(s.road){s.road.removeFromParent();s.road.geometry.dispose();s.road.material.dispose();}
  const dx=lz.x-cx,dz=lz.z-cz,len=Math.hypot(dx,dz),ux=dx/len,uz=dz/len;
- const start=54,end=len-12,roadLen=Math.max(1,end-start),mx=cx+ux*(start+end)/2,mz=cz+uz*(start+end)/2;
+ const start=54,end=len-11,roadLen=Math.max(1,end-start),mx=cx+ux*(start+end)/2,mz=cz+uz*(start+end)/2;
  const road=new T.Mesh(new T.BoxGeometry(6,.18,roadLen),new T.MeshStandardMaterial({color:0x4b4d4e,roughness:.96,metalness:0}));road.rotation.y=Math.atan2(ux,uz);road.position.set(mx,cap+.11,mz);road.name='Landing zone service road';road.receiveShadow=true;group.add(road);road.updateMatrixWorld(true);s.road=road;
  s.zones.push(boxZone(new T.Box3().setFromObject(road),cap,25,3));
  s.ready=true;s.cap=cap;s.padBounds={min:padBox.min.toArray(),max:padBox.max.toArray()};s.separation=len;
@@ -78,6 +133,6 @@ function install(T,L,group,obj,apron){
  return s;
 }
 function report(s){if(!s?.ready)return null;let meshes=0,checked=0,changed=0,maxExcess=0;for(const m of s.meshes){const r=m.userData.siteGradeReport;if(!r)continue;meshes++;checked+=r.checked;changed+=r.changed;maxExcess=Math.max(maxExcess,r.maxExcess);}
- return {meshes,checked,changed,maxExcess,separation:s.separation,gradeY:s.cap,zones:s.zones.length,padBounds:s.padBounds};}
-const api={height,distance,boxZone,applyMesh,install,report};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseSiteGrade=api;
+ return {meshes,checked,changed,maxExcess,separation:s.separation,gradeY:s.cap,zones:s.zones.length,padBounds:s.padBounds,clutter:s.clutter?{fence:s.clutter.fence,landing:s.clutter.landing,scatterHidden:s.clutter.scatterHidden,plantsHidden:s.clutter.plantsHidden,panelsHidden:s.clutter.panelsHidden,panelsRetained:s.clutter.panelsRetained,landingClearance:s.clutter.landingClearance,violations:s.clutter.violations()}:null};}
+const api={height,distance,boxZone,overlaps,segmentHits,applyMesh,install,report};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseSiteGrade=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -1,4 +1,4 @@
-name: Launch site corrected native 4K
+name: Launch site vegetation and fence native 4K
 on:
   push:
     paths: ['.github/workflows/site-4k.yml','universe-site-grade.js']
@@ -20,6 +20,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: corrected-launch-site-4k
+          name: clean-launch-site-4k
           path: launch-regression-*.png
           if-no-files-found: ignore

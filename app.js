@@ -1944,7 +1944,7 @@ function discTex(kind){
   else if(kind==='mars'){disc(120,'#c1552b');blob(x,96,90,40,'#8a3a1c',0.8);blob(x,170,170,48,'#a34a26',0.8);blob(x,128,34,20,'#e8dcc8',0.9);noiseOn(x,w,h,['#7a2f16'],70,22,0.3)}
   else if(kind==='uranus'){disc(120,'#9fd8e8');noiseOn(x,w,h,['#c4ecf5','#7cc4da'],50,20,0.25)}
   else{disc(120,'#b8a89a');craterField(x,w,h,160,14,0.45)}})}
-var EARTH_PAD={x:16,z:-34}, EARTH_LZ={x:78,z:58};   // LC-39A and its landing zone, on the walkable Earth land (surface-scene metres)
+var EARTH_PAD={x:16,z:-34}, EARTH_LZ={x:78,z:128};   // LC-39A and its landing zone, on the walkable Earth land (surface-scene metres)
 var SURF={
  earth:{name:'Earth',sky:0x87b5e5,fog:0xa9cbee,fogFar:330,hemiSky:0xcfe5ff,hemiGnd:0x3a5a34,hemiI:0.95,sunCol:0xfff3d6,sunI:2.6,sunYaw:0.55,sunPitch:0.40,sunSize:7,startYaw:1.5,seed:3,ground:{low:[0.13,0.30,0.12],mid:[0.22,0.42,0.16],high:[0.48,0.40,0.26],amp:7,freq:0.016},scatter:'trees',lake:{x:58,z:-38,r:30,y:-0.5,col:0x2563eb},clouds:true,flatSpots:[{x:EARTH_PAD.x,z:EARTH_PAD.z,r:24},{x:EARTH_LZ.x,z:EARTH_LZ.z,r:17}],
   sub:'You are standing on the surface — the view no telescope gives you: ground under your feet, weather overhead, and everything else suddenly very far away.',
@@ -2897,7 +2897,9 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
   qaFrozen=true;for(const o of L.siteTags||[])o.visible=false;for(const o of L.smoke||[])o.visible=false;surfCamera.near=.5;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(1);renderer.setSize(width,height);surfCamera.aspect=width/height;surfCamera.fov=52;surfCamera.updateProjectionMatrix();
   const target=L.padPos.clone(),offset=new THREE.Vector3(95,45,100);target.y+=32;
   if(view==='orbit'&&L.continuous?.ready){const origin=L.continuous.origin;target.copy(origin).add(new THREE.Vector3(0,-UniverseContinuousEarth.R,0));offset.set(0,UniverseContinuousEarth.R+400000,140000);surfCamera.fov=65;surfCamera.updateProjectionMatrix();}
-  if(view==='site'){target.copy(L.padPos).lerp(L.lzPos,.34);target.y=L.padDeckY+26;offset.set(150,115,155);}
+  if(view==='site'){target.copy(L.padPos).lerp(L.lzPos,.46);target.y=L.padDeckY+22;offset.set(185,155,195);}
+  if(view==='landing'){target.copy(L.lzPos);target.y+=2;offset.set(38,62,46);}
+  if(view==='plan'){target.copy(L.padPos).lerp(L.lzPos,.48);target.y=L.padDeckY;offset.set(1,330,1);surfCamera.fov=55;surfCamera.updateProjectionMatrix();}
   if(view==='pad'){target.y=L.padDeckY+12;offset.set(90,75,95);}
   if(view==='engine'){target.y=L.padPos.y+3;offset.set(14,6,18);}
   if(view==='dragon'){target.y=L.padPos.y+63;offset.set(16,7,22);}

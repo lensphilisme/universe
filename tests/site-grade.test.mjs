@@ -2,3 +2,6 @@ import test from 'node:test';import assert from 'node:assert/strict';import G fr
 const b={minX:-10,maxX:10,minZ:-10,maxZ:10,cap:-1,blend:20};
 test('hard grading includes triangle margin and smooth outer transition',()=>{assert.equal(G.height([b],0,0,20,5),-1);assert.equal(G.height([b],15,0,20,5),-1);assert.equal(G.height([b],35,0,20,5),20);assert.ok(G.height([b],25,0,20,5)>-1);});
 test('overlapping paved zones take the lower cap',()=>{assert.equal(G.height([b,{...b,cap:-3}],0,0,20,5),-3);});
+
+test('road intersection detects fence segments even when their centers are off the road',()=>{const a={x:0,z:0},b={x:20,z:20};assert.equal(G.segmentHits(a,b,{minX:8,maxX:13,minZ:10,maxZ:11},1),true);assert.equal(G.segmentHits(a,b,{minX:0,maxX:2,minZ:15,maxZ:17},1),false);});
+test('landing safety envelope uses full object extents',()=>{assert.equal(G.overlaps({minX:0,maxX:10,minZ:0,maxZ:10},{minX:9,maxX:13,minZ:2,maxZ:4}),true);assert.equal(G.overlaps({minX:0,maxX:10,minZ:0,maxZ:10},{minX:14,maxX:15,minZ:2,maxZ:4},2),false);});
