@@ -40,7 +40,16 @@ async function pad(T,L,parent,blob){const gltf=await load(blob,T);const obj=gltf
  return {scale,animations:gltf.animations.length};}
 async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)return;L.assetsAttempted=true;L.assetLoading=true;const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');button.disabled=true;
  try{try{status.textContent='Loading launchpad…';await pad(T,L,parent,await readParts('launchpad'));status.textContent='Launchpad loaded';}catch(e){status.textContent='Pad not published — original terrain retained';console.warn(e);}
- try{status.textContent+=' · Loading LUNX…';await window.loadLunxAsset(T,L,parent,await readParts('falcon-v60'));status.textContent='Original LUNX V60 loaded'+(L.importedPad?' · imported pad':'');}catch(e){status.textContent=(L.importedPad?'Pad loaded · ':'')+'V60 not published — local import available';console.warn(e);}}
+ /* Master V60 is 349 MB / 10,211 nodes: phones and low-memory
+    devices get the lighter runtime variant (same hierarchy, clips
+    and rigging, compressed textures); desktops get the master.
+    ?v60=master|runtime forces a variant. */
+ const forced=new URLSearchParams(location.search).get('v60');
+ const smallScreen=Math.min(screen.width,screen.height)<=820;
+ const lowMem=navigator.deviceMemory&&navigator.deviceMemory<=4;
+ const kind=forced==='master'?'falcon-v60':forced==='runtime'?'falcon-v60-runtime':(smallScreen||lowMem)?'falcon-v60-runtime':'falcon-v60';
+ try{status.textContent+=' · Loading LUNX…';await window.loadLunxAsset(T,L,parent,await readParts(kind));status.textContent='Original LUNX V60 loaded'+(kind.endsWith('runtime')?' (runtime variant)':'')+(L.importedPad?' · imported pad':'');}
+ catch(e){try{const alt=kind==='falcon-v60'?'falcon-v60-runtime':'falcon-v60';await window.loadLunxAsset(T,L,parent,await readParts(alt));status.textContent='Original LUNX V60 loaded ('+alt+')';}catch(e2){status.textContent=(L.importedPad?'Pad loaded · ':'')+'V60 not published — local import available';console.warn(e2);}}}
  finally{L.assetLoading=false;button.disabled=false;if(onReady)onReady();}}
 window.LunxAssets={readParts,load,pad,auto,source};
 })();

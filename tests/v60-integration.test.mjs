@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import vm from 'node:vm';
+
+/* V60 scene/animation integration (lunx-model.js) tested against fake
+ * THREE/DOM objects: no 349 MB GLB needed. Clip names are the real
+ * V60 names read from the published GLB header. */
+
+const code=readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
+
+class Vec{
+ constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z;}
+ set(x,y,z){this.x=x;this.y=y;this.z=z;return this;}
+ copy(v){this.x=v.x;this.y=v.y;this.z=v.z;return this;}
+ clone(){return new Vec(this.x,this.y,this.z);}
+ setFromMatrixPosition(){this.set(0,150,0);return this;}
+}
+class Mat{
+ clone(){return new Mat();}
+ copy(){return this;}
+ invert(){return this;}
+ multiply(){return this;}
+ decompose(pos){pos.set(0,0,0);}
+}
+class Obj{
+ constructor(name=''){this.name=name;this.children=[];this.parent=null;
+  this.position=new Vec();this.quaternion={};this.scale=new Vec(1,1,1);
+  this.visible=true;this.userData={};this.matrixWorld=new Mat();}
+ add(...objs){for(const o of objs){o.parent=this;this.children.push(o);}return this;}
+ traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}
+ updateMatrixWorld(){}
+ updateWorldMatrix(){}
+ worldToLocal(v){return v;} /* identity: alignment asserted in world coords */
+}
+function disposable(extra={}){return{disposed:0,dispose(){this.disposed++;},...extra};}
+function mesh(name,material){const o=new Obj(name);o.geometry=disposable();o.material=material;return o;}
+
+function fakeAction(clip){
+ return{clip,enabled:false,paused:false,playing:false,time:0,
+  setLoop(){},play(){this.playing=true;},reset(){this.time=0;},
+  getClip(){return clip;}};
+}
+const fakeTHREE={
+ LoopOnce:1,LoopRepeat:2,Vector3:Vec,Matrix4:Mat,
+ Box3:class{
+  setFromObject(obj){this.min={y:0};this.max={y:70};
+   this.center=obj.userData.boxCenter||{x:0,z:0};return this;}
+  getCenter(v){v.set(this.center.x,0,this.center.z);return v;}
+ },
+ AnimationMixer:class{
+  constructor(root){this.root=root;this.stopped=0;}
+  clipAction(clip){return clip._action??=fakeAction(clip);}
+  stopAllAction(){this.stopped++;}
+  update(dt){this.lastDt=dt;}
+ }
+};
+
+function loadScript(gltf){
+ const clipSelect={options:[{value:'',textContent:'Mission mode'}],value:'',
+  appendChild(o){this.options.push(o);}};
+ const sandbox={
+  window:{LunxAssets:{load:async()=>gltf}},
+  document:{getElementById:()=>clipSelect,
+   createElement:()=>({value:'',textContent:''})},
+  performance,console
+ };
+ vm.createContext(sandbox);
+ vm.runInContext(code,sandbox);
+ return{window:sandbox.window,clipSelect};
+}
+
+const WIRED=[
+ 'V26_First_stage_separation','V26_Dragon_separation',
+ 'V26_Dragon_nose_cone_open','V26_Parachute_compartment_and_deployment',
+ 'V26_First_stage_landing_visual','V26_Cinematic_liftoff',
+ 'V20_Merlin_Gimbal_Preview','V25_Baked_water_surface_and_spray_loop',
+ 'V25_Water_visibility_preview'
+];
+
+function fakeGltf(clipNames){
+ const root=new Obj('world');
+ const booster=new Obj('V26_Booster_visual_ROOT');
+ booster.userData.boxCenter={x:10,z:20};
+ const upper=new Obj('V26_Upper_stack_visual_ROOT');
+ upper.userData.boxCenter={x:10,z:20};
+ const lz=new Obj('V26_Landing_zone_visual_ASSEMBLY');
+ root.add(booster,upper,lz);
+ return{scene:root,booster,upper,lz,
+  animations:clipNames.map(name=>({name,duration:6}))};
+}
+function fakeLaunch(){
+ const shared=disposable({map:disposable({isTexture:true})});
+ const skinTex=disposable({isTexture:true});
+ const skin=disposable({map:skinTex});
+ const parent=new Obj('earth');
+ const falcon=new Obj('falcon'),s1=new Obj('s1'),s2=new Obj('s2');
+ const flame=new Obj('flame'),flame2=new Obj('flame2');
+ const leg=new Obj('leg');leg.add(mesh('legMesh',shared));
+ s1.add(mesh('legacyBooster',skin),flame,leg);s1.userData.legs=[leg];
+ s2.add(mesh('legacyUpper',skin),flame2);
+ falcon.add(s1,s2);
+ const legacyTower=new Obj('tower');legacyTower.add(mesh('towerMesh',shared));
+ const legacyPad=[mesh('padDisc',disposable())];
+ const legacyLanding=[mesh('lzDisc',disposable())];
+ const bystander=mesh('rover',shared); /* visible scene sharing MAT_DARK-like material */
+ parent.add(falcon,legacyTower,...legacyPad,...legacyLanding,bystander);
+ const L={falcon,s1,s2,flame,flame2,legacyTower,legacyPad,legacyLanding,
+  padPos:new Vec(10,100,20),lzPos:new Vec(60,5,20)};
+ return{L,parent,shared,skin,skinTex,bystander,leg};
+}
+const all42=()=>{const{window}=loadScript(fakeGltf([]));
+ const names=[...window.LunxModel.MISSION_CLIPS];
+ while(names.length<42)names.push('Preview_filler_'+names.length);
+ return names;};
+
+test('mission clips include every event-wired V60 clip',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ for(const name of WIRED)assert.ok(window.LunxModel.MISSION_CLIPS.includes(name),name);
+});
+
+test('clipFractions: physics events drive separation, dragon, nose, landing',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const f=window.LunxModel.clipFractions;
+ const snap=(boosterPhase,throttle=0)=>({phase:'ascent-s2',throttle:1,altitude:70000,
+  booster:{phase:boosterPhase,throttle,altitude:69000},events:[]});
+ let fr=f({t:142,sep:true,snap:snap('flip'),
+  mission:{events:[{type:'sep',t:139}]}});
+ assert.equal(fr['V26_First_stage_separation'],0.5);
+ assert.equal(fr['V26_Dragon_separation'],0);
+ assert.equal(fr['V20_Merlin_Gimbal_Preview'],0); /* booster not burning */
+ fr=f({t:601,sep:true,snap:snap('landed'),
+  mission:{events:[{type:'sep',t:139},{type:'dragonsep',t:593},
+   {type:'touchdown',t:535}]}});
+ assert.equal(fr['V26_Dragon_separation'],1);
+ assert.equal(fr['V26_Dragon_nose_cone_open'],0.5); /* opens after sep clip */
+ assert.equal(fr['V26_Landing_leg_deployment'],1);
+ assert.equal(fr['V26_First_stage_landing_visual'],1);
+ assert.equal(fr['V26_Parachute_compartment_and_deployment'],0,
+  'no Dragon descent state: parachute stays closed, never faked');
+ fr=f({t:525,sep:true,snap:snap('landingburn',1),
+  mission:{events:[{type:'landingburn',t:520}]}});
+ assert.equal(fr['V26_First_stage_landing_visual'],0.5);
+ assert.equal(fr['V26_Landing_leg_deployment'],0.5);
+ assert.equal(fr['V20_Engine_Ignition_And_Exhaust'],0.65); /* booster burn */
+ assert.equal(fr['V20_Merlin_Gimbal_Preview'],0.25); /* loopFrac(525,4) */
+ fr=f({t:435,sep:true,snap:snap('entryburn',1),
+  mission:{events:[{type:'entryburn',t:430}]}});
+ assert.equal(fr['V26_Grid_fin_deployment'],0.5);
+});
+
+test('clipFractions: ascent gimbal/ignition, cinematic clamp, deluge window',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const f=window.LunxModel.clipFractions;
+ let fr=f({t:10,snap:{phase:'ascent-s1',throttle:0.8,altitude:3000,
+  booster:{phase:'attached',throttle:0.8,altitude:3000},events:[]}});
+ assert.equal(fr['V20_Engine_Ignition_And_Exhaust'],0.65);
+ assert.equal(fr['V20_Merlin_Gimbal_Preview'],0.5);
+ assert.equal(fr['V26_Cinematic_liftoff'],1);
+ assert.equal(f({t:3.5})['V26_Cinematic_liftoff'],0.5);
+ assert.equal(f({t:-5})['V26_Cinematic_liftoff'],0);
+ assert.equal(f(null)['V26_Crew_access_arm_retract'],0);
+ assert.equal(f({t:-2})['V25_Baked_water_surface_and_spray_loop'],0.5);
+ assert.equal(f({t:-2})['V25_Water_visibility_preview'],0.5);
+ assert.equal(f({t:20})['V25_Baked_water_surface_and_spray_loop'],0);
+ const low=f({t:20,snap:{phase:'ascent-s1',throttle:1,altitude:100,
+  booster:{phase:'attached',throttle:1,altitude:100},events:[]}});
+ assert.ok(Math.abs(low['V25_Baked_water_surface_and_spray_loop']-1/6)<1e-9);
+ /* time fallback only when no snapshot exists */
+ assert.equal(f({t:85})['V26_Grid_fin_deployment'],0.5);
+ assert.equal(f({t:185})['V26_Landing_leg_deployment'],0.5);
+});
+
+test('disposeLegacy: hides all legacy, disposes own GPU, retains shared',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const{L,parent,shared,skin,skinTex,leg}=fakeLaunch();
+ const roots=[...L.s1.children.filter(o=>o!==L.flame),
+  ...L.s2.children.filter(o=>o!==L.flame2),L.legacyTower,...L.legacyPad];
+ const stats=window.LunxModel.disposeLegacy(parent,roots);
+ assert.equal(skin.disposed,1);
+ assert.equal(skinTex.disposed,1);
+ assert.equal(shared.disposed,0,'shared material retained for visible scene');
+ assert.equal(shared.map.disposed,0,'shared texture retained');
+ assert.ok(stats.retainedShared>=2);
+ assert.ok(stats.geometries>=4&&stats.materials>=2&&stats.textures>=1);
+ assert.equal(leg.visible,false);
+ assert.equal(leg.children[0].visible,false,'descendants hidden too');
+ assert.equal(L.flame.visible,true,'flame sprite kept');
+});
+
+test('loadLunxAsset: 42 clips listed, legacy released, flame aligned, preview',async()=>{
+ const names=all42();
+ const gltf=fakeGltf(names);
+ const{window,clipSelect}=loadScript(gltf);
+ const{L,parent,skin,shared}=fakeLaunch();
+ await window.loadLunxAsset(fakeTHREE,L,parent,'file');
+ assert.equal(L.model.clips.length,42);
+ assert.equal(clipSelect.options.length,43,'placeholder + all 42 clips');
+ assert.equal(clipSelect.options[0].value,'');
+ assert.deepEqual(new Set(clipSelect.options.slice(1).map(o=>o.value)),new Set(names));
+ assert.equal(L.legacyHidden,true);
+ assert.equal(L.legacyTower.visible,false);
+ assert.ok(L.legacyPad.every(o=>!o.visible));
+ assert.ok(L.legacyLanding.every(o=>!o.visible));
+ assert.equal(skin.disposed,1);
+ assert.equal(shared.disposed,0);
+ assert.equal(L.model.flameAligned.booster,true);
+ /* booster axis x/z from bounds, base Y = corrected padPos.y, drop 4 */
+ assert.equal(L.flame.position.x,10);
+ assert.equal(L.flame.position.z,20);
+ assert.ok(Math.abs(L.flame.position.y-(L.padPos.y-4))<1e-9);
+ assert.equal(L.model.preview('V26_Cinematic_liftoff'),true);
+ assert.equal(L.model.preview('no_such_clip'),false);
+ assert.equal(L.model.preview(''),false);
+ await assert.rejects(()=>window.loadLunxAsset(fakeTHREE,L,parent,'file'),
+  /Reload before replacing/);
+});
+
+test('loadLunxAsset: missing clips guarded, update poses from events',async()=>{
+ const names=all42().filter(n=>n!=='V26_Parachute_compartment_and_deployment'
+  &&n!=='V20_Merlin_Gimbal_Preview');
+ const gltf=fakeGltf(names);
+ const{window}=loadScript(gltf);
+ const{L,parent}=fakeLaunch();
+ await window.loadLunxAsset(fakeTHREE,L,parent,'file');
+ assert.ok(!L.model.missionClips.includes('V20_Merlin_Gimbal_Preview'));
+ const sepClip=gltf.animations.find(a=>a.name==='V26_First_stage_separation');
+ L.model.update({t:142,sep:true,
+  snap:{phase:'ascent-s2',throttle:1,altitude:70000,
+   booster:{phase:'flip',throttle:0,altitude:69000},events:[]},
+  mission:{events:[{type:'sep',t:139}]}});
+ assert.equal(sepClip._action.time,3,'fraction 0.5 x duration 6');
+ assert.equal(sepClip._action.paused,true);
+ L.model.reset(); /* must not throw with missing clips */
+});

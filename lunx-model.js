@@ -1,17 +1,262 @@
 (function(){'use strict';
+/* LUNX V60 scene/animation integration.
+ *
+ * Physics stays the trajectory driver: app.js moves the legacy stage
+ * groups (L.s1/L.s2) from UniverseFalcon state, and follow() below pins
+ * the V60 booster/upper roots to those groups AFTER the mixer poses
+ * every clip. Clips that animate stage-root translation
+ * (V26_Cinematic_liftoff, V26_First_stage_separation,
+ * V26_First_stage_landing_visual) therefore contribute only their
+ * non-root channels (arm hinges, leg hinges) in mission mode — they
+ * can never move the vehicle. Sub-node clips (Dragon separation, nose
+ * cone, grid fins, legs, gimbals, exhaust scale, water) pose normally.
+ *
+ * Clip fractions derive from physics state when available
+ * (st.snap / st.mission.events from UniverseFalcon, passed through
+ * launchState by app.js) and fall back to mission time only when no
+ * snapshot exists yet. Missing clips are guarded everywhere: a GLB
+ * without a named clip simply leaves that action unposed, and every
+ * clip present is still listed in #lcClip for isolated preview.
+ *
+ * Flame sprites (L.flame/L.flame2, children of L.s1/L.s2) are aligned
+ * to the V60 booster/upper base at load. The exhaust point lights
+ * (L.exhaust/L.exhaust2) and smoke/fluid emitters are NOT repositioned
+ * here: lunx-launch.js owns them and rewrites their positions from
+ * L.s1/L.s2 world position (stage base, y-2) and L.padPos/L.lzPos
+ * every frame after model.update() runs, so any write here would be
+ * overwritten in the same frame. L.padPos.y is corrected to the V60
+ * booster base below, which is what keeps those emitters aligned. */
+
+const clamp01=v=>Math.max(0,Math.min(1,v));
+const loopFrac=(t,period)=>(((t%period)+period)%period)/period;
+
+/* Clips posed by mission state. Everything else in the GLB (montage,
+ * exploded inspection, hinge previews, V19 doors, propulsion/complete
+ * -water previews whose channels duplicate the gimbal+ignition and
+ * baked-water+visibility clips posed here) stays preview-only so two
+ * actions never fight over the same property in mission mode. */
+const MISSION_CLIPS=[
+ 'V26_Crew_access_arm_retract',
+ 'V26_Cinematic_liftoff',
+ 'V20_Engine_Ignition_And_Exhaust',
+ 'V20_Merlin_Gimbal_Preview',
+ 'V25_Baked_water_surface_and_spray_loop',
+ 'V25_Water_visibility_preview',
+ 'V26_First_stage_separation',
+ 'V26_Grid_fin_deployment',
+ 'V26_Landing_leg_deployment',
+ 'V26_First_stage_landing_visual',
+ 'V26_Dragon_separation',
+ 'V26_Dragon_nose_cone_open',
+ 'V26_Parachute_compartment_and_deployment',
+ 'V26_Dragon_hatch_open_close',
+ 'V26_Tower_elevator_travel',
+ 'V45 All crew coordinated seated idle',
+ 'V45 Ground engineer tablet inspection'
+];
+
+function eventTime(st,type){
+ const events=(st&&st.mission&&st.mission.events)||(st&&st.snap&&st.snap.events)||[];
+ const ev=events.find(e=>e&&e.type===type);
+ return ev&&Number.isFinite(ev.t)?ev.t:null;
+}
+
+/* Pure mission-state -> clip-fraction mapping (exported for tests).
+ * st is app.js launchState ({t,sep,done,snap,mission}) or null.
+ * Event times are physics seconds, aligned with st.t (mission steps
+ * start at ignition, st.t=0). */
+function clipFractions(st){
+ const t=st&&Number.isFinite(st.t)?st.t:-10;
+ const snap=st&&st.snap?st.snap:null;
+ const booster=snap&&snap.booster?snap.booster:null;
+ const sepT=eventTime(st,'sep'),entryT=eventTime(st,'entryburn'),
+       landT=eventTime(st,'landingburn'),touchT=eventTime(st,'touchdown'),
+       dragonT=eventTime(st,'dragonsep');
+ const separated=!!(st&&st.sep)||sepT!==null;
+ const boosterPhase=booster?booster.phase:null;
+ const landed=boosterPhase==='landed'||boosterPhase==='crashed'||touchT!==null;
+ /* Burning: main stack before separation, booster during its own
+  * boostback/entry/landing burns. Time fallback only without a snap. */
+ const burning=snap
+   ? (separated?(booster&&booster.throttle>0.02):snap.throttle>0.02)
+   : (t>=0&&t<136);
+ const landing=landed?1:landT!==null?clamp01((t-landT)/10)
+   :boosterPhase==='landingburn'?0.5
+   :snap?0:clamp01((t-180)/10);
+ const deluge=t>=-5&&(t<15||(snap&&t<40&&snap.altitude<400&&snap.throttle>0.02));
+ return {
+  'V26_Crew_access_arm_retract':clamp01((t+10)/9),
+  /* Visual only: follow() overwrites the Falcon9/stage-root motion. */
+  'V26_Cinematic_liftoff':clamp01(t/7),
+  'V20_Engine_Ignition_And_Exhaust':burning?(t>=0&&t<2?0.65*t/2:0.65):0,
+  'V20_Merlin_Gimbal_Preview':burning?loopFrac(t,4):0,
+  'V25_Baked_water_surface_and_spray_loop':deluge?loopFrac(t+5,6):0,
+  'V25_Water_visibility_preview':deluge?loopFrac(t+5,6):0,
+  'V26_First_stage_separation':sepT!==null?clamp01((t-sepT)/6):separated?1:0,
+  'V26_Grid_fin_deployment':entryT!==null?clamp01((t-entryT)/10)
+    :(boosterPhase==='descent'||boosterPhase==='entryburn'||boosterPhase==='landingburn'||landed)?1
+    :snap?0:clamp01((t-80)/10),
+  /* Leg deployment and the landing visual share one fraction so the
+   * two actions writing the leg hinges stay in agreement. */
+  'V26_Landing_leg_deployment':landing,
+  'V26_First_stage_landing_visual':landing,
+  'V26_Dragon_separation':dragonT!==null?clamp01((t-dragonT)/6):0,
+  /* Nose cone opens after the separation clip completes. */
+  'V26_Dragon_nose_cone_open':dragonT!==null?clamp01((t-dragonT-6)/4):0,
+  /* No Dragon descent/reentry state exists in UniverseFalcon (the
+   * mission ends at dragon-coast), so there is nothing honest to wire
+   * the parachute to: posed closed in mission mode, previewable. */
+  'V26_Parachute_compartment_and_deployment':0,
+  'V26_Dragon_hatch_open_close':0,
+  'V26_Tower_elevator_travel':0,
+  'V45 All crew coordinated seated idle':loopFrac(Math.max(0,t+10),8),
+  'V45 Ground engineer tablet inspection':loopFrac(Math.max(0,t+10),6)
+ };
+}
+
+function collectResources(obj,into){
+ if(obj.geometry)into.geometries.add(obj.geometry);
+ const materials=Array.isArray(obj.material)?obj.material:obj.material?[obj.material]:[];
+ for(const material of materials){
+  into.materials.add(material);
+  for(const value of Object.values(material))
+   if(value&&value.isTexture)into.textures.add(value);
+  if(material.uniforms)for(const uniform of Object.values(material.uniforms))
+   if(uniform&&uniform.value&&uniform.value.isTexture)into.textures.add(uniform.value);
+ }
+}
+
+/* Hide legacy roots and release their GPU resources. Resources still
+ * used by non-legacy objects under `parent` (shared materials such as
+ * MAT_DARK/MAT_WHITE, shared textures) are retained — disposing those
+ * would only force a re-upload for the visible scene. Legacy-only
+ * geometries/materials/textures (photo skins, pad, tower, landing
+ * disc) are disposed exactly once. Every legacy node is hidden, not
+ * just the roots, so app.js toggling legacy leg-group visibility at
+ * touchdown can never resurrect disposed geometry beside the V60. */
+function disposeLegacy(parent,roots){
+ const legacy=new Set();
+ for(const root of roots)if(root&&root.traverse)root.traverse(o=>legacy.add(o));
+ const inUse={geometries:new Set(),materials:new Set(),textures:new Set()};
+ if(parent&&parent.traverse)parent.traverse(o=>{if(!legacy.has(o))collectResources(o,inUse);});
+ const own={geometries:new Set(),materials:new Set(),textures:new Set()};
+ for(const obj of legacy){obj.visible=false;collectResources(obj,own);}
+ const stats={nodes:legacy.size,geometries:0,materials:0,textures:0,retainedShared:0};
+ for(const kind of ['geometries','materials','textures'])
+  for(const resource of own[kind]){
+   if(inUse[kind].has(resource)){stats.retainedShared++;continue;}
+   if(resource.dispose)resource.dispose();
+   stats[kind]++;
+  }
+ return stats;
+}
+
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
+
+/* Align a flame sprite (child of a legacy stage group) under the V60
+ * visual root's base centre. The stage-group-to-visual-root offset is
+ * constant (follow() preserves it), so one load-time alignment holds
+ * for the whole flight. Returns false and leaves the sprite untouched
+ * if bounds are unavailable or non-finite. */
+function alignFlame(T,stage,flame,visualRoot,baseY,drop){
+ if(!stage||!flame||!visualRoot||!T.Box3||!Number.isFinite(baseY))return false;
+ try{
+  const box=new T.Box3().setFromObject(visualRoot);
+  if(!box||!Number.isFinite(box.min.y+box.max.y))return false;
+  const center=box.getCenter(new T.Vector3());
+  /* Bounds give the stage axis (x/z centre); height uses the known
+   * base Y, since exhaust-cone geometry can extend below the base
+   * and would skew box.min.y. */
+  const base=new T.Vector3(center.x,baseY,center.z);
+  if(!Number.isFinite(base.x+base.y+base.z))return false;
+  stage.updateWorldMatrix(true,false);
+  const local=stage.worldToLocal(base.clone());
+  if(!Number.isFinite(local.x+local.y+local.z))return false;
+  local.y-=drop; /* stage groups yaw only at load: local y is world y */
+  flame.position.copy(local);
+  return true;
+ }catch(e){return false;}
+}
+
+window.LunxModel={clipFractions,disposeLegacy,MISSION_CLIPS};
+
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
  const gltf=await window.LunxAssets.load(file,T);
  const root=gltf.scene;const booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
  // Verified V60 local bounds: booster bottom 4.008 m; tower foundation y≈0, platform bottom -0.24 m.
  const baseY=L.importedPad?.position.y ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);parent.updateMatrixWorld(true);
- const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;L.legacyLanding?.forEach(o=>o.visible=false);}L.lunxRoot=root;root.userData.foundationY=root.position.y;
- const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewTime=0,previewStamp=0;const clipSelect=document.getElementById('lcClip');for(const clip of gltf.animations){const option=document.createElement('option');option.value=clip.name;option.textContent=clip.name;clipSelect.appendChild(option);}for(const name of ['V26_Crew_access_arm_retract','V26_Grid_fin_deployment','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Tower_elevator_travel','V20_Engine_Ignition_And_Exhaust','V25_Baked_water_surface_and_spray_loop','V45 All crew coordinated seated idle','V45 Ground engineer tablet inspection']){const clip=gltf.animations.find(a=>a.name===name);if(clip){const a=mixer.clipAction(clip);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;actions[name]=a;}}
+ const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
+ if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
+ L.lunxRoot=root;root.userData.foundationY=root.position.y;
+ const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
+ /* All clips in the GLB are listed for preview (42 on the V60),
+  * keeping the placeholder "Mission mode" option and never
+  * duplicating a name if a previous load attempt got this far. */
+ const clipSelect=document.getElementById('lcClip');
+ if(clipSelect){
+  const listed=new Set(Array.from(clipSelect.options||[],o=>o.value));
+  for(const clip of gltf.animations){
+   if(listed.has(clip.name))continue;
+   const option=document.createElement('option');option.value=clip.name;option.textContent=clip.name;clipSelect.appendChild(option);
+  }
+ }
+ for(const name of MISSION_CLIPS){
+  const clip=gltf.animations.find(a=>a.name===name);
+  if(!clip)continue; /* guard: missing clip leaves that action unposed */
+  const a=mixer.clipAction(clip);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;actions[name]=a;
+ }
  const offset=(stage,obj)=>stage.matrixWorld.clone().invert().multiply(obj.matrixWorld),b=offset(L.s1,booster),u=offset(L.s2,upper),tmp=new T.Matrix4();
  function follow(o,s,off){s.updateWorldMatrix(true,false);o.parent.updateWorldMatrix(true,false);tmp.copy(o.parent.matrixWorld).invert().multiply(s.matrixWorld).multiply(off);tmp.decompose(o.position,o.quaternion,o.scale);o.updateMatrixWorld(true);}
- function pose(name,f){const a=actions[name];if(a){a.enabled=true;a.play();a.paused=true;a.time=Math.max(0,Math.min(1,f))*a.getClip().duration;}}
- L.s1.children.filter(o=>o!==L.flame).forEach(o=>o.visible=false);L.s2.children.filter(o=>o!==L.flame2).forEach(o=>o.visible=false);L.legacyTower.visible=false;L.legacyPad.forEach(o=>o.visible=false);
- function update(st){if(previewAction&&!st){const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;previewStamp=now;previewTime+=dt;mixer.update(dt);return;}const t=st?st.t:-10;pose('V26_Crew_access_arm_retract',(t+10)/9);pose('V26_Grid_fin_deployment',(t-80)/10);pose('V26_Landing_leg_deployment',(t-180)/10);pose('V26_Dragon_hatch_open_close',0);pose('V26_Tower_elevator_travel',0);pose('V20_Engine_Ignition_And_Exhaust',t>=0&&t<63?Math.min(.65,t/3):0);pose('V25_Baked_water_surface_and_spray_loop',t>=-5&&t<15?((t+5)%6)/6:0);pose('V45 All crew coordinated seated idle',((Math.max(0,t+10))%8)/8);pose('V45 Ground engineer tablet inspection',((Math.max(0,t+10))%6)/6);mixer.update(0);follow(booster,L.s1,b);follow(upper,L.s2,u);L.s1.userData.legs.forEach(x=>x.visible=false);upper.visible=L.s2.visible;}
- function preview(name){mixer.stopAllAction();previewAction=null;previewStamp=0;previewTime=0;if(!name){update(null);return;}const clip=gltf.animations.find(c=>c.name===name);if(clip){previewAction=mixer.clipAction(clip);previewAction.reset();previewAction.paused=false;previewAction.enabled=true;previewAction.setLoop(T.LoopRepeat,Infinity);previewAction.clampWhenFinished=false;previewAction.play();}}L.model={update,preview,clips:gltf.animations.map(x=>x.name),reset(){previewAction=null;clipSelect.value='';mixer.stopAllAction();update(null);}};L.model.reset();
+ function pose(name,f){const a=actions[name];if(a){a.enabled=true;a.play();a.paused=true;a.time=clamp01(f)*a.getClip().duration;}}
+ /* Flame sprites to the V60 stage bases (see header for exhaust
+  * lights / smoke, which lunx-launch.js owns). */
+ L.s2.updateWorldMatrix(true,false);
+ const s2BaseY=new T.Vector3().setFromMatrixPosition(L.s2.matrixWorld).y;
+ const flameAligned={
+  booster:alignFlame(T,L.s1,L.flame,booster,L.padPos.y,4),
+  upper:alignFlame(T,L.s2,L.flame2,upper,s2BaseY,3.4)
+ };
+ /* Legacy geometry: hidden + GPU-released only now that the V60 has
+  * loaded and validated, so a failed load keeps the legacy fallback
+  * fully intact and the two are never co-visible. The legacy landing
+  * disc is released only when the V60 landing zone replaced it. */
+ const legacyRoots=[
+  ...L.s1.children.filter(o=>o!==L.flame),
+  ...L.s2.children.filter(o=>o!==L.flame2),
+  L.legacyTower,
+  ...(L.legacyPad||[]),
+  ...(lz?(L.legacyLanding||[]):[])
+ ];
+ L.legacyDisposed=disposeLegacy(parent,legacyRoots);
+ L.legacyHidden=true; /* fallback flag: V60 active, legacy released */
+ function update(st){
+  if(previewAction&&!st){
+   const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;
+   previewStamp=now;mixer.update(dt);return;
+  }
+  const fractions=clipFractions(st);
+  for(const name of MISSION_CLIPS)pose(name,fractions[name]);
+  mixer.update(0);
+  /* Physics driver wins over any clip root motion (see header). */
+  follow(booster,L.s1,b);follow(upper,L.s2,u);
+  if(L.s1.userData.legs)L.s1.userData.legs.forEach(x=>x.visible=false);
+  upper.visible=L.s2.visible;
+ }
+ function preview(name){
+  mixer.stopAllAction();previewAction=null;previewStamp=0;
+  if(!name){update(null);return false;}
+  const clip=gltf.animations.find(c=>c.name===name);
+  if(!clip){update(null);return false;}
+  previewAction=mixer.clipAction(clip);previewAction.reset();previewAction.paused=false;previewAction.enabled=true;previewAction.setLoop(T.LoopRepeat,Infinity);previewAction.clampWhenFinished=false;previewAction.play();
+  return true;
+ }
+ L.model={
+  update,preview,flameAligned,
+  clips:gltf.animations.map(x=>x.name),
+  missionClips:Object.keys(actions),
+  legacyDisposed:L.legacyDisposed,
+  reset(){previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();update(null);}
+ };
+ L.model.reset();
 };})();
