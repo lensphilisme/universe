@@ -12,7 +12,7 @@ async function loader(){if(window.UniverseGPU)return new window.UniverseGPU.GLTF
 async function load(blob){const l=await loader(),url=URL.createObjectURL(blob);try{return await l.loadAsync(url);}finally{URL.revokeObjectURL(url);}}
 async function pad(T,L,parent,blob){const gltf=await load(blob);const obj=gltf.scene;obj.updateMatrixWorld(true);const box=new T.Box3().setFromObject(obj),sz=box.getSize(new T.Vector3());if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad bounds');
  const root=new T.Group();root.add(obj);const scale=75/Math.max(sz.x,sz.z);root.scale.setScalar(scale);const center=box.getCenter(new T.Vector3());obj.position.sub(new T.Vector3(center.x,box.max.y,center.z));root.position.copy(L.padPos).add(new T.Vector3(0,-1.4,0));parent.add(root);const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';root.userData.baseScale=scale;root.userData.baseY=root.position.y;
- if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;L.legacyPad[0].visible=false;
+ if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;L.legacyPad[0].visible=false;L.padDeckY=root.position.y;
  return {scale,animations:gltf.animations.length};}
 async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)return;L.assetsAttempted=true;L.assetLoading=true;const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');button.disabled=true;
  try{try{status.textContent='Loading launchpad…';await pad(T,L,parent,await readParts('launchpad'));status.textContent='Launchpad loaded';}catch(e){status.textContent='Pad not published — original terrain retained';console.warn(e);}

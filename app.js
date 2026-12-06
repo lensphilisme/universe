@@ -1882,7 +1882,7 @@ function animate(now){requestAnimationFrame(animate);try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(dt);
- if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); renderer.render(surfScene,surfCamera)}
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,dt)){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); renderer.render(surfScene,surfCamera)}
  else if(launchActive){updateLaunch(dt);renderer.render(scene,camera)}
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
@@ -2198,7 +2198,7 @@ function buildSurfaceGroup(cfg){
   var padTag=tagSprite('LC-39A · FALCON 9 — walk up and look','#7dd3fc'); padTag.scale.set(26,4.8,1); padTag.position.set(EARTH_PAD.x,padY+86,EARTH_PAD.z); g.add(padTag);
   var lzTag=tagSprite('LANDING ZONE — the booster comes home here','#fcd34d'); lzTag.scale.set(24,4.5,1); lzTag.position.set(EARTH_LZ.x,lzY+16,EARTH_LZ.z); g.add(lzTag);
   var dhx=EARTH_LZ.x-EARTH_PAD.x, dhz=EARTH_LZ.z-EARTH_PAD.z, dhl=Math.sqrt(dhx*dhx+dhz*dhz);
-  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,exhaust:exhaust,exhaust2:exhaust2,legacyTower:tw2,legacyPad:[padDisc,mount2],lunxSky:lunxSky,legacyClouds:drift.slice(),
+  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,exhaust:exhaust,exhaust2:exhaust2,legacyTower:tw2,legacyPad:[padDisc,mount2],legacyLanding:[lzDisc,lzRing],lunxSky:lunxSky,legacyClouds:drift.slice(),
    padPos:padPos,lzPos:new THREE.Vector3(EARTH_LZ.x,lzY+0.35,EARTH_LZ.z),
    dirH:new THREE.Vector3(dhx/dhl,0,dhz/dhl),faceYaw:0.6,
    axis:new THREE.Vector3(dhz/dhl,0,-dhx/dhl)};
@@ -2216,6 +2216,7 @@ var descSpeed=1;
 var diveLockUntil=0, lastDiveExit=0;   // zoom-dive suppression: while a descent is running, and for a few seconds after leaving a surface, so the trip down never re-triggers itself
 function tripMul(){return (SETTINGS.flight>0?SETTINGS.flight:1)/descSpeed}
 function showAtmoEntry(cfg,done){
+ if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'down',descSpeed,done))return;
  var ov=document.getElementById('atmoEntry'), list=document.getElementById('atmoLayers');
  document.getElementById('atmoTitle').textContent=(cfg.kind==='deck'?'Descending into ':'Entering the atmosphere of ')+cfg.name;
  list.innerHTML='';
@@ -2229,7 +2230,7 @@ function showAtmoEntry(cfg,done){
  },stepMs);
 }
 function enterAtmosphere(name){
- var key=String(name).toLowerCase(), cfg=SURF[key]; if(!cfg)return; lastSurfKey=key;
+ var key=String(name).toLowerCase(), cfg=SURF[key]; if(!cfg||(window.UniverseTransit&&UniverseTransit.active()))return; lastSurfKey=key;
  diveLockUntil=performance.now()+25000;
  infoPanel.classList.remove('show'); sidePanel.classList.remove('show');
  var reg=REG[key];
@@ -2276,6 +2277,7 @@ function exitSurface(){
  if(!surfaceActive||exitingSurface)return; exitingSurface=true;
  if(launchActive)exitLaunch();          // leaving the ground ends any launch in progress — HUD, sound and fog go with it
  var cfg=currentSurf, reg=REG[lastSurfKey];
+ if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;diveLockUntil=0;lastDiveExit=performance.now();document.body.classList.remove('surfacing','surf-open');controls.enabled=true;if(reg&&reg.ud){showInfo(reg.ud);focusObject(reg.obj,focusDist(reg.ud),tripMul(),true);}}))return;
  var ov=document.getElementById('atmoEntry'), list=document.getElementById('atmoLayers');
  document.getElementById('atmoTitle').textContent='Leaving '+cfg.name+' — climbing back to orbit';
  var layers=cfg.layers.slice().reverse();
@@ -2321,7 +2323,7 @@ function buildSolidBodies(){
 }
 var diveTmp=new THREE.Vector3();
 function checkAtmosphereDive(){
- if(surfaceActive||camAnim||exitingSurface)return;
+ if(surfaceActive||camAnim||exitingSurface||(window.UniverseTransit&&UniverseTransit.active()))return;
  var now=performance.now();
  if(now<diveLockUntil||now-lastDiveExit<4000)return;
  if(typeof flight!=='undefined'&&flight.active)return;

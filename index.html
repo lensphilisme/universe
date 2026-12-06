@@ -107,7 +107,7 @@
   <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Speed: Gentle</option><option value="1" selected>Speed: Standard</option><option value="2">Speed: Brisk</option><option value="4">Speed: Fast</option></select>
   <button id="surfExit" type="button">🚀 Back to orbit</button>
 </div>
-<div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
+<div id="transitHeat" aria-hidden="true"></div><section id="transitHud" hidden aria-live="off"><strong>Atmospheric transit</strong><div id="transitMetrics"></div><div id="transitPhysics"></div><small>Compressed visualization · simplified physical model</small></section><div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
 
 <div id="launchHud">
   <h3>🚀 Falcon 9 — LC-39A · standing on Earth land</h3>
@@ -183,6 +183,7 @@
 <script src="lib/satellite.min.js"></script>
 <script src="universe-physics.js"></script>
 <script src="universe-terrain.js"></script>
+<script src="universe-transit.js"></script>
 <script src="lunx-launch.js"></script>
 <script src="lunx-model.js"></script>
 <script src="lunx-assets.js"></script>
