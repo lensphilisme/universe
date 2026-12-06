@@ -2185,13 +2185,14 @@ function buildSurfaceGroup(cfg){
   var fl2m=new THREE.SpriteMaterial({map:dotTex,color:0xffd9a0,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending});
   var flame2=new THREE.Sprite(fl2m); flame2.position.y=-3.4; flame2.scale.set(3.4,10,1); fS2.add(flame2);
   var smokeArr=[];
+  var lunxSky=window.Lunx?Lunx.buildSky(THREE,g,sd):null;
   var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);g.add(exhaust,exhaust2);
   for(var sm2=0;sm2<24;sm2++){var ssp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xe8edf2,transparent:true,opacity:0,depthWrite:false}));
    ssp.userData={a:sm2/24*Math.PI*2,r:4,sp:0.6+((sm2*37)%10)/14}; ssp.position.set(EARTH_PAD.x+Math.cos(ssp.userData.a)*4,padY+1.2,EARTH_PAD.z+Math.sin(ssp.userData.a)*4); ssp.scale.setScalar(6); g.add(ssp); smokeArr.push(ssp)}
   var padTag=tagSprite('LC-39A · FALCON 9 — walk up and look','#7dd3fc'); padTag.scale.set(26,4.8,1); padTag.position.set(EARTH_PAD.x,padY+86,EARTH_PAD.z); g.add(padTag);
   var lzTag=tagSprite('LANDING ZONE — the booster comes home here','#fcd34d'); lzTag.scale.set(24,4.5,1); lzTag.position.set(EARTH_LZ.x,lzY+16,EARTH_LZ.z); g.add(lzTag);
   var dhx=EARTH_LZ.x-EARTH_PAD.x, dhz=EARTH_LZ.z-EARTH_PAD.z, dhl=Math.sqrt(dhx*dhx+dhz*dhz);
-  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,exhaust:exhaust,exhaust2:exhaust2,legacyTower:tw2,legacyPad:[padDisc,mount2],
+  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,exhaust:exhaust,exhaust2:exhaust2,legacyTower:tw2,legacyPad:[padDisc,mount2],lunxSky:lunxSky,legacyClouds:drift.slice(),
    padPos:padPos,lzPos:new THREE.Vector3(EARTH_LZ.x,lzY+0.35,EARTH_LZ.z),
    dirH:new THREE.Vector3(dhx/dhl,0,dhz/dhl),faceYaw:0.6,
    axis:new THREE.Vector3(dhz/dhl,0,-dhx/dhl)};
@@ -2807,7 +2808,7 @@ function updateLaunch(dt){
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */
-document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';}};
+document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
 document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};

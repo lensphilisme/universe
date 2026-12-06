@@ -38,12 +38,26 @@ class Volume{
  update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;cam.getWorldPosition(eye);this.mesh.updateMatrixWorld(true);this.mesh.worldToLocal(eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
  if(!this.busy&&this.acc>=.08&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
 }
+/* Approximate analytic Rayleigh/Mie sky with advected multiscale procedural clouds. */
+function buildSky(T,parent,sun){
+const m=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,uniforms:{sun:{value:sun.clone().normalize()},clock:{value:0},alt:{value:0}},vertexShader:'varying vec3 w;void main(){w=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`
+varying vec3 w;uniform vec3 sun;uniform float clock;uniform float alt;
+float hash(vec2 x){return fract(sin(dot(x,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+float fbm(vec2 p){float f=0.,a=.5;for(int i=0;i<5;i++){f+=a*noise(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return f;}
+void main(){vec3 d=normalize(w);float y=max(0.,d.y),mu=dot(d,sun),g=.76;float ray=.75*(1.+mu*mu);float mie=(1.-g*g)/pow(max(.05,1.+g*g-2.*g*mu),1.5);
+vec3 col=mix(vec3(.73,.84,.95),vec3(.12,.32,.67),pow(y,.45))*ray*.8+vec3(1.,.81,.52)*mie*.025;
+vec2 p=d.xz/max(.10,d.y)*1.8+vec2(clock*.009,0.);float f=fbm(p);float cloud=smoothstep(.49,.71,f)*smoothstep(.025,.16,d.y);float shade=clamp(.65+(f-fbm(p+sun.xz*.07))*3.,.45,1.);col=mix(col,vec3(.90,.94,.99)*shade,cloud*.95*(1.-smoothstep(85.,220.,alt)));
+col=mix(col,vec3(.006,.012,.025),smoothstep(100.,1500.,alt));gl_FragColor=vec4(col,1.);}`});
+const obj=new T.Mesh(new T.SphereGeometry(8500,32,20),m);obj.renderOrder=-100;obj.visible=false;obj.frustumCulled=false;parent.add(obj);return obj;
+}
+function cockpit(st){const hud=document.getElementById('lcCockpit');const on=document.getElementById('lcCam').value==='cockpit';hud.hidden=!on;if(!on)return;const read=id=>document.getElementById(id).textContent;document.getElementById('lcCockpitClock').textContent=read('lcClock');document.getElementById('lcCockpitPhase').textContent=read('lcPhase');document.getElementById('lcCockpitAlt').textContent=read('lcAlt');document.getElementById('lcCockpitVel').textContent=read('lcVel');document.getElementById('lcCockpitFuel').textContent=read('lcFuel2');}
 function camera(T,L,cam,st){const mode=document.getElementById('lcCam').value;if(mode==='ground')return;const target=new T.Vector3(),q=new T.Quaternion(),offset=new T.Vector3();const body=mode==='cockpit'||mode==='dragon'?L.s2:L.s1;body.getWorldPosition(target);body.getWorldQuaternion(q);if(mode==='cockpit'){cam.position.copy(target).add(offset.set(0,20.3,.65).applyQuaternion(q));cam.quaternion.copy(q);}else if(mode==='tower'){cam.position.copy(L.padPos).add(offset.set(-13,52,7));cam.lookAt(target.add(offset.set(0,15,0)));}else{offset.set(22,14,42).applyAxisAngle(new T.Vector3(0,1,0),st?st.t*.035:0);cam.position.copy(target).add(offset);cam.lookAt(target.add(offset.set(0,mode==='dragon'?12:24,0)));}}
-function update(T,L,parent,dt,st,thrust,thrust2,cam){const v=id=>Number(document.getElementById(id).value),n=v('lcGrid'),extent=v('lcDomain'),amount=v('lcVapor'),wind=v('lcWind'),key=n+':'+extent;camera(T,L,cam,st);if(L.model)L.model.update(st);
+function update(T,L,parent,dt,st,thrust,thrust2,cam){const v=id=>Number(document.getElementById(id).value),n=v('lcGrid'),extent=v('lcDomain'),amount=v('lcVapor'),wind=v('lcWind'),key=n+':'+extent;camera(T,L,cam,st);if(L.model)L.model.update(st);cockpit(st);if(L.lunxSky){L.lunxSky.visible=true;L.lunxSky.position.copy(cam.position);L.lunxSky.material.uniforms.clock.value+=dt;L.lunxSky.material.uniforms.alt.value=cam.position.y;L.legacyClouds.forEach(o=>o.visible=false);}
  L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.y-=2;L.exhaust.intensity=280*thrust;L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.y-=2;L.exhaust2.intensity=100*thrust2;
  if(!L.fx||L.fx.key!==key){if(L.fx){L.fx.pad.dispose();L.fx.land.dispose();}L.fx={key,pad:new Volume(T,parent,L.padPos,n,extent),land:new Volume(T,parent,L.lzPos,n,extent)};}
  const f=L.fx,pad=st&&!st.sep&&!st.done?thrust*Math.max(0,1-(L.falcon.position.y-L.padPos.y)/32):0,land=st&&st.sep&&!st.done?thrust*Math.max(0,1-(L.s1.position.y-L.lzPos.y)/35):0,vent=!st||(!st.sep&&!st.done&&st.t<3)?1:0;
  const r1=f.pad.update(dt,L.padPos,pad,vent,amount,wind,cam),r2=f.land.update(dt,L.lzPos,land,0,amount,wind,cam);document.getElementById('lcGpu').textContent=r1&&r2?'WebGPU fluid · '+n+'³ × 2':f.pad.failed||f.land.failed?'WebGL sprite fallback':'Initializing WebGPU';if(r1&&r2)L.smoke.forEach(s=>s.material.opacity=0);return r1&&r2;}
-function reset(L){if(L.fx){L.fx.pad.reset();L.fx.land.reset();}if(L.exhaust)L.exhaust.intensity=0;if(L.exhaust2)L.exhaust2.intensity=0;if(L.model)L.model.reset();}
-window.Lunx={update,reset};
+function reset(L){if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad.reset();L.fx.land.reset();}if(L.exhaust)L.exhaust.intensity=0;if(L.exhaust2)L.exhaust2.intensity=0;if(L.model)L.model.reset();}
+window.Lunx={update,reset,buildSky};
 })();
