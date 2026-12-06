@@ -1,0 +1,41 @@
+/* Earth continuous launch renderer. Coordinates are metres in a launch-site
+ * tangent frame (east, up, south), with spherical geodesic downrange.
+ * Global imagery is NASA Blue Marble. Global relief is a coarse measured
+ * Terrarium grid, not a replacement for local surveyed terrain. */
+(function(root){'use strict';
+const R=6371000,LAT=28.6084*Math.PI/180,LON=-80.6043*Math.PI/180;
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+const east=[-Math.sin(LON),Math.cos(LON),0],up=[Math.cos(LAT)*Math.cos(LON),Math.cos(LAT)*Math.sin(LON),Math.sin(LAT)],south=[Math.sin(LAT)*Math.cos(LON),Math.sin(LAT)*Math.sin(LON),-Math.cos(LAT)];
+function local(lat,lon,h=0){const p=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];return [(R+h)*dot(p,east),(R+h)*dot(p,up)-R,(R+h)*dot(p,south)];}
+function position(alt,range,dx,dz){const theta=range/R,r=R+alt;return [r*Math.sin(theta)*dx,r*Math.cos(theta)-R,r*Math.sin(theta)*dz];}
+function altitude(p){return Math.hypot(p[0],p[1]+R,p[2])-R;}
+function sample(d,lat,lon){if(!d)return 0;let x=((lon*180/Math.PI+180)%360+360)%360/360*d.width,y=Math.max(0,Math.min(d.height-1,(90-lat*180/Math.PI)/180*(d.height-1)));const i=Math.floor(x)%d.width,j=Math.min(d.height-2,Math.floor(y)),u=x-Math.floor(x),v=y-j,f=(i,j)=>d.heights[j*d.width+(i%d.width)];return (f(i,j)*(1-u)+f(i+1,j)*u)*(1-v)+(f(i,j+1)*(1-u)+f(i+1,j+1)*u)*v;}
+async function attach(T,L,group,scene){
+ if(L.continuous)return L.continuous;
+ const state={ready:false};L.continuous=state;
+ const origin=L.padPos.clone();origin.y=group.userData.groundMesh?origin.y-1.7:origin.y;state.origin=origin;
+ let d=null;try{const q=await fetch('assets/terrain/earth-global.json');if(q.ok)d=await q.json();}catch{}
+ const tex=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/tex/hires/earth.jpg',ok,undefined,bad));tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
+ const seg=720,rings=360,xyz=[],uv=[],idx=[];
+ for(let j=0;j<=rings;j++)for(let i=0;i<=seg;i++){
+  const lat=Math.PI/2-j/rings*Math.PI,lon=-Math.PI+i/seg*Math.PI;
+  const p=local(lat,lon,0),ang=Math.acos(Math.max(-1,Math.min(1,dot([Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)],up)))),dist=ang*R;
+  // Keep the coarse globe below the measured regional survey near the pad.
+  const fade=Math.max(0,Math.min(1,(dist-12000)/80000));const h=sample(d,lat,lon)*fade-100*(1-fade);
+  const v=local(lat,lon,h);xyz.push(...v);uv.push(i/seg,1-j/rings);
+ }
+ for(let j=0;j<rings;j++)for(let i=0;i<seg;i++){let a=j*(seg+1)+i,b=a+seg+1;idx.push(a,a+1,b,a+1,b+1,b);}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
+ const globe=new T.Mesh(g,new T.MeshStandardMaterial({map:tex,roughness:1,metalness:0,side:T.DoubleSide,fog:false}));globe.position.copy(origin);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';group.add(globe);
+ const clouds=new T.Mesh(new T.SphereGeometry(R+8500,128,64),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.14,depthWrite:false,side:T.FrontSide,fog:false}));clouds.position.copy(origin).add(new T.Vector3(0,-R,0));clouds.visible=false;group.add(clouds);
+ state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
+ state.update=(camera)=>{const p=camera.position.clone().sub(origin);const h=Math.max(0,altitude(p.toArray()));const mix=1-Math.exp(-h/14500);
+ scene.background.setRGB(.42*(1-mix)+.003*mix,.65*(1-mix)+.005*mix,.9*(1-mix)+.012*mix);
+ if(scene.fog){scene.fog.near=1000+h*.5;scene.fog.far=60000+h*20;scene.fog.color.copy(scene.background);}
+ if(L.lunxSky)L.lunxSky.visible=false;
+ if(camera.far!==40000000){camera.far=40000000;camera.updateProjectionMatrix();}
+ return h;};
+ return state;
+}
+const api={R,local,position,altitude,sample,attach};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
+})(typeof window!=='undefined'?window:globalThis);
