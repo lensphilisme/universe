@@ -2054,7 +2054,7 @@ MOONS.forEach(function(mn,mi){
 });
 function moonSurfBtns(){var h='';MOONS.forEach(function(mn){var k=mn.n.toLowerCase();if(SURF[k]&&SURF[k].generated)h+='<button class="item" data-land="'+mn.n+'"><b>🌍 '+mn.n+'</b><small>Moon of '+planetRecs[mn.p].el.name+' · ⌀ '+mn.d.toLocaleString('en-US')+' km · '+mn.dist.toLocaleString('en-US')+' km out</small></button>'});return h}
 var surfScene=new THREE.Scene();
-var surfCamera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,0.1,12000);
+var surfCamera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,0.3,12000);
 var surfaceActive=false, currentSurf=null, lastSurfKey='earth', surfCache={},jumpHeight=0,jumpVelocity=0;
 var surfYaw=0,surfPitch=0,surfYawT=0,surfPitchT=0,surfPos=new THREE.Vector3(0,0,0), walking=false, walkBob=0, walkBobT=0;
 function buildSurfaceGroup(cfg){
@@ -2203,7 +2203,7 @@ function buildSurfaceGroup(cfg){
   var padTag=tagSprite('LC-39A · FALCON 9 — walk up and look','#7dd3fc'); padTag.scale.set(26,4.8,1); padTag.position.set(EARTH_PAD.x,padY+86,EARTH_PAD.z); g.add(padTag);
   var lzTag=tagSprite('LANDING ZONE — the booster comes home here','#fcd34d'); lzTag.scale.set(24,4.5,1); lzTag.position.set(EARTH_LZ.x,lzY+16,EARTH_LZ.z); g.add(lzTag);
   var dhx=EARTH_LZ.x-EARTH_PAD.x, dhz=EARTH_LZ.z-EARTH_PAD.z, dhl=Math.sqrt(dhx*dhx+dhz*dhz);
-  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,exhaust:exhaust,exhaust2:exhaust2,legacyTower:tw2,legacyPad:[padDisc,mount2],legacyLanding:[lzDisc,lzRing],lunxSky:lunxSky,legacyClouds:drift.slice(),
+  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,exhaust:exhaust,exhaust2:exhaust2,legacyTower:tw2,legacyPad:[padDisc,mount2],legacyLanding:[lzDisc,lzRing],lunxSky:lunxSky,legacyClouds:drift.slice(),siteTags:[padTag,lzTag],
    padPos:padPos,lzPos:new THREE.Vector3(EARTH_LZ.x,lzY+0.35,EARTH_LZ.z),
    dirH:new THREE.Vector3(dhx/dhl,0,dhz/dhl),faceYaw:0.6,
    axis:new THREE.Vector3(dhz/dhl,0,-dhx/dhl)};
@@ -2888,7 +2888,7 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
  if(qaMode)window.UniverseLaunchCapture=function(view='wide',night=false){
   const L=lcSurf();if(!L?.model||!L.importedPad||!surfaceActive)throw Error('Launch assets not ready');
-  qaFrozen=true;renderer.setPixelRatio(1);renderer.setSize(800,600);surfCamera.aspect=800/600;surfCamera.fov=52;surfCamera.updateProjectionMatrix();
+  qaFrozen=true;for(const o of L.siteTags||[])o.visible=false;for(const o of L.smoke||[])o.visible=false;surfCamera.near=.5;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(1);renderer.setSize(800,600);surfCamera.aspect=800/600;surfCamera.fov=52;surfCamera.updateProjectionMatrix();
   const target=L.padPos.clone(),offset=new THREE.Vector3(95,45,100);target.y+=32;
   if(view==='engine'){target.y=L.padPos.y+3;offset.set(14,6,18);}
   if(view==='dragon'){target.y=L.padPos.y+63;offset.set(16,7,22);}

@@ -1,0 +1,43 @@
+name: V60 mobile geometry LOD
+on:
+  push:
+    paths: ['tools/simplify-v60.mjs','.github/workflows/v60-mobile.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: v60-mobile
+  cancel-in-progress: false
+jobs:
+  mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save @gltf-transform/cli@4.2.1
+          curl -fL --retry 3 https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.0/KTX-Software-4.4.0-Linux-x86_64.deb -o /tmp/ktx.deb
+          sudo apt-get install -y /tmp/ktx.deb
+      - name: Simplify real V60 geometry, retain every clip and rig
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          python3 tools/compress-v60.py assemble /tmp/input.glb
+          node tools/simplify-v60.mjs /tmp/input.glb /tmp/lod.glb
+          npx gltf-transform uastc /tmp/lod.glb /tmp/ktx.glb --level 2
+          node tools/encode-v60.mjs /tmp/ktx.glb /tmp/mobile.glb
+          python3 tools/compress-v60.py pack /tmp/input.glb /tmp/mobile.glb falcon-v60-mobile
+      - name: Publish validated mobile derivative
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/models/falcon-v60-mobile
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish geometry-reduced V60 mobile derivative'
+          git pull --rebase origin main
+          git push origin HEAD:main

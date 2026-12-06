@@ -33,7 +33,7 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
  proto(o.normalMatrix,T.Matrix3);
  if(o.boundingSphere){proto(o.boundingSphere,T.Sphere);proto(o.boundingSphere.center,T.Vector3);}
  if(o.boundingBox){proto(o.boundingBox,T.Box3);proto(o.boundingBox.min,T.Vector3);proto(o.boundingBox.max,T.Vector3);}
- if(o.isMesh)o.frustumCulled=false; /* imported hero object: skip culling across three builds */
+ if(o.isMesh)o.frustumCulled=!o.isSkinnedMesh&&!o.isInstancedMesh&&!o.morphTargetInfluences; /* bounds below use active renderer classes */
  if(o.geometry){const g=o.geometry;if(seen.has(g))return;seen.add(g);
   /* precompute bounds with renderer classes: the loader geometry's own
      computeBoundingSphere would mint loader-build Sphere objects */
@@ -58,9 +58,9 @@ async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)ret
  const forced=new URLSearchParams(location.search).get('v60');
  const smallScreen=Math.min(screen.width,screen.height)<=820;
  const lowMem=navigator.deviceMemory&&navigator.deviceMemory<=4;
- const kind=forced==='master'?'falcon-v60':forced==='runtime'?'falcon-v60-runtime':forced==='compressed'||smallScreen||lowMem?'falcon-v60-compressed':'falcon-v60';
+ const kind=forced==='master'?'falcon-v60':forced==='runtime'?'falcon-v60-runtime':forced==='mobile'?'falcon-v60-mobile':forced==='compressed'||smallScreen||lowMem?'falcon-v60-compressed':'falcon-v60';
  try{status.textContent+=' · Loading LUNX…';await window.loadLunxAsset(T,L,parent,await readParts(kind));L.assetVariant=kind;status.textContent='Original LUNX V60 loaded'+(kind!=='falcon-v60'?' (runtime variant)':'')+(L.importedPad?' · imported pad':'');}
- catch(e){try{const alt=kind==='falcon-v60-runtime'&&!smallScreen&&!lowMem?'falcon-v60':'falcon-v60-runtime';await window.loadLunxAsset(T,L,parent,await readParts(alt));L.assetVariant=alt;status.textContent='Original LUNX V60 loaded ('+alt+')';}catch(e2){status.textContent=(L.importedPad?'Pad loaded · ':'')+'V60 not published — local import available';console.warn(e2);}}}
+ catch(e){try{const alt=kind==='falcon-v60-mobile'?'falcon-v60-compressed':kind==='falcon-v60-runtime'&&!smallScreen&&!lowMem?'falcon-v60':'falcon-v60-runtime';await window.loadLunxAsset(T,L,parent,await readParts(alt));L.assetVariant=alt;status.textContent='Original LUNX V60 loaded ('+alt+')';}catch(e2){status.textContent=(L.importedPad?'Pad loaded · ':'')+'V60 not published — local import available';console.warn(e2);}}}
  finally{L.assetLoading=false;button.disabled=false;if(onReady)onReady();}}
 window.LunxAssets={readParts,load,pad,auto,source,setRenderer};
 })();

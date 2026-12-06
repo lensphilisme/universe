@@ -188,8 +188,8 @@ function batchRigid(T,root,clips,protectedNodes=[]){
  const targets=new Set();
  try{for(const clip of clips)for(const track of clip.tracks){
   const p=T.PropertyBinding.parseTrackName(track.name),node=T.PropertyBinding.findNode(root,p.nodeName);
-  if(!node)return stats; // unknown bindings: preserve originals
-  if(p.objectName||!['position','quaternion','scale','rotation','visible','morphTargetInfluences'].includes(p.propertyName))return stats;
+  if(!node)continue; // clips in separate inspection scenes do not bind to active launch scene
+  if(p.objectName||!['position','quaternion','scale','rotation','visible','morphTargetInfluences'].includes(p.propertyName)){targets.add(node);anchors.add(node);continue;}
   targets.add(node);anchors.add(node);
  }}catch(e){return stats;}
  root.updateWorldMatrix(true,true);
@@ -232,6 +232,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
  if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
+ // Water's transmission causes extra whole-scene render passes on WebGL.
+ // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
+ const tier=typeof location!=='undefined'?new URLSearchParams(location.search).get('v60'):null;const mobile=tier==='mobile'||(tier!=='master'&&typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820);
+ if(mobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
  const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const batchStats=file.size<250*1024*1024&&new URLSearchParams(location.search).get('v60batch')==='1'?batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never

@@ -97,7 +97,7 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ha
 float fbm(vec2 p){float f=0.,a=.5;for(int i=0;i<5;i++){f+=a*noise(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}return f;}
 void main(){vec3 d=normalize(w);float y=max(0.,d.y),mu=dot(d,sun),g=.76;float ray=.75*(1.+mu*mu);float mie=(1.-g*g)/pow(max(.05,1.+g*g-2.*g*mu),1.5);
 vec3 col=mix(vec3(.73,.84,.95),vec3(.12,.32,.67),pow(y,.45))*ray*.8+vec3(1.,.81,.52)*mie*.025;
-vec2 p=d.xz/max(.10,d.y)*1.8+vec2(clock*.009,0.);float f=fbm(p);float cloud=smoothstep(.49,.71,f)*smoothstep(.025,.16,d.y);float shade=clamp(.65+(f-fbm(p+sun.xz*.07))*3.,.45,1.);col=mix(col,vec3(.90,.94,.99)*shade,cloud*.95*(1.-smoothstep(85.,220.,alt)));
+vec2 p=d.xz/max(.22,d.y)*1.8+vec2(clock*.009,0.);float f=fbm(p);float cloud=smoothstep(.49,.71,f)*smoothstep(.12,.34,d.y);float shade=clamp(.65+(f-fbm(p+sun.xz*.07))*3.,.45,1.);col=mix(col,vec3(.90,.94,.99)*shade,cloud*.95*(1.-smoothstep(85.,220.,alt)));
 col=mix(col,vec3(.006,.012,.025),smoothstep(100.,1500.,alt));gl_FragColor=vec4(col,1.);}`});
 const obj=new T.Mesh(new T.SphereGeometry(8500,32,20),m);obj.renderOrder=-100;obj.visible=false;obj.frustumCulled=false;parent.add(obj);return obj;
 }

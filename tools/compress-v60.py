@@ -35,7 +35,9 @@ else:
     assert 'EXT_meshopt_compression' in b.get('extensionsUsed',[]),'Missing meshopt'
     assert 'KHR_texture_basisu' in b.get('extensionsUsed',[]),'Missing KTX2'
     assert after.stat().st_size<before.stat().st_size,'Derivative is not smaller'
-    d=root/'falcon-v60-compressed';d.mkdir(exist_ok=True)
+    kind=sys.argv[4] if len(sys.argv)>4 else 'falcon-v60-compressed'
+    assert kind in ('falcon-v60-compressed','falcon-v60-mobile')
+    d=root/kind;d.mkdir(exist_ok=True)
     for p in d.glob('part-*.bin'):p.unlink()
     parts=[]
     with after.open('rb') as f:
