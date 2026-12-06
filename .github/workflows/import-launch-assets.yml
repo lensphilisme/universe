@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - '.github/workflows/import-launch-assets.yml'
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       v60_url:
@@ -16,6 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import:
+    if: github.event_name != 'release' || github.event.release.tag_name == 'lunx-v60'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,15 +26,21 @@ jobs:
         with:
           ref: main
       - name: Download and validate launchpad
+        if: github.event_name != 'release'
         run: |
           curl --fail --location --retry 2 --connect-timeout 20 --max-time 300 'https://muse.ai/files/1235464609659893/1732322601823706/xoeppteb4j7f2mj6z4szxihg/launchpad.glb' -o /tmp/launchpad.glb
           python3 tools/pack-glb.py launchpad /tmp/launchpad.glb
       - name: Import exact V60 if URL supplied
-        if: ${{ inputs.v60_url != '' }}
+        if: github.event_name == 'workflow_dispatch' && inputs.v60_url != ''
         env:
           V60_URL: ${{ inputs.v60_url }}
         run: |
           curl --proto '=https' --fail --location --retry 2 --max-time 600 "$V60_URL" -o /tmp/falcon-v60.glb
+          python3 tools/pack-glb.py falcon-v60 /tmp/falcon-v60.glb
+      - name: Import exact V60 from published release
+        if: github.event_name == 'release'
+        run: |
+          curl --fail --location --retry 2 --max-time 600 'https://github.com/lensphilisme/universe/releases/download/lunx-v60/falcon9_v60_visual.glb' -o /tmp/falcon-v60.glb
           python3 tools/pack-glb.py falcon-v60 /tmp/falcon-v60.glb
       - name: Commit lossless original binaries
         run: |
@@ -40,4 +49,5 @@ jobs:
           git add assets/models
           if git diff --cached --quiet; then exit 0; fi
           git commit -m 'Import validated launch model binaries'
+          git pull --rebase origin main
           git push origin HEAD:main

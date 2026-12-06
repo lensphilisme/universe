@@ -2644,8 +2644,9 @@ var LC_EVENTS=[
  {t:185,phase:'Booster landing burn',msg:'The booster lights its centre Merlin for the last time and unfolds its landing legs…',fx:'landburn'},
  {t:205,phase:'TOUCHDOWN — the Falcon has landed',msg:'TOUCHDOWN. The booster stands back on Earth, flown twice by physics and once by fire. Stage 2 and Dragon circle overhead. Mission complete.',fx:'landed'}];
 function startLaunch(){
- var assetL=lcSurf();if(assetL&&assetL.assetLoading)return;
+ var assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
  if(!launchActive){enterLaunchPad(); if(!launchActive){lcAutoLaunch=true; return}}
+ assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
  resetSurfaceFalcon();                    // a fresh rocket on the pad for every flight
  lcAudioStart();
  launchState={t:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0};
@@ -2667,7 +2668,7 @@ function beginLaunchAtPad(){
  var L=lcSurf(); if(!L)return;
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); controls.enabled=false;
- if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth);
+ if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
  if(surfScene.fog)surfScene.fog.far=6000;          // a clear launch day: the rocket stays in sight high into the blue
  resetSurfaceFalcon();
  /* stand on the land with the pad in view — unless you are already near
@@ -2680,10 +2681,10 @@ function beginLaunchAtPad(){
  surfYawT=Math.atan2(-(L.padPos.x-surfPos.x),-(L.padPos.z-surfPos.z)); surfPitchT=0.14;
  lcUserLookT=0;
  if(!launchState)lcSetMsg('Falcon 9 stands fuelled on the pad — on Earth land, under the blue sky, inside the atmosphere. Drag to look around, scroll or pinch to zoom in close. Hit IGNITION when ready.');
- if(lcAutoLaunch){lcAutoLaunch=false; startLaunch()}
+ if(lcAutoLaunch&&!L.assetLoading){lcAutoLaunch=false; startLaunch()}
 }
 function exitLaunch(){
- resetSurfaceFalcon();
+ lcAutoLaunch=false; resetSurfaceFalcon();
  launchActive=false; launchState=null; document.body.classList.remove('launching'); document.body.classList.remove('launch-open');
  lcAudioStop();
  if(surfScene.fog&&currentSurf)surfScene.fog.far=currentSurf.fogFar;
@@ -2810,6 +2811,9 @@ function updateLaunch(dt){
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */
+document.getElementById('lcPadScale').oninput=function(){var L=lcSurf();if(L&&L.importedPad&&!launchState)L.importedPad.scale.setScalar(L.importedPad.userData.baseScale*Number(this.value)/75);};
+document.getElementById('lcPadOffset').oninput=function(){var L=lcSurf();if(L&&L.importedPad&&!launchState)L.importedPad.position.y=L.importedPad.userData.baseY+Number(this.value);};
+document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.model&&!launchState)L.model.preview(this.value);};
 document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
 document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
