@@ -31,7 +31,7 @@ function applyMesh(T,group,mesh,reset=false){
  for(let k=0;k+2<n;k+=3){const ids=[at(k),at(k+1),at(k+2)];for(let j=0;j<3;j++){
   const i=ids[j],l=ids[(j+1)%3];margin=Math.max(margin,Math.hypot(p.getX(i)-p.getX(l),p.getZ(i)-p.getZ(l)));
  }}
- margin+=.5;let changed=0,maxExcess=0,checked=0;
+ margin=mesh.userData.siteGradeMargin??(margin+.5);let changed=0,maxExcess=0,checked=0;
  for(let i=0;i<p.count;i++){
   v.set(p.getX(i),raw[i],p.getZ(i)).applyMatrix4(mat);
   const h=height(s.zones,v.x,v.z,v.y,margin);
@@ -40,7 +40,7 @@ function applyMesh(T,group,mesh,reset=false){
   for(const b of s.zones)if(distance(v.x,v.z,b)<=margin){checked++;maxExcess=Math.max(maxExcess,h-b.cap);}
   w.copy(v).applyMatrix4(inv);p.setY(i,w.y);
  }
- p.needsUpdate=true;mesh.geometry.computeVertexNormals();
+ p.needsUpdate=true;if(mesh.userData.siteNormals)mesh.userData.siteNormals();else mesh.geometry.computeVertexNormals();
  const box=new T.Box3().setFromBufferAttribute(p);mesh.geometry.boundingBox=box;mesh.geometry.boundingSphere=box.getBoundingSphere(new T.Sphere());
  mesh.userData.siteGradeReport={margin,changed,checked,maxExcess};
 }
@@ -121,7 +121,7 @@ function install(T,L,group,obj,apron){
  if(s.road){s.road.removeFromParent();s.road.geometry.dispose();s.road.material.dispose();}
  const dx=lz.x-cx,dz=lz.z-cz,len=Math.hypot(dx,dz),ux=dx/len,uz=dz/len;
  const start=54,end=len-11,roadLen=Math.max(1,end-start),mx=cx+ux*(start+end)/2,mz=cz+uz*(start+end)/2;
- const road=new T.Mesh(new T.BoxGeometry(6,.18,roadLen),new T.MeshStandardMaterial({color:0x4b4d4e,roughness:.96,metalness:0}));road.rotation.y=Math.atan2(ux,uz);road.position.set(mx,cap+.11,mz);road.name='Landing zone service road';road.receiveShadow=true;group.add(road);road.updateMatrixWorld(true);s.road=road;
+ const road=new T.Mesh(new T.BoxGeometry(6,.18,roadLen),new T.MeshStandardMaterial({color:0x4b4d4e,roughness:.96,metalness:0}));road.rotation.y=Math.atan2(ux,uz);road.position.set(mx,cap+.11,mz);road.name='Landing zone service road';road.receiveShadow=true;group.add(road);road.updateMatrixWorld(true);s.road=road;window.UniverseRoadMaterials?.apply(T,L,group,obj,s);
  s.zones.push(boxZone(new T.Box3().setFromObject(road),cap,25,3));
  s.ready=true;s.cap=cap;s.padBounds={min:padBox.min.toArray(),max:padBox.max.toArray()};s.separation=len;
  if(group.userData.surfaceConfig)group.userData.surfaceConfig.siteGrade=s;
