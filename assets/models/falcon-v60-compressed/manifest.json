@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "bytes": 144319272,
+  "sha256": "a706f40bfaf35eab9ca2ada387d60b6bf927fc92483e3722afe30f2d503dde89",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 41943040,
+      "sha256": "1f8f08181f412fd357eea9f86523f6cad850b95f57bc9cc281f077419c5a68ab"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 41943040,
+      "sha256": "bd8f6cc6b8ccad3a166abe79a8f3271bbce2df2d87ef41d7dc59daa570157517"
+    },
+    {
+      "path": "part-002.bin",
+      "size": 41943040,
+      "sha256": "1debffcfb79c8e1506feb24f185952c78b04d46fb296f6c61ff0cbb8367a6dfc"
+    },
+    {
+      "path": "part-003.bin",
+      "size": 18490152,
+      "sha256": "14b1863a5519e581a4d9443334b169f03767bd366fa52574c72347950091380f"
+    }
+  ],
+  "animations": [
+    "Visual_shell_exploded_inspection",
+    "Preview_Side_hatch_HINGE",
+    "Preview_Nose_cone_HINGE",
+    "Preview_grid_fin_4_HINGE",
+    "Preview_grid_fin_3_HINGE",
+    "Preview_grid_fin_2_HINGE",
+    "Preview_grid_fin_1_HINGE",
+    "Preview_leg_4_HINGE",
+    "Preview_leg_3_HINGE",
+    "Preview_leg_2_HINGE",
+    "Preview_leg_1_HINGE",
+    "Preview_Crew_access_arm_HINGE",
+    "Preview_Lower_support_arm_HINGE",
+    "V19_tower_doors_open_close",
+    "V19_capsule_doors_open_close",
+    "V19_bridge_extend_retract",
+    "V19_white_room_boarding_preview",
+    "V20_Merlin_Gimbal_Preview",
+    "V20_Engine_Ignition_And_Exhaust",
+    "V20_Propulsion_Preview",
+    "V25_Baked_water_surface_and_spray_loop",
+    "V25_Water_visibility_preview",
+    "V25_Complete_water_visual_preview",
+    "V26_Crew_access_arm_retract",
+    "V26_Dragon_hatch_open_close",
+    "V26_Cinematic_liftoff",
+    "V26_First_stage_separation",
+    "V26_Grid_fin_deployment",
+    "V26_Landing_leg_deployment",
+    "V26_First_stage_landing_visual",
+    "V26_Dragon_separation",
+    "V26_Dragon_nose_cone_open",
+    "V26_Parachute_compartment_and_deployment",
+    "V26_Tower_elevator_travel",
+    "V26_Cinematic_montage_preview",
+    "V45 Astronaut 01 seated observation",
+    "V45 Astronaut 02 seated observation",
+    "V45 Astronaut 03 seated observation",
+    "V45 Astronaut 04 seated observation",
+    "V45 All crew coordinated seated idle",
+    "V45 Ground engineer tablet inspection",
+    "V47 anatomical rig gentle FK inspection"
+  ],
+  "nodes": 10211,
+  "meshes": 3157,
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+  ]
+}
