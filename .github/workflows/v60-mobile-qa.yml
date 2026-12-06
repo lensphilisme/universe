@@ -1,0 +1,25 @@
+name: V60 mobile render verification
+on:
+  push:
+    paths: ['.github/workflows/v60-mobile-qa.yml','tests/browser-launch.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: UNIVERSE_DEEP_QA=1 UNIVERSE_MOBILE_QA=1 node tests/browser-launch.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-launch-render
+          path: launch-regression-*.png
+          if-no-files-found: ignore
