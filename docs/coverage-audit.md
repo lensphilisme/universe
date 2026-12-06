@@ -340,3 +340,42 @@ Gaps:
 - Tests are thin: `tests/physics.test.mjs` (4 tests), `tests/launch.test.mjs`
   (parse/wiring), `tests/browser-launch.mjs` (startup smoke, deep QA opt-in).
   No visual-regression or FPS budget tests.
+
+## Phase 2 (2026-12-06): unified core + physics-driven Falcon
+
+Added, wired into `index.html`, covered by node tests (130 total passing):
+
+- `universe-core.js` — double-precision coordinates, floating origin with
+  camera-relative rendering, hierarchical reference frames, cube-sphere
+  quadtree terrain LOD selection with horizon culling, continuous
+  altitude-to-scene scale, altitude-band machine with hysteresis
+  (`sceneSwitch: false`).
+- `universe-falcon.js` — the visible Falcon flight is now integrated
+  physics, not the old `LC_PROF` profile interpolation: liftoff when
+  thrust exceeds weight, gravity-turn pitch programme, throttle bucket
+  around computed Max-Q, MECO on propellant reserve, separation, S2
+  guidance to target orbit, Dragon separation on stable orbit; booster
+  boostback, entry burn, grid-fin aero authority, landing burn and
+  terrain touchdown. Events fire from physical state. Fixed 0.1 s steps,
+  mission clock at 4x for watchability.
+- `universe-gfx.js` — quality modes Compatibility/Mobile/Balanced/Ultra/
+  Cinematic with auto-select, adaptive resolution with hysteresis,
+  context-loss recovery, multiple-scattering atmosphere approximation
+  (JS + GLSL), volumetric cloud density + ray-march shader, ACES HDR
+  tonemapping + exposure adaptation, Gerstner ocean + sun glint, PBR
+  spacecraft presets, FXAA + TAA jitter, progressive asset loader.
+- `universe-human.js` — G-force/greyout model, camera shake, EVA state
+  with oxygen/delta-v budgets, spatial-audio math (delay, Doppler,
+  attenuation, vacuum silence, sonic boom), live Open-Meteo weather for
+  LC-39A (no key; null on failure, never fabricated), orbital-invariant
+  conservation checks, Earth-Moon transfer check, Sutton-Graves heating.
+
+Honest limits remain: no Cesium/3D-Tiles streaming (quadtree LOD runs
+over bundled DEM/textures), surface/transit/space are still separate
+render scenes bridged by continuous scale mapping rather than one
+floating-origin scene graph, GPU fluid is the existing WGSL volume
+(no pressure projection), atmosphere multiple scattering is an analytic
+approximation, clouds are shader ray-marching at quality-scaled steps
+(not a weather simulation), no SPICE kernels, cockpit is a panel (no 3D
+interior/EVA avatar), real iPhone Safari was not tested from this
+environment, and the 4 Falcon photo textures are still missing.

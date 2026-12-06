@@ -136,9 +136,18 @@ New computed modules, each with node tests (`node --test tests/*.test.mjs`):
   to the app simulation clock.
 - `docs/coverage-audit.md` — per-area audit with evidence and gaps.
 
-Honest limits: these are analytic/computed models in a static browser app,
-not Cesium-grade terrain streaming, CFD fluid simulation, SPICE kernels, or
-live weather feeds. Sky scattering is single-scattering; weather values are
-published reference figures, not forecasts; Lagrange L1/L2 use the Hill
-approximation. The 4 missing Falcon photo textures remain missing (grey
-fallback), as recorded above.
+Phase 2 adds `universe-core.js` (floating origin, reference frames,
+quadtree terrain LOD, continuous scale), `universe-falcon.js` (the visible
+Falcon flight is integrated physics with physical events, replacing the
+scripted profile), `universe-gfx.js` (quality modes, adaptive resolution,
+multiple-scattering atmosphere approximation, volumetric cloud shader,
+HDR tonemapping, ocean/PBR/FXAA/TAA helpers) and `universe-human.js`
+(G-force, EVA, spatial-audio math, live Open-Meteo launch-site weather,
+conservation checks). See `docs/coverage-audit.md` phase 2 section.
+
+Honest limits: analytic/computed models in a static browser app, not
+Cesium-grade terrain streaming, CFD fluid simulation, or SPICE kernels.
+Surface/transit/space remain separate render scenes bridged by continuous
+scale mapping. Lagrange L1/L2 use the Hill approximation. Real iPhone
+Safari was not tested from the build environment. The 4 missing Falcon
+photo textures remain missing (grey fallback).

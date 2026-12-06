@@ -2754,118 +2754,108 @@ function exitLaunch(){
    high in the sky; Stage 2 flies on and away; the booster flips, arcs
    back over the ground and lands on the landing zone. Positions are
    surface-scene metres; telemetry reads the real profile. */
+/* Physics-driven flight (phase 2): UniverseFalcon integrates the real
+   vehicle (gravity, drag, thrust, propellant, guidance). Events fire
+   from physical state; the renderer only maps computed altitude /
+   downrange into the surface scene with a continuous compression.
+   Mission time runs 4x real time for watchability; physics steps are
+   fixed 0.1 s regardless of frame rate. */
+var LC_TIME_SCALE=4;
+var LC_EVENT_TEXT={
+ liftoff:['LIFTOFF','LIFTOFF! Thrust exceeds vehicle weight — Falcon 9 has cleared the tower.'],
+ maxq:['MAX-Q','Max-Q — peak aerodynamic pressure, computed from air density and velocity.'],
+ meco:['MECO — main engine cutoff','MECO. Stage 1 propellant reserve reached; separation follows.'],
+ sep:['STAGE SEPARATION','Separation confirmed. The vacuum Merlin lights and Stage 2 flies on; the booster begins its return.'],
+ boostback:['Boostback burn','Three Merlins relight on the booster — the boostback burn aims it home.'],
+ entryburn:['Booster entry burn','Entry burn: engines cushion the booster through the upper atmosphere.'],
+ seco:['SECO — orbit insertion','SECO. Guidance target orbit reached; Stage 2 shuts down.'],
+ landingburn:['Booster landing burn','The booster lights for the landing burn, sized by altitude, velocity, thrust and mass.'],
+ touchdown:['TOUCHDOWN — the Falcon has landed','TOUCHDOWN. Terrain contact at computed touchdown velocity.'],
+ dragonsep:['Dragon separation','Dragon separates in a stable orbit — periapsis above the atmosphere.']};
+function lcScenePos(L,altM,downM,out){
+ /* continuous compression: 6 scene metres per km near the pad,
+    tanh-compressed downrange so orbit stays in the same scene */
+ out.copy(L.padPos).addScaledVector(L.dirH,900*Math.tanh(downM/300000));
+ out.y=L.padPos.y+Math.max(0,altM)/1000*LC_M_PER_KM;
+ return out;
+}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L)return;
  var st=launchState;
- var thrust=0, thrust2=0, smokeAmt=0, prof=lcProf(0);
+ var thrust=0, thrust2=0, smokeAmt=0;
  if(st&&!st.done){
-  st.t+=dt;
-  var t=st.t; prof=lcProf(t<3?0:Math.max(0,t));
-  while(st.evIdx<LC_EVENTS.length&&st.t>=LC_EVENTS[st.evIdx].t){var ev=LC_EVENTS[st.evIdx]; st.evIdx++;
-   lcSetPhase(ev.phase); lcSetMsg(ev.msg);
-   if(ev.fx==='sep'){st.sep=true; lcThump();
-    st.sepPitch=t<10?0:Math.min(0.5,(t-10)*0.0065);
-    st.sepAltKm=prof.alt; st.sepDown=prof.down;
-    st.sepS1.copy(L.falcon.position); st.sepH=Math.max(1,L.falcon.position.y-L.padPos.y);
-    var axDir=new THREE.Vector3(0,1,0).applyQuaternion(L.falcon.quaternion);
-    st.sepS2.copy(L.falcon.position).addScaledVector(axDir,44.5);
-    st.s2dir.copy(axDir); st.s2pitch=st.sepPitch; st.s2speed=26;
-    var grp=surfCache.earth; grp.attach(L.s1); grp.attach(L.s2);   // the stages leave the stack and fly on their own
-    var vb2=document.getElementById('lcView'); if(vb2)vb2.style.display='';
-   }
-   if(ev.fx==='meco'||ev.fx==='seco')lcThump();
-   if(ev.fx==='landed'){st.done=true; lcAudioStop();
-    L.s1.position.copy(L.lzPos); L.s1.quaternion.identity();
-    /* the panel must read the landed state, never the ascent profile */
-    var td=function(id,v){var e=document.getElementById(id); if(e)e.textContent=v};
-    td('lcAlt','0.0 km'); td('lcVel','0 km/h'); td('lcDown','9 km')}}
+  if(!st.mission&&window.UniverseFalcon){st.mission=UniverseFalcon.createMission();st.evSeen=0;st.acc=0}
+  st.t+=dt*LC_TIME_SCALE;
+  var t=st.t;
   var setT=function(id,v){var e=document.getElementById(id); if(e)e.textContent=v};
   var clk=t<0?('T−00:'+String(Math.ceil(-t)).padStart(2,'0')):('T+'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'));
   setT('lcClock',clk);
-  if(!st.sep){setT('lcAlt',prof.alt.toFixed(1)+' km');
-  setT('lcVel',Math.round(prof.vel).toLocaleString('en-US')+' km/h');
-  setT('lcDown',Math.round(prof.down)+' km')}
-  setT('lcFuel1',Math.max(2,Math.round(100-Math.max(0,Math.min(t,63))/63*86-(t>74?5:0)-(t>140?4:0)-(t>185?3:0)))+'%');
-  setT('lcFuel2',t<66?'100%':Math.max(4,Math.round(100-(t-66)/104*92))+'%');
-  var bar=document.getElementById('launchBar'); if(bar)bar.style.width=Math.max(0,Math.min(100,(t+10)/215*100))+'%';
-  if(!st.sep){
-   /* the stack climbs off the land: straight up, then pitching downrange */
-   var pit=t<10?0:Math.min(0.5,(t-10)*0.0065);
-   L.falcon.position.copy(L.padPos).addScaledVector(L.dirH,prof.down*LC_M_PER_KM); L.falcon.position.y=L.padPos.y+prof.alt*LC_M_PER_KM;
-   L.falcon.quaternion.setFromAxisAngle(L.axis,pit);
-   st.trackPos.copy(L.falcon.position); st.trackPos.y+=30;
-   if(t<0)thrust=0; else if(t<3){thrust=0.9; smokeAmt=0.9}
-   else {thrust=t>=63?0:((t>34&&t<40)?0.6:1); smokeAmt=thrust*Math.max(0,0.75-t*0.03)}
-  } else {
-   var ts=t-66;
-   /* Stage 2 + Dragon: pitches over and climbs away into the blue until
-      it is a speck and then gone — orbit is not visible from the ground */
-   st.s2speed+=dt*7; st.s2pitch=Math.min(1.4,st.sepPitch+Math.max(0,ts-3)*0.009);
-   st.s2dir.set(0,1,0).applyAxisAngle(L.axis,st.s2pitch);
-   L.s2.position.addScaledVector(st.s2dir,st.s2speed*dt);
-   L.s2.quaternion.setFromAxisAngle(L.axis,st.s2pitch);
-   if(L.s2.position.distanceTo(surfCamera.position)>4200)L.s2.visible=false;
-   thrust2=t<170?0.95:0;
-   /* the booster: flip, boostback, ballistic arc home over the land,
-      entry burn, landing burn — down onto the landing zone */
-   var th1,h1,pit1;
-   if(ts<14){var kf=Math.min(1,Math.max(0,(ts-2)/12)), ef=kf*kf*kf*(kf*(kf*6-15)+10);
-    /* 2 s of straight separation drift first, then the flip eases in and
-       out (smootherstep) over 12 s — no snap the instant the stages part */
-    pit1=st.sepPitch+Math.PI*ef;
-    L.s1.position.copy(st.sepS1).addScaledVector(st.s2dir,ts*2.6);
-    st.arcFrom=L.s1.position.clone();
-    thrust=(ts>8&&ts<15)?0.55:0}
-   else if(ts<100){var kc=(ts-14)/86, ec=kc<0.5?2*kc*kc:1-Math.pow(-2*kc+2,2)/2;
-    L.s1.position.lerpVectors(st.arcFrom||st.sepS1,L.lzPos,ec);
-    h1=(L.lzPos.y+55)+(((st.arcFrom?st.arcFrom.y:st.sepS1.y))-(L.lzPos.y+55))*(1-kc)+90*Math.sin(Math.PI*kc)*(1-kc*0.35);
-    L.s1.position.y=h1;
-    /* the flip back to engines-down finishes early, at the top of the arc,
-       so the whole descent — entry burn included — is flown upright */
-    var ku=Math.min(1,(ts-14)/34), eu=ku*ku*(3-2*ku);
-    pit1=(Math.PI+st.sepPitch)+(Math.PI-st.sepPitch)*eu;
-    thrust=(ts>74&&ts<84)?0.45:0}
-   else{var kl=Math.min(1,(ts-100)/39);
-    L.s1.position.x=L.lzPos.x; L.s1.position.z=L.lzPos.z;
-    L.s1.position.y=L.lzPos.y+55*Math.pow(1-kl,1.6); pit1=0;
-    if(ts>104)L.s1.userData.legs.forEach(function(lg){lg.visible=true});
-    thrust=(ts>110&&L.s1.position.y>L.lzPos.y+0.4)?0.8:0; if(L.s1.position.y<=L.lzPos.y+2)smokeAmt=0.55}
-   L.s1.quaternion.setFromAxisAngle(L.axis,pit1);
-   st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position); st.trackPos.y+=lcTrackS2?12:20;
-   /* after separation the telemetry follows the booster: its own
-      altitude (scene height read back through the profile scale), its
-      own speed, and its range closing on the landing zone */
-   var bAltKm=Math.max(0,(L.s1.position.y-L.lzPos.y))/LC_M_PER_KM;
-   setT('lcAlt',bAltKm.toFixed(1)+' km');
-   setT('lcVel',Math.round(lcBProf(ts)).toLocaleString('en-US')+' km/h');
-   var totD=Math.max(1,st.sepS1.distanceTo(L.lzPos)), remD=L.s1.position.distanceTo(L.lzPos);
-   setT('lcDown',Math.round(st.sepDown-(st.sepDown-9)*Math.min(1,Math.max(0,1-remD/totD)))+' km');
+  if(t<0){lcSetPhase('T−'+Math.ceil(-t)+' s — terminal count');}
+  else if(st.mission){
+   st.acc+=dt*LC_TIME_SCALE;
+   var snap=st.snap||st.mission.snapshot();
+   while(st.acc>=0.1&&!st.mission.done){snap=st.mission.step(0.1);st.acc-=0.1}
+   st.snap=snap;
+   var evs=st.mission.events;
+   while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
+    if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
+    if(ev.type==='sep'&&!st.sep){st.sep=true;lcThump();
+     var grp=surfCache.earth;grp.attach(L.s1);grp.attach(L.s2);
+     var vb2=document.getElementById('lcView');if(vb2)vb2.style.display='';}
+    if(ev.type==='meco'||ev.type==='seco'||ev.type==='touchdown')lcThump();
+    if(ev.type==='touchdown'){L.s1.userData.legs.forEach(function(lg){lg.visible=true})}
+   }
+   var b=snap.booster;
+   thrust=st.sep?Math.max(0,Math.min(1,b.throttle||0)):Math.max(0,Math.min(1,snap.throttle||0));
+   thrust2=st.sep?Math.max(0,Math.min(1,snap.throttle||0)):0;
+   smokeAmt=Math.max(thrust,thrust2)*Math.max(0,0.8-snap.altitude/60000);
+   if(!st.sep){
+    lcScenePos(L,snap.altitude,snap.downrangeM,L.falcon.position);
+    L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad);
+    st.trackPos.copy(L.falcon.position);st.trackPos.y+=30;
+   }else{
+    lcScenePos(L,snap.altitude,snap.downrangeM,L.s2.position);
+    L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad);
+    if(L.s2.position.distanceTo(surfCamera.position)>4200)L.s2.visible=false;
+    lcScenePos(L,b.altitude,b.downrangeM,L.s1.position);
+    /* booster pitch from physics; blend to upright near touchdown */
+    var bp=Math.PI/2-(b.pitchRad||Math.PI/2);
+    if(b.phase==='landed'){L.s1.position.copy(L.lzPos);bp=0}
+    L.s1.quaternion.setFromAxisAngle(L.axis,bp);
+    if(b.altitude<3000)L.s1.userData.legs.forEach(function(lg){lg.visible=true});
+    st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position);st.trackPos.y+=lcTrackS2?12:20;
+   }
+   var focus=(st.sep&&!lcTrackS2)?b:snap;
+   setT('lcAlt',(Math.max(0,focus.altitude)/1000).toFixed(1)+' km');
+   setT('lcVel',Math.round(focus.speedRel*3.6).toLocaleString('en-US')+' km/h');
+   setT('lcDown',Math.round(focus.downrangeM/1000)+' km');
+   setT('lcFuel1',Math.round((b.propellantFraction!=null?b.propellantFraction:snap.propellant.stage1Fraction)*100)+'%');
+   setT('lcFuel2',Math.round(snap.propellant.stage2Fraction*100)+'%');
+   var bar=document.getElementById('launchBar');
+   if(bar)bar.style.width=Math.max(0,Math.min(100,(t+10)/610*100))+'%';
+   if(st.mission.done){st.done=true;lcAudioStop();
+    lcSetPhase('Mission complete — Dragon in orbit, booster landed');
+    setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');}
   }
-  lcAudioSet(thrust>0||thrust2>0?0.14+0.3*Math.max(thrust,thrust2):0, thrust>0?380+thrust*160:300);
-  /* ground camera: your eyes follow the vehicle — booster or, after
-     separation, Stage 2 + Dragon if you toggled the view — until you
-     drag to look elsewhere; drag again and it re-acquires after a pause */
-  if(t>-2&&performance.now()-lcUserLookT>2600){
-   var cp=surfCamera.position, dv=new THREE.Vector3().copy(st.trackPos).sub(cp);
+  lcAudioSet(thrust>0||thrust2>0?0.14+0.3*Math.max(thrust,thrust2):0,thrust>0?380+thrust*160:300);
+  if(t>-2&&performance.now()-lcUserLookT>2600&&st.trackPos){
+   var cp=surfCamera.position,dv=new THREE.Vector3().copy(st.trackPos).sub(cp);
    var dh=Math.sqrt(dv.x*dv.x+dv.z*dv.z);
    if(dh>0.01||Math.abs(dv.y)>0.01){
     var yw=Math.atan2(-dv.x,-dv.z);
     while(yw-surfYawT>Math.PI)yw-=Math.PI*2;
     while(yw-surfYawT<-Math.PI)yw+=Math.PI*2;
-    surfYawT=yw; surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dv.y,Math.max(0.01,dh))));
+    surfYawT=yw;surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dv.y,Math.max(0.01,dh))));
    }
   }
-  if(st.done){thrust=0;thrust2=0;L.s1.position.copy(L.lzPos);L.s1.quaternion.identity();L.s1.userData.legs.forEach(function(lg){lg.visible=true});setT('lcAlt','0.0 km');setT('lcVel','0 km/h');setT('lcDown','9 km');lcAudioStop();}
- } else if(st&&st.done){thrust=0; lcAudioSet(0)}
- /* the slim HUD strip mirrors the telemetry grid's clock / altitude /
-    velocity, so the stage readout stays visible with the grid folded away */
+ } else if(st&&st.done){thrust=0;lcAudioSet(0)}
  var cpM=function(a,b){var x=document.getElementById(a),y=document.getElementById(b);if(x&&y)y.textContent=x.textContent};
- cpM('lcClock','lcClockM'); cpM('lcAlt','lcAltM'); cpM('lcVel','lcVelM');
- if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(performance.now()*0.05)); L.flame.scale.y=10+thrust*11+Math.sin(performance.now()*0.07)*2}
+ cpM('lcClock','lcClockM');cpM('lcAlt','lcAltM');cpM('lcVel','lcVelM');
+ if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(performance.now()*0.05));L.flame.scale.y=10+thrust*11+Math.sin(performance.now()*0.07)*2}
  if(L.flame2)L.flame2.material.opacity=thrust2*0.85*(L.s2.visible?1:0);
  if(window.Lunx&&Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera))return;
  var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=Math.min(1,Math.max(smokeAmt,!st||st.t<0?.25:0)*vapor);
- L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6); var u=s.userData; u.r+=dt*9; if(u.r>30)u.r=4; var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x, bz=(st&&st.sep)?L.lzPos.z:L.padPos.z, by=(st&&st.sep)?L.lzPos.y:L.padPos.y; s.position.x=bx+Math.cos(u.a)*u.r; s.position.z=bz+Math.sin(u.a)*u.r; s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5; s.scale.setScalar(5+u.r*1.1)} else s.material.opacity*=Math.exp(-2*dt)});
+ L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity*=Math.exp(-2*dt)});
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */
@@ -2878,7 +2868,7 @@ document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textC
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
 document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊 Sound: On':'🔇 Sound: Off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
-document.getElementById('lcSkip').onclick=function(){if(launchState&&!launchState.done){var nx=LC_EVENTS[launchState.evIdx]; if(nx)launchState.t=nx.t}};
+document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
 document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
 
 // Read-only simulation snapshot for regression checks and diagnostics.

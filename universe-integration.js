@@ -45,3 +45,47 @@
     document.addEventListener('DOMContentLoaded', mount);
   } else { mount(); }
 })();
+
+/* Phase 2 glue: adaptive quality auto-select, context-loss recovery,
+   live launch-site weather (Open-Meteo, no key; null on failure —
+   never fabricated), floating-origin + altitude-band state exposed
+   for the renderer. Scientific accuracy is independent of quality. */
+(function () {
+  'use strict';
+  function boot() {
+    var state = { quality: null, weather: null, band: null };
+    if (window.UniverseGfx) {
+      var signals = {
+        webgpu: !!navigator.gpu,
+        mobile: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent),
+        deviceMemory: navigator.deviceMemory || null,
+        hardwareConcurrency: navigator.hardwareConcurrency || null,
+        screenPixels: (window.screen.width || 0) * (window.screen.height || 0)
+      };
+      try { state.quality = UniverseGfx.autoSelectQuality(signals); } catch (e) { state.quality = null; }
+      var canvas = document.querySelector('canvas');
+      if (canvas && UniverseGfx.attachContextLossRecovery) {
+        try {
+          UniverseGfx.attachContextLossRecovery(canvas, function () {
+            state.contextRestored = true;
+          });
+        } catch (e) { /* recovery is best-effort */ }
+      }
+    }
+    if (window.UniverseCore && UniverseCore.createAltitudeBandMachine) {
+      state.bandMachine = UniverseCore.createAltitudeBandMachine(0);
+      state.origin = UniverseCore.createFloatingOrigin
+        ? UniverseCore.createFloatingOrigin() : null;
+    }
+    /* Kennedy Space Center LC-39A coordinates (published pad location). */
+    if (window.UniverseHuman && UniverseHuman.fetchOpenMeteo) {
+      UniverseHuman.fetchOpenMeteo(28.6084, -80.6043)
+        .then(function (w) { state.weather = w; })
+        .catch(function () { state.weather = null; });
+    }
+    window.UniversePhase2 = state;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else { boot(); }
+})();

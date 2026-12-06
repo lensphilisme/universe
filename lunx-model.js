@@ -2,8 +2,8 @@
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
- const gltf=await window.LunxAssets.load(file);
- const root=gltf.scene,booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
+ const gltf=await window.LunxAssets.load(file,T);
+ const root=gltf.scene;const booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
  // Verified V60 local bounds: booster bottom 4.008 m; tower foundation y≈0, platform bottom -0.24 m.
  const baseY=L.importedPad?.position.y ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);parent.updateMatrixWorld(true);
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;L.legacyLanding?.forEach(o=>o.visible=false);}L.lunxRoot=root;root.userData.foundationY=root.position.y;

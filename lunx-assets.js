@@ -9,8 +9,32 @@ async function readParts(kind){
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
 async function loader(){if(window.UniverseGPU)return new window.UniverseGPU.GLTFLoader();try{const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');return new GLTFLoader();}catch(e){const {GLTFLoader}=await import('https://esm.sh/three@0.180.0/examples/jsm/loaders/GLTFLoader.js');return new GLTFLoader();}}
-async function load(blob){const l=await loader(),url=URL.createObjectURL(blob);try{return await l.loadAsync(url);}finally{URL.revokeObjectURL(url);}}
-async function pad(T,L,parent,blob){const gltf=await load(blob);const obj=gltf.scene;obj.updateMatrixWorld(true);const box=new T.Box3().setFromObject(obj),sz=box.getSize(new T.Vector3());if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad bounds');
+/* The GLTFLoader build (three r180) creates math objects (Matrix4,
+   Sphere, ...) whose prototypes lack methods the newer renderer build
+   calls (determinantAffine, intersectsFrustum) — the CI browser job
+   died on exactly that. Re-home every imported node's math objects
+   into the renderer's THREE classes, copying values. */
+function adopt(T,obj){obj.traverse(o=>{
+ const proto=(v,C)=>{if(v&&C&&C.prototype)Object.setPrototypeOf(v,C.prototype);};
+ proto(o.position,T.Vector3);proto(o.scale,T.Vector3);
+ proto(o.quaternion,T.Quaternion);proto(o.rotation,T.Euler);
+ proto(o.matrix,T.Matrix4);proto(o.matrixWorld,T.Matrix4);
+ proto(o.normalMatrix,T.Matrix3);
+ if(o.boundingSphere){proto(o.boundingSphere,T.Sphere);proto(o.boundingSphere.center,T.Vector3);}
+ if(o.boundingBox){proto(o.boundingBox,T.Box3);proto(o.boundingBox.min,T.Vector3);proto(o.boundingBox.max,T.Vector3);}
+ if(o.isMesh)o.frustumCulled=false; /* imported hero object: skip culling across three builds */
+ if(o.geometry){const g=o.geometry;
+  /* precompute bounds with renderer classes: the loader geometry's own
+     computeBoundingSphere would mint loader-build Sphere objects */
+  const pos=g.attributes&&g.attributes.position;
+  if(pos&&pos.count){const box=new T.Box3(),v=new T.Vector3();
+   for(let i=0;i<pos.count;i++){v.fromBufferAttribute(pos,i);box.expandByPoint(v);}
+   g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());}
+  else{if(g.boundingSphere){proto(g.boundingSphere,T.Sphere);proto(g.boundingSphere.center,T.Vector3);}
+  if(g.boundingBox){proto(g.boundingBox,T.Box3);proto(g.boundingBox.min,T.Vector3);proto(g.boundingBox.max,T.Vector3);}}}
+});return obj;}
+async function load(blob,T){const l=await loader(),url=URL.createObjectURL(blob);try{const g=await l.loadAsync(url);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);}}
+async function pad(T,L,parent,blob){const gltf=await load(blob,T);const obj=gltf.scene;obj.updateMatrixWorld(true);const box=new T.Box3().setFromObject(obj),sz=box.getSize(new T.Vector3());if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad bounds');
  const root=new T.Group();root.add(obj);const scale=75/Math.max(sz.x,sz.z);root.scale.setScalar(scale);const center=box.getCenter(new T.Vector3());obj.position.sub(new T.Vector3(center.x,box.max.y,center.z));root.position.copy(L.padPos).add(new T.Vector3(0,-1.4,0));parent.add(root);const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';root.userData.baseScale=scale;root.userData.baseY=root.position.y;
  if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;L.legacyPad[0].visible=false;L.padDeckY=root.position.y;
  return {scale,animations:gltf.animations.length};}

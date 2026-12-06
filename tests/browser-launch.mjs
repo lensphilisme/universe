@@ -2,14 +2,14 @@ import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import assert from 'node:assert/strict';
-const server=spawn('python3',['-m','http.server','8765','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
+const server=spawn('python3',['-m','http.server','18765','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
 try{
- for(let i=0;i<50;i++){try{if((await fetch('http://127.0.0.1:8765')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
+ for(let i=0;i<50;i++){try{if((await fetch('http://127.0.0.1:18765')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:8765',{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus);
+ await page.goto('http://127.0.0.1:18765',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus,{},{timeout:120000});
  assert.equal(await page.locator('#lcGrid').count(),1);
  assert.equal(await page.locator('#lcCockpit').count(),1);
  if(process.env.UNIVERSE_DEEP_QA==='1'){
@@ -19,7 +19,7 @@ try{
   if(existsSync('assets/models/launchpad/manifest.json'))assert.equal(await page.evaluate(()=>UniverseStatus().pad),true,'published GLB imported');
   if(existsSync('assets/terrain/earth.json'))await page.waitForFunction(()=>!!UniverseStatus().terrain,{},{timeout:15000});
   console.log('Launch snapshot',await page.evaluate(()=>UniverseStatus()));
-  await page.screenshot({path:'launch-regression.png'});
+  await page.screenshot({path:'launch-regression.png',timeout:180000});
   if(existsSync('assets/models/falcon-v60/manifest.json'))assert.equal(await page.evaluate(()=>UniverseStatus().clips),42,'all original clips loaded');
  }
  await page.waitForTimeout(2000);

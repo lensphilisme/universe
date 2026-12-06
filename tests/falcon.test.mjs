@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Falcon from '../universe-falcon.js';
+
+const { runMission, createMission } = Falcon;
+const byType = (events, type) => events.find((e) => e.type === type);
+
+test('liftoff only when thrust exceeds weight', () => {
+  const r = runMission();
+  const liftoff = byType(r.events, 'liftoff');
+  assert.ok(liftoff, 'liftoff event emitted');
+  assert.ok(liftoff.thrustN > liftoff.weightN,
+    `thrust ${liftoff.thrustN} <= weight ${liftoff.weightN}`);
+
+  // Half thrust can never lift the vehicle: it stays on the pad.
+  const weak = runMission({ thrustScale: 0.5, maxTime: 30 });
+  assert.equal(byType(weak.events, 'liftoff'), undefined);
+  assert.equal(weak.finalState.altitude, 0);
+  assert.equal(weak.success.overall, false);
+});
+
+test('Max-Q event is the local (and global ascent) maximum of q', () => {
+  const mission = createMission();
+  const samples = [];
+  let snap = mission.snapshot();
+  for (let i = 0; i < 20000 && !mission.done; i++) {
+    snap = mission.step(0.1);
+    samples.push({ t: snap.t, q: snap.q });
+  }
+  const maxq = byType(mission.events, 'maxq');
+  assert.ok(maxq, 'maxq event emitted');
+  assert.ok(maxq.q > 10000 && maxq.q < 60000, `q=${maxq.q} Pa implausible`);
+  const near = samples.filter((s) => Math.abs(s.t - maxq.t) <= 10);
+  const localMax = Math.max(...near.map((s) => s.q));
+  assert.ok(Math.abs(localMax - maxq.q) / maxq.q < 0.01,
+    `event q ${maxq.q} vs sampled local max ${localMax}`);
+  const before = samples.filter((s) => s.t < maxq.t - 5 && s.t > maxq.t - 15);
+  const after = samples.filter((s) => s.t > maxq.t + 5 && s.t < maxq.t + 15);
+  assert.ok(Math.max(...before.map((s) => s.q)) < maxq.q, 'q still rising before');
+  assert.ok(Math.max(...after.map((s) => s.q)) < maxq.q, 'q not falling after');
+});
+
+test('event order: MECO before separation before SECO, full event set', () => {
+  const r = runMission();
+  const types = r.events.map((e) => e.type);
+  for (const expected of ['liftoff', 'maxq', 'meco', 'sep', 'boostback',
+    'entryburn', 'seco', 'dragonsep', 'landingburn', 'touchdown']) {
+    assert.ok(types.includes(expected), `missing event ${expected}`);
+  }
+  const t = (type) => byType(r.events, type).t;
+  assert.ok(t('liftoff') < t('maxq') && t('maxq') < t('meco'));
+  assert.ok(t('meco') < t('sep') && t('sep') < t('seco'));
+  assert.ok(t('sep') < t('boostback') && t('boostback') < t('entryburn'));
+  assert.ok(t('entryburn') < t('landingburn') && t('landingburn') < t('touchdown'));
+  assert.ok(t('seco') < t('dragonsep'));
+  for (const e of r.events) {
+    assert.ok(Number.isFinite(e.t) && Number.isFinite(e.altitude) &&
+      Number.isFinite(e.velocity), `event ${e.type} missing state fields`);
+  }
+});
+
+test('final orbit: periapsis above 150 km, apoapsis below 400 km', () => {
+  const r = runMission();
+  assert.ok(r.orbit.periapsisAltitude > 150000,
+    `periapsis ${(r.orbit.periapsisAltitude / 1000).toFixed(1)} km`);
+  assert.ok(r.orbit.apoapsisAltitude < 400000,
+    `apoapsis ${(r.orbit.apoapsisAltitude / 1000).toFixed(1)} km`);
+  assert.equal(r.success.orbit, true);
+  assert.equal(r.success.dragonSeparated, true);
+});
+
+test('booster touchdown velocity within limits', () => {
+  const r = runMission();
+  const touchdown = byType(r.events, 'touchdown');
+  assert.ok(touchdown);
+  assert.ok(touchdown.touchdownSpeed < 5,
+    `touchdown speed ${touchdown.touchdownSpeed} m/s`);
+  assert.equal(r.boosterState.phase, 'landed');
+  assert.equal(r.success.boosterLanding, true);
+  assert.ok(Math.abs(touchdown.downrangeErrorM) < 5000,
+    `landing ${touchdown.downrangeErrorM} m from site`);
+});
+
+test('propellant never goes negative', () => {
+  const mission = createMission();
+  let snap = mission.snapshot();
+  for (let i = 0; i < 20000 && !mission.done; i++) {
+    snap = mission.step(0.1);
+    assert.ok(snap.propellant.stage1Kg >= 0,
+      `stage1 propellant ${snap.propellant.stage1Kg} at t=${snap.t}`);
+    assert.ok(snap.propellant.stage2Kg >= 0,
+      `stage2 propellant ${snap.propellant.stage2Kg} at t=${snap.t}`);
+    assert.ok(snap.booster.propellantKg >= 0);
+  }
+  assert.ok(snap.done, 'mission completed');
+});
+
+test('determinism: two runs are identical', () => {
+  const a = runMission();
+  const b = runMission();
+  assert.deepEqual(a.events, b.events);
+  assert.deepEqual(a.finalState.position, b.finalState.position);
+  assert.deepEqual(a.finalState.velocity, b.finalState.velocity);
+  assert.deepEqual(a.boosterState.position, b.boosterState.position);
+  assert.equal(a.orbit.apoapsisAltitude, b.orbit.apoapsisAltitude);
+});
+
+test('frame-rate independence: dt 0.1 vs 0.05 final altitude agrees', () => {
+  const coarse = runMission({ dt: 0.1 });
+  const fine = runMission({ dt: 0.05 });
+  assert.equal(coarse.success.overall, true);
+  assert.equal(fine.success.overall, true);
+  const diff = Math.abs(coarse.finalState.altitude - fine.finalState.altitude);
+  assert.ok(diff < 2000, `final altitude differs by ${diff} m between dt steps`);
+  assert.ok(Math.abs(coarse.orbit.periapsisAltitude -
+    fine.orbit.periapsisAltitude) < 10000, 'periapsis disagrees between dt steps');
+});
+
+test('step-wise API snapshot carries renderer state', () => {
+  const mission = createMission();
+  let snap = mission.snapshot();
+  for (let i = 0; i < 2000; i++) snap = mission.step(0.1); // t = 200 s
+  assert.ok(Math.abs(snap.t - 200) < 0.2);
+  assert.equal(snap.phase, 'ascent-s2');
+  assert.equal(snap.position.length, 3);
+  assert.equal(snap.velocity.length, 3);
+  assert.ok(snap.altitude > 50000 && snap.altitude < 200000);
+  assert.ok(Number.isFinite(snap.pitchDeg));
+  assert.ok(snap.throttle > 0 && snap.throttle <= 1);
+  assert.ok(snap.propellant.stage2Fraction < 1 &&
+    snap.propellant.stage2Fraction > 0);
+  assert.ok(snap.q >= 0);
+  assert.ok(snap.booster.phase === 'coast' || snap.booster.phase === 'boostback');
+  assert.ok(snap.booster.propellantFraction > 0 &&
+    snap.booster.propellantFraction < 1);
+});
