@@ -2351,6 +2351,7 @@ function enforceBodyCollisions(){
 }
 function updateSurface(dt){
  if(!currentSurf)return;
+ surfCache[currentSurf.id]?.userData.regionalTiles?.update?.(surfCamera);
  var k=Math.min(1,dt*4+0.001); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
  if(walking&&!exitingSurface){/* feel the gravity: stride speed and step-bob scale with this world's g (parsed from its real published value) */
   var gTxt=(currentSurf.facts&&currentSurf.facts[0])?String(currentSurf.facts[0][1]):'9.8'; var gNum=window.UniversePhysics?UniversePhysics.gravity(currentSurf.id,0):null;gNum=gNum||parseFloat(gTxt)||9.8;
