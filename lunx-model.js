@@ -268,6 +268,36 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
 
 window.LunxModel={clipFractions,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
+/* Broaden only the static ground supports. Do not scale the vehicle,
+ * tower shaft, access arm, or any animated attachment point. */
+function widenFoundations(T,root,L,parent){
+ const platform=named(root,'Launch_platform'),tower=named(root,'Launch_tower');
+ if(!platform||!tower||!T.Box3||!T.BoxGeometry)return null;
+ root.updateMatrixWorld(true);
+ const pb=new T.Box3().setFromObject(platform),tb=new T.Box3(),limit=root.position.y+8;
+ tower.traverse(o=>{if(!o.isMesh||!o.geometry)return;const b=new T.Box3().setFromObject(o);if(!b.isEmpty()&&b.max.y<=limit&&b.min.y>=root.position.y-1)tb.union(b);});
+ if(tb.isEmpty())return null;
+ let mat;platform.traverse(o=>{if(!mat&&o.isMesh&&o.material?.isMeshStandardMaterial&&/concrete/i.test(o.material.name))mat=o.material;});
+ mat=mat||new T.MeshStandardMaterial({color:0x777b7e,roughness:.93,metalness:0});
+ const make=(name,b,f,y,h)=>{
+  const size=b.getSize(new T.Vector3()),center=b.getCenter(new T.Vector3());
+  const m=new T.Mesh(new T.BoxGeometry(size.x*f,h,size.z*f),mat);m.name=name;m.position.copy(parent.worldToLocal(new T.Vector3(center.x,y+h/2,center.z)));m.receiveShadow=true;m.castShadow=true;parent.add(m);
+  return {mesh:m,before:[size.x,size.z],after:[size.x*f,size.z*f],factor:f};
+ };
+ const p=make('V60 widened launch foundation',pb,1.2,L.padDeckY+.015,.38);
+ const t=make('V60 widened tower lower foundation',tb,1.2,L.padDeckY+.395,.30);
+ L.widenedFoundations=[p.mesh,t.mesh];return {platform:{before:p.before,after:p.after,factor:p.factor},tower:{before:t.before,after:t.after,factor:t.factor}};
+}
+function alignLandingZone(T,L,lz){
+ if(!lz)return null;
+ lz.updateWorldMatrix(true,true);const b=new T.Box3().setFromObject(lz),center=b.getCenter(new T.Vector3());
+ const y=(L.siteGrade?.cap??(L.lzPos.y-.35))+.04;
+ const from=lz.parent.worldToLocal(center.clone()),to=lz.parent.worldToLocal(new T.Vector3(L.lzPos.x,center.y+y-b.min.y,L.lzPos.z));
+ lz.position.add(to.sub(from));lz.updateMatrixWorld(true);
+ const after=new T.Box3().setFromObject(lz),c=after.getCenter(new T.Vector3());
+ L.lzPos.y=after.max.y;L.landingVisual=lz;return {center:c.toArray(),bottom:after.min.y,deck:after.max.y};
+}
+
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
  const gltf=await window.LunxAssets.load(file,T);
@@ -275,7 +305,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // Verified V60 local bounds: booster bottom 4.008 m; tower foundation y≈0, platform bottom -0.24 m.
  const baseY=L.padDeckY ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);parent.updateMatrixWorld(true);
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
- if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
+ if(lz&&L.siteGrade&&T.BoxGeometry)L.landingReport=alignLandingZone(T,L,lz);else if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
+ if(L.siteGrade)L.foundationReport=widenFoundations(T,root,L,parent);
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
  // Water's transmission causes extra whole-scene render passes on WebGL.
  // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
