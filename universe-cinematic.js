@@ -11,7 +11,8 @@ async function apply(T,renderer,scene,group,L){
   const hdr=await new RGBELoader().loadAsync('assets/lighting/launch-day.hdr');
   hdr.mapping=T.EquirectangularReflectionMapping;
   if(renderer.isWebGPURenderer)scene.environment=hdr;
-  else{const pmrem=new T.PMREMGenerator(renderer);const map=pmrem.fromEquirectangular(hdr);scene.environment=map.texture;L.cinematicEnv=map;pmrem.dispose();hdr.dispose();}
+  else{const pmrem=new T.PMREMGenerator(renderer);const map=pmrem.fromEquirectangular(hdr);scene.environment=map.texture;L.cinematicEnv=map;pmrem.dispose();}
+  if(new URLSearchParams(location.search).get('realearth')!=='1'){scene.background=hdr;scene.backgroundIntensity=.8;scene.backgroundBlurriness=0;L.cinematicSky=hdr;L.lunxSky.visible=false;const disc=group.getObjectByName('Surface sun sprite');if(disc)disc.visible=false;}else if(!renderer.isWebGPURenderer)hdr.dispose();
   scene.environmentIntensity=.65;
  }catch(e){console.warn('HDR environment missing',e.message);}
  // Direct sun and soft ambient fill, only in high-quality mode.

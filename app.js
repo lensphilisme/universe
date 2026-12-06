@@ -2096,7 +2096,7 @@ function buildSurfaceGroup(cfg){
     and Moon both span their real ~0.53°). Celestial discs ignore ground
     fog — they are above the weather, not in it. */
  var sunSpr=new THREE.Sprite(new THREE.SpriteMaterial({map:discTex('sun'),transparent:true,depthWrite:false,opacity:cfg.sunOp==null?1:cfg.sunOp,fog:false}));
- sunSpr.position.copy(sd.clone().multiplyScalar(9600)); var ss=(cfg.sunSize||26)*12.64; sunSpr.scale.set(ss,ss,1); g.add(sunSpr);
+ sunSpr.name='Surface sun sprite';sunSpr.position.copy(sd.clone().multiplyScalar(9600)); var ss=(cfg.sunSize||26)*12.64; sunSpr.scale.set(ss,ss,1); g.add(sunSpr);
  (cfg.skyBodies||[]).forEach(function(b){var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:discTex(b.tex),transparent:true,depthWrite:false,opacity:b.op==null?1:b.op,fog:false})); sp.position.copy(dirYP(b.yaw,b.pitch).multiplyScalar(9400)); var bs=b.size*12.7; sp.scale.set(bs,bs,1); g.add(sp)});
  var drift=[];
  if(cfg.clouds){for(var ci=0;ci<14;ci++){var cs=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xffffff,transparent:true,opacity:0.35,depthWrite:false})); cs.position.set((R1(ci+400)-0.5)*700,55+R1(ci+430)*50,(R1(ci+460)-0.5)*700); var csc=90+R1(ci+480)*130; cs.scale.set(csc,csc*0.36,1); g.add(cs); drift.push(cs)}}
@@ -2871,7 +2871,7 @@ function updateLaunch(dt){
  cpM('lcClock','lcClockM');cpM('lcAlt','lcAltM');cpM('lcVel','lcVelM');
  if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(performance.now()*0.05));L.flame.scale.y=10+thrust*11+Math.sin(performance.now()*0.07)*2}
  if(L.flame2)L.flame2.material.opacity=thrust2*0.85*(L.s2.visible?1:0);
- if(window.Lunx){var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);if(fluidReady)return;}
+ if(window.Lunx){var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}if(fluidReady)return;}
  var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=Math.min(1,Math.max(smokeAmt,!st||st.t<0?.25:0)*vapor);
  L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity*=Math.exp(-2*dt)});
 }
@@ -2905,7 +2905,7 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
   if(!night&&width>=1920){renderer.toneMappingExposure=1;}
   if(width>=1920&&window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);
   if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;}
-  else if(L.lunxSky)L.lunxSky.position.copy(surfCamera.position);
+  else if(L.lunxSky){L.lunxSky.position.copy(surfCamera.position);if(L.cinematicSky)L.lunxSky.visible=false;}
   renderer.render(surfScene,surfCamera);return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null,padBounds:new THREE.Box3().setFromObject(L.importedPad).min.toArray(),padHeight:L.importedPad.userData.height,padDeck:L.padDeckY,foundation:L.lunxRoot?.position.y};
  };
 
