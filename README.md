@@ -151,3 +151,25 @@ Surface/transit/space remain separate render scenes bridged by continuous
 scale mapping. Lagrange L1/L2 use the Hill approximation. Real iPhone
 Safari was not tested from the build environment. The 4 missing Falcon
 photo textures remain missing (grey fallback).
+
+## Phase 3 (Dec 6, 2026)
+
+Single-scene registry with floating-origin rebase and altitude bands
+(no scene switch), async tile streamer with byte-budget LRU cache and
+crossfade pop-in mitigation, MAC-grid fluid solver with pressure
+projection + WGSL/WebGL shader sources and plume/steam/self-shadow
+models, 3D cockpit scene description + EVA/airlock state machines,
+mission consequence engine (objectives, failures, abort/parachute/
+splashdown, satellite deployment, record/replay), procedural Falcon
+textures (falcon_s1/s2/dragon/trunk.jpg — grey fallback gone),
+ephemeris validation vs published values and extended stability tests.
+257 node tests pass; deep browser QA and phone/desktop screenshots
+checked.
+
+Honest limits: no Cesium/3D Tiles (needs token/hosted tileset; bundled
+assets are whole-body DEM/textures, not a tile pyramid yet), fluid is a
+visual solver not validated CFD and GPU shader compile is checked in
+browser QA only, SPICE not integrated (31 MB+ kernels, sub-arcsecond
+gain invisible at scene scale), cockpit3d is a scene description the
+renderer still has to mesh, textures are procedural not photographic,
+real iPhone Safari untested.

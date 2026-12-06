@@ -2617,7 +2617,7 @@ var launchActive=false, launchState=null, lcAudio=null, lcSoundOn=true;
 var lcPending=false, lcAutoLaunch=false, lcUserLookT=0, lcTrackS2=false;
 var LC_M_PER_KM=6;   // surface-scene metres per profile kilometre: MECO at 65 km is ~390 m overhead — high in the sky, still in sight
 function falconMat(file,rough){var m=new THREE.MeshStandardMaterial({roughness:rough,metalness:0.08});
- loader.load('assets/tex/'+file,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;m.map=t;m.needsUpdate=true},undefined,function(){m.color.set(0xf1f5f9)});return m}
+ loader.load((window.UniverseFalconTex&&UniverseFalconTex[file])||('assets/tex/'+file),function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;m.map=t;m.needsUpdate=true},undefined,function(){m.color.set(0xf1f5f9)});return m}
 var MAT_F9S1=falconMat('falcon_s1.jpg',0.62), MAT_F9S2=falconMat('falcon_s2.jpg',0.5), MAT_F9DRAGON=falconMat('falcon_dragon.jpg',0.45), MAT_F9TRUNK=falconMat('falcon_trunk.jpg',0.6);
 var MAT_TOWER=stdM(0x9aa3ad,0.7,0.5), MAT_GRID=stdM(0x3a3f45,0.7,0.5), MAT_F9CAP=stdM(0xeef1f4,0.25,0.5);
 function lcPart(parent,geo,mat,x,y,z,rx,ry,rz){var m=new THREE.Mesh(geo,mat);m.position.set(x||0,y||0,z||0);if(rx)m.rotation.x=rx;if(ry)m.rotation.y=ry;if(rz)m.rotation.z=rz;parent.add(m);return m}

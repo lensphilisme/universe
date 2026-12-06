@@ -89,3 +89,48 @@
     document.addEventListener('DOMContentLoaded', boot);
   } else { boot(); }
 })();
+
+/* Phase 3 integration: single-scene registry, tile streamer, fluid
+   backend selection, 3D cockpit description, mission consequence
+   engine. All guarded — a missing module never breaks boot. */
+(function () {
+  'use strict';
+  function boot3() {
+    var p3 = { scene: null, stream: null, fluidBackend: null,
+               cockpit3d: null, missions: null };
+    try {
+      if (window.UniverseScene && UniverseScene.createScene) {
+        p3.scene = UniverseScene.createScene();
+      }
+    } catch (e) { p3.scene = null; }
+    try {
+      if (window.UniverseStream && UniverseStream.createTileStreamer) {
+        p3.stream = UniverseStream.createTileStreamer({
+          load: UniverseStream.createFetchLoader({})
+        });
+      }
+    } catch (e) { p3.stream = null; }
+    try {
+      if (window.UniverseFluid && UniverseFluid.selectFluidBackend) {
+        p3.fluidBackend = UniverseFluid.selectFluidBackend({
+          webgpu: !!navigator.gpu,
+          webgl2: !!window.WebGL2RenderingContext
+        });
+      }
+    } catch (e) { p3.fluidBackend = null; }
+    try {
+      if (window.UniverseCockpit3D && UniverseCockpit3D.createCockpitScene) {
+        p3.cockpit3d = UniverseCockpit3D.createCockpitScene();
+      }
+    } catch (e) { p3.cockpit3d = null; }
+    try {
+      if (window.UniverseMissions && UniverseMissions.createConsequenceEngine) {
+        p3.missions = UniverseMissions.createConsequenceEngine();
+      }
+    } catch (e) { p3.missions = null; }
+    window.UniversePhase3 = p3;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot3);
+  } else { boot3(); }
+})();
