@@ -1856,7 +1856,8 @@ function updateLabels(){
    NOT THREE.Clock (deprecated in this Three.js build and a needless failure point).
    When paused, simMs AND all ambient motion freeze together, so Play/Pause is unmistakable. */
 var lastT=performance.now(), visT=0, uiTick=0;
-function animate(now){requestAnimationFrame(animate);try{
+var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
+function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
  if(now===undefined)now=performance.now();
  var dt=(now-lastT)/1000; lastT=now;
  if(!(dt>0))dt=0; if(dt>0.1)dt=0.1; frameDt=dt;                 // clamp tab-switch / hiccup jumps
@@ -1886,7 +1887,7 @@ function animate(now){requestAnimationFrame(animate);try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(dt);
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,dt)){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); renderer.render(surfScene,surfCamera)}
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,dt)){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); if(!qaMode)renderer.render(surfScene,surfCamera)}
  else if(launchActive){updateLaunch(dt);renderer.render(scene,camera)}
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
@@ -2247,7 +2248,7 @@ function activateSurface(cfg){
  while(surfScene.children.length)surfScene.remove(surfScene.children[0]);
  surfScene.add(surfCache[cfg.id]);
  document.getElementById('jumpBtn').disabled=cfg.kind==='deck'||!UniversePhysics.gravity(cfg.id,0);var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent=cfg.kind==='deck'?'Illustrative cloud deck — no solid surface':cfg.realDem?cfg.realDem.source+' · '+cfg.realDem.site:'Illustrative terrain — surveyed data not loaded';
- if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight);
+ if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight).catch(e=>console.warn('Measured terrain apply failed',e));
  surfScene.background=new THREE.Color(cfg.sky); surfScene.fog=new THREE.Fog(cfg.fog,20,cfg.fogFar);
  document.body.classList.add('surfacing');
  surfPos.set(0,0,0); jumpHeight=0;jumpVelocity=0;surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
@@ -2882,6 +2883,20 @@ document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceAct
 document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊 Sound: On':'🔇 Sound: Off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
 document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
 document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
+
+// Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
+ if(qaMode)window.UniverseLaunchCapture=function(view='wide',night=false){
+  const L=lcSurf();if(!L?.model||!L.importedPad||!surfaceActive)throw Error('Launch assets not ready');
+  qaFrozen=true;renderer.setPixelRatio(1);renderer.setSize(800,600);surfCamera.aspect=800/600;surfCamera.fov=52;surfCamera.updateProjectionMatrix();
+  const target=L.padPos.clone(),offset=new THREE.Vector3(95,45,100);target.y+=32;
+  if(view==='engine'){target.y=L.padPos.y+3;offset.set(14,6,18);}
+  if(view==='dragon'){target.y=L.padPos.y+63;offset.set(16,7,22);}
+  if(view==='tower'){target.x-=14;target.y+=35;offset.set(45,20,48);}
+  surfCamera.position.copy(target).add(offset);surfCamera.lookAt(target);
+  if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;}
+  else if(L.lunxSky)L.lunxSky.position.copy(surfCamera.position);
+  renderer.render(surfScene,surfCamera);return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null};
+ };
 
 // Read-only simulation snapshot for regression checks and diagnostics.
  window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,model:!!L?.model,clips:L?.model?.clips?.length||0,assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};

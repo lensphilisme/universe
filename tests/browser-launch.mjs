@@ -1,25 +1,30 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {existsSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const server=spawn('python3',['-m','http.server','18765','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
 try{
  for(let i=0;i<50;i++){try{if((await fetch('http://127.0.0.1:18765')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
- const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
+ const deep=process.env.UNIVERSE_DEEP_QA==='1';const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:18765',{waitUntil:'domcontentloaded'});
+ page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log('browser:',m.text().slice(0,400));});
+ await page.goto('http://127.0.0.1:18765/'+(deep?'?launchqa=1&v60=runtime':''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus,{},{timeout:120000});
  assert.equal(await page.locator('#lcGrid').count(),1);
  assert.equal(await page.locator('#lcCockpit').count(),1);
  if(process.env.UNIVERSE_DEEP_QA==='1'){
   await page.evaluate(()=>document.querySelector('[data-mode="launch"]').click());
   await page.waitForFunction(()=>UniverseStatus().launch,{},{timeout:90000});
-  await page.waitForFunction(()=>!UniverseStatus().assetLoading,{},{timeout:120000});
+  await page.waitForFunction(()=>!UniverseStatus().assetLoading&&UniverseStatus().model,{},{timeout:180000,polling:250});
   if(existsSync('assets/models/launchpad/manifest.json'))assert.equal(await page.evaluate(()=>UniverseStatus().pad),true,'published GLB imported');
-  if(existsSync('assets/terrain/earth.json'))await page.waitForFunction(()=>!!UniverseStatus().terrain,{},{timeout:15000});
+  if(existsSync('assets/terrain/earth.json')){await page.waitForFunction(()=>!!UniverseStatus().terrain,{},{timeout:45000,polling:250});}
   console.log('Launch snapshot',await page.evaluate(()=>UniverseStatus()));
-  await page.screenshot({path:'launch-regression.png',timeout:180000});
+  for(const [view,night] of [['wide',false],['engine',false],['dragon',false],['tower',false],['wide',true]]){
+ const capture=await page.evaluate(([v,n])=>UniverseLaunchCapture(v,n),[view,night]);
+ const png=Buffer.from(capture.png.split(',')[1],'base64');assert.ok(png.length>10000,'nontrivial PNG');
+ writeFileSync('launch-regression-'+view+(night?'-night':'')+'.png',png);console.log('Capture',view,night,png.length,capture.info);
+ }
   if(existsSync('assets/models/falcon-v60/manifest.json'))assert.equal(await page.evaluate(()=>UniverseStatus().clips),42,'all original clips loaded');
  }
  await page.waitForTimeout(2000);

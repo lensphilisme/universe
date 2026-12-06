@@ -25,7 +25,7 @@ async function loader(){
    calls (determinantAffine, intersectsFrustum) — the CI browser job
    died on exactly that. Re-home every imported node's math objects
    into the renderer's THREE classes, copying values. */
-function adopt(T,obj){obj.traverse(o=>{
+function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
  const proto=(v,C)=>{if(v&&C&&C.prototype)Object.setPrototypeOf(v,C.prototype);};
  proto(o.position,T.Vector3);proto(o.scale,T.Vector3);
  proto(o.quaternion,T.Quaternion);proto(o.rotation,T.Euler);
@@ -34,7 +34,7 @@ function adopt(T,obj){obj.traverse(o=>{
  if(o.boundingSphere){proto(o.boundingSphere,T.Sphere);proto(o.boundingSphere.center,T.Vector3);}
  if(o.boundingBox){proto(o.boundingBox,T.Box3);proto(o.boundingBox.min,T.Vector3);proto(o.boundingBox.max,T.Vector3);}
  if(o.isMesh)o.frustumCulled=false; /* imported hero object: skip culling across three builds */
- if(o.geometry){const g=o.geometry;
+ if(o.geometry){const g=o.geometry;if(seen.has(g))return;seen.add(g);
   /* precompute bounds with renderer classes: the loader geometry's own
      computeBoundingSphere would mint loader-build Sphere objects */
   const pos=g.attributes&&g.attributes.position;

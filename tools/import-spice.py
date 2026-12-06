@@ -16,7 +16,7 @@ for name,sub in kernels.items():
             shutil.copyfileobj(r,f)
     with p.open('rb') as f: sources[name]={'url':root+sub,'sha256':hashlib.file_digest(f,'sha256').hexdigest()}
     sp.furnsh(str(p))
-start=sp.str2et('2025-01-01T00:00:00 UTC');end=sp.str2et('2031-01-01T00:00:00 UTC')
+start=sp.str2et('2025-01-01 00:00:00 UTC');end=sp.str2et('2031-01-01 00:00:00 UTC')
 targets={'mercury':('199','10'),'venus':('299','10'),'earth':('399','10'),'mars':('4','10'),'jupiter':('5','10'),'saturn':('6','10'),'uranus':('7','10'),'neptune':('8','10'),'pluto':('9','10'),'moon':('301','399')}
 manifest={'source':'NASA/JPL NAIF DE440s / CSPICE','frame':'ECLIPJ2000','units':'km, km/s','time':'TDB Julian Date','coverage':'2025-01-01 to 2031-01-01 UTC','kernels':sources,'bodies':{}}
 for body,(target,observer) in targets.items():

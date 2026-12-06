@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/v60-compression.yml'
       - 'tools/compress-v60.py'
+      - 'tools/encode-v60.mjs'
   workflow_dispatch:
 permissions:
   contents: write
@@ -33,7 +34,7 @@ jobs:
         run: |
           python3 tools/compress-v60.py assemble /tmp/input.glb
           npx gltf-transform uastc /tmp/input.glb /tmp/ktx.glb --level 2
-          npx gltf-transform meshopt /tmp/ktx.glb /tmp/compressed.glb --level medium
+          node tools/encode-v60.mjs /tmp/ktx.glb /tmp/compressed.glb
           python3 tools/compress-v60.py pack /tmp/input.glb /tmp/compressed.glb
       - name: Publish verified derivative
         run: |
