@@ -1,0 +1,524 @@
+{
+  "asset": {
+    "version": "1.1"
+  },
+  "geometricError": 42.5,
+  "root": {
+    "boundingVolume": {
+      "box": [
+        0.0,
+        0.0,
+        5.865,
+        340.0,
+        0,
+        0,
+        0,
+        340.0,
+        0,
+        0,
+        0,
+        9.115
+      ]
+    },
+    "geometricError": 21.25,
+    "refine": "REPLACE",
+    "content": {
+      "uri": "t.glb"
+    },
+    "children": [
+      {
+        "boundingVolume": {
+          "box": [
+            -170.0,
+            170.0,
+            5.865,
+            170.0,
+            0,
+            0,
+            0,
+            170.0,
+            0,
+            0,
+            0,
+            9.115
+          ]
+        },
+        "geometricError": 10.625,
+        "refine": "REPLACE",
+        "content": {
+          "uri": "t0.glb"
+        },
+        "children": [
+          {
+            "boundingVolume": {
+              "box": [
+                -255.0,
+                255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t00.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                -85.0,
+                255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t01.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                -255.0,
+                85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t02.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                -85.0,
+                85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t03.glb"
+            }
+          }
+        ]
+      },
+      {
+        "boundingVolume": {
+          "box": [
+            170.0,
+            170.0,
+            5.865,
+            170.0,
+            0,
+            0,
+            0,
+            170.0,
+            0,
+            0,
+            0,
+            9.115
+          ]
+        },
+        "geometricError": 10.625,
+        "refine": "REPLACE",
+        "content": {
+          "uri": "t1.glb"
+        },
+        "children": [
+          {
+            "boundingVolume": {
+              "box": [
+                85.0,
+                255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t10.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                255.0,
+                255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t11.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                85.0,
+                85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t12.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                255.0,
+                85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t13.glb"
+            }
+          }
+        ]
+      },
+      {
+        "boundingVolume": {
+          "box": [
+            -170.0,
+            -170.0,
+            5.865,
+            170.0,
+            0,
+            0,
+            0,
+            170.0,
+            0,
+            0,
+            0,
+            9.115
+          ]
+        },
+        "geometricError": 10.625,
+        "refine": "REPLACE",
+        "content": {
+          "uri": "t2.glb"
+        },
+        "children": [
+          {
+            "boundingVolume": {
+              "box": [
+                -255.0,
+                -85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t20.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                -85.0,
+                -85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t21.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                -255.0,
+                -255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t22.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                -85.0,
+                -255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t23.glb"
+            }
+          }
+        ]
+      },
+      {
+        "boundingVolume": {
+          "box": [
+            170.0,
+            -170.0,
+            5.865,
+            170.0,
+            0,
+            0,
+            0,
+            170.0,
+            0,
+            0,
+            0,
+            9.115
+          ]
+        },
+        "geometricError": 10.625,
+        "refine": "REPLACE",
+        "content": {
+          "uri": "t3.glb"
+        },
+        "children": [
+          {
+            "boundingVolume": {
+              "box": [
+                85.0,
+                -85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t30.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                255.0,
+                -85.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t31.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                85.0,
+                -255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t32.glb"
+            }
+          },
+          {
+            "boundingVolume": {
+              "box": [
+                255.0,
+                -255.0,
+                5.865,
+                85.0,
+                0,
+                0,
+                0,
+                85.0,
+                0,
+                0,
+                0,
+                9.115
+              ]
+            },
+            "geometricError": 0,
+            "refine": "REPLACE",
+            "content": {
+              "uri": "t33.glb"
+            }
+          }
+        ]
+      }
+    ],
+    "transform": [
+      0.9865844163045041,
+      0.16325192037186254,
+      0,
+      0,
+      -0.0781683778636175,
+      0.47239691436633807,
+      0.8779127861008367,
+      0,
+      0.14332094824997377,
+      -0.866135073641555,
+      0.4788205718227514,
+      0,
+      914809.8267442876,
+      -5528591.130151864,
+      3035839.4755265755,
+      1
+    ]
+  },
+  "extras": {
+    "source": "Mapzen / AWS open elevation tiles; imagery USGS National Map if present",
+    "site": "Kennedy Space Center LC-39A",
+    "spanM": 680.0,
+    "nativeResolution": "zoom 15 grid; native DEM resolution varies",
+    "datum": "source orthometric elevation, approximate WGS84 anchor; no geoid correction"
+  }
+}
