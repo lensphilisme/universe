@@ -313,6 +313,7 @@ function keplerPos(el,d){
    telemetry panel reports, so distances on screen readouts are true values. */
 var AU_KM=149597870.7;
 function keplerAU(el,d){
+ var sp=el&&window.UniverseEphemeris?.get('spice-'+el.id,J2000+d*86400000);if(sp)return new THREE.Vector3(...sp).multiplyScalar(1/AU_KM);
  if(el&&ASTRO_BODY[el.id]){var av=astroAU(ASTRO_BODY[el.id],astroDate(d));if(av)return av}
  var n=360/el.period;
  var M=((el.L-el.lp)+n*d)%360; if(M<0)M+=360; M*=D2R;
@@ -1190,7 +1191,9 @@ function updatePositions(){
      GeoVector — the same lunar theory behind its eclipse predictions),
      at its real distance on the shared LOCAL_K rate, floored only by the
      no-collision rule. Every other moon keeps its mean-orbit propagation. */
-  if(mr.mn.n==='Moon'&&typeof Astronomy!=='undefined'){
+  if(mr.mn.n==='Moon'){
+   var spmoon=window.UniverseEphemeris?.get('spice-moon',simMs);
+   if(spmoon){var spvec=new THREE.Vector3(...spmoon);mr.mesh.position.copy(spvec.normalize().multiplyScalar(Math.max(new THREE.Vector3(...spmoon).length()*LOCAL_K,planetRecs.earth.el.vr+1.1)));mr.mesh.rotation.y=d*0.5;return;}
    try{var gv=Astronomy.GeoVector('Moon',new Date(simMs),false);
     var gye=gv.y*CEPS+gv.z*SEPS, gze=-gv.y*SEPS+gv.z*CEPS;
     var goff=new THREE.Vector3(gv.x,gze,-gye), gkm=goff.length()*AU_KM;
@@ -2432,7 +2435,7 @@ var C_KM_S=299792.458, LY_KM=9.4607e12;
 function physicalBody(id,ms){
  var d=(ms-J2000)/86400000,p=planetRecs[id];if(id==='sun')return [0,0,0];
  if(p)return keplerAU(p.el,d).multiplyScalar(UniversePhysics.AU).toArray();
- if(id==='moon'){try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false),e=physicalBody('earth',ms),y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;return UniversePhysics.add(e,[gv.x*UniversePhysics.AU,z*UniversePhysics.AU,-y*UniversePhysics.AU]);}catch(e){}}
+ if(id==='moon'){var sm=window.UniverseEphemeris?.get('spice-moon',ms);if(sm)return UniversePhysics.add(physicalBody('earth',ms),sm.map(v=>v*1000));try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false),e=physicalBody('earth',ms),y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;return UniversePhysics.add(e,[gv.x*UniversePhysics.AU,z*UniversePhysics.AU,-y*UniversePhysics.AU]);}catch(e){}}
  if(id==='iss'){var parent=physicalBody('earth',ms),ang=(ms/1000)/5544*Math.PI*2;return UniversePhysics.add(parent,[6779000*Math.cos(ang),0,6779000*Math.sin(ang)]);}
  var moon=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});if(moon){var m=moon.mn,angle=moon.phase+d/m.per*Math.PI*2,pp=physicalBody(m.p,ms),measured=window.UniverseEphemeris&&UniverseEphemeris.get(id,ms);return UniversePhysics.add(pp,measured?measured.map(function(v){return v*1000;}):[Math.cos(angle)*m.dist*1000,0,Math.sin(angle)*m.dist*1000]);}return null;
 }
