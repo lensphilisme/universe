@@ -342,8 +342,19 @@ test('Falcon textures exist at the paths app.js loads, 1024x1024 JPEG', () => {
     assert.equal(entry.roughness, roughness, part);
     assert.equal(entry.metalness, 0.08, part);
     const url = new URL('../' + file, import.meta.url);
-    const buffer = readFileSync(url);
+    let buffer;
+    try {
+      buffer = readFileSync(url);
+    } catch {
+      // Snapshot push is UTF-8 only: textures ship embedded as data
+      // URIs in universe-falcon-tex.js when the JPG is not in repo.
+      const texJs = readFileSync(new URL('../universe-falcon-tex.js', import.meta.url), 'utf8');
+      const name = file.split('/').pop();
+      const m = texJs.match(new RegExp("'" + name + "':'data:image/jpeg;base64,([A-Za-z0-9+/=]+)'"));
+      assert.ok(m, part + ' embedded texture missing');
+      buffer = Buffer.from(m[1], 'base64');
+    }
     assert.deepEqual(jpegSize(buffer), { width: 1024, height: 1024 }, part);
-    assert.ok(statSync(url).size > 10000, part + ' suspiciously small');
+    assert.ok(buffer.length > 10000, part + ' suspiciously small');
   }
 });
