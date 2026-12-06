@@ -8,7 +8,18 @@ async function readParts(kind){
  for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const r=await fetch(dir+p.path);if(!r.ok)throw Error('Missing '+p.path);const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}parts.push(b);size+=b.byteLength;}
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
-async function loader(){if(window.UniverseGPU)return new window.UniverseGPU.GLTFLoader();try{const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');return new GLTFLoader();}catch(e){const {GLTFLoader}=await import('https://esm.sh/three@0.180.0/examples/jsm/loaders/GLTFLoader.js');return new GLTFLoader();}}
+let activeRenderer=null;
+function setRenderer(r){activeRenderer=r;}
+async function loader(){
+ const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+ const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');
+ const l=new GLTFLoader();l.setMeshoptDecoder(MeshoptDecoder);
+ if(activeRenderer){const {KTX2Loader}=await import('three/addons/loaders/KTX2Loader.js');
+ const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(2);
+ try{if(activeRenderer.isWebGPURenderer&&k.detectSupportAsync)await k.detectSupportAsync(activeRenderer);else k.detectSupport(activeRenderer);l.setKTX2Loader(k);}catch(e){k.dispose();console.warn('KTX2 unsupported',e);}
+ }
+ return l;
+}
 /* The GLTFLoader build (three r180) creates math objects (Matrix4,
    Sphere, ...) whose prototypes lack methods the newer renderer build
    calls (determinantAffine, intersectsFrustum) — the CI browser job
@@ -33,7 +44,7 @@ function adopt(T,obj){obj.traverse(o=>{
   else{if(g.boundingSphere){proto(g.boundingSphere,T.Sphere);proto(g.boundingSphere.center,T.Vector3);}
   if(g.boundingBox){proto(g.boundingBox,T.Box3);proto(g.boundingBox.min,T.Vector3);proto(g.boundingBox.max,T.Vector3);}}}
 });return obj;}
-async function load(blob,T){const l=await loader(),url=URL.createObjectURL(blob);try{const g=await l.loadAsync(url);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);}}
+async function load(blob,T){const l=await loader(),url=URL.createObjectURL(blob);try{const g=await l.loadAsync(url);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
 async function pad(T,L,parent,blob){const gltf=await load(blob,T);const obj=gltf.scene;obj.updateMatrixWorld(true);const box=new T.Box3().setFromObject(obj),sz=box.getSize(new T.Vector3());if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad bounds');
  const root=new T.Group();root.add(obj);const scale=75/Math.max(sz.x,sz.z);root.scale.setScalar(scale);const center=box.getCenter(new T.Vector3());obj.position.sub(new T.Vector3(center.x,box.max.y,center.z));root.position.copy(L.padPos).add(new T.Vector3(0,-1.4,0));parent.add(root);const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';root.userData.baseScale=scale;root.userData.baseY=root.position.y;
  if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;L.legacyPad[0].visible=false;L.padDeckY=root.position.y;
@@ -47,9 +58,9 @@ async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)ret
  const forced=new URLSearchParams(location.search).get('v60');
  const smallScreen=Math.min(screen.width,screen.height)<=820;
  const lowMem=navigator.deviceMemory&&navigator.deviceMemory<=4;
- const kind=forced==='master'?'falcon-v60':forced==='runtime'?'falcon-v60-runtime':(smallScreen||lowMem)?'falcon-v60-runtime':'falcon-v60';
- try{status.textContent+=' · Loading LUNX…';await window.loadLunxAsset(T,L,parent,await readParts(kind));status.textContent='Original LUNX V60 loaded'+(kind.endsWith('runtime')?' (runtime variant)':'')+(L.importedPad?' · imported pad':'');}
- catch(e){try{const alt=kind==='falcon-v60'?'falcon-v60-runtime':'falcon-v60';await window.loadLunxAsset(T,L,parent,await readParts(alt));status.textContent='Original LUNX V60 loaded ('+alt+')';}catch(e2){status.textContent=(L.importedPad?'Pad loaded · ':'')+'V60 not published — local import available';console.warn(e2);}}}
+ const kind=forced==='master'?'falcon-v60':forced==='runtime'?'falcon-v60-runtime':forced==='compressed'||smallScreen||lowMem?'falcon-v60-compressed':'falcon-v60';
+ try{status.textContent+=' · Loading LUNX…';await window.loadLunxAsset(T,L,parent,await readParts(kind));status.textContent='Original LUNX V60 loaded'+(kind!=='falcon-v60'?' (runtime variant)':'')+(L.importedPad?' · imported pad':'');}
+ catch(e){try{const alt=kind==='falcon-v60-runtime'&&!smallScreen&&!lowMem?'falcon-v60':'falcon-v60-runtime';await window.loadLunxAsset(T,L,parent,await readParts(alt));status.textContent='Original LUNX V60 loaded ('+alt+')';}catch(e2){status.textContent=(L.importedPad?'Pad loaded · ':'')+'V60 not published — local import available';console.warn(e2);}}}
  finally{L.assetLoading=false;button.disabled=false;if(onReady)onReady();}}
-window.LunxAssets={readParts,load,pad,auto,source};
+window.LunxAssets={readParts,load,pad,auto,source,setRenderer};
 })();

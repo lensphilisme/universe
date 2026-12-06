@@ -1,0 +1,46 @@
+name: V60 compressed runtime
+on:
+  push:
+    paths:
+      - '.github/workflows/v60-compression.yml'
+      - 'tools/compress-v60.py'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: v60-compression
+  cancel-in-progress: false
+jobs:
+  compress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned compression tools
+        run: |
+          npm install --no-save @gltf-transform/cli@4.2.1
+          curl -fL --retry 3 https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.0/KTX-Software-4.4.0-Linux-x86_64.deb -o /tmp/ktx.deb
+          sudo apt-get install -y /tmp/ktx.deb
+          toktx --version
+      - name: Build meshopt and KTX2 derivative
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          python3 tools/compress-v60.py assemble /tmp/input.glb
+          npx gltf-transform uastc /tmp/input.glb /tmp/ktx.glb --level 2
+          npx gltf-transform meshopt /tmp/ktx.glb /tmp/compressed.glb --level medium
+          python3 tools/compress-v60.py pack /tmp/input.glb /tmp/compressed.glb
+      - name: Publish verified derivative
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/models/falcon-v60-compressed
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish validated V60 meshopt and KTX2 derivative'
+          git pull --rebase origin main
+          git push origin HEAD:main
