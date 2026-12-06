@@ -2851,7 +2851,15 @@ function updateLaunch(dt){
     surfYawT=yw;surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dv.y,Math.max(0.01,dh))));
    }
   }
- } else if(st&&st.done){thrust=0;lcAudioSet(0)}
+  } else if(st&&st.done){thrust=0;lcAudioSet(0);
+ if(st.returnMission){
+  st.returnAcc=(st.returnAcc||0)+dt*60;let budget=300;
+  while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;}
+  const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);L.s2.quaternion.identity();st.trackPos.copy(L.s2.position);st.trackPos.y+=25;
+  const alt=document.getElementById('lcAlt'),vel=document.getElementById('lcVel');if(alt)alt.textContent=(rs.altitude/1000).toFixed(2)+' km';if(vel)vel.textContent=Math.round(rs.speedRel*3.6)+' km/h';
+  lcSetPhase('Dragon return — '+rs.phase);lcSetMsg('Ballistic return demo · '+Math.round(rs.heatWm2/1000)+' kW/m² · '+rs.g.toFixed(2)+' g · main chutes '+Math.round(rs.mainFraction*100)+'%');
+ }
+ }
  var cpM=function(a,b){var x=document.getElementById(a),y=document.getElementById(b);if(x&&y)y.textContent=x.textContent};
  cpM('lcClock','lcClockM');cpM('lcAlt','lcAltM');cpM('lcVel','lcVelM');
  if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(performance.now()*0.05));L.flame.scale.y=10+thrust*11+Math.sin(performance.now()*0.07)*2}
@@ -2867,6 +2875,7 @@ document.getElementById('lcPadOffset').oninput=function(){var L=lcSurf();if(L&&L
 document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.model&&!launchState)L.model.preview(this.value);};
 document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
+document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st?.done||!st.snap||!st.snap.orbit||st.snap.orbit.periapsisAltitude<140000||!lcSurf()?.model){lcSetMsg('Complete orbital insertion with the V60 loaded first.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap);st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;lcSetMsg('Dragon return started — simplified ballistic model, not a real mission profile.');}catch(e){lcSetMsg(e.message);}};
 document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};

@@ -102,11 +102,11 @@ function clipFractions(st){
   'V26_First_stage_landing_visual':landing,
   'V26_Dragon_separation':dragonT!==null?clamp01((t-dragonT)/6):0,
   /* Nose cone opens after the separation clip completes. */
-  'V26_Dragon_nose_cone_open':dragonT!==null?clamp01((t-dragonT-6)/4):0,
+  'V26_Dragon_nose_cone_open':st?.returnSnap?0:dragonT!==null?clamp01((t-dragonT-6)/4):0,
   /* No Dragon descent/reentry state exists in UniverseFalcon (the
    * mission ends at dragon-coast), so there is nothing honest to wire
    * the parachute to: posed closed in mission mode, previewable. */
-  'V26_Parachute_compartment_and_deployment':0,
+  'V26_Parachute_compartment_and_deployment':st?.returnSnap?.mainFraction||0,
   'V26_Dragon_hatch_open_close':0,
   'V26_Tower_elevator_travel':0,
   'V45 All crew coordinated seated idle':loopFrac(Math.max(0,t+10),8),
@@ -189,7 +189,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
  if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
- const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
+ const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never
   * duplicating a name if a previous load attempt got this far. */
@@ -241,7 +241,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   /* Physics driver wins over any clip root motion (see header). */
   follow(booster,L.s1,b);follow(upper,L.s2,u);
   if(L.s1.userData.legs)L.s1.userData.legs.forEach(x=>x.visible=false);
-  upper.visible=L.s2.visible;
+  upper.visible=st?.returnSnap?true:L.s2.visible;if(stage2Visual)stage2Visual.visible=!st?.returnSnap;
  }
  function preview(name){
   mixer.stopAllAction();previewAction=null;previewStamp=0;
