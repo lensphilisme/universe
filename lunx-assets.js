@@ -33,7 +33,10 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
  proto(o.normalMatrix,T.Matrix3);
  if(o.boundingSphere){proto(o.boundingSphere,T.Sphere);proto(o.boundingSphere.center,T.Vector3);}
  if(o.boundingBox){proto(o.boundingBox,T.Box3);proto(o.boundingBox.min,T.Vector3);proto(o.boundingBox.max,T.Vector3);}
- if(o.isMesh)o.frustumCulled=!o.isSkinnedMesh&&!o.isInstancedMesh&&!o.morphTargetInfluences; /* bounds below use active renderer classes */
+ if(o.isMesh){o.frustumCulled=!o.isSkinnedMesh&&!o.isInstancedMesh&&!o.morphTargetInfluences; /* bounds below use active renderer classes */
+  // The legacy renderer calls a newer per-object method, absent from r180 GLTFLoader objects.
+  if(typeof o.intersectsFrustum!=='function')o.intersectsFrustum=function(f){return f.intersectsObject(this);};
+ }
  if(o.geometry){const g=o.geometry;if(seen.has(g))return;seen.add(g);
   /* precompute bounds with renderer classes: the loader geometry's own
      computeBoundingSphere would mint loader-build Sphere objects */
