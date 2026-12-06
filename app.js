@@ -389,7 +389,7 @@ var BASE='assets/tex/';
 var TEX={sun:BASE+'sun_2k.jpg',mercury:BASE+'mercury_2k.jpg',venus:BASE+'venus_atmosphere_2k.jpg',earth:BASE+'earth_daymap_2k.jpg',mars:BASE+'mars_2k.jpg',jupiter:BASE+'jupiter_2k.jpg',saturn:BASE+'saturn_2k.jpg',uranus:BASE+'uranus_2k.jpg',neptune:BASE+'neptune_2k.jpg',moon:BASE+'moon_lroc_2k.jpg'};
 var TEX_CLOUDS=BASE+'earth_clouds_2k.jpg', TEX_NIGHT=BASE+'earth_nightmap_2k.jpg', TEX_RING=BASE+'saturn_ring_alpha_2k.png';
 var loader=new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true},undefined,function(){mat.map=procedural(key);mat.needsUpdate=true})}
+function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<8192)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){})},undefined,function(){mat.map=procedural(key);mat.needsUpdate=true})}
 
 /* starfield + Milky Way band + nebula glows */
 function starPoints(count,band){
@@ -1435,7 +1435,11 @@ function renderSide(){
  if(mode==='flight'){var flyBtn2=function(k,n,small){return '<button class="item" data-flyto="'+k+'"><b>🚀 '+n+'</b><small>'+small+'</small></button>'};
   sideHTML('🛸 Fly a Spacecraft','Your ship is waiting in Earth orbit. Choose a destination and it launches immediately: a real intercept — the target keeps moving on its calculated orbit while you fly, and the console counts down the <b>real distance in kilometres</b> between the two bodies. On arrival you can orbit the destination, land on it if it has a surface, or fly somewhere else.',
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
-  '<div class="setrow"><label>Voyage speed<small>Distance is real — at light speed the Moon is 1.3 s away and Mars minutes. Pick a speed and the console shows the honest travel time at that speed; if it exceeds ~75 s the voyage is time-compressed and says by how much.</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
+  '<div class="setrow"><label>Flight model</label><select id="flightMode"><option value="physics" selected>Newtonian gravity / thrust</option><option value="cinematic">Cinematic / fictional</option></select></div>'+
+ '<div class="setrow"><label>Time acceleration</label><select id="flightWarp"><option value="1">1× real time</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1,000×</option><option value="100000">100,000× requested</option></select></div>'+
+ '<div class="setrow"><label>Thrust acceleration</label><select id="flightThrust"><option value=".981">0.1 g</option><option value="9.80665" selected>1 g</option><option value="29.41995">3 g</option></select></div>'+
+ '<div class="setrow"><label>Maximum cruise velocity</label><select id="flightCruise"><option value="10000">10 km/s</option><option value="30000" selected>30 km/s</option><option value="300000">300 km/s</option><option value="3000000">3,000 km/s (Newtonian approximation)</option></select></div>'+
+ '<div class="setrow"><label>Fictional / cinematic voyage speed<small>Distance is real — at light speed the Moon is 1.3 s away and Mars minutes. Pick a speed and the console shows the honest travel time at that speed; if it exceeds ~75 s the voyage is time-compressed and says by how much.</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
   '<div class="setrow"><label>Flight pace (cinematic)<small>Only used by the Cinematic speed</small></label><select id="flSpeed"><option value="12">Fast · ~12 s</option><option value="30" selected>Cinematic · ~30 s</option><option value="60">Slow burn · ~60 s</option></select></div>'+
   '<button class="item" data-abort="1"><b>■ Abort flight</b><small>End the current flight and stay where you are</small></button>'+
   '<div class="grp">Destinations — tap to launch</div>'+
@@ -1851,7 +1855,8 @@ function animate(now){requestAnimationFrame(animate);try{
  if(now===undefined)now=performance.now();
  var dt=(now-lastT)/1000; lastT=now;
  if(!(dt>0))dt=0; if(dt>0.1)dt=0.1; frameDt=dt;                 // clamp tab-switch / hiccup jumps
- if(!paused){simMs+=dt*1000*speed*dirSign; visT+=dt;
+ if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
+ if(!paused){if(!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=dt*1000*speed*dirSign; visT+=dt;
   stars.rotation.y+=dt*0.006; milkyBand.rotation.y+=dt*0.008;
   sunGlow.scale.setScalar(15+Math.sin(visT*1.4)*0.7);}
  updatePositions();
@@ -1913,7 +1918,7 @@ function vnoise(x,z){var xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;var u
 function fbm(x,z){return vnoise(x,z)*0.55+vnoise(x*2.13+7.3,z*2.13+2.9)*0.28+vnoise(x*4.31+3.1,z*4.31+8.7)*0.17}
 function mix3(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]}
 function dirYP(yaw,pitch){return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))}
-function surfBaseHeight(cfg,x,z){var d=Math.sqrt(x*x+z*z);var flat=Math.min(1,Math.max(0,(d-7)/30));var h=(fbm(x*cfg.ground.freq+(cfg.seed||0),z*cfg.ground.freq)-0.5)*2*cfg.ground.amp;
+function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain)return UniverseTerrain.sample(cfg.realDem,x,z)+cfg.realDem.offset;var d=Math.sqrt(x*x+z*z);var flat=Math.min(1,Math.max(0,(d-7)/30));var h=(fbm(x*cfg.ground.freq+(cfg.seed||0),z*cfg.ground.freq)-0.5)*2*cfg.ground.amp;
  if(cfg.lake){var lx=x-cfg.lake.x,lz=z-cfg.lake.z,ld=Math.sqrt(lx*lx+lz*lz);var w=Math.min(1,Math.max(0,(cfg.lake.r+14-ld)/28));h=h*(1-w)+cfg.lake.y*w}
  return h*flat}
 function surfHeight(cfg,x,z){var h=surfBaseHeight(cfg,x,z);var fs=cfg.flatSpots;
@@ -2061,7 +2066,7 @@ function buildSurfaceGroup(cfg){
   if(G.crack){var st=vnoise(x*0.05+11.3,z*0.6); if(st>0.465&&st<0.5)c=mix3(c,G.crack,0.75)}
   cols[i*3]=c[0]*v; cols[i*3+1]=c[1]*v; cols[i*3+2]=c[2]*v}
  geo.setAttribute('color',new THREE.BufferAttribute(cols,3)); geo.computeVertexNormals();
- g.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0})));
+ var groundMesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0}));g.add(groundMesh);g.userData.groundMesh=groundMesh;var syntheticStart=g.children.length;
  if(cfg.lake){var lk=new THREE.Mesh(new THREE.CircleGeometry(cfg.lake.r,40),new THREE.MeshStandardMaterial({color:cfg.lake.col,roughness:0.12,metalness:0.25,transparent:true,opacity:0.94})); lk.rotation.x=-Math.PI/2; lk.position.set(cfg.lake.x,cfg.lake.y+0.12,cfg.lake.z); g.add(lk)}
  var R1=function(n){return vhash(n*3.7+(cfg.seed||0),n*9.1)};
  if(cfg.scatter==='trees'){for(var ti=0;ti<30;ti++){var ta=R1(ti)*6.283,tb=24+R1(ti+50)*190,tx=Math.cos(ta)*tb,tz=Math.sin(ta)*tb;
@@ -2074,7 +2079,7 @@ function buildSurfaceGroup(cfg){
   for(var ri=0;ri<44;ri++){var ra2=R1(ri+200)*6.283,rb=10+R1(ri+260)*210,rx=Math.cos(ra2)*rb,rz=Math.sin(ra2)*rb;
    var rk=new THREE.Mesh(cfg.scatter==='ice'?new THREE.OctahedronGeometry(1):new THREE.DodecahedronGeometry(1),rockMat);
    var rs=0.3+R1(ri+300)*1.9; rk.scale.set(rs,rs*(0.6+R1(ri+320)*0.7),rs); rk.position.set(rx,surfHeight(cfg,rx,rz)+rs*0.2,rz); rk.rotation.set(R1(ri)*3,R1(ri+7)*3,0); g.add(rk)}}
- if(cfg.stars)g.add(starPoints(1100,false));
+ g.userData.syntheticProps=g.children.slice(syntheticStart);if(cfg.stars)g.add(starPoints(1100,false));
  /* The sky shell sits ~9,600 m out — three times farther than anything that
     flies in this ground scene ever reaches (the Falcon tops out near
     3,100 m from the pad at SECO), so a launch can NEVER climb to, past or
@@ -2235,6 +2240,8 @@ function activateSurface(cfg){
  if(!surfCache[cfg.id])surfCache[cfg.id]=buildSurfaceGroup(cfg);
  while(surfScene.children.length)surfScene.remove(surfScene.children[0]);
  surfScene.add(surfCache[cfg.id]);
+ var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent=cfg.kind==='deck'?'Illustrative cloud deck — no solid surface':cfg.realDem?cfg.realDem.source+' · '+cfg.realDem.site:'Illustrative terrain — surveyed data not loaded';
+ if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight);
  surfScene.background=new THREE.Color(cfg.sky); surfScene.fog=new THREE.Fog(cfg.fog,20,cfg.fogFar);
  document.body.classList.add('surfacing');
  surfPos.set(0,0,0); surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
@@ -2338,7 +2345,7 @@ function updateSurface(dt){
  if(!currentSurf)return;
  var k=Math.min(1,dt*4+0.001); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
  if(walking&&!exitingSurface){/* feel the gravity: stride speed and step-bob scale with this world's g (parsed from its real published value) */
-  var gTxt=(currentSurf.facts&&currentSurf.facts[0])?String(currentSurf.facts[0][1]):'9.8'; var gNum=parseFloat(gTxt)||9.8;
+  var gTxt=(currentSurf.facts&&currentSurf.facts[0])?String(currentSurf.facts[0][1]):'9.8'; var gNum=window.UniversePhysics?UniversePhysics.gravity(currentSurf.id,0):null;gNum=gNum||parseFloat(gTxt)||9.8;
   var sp=3.4*dt*Math.max(0.45,Math.min(1.15,Math.pow(9.8/Math.max(0.1,gNum),0.22))); surfPos.x+=-Math.sin(surfYaw)*sp; surfPos.z+=-Math.cos(surfYaw)*sp; var L=surfPos.length(); if(L>230)surfPos.multiplyScalar(230/L);
   walkBobT=(walkBobT||0)+dt*(4+6*Math.max(0.3,Math.min(1.4,9.8/Math.max(0.1,gNum)))); walkBob=Math.sin(walkBobT)*0.09*Math.max(0.4,Math.min(1.6,9.8/Math.max(0.1,gNum)))}
  else walkBob=(walkBob||0)*0.9;
@@ -2415,10 +2422,51 @@ var FLIGHT_TARGETS={
 var flight={active:false,arrived:false,t:0,dur:30,targetKey:null,realSec:0,compressed:1,speedNote:''};
 var shipA=new THREE.Vector3(), shipB=new THREE.Vector3(), shipC=new THREE.Vector3();
 var C_KM_S=299792.458, LY_KM=9.4607e12;
+// Physical coordinates are independent of the enlarged observatory drawing.
+function physicalBody(id,ms){
+ var d=(ms-J2000)/86400000,p=planetRecs[id];if(id==='sun')return [0,0,0];
+ if(p)return keplerAU(p.el,d).multiplyScalar(UniversePhysics.AU).toArray();
+ if(id==='moon'){try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false),e=physicalBody('earth',ms),y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;return UniversePhysics.add(e,[gv.x*UniversePhysics.AU,z*UniversePhysics.AU,-y*UniversePhysics.AU]);}catch(e){}}
+ if(id==='iss'){var parent=physicalBody('earth',ms),ang=(ms/1000)/5544*Math.PI*2;return UniversePhysics.add(parent,[6779000*Math.cos(ang),0,6779000*Math.sin(ang)]);}
+ var moon=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});if(moon){var m=moon.mn,angle=moon.phase+d/m.per*Math.PI*2,pp=physicalBody(m.p,ms);return UniversePhysics.add(pp,[Math.cos(angle)*m.dist*1000,0,Math.sin(angle)*m.dist*1000]);}return null;
+}
+function flightTarget(id,ms){
+ var P=UniversePhysics,p=physicalBody(id,ms);if(!p)return null;var vel=P.mul(P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500)),1);
+ var b=P.bodies[id],r=b?b[0]+(id==='earth'?400000:Math.max(100000,b[0]*.025)):0,earth=physicalBody('earth',ms),dir=P.unit(P.sub(earth,p));return {p:P.add(p,P.mul(dir,r)),v:vel};
+}
+function physicalStart(key){
+ var P=UniversePhysics,earth=physicalBody('earth',simMs),dest=flightTarget(key,simMs);if(!dest)return false;
+ var dir=P.unit(P.sub(dest.p,earth)),ep=P.add(earth,P.mul(dir,6771000)),ev=P.sub(physicalBody('earth',simMs+500),physicalBody('earth',simMs-500));
+ flight.physical=P.start(ep,ev);flight.initialRange=P.norm(P.sub(dest.p,ep));flight.range=flight.initialRange;flight.epoch=simMs;flight.realSec=0;flight.speedNote=' · Newtonian thrust-limited autopilot';flight.arrived=false;flight.t=0;
+ return true;
+}
+function advancePhysical(dt){
+ var P=UniversePhysics,s=flight.physical;if(!s||!flight.active||flight.arrived||paused)return;
+ var warp=Number(document.getElementById('flightWarp')?.value||1),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
+ // Bound substep duration near objects; cap compute and report applied warp instead of silently teleporting.
+ var budget=Math.min(dt*warp,3600),used=0,n=0;
+ while(budget>1e-7&&n++<120){var date=flight.epoch+s.elapsed*1000,target=flightTarget(flight.targetKey,date);if(!target)break;
+ var pts=Object.keys(P.bodies).filter(function(id){return ['sun','earth','moon','mercury','venus','mars','jupiter','saturn','uranus','neptune'].includes(id)}).map(function(id){return {p:physicalBody(id,date),mu:P.bodies[id][1],radius:P.bodies[id][0]}}).filter(function(x){return x.p});
+ var near=Math.min.apply(null,pts.map(function(b){return Math.max(0,P.norm(P.sub(b.p,s.p))-b.radius)}));
+ var step=Math.min(budget,near<2e7?.5:near<1e9?5:60,Math.max(.1,P.norm(P.sub(target.p,s.p))/Math.max(1000,P.norm(P.sub(s.v,target.v)))*.08));
+ P.step(s,step,target,pts,limit,cruise);budget-=step;used+=step;
+ if(pts.some(function(b){return P.norm(P.sub(s.p,b.p))<b.radius})){flight.collision=true;break;}
+ if(s.arrived){flight.arrived=true;break;}
+ }
+ simMs=flight.epoch+s.elapsed*1000;var t=flightTarget(flight.targetKey,simMs);flight.range=P.norm(P.sub(t.p,s.p));flight.t=flight.arrived?1:Math.min(.999,Math.max(0,1-flight.range/Math.max(1,flight.initialRange)));flight.realSec=s.elapsed;flight.appliedWarp=dt>0?used/dt:0;
+ if(flight.collision){flight.active=false;document.getElementById('flHudTxt').textContent='Collision — flight terminated';}
+}
+function displayPhysical(){
+ var P=UniversePhysics,s=flight.physical;if(!s)return;var earth=physicalBody('earth',simMs),p=planetRecs.earth.tiltG.position,near=P.norm(P.sub(s.p,earth)),scale=20/P.AU;
+ // Local orbital render scale is blended into heliocentric render scale; numbers remain SI.
+ if(near<2e9){var blend=Math.max(0,Math.min(1,(near-5e8)/1.5e9)),k=(LOCAL_K/1000)*(1-blend)+scale*blend;shipGroup.position.copy(p).add(new THREE.Vector3(...P.mul(P.sub(s.p,earth),k)));}else shipGroup.position.set(...P.mul(s.p,scale));
+ if(flight.arrived){var T=FLIGHT_TARGETS[flight.targetKey];T.obj().getWorldPosition(shipB);shipGroup.position.copy(shipB).add(new THREE.Vector3(0,visRadius(T.obj())+3.4,0));}
+ var direction=new THREE.Vector3(...P.unit(s.v));shipGroup.lookAt(shipGroup.position.clone().add(direction));
+}
 function startFlight(key){
  var T=FLIGHT_TARGETS[key]; if(!T)return;
  abortVoyage();
- flight.active=true; flight.arrived=false; flight.t=0; flight.targetKey=key;
+ flight.active=true; flight.arrived=false; flight.t=0; flight.targetKey=key;flight.physical=null;flight.collision=false;
  var sel=document.getElementById('flSpeed'); flight.dur=sel?parseFloat(sel.value):30;
  flight.realSec=0; flight.compressed=1; flight.speedNote='';
  var vs=document.getElementById('cSpeed');
@@ -2430,6 +2478,7 @@ function startFlight(key){
   flight.compressed=flight.realSec/flight.dur;
   flight.speedNote=' at '+(frac>=1?'light speed':frac+' c')+' · honest time '+fmtDur(flight.realSec)+(flight.compressed>1.05?' · shown ×'+Math.round(flight.compressed)+' compressed':' · shown in real time');
  }
+ if(document.getElementById('flightMode')?.value!=='cinematic'&&window.UniversePhysics)physicalStart(key);
  shipGroup.visible=true; followDist=6.5; flyToObject(shipGroup,6.5,true); syncFollowHud(); updateFlightUI();
 }
 function fmtDur(s){if(s<90)return s.toFixed(s<10?1:0)+' s'; if(s<5400)return Math.round(s/60)+' min'; if(s<129600)return (s/3600).toFixed(1)+' h'; if(s<31557600)return Math.round(s/86400)+' days'; return (s/31557600).toFixed(1)+' years'}
@@ -2442,6 +2491,7 @@ function updateShip(){
  if(!shipGroup)return;
  shipGroup.visible=flight.active||mode==='flight';
  if(!shipGroup.visible)return;
+ if(flight.active&&flight.physical){displayPhysical();return;}
  var ep=planetRecs.earth.tiltG.position, eR=planetRecs.earth.el.vr;
  var eng=shipGroup.userData.engine;
  if(flight.active&&!flight.arrived){
@@ -2478,14 +2528,16 @@ function updateFlightUI(){
  if(typeof voyage!=='undefined'&&voyage.active){voyageHud(); return}
  hud.classList.toggle('show',flight.active);
  if(flight.active){var T=FLIGHT_TARGETS[flight.targetKey];
-  if(T){var s=flight.t*flight.t*(3-2*flight.t), range=Math.max(0,T.km()*(1-s));
+  if(T){var s=flight.t*flight.t*(3-2*flight.t), range=flight.physical?flight.range/1000:Math.max(0,T.km()*(1-s));
    document.getElementById('flHudTxt').textContent=flight.arrived?('Arrived at '+T.label+' — you made it'):('Flying to '+T.label+' · range '+fmtKm(range)+' · '+Math.round(flight.t*100)+'%'+(flight.speedNote||''));
-   document.getElementById('flHudBar').style.width=(flight.t*100)+'%';
+   if(flight.physical){var ps=flight.physical;document.getElementById('flHudTxt').textContent=(flight.arrived?'Arrived at '+T.label:'Flying to '+T.label+' · '+fmtKm(range))+' · '+(UniversePhysics.norm(ps.v)/1000).toFixed(2)+' km/s · '+ps.load.toFixed(2)+' g felt · time ×'+Math.round(flight.appliedWarp||0)+' · '+fmtDur(ps.elapsed);}
+    document.getElementById('flHudBar').style.width=(flight.t*100)+'%';
    var lb=document.getElementById('flHudLand'), cfg=T.land?SURF[T.land.toLowerCase()]:null;
    var canLand=flight.arrived&&cfg; lb.style.display=canLand?'':'none';
    if(canLand)lb.textContent=cfg.kind==='deck'?'☁ Descend into '+T.land:'🌍 Land on '+T.land;
   }}
  var pl=document.getElementById('flPanelLive');
+ if(pl&&flight.physical&&flight.active){pl.textContent='Newtonian flight · elapsed '+fmtDur(flight.physical.elapsed)+' · modeled thrust load '+flight.physical.load.toFixed(2)+' g · range '+fmtKm(flight.range/1000);return;}
  if(pl){if(flight.active&&FLIGHT_TARGETS[flight.targetKey]){var T3=FLIGHT_TARGETS[flight.targetKey], s3=flight.t*flight.t*(3-2*flight.t), r3=Math.max(0,T3.km()*(1-s3));
    pl.innerHTML=flight.arrived?('✅ <b>Arrived at '+T3.label+'.</b> Your ship is holding station next to it. Land from the flight bar, tap the destination to explore it, or launch somewhere new below.'):('🚀 <b>En route to '+T3.label+'</b> — range '+fmtKm(r3)+' · '+Math.round(flight.t*100)+'% flown · ETA ~'+Math.max(0,Math.ceil(flight.dur*(1-flight.t)))+' s'+(flight.speedNote||'')+'. The destination keeps moving on its real orbit; your ship is intercepting it.')}
   else pl.textContent='No flight in progress. Pick a destination below and launch — your ship leaves Earth orbit and intercepts the target at its calculated position.'}
