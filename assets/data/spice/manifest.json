@@ -1,0 +1,99 @@
+{
+  "source": "NASA/JPL NAIF DE440s / CSPICE",
+  "frame": "ECLIPJ2000",
+  "units": "km, km/s",
+  "time": "TDB Julian Date",
+  "coverage": "2025-01-01 to 2031-01-01 UTC",
+  "kernels": {
+    "de440s.bsp": {
+      "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp",
+      "sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2"
+    },
+    "naif0012.tls": {
+      "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/lsk/naif0012.tls",
+      "sha256": "678e32bdb5a744117a467cd9601cd6b373f0e9bc9bbde1371d5eee39600a039b"
+    }
+  },
+  "bodies": {
+    "spice-mercury": {
+      "file": "spice-mercury.json",
+      "target": "199",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 0.07834936416917797
+    },
+    "spice-venus": {
+      "file": "spice-venus.json",
+      "target": "299",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 0.0007292041722285603
+    },
+    "spice-earth": {
+      "file": "spice-earth.json",
+      "target": "399",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 0.00035415681675818393
+    },
+    "spice-mars": {
+      "file": "spice-mars.json",
+      "target": "4",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 5.7307502968428203e-05
+    },
+    "spice-jupiter": {
+      "file": "spice-jupiter.json",
+      "target": "5",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 3.522101594970453e-05
+    },
+    "spice-saturn": {
+      "file": "spice-saturn.json",
+      "target": "6",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 3.133816231033827e-05
+    },
+    "spice-uranus": {
+      "file": "spice-uranus.json",
+      "target": "7",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 3.449235504546874e-05
+    },
+    "spice-neptune": {
+      "file": "spice-neptune.json",
+      "target": "8",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 3.57118009670774e-05
+    },
+    "spice-pluto": {
+      "file": "spice-pluto.json",
+      "target": "9",
+      "observer": "10",
+      "stepSeconds": 21600,
+      "samples": 8765,
+      "midpointMaxErrorKm": 3.5266814649599336e-05
+    },
+    "spice-moon": {
+      "file": "spice-moon.json",
+      "target": "301",
+      "observer": "399",
+      "stepSeconds": 3600,
+      "samples": 52585,
+      "midpointMaxErrorKm": 1.8936162445482866e-05
+    }
+  }
+}
