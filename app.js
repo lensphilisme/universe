@@ -1198,6 +1198,7 @@ function updatePositions(){
     mr.mesh.position.copy(goff.normalize().multiplyScalar(grr)); mr.mesh.rotation.y=d*0.5; return;
    }catch(e){}
   }
+  var measured=window.UniverseEphemeris&&UniverseEphemeris.get(mr.mn.n.toLowerCase(),simMs);if(measured){var ep=new THREE.Vector3(...measured);var actual=ep.length()*LOCAL_K;mr.mesh.position.copy(ep.normalize().multiplyScalar(Math.max(actual,planetRecs[mr.mn.p].el.vr+1.1)));mr.mesh.rotation.y=d*0.5;return;}
   var ang=mr.phase+(d/mr.mn.per)*Math.PI*2;mr.mesh.position.set(Math.cos(ang)*mr.dVis,Math.sin(ang)*mr.dVis*0.18,Math.sin(ang)*mr.dVis);mr.mesh.rotation.y=d*0.5;});
  var hp=keplerPos(HALLEY,d); halleyMesh.position.copy(hp);
  if(halleyMesh.position.length()<8.2)halleyMesh.position.setLength(8.2);   // perihelion 0.586 AU would otherwise dive inside the Sun mesh — clamped outside it, real value in its panel
@@ -1437,10 +1438,10 @@ function renderSide(){
   sideHTML('🛸 Fly a Spacecraft','Your ship is waiting in Earth orbit. Choose a destination and it launches immediately: a real intercept — the target keeps moving on its calculated orbit while you fly, and the console counts down the <b>real distance in kilometres</b> between the two bodies. On arrival you can orbit the destination, land on it if it has a surface, or fly somewhere else.',
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
   '<div class="setrow"><label>Flight model</label><select id="flightMode"><option value="physics" selected>Newtonian gravity / thrust</option><option value="cinematic">Cinematic / fictional</option></select></div>'+
- '<div class="setrow"><label>Time acceleration</label><select id="flightWarp"><option value="1">1× real time</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1,000×</option><option value="100000">100,000× requested</option></select></div>'+
+ '<div class="setrow"><label>Time acceleration</label><select id="flightWarp"><option value="1">1× real time</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1,000×</option><option value="100000">100,000× requested</option></select><input type="number" id="flightWarpCustom" min="1" placeholder="Custom time ×" aria-label="Custom time acceleration"></div>'+
  '<div class="setrow"><label>Thrust acceleration</label><select id="flightThrust"><option value=".981">0.1 g</option><option value="9.80665" selected>1 g</option><option value="29.41995">3 g</option></select></div>'+
  '<div class="setrow"><label>Maximum cruise velocity</label><select id="flightCruise"><option value="10000">10 km/s</option><option value="30000" selected>30 km/s</option><option value="300000">300 km/s</option><option value="3000000">3,000 km/s (Newtonian approximation)</option></select></div>'+
- '<div class="setrow"><label>Fictional / cinematic voyage speed<small>Distance is real — at light speed the Moon is 1.3 s away and Mars minutes. Pick a speed and the console shows the honest travel time at that speed; if it exceeds ~75 s the voyage is time-compressed and says by how much.</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
+ '<div class="setrow"><label>Fictional / cinematic voyage speed<small>Cinematic mode only: light-speed reference and illustrative time compression. Newtonian mode uses the separate thrust and time acceleration controls.</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
   '<div class="setrow"><label>Flight pace (cinematic)<small>Only used by the Cinematic speed</small></label><select id="flSpeed"><option value="12">Fast · ~12 s</option><option value="30" selected>Cinematic · ~30 s</option><option value="60">Slow burn · ~60 s</option></select></div>'+
   '<button class="item" data-abort="1"><b>■ Abort flight</b><small>End the current flight and stay where you are</small></button>'+
   '<div class="grp">Destinations — tap to launch</div>'+
@@ -1454,7 +1455,7 @@ function renderSide(){
   flyBtn2('titan','Titan','Saturn’s orange moon · land by the methane lakes')+
   flyBtn2('neptune','Neptune','The far shore of the planets · descend into blue winds')+
   '<div class="grp">Interstellar voyages — feel the light-years</div>'+
-  '<div class="setrow"><label>Warp speed<small>For the voyages below. At 1 ly/s, Proxima takes 4.2 s — and Andromeda still takes 29 days, so long hauls are time-compressed and labelled.</small></label><select id="voySpeed"><option value="0.01">0.01 ly/s</option><option value="1" selected>1 ly/s</option><option value="100">100 ly/s</option><option value="10000">10,000 ly/s</option><option value="1000000">1,000,000 ly/s</option></select></div>'+
+  '<div class="setrow"><label>Warp speed<small>Fictional faster-than-light travel. At 1 ly/s, Proxima takes 4.2 s and Andromeda takes about 29 days. Choose a custom rate to go faster.</small></label><select id="voySpeed"><option value="0.01">0.01 ly/s</option><option value="1" selected>1 ly/s</option><option value="100">100 ly/s</option><option value="10000">10,000 ly/s</option><option value="1000000">1,000,000 ly/s</option></select><input id="voySpeedCustom" type="number" min="0.000000001" step="any" placeholder="Custom fictional ly/s"></div>'+
   '<button class="item" data-voyage="proxima"><b>✦ Proxima Centauri</b><small>4.24 ly · 268,000 AU · the nearest star there is</small></button>'+
   '<button class="item" data-voyage="trappist"><b>✦ TRAPPIST-1</b><small>39.5 ly · seven Earth-sized worlds</small></button>'+
   '<button class="item" data-voyage="galcentre"><b>✦ The Galactic Centre</b><small>≈26,000 ly · Sagittarius A*, the Milky Way’s black hole</small></button>'+
@@ -2431,7 +2432,7 @@ function physicalBody(id,ms){
  if(p)return keplerAU(p.el,d).multiplyScalar(UniversePhysics.AU).toArray();
  if(id==='moon'){try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false),e=physicalBody('earth',ms),y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;return UniversePhysics.add(e,[gv.x*UniversePhysics.AU,z*UniversePhysics.AU,-y*UniversePhysics.AU]);}catch(e){}}
  if(id==='iss'){var parent=physicalBody('earth',ms),ang=(ms/1000)/5544*Math.PI*2;return UniversePhysics.add(parent,[6779000*Math.cos(ang),0,6779000*Math.sin(ang)]);}
- var moon=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});if(moon){var m=moon.mn,angle=moon.phase+d/m.per*Math.PI*2,pp=physicalBody(m.p,ms);return UniversePhysics.add(pp,[Math.cos(angle)*m.dist*1000,0,Math.sin(angle)*m.dist*1000]);}return null;
+ var moon=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});if(moon){var m=moon.mn,angle=moon.phase+d/m.per*Math.PI*2,pp=physicalBody(m.p,ms),measured=window.UniverseEphemeris&&UniverseEphemeris.get(id,ms);return UniversePhysics.add(pp,measured?measured.map(function(v){return v*1000;}):[Math.cos(angle)*m.dist*1000,0,Math.sin(angle)*m.dist*1000]);}return null;
 }
 function flightTarget(id,ms){
  var P=UniversePhysics,p=physicalBody(id,ms);if(!p)return null;var vel=P.mul(P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500)),1);
@@ -2445,7 +2446,7 @@ function physicalStart(key){
 }
 function advancePhysical(dt){
  var P=UniversePhysics,s=flight.physical;if(!s||!flight.active||flight.arrived||paused)return;
- var warp=Number(document.getElementById('flightWarp')?.value||1),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
+ var warp=Math.max(1,Number(document.getElementById('flightWarpCustom')?.value)||Number(document.getElementById('flightWarp')?.value||1)),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
  // Bound substep duration near objects; cap compute and report applied warp instead of silently teleporting.
  var budget=Math.min(dt*warp,3600),used=0,n=0;
  while(budget>1e-7&&n++<120){var date=flight.epoch+s.elapsed*1000,target=flightTarget(flight.targetKey,date);if(!target)break;
@@ -2562,9 +2563,9 @@ var voyage={active:false,t:0,dur:30,key:null,realSec:0,compressed:1,speed:1};
 function startVoyage(key){
  var V=VOYAGES[key]; if(!V)return;
  abortFlight();
- var sel=document.getElementById('voySpeed'); voyage.speed=sel?parseFloat(sel.value):1;
+ var sel=document.getElementById('voySpeed'); voyage.speed=Math.max(.000000001,Number(document.getElementById('voySpeedCustom')?.value)||(sel?parseFloat(sel.value):1));
  voyage.realSec=V.ly/voyage.speed;
- voyage.dur=Math.max(3,Math.min(75,voyage.realSec));
+ voyage.dur=Math.max(.001,voyage.realSec);
  voyage.compressed=voyage.realSec/voyage.dur;
  voyage.active=true; voyage.t=0; voyage.key=key;
  updateFlightUI();
@@ -2579,7 +2580,7 @@ function voyageHud(){
  var hud=document.getElementById('flightHud'); if(!hud)return;
  hud.classList.add('show');
  var V=VOYAGES[voyage.key]; if(!V)return;
- var eased=voyage.t*voyage.t*(3-2*voyage.t), left=V.ly*(1-eased), elapsed=V.ly*eased/voyage.speed;
+ var eased=voyage.t, left=V.ly*(1-eased), elapsed=V.ly*eased/voyage.speed;
  document.getElementById('flHudTxt').textContent='Voyage to '+V.label+' · '+left.toLocaleString('en-US',{maximumSignificantDigits:4})+' ly to go · '+Math.round(voyage.t*100)+'% · at '+voyage.speed.toLocaleString('en-US')+' ly/s'+(voyage.compressed>1.05?' · time ×'+Math.round(voyage.compressed).toLocaleString('en-US')+' compressed':' · real time')+' · ship time '+fmtDur(elapsed);
  document.getElementById('flHudBar').style.width=(voyage.t*100)+'%';
  document.getElementById('flHudLand').style.display='none';
