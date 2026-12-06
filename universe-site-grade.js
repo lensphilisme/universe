@@ -130,9 +130,10 @@ function install(T,L,group,obj,apron){
  if(L.siteTags?.[1])L.siteTags[1].position.y=cap+16;
  if(group.userData.groundMesh)s.meshes.add(group.userData.groundMesh);
  for(const m of s.meshes)applyMesh(T,group,m);
+ if(window.UniverseRoadMaterials?.enhance){try{UniverseRoadMaterials.enhance(T,L,group,obj,s);UniverseRoadMaterials.grass(T,group);}catch(e){s.realismError=String(e.message||e);console.warn('Site realism:',e);}}
  return s;
 }
 function report(s){if(!s?.ready)return null;let meshes=0,checked=0,changed=0,maxExcess=0;for(const m of s.meshes){const r=m.userData.siteGradeReport;if(!r)continue;meshes++;checked+=r.checked;changed+=r.changed;maxExcess=Math.max(maxExcess,r.maxExcess);}
- return {meshes,checked,changed,maxExcess,separation:s.separation,gradeY:s.cap,zones:s.zones.length,padBounds:s.padBounds,clutter:s.clutter?{fence:s.clutter.fence,landing:s.clutter.landing,scatterHidden:s.clutter.scatterHidden,plantsHidden:s.clutter.plantsHidden,panelsHidden:s.clutter.panelsHidden,panelsRetained:s.clutter.panelsRetained,landingClearance:s.clutter.landingClearance,violations:s.clutter.violations()}:null};}
+ return {meshes,checked,changed,maxExcess,realism:s.realism?.report??null,realismError:s.realismError??null,separation:s.separation,gradeY:s.cap,zones:s.zones.length,padBounds:s.padBounds,clutter:s.clutter?{fence:s.clutter.fence,landing:s.clutter.landing,scatterHidden:s.clutter.scatterHidden,plantsHidden:s.clutter.plantsHidden,panelsHidden:s.clutter.panelsHidden,panelsRetained:s.clutter.panelsRetained,landingClearance:s.clutter.landingClearance,violations:s.clutter.violations()}:null};}
 const api={height,distance,boxZone,overlaps,segmentHits,applyMesh,install,report};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseSiteGrade=api;
 })(typeof window!=='undefined'?window:globalThis);
