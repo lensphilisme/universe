@@ -2787,6 +2787,15 @@ function lcScenePos(L,altM,downM,out){
  out.y=L.padPos.y+Math.max(0,altM)/1000*LC_M_PER_KM;
  return out;
 }
+function lcBoosterPosition(L,b,out){
+ const target=Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z),alt=Math.max(0,b.altitude),d=b.downrangeM-target;
+ lcScenePos(L,alt,b.downrangeM,out);
+ // Preserve true local metres on final approach; smoothly transition from
+ // the compressed long-range visualization. No touchdown teleport.
+ const q=Math.max(0,Math.min(1,Math.max(alt/2000,Math.abs(d)/2500))),w=q*q*(3-2*q);
+ const local=L.lzPos.clone().addScaledVector(L.dirH,d);local.y+=alt;
+ return out.lerp(local,1-w);
+}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L)return;
  if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
@@ -2794,7 +2803,7 @@ function updateLaunch(dt){
  var st=launchState;
  var thrust=0, thrust2=0, smokeAmt=0;
  if(st&&!st.done){
-  if(!st.mission&&window.UniverseFalcon){st.mission=UniverseFalcon.createMission();st.evSeen=0;st.acc=0}
+  if(!st.mission&&window.UniverseFalcon){st.mission=UniverseFalcon.createMission({landingSiteDownrangeM:Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z),landingSiteRadiusM:8});st.evSeen=0;st.acc=0}
   st.t+=dt*LC_TIME_SCALE;
   var t=st.t;
   var setT=function(id,v){var e=document.getElementById(id); if(e)e.textContent=v};
@@ -2813,7 +2822,7 @@ function updateLaunch(dt){
      var grp=surfCache.earth;grp.attach(L.s1);grp.attach(L.s2);
      var vb2=document.getElementById('lcView');if(vb2)vb2.style.display='';}
     if(ev.type==='meco'||ev.type==='seco'||ev.type==='touchdown')lcThump();
-    if(ev.type==='touchdown'){L.s1.userData.legs.forEach(function(lg){lg.visible=true})}
+    if(ev.type==='touchdown'){L.s1.userData.legs.forEach(function(lg){lg.visible=true});lcSetPhase(ev.success?'Booster touchdown — on target':'Booster touchdown — outside limits');lcSetMsg('Landing error '+Math.abs(ev.downrangeErrorM).toFixed(2)+' m · touchdown '+ev.touchdownSpeed.toFixed(2)+' m/s');}
    }
    var b=snap.booster;
    thrust=st.sep?Math.max(0,Math.min(1,b.throttle||0)):Math.max(0,Math.min(1,snap.throttle||0));
@@ -2827,10 +2836,10 @@ function updateLaunch(dt){
     lcScenePos(L,snap.altitude,snap.downrangeM,L.s2.position);
     L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
     if(!L.continuous?.ready&&L.s2.position.distanceTo(surfCamera.position)>4200)L.s2.visible=false;else if(L.continuous?.ready)L.s2.visible=true;
-    lcScenePos(L,b.altitude,b.downrangeM,L.s1.position);
+    lcBoosterPosition(L,b,L.s1.position);
     /* booster pitch from physics; blend to upright near touchdown */
     var bp=Math.PI/2-(b.pitchRad||Math.PI/2);
-    if(b.phase==='landed'){L.s1.position.copy(L.lzPos);bp=0}
+    if(b.phase==='landed')bp=0;
     L.s1.quaternion.setFromAxisAngle(L.axis,bp+(L.continuous?.ready&&b.phase!=='landed'?b.downrangeM/UniverseContinuousEarth.R:0));
     if(b.altitude<3000)L.s1.userData.legs.forEach(function(lg){lg.visible=true});
     st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position);st.trackPos.y+=lcTrackS2?12:20;
@@ -2844,7 +2853,7 @@ function updateLaunch(dt){
    var bar=document.getElementById('launchBar');
    if(bar)bar.style.width=Math.max(0,Math.min(100,(t+10)/610*100))+'%';
    if(st.mission.done){st.done=true;lcAudioStop();
-    lcSetPhase('Mission complete — Dragon in orbit, booster landed');
+    lcSetPhase(snap.aborted?'Mission aborted':b.phase==='landed'?'Mission complete — booster landed within target':'Mission ended — booster '+b.phase);
     setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');}
   }
   lcAudioSet(thrust>0||thrust2>0?0.14+0.3*Math.max(thrust,thrust2):0,thrust>0?380+thrust*160:300);

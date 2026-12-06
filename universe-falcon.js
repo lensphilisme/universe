@@ -86,6 +86,7 @@
     maxSteps: 200000,
     targetAltitudeM: 200000,    // circular-orbit target altitude
     stage1ReserveKg: VEHICLE.stage1ReserveKg,
+    landingSiteRadiusM: 12,     // usable landing-disc radius; no success outside it
     landingSiteDownrangeM: 0,   // arc distance east of launch site; 0 = RTLS
     thrustScale: 1,             // scales every engine (test / what-if)
     dragonMassKg: VEHICLE.dragonMassKg,
@@ -458,6 +459,11 @@
         booster.pos = main.pos.slice(); booster.vel = main.vel.slice();
         booster.pitch = main.pitch; booster.throttle = main.throttle;
         booster.propellantKg = s1Prop;
+      } else if(boosterPhase==='landed'||boosterPhase==='crashed') {
+        // A stationary vehicle remains fixed in the rotating Earth frame.
+        var aa=Math.atan2(booster.pos[1],booster.pos[0])+OMEGA*dt;
+        booster.pos=[R_EARTH*Math.cos(aa),R_EARTH*Math.sin(aa),0];
+        booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
       }
 
       t += dt;
@@ -587,11 +593,11 @@
           var vrDes = -Math.sqrt(2 * profileBrake * Math.max(0, b.altitude - 2)) - 2;
           // Horizontal target fades to zero at the ground: killing
           // horizontal velocity matters more than the last position error.
-          var vtDes = clamp(arcError * 0.02, -30, 30) *
-            clamp(b.altitude / 3000, 0, 1);
+          var vtDes = clamp(arcError * 0.20, -45, 45) *
+            clamp(b.altitude / 50, 0, 1);
           // Feedforward brakeAccel tracks the suicide-burn profile;
           // PD term corrects profile error.
-          var aDesUp = clamp(profileBrake + 0.8 * (vrDes - b.vrRel),
+          var aDesUp = clamp(profileBrake + 1.1 * (vrDes - b.vrRel),
             -2, aMax);
           var aDesEast = clamp((vtDes - b.vtRel) * 0.5, -6, 6);
           var thrustAccel = Sim.vAdd(
@@ -635,7 +641,7 @@
         booster.touchdownSpeed = speedTouch;
         booster.touchdownDownrangeErrorM =
           wrapPi(siteAngleAt(t + dt, opts.landingSiteDownrangeM) - bt.angle) * R_EARTH;
-        var success = speedTouch < 5;
+        var success = speedTouch < 5 && Math.abs(booster.touchdownDownrangeErrorM) <= opts.landingSiteRadiusM;
         boosterPhase = success ? 'landed' : 'crashed';
         booster.throttle = 0;
         // Rest on the surface, co-rotating.
@@ -693,7 +699,9 @@
           propellantFraction: booster.propellantKg / VEHICLE.stage1.propellantKg,
           touchdownSpeed: booster.touchdownSpeed != null ? booster.touchdownSpeed : null,
           touchdownVelocity: booster.touchdownVelocity,
-          downrangeErrorM: booster.touchdownDownrangeErrorM
+          downrangeErrorM: booster.touchdownDownrangeErrorM,
+          landingSiteDownrangeM: opts.landingSiteDownrangeM,
+          landingSiteRadiusM: opts.landingSiteRadiusM
         },
         events: events.slice()
       };

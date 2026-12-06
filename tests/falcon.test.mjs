@@ -134,3 +134,5 @@ test('step-wise API snapshot carries renderer state', () => {
   assert.ok(snap.booster.propellantFraction > 0 &&
     snap.booster.propellantFraction < 1);
 });
+
+test('relocated landing target is hit without a rendered snap and remains Earth-fixed',()=>{for(const dt of [.1,.05]){const target=Math.hypot(78-16,128+34),r=runMission({dt,landingSiteDownrangeM:target,landingSiteRadiusM:8});const e=byType(r.events,'touchdown');assert.ok(e.success,JSON.stringify(e));assert.ok(Math.abs(e.downrangeErrorM)<3);assert.ok(e.touchdownSpeed<5);assert.ok(Math.abs(r.boosterState.downrangeM-(target-e.downrangeErrorM))<.01);console.log('Relocated LZ',JSON.stringify({dt,target,error:e.downrangeErrorM,speed:e.touchdownSpeed,finalDownrange:r.boosterState.downrangeM}));}});
