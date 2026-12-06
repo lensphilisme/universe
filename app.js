@@ -2896,11 +2896,12 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
   const L=lcSurf();if(!L?.model||!L.importedPad||!surfaceActive)throw Error('Launch assets not ready');
   qaFrozen=true;for(const o of L.siteTags||[])o.visible=false;for(const o of L.smoke||[])o.visible=false;surfCamera.near=.5;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(1);renderer.setSize(width,height);surfCamera.aspect=width/height;surfCamera.fov=52;surfCamera.updateProjectionMatrix();
   const target=L.padPos.clone(),offset=new THREE.Vector3(95,45,100);target.y+=32;
+  if(view==='orbit'&&L.continuous?.ready){const origin=L.continuous.origin;target.copy(origin).add(new THREE.Vector3(0,-UniverseContinuousEarth.R,0));offset.set(0,UniverseContinuousEarth.R+400000,140000);surfCamera.fov=65;surfCamera.updateProjectionMatrix();}
   if(view==='pad'){target.y=L.padDeckY+12;offset.set(110,75,125);}
   if(view==='engine'){target.y=L.padPos.y+3;offset.set(14,6,18);}
   if(view==='dragon'){target.y=L.padPos.y+63;offset.set(16,7,22);}
   if(view==='tower'){target.x-=14;target.y+=35;offset.set(45,20,48);}
-  surfCamera.position.copy(target).add(offset);surfCamera.lookAt(target);L.model.updateLighting?.(surfCamera,true);
+  surfCamera.position.copy(target).add(offset);if(view==='orbit'&&L.continuous?.ready){surfCamera.position.copy(L.continuous.origin).add(new THREE.Vector3(0,400000,140000));target.copy(L.continuous.origin).add(new THREE.Vector3(100000,-50000,-100000));}surfCamera.lookAt(target);L.model.updateLighting?.(surfCamera,true);if(L.continuous?.ready)L.continuous.update(surfCamera);
   if(!night&&width>=1920){renderer.toneMappingExposure=1;}
   if(width>=1920&&window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);
   if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;}

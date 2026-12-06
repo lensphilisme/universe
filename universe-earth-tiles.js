@@ -15,7 +15,7 @@ function mount(T,E,group,origin,texture,globalDEM){
  const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0};let last=0,tick=0;
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
- function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0};nodes.set(id,n);return n;}
+ function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
  function geom(n,dem){
   const b=n.b,center=E.local((b.north+b.south)/2,(b.west+b.east)/2,0),pos=[],uv=[],idx=[];
   function vertex(i,j,hOffset=0){
@@ -25,7 +25,7 @@ function mount(T,E,group,origin,texture,globalDEM){
    const p=E.local(lat,lon,height);pos.push(p[0]-center[0],p[1]-center[1],p[2]-center[2]);uv.push((lon+PI)/(2*PI),(lat+PI/2)/PI);return pos.length/3-1;
   }
   for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)vertex(i,j);
-  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+N+1;idx.push(a,a+1,b,a+1,b+1,b);}
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+N+1;idx.push(a,b,a+1,a+1,b,b+1);}
   // Downward skirts hide cracks while adjacent tiles refine independently.
   const edge=[];for(let i=0;i<N;i++)edge.push([i,0]);for(let j=0;j<N;j++)edge.push([N,j]);for(let i=N;i>0;i--)edge.push([i,N]);for(let j=N;j>0;j--)edge.push([0,j]);
   const skirt=Math.max(20,R*(b.east-b.west)/N*.04),start=pos.length/3;
@@ -44,12 +44,13 @@ function mount(T,E,group,origin,texture,globalDEM){
   n.loading=true;stats.loading++;fetchDEM(n).then(d=>{if(!nodes.has(n.id))return;geom(n,d);stats.loaded++;}).catch(()=>{n.failedAt=Date.now();stats.failures++;}).finally(()=>{n.loading=false;stats.loading--;});}
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
- function dispose(n){if(n.loading)return false;for(const c of n.children||[])if(!dispose(c))return false;if(n.mesh){n.mesh.geometry.dispose();n.mesh.removeFromParent();stats.resident--;}nodes.delete(n.id);return true;}
- function prune(n){if(n.children&&tick-n.last>8&&n.children.every(c=>!c.loading)){if(n.children.every(c=>dispose(c)))n.children=null;}else for(const c of n.children||[])prune(c);}
+ function hasLoading(n){return n.loading||(n.children||[]).some(hasLoading);}
+ function dispose(n){for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();n.mesh.removeFromParent();n.mesh=null;stats.resident--;}nodes.delete(n.id);}
+ function prune(n){if(n.children&&tick-n.lastRefine>8&&!n.children.some(hasLoading)){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
  function visit(n,lat,lon,h,screenH){if(!n.mesh)return;const b=n.b;let dx=Math.max(b.west-lon,0,lon-b.east);dx=Math.min(dx,2*PI-dx);const dy=Math.max(b.south-lat,0,lat-b.north);const distance=Math.max(50,Math.hypot(h,R*dy,R*dx*Math.max(.05,Math.cos(lat))));
   const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,refine=n.z>=0&&n.z<maxZoom&&error*screenH/distance>10;
   n.last=tick;
-  if(refine){const cs=children(n);for(const c of cs)load(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of cs)visit(c,lat,lon,h,screenH);return;}}
+  if(refine){n.lastRefine=tick;const cs=children(n);for(const c of cs)load(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of cs)visit(c,lat,lon,h,screenH);return;}}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.z);
  }
  function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);

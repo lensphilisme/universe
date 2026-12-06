@@ -6,10 +6,10 @@ const server=spawn('python3',['-m','http.server','18765','--bind','127.0.0.1'],{
 try{
  for(let i=0;i<50;i++){try{if((await fetch('http://127.0.0.1:18765')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
- const deep=process.env.UNIVERSE_DEEP_QA==='1';const compressed=existsSync('assets/models/falcon-v60-compressed/manifest.json');const master=process.env.UNIVERSE_4K_QA==='1';const mobile=process.env.UNIVERSE_MOBILE_QA==='1';if(mobile)assert.ok(existsSync('assets/models/falcon-v60-mobile/manifest.json'),'published mobile asset');const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
+ const deep=process.env.UNIVERSE_DEEP_QA==='1';const compressed=existsSync('assets/models/falcon-v60-compressed/manifest.json');const earth=process.env.UNIVERSE_EARTH_QA==='1';const master=process.env.UNIVERSE_4K_QA==='1';const mobile=process.env.UNIVERSE_MOBILE_QA==='1';if(mobile)assert.ok(existsSync('assets/models/falcon-v60-mobile/manifest.json'),'published mobile asset');const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log('browser:',m.text().slice(0,400));});
- await page.goto('http://127.0.0.1:18765/'+(deep?'?launchqa=1&v60='+ (master?'master':mobile?'mobile':compressed?'compressed':'runtime')+'&v60batch=1':''),{waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:18765/'+(deep?'?launchqa=1&v60='+ (master?'master':mobile?'mobile':compressed?'compressed':'runtime')+'&v60batch=1'+(earth?'&realearth=1':''):''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus,{},{timeout:120000});
  assert.equal(await page.locator('#lcGrid').count(),1);
  assert.equal(await page.locator('#lcCockpit').count(),1);
@@ -22,8 +22,9 @@ try{
   if(master)assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60','original master, not fallback');else if(mobile)assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60-mobile','mobile decoder path, not fallback');else if(compressed)assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60-compressed','compressed decoder path, not fallback');
   if(existsSync('assets/terrain/earth-region.json'))await page.waitForFunction(()=>UniverseStatus().regionalBackdrop,{},{timeout:90000,polling:250});
   if(existsSync('assets/terrain-tiles/earth-lc39a/tileset.json'))await page.waitForFunction(()=>UniverseStatus().regionalTiles>0,{},{timeout:90000,polling:250});
+  if(earth){await page.waitForFunction(()=>UniverseStatus().continuousEarth&&UniverseStatus().globalRelief,{},{timeout:120000,polling:250});await page.waitForFunction(()=>UniverseStatus().globalTiles?.loaded>0,{},{timeout:120000,polling:500});}
   const status=await page.evaluate(()=>UniverseStatus());assert.equal(status.padAnchor,'pad_apron','concrete apron anchor');console.log('Launch snapshot',status);
-  for(const [view,night] of (master?[['wide',false],['pad',false],['dragon',false]]:mobile?[['wide',false],['dragon',false],['wide',true]]:[['wide',false],['engine',false],['dragon',false],['tower',false],['wide',true]])){
+  for(const [view,night] of (earth?[['wide',false],['orbit',false]]:master?[['wide',false],['pad',false],['dragon',false]]:mobile?[['wide',false],['dragon',false],['wide',true]]:[['wide',false],['engine',false],['dragon',false],['tower',false],['wide',true]])){
  const capture=await page.evaluate(([v,n,w,h])=>UniverseLaunchCapture(v,n,w,h),[view,night,master?3840:800,master?2160:600]);
  const png=Buffer.from(capture.png.split(',')[1],'base64');assert.ok(png.length>10000,'nontrivial PNG');assert.equal(png.readUInt32BE(16),master?3840:800);assert.equal(png.readUInt32BE(20),master?2160:600);assert.ok(capture.padHeight>0);assert.ok(Math.abs(capture.foundation-capture.padDeck-.24)<.05,'V60 foundation above imported pad');console.log('Pad geometry',capture.padBounds,capture.padHeight,capture.padDeck,capture.foundation);
  if(mobile&&view==='wide'&&!night){assert.ok(capture.info.calls<6500,'mobile draw calls below old baseline');assert.ok(capture.info.triangles<10000000,'mobile rendered triangles below old baseline');}writeFileSync('launch-regression-'+view+(night?'-night':'')+'.png',png);console.log('Capture',view,night,png.length,capture.info);
