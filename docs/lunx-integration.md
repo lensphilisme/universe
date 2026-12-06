@@ -1,5 +1,5 @@
 # LUNX launch integration
 
-The original Universe observatory remains the entry point. The recovered V60 visual asset is the intended replacement, not a generic substitute. Its full GLB is approximately 349 MB and contains 42 artistic animation clips. It is not flight-certified hardware or a live mission data feed.
+Use original index.html, open launch mode > Launch lab. WebGPU computes adjustable 3D density/heat/velocity domains, with GPU readback to the existing Three WebGL ray marcher. This is visual advection/diffusion with buoyancy, not pressure-projected CFD or a full Three WebGPU renderer. HTTPS or localhost required. Improved sprites remain the fallback. Grid changes reset the domains. No paid service required.
 
-The V60 binary is not yet stored in this repository. GitHub ordinary file storage limits individual files to 100 MB. Use an optimized asset or a separately hosted copy before enabling the model automatically. No paid API is required by the intended browser runtime.
+The V60 GLB (349 MB, 42 visual clips) is not bundled. Load it before ignition via the file control. The loader uses pinned Three GLTFLoader from esm.sh and requires network. The original model stays until a successful import. Access arm, grid fins and legs use imported animation clips; stage translation and rotation follow the original mission. Remaining clips and accurate cockpit placement need further integration. Telemetry is simulated, not a spacecraft feed. Browser visual QA, GPU and phone performance are unverified. Legacy universe.html remains unchanged.

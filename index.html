@@ -122,6 +122,7 @@
     <div><dt>Stage 1 fuel</dt><dd id="lcFuel1">100%</dd></div>
     <div><dt>Stage 2 fuel</dt><dd id="lcFuel2">100%</dd></div>
   </dl>
+  <p class="tnote">Simulation telemetry · compressed mission profile, not a live spacecraft feed.</p>
   <p id="launchMsg">Falcon 9 stands fuelled on the pad, on Earth land under a blue sky. Press IGNITION below when ready — and walk, drag and zoom to watch it your way.</p>
 </div>
 <div id="launchBtns">
@@ -130,6 +131,13 @@
   <button id="lcSound" type="button">🔊 Sound: On</button>
   <button id="lcSkip" type="button">⏭ Next event</button>
   <button id="lcDetails" type="button">Telemetry ▾</button>
+<select id="lcCam" aria-label="Camera mode"><option value="ground">Ground · interactive</option><option value="chase">Booster chase</option><option value="dragon">Dragon chase</option><option value="tower">Tower</option><option value="cockpit">Cockpit</option></select>
+<details id="lcFx"><summary>Launch lab</summary><div class="lcFxGrid">
+<label>Vapor <select id="lcVapor"><option value="0">Off</option><option value=".6">Low</option><option value="1.5" selected>High</option><option value="3">Extreme</option></select></label>
+<label>Grid <select id="lcGrid"><option value="16">16³</option><option value="24" selected>24³</option><option value="32">32³</option><option value="48">48³</option></select></label>
+<label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120" selected>120 m</option><option value="180">180 m</option></select></label>
+<label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
+<label class="lcAsset">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original model until LUNX import</small><small id="lcGpu">Starting fluid</small></div></details>
   <button id="lcExit" type="button">✕ Leave launch</button>
 </div>
 
@@ -168,6 +176,8 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/astronomy.browser.min.js"></script>
 <script src="lib/satellite.min.js"></script>
+<script src="lunx-launch.js"></script>
+<script src="lunx-model.js"></script>
 <script src="app.js"></script>
 
 </body>

@@ -268,3 +268,5 @@ body.launch-open #launchMsg{display:block}
  #infoName{padding-right:88px}
  #atmoEntry{padding:10px}
 }
+
+#launchBtns select,#lcFx summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px}#lcFx{position:relative}#lcFx summary{cursor:pointer;display:flex;align-items:center}#lcFx .lcFxGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;width:min(280px,75vw);box-shadow:0 8px 28px #0008}#lcFx label{display:flex;flex-direction:column;gap:4px;color:#cbd5e1;font-size:11px}#lcFx .lcAsset,#lcFx small{grid-column:1/-1}#lcAsset{max-width:100%;font-size:11px}#lcFx small{color:#94a3b8;font-size:11px}

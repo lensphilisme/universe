@@ -2185,12 +2185,13 @@ function buildSurfaceGroup(cfg){
   var fl2m=new THREE.SpriteMaterial({map:dotTex,color:0xffd9a0,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending});
   var flame2=new THREE.Sprite(fl2m); flame2.position.y=-3.4; flame2.scale.set(3.4,10,1); fS2.add(flame2);
   var smokeArr=[];
+  var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);g.add(exhaust,exhaust2);
   for(var sm2=0;sm2<24;sm2++){var ssp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xe8edf2,transparent:true,opacity:0,depthWrite:false}));
    ssp.userData={a:sm2/24*Math.PI*2,r:4,sp:0.6+((sm2*37)%10)/14}; ssp.position.set(EARTH_PAD.x+Math.cos(ssp.userData.a)*4,padY+1.2,EARTH_PAD.z+Math.sin(ssp.userData.a)*4); ssp.scale.setScalar(6); g.add(ssp); smokeArr.push(ssp)}
   var padTag=tagSprite('LC-39A · FALCON 9 — walk up and look','#7dd3fc'); padTag.scale.set(26,4.8,1); padTag.position.set(EARTH_PAD.x,padY+86,EARTH_PAD.z); g.add(padTag);
   var lzTag=tagSprite('LANDING ZONE — the booster comes home here','#fcd34d'); lzTag.scale.set(24,4.5,1); lzTag.position.set(EARTH_LZ.x,lzY+16,EARTH_LZ.z); g.add(lzTag);
   var dhx=EARTH_LZ.x-EARTH_PAD.x, dhz=EARTH_LZ.z-EARTH_PAD.z, dhl=Math.sqrt(dhx*dhx+dhz*dhz);
-  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,
+  g.userData.launch={falcon:falcon,s1:fS1,s2:fS2,flame:flame1,flame2:flame2,smoke:smokeArr,exhaust:exhaust,exhaust2:exhaust2,legacyTower:tw2,legacyPad:[padDisc,mount2],
    padPos:padPos,lzPos:new THREE.Vector3(EARTH_LZ.x,lzY+0.35,EARTH_LZ.z),
    dirH:new THREE.Vector3(dhx/dhl,0,dhz/dhl),faceYaw:0.6,
    axis:new THREE.Vector3(dhz/dhl,0,-dhx/dhl)};
@@ -2597,6 +2598,7 @@ function resetSurfaceFalcon(){
  L.s1.userData.legs.forEach(function(lg){lg.visible=false});
  L.flame.material.opacity=0; L.flame2.material.opacity=0;
  L.smoke.forEach(function(s){s.material.opacity=0; s.userData.r=4});
+ if(window.Lunx)Lunx.reset(L);
 }
 function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textContent=t}
 function lcSetPhase(t){var e=document.getElementById('lcPhase'); if(e)e.textContent=t}
@@ -2678,6 +2680,7 @@ function beginLaunchAtPad(){
  if(lcAutoLaunch){lcAutoLaunch=false; startLaunch()}
 }
 function exitLaunch(){
+ resetSurfaceFalcon();
  launchActive=false; launchState=null; document.body.classList.remove('launching'); document.body.classList.remove('launch-open');
  lcAudioStop();
  if(surfScene.fog&&currentSurf)surfScene.fog.far=currentSurf.fogFar;
@@ -2695,7 +2698,7 @@ function updateLaunch(dt){
  var thrust=0, thrust2=0, smokeAmt=0, prof=lcProf(0);
  if(st&&!st.done){
   st.t+=dt;
-  var t=st.t; prof=lcProf(Math.max(0,t));
+  var t=st.t; prof=lcProf(t<3?0:Math.max(0,t));
   while(st.evIdx<LC_EVENTS.length&&st.t>=LC_EVENTS[st.evIdx].t){var ev=LC_EVENTS[st.evIdx]; st.evIdx++;
    lcSetPhase(ev.phase); lcSetMsg(ev.msg);
    if(ev.fx==='sep'){st.sep=true; lcThump();
@@ -2730,7 +2733,7 @@ function updateLaunch(dt){
    L.falcon.quaternion.setFromAxisAngle(L.axis,pit);
    st.trackPos.copy(L.falcon.position); st.trackPos.y+=30;
    if(t<0)thrust=0; else if(t<3){thrust=0.9; smokeAmt=0.9}
-   else {thrust=(t>34&&t<40)?0.6:1; smokeAmt=Math.max(0,0.75-t*0.03)}
+   else {thrust=t>=63?0:((t>34&&t<40)?0.6:1); smokeAmt=thrust*Math.max(0,0.75-t*0.03)}
   } else {
    var ts=t-66;
    /* Stage 2 + Dragon: pitches over and climbs away into the blue until
@@ -2790,6 +2793,7 @@ function updateLaunch(dt){
     surfYawT=yw; surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dv.y,Math.max(0.01,dh))));
    }
   }
+  if(st.done){thrust=0;thrust2=0;L.s1.position.copy(L.lzPos);L.s1.quaternion.identity();L.s1.userData.legs.forEach(function(lg){lg.visible=true});setT('lcAlt','0.0 km');setT('lcVel','0 km/h');setT('lcDown','9 km');lcAudioStop();}
  } else if(st&&st.done){thrust=0; lcAudioSet(0)}
  /* the slim HUD strip mirrors the telemetry grid's clock / altitude /
     velocity, so the stage readout stays visible with the grid folded away */
@@ -2797,10 +2801,13 @@ function updateLaunch(dt){
  cpM('lcClock','lcClockM'); cpM('lcAlt','lcAltM'); cpM('lcVel','lcVelM');
  if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(performance.now()*0.05)); L.flame.scale.y=10+thrust*11+Math.sin(performance.now()*0.07)*2}
  if(L.flame2)L.flame2.material.opacity=thrust2*0.85*(L.s2.visible?1:0);
- L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6); var u=s.userData; u.r+=dt*9; if(u.r>30)u.r=4; var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x, bz=(st&&st.sep)?L.lzPos.z:L.padPos.z, by=(st&&st.sep)?L.lzPos.y:L.padPos.y; s.position.x=bx+Math.cos(u.a)*u.r; s.position.z=bz+Math.sin(u.a)*u.r; s.position.y=by+0.6+Math.sin(u.a*3)*0.5; s.scale.setScalar(5+u.r*1.1)} else s.material.opacity*=0.94});
+ if(window.Lunx&&Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera))return;
+ var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=Math.min(1,Math.max(smokeAmt,!st||st.t<0?.25:0)*vapor);
+ L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6); var u=s.userData; u.r+=dt*9; if(u.r>30)u.r=4; var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x, bz=(st&&st.sep)?L.lzPos.z:L.padPos.z, by=(st&&st.sep)?L.lzPos.y:L.padPos.y; s.position.x=bx+Math.cos(u.a)*u.r; s.position.z=bz+Math.sin(u.a)*u.r; s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5; s.scale.setScalar(5+u.r*1.1)} else s.material.opacity*=Math.exp(-2*dt)});
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */
+document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
