@@ -1,0 +1,54 @@
+name: OpenFOAM compressible shock validation
+on:
+  push:
+    paths: ['tools/validate-openfoam.py','.github/workflows/openfoam-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  shock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y openfoam openfoam-examples python3-numpy
+      - name: Run actual compressible CFD
+        shell: bash
+        run: |
+          set +u
+          foamrc=$(find /usr/share/openfoam /usr/lib/openfoam /opt -path '*/etc/bashrc' 2>/dev/null | head -1 || true)
+          if [ -n "$foamrc" ]; then source "$foamrc" || true; fi
+          set -u
+          command -v rhoCentralFoam
+          src=$(find /usr/share/doc/openfoam-examples -type d -path '*/rhoCentralFoam/shockTube' | head -1)
+          test -n "$src"
+          cp -a "$src" /tmp/universe-shock
+          cd /tmp/universe-shock
+          find . -name '*.gz' -exec gunzip -f {} +
+          if [ ! -d 0 ]; then cp -a 0.orig 0; fi
+          blockMesh > log.blockMesh 2>&1
+          setFields > log.setFields 2>&1
+          foamDictionary system/controlDict -entry writeFormat -set ascii
+          foamDictionary system/controlDict -entry writeCompression -set off
+          rhoCentralFoam > log.solver 2>&1
+          postProcess -func writeCellCentres -time 0 > log.centres 2>&1
+          tail -20 log.solver
+          cd "$GITHUB_WORKSPACE"
+          /usr/bin/python3 tools/validate-openfoam.py /tmp/universe-shock assets/data/cfd/shock-validation.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openfoam-shock-logs
+          path: /tmp/universe-shock/log.*
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/data/cfd/shock-validation.json
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish independent OpenFOAM compressible shock-tube validation'
+          git pull --rebase origin main
+          git push origin HEAD:main
