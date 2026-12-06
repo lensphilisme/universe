@@ -32,7 +32,9 @@ for name,aliases in [('albedo',('diff','diffuse','albedo','color','basecolor','b
  if not key: raise ValueError(f'No {name} map in {list(m)}')
  p=m[key]['2k'];entry=p.get('jpg') or p.get('png');assert entry
  tex=image(entry['url']);assert tex.size==(2048,2048),tex.size
- tex.save(out/f'road-{name}.jpg',quality=94,subsampling=0,optimize=True)
+ print('Asphalt map',name,key,tex.size,flush=True)
+ tex.save(out/f'road-{name}.jpg',quality=92,subsampling=0,optimize=False)
+ with Image.open(out/f'road-{name}.jpg') as check: check.load(); assert check.size==(2048,2048)
 meta={'span':span,'full':'earth-site-hd.jpg','mobile':'earth-site-hd-mobile.jpg','source':'USGS National Map USGSImageryOnly; 4096px export, not guaranteed native GSD','exportPixelSpacingM':span/4096,'bbox':bbox,'roadSource':'Poly Haven asphalt_02 CC0; diffuse, OpenGL normal, roughness 2048px'}
 (out/'earth-site-hd.json').write_text(json.dumps(meta,indent=2)+'\n')
 print(json.dumps(meta))
