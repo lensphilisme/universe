@@ -8,7 +8,7 @@ async function apply(T,cfg,group,heightFn){
  // Keep launch structures grounded by preserving existing foundation datum.
  const oldBase=cfg.id==='earth'?heightFn(cfg,16,-34):heightFn(cfg,0,0),datum=cfg.id==='earth'?sample(dem,16,-34):sample(dem,0,0);
  cfg.realDem={...dem,offset:oldBase-datum};group.userData.demApplied=true;
- const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,heightFn(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();
+ const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,heightFn(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();if(dem.albedo){new T.TextureLoader().load('assets/terrain/'+dem.albedo,tex=>{tex.colorSpace=T.SRGBColorSpace;ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;});}
  // Remove fictional foliage, lake and clutter where the source contains no such geometry.
  for(const o of group.userData.syntheticProps||[])o.visible=false;
  const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing'))name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
