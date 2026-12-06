@@ -48,10 +48,28 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
   if(g.boundingBox){proto(g.boundingBox,T.Box3);proto(g.boundingBox.min,T.Vector3);proto(g.boundingBox.max,T.Vector3);}}}
 });return obj;}
 async function load(blob,T){const l=await loader(),url=URL.createObjectURL(blob);try{const g=await l.loadAsync(url);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
-async function pad(T,L,parent,blob){const gltf=await load(blob,T);const obj=gltf.scene;obj.updateMatrixWorld(true);const box=new T.Box3().setFromObject(obj),sz=box.getSize(new T.Vector3());if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad bounds');
- const root=new T.Group();root.add(obj);const scale=75/Math.max(sz.x,sz.z);root.scale.setScalar(scale);const center=box.getCenter(new T.Vector3());obj.position.sub(new T.Vector3(center.x,box.min.y,center.z));root.position.copy(L.padPos).add(new T.Vector3(0,-1.65,0));root.name='Original imported launchpad';root.userData.originalBounds={min:box.min.toArray(),max:box.max.toArray()};root.userData.height=sz.y*scale;parent.add(root);const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';root.userData.baseScale=scale;root.userData.baseY=root.position.y;
- if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;L.legacyPad[0].visible=false;L.padDeckY=root.position.y+root.userData.height;root.updateMatrixWorld(true);
- return {scale,animations:gltf.animations.length};}
+async function pad(T,L,parent,blob){
+ const gltf=await load(blob,T),obj=gltf.scene;obj.updateMatrixWorld(true);
+ const apron=obj.getObjectByName('pad_apron'),anchor=apron||obj;
+ const box=new T.Box3().setFromObject(anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
+ if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad apron bounds');
+ const root=new T.Group();root.name='Original imported launch complex';root.add(obj);
+ // The whole source includes terrain, roads, lagoon, trees and lightning masts.
+ // The named concrete apron, not the entire landscape, is the scale and deck datum.
+ const scale=75/Math.max(sz.x,sz.z);root.scale.setScalar(scale);
+ obj.position.sub(new T.Vector3(center.x,box.max.y,center.z));
+ const ground=L.importedPad?.userData.groundY??(L.padPos.y-1.7);
+ root.position.set(L.padPos.x,ground+.18,L.padPos.z);
+ // Replace only the source's generic landscape, retaining its authored structures.
+ for(const name of ['env_terrain','env_lagoon']){const node=obj.getObjectByName(name);if(node)node.visible=false;}
+ parent.add(root);root.updateMatrixWorld(true);
+ const b=new T.Box3().setFromObject(root),a=new T.Box3().setFromObject(anchor);
+ root.userData.baseScale=scale;root.userData.baseY=root.position.y;root.userData.groundY=ground;root.userData.height=sz.y*scale;root.userData.deckOffset=0;root.userData.originalBounds={min:box.min.toArray(),max:box.max.toArray()};root.userData.apronBounds={min:a.min.toArray(),max:a.max.toArray()};root.userData.siteBounds={min:b.min.toArray(),max:b.max.toArray()};root.userData.anchorName=anchor.name;
+ const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';
+ if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;L.legacyPad[0].visible=false;L.padDeckY=root.position.y;
+ console.log('Imported original apron',JSON.stringify(root.userData));
+ return {scale,animations:gltf.animations.length};
+}
 async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)return;L.assetsAttempted=true;L.assetLoading=true;const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');button.disabled=true;
  try{try{status.textContent='Loading launchpad…';await pad(T,L,parent,await readParts('launchpad'));status.textContent='Launchpad loaded';}catch(e){status.textContent='Pad not published — original terrain retained';console.warn(e);}
  /* Master V60 is 349 MB / 10,211 nodes: phones and low-memory

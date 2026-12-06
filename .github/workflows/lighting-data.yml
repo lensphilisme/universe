@@ -1,0 +1,27 @@
+name: Import CC0 cinematic HDR environment
+on:
+  push:
+    paths: ['.github/workflows/lighting-data.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  hdr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: |
+          mkdir -p assets/lighting
+          curl -fL --retry 3 https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kloppenheim_05_puresky_2k.hdr -o assets/lighting/launch-day.hdr
+          python -c "from pathlib import Path; p=Path('assets/lighting/launch-day.hdr'); assert p.read_bytes().startswith(b'#?RADIANCE') or p.read_bytes().startswith(b'#?RGBE'); assert p.stat().st_size>100000"
+          printf 'Kloppenheim 05 (Pure Sky) — Greg Zaal, Jarod Guest, Poly Haven; CC0. https://polyhaven.com/a/kloppenheim_05_puresky\n' > assets/lighting/SOURCE.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/lighting
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish CC0 daylight HDR for original V60 rendering'
+          git pull --rebase origin main
+          git push origin HEAD:main

@@ -2787,6 +2787,7 @@ function lcScenePos(L,altM,downM,out){
 }
 function updateLaunch(dt){
  var L=lcSurf(); if(!L)return;
+ if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
  if(new URLSearchParams(location.search).get('realearth')==='1'&&L.model&&!L.continuous)UniverseContinuousEarth.attach(THREE,L,surfCache.earth,surfScene).catch(e=>console.warn('Continuous Earth unavailable',e));
  var st=launchState;
  var thrust=0, thrust2=0, smokeAmt=0;
@@ -2874,7 +2875,7 @@ function updateLaunch(dt){
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */
-function syncImportedFoundation(L){const old=L.padDeckY??L.importedPad.position.y;const p=L.importedPad;const next=p.position.y+p.userData.height*p.scale.x/p.userData.baseScale;const delta=next-old;L.padDeckY=next;if(L.lunxRoot){L.lunxRoot.position.y+=delta;L.padPos.y+=delta;L.falcon.position.y+=delta;L.lunxRoot.updateMatrixWorld(true);L.model?.update(null);}}
+function syncImportedFoundation(L){const old=L.padDeckY??L.importedPad.position.y;const p=L.importedPad;const next=p.position.y+(p.userData.deckOffset||0)*p.scale.x/p.userData.baseScale;const delta=next-old;L.padDeckY=next;if(L.lunxRoot){L.lunxRoot.position.y+=delta;L.padPos.y+=delta;L.falcon.position.y+=delta;L.lunxRoot.updateMatrixWorld(true);L.model?.update(null);}}
 document.getElementById('lcPadScale').oninput=function(){var L=lcSurf();if(L&&L.importedPad&&!launchState){L.importedPad.scale.setScalar(L.importedPad.userData.baseScale*Number(this.value)/75);syncImportedFoundation(L);}};
 document.getElementById('lcPadOffset').oninput=function(){var L=lcSurf();if(L&&L.importedPad&&!launchState){L.importedPad.position.y=L.importedPad.userData.baseY+Number(this.value);syncImportedFoundation(L);}};
 document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.model&&!launchState)L.model.preview(this.value);};
@@ -2889,23 +2890,24 @@ document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st&&s
 document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
 
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
- if(qaMode)window.UniverseLaunchCapture=function(view='wide',night=false,width=800,height=600){
+ if(qaMode)window.UniverseLaunchCapture=async function(view='wide',night=false,width=800,height=600){
   const L=lcSurf();if(!L?.model||!L.importedPad||!surfaceActive)throw Error('Launch assets not ready');
   qaFrozen=true;for(const o of L.siteTags||[])o.visible=false;for(const o of L.smoke||[])o.visible=false;surfCamera.near=.5;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(1);renderer.setSize(width,height);surfCamera.aspect=width/height;surfCamera.fov=52;surfCamera.updateProjectionMatrix();
   const target=L.padPos.clone(),offset=new THREE.Vector3(95,45,100);target.y+=32;
-  if(view==='pad'){target.y=L.importedPad.position.y+L.importedPad.userData.height*.5;offset.set(75,60,85);}
+  if(view==='pad'){target.y=L.padDeckY+12;offset.set(110,75,125);}
   if(view==='engine'){target.y=L.padPos.y+3;offset.set(14,6,18);}
   if(view==='dragon'){target.y=L.padPos.y+63;offset.set(16,7,22);}
   if(view==='tower'){target.x-=14;target.y+=35;offset.set(45,20,48);}
   surfCamera.position.copy(target).add(offset);surfCamera.lookAt(target);L.model.updateLighting?.(surfCamera,true);
   if(!night&&width>=1920){renderer.toneMappingExposure=1;}
+  if(width>=1920&&window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);
   if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;}
   else if(L.lunxSky)L.lunxSky.position.copy(surfCamera.position);
   renderer.render(surfScene,surfCamera);return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null,padBounds:new THREE.Box3().setFromObject(L.importedPad).min.toArray(),padHeight:L.importedPad.userData.height,padDeck:L.padDeckY,foundation:L.lunxRoot?.position.y};
  };
 
 // Read-only simulation snapshot for regression checks and diagnostics.
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};
  updatePositions(); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
 })();
