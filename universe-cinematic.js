@@ -24,6 +24,14 @@ async function apply(T,renderer,scene,group,L){
    group.traverse(o=>{if(o.isMesh&&/terrain|ground|tiles/i.test(o.name))o.receiveShadow=true;});
   }
  }
+ // Genuine 4K photo-based microdetail for selected unbranded surfaces.
+ // Keep original albedo, decals, metallic masks and geometry unchanged.
+ try{
+  const load=async name=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/lighting/detail/'+name,ok,undefined,bad));t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=anis;t.needsUpdate=true;return t;};
+  const [steel,concrete]=await Promise.all([load('steel-normal.jpg'),load('concrete-normal.jpg')]);let applied=0;const done=new Set();
+  for(const r of roots)r.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.uv)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||done.has(m)||!m.isMeshStandardMaterial||m.transparent||m.transmission>0)continue;done.add(m);const n=m.name||'';let src=/galvanized|architectural steel|brushed steel/i.test(n)?steel:/concrete|pad apron/i.test(n)?concrete:null;if(!src)continue;if(m.normalMap?.image?.width>=4096)continue;const t=src.clone();if(m.normalMap){t.repeat.copy(m.normalMap.repeat);t.offset.copy(m.normalMap.offset);t.rotation=m.normalMap.rotation;}t.needsUpdate=true;m.normalMap=t;m.normalScale.setScalar(src===steel ? .22 : .65);m.needsUpdate=true;applied++;}});
+  L.cinematicDetailMaterials=applied;console.log('4K detail materials',applied);
+ }catch(e){console.warn('4K detail maps unavailable',e.message);}
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
 }
 window.UniverseCinematic={apply};

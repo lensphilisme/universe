@@ -1,0 +1,28 @@
+name: Import genuine 4K material detail
+on:
+  push:
+    paths: ['tools/import-detail-maps.py','.github/workflows/detail-maps.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  maps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests pillow
+      - run: python tools/import-detail-maps.py
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/lighting/detail
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish genuine 4K steel and concrete normal maps'
+          git pull --rebase origin main
+          git push origin HEAD:main
