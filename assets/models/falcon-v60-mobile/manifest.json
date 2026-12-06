@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "bytes": 94464796,
+  "sha256": "3dbf5300b84750b25419524af111706a687c54f1bbcec6ca84d10f6a2019d16e",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 41943040,
+      "sha256": "ae7f1f373b26d2f80639d0aa31f0e1a543bff1583d2fd3b9962632acd9741f73"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 41943040,
+      "sha256": "7017fe71749014ea88ebef7b8b63adf44a6c49769eff4dab2002455a8503108c"
+    },
+    {
+      "path": "part-002.bin",
+      "size": 10578716,
+      "sha256": "fe447468b882ee25f2d6441c7cb765ba3174f824fc97e1f02f857a89f3045cf4"
+    }
+  ],
+  "animations": [
+    "Visual_shell_exploded_inspection",
+    "Preview_Side_hatch_HINGE",
+    "Preview_Nose_cone_HINGE",
+    "Preview_grid_fin_4_HINGE",
+    "Preview_grid_fin_3_HINGE",
+    "Preview_grid_fin_2_HINGE",
+    "Preview_grid_fin_1_HINGE",
+    "Preview_leg_4_HINGE",
+    "Preview_leg_3_HINGE",
+    "Preview_leg_2_HINGE",
+    "Preview_leg_1_HINGE",
+    "Preview_Crew_access_arm_HINGE",
+    "Preview_Lower_support_arm_HINGE",
+    "V19_tower_doors_open_close",
+    "V19_capsule_doors_open_close",
+    "V19_bridge_extend_retract",
+    "V19_white_room_boarding_preview",
+    "V20_Merlin_Gimbal_Preview",
+    "V20_Engine_Ignition_And_Exhaust",
+    "V20_Propulsion_Preview",
+    "V25_Baked_water_surface_and_spray_loop",
+    "V25_Water_visibility_preview",
+    "V25_Complete_water_visual_preview",
+    "V26_Crew_access_arm_retract",
+    "V26_Dragon_hatch_open_close",
+    "V26_Cinematic_liftoff",
+    "V26_First_stage_separation",
+    "V26_Grid_fin_deployment",
+    "V26_Landing_leg_deployment",
+    "V26_First_stage_landing_visual",
+    "V26_Dragon_separation",
+    "V26_Dragon_nose_cone_open",
+    "V26_Parachute_compartment_and_deployment",
+    "V26_Tower_elevator_travel",
+    "V26_Cinematic_montage_preview",
+    "V45 Astronaut 01 seated observation",
+    "V45 Astronaut 02 seated observation",
+    "V45 Astronaut 03 seated observation",
+    "V45 Astronaut 04 seated observation",
+    "V45 All crew coordinated seated idle",
+    "V45 Ground engineer tablet inspection",
+    "V47 anatomical rig gentle FK inspection"
+  ],
+  "nodes": 10211,
+  "meshes": 3157,
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+  ]
+}
