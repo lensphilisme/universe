@@ -11,7 +11,7 @@ async function apply(T,cfg,group,heightFn){
  const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,heightFn(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();if(dem.albedo){new T.TextureLoader().load('assets/terrain/'+dem.albedo,tex=>{tex.colorSpace=T.SRGBColorSpace;ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;});}
  // Remove fictional foliage, lake and clutter where the source contains no such geometry.
  for(const o of group.userData.syntheticProps||[])o.visible=false;
- const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing'))name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
+ const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing')&&window.UniverseStatus?.().surface===cfg.id)name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
 }
 window.UniverseTerrain={load,sample,apply};
 })();
