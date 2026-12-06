@@ -18,6 +18,56 @@ v+=dt*min(1.,d)*vec3f(sin(pos.y*.28+t)*2.,cos(pos.x*.2+t)*.7,cos(pos.y*.24-t)*2.
 let off=pos-p[2].xyz;let blast=exp(-dot(off,off)/95.)*p[2].w;d+=dt*blast*10.;heat+=dt*blast*4.;v+=dt*blast*vec3f(off.x*1.8,5.,off.z*1.8);
 for(var j=0;j<3;j++){let a=pos-(p[2].xyz+vec3f(-5.,4.+f32(j)*18.,-2.));let vent=exp(-dot(a,a)/45.)*p[3].x;d+=dt*vent*5.;heat+=dt*vent*.7;v+=dt*vent*vec3f(2.,5.,1.);}
 if(c.y==0){v.y=max(0.,v.y);}if(c.x==0||c.z==0||c.x==n-1||c.z==n-1||c.y==n-1){d*=.72;heat*=.72;}dst[i]=Cell(vec4f(clamp(v,vec3f(-45.),vec3f(45.)),0.),vec4f(min(d,5.),min(heat,8.),0.,0.));}`;
+
+// Compatible discrete divergence and pressure-gradient operators on outgoing
+// face velocities. No-through-flow boundary; incompressible visual solver,
+// not a compressible multi-phase rocket CFD solver.
+const projectionWGSL=`
+struct Cell {v:vec4f,q:vec4f};
+@group(0) @binding(0) var<storage,read_write> cells:array<Cell>;
+@group(0) @binding(1) var<storage,read_write> pressureIn:array<f32>;
+@group(0) @binding(2) var<storage,read_write> pressureOut:array<f32>;
+@group(0) @binding(3) var<storage,read_write> divs:array<f32>;
+@group(0) @binding(4) var<uniform> params:array<vec4f,4>;
+fn index(c:vec3i,n:i32)->u32{return u32(c.x+n*(c.y+n*c.z));}
+fn inside(c:vec3i,n:i32)->bool{return all(c>=vec3i(0))&&all(c<vec3i(n));}
+fn axis(k:i32)->vec3i{if(k==0){return vec3i(1,0,0);}if(k==1){return vec3i(0,1,0);}return vec3i(0,0,1);}
+@compute @workgroup_size(4,4,4)
+fn divergence(@builtin(global_invocation_id) id:vec3u){
+ let n=i32(params[0].x);let c=vec3i(id);if(!inside(c,n)){return;}let i=index(c,n);var d=0.;
+ for(var k=0;k<3;k++){let e=axis(k);if(c[k]<n-1){d+=cells[i].v[k];}if(c[k]>0){d-=cells[index(c-e,n)].v[k];}}
+ divs[i]=d;
+}
+@compute @workgroup_size(4,4,4)
+fn jacobi(@builtin(global_invocation_id) id:vec3u){
+ let n=i32(params[0].x);let c=vec3i(id);if(!inside(c,n)){return;}let i=index(c,n);var sum=0.;var count=0.;
+ for(var k=0;k<3;k++){let e=axis(k);if(inside(c+e,n)){sum+=pressureIn[index(c+e,n)];count+=1.;}if(inside(c-e,n)){sum+=pressureIn[index(c-e,n)];count+=1.;}}
+ pressureOut[i]=(sum-divs[i])/max(count,1.);
+}
+@compute @workgroup_size(4,4,4)
+fn subtract(@builtin(global_invocation_id) id:vec3u){
+ let n=i32(params[0].x);let c=vec3i(id);if(!inside(c,n)){return;}let i=index(c,n);var v=cells[i].v;
+ for(var k=0;k<3;k++){let e=axis(k);if(c[k]<n-1){v[k]-=pressureIn[index(c+e,n)]-pressureIn[i];}else{v[k]=0.;}}
+ cells[i].v=v;
+}`;
+async function createProjection(d,n,params,cells){
+ const mod=d.createShaderModule({code:projectionWGSL}),info=await mod.getCompilationInfo();
+ if(info.messages.some(x=>x.type==='error'))throw Error(info.messages.map(x=>x.message).join('; '));
+ const U=GPUBufferUsage,sz=n**3*4;
+ const pressure=[0,1].map(()=>d.createBuffer({size:sz,usage:U.STORAGE|U.COPY_DST}));
+ const div=d.createBuffer({size:sz,usage:U.STORAGE|U.COPY_SRC});
+ const layout=d.createBindGroupLayout({entries:[0,1,2,3].map(binding=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:'storage'}})).concat([{binding:4,visibility:GPUShaderStage.COMPUTE,buffer:{type:'uniform'}}])});
+ const pl=d.createPipelineLayout({bindGroupLayouts:[layout]});
+ const pipes=await Promise.all(['divergence','jacobi','subtract'].map(entryPoint=>d.createComputePipelineAsync({layout:pl,compute:{module:mod,entryPoint}})));
+ const groups=cells.map(cell=>[0,1].map(i=>d.createBindGroup({layout,entries:[cell,pressure[i],pressure[1-i],div,params].map((buffer,binding)=>({binding,resource:{buffer}}))})));
+ return {pressure,div,pipes,groups,encode(e,cell,iterations=24){
+  for(const b of pressure)e.clearBuffer(b);
+  const pass=e.beginComputePass(),work=Math.ceil(n/4);
+  function run(pipe,i){pass.setPipeline(pipes[pipe]);pass.setBindGroup(0,groups[cell][i]);pass.dispatchWorkgroups(work,work,work);}
+  run(0,0);let i=0;for(let j=0;j<iterations;j++){run(1,i);i=1-i;}run(2,i);pass.end();
+ },dispose(){pressure.forEach(b=>b.destroy());div.destroy();}};
+}
+
 const vertex='out vec3 p;void main(){p=position+vec3(.5);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 const fragment=`precision highp float;precision highp sampler3D;uniform sampler3D vol;uniform vec3 eye;uniform vec3 glow;uniform float power;in vec3 p;out vec4 color;
 void main(){vec3 r=normalize(p-eye);vec3 inv=1./mix(r,vec3(.00001),lessThan(abs(r),vec3(.00001)));vec3 a=-eye*inv,b=(vec3(1.)-eye)*inv,l=min(a,b),h=max(a,b);float t=max(0.,max(l.x,max(l.y,l.z))),end=min(h.x,min(h.y,h.z));if(end<=t)discard;float ds=(end-t)/56.;vec4 acc=vec4(0.);
@@ -30,11 +80,11 @@ class Volume{
  this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0}}});
  this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{this.failed=true;console.warn('LUNX fluid fallback',e);});}
  async init(){const d=this.d=await device();if(this.dead)return;const mod=d.createShaderModule({code:wgsl});const info=await mod.getCompilationInfo();if(info.messages.some(x=>x.type==='error'))throw Error(info.messages.map(x=>x.message).join('; '));if(this.dead)return;this.pipe=await d.createComputePipelineAsync({layout:'auto',compute:{module:mod,entryPoint:'step'}});if(this.dead)return;
- const U=GPUBufferUsage,size=this.n**3*32;this.buf=[0,1].map(()=>d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC|U.COPY_DST}));this.read=d.createBuffer({size,usage:U.COPY_DST|U.MAP_READ});this.params=d.createBuffer({size:64,usage:U.UNIFORM|U.COPY_DST});this.groups=[0,1].map(i=>d.createBindGroup({layout:this.pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buf[i]}},{binding:1,resource:{buffer:this.buf[1-i]}},{binding:2,resource:{buffer:this.params}}]}));this.i=0;this.ready=true;d.lost.then(()=>{this.ready=false;this.failed=true;this.mesh.visible=false;});}
- release(){for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();}
+ const U=GPUBufferUsage,size=this.n**3*32;this.buf=[0,1].map(()=>d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC|U.COPY_DST}));this.read=d.createBuffer({size,usage:U.COPY_DST|U.MAP_READ});this.params=d.createBuffer({size:64,usage:U.UNIFORM|U.COPY_DST});this.groups=[0,1].map(i=>d.createBindGroup({layout:this.pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buf[i]}},{binding:1,resource:{buffer:this.buf[1-i]}},{binding:2,resource:{buffer:this.params}}]}));this.i=0;this.projection=await createProjection(d,this.n,this.params,this.buf);if(this.dead){this.projection.dispose();this.release();return;}this.ready=true;d.lost.then(()=>{this.ready=false;this.failed=true;this.mesh.visible=false;});}
+ release(){if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();}
  reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.tex.needsUpdate=true;this.mesh.visible=false;if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
  dispose(){this.dead=true;this.epoch++;this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mat.dispose();this.tex.dispose();if(!this.busy)this.release();}
- async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;e.copyBufferToBuffer(this.buf[this.i],0,this.read,0,this.n**3*32);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Float32Array(this.read.getMappedRange());if(!this.dead&&epoch===this.epoch){let max=0;for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,x[i*8+4]/3)));this.data[i]=q;max=Math.max(q,max);}this.tex.needsUpdate=true;this.mesh.visible=max>2;}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
+ async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.n<=24?16:24);e.copyBufferToBuffer(this.buf[this.i],0,this.read,0,this.n**3*32);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Float32Array(this.read.getMappedRange());if(!this.dead&&epoch===this.epoch){let max=0;for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,x[i*8+4]/3)));this.data[i]=q;max=Math.max(q,max);}this.tex.needsUpdate=true;this.mesh.visible=max>2;}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
  update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;cam.getWorldPosition(eye);this.mesh.updateMatrixWorld(true);this.mesh.worldToLocal(eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
  if(!this.busy&&this.acc>=.08&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
 }
@@ -57,7 +107,7 @@ function update(T,L,parent,dt,st,thrust,thrust2,cam){const v=id=>Number(document
  L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.y-=2;L.exhaust.intensity=280*thrust;L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.y-=2;L.exhaust2.intensity=100*thrust2;
  if(!L.fx||L.fx.key!==key){if(L.fx){L.fx.pad.dispose();L.fx.land.dispose();}L.fx={key,pad:new Volume(T,parent,L.padPos,n,extent),land:new Volume(T,parent,L.lzPos,n,extent)};}
  const f=L.fx,pad=st&&!st.sep&&!st.done?thrust*Math.max(0,1-(L.falcon.position.y-L.padPos.y)/32):0,land=st&&st.sep&&!st.done?thrust*Math.max(0,1-(L.s1.position.y-L.lzPos.y)/35):0,vent=!st||(!st.sep&&!st.done&&st.t<3)?1:0;
- const r1=f.pad.update(dt,L.padPos,pad,vent,amount,wind,cam),r2=f.land.update(dt,L.lzPos,land,0,amount,wind,cam);document.getElementById('lcGpu').textContent=r1&&r2?'WebGPU fluid · '+n+'³ × 2':f.pad.failed||f.land.failed?'WebGL sprite fallback':'Initializing WebGPU';if(r1&&r2)L.smoke.forEach(s=>s.material.opacity=0);return r1&&r2;}
+ const r1=f.pad.update(dt,L.padPos,pad,vent,amount,wind,cam),r2=f.land.update(dt,L.lzPos,land,0,amount,wind,cam);document.getElementById('lcGpu').textContent=r1&&r2?'WebGPU projected fluid · '+n+'³ × 2':f.pad.failed||f.land.failed?'WebGL sprite fallback':'Initializing WebGPU';if(r1&&r2)L.smoke.forEach(s=>s.material.opacity=0);return r1&&r2;}
 function reset(L){if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad.reset();L.fx.land.reset();}if(L.exhaust)L.exhaust.intensity=0;if(L.exhaust2)L.exhaust2.intensity=0;if(L.model)L.model.reset();}
-window.Lunx={update,reset,buildSky};
+window.Lunx={update,reset,buildSky,projectionWGSL,createProjection};
 })();
