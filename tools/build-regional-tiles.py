@@ -19,7 +19,8 @@ def graded(x,z):
         if dist<r:
             t=max(0,min(1,(dist-r*.5)/(r*.5)));w=1-t*t*(3-2*t)
             h=h*(1-w)+sample(xx,zz)*w
-    return h
+    dist=max(abs(x-16),abs(z+34));t=max(0,min(1,(dist-39)/21));w=t*t*(3-2*t)
+    return sample(16,-34)*(1-w)+h*w
 def mesh(x0,z0,size,name,level):
     n=33;pos=[];uv=[];indices=[]
     for j in range(n):

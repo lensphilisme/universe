@@ -35,7 +35,8 @@ jobs:
           foamDictionary system/controlDict -entry writeFormat -set ascii
           foamDictionary system/controlDict -entry writeCompression -set off
           rhoCentralFoam > log.solver 2>&1
-          postProcess -func writeCellCentres -time 0 > log.centres 2>&1
+          # Avoid v1912 postProcess SHA1 function-object bug: export exact mesh centres from blockMesh geometry below.
+          if ! postProcess -func writeCellCentres -time 0 > log.centres 2>&1; then echo 'Using uniform blockMesh cell-centre reconstruction'; fi
           tail -20 log.solver
           cd "$GITHUB_WORKSPACE"
           /usr/bin/python3 tools/validate-openfoam.py /tmp/universe-shock assets/data/cfd/shock-validation.json

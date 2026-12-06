@@ -1,7 +1,7 @@
 name: V60 original master 4K verification
 on:
   push:
-    paths: ['.github/workflows/v60-4k.yml']
+    paths: ['.github/workflows/v60-4k.yml','universe-cinematic.js']
   workflow_dispatch:
 permissions:
   contents: read

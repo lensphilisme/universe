@@ -1930,6 +1930,7 @@ function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain)return U
 function surfHeight(cfg,x,z){var h=surfBaseHeight(cfg,x,z);var fs=cfg.flatSpots;
  if(fs){for(var i=0;i<fs.length;i++){var f=fs[i],dx=x-f.x,dz=z-f.z,d=Math.sqrt(dx*dx+dz*dz);
   if(d<f.r){var hc=surfBaseHeight(cfg,f.x,f.z);var t=Math.max(0,Math.min(1,(d-f.r*0.5)/(f.r*0.5)));var w=1-(t*t*(3-2*t));h=h*(1-w)+hc*w}}}
+ if(cfg.id==='earth'&&cfg.realDem){const dist=Math.max(Math.abs(x-EARTH_PAD.x),Math.abs(z-EARTH_PAD.z));const t=Math.max(0,Math.min(1,(dist-39)/21)),w=t*t*(3-2*t);h=surfBaseHeight(cfg,EARTH_PAD.x,EARTH_PAD.z)*(1-w)+h*w;}
  return h}
 function discTex(kind){
  return canvasTex(256,256,function(x,w,h){x.clearRect(0,0,w,h);var cx=128,cy=128;

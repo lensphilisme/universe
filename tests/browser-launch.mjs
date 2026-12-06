@@ -22,7 +22,7 @@ try{
   if(master)assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60','original master, not fallback');else if(mobile)assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60-mobile','mobile decoder path, not fallback');else if(compressed)assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60-compressed','compressed decoder path, not fallback');
   if(existsSync('assets/terrain/earth-region.json'))await page.waitForFunction(()=>UniverseStatus().regionalBackdrop,{},{timeout:90000,polling:250});
   if(existsSync('assets/terrain-tiles/earth-lc39a/tileset.json'))await page.waitForFunction(()=>UniverseStatus().regionalTiles>0,{},{timeout:90000,polling:250});
-  console.log('Launch snapshot',await page.evaluate(()=>UniverseStatus()));
+  const status=await page.evaluate(()=>UniverseStatus());assert.equal(status.padAnchor,'pad_apron','concrete apron anchor');console.log('Launch snapshot',status);
   for(const [view,night] of (master?[['wide',false],['pad',false],['dragon',false]]:mobile?[['wide',false],['dragon',false],['wide',true]]:[['wide',false],['engine',false],['dragon',false],['tower',false],['wide',true]])){
  const capture=await page.evaluate(([v,n,w,h])=>UniverseLaunchCapture(v,n,w,h),[view,night,master?3840:800,master?2160:600]);
  const png=Buffer.from(capture.png.split(',')[1],'base64');assert.ok(png.length>10000,'nontrivial PNG');assert.equal(png.readUInt32BE(16),master?3840:800);assert.equal(png.readUInt32BE(20),master?2160:600);assert.ok(capture.padHeight>0);assert.ok(Math.abs(capture.foundation-capture.padDeck-.24)<.05,'V60 foundation above imported pad');console.log('Pad geometry',capture.padBounds,capture.padHeight,capture.padDeck,capture.foundation);

@@ -12,7 +12,21 @@ def scalar(p,n=None):
  m=re.search(r'internalField\s+uniform\s+([-+0-9.eE]+)',s);assert m,p
  assert n is not None,p
  return np.full(n,float(m.group(1)))
-x=scalar(case/'0/Cx');n=len(x);order=np.argsort(x);x=x[order]
+if (case/'0/Cx').exists():
+ x=scalar(case/'0/Cx');n=len(x)
+else:
+ # The stock case is a single uniform 1D hex block. Validate this
+ # explicitly before reconstructing the cell-centre coordinates.
+ mesh=(case/'system/blockMeshDict').read_text()
+ mesh=re.sub(r'/\*.*?\*/|//[^\n]*','',mesh,flags=re.S)
+ vertices=re.search(r'vertices\s*\((.*?)\)\s*;',mesh,re.S).group(1)
+ xyz=np.array([[float(v) for v in s.split()] for s in re.findall(r'\(([^()]+)\)',vertices)])
+ blocks=re.findall(r'hex\s*\([^)]*\)\s*\((\d+)\s+(\d+)\s+(\d+)\)\s*simpleGrading\s*\(\s*1\s+1\s+1\s*\)',mesh)
+ assert len(blocks)==1,blocks
+ nx,ny,nz=map(int,blocks[0]);assert ny==nz==1
+ sm=re.search(r'(?:convertToMeters|scale)\s+([\d.eE+-]+)\s*;',mesh);s=float(sm.group(1)) if sm else 1
+ a,b=xyz[:,0].min()*s,xyz[:,0].max()*s;n=nx;x=a+(np.arange(nx)+.5)*(b-a)/nx
+order=np.argsort(x);x=x[order]
 p0=scalar(case/'0/p',n)[order];T0=scalar(case/'0/T',n)[order]
 thermo=(case/'constant/thermophysicalProperties').read_text()
 mw=float(re.search(r'molWeight\s+([\d.]+)',thermo).group(1));cp=float(re.search(r'\bCp\s+([\d.]+)',thermo).group(1))
