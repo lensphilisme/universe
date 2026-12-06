@@ -1,0 +1,25 @@
+name: V60 original master 4K verification
+on:
+  push:
+    paths: ['.github/workflows/v60-4k.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: UNIVERSE_DEEP_QA=1 UNIVERSE_4K_QA=1 node tests/browser-launch.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-v60-4k
+          path: launch-regression-*.png
+          if-no-files-found: ignore
