@@ -76,6 +76,7 @@ async function apply(T,cfg,group,heightFn){
  for(const o of group.userData.syntheticProps||[])o.visible=false;
  if(window.UniverseRegionalTiles)UniverseRegionalTiles.attach(T,cfg,group);
  backdrop(T,cfg,group);
+ if(cfg.id==='earth')window.UniverseRoadMaterials?.grass(T,group);
  const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing')&&window.UniverseStatus?.().surface===cfg.id)name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
 }
 // Compare real transformed vertices on every shared tile/ring boundary.
