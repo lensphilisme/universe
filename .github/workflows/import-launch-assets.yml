@@ -1,3 +1,4 @@
+---
 name: Import original launch assets
 on:
   push:
@@ -31,17 +32,23 @@ jobs:
           curl --fail --location --retry 2 --connect-timeout 20 --max-time 300 'https://muse.ai/files/1235464609659893/1732322601823706/xoeppteb4j7f2mj6z4szxihg/launchpad.glb' -o /tmp/launchpad.glb
           python3 tools/pack-glb.py launchpad /tmp/launchpad.glb
       - name: Import exact V60 if URL supplied
-        if: github.event_name == 'workflow_dispatch' && inputs.v60_url != ''
+        if: github.event_name == 'workflow_dispatch'
         env:
           V60_URL: ${{ inputs.v60_url }}
         run: |
-          curl --proto '=https' --fail --location --retry 2 --max-time 600 "$V60_URL" -o /tmp/falcon-v60.glb
+          curl --proto '=https' --fail --location --retry 2 --max-time 600 "${V60_URL:-https://drive.usercontent.google.com/download?id=1l0g2QVkzwRLvouacAWQNR_LQ1OHkTK5d&export=download&confirm=t}" -o /tmp/falcon-v60.glb
+          if head -c2 /tmp/falcon-v60.glb | grep -q PK; then unzip -o -j /tmp/falcon-v60.glb falcon9_v60_visual.glb -d /tmp/v60zip && mv /tmp/v60zip/falcon9_v60_visual.glb /tmp/falcon-v60.glb; fi
           python3 tools/pack-glb.py falcon-v60 /tmp/falcon-v60.glb
+          pip install --quiet pillow
+          python3 tools/make-runtime-variant.py /tmp/falcon-v60.glb --out /tmp/falcon9_v60_runtime.glb
       - name: Import exact V60 from published release
         if: github.event_name == 'release'
         run: |
           curl --fail --location --retry 2 --max-time 600 'https://github.com/lensphilisme/universe/releases/download/lunx-v60/falcon9_v60_visual.glb' -o /tmp/falcon-v60.glb
+          if head -c2 /tmp/falcon-v60.glb | grep -q PK; then unzip -o -j /tmp/falcon-v60.glb falcon9_v60_visual.glb -d /tmp/v60zip && mv /tmp/v60zip/falcon9_v60_visual.glb /tmp/falcon-v60.glb; fi
           python3 tools/pack-glb.py falcon-v60 /tmp/falcon-v60.glb
+          pip install --quiet pillow
+          python3 tools/make-runtime-variant.py /tmp/falcon-v60.glb --out /tmp/falcon9_v60_runtime.glb
       - name: Commit lossless original binaries
         run: |
           git config user.name 'github-actions[bot]'
