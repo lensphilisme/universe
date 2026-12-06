@@ -78,5 +78,27 @@ async function apply(T,cfg,group,heightFn){
  backdrop(T,cfg,group);
  const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing')&&window.UniverseStatus?.().surface===cfg.id)name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
 }
-window.UniverseTerrain={load,sample,apply,siteImagery,prepare,setMap,worldHeight,rawHeight,GUARD};
+// Compare real transformed vertices on every shared tile/ring boundary.
+// Only invoked by the explicit QA capture hook (not in the render loop).
+function auditEdges(T,group){
+ const tileState=group.userData.regionalTiles,back=group.userData.earthBackdrop;
+ if(!tileState?.stitched||!back?.ready)return null;
+ const map=new Map(),v=new T.Vector3();let pairs=0,maxGap=0,maxNormal=0,outerPairs=0,localPairs=0;
+ const consume=(m,filter,type)=>{
+  const p=m.geometry.attributes.position,n=m.geometry.attributes.normal;m.updateWorldMatrix(true,false);
+  for(let i=0;i<p.count;i++){
+   v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);if(!filter(v))continue;
+   const key=Math.round(v.x*1000)+':'+Math.round(v.z*1000),a=[v.y,n.getX(i),n.getY(i),n.getZ(i),type];
+   if(map.has(key)){const b=map.get(key);pairs++;maxGap=Math.max(maxGap,Math.abs(a[0]-b[0]));maxNormal=Math.max(maxNormal,Math.hypot(a[1]-b[1],a[2]-b[2],a[3]-b[3]));if(type!==b[4]){if(Math.abs(Math.max(Math.abs(v.x),Math.abs(v.z))-340)<.001)localPairs++;else outerPairs++;}}
+   else map.set(key,a);
+  }
+ };
+ const on=(v,d)=>Math.abs(Math.max(Math.abs(v.x),Math.abs(v.z))-d)<.001;
+ for(const root of tileState.leafObjects||[])root.traverse(o=>{if(o.isMesh)consume(o,v=>Math.abs(v.x/170-Math.round(v.x/170))<1e-5||Math.abs(v.z/170-Math.round(v.z/170))<1e-5,'tile');});
+ if(back.near)consume(back.near,v=>on(v,340)||on(v,680),'near');
+ if(back.far)consume(back.far,v=>on(v,back.near?680:340),'far');
+ return {pairs,localPairs,outerPairs,maxGapM:maxGap,maxNormalDelta:maxNormal};
+}
+
+window.UniverseTerrain={load,sample,apply,siteImagery,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges};
 })();
