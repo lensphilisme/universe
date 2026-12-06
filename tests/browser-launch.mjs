@@ -6,10 +6,10 @@ const server=spawn('python3',['-m','http.server','18765','--bind','127.0.0.1'],{
 try{
  for(let i=0;i<50;i++){try{if((await fetch('http://127.0.0.1:18765')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
- const deep=process.env.UNIVERSE_DEEP_QA==='1';const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
+ const deep=process.env.UNIVERSE_DEEP_QA==='1';const compressed=existsSync('assets/models/falcon-v60-compressed/manifest.json');const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log('browser:',m.text().slice(0,400));});
- await page.goto('http://127.0.0.1:18765/'+(deep?'?launchqa=1&v60=runtime':''),{waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:18765/'+(deep?'?launchqa=1&v60='+ (compressed?'compressed':'runtime')+'&v60batch=1':''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus,{},{timeout:120000});
  assert.equal(await page.locator('#lcGrid').count(),1);
  assert.equal(await page.locator('#lcCockpit').count(),1);
@@ -19,6 +19,8 @@ try{
   await page.waitForFunction(()=>!UniverseStatus().assetLoading&&UniverseStatus().model,{},{timeout:180000,polling:250});
   if(existsSync('assets/models/launchpad/manifest.json'))assert.equal(await page.evaluate(()=>UniverseStatus().pad),true,'published GLB imported');
   if(existsSync('assets/terrain/earth.json')){await page.waitForFunction(()=>!!UniverseStatus().terrain,{},{timeout:45000,polling:250});}
+  if(compressed)assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60-compressed','compressed decoder path, not fallback');
+  if(existsSync('assets/terrain-tiles/earth-lc39a/tileset.json'))await page.waitForFunction(()=>UniverseStatus().regionalTiles>0,{},{timeout:90000,polling:250});
   console.log('Launch snapshot',await page.evaluate(()=>UniverseStatus()));
   for(const [view,night] of [['wide',false],['engine',false],['dragon',false],['tower',false],['wide',true]]){
  const capture=await page.evaluate(([v,n])=>UniverseLaunchCapture(v,n),[view,night]);

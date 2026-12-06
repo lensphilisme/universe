@@ -178,7 +178,50 @@ function alignFlame(T,stage,flame,visualRoot,baseY,drop){
  }catch(e){return false;}
 }
 
-window.LunxModel={clipFractions,disposeLegacy,MISSION_CLIPS};
+/* Batch only rigid, opaque, unanimated leaf meshes that share a geometry,
+ * material and an independently moving ancestor. Original nodes remain in
+ * place for clip binding. No decimation or animation changes. */
+function batchRigid(T,root,clips,protectedNodes=[]){
+ const stats={batches:0,instances:0,savedDraws:0};
+ if(!T.InstancedMesh||!T.PropertyBinding||!T.Matrix4||typeof root.updateWorldMatrix!=='function')return stats;
+ const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]);
+ const targets=new Set();
+ try{for(const clip of clips)for(const track of clip.tracks){
+  const p=T.PropertyBinding.parseTrackName(track.name),node=T.PropertyBinding.findNode(root,p.nodeName);
+  if(!node)return stats; // unknown bindings: preserve originals
+  if(p.objectName||!['position','quaternion','scale','rotation','visible','morphTargetInfluences'].includes(p.propertyName))return stats;
+  targets.add(node);anchors.add(node);
+ }}catch(e){return stats;}
+ root.updateWorldMatrix(true,true);
+ const sets=new Map();
+ root.traverse(o=>{
+  if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!o.geometry||!o.material||Array.isArray(o.material)||o.material.transparent||o.material.transmission>0||o.morphTargetInfluences||o.material.alphaTest>0||o.geometry.groups?.length>1)return;
+  let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}
+  if(!p||!p.visible)return;
+  const matrix=new T.Matrix4().copy(p.matrixWorld);
+  if(Math.abs(matrix.determinant())<1e-12)return;
+  matrix.invert().multiply(o.matrixWorld);
+  if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))return;
+  const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join(':');
+  if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
+ });
+ for(const {p,items} of sets.values()){
+  if(items.length<3)continue;
+  let mesh;
+  try{
+   const sample=items[0].o;
+   mesh=new T.InstancedMesh(sample.geometry,sample.material,items.length);
+   mesh.name='V60 rigid batch';mesh.castShadow=sample.castShadow;mesh.receiveShadow=sample.receiveShadow;mesh.renderOrder=sample.renderOrder;mesh.layers.mask=sample.layers.mask;
+   mesh.frustumCulled=false; // cross-build renderer compatibility
+   items.forEach(({matrix},i)=>mesh.setMatrixAt(i,matrix));mesh.instanceMatrix.needsUpdate=true;
+   p.add(mesh);items.forEach(({o})=>{o.visible=false;});
+   stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;
+  }catch(e){if(mesh){mesh.removeFromParent();mesh.dispose?.();}console.warn('V60 batch skipped',e);}
+ }
+ return stats;
+}
+
+window.LunxModel={clipFractions,disposeLegacy,MISSION_CLIPS,batchRigid};
 
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
@@ -189,7 +232,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
  if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
- const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
+ const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const batchStats=file.size<250*1024*1024&&new URLSearchParams(location.search).get('v60batch')==='1'?batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never
   * duplicating a name if a previous load attempt got this far. */
@@ -252,7 +295,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   return true;
  }
  L.model={
-  update,preview,flameAligned,
+  update,preview,flameAligned,batchStats,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,

@@ -2,7 +2,7 @@
 'use strict';
 // Browser GPU visual fluid: density, heat, velocity; not validated CFD.
 const wgsl=`
-struct Cell { v:vec4f, q:vec4f };
+struct Cell { v:vec4f, q:vec4f, }
 @group(0) @binding(0) var<storage,read> src:array<Cell>;
 @group(0) @binding(1) var<storage,read_write> dst:array<Cell>;
 @group(0) @binding(2) var<uniform> p:array<vec4f,4>;
@@ -23,7 +23,7 @@ if(c.y==0){v.y=max(0.,v.y);}if(c.x==0||c.z==0||c.x==n-1||c.z==n-1||c.y==n-1){d*=
 // face velocities. No-through-flow boundary; incompressible visual solver,
 // not a compressible multi-phase rocket CFD solver.
 const projectionWGSL=`
-struct Cell {v:vec4f,q:vec4f};
+struct Cell {v:vec4f,q:vec4f,}
 @group(0) @binding(0) var<storage,read_write> cells:array<Cell>;
 @group(0) @binding(1) var<storage,read_write> pressureIn:array<f32>;
 @group(0) @binding(2) var<storage,read_write> pressureOut:array<f32>;
@@ -80,7 +80,7 @@ class Volume{
  this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0}}});
  this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{this.failed=true;console.warn('LUNX fluid fallback',e);});}
  async init(){const d=this.d=await device();if(this.dead)return;const mod=d.createShaderModule({code:wgsl});const info=await mod.getCompilationInfo();if(info.messages.some(x=>x.type==='error'))throw Error(info.messages.map(x=>x.message).join('; '));if(this.dead)return;this.pipe=await d.createComputePipelineAsync({layout:'auto',compute:{module:mod,entryPoint:'step'}});if(this.dead)return;
- const U=GPUBufferUsage,size=this.n**3*32;this.buf=[0,1].map(()=>d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC|U.COPY_DST}));this.read=d.createBuffer({size,usage:U.COPY_DST|U.MAP_READ});this.params=d.createBuffer({size:64,usage:U.UNIFORM|U.COPY_DST});this.groups=[0,1].map(i=>d.createBindGroup({layout:this.pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buf[i]}},{binding:1,resource:{buffer:this.buf[1-i]}},{binding:2,resource:{buffer:this.params}}]}));this.i=0;this.projection=await createProjection(d,this.n,this.params,this.buf);if(this.dead){this.projection.dispose();this.release();return;}this.ready=true;d.lost.then(()=>{this.ready=false;this.failed=true;this.mesh.visible=false;});}
+ const U=GPUBufferUsage,size=this.n**3*32;this.buf=[0,1].map(()=>d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC|U.COPY_DST}));this.read=d.createBuffer({size,usage:U.COPY_DST|U.MAP_READ});this.params=d.createBuffer({size:64,usage:U.UNIFORM|U.COPY_DST});this.groups=[0,1].map(i=>d.createBindGroup({layout:this.pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buf[i]}},{binding:1,resource:{buffer:this.buf[1-i]}},{binding:2,resource:{buffer:this.params}}]}));this.i=0;this.projection=await createProjection(d,this.n,this.params,this.buf);if(this.dead){this.release();return;}this.ready=true;d.lost.then(()=>{this.ready=false;this.failed=true;this.mesh.visible=false;});}
  release(){if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();}
  reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.tex.needsUpdate=true;this.mesh.visible=false;if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
  dispose(){this.dead=true;this.epoch++;this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mat.dispose();this.tex.dispose();if(!this.busy)this.release();}
