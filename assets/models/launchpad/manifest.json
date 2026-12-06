@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "bytes": 49223152,
+  "sha256": "64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 41943040,
+      "sha256": "b9c4dfe8b3209c578e52988079db0c6767e0494ab883ccd4f5e288fb9bc7107c"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 7280112,
+      "sha256": "f42fbb4d4c6f9242d758a5d011a2ce3f0c7f6261079e1f1307b7d78b15b171ac"
+    }
+  ],
+  "animations": [],
+  "nodes": 2875,
+  "meshes": 206
+}
