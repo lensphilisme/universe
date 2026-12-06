@@ -25,7 +25,11 @@ mask=Image.fromarray(np.uint8(q*255));im=Image.composite(im,crop,mask)
 im.save(out/'earth-site-hd.jpg',quality=94,subsampling=0,optimize=True)
 im.resize((2048,2048),Image.Resampling.LANCZOS).save(out/'earth-site-hd-mobile.jpg',quality=91,optimize=True)
 r=s.get('https://api.polyhaven.com/files/asphalt_02',timeout=60);r.raise_for_status();m=r.json()
-for name,key in [('albedo','diff'),('normal','nor_gl'),('roughness','rough')]:
+print('Asphalt API keys',list(m),flush=True)
+for name,aliases in [('albedo',('diff','diffuse','albedo','color','basecolor','base_color')),('normal',('nor_gl','normal_gl','normal')),('roughness',('rough','roughness'))]:
+ key=next((k for k in m if k.lower() in aliases),None)
+ if not key: key=next((k for k in m if any(k.lower().startswith(a+'_') or k.lower().endswith('_'+a) for a in aliases)),None)
+ if not key: raise ValueError(f'No {name} map in {list(m)}')
  p=m[key]['2k'];entry=p.get('jpg') or p.get('png');assert entry
  tex=image(entry['url']);assert tex.size==(2048,2048),tex.size
  tex.save(out/f'road-{name}.jpg',quality=94,subsampling=0,optimize=True)
