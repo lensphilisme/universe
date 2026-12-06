@@ -1,0 +1,140 @@
+{
+  "phobos": {
+    "file": "phobos.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "deimos": {
+    "file": "deimos.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "io": {
+    "file": "io.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "europa": {
+    "file": "europa.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "ganymede": {
+    "file": "ganymede.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "callisto": {
+    "file": "callisto.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "amalthea": {
+    "file": "amalthea.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "mimas": {
+    "file": "mimas.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "enceladus": {
+    "file": "enceladus.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "tethys": {
+    "file": "tethys.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "dione": {
+    "file": "dione.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "rhea": {
+    "file": "rhea.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "titan": {
+    "file": "titan.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "iapetus": {
+    "file": "iapetus.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "miranda": {
+    "file": "miranda.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "ariel": {
+    "file": "ariel.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "umbriel": {
+    "file": "umbriel.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "titania": {
+    "file": "titania.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "oberon": {
+    "file": "oberon.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "proteus": {
+    "file": "proteus.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "triton": {
+    "file": "triton.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "nereid": {
+    "file": "nereid.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  },
+  "charon": {
+    "file": "charon.json",
+    "startJD": 2461335.5,
+    "endJD": 2461515.5,
+    "samples": 4321
+  }
+}
