@@ -1,0 +1,14 @@
+{
+  "span": 1360,
+  "full": "earth-site-hd.jpg",
+  "mobile": "earth-site-hd-mobile.jpg",
+  "source": "USGS National Map USGSImageryOnly; 4096px export, not guaranteed native GSD",
+  "exportPixelSpacingM": 0.33203125,
+  "bbox": [
+    -80.61142174885302,
+    28.601986028871387,
+    -80.59750568787584,
+    28.61420311673541
+  ],
+  "roadSource": "Poly Haven asphalt_02 CC0; diffuse, OpenGL normal, roughness 2048px"
+}
