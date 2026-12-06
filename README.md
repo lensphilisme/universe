@@ -112,3 +112,33 @@ The photo skins exist in the live Space's working directory at
 - Falcon: `falconMat()` and the `MAT_F9*` materials; launch profile in
   `LC_EVENTS` / `LC_PROF`.
 - Deploy tab / `vercel.json`: the `VERCEL_JSON` string in `app.js`.
+
+## Simulation upgrade (2026-12-06)
+
+New computed modules, each with node tests (`node --test tests/*.test.mjs`):
+
+- `universe-sim.js` — fixed-step 6DOF rigid body, RCS/TVC, variable mass and
+  propellant, aero forces, J2 perturbation, orbital elements, Hohmann and
+  plane-change delta-v, maneuver nodes, trajectory prediction, orbital decay,
+  aerobraking, rendezvous (Clohessy-Wiltshire), Lagrange/Hill distances,
+  gravity assist, launch windows, relativity (gamma, Doppler, aberration).
+- `universe-env.js` — Rayleigh/Mie scattering and sky colour, sunlight vs
+  distance, exposure adaptation, geometric eclipse shadow factor, twilight,
+  aurora and city-lights factors, ocean glint, cloud shadow, per-body weather
+  reference data, Sutton-Graves entry heating, sound delay/Doppler/attenuation
+  (vacuum is silent), terrain material classification and friction, plume
+  expansion regimes and deluge steam estimate.
+- `universe-cockpit.js` / `.css` — cockpit panel (navball, separate simulation
+  time and velocity scale controls, delta-v/fuel gauges, G-force warnings,
+  cabin readouts, mission log, jump calculator). Readouts show only live
+  state; absent values render as a dash.
+- `universe-integration.js` — mounts the cockpit and wires time acceleration
+  to the app simulation clock.
+- `docs/coverage-audit.md` — per-area audit with evidence and gaps.
+
+Honest limits: these are analytic/computed models in a static browser app,
+not Cesium-grade terrain streaming, CFD fluid simulation, SPICE kernels, or
+live weather feeds. Sky scattering is single-scattering; weather values are
+published reference figures, not forecasts; Lagrange L1/L2 use the Hill
+approximation. The 4 missing Falcon photo textures remain missing (grey
+fallback), as recorded above.

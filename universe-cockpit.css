@@ -1,0 +1,765 @@
+/* Universe cockpit panel. Every selector is scoped under the ucp- prefix.
+ * Colours follow the host page variables when present and fall back to the
+ * same dark glass palette when the panel is used on its own. */
+
+.ucp {
+  --ucp-panel: var(--panel, rgba(8, 12, 28, 0.9));
+  --ucp-line: var(--line, rgba(125, 211, 252, 0.28));
+  --ucp-text: var(--text, #f1f5f9);
+  --ucp-muted: var(--muted, #a8b6c8);
+  --ucp-accent: var(--accent, #38bdf8);
+  --ucp-accent2: var(--accent2, #fbbf24);
+  --ucp-good: var(--good, #4ade80);
+  --ucp-warn: var(--warn, #fbbf24);
+  --ucp-danger: #f87171;
+  --ucp-danger-bg: #7f1d1d;
+  --ucp-card: rgba(15, 23, 42, 0.62);
+  --ucp-control-bg: #0f172a;
+
+  box-sizing: border-box;
+  container-type: inline-size;
+  width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  border: 1px solid var(--ucp-line);
+  border-radius: 16px;
+  background: var(--ucp-panel);
+  color: var(--ucp-text);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  backdrop-filter: blur(14px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ucp *,
+.ucp *::before,
+.ucp *::after {
+  box-sizing: border-box;
+}
+
+.ucp [hidden] {
+  display: none !important;
+}
+
+.ucp button,
+.ucp input {
+  font: inherit;
+}
+
+.ucp button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 9px 13px;
+  border: 1px solid var(--ucp-line);
+  border-radius: 10px;
+  background: var(--ucp-control-bg);
+  color: var(--ucp-text);
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ucp button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ucp button:focus-visible,
+.ucp input:focus-visible {
+  outline: 3px solid var(--ucp-accent2);
+  outline-offset: 2px;
+}
+
+/* Header, summary chips and the always-reachable action bar */
+
+.ucp-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ucp-heading-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.ucp-title {
+  margin: 0;
+  font-family: Orbitron, Inter, system-ui, sans-serif;
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.ucp-phase {
+  margin: 3px 0 0;
+  color: var(--ucp-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ucp-collapse {
+  flex: none;
+}
+
+.ucp-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ucp-chip {
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.72);
+  color: var(--ucp-muted);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ucp-chip-warning {
+  border-color: var(--ucp-warn);
+  color: var(--ucp-warn);
+}
+
+.ucp-chip-warning.is-blackout {
+  border-color: var(--ucp-danger);
+  background: var(--ucp-danger-bg);
+  color: #fff;
+}
+
+.ucp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.ucp-actions button {
+  flex: 1 1 96px;
+}
+
+.ucp-abort {
+  border-color: var(--ucp-danger);
+  background: var(--ucp-danger-bg);
+  color: #fff;
+  font-family: Orbitron, Inter, system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ucp-toggle.is-on {
+  border-color: var(--ucp-accent);
+  background: var(--ucp-accent);
+  color: #082f49;
+}
+
+.ucp-toggle.is-unknown {
+  border-style: dashed;
+  color: var(--ucp-muted);
+}
+
+/* Sections */
+
+.ucp-body {
+  margin-top: 12px;
+}
+
+.ucp-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.ucp-section {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: var(--ucp-card);
+}
+
+.ucp-section-title {
+  margin: 0 0 10px;
+  color: var(--ucp-accent);
+  font-family: Orbitron, Inter, system-ui, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ucp-note {
+  margin: 8px 0 0;
+  color: var(--ucp-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ucp-footnote {
+  margin-top: 10px;
+}
+
+/* Readouts */
+
+.ucp-readouts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin: 10px 0 0;
+}
+
+.ucp-readouts-single {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+
+.ucp-readouts-cabin {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 0;
+}
+
+.ucp-readouts-jump {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ucp-readout {
+  min-width: 0;
+}
+
+.ucp-readout-label {
+  color: var(--ucp-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.ucp-readout-value {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ucp-readouts-single .ucp-readout-value {
+  font-size: 20px;
+}
+
+.ucp-readout-sub {
+  margin: 1px 0 0;
+  color: var(--ucp-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Navball */
+
+.ucp-attitude-layout {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ucp-readouts-attitude {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+
+.ucp-navball {
+  position: relative;
+  flex: none;
+  width: 140px;
+  height: 140px;
+  overflow: hidden;
+  border: 2px solid var(--ucp-line);
+  border-radius: 50%;
+  background: rgba(2, 6, 23, 0.85);
+}
+
+.ucp-navball-horizon {
+  position: absolute;
+  inset: -50%;
+  background: linear-gradient(to bottom, #1d4ed8 0 50%, #92400e 50% 100%);
+}
+
+.ucp-navball-horizon::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.ucp-navball-ring {
+  position: absolute;
+  inset: 5px;
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.ucp-navball-tick {
+  position: absolute;
+  top: -2px;
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--ucp-accent2);
+}
+
+.ucp-navball-marker {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 21%;
+  width: 58%;
+  height: 3px;
+  background: linear-gradient(
+    to right,
+    var(--ucp-accent2) 0 38%,
+    transparent 38% 62%,
+    var(--ucp-accent2) 62% 100%
+  );
+  pointer-events: none;
+}
+
+.ucp-navball-marker::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--ucp-accent2);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.ucp-navball-missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ucp-muted);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+/* Scale controls: simulation time and velocity scale stay separate */
+
+.ucp-control {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ucp-control-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ucp-control-label {
+  font-weight: 700;
+}
+
+.ucp-control-value {
+  color: var(--ucp-accent2);
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ucp-presets {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ucp-preset {
+  flex: 1 1 0;
+  padding-right: 6px;
+  padding-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ucp-preset.is-active {
+  border-color: var(--ucp-accent);
+  background: var(--ucp-accent);
+  color: #082f49;
+}
+
+.ucp-slider {
+  width: 100%;
+  min-height: 44px;
+  margin: 2px 0 0;
+  accent-color: var(--ucp-accent);
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.ucp-slider.is-unknown {
+  opacity: 0.55;
+}
+
+.ucp-slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.ucp-slider::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+}
+
+.ucp-slider::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+}
+
+.ucp-control-note {
+  margin: 0;
+  color: var(--ucp-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* Gauges */
+
+.ucp-gauge {
+  margin-top: 12px;
+}
+
+.ucp-gauge:first-of-type {
+  margin-top: 0;
+}
+
+.ucp-gauge-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.ucp-gauge-label {
+  color: var(--ucp-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.ucp-gauge-value {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.ucp-gauge-track {
+  position: relative;
+  height: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ucp-gauge.is-unknown .ucp-gauge-track {
+  border-style: dashed;
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.05) 0 8px,
+    rgba(255, 255, 255, 0.11) 8px 16px
+  );
+}
+
+.ucp-gauge-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--ucp-accent);
+  transition: width 0.18s linear;
+}
+
+.ucp-gauge.is-greyout .ucp-gauge-fill {
+  background: var(--ucp-warn);
+}
+
+.ucp-gauge.is-blackout .ucp-gauge-fill {
+  background: var(--ucp-danger);
+}
+
+/* G threshold ticks sit under the meter at their share of its scale. */
+
+.ucp-g-ticks {
+  position: relative;
+  height: 30px;
+  margin-top: 3px;
+}
+
+.ucp-g-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  padding-top: 8px;
+  color: var(--ucp-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ucp-g-tick::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 7px;
+  background: currentColor;
+}
+
+.ucp-g-tick-greyout {
+  color: var(--ucp-warn);
+}
+
+.ucp-g-tick-blackout {
+  color: var(--ucp-danger);
+}
+
+/* Close-together markers drop the blackout label to a second row. */
+.ucp-g-ticks.is-staggered {
+  height: 46px;
+}
+
+.ucp-g-ticks.is-staggered .ucp-g-tick-blackout {
+  top: 16px;
+}
+
+.ucp-g-ticks.is-staggered .ucp-g-tick-blackout::before {
+  top: -16px;
+  height: 23px;
+}
+
+.ucp-g-warning {
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  border: 1px solid var(--ucp-warn);
+  border-radius: 10px;
+  background: rgba(69, 26, 3, 0.72);
+  color: #fef3c7;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.ucp-g-warning.is-blackout {
+  border-color: var(--ucp-danger);
+  background: var(--ucp-danger-bg);
+  color: #fff;
+}
+
+/* Mission log */
+
+.ucp-log-region {
+  max-height: 190px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.55);
+}
+
+.ucp-log {
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+}
+
+.ucp-log-entry {
+  display: flex;
+  gap: 9px;
+  padding: 5px 0 5px 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-left: 3px solid rgba(125, 211, 252, 0.45);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ucp-log-entry:last-child {
+  border-bottom: 0;
+}
+
+.ucp-log-ok {
+  border-left-color: var(--ucp-good);
+}
+
+.ucp-log-warn {
+  border-left-color: var(--ucp-warn);
+}
+
+.ucp-log-alert {
+  border-left-color: var(--ucp-danger);
+}
+
+.ucp-log-empty,
+.ucp-log-note {
+  border-left-color: transparent;
+  color: var(--ucp-muted);
+}
+
+.ucp-log-time {
+  flex: none;
+  color: var(--ucp-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ucp-log-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Jump calculator */
+
+.ucp-jump-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.ucp-field-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--ucp-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.ucp-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: var(--ucp-control-bg);
+  color: var(--ucp-text);
+  /* Keeps phone browsers from zooming the page on focus. */
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ucp-jump-message {
+  min-height: 17px;
+}
+
+/* Wider mounts use the space; narrow mounts stay one readable column. */
+
+@container (min-width: 640px) {
+  .ucp-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ucp-section-log {
+    grid-column: span 2;
+  }
+
+  .ucp-readouts-cabin {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1020px) {
+  .ucp-sections {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Phones: the host breakpoint is 700px, matching style.css. */
+
+@media (max-width: 700px) {
+  .ucp {
+    padding: 10px;
+    border-radius: 14px;
+  }
+
+  .ucp-section {
+    padding: 10px;
+  }
+
+  .ucp-title {
+    font-size: 15px;
+  }
+
+  .ucp-navball {
+    width: 118px;
+    height: 118px;
+  }
+
+  .ucp-attitude-layout {
+    gap: 11px;
+  }
+
+  .ucp-readout-value {
+    font-size: 14px;
+  }
+
+  .ucp-actions button {
+    flex-basis: 30%;
+    padding-right: 7px;
+    padding-left: 7px;
+    font-size: 13px;
+  }
+
+  .ucp-chip {
+    font-size: 11.5px;
+    white-space: normal;
+  }
+
+  .ucp-log-region {
+    max-height: 160px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ucp-gauge-fill {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .ucp,
+  .ucp-section,
+  .ucp-gauge-track,
+  .ucp-log-region {
+    border-color: ButtonText;
+  }
+
+  .ucp-gauge-fill {
+    background: Highlight;
+  }
+}
