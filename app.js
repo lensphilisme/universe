@@ -2893,7 +2893,7 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
   if(view==='engine'){target.y=L.padPos.y+3;offset.set(14,6,18);}
   if(view==='dragon'){target.y=L.padPos.y+63;offset.set(16,7,22);}
   if(view==='tower'){target.x-=14;target.y+=35;offset.set(45,20,48);}
-  surfCamera.position.copy(target).add(offset);surfCamera.lookAt(target);
+  surfCamera.position.copy(target).add(offset);surfCamera.lookAt(target);L.model.updateLighting?.(surfCamera,true);
   if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;}
   else if(L.lunxSky)L.lunxSky.position.copy(surfCamera.position);
   renderer.render(surfScene,surfCamera);return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null};

@@ -221,7 +221,52 @@ function batchRigid(T,root,clips,protectedNodes=[]){
  return stats;
 }
 
-window.LunxModel={clipFractions,disposeLegacy,MISSION_CLIPS,batchRigid};
+/* Merge compatible static leaves within an animation anchor and spatial
+ * cell. Never collapse animated bones, morphs, visibility or transforms.
+ * All original nodes stay in place for animation binding; only opaque
+ * draw geometry is batched. */
+async function mergeRigid(T,root,clips,protectedNodes=[]){
+ const stats={batches:0,instances:0,savedDraws:0};
+ if(!T.PropertyBinding||!T.Matrix4||!T.Mesh||!T.BufferGeometry)return stats;
+ const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
+ const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]),targets=new Set();
+ for(const clip of clips)for(const tr of clip.tracks){
+  try{const p=T.PropertyBinding.parseTrackName(tr.name),node=T.PropertyBinding.findNode(root,p.nodeName);if(node){anchors.add(node);targets.add(node);}}catch(e){return stats;}
+ }
+ root.updateWorldMatrix(true,true);
+ const sets=new Map();
+ root.traverse(o=>{
+  const g=o.geometry,m=o.material;
+  if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!g||!m||Array.isArray(m)||m.transparent||m.transmission>0||m.alphaTest>0||o.morphTargetInfluences||Object.keys(g.morphAttributes||{}).length||g.groups?.length>1)return;
+  if(!g.attributes.position||g.attributes.position.count>60000||Object.values(g.attributes).some(a=>a.isInterleavedBufferAttribute))return;
+  let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}if(!p||!p.visible)return;
+  const matrix=new T.Matrix4().copy(p.matrixWorld);if(Math.abs(matrix.determinant())<1e-12)return;
+  matrix.invert().multiply(o.matrixWorld);if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))return;
+  const schema=Object.keys(g.attributes).sort().map(k=>{const a=g.attributes[k];return [k,a.itemSize,a.normalized,a.array.constructor.name].join('/');}).join(',');
+  const center=new T.Vector3().setFromMatrixPosition(matrix);
+  const cell=[center.x,center.y,center.z].map(v=>Math.floor(v/10)).join(',');
+  const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell].join(':');
+  if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
+ });
+ for(const {p,items} of sets.values()){
+  for(let i=0;i<items.length;){
+   let end=i,n=0;while(end<items.length&&n+items[end].o.geometry.attributes.position.count<=120000){n+=items[end++].o.geometry.attributes.position.count;}if(end===i)end++;
+   const group=items.slice(i,end);i=end;if(group.length<3)continue;
+   let g,mesh;const copies=[];
+   try{
+    for(const {o,matrix} of group){const copy=o.geometry.clone();copy.applyMatrix4(matrix);copies.push(copy);}
+    g=mergeGeometries(copies,false);if(!g)continue;
+    const box=new T.Box3().setFromBufferAttribute(g.attributes.position);g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());
+    const o=group[0].o;mesh=new T.Mesh(g,o.material);mesh.name='V60 spatial rigid batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;mesh.frustumCulled=true;
+    p.add(mesh);group.forEach(({o})=>{o.visible=false;});
+    stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;
+   }catch(e){if(mesh)mesh.removeFromParent();if(g)g.dispose();console.warn('V60 merge skipped',e);}finally{copies.forEach(c=>c.dispose());}
+  }
+ }
+ return stats;
+}
+
+window.LunxModel={clipFractions,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
@@ -236,7 +281,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search).get('v60'):null;const mobile=tier==='mobile'||(tier!=='master'&&typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820);
  if(mobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
- const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const batchStats=file.size<250*1024*1024&&new URLSearchParams(location.search).get('v60batch')==='1'?batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
+ const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('v60batch')==='1'?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never
   * duplicating a name if a previous load attempt got this far. */
@@ -298,8 +343,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
   previewAction=mixer.clipAction(clip);previewAction.reset();previewAction.paused=false;previewAction.enabled=true;previewAction.setLoop(T.LoopRepeat,Infinity);previewAction.clampWhenFinished=false;previewAction.play();
   return true;
  }
+ const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
+ function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,flameAligned,batchStats,
+  update,preview,flameAligned,batchStats,updateLighting,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
