@@ -1,0 +1,122 @@
+{
+  "earth": {
+    "file": "earth.jpg",
+    "width": 8192,
+    "height": 4096,
+    "source": "NASA SVS Blue Marble #2915, Reto Stockli / NASA GSFC"
+  },
+  "moon": {
+    "file": "moon.jpg",
+    "width": 8192,
+    "height": 4096,
+    "source": "NASA LRO LROC CGI Moon Kit, SVS 4720"
+  },
+  "mercury": {
+    "file": "mercury.jpg",
+    "width": 8192,
+    "height": 4096,
+    "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
+  },
+  "venus": {
+    "file": "venus.jpg",
+    "width": 4096,
+    "height": 2048,
+    "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
+  },
+  "mars": {
+    "file": "mars.jpg",
+    "width": 8192,
+    "height": 4096,
+    "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
+  },
+  "jupiter": {
+    "file": "jupiter.jpg",
+    "width": 4096,
+    "height": 2048,
+    "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
+  },
+  "saturn": {
+    "file": "saturn.jpg",
+    "width": 4096,
+    "height": 2048,
+    "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
+  },
+  "uranus": {
+    "file": "uranus.jpg",
+    "width": 2048,
+    "height": 1024,
+    "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
+  },
+  "neptune": {
+    "file": "neptune.jpg",
+    "width": 2048,
+    "height": 1024,
+    "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
+  },
+  "io": {
+    "file": "io.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "europa": {
+    "file": "europa.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "ganymede": {
+    "file": "ganymede.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "callisto": {
+    "file": "callisto.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "mimas": {
+    "file": "mimas.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "enceladus": {
+    "file": "enceladus.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "tethys": {
+    "file": "tethys.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "dione": {
+    "file": "dione.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "rhea": {
+    "file": "rhea.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "iapetus": {
+    "file": "iapetus.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  },
+  "triton": {
+    "file": "triton.jpg",
+    "width": 1440,
+    "height": 720,
+    "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage)"
+  }
+}
