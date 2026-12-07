@@ -107,7 +107,8 @@ test('land anywhere: places + global DEM patch',()=>{
 
 test('LAND only real DEM terrain; travel real-time cruise',()=>{
  const land=Object.values(R.BODIES).filter(b=>b.landable).map(b=>b.id).sort();
- assert.deepEqual(land,['earth','mars','moon']);
+ assert.deepEqual(land,['ceres','dione','earth','enceladus','mars','mercury','mimas','moon','rhea','tethys','titan','venus']);
+ for(const id of land){const d=JSON.parse(readFileSync(new URL('../assets/terrain/'+id+'.json',import.meta.url),'utf8'));assert.equal(d.heights.length,d.n*d.n,id);assert.ok(d.source&&d.site,id);}
  assert.ok(!Object.values(R.BODIES).some(b=>b.deck));
  const p=R.travelPlan('moon','earth',1,{distanceKm:384400,arrivalDistanceKm:20000});
  assert.equal(p.cruiseKmS,30);

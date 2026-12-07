@@ -1446,7 +1446,7 @@ function renderSide(){
  if(mode==='solar'||mode==='dest'){if(mode==='solar'){sidePanel.classList.remove('show');return}
   sideHTML('🚀 Destinations','Scientifically meaningful places — the old fictional portals are retired. Every destination below is a real object in this scene.',DESTS.map(function(x){return '<button class="item" data-dest="'+x.n+'"><b>'+x.n+'</b><small>'+x.f+'</small></button>'}).join(''));return}
  if(mode==='surface'){var landBtn2=function(n){return '<button class="item" data-land="'+n+'"><b>🌍 '+n+'</b></button>'};
-  sideHTML('🚶 Surface','',landBtn2('Earth')+landBtn2('Moon')+landBtn2('Mars'));return}
+  sideHTML('🚶 Surface','',['Earth','Moon','Mars','Mercury','Venus','Titan','Enceladus','Mimas','Tethys','Dione','Rhea','Ceres'].map(landBtn2).join(''));return}
  if(mode==='flight'){var flyBtn2=function(k,n,small){return '<button class="item" data-flyto="'+k+'"><b>🚀 '+n+'</b><small>'+small+'</small></button>'};
   sideHTML('🛸 Fly a Spacecraft','Choose a destination and it launches immediately: a real intercept — the target keeps moving on its calculated orbit while you fly, and the console counts down the <b>real distance in kilometres</b> between the two bodies. On arrival you can orbit the destination, land on it if it has a surface, or fly somewhere else.',
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
@@ -2085,7 +2085,11 @@ var SURF={
   facts:[['Gravity','3.7 m/s²'],['Temperature','167 °C mean · 430 °C by day · −180 °C by night'],['Atmosphere','Trace exosphere (O₂, Na, K) — effectively vacuum'],['Sky','Black, day and night']],
   dists:['The Sun: 57.9 million km away (0.387 AU) — its disc spans ≈1.38°, nearly three times wider than from Earth, and sunlight here is up to 11× stronger.','A single solar day on Mercury — sunrise to sunrise — lasts 176 Earth days: two full Mercurian years.'],
   layers:['No atmosphere to cross — only a trace exosphere of stray atoms','Descending straight to the cratered surface','Touchdown — standing on Mercury'],
-  skyBodies:[]}
+  skyBodies:[]},
+ ceres:{name:'Ceres',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0x9a938a,hemiGnd:0x1c1a17,hemiI:0.5,sunCol:0xffffff,sunI:2.6,sunYaw:0.5,sunPitch:0.45,sunSize:6,startYaw:1.3,seed:59,ground:{low:[0.30,0.27,0.23],mid:[0.45,0.41,0.36],high:[0.62,0.58,0.52],amp:3.0,freq:0.02},scatter:'rocks',rockCol:0x8a7f72,stars:true,
+  sub:'Occator crater, Dawn terrain.',
+  facts:[['Gravity','0.27 m/s²'],['Temperature','−105 °C mean'],['Atmosphere','Trace water vapour'],['Sky','Black']],
+  dists:[],layers:['Touchdown — standing on Ceres'],skyBodies:[]}
 };
 Object.keys(SURF).forEach(function(k){SURF[k].id=k});
 /* Every remaining modelled moon gets a landable surface too, generated from
