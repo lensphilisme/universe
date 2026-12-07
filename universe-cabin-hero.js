@@ -84,6 +84,17 @@ function linerProfile(T,liner,inv){
 function gapFor(pts,profile){let g=Infinity;for(const p of pts)g=Math.min(g,profile.radius(p[1])-Math.hypot(p[0],p[2]));return g;}
 function inFrame(p,plan){return [(p[0]-plan.cx)*plan.sx+plan.x,p[1],(p[2]-plan.cz)*plan.sz+plan.z];}
 function planPoints(pts,plan){return pts.map(p=>inFrame(p,plan));}
+// Fast early-out for the search; the final audit still measures all vertices.
+function fitGap(pts,plan,profile,required){
+ let g=Infinity;
+ for(const p of pts){
+  const x=(p[0]-plan.cx)*plan.sx+plan.x,z=(p[2]-plan.cz)*plan.sz+plan.z;
+  const v=(p[3]??profile.radius(p[1]))-Math.hypot(x,z);
+  if(v<required)return v;g=Math.min(g,v);
+ }return g;
+}
+function cacheRadius(pts,profile){for(const p of pts)p[3]=profile.radius(p[1]);}
+
 function measureLayout(T,cabin){
  const f=furniture(T,cabin),local=cabin.userData.heroLayoutFrame;if(!local)return {error:'No stable cabin reference frame'};
  cabin.updateWorldMatrix(true,true);
@@ -114,6 +125,7 @@ function reflow(T,cabin){
  const profile=linerProfile(T,f.liner,inv),deck=pointBounds(T,framePoints(T,f.deck,inv));
  const items=f.seats.map(o=>{const pts=framePoints(T,o,inv),b=pointBounds(T,pts);return {o,pts,b,c:b.getCenter(new T.Vector3()),s:b.getSize(new T.Vector3())};}).sort((a,b)=>a.c.z-b.c.z);
  const cp=framePoints(T,f.consoleNode,inv),cb=pointBounds(T,cp),cc=cb.getCenter(new T.Vector3()),cs=cb.getSize(new T.Vector3());
+ cacheRadius(cp,profile);items.forEach(i=>cacheRadius(i.pts,profile));
  const rows=[items.slice(0,2),items.slice(2)],before=measureLayout(T,cabin);
  const rowDepth=rows.map(r=>Math.max(...r.map(i=>i.s.z)));
  const gap=.14,frontGap=.22,minAisle=.30,wallGap=.055;
@@ -129,7 +141,7 @@ function reflow(T,cabin){
   for(let z=Math.min(latest,Math.max(earliest,cc.z+.08));z>=earliest-.00001;z-=.04){
    for(const sx of [.88,.82,.76,.70,.64,.58,.52,.46]){
     const plan={cx:cc.x,cz:cc.z,x:0,z,sx,sz:cDepthScale};
-    const cg=gapFor(planPoints(cp,plan),profile);if(cg<wallGap)continue;
+    const cg=fitGap(cp,plan,profile,wallGap);if(cg<wallGap)continue;
     const frontZ=z-cd/2-frontGap-d1/2,rearZ=frontZ-d1/2-gap-d0/2;
     const plans=[];let valid=true,seatQuality=0;
     for(let j=0;j<2;j++){
@@ -137,7 +149,7 @@ function reflow(T,cabin){
      for(const width of [1,.95,.90,.85,.80,.75]){
       for(const extra of [.02,.07,.12]){
        const pair=rr.map((a,k)=>({a,plan:{cx:a.c.x,cz:a.c.z,x:(k?1:-1)*(minAisle/2+a.s.x*width/2+extra),z:rz,sx:width,sz:seatDepthScale}}));
-       if(pair.every(v=>gapFor(planPoints(v.a.pts,v.plan),profile)>=.025)){fit=pair;break;}
+       if(pair.every(v=>fitGap(v.a.pts,v.plan,profile,.025)>=.025)){fit=pair;break;}
       }if(fit)break;
      }
      if(!fit){valid=false;break;}plans.push(...fit);seatQuality+=fit[0].plan.sx;
@@ -164,8 +176,45 @@ function reflow(T,cabin){
  });
  wrap(f.consoleNode,best.plan);best.plans.forEach(({a,plan})=>wrap(a.o,plan));crew.forEach(({o,plan})=>wrap(o,plan));
  cabin.updateWorldMatrix(true,true);
+ const supportCount=consoleSupports(T,cabin,f,frame);
  const after=measureLayout(T,cabin);
- return {...after,before,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg};
+ return {...after,before,supportCount,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg};
+}
+// Cosmetic support geometry uses existing console and deck anchors. Every
+// added support is inside the fitted console envelope and sampled liner.
+function consoleSupports(T,cabin,f,frame){
+ if(!T.CylinderGeometry||!T.BoxGeometry)return 0;
+ cabin.updateWorldMatrix(true,true);
+ const inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv);
+ const cb=pointBounds(T,framePoints(T,f.consoleNode,inv)),db=pointBounds(T,framePoints(T,f.deck,inv)),size=cb.getSize(new T.Vector3()),c=cb.getCenter(new T.Vector3());
+ const housing=f.consoleNode.getObjectByName('V37_sculpted_control_fascia');
+ if(!housing)return 0;
+ const hb=pointBounds(T,framePoints(T,housing,inv)),hc=hb.getCenter(new T.Vector3());
+ const upperY=Math.max(cb.min.y+.08,hb.min.y+.045);
+ // The lower feet meet the top of the original deck; supports do not
+ // extend behind the fitted rear face into seat/leg clearance.
+ const lowerY=db.max.y+.015;
+ if(upperY-lowerY<.12)return 0;
+ const mat=new T.MeshStandardMaterial({color:0x4a535c,metalness:.65,roughness:.51});
+ const footMat=new T.MeshStandardMaterial({color:0x798087,metalness:.48,roughness:.63});
+ const parts=[];let count=0;
+ const add=(geometry,material,position,rotation,name)=>{
+  const m=new T.Mesh(geometry,material);m.name='V60 fitted console '+name;m.position.copy(position);if(rotation)m.quaternion.copy(rotation);m.updateMatrix();
+  const transform=f.consoleNode.matrixWorld.clone().invert().multiply(frame).multiply(m.matrix);
+  transform.decompose(m.position,m.quaternion,m.scale);m.updateMatrix();f.consoleNode.add(m);m.castShadow=true;m.receiveShadow=true;f.consoleNode.updateWorldMatrix(true,true);
+  const pts=framePoints(T,m,inv),b=pointBounds(T,pts);
+  if(b.min.z<cb.min.z-.005||b.max.z>cb.max.z+.005||b.min.x<cb.min.x||b.max.x>cb.max.x||gapFor(pts,profile)<.055){f.consoleNode.remove(m);geometry.dispose();return false;}
+  parts.push(m);count++;return true;
+ };
+ for(const side of [-1,1]){
+  const x=c.x+side*size.x*.24,z=Math.min(cb.max.z-.045,Math.max(cb.min.z+.045,hc.z+.06));
+  const a=new T.Vector3(x,lowerY,z),b=new T.Vector3(x,upperY,z),d=b.clone().sub(a);
+  if(add(new T.CylinderGeometry(.035,.042,d.length(),12),mat,a.clone().lerp(b,.5),new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),d.normalize()),'support '+side)){
+   add(new T.BoxGeometry(.13,.035,.075),footMat,a.clone().add(new T.Vector3(0,.005,0)),null,'foot plate '+side);
+   add(new T.BoxGeometry(.13,.06,.075),mat,b.clone(),null,'upper mount '+side);
+  }
+ }
+ return count;
 }
 function screenTexture(T,index){
  const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d');
@@ -333,7 +382,17 @@ async function capture(T,renderer,source,L,view){
   }
   if(best){pos.copy(best.q);clearance=best.nearest;screenVisibility=best.ratio;score=best.ratio>=.8?1:0;}else limit(pos);
  }
- camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();
+ camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+ let consoleFrame=null;
+ if(view==='console'){
+  const projected=()=>{let max=0,behind=false;for(const x of [consoleBox.min.x,consoleBox.max.x])for(const y of [consoleBox.min.y,consoleBox.max.y])for(const z of [consoleBox.min.z,consoleBox.max.z]){
+   const q=new T.Vector3(x,y,z);if(q.clone().applyMatrix4(camera.matrixWorldInverse).z>=-.04)behind=true;
+   q.project(camera);max=Math.max(max,Math.abs(q.x),Math.abs(q.y));
+  }return {max,behind};};
+  let q=projected();
+  if(!q.behind&&q.max>.86){camera.fov=Math.min(88,2*Math.atan(Math.tan(camera.fov*Math.PI/360)*q.max/.86)*180/Math.PI);camera.updateProjectionMatrix();q=projected();}
+  consoleFrame={...q,fov:camera.fov,contained:!q.behind&&q.max<=.98};
+ }
  scene.environment=source.environment;scene.environmentIntensity=.19;
  scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.74:.48));
  const oldShadow=renderer.shadowMap?.enabled;
@@ -352,7 +411,7 @@ async function capture(T,renderer,source,L,view){
  const rim=new T.PointLight(0xffeedb,.85,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
  renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.05:.96;
  let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadow;key.shadow?.dispose?.();soft.shadow?.dispose?.();}
- return {png,part:'interior',layoutAudit:measureLayout(T,cabin),view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
+ return {png,part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
-root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout};
+root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow};
 })(typeof window!=='undefined'?window:globalThis);
