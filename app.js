@@ -2664,7 +2664,9 @@ function resetSurfaceFalcon(){
  L.flame.material.opacity=0; L.flame2.material.opacity=0;
  L.smoke.forEach(function(s){s.material.opacity=0; s.userData.r=4});
  if(window.Lunx)Lunx.reset(L);
+ lcReturnControlsReset();
 }
+function lcReturnControlsReset(){for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition']){const e=document.getElementById(id);if(e)e.disabled=false;}const status=document.getElementById('lcReturnStatus');if(status)status.textContent='Plan a return after orbital insertion.';const b=document.getElementById('lcChuteRequest');if(b)b.disabled=true;}
 function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textContent=t}
 function lcSetPhase(t){var e=document.getElementById('lcPhase'); if(e)e.textContent=t}
 function lcAudioStart(){
@@ -2871,11 +2873,25 @@ function updateLaunch(dt){
   }
   } else if(st&&st.done){thrust=0;lcAudioSet(0);
  if(st.returnMission){
-  st.returnAcc=(st.returnAcc||0)+dt*60;let budget=300;
+  const value=id=>document.getElementById(id)?.value;
+  const rate=Number(value('lcReturnRate'))||1;
+  st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode')});
+  st.returnAcc=(st.returnAcc||0)+dt*rate;let budget=300;
   while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;}
-  const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);L.s2.quaternion.identity();st.trackPos.copy(L.s2.position);st.trackPos.y+=25;
-  const alt=document.getElementById('lcAlt'),vel=document.getElementById('lcVel');if(alt)alt.textContent=(rs.altitude/1000).toFixed(2)+' km';if(vel)vel.textContent=Math.round(rs.speedRel*3.6)+' km/h';
-  lcSetPhase('Dragon return — '+rs.phase);lcSetMsg('Ballistic return demo · '+Math.round(rs.heatWm2/1000)+' kW/m² · '+rs.g.toFixed(2)+' g · main chutes '+Math.round(rs.mainFraction*100)+'%');
+  const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);
+  // Local heat-shield-first attitude from relative motion; the visual root
+  // is recentered on the capsule in the model adapter.
+  const horizontal=Math.sqrt(Math.max(0,rs.speedRel**2-rs.radialSpeed**2)),nose=L.dirH.clone().multiplyScalar(-horizontal).addScaledVector(YAXIS,-rs.radialSpeed);
+  if(nose.lengthSq()<1)nose.copy(YAXIS);nose.normalize();
+  if(L.continuous?.ready)nose.applyAxisAngle(L.axis,rs.downrangeM/UniverseContinuousEarth.R);
+  L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(YAXIS,rs.bank*Math.PI/180));st.trackPos.copy(L.s2.position);
+  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
+  set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');
+  set('lcClock','R+'+String(Math.floor(rs.t/60)).padStart(2,'0')+':'+String(Math.floor(rs.t%60)).padStart(2,'0'));
+  const status=(rs.speedRel/1000).toFixed(2)+' km/s air-relative · '+Math.round(rs.heatWm2/1000)+' kW/m² · '+(rs.heatLoadJm2/1e6).toFixed(1)+' MJ/m² · '+Math.round(rs.temperatureK-273.15)+' °C proxy · '+rs.g.toFixed(2)+' g · stain '+Math.round(rs.stain*100)+'% · sim shield '+Math.round(rs.shieldRemaining*100)+'% · chutes '+rs.chuteStatus;
+  set('lcReturnStatus',status);lcSetPhase('Dragon return — '+rs.phase);lcSetMsg(status+(rs.failure?' · '+rs.failure:'')+' · '+rate+'× playback');
+  const request=document.getElementById('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
+  lcAudioSet(rs.done?0:rs.glow*.25,180+rs.glow*260);
  }
  }
  var cpM=function(a,b){var x=document.getElementById(a),y=document.getElementById(b);if(x&&y)y.textContent=x.textContent};
@@ -2894,7 +2910,8 @@ document.getElementById('lcPadOffset').oninput=function(){var L=lcSurf();if(L&&L
 document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.model&&!launchState)L.model.preview(this.value);};
 document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
-document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st?.done||!st.snap||!st.snap.orbit||st.snap.orbit.periapsisAltitude<140000||!lcSurf()?.model){lcSetMsg('Complete orbital insertion with the V60 loaded first.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap);st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;const camChoice=document.getElementById('lcCam');if(camChoice&&Array.from(camChoice.options).some(o=>o.value==='dragon')){camChoice.value='dragon';camChoice.dispatchEvent(new Event('change'));}lcSetMsg('Dragon return started — simplified ballistic model, not a real mission profile.');}catch(e){lcSetMsg(e.message);}};
+document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st?.done||!st.snap||!st.snap.orbit||st.snap.orbit.periapsisAltitude<140000||!lcSurf()?.model){lcSetMsg('Complete orbital insertion with the V60 loaded first.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap,{profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value});for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;const camChoice=document.getElementById('lcCam');if(camChoice&&Array.from(camChoice.options).some(o=>o.value==='dragon')){camChoice.value='dragon';camChoice.dispatchEvent(new Event('change'));}lcSetMsg('Dragon return started — orbital state, dynamic heat and persistent surface damage. Simulation only.');}catch(e){lcSetMsg(e.message);}};
+document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
 document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};

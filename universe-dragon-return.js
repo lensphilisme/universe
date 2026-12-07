@@ -32,7 +32,7 @@ function create(initial,opts={}){
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(liftDir,d*.14*Math.cos(bank*Math.PI/180)):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/MASS/G};}
- function snapshot(){const m=metrics();return {t,phase,done,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
+ function snapshot(){const m=metrics();return {t,phase,done,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -41,8 +41,8 @@ function create(initial,opts={}){
   // integrate exposure, independently from visible plasma and cooling.
   const absorbed=h*.72,radiated=.82*5.670374419e-8*(temp**4-290**4),conducted=14*(temp-290);
   temp=clamp(temp+(absorbed-radiated-conducted)*dt/26000,180,3500);peakTemp=Math.max(peakTemp,temp);
-  stain=clamp(stain+(h/7e7)*dt*(.3+.7*clamp((temp-350)/650)));
-  if(entryAt!==null){damage+=dt*(h/2.4e8+Math.max(0,temp-1800)/850000+Math.max(0,m1.g-9)/12000);shieldRemaining=clamp(condition-damage);}
+  stain=clamp(stain+(1-stain)*(1-Math.exp(-(h/1.35e8)*dt*(.3+.7*clamp((temp-350)/650)))));
+  if(entryAt!==null){damage+=dt*(h/3.4e8+Math.max(0,temp-1750)/250000+Math.max(0,h-8e5)/3e8+Math.max(0,m1.g-8)/6000);shieldRemaining=clamp(condition-damage);}
   const targetGlow=clamp((Math.log10(Math.max(1,h))-4.0)/1.9)*clamp((m1.speed-800)/4500);
   glow+=(targetGlow-glow)*(1-Math.exp(-dt/1.8));
   if(entryAt!==null&&shieldRemaining<=0&&failure!=='thermal-breakup'){failure='thermal-breakup';failedAt=t;phase='breakup';emit('thermal-breakup');}
