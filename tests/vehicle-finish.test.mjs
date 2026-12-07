@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import '../universe-vehicle-detail.js';
+const {classify,FINISH}=globalThis.UniverseVehicleDetail;
+const cases=[
+ ['Dragon_heat_shield','PICA','Dragon','dragon','ablator'],
+ ['Ceramic_skin','White','Dragon','dragon','ceramic'],
+ ['Window_glass','Glass','Dragon','dragon','glass'],
+ ['Side_hatch','White','Dragon','dragon','hatch'],
+ ['Draco_nozzle','Steel','Dragon / Draco','dragon','draco'],
+ ['Solar_cell','PV','Dragon / trunk','dragon','solar'],
+ ['Radiator_panel','White','Dragon / trunk','dragon','radiator'],
+ ['Tank_shell','Paint','Booster','stage1','tank'],
+ ['Weld_seam','Metal','Booster','stage1','weld'],
+ ['Grid_fin','Metal','Booster','stage1','fin'],
+ ['Landing_leg_shell','Paint','Booster','stage1','leg'],
+ ['Insulation_blanket','Foil','Second_stage','stage2','insulation'],
+ ['Feedline_tube','Metal','Second_stage','stage2','pipe'],
+ ['Merlin_turbopump','Metal','Booster','stage1','engine'],
+ ['Merlin_bell','Alloy','Booster','stage1','bell'],
+ ['Vacuum_nozzle','Alloy','Second_stage','stage2','vacuum'],
+ ['Capsule_skin','White','DragonCabin_Interior','dragon',null],
+ ['Dragon_logo','White','Dragon','dragon',null],
+ ['Engine_exhaust','Glow','Booster','stage1',null]
+];
+for(const [name,mat,path,part,expected] of cases){assert.equal(classify(name,mat,path,part),expected,name);if(expected){assert.ok(FINISH[expected]);for(const v of FINISH[expected].slice(1))assert.ok(v>=0&&v<=1);}}
+console.log(cases.length+' material classification / preservation cases passed');
+
+const {visualDisc}=globalThis.UniverseVehicleDetail;
+const disc=visualDisc(3,-2,5,1.7,32,5);
+assert.equal(disc.positions.length/3,1+5*33);
+assert.equal(disc.uv.length/2,disc.positions.length/3);
+assert.equal(disc.indices.length/3,32+4*32*2);
+let centerVertices=0;
+for(let i=0;i<disc.positions.length;i+=3){const [x,y,z]=disc.positions.slice(i,i+3);const r=Math.hypot(x-3,z+2);assert.ok(r<=1.700001);assert.ok(y>=5.004-1e-9&&y<=5.044+1e-9);if(r<1e-8)centerVertices++;}
+assert.equal(centerVertices,1);
+for(let i=0;i<disc.indices.length;i+=3){
+ const [a,b,c]=disc.indices.slice(i,i+3).map(k=>disc.positions.slice(3*k,3*k+3));const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]);
+ assert.ok(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>1e-8,'Nondegenerate visual shield triangle');
+ assert.ok(u[2]*v[0]-u[0]*v[2]<0,'All visual shield triangles face downward');
+}
+console.log('Visual shield topology passed: one center, no degenerate faces, bounded surface');
+
+const {inSolarRegion}=globalThis.UniverseVehicleDetail;
+for(const axis of [0,Math.PI/2,-Math.PI/2,Math.PI]){
+ assert.ok(inSolarRegion(axis,axis));assert.ok(inSolarRegion(axis+.9,axis));
+ assert.ok(!inSolarRegion(axis+Math.PI/2,axis));assert.ok(!inSolarRegion(axis+Math.PI,axis));
+ assert.ok(inSolarRegion(axis+2*Math.PI,axis));
+}
+console.log('Explicit photovoltaic hemisphere boundary tests passed');
+
+const {shieldTileLayout}=globalThis.UniverseVehicleDetail;
+const panel=shieldTileLayout(2,-3,5,1.7);
+assert.equal(panel.tiles.length,114);assert.equal(panel.rings,6);
+assert.equal(panel.positions.length,panel.normals.length);
+assert.equal(panel.positions.length,panel.colors.length);
+assert.equal(panel.positions.length/3,panel.uv.length/2);
+for(let i=0;i<panel.positions.length;i+=3){
+ const [x,y,z]=panel.positions.slice(i,i+3);assert.ok(Math.hypot(x-2,z+3)<1.7);
+ assert.ok(y>=4.996&&y<=5.044);
+ assert.ok(panel.normals[i+1]<-.99);
+}
+for(let i=0;i<panel.indices.length;i+=3){
+ const [a,b,c]=panel.indices.slice(i,i+3).map(k=>panel.positions.slice(k*3,k*3+3));
+ const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]);
+ assert.ok(u[2]*v[0]-u[0]*v[2]<0,'Tile face must point down');
+}
+console.log('Reference-inspired tile layer: six rings, 114 segments, valid bounds and downward winding');
