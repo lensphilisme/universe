@@ -257,7 +257,7 @@ function screenTexture(T,index){
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
- const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0}};const textures={},cache=new Map(),anchors=[];
+ const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1}};const textures={},cache=new Map(),anchors=[];
  cabin.traverse(o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
@@ -308,11 +308,16 @@ function apply(T,upper){
    }
    if(k==='windowGlass'){
     // Explicit physical glazing for the original curved pane, retaining UVs.
-    n=new T.MeshPhysicalMaterial({name:m.name+' layered cabin glazing',color:0xd5e3ee,roughness:.13,metalness:0,transmission:.90,thickness:.035,ior:1.46,attenuationColor:0xcbdfe8,attenuationDistance:.85,clearcoat:.07,clearcoatRoughness:.24,envMapIntensity:.24,side:m.side});
+    // Render the inside-facing optical surface as a low-reflectance
+    // coated dielectric, not a polished metallic or clear-coated surface.
+    // The original glazing/frame geometry remains unchanged. Thin effective
+    // optical path avoids distorting nearby frame geometry through the pane.
+    n=new T.MeshPhysicalMaterial({name:m.name+' low-reflectance cabin glazing',color:0xe6edf2,roughness:.24,metalness:0,transmission:.97,thickness:.009,ior:1.46,attenuationColor:0xdbe8ed,attenuationDistance:1.2,clearcoat:0,specularIntensity:.32,specularColor:0xffffff,envMapIntensity:.16,side:m.side});
+    n.depthWrite=true;
    }
    n.needsUpdate=true;cache.set(key,n);
   }
-  o.material=n;if(k==='fabric'){const v=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;report.upholstery.count++;report.upholstery.minLuminance=Math.min(report.upholstery.minLuminance,v);report.upholstery.maxLuminance=Math.max(report.upholstery.maxLuminance,v);}o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
+  o.material=n;if(k==='windowGlass'){report.glazing.count++;report.glazing.maxSpecular=Math.max(report.glazing.maxSpecular,n.specularIntensity);report.glazing.maxClearcoat=Math.max(report.glazing.maxClearcoat,n.clearcoat);report.glazing.minTransmission=Math.min(report.glazing.minTransmission,n.transmission);}if(k==='fabric'){const v=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;report.upholstery.count++;report.upholstery.minLuminance=Math.min(report.upholstery.minLuminance,v);report.upholstery.maxLuminance=Math.max(report.upholstery.maxLuminance,v);}o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
   if(/floor_rail|rear_composite_insert/i.test(o.name))anchors.push(o);
  });
  // Decorative capped fasteners on existing rail/insert surfaces, using their
@@ -414,7 +419,7 @@ async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up
 async function capture(T,renderer,source,L,view){
  const cabin=L.lunxRoot?.getObjectByName(cabinName);if(!cabin)throw Error('Original V60 cabin missing');if(!VIEWS.includes(view))throw Error('Unknown cabin hero view '+view);
  cabin.updateWorldMatrix(true,true);
- const scene=new T.Scene();scene.background=new T.Color(view==='seats'?0x777e84:0x343a40);
+ const scene=new T.Scene();scene.background=new T.Color(view==='seats'?0x777e84:view==='overhead'?0x85898e:0x343a40);
  const all=[],B=new T.Box3();const by=(regex)=>{const b=new T.Box3();for(const a of all)if(regex.test(a.name))b.union(a.b);return b;};
  cabin.traverseVisible(o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)return;
@@ -436,9 +441,9 @@ async function capture(T,renderer,source,L,view){
  // inside-cabin view. No foreground console or neighboring seat can obscure it.
  const visibleBounds=new T.Box3(),clones=[];
  for(const a of chosen){
-  const m=new T.Mesh(a.o.geometry,a.o.material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.castShadow=a.o.castShadow!==false&&!a.o.material?.transparent;m.receiveShadow=true;m.frustumCulled=false;scene.add(m);visibleBounds.union(a.b);clones.push({m,...a});
+  const m=new T.Mesh(a.o.geometry,a.o.material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.castShadow=a.o.castShadow!==false&&!a.o.material?.transparent;m.receiveShadow=a.o.receiveShadow!==false;m.frustumCulled=false;scene.add(m);visibleBounds.union(a.b);clones.push({m,...a});
  }
- const camera=new T.PerspectiveCamera(70,3840/2160,.018,80);
+ let camera=new T.PerspectiveCamera(70,3840/2160,.018,80);
  const target=F.clone(),pos=C.clone(),middle=A.clone().lerp(F,.42);
  const eye=Math.max(B.min.y+.6,Math.min(B.max.y-.55,H.y+.12));
  const limit=(p)=>{p.y=Math.max(B.min.y+.24,Math.min(B.max.y-.22,p.y));return p;};
@@ -463,10 +468,15 @@ async function capture(T,renderer,source,L,view){
  }
  if(view==='beauty'){target.copy(visibleBounds.getCenter(new T.Vector3()));pos.copy(target).addScaledVector(front,-2.6).addScaledVector(right,2.2).addScaledVector(up,2.05);camera.fov=48;targetType='cutaway';}
  if(view==='overhead'){
-  target.copy(visibleBounds.getCenter(new T.Vector3()));camera.up.copy(front);camera.fov=38;
-  const v=Math.tan(camera.fov*Math.PI/360),h=v*camera.aspect;let distance=.15;
-  for(const x of [visibleBounds.min.x,visibleBounds.max.x])for(const y of [visibleBounds.min.y,visibleBounds.max.y])for(const z of [visibleBounds.min.z,visibleBounds.max.z]){const q=new T.Vector3(x,y,z).sub(target);distance=Math.max(distance,q.y+1.12*Math.max(Math.abs(q.dot(front))/v,Math.abs(q.dot(right))/h));}
-  pos.copy(target).addScaledVector(up,distance);targetType='cutaway';
+  // True orthographic plan photograph: the tall console must not force a
+  // distant perspective camera. Fit the horizontal footprint instead.
+  target.copy(visibleBounds.getCenter(new T.Vector3()));
+  const extent=visibleBounds.getSize(new T.Vector3()),fore=Math.abs(front.x)*extent.x+Math.abs(front.z)*extent.z,lateral=Math.abs(right.x)*extent.x+Math.abs(right.z)*extent.z;
+  const landscape=fore>lateral,vertical=landscape?lateral:fore,horizontal=landscape?fore:lateral,aspect=3840/2160;
+  const half=.5*Math.max(vertical,horizontal/aspect)*1.16;
+  camera=new T.OrthographicCamera(-half*aspect,half*aspect,half,-half,.018,80);
+  camera.up.copy(landscape?right:front);
+  pos.copy(target).addScaledVector(up,extent.y/2+3);targetType='cutaway';
  }
  if(view==='seats'){
   target.copy(visibleBounds.getCenter(new T.Vector3()));camera.fov=44;
@@ -521,8 +531,8 @@ async function capture(T,renderer,source,L,view){
   consoleFrame={contained:shot.contained,fov:shot.fov,scope:'display bank, end pods and fascia; floor mounts not required in close-up'};consoleOcclusion={...shot.metrics,attempts:shot.attempts,passed:shot.passed};
   clearance=pos.distanceTo(target);screenVisibility=shot.metrics.visibleFraction;score=shot.passed?1:0;
  }
- scene.environment=source.environment;scene.environmentIntensity=.19;
- scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.58:.36));
+ scene.environment=source.environment;scene.environmentIntensity=view==='overhead'?.30:.19;
+ scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,view==='overhead'?.82:cut?.58:.36));
  const oldShadow=renderer.shadowMap?.enabled,oldShadowType=renderer.shadowMap?.type;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
  function light(offset,intensity,color,shadow){
@@ -532,20 +542,20 @@ async function capture(T,renderer,source,L,view){
  }
  // Directional key is placed just inside the original liner to prevent
  // the opaque cutaway shell from shadowing the entire cabin.
- const key=light(front.clone().multiplyScalar(.40).addScaledVector(up,1.15).addScaledVector(right,.40),cut?1.55:1.12,0xfff5ed,true);
+ const key=light(front.clone().multiplyScalar(view==='overhead'?.52:.40).addScaledVector(up,view==='overhead'?3.6:1.15).addScaledVector(right,.40),view==='overhead'?3.15:cut?1.55:1.12,0xfff5ed,true);
  light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.35,0xe3ebf4,false);
- const soft=light(front.clone().multiplyScalar(.15).addScaledVector(up,1.05).addScaledVector(right,-.40),cut?.75:.62,0xf0f5ff,true);
+ const soft=light(front.clone().multiplyScalar(view==='overhead'?-.7:.15).addScaledVector(up,view==='overhead'?2.7:1.05).addScaledVector(right,view==='overhead'?-1.1:-.40),view==='overhead'?1.25:cut?.75:.62,0xf0f5ff,true);
  const bounce=light(front.clone().multiplyScalar(-.65).addScaledVector(up,.9),cut?.35:.30,0xe7eef7,false);
  const fill=new T.PointLight(0xe7effa,1.15,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
  const rim=new T.PointLight(0xffeedb,.55,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.03:.96;
+ renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=view==='overhead'?1.28:cut?1.03:.96;
  // Native 4K area-light sampling: keep camera and geometry fixed while
  // sampling two broad luminaires at six deterministic offsets. Average the
  // actual framebuffer outputs; no image synthesis, blur or upscaling.
  const samples=[[-.32,-.18],[.29,-.22],[-.17,.28],[.23,.25],[0,-.08],[-.04,.06]];
  const keyBase=key.position.clone(),softBase=soft.position.clone(),acc=document.createElement('canvas');acc.width=3840;acc.height=2160;
  const context=acc.getContext('2d',{alpha:false});
- let png;try{
+ let png,overheadMask=null;try{
   for(let i=0;i<samples.length;i++){
    const [a,b]=samples[i];
    key.position.copy(keyBase).addScaledVector(right,a).addScaledVector(front,b);
@@ -554,8 +564,16 @@ async function capture(T,renderer,source,L,view){
    renderer.render(scene,camera);context.globalAlpha=1/(i+1);context.drawImage(renderer.domElement,0,0,3840,2160);
   }
   context.globalAlpha=1;png=acc.toDataURL('image/png');
+  if(view==='overhead'){
+   // An independent same-camera silhouette at full native dimensions lets
+   // QA assess only the real subject, not the brighter studio background.
+   const prior=scene.background,override=scene.overrideMaterial;
+   const mask=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide});
+   try{scene.background=new T.Color(0x000000);scene.overrideMaterial=mask;renderer.render(scene,camera);overheadMask=renderer.domElement.toDataURL('image/png');}
+   finally{scene.background=prior;scene.overrideMaterial=override;mask.dispose();}
+  }
  }finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
- return {png,part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,pilotYaw,lightingSamples:samples.length,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
+ return {png,overheadMask,projection:camera.isOrthographicCamera?'orthographic':'perspective',part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,pilotYaw,lightingSamples:samples.length,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
 root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow};
 })(typeof window!=='undefined'?window:globalThis);

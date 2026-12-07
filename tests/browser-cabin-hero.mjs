@@ -17,13 +17,25 @@ try{
  await page.waitForFunction(()=>UniverseStatus().launch&&!UniverseStatus().assetLoading&&UniverseStatus().model,{},{timeout:240000});
  for(const view of views){
   try{
-   const {png,...meta}=await page.evaluate(v=>UniverseCabinCapture(v),view);
+   const {png,overheadMask,...meta}=await page.evaluate(v=>UniverseCabinCapture(v),view);
    const bytes=Buffer.from(png.split(',')[1],'base64'),file=view+'.png',p=PNG.sync.read(bytes);assert.equal(p.width,3840);assert.equal(p.height,2160);writeFileSync(output+'/'+file,bytes);
    let sum=0,sum2=0,dark=0,bright=0,n=0;for(let y=0;y<p.height;y+=8)for(let x=0;x<p.width;x+=8){const i=(y*p.width+x)*4,l=.2126*p.data[i]+.7152*p.data[i+1]+.0722*p.data[i+2];sum+=l;sum2+=l*l;dark+=l<9;bright+=l>249;n++;}
    const metrics={mean:sum/n,contrast:Math.sqrt(Math.max(0,sum2/n-(sum/n)**2)),darkFraction:dark/n,highlightFraction:bright/n};
    const issues=[];if(metrics.contrast<14)issues.push('Low image contrast');if(metrics.darkFraction>.55)issues.push('Excessive darkness');if(metrics.highlightFraction>.12)issues.push('Excessive clipped highlights');if(!meta.cutaway&&(!meta.clearCenterLine||meta.clearance<.14||meta.screenVisibility<.8))issues.push('Screen bank visibility below 80% or camera obstructed');if(view==='console'&&!meta.consoleFrame?.contained)issues.push('Console ends not fully contained in render');if(view==='console'&&(!meta.consoleOcclusion?.passed||meta.consoleOcclusion.centralSeatPixels!==0||meta.consoleOcclusion.seatOverlapPixels!==0||meta.consoleOcclusion.visibleFraction<.985))issues.push('Console foreground occlusion mask failed');
    if(view==='pilot'&&(!Number.isFinite(meta.pilotYaw)||meta.pilotYaw>5))issues.push('Pilot camera not aligned to cabin heading');
    if(meta.lightingSamples!==6)issues.push('Area-light sampling missing');
+   const optics=meta.report?.glazing;if(!optics||optics.count!==2||optics.maxSpecular>.35||optics.maxClearcoat!==0||optics.minTransmission<.95)issues.push('Glazing optical configuration regression');
+   if(view==='overhead'){
+    if(!overheadMask||meta.projection!=='orthographic')issues.push('Overhead subject mask or orthographic projection missing');
+    else{
+     const mask=PNG.sync.read(Buffer.from(overheadMask.split(',')[1],'base64'));let n=0,sum=0,sum2=0,dark=0,minX=p.width,minY=p.height,maxX=0,maxY=0;
+     for(let y=0;y<p.height;y+=4)for(let x=0;x<p.width;x+=4){const i=(y*p.width+x)*4;if(mask.data[i]<200)continue;const l=.2126*p.data[i]+.7152*p.data[i+1]+.0722*p.data[i+2];n++;sum+=l;sum2+=l*l;dark+=l<30;minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+     const mean=sum/Math.max(1,n),contrast=Math.sqrt(Math.max(0,sum2/Math.max(1,n)-mean*mean)),occupancy=n/((p.width/4)*(p.height/4)),spanX=(maxX-minX)/p.width,spanY=(maxY-minY)/p.height;
+     metrics.subject={mean,contrast,darkFraction:dark/Math.max(1,n),occupancy,spanX,spanY};
+     if(mean<70||contrast<14||metrics.subject.darkFraction>.30)issues.push('Overhead furniture insufficiently illuminated or low contrast');
+     if(occupancy<.25||Math.max(spanX,spanY)<.80||minX<12||minY<12||maxX>p.width-12||maxY>p.height-12)issues.push('Overhead furniture framing too loose or clipped');
+    }
+   }
    if(!meta.report?.upholstery?.count||meta.report.upholstery.maxLuminance>.16||meta.report.upholstery.minLuminance<.025)issues.push('Upholstery base color regression');
    manifest.push({...meta,file,metrics,issues});console.log(view,JSON.stringify({metrics,issues,report:meta.report}));
   }catch(e){manifest.push({view,error:e.message});console.error(view,e.message);}
