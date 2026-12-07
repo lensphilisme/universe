@@ -100,8 +100,8 @@ test('format functions render supplied values with units', () => {
   assert.equal(C.formatPercentValue(21), '21%');
   assert.equal(C.formatScale(0.5), '0.5×');
   assert.equal(C.formatScale(1), '1×');
-  assert.equal(C.formatScale(1000), '1,000×');
-  assert.equal(C.formatScale(86400), '86,400×');
+  assert.equal(C.formatScale(1000), '1k×');
+  assert.equal(C.formatScale(86400), '86.4k×');
   assert.equal(C.formatDegrees(-5), '-5.0°');
   assert.equal(C.formatG(1), '1.00 g');
   assert.equal(C.formatPower(850), '850 W');

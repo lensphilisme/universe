@@ -131,7 +131,15 @@
   function formatScale(scale) {
     var n = toFiniteNumber(scale);
     if (n === null || n <= 0) return MISSING;
+    if (n >= 1000000) return formatTrimmed(n / 1000000, 1) + 'M×';
+    if (n >= 1000) return formatTrimmed(n / 1000, 1) + 'k×';
     return formatTrimmed(n, n < 10 ? 2 : n < 100 ? 1 : 0) + '×';
+  }
+  function formatMassKg(kg) {
+    var n = toFiniteNumber(kg);
+    if (n === null) return MISSING;
+    if (Math.abs(n) >= 1000) return formatTrimmed(n / 1000, 1) + 'k kg';
+    return formatTrimmed(n, 1) + ' kg';
   }
 
   function formatDegrees(degrees, digits) {
@@ -707,6 +715,9 @@
     var thermalReadout = addReadout(cabinReadouts, 'Thermal');
     var pressureReadout = addReadout(cabinReadouts, 'Pressure');
     cabinSection.appendChild(cabinReadouts);
+    var cabinNote = makeEl('p', 'ucp-note', '');
+    cabinNote.hidden = true;
+    cabinSection.appendChild(cabinNote);
 
     /* Mission log */
     var logSection = addSection('log', 'Mission log');
@@ -1061,10 +1072,9 @@
       var fuelSub = '';
       if (state.fuelMassKg !== null && state.fuelCapacityKg !== null) {
         fuelSub =
-          formatTrimmed(state.fuelMassKg, 1) + ' kg of ' +
-          formatTrimmed(state.fuelCapacityKg, 1) + ' kg';
+          formatMassKg(state.fuelMassKg) + ' / ' + formatMassKg(state.fuelCapacityKg);
       } else if (state.fuelMassKg !== null) {
-        fuelSub = formatTrimmed(state.fuelMassKg, 1) + ' kg';
+        fuelSub = formatMassKg(state.fuelMassKg);
       }
       setGauge(
         fuelGauge,
@@ -1169,6 +1179,12 @@
           ? MISSING
           : formatNumber(state.cabinPressureKpa, 1) + ' kPa'
       );
+      var cabinMissing = o2Percent === null &&
+        state.cabinO2PartialPressureKpa === null &&
+        state.cabinPowerW === null && state.cabinPowerPercent === null &&
+        state.cabinTemperatureC === null && state.cabinPressureKpa === null;
+      cabinNote.hidden = !cabinMissing;
+      if (cabinMissing) setText(cabinNote, 'No live cabin source — dashes, not invented values.');
 
       renderLog(state.events);
 

@@ -133,3 +133,28 @@ dvh/safe-area/viewport-fit/16px-input compatibility in code.
   follow; inspecting B while following A recentres; substring search;
   swallowed fetch failures; per-frame label DOM cost; cockpit cabin /
   flight fuel / roll dash (no live source); real iPhone Safari untested.
+
+## UI reduction round 2 + non-UI flaws (2026-12-06)
+
+UI: short date (`26/12/8 22:54`, full UTC in title), speed not repeated
+after the date, `1k×`/`10k×`/`1M` notation, elapsed counter hidden,
+compact telemetry/legend/follow/launch labels, event dates short.
+
+Fixed: Deploy copy corrected to static multi-file site; app loading
+shell; launch telemetry single state object (`UniverseLaunchTelemetry`)
+feeding mini/full/Dragon surfaces (mini hides when full opens, Dragon
+HUD replaces launch HUD in cockpit cam); single synced speed state
+(`UniverseSpeed` + `universe-speed` event, cockpit + bottom + custom;
+flight-warp/voyage select-custom pairs sync); dead scalebar CSS removed;
+stale 6 MB `universe.html` replaced with redirect stub (snapshot push
+cannot delete; old links keep working); zoom never auto-lands (collision
+floor kept); side-list/destination/double-click inspect without follow
+lock, inspecting B stops following A; search normalized token/prefix/
+fuzzy ranking; fetch failures surface via `UniverseLoadIssue` banner
+with fallback label; label DOM writes cached (transform + change-only).
+
+Still honest limits: cockpit cabin and flight fuel/roll dash — no live
+cabin/propellant/roll source exists, nothing scripted; cockpit now says
+so. Real iPhone Safari untested — no WebKit/physical device here;
+compatibility only (viewport-fit, dvh, safe-area, 16px inputs, 44px
+targets, backdrop-filter fallback).

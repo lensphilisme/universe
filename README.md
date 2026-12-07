@@ -1,7 +1,7 @@
 # Universe — source tree
 
 The Universe interactive observatory as a structured multi-file project,
-split from the single-file export (`universe.html`, 6.0 MB, 17 assets inlined).
+split from the original single-file export. `universe.html` is now only a redirect stub to `index.html`.
 Same code, same behaviour — just laid out so it can be debugged and extended
 without digging through one giant file. The live Space itself was not touched
 to make this tree.

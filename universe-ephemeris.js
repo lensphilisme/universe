@@ -1,10 +1,10 @@
 (function(){'use strict';const data=new Map(),base='assets/data/ephemeris/';
-fetch(base+'manifest.json').then(r=>{if(!r.ok)throw Error('No cached vectors');return r.json();}).then(async m=>{for(const key of Object.keys(m)){try{const r=await fetch(base+m[key].file);if(r.ok){const d=await r.json();if(d.rows?.length>1)data.set(key,d.rows);}}catch(e){console.warn('Ephemeris unavailable:',key);}}}).catch(()=>{});
+fetch(base+'manifest.json').then(r=>{if(!r.ok)throw Error('No cached vectors');return r.json();}).then(async m=>{for(const key of Object.keys(m)){try{const r=await fetch(base+m[key].file);if(r.ok){const d=await r.json();if(d.rows?.length>1)data.set(key,d.rows);}}catch(e){console.warn('Ephemeris unavailable:',key);window.UniverseLoadIssue&&UniverseLoadIssue('Ephemeris cache','calculated ephemeris in use');}}}).catch(()=>{window.UniverseLoadIssue&&UniverseLoadIssue('Ephemeris cache','calculated ephemeris in use')});
 const spiceData=new Map();let spiceSource=null;
 fetch('assets/data/spice/manifest.json').then(r=>{if(!r.ok)throw Error('SPICE dataset unavailable');return r.json();}).then(async m=>{
  const pairs=await Promise.all(Object.entries(m.bodies).map(async ([key,meta])=>{const r=await fetch('assets/data/spice/'+meta.file);if(!r.ok)throw Error(key);const d=await r.json();if(!Array.isArray(d.rows)||d.rows.length<2)throw Error(key);return [key,d.rows];}));
  for(const [key,rows] of pairs)spiceData.set(key,rows);spiceSource=m;
-}).catch(e=>console.warn('SPICE cache not available; existing ephemeris retained',e.message));
+}).catch(e=>{console.warn('SPICE cache not available; existing ephemeris retained',e.message);window.UniverseLoadIssue&&UniverseLoadIssue('SPICE cache','existing ephemeris retained')});
 function get(key,ms){const rows=spiceData.get(key)||data.get(key);if(!rows)return null;
  // UTC to TDB approximation (leap seconds plus TT offset; millisecond periodic TDB term ignored).
  const jd=ms/86400000+2440587.5+69.184/86400;if(jd<rows[0][0]||jd>rows[rows.length-1][0])return null;

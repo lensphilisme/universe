@@ -11,7 +11,7 @@ const app = read('app.js');
 
 test('chrome is compact: brand paragraph and wrapping nav rows are gone', () => {
   assert.match(css, /\.brand p\{display:none\}/);
-  assert.match(css, /\.modes,\.scalebar\{flex-wrap:nowrap;overflow-x:auto/);
+  assert.match(css, /\.modes\{flex-wrap:nowrap;overflow-x:auto/);
   assert.match(css, /\.controls \.row\{flex-wrap:nowrap;overflow-x:auto/);
   assert.match(css, /\.controls \.row\.jumps\{display:none\}/);
 });
@@ -111,4 +111,69 @@ test('compaction: no duplicate nav row, single modes line', () => {
   const modes = [...html.matchAll(/data-mode="([a-z]+)"/g)].map(m => m[1]);
   assert.equal(new Set(modes).size, modes.length, 'duplicate mode buttons');
   assert.equal(modes.length, 18);
+});
+
+const cockpit = read('universe-cockpit.js');
+const lunxLaunch = read('lunx-launch.js');
+const ephemeris = read('universe-ephemeris.js');
+const terrain = read('universe-terrain.js');
+const universeHtml = read('universe.html');
+
+test('round 2: short date, k speed, no repeated speed after date', () => {
+  assert.match(html, /<option value="1000">1k×<\/option><option value="10000">10k×<\/option>/);
+  assert.doesNotMatch(html, /1,000×|10,000×/);
+  assert.match(app, /function fmtShortDate/);
+  assert.match(app, /simClockEl\.textContent=fmtClock\(\);/);
+  assert.doesNotMatch(app, /simClockEl\.textContent=fmtClock\(\)\+' · '/);
+  assert.match(cockpit, /'k×'/);
+});
+
+test('round 2: loading shell, deploy truth, stale duplicate stub', () => {
+  assert.match(html, /id="appLoading"/);
+  assert.match(app, /getElementById\('appLoading'\)/);
+  assert.doesNotMatch(app, /one static HTML page plus one JS library|exactly one HTML file/);
+  assert.match(app, /Static multi-file site/);
+  assert.ok(universeHtml.length < 1000);
+  assert.match(universeHtml, /index\.html/);
+  assert.doesNotMatch(css, /scalebar/);
+});
+
+test('round 2: follow only explicit, zoom never auto-lands', () => {
+  assert.match(app, /function inspectObject/);
+  assert.match(app, /following&&following!==ud\.obj\)following=null/);
+  assert.doesNotMatch(app, /checkAtmosphereDive/);
+  assert.match(app, /Zooming close never auto-lands/);
+});
+
+test('round 2: search ranking beyond substring', () => {
+  assert.match(app, /function normSearch/);
+  assert.match(app, /function searchScore/);
+  assert.match(app, /subsequence fuzzy/);
+});
+
+test('round 2: fetch failures surface, labels cached, launch single source', () => {
+  assert.match(html, /window\.UniverseLoadIssue/);
+  assert.match(app, /reportLoadIssue\('Star catalogue'/);
+  assert.match(ephemeris, /UniverseLoadIssue/);
+  assert.match(terrain, /UniverseLoadIssue/);
+  assert.match(app, /function hideLabel/);
+  assert.match(app, /translate3d/);
+  assert.match(app, /window\.UniverseLaunchTelemetry=launchTelemetry/);
+  assert.match(lunxLaunch, /UniverseLaunchTelemetry/);
+  assert.match(css, /body\.launch-open #launchHud \.lmini\{display:none\}/);
+});
+
+test('round 2: single synced speed state', () => {
+  assert.match(app, /window\.UniverseSpeed=\{get:/);
+  assert.match(app, /universe-speed/);
+  assert.match(integration, /UniverseSpeed\.set/);
+  assert.match(app, /function syncSpeedPair/);
+});
+
+test('round 2: iOS Safari compatibility markers (not device proof)', () => {
+  assert.match(html, /viewport-fit=cover/);
+  assert.match(css, /safe-area-inset-bottom/);
+  assert.match(css, /100dvh/);
+  assert.match(css, /@supports not \(\(backdrop-filter/);
+  assert.match(css, /\.legendTgl\{min-height:44px;min-width:44px\}/);
 });

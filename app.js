@@ -242,7 +242,13 @@ try{var savedSettings=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'null');
  }}catch(e){}
 function saveSettings(){try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({quality:SETTINGS.quality,pixelCap:SETTINGS.pixelCap,stars:SETTINGS.stars,nebula:SETTINGS.nebula,orbits:SETTINGS.orbits,labels:SETTINGS.labels,fpsMeter:SETTINGS.fpsMeter,flight:SETTINGS.flight,reducedMotion:reducedMotionSaved}))}catch(e){}}
 function simDays(){return (simMs-J2000)/86400000}
-function fmtAU(x){return x<10?x.toFixed(2):x<100?x.toFixed(1):Math.round(x).toLocaleString('en-US')}
+function fmtAU(x){return x<10?x.toFixed(2):x<100?x.toFixed(1):compactNum(Math.round(x))}
+function compactNum(n){var a=Math.abs(n);function trim(v){return (Math.round(v*10)/10).toString().replace(/\.0$/,'')}if(a>=999950000)return trim(n/1e9)+'B';if(a>=999950)return trim(n/1e6)+'M';if(a>=1e3)return trim(n/1e3)+'k';return trim(n)}
+function fmtShortDate(ms){var d=new Date(ms);return String(d.getUTCFullYear()).slice(-2)+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate()}
+function fmtShortDateTime(ms){var d=new Date(ms);return fmtShortDate(ms)+' '+String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')}
+var loadIssues={};
+function reportLoadIssue(label,fallback){if(loadIssues[label])return;loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}if(window.console&&console.warn)console.warn(label+' failed',fallback||'')}
+if(!window.UniverseLoadIssue)window.UniverseLoadIssue=reportLoadIssue;
 
 /* Kepler solver: position (display units) from elements at day d (days since J2000). */
 var D2R=Math.PI/180;
@@ -337,8 +343,8 @@ function keplerAU(el,d){
  var z=(sw*si)*xp+(cw*si)*yp;
  return new THREE.Vector3(x,z,-y);
 }
-function fmtKm(km){if(km>=1e8)return (km/1e6).toLocaleString('en-US',{maximumFractionDigits:0})+'M km';if(km>=1e6)return (km/1e6).toFixed(2)+'M km';return Math.round(km).toLocaleString('en-US')+' km'}
-function fmtLight(km){var s=km/299792.458;if(s<120)return s.toFixed(1)+' light-sec';if(s<7200)return (s/60).toFixed(1)+' light-min';if(s<172800)return (s/3600).toFixed(1)+' light-hrs';return (s/86400).toFixed(2)+' light-days'}
+function fmtKm(km){if(km>=1e9)return compactNum(km/1e9)+'B km';if(km>=1e6)return compactNum(km/1e6)+'M km';return compactNum(Math.round(km))+' km'}
+function fmtLight(km){var s=km/299792.458;if(s<120)return s.toFixed(1)+' ls';if(s<7200)return (s/60).toFixed(1)+' lm';if(s<172800)return (s/3600).toFixed(1)+' lh';return (s/86400).toFixed(2)+' ld'}
 var orbitLines=[];
 function orbitPoints(el,parent){
  var pts=[],save={a:el.a,e:el.e,I:el.I,L:el.L,lp:el.lp,om:el.om,period:el.period,id:el.id};
@@ -401,7 +407,7 @@ var BASE='assets/tex/';
 var TEX={sun:BASE+'sun_2k.jpg',mercury:BASE+'mercury_2k.jpg',venus:BASE+'venus_atmosphere_2k.jpg',earth:BASE+'earth_daymap_2k.jpg',mars:BASE+'mars_2k.jpg',jupiter:BASE+'jupiter_2k.jpg',saturn:BASE+'saturn_2k.jpg',uranus:BASE+'uranus_2k.jpg',neptune:BASE+'neptune_2k.jpg',moon:BASE+'moon_lroc_2k.jpg'};
 var TEX_CLOUDS=BASE+'earth_clouds_2k.jpg', TEX_NIGHT=BASE+'earth_nightmap_2k.jpg', TEX_RING=BASE+'saturn_ring_alpha_2k.png';
 var loader=new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){})},undefined,function(){mat.map=procedural(key);mat.needsUpdate=true})}
+function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','procedural fallback in use');mat.map=procedural(key);mat.needsUpdate=true})}
 
 /* starfield + Milky Way band + nebula glows */
 function starPoints(count,band){
@@ -428,7 +434,7 @@ function bvColor(bv,out){
  for(var i=1;i<stops.length;i++){if(bv<=stops[i][0]){var f=(bv-stops[i-1][0])/(stops[i][0]-stops[i-1][0]);out.set(stops[i-1][1]).lerp(new THREE.Color(stops[i][1]),Math.max(0,Math.min(1,f)));return out}}
  out.set(stops[stops.length-1][1]); return out;
 }
-fetch('assets/data/stars.json').then(function(r){return r.json()}).then(function(data){
+fetch('assets/data/stars.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(function(data){
  var arr=data.stars||[]; if(!arr.length)return;
  var N=arr.length,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color(),R=12000;
  for(var i=0;i<N;i++){var ra=arr[i][0]*Math.PI/180,dc=arr[i][1]*Math.PI/180,mag=arr[i][2];
@@ -440,7 +446,7 @@ fetch('assets/data/stars.json').then(function(r){return r.json()}).then(function
  realStars=new THREE.Points(g,new THREE.PointsMaterial({size:2.6,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.95}));
  realStars.visible=SETTINGS.stars; scene.add(realStars);
  stars.visible=false;
-}).catch(function(){});
+}).catch(function(){reportLoadIssue('Star catalogue','fallback sky in use')});
 var nebulaSprites=[];
 [['#7dd3fc',-6240,1680,-8640,1200],['#f0abfc',7440,-1080,-9600,1360],['#fbbf24',-1440,-2160,10320,1040]].forEach(function(n){var m=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:n[0],transparent:true,opacity:0.13,depthWrite:false,blending:THREE.AdditiveBlending}));m.position.set(n[1],n[2],n[3]);m.scale.setScalar(n[4]);scene.add(m);nebulaSprites.push(m)});
 
@@ -513,7 +519,7 @@ MOONS.forEach(function(mn,idx){
  var minD=Math.max(parent.el.vr+1.1,(parent.ringOuter||0)+r+0.85);
  if(dVis<minD)dVis=minD;
  mesh.position.set(dVis,0,0);
- if(mn.n!=='Moon'){(function(k,material){fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;loader.load('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>{});})(mn.n.toLowerCase(),mat);}
+ if(mn.n!=='Moon'){(function(k,material){fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;loader.load('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));})(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
  if(mn.n==='Triton')addAtmoShell(mesh,r,0xf9a8d4,0.3);
  var ud={name:mn.n,type:'Moon of '+parent.el.name,fact:mn.f,grid:[['Parent planet',parent.el.name],['Diameter',mn.d.toLocaleString('en-US')+' km'],['Orbital period',Math.abs(mn.per).toFixed(mn.per<10?3:2)+' days'+(mn.per<0?' (retrograde)':'')],['Distance from parent',mn.dist.toLocaleString('en-US')+' km'],['Position status',mn.n==='Moon'?'Real — Astronomy Engine GeoVector, LROC texture (NASA)':'Calculated — mean orbit']],src:'Source: <a href="https://science.nasa.gov/solar-system/moons/" target="_blank" rel="noopener">NASA planetary satellite data</a>. Moon longitudes are propagated from mean orbital periods for the simulation date (approximate phase) — distances in the scene use the one proportional local scale (the same km rate for every moon and orbiter in the app), lifted only where a moon would otherwise intersect its planet or its rings.'};
@@ -798,9 +804,9 @@ function parseTLEs(txt){
 function loadTLEs(){
  if(typeof satellite==='undefined')return;
  var apply=function(txt,live){var f=parseTLEs(txt);Object.keys(f).forEach(function(k){SGP.recs[k]=f[k]});if(f.iss&&live)SGP.live=true};
- fetch('assets/data/stations.tle').then(function(r){return r.text()}).then(function(t){apply(t,false)}).catch(function(){});
- fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle').then(function(r){return r.text()}).then(function(t){if(t&&t.indexOf('25544')>=0)apply(t,true)}).catch(function(){});
- fetch('https://celestrak.org/NORAD/elements/gp.php?CATNR=20580&FORMAT=tle').then(function(r){return r.text()}).then(function(t){if(t&&t.indexOf('20580')>=0)apply(t,true)}).catch(function(){});
+ fetch('assets/data/stations.tle').then(function(r){if(!r.ok)throw Error(r.status);return r.text()}).then(function(t){apply(t,false)}).catch(function(){reportLoadIssue('Station TLE seed','live refresh may still arrive')});
+ fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle').then(function(r){if(!r.ok)throw Error(r.status);return r.text()}).then(function(t){if(t&&t.indexOf('25544')>=0)apply(t,true)}).catch(function(){reportLoadIssue('Live ISS TLE','bundled seed in use')});
+ fetch('https://celestrak.org/NORAD/elements/gp.php?CATNR=20580&FORMAT=tle').then(function(r){if(!r.ok)throw Error(r.status);return r.text()}).then(function(t){if(t&&t.indexOf('20580')>=0)apply(t,true)}).catch(function(){reportLoadIssue('Live Hubble TLE','bundled seed in use')});
 }
 loadTLEs();
 function sgpOffset(id){
@@ -876,7 +882,7 @@ DEEP.forEach(function(dobj,i){
    chart radius, NOT a distance (the catalogue carries no distances) —
    the panel says so plainly. It lives in deepGroup, so the scale-layer
    fades govern it exactly like the curated markers. */
-fetch('assets/data/deepsky.json').then(function(r){return r.json()}).then(function(data){
+fetch('assets/data/deepsky.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(function(data){
  var objs=data.objects||[]; if(!objs.length)return;
  var N=objs.length,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color(),R=11800;
  var typeCol={G:0xbfdbfe,Gx:0xbfdbfe,E:0xfde68a,R:0xfde68a,Nb:0x7dd3fc,PN:0x4ade80,OCl:0x93c5fd,GCl:0xfef3c7,Cl:0x93c5fd};
@@ -887,7 +893,7 @@ fetch('assets/data/deepsky.json').then(function(r){return r.json()}).then(functi
   col.set([c.r*b,c.g*b,c.b*b],i*3)}
  var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
  deepGroup.add(new THREE.Points(g,new THREE.PointsMaterial({size:1.9,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.6})));
-}).catch(function(){});
+}).catch(function(){reportLoadIssue('Deep-sky catalogue','catalogue points unavailable')});
 var GALC=null,GALN=null;   // galactic centre position + disc normal, exposed by the builder below so the Milky Way view can frame the disc itself
 var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
 (function(){
@@ -1259,15 +1265,15 @@ function updateTelemetry(){
  var d=simDays();
  var eAU=keplerAU(planetRecs.earth.el,d), mAU=keplerAU(planetRecs.mars.el,d);
  var esAU=eAU.length(), emAU=eAU.distanceTo(mAU), mdKm=moonDistKm();
- setTel('telES',fmtKm(esAU*AU_KM)+' · '+esAU.toFixed(3)+' AU · '+fmtLight(esAU*AU_KM));
- setTel('telEM',fmtKm(emAU*AU_KM)+' · '+emAU.toFixed(2)+' AU · '+fmtLight(emAU*AU_KM));
+ setTel('telES',esAU.toFixed(3)+' AU · '+fmtLight(esAU*AU_KM));
+ setTel('telEM',emAU.toFixed(2)+' AU · '+fmtLight(emAU*AU_KM));
  setTel('telMoon','≈'+fmtKm(mdKm)+' · '+fmtLight(mdKm));
- setTel('telISS',SGP.issAlt!=null?('SGP4 · '+SGP.issAlt.toFixed(0)+' km alt · '+SGP.issVel.toFixed(2)+' km/s · CelesTrak TLE'+(SGP.live?' · live refresh':' · bundled seed')):'408 km alt · 7.66 km/s · 92.9 min orbit');
+ setTel('telISS',SGP.issAlt!=null?(SGP.issAlt.toFixed(0)+' km · '+SGP.issVel.toFixed(2)+' km/s'):'408 km · 7.66 km/s');
  var v1=craftRecs.voyager1.cr, v2=craftRecs.voyager2.cr, a1=craftAU(v1), a2=craftAU(v2);
  var v1e=dirvOf(v1).multiplyScalar(a1).distanceTo(eAU);
- setTel('telV1',fmtAU(a1)+' AU · '+fmtKm(a1*AU_KM)+' · '+fmtLight(a1*AU_KM));
+ setTel('telV1',fmtAU(a1)+' AU · '+fmtLight(a1*AU_KM));
  setTel('telV1E',fmtKm(v1e*AU_KM)+' · '+fmtLight(v1e*AU_KM)+' one-way');
- setTel('telV2',fmtAU(a2)+' AU · '+fmtKm(a2*AU_KM)+' · '+fmtLight(a2*AU_KM));
+ setTel('telV2',fmtAU(a2)+' AU · '+fmtLight(a2*AU_KM));
  var selTxt='tap a body', selK='Selected object → Earth';
  if(selected&&selected.name){selK=selected.name+' → Earth';
   if(selected.craft){var cr=selected.craft;
@@ -1279,7 +1285,7 @@ function updateTelemetry(){
    else selTxt='at the Sun — see panel'}
   else{var found=false;
    Object.keys(planetRecs).forEach(function(pid){if(planetRecs[pid].el.name===selected.name){var pd=keplerAU(planetRecs[pid].el,d).distanceTo(eAU);selTxt=pid==='earth'?'you are here':fmtKm(pd*AU_KM)+' · '+pd.toFixed(2)+' AU';found=true}});
-   if(!found){for(var mi=0;mi<MOONS.length;mi++){if(MOONS[mi].n===selected.name){var par=planetRecs[MOONS[mi].p];var pd2=keplerAU(par.el,d).distanceTo(eAU)*AU_KM;selTxt='≈'+fmtKm(pd2)+' via '+par.el.name+' · moon orbit '+MOONS[mi].dist.toLocaleString('en-US')+' km';found=true;break}}}
+   if(!found){for(var mi=0;mi<MOONS.length;mi++){if(MOONS[mi].n===selected.name){var par=planetRecs[MOONS[mi].p];var pd2=keplerAU(par.el,d).distanceTo(eAU)*AU_KM;selTxt='≈'+fmtKm(pd2)+' via '+par.el.name;found=true;break}}}
    if(!found&&selected.name.indexOf('Sun')===0)selTxt=fmtKm(esAU*AU_KM)+' · 1 AU region';
   }}
  setTel('telSel',selTxt);
@@ -1348,7 +1354,7 @@ function showInfo(ud){selected=ud;document.getElementById('infoType').textConten
  var flyB=document.getElementById('flyBtn'), folB=document.getElementById('followBtn'), hasObj=!!ud.obj;
  flyB.disabled=!hasObj; folB.disabled=!hasObj;
  flyB.textContent=hasObj?'🎬 Fly to':'Fly to — catalogue only';
- folB.textContent=hasObj?((following===ud.obj)?'Following — tap to stop':'Follow'):'Follow — catalogue only';
+ folB.textContent=hasObj?((following===ud.obj)?'● Following — stop':'Follow'):'Follow — catalogue only';
  flyB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to fly to';
  folB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to follow';
  var lb=document.getElementById('landBtn'); if(lb){var surfCfg=(typeof SURF!=='undefined')?SURF[ud.name.toLowerCase()]:null; lb.style.display=surfCfg?'':'none'; if(surfCfg)lb.textContent=surfCfg.kind==='deck'?'☁ Descend into the atmosphere':'🌍 Land — enter the atmosphere';}
@@ -1381,6 +1387,9 @@ function flyToObject(obj,dist,lockFollow,durMul,forceAnim){
  if(lockFollow)following=obj;
 }
 function focusObject(obj,dist,durMul,forceAnim){flyToObject(obj,dist,true,durMul,forceAnim)}
+/* Inspect/travel never locks follow. Inspecting B while following A stops
+   following A, otherwise the follow loop recentres A after the flight. */
+function inspectObject(ud,dist){if(!ud||!ud.obj)return;if(following&&following!==ud.obj)following=null;showInfo(ud);flyToObject(ud.obj,dist||focusDist(ud),false);syncFollowHud()}
 var followHud=document.getElementById('followHud'), followHudTxt=document.getElementById('followHudTxt'), followDist=12, lastFollowPos=null;
 function syncFollowHud(){
  var on=!!following;
@@ -1388,10 +1397,10 @@ function syncFollowHud(){
     band — the follow HUD used to peek out from behind it, half-covered */
  if(on&&typeof flight!=='undefined'&&(flight.active||(typeof voyage!=='undefined'&&voyage.active)))on=false;
  followHud.classList.toggle('show',on);
- if(on&&selected&&selected.obj===following)followHudTxt.textContent='Following '+selected.name+' — camera travels with it';
- else if(on)followHudTxt.textContent='Following — camera travels with the object';
+ if(on&&selected&&selected.obj===following)followHudTxt.textContent='● '+selected.name;
+ else if(on)followHudTxt.textContent='● Following';
  if(!on)lastFollowPos=null;
- var fb=document.getElementById('followBtn'); if(fb&&selected&&selected.obj)fb.textContent=(following===selected.obj)?'Following — tap to stop':'Follow';
+ var fb=document.getElementById('followBtn'); if(fb&&selected&&selected.obj)fb.textContent=(following===selected.obj)?'● Following — stop':'Follow';
 }
 document.getElementById('followStop').onclick=function(){following=null;syncFollowHud();if(selected)showInfo(selected)};
 document.getElementById('followCloser').onclick=function(){if(!following)return;followDist=Math.max(3.5,followDist*0.65);flyToObject(following,followDist,true)};
@@ -1405,7 +1414,7 @@ document.getElementById('infoTgl').onclick=function(){var mn=infoPanel.classList
 var CATALOG={};EXO.forEach(function(x){if(!REG[x.n.toLowerCase()])CATALOG[x.n.toLowerCase()]={name:x.n,type:'Exoplanet · catalogue entry',fact:x.f+' (Catalogue entry — this system is not modelled in 3D in this view.)',grid:[['Host star',x.host],['Distance from Earth',x.dist],['Orbital period',x.per],['Radius',x.rad],['Discovered',x.yr+' · '+x.method],['Habitable zone',x.hz]],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'}});
 CRAFT_CATALOG.forEach(function(x){CATALOG[x.name.toLowerCase()]={name:x.name,type:'Spacecraft · catalogue entry',fact:x.f,grid:[['Launched',x.launch],['Status',x.status],['Position status','Catalogue entry — no position invented']],src:'Source: '+x.src+' (NASA mission pages).'}});
 CATALOG['local group — you are here']={name:'Local Group — you are here',type:'Large-scale structure · galaxy group',fact:'Our galactic neighbourhood: the Milky Way, Andromeda, Triangulum and ~80 known dwarf galaxies across ~10 million light-years. There is no marker ball for it in the scene, because the scene is INSIDE it — the Sun at the centre of everything here is a Local Group member, and Andromeda and Triangulum float in this same universe at their real log distances (see Deep Space).',grid:[['Members','Milky Way · Andromeda · Triangulum · ~80 dwarfs'],['Span','~10 million ly'],['Parent structure','Virgo Supercluster → Laniakea'],['Position','You are inside it — no outside view exists']],src:'Source: <a href="https://science.nasa.gov/galaxy/" target="_blank" rel="noopener">NASA — galaxies & large-scale structure</a>.'};
-function focusByName(name){var r=REG[name.toLowerCase()];if(r){if(r.ud.view&&mode!==r.ud.view)setMode(r.ud.view);if(r.ud.sysId)showExoSystem(r.ud.sysId,false);showInfo(r.ud);focusObject(r.obj,focusDist(r.ud));return true}
+function focusByName(name){var r=REG[name.toLowerCase()];if(r){if(r.ud.view&&mode!==r.ud.view)setMode(r.ud.view);if(r.ud.sysId)showExoSystem(r.ud.sysId,false);inspectObject(r.ud,focusDist(r.ud));return true}
  var c=CATALOG[name.toLowerCase()];if(c){showInfo(c);return true}return false}
 
 /* side panels */
@@ -1437,7 +1446,7 @@ function renderSide(){
  if(mode==='solar'||mode==='dest'){if(mode==='solar'){sidePanel.classList.remove('show');return}
   sideHTML('🚀 Destinations','Scientifically meaningful places — the old fictional portals are retired. Every destination below is a real object in this scene.',DESTS.map(function(x){return '<button class="item" data-dest="'+x.n+'"><b>'+x.n+'</b><small>'+x.f+'</small></button>'}).join(''));return}
  if(mode==='surface'){var landBtn2=function(n,small,deck){return '<button class="item" data-land="'+n+'"><b>'+(deck?'☁ ':'🌍 ')+n+'</b><small>'+small+'</small></button>'};
-  sideHTML('🚶 Stand on a World — feel the distance','This is the ultimate-vision view: not a telescope from space, but the ground under your feet. Pick a world and you descend through its atmosphere layer by layer, then stand on its surface with its real sky overhead — the Sun and moons at their true apparent sizes, and the real distances written out so you can feel them. Drag to look around; hold Walk to stroll. Or skip the list entirely: in the main view, zoom right into any planet or moon and the moment you cross its atmosphere the same descent begins — you can never fly through a world and out the other side.',
+  sideHTML('🚶 Stand on a World — feel the distance','This is the ultimate-vision view: not a telescope from space, but the ground under your feet. Pick a world and you descend through its atmosphere layer by layer, then stand on its surface with its real sky overhead — the Sun and moons at their true apparent sizes, and the real distances written out so you can feel them. Drag to look around; hold Walk to stroll. Zooming close never auto-lands — descent starts only from this list or the Land button. You can never fly through a world and out the other side.',
   '<div class="grp">Rocky & icy surfaces — you land</div>'+
   landBtn2('Earth','Blue sky, weather, the Moon at 384,400 km — home, at ground level')+
   landBtn2('Moon','Black noon sky, grey regolith, Earth hanging 1.9° wide overhead')+
@@ -1461,9 +1470,9 @@ function renderSide(){
   sideHTML('🛸 Fly a Spacecraft','Your ship is waiting in Earth orbit. Choose a destination and it launches immediately: a real intercept — the target keeps moving on its calculated orbit while you fly, and the console counts down the <b>real distance in kilometres</b> between the two bodies. On arrival you can orbit the destination, land on it if it has a surface, or fly somewhere else.',
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
   '<div class="setrow"><label>Flight model</label><select id="flightMode"><option value="physics" selected>Newtonian gravity / thrust</option><option value="cinematic">Cinematic / fictional</option></select></div>'+
- '<div class="setrow"><label>Time acceleration</label><select id="flightWarp"><option value="1">1× real time</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1,000×</option><option value="100000">100,000× requested</option></select><input type="number" id="flightWarpCustom" min="1" placeholder="Custom time ×" aria-label="Custom time acceleration"></div>'+
+ '<div class="setrow"><label>Time acceleration</label><select id="flightWarp"><option value="1">1× real time</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1k×</option><option value="100000">100k×</option></select><input type="number" id="flightWarpCustom" min="1" placeholder="Custom time ×" aria-label="Custom time acceleration"></div>'+
  '<div class="setrow"><label>Thrust acceleration</label><select id="flightThrust"><option value=".981">0.1 g</option><option value="9.80665" selected>1 g</option><option value="29.41995">3 g</option></select></div>'+
- '<div class="setrow"><label>Maximum cruise velocity</label><select id="flightCruise"><option value="10000">10 km/s</option><option value="30000" selected>30 km/s</option><option value="300000">300 km/s</option><option value="3000000">3,000 km/s (Newtonian approximation)</option></select></div>'+
+ '<div class="setrow"><label>Maximum cruise velocity</label><select id="flightCruise"><option value="10000">10 km/s</option><option value="30000" selected>30 km/s</option><option value="300000">300 km/s</option><option value="3000000">3k km/s</option></select></div>'+
  '<div class="setrow"><label>Fictional / cinematic voyage speed<small>Cinematic mode only: light-speed reference and illustrative time compression. Newtonian mode uses the separate thrust and time acceleration controls.</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
   '<div class="setrow"><label>Flight pace (cinematic)<small>Only used by the Cinematic speed</small></label><select id="flSpeed"><option value="12">Fast · ~12 s</option><option value="30" selected>Cinematic · ~30 s</option><option value="60">Slow burn · ~60 s</option></select></div>'+
   '<button class="item" data-abort="1"><b>■ Abort flight</b><small>End the current flight and stay where you are</small></button>'+
@@ -1478,7 +1487,7 @@ function renderSide(){
   flyBtn2('titan','Titan','Saturn’s orange moon · land by the methane lakes')+
   flyBtn2('neptune','Neptune','The far shore of the planets · descend into blue winds')+
   '<div class="grp">Interstellar voyages — feel the light-years</div>'+
-  '<div class="setrow"><label>Warp speed<small>Fictional faster-than-light travel. At 1 ly/s, Proxima takes 4.2 s and Andromeda takes about 29 days. Choose a custom rate to go faster.</small></label><select id="voySpeed"><option value="0.01">0.01 ly/s</option><option value="1" selected>1 ly/s</option><option value="100">100 ly/s</option><option value="10000">10,000 ly/s</option><option value="1000000">1,000,000 ly/s</option></select><input id="voySpeedCustom" type="number" min="0.000000001" step="any" placeholder="Custom fictional ly/s"></div>'+
+  '<div class="setrow"><label>Warp speed<small>Fictional faster-than-light travel. At 1 ly/s, Proxima takes 4.2 s and Andromeda takes about 29 days. Choose a custom rate to go faster.</small></label><select id="voySpeed"><option value="0.01">0.01 ly/s</option><option value="1" selected>1 ly/s</option><option value="100">100 ly/s</option><option value="10000">10k ly/s</option><option value="1000000">1M ly/s</option></select><input id="voySpeedCustom" type="number" min="0.000000001" step="any" placeholder="Custom fictional ly/s"></div>'+
   '<button class="item" data-voyage="proxima"><b>✦ Proxima Centauri</b><small>4.24 ly · 268,000 AU · the nearest star there is</small></button>'+
   '<button class="item" data-voyage="trappist"><b>✦ TRAPPIST-1</b><small>39.5 ly · seven Earth-sized worlds</small></button>'+
   '<button class="item" data-voyage="galcentre"><b>✦ The Galactic Centre</b><small>≈26,000 ly · Sagittarius A*, the Milky Way’s black hole</small></button>'+
@@ -1498,7 +1507,7 @@ function renderSide(){
   grp('Earth orbit & L2',['earth','l2'])+grp('At Mars — rovers & orbiters',['mars','marsorbit'])+grp('At Jupiter & the Sun',['jupiter','sunorbit'])+grp('Cruise — between worlds',['cruise'])+grp('Interstellar — escaping the Sun',['escape'])+
   '<div class="grp">Catalogue — no invented position</div>'+CRAFT_CATALOG.map(function(x){return itemBtn(x.name,x.launch+' · '+x.status,'CAT')}).join(''));return}
  if(mode==='moons'){var byP={};MOONS.forEach(function(m){(byP[m.p]=byP[m.p]||[]).push(m)});
-  var h='';Object.keys(byP).forEach(function(pid){var pn=planetRecs[pid].el.name;h+='<div class="grp">'+pn+'</div>'+byP[pid].map(function(m){return itemBtn(m.n,'⌀ '+m.d.toLocaleString('en-US')+' km · period '+Math.abs(m.per)+' d · '+m.dist.toLocaleString('en-US')+' km from '+pn)}).join('')});
+  var h='';Object.keys(byP).forEach(function(pid){var pn=planetRecs[pid].el.name;h+='<div class="grp">'+pn+'</div>'+byP[pid].map(function(m){return itemBtn(m.n,'⌀ '+compactNum(m.d)+' km · '+Math.abs(m.per)+'d · '+compactNum(m.dist)+' km')}).join('')});
   sideHTML('🌙 Moons — real satellite systems','27 major moons with real diameters, periods and distances — every moon orbits at its proportional real distance on the one shared local scale, so far moons really are far: you will have to travel out to them. Tap any moon to fly to it.',h);return}
  if(mode==='small'){sideHTML('☄ Asteroids & Comets','Small bodies with real orbital elements. The belt between Mars and Jupiter holds millions of rocks; Ceres is its largest resident.',
   itemBtn('Ceres','Dwarf planet · a 2.767 AU · period 4.6 yr')+itemBtn("Halley's Comet",'1P/Halley · period 75.3 yr · next perihelion 2061')+itemBtn('Pluto','Kuiper Belt dwarf planet · a 39.5 AU')+itemBtn('Eris','Scattered disc · a 67.8 AU · most massive dwarf planet')+'<p class="sub">Also in scene: main asteroid belt (2.2–3.2 AU) and Kuiper Belt (35–48 AU) particle fields.</p>');return}
@@ -1531,7 +1540,7 @@ function renderSide(){
   COSMIC.map(function(x){return itemBtn(x.n,x.t+' · '+x.dist)}).join('')+
   itemBtn('Edge of the observable universe','≈93 billion ly across · everything real in this app is inside this one shell')+
   itemBtn('Multiverse — hypothetical bubble universes','SPECULATIVE · no evidence · six bubbles beyond the edge, each with its own web inside')+
-  '<p class="sub">The way back down is the same universe, not another view: Cosmic Web → Milky Way → Nearby Stars → Interstellar → Solar System. Use the Scale Ladder at the top, or just keep zooming in.</p>');return}
+  '<p class="sub">The way back down is the same universe, not another view: Cosmic Web → Milky Way → Nearby Stars → Interstellar → Solar System. Use the modes row, or just keep zooming in.</p>');return}
  if(mode==='milkyway'){sideHTML('🌌 The Milky Way — with the real Sun inside it','Our galaxy — a structural visualisation (we cannot photograph it from out here). There is no marker Sun in this disc: the disc is drawn around the ONE real Sun at its true location, ~26,000 ly from the centre in the Orion Arm, so zooming into the disc’s Sun point arrives at the actual solar system. One galactic year ≈ 230M years.','<button class="item" data-go="Sun"><b>☀ The Sun — fly into the disc</b><small>Orion Arm · ~26,000 ly from the centre · the real solar system is there</small></button><button class="item" data-go="Sagittarius A*"><b>🕳 Sagittarius A* — the galactic centre</b><small>4.3M-solar-mass black hole · the disc is centred on this exact point</small></button><p class="sub">Galaxy diameter ~105,700 ly · 100–400 billion stars. Spiral structure and star counts: NASA — the Milky Way.</p>');return}
  if(mode==='events'){var now=simMs;var sg=sunGeometry(),mp0=moonPhase(),es0=eclipseState();
   var h='<div class="grp">Right now in the simulation</div><p class="sub">Season: <b>'+sg.season+'</b> · solar declination '+sg.dec.toFixed(1)+'° (from Earth’s real 23.44° tilt and its calculated position). Moon: '+mp0.name+', '+Math.round(mp0.illum*100)+'% lit — phase &amp; position from Astronomy Engine.'+(sg.nextEv?' Next season marker: <b>'+sg.nextEv.name+'</b>, '+new Date(sg.nextEv.ms).toISOString().slice(0,10)+' (exact instant from Astronomy Engine Seasons).':'')+(es0.next?' Next eclipse: <b>'+es0.next.n+'</b>, '+es0.next.d+'.':'')+(es0.active?' <b style="color:var(--gold)">ECLIPSE WINDOW ACTIVE — '+es0.active.n+'.</b> The shadow cones and Sun–Earth–Moon line are drawn in the scene.':'')+'</p>';
@@ -1543,36 +1552,26 @@ function renderSide(){
 }
 var VERCEL_JSON='{\n  "cleanUrls": true,\n  "headers": [\n    { "source": "/assets/(.*)",\n      "headers": [{ "key": "Cache-Control",\n        "value": "public, max-age=31536000, immutable" }] }\n  ]\n}';
 function renderDeploy(){
- sideHTML('🌐 Deploy — Phase 6 verified: 100% static','<span class="ok">Verified for this build: the export is exactly one HTML file plus one assets folder. No backend, no database, no build step, no environment variables, no secrets.</span> Everything — Phases 1–5 — runs in the visitor’s browser.',
- '<div class="grp">The complete file inventory (that is all of it)</div><ul>'+
- '<li><b>index.html</b> — the entire observatory: data, engine, UI, Phases 1–5</li>'+
- '<li><b>lib/three.min.js</b> — the Three.js library, served locally by the page itself</li>'+
- '<li><b>lib/astronomy.browser.min.js</b> — Astronomy Engine 2.1.19 (MIT): real VSOP87 planet positions, Moon vector &amp; phase, eclipse search, seasons</li>'+
- '<li><b>lib/satellite.min.js</b> — satellite.js 4.1.3 (MIT): SGP4 propagation of CelesTrak TLEs for the ISS &amp; Hubble</li>'+
- '<li><b>assets/tex/</b> — the real 2K texture set: Solar System Scope (CC BY 4.0) + NASA LRO Moon map (public domain) + Earth clouds &amp; night lights + Saturn’s ring strip</li>'+
- '<li><b>assets/data/</b> — stars.json (HYG v4.1, 8,920 stars, CC BY-SA 4.0) · deepsky.json (OpenNGC, 496 objects, CC BY-SA 4.0) · stations.tle (CelesTrak seed)</li>'+
- '<li><b>assets/ds/</b> — 9 real NASA Hubble/JWST deep-sky photographs (public domain)</li>'+
- '<li><b>vercel.json</b> <i>(optional)</i> — clean URLs + immutable caching for the library; copy or download it below</li></ul>'+
- '<div class="grp">What runs entirely in the browser</div><ul>'+
- '<li><span class="ok">✓</span> The full 3D scene (Three.js from the local assets folder)</li>'+
- '<li><span class="ok">✓</span> Real ephemerides on-device — Astronomy Engine (VSOP87) for the planets &amp; Moon, satellite.js SGP4 + CelesTrak TLEs for the ISS &amp; Hubble; JPL/NASA elements remain only for dwarf planets, Halley and the deep-space craft</li>'+
- '<li><span class="ok">✓</span> The single simulation clock, time travel, pause/play, reverse, speeds to 30 days/sec</li>'+
- '<li><span class="ok">✓</span> Phase 2 astronomy: eclipse shadow geometry, Moon phase, seasons, conjunction scan</li>'+
- '<li><span class="ok">✓</span> Phase 3 spacecraft propagation (16 missions)</li>'+
- '<li><span class="ok">✓</span> Phase 5: grouped search, cinematic flights, follow cameras, settings & adaptive performance — all client-side; settings saved in the visitor’s own browser</li></ul>'+
- '<div class="grp">What static cannot do — stated plainly</div><ul>'+
- '<li><span class="no">✕ Live JPL Horizons / NASA API calls at page-open</span> — browser CORS rules and API-key secrecy mean these need <b>one small serverless proxy</b> (a single Vercel Function, ~20 lines) or a scheduled rebuild that bakes fresh data in. The page does not fake this today: positions are calculated locally and labelled CALCULATED.</li>'+
- '<li><span class="no">✕ True live telemetry</span> (NASA DSN Now status) — that still needs a small proxy. ISS/Hubble TLE refresh no longer does: the page fetches CelesTrak directly (CORS-friendly) and falls back to the bundled seed TLE.</li>'+
- '<li>Accounts, saved cross-device settings and sharing would also need a backend. The observatory itself does not.</li></ul>'+
- '<div class="grp">Put it on Vercel — exact steps</div><ol>'+
- '<li>Collect the export: a folder containing <b>index.html</b> and the <b>assets</b> folder (with three.min.js inside). Add <b>vercel.json</b> next to index.html if you want the caching rules.</li>'+
- '<li>Go to <b>vercel.com/new</b> and drag the folder in — or push the folder to GitHub and import the repo — or run <b>vercel deploy</b> from inside the folder.</li>'+
- '<li>Framework preset: <b>“Other”</b>. Build command: <b>none (leave empty)</b>. Output directory: <b>root (leave default)</b>. Install command: <b>none</b>. No environment variables.</li>'+
- '<li>Deploy. It is live in under a minute, and every feature in this page works identically there.</li></ol>'+
+ sideHTML('🌐 Deploy — static site','Static multi-file site: no backend, database, build step, environment variables, or secrets. Everything runs in the visitor’s browser.',
+ '<div class="grp">What ships</div><ul>'+
+ '<li><b>index.html</b> + <b>style.css</b> + JS modules (<b>app.js</b>, universe-*.js, lunx-*.js)</li>'+
+ '<li><b>lib/</b> — Three.js, Astronomy Engine, satellite.js</li>'+
+ '<li><b>assets/</b> — textures, catalogues, terrain, and chunked V60/pad models under assets/models/</li>'+
+ '<li><b>vercel.json</b> <i>(optional)</i> — clean URLs + immutable asset caching; copy or download below</li></ul>'+
+ '<div class="grp">Runtime</div><ul>'+
+ '<li><span class="ok">✓</span> Ephemerides, SGP4, physics, launch, cockpit state — computed on-device</li>'+
+ '<li><span class="ok">✓</span> Settings saved in the visitor’s browser</li>'+
+ '<li>Best-effort externals only: Google Fonts, CelesTrak TLE refresh, Open-Meteo weather. Fallbacks are labelled when they fail.</li></ul>'+
+ '<div class="grp">Static limits</div><ul>'+
+ '<li><span class="no">✕</span> Live JPL/NASA APIs needing keys or CORS proxies</li>'+
+ '<li><span class="no">✕</span> Accounts / cross-device saved settings</li></ul>'+
+ '<div class="grp">Deploy</div><ol>'+
+ '<li>Push the repo to GitHub and enable Pages from <b>main / root</b>, or import it in Vercel.</li>'+
+ '<li>Vercel: preset <b>Other</b>, no build/install command, output = root, no env vars.</li></ol>'+
  '<div class="grp">vercel.json (optional)</div><pre>'+VERCEL_JSON.replace(/</g,'&lt;')+'</pre>'+
- '<button class="item" data-copyvercel="1"><b>📋 Copy vercel.json</b><small id="copyMsg">Tap to copy — paste it into a file named vercel.json next to index.html</small></button>'+
- '<button class="item" data-dlvercel="1"><b>⬇ Download vercel.json</b><small>Saves the file directly, ready to drop next to index.html</small></button>'+
- '<p class="sub">Runtime externals: fonts from Google Fonts, and a best-effort CelesTrak TLE refresh (the page works fully without it, from the bundled seed). Everything else — textures, catalogues, libraries — ships inside the assets folder. <b>Credits:</b> planet textures Solar System Scope (solarsystemscope.com), CC BY 4.0 · Moon map NASA/GSFC SVS LROC (public domain) · deep-sky photos NASA Hubble/JWST (public domain) · star catalogue HYG v4.1 (CC BY-SA 4.0) · deep-sky catalogue OpenNGC (CC BY-SA 4.0) · Astronomy Engine &amp; satellite.js (MIT). Any static host works the same way: Netlify, GitHub Pages, Cloudflare Pages, or a plain web server.</p>');
+ '<button class="item" data-copyvercel="1"><b>📋 Copy vercel.json</b><small id="copyMsg">Tap to copy</small></button>'+
+ '<button class="item" data-dlvercel="1"><b>⬇ Download vercel.json</b><small>Saves the file directly</small></button>'+
+ '<p class="sub">Credits: Solar System Scope CC BY 4.0 · NASA LROC/Hubble/JWST public domain · HYG CC BY-SA 4.0 · OpenNGC CC BY-SA 4.0 · Astronomy Engine &amp; satellite.js MIT.</p>');
 }
 function renderMission(){
  var mp=moonPhase();var v1=craftRecs.voyager1;var au1=craftAU(v1.cr);
@@ -1583,15 +1582,15 @@ function renderMission(){
  '<div class="grp">Motion</div><p class="sub" id="mcMotion">—</p>'+
  '<div class="grp">Season & sunlight (Phase 2)</div><p class="sub">'+sg.season+' · solar declination '+sg.dec.toFixed(2)+'° · Sun’s ecliptic longitude '+sg.lam.toFixed(1)+'°. Computed from Earth’s calculated position and its real 23.44° axial tilt — this is what drives the seasons and the terminator you see on Earth.</p>'+
  '<div class="grp">Eclipses (Phase 2)</div><p class="sub">'+(es.active?'<b style="color:var(--gold)">ECLIPSE WINDOW ACTIVE: '+es.active.n+' ('+es.active.d+').</b> Shadow cones are drawn in the scene.':es.next?'Next eclipse: <b>'+es.next.n+'</b> — '+es.next.d+'. Jump to it from the Events tab and the shadow geometry appears.':'No catalogued eclipse ahead in the loaded list.')+'</p>'+
- (cp?'<div class="grp">Closest planetary pairing — next 12 months (Phase 2)</div><p class="sub"><b>'+cp.a+' & '+cp.b+'</b> come within '+cp.ang.toFixed(1)+'° of each other as seen from Earth, around '+cp.when.toISOString().slice(0,10)+'. Found by scanning the real Keplerian positions every 5 sim-days — a computed conjunction search, not a copied table.</p>':'')+
+ (cp?'<div class="grp">Closest planetary pairing — next 12 months (Phase 2)</div><p class="sub"><b>'+cp.a+' & '+cp.b+'</b> come within '+cp.ang.toFixed(1)+'° of each other as seen from Earth, around '+fmtShortDate(cp.when.getTime())+'. Found by scanning the real Keplerian positions every 5 sim-days — a computed conjunction search, not a copied table.</p>':'')+
  '<div class="grp">Spacecraft fleet (Phase 3)</div><p class="sub">'+CRAFT.length+' missions tracked in 3D — Earth orbiters, Mars rovers & orbiters, Jupiter & cruise craft, and the escaping Voyagers — plus '+CRAFT_CATALOG.length+' catalogue missions listed without invented positions (Psyche, OSIRIS-APEX). Open the Spacecraft tab for the full fleet.</p>'+
  '<div class="grp">The Moon right now (simulated)</div><p class="sub">'+mp.name+' · '+Math.round(mp.illum*100)+'% illuminated · age '+mp.age.toFixed(1)+' days. Computed from the synodic month (29.53059 d) and the known new moon of 6 Jan 2000.</p>'+
  '<div class="grp">Voyager 1</div><p class="sub">'+fmtAU(au1)+' AU from the Sun ('+(au1*149.6).toFixed(0)+'M km) · light-time ≈ '+(au1*0.0057755).toFixed(1)+' days one way · status: interstellar, still transmitting. Calculated from JPL reference distance (162.7 AU, 1 Jan 2025) + 3.586 AU/yr — <b>not</b> live telemetry.</p>'+
  '<div class="grp">ISS</div><p class="sub">Period 92.9 min · ~408 km · ~16 orbits and 16 sunrises per day. Propagated in-scene by SGP4 from its real CelesTrak TLE (satellite.js) — watch the Telemetry panel for its live-computed altitude &amp; velocity.</p>'+
  '<div class="grp">Live distance telemetry</div><p class="sub">The <b>Telemetry panel</b> recomputes real distances from this same clock as time flows: ISS altitude, Moon range (perigee↔apogee over the 27.55-day anomalistic month), Earth–Sun and Earth–Mars in AU/km/light-time, both Voyagers from the Sun and from Earth, and the distance from Earth to whatever you select. All calculated from JPL elements — honestly labelled, never a fake live feed.</p>'+
  '<div class="grp">Proportional distances, no collisions</div><p class="sub">Distances are proportional at every level: planets at 1 AU = 20 units, and moons & orbiters on one shared rate for their real kilometres — the Moon orbits ~11.5 units out from Earth’s centre, Webb sits ~3.9× farther than the Moon at L2, Iapetus roams ~2.9× farther from Saturn than Titan. Orbit radii are additionally floored at planet radius + model reach + clearance, with the flown path drawn as a ring, so nothing ever touches its planet: the ISS and Hubble circle clear of Earth, the Mars orbiters clear of Mars, the rovers sit ON the surface, Saturn’s moons orbit OUTSIDE the rings, and Parker Solar Probe and Halley’s Comet are clamped outside the Sun mesh at perihelion. Only body and model sizes are enlarged — never distances.</p>'+
- (upcoming?'<div class="grp">Next event</div><p class="sub">'+upcoming.n+' — '+upcoming.d+'</p>':'')+
- '<div class="grp">Deep space (Phase 4)</div><p class="sub">'+NEARBY_STARS.length+' nearby stars plotted at real RA/Dec directions on a labelled logarithmic scale · '+(EXO_SYSTEMS.length+1)+' visitable exoplanet systems and '+EXO.reduce(function(a,x){return a+1},0)+' catalogue highlights from the NASA Exoplanet Archive · '+DEEP.length+' deep-sky objects, '+DEEP.filter(function(x){return (DEEP_META[x.n]||x).img}).length+' with real telescope imagery in their panels · '+COSMIC.length+' large-scale structures on a labelled schematic/logarithmic cosmic-web map. No scale in this app is ever distorted silently — every rung of the Scale Ladder names its own scale.</p>'+
+ (upcoming?'<div class="grp">Next event</div><p class="sub">'+upcoming.n+' — '+fmtShortDate(Date.parse(upcoming.d))+'</p>':'')+
+ '<div class="grp">Deep space (Phase 4)</div><p class="sub">'+NEARBY_STARS.length+' nearby stars plotted at real RA/Dec directions on a labelled logarithmic scale · '+(EXO_SYSTEMS.length+1)+' visitable exoplanet systems and '+EXO.reduce(function(a,x){return a+1},0)+' catalogue highlights from the NASA Exoplanet Archive · '+DEEP.length+' deep-sky objects, '+DEEP.filter(function(x){return (DEEP_META[x.n]||x).img}).length+' with real telescope imagery in their panels · '+COSMIC.length+' large-scale structures on a labelled schematic/logarithmic cosmic-web map. No scale in this app is ever distorted silently — every scale names itself.</p>'+
  '<div class="grp">Data honesty</div><p class="sub">Planets &amp; Moon: Astronomy Engine VSOP87 (~1 arcminute), computed on-device · ISS &amp; Hubble: SGP4 from CelesTrak TLEs · other moons: NASA satellite data, mean longitudes · other spacecraft: documented reference values propagated · events: NASA/GSFC eclipse catalogue + IMO calendar + Astronomy Engine eclipse/season search · exoplanets: NASA Exoplanet Archive · textures: Solar System Scope CC BY 4.0 + NASA LROC Moon · stars: HYG v4.1 · deep-sky catalogue: OpenNGC. Planetary display distances are true and proportional (1 AU = 20 units), and moon / orbiter distances use one shared proportional rate for their real kilometres, floored only where an enlarged body or model would otherwise intersect its planet — sizes are enlarged, distances are not.</p>');
 }
 
@@ -1648,7 +1647,7 @@ function renderSettings(){
  '<div class="setrow"><label>Resolution cap<small>Device pixel ratio limit — lower = faster</small></label><select id="setDpr"><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2× (native)</option></select></div>'+
  tglRow('fpsMeter','FPS meter','Live frame-rate readout, bottom right')+
  '<p class="sub">How it stays fast: one shared simulation clock, Astronomy Engine’s analytic VSOP87 math and satellite.js SGP4 on-device (no ephemeris fetches), sprite-based distant objects, distance-culled labels, frame-time clamping after tab switches, and — in Auto — automatic resolution step-down when FPS stays under 30. Rendering also pauses its clock advance while this tab is hidden, because requestAnimationFrame stops.</p>'+
- '<p class="sub">Shortcuts: <kbd>Space</kbd> pause/play · <kbd>/</kbd> search · <kbd>F</kbd> follow selected · <kbd>Esc</kbd> stop following / close panels · double-click a body to travel closer.</p>');
+ '<p class="sub">Shortcuts: <kbd>Space</kbd> pause/play · <kbd>/</kbd> search · <kbd>F</kbd> follow selected · <kbd>Esc</kbd> stop following / close panels · double-click a body to inspect closer (no follow lock).</p>');
  var sf=document.getElementById('setFlight'); if(sf)sf.value=String(SETTINGS.flight);
  var sd=document.getElementById('setDpr'); if(sd)sd.value=String(SETTINGS.pixelCap);
  sidePanel.scrollTop=scrollTop;
@@ -1665,7 +1664,17 @@ sidePanel.addEventListener('click',function(e){
   if(id==='auto'){SETTINGS.pixelCap=2}
   applySettings(); saveSettings(); renderSettings(); return}
 });
+function syncSpeedPair(selId,customId,target){
+ var sel=document.getElementById(selId),custom=document.getElementById(customId);if(!sel||!custom)return;
+ if(target===sel){custom.value='';var stale=sel.querySelector('option[data-custom]');if(stale)stale.remove()}
+ else if(target===custom){var v=parseFloat(custom.value);if(!(v>0))return;var match=null;
+  for(var i=0;i<sel.options.length;i++)if(parseFloat(sel.options[i].value)===v){match=sel.options[i];break}
+  if(!match){match=sel.querySelector('option[data-custom]');if(!match){match=document.createElement('option');match.dataset.custom='1';sel.appendChild(match)}match.value=String(v);match.textContent=compactNum(v)+'*'}
+  sel.value=match.value}
+}
 sidePanel.addEventListener('change',function(e){
+ if(e.target.id==='flightWarp'||e.target.id==='flightWarpCustom')syncSpeedPair('flightWarp','flightWarpCustom',e.target);
+ if(e.target.id==='voySpeed'||e.target.id==='voySpeedCustom')syncSpeedPair('voySpeed','voySpeedCustom',e.target);
  if(e.target.id==='dSpeed'){descSpeed=parseFloat(e.target.value)||1;var hd=document.getElementById('dSpeedHud');if(hd)hd.value=e.target.value}
  if(e.target.id==='setFlight'){SETTINGS.flight=parseFloat(e.target.value);saveSettings()}
  if(e.target.id==='setDpr'){SETTINGS.pixelCap=parseFloat(e.target.value);applySettings();saveSettings();renderSettings()}
@@ -1681,25 +1690,25 @@ function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))render
     all times. Switching mode only flies the camera to that scale, swaps the
     side panel and chooses which labels are drawn. */
  document.getElementById('telemetry').style.display=(inSolar||m==='interstellar')?'':'none';
- document.getElementById('modeBadge').firstChild.textContent=(m==='solar'?'◉ SOLAR SYSTEM':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY — STATIC':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
- var L={solar:'<b>Now viewing: Solar System</b><br>Sun · 8 planets · 5 dwarf planets · 27 major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters fly their real proportional distances too (one shared km rate for every local system) — you only see a world up close when you have actually travelled to it. Real distances stream in the telemetry panel.',
- spacecraft:'<b>Now viewing: Spacecraft</b><br>Every mission is its own recognisable 3D model — the ISS with its truss and solar wings, Voyager’s big dish, Webb’s gold mirror, Juno’s three panel arms, the Mars rovers — each riding on its calculated position. Tap one and fly in close to inspect it.',
- deploy:'<b>Now viewing: Deploy</b><br>This whole observatory is one static HTML page plus one JS library — ready for Vercel. The panel lists exactly what runs static and what would need a serverless add-on.',
- moons:'<b>Now viewing: Moons</b><br>Every major moon orbits its real parent with its real period. Pick from the list or tap a moon in the scene.',
- small:'<b>Now viewing: Asteroids & Comets</b><br>Belt at 2.2–3.2 AU, Kuiper Belt at 35–48 AU, Halley on its true 75-year ellipse.',
- exo:'<b>Now viewing: Exoplanets — in the one universe</b><br>10 visitable systems from the NASA Exoplanet Archive, each sitting at its host star’s real distance (log scale) and real RA/Dec direction from the Sun — visit one and its planets appear around its star, right where it belongs among the nearby stars. Real periods, radii & masses; spacing inside each system is illustrative (log-spaced) and labelled as such.',
- stars:'<b>Now viewing: Nearby Stars — Scale 2, same universe</b><br>17 catalogued stars within ~12 ly, plotted around the ONE real Sun — the actual solar system is at the centre of this view, heliosphere and all. Directions are real (RA/Dec); distances are on the unified <b>LOGARITHMIC</b> scale — labelled, never silent.',
- deep:'<b>Now viewing: Deep Space — same universe</b><br>25 catalogued galaxies, nebulae, clusters & black holes at their real distances on the unified log scale (directions schematic, Sagittarius A* exact). Panels marked REAL PHOTO show actual telescope imagery; black-hole environments without direct images are labelled VISUALISATION.',
- milkyway:'<b>Now viewing: Milky Way — same universe</b><br>Our galaxy’s spiral structure, drawn around the real Sun at its true galactic location: the solar system at the centre of this disc is the actual one — zoom in and the planets are there. The galactic centre is Sagittarius A*, at its real direction.',
- cosmic:'<b>Now viewing: Cosmic Web — Scale 6, same universe</b><br>The web itself — clusters on glowing filaments, voids between — to ~700M ly, inside the smooth shell of the observable universe (46.5 billion ly), with six faint bubble universes beyond it, each containing its own web, honestly labelled SPECULATIVE. This is the only scale where the web is drawn: zoom in and it fades, because from inside there is no web to look at. Directions <b>SCHEMATIC</b>, distances <b>LOGARITHMIC</b> — a labelled map, never a scale model. Everything inside the shell is one universe: yours.',
- interstellar:'<b>Now viewing: Interstellar Space · Scale 1b — same universe</b><br>The Sun’s heliosphere bubble — termination shock (94 AU) and heliopause (120 AU) — wrapped around the REAL solar system: the planets orbit inside it, both Voyagers fly outside it at their real calculated distances, and the Oort cloud, the interstellar wind and Proxima Centauri’s real direction continue outward on the same scale. Live distances are in the telemetry panel.',
- events:'<b>Now viewing: Events</b><br>Pick an eclipse or shower from the list to jump the clock to it.',
- mission:'<b>Now viewing: Mission Control</b><br>Live-computed readouts from the simulation clock — Moon phase, Voyager 1, next event.',
- dest:'<b>Now viewing: Destinations</b><br>Real places only: the Moon, Europa, Titan, Halley, Voyager 1, Andromeda…',
- settings:'<b>Now viewing: Settings</b><br>Quality, camera flights, follow behaviour and performance — applied instantly and saved in this browser for your next visit.',
- surface:'<b>Now viewing: Surface</b><br>Pick a world and stand on it: real terrain underfoot, its real sky overhead, and the Sun, its moons and its parent planet at their true apparent sizes — the ground-level view, not a telescope view. Gas giants have no ground: you descend into their cloud decks instead.',
- flight:'<b>Now viewing: Fly a Spacecraft</b><br>Your ship waits in Earth orbit. Pick a destination and launch: the target keeps moving on its real orbit while you fly, and the console counts down the REAL distance in kilometres, calculated from the same JPL positions as the scene.',
- launch:'<b>Now viewing: Launch — Falcon 9, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised engine sound, Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, time-compressed.'};
+ document.getElementById('modeBadge').firstChild.textContent=(m==='solar'?'◉ SOLAR SYSTEM':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
+ var L={solar:'<b>Solar System</b><br>Sun · 8 planets · 5 dwarf planets · 27 major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters fly their real proportional distances too (one shared km rate for every local system) — you only see a world up close when you have actually travelled to it. Real distances stream in the telemetry panel.',
+ spacecraft:'<b>Spacecraft</b><br>Every mission is its own recognisable 3D model — the ISS with its truss and solar wings, Voyager’s big dish, Webb’s gold mirror, Juno’s three panel arms, the Mars rovers — each riding on its calculated position. Tap one and fly in close to inspect it.',
+ deploy:'<b>Deploy</b><br>Static multi-file site — GitHub Pages or Vercel, no backend.',
+ moons:'<b>Moons</b><br>Every major moon orbits its real parent with its real period. Pick from the list or tap a moon in the scene.',
+ small:'<b>Asteroids & Comets</b><br>Belt at 2.2–3.2 AU, Kuiper Belt at 35–48 AU, Halley on its true 75-year ellipse.',
+ exo:'<b>Exoplanets — in the one universe</b><br>10 visitable systems from the NASA Exoplanet Archive, each sitting at its host star’s real distance (log scale) and real RA/Dec direction from the Sun — visit one and its planets appear around its star, right where it belongs among the nearby stars. Real periods, radii & masses; spacing inside each system is illustrative (log-spaced) and labelled as such.',
+ stars:'<b>Nearby Stars — same universe</b><br>17 catalogued stars within ~12 ly, plotted around the ONE real Sun — the actual solar system is at the centre of this view, heliosphere and all. Directions are real (RA/Dec); distances are on the unified <b>LOGARITHMIC</b> scale — labelled, never silent.',
+ deep:'<b>Deep Space — same universe</b><br>25 catalogued galaxies, nebulae, clusters & black holes at their real distances on the unified log scale (directions schematic, Sagittarius A* exact). Panels marked REAL PHOTO show actual telescope imagery; black-hole environments without direct images are labelled VISUALISATION.',
+ milkyway:'<b>Milky Way — same universe</b><br>Our galaxy’s spiral structure, drawn around the real Sun at its true galactic location: the solar system at the centre of this disc is the actual one — zoom in and the planets are there. The galactic centre is Sagittarius A*, at its real direction.',
+ cosmic:'<b>Cosmic Web — same universe</b><br>The web itself — clusters on glowing filaments, voids between — to ~700M ly, inside the smooth shell of the observable universe (46.5 billion ly), with six faint bubble universes beyond it, each containing its own web, honestly labelled SPECULATIVE. This is the only scale where the web is drawn: zoom in and it fades, because from inside there is no web to look at. Directions <b>SCHEMATIC</b>, distances <b>LOGARITHMIC</b> — a labelled map, never a scale model. Everything inside the shell is one universe: yours.',
+ interstellar:'<b>Interstellar Space · same universe</b><br>The Sun’s heliosphere bubble — termination shock (94 AU) and heliopause (120 AU) — wrapped around the REAL solar system: the planets orbit inside it, both Voyagers fly outside it at their real calculated distances, and the Oort cloud, the interstellar wind and Proxima Centauri’s real direction continue outward on the same scale. Live distances are in the telemetry panel.',
+ events:'<b>Events</b><br>Pick an eclipse or shower from the list to jump the clock to it.',
+ mission:'<b>Mission Control</b><br>Live-computed readouts from the simulation clock — Moon phase, Voyager 1, next event.',
+ dest:'<b>Destinations</b><br>Real places only: the Moon, Europa, Titan, Halley, Voyager 1, Andromeda…',
+ settings:'<b>Settings</b><br>Quality, camera flights, follow behaviour and performance — applied instantly and saved in this browser for your next visit.',
+ surface:'<b>Surface</b><br>Pick a world and stand on it: real terrain underfoot, its real sky overhead, and the Sun, its moons and its parent planet at their true apparent sizes — the ground-level view, not a telescope view. Gas giants have no ground: you descend into their cloud decks instead.',
+ flight:'<b>Fly a Spacecraft</b><br>Your ship waits in Earth orbit. Pick a destination and launch: the target keeps moving on its real orbit while you fly, and the console counts down the REAL distance in kilometres, calculated from the same JPL positions as the scene.',
+ launch:'<b>Launch — Falcon 9, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised engine sound, Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, time-compressed.'};
  legendEl.innerHTML=L[m]||L.solar;
  hintEl.textContent=(m==='exo'||m==='deep'||m==='milkyway'||m==='stars'||m==='cosmic'||m==='interstellar')?'Drag to orbit — tap a marker to inspect it':'Drag to orbit — tap any body to inspect it';
  following=null; infoPanel.classList.remove('show'); renderSide(); resetView();
@@ -1731,21 +1740,37 @@ function gotoSearchResult(it){
  if(r.ud.sysId)showExoSystem(r.ud.sysId,false);
  /* Inspecting flies to a view without locking follow — follow starts only
     from the Follow button or F key, and any existing follow is left alone. */
- showInfo(r.ud); flyToObject(r.obj,focusDist(r.ud),false); syncFollowHud();
+ inspectObject(r.ud,focusDist(r.ud));
+}
+function normSearch(x){return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim()}
+function searchScore(q,name,type){
+ var n=normSearch(name),t=normSearch(type),hay=n+' '+t;
+ if(n===q)return 0;
+ if(n.indexOf(q)===0)return 1;
+ var words=n.split(' ');
+ for(var i=0;i<words.length;i++)if(words[i].indexOf(q)===0)return 2+i*0.01;
+ var idx=n.indexOf(q); if(idx>=0)return 3+idx*0.01;
+ var qt=q.split(' ').filter(Boolean);
+ if(qt.length>1&&qt.every(function(w){return hay.indexOf(w)>=0}))return 4;
+ if(hay.indexOf(q)>=0)return 5;
+ /* subsequence fuzzy match: "vyg1" still finds Voyager 1 */
+ var qi=0;for(var j=0;j<hay.length&&qi<q.length;j++)if(hay[j]===q[qi])qi++;
+ if(qi===q.length)return 6;
+ return null;
 }
 function runSearch(){
- var q=searchInput.value.trim().toLowerCase(); searchRes.innerHTML=''; searchItems=[]; searchActive=-1;
- searchBar.classList.toggle('hasq',q.length>0);
+ var q=normSearch(searchInput.value); searchRes.innerHTML=''; searchItems=[]; searchActive=-1;
+ searchBar.classList.toggle('hasq',searchInput.value.trim().length>0);
  if(q.length<2){closeSearch();return}
  var scored=[];
- Object.keys(REG).forEach(function(k){var r=REG[k];var idx=k.indexOf(q);if(idx>=0)scored.push({score:idx===0?0:idx+2,reg:r,grp:searchGroup(r.ud)})});
- Object.keys(CATALOG).forEach(function(k){if(k.indexOf(q)>=0&&!REG[k])scored.push({score:5,cat:CATALOG[k],grp:searchGroup(CATALOG[k])+' · catalogue'})});
- scored.sort(function(a,b){return a.score-b.score||a.grp.localeCompare(b.grp)}); scored=scored.slice(0,10);
- if(!scored.length){searchRes.innerHTML='<button disabled>No match for “'+q.replace(/</g,'&lt;')+'” — try “Europa”, “Voyager 1”, “Titan”, “Andromeda”, “Psyche”…</button>';searchRes.classList.add('show');searchInput.setAttribute('aria-expanded','true');return}
+ Object.keys(REG).forEach(function(k){var r=REG[k];var sc=searchScore(q,r.ud.name,r.ud.type);if(sc!==null)scored.push({score:sc,reg:r,grp:searchGroup(r.ud),name:r.ud.name})});
+ Object.keys(CATALOG).forEach(function(k){if(!REG[k]){var c=CATALOG[k];var sc=searchScore(q,c.name,c.type);if(sc!==null)scored.push({score:sc+0.5,cat:c,grp:searchGroup(c)+' · catalogue',name:c.name})}});
+ scored.sort(function(a,b){return a.score-b.score||a.name.localeCompare(b.name)}); scored=scored.slice(0,12);
+ if(!scored.length){searchRes.innerHTML='<button disabled>No match — try Europa, Voyager 1, Titan…</button>';searchRes.classList.add('show');searchInput.setAttribute('aria-expanded','true');return}
  var lastGrp='';
  scored.forEach(function(s){if(s.grp!==lastGrp){lastGrp=s.grp;var h=document.createElement('div');h.className='grp-h';h.textContent=s.grp;searchRes.appendChild(h)}
   var b=document.createElement('button');b.setAttribute('role','option');var nm=s.reg?s.reg.ud.name:s.cat.name, ty=s.reg?s.reg.ud.type:s.cat.type;
-  b.innerHTML=nm+'<small>'+ty+(s.cat?' · catalogue entry — panel only, no invented position':'')+'</small>';
+  b.innerHTML=nm+'<small>'+ty+(s.cat?' · catalogue only':'')+'</small>';
   var item={reg:s.reg,cat:s.cat,btn:b}; searchItems.push(item);
   b.onclick=function(){gotoSearchResult(item)}; searchRes.appendChild(b)});
  searchRes.classList.add('show'); searchInput.setAttribute('aria-expanded','true');
@@ -1770,24 +1795,25 @@ document.addEventListener('keydown',function(e){
 /* clock controls */
 var pauseBtn=document.getElementById('pauseBtn'), simClockEl=document.getElementById('simClock'), clockBadge=document.getElementById('clockBadge');
 var motionEl=document.getElementById('motionStatus'), elapsedEl=document.getElementById('elapsedCtr'), eclipseBanner=document.getElementById('eclipseBanner');
-function speedLabel(){if(speed>=86400){var d=speed/86400;return (d===Math.round(d)?Math.round(d):d.toFixed(2))+'d/s'}if(speed>=3600)return (speed/3600)+'h/s';if(speed>=60)return (speed/60)+'m/s';return speed+'×'}
+function speedLabel(){if(speed>=86400)return compactNum(Math.round(speed/86400*100)/100)+'d/s';if(speed>=3600&&speed%3600===0)return compactNum(speed/3600)+'h/s';if(speed>=1000)return compactNum(speed)+'×';if(speed>=60)return compactNum(speed/60)+'m/s';return compactNum(speed)+'×'}
 function syncMotionUI(){
  pauseBtn.textContent=paused?'▶':'⏸';pauseBtn.setAttribute('aria-label',paused?'Play':'Pause');pauseBtn.title=paused?'Play (Space)':'Pause (Space)'; pauseBtn.classList.toggle('is-paused',paused); pauseBtn.classList.toggle('primary',!paused);
  motionEl.classList.toggle('paused',paused);
  motionEl.innerHTML='<span class="dot"></span>'+(dirSign<0&&!paused?'⏪':'');motionEl.setAttribute('aria-label',paused?'Paused':'Running at '+speedLabel()+(dirSign<0?', reversed':''));motionEl.title=motionEl.getAttribute('aria-label');
- hintEl.textContent=paused?'⏸ Space to play':'▶ '+speedLabel()+' · drag to orbit · tap a body';
+ hintEl.textContent=paused?'⏸ Space':'▶ drag · tap';
 }
 pauseBtn.onclick=function(){paused=!paused;syncMotionUI();syncClockUI()};
 document.getElementById('revBtn').onclick=function(){dirSign*=-1;var rb=document.getElementById('revBtn');rb.textContent=dirSign<0?'⏩':'⏪';rb.setAttribute('aria-label',dirSign<0?'Forward time':'Reverse time');rb.title=rb.getAttribute('aria-label');syncMotionUI();syncClockUI()};
 var speedSel=document.getElementById('speedSel');
-speedSel.onchange=function(){speed=parseFloat(speedSel.value);document.getElementById('speedCustom').value='';syncMotionUI();syncClockUI()};
-document.getElementById('speedCustom').addEventListener('change',function(e){var v=parseFloat(e.target.value);if(v>0){speed=v;
- /* Reflect the custom speed back into the select so the two controls
-    never disagree about the current speed. */
+function setSpeed(v){if(!(v>0))return false;speed=v;
  var match=null;for(var i=0;i<speedSel.options.length;i++){if(parseFloat(speedSel.options[i].value)===v){match=speedSel.options[i];break}}
  if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+'*'}
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
- speedSel.value=match.value;syncMotionUI();syncClockUI()}});
+ speedSel.value=match.value;syncMotionUI();syncClockUI();
+ document.dispatchEvent(new CustomEvent('universe-speed',{detail:{speed:speed,label:speedLabel()}}));return true}
+window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel};
+speedSel.onchange=function(){document.getElementById('speedCustom').value='';setSpeed(parseFloat(speedSel.value))};
+document.getElementById('speedCustom').addEventListener('change',function(e){setSpeed(parseFloat(e.target.value))});
 document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}});
 document.querySelectorAll('[data-jump]').forEach(function(b){b.onclick=function(){simMs+=parseFloat(b.dataset.jump)*1000;syncClockUI()}});
 document.getElementById('goDate').onclick=function(){var v=document.getElementById('datePick').value;if(v){simMs=Date.parse(v);syncClockUI()}};
@@ -1796,16 +1822,16 @@ document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETT
 function resetView(){following=null;syncFollowHud();var dest,tgt=new THREE.Vector3(0,0,0);if(mode==='exo'){var eg=exoSysGroups[currentExoSys];if(eg){eg.getWorldPosition(tmpV);tgt=tmpV.clone();dest=tgt.clone().add(new THREE.Vector3(0,26,58))}else dest=new THREE.Vector3(0,26,58)}else if(mode==='deep')dest=new THREE.Vector3(0,1100,5100);else if(mode==='milkyway'&&GALC){tgt=GALC.clone();dest=GALC.clone().addScaledVector(GALN,4000)}else if(mode==='stars')dest=new THREE.Vector3(0,900,4600);else if(mode==='cosmic')dest=new THREE.Vector3(0,1700,8200);else if(mode==='interstellar')dest=new THREE.Vector3(0,750,2900);else{var f=framePos();dest=new THREE.Vector3(f[0],f[1],f[2])}
  var dur=Math.min(2200,Math.max(600,camera.position.distanceTo(dest)*7))*SETTINGS.flight;startCamFlight(tgt,dest,dur)}
 document.getElementById('resetBtn').onclick=resetView;
-function fmtClock(){var dt=new Date(simMs);return dt.toISOString().replace('T',' ').slice(0,16)+' UTC'}
-function syncClockUI(){simClockEl.textContent=fmtClock()+' · '+(dirSign<0?'−':'')+speedLabel();clockBadge.textContent=fmtClock();
+function fmtClock(){return fmtShortDateTime(simMs)}
+function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Date(simMs).toISOString().replace('T',' ').slice(0,16)+' UTC · '+(dirSign<0?'−':'')+speedLabel();clockBadge.textContent=fmtClock();
  var elapsedDays=(simMs-loadSimMs)/86400000;
  elapsedEl.textContent=(elapsedDays>=0?'+':'')+elapsedDays.toFixed(2)+'d';elapsedEl.title='Elapsed simulation time since page load';
  var dp=document.getElementById('datePick');if(document.activeElement!==dp)dp.value=new Date(simMs).toISOString().slice(0,16);
  var es=eclipseState();
- if(es.active&&solarGroup.visible){eclipseBanner.textContent='🌘 ECLIPSE WINDOW — '+es.active.n+' ('+es.active.d+'): shadow cones & the Sun–Earth–Moon line are drawn in the scene.';eclipseBanner.classList.add('show')}
+ if(es.active&&solarGroup.visible){eclipseBanner.textContent='🌘 '+es.active.n+' · '+fmtShortDate(Date.parse(es.active.d));eclipseBanner.classList.add('show')}
  else eclipseBanner.classList.remove('show');
- if(mode==='mission'){var mc=document.getElementById('mcClock');if(mc)mc.textContent=fmtClock()+' UTC · '+(paused?'PAUSED':speedLabel()+(dirSign<0?' (reversed)':''));
-  var mm=document.getElementById('mcMotion');if(mm)mm.textContent=paused?'PAUSED — the whole simulation is frozen. Press ▶ Play and the planets, moons and spacecraft move at '+speedLabel()+'.':'RUNNING at '+speedLabel()+' — planets orbit, moons circle their parents, spacecraft propagate, all from this one clock. Elapsed since page load: '+(elapsedDays>=0?'+':'')+elapsedDays.toFixed(2)+' sim-days.';}
+ if(mode==='mission'){var mc=document.getElementById('mcClock');if(mc)mc.textContent=fmtClock()+' UTC';
+  var mm=document.getElementById('mcMotion');if(mm)mm.textContent=paused?'⏸ Paused':'● Running'+(dirSign<0?' ⏪':'');}
 }
 
 /* picking */
@@ -1819,9 +1845,9 @@ renderer.domElement.addEventListener('pointerup',function(e){if(surfaceActive||l
    var ok=(om===pmode)||(pmode==='interstellar'&&om==='solar')||(pmode==='milkyway'&&om==='deep'&&u.name.indexOf('Sagittarius')===0);
    if(!ok)return false}
   var p=o;while(p){if(p.visible===false)return false;p=p.parent}return true}),false);
- if(hits.length){var ud=hits[0].object.userData;if(ud&&ud.name){if(ud.sysId)showExoSystem(ud.sysId,false);showInfo(ud);flyToObject(ud.obj,focusDist(ud),false);syncFollowHud()}}});
+ if(hits.length){var ud=hits[0].object.userData;if(ud&&ud.name){if(ud.sysId)showExoSystem(ud.sysId,false);inspectObject(ud,focusDist(ud))}}});
 /* double-click / double-tap to travel closer */
-renderer.domElement.addEventListener('dblclick',function(){if(surfaceActive)return;if(selected&&selected.obj)focusObject(selected.obj,selected.type==='Spacecraft'?5:9)});
+renderer.domElement.addEventListener('dblclick',function(){if(surfaceActive)return;if(selected&&selected.obj)inspectObject(selected,selected.type==='Spacecraft'?5:9)});
 
 /* labels */
 var labelTopClear=250, topstackEl=document.querySelector('.topstack');
@@ -1855,6 +1881,7 @@ function groupVisibleFor(it){
  if(it.craft)return inSolarMode()||mode==='interstellar';
  return inSolarMode();
 }
+function hideLabel(it){if(it._shown!==false){it.el.style.display='none';it._shown=false}}
 function updateLabels(){
  var placed=[];
  labelItems.forEach(function(it){var show=labelsOn&&groupVisibleFor(it)&&chainVisible(it.obj);
@@ -1862,11 +1889,11 @@ function updateLabels(){
   if(show&&(it.ud.type.indexOf('Moon')===0||it.craft)){
    var isFocus=(following&&following===it.obj)||(selected&&selected.obj===it.obj);
    if(!isFocus){it.obj.getWorldPosition(tmpV2);if(camera.position.distanceTo(tmpV2)>55)show=false}}
-  if(!show){it.el.style.display='none';return}
-  it.obj.getWorldPosition(tmpV);tmpV.project(camera);if(tmpV.z>1||tmpV.z<-1){it.el.style.display='none';return}
+  if(!show){hideLabel(it);return}
+  it.obj.getWorldPosition(tmpV);tmpV.project(camera);if(tmpV.z>1||tmpV.z<-1){hideLabel(it);return}
   var x=(tmpV.x*0.5+0.5)*innerWidth,y=(-tmpV.y*0.5+0.5)*innerHeight;
   var yMin=(solarGroup.visible?labelTopClear:60);   // measured live from the header/nav/search stack, so labels never slide under it at any width
-  if(y<yMin){it.el.style.display='none';return}
+  if(y<yMin){hideLabel(it);return}
   /* estimated pill width, measured generously: the clamp below uses the
      label's OWN half-width, so a long name (Hubble Space Telescope) can
      never slide half off the screen edge the way a fixed pad allowed. */
@@ -1892,9 +1919,11 @@ function updateLabels(){
     if(Math.abs(x-p.x)<(lw+p.w)/2-2&&Math.abs(y-p.y)<21){hit=true;break}}
    if(!hit){clear=true;break}
    y+=22; if(y>=yBot){y=yBot;break}}
-  if(!clear&&!isMajor){it.el.style.display='none';return}
+  if(!clear&&!isMajor){hideLabel(it);return}
   placed.push({x:x,y:y,w:lw});
-  it.el.style.display='';it.el.style.left=x+'px';it.el.style.top=y+'px'})}
+  var rx=Math.round(x*2)/2,ry=Math.round(y*2)/2;
+  if(it._shown!==true){it.el.style.display='';it._shown=true}
+  if(it._lx!==rx||it._ly!==ry){it._lx=rx;it._ly=ry;it.el.style.transform='translate3d('+rx+'px,'+ry+'px,0) translate(-50%,-150%)'}})}
 
 /* animate — everything derives from simMs.
    Frame timing uses the requestAnimationFrame timestamp + performance.now() directly,
@@ -1939,7 +1968,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
      body (1.06× its radius) so you can skim the atmosphere glow and clouds */
   if(following)controls.minDistance=(following===shipGroup)?3:Math.max(0.35,visRadius(following)*1.06);
   else controls.minDistance=2.5;
-  controls.update(); checkAtmosphereDive(); enforceBodyCollisions(); updateLabels(); renderer.render(scene,camera)}
+  controls.update(); enforceBodyCollisions(); updateLabels(); renderer.render(scene,camera)}
  uiTick+=dt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err)}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -2328,7 +2357,7 @@ function exitSurface(){
  if(!surfaceActive||exitingSurface)return; exitingSurface=true;
  if(launchActive)exitLaunch();          // leaving the ground ends any launch in progress — HUD, sound and fog go with it
  var cfg=currentSurf, reg=REG[lastSurfKey];
- if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;diveLockUntil=0;lastDiveExit=performance.now();document.body.classList.remove('surfacing','surf-open');controls.enabled=true;if(reg&&reg.ud){showInfo(reg.ud);focusObject(reg.obj,focusDist(reg.ud),tripMul(),true);}}))return;
+ if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;diveLockUntil=0;lastDiveExit=performance.now();document.body.classList.remove('surfacing','surf-open');controls.enabled=true;if(reg&&reg.ud){inspectObject(reg.ud,focusDist(reg.ud));}}))return;
  var ov=document.getElementById('atmoEntry'), list=document.getElementById('atmoLayers');
  document.getElementById('atmoTitle').textContent='Leaving '+cfg.name+' — climbing back to orbit';
  var layers=cfg.layers.slice().reverse();
@@ -2348,23 +2377,14 @@ function exitSurface(){
    setTimeout(function(){ov.classList.remove('show'); veilEl.classList.remove('on');
     surfaceActive=false; currentSurf=null; exitingSurface=false; diveLockUntil=0; lastDiveExit=performance.now();
     document.body.classList.remove('surfacing'); document.body.classList.remove('surf-open'); controls.enabled=true;
-    if(reg&&reg.ud){showInfo(reg.ud); focusObject(reg.obj,focusDist(reg.ud),tripMul(),true)}
+    if(reg&&reg.ud){inspectObject(reg.ud,focusDist(reg.ud))}
    },reducedMotion?60:300)}
  },50);
 }
-/* ============ ZOOM-IN ENTRY & BODY COLLISION ============
-   The camera must never pass through a world and come out the other side.
-   Two guards run every frame in the orbital view:
-   1) checkAtmosphereDive — when you zoom right into a landable world, down
-      inside its atmosphere shell (~1.3× its radius, where its glow shell
-      sits), the descent takes over: through the clouds and the atmosphere
-      layers, down to the actual land and terrain. This is for EVERY planet
-      and moon that has a surface — Earth, the Moon, Mars, Titan, Io,
-      Ganymede, Charon, all of them — not just Earth.
-   2) enforceBodyCollisions — a hard floor under every solid body (the Sun,
-      the planets, the dwarf planets, all the moons): the camera is pushed
-      back out to just above the surface, so no globe can ever be flown
-      through, whatever the controls target happens to be. */
+/* ============ BODY COLLISION ============
+   Zooming close never auto-lands: descent starts only from the Surface
+   list or the Land button. The camera must still never pass through a
+   world — enforceBodyCollisions is a hard floor under every solid body. */
 var solidBodies=null;
 function buildSolidBodies(){
  solidBodies=[{obj:sun,r:6,name:'Sun'}];
@@ -2373,22 +2393,6 @@ function buildSolidBodies(){
  solidBodies.push({obj:halleyMesh,r:0.42,name:"Halley's Comet"});
 }
 var diveTmp=new THREE.Vector3();
-function checkAtmosphereDive(){
- if(surfaceActive||camAnim||exitingSurface||(window.UniverseTransit&&UniverseTransit.active()))return;
- var now=performance.now();
- if(now<diveLockUntil||now-lastDiveExit<4000)return;
- if(typeof flight!=='undefined'&&flight.active)return;
- if(typeof voyage!=='undefined'&&voyage.active)return;
- if(typeof launchActive!=='undefined'&&launchActive)return;
- if(following&&typeof shipGroup!=='undefined'&&following===shipGroup)return;
- if(!solidBodies)buildSolidBodies();
- var best=null,bestRatio=1;
- for(var i=0;i<solidBodies.length;i++){var b=solidBodies[i],cfg=SURF[b.name.toLowerCase()]; if(!cfg)continue;
-  b.obj.getWorldPosition(diveTmp);
-  var trig=Math.max(b.r*1.30,0.40), ratio=camera.position.distanceTo(diveTmp)/trig;
-  if(ratio<bestRatio){bestRatio=ratio;best=cfg}}
- if(best)enterAtmosphere(best.name);
-}
 function enforceBodyCollisions(){
  if(!solidBodies)buildSolidBodies();
  for(var i=0;i<solidBodies.length;i++){var b=solidBodies[i];
@@ -2634,11 +2638,11 @@ function voyageHud(){
  hud.classList.add('show');
  var V=VOYAGES[voyage.key]; if(!V)return;
  var eased=voyage.t, left=V.ly*(1-eased), elapsed=V.ly*eased/voyage.speed;
- document.getElementById('flHudTxt').textContent='Voyage to '+V.label+' · '+left.toLocaleString('en-US',{maximumSignificantDigits:4})+' ly to go · '+Math.round(voyage.t*100)+'% · at '+voyage.speed.toLocaleString('en-US')+' ly/s'+(voyage.compressed>1.05?' · time ×'+Math.round(voyage.compressed).toLocaleString('en-US')+' compressed':' · real time')+' · ship time '+fmtDur(elapsed);
+ document.getElementById('flHudTxt').textContent='Voyage to '+V.label+' · '+left.toLocaleString('en-US',{maximumSignificantDigits:4})+' ly to go · '+Math.round(voyage.t*100)+'% · at '+compactNum(voyage.speed)+' ly/s'+(voyage.compressed>1.05?' · time ×'+compactNum(Math.round(voyage.compressed))+' compressed':' · real time')+' · ship time '+fmtDur(elapsed);
  document.getElementById('flHudBar').style.width=(voyage.t*100)+'%';
  document.getElementById('flHudLand').style.display='none';
  var pl=document.getElementById('flPanelLive');
- if(pl)pl.innerHTML='✦ <b>Interstellar voyage to '+V.label+'</b> — '+(V.ly).toLocaleString('en-US')+' ly at '+voyage.speed.toLocaleString('en-US')+' ly/s. Honest duration: '+fmtDur(voyage.realSec)+(voyage.compressed>1.05?' — compressed ×'+Math.round(voyage.compressed).toLocaleString('en-US')+' so you do not wait it out.':'.')+' No teleporting: watch the range count down in the flight bar.';
+ if(pl)pl.innerHTML='✦ <b>Interstellar voyage to '+V.label+'</b> — '+compactNum(V.ly)+' ly at '+voyage.speed.toLocaleString('en-US')+' ly/s. Honest duration: '+fmtDur(voyage.realSec)+(voyage.compressed>1.05?' — compressed ×'+compactNum(Math.round(voyage.compressed))+' so you do not wait it out.':'.')+' No teleporting: watch the range count down in the flight bar.';
 }
 document.getElementById('flHudAbort').onclick=function(){abortFlight();abortVoyage()};
 document.getElementById('flHudLand').onclick=function(){var T=FLIGHT_TARGETS[flight.targetKey]; if(T&&T.land)enterAtmosphere(T.land)};
@@ -2841,6 +2845,12 @@ function lcBoosterPosition(L,b,out){
  const local=L.lzPos.clone().addScaledVector(L.dirH,d);local.y+=alt;
  return out.lerp(local,1-w);
 }
+var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%'};
+window.UniverseLaunchTelemetry=launchTelemetry;
+function renderLaunchTelemetry(){
+ var map={lcClock:launchTelemetry.clock,lcClockM:launchTelemetry.clock,lcAlt:launchTelemetry.alt,lcAltM:launchTelemetry.alt,lcVel:launchTelemetry.vel,lcVelM:launchTelemetry.vel,lcDown:launchTelemetry.down,lcFuel1:launchTelemetry.fuel1,lcFuel2:launchTelemetry.fuel2};
+ Object.keys(map).forEach(function(id){var e=document.getElementById(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
+}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L)return;
  if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
@@ -2851,7 +2861,7 @@ function updateLaunch(dt){
   if(!st.mission&&window.UniverseFalcon){st.mission=UniverseFalcon.createMission({landingSiteDownrangeM:Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z),landingSiteRadiusM:8});st.evSeen=0;st.acc=0}
   st.t+=dt*LC_TIME_SCALE;
   var t=st.t;
-  var setT=function(id,v){var e=document.getElementById(id); if(e)e.textContent=v};
+  var setT=function(id,v){var k={lcClock:'clock',lcAlt:'alt',lcVel:'vel',lcDown:'down',lcFuel1:'fuel1',lcFuel2:'fuel2'}[id];if(k)launchTelemetry[k]=v};
   var clk=t<0?('T−00:'+String(Math.ceil(-t)).padStart(2,'0')):('T+'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'));
   setT('lcClock',clk);
   if(t<0){lcSetPhase('T−'+Math.ceil(-t)+' s — terminal count');}
@@ -2891,8 +2901,8 @@ function updateLaunch(dt){
    }
    var focus=(st.sep&&!lcTrackS2)?b:snap;
    setT('lcAlt',(Math.max(0,focus.altitude)/1000).toFixed(1)+' km');
-   setT('lcVel',Math.round(focus.speedRel*3.6).toLocaleString('en-US')+' km/h');
-   setT('lcDown',Math.round(focus.downrangeM/1000)+' km');
+   setT('lcVel',compactNum(Math.round(focus.speedRel*3.6))+' km/h');
+   setT('lcDown',compactNum(Math.round(focus.downrangeM/1000))+' km');
    setT('lcFuel1',Math.round((b.propellantFraction!=null?b.propellantFraction:snap.propellant.stage1Fraction)*100)+'%');
    setT('lcFuel2',Math.round(snap.propellant.stage2Fraction*100)+'%');
    var bar=document.getElementById('launchBar');
@@ -2917,12 +2927,12 @@ function updateLaunch(dt){
   st.returnAcc=(st.returnAcc||0)+dt*60;let budget=300;
   while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;}
   const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);L.s2.quaternion.identity();st.trackPos.copy(L.s2.position);st.trackPos.y+=25;
-  const alt=document.getElementById('lcAlt'),vel=document.getElementById('lcVel');if(alt)alt.textContent=(rs.altitude/1000).toFixed(2)+' km';if(vel)vel.textContent=Math.round(rs.speedRel*3.6)+' km/h';
+  launchTelemetry.alt=(rs.altitude/1000).toFixed(2)+' km';launchTelemetry.vel=compactNum(Math.round(rs.speedRel*3.6))+' km/h';
   lcSetPhase('Dragon return — '+rs.phase);lcSetMsg('Ballistic return demo · '+Math.round(rs.heatWm2/1000)+' kW/m² · '+rs.g.toFixed(2)+' g · main chutes '+Math.round(rs.mainFraction*100)+'%');
  }
  }
- var cpM=function(a,b){var x=document.getElementById(a),y=document.getElementById(b);if(x&&y)y.textContent=x.textContent};
- cpM('lcClock','lcClockM');cpM('lcAlt','lcAltM');cpM('lcVel','lcVelM');
+ var ph=document.getElementById('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
+ renderLaunchTelemetry();
  if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(performance.now()*0.05));L.flame.scale.y=10+thrust*11+Math.sin(performance.now()*0.07)*2}
  if(L.flame2)L.flame2.material.opacity=thrust2*0.85*(L.s2.visible?1:0);
  if(window.Lunx){var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}if(fluidReady)return;}
@@ -2938,12 +2948,12 @@ document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.mod
 document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
 document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st?.done||!st.snap||!st.snap.orbit||st.snap.orbit.periapsisAltitude<140000||!lcSurf()?.model){lcSetMsg('Complete orbital insertion with the V60 loaded first.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap);st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;const camChoice=document.getElementById('lcCam');if(camChoice&&Array.from(camChoice.options).some(o=>o.value==='dragon')){camChoice.value='dragon';camChoice.dispatchEvent(new Event('change'));}lcSetMsg('Dragon return started — simplified ballistic model, not a real mission profile.');}catch(e){lcSetMsg(e.message);}};
-document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
-document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
+document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Restart'};
+document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 S2':'🎥 Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
 document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇';this.setAttribute('aria-label','Sound '+(lcSoundOn?'on':'off')); if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
 document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
-document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
+document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'📊 ▴':'📊 ▾';this.setAttribute('aria-expanded',open?'true':'false')};
 
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
  if(qaMode)window.UniverseTerrainEdgeQA=()=>UniverseTerrain.auditEdges(THREE,surfCache.earth);
@@ -2970,7 +2980,7 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
 
 // Read-only simulation snapshot for regression checks and diagnostics.
  window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};
- updatePositions(); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); requestAnimationFrame(animate);
+ updatePositions(); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
 })();
 

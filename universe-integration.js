@@ -334,8 +334,8 @@
     if (clockText && clockText !== '—') {
       state.clock = clockText.split('·')[0].trim() || null;
     }
-    var sel = el('speedSel');
-    if (sel) state.timeScale = num(parseFloat(sel.value));
+    if (window.UniverseSpeed) state.timeScale = num(window.UniverseSpeed.get());
+    else { var sel = el('speedSel'); if (sel) state.timeScale = num(parseFloat(sel.value)); }
     var badge = el('modeBadge');
     if (badge && badge.childNodes[0]) {
       state.phase = badge.childNodes[0].textContent.trim() || null;
@@ -385,9 +385,11 @@
        buttons render disabled instead of pretending to work. */
     var cockpit = window.UniverseCockpit.mount(host, {
       onTimeScale: function (scale) {
+        if (!(scale > 0)) return false;
+        if (window.UniverseSpeed) return window.UniverseSpeed.set(scale);
         var sel = document.getElementById('speedSel');
         var custom = document.getElementById('speedCustom');
-        if (!sel || !(scale > 0)) return false;
+        if (!sel) return false;
         var match = Array.prototype.some.call(sel.options, function (o) {
           return parseFloat(o.value) === scale;
         });
@@ -410,6 +412,7 @@
         : { velocityScale: 1 });
     }
     tick();
+    document.addEventListener('universe-speed', tick);
     setInterval(tick, 1000);
   }
   if (document.readyState === 'loading') {
@@ -452,7 +455,7 @@
     if (window.UniverseHuman && UniverseHuman.fetchOpenMeteo) {
       UniverseHuman.fetchOpenMeteo(28.6084, -80.6043)
         .then(function (w) { state.weather = w; })
-        .catch(function () { state.weather = null; });
+        .catch(function () { state.weather = null; if (window.UniverseLoadIssue) UniverseLoadIssue('Launch-site weather', 'no live weather shown'); });
     }
     window.UniversePhase2 = state;
   }
