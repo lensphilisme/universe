@@ -93,3 +93,22 @@ test('cockpit gauges fed by real state API', () => {
   assert.match(integration, /window\.UniverseState = \{ getState: getState/);
   assert.match(integration, /UniverseState\.getState\(\)/);
 });
+
+test('compaction: icon transport, green-dot status, compact speed labels', () => {
+  assert.match(html, /id="pauseBtn"[^>]*aria-label="Pause"[^>]*>⏸<\/button>/);
+  assert.match(html, /id="revBtn"[^>]*aria-label="Reverse time"[^>]*>⏪<\/button>/);
+  assert.match(html, /id="motionStatus"[^>]*aria-label="Running"[^>]*><span class="dot"><\/span><\/span>/);
+  assert.doesNotMatch(html, />RUNNING</);
+  assert.match(html, /<option value="86400" selected>1d\/s<\/option>/);
+  assert.match(app, /'d\/s'/);
+  assert.doesNotMatch(app, /day'\+.*'\/sec'/);
+  assert.match(css, /#pauseBtn,#revBtn,#labelsBtn,#resetBtn,#timeToggle,#goDate\{min-width:44px/);
+});
+
+test('compaction: no duplicate nav row, single modes line', () => {
+  assert.doesNotMatch(html, /class="scalebar"/);
+  assert.doesNotMatch(html, /data-scale=/);
+  const modes = [...html.matchAll(/data-mode="([a-z]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(modes).size, modes.length, 'duplicate mode buttons');
+  assert.equal(modes.length, 18);
+});

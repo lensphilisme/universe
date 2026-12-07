@@ -97,3 +97,39 @@ substring-only; no app loading shell; some fetch failures swallowed;
 per-frame label DOM cost. Real iPhone Safari untested — no WebKit
 engine or physical device here; checks are Chromium viewport QA plus
 dvh/safe-area/viewport-fit/16px-input compatibility in code.
+
+## Compaction pass (2026-12-06)
+
+- Removed the scale-ladder nav row: all 7 buttons were exact duplicates
+  of mode pills (same `setMode` targets). Header is now brand + one
+  scrolling modes row + search; mode badge (mode + clock duplicate of
+  the active pill and bottom clock) hidden.
+- Icon-only transport: pause/play, reverse/forward, labels, reset,
+  time jumps, follow closer/wider/stop, surface walk/jump/exit, launch
+  sound/next/telemetry/exit, cockpit expand/collapse/abort/autopilot/
+  sound — full meaning kept in aria-labels/titles, 44px targets kept.
+- Running state is a green dot (amber when paused); speed labels
+  compact everywhere (`1d/s`, `7d/s`, `30d/s`, `1h/s`, `1m/s`).
+- Shortened nav labels (Small bodies, Stars, Mission, Surface, Flight,
+  Launch, Deploy), search placeholder, telemetry header (`DISTANCES`),
+  legend toggle (ⓘ), hint and elapsed readouts.
+
+### Non-UI system flaws noted this pass
+
+- 8 scripts referenced in index.html are absent from the local sparse
+  checkout (road-materials, site-grade, regional-tiles, earth-tiles,
+  physical-atmosphere, continuous-earth, dragon-return, cinematic);
+  they exist on main/live — local reconciliation incomplete, each 404s
+  in local QA only.
+- Deploy panel copy is false/stale ("one static HTML page plus one JS
+  library" vs ~34 synchronous scripts); no app loading shell.
+- Launch telemetry surfaces quadrupled (mini strip, full grid, Dragon
+  HUD, Cockpit panel); speed controls duplicated across bottom bar,
+  cockpit presets, flight warp and settings with partial sync.
+- style.css is three eras of overrides redefining the same selectors;
+  dead scalebar CSS remains. Stale 6.28 MB `universe.html` duplicate
+  beside `index.html`.
+- Still open from before: zoom auto-lands; side-list/double-click lock
+  follow; inspecting B while following A recentres; substring search;
+  swallowed fetch failures; per-frame label DOM cost; cockpit cabin /
+  flight fuel / roll dash (no live source); real iPhone Safari untested.

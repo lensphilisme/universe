@@ -21,50 +21,40 @@
 <body>
 <div id="scene"></div><div id="labels"></div><div id="err"></div><div id="eclipseBanner" role="status"></div>
 <div id="cinemaVeil" aria-hidden="true"></div>
-<div id="followHud" role="status"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button">Closer</button><button id="followWider" type="button">Wider</button><button id="followStop" class="stop" type="button">■ Stop following</button></div>
+<div id="followHud" role="status"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button" aria-label="Closer" title="Closer">＋</button><button id="followWider" type="button" aria-label="Wider" title="Wider">－</button><button id="followStop" class="stop" type="button" aria-label="Stop following" title="Stop following">■</button></div>
 <div id="fpsBadge" aria-hidden="true">— FPS</div>
 
 <header class="top">
-  <div class="brand"><h1>UNI<span>VERSE</span></h1><p><b>One continuous universe, one Sun:</b> the solar system, its heliosphere, the nearby stars, the Milky Way, deep space and the cosmic web all exist in a single scene — keep zooming out and you travel from Earth to the edge of the observable universe without ever leaving it. Real VSOP87 planet positions (Astronomy Engine), the Moon from its real geocentric vector, the ISS &amp; Hubble propagated by SGP4 from CelesTrak TLEs, real 2K texture maps and the real 8,920-star HYG sky — one simulation clock.</p></div>
+  <div class="brand"><h1>UNI<span>VERSE</span></h1></div>
   <div class="badge" id="modeBadge">◉ SOLAR SYSTEM<br><b id="clockBadge">—</b></div>
 </header>
 
 <div class="topstack" id="topstack">
-<button id="modesToggle" class="modes-toggle" type="button" aria-expanded="false" aria-controls="modesNav"><span id="modesToggleTxt">☀ Solar System</span><span class="mt-chev" aria-hidden="true">▾ All sections</span></button>
+<button id="modesToggle" class="modes-toggle" type="button" aria-expanded="false" aria-controls="modesNav"><span id="modesToggleTxt">☀ Solar System</span><span class="mt-chev" aria-hidden="true">▾</span></button>
 <nav class="modes" id="modesNav" aria-label="Universe sections">
   <button class="mode-btn active" data-mode="solar">☀ Solar System</button>
   <button class="mode-btn" data-mode="spacecraft">🛰 Spacecraft</button>
   <button class="mode-btn" data-mode="moons">🌙 Moons</button>
-  <button class="mode-btn" data-mode="small">☄ Asteroids &amp; Comets</button>
+  <button class="mode-btn" data-mode="small" title="Asteroids &amp; comets">☄ Small bodies</button>
   <button class="mode-btn" data-mode="exo">🪐 Exoplanets</button>
-  <button class="mode-btn" data-mode="stars">★ Nearby Stars</button>
+  <button class="mode-btn" data-mode="stars" title="Nearby stars">★ Stars</button>
   <button class="mode-btn" data-mode="deep">✦ Deep Space</button>
   <button class="mode-btn" data-mode="milkyway">🌌 Milky Way</button>
   <button class="mode-btn" data-mode="interstellar">✦ Interstellar</button>
   <button class="mode-btn" data-mode="cosmic">🕸 Cosmic Web</button>
   <button class="mode-btn" data-mode="events">📅 Events</button>
-  <button class="mode-btn" data-mode="mission">🎛 Mission Control</button>
+  <button class="mode-btn" data-mode="mission" title="Mission Control">🎛 Mission</button>
   <button class="mode-btn" data-mode="dest">🚀 Destinations</button>
-  <button class="mode-btn" data-mode="surface">🚶 Surface — stand on a world</button>
-  <button class="mode-btn" data-mode="flight">🛸 Fly a spacecraft</button>
-  <button class="mode-btn" data-mode="launch">🚀 Launch — Falcon 9</button>
-  <button class="mode-btn" data-mode="deploy">🌐 Deploy — Static / Vercel</button>
+  <button class="mode-btn" data-mode="surface" title="Surface — stand on a world">🚶 Surface</button>
+  <button class="mode-btn" data-mode="flight" title="Fly a spacecraft">🛸 Flight</button>
+  <button class="mode-btn" data-mode="launch" title="Launch — Falcon 9">🚀 Launch</button>
+  <button class="mode-btn" data-mode="deploy" title="Deploy — Static / Vercel">🌐 Deploy</button>
   <button class="mode-btn" data-mode="settings">⚙ Settings</button>
 </nav>
 
-<div class="scalebar" role="navigation" aria-label="Scale ladder — one continuous universe: every rung is a labelled scale inside the same single scene">
-  <span class="sc-lab">One universe · zoom ladder</span>
-  <button class="sc" data-scale="solar"><b>1 · Solar System</b> · AU · TRUE proportional distances · the only Sun</button>
-  <button class="sc" data-scale="interstellar"><b>1b · Interstellar</b> · the heliosphere wrapped around that same solar system</button>
-  <button class="sc" data-scale="stars"><b>2 · Nearby stars</b> · light-years · logarithmic · same scene</button>
-  <button class="sc" data-scale="exo"><b>3 · Exoplanet systems</b> · sitting at their real host stars</button>
-  <button class="sc" data-scale="milkyway"><b>4 · Milky Way</b> · our galaxy, with the real Sun inside it</button>
-  <button class="sc" data-scale="deep"><b>5 · Deep sky</b> · real log distances · same scene</button>
-  <button class="sc" data-scale="cosmic"><b>6 · Cosmic web</b> · out to the observable edge · same scene</button>
-</div>
 
 <div class="searchbar" id="searchBar">
-  <input id="searchInput" type="search" placeholder="Search Earth, Europa, Titan, Voyager 1, Andromeda…  ( / )" aria-label="Search celestial objects" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchRes"/>
+  <input id="searchInput" type="search" placeholder="🔍 Search…  ( / )" aria-label="Search celestial objects" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchRes"/>
   <button class="clearBtn" id="searchClear" type="button" aria-label="Clear search">✕</button>
   <div class="searchres" id="searchRes" role="listbox"></div>
 </div>
@@ -77,12 +67,12 @@
   <figure id="infoFig" style="display:none"><img id="infoImg" alt=""/><figcaption id="infoCap"></figcaption></figure>
   <dl id="infoGrid"></dl>
   <div class="src" id="infoSrc"></div>
-  <div class="actions"><button id="flyBtn">🎬 Fly to</button><button id="followBtn" class="gold">Follow</button><button id="landBtn" class="gold" style="display:none">🌍 Land — enter the atmosphere</button><button id="closeInfo">Close</button></div>
+  <div class="actions"><button id="flyBtn" aria-label="Fly to" title="Fly to">🎬</button><button id="followBtn" class="gold">Follow</button><button id="landBtn" class="gold" style="display:none">🌍 Land — enter the atmosphere</button><button id="closeInfo" aria-label="Close" title="Close">✕</button></div>
   <p style="font-size:11px;color:var(--muted);margin:8px 0 0">Fly to = one cinematic trip. Follow = camera stays locked on and travels with the object. Press <kbd>F</kbd> to toggle follow, <kbd>Esc</kbd> to release.</p>
 </aside>
 
 <div id="telemetry" role="status" aria-label="Live calculated distance telemetry">
-  <h4><span class="tdot"></span>LIVE DISTANCE TELEMETRY</h4>
+  <h4><span class="tdot"></span>DISTANCES</h4>
   <div class="trow"><span class="tk">ISS → Earth surface</span><span class="tv" id="telISS">—</span></div>
   <div class="trow"><span class="tk">Moon → Earth</span><span class="tv" id="telMoon">—</span></div>
   <div class="trow x"><span class="tk">Earth → Sun</span><span class="tv" id="telES">—</span></div>
@@ -94,7 +84,7 @@
   <p class="tnote">Recomputed from the simulation clock as time flows: planet geometry from Astronomy Engine (VSOP87), the Moon from its real geocentric vector, the ISS from SGP4 propagation of CelesTrak TLEs. Not a live radio feed. Pause freezes it with everything else.</p>
 </div>
 
-<div id="flightHud" role="status"><span class="pulse"></span><span id="flHudTxt">Flying</span><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop">■ Abort</button></div>
+<div id="flightHud" role="status"><span class="pulse"></span><span id="flHudTxt">Flying</span><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div>
 
 <div id="surfHud">
   <div class="surf-head"><h3 id="surfTitle">Standing on Earth</h3><span id="surfGrav"></span><button id="surfToggle" type="button" aria-expanded="false">Details ▾</button></div>
@@ -105,9 +95,9 @@
 </div>
 <div id="surfBar">
   <div id="surfSights"></div>
-  <button id="walkBtn" type="button">🚶 Hold to walk</button><button id="jumpBtn" type="button">↑ Jump (J)</button>
+  <button id="walkBtn" type="button" aria-label="Hold to walk" title="Hold to walk">🚶</button><button id="jumpBtn" type="button" aria-label="Jump (J)" title="Jump (J)">↑</button>
   <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Speed: Gentle</option><option value="1" selected>Speed: Standard</option><option value="2">Speed: Brisk</option><option value="4">Speed: Fast</option></select>
-  <button id="surfExit" type="button">🚀 Back to orbit</button>
+  <button id="surfExit" type="button" aria-label="Back to orbit" title="Back to orbit">🚀</button>
 </div>
 <div id="transitHeat" aria-hidden="true"></div><section id="transitHud" hidden aria-live="off"><strong>Atmospheric transit</strong><div id="transitMetrics"></div><div id="transitPhysics"></div><small>Compressed visualization · simplified physical model</small></section><div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
 
@@ -135,9 +125,9 @@
 <div id="launchBtns">
   <button id="lcIgnite" type="button" style="background:var(--accent);color:#082f49;border-color:var(--accent)">🔥 IGNITION</button><button id="lcDragonReturn" type="button" title="Approximate ballistic return after orbit">Dragon return</button>
   <button id="lcView" type="button" style="display:none">🎥 View: Booster</button>
-  <button id="lcSound" type="button">🔊 Sound: On</button>
-  <button id="lcSkip" type="button">⏭ Next event</button>
-  <button id="lcDetails" type="button">Telemetry ▾</button>
+  <button id="lcSound" type="button" aria-label="Sound on" title="Sound">🔊</button>
+  <button id="lcSkip" type="button" aria-label="Next event" title="Next event">⏭</button>
+  <button id="lcDetails" type="button" aria-label="Telemetry" title="Telemetry">📊 ▾</button>
 <select id="lcCam" aria-label="Camera mode"><option value="ground">Ground · interactive</option><option value="chase">Booster chase</option><option value="dragon">Dragon chase</option><option value="tower">Tower</option><option value="cockpit">Cockpit</option></select>
 <details id="lcFx"><summary>Launch lab</summary><div class="lcFxGrid">
 <label>Vapor <select id="lcVapor"><option value="0">Off</option><option value=".6">Low</option><option value="1.5" selected>High</option><option value="3">Extreme</option></select></label>
@@ -145,7 +135,7 @@
 <label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120" selected>120 m</option><option value="180">180 m</option></select></label>
 <label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
 <label>Pad width (m) <input id="lcPadScale" type="range" min="25" max="200" step="5" value="75"></label><label>Pad elevation offset (m) <input id="lcPadOffset" type="range" min="-20" max="20" step=".5" value="0"></label><label class="lcAsset">Original animation preview <select id="lcClip"><option value="">Mission mode</option></select></label><label class="lcAsset">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original model until LUNX import</small><small id="lcGpu">Starting fluid</small><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
-  <button id="lcExit" type="button">✕ Leave launch</button>
+  <button id="lcExit" type="button" aria-label="Leave launch" title="Leave launch">✕</button>
 </div>
 
 <div class="legend" id="legend"><b>Now viewing: Solar System</b><br>Sun · 8 planets · 5 dwarf planets · 27 major moons · asteroid belt, Kuiper belt &amp; Halley's Comet.<br>Scale note: within the planetary system distances are TRUE and proportional — planets at 1 AU = 20 units, and moons &amp; orbiting craft on one shared proportional rate for their real kilometres, so the Moon really is far from Earth, the ISS really does hug it, and a trip takes time: only your speed is yours to change, never the distance. Beyond the planets, one labelled logarithmic scale continues the same scene out to the stars. Body sizes are enlarged so worlds stay visible; real values are in every info panel and stream live in the telemetry panel.</div>
@@ -153,29 +143,29 @@
 
 <div class="controls">
   <div class="row">
-    <button id="pauseBtn" class="primary">⏸ Pause</button>
-    <button id="revBtn" title="Reverse time">⏪ Reverse</button>
-    <span class="motion" id="motionStatus"><span class="dot"></span>RUNNING</span>
-    <label style="font-size:12px;color:var(--muted)">Speed
-      <select id="speedSel">
+    <button id="pauseBtn" class="primary" aria-label="Pause" title="Pause (Space)">⏸</button>
+    <button id="revBtn" aria-label="Reverse time" title="Reverse time">⏪</button>
+    <span class="motion" id="motionStatus" role="status" aria-label="Running" title="Running"><span class="dot"></span></span>
+    <label style="font-size:12px;color:var(--muted)"><span class="sr-only">Speed</span>
+      <select id="speedSel" aria-label="Simulation speed" title="Speed">
         <option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
-        <option value="1">1× real time</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
+        <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
         <option value="16">16×</option><option value="32">32×</option><option value="64">64×</option><option value="100">100×</option>
-        <option value="1000">1,000×</option><option value="10000">10,000×</option><option value="86400" selected>1 day / sec — motion visible</option>
-        <option value="604800">7 days / sec</option><option value="2592000">30 days / sec</option>
+        <option value="1000">1,000×</option><option value="10000">10,000×</option><option value="86400" selected>1d/s</option>
+        <option value="604800">7d/s</option><option value="2592000">30d/s</option>
       </select></label>
-    <input type="number" id="speedCustom" placeholder="Custom ×" min="0" step="any" title="Custom speed multiplier"/>
+    <input type="number" id="speedCustom" placeholder="×" min="0" step="any" title="Custom speed multiplier"/>
     <span class="simclock" id="simClock">—</span>
     <span class="simclock" id="elapsedCtr" style="color:var(--muted);font-weight:600"></span>
-    <button id="labelsBtn">Labels: On</button>
-    <button id="resetBtn">⟲ Reset view</button>
-    <button id="timeToggle" type="button" aria-expanded="false">⏱ Jumps &amp; date ▾</button>
+    <button id="labelsBtn" aria-label="Labels on" aria-pressed="true" title="Labels">🏷</button>
+    <button id="resetBtn" aria-label="Reset view" title="Reset view">⟲</button>
+    <button id="timeToggle" type="button" aria-expanded="false" aria-label="Time jumps and date" title="Time jumps &amp; date">⏱ ▾</button>
   </div>
   <div class="row jumps">
-    <button data-jump="-31557600">−1 yr</button><button data-jump="-2592000">−30 d</button><button data-jump="-86400">−1 d</button>
-    <button data-jump="86400">+1 d</button><button data-jump="2592000">+30 d</button><button data-jump="31557600">+1 yr</button><button data-jump="3155760000">+1 century</button>
+    <button data-jump="-31557600">−1y</button><button data-jump="-2592000">−30 d</button><button data-jump="-86400">−1 d</button>
+    <button data-jump="86400">+1 d</button><button data-jump="2592000">+30 d</button><button data-jump="31557600">+1y</button><button data-jump="3155760000">+100y</button>
     <input type="datetime-local" id="datePick" step="60"/>
-    <button id="goDate">Go to date</button>
+    <button id="goDate" aria-label="Go to date" title="Go to date">→</button>
     <button id="nowBtn">Now</button>
   </div>
 </div>

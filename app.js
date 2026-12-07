@@ -1185,7 +1185,6 @@ EXO_SYSTEMS.forEach(function(sys){
  });
 });
 exoSysHosts.trappist=REG['trappist-1'].ud;
-document.querySelectorAll('.sc').forEach(function(b){b.onclick=function(){setMode(b.dataset.scale)}});
 
 /* ================= POSITION ENGINE ================= */
 var tmpV=new THREE.Vector3(), tmpV2=new THREE.Vector3();
@@ -1611,7 +1610,7 @@ function applySettings(){
  nebulaSprites.forEach(function(s){s.visible=SETTINGS.nebula&&q!=='performance'});
  orbitLines.forEach(function(l){l.visible=SETTINGS.orbits});
  labelsOn=SETTINGS.labels; labelsEl.style.display=labelsOn?'':'none';
- var lb=document.getElementById('labelsBtn'); if(lb)lb.textContent='Labels: '+(labelsOn?'On':'Off');
+ var lb=document.getElementById('labelsBtn'); if(lb){lb.textContent=labelsOn?'🏷':'🚫🏷';lb.setAttribute('aria-label','Labels '+(labelsOn?'on':'off'));lb.setAttribute('aria-pressed',labelsOn?'true':'false')}
  fpsBadgeEl.classList.toggle('show',SETTINGS.fpsMeter);
 }
 function tglRow(key,label,sub,hiddenByPreset){
@@ -1676,7 +1675,6 @@ sidePanel.addEventListener('change',function(e){
 function inSolarMode(){return mode==='solar'||mode==='spacecraft'||mode==='moons'||mode==='small'||mode==='events'||mode==='mission'||mode==='dest'||mode==='deploy'||mode==='settings'||mode==='flight'||mode==='launch'}
 function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))renderSide();return}   /* re-tapping the active mode must not reset camera, panels, or follow — it only reopens a closed side panel */
  mode=m;document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
- document.querySelectorAll('.sc').forEach(function(b){b.classList.toggle('active',b.dataset.scale===m)});
  var inSolar=inSolarMode();
  /* Nothing is shown or hidden: the solar system, heliosphere, stars, exoplanet
     systems, Milky Way, deep sky and cosmic web all live in the single scene at
@@ -1772,36 +1770,36 @@ document.addEventListener('keydown',function(e){
 /* clock controls */
 var pauseBtn=document.getElementById('pauseBtn'), simClockEl=document.getElementById('simClock'), clockBadge=document.getElementById('clockBadge');
 var motionEl=document.getElementById('motionStatus'), elapsedEl=document.getElementById('elapsedCtr'), eclipseBanner=document.getElementById('eclipseBanner');
-function speedLabel(){if(speed>=86400){var d=speed/86400;return (d===Math.round(d)?Math.round(d):d.toFixed(2))+' day'+(d===1?'':'s')+'/sec'}if(speed>=3600)return (speed/3600)+' hr/sec';if(speed>=60)return (speed/60)+' min/sec';return speed+'×'}
+function speedLabel(){if(speed>=86400){var d=speed/86400;return (d===Math.round(d)?Math.round(d):d.toFixed(2))+'d/s'}if(speed>=3600)return (speed/3600)+'h/s';if(speed>=60)return (speed/60)+'m/s';return speed+'×'}
 function syncMotionUI(){
- pauseBtn.textContent=paused?'▶ Play':'⏸ Pause'; pauseBtn.classList.toggle('is-paused',paused); pauseBtn.classList.toggle('primary',!paused);
+ pauseBtn.textContent=paused?'▶':'⏸';pauseBtn.setAttribute('aria-label',paused?'Play':'Pause');pauseBtn.title=paused?'Play (Space)':'Pause (Space)'; pauseBtn.classList.toggle('is-paused',paused); pauseBtn.classList.toggle('primary',!paused);
  motionEl.classList.toggle('paused',paused);
- motionEl.innerHTML='<span class="dot"></span>'+(paused?'PAUSED — everything is frozen':'RUNNING — '+speedLabel()+(dirSign<0?' · reversed':''));
- hintEl.textContent=paused?'⏸ Paused — press Play (or Space) and watch the Moon circle Earth':'▶ Motion ON at '+speedLabel()+' — watch the Moon orbit Earth · drag to orbit, tap a body';
+ motionEl.innerHTML='<span class="dot"></span>'+(dirSign<0&&!paused?'⏪':'');motionEl.setAttribute('aria-label',paused?'Paused':'Running at '+speedLabel()+(dirSign<0?', reversed':''));motionEl.title=motionEl.getAttribute('aria-label');
+ hintEl.textContent=paused?'⏸ Space to play':'▶ '+speedLabel()+' · drag to orbit · tap a body';
 }
 pauseBtn.onclick=function(){paused=!paused;syncMotionUI();syncClockUI()};
-document.getElementById('revBtn').onclick=function(){dirSign*=-1;document.getElementById('revBtn').textContent=dirSign<0?'⏩ Forward':'⏪ Reverse';syncMotionUI();syncClockUI()};
+document.getElementById('revBtn').onclick=function(){dirSign*=-1;var rb=document.getElementById('revBtn');rb.textContent=dirSign<0?'⏩':'⏪';rb.setAttribute('aria-label',dirSign<0?'Forward time':'Reverse time');rb.title=rb.getAttribute('aria-label');syncMotionUI();syncClockUI()};
 var speedSel=document.getElementById('speedSel');
 speedSel.onchange=function(){speed=parseFloat(speedSel.value);document.getElementById('speedCustom').value='';syncMotionUI();syncClockUI()};
 document.getElementById('speedCustom').addEventListener('change',function(e){var v=parseFloat(e.target.value);if(v>0){speed=v;
  /* Reflect the custom speed back into the select so the two controls
     never disagree about the current speed. */
  var match=null;for(var i=0;i<speedSel.options.length;i++){if(parseFloat(speedSel.options[i].value)===v){match=speedSel.options[i];break}}
- if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+' (custom)'}
+ if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+'*'}
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
  speedSel.value=match.value;syncMotionUI();syncClockUI()}});
 document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}});
 document.querySelectorAll('[data-jump]').forEach(function(b){b.onclick=function(){simMs+=parseFloat(b.dataset.jump)*1000;syncClockUI()}});
 document.getElementById('goDate').onclick=function(){var v=document.getElementById('datePick').value;if(v){simMs=Date.parse(v);syncClockUI()}};
 document.getElementById('nowBtn').onclick=function(){simMs=Date.now();syncClockUI()};
-document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETTINGS.labels=labelsOn;saveSettings();e.target.textContent='Labels: '+(labelsOn?'On':'Off');labelsEl.style.display=labelsOn?'':'none'};
+document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETTINGS.labels=labelsOn;saveSettings();e.currentTarget.textContent=labelsOn?'🏷':'🚫🏷';e.currentTarget.setAttribute('aria-label','Labels '+(labelsOn?'on':'off'));e.currentTarget.setAttribute('aria-pressed',labelsOn?'true':'false');labelsEl.style.display=labelsOn?'':'none'};
 function resetView(){following=null;syncFollowHud();var dest,tgt=new THREE.Vector3(0,0,0);if(mode==='exo'){var eg=exoSysGroups[currentExoSys];if(eg){eg.getWorldPosition(tmpV);tgt=tmpV.clone();dest=tgt.clone().add(new THREE.Vector3(0,26,58))}else dest=new THREE.Vector3(0,26,58)}else if(mode==='deep')dest=new THREE.Vector3(0,1100,5100);else if(mode==='milkyway'&&GALC){tgt=GALC.clone();dest=GALC.clone().addScaledVector(GALN,4000)}else if(mode==='stars')dest=new THREE.Vector3(0,900,4600);else if(mode==='cosmic')dest=new THREE.Vector3(0,1700,8200);else if(mode==='interstellar')dest=new THREE.Vector3(0,750,2900);else{var f=framePos();dest=new THREE.Vector3(f[0],f[1],f[2])}
  var dur=Math.min(2200,Math.max(600,camera.position.distanceTo(dest)*7))*SETTINGS.flight;startCamFlight(tgt,dest,dur)}
 document.getElementById('resetBtn').onclick=resetView;
 function fmtClock(){var dt=new Date(simMs);return dt.toISOString().replace('T',' ').slice(0,16)+' UTC'}
 function syncClockUI(){simClockEl.textContent=fmtClock()+' · '+(dirSign<0?'−':'')+speedLabel();clockBadge.textContent=fmtClock();
  var elapsedDays=(simMs-loadSimMs)/86400000;
- elapsedEl.textContent=(paused?'❚❚ frozen at load +':'▶ sim ')+(elapsedDays>=0?'+':'')+elapsedDays.toFixed(2)+' days';
+ elapsedEl.textContent=(elapsedDays>=0?'+':'')+elapsedDays.toFixed(2)+'d';elapsedEl.title='Elapsed simulation time since page load';
  var dp=document.getElementById('datePick');if(document.activeElement!==dp)dp.value=new Date(simMs).toISOString().slice(0,16);
  var es=eclipseState();
  if(es.active&&solarGroup.visible){eclipseBanner.textContent='🌘 ECLIPSE WINDOW — '+es.active.n+' ('+es.active.d+'): shadow cones & the Sun–Earth–Moon line are drawn in the scene.';eclipseBanner.classList.add('show')}
@@ -2943,7 +2941,7 @@ document.getElementById('lcDragonReturn').onclick=function(){const st=launchStat
 document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
-document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊 Sound: On':'🔇 Sound: Off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
+document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇';this.setAttribute('aria-label','Sound '+(lcSoundOn?'on':'off')); if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
 document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
 document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
 
@@ -2988,7 +2986,7 @@ if(modesToggle&&topstack){modesToggle.addEventListener('click',function(){var op
 if(modesNav){modesNav.addEventListener('click',function(e){if(e.target.closest('.mode-btn')){syncModesLabel();if(topstack)topstack.classList.remove('open');if(modesToggle)modesToggle.setAttribute('aria-expanded','false')}})}
 syncModesLabel();
 var controlsEl=document.querySelector('.controls'), timeToggle=document.getElementById('timeToggle');
-if(timeToggle&&controlsEl){timeToggle.addEventListener('click',function(){var open=controlsEl.classList.toggle('expanded');timeToggle.setAttribute('aria-expanded',open?'true':'false');timeToggle.textContent=open?'⏱ Jumps & date ▴':'⏱ Jumps & date ▾'})}
+if(timeToggle&&controlsEl){timeToggle.addEventListener('click',function(){var open=controlsEl.classList.toggle('expanded');timeToggle.setAttribute('aria-expanded',open?'true':'false');timeToggle.textContent=open?'⏱ ▴':'⏱ ▾'})}
 var telemetry=document.getElementById('telemetry');
 if(telemetry){var th=telemetry.querySelector('h4');if(th)th.addEventListener('click',function(){telemetry.classList.toggle('open')})}
 })();

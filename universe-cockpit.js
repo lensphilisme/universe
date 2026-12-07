@@ -455,7 +455,9 @@
     var phaseEl = makeEl('p', 'ucp-phase', MISSING);
     headingWrap.appendChild(titleEl);
     headingWrap.appendChild(phaseEl);
-    var collapseBtn = makeEl('button', 'ucp-collapse', 'Collapse');
+    var collapseBtn = makeEl('button', 'ucp-collapse', '▴');
+    collapseBtn.setAttribute('aria-label', 'Collapse cockpit');
+    collapseBtn.title = 'Collapse';
     collapseBtn.type = 'button';
     collapseBtn.setAttribute('aria-controls', bodyId);
     collapseBtn.setAttribute('aria-expanded', 'true');
@@ -475,12 +477,16 @@
 
     /* Abort, autopilot and sound stay reachable while collapsed. */
     var actions = makeEl('div', 'ucp-actions');
-    var abortBtn = makeEl('button', 'ucp-abort', 'Abort');
+    var abortBtn = makeEl('button', 'ucp-abort', '■');
     abortBtn.type = 'button';
     abortBtn.setAttribute('aria-label', 'Abort mission');
-    var autopilotBtn = makeEl('button', 'ucp-toggle', 'Autopilot: ' + MISSING);
+    var autopilotBtn = makeEl('button', 'ucp-toggle', '🤖 ' + MISSING);
+    autopilotBtn.setAttribute('aria-label', 'Autopilot');
+    autopilotBtn.title = 'Autopilot';
     autopilotBtn.type = 'button';
-    var soundBtn = makeEl('button', 'ucp-toggle', 'Sound: ' + MISSING);
+    var soundBtn = makeEl('button', 'ucp-toggle', '🔊 ' + MISSING);
+    soundBtn.setAttribute('aria-label', 'Sound');
+    soundBtn.title = 'Sound';
     soundBtn.type = 'button';
     actions.appendChild(abortBtn);
     actions.appendChild(autopilotBtn);
@@ -842,7 +848,9 @@
       body.hidden = collapsed;
       rootEl.classList.toggle('ucp-is-collapsed', collapsed);
       collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-      setText(collapseBtn, collapsed ? 'Expand' : 'Collapse');
+      setText(collapseBtn, collapsed ? '▾' : '▴');
+      collapseBtn.setAttribute('aria-label', collapsed ? 'Expand cockpit' : 'Collapse cockpit');
+      collapseBtn.title = collapsed ? 'Expand' : 'Collapse';
       if (notify) {
         var fn = hookFn('onCollapse');
         if (fn) fn(collapsed);

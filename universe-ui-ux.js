@@ -23,12 +23,14 @@
       tgl.type = 'button';
       tgl.className = 'legendTgl';
       var open = legend.classList.contains('open');
-      tgl.textContent = open ? 'About this view ▾' : 'About this view ▸';
+      tgl.textContent = open ? 'ⓘ ▾' : 'ⓘ ▸';
       tgl.setAttribute('aria-expanded', open ? 'true' : 'false');
+      tgl.setAttribute('aria-label', 'About this view');
+      tgl.title = 'About this view';
       legend.insertBefore(tgl, legend.firstChild);
       tgl.addEventListener('click', function () {
         var nowOpen = legend.classList.toggle('open');
-        tgl.textContent = nowOpen ? 'About this view ▾' : 'About this view ▸';
+        tgl.textContent = nowOpen ? 'ⓘ ▾' : 'ⓘ ▸';
         tgl.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
       });
     }
@@ -90,7 +92,7 @@
         legend.classList.remove('open');
         var lt = legend.querySelector('.legendTgl');
         if (lt) {
-          lt.textContent = 'About this view ▸';
+          lt.textContent = 'ⓘ ▸';
           lt.setAttribute('aria-expanded', 'false');
         }
         closed = true;
@@ -99,7 +101,7 @@
         var tt = document.getElementById('timeToggle');
         if (tt) {
           tt.setAttribute('aria-expanded', 'false');
-          tt.textContent = '⏱ Jumps & date ▾';
+          tt.textContent = '⏱ ▾';
         }
         closed = true;
       }

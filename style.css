@@ -141,7 +141,7 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
  .topstack.open .mode-btn{flex:none;font-size:11px;padding:8px 3px;min-height:44px;white-space:normal;line-height:1.2;text-align:center;border-radius:10px}
  .searchbar input{min-height:44px}
  #telemetry h4{cursor:pointer;margin:0;padding:2px 0;min-height:26px}
- #telemetry h4::after{content:'▸ distances';margin-left:auto;color:var(--accent);font-size:10px;letter-spacing:.06em}
+ #telemetry h4::after{content:'▸';margin-left:auto;color:var(--accent);font-size:10px;letter-spacing:.06em}
  #telemetry.open h4::after{content:'▾ hide'}
  #telemetry .trow{display:none}
  #telemetry.open .trow{display:flex}
@@ -293,7 +293,7 @@ body.launch-open #launchMsg{display:block}
 .searchbar .clearBtn{width:40px;height:40px;min-height:40px;top:2px;right:2px}
 #telemetry{width:min(272px,calc(100vw - 24px));right:calc(12px + env(safe-area-inset-right));max-height:52dvh;overflow-y:auto;overscroll-behavior:contain;padding:8px 11px}
 #telemetry h4{cursor:pointer;margin:0;min-height:28px;align-items:center}
-#telemetry h4::after{content:'▸ distances';margin-left:auto;color:var(--accent);font-size:10px;letter-spacing:.06em}
+#telemetry h4::after{content:'▸';margin-left:auto;color:var(--accent);font-size:10px;letter-spacing:.06em}
 #telemetry.open h4::after{content:'▾ hide'}
 #telemetry .trow,#telemetry .tnote{display:none}
 #telemetry.open .trow{display:flex}
@@ -358,3 +358,12 @@ body:has(.info.show) #telemetry,body:has(.side.show) .legend{display:none}
 .scalebar .sc-lab{flex:none;white-space:nowrap}
 .ucp-is-collapsed .ucp-summary,.ucp-is-collapsed .ucp-actions{display:none}
 @media(max-width:700px){.searchbar{width:100%}}
+
+/* ===== Compaction pass: icon transport, single nav line ===== */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#pauseBtn,#revBtn,#labelsBtn,#resetBtn,#timeToggle,#goDate{min-width:44px;font-size:16px}
+.motion{display:inline-flex;align-items:center;gap:4px;padding:6px 8px}
+.motion .dot{margin-right:0}
+@media(max-width:700px){#pauseBtn,#revBtn,#labelsBtn,#resetBtn,#timeToggle,#goDate{min-width:44px;min-height:44px}}
+
+.badge{display:none}
