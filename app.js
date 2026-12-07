@@ -3018,11 +3018,11 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
  box.makeEmpty();
  if(clipRange)selected=selected.filter(a=>a.b.max.y>=clipRange[0]&&a.b.min.y<=clipRange[1]);
  for(const a of selected){
-  const bounds=a.b.clone();if(clipRange){bounds.min.y=Math.max(bounds.min.y,clipRange[0]);bounds.max.y=Math.min(bounds.max.y,clipRange[1]);}if(!a.o.isPoints)box.union(bounds);
+  const bounds=a.b.clone();if(clipRange){bounds.min.y=Math.max(bounds.min.y,clipRange[0]);bounds.max.y=Math.min(bounds.max.y,clipRange[1]);}if(!a.o.isPoints&&!a.o.userData.returnEffect)box.union(bounds);
   // Reuse original geometry and materials; preserve complete world transforms.
   let material=a.o.material;
   if(clipRange){const cloneMaterial=original=>{const m=original.clone();m.onBeforeCompile=original.onBeforeCompile;m.customProgramCacheKey=original.customProgramCacheKey;m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];m.clipShadows=true;m.needsUpdate=true;temporaryMaterials.push(m);return m;};material=Array.isArray(material)?material.map(cloneMaterial):cloneMaterial(material);}
-  const m=a.o.isPoints?new T.Points(a.o.geometry,material):a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;if(a.o.instanceColor){m.instanceColor=a.o.instanceColor.clone();m.instanceColor.needsUpdate=true;}}m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
+  const m=a.o.isPoints?new T.Points(a.o.geometry,material):a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;if(a.o.instanceColor){m.instanceColor=a.o.instanceColor.clone();m.instanceColor.needsUpdate=true;}}m.name=a.o.name;m.userData.returnEffect=!!a.o.userData.returnEffect;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
  }
  if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
  if(options.fixedBounds){box.min.fromArray(options.fixedBounds[0]);box.max.fromArray(options.fixedBounds[1]);}
@@ -3070,7 +3070,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
  scene.environment=surfScene.environment;scene.environmentIntensity=part==='return'?.25:.32;
- if(part==='return'&&returnState?.glow>.01&&returnState.failure!=='thermal-breakup'){const l=new T.PointLight(0xff6420,returnState.glow**2*22,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
+ if(part==='return'&&returnState?.glow>.01&&returnState.failure!=='thermal-breakup'){const l=new T.PointLight(0xff6420,returnState.glow**2*42,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
  scene.add(new T.HemisphereLight(0xe4edf8,0x7c7165,.38));
  const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
  if(clipRange)renderer.localClippingEnabled=true;
@@ -3106,8 +3106,8 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
   // uses subject pixels, not background contrast, for slender assemblies.
   const saved=[],oldBg=scene.background,mask=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide});
   if(clipRange){mask.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];mask.needsUpdate=true;}
-  try{scene.background=new T.Color(0);scene.traverse(o=>{if(o.isMesh){saved.push([o,o.material]);o.material=mask;}});renderer.render(scene,camera);subjectMask=renderer.domElement.toDataURL('image/png');}
-  finally{for(const [o,m] of saved)o.material=m;scene.background=oldBg;mask.dispose();}
+  try{scene.background=new T.Color(0);scene.traverse(o=>{if(o.isMesh){saved.push([o,o.material,o.visible]);if(o.userData.returnEffect)o.visible=false;else o.material=mask;}});renderer.render(scene,camera);subjectMask=renderer.domElement.toDataURL('image/png');}
+  finally{for(const [o,m,v] of saved){o.material=m;o.visible=v;}scene.background=oldBg;mask.dispose();}
  }
  finally{for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
  const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};

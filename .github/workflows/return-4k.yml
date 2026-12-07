@@ -7,6 +7,10 @@ permissions:
   contents: read
 jobs:
   return:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [stills, motion]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -19,10 +23,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: node tests/browser-return-4k.mjs
+        env:
+          RETURN_STILLS_ONLY: ${{ matrix.mode == 'stills' && '1' || '0' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: dragon-return-native-4k
+          name: dragon-return-native-4k-${{ matrix.mode }}
           path: |
             return-4k/*.png
             return-4k/*.json

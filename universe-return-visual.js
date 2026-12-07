@@ -89,37 +89,56 @@ function attach(T,upper){
    shader.uniforms.uDragonFrame={value:matrix};shader.uniforms.uDragonOrigin={value:frame};shader.uniforms.uDragonSize={value:new T.Vector2(r,height)};
    shader.vertexShader='uniform mat4 uDragonFrame; varying vec3 vDragonReturn;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvDragonReturn=(uDragonFrame*vec4(position,1.0)).xyz;');
    shader.fragmentShader='varying vec3 vDragonReturn; uniform vec3 uDragonOrigin; uniform vec2 uDragonSize; uniform float uDragonBurn,uDragonGlow,uDragonLoss,uDragonReturnMode;\nfloat drHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}\nfloat drNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(mix(drHash(i),drHash(i+vec3(1,0,0)),f.x),mix(drHash(i+vec3(0,1,0)),drHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(drHash(i+vec3(0,0,1)),drHash(i+vec3(1,0,1)),f.x),mix(drHash(i+vec3(0,1,1)),drHash(i+vec3(1,1,1)),f.x),f.y),f.z);}\n'+shader.fragmentShader;
-   let layer='\nvec3 drP=(vDragonReturn-uDragonOrigin)/vec3(uDragonSize.x,uDragonSize.y,uDragonSize.x); float drH=clamp(drP.y,0.0,1.0); float drAngle=atan(drP.z,drP.x); float drBroad=drNoise(drP*vec3(5.0,3.0,5.0)); float drGrain=drNoise(drP*vec3(145.0,35.0,145.0)); float drFine=drNoise(drP*vec3(58.0,8.0,58.0)); float drStreak=pow(0.5+0.5*sin(drAngle*4.0+drBroad*3.0+drH*0.7),2.5); float drExposure=clamp((0.34+drStreak*0.73+drBroad*0.32)*(1.03-drH*0.48),0.0,1.0); float drBurn=clamp(uDragonBurn*drExposure*1.55,0.0,1.0);';
+   let layer='\nvec3 drP=(vDragonReturn-uDragonOrigin)/vec3(uDragonSize.x,uDragonSize.y,uDragonSize.x); float drH=clamp(drP.y,0.0,1.0); float drAngle=atan(drP.z,drP.x); float drBroad=drNoise(drP*vec3(5.0,3.0,5.0)); float drGrain=drNoise(drP*vec3(145.0,35.0,145.0)); float drFine=drNoise(drP*vec3(58.0,8.0,58.0)); float drStreak=pow(0.5+0.5*sin(drAngle*4.0+drBroad*3.0+drH*0.7),2.5); float drExposure=clamp((0.34+drStreak*0.73+drBroad*0.32)*(1.03-drH*0.48),0.0,1.0); float drBurn=clamp(uDragonBurn*drExposure*1.65,0.0,1.0);';
    if(isShield){
     layer+='\nfloat drChar=clamp(uDragonBurn*(0.65+drBroad*0.6+drGrain*0.2),0.0,1.0); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.47,0.39,0.33)+vec3(0.019,0.010,0.004),drChar);';
     if(isTile)layer+='\nfloat drSector=drHash(vec3(floor(drAngle*13.0),floor(length(drP.xz)*6.0),0.0)); if(uDragonLoss>0.0&&drSector<uDragonLoss*0.83)discard;';
    }else{
-    layer+='\nfloat drPatch=smoothstep(0.28,0.62,drFine*0.65+drGrain*0.35); float drDark=smoothstep(0.34,0.93,drBurn)*(0.42+0.58*drPatch); float drOx=clamp(drBurn*(0.45+0.55*drPatch),0.0,0.95); vec3 drOchre=mix(vec3(0.30,0.17,0.065),vec3(0.53,0.35,0.16),drBroad); diffuseColor.rgb=mix(diffuseColor.rgb,drOchre,drOx); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.023,0.018,0.014),drDark*0.88); float drFlake=smoothstep(0.72,0.91,drGrain)*drBurn; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.57,0.55,0.50),drFlake*0.47);';
+    layer+='\nfloat drPatch=smoothstep(0.28,0.62,drFine*0.65+drGrain*0.35); float drDark=smoothstep(0.34,0.93,drBurn)*(0.42+0.58*drPatch); float drLuma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722)); float drOx=clamp(drBurn*(0.35+0.65*drPatch)*(0.25+0.75*smoothstep(.025,.45,drLuma))*(1.0-.32*drH),0.0,0.85); vec3 drOchre=mix(vec3(0.30,0.17,0.065),vec3(0.53,0.35,0.16),drBroad); diffuseColor.rgb=mix(diffuseColor.rgb,drOchre,drOx); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.023,0.018,0.014),drDark*0.92); float drFlake=smoothstep(0.72,0.91,drGrain)*drBurn; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.57,0.55,0.50),drFlake*0.47);';
    }
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
    if(isShield)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(0.45,0.075,0.008)*uDragonGlow*uDragonGlow*0.34;');
   };
-  m.customProgramCacheKey=()=>key+'-dragon-return-1-'+(isShield?'shield':'shell')+(isTile?'-tile':'');m.needsUpdate=true;o.material=m;entries.push({o,m,base,target,isShield});
+  m.customProgramCacheKey=()=>key+'-dragon-return-2-'+(isShield?'shield':'shell')+(isTile?'-tile':'');m.needsUpdate=true;o.material=m;entries.push({o,m,base,target,isShield});
  });
  const existing=new Set(restorable.map(a=>a.o));
  upper.traverse(o=>{if(!o.isMesh||existing.has(o))return;let n=o,names=[];while(n&&n!==upper){names.push(n.name);n=n.parent;}const path=names.join('/');if(/DragonCabin_Interior|Astronaut/i.test(path))cabin.push({o,visible:o.visible});else if(/V13_visual_junction_trim|trunk|crew_adapter_join/i.test(path)){const a={o,visible:o.visible};hidden.push(a);restorable.push(a);}});
  const group=new T.Group();group.name='V60_return_effects';group.position.copy(frame);group.visible=false;body.add(group);
- const segments=72,rings=[[-.23,.12],[-.19,.55],[-.12,.98],[-.035,1.10],[.12,1.15],[.35,1.08],[.70,.96],[1.05,.81],[1.45,.62],[1.85,.43],[2.2,.10]],pos=[],uv=[],indices=[];
- for(let j=0;j<rings.length;j++)for(let k=0;k<=segments;k++){const a=k/segments*Math.PI*2,[z,rr]=rings[j];pos.push(Math.cos(a)*rr*r,z*height,Math.sin(a)*rr*r);uv.push(k/segments,j/(rings.length-1));}
- for(let j=0;j<rings.length-1;j++)for(let k=0;k<segments;k++){const a=j*(segments+1)+k,b=a+1,c=a+segments+1,d=c+1;indices.push(a,b,c,b,d,c);}
- const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(indices);geo.computeVertexNormals();geo.computeBoundingBox();
+ // Optical proxy: a rounded detached shock layer and a turbulent wake,
+ // integrated through a bounded volume. No fluid-chemistry prediction.
+ // Coordinates are normalized by capsule radius and height.
  const clock={value:0};
- const plasmaMat=gpu?new T.MeshBasicMaterial({color:0xff7327,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide}):new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{strength:u.glow,clock},vertexShader:'varying vec2 vUv;varying vec3 vN,vV;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*mv;\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying vec2 vUv;varying vec3 vN,vV;uniform float strength,clock;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat y=vUv.y,a=vUv.x*6.2831853;float rim=pow(1.-abs(dot(normalize(vN),normalize(vV))),1.65);float streak=.5+.5*sin(a*19.+y*23.-clock*5.+sin(a*5.+y*12.)*2.);float filament=pow(streak,3.);float fall=pow(max(0.,1.-y),1.8);vec3 hot=mix(vec3(1.,.70,.28),vec3(1.,.13,.025),smoothstep(.10,.65,y));hot=mix(hot,vec3(.40,.12,.32),smoothstep(.65,1.,y)*.55);float alpha=strength*fall*(.09+.50*rim+.23*filament);gl_FragColor=vec4(hot*(.7+strength*.8),alpha);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
- const plasma=new T.Mesh(geo,plasmaMat);plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;group.add(plasma);
+ const plasmaSize=new T.Vector3(r*3.9,height*2.45,r*3.9);
+ const geo=new T.BoxGeometry(plasmaSize.x,plasmaSize.y,plasmaSize.z);
+ const plasmaMat=gpu?new T.MeshBasicMaterial({color:0xff7327,transparent:true,opacity:0,depthWrite:false,side:T.FrontSide}):new T.ShaderMaterial({
+ transparent:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,toneMapped:false,
+ uniforms:{strength:u.glow,clock,extent:{value:plasmaSize},shape:{value:new T.Vector2(r,height)}},
+ vertexShader:'varying vec3 vLocal,vEye;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){vLocal=position;vEye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);\n#include <logdepthbuf_vertex>\n}',
+ fragmentShader:'varying vec3 vLocal,vEye;uniform float strength,clock;uniform vec3 extent;uniform vec2 shape;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nfloat hash3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}\nfloat noise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z);}\nvoid main(){\n#include <logdepthbuf_fragment>\nvec3 dir=normalize(vLocal-vEye);vec3 safeDir=sign(dir+vec3(1e-8))*max(abs(dir),vec3(1e-5));vec3 q0=(-extent*.5-vEye)/safeDir,q1=(extent*.5-vEye)/safeDir;vec3 lo=min(q0,q1),hi=max(q0,q1);float enter=max(0.,max(lo.x,max(lo.y,lo.z))),leave=min(hi.x,min(hi.y,hi.z));if(leave<=enter||strength<.015)discard;float ds=(leave-enter)/32.;vec4 acc=vec4(0.);for(int i=0;i<32;i++){vec3 p=(vEye+dir*(enter+(float(i)+.5)*ds))/vec3(shape.x,shape.y,shape.x);p.y+=.77;float rho=length(p.xz);float y=p.y;float ang=atan(p.z,p.x);float n=noise3(p*vec3(6.,9.,6.)+vec3(0.,-clock*.65,0.));float f=noise3(p*vec3(15.,23.,15.)+vec3(0.,-clock*1.9,0.));float turbulence=(n-.5)*.19+(f-.5)*.07;float front=-.13+.21*pow(clamp(rho/1.25,0.,1.6),2.);float nose=exp(-pow((y-front+turbulence*.21)/(.045+.028*strength),2.))*exp(-pow(rho/1.25,5.));float shoulderRadius=1.14+.10*sin(y*4.)+turbulence;float shoulder=exp(-pow((rho-shoulderRadius)/.14,2.))*smoothstep(-.06,.07,y)*(1.-smoothstep(.35,.80,y));float wakeRadius=max(.13,1.17-.51*max(0.,y-.30))+turbulence;float streak=pow(.5+.5*sin(ang*13.+n*6.+y*4.-clock*2.),2.);float wake=exp(-pow((rho-wakeRadius)/(.22+.07*n),2.))*smoothstep(.12,.4,y)*(1.-smoothstep(1.1,1.92,y))*(.23+.77*n)*(.3+.7*streak);float density=(nose*2.5+shoulder*1.2+wake*.53)*strength;float alpha=1.-exp(-density*ds/max(.1,shape.x)*1.85);vec3 c=mix(vec3(1.,.24,.035),vec3(1.,.68,.19),clamp(nose*.83+shoulder*.28,0.,1.));c=mix(c,vec3(1.,.94,.71),clamp(nose*strength*.46,0.,.55));c*=.82+.26*f;acc.rgb+=(1.-acc.a)*c*alpha;acc.a+=(1.-acc.a)*alpha;if(acc.a>.98)break;}if(acc.a<.004)discard;gl_FragColor=vec4(acc.rgb/max(acc.a,.001),acc.a);\n#include <colorspace_fragment>\n}'});
+ // Native WebGPU keeps a compact rounded fallback, not a visible box.
+ const plasma=new T.Mesh(gpu?new T.SphereGeometry(1,32,16):geo,plasmaMat);
+ if(gpu){plasma.scale.set(r*1.12,height*.21,r*1.12);plasma.position.y=-height*.03;}else plasma.position.y=height*.77;
+ plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;plasma.userData.returnEffect=true;group.add(plasma);
  const light=new T.PointLight(0xff6420,0,r*5,2);light.position.y=-.15*height;group.add(light);
  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4);
  const fragmentRoot=new T.Group();fragmentRoot.name='V60_return_original_geometry_fragments';fragmentRoot.visible=false;body.add(fragmentRoot);
  const fragments=[],sources=[],hiddenSet=new Set(hidden.map(a=>a.o)),cutMap=new Map(cut.map(a=>[a.o,a]));
- const wakeMax=mobile?96:256,alpha=new Uint8Array(64*4);
- for(let i=0;i<64;i++){alpha.set([255,255,255,Math.round(225*Math.pow(1-i/63,2.1))],i*4);}
- const wakeMap=new T.DataTexture(alpha,1,64,T.RGBAFormat);wakeMap.needsUpdate=true;wakeMap.magFilter=T.LinearFilter;wakeMap.minFilter=T.LinearFilter;
- const wakeMat=new T.MeshBasicMaterial({map:wakeMap,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,toneMapped:false});
- const wakes=new T.InstancedMesh(new T.ConeGeometry(1,1,10,1,true),wakeMat,wakeMax);
+ const wakeMax=mobile?96:256,tw=32,th=128,alpha=new Uint8Array(tw*th*4);
+ for(let j=0;j<th;j++)for(let i=0;i<tw;i++){
+  const t=j/(th-1),x=(i/(tw-1)-.5)*2,spread=.36+.63*Math.sin(Math.PI*Math.min(1,t*1.7));
+  const across=Math.exp(-Math.pow(x/Math.max(.08,spread),2)*4.5),along=Math.pow(1-t,1.65)*Math.min(1,t*14);
+  const grain=.75+.25*hash(i+1,j+1);
+  alpha.set([255,255,255,Math.round(155*across*along*grain)],(j*tw+i)*4);
+ }
+ const wakeMap=new T.DataTexture(alpha,tw,th,T.RGBAFormat);wakeMap.needsUpdate=true;wakeMap.magFilter=T.LinearFilter;wakeMap.minFilter=T.LinearFilter;wakeMap.wrapS=wakeMap.wrapT=T.ClampToEdgeWrapping;
+ const wakeMat=new T.MeshBasicMaterial({map:wakeMap,transparent:true,opacity:.48,depthWrite:false,blending:T.NormalBlending,side:T.DoubleSide,toneMapped:false});
+ // Two crossed, soft tapered ribbons, UV head at the fragment and tail
+ // downstream. No opaque solid cone or white additive spike.
+ const wakeGeo=new T.BufferGeometry(),wp=[],wu=[],wi=[];
+ for(let j=0;j<2;j++){const base=wp.length/3;for(const [x,y,u,v] of [[-.5,-.5,0,0],[.5,-.5,1,0],[.5,.5,1,1],[-.5,.5,0,1]]){wp.push(j?0:x,y,j?x:0);wu.push(u,v);}wi.push(base,base+1,base+2,base,base+2,base+3);}
+ wakeGeo.setAttribute('position',new T.Float32BufferAttribute(wp,3));wakeGeo.setAttribute('uv',new T.Float32BufferAttribute(wu,2));wakeGeo.setIndex(wi);wakeGeo.computeBoundingBox();
+ const wakes=new T.InstancedMesh(wakeGeo,wakeMat,wakeMax);
+ wakes.userData.returnEffect=true;
  wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
  const dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0);
  let wasActive=false,last=null,built=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
@@ -145,7 +164,7 @@ function attach(T,upper){
   // Retain every exterior source mesh; bound only small cabin accessories.
   // Large cabin fixtures are prioritized over decorative screws.
   const interior=sourceList.filter(s=>s.kind==='interior').sort((a,b)=>b.size-a.size);
-  const keep=new Set(interior.slice(0,mobile?64:180));omittedInterior=Math.max(0,interior.length-keep.size);
+  const keep=new Set(interior.slice(0,mobile?96:360));omittedInterior=Math.max(0,interior.length-keep.size);
   for(const s of sourceList){
    if(s.kind==='interior'&&!keep.has(s))continue;
    const pieces=partitionGeometry(T,s.geo,s.matrix,frame,r,height,s.mode);
@@ -195,7 +214,7 @@ function attach(T,upper){
   if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.78));plasmaMat.opacity=u.glow.value*.21;}
   clock.value=snapshot?.t||0;
   group.visible=active&&!broken&&u.glow.value>.01;plasma.visible=group.visible;
-  light.intensity=group.visible?u.glow.value*u.glow.value*24:0;
+  light.intensity=group.visible?u.glow.value*u.glow.value*48:0;
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
   if(broken){
    build();if(!fine&&!gpu)buildFine();
@@ -212,10 +231,10 @@ function attach(T,upper){
     f.mesh.matrixWorldNeedsUpdate=true;f.mesh.visible=true;maxTravel=Math.max(maxTravel,f.position.distanceTo(f.center));if(dt>.0001)activeCount++;
     const heat=wakeStrength(u.glow.value,dt,f.size);
     if(dt>.015&&heat>.025&&activeWakes<wakeMax&&f.size>.035){
-     const w=Math.min(r*.21,Math.max(.014,f.size*.17)),length=Math.min(height*1.3,Math.max(w*2.2,f.size*(.7+heat*3.3)));
+     const w=Math.min(r*.21,Math.max(.018,f.size*.26)),length=Math.min(height*.62,Math.max(w*2.2,f.size*(.45+heat*1.55)));
      tail.copy(f.position).addScaledVector(flow,length*.5);
      dummy.position.copy(tail);dummy.quaternion.setFromUnitVectors(flow,new T.Vector3(f.radial.x*.17,1,f.radial.z*.17).normalize());dummy.scale.set(w*Math.sqrt(heat),length,w*Math.sqrt(heat));dummy.updateMatrix();
-     wakes.setMatrixAt(activeWakes,dummy.matrix);color.setRGB(Math.min(1,.35+heat),.12+heat*.49,.035+heat*.24);wakes.setColorAt(activeWakes,color);activeWakes++;
+     wakes.setMatrixAt(activeWakes,dummy.matrix);color.setRGB(.48+heat*.42,.08+heat*.31,.018+heat*.08);wakes.setColorAt(activeWakes,color);activeWakes++;
     }
    }
    wakes.count=activeWakes;wakes.visible=activeWakes>0;wakes.instanceMatrix.needsUpdate=true;if(wakes.instanceColor)wakes.instanceColor.needsUpdate=true;
@@ -223,7 +242,7 @@ function attach(T,upper){
   fineAge.value=age;fineHeat.value=u.glow.value;if(fine)fine.visible=!!broken&&age>.1;
   last=snapshot;wasActive=active;return report();
  }
- const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,plasmaModel:gpu?'rounded fallback':'32-step optical volume',wakeModel:'soft crossed ribbons',fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  return {set,report,section,body,capsuleCenter,reset:()=>set(null)};
 }
 root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength};
