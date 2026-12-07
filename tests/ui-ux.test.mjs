@@ -47,7 +47,8 @@ test('panels are height-capped and scrollable at every size', () => {
 });
 
 test('mobile touch targets are at least 44px and inputs avoid iOS zoom', () => {
-  const mobile = css.slice(css.lastIndexOf('@media(max-width:700px)'));
+  const uiuxCss = css.slice(css.indexOf('UI/UX pass'));
+  const mobile = uiuxCss.slice(uiuxCss.indexOf('@media(max-width:700px)'));
   assert.match(mobile, /\.controls button[^{]*\{min-height:44px;font-size:16px\}/);
   assert.match(mobile, /\.searchbar input\{font-size:16px\}/);
   assert.match(mobile, /\.sheetTgl,#surfToggle\{min-height:44px\}/);
