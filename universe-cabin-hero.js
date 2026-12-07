@@ -34,44 +34,138 @@ function micro(T,kind){
  return {normalMap:tex(p),roughnessMap:tex(r)};
 }
 
-// Reflow real cabin nodes (not QA clones). Cosmetic simulator layout only.
+// Fit furniture in a persistent cabin-relative frame. Coordinates are visual
+// simulator metres, not certified pressure-vessel or human-factors dimensions.
+function furniture(T,cabin){
+ const consoleNode=cabin.getObjectByName('Flight_display_console'),deck=cabin.getObjectByName('Cabin_deck'),liner=cabin.getObjectByName('Segmented_curved_cabin_liner');
+ const seats=['01','02','03','04'].map(n=>cabin.getObjectByName('Seat_'+n));
+ if(!consoleNode||!deck||!liner||seats.some(o=>!o))throw Error('Missing original furniture/liner anchors');
+ return {consoleNode,deck,liner,seats};
+}
+function framePoints(T,node,inv,step=1){
+ const points=[],q=new T.Vector3(),m=new T.Matrix4();
+ node.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh)return;
+  m.multiplyMatrices(inv,o.matrixWorld);const p=o.geometry.attributes.position;
+  // Sample actual surface vertices (not rotated world AABB corners).
+  // Every vertex is used for bounds and final envelope verification.
+  for(let i=0;i<p.count;i+=step){q.fromBufferAttribute(p,i).applyMatrix4(m);if(Number.isFinite(q.x+q.y+q.z))points.push([q.x,q.y,q.z]);}
+ });
+ return points;
+}
+function pointBounds(T,pts){
+ const b=new T.Box3(),q=new T.Vector3();for(const p of pts)b.expandByPoint(q.fromArray(p));return b;
+}
+function makeFrame(T,cabin,f){
+ cabin.updateWorldMatrix(true,true);
+ const box=o=>new T.Box3().setFromObject(o);
+ const center=box(f.liner).getCenter(new T.Vector3()),F=box(f.consoleNode).getCenter(new T.Vector3());
+ const A=f.seats.reduce((v,o)=>v.add(box(o).getCenter(new T.Vector3())),new T.Vector3()).multiplyScalar(.25);
+ const z=F.clone().sub(A);z.y=0;
+ if(z.length()<.05)throw Error('Ambiguous cabin fore/aft axis');
+ if(Math.abs(z.x)>Math.abs(z.z))z.set(Math.sign(z.x),0,0);else z.set(0,0,Math.sign(z.z));
+ const y=new T.Vector3(0,1,0),x=new T.Vector3().crossVectors(y,z).normalize();
+ const frame=new T.Matrix4().makeBasis(x,y,z).setPosition(center);
+ return cabin.matrixWorld.clone().invert().multiply(frame);
+}
+function linerProfile(T,liner,inv){
+ const pts=framePoints(T,liner,inv),b=pointBounds(T,pts),n=32,dy=(b.max.y-b.min.y)/n,ys=Array(n+1).fill(Infinity);
+ if(pts.length<100||!(dy>0))throw Error('Insufficient liner sampling');
+ for(const p of pts){const k=Math.max(0,Math.min(n,Math.round((p[1]-b.min.y)/dy)));ys[k]=Math.min(ys[k],Math.hypot(p[0],p[2]));}
+ const radius=y=>{
+  if(y<b.min.y-.005||y>b.max.y+.005)return -Infinity;
+  const k=Math.max(0,Math.min(n,Math.round((y-b.min.y)/dy)));
+  let near=[];for(let j=Math.max(0,k-1);j<=Math.min(n,k+1);j++)if(Number.isFinite(ys[j]))near.push(ys[j]);
+  if(!near.length){for(let d=2;d<=n;d++){for(const j of [k-d,k+d])if(j>=0&&j<=n&&Number.isFinite(ys[j]))near.push(ys[j]);if(near.length)break;}}
+  return near.length?Math.min(...near):0;
+ };
+ return {b,pts:pts.length,radius};
+}
+function gapFor(pts,profile){let g=Infinity;for(const p of pts)g=Math.min(g,profile.radius(p[1])-Math.hypot(p[0],p[2]));return g;}
+function inFrame(p,plan){return [(p[0]-plan.cx)*plan.sx+plan.x,p[1],(p[2]-plan.cz)*plan.sz+plan.z];}
+function planPoints(pts,plan){return pts.map(p=>inFrame(p,plan));}
+function measureLayout(T,cabin){
+ const f=furniture(T,cabin),local=cabin.userData.heroLayoutFrame;if(!local)return {error:'No stable cabin reference frame'};
+ cabin.updateWorldMatrix(true,true);
+ const frame=cabin.matrixWorld.clone().multiply(new T.Matrix4().fromArray(local)),inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv);
+ const seatPts=f.seats.map(o=>framePoints(T,o,inv)),consolePts=framePoints(T,f.consoleNode,inv),seatBoxes=seatPts.map(p=>pointBounds(T,p)),cb=pointBounds(T,consolePts);
+ const sorted=seatBoxes.slice().sort((a,b)=>a.getCenter(new T.Vector3()).z-b.getCenter(new T.Vector3()).z),rows=[sorted.slice(0,2),sorted.slice(2)];
+ const ranges=rows.map(r=>[Math.min(...r.map(b=>b.min.z)),Math.max(...r.map(b=>b.max.z))]);ranges.push([cb.min.z,cb.max.z]);
+ const aisle=rows.map(r=>{const a=r.slice().sort((a,b)=>a.min.x-b.min.x);return a[1].min.x-a[0].max.x;});
+ // Radial profile is conservative for the circular liner. Also raycast
+ // actual liner triangles at a deterministic sample of console vertices.
+ const wallMat=new T.MeshBasicMaterial({side:T.DoubleSide}),walls=[];
+ f.liner.traverse(o=>{if(!o.isMesh||!o.geometry)return;const m=new T.Mesh(o.geometry,wallMat);m.matrixAutoUpdate=false;m.matrix.multiplyMatrices(inv,o.matrixWorld);m.matrixWorld.copy(m.matrix);walls.push(m);});
+ const ray=new T.Raycaster(),origin=new T.Vector3(),dir=new T.Vector3();
+ let rayGap=Infinity,hits=0,misses=0;
+ const stride=Math.max(1,Math.floor(consolePts.length/360));
+ // Include the lateral extremes of the full bank as well as sampled vertices.
+ const extremes=consolePts.slice().sort((a,b)=>a[0]-b[0]);
+ const samples=consolePts.filter((p,i)=>i%stride===0).concat(extremes.slice(0,8),extremes.slice(-8));
+ for(const p of samples){const r=Math.hypot(p[0],p[2]);if(r<.01)continue;origin.set(0,p[1],0);dir.set(p[0]/r,0,p[2]/r);ray.set(origin,dir);ray.near=.01;ray.far=8;const hit=ray.intersectObjects(walls,false)[0];if(hit){hits++;rayGap=Math.min(rayGap,hit.distance-r);}else misses++;}
+ wallMat.dispose();
+ return {seatCount:4,clearances:[ranges[1][0]-ranges[0][1],ranges[2][0]-ranges[1][1]],aisle,consoleWallGap:gapFor(consolePts,profile),seatWallGaps:seatPts.map(p=>gapFor(p,profile)),rayWallGap:Number.isFinite(rayGap)?rayGap:null,rayHits:hits,rayMisses:misses,consoleWidth:cb.max.x-cb.min.x,consoleDepth:cb.max.z-cb.min.z,linerVertices:profile.pts,ranges,frame:'cabin-relative actual mesh vertices'};
+}
 function reflow(T,cabin){
- const consoleNode=cabin.getObjectByName('Flight_display_console'),deck=cabin.getObjectByName('Cabin_deck'),seats=['01','02','03','04'].map(n=>cabin.getObjectByName('Seat_'+n));
- if(!consoleNode||seats.some(o=>!o))return {error:'missing cabin furniture roots'};
+ let f;try{f=furniture(T,cabin);}catch(e){return {error:e.message};}
  cabin.updateWorldMatrix(true,true);
- const box=o=>new T.Box3().setFromObject(o),center=o=>box(o).getCenter(new T.Vector3());
- const F=center(consoleNode),A=seats.reduce((v,o)=>v.add(center(o)),new T.Vector3()).multiplyScalar(.25);
- const front=F.clone().sub(A);front.y=0;if(front.length()<.05)return {error:'ambiguous cabin axis'};
- if(Math.abs(front.x)>Math.abs(front.z))front.set(Math.sign(front.x),0,0);else front.set(0,0,Math.sign(front.z));
- const axis=Math.abs(front.x)>.5?'x':'z',sign=front[axis];
- const interval=b=>sign>0?[b.min[axis],b.max[axis]]:[-b.max[axis],-b.min[axis]];
- const range=nodes=>{const b=new T.Box3();for(const o of nodes)b.union(box(o));return interval(b);};
- const sorted=seats.slice().sort((a,b)=>center(a).dot(front)-center(b).dot(front)),rows=[sorted.slice(0,2),sorted.slice(2),[consoleNode]],before=rows.map(range);
- const cabinRange=interval(box(cabin)),deckRange=deck?interval(box(deck)):cabinRange;
- const lo=Math.max(cabinRange[0]+.10,Math.min(before[0][0],deckRange[0]+.07));
- const hi=Math.min(cabinRange[1]-.06,Math.max(before[2][1],deckRange[1]-.05));
- const gaps=[.14,.24],depth=before.map(r=>r[1]-r[0]),available=hi-lo-gaps[0]-gaps[1];
- let sizes=depth.slice(),excess=Math.max(0,depth.reduce((a,b)=>a+b,0)-available);
- const consoleReduction=Math.min(excess,depth[2]*.48);sizes[2]-=consoleReduction;excess-=consoleReduction;
- if(excess>0){const factor=Math.max(.62,1-excess/(depth[0]+depth[1]));sizes[0]*=factor;sizes[1]*=factor;}
- const used=sizes.reduce((a,b)=>a+b,0)+gaps[0]+gaps[1];
- if(used>hi-lo+.0001)return {error:'insufficient cabin depth',before,lo,hi,depth};
- let cursor=lo+(hi-lo-used)*.5;
- const transforms=rows.map((nodes,i)=>{const old=before[i],scale=sizes[i]/depth[i],mid=(old[0]+old[1])/2,next=cursor+sizes[i]/2;cursor+=sizes[i]+(gaps[i]||0);return {nodes,scale,mid,next};});
- function wrap(o,tr){
-  const parent=o.parent;if(!parent)return;
-  parent.updateWorldMatrix(true,false);
-  const p=new T.Vector3().addScaledVector(front,tr.mid),q=new T.Vector3().addScaledVector(front,tr.next);
-  const factors=new T.Vector3(1,1,1);factors[axis]=tr.scale;
-  const world=new T.Matrix4().makeTranslation(q.x,q.y,q.z).multiply(new T.Matrix4().makeScale(factors.x,factors.y,factors.z)).multiply(new T.Matrix4().makeTranslation(-p.x,-p.y,-p.z));
-  const local=parent.matrixWorld.clone().invert().multiply(world).multiply(parent.matrixWorld);
-  const wrapper=new T.Group();wrapper.name='V60 cabin layout correction '+o.name;wrapper.matrixAutoUpdate=false;wrapper.matrix.copy(local);parent.add(wrapper);wrapper.add(o);
+ const local=makeFrame(T,cabin,f),frame=cabin.matrixWorld.clone().multiply(local),inv=frame.clone().invert();
+ cabin.userData.heroLayoutFrame=local.toArray();
+ const profile=linerProfile(T,f.liner,inv),deck=pointBounds(T,framePoints(T,f.deck,inv));
+ const items=f.seats.map(o=>{const pts=framePoints(T,o,inv),b=pointBounds(T,pts);return {o,pts,b,c:b.getCenter(new T.Vector3()),s:b.getSize(new T.Vector3())};}).sort((a,b)=>a.c.z-b.c.z);
+ const cp=framePoints(T,f.consoleNode,inv),cb=pointBounds(T,cp),cc=cb.getCenter(new T.Vector3()),cs=cb.getSize(new T.Vector3());
+ const rows=[items.slice(0,2),items.slice(2)],before=measureLayout(T,cabin);
+ const rowDepth=rows.map(r=>Math.max(...r.map(i=>i.s.z)));
+ const gap=.14,frontGap=.22,minAisle=.30,wallGap=.055;
+ // Start near the existing display bank. Search for compact, collision-free
+ // placement in the actual liner; keep seat proportions as far as possible.
+ let best=null;
+ const rearLimit=Math.max(deck.min.z+.045,profile.b.min.z+.10);
+ for(const cDepthScale of [.78,.68,.58,.50,.44])for(const seatDepthScale of [1,.95,.90,.85,.80,.75]){
+  const cd=cs.z*cDepthScale,d0=rowDepth[0]*seatDepthScale,d1=rowDepth[1]*seatDepthScale;
+  const earliest=rearLimit+d0+gap+d1+frontGap+cd/2;
+  const latest=Math.min(deck.max.z+.04,profile.b.max.z-.08)-cd/2;
+  if(earliest>latest)continue;
+  for(let z=Math.min(latest,Math.max(earliest,cc.z+.08));z>=earliest-.00001;z-=.04){
+   for(const sx of [.88,.82,.76,.70,.64,.58,.52,.46]){
+    const plan={cx:cc.x,cz:cc.z,x:0,z,sx,sz:cDepthScale};
+    const cg=gapFor(planPoints(cp,plan),profile);if(cg<wallGap)continue;
+    const frontZ=z-cd/2-frontGap-d1/2,rearZ=frontZ-d1/2-gap-d0/2;
+    const plans=[];let valid=true,seatQuality=0;
+    for(let j=0;j<2;j++){
+     const rr=rows[j].slice().sort((a,b)=>a.c.x-b.c.x),rz=j?frontZ:rearZ;let fit=null;
+     for(const width of [1,.95,.90,.85,.80,.75]){
+      for(const extra of [.02,.07,.12]){
+       const pair=rr.map((a,k)=>({a,plan:{cx:a.c.x,cz:a.c.z,x:(k?1:-1)*(minAisle/2+a.s.x*width/2+extra),z:rz,sx:width,sz:seatDepthScale}}));
+       if(pair.every(v=>gapFor(planPoints(v.a.pts,v.plan),profile)>=.025)){fit=pair;break;}
+      }if(fit)break;
+     }
+     if(!fit){valid=false;break;}plans.push(...fit);seatQuality+=fit[0].plan.sx;
+    }
+    if(!valid)continue;
+    const score=seatDepthScale*5+seatQuality*2+sx*2+cDepthScale-Math.abs(z-cc.z)*.25;
+    if(!best||score>best.score)best={score,plan,plans,cg};
+    break;
+   }
+  }
  }
- const crew=[];cabin.traverse(o=>{if(!/^Astronaut_\d+_ROOT$/i.test(o.name))return;let a=o.parent;while(a&&a!==cabin){if(seats.includes(a))return;a=a.parent;}const c=center(o);let nearest=seats[0],d=Infinity;for(const seat of seats){const x=center(seat).distanceToSquared(c);if(x<d){nearest=seat;d=x;}}crew.push({o,tr:transforms.find(tr=>tr.nodes.includes(nearest))});});
- transforms.forEach(tr=>tr.nodes.forEach(o=>wrap(o,tr)));crew.forEach(({o,tr})=>{if(tr)wrap(o,tr);});
+ if(!best)return {error:'No furniture arrangement fits sampled liner with required clearances',before,deck:deck.min.toArray().concat(deck.max.toArray())};
+ // Store real TRS on wrappers, not a manually frozen matrix. Preserve all
+ // original node names/TRS for the existing animation mixer and ray controls.
+ function wrap(o,plan){
+  const parent=o.parent;parent.updateWorldMatrix(true,false);
+  const xf=new T.Matrix4().makeTranslation(plan.x,0,plan.z).multiply(new T.Matrix4().makeScale(plan.sx,1,plan.sz)).multiply(new T.Matrix4().makeTranslation(-plan.cx,0,-plan.cz));
+  const world=frame.clone().multiply(xf).multiply(inv),m=parent.matrixWorld.clone().invert().multiply(world).multiply(parent.matrixWorld);
+  const wrapper=new T.Group();wrapper.name='V60 fitted '+o.name;m.decompose(wrapper.position,wrapper.quaternion,wrapper.scale);
+  wrapper.updateMatrix();parent.add(wrapper);wrapper.add(o);wrapper.updateMatrixWorld(true);
+ }
+ const crew=[];cabin.traverse(o=>{if(!/^Astronaut_\d+_ROOT$/i.test(o.name))return;let a=o.parent;while(a&&a!==cabin){if(f.seats.includes(a))return;a=a.parent;}
+  const c=new T.Box3().setFromObject(o).getCenter(new T.Vector3()).applyMatrix4(inv);const p=best.plans.slice().sort((a,b)=>a.a.c.distanceToSquared(c)-b.a.c.distanceToSquared(c))[0];crew.push({o,plan:p.plan});
+ });
+ wrap(f.consoleNode,best.plan);best.plans.forEach(({a,plan})=>wrap(a.o,plan));crew.forEach(({o,plan})=>wrap(o,plan));
  cabin.updateWorldMatrix(true,true);
- const after=rows.map(range),clearances=[after[1][0]-after[0][1],after[2][0]-after[1][1]];
- return {before,after,clearances,scales:transforms.map(x=>x.scale),crewAligned:crew.length,axis,seatCount:seats.length,deckRange,cabinRange};
+ const after=measureLayout(T,cabin);
+ return {...after,before,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg};
 }
 function screenTexture(T,index){
  const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d');
@@ -92,7 +186,7 @@ function apply(T,upper){
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
   let parent=o;while(parent&&parent!==cabin){if(/Astronaut_\d+_ROOT/i.test(parent.name))return;parent=parent.parent;}
   const k=classification(o.name,m.name||'');if(!k)return;
-  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+(k==='displayGlass'?':'+o.name:'');let n=cache.get(key);
+  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+((k==='displayGlass'||k==='panel')?':'+o.name:'');let n=cache.get(key);
   if(!n){
    n=m.clone();
    const preset={fabric:[.96,0,.035],webbing:[.98,0,.025],stitch:[.94,0,.05],metal:[.58,.66,.36],trim:[.82,.02,.10],panel:[.79,.015,.16],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
@@ -105,9 +199,14 @@ function apply(T,upper){
     if(k==='fabric'||k==='webbing'){n.roughnessMap=t.roughnessMap;n.roughness=1;}
     if(!n.roughnessMap){n.roughnessMap=t.roughnessMap;n.roughness=1;}
    }
-   if(k==='fabric'){n.color.lerp(new T.Color(0x465361),.35);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
-   if(k==='panel')n.color.lerp(new T.Color(0xd1d2ce),.13);
-   if(k==='trim')n.color.lerp(new T.Color(0x343b42),.12);
+   if(k==='fabric'){n.color.lerp(new T.Color(0x3f4b57),.43);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
+   if(k==='panel'){
+    n.color.lerp(new T.Color(0xd1d2ce),.18);
+    let hash=0;for(const ch of o.name)hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
+    n.color.multiplyScalar(.96+(hash%9)*.007);
+    if('clearcoat'in n)n.clearcoat=.025;if('specularIntensity'in n)n.specularIntensity=.26;
+   }
+   if(k==='trim'){n.color.lerp(new T.Color(0x343b42),.19);if('clearcoat'in n)n.clearcoat=.02;if('specularIntensity'in n)n.specularIntensity=.20;}
    if(k==='displayGlass'||k==='displaySurface'){
     n.roughnessMap=null;n.normalMap=null;if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.08;
     if(k==='displayGlass'){
@@ -118,9 +217,8 @@ function apply(T,upper){
     }
    }
    if(k==='windowGlass'){
-    n.roughnessMap=null;n.normalMap=null;n.color.set(0x9cbbd2);
-    if(n.isMeshPhysicalMaterial){n.transmission=.65;n.thickness=.018;n.ior=1.45;n.attenuationColor.set(0xc8e0f0);n.attenuationDistance=.35;n.clearcoat=.12;n.clearcoatRoughness=.2;}
-    else {n.transparent=true;n.opacity=.38;n.depthWrite=false;}
+    // Explicit physical glazing for the original curved pane, retaining UVs.
+    n=new T.MeshPhysicalMaterial({name:m.name+' layered cabin glazing',color:0xd5e3ee,roughness:.13,metalness:0,transmission:.83,thickness:.026,ior:1.46,attenuationColor:0xbcd4e7,attenuationDistance:.65,clearcoat:.16,clearcoatRoughness:.19,envMapIntensity:.36,side:m.side});
    }
    n.needsUpdate=true;cache.set(key,n);
   }
@@ -184,7 +282,10 @@ async function capture(T,renderer,source,L,view){
  }
  if(view==='aisle'){pos.copy(middle).addScaledVector(front,-.38);pos.y=eye+.08;target.copy(F).lerp(C,.12);camera.fov=80;}
  if(view==='rear-to-front'){pos.copy(A).addScaledVector(front,-.72);pos.y=eye+.24;target.copy(F).lerp(C,.28);camera.fov=84;}
- if(view==='console'){pos.copy(F).addScaledVector(front,-.93).addScaledVector(right,.10);pos.y=F.y+.13;target.copy(F);camera.fov=65;}
+ if(view==='console'){
+  // Center the full bank with both ends and neighboring wall visible.
+  pos.copy(F).addScaledVector(front,-1.30);pos.y=F.y+.11;target.copy(F);camera.fov=69;
+ }
  if(view==='beauty'){target.copy(visibleBounds.getCenter(new T.Vector3()));pos.copy(target).addScaledVector(front,-2.6).addScaledVector(right,2.2).addScaledVector(up,2.05);camera.fov=48;targetType='cutaway';}
  if(view==='overhead'){
   target.copy(visibleBounds.getCenter(new T.Vector3()));camera.up.copy(front);camera.fov=38;
@@ -213,7 +314,7 @@ async function capture(T,renderer,source,L,view){
   const consoleSet=new Set(targets.map(a=>a.m));
   const nonConsole=blockers.filter(m=>!consoleSet.has(m));
   let best=null;
-  const ds=view==='pilot'?[0,.14,-.10,.25,-.22]:[0,.16,-.16,.32,-.32];
+  const ds=view==='pilot'?[0,.14,-.10,.25,-.22,-.35]:[0,.16,-.16,.32,-.32];
   for(const dz of ds)for(const dx of [0,.18,-.18,.36,-.36])for(const dy of [0,.15,-.15,.30]){
    const q=limit(pos.clone().addScaledVector(front,dz).addScaledVector(right,dx).addScaledVector(up,dy));
    if(Math.hypot(q.x-C.x,q.z-C.z)>Math.min(S.x,S.z)*.45)continue;
@@ -226,15 +327,15 @@ async function capture(T,renderer,source,L,view){
     if(!hit)visible++;minDist=Math.min(minDist,hit?.distance??distance);
    }
    const ratio=visible/points.length;
-   const rating=ratio*100+Math.min(minDist,.65)*2-Math.hypot(dx,dy,dz)*(view==='pilot'?8:2);
+   const rating=ratio*100+Math.min(minDist,.65)*2-Math.hypot(dx,dy,dz)*(view==='pilot'?8:view==='console'?5:2);
    if(!best||rating>best.rating)best={q,rating,ratio,nearest:minDist};
    if(ratio===1&&Math.hypot(dx,dy,dz)<.01)break;
   }
   if(best){pos.copy(best.q);clearance=best.nearest;screenVisibility=best.ratio;score=best.ratio>=.8?1:0;}else limit(pos);
  }
  camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();
- scene.environment=source.environment;scene.environmentIntensity=.14;
- scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.80:.62));
+ scene.environment=source.environment;scene.environmentIntensity=.19;
+ scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.74:.48));
  const oldShadow=renderer.shadowMap?.enabled;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;}
  function light(offset,intensity,color,shadow){
@@ -244,14 +345,14 @@ async function capture(T,renderer,source,L,view){
  }
  // Directional key is placed just inside the original liner to prevent
  // the opaque cutaway shell from shadowing the entire cabin.
- const key=light(front.clone().multiplyScalar(.55).addScaledVector(up,1.1).addScaledVector(right,.38),cut?2.25:1.3,0xfff2e4,true);
+ const key=light(front.clone().multiplyScalar(.55).addScaledVector(up,1.1).addScaledVector(right,.38),cut?2.25:1.55,0xfff2e4,true);
  light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.55,0xd9e6ff,false);
- const soft=light(front.clone().multiplyScalar(.45).addScaledVector(up,1.1).addScaledVector(right,-.4),cut?.85:.65,0xfff4e9,true);
- const fill=new T.PointLight(0xe1ecff,1.1,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
+ const soft=light(front.clone().multiplyScalar(.45).addScaledVector(up,1.1).addScaledVector(right,-.4),cut?.85:.48,0xfff4e9,true);
+ const fill=new T.PointLight(0xe1ecff,1.25,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
  const rim=new T.PointLight(0xffeedb,.85,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
  renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.05:.96;
  let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadow;key.shadow?.dispose?.();soft.shadow?.dispose?.();}
- return {png,part:'interior',view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
+ return {png,part:'interior',layoutAudit:measureLayout(T,cabin),view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
-root.UniverseCabinHero={apply,capture,VIEWS,classification};
+root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout};
 })(typeof window!=='undefined'?window:globalThis);
