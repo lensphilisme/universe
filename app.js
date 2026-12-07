@@ -3069,6 +3069,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
   camera.updateProjectionMatrix();
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
+ const returnSky=part==='return'&&returnState&&view!=='bottom'?window.UniverseReturnVisual?.createReturnSky(T,scene):null;if(returnSky)returnSky.set(camera,returnState);
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
  scene.environment=surfScene.environment;scene.environmentIntensity=part==='return'?.25:.32;
  if(part==='return'&&returnState?.glow>.01&&returnState.failure!=='thermal-breakup'){const l=new T.PointLight(0xff6420,returnState.glow**2*42,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
@@ -3110,10 +3111,10 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
   try{scene.background=new T.Color(0);scene.traverse(o=>{if(o.isMesh){saved.push([o,o.material,o.visible]);if(o.userData.returnEffect)o.visible=false;else o.material=mask;}});renderer.render(scene,camera);subjectMask=renderer.domElement.toDataURL('image/png');}
   finally{for(const [o,m,v] of saved){o.material=m;o.visible=v;}scene.background=oldBg;mask.dispose();}
  }
- finally{for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
+ finally{returnSky?.dispose();for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
  const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
  const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
- return {png,subjectMask,solarMask,sectionInfo,captureBounds,lightingSamples:3,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
+ return {png,subjectMask,solarMask,sectionInfo,captureBounds,atmosphericBackdrop:!!returnSky,lightingSamples:3,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
 
 if(qaMode){
