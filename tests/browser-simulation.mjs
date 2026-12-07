@@ -11,7 +11,7 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:18766',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus&&window.UniverseSimulation,{},{timeout:120000});
- await page.evaluate(()=>{const s=document.getElementById('dSpeedHud');s.value='4';s.dispatchEvent(new Event('change',{bubbles:true}));});
+ await page.evaluate(()=>UniverseSpeed.set(100000));
 
  /* Moon gravity jump arithmetic in the live page. */
  const apex=await page.evaluate(()=>UniverseRealism.jumpApex(UniverseSimulation.surfaceGravity('moon'),3));
@@ -39,7 +39,7 @@ try{
  assert.equal(await page.evaluate(()=>UniverseStatus().orbit.orbitKm),2);
  await page.evaluate(()=>{const n=document.getElementById('orbitDistNum');n.value='10';n.dispatchEvent(new Event('change',{bubbles:true}));});
  assert.equal(await page.evaluate(()=>UniverseStatus().orbit.orbitKm),10);
- assert.match(await page.locator('#orbitReadout').textContent(),/period 92\./);
+ assert.match(await page.locator('#orbitReadout').textContent(),/92\.\d min/);
  await page.screenshot({path:'../../universe-orbit-phone.png',timeout:120000});
 
  /* Orbit -> Voyager 1 picker route (cancel during approach). */

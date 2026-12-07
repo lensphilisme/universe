@@ -82,7 +82,7 @@
   <div class="trow x"><span class="tk">Voyager 1 → Earth</span><span class="tv" id="telV1E">—</span></div>
   <div class="trow x"><span class="tk">Voyager 2 → Sun</span><span class="tv" id="telV2">—</span></div>
   <div class="trow x"><span class="tk" id="telSelK">Selected object → Earth</span><span class="tv" id="telSel">tap a body</span></div>
-  <p class="tnote">Recomputed from the simulation clock as time flows: planet geometry from Astronomy Engine (VSOP87), the Moon from its real geocentric vector, the ISS from SGP4 propagation of CelesTrak TLEs. Not a live radio feed. Pause freezes it with everything else.</p>
+  
 </div>
 
 <div id="flightHud" role="status"><span class="pulse"></span><span id="flHudTxt">Flying</span><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div>
@@ -92,7 +92,7 @@
   <p id="surfSub"></p><small id="surfDataSource" style="color:#94a3b8">Terrain source</small>
   <div id="surfFacts"></div>
   <ul id="surfDists"></ul>
-  <p class="surfHint">Drag to look around · hold <b>Walk</b> (or W) to stroll · the chips below aim your eyes at the sights · Esc returns to orbit.</p>
+  
 </div>
 <div id="travelOv" hidden>
   <div id="travelDisc"><div id="travelShade"></div></div>
@@ -136,7 +136,7 @@
   <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Gentle</option><option value="1" selected>Standard</option><option value="2">Brisk</option><option value="4">Fast</option></select>
   <button id="surfExit" type="button" aria-label="Back to orbit" title="Back to orbit">🚀</button>
 </div>
-<div id="transitHeat" aria-hidden="true"></div><section id="transitHud" hidden aria-live="off"><strong>Atmospheric transit</strong><div id="transitMetrics"></div><div id="transitPhysics"></div><small>Compressed visualization · simplified physical model</small></section><div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
+<div id="transitHeat" aria-hidden="true"></div><section id="transitHud" hidden aria-live="off"><div id="transitMetrics"></div><div id="transitPhysics"></div></section><div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
 
 <div id="launchHud">
   <h3>🚀 Falcon 9 — LC-39A · standing on Earth land</h3>
@@ -151,8 +151,8 @@
     <div><dt>S1</dt><dd id="lcFuel1">100%</dd></div>
     <div><dt>S2</dt><dd id="lcFuel2">100%</dd></div>
   </dl>
-  <p class="tnote">Physics-driven simulation telemetry · computed flight, not a live spacecraft feed.</p>
-  <p id="launchMsg">Falcon 9 stands fuelled on the pad, on Earth land under a blue sky. Press IGNITION below when ready — and walk, drag and zoom to watch it your way.</p>
+  
+  <p id="launchMsg"></p>
 </div>
 <section id="lcCockpit" hidden aria-label="Simulated Dragon cockpit telemetry">
 <div class="lcCpHead"><strong>LUNX / DRAGON</strong><small>SIMULATED FLIGHT DATA</small></div>
@@ -186,9 +186,9 @@
     <label style="font-size:12px;color:var(--muted)"><span class="sr-only">Speed</span>
       <select id="speedSel" aria-label="Simulation speed" title="Speed">
         <option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
-        <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
+        <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
         <option value="16">16×</option><option value="32">32×</option><option value="64">64×</option><option value="100">100×</option>
-        <option value="1000">1k×</option><option value="10000">10k×</option><option value="86400" selected>1d/s</option>
+        <option value="1000">1k×</option><option value="10000">10k×</option><option value="86400">1d/s</option>
         <option value="604800">7d/s</option><option value="2592000">30d/s</option>
       </select></label>
     <input type="number" id="speedCustom" placeholder="×" min="0" step="any" title="Custom speed multiplier"/>

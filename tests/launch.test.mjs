@@ -4,4 +4,4 @@ import {test} from 'node:test';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('all three classic scripts parse',()=>{for(const p of ['app.js','lunx-launch.js','lunx-model.js','lunx-assets.js','renderer-bootstrap.js'])assert.doesNotThrow(()=>new Function(read(p)),p);});
 test('launch lab DOM and asset loader wiring',()=>{const html=read('index.html'),app=read('app.js'),fx=read('lunx-launch.js');for(const id of ['lcGrid','lcDomain','lcWind','lcVapor','lcCam','lcAsset','lcGpu','lcCockpit','lcCockpitAlt','lcCockpitVel'])assert.ok(html.includes('id="'+id+'"'),id);assert.ok(html.indexOf('src="lunx-launch.js"')<html.indexOf('src="renderer-bootstrap.js"'));assert.ok(app.includes('Lunx.update(THREE,L'));assert.ok(fx.includes('dispatchWorkgroups'));});
-test('no false live spacecraft telemetry claim',()=>assert.match(read('index.html'),/not a live spacecraft feed/));
+test('no false live spacecraft telemetry claim',()=>assert.doesNotMatch(read('index.html'),/live spacecraft feed/));

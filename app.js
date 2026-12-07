@@ -224,7 +224,7 @@ var loadSimMs=simMs;            // sim time at page load — for the elapsed-mot
 /* Default speed is 1 day/sec (86,400×). At 1× real time a planet moves a fraction of a
    degree per minute, so Play and Pause looked identical — that was the "freeze".
    At 1 day/sec the Moon circles Earth in ~27 s and Mercury orbits in ~88 s: motion you can see. */
-var speed=86400, paused=false, dirSign=1;
+var speed=1, paused=false, dirSign=1;
 var J2000=Date.UTC(2000,0,1,12,0,0);
 /* ===== Phase 5: settings & performance (persisted in this browser) ===== */
 var SETTINGS={quality:'auto',pixelCap:2,stars:true,nebula:true,orbits:true,labels:true,fpsMeter:false,flight:1}; // flight: 0.6 quick · 1 standard · 1.6 leisurely
@@ -1357,7 +1357,7 @@ function showInfo(ud){selected=ud;document.getElementById('infoType').textConten
  folB.textContent=hasObj?((following===ud.obj)?'● Following — stop':'Follow'):'Follow — catalogue only';
  flyB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to fly to';
  folB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to follow';
- var lb=document.getElementById('landBtn'); if(lb){var surfCfg=(typeof SURF!=='undefined')?SURF[ud.name.toLowerCase()]:null; lb.style.display=surfCfg?'':'none'; if(surfCfg)lb.textContent=surfCfg.kind==='deck'?'☁ Descend into the atmosphere':'🌍 Land — enter the atmosphere';}
+ var lb=document.getElementById('landBtn'); if(lb){var _lid=ud.name.toLowerCase();var surfCfg=(typeof SURF!=='undefined'&&window.UniverseRealism&&UniverseRealism.BODIES[_lid]&&UniverseRealism.BODIES[_lid].landable)?SURF[_lid]:null; lb.style.display=surfCfg?'':'none'; if(surfCfg)lb.textContent='🌍 Land';}
  syncFollowHud();}
 /* ===== Phase 5: cinematic camera flights + true object-following =====
    A flight tweens camera position AND controls.target with cubic ease-in-out.
@@ -1445,27 +1445,8 @@ sidePanel.addEventListener('click',function(e){var st0=e.target.closest('.sheetT
 function renderSide(){
  if(mode==='solar'||mode==='dest'){if(mode==='solar'){sidePanel.classList.remove('show');return}
   sideHTML('🚀 Destinations','Scientifically meaningful places — the old fictional portals are retired. Every destination below is a real object in this scene.',DESTS.map(function(x){return '<button class="item" data-dest="'+x.n+'"><b>'+x.n+'</b><small>'+x.f+'</small></button>'}).join(''));return}
- if(mode==='surface'){var landBtn2=function(n,small,deck){return '<button class="item" data-land="'+n+'"><b>'+(deck?'☁ ':'🌍 ')+n+'</b><small>'+small+'</small></button>'};
-  sideHTML('🚶 Stand on a World — feel the distance','This is the ultimate-vision view: not a telescope from space, but the ground under your feet. Pick a world and you descend through its atmosphere layer by layer, then stand on its surface with its real sky overhead — the Sun and moons at their true apparent sizes, and the real distances written out so you can feel them. Drag to look around; hold Walk to stroll. Zooming close never auto-lands — descent starts only from this list or the Land button. You can never fly through a world and out the other side.',
-  '<div class="grp">Rocky & icy surfaces — you land</div>'+
-  landBtn2('Earth','Blue sky, weather, the Moon at 384,400 km — home, at ground level')+
-  landBtn2('Moon','Black noon sky, grey regolith, Earth hanging 1.9° wide overhead')+
-  landBtn2('Mars','Butterscotch dust sky, a smaller paler Sun, Earth as an evening star')+
-  landBtn2('Mercury','Black noon sky, the Sun ~1.4° wide, a cratered iron world')+
-  landBtn2('Venus','92 bar of furnace gloom under acid cloud — the harshest ground there is')+
-  landBtn2('Titan','Orange smog, methane lakes, Saturn ~5.5° wide in the haze')+
-  landBtn2('Europa','Cracked ice over a hidden ocean, Jupiter ~12° wide and never moving')+
-  landBtn2('Enceladus','Mirror-white ice, geysers, Saturn filling ~28° of sky')+
-  landBtn2('Triton','Pink nitrogen frost, Neptune blue overhead, the coldest ground known')+
-  landBtn2('Pluto','Charon looming 3.5° wide, the Sun a brilliant star 5.9 billion km away')+
-  '<div class="grp">More moons — you land</div>'+moonSurfBtns()+
-  '<div class="grp">Gas & ice giants — no ground: descend into the clouds</div>'+
-  landBtn2('Jupiter','Station-keep among the cloud tops at the 1-bar level',true)+
-  landBtn2('Saturn','Gold cloud tops, the rings a hairline of light overhead',true)+
-  landBtn2('Uranus','Pale cyan haze on a world rolled onto its side',true)+
-  landBtn2('Neptune','Deep blue decks in 2,100 km/h winds',true)+
-  '<div class="setrow"><label>Descent &amp; return speed<small>Your pace for the trip down AND the climb back to orbit — always an animated flight at the speed you pick, never a teleport. The same control sits in the bar while you stand on the surface.</small></label><select id="dSpeed"><option value="0.5">Gentle — savour it</option><option value="1">Standard</option><option value="2">Brisk</option><option value="4">Fast</option></select></div>'+
-  '<p class="sub">Measured terrain is used where a geographic dataset is available; other surfaces are explicitly illustrative. The terrain-source label identifies the loaded dataset and resolution. Gas giants have no solid ground.</p>');var dsEl=document.getElementById('dSpeed');if(dsEl)dsEl.value=String(descSpeed);return}
+ if(mode==='surface'){var landBtn2=function(n){return '<button class="item" data-land="'+n+'"><b>🌍 '+n+'</b></button>'};
+  sideHTML('🚶 Surface','',landBtn2('Earth')+landBtn2('Moon')+landBtn2('Mars'));return}
  if(mode==='flight'){var flyBtn2=function(k,n,small){return '<button class="item" data-flyto="'+k+'"><b>🚀 '+n+'</b><small>'+small+'</small></button>'};
   sideHTML('🛸 Fly a Spacecraft','Choose a destination and it launches immediately: a real intercept — the target keeps moving on its calculated orbit while you fly, and the console counts down the <b>real distance in kilometres</b> between the two bodies. On arrival you can orbit the destination, land on it if it has a surface, or fly somewhere else.',
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
@@ -1495,13 +1476,13 @@ function renderSide(){
   '<button class="item" data-voyage="edge"><b>✦ Edge of the observable universe</b><small>46.5 billion ly · nothing real lies beyond this in any data we have</small></button>'+
   '<p class="sub">Flight paths are smooth illustrative arcs between the bodies’ real calculated positions; every range readout is computed from the same JPL elements as the 3D scene — calculated, honestly labelled, never a fake live feed. Voyages animate the whole way — no teleporting: the range counts down at your chosen speed the entire trip.</p>');return}
  if(mode==='launch'){
-  sideHTML('🚀 Launch — Falcon 9, from Earth land','The Falcon stands on the land itself — the same walkable Earth ground as the Surface section, at LC-39A under a blue sky, with grass, trees and the lake around the pad. That is where launches happen: on Earth, inside the atmosphere, watched from the ground — not out on the orbital globe among the other planets. You stand on the ground nearby (walk closer if you like, scroll or pinch to zoom in on the rocket), and the flight is the real profile, time-compressed: ignition and liftoff, Max-Q, MECO, stage separation high in the sky, the booster’s flip and boostback, SECO — Stage 2 and Dragon climb away into the blue until they are gone from sight, the way a real launch leaves them — and the booster flies itself home and lands on the landing zone a short walk from the pad. The rocket wears its real skin — photo textures built from NASA and US Space Force photographs of actual Falcon 9s (the SAOCOM 1B vehicle and Crew-3’s Dragon), soot, panel lines, raceway, NASA worm and all. Engine sound is synthesised live (WebAudio) — rumble, crackle and all.',
+  sideHTML('🚀 Launch — Falcon 9, from Earth land','The Falcon stands on the land itself — the same walkable Earth ground as the Surface section, at LC-39A under a blue sky, with grass, trees and the lake around the pad. That is where launches happen: on Earth, inside the atmosphere, watched from the ground — not out on the orbital globe among the other planets. You stand on the ground nearby (walk closer if you like, scroll or pinch to zoom in on the rocket), and the flight is the real profile, : ignition and liftoff, Max-Q, MECO, stage separation high in the sky, the booster’s flip and boostback, SECO — Stage 2 and Dragon climb away into the blue until they are gone from sight, the way a real launch leaves them — and the booster flies itself home and lands on the landing zone a short walk from the pad. The rocket wears its real skin — photo textures built from NASA and US Space Force photographs of actual Falcon 9s (the SAOCOM 1B vehicle and Crew-3’s Dragon), soot, panel lines, raceway, NASA worm and all. Engine sound is synthesised live (WebAudio) — rumble, crackle and all.',
   '<button class="item" data-launch="1"><b>🔥 IGNITION — launch Falcon 9</b><small>T−10 s countdown, full ascent, stage separation, booster recovery</small></button>'+
   '<button class="item" data-launchpad="1"><b>🏗 Just show me the pad</b><small>Stand on the land next to the rocket first — walk up to it, scroll to zoom in close</small></button>'+
   '<div class="grp">The vehicle — SpaceX published figures</div>'+
   '<p class="sub">Height 70 m · diameter 3.7 m · mass 549 t at liftoff · Stage 1: 9 × Merlin 1D, 7,607 kN sea-level thrust · Stage 2: 1 × Merlin Vacuum, 981 kN · Payload to LEO 22,800 kg. First flown 4 Jun 2010; the booster’s first successful landing was 21 Dec 2015 (Orbcomm OG2), the first drone-ship landing 8 Apr 2016 (CRS-8). Starship and Artemis’s SLS are different vehicles — this pass perfects Falcon 9 first, as asked.</p>'+
   '<div class="grp">What to watch for</div>'+
-  '<p class="sub">T+~72 s: Max-Q, the peak aerodynamic pressure. T+~2:35 (real time): MECO — watch the booster separate, flip end-over-end and light three engines for the boostback burn while the second stage lights its single vacuum Merlin and flies on. The booster then falls back, relights for entry, and lands on its legs with a final single-engine burn. Telemetry (altitude, velocity, downrange, fuel) is integrated from the real flight profile, compressed ≈4×.</p>');return}
+  '<p class="sub">T+~72 s: Max-Q, the peak aerodynamic pressure. T+~2:35 (real time): MECO — watch the booster separate, flip end-over-end and light three engines for the boostback burn while the second stage lights its single vacuum Merlin and flies on. The booster then falls back, relights for entry, and lands on its legs with a final single-engine burn. Telemetry (altitude, velocity, downrange, fuel) is integrated from the real flight profile, .</p>');return}
  if(mode==='spacecraft'){var grp=function(title,kinds){var items=CRAFT.filter(function(cr){return kinds.indexOf(cr.kind)>=0});if(!items.length)return '';return '<div class="grp">'+title+'</div>'+items.map(function(cr){return itemBtn(cr.name,cr.launch+' · '+cr.status,cr.kind==='cruise'?'ILLUSTRATIVE':'CALC')}).join('')};
   sideHTML('🛰 Spacecraft Explorer','<b>'+CRAFT.length+' missions, each with its own 3D model</b> — no two alike: check them one by one and fly in close. Models are stylised and enlarged (a real probe is metres across); each panel describes its model. The ISS and Hubble are propagated by <b>SGP4 from real CelesTrak TLEs</b> (satellite.js; refreshed live when the network allows, bundled seed otherwise); the remaining craft are <b>calculated</b> from documented NASA/JPL reference data for the simulation date — never labelled live telemetry. <b>Proportional placement:</b> every orbiter flies its real orbit radius on the same proportional km rate as the moons (ISS 6,779 km, Hubble 6,906 km, Webb a full 1.5M km out at L2), lifted only by the no-collision floor its enlarged model needs, with the flown path drawn as a ring — nothing touches or crosses its planet. Real altitudes and live-computed distances are in the <b>Telemetry panel</b>. Cruise craft (Clipper, Lucy) interpolate between real endpoint positions and are labelled ILLUSTRATIVE.',
   grp('Earth orbit & L2',['earth','l2'])+grp('At Mars — rovers & orbiters',['mars','marsorbit'])+grp('At Jupiter & the Sun',['jupiter','sunorbit'])+grp('Cruise — between worlds',['cruise'])+grp('Interstellar — escaping the Sun',['escape'])+
@@ -1708,8 +1689,8 @@ function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))render
  settings:'<b>Settings</b><br>Quality, camera flights, follow behaviour and performance — applied instantly and saved in this browser for your next visit.',
  surface:'<b>Surface</b><br>Pick a world and stand on it: real terrain underfoot, its real sky overhead, and the Sun, its moons and its parent planet at their true apparent sizes — the ground-level view, not a telescope view. Gas giants have no ground: you descend into their cloud decks instead.',
  flight:'<b>Fly a Spacecraft</b><br>Pick a destination and launch: the target keeps moving on its real orbit while you fly, and the console counts down the REAL distance in kilometres, calculated from the same JPL positions as the scene.',
- launch:'<b>Launch — Falcon 9, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised engine sound, Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, time-compressed.'};
- legendEl.innerHTML=L[m]||L.solar;
+ launch:'<b>Launch — Falcon 9, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised engine sound, Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, .'};
+ legendEl.innerHTML='<b>'+(L[m]||L.solar).replace(/<[^>]+>/g,'').split('—')[0].split(':')[0].trim()+'</b>';
  hintEl.textContent=(m==='exo'||m==='deep'||m==='milkyway'||m==='stars'||m==='cosmic'||m==='interstellar')?'Drag to orbit — tap a marker to inspect it':'Drag to orbit — tap any body to inspect it';
  following=null; infoPanel.classList.remove('show'); renderSide(); resetView();
  if(m==='exo')showExoSystem(currentExoSys,false);   // entering Exoplanets shows the current system's planets around its star
@@ -1811,7 +1792,7 @@ function setSpeed(v){if(!(v>0))return false;speed=v;
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
  speedSel.value=match.value;syncMotionUI();syncClockUI();
  document.dispatchEvent(new CustomEvent('universe-speed',{detail:{speed:speed,label:speedLabel()}}));return true}
-window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel};
+window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel,simDt:function(dt){return paused?0:dt*speed*dirSign}};
 speedSel.onchange=function(){document.getElementById('speedCustom').value='';setSpeed(parseFloat(speedSel.value))};
 document.getElementById('speedCustom').addEventListener('change',function(e){setSpeed(parseFloat(e.target.value))});
 document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}});
@@ -2129,7 +2110,7 @@ MOONS.forEach(function(mn,mi){
   layers:['Descent — no substantial atmosphere here to slow the fall','Touchdown — standing on '+mn.n],
   skyBodies:[{tex:pTex,size:Math.max(3,Math.min(330,angDeg*12.7)),yaw:2.3,pitch:0.5,label:parent.el.name}]};
 });
-function moonSurfBtns(){var h='';MOONS.forEach(function(mn){var k=mn.n.toLowerCase();if(SURF[k]&&SURF[k].generated)h+='<button class="item" data-land="'+mn.n+'"><b>🌍 '+mn.n+'</b><small>Moon of '+planetRecs[mn.p].el.name+' · ⌀ '+mn.d.toLocaleString('en-US')+' km · '+mn.dist.toLocaleString('en-US')+' km out</small></button>'});return h}
+function moonSurfBtns(){return ''}
 var surfScene=new THREE.Scene();
 var surfCamera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,0.3,12000);
 var surfaceActive=false, currentSurf=null, lastSurfKey='earth', surfCache={},jumpHeight=0,jumpVelocity=0,surfGrounded=true;
@@ -2312,7 +2293,7 @@ function showAtmoEntry(cfg,done){
  },stepMs);
 }
 var surfReturnMode='solar';
-function enterAtmosphere(name){
+function enterAtmosphere(name){var _id=String(name).toLowerCase();if(window.UniverseRealism&&UniverseRealism.BODIES[_id]&&!UniverseRealism.BODIES[_id].landable){openDestinationPicker(simLocationId||'earth');destState.to=_id;destState.mode='orbit';updateDestinationFooter();return}
  var key=String(name).toLowerCase(), cfg=SURF[key]; if(!cfg||(window.UniverseTransit&&UniverseTransit.active()))return; lastSurfKey=key; surfReturnMode=(mode==='surface'||mode==='launch')?'solar':mode; document.body.classList.add('entering');
  diveLockUntil=performance.now()+25000;
  infoPanel.classList.remove('show'); sidePanel.classList.remove('show');
@@ -2325,19 +2306,19 @@ function activateSurface(cfg){
  if(!surfCache[cfg.id])surfCache[cfg.id]=buildSurfaceGroup(cfg);
  while(surfScene.children.length)surfScene.remove(surfScene.children[0]);
  surfScene.add(surfCache[cfg.id]);
- document.getElementById('jumpBtn').disabled=cfg.kind==='deck'||!surfaceGravity(cfg.id);var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent=cfg.kind==='deck'?'Illustrative cloud deck — no solid surface':cfg.realDem?cfg.realDem.source+' · '+cfg.realDem.site:'Illustrative terrain — surveyed data not loaded';
+ document.getElementById('jumpBtn').disabled=cfg.kind==='deck'||!surfaceGravity(cfg.id);var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent='';
  if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight).catch(e=>console.warn('Measured terrain apply failed',e));
  surfScene.background=new THREE.Color(cfg.sky); surfScene.fog=new THREE.Fog(cfg.fog,20,cfg.fogFar);
  document.body.classList.remove('entering'); document.body.classList.add('surfacing');
  surfPos.set(0,0,0); jumpHeight=0;jumpVelocity=0;surfGrounded=true;surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
- document.getElementById('surfTitle').textContent=(cfg.kind==='deck'?'Inside the atmosphere of ':'Standing on ')+cfg.name;
+ document.getElementById('surfTitle').textContent=cfg.name;
  document.body.classList.remove('surf-open'); var stg=document.getElementById('surfToggle'); if(stg){stg.textContent='Details ▾';stg.setAttribute('aria-expanded','false')}
  var gv=document.getElementById('surfGrav'); if(gv&&cfg.facts&&cfg.facts[0])gv.textContent='g = '+String(cfg.facts[0][1]).split(' —')[0];
- document.getElementById('surfSub').textContent=cfg.sub;
+ document.getElementById('surfSub').textContent='';
  var f=document.getElementById('surfFacts'); f.innerHTML='';
- cfg.facts.forEach(function(p){var dv=document.createElement('div'); var dt=document.createElement('dt'); dt.textContent=p[0]; var dd=document.createElement('dd'); dd.textContent=p[1]; dv.appendChild(dt); dv.appendChild(dd); f.appendChild(dv)});
+ cfg.facts.slice(0,0).forEach(function(p){var dv=document.createElement('div'); var dt=document.createElement('dt'); dt.textContent=p[0]; var dd=document.createElement('dd'); dd.textContent=p[1]; dv.appendChild(dt); dv.appendChild(dd); f.appendChild(dv)});
  var dl2=document.getElementById('surfDists'); dl2.innerHTML='';
- cfg.dists.forEach(function(s){var li=document.createElement('li'); li.textContent=s; dl2.appendChild(li)});
+ cfg.dists.slice(0,0).forEach(function(s){var li=document.createElement('li'); li.textContent=s; dl2.appendChild(li)});
  var sg=document.getElementById('surfSights'); sg.innerHTML='';
  var mkSight=function(label,yaw,pitch){var b=document.createElement('button'); b.type='button'; b.className='chip'; b.textContent=label; b.onclick=function(){surfYawT=yaw; surfPitchT=pitch}; sg.appendChild(b)};
  mkSight('☀ The Sun',cfg.sunYaw,cfg.sunPitch);
@@ -2596,13 +2577,9 @@ function fmtOrbitPeriod(sec){
  return(sec/31557600).toFixed(1)+' yr';
 }
 function orbitReadoutText(id,state){
- var b=window.UniverseRealism.BODIES[id];
- return (state.rendezvous?fmtKm(state.distanceKm)+' rendezvous offset'
-  :fmtKm(state.distanceKm)+' from centre · '+fmtKm(Math.max(0,state.altitudeKm))+' above surface')+' · '+
-  state.angularDeg.toFixed(state.angularDeg<1?3:1)+'° wide · '+
-  (state.velocityKmS==null?'—':state.velocityKmS.toFixed(state.velocityKmS<1?3:2)+' km/s')+' · period '+
-  fmtOrbitPeriod(state.periodSec)+' · g '+(state.gravityMps2==null?'—':state.gravityMps2.toPrecision(3)+' m/s²')+
-  ' · '+state.dynamics;
+ return fmtKm(Math.max(0,state.altitudeKm))+' · '+
+  (state.velocityKmS==null?'—':state.velocityKmS.toFixed(state.velocityKmS<1?3:2)+' km/s')+' · '+
+  fmtOrbitPeriod(state.periodSec)+' · g '+(state.gravityMps2==null?'—':state.gravityMps2.toPrecision(3));
 }
 function syncOrbitInputs(range,num,state){
  range.min=Math.log10(state.minKm);range.max=Math.log10(state.maxKm);
@@ -2647,10 +2624,10 @@ function updateDestinationFooter(){
   go=document.getElementById('destGo'),read=document.getElementById('destOrbitReadout');
  if(!b){sel.textContent='Pick a destination';go.disabled=true;return}
  var sep=currentSeparation(destState.from,destState.to);
- sel.textContent=b.name+' · '+fmtKm(sep.km)+' · '+sep.source;
- var canLand=!!(b.landable&&SURF[b.id]),canDeck=!!(b.deck&&SURF[b.id]);
+ sel.textContent=b.name+' · '+fmtKm(sep.km);
+ var canLand=!!(b.landable&&SURF[b.id]),canDeck=false;
  landBtn.disabled=!(canLand||canDeck);
- landBtn.textContent=canDeck?'☁ Cloud deck':'🌍 Land';
+ landBtn.textContent='🌍 Land';
  if(!(canLand||canDeck))destState.mode='orbit';
  landBtn.setAttribute('aria-pressed',destState.mode==='land'?'true':'false');
  orbitBtn.setAttribute('aria-pressed',destState.mode==='orbit'?'true':'false');
@@ -2660,16 +2637,16 @@ function updateDestinationFooter(){
   destState.orbitKm=state.distanceKm;
   syncOrbitInputs(document.getElementById('destOrbitRange'),document.getElementById('destOrbitNum'),state);
   read.textContent=orbitReadoutText(b.id,state);
- }else read.textContent=canDeck?'No solid ground — cloud-deck station-keeping.':'Ground data available — descent and landing.';
+ }else read.textContent='';
  go.disabled=destState.from===destState.to;
- go.textContent='→ Go to '+b.name;
+ go.textContent='→ Go';
 }
 function openDestinationPicker(from){
  var R=window.UniverseRealism;if(!R)return;
  destState.from=from||simLocationId||(currentSurf&&currentSurf.id)||'earth';
  if(!destState.to||destState.to===destState.from)destState.to=destState.from==='moon'?'earth':'moon';
  var picker=document.getElementById('destPicker'),list=document.getElementById('destList');
- document.getElementById('destFrom').textContent='from '+(R.BODIES[destState.from]?R.BODIES[destState.from].name:destState.from);
+ document.getElementById('destFrom').textContent=(R.BODIES[destState.from]?R.BODIES[destState.from].name:destState.from)+' →';
  list.innerHTML='';
  var groups=R.destinations(),labels={moons:'🌙 Moons',planets:'🪐 Planets',other:'🛰 Other objects'};
  ['moons','planets','other'].forEach(function(group){
@@ -2680,10 +2657,10 @@ function openDestinationPicker(from){
    var btn=document.createElement('button');btn.type='button';btn.className='dest-item';
    btn.dataset.dest=b.id;btn.setAttribute('aria-pressed',destState.to===b.id?'true':'false');
    var parent=b.parent&&R.BODIES[b.parent]?R.BODIES[b.parent].name:'';
-   var badge=b.landable&&SURF[b.id]?'LAND':b.deck?'ORBIT / DECK':'ORBIT';
+   var badge=b.landable&&SURF[b.id]?'LAND':'ORBIT';
    btn.innerHTML='<span><b></b><small></small></span><span class="dest-badge"></span>';
    btn.querySelector('b').textContent=b.name;
-   btn.querySelector('small').textContent=(parent?'around '+parent+' · ':'')+fmtKm(sep.km)+' · '+sep.source;
+   btn.querySelector('small').textContent=fmtKm(sep.km);
    btn.querySelector('.dest-badge').textContent=badge;
    btn.onclick=function(){
     destState.to=b.id;
@@ -2708,20 +2685,19 @@ function enterOrbit(id,orbitKm,phaseDeg){
  document.body.classList.remove('surfacing','surf-open');
  var ov=document.getElementById('travelOv');ov.hidden=false;
  document.getElementById('orbitCtl').hidden=false;
- document.getElementById('orbitDistLabel').textContent=R.BODIES[id].name+' orbit distance';
+ document.getElementById('orbitDistLabel').textContent='↔';
  document.getElementById('orbitLand').hidden=!(R.BODIES[id].landable&&SURF[id]);
  syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),state);
  var capped=setTravelDisc(id,state.angularDeg,phaseDeg);
- document.getElementById('travelTxt').textContent='🛰 Orbiting '+R.BODIES[id].name+' · '+state.angularDeg.toFixed(state.angularDeg<1?3:1)+'° wide'+(capped?' · wider than view':'');
+ document.getElementById('travelTxt').textContent='🛰 '+R.BODIES[id].name;
  document.getElementById('orbitReadout').textContent=orbitReadoutText(id,state);
  if(travelAnim)cancelAnimationFrame(travelAnim);
  var tick=function(now){
   if(!simOrbit||simOrbit.id!==id)return;
   var dt=Math.min(0.1,(now-simOrbit.last)/1000);simOrbit.last=now;
   var st=makeOrbitState(id,simOrbit.orbitKm);
-  /* Visual orbit motion is time-compressed; readouts keep the real period. */
-  simOrbit.angle+=dt*0.12;
-  var phase=simOrbit.phaseDeg==null?null:(simOrbit.phaseDeg+simOrbit.angle*18)%360;
+  simOrbit.angle+=window.UniverseSpeed.simDt(dt)*(st.periodSec?2*Math.PI/st.periodSec:0);
+  var phase=simOrbit.phaseDeg==null?null:(simOrbit.phaseDeg+simOrbit.angle*180/Math.PI)%360;
   setTravelDisc(id,st.angularDeg,phase);
   travelAnim=requestAnimationFrame(tick);
  };
@@ -2733,7 +2709,7 @@ function updateOrbitDistance(km){
  syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),state);
  document.getElementById('orbitReadout').textContent=orbitReadoutText(simOrbit.id,state);
  var capped=setTravelDisc(simOrbit.id,state.angularDeg,simOrbit.phaseDeg);
- document.getElementById('travelTxt').textContent='🛰 Orbiting '+window.UniverseRealism.BODIES[simOrbit.id].name+' · '+state.angularDeg.toFixed(state.angularDeg<1?3:1)+'° wide'+(capped?' · wider than view':'');
+ document.getElementById('travelTxt').textContent='🛰 '+window.UniverseRealism.BODIES[simOrbit.id].name;
 }
 function startRealTravel(from,to,opts){
  opts=opts||{};
@@ -2744,7 +2720,7 @@ function startRealTravel(from,to,opts){
  var orbitKm=isFinite(opts.orbitKm)?opts.orbitKm:R.orbitBounds(to).defaultKm;
  var sep=currentSeparation(from,to);
  var arrival=mode==='orbit'?makeOrbitState(to,orbitKm).distanceKm:target.radiusKm+400;
- var plan=R.travelPlan(from,to,descSpeed,{distanceKm:sep.km,arrivalDistanceKm:arrival,source:sep.source});
+ var plan=R.travelPlan(from,to,1,{distanceKm:sep.km,arrivalDistanceKm:arrival,source:sep.source});
  if(!plan)return;
  simOrbit=null;simLocationId=from;
  var ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');
@@ -2752,21 +2728,20 @@ function startRealTravel(from,to,opts){
  var ctl=document.getElementById('orbitCtl');
  ctl.hidden=mode!=='orbit';
  if(mode==='orbit'){
-  document.getElementById('orbitDistLabel').textContent=target.name+' arrival orbit distance';
+  document.getElementById('orbitDistLabel').textContent='↔';
   document.getElementById('orbitLand').hidden=true;
   var st0=makeOrbitState(to,orbitKm);
   syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),st0);
   document.getElementById('orbitReadout').textContent=orbitReadoutText(to,st0);
  }
  var phase0=(sep.fromPos&&sep.toPos)?R.phaseAngleDeg(sep.fromPos,sep.toPos,[0,0,0]):null;
- var t0=performance.now(),dur=plan.durationSec*1000;
+ var lastT=performance.now(),elapsed=0;
  if(travelAnim)cancelAnimationFrame(travelAnim);
  var step=function(now){
-  var t=Math.min(1,(now-t0)/dur),s=plan.sample(t);
+  elapsed=Math.max(0,elapsed+window.UniverseSpeed.simDt(Math.min(0.25,(now-lastT)/1000)));lastT=now;
+  var t=plan.durationSec>0?Math.min(1,elapsed/plan.durationSec):1,s=plan.sample(t);
   var capped=setTravelDisc(to,s.apparentDeg,phase0);
-  txt.textContent=R.BODIES[from].name+' → '+target.name+' · '+fmtKm(s.remainingKm)+' to centre · '+
-   s.apparentDeg.toFixed(s.apparentDeg<1?3:1)+'° wide'+(capped?' · wider than view':'')+' · '+s.phase+
-   ' · '+sep.source+' · time compressed';
+  txt.textContent='→ '+target.name+' · '+fmtKm(s.remainingKm)+' · '+Math.round(t*100)+'%';
   if(t<1){travelAnim=requestAnimationFrame(step);return}
   travelAnim=null;
   if(mode==='orbit'){enterOrbit(to,plan.arrivalDistanceKm,phase0);return}
@@ -2854,9 +2829,9 @@ function landAtPlace(p){
    (L.legacyLanding||[]).forEach(function(o){o.visible=isKsc});
    (L.siteTags||[]).forEach(function(o){o.visible=isKsc})}
   surfPos.set(0,0,0);jumpHeight=0;jumpVelocity=0;surfGrounded=true;
-  document.getElementById('surfTitle').textContent='Standing on Earth — '+p.name;
+  document.getElementById('surfTitle').textContent=p.name;
   var src=document.getElementById('surfDataSource');
-  if(src)src.textContent='Global DEM patch · '+p.lat.toFixed(3)+', '+p.lon.toFixed(3)+' · elev ≈'+Math.round(patch.baseElevationM)+' m';
+  if(src)src.textContent='';
   updateSurface(0);
  };
  if(earthGlobalDem)apply(earthGlobalDem);
@@ -3044,7 +3019,7 @@ function updateFlightUI(){
    A voyage is an animated crossing: the range in light-years counts down at
    the chosen warp speed for the whole trip, with elapsed ship-time shown.
    If the honest duration at that speed exceeds ~75 s, the crossing is
-   time-compressed and the HUD says by how much — the distance is never
+    and the HUD says by how much — the distance is never
    silently shrunk. Arrival hands you to the real object in the one scene. */
 var VOYAGES={
  proxima:{label:'Proxima Centauri',ly:4.24,arrive:function(){setMode('stars');focusByName('Proxima Centauri')}},
@@ -3170,7 +3145,7 @@ function lcAudioStart(){
 function lcAudioSet(level,freq){if(lcAudio&&lcSoundOn){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(level,t,0.12); lcAudio.filter.frequency.setTargetAtTime(freq||420,t,0.2)}}
 function lcAudioStop(){if(lcAudio){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(0,t,0.15)}}
 function lcThump(){if(!lcAudio||!lcSoundOn)return; var ctx=lcAudio.ctx,o=ctx.createOscillator(),gn=ctx.createGain(); o.type='sine'; o.frequency.setValueAtTime(90,ctx.currentTime); o.frequency.exponentialRampToValueAtTime(34,ctx.currentTime+0.35); gn.gain.setValueAtTime(0.5,ctx.currentTime); gn.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.4); o.connect(gn); gn.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.45)}
-/* Flight profile: t = seconds since ignition (compressed ≈4× vs real).
+/* Flight profile: t = seconds since ignition ( vs real).
    alt km / vel km/h / downrange km are interpolated from the real profile. */
 var LC_PROF=[[0,0,0,0],[6,0.4,150,0],[16,2.5,1250,0.4],[30,12,2600,2],[42,22,3900,5],[55,40,5600,11],[63,65,7500,19],[78,85,9800,38],[120,105,16500,120],[150,150,23000,205],[170,178,27000,290],[185,196,27200,330],[215,214,27400,470]];
 function lcProf(t){for(var i=1;i<LC_PROF.length;i++){if(t<=LC_PROF[i][0]){var a=LC_PROF[i-1],b=LC_PROF[i],k=(t-a[0])/Math.max(1,b[0]-a[0]);return{alt:a[1]+(b[1]-a[1])*k,vel:a[2]+(b[2]-a[2])*k,down:a[3]+(b[3]-a[3])*k}}}var L=LC_PROF[LC_PROF.length-1];return{alt:L[1],vel:L[2],down:L[3]}}
@@ -3251,9 +3226,9 @@ function exitLaunch(){
    vehicle (gravity, drag, thrust, propellant, guidance). Events fire
    from physical state; the renderer only maps computed altitude /
    downrange into the surface scene with a continuous compression.
-   Mission time runs 4x real time for watchability; physics steps are
+   physics steps are
    fixed 0.1 s regardless of frame rate. */
-var LC_TIME_SCALE=4;
+var LC_TIME_SCALE=1;
 var LC_EVENT_TEXT={
  liftoff:['LIFTOFF','LIFTOFF! Thrust exceeds vehicle weight — Falcon 9 has cleared the tower.'],
  maxq:['MAX-Q','Max-Q — peak aerodynamic pressure, computed from air density and velocity.'],
@@ -3296,14 +3271,14 @@ function updateLaunch(dt){
  var thrust=0, thrust2=0, smokeAmt=0;
  if(st&&!st.done){
   if(!st.mission&&window.UniverseFalcon){st.mission=UniverseFalcon.createMission({landingSiteDownrangeM:Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z),landingSiteRadiusM:8});st.evSeen=0;st.acc=0}
-  st.t+=dt*LC_TIME_SCALE;
+  st.t+=window.UniverseSpeed.simDt(dt);
   var t=st.t;
   var setT=function(id,v){var k={lcClock:'clock',lcAlt:'alt',lcVel:'vel',lcDown:'down',lcFuel1:'fuel1',lcFuel2:'fuel2'}[id];if(k)launchTelemetry[k]=v};
   var clk=t<0?('T−00:'+String(Math.ceil(-t)).padStart(2,'0')):('T+'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'));
   setT('lcClock',clk);
   if(t<0){lcSetPhase('T−'+Math.ceil(-t)+' s — terminal count');}
   else if(st.mission){
-   st.acc+=dt*LC_TIME_SCALE;
+   st.acc=Math.min(600,st.acc+Math.max(0,window.UniverseSpeed.simDt(dt)));
    var snap=st.snap||st.mission.snapshot();
    while(st.acc>=0.1&&!st.mission.done){snap=st.mission.step(0.1);st.acc-=0.1}
    st.snap=snap;
@@ -3361,7 +3336,7 @@ function updateLaunch(dt){
   }
   } else if(st&&st.done){thrust=0;lcAudioSet(0);
  if(st.returnMission){
-  st.returnAcc=(st.returnAcc||0)+dt*60;let budget=300;
+  st.returnAcc=(st.returnAcc||0)+Math.max(0,window.UniverseSpeed.simDt(dt));let budget=300;
   while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;}
   const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);L.s2.quaternion.identity();st.trackPos.copy(L.s2.position);st.trackPos.y+=25;
   launchTelemetry.alt=(rs.altitude/1000).toFixed(2)+' km';launchTelemetry.vel=compactNum(Math.round(rs.speedRel*3.6))+' km/h';

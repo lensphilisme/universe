@@ -250,3 +250,9 @@ Limits:
   orbit; cruise spacecraft positions are modeled, not live telemetry.
 - Saturn's rings are not a collision solid; surface terrain limits from
   the realism pass still apply. Real iPhone Safari untested.
+
+## Real-time / minimal
+
+- Default 1×. Travel/orbit/launch advance by sim clock; user speeds time.
+- LAND: Earth, Moon, Mars (real DEM). Else ORBIT + gravity.
+- Minimal HUD text.

@@ -13,42 +13,42 @@ function body(id,name,group,radiusKm,muKm3S2,opts){
 }
 const BODIES={
  sun:body('sun','Sun','other',696000,132712440018,{parent:null,distParentKm:0,defaultOrbitKm:3480000,minOrbitKm:1044000,maxOrbitKm:6960000,kind:'star'}),
- mercury:body('mercury','Mercury','planets',2439.7,22031.9,{landable:true,parent:'sun',distParentKm:57909050}),
- venus:body('venus','Venus','planets',6051.8,324858.6,{landable:true,parent:'sun',distParentKm:108208000}),
+ mercury:body('mercury','Mercury','planets',2439.7,22031.9,{parent:'sun',distParentKm:57909050}),
+ venus:body('venus','Venus','planets',6051.8,324858.6,{parent:'sun',distParentKm:108208000}),
  earth:body('earth','Earth','planets',6371,398600.4,{landable:true,parent:'sun',distParentKm:AU_KM}),
  mars:body('mars','Mars','planets',3389.5,42828.4,{landable:true,parent:'sun',distParentKm:227939366}),
- jupiter:body('jupiter','Jupiter','planets',69911,126686534,{deck:true,parent:'sun',distParentKm:778479000}),
- saturn:body('saturn','Saturn','planets',58232,37931187,{deck:true,parent:'sun',distParentKm:1432040000}),
- uranus:body('uranus','Uranus','planets',25362,5793939,{deck:true,parent:'sun',distParentKm:2875043000}),
- neptune:body('neptune','Neptune','planets',24622,6836529,{deck:true,parent:'sun',distParentKm:4501660000}),
+ jupiter:body('jupiter','Jupiter','planets',69911,126686534,{parent:'sun',distParentKm:778479000}),
+ saturn:body('saturn','Saturn','planets',58232,37931187,{parent:'sun',distParentKm:1432040000}),
+ uranus:body('uranus','Uranus','planets',25362,5793939,{parent:'sun',distParentKm:2875043000}),
+ neptune:body('neptune','Neptune','planets',24622,6836529,{parent:'sun',distParentKm:4501660000}),
 
  moon:body('moon','Moon','moons',1737.4,4902.8,{landable:true,parent:'earth',distParentKm:384400}),
- phobos:body('phobos','Phobos','moons',11.1,0.000711,{landable:true,parent:'mars',distParentKm:9376}),
- deimos:body('deimos','Deimos','moons',6.2,0.000098,{landable:true,parent:'mars',distParentKm:23463}),
- io:body('io','Io','moons',1821.6,5959.9,{landable:true,parent:'jupiter',distParentKm:421700}),
- europa:body('europa','Europa','moons',1560.8,3202.7,{landable:true,parent:'jupiter',distParentKm:671034}),
- ganymede:body('ganymede','Ganymede','moons',2634.1,9887.8,{landable:true,parent:'jupiter',distParentKm:1070412}),
- callisto:body('callisto','Callisto','moons',2410.3,7179.3,{landable:true,parent:'jupiter',distParentKm:1882709}),
- amalthea:body('amalthea','Amalthea','moons',83.5,0.139,{landable:true,parent:'jupiter',distParentKm:181400}),
- mimas:body('mimas','Mimas','moons',198.2,2.503,{landable:true,parent:'saturn',distParentKm:185539}),
- enceladus:body('enceladus','Enceladus','moons',252.1,7.21037,{landable:true,parent:'saturn',distParentKm:237948}),
- tethys:body('tethys','Tethys','moons',531.1,41.21,{landable:true,parent:'saturn',distParentKm:294619}),
- dione:body('dione','Dione','moons',561.4,73.11,{landable:true,parent:'saturn',distParentKm:377396}),
- rhea:body('rhea','Rhea','moons',763.8,153.94,{landable:true,parent:'saturn',distParentKm:527108}),
- titan:body('titan','Titan','moons',2574.7,8978.14,{landable:true,parent:'saturn',distParentKm:1221870}),
- iapetus:body('iapetus','Iapetus','moons',734.5,120.5,{landable:true,parent:'saturn',distParentKm:3560820}),
- miranda:body('miranda','Miranda','moons',235.8,4.4,{landable:true,parent:'uranus',distParentKm:129390}),
- ariel:body('ariel','Ariel','moons',578.9,90.3,{landable:true,parent:'uranus',distParentKm:191020}),
- umbriel:body('umbriel','Umbriel','moons',584.7,78.2,{landable:true,parent:'uranus',distParentKm:266300}),
- titania:body('titania','Titania','moons',788.4,235.3,{landable:true,parent:'uranus',distParentKm:435910}),
- oberon:body('oberon','Oberon','moons',761.4,205.3,{landable:true,parent:'uranus',distParentKm:583520}),
- proteus:body('proteus','Proteus','moons',210,2.94,{landable:true,parent:'neptune',distParentKm:117647}),
- triton:body('triton','Triton','moons',1353.4,1427.6,{landable:true,parent:'neptune',distParentKm:354760}),
- nereid:body('nereid','Nereid','moons',170,2.07,{landable:true,parent:'neptune',distParentKm:5513400}),
- charon:body('charon','Charon','moons',606,105.88,{landable:true,parent:'pluto',distParentKm:19591}),
+ phobos:body('phobos','Phobos','moons',11.1,0.000711,{parent:'mars',distParentKm:9376}),
+ deimos:body('deimos','Deimos','moons',6.2,0.000098,{parent:'mars',distParentKm:23463}),
+ io:body('io','Io','moons',1821.6,5959.9,{parent:'jupiter',distParentKm:421700}),
+ europa:body('europa','Europa','moons',1560.8,3202.7,{parent:'jupiter',distParentKm:671034}),
+ ganymede:body('ganymede','Ganymede','moons',2634.1,9887.8,{parent:'jupiter',distParentKm:1070412}),
+ callisto:body('callisto','Callisto','moons',2410.3,7179.3,{parent:'jupiter',distParentKm:1882709}),
+ amalthea:body('amalthea','Amalthea','moons',83.5,0.139,{parent:'jupiter',distParentKm:181400}),
+ mimas:body('mimas','Mimas','moons',198.2,2.503,{parent:'saturn',distParentKm:185539}),
+ enceladus:body('enceladus','Enceladus','moons',252.1,7.21037,{parent:'saturn',distParentKm:237948}),
+ tethys:body('tethys','Tethys','moons',531.1,41.21,{parent:'saturn',distParentKm:294619}),
+ dione:body('dione','Dione','moons',561.4,73.11,{parent:'saturn',distParentKm:377396}),
+ rhea:body('rhea','Rhea','moons',763.8,153.94,{parent:'saturn',distParentKm:527108}),
+ titan:body('titan','Titan','moons',2574.7,8978.14,{parent:'saturn',distParentKm:1221870}),
+ iapetus:body('iapetus','Iapetus','moons',734.5,120.5,{parent:'saturn',distParentKm:3560820}),
+ miranda:body('miranda','Miranda','moons',235.8,4.4,{parent:'uranus',distParentKm:129390}),
+ ariel:body('ariel','Ariel','moons',578.9,90.3,{parent:'uranus',distParentKm:191020}),
+ umbriel:body('umbriel','Umbriel','moons',584.7,78.2,{parent:'uranus',distParentKm:266300}),
+ titania:body('titania','Titania','moons',788.4,235.3,{parent:'uranus',distParentKm:435910}),
+ oberon:body('oberon','Oberon','moons',761.4,205.3,{parent:'uranus',distParentKm:583520}),
+ proteus:body('proteus','Proteus','moons',210,2.94,{parent:'neptune',distParentKm:117647}),
+ triton:body('triton','Triton','moons',1353.4,1427.6,{parent:'neptune',distParentKm:354760}),
+ nereid:body('nereid','Nereid','moons',170,2.07,{parent:'neptune',distParentKm:5513400}),
+ charon:body('charon','Charon','moons',606,105.88,{parent:'pluto',distParentKm:19591}),
 
  ceres:body('ceres','Ceres','other',469.7,62.63,{parent:'sun',distParentKm:2.767*AU_KM,kind:'asteroid'}),
- pluto:body('pluto','Pluto','other',1188.3,869.6,{landable:true,parent:'sun',distParentKm:39.482*AU_KM,kind:'dwarf planet'}),
+ pluto:body('pluto','Pluto','other',1188.3,869.6,{parent:'sun',distParentKm:39.482*AU_KM,kind:'dwarf planet'}),
  haumea:body('haumea','Haumea','other',816,267,{parent:'sun',distParentKm:43.13*AU_KM,kind:'dwarf planet'}),
  makemake:body('makemake','Makemake','other',715,207,{parent:'sun',distParentKm:45.43*AU_KM,kind:'dwarf planet'}),
  eris:body('eris','Eris','other',1163,1108,{parent:'sun',distParentKm:67.78*AU_KM,kind:'dwarf planet'}),
@@ -187,18 +187,19 @@ function travelPlan(from,to,pace,opts){
  const target=BODIES[to],bounds=target?orbitBounds(to):null;
  const arrival=Math.max(0,Math.min(dist,
   isFinite(opts.arrivalDistanceKm)?opts.arrivalDistanceKm:(bounds?bounds.defaultKm:0)));
- const durationSec=Math.max(6,Math.min(45,4+3.2*Math.log10(Math.max(10,dist))))/(pace||1);
- return{from:from,to:to,distanceKm:dist,arrivalDistanceKm:arrival,durationSec:durationSec,
+ const cruiseKmS=isFinite(opts.cruiseKmS)&&opts.cruiseKmS>0?opts.cruiseKmS:30;
+ const durationSec=Math.max(0,(dist-arrival))/cruiseKmS;
+ return{from:from,to:to,distanceKm:dist,arrivalDistanceKm:arrival,durationSec:durationSec,cruiseKmS:cruiseKmS,
   teleport:false,landable:!!(target&&target.landable),source:opts.source||(opts.positions?'current calculated positions':'mean separation'),
   sample:function(t01){
    const t=Math.max(0,Math.min(1,t01));
-   const e=1-Math.pow(1-t,2.2); /* ease-out approach */
-   const remaining=Math.max(this.arrivalDistanceKm,dist*(1-e));
+   const remaining=Math.max(this.arrivalDistanceKm,dist-(dist-this.arrivalDistanceKm)*t);
    const apparent=target?angularDiameterDeg(target.radiusKm,Math.max(remaining,target.radiusKm*1.001)):0;
    return{t:t,remainingKm:remaining,surfaceRemainingKm:target?Math.max(0,remaining-target.radiusKm):remaining,
     travelledKm:Math.max(0,dist-remaining),apparentDeg:apparent,
     phase:t<0.08?'depart':t<0.75?'cruise':t<1?'approach':'arrive'};
-  }};
+  },
+  sampleElapsed:function(sec){return this.sample(this.durationSec>0?sec/this.durationSec:1)}};
 }
 /* Gravity floor: eye/body height can never go below terrain surface. */
 function clampAltitude(terrainM,altitudeM,eyeM){

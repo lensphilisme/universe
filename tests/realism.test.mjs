@@ -104,3 +104,15 @@ test('land anywhere: places + global DEM patch',()=>{
  assert.equal(patch.heights.length,81);
  assert.ok(Math.abs(patch.sample(0,0))<30);
 });
+
+test('LAND only real DEM terrain; travel real-time cruise',()=>{
+ const land=Object.values(R.BODIES).filter(b=>b.landable).map(b=>b.id).sort();
+ assert.deepEqual(land,['earth','mars','moon']);
+ assert.ok(!Object.values(R.BODIES).some(b=>b.deck));
+ const p=R.travelPlan('moon','earth',1,{distanceKm:384400,arrivalDistanceKm:20000});
+ assert.equal(p.cruiseKmS,30);
+ assert.ok(Math.abs(p.durationSec-(384400-20000)/30)<1e-9);
+ assert.ok(Math.abs(p.sampleElapsed(3600).remainingKm-(384400-30*3600))<1e-6);
+ assert.doesNotMatch(app,/time compressed/);
+ assert.match(app,/UniverseSpeed\.simDt/);
+});
