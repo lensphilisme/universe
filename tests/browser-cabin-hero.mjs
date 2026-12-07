@@ -21,10 +21,10 @@ try{
    const bytes=Buffer.from(png.split(',')[1],'base64'),file=view+'.png',p=PNG.sync.read(bytes);assert.equal(p.width,3840);assert.equal(p.height,2160);writeFileSync(output+'/'+file,bytes);
    let sum=0,sum2=0,dark=0,bright=0,n=0;for(let y=0;y<p.height;y+=8)for(let x=0;x<p.width;x+=8){const i=(y*p.width+x)*4,l=.2126*p.data[i]+.7152*p.data[i+1]+.0722*p.data[i+2];sum+=l;sum2+=l*l;dark+=l<9;bright+=l>249;n++;}
    const metrics={mean:sum/n,contrast:Math.sqrt(Math.max(0,sum2/n-(sum/n)**2)),darkFraction:dark/n,highlightFraction:bright/n};
-   const issues=[];if(metrics.contrast<14)issues.push('Low image contrast');if(metrics.darkFraction>.55)issues.push('Excessive darkness');if(metrics.highlightFraction>.30)issues.push('Excessive clipped highlights');if(!meta.cutaway&&(!meta.clearCenterLine||meta.clearance<.10))issues.push('Possible blocked camera center line');
+   const issues=[];if(metrics.contrast<14)issues.push('Low image contrast');if(metrics.darkFraction>.55)issues.push('Excessive darkness');if(metrics.highlightFraction>.12)issues.push('Excessive clipped highlights');if(!meta.cutaway&&(!meta.clearCenterLine||meta.clearance<.14||meta.screenVisibility<.8))issues.push('Screen bank visibility below 80% or camera obstructed');
    manifest.push({...meta,file,metrics,issues});console.log(view,JSON.stringify({metrics,issues,report:meta.report}));
   }catch(e){manifest.push({view,error:e.message});console.error(view,e.message);}
   finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));}
  }
- assert.equal(manifest.filter(v=>v.file).length,7);assert.ok(manifest.every(v=>v.report?.classes?.fabric>0&&v.report?.classes?.metal>0&&v.report?.classes?.glass>0));assert.deepEqual(errors,[]);assert.deepEqual(manifest.flatMap(v=>v.issues||[]),[],'Image-level QA requires another pass');
+ assert.equal(manifest.filter(v=>v.file).length,7);assert.ok(manifest.every(v=>v.report?.classes?.fabric>0&&v.report?.classes?.metal>0&&v.report?.classes?.displayGlass>0&&v.report?.classes?.windowGlass>0));assert.deepEqual(errors,[]);assert.deepEqual(manifest.flatMap(v=>v.issues||[]),[],'Image-level QA requires another pass');
 }finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));if(browser)await browser.close();server.kill();}

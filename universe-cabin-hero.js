@@ -6,7 +6,9 @@ const cabinName='Falcon9Crew_DragonCabin_Interior_V4';
 function classification(name,mat=''){
  const n=name.toLowerCase(),m=mat.toLowerCase();
  if(/legend|indicator|emissive|decal|logo|pinstripe|patch|astronaut|visor|facial/.test(n))return null;
- if(/display_\d+_glass|clear_curved_glass|screen_glass/.test(n))return 'glass';
+ if(/display_\d+_glass|screen_glass/.test(n))return 'displayGlass';
+ if(/clear_curved_glass|window.*glass|porthole.*glass|glazing/.test(n))return 'windowGlass';
+ if(/display_\d+_(?:screen|surface|face|image|lcd)|screen_surface|display_surface/.test(n))return 'displaySurface';
  if(/stitch|upholstery_seam|edge_piping/.test(n))return 'stitch';
  if(/webbing|restraint.*strap|harness.*strap/.test(n))return 'webbing';
  if(/headrest|seat_cushion|back_padding|lumbar_pad|bolster|thigh_support/.test(n))return 'fabric';
@@ -21,8 +23,8 @@ function micro(T,kind){
  const fabric=kind==='fabric'||kind==='webbing',metal=kind==='metal';
  const h=new Float32Array(n*n);
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-  const i=y*n+x,wave=fabric?Math.sin(x*Math.PI/2)*Math.cos(y*Math.PI/2)*.24:metal?Math.sin(x*Math.PI/4)*.08:0;
-  h[i]=wave+(rand()-.5)*(fabric?.13:.09);
+  const i=y*n+x,wave=fabric?Math.sin(x*Math.PI/3)*Math.cos(y*Math.PI/3)*.055:metal?Math.sin(x*Math.PI/4)*.08:0;
+  h[i]=wave+(rand()-.5)*(fabric?.035:.09);
   const rough=kind==='fabric'?224:kind==='webbing'?231:kind==='metal'?133:kind==='panel'?187:198;
   const v=rough+(rand()-.5)*22+Math.sin(x*.12)*5; r.set([v,v,v,255],i*4);
  }
@@ -43,22 +45,35 @@ function apply(T,upper){
   const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv;let n=cache.get(key);
   if(!n){
    n=m.clone();
-   const preset={fabric:[.93,0,.12],webbing:[.97,0,.1],stitch:[.92,0,.12],metal:[.55,.66,.6],trim:[.78,.02,.22],panel:[.76,.015,.27],glass:[.22,.03,.32]}[k];
+   const preset={fabric:[.96,0,.035],webbing:[.98,0,.025],stitch:[.94,0,.05],metal:[.58,.66,.36],trim:[.82,.02,.10],panel:[.79,.015,.16],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
    n.roughness=preset[0];n.metalness=preset[1];n.envMapIntensity=preset[2];
-   if(k!=='glass'&&k!=='stitch'&&o.geometry?.attributes?.uv){
+   if(!['displayGlass','windowGlass','displaySurface','stitch'].includes(k)&&o.geometry?.attributes?.uv){
     const t=textures[k]||(textures[k]=micro(T,k));
     // Preserve authored albedo, emissive/display artwork and AO.
-    if(!n.normalMap)n.normalMap=t.normalMap;
-    n.normalScale?.setScalar(k==='fabric'?.29:k==='webbing'?.22:k==='metal'?.13:.15);
+    if(k==='fabric'||k==='webbing')n.normalMap=t.normalMap;else if(!n.normalMap)n.normalMap=t.normalMap;
+    n.normalScale?.setScalar(k==='fabric'?.10:k==='webbing'?.08:k==='metal'?.13:.15);
+    if(k==='fabric'||k==='webbing'){n.roughnessMap=t.roughnessMap;n.roughness=1;}
     if(!n.roughnessMap){n.roughnessMap=t.roughnessMap;n.roughness=1;}
    }
-   if(k==='fabric'){n.color.lerp(new T.Color(0x344355),.28);if('sheen'in n){n.sheen=.22;n.sheenRoughness=.85;}}
+   if(k==='fabric'){n.color.lerp(new T.Color(0x344355),.28);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
    if(k==='panel')n.color.lerp(new T.Color(0xd1d2ce),.13);
    if(k==='trim')n.color.lerp(new T.Color(0x343b42),.12);
-   if(k==='glass'){n.roughnessMap=null;if('clearcoat'in n){n.clearcoat=.17;n.clearcoatRoughness=.23;}}
+   if(k==='displayGlass'||k==='displaySurface'){
+    n.roughnessMap=null;n.normalMap=null;if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.08;
+    if(k==='displayGlass'){
+     // Use an optically neutral, low-opacity cover over the unchanged screen art.
+     // MeshBasicMaterial removes direct lamp specular hotspots, not screen content.
+     const cover=new T.MeshBasicMaterial({color:0xadc6e1,transparent:true,opacity:.025,depthWrite:false,side:m.side});cover.name=m.name+' anti-glare cover';n=cover;
+    }
+   }
+   if(k==='windowGlass'){
+    n.roughnessMap=null;n.normalMap=null;n.color.set(0x9cbbd2);
+    if(n.isMeshPhysicalMaterial){n.transmission=.65;n.thickness=.018;n.ior=1.45;n.attenuationColor.set(0xc8e0f0);n.attenuationDistance=.35;n.clearcoat=.12;n.clearcoatRoughness=.2;}
+    else {n.transparent=true;n.opacity=.38;n.depthWrite=false;}
+   }
    n.needsUpdate=true;cache.set(key,n);
   }
-  o.material=n;o.castShadow=k!=='glass';o.receiveShadow=k!=='glass';report.classes[k]=(report.classes[k]||0)+1;
+  o.material=n;o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
   if(/floor_rail|rear_composite_insert/i.test(o.name))anchors.push(o);
  });
  // Decorative capped fasteners on existing rail/insert surfaces, using their
@@ -97,7 +112,9 @@ async function capture(T,renderer,source,L,view){
  const cut=view==='overhead'||view==='beauty'||view==='seats';
  // An explicit furniture-only cutaway removes backing sectors as well as
  // the segmented liner, roof trim and docking ring that hid earlier views.
- const chosen=cut?all.filter(a=>/Four_independent_seat_assemblies|Flight_display_console|Cabin_deck|Foot_restraint/.test(a.name)):all;
+ const chosen=view==='seats'?all.filter(a=>/\/ Seat_01 \/ /.test(a.name)):cut?all.filter(a=>/Four_independent_seat_assemblies|Flight_display_console|Cabin_deck|Foot_restraint/.test(a.name)):all;
+ // An isolated single-seat inspection is intentionally a cutaway, not an
+ // inside-cabin view. No foreground console or neighboring seat can obscure it.
  const visibleBounds=new T.Box3(),clones=[];
  for(const a of chosen){
   const m=new T.Mesh(a.o.geometry,a.o.material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.castShadow=a.o.castShadow!==false&&!a.o.material?.transparent;m.receiveShadow=true;m.frustumCulled=false;scene.add(m);visibleBounds.union(a.b);clones.push({m,...a});
@@ -107,51 +124,82 @@ async function capture(T,renderer,source,L,view){
  const eye=Math.max(B.min.y+.6,Math.min(B.max.y-.55,H.y+.12));
  const limit=(p)=>{p.y=Math.max(B.min.y+.24,Math.min(B.max.y-.22,p.y));return p;};
  let targetType='console';
- if(view==='pilot'){pos.copy(H).addScaledVector(front,.32);pos.y=eye;target.copy(F);camera.fov=78;}
+ if(view==='pilot'){
+  // The old camera was between the seat and screen, looking at the console
+  // from its side. Use the visible display face from the rearward eye region.
+  pos.copy(A).addScaledVector(front,-.64).addScaledVector(right,P.clone().sub(A).dot(right)*.5);
+  pos.y=eye+.20;target.copy(F).addScaledVector(up,.08);camera.fov=66;
+ }
  if(view==='aisle'){pos.copy(middle).addScaledVector(front,-.38);pos.y=eye+.08;target.copy(F).lerp(C,.12);camera.fov=80;}
  if(view==='rear-to-front'){pos.copy(A).addScaledVector(front,-.72);pos.y=eye+.24;target.copy(F).lerp(C,.28);camera.fov=84;}
  if(view==='console'){pos.copy(F).addScaledVector(front,-.93).addScaledVector(right,.10);pos.y=F.y+.13;target.copy(F);camera.fov=65;}
  if(view==='beauty'){target.copy(visibleBounds.getCenter(new T.Vector3()));pos.copy(target).addScaledVector(front,-2.6).addScaledVector(right,2.2).addScaledVector(up,2.05);camera.fov=48;targetType='cutaway';}
- if(view==='overhead'){target.copy(visibleBounds.getCenter(new T.Vector3()));pos.copy(target).addScaledVector(up,4.6);camera.up.copy(front);camera.fov=46;targetType='cutaway';}
- if(view==='seats'){target.copy(P);pos.copy(P).addScaledVector(front,.92).addScaledVector(right,.62).addScaledVector(up,.52);camera.fov=65;targetType='seat';}
+ if(view==='overhead'){
+  target.copy(visibleBounds.getCenter(new T.Vector3()));camera.up.copy(front);camera.fov=38;
+  const v=Math.tan(camera.fov*Math.PI/360),h=v*camera.aspect;let distance=.15;
+  for(const x of [visibleBounds.min.x,visibleBounds.max.x])for(const y of [visibleBounds.min.y,visibleBounds.max.y])for(const z of [visibleBounds.min.z,visibleBounds.max.z]){const q=new T.Vector3(x,y,z).sub(target);distance=Math.max(distance,q.y+1.12*Math.max(Math.abs(q.dot(front))/v,Math.abs(q.dot(right))/h));}
+  pos.copy(target).addScaledVector(up,distance);targetType='cutaway';
+ }
+ if(view==='seats'){
+  target.copy(visibleBounds.getCenter(new T.Vector3()));camera.fov=44;
+  const facing=cushion.getCenter(new T.Vector3()).sub(H);facing.y=0;if(facing.length()<.06)facing.copy(front);facing.normalize();
+  const side=new T.Vector3().crossVectors(facing,up).normalize(),dir=facing.clone().addScaledVector(side,.52).addScaledVector(up,.32).normalize();
+  const r=new T.Vector3().crossVectors(up,dir).normalize(),u=new T.Vector3().crossVectors(dir,r).normalize(),v=Math.tan(camera.fov*Math.PI/360),h=v*camera.aspect;let distance=.2;
+  for(const x of [visibleBounds.min.x,visibleBounds.max.x])for(const y of [visibleBounds.min.y,visibleBounds.max.y])for(const z of [visibleBounds.min.z,visibleBounds.max.z]){const q=new T.Vector3(x,y,z).sub(target);distance=Math.max(distance,q.dot(dir)+1.12*Math.max(Math.abs(q.dot(r))/h,Math.abs(q.dot(u))/v));}
+  pos.copy(target).addScaledVector(dir,distance);targetType='seat';
+ }
  scene.updateMatrixWorld(true);
  // Select a nearby candidate when the original cabin geometry blocks the
  // center line. Prefer a clear console/seat target and no near-plane obstruction.
- let clearance=null,score=0;
+ let clearance=null,score=0,screenVisibility=null;
  if(!cut){
   const ray=new T.Raycaster(),targets=clones.filter(a=>/Flight_display_console/.test(a.name)),blockers=clones.filter(a=>! /glass|diffuser|legend|indicator/i.test(a.name)).map(a=>a.m);
+  const displayMeshes=targets.filter(a=>/display_\d+_glass|screen_glass|display_\d+_(?:screen|surface|face|image|lcd)/i.test(a.o.name));
+  // Project multiple points across the screen bank, not merely the console
+  // center. A rear-facing console or a large foreground seat must not pass.
+  const points=displayMeshes.length?displayMeshes.map(a=>a.b.getCenter(new T.Vector3())):[F.clone(),F.clone().addScaledVector(right,.42),F.clone().addScaledVector(right,-.42)];
+  const consoleSet=new Set(targets.map(a=>a.m));
+  const nonConsole=blockers.filter(m=>!consoleSet.has(m));
   let best=null;
-  for(const dz of [0,.16,-.16,.32,-.32])for(const dx of [0,.18,-.18])for(const dy of [0,.15,-.15]){
+  const ds=view==='pilot'?[0,-.18,-.36,-.54,.16]:[0,.16,-.16,.32,-.32];
+  for(const dz of ds)for(const dx of [0,.18,-.18,.36,-.36])for(const dy of [0,.15,-.15,.30]){
    const q=limit(pos.clone().addScaledVector(front,dz).addScaledVector(right,dx).addScaledVector(up,dy));
-   if(Math.hypot(q.x-C.x,q.z-C.z)>Math.min(S.x,S.z)*.43)continue;
-   const dir=target.clone().sub(q),distance=dir.length();if(distance<.25)continue;
-   ray.set(q,dir.normalize());ray.near=.025;ray.far=distance+.1;
-   const hit=ray.intersectObjects(blockers,false)[0],ok=!hit||targets.some(a=>a.m===hit.object)||hit.distance>distance*.84;
-   const nearest=hit?.distance??distance;
-   const rating=(ok?10:0)+Math.min(nearest,.8)-Math.hypot(dx,dy,dz)*2.1;
-   if(!best||rating>best.rating)best={q,rating,ok,nearest};
+   if(Math.hypot(q.x-C.x,q.z-C.z)>Math.min(S.x,S.z)*.45)continue;
+   if(q.clone().sub(F).dot(front)>-.20)continue;
+   let visible=0,minDist=Infinity;
+   for(const point of points){
+    const dir=point.clone().sub(q),distance=dir.length();if(distance<.20)continue;
+    ray.set(q,dir.normalize());ray.near=.02;ray.far=Math.max(.02,distance-.035);
+    const hit=ray.intersectObjects(nonConsole,false)[0];
+    if(!hit)visible++;minDist=Math.min(minDist,hit?.distance??distance);
+   }
+   const ratio=visible/points.length;
+   const rating=ratio*100+Math.min(minDist,.9)*3-Math.hypot(dx,dy,dz)*1.4;
+   if(!best||rating>best.rating)best={q,rating,ratio,nearest:minDist};
+   if(ratio===1&&Math.hypot(dx,dy,dz)<.01)break;
   }
-  if(best){pos.copy(best.q);clearance=best.nearest;score=best.ok?1:0;}else limit(pos);
+  if(best){pos.copy(best.q);clearance=best.nearest;screenVisibility=best.ratio;score=best.ratio>=.8?1:0;}else limit(pos);
  }
  camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();
- scene.environment=source.environment;scene.environmentIntensity=.22;
- scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,.48));
+ scene.environment=source.environment;scene.environmentIntensity=.14;
+ scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,.56));
  const oldShadow=renderer.shadowMap?.enabled;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;}
  function light(offset,intensity,color,shadow){
   const l=new T.DirectionalLight(color,intensity);l.position.copy(C).add(offset);l.target.position.copy(C);scene.add(l,l.target);
-  if(shadow&&renderer.shadowMap){l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:.08,far:12});l.shadow.camera.updateProjectionMatrix();l.shadow.bias=-.00008;l.shadow.normalBias=.012;l.shadow.radius=3;}
+  if(shadow&&renderer.shadowMap){l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:.08,far:12});l.shadow.camera.updateProjectionMatrix();l.shadow.bias=-.00008;l.shadow.normalBias=.012;l.shadow.radius=4;}
   return l;
  }
  // Directional key is placed just inside the original liner to prevent
  // the opaque cutaway shell from shadowing the entire cabin.
- const key=light(front.clone().multiplyScalar(.72).addScaledVector(up,1.1).addScaledVector(right,.38),2.15,0xfff2e4,true);
- light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.65,0xd9e6ff,false);
- const fill=new T.PointLight(0xe1ecff,3.5,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
- const rim=new T.PointLight(0xffeedb,2.2,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=.86;
- let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadow;key.shadow?.dispose?.();}
- return {png,part:'interior',view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
+ const key=light(front.clone().multiplyScalar(.55).addScaledVector(up,1.1).addScaledVector(right,.38),1.10,0xfff2e4,true);
+ light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.55,0xd9e6ff,false);
+ const soft=light(front.clone().multiplyScalar(.45).addScaledVector(up,1.1).addScaledVector(right,-.4),.55,0xfff4e9,true);
+ const fill=new T.PointLight(0xe1ecff,1.1,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
+ const rim=new T.PointLight(0xffeedb,.85,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
+ renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=.88;
+ let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadow;key.shadow?.dispose?.();soft.shadow?.dispose?.();}
+ return {png,part:'interior',view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
 root.UniverseCabinHero={apply,capture,VIEWS,classification};
 })(typeof window!=='undefined'?window:globalThis);
