@@ -2975,7 +2975,9 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   if(ob.isEmpty()||globalY<=ob.min.y||globalY>=ob.max.y)throw Error('Invalid Dragon section boundary');
   selected=outer;
   clipRange=part==='trunk'?[ob.min.y-.02,globalY]:[globalY,ob.max.y+.02];
-  sectionInfo={source:section.source,worldY:globalY,visualSection:true,heatshieldVerified:false,description:part==='heatshield'?'Capsule underside section, not independently identified original heat shield':part==='trunk'?'Lower merged Dragon exterior':'Upper merged Dragon exterior'};
+  const shields=outer.filter(a=>/heat.?shield|ablator|pica/i.test(a.name));
+  if(part==='heatshield'&&!shields.length)throw Error('No original or successfully fitted cosmetic underside mesh');
+  sectionInfo={source:section.source,worldY:globalY,visualSection:true,heatshieldVerified:false,cosmeticHeatshield:shields.some(a=>a.o.userData.v60Finish?.cosmetic),description:part==='heatshield'?'Capsule underside with source-fitted visual ablator, not engineering-verified hardware':part==='trunk'?'Lower merged Dragon exterior':'Upper merged Dragon exterior'};
  }
  if(['stage1-lower','stage1-mid','stage1-upper'].includes(part)){
   const h=whole.max.y-whole.min.y,range=part==='stage1-lower'?[0,.28]:part==='stage1-mid'?[.26,.70]:[.68,1];
@@ -3014,7 +3016,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   dist=Math.max(dist,v.dot(d)+Math.max(Math.abs(v.dot(right))/horizontal,Math.abs(v.dot(vup))/vertical)*1.12);
  }
  camera.position.copy(c).addScaledVector(d,dist);
- if(part==='heatshield'&&view!=='bottom'){camera.position.copy(c).addScaledVector(new T.Vector3(view==='front'?0:1,-1,1).normalize(),dist);}
+ if(part==='heatshield'&&view!=='bottom'){camera.position.copy(c).addScaledVector(new T.Vector3(view==='front'?0:1,-1.7,1).normalize(),dist*1.10);}
  if(part==='grid-fins'&&view==='quarter'){camera.position.copy(c).addScaledVector(new T.Vector3(1,.70,1).normalize(),dist*1.08);}
  if(part==='interior'){
   // Interior cutaway: remove exterior meshes, inspect only actually named cabin components.

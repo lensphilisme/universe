@@ -222,6 +222,60 @@ function dragonSection(T,upper){
  return {root,frame,inv,y,center:c,bounds:all,source,samples};
 }
 
+
+// Surface-only underside dressing, attached to the original capsule root.
+// The radius is obtained from the existing exterior mesh intersection.
+// No pressure vessel, flight physics, or operational heat-shield model.
+function visualShield(T,section,texture){
+ if(!section||section.source==='visual midpoint fallback')return {created:false,reason:'No named capsule or adapter boundary'};
+ const {root,inv,y,center,bounds}=section;
+ const bins=Array.from({length:48},()=>[]),v=[new T.Vector3(),new T.Vector3(),new T.Vector3()];
+ const plane=y+.016,span=bounds.getSize(new T.Vector3()),rMax=Math.min(span.x,span.z)*.5;
+ root.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position||!/dragon_(?:outer|capsule)_surface/i.test(o.name))return;
+  const a=o.geometry.attributes.position,ix=o.geometry.index,matrix=inv.clone().multiply(o.matrixWorld);
+  const count=ix?ix.count:a.count;
+  for(let i=0;i+2<count;i+=3){
+   for(let k=0;k<3;k++)v[k].fromBufferAttribute(a,ix?ix.getX(i+k):i+k).applyMatrix4(matrix);
+   if(Math.min(v[0].y,v[1].y,v[2].y)>plane||Math.max(v[0].y,v[1].y,v[2].y)<plane)continue;
+   for(let k=0;k<3;k++){
+    const u=v[k],w=v[(k+1)%3];if((u.y-plane)*(w.y-plane)>0||Math.abs(w.y-u.y)<1e-8)continue;
+    const f=(plane-u.y)/(w.y-u.y);if(f<0||f>1)continue;
+    const x=u.x+(w.x-u.x)*f-center.x,z=u.z+(w.z-u.z)*f-center.z,r=Math.hypot(x,z);
+    if(r<rMax*.40||r>rMax*1.1)continue;
+    const a=(Math.atan2(z,x)+Math.PI)/(2*Math.PI),j=Math.min(bins.length-1,Math.floor(a*bins.length));bins[j].push(r);
+   }
+  }
+ });
+ const samples=bins.map(v=>v.length?Math.max(...v):null).filter(v=>v!==null).sort((a,b)=>a-b);
+ // Fail closed for sparse or non-circular cross-sections. Do not create an
+ // unsupported component extending beyond the source shell.
+ if(samples.length<30)return {created:false,reason:'Incomplete measured underside rim',angularBins:samples.length};
+ const low=samples[Math.floor(samples.length*.12)],median=samples[Math.floor(samples.length*.5)],high=samples[Math.floor(samples.length*.88)];
+ if(!Number.isFinite(low)||low<rMax*.45||high/low>1.28)return {created:false,reason:'Non-circular measured interface',angularBins:samples.length};
+ const radius=low*.965;
+ const N=96,R=6,positions=[],uv=[],indices=[];
+ // Shallow concave/convex visual surface kept inside existing capsule
+ // envelope; the edge lies at the original measured seam, never outside it.
+ for(let j=0;j<=R;j++){
+  const f=j/R,r=radius*Math.max(.0001,f);
+  const py=plane+.028*(f*f);
+  for(let k=0;k<=N;k++){
+   const a=k/N*Math.PI*2,x=Math.cos(a),z=Math.sin(a);
+   positions.push(center.x+x*r,py,center.z+z*r);
+   uv.push(.5+.5*x*f,.5+.5*z*f);
+  }
+ }
+ for(let j=0;j<R;j++)for(let k=0;k<N;k++){const i=j*(N+1)+k,a=i,b=i+1,c=i+N+1,d=c+1;indices.push(a,c,b,b,c,d);}
+ const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();geometry.computeBoundingBox();
+ const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x35312e,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
+ material.normalScale.setScalar(.20);
+ shaderFinish(T,material,'ablator',geometry.boundingBox);
+ const mesh=new T.Mesh(geometry,material);mesh.name='V60_visual_heatshield_surface';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,derivedFrom:'original capsule rim'};
+ mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
+ return {created:true,source:section.source,angularBins:samples.length,vertices:positions.length/3,visualOnly:true};
+}
+
 function apply(T,booster,upper,stage2){
  if(typeof document==='undefined'||!T.DataTexture||!T.Box3||!stage2)return null;
  const prior=legacyCabin(T,booster,upper,stage2)||{},section=dragonSection(T,upper);
@@ -275,6 +329,8 @@ function apply(T,booster,upper,stage2){
  booster.traverse(o=>visit(o,'stage1',booster));
  stage2.traverse(o=>visit(o,'stage2',stage2));
  upper.traverse(o=>visit(o,'dragon',upper));
+ report.heatshield=visualShield(T,section,textures.ablator||(textures.ablator=textureSet(T,'ablator')));
+ if(report.heatshield.created){const a=report.assemblies.dragon||(report.assemblies.dragon={meshes:0,classes:{},details:0});a.meshes++;a.details++;a.classes.ablator=(a.classes.ablator||0)+1;report.paint++;report.details++;report.materialMaps++;}
  for(const {o,stats} of candidates){if(report.details>=64)break;const n=collars(T,o,collarMat);report.details+=n;stats.details+=n;}
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
