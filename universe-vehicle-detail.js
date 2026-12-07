@@ -95,6 +95,12 @@ function classify(name,material,path,part){
  const n=(name+' '+material).toLowerCase(),a=path.toLowerCase();
  if(/astronaut|dragoncabin_interior|exhaust|flame|plume|smoke|particle|collision|helper|logo|decal|letter|(?:^|[ _])text(?:[ _]|$)|emissive|indicator|display|screen|parachute/.test(a+' '+n))return null;
  if(/heat.?shield|pica|ablator|ablative/.test(n))return 'ablator';
+ if(/thermal.?shield/.test(n))return 'thermal';
+ if(/m1d.?vac.?nozzle/.test(n))return 'vacuum';
+ if(/pressure.?bottle/.test(n))return 'structure';
+ if(/flush.?cap|skin.?attachment|cover.?fastener|visual.?latch/.test(n))return 'fastener';
+ if(/decorative.?sectional.?band|panel.?perimeter/.test(n))return 'weld';
+ if(part==='dragon'&&/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface/.test(n))return 'ceramic';
  if(/glass|glazing|window.*(?:pane|lens)/.test(n))return 'glass';
  if(/gasket|rubber|elastomer|o.?ring|seal/.test(n))return 'seal';
  if(/solar|photovoltaic|solar.?cell/.test(n))return 'solar';
@@ -116,7 +122,7 @@ function classify(name,material,path,part){
  if(/interstage|trunk|bulkhead|frame|support|rib|strut|metal|steel|titanium|panel/.test(n))return 'structure';
  if(/solar/.test(a))return 'solar';if(/radiator/.test(a))return 'radiator';
  if(/heat.?shield/.test(a))return 'ablator';if(/draco/.test(a))return 'draco';
- if(/grid.?fin/.test(a))return 'fin';if(/landing.?leg|leg_\d+_hinge/.test(a))return 'leg';
+ if(/grid.?fin/.test(a))return 'fin';if(/landing.?leg|leg_\d+_hinge|landing_legs|leg\d+_hinge/.test(a))return 'leg';
  if(/merlin|engine|octaweb/.test(a))return 'engine';
  return null;
 }
@@ -143,22 +149,33 @@ function textureSet(T,kind){
 }
 // Non-repeating 3D finish layered on authored maps, in mesh coordinates.
 // Heat staining is visual only and never driven by unverified flight loads.
-function shaderFinish(T,m,kind,bounds){
+function shaderFinish(T,m,kind,bounds,section=null){
  if(!m.onBeforeCompile||!bounds||!T.Vector3)return;
  const size=bounds.getSize(new T.Vector3()),min=bounds.min.clone();
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
- const strength=heat?.20:skin?.065:.08;
+ const strength=heat?.14:skin?.035:.055;
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
   old.call(this,shader,renderer);
-  shader.uniforms.v60FinishMin={value:min};shader.uniforms.v60FinishSize={value:size};
+  shader.uniforms.v60FinishMin={value:min};shader.uniforms.v60FinishSize={value:size};if(section){shader.uniforms.v60SectionMatrix={value:section.matrix};shader.uniforms.v60SectionY={value:section.y};shader.uniforms.v60SectionCenter={value:section.center};}
   shader.vertexShader='varying vec3 v60FinishPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nv60FinishPosition=position;');
   shader.fragmentShader='varying vec3 v60FinishPosition;\nuniform vec3 v60FinishMin;\nuniform vec3 v60FinishSize;\nfloat v60Hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}\nfloat v60Noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(mix(v60Hash(i),v60Hash(i+vec3(1,0,0)),f.x),mix(v60Hash(i+vec3(0,1,0)),v60Hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(v60Hash(i+vec3(0,0,1)),v60Hash(i+vec3(1,0,1)),f.x),mix(v60Hash(i+vec3(0,1,1)),v60Hash(i+vec3(1,1,1)),f.x),f.y),f.z);}\n'+shader.fragmentShader;
-  const layer='\nvec3 v60P=(v60FinishPosition-v60FinishMin)/v60FinishSize; float v60N=v60Noise(v60P*vec3(9.0,17.0,9.0))*0.65+v60Noise(v60P*43.0)*0.35; diffuseColor.rgb*=1.0-'+strength.toFixed(3)+'*(0.25+v60N);'+(heat?'\nfloat v60H=smoothstep(0.28,0.85,v60N); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.12,0.91,0.73),v60H*0.42);':'');
+  let layer='\nvec3 v60P=(v60FinishPosition-v60FinishMin)/v60FinishSize; float v60N=v60Noise(v60P*vec3(9.0,17.0,9.0))*0.65+v60Noise(v60P*43.0)*0.35; diffuseColor.rgb*=1.0-'+strength.toFixed(3)+'*(0.25+v60N);'+(heat?'\nfloat v60H=smoothstep(0.28,0.85,v60N); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.12,0.91,0.73),v60H*0.42);':'');
+  if(section){
+   // Lower original shell is a merged mesh. Preserve all painted artwork;
+   // add a restrained cell-grid finish only where authored albedo is dark.
+   shader.fragmentShader='uniform mat4 v60SectionMatrix;\nuniform float v60SectionY;\nuniform vec3 v60SectionCenter;\n'+shader.fragmentShader;
+   layer+='\nvec3 v60Q=(v60SectionMatrix*vec4(v60FinishPosition,1.0)).xyz; float v60Lower=1.0-smoothstep(v60SectionY-0.03,v60SectionY+0.03,v60Q.y); float v60Dark=1.0-smoothstep(0.035,0.16,dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722))); float v60U=atan(v60Q.z-v60SectionCenter.z,v60Q.x-v60SectionCenter.x); vec2 v60Cell=abs(fract(vec2(v60U*9.0,v60Q.y*4.0))-0.5); float v60Grid=smoothstep(0.455,0.49,max(v60Cell.x,v60Cell.y)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.90,1.04,1.25)+vec3(0.007,0.012,0.022),v60Lower*v60Dark*0.65); diffuseColor.rgb+=vec3(0.027,0.036,0.048)*v60Grid*v60Lower*v60Dark;';
+  }
+  if(kind==='vacuum'||kind==='bell'){
+   // Cosmetic surface striations following the existing mesh UV-independent
+   // local envelope, not cooling passage or functional engine geometry.
+   layer+='\nfloat v60Bands=smoothstep(0.90,0.99,cos(v60P.y*31.4159)); diffuseColor.rgb*=1.0-v60Bands*0.075;';
+  }
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
  };
- m.customProgramCacheKey=()=> 'v60-finish-2-'+kind;
+ m.customProgramCacheKey=()=> 'v60-finish-3-'+kind+(section?'-merged-shell':'');
 }
 // Cosmetic collars around actual straight cylindrical tube sections only.
 // No plumbing topology, moving hinge, or engine geometry is redesigned.
@@ -177,10 +194,38 @@ function collars(T,o,material){
   ring.castShadow=true;ring.receiveShadow=true;o.add(ring);count++;
  }return count;
 }
+
+// The V60 source groups capsule and trunk surfaces under common names.
+// Establish a visual section plane from the actual capsule mesh and outer
+// bounds. This is an inspection partition, not an engineering interface.
+function dragonSection(T,upper){
+ const root=upper.getObjectByName('Falcon9Crew_DragonExterior');if(!root)return null;
+ upper.updateWorldMatrix(true,true);
+ const frame=root.matrixWorld.clone(),inv=frame.clone().invert(),all=new T.Box3(),capsule=new T.Box3(),join=new T.Box3(),samples=[];
+ root.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position)return;
+  if(!/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface|crew_adapter_join/i.test(o.name))return;
+  const p=o.geometry.attributes.position,v=new T.Vector3(),matrix=inv.clone().multiply(o.matrixWorld),b=new T.Box3();
+  for(let i=0;i<p.count;i++)b.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(matrix));
+  if(b.isEmpty())return;all.union(b);
+  if(/dragon_capsule_surface/i.test(o.name))capsule.union(b);
+  if(/crew_adapter_join/i.test(o.name))join.union(b);
+  samples.push({name:o.name,bounds:[b.min.toArray(),b.max.toArray()]});
+ });
+ if(all.isEmpty())return null;
+ const s=all.getSize(new T.Vector3()),c=all.getCenter(new T.Vector3());
+ if(s.y<2)return null;
+ const plausible=y=>Number.isFinite(y)&&y>all.min.y+s.y*.25&&y<all.min.y+s.y*.70;
+ const capY=capsule.isEmpty()?NaN:capsule.min.y,joinY=join.isEmpty()?NaN:join.getCenter(new T.Vector3()).y;
+ const source=plausible(capY)?'capsule mesh minimum':plausible(joinY)?'adapter join center':'visual midpoint fallback';
+ const y=plausible(capY)?capY:plausible(joinY)?joinY:all.min.y+s.y*.49;
+ return {root,frame,inv,y,center:c,bounds:all,source,samples};
+}
+
 function apply(T,booster,upper,stage2){
  if(typeof document==='undefined'||!T.DataTexture||!T.Box3||!stage2)return null;
- const prior=legacyCabin(T,booster,upper,stage2)||{};
- const report={paint:0,metal:0,cabin:prior.cabin||0,details:0,assemblies:{},preservedAlbedo:0,authoredNormal:0,materialMaps:0,inventory:[]};
+ const prior=legacyCabin(T,booster,upper,stage2)||{},section=dragonSection(T,upper);
+ const report={paint:0,metal:0,cabin:prior.cabin||0,details:0,assemblies:{},preservedAlbedo:0,authoredNormal:0,materialMaps:0,inventory:[],dragonSection:section?{y:section.y,source:section.source,bounds:[section.bounds.min.toArray(),section.bounds.max.toArray()],samples:section.samples}:null};
  const textures={},candidates=[],collarMat=new T.MeshStandardMaterial({color:0x747e81,metalness:.67,roughness:.52});
  const seen=new Set();
  function visit(o,part,root){
@@ -209,7 +254,18 @@ function apply(T,booster,upper,stage2){
    }else m.roughness=preset[1];
    m.metalness=kind==='solar'?Math.min(original.metalness,.24):preset[2];m.envMapIntensity=preset[3];
    if('clearcoat'in m)m.clearcoat=Math.min(m.clearcoat,kind==='solar'?.16:.06);
-   shaderFinish(T,m,kind,o.geometry.boundingBox);
+   const merged=section&&part==='dragon'&&/dragon_(?:outer|capsule)_surface/i.test(o.name);
+   // Stronger matte response on the original black and white ceramic shell.
+   // Authored paint and logo maps remain intact, while glossy metal behavior
+   // from source maps is disabled on these opaque visual panels.
+   if(kind==='ceramic'){
+    m.roughness=.84;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=.16;
+    if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.20;
+    if(m.normalMap)m.normalScale?.setScalar(.12);
+   }
+   if(kind==='vacuum'){m.roughness=Math.max(.72,m.roughness);m.metalness=.46;m.envMapIntensity=.40;if('clearcoat'in m)m.clearcoat=0;}
+   if(kind==='engine'){m.envMapIntensity=.50;if('clearcoat'in m)m.clearcoat=0;}
+   shaderFinish(T,m,kind,o.geometry.boundingBox,merged?{matrix:section.inv.clone().multiply(o.matrixWorld),y:section.y,center:section.center}:null);
   }
   m.needsUpdate=true;o.material=m;o.userData.v60Finish={kind,region,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
   stats.meshes++;stats.classes[kind]=(stats.classes[kind]||0)+1;
@@ -223,5 +279,5 @@ function apply(T,booster,upper,stage2){
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
 
-root.UniverseVehicleDetail={apply,classify,FINISH};
+root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection};
 })(typeof window!=='undefined'?window:globalThis);

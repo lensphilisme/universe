@@ -16,17 +16,21 @@ try{
  await page.evaluate(()=>document.querySelector('[data-mode="launch"]').click());
  await page.waitForFunction(()=>UniverseStatus().launch&&!UniverseStatus().assetLoading&&UniverseStatus().model,{},{timeout:240000});
  assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60');
- const parts=process.env.VEHICLE_PART?process.env.VEHICLE_PART.split(','):['dragon','trunk','stage1','stage2','merlin','vacuum','heatshield','dragon-hardware','grid-fins','landing-legs','stage2-hardware','merlin-hardware','vacuum-hardware'];
+ const parts=process.env.VEHICLE_PART?process.env.VEHICLE_PART.split(','):['dragon','trunk','stage1','stage2','merlin','vacuum','heatshield','dragon-hardware','grid-fins','landing-legs','stage2-hardware','merlin-hardware','vacuum-hardware','capsule','stage1-lower','stage1-mid','stage1-upper'];
  for(const part of parts){
   for(const view of ['dragon','trunk','stage1','stage2','merlin','vacuum'].includes(part)?['front','rear','left','right','top','bottom','quarter']:['front','bottom','quarter']){
    try{
-    const {png,...meta}=await page.evaluate(([p,v])=>UniverseVehicleInspection(p,v),[part,view]);
+    const {png,subjectMask,...meta}=await page.evaluate(([p,v])=>UniverseVehicleInspection(p,v),[part,view]);
     if(!png){manifest.push(meta);console.warn(part,meta.unavailable);break;}
     const b=Buffer.from(png.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),3840);assert.equal(b.readUInt32BE(20),2160);assert.ok(b.length>10000);
     const file=part+'-'+view+'.png';writeFileSync(output+'/'+file,b);
     const image=PNG.sync.read(b);let n=0,sum=0,sum2=0,bright=0;for(let y=0;y<image.height;y+=8)for(let x=0;x<image.width;x+=8){const i=(y*image.width+x)*4,l=.2126*image.data[i]+.7152*image.data[i+1]+.0722*image.data[i+2];n++;sum+=l;sum2+=l*l;bright+=l>249;}
-    const contrast=Math.sqrt(Math.max(0,sum2/n-(sum/n)**2)),issues=[];if(contrast<8)issues.push('Low contrast / potentially blank inspection');if(bright/n>.35)issues.push('Excessive clipped highlights');if(meta.meshes<1)issues.push('Missing original geometry');if(!Object.values(meta.selectionFinish||{}).some(n=>n>0))issues.push('No refined surfaces in selected assembly');
-    manifest.push({...meta,file,metrics:{contrast,mean:sum/n,highlightFraction:bright/n},issues});console.log(file,b.length,meta.meshes);
+    const contrast=Math.sqrt(Math.max(0,sum2/n-(sum/n)**2)),issues=[];
+    if(!subjectMask)throw Error('Missing actual subject mask');const mask=PNG.sync.read(Buffer.from(subjectMask.split(',')[1],'base64'));let sn=0,ss=0,ss2=0,sh=0,minX=image.width,maxX=0,minY=image.height,maxY=0;
+    for(let y=0;y<image.height;y+=4)for(let x=0;x<image.width;x+=4){const i=(y*image.width+x)*4;if(mask.data[i]<220)continue;const l=.2126*image.data[i]+.7152*image.data[i+1]+.0722*image.data[i+2];sn++;ss+=l;ss2+=l*l;sh+=l>249;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
+    const subject={occupancy:sn/((image.width/4)*(image.height/4)),mean:ss/Math.max(1,sn),contrast:Math.sqrt(Math.max(0,ss2/Math.max(1,sn)-(ss/Math.max(1,sn))**2)),highlightFraction:sh/Math.max(1,sn),spanX:(maxX-minX)/image.width,spanY:(maxY-minY)/image.height};
+    if(subject.occupancy<.012||Math.max(subject.spanX,subject.spanY)<.50)issues.push('Insufficient actual subject coverage');if(subject.contrast<8)issues.push('Low contrast on actual vehicle surface');if(subject.highlightFraction>.20)issues.push('Clipped actual vehicle highlights');if(bright/n>.35)issues.push('Excessive clipped highlights');if(meta.meshes<1)issues.push('Missing original geometry');if(!Object.values(meta.selectionFinish||{}).some(n=>n>0))issues.push('No refined surfaces in selected assembly');
+    manifest.push({...meta,file,metrics:{contrast,mean:sum/n,highlightFraction:bright/n,subject},issues});console.log(file,b.length,meta.meshes);
    }catch(e){manifest.push({part,view,error:e.message});console.error(part,view,e.message);}
    finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));}
   }

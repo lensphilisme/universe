@@ -2934,34 +2934,54 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  if(!booster||!upper||!stage2)throw Error('Missing original stage assembly');
  const scene=new T.Scene();scene.background=new T.Color(0x30383f);
  const camera=new T.PerspectiveCamera(38,3840/2160,.02,500);
- const meshData=[],box=new T.Box3(),tmp=new T.Box3();
+ const meshData=[],box=new T.Box3();let sectionInfo=null,clipRange=null;const temporaryMaterials=[];
  function collect(root,exclude){
   root.traverseVisible(o=>{
    if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)return;
    let p=o,names=[];while(p){if(p===exclude)return;names.push(p.name);if(p===root)break;p=p.parent;}
-   const name=names.join(' / ');if(/exhaust|flame|plume|smoke|particle|helper|collision|shadow plane/i.test(name))return;
+   const name=names.join(' / ');if(/exhaust|flame|plume|smoke|particle|helper|collision|shadow plane|parachute|educational_display|illustrative_volume|avionics_exhibit|display_ring/i.test(name))return;
    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
    const b=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);if(b.isEmpty()||!Number.isFinite(b.min.x+b.max.y+b.max.z))return;
    meshData.push({o,b,name});
   });
  }
- const isDragon=['dragon','interior','trunk','heatshield','dragon-hardware'].includes(part),isEngine=part==='merlin'||part==='vacuum'||part==='merlin-hardware'||part==='vacuum-hardware';
+ const isDragon=['dragon','interior','trunk','heatshield','dragon-hardware','capsule'].includes(part),isEngine=part==='merlin'||part==='vacuum'||part==='merlin-hardware'||part==='vacuum-hardware';
  const stageTwo=['stage2','vacuum','vacuum-hardware','stage2-hardware'].includes(part);
  collect(isDragon?upper:stageTwo?stage2:booster,isDragon?stage2:null);
  if(!meshData.length)throw Error('No original mesh geometry: '+part);
  for(const a of meshData)box.union(a.b);
- const whole=box.clone(),size=whole.getSize(new T.Vector3()),center=whole.getCenter(new T.Vector3());
+ const whole=box.clone(),size=whole.getSize(new T.Vector3());
  let selected=meshData;
  if(isEngine){
-  const cutoff=whole.min.y+Math.min(part.startsWith('merlin')?5.5:6,size.y*.38);
-  const namedEngines=meshData.filter(a=>/merlin|engine|nozzle|bell|octaweb|turbopump|manifold|thrust.structure/i.test(a.name)&&a.b.max.y<=cutoff+1.5);
-  selected=namedEngines.length>8?namedEngines:meshData.filter(a=>a.b.max.y<=cutoff+.35&&a.b.min.y<=cutoff);
-  if(!selected.length)throw Error('No independently inspectable engine geometry');
+  // Use the actual compartment and engine roots, not the broad height
+  // heuristic that pulled detached display rings and skin fasteners in.
+  const engineRE=stageTwo?/Falcon_m1d-vac_nozzle|Falcon_stage_two_clamps|V20_Second_Stage_Engine_Compartment/i:/Existing_engine_geometry|V20_Engine_Compartment|V20_Merlin_\d+_GIMBAL/i;
+  selected=meshData.filter(a=>engineRE.test(a.name));
+  if(!selected.length)throw Error('Original engine compartment missing');
  }
- // Exclude original cabin internals from the exterior inspection scene.
  if(isDragon&&part!=='interior')selected=selected.filter(a=>!/DragonCabin_Interior|Astronaut/i.test(a.name));
- const detailFilters={trunk:/trunk|solar|radiator/i,heatshield:/heat.?shield|ablator|pica/i,'dragon-hardware':/hatch|window|draco|docking|nose.?cone/i,'grid-fins':/grid.?fin/i,'landing-legs':/landing.?leg|leg_\d+_hinge/i,'stage2-hardware':/insulat|blanket|pipe|tube|duct|bulkhead|interstage/i,'merlin-hardware':/pipe|tube|manifold|turbopump|gimbal|injector|chamber/i,'vacuum-hardware':/nozzle|bell|cool|pipe|tube|manifold|turbopump/i};
+ const detailFilters={'dragon-hardware':/Side_hatch|Nose_cone|Dragon_capsule_surface|Crew_adapter_join/i,'grid-fins':/grid.?fin/i,'landing-legs':/landing.?leg|leg_\d+_hinge/i,'stage2-hardware':/V20_Second_Stage_Internal_System|V20_Second_Stage_Engine_Compartment|Existing_hardware/i,'merlin-hardware':/V20_Engine_Compartment|Existing_engine_geometry/i,'vacuum-hardware':/Falcon_m1d-vac_nozzle|V20_Second_Stage_Engine_Compartment/i};
  if(detailFilters[part]){selected=selected.filter(a=>detailFilters[part].test(a.name));if(!selected.length)throw Error('No original named detail meshes: '+part);}
+ if(['trunk','capsule','heatshield'].includes(part)){
+  const section=UniverseVehicleDetail.dragonSection(T,upper);
+  if(!section)throw Error('No original Dragon exterior section geometry');
+  const globalY=new T.Vector3(0,section.y,0).applyMatrix4(section.frame).y;
+  // Use a horizontal visual section only when the model is in its upright
+  // inspection pose. Never present the merged underside as a verified TPS.
+  const axis=new T.Vector3(0,1,0).transformDirection(section.frame);
+  if(Math.abs(axis.y)<.98)throw Error('Dragon inspection requires upright pose');
+  const outer=selected.filter(a=>/Falcon9Crew_DragonExterior|V13_visual_junction_trim/i.test(a.name));
+  const ob=new T.Box3();for(const a of outer)ob.union(a.b);
+  if(ob.isEmpty()||globalY<=ob.min.y||globalY>=ob.max.y)throw Error('Invalid Dragon section boundary');
+  selected=outer;
+  clipRange=part==='trunk'?[ob.min.y-.02,globalY]:[globalY,ob.max.y+.02];
+  sectionInfo={source:section.source,worldY:globalY,visualSection:true,heatshieldVerified:false,description:part==='heatshield'?'Capsule underside section, not independently identified original heat shield':part==='trunk'?'Lower merged Dragon exterior':'Upper merged Dragon exterior'};
+ }
+ if(['stage1-lower','stage1-mid','stage1-upper'].includes(part)){
+  const h=whole.max.y-whole.min.y,range=part==='stage1-lower'?[0,.28]:part==='stage1-mid'?[.26,.70]:[.68,1];
+  clipRange=[whole.min.y+h*range[0]-.01,whole.min.y+h*range[1]+.01];
+  sectionInfo={source:'original booster geometry',visualSection:true,range};
+ }
  if(part==='interior'){
   selected=meshData.filter(a=>/DragonCabin_Interior/i.test(a.name));
   // Explicitly use the original cabin hierarchy, never the capsule exterior.
@@ -2970,10 +2990,13 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   if(!selected.length)return {unavailable:'No identifiable interior meshes in the original V60 Dragon hierarchy',inventory:meshData.map(a=>a.name).slice(0,500)};
  }
  box.makeEmpty();
+ if(clipRange)selected=selected.filter(a=>a.b.max.y>=clipRange[0]&&a.b.min.y<=clipRange[1]);
  for(const a of selected){
-  box.union(a.b);
+  const bounds=a.b.clone();if(clipRange){bounds.min.y=Math.max(bounds.min.y,clipRange[0]);bounds.max.y=Math.min(bounds.max.y,clipRange[1]);}box.union(bounds);
   // Reuse original geometry and materials; preserve complete world transforms.
-  const m=new T.Mesh(a.o.geometry,a.o.material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
+  let material=a.o.material;
+  if(clipRange){const cloneMaterial=original=>{const m=original.clone();m.onBeforeCompile=original.onBeforeCompile;m.customProgramCacheKey=original.customProgramCacheKey;m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];m.clipShadows=true;m.needsUpdate=true;temporaryMaterials.push(m);return m;};material=Array.isArray(material)?material.map(cloneMaterial):cloneMaterial(material);}
+  const m=new T.Mesh(a.o.geometry,material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
  }
  if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
  const c=box.getCenter(new T.Vector3()),s=box.getSize(new T.Vector3());
@@ -2991,6 +3014,8 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   dist=Math.max(dist,v.dot(d)+Math.max(Math.abs(v.dot(right))/horizontal,Math.abs(v.dot(vup))/vertical)*1.12);
  }
  camera.position.copy(c).addScaledVector(d,dist);
+ if(part==='heatshield'&&view!=='bottom'){camera.position.copy(c).addScaledVector(new T.Vector3(view==='front'?0:1,-1,1).normalize(),dist);}
+ if(part==='grid-fins'&&view==='quarter'){camera.position.copy(c).addScaledVector(new T.Vector3(1,.70,1).normalize(),dist*1.08);}
  if(part==='interior'){
   // Interior cutaway: remove exterior meshes, inspect only actually named cabin components.
   // Six views are of the exposed original cabin, not an invented enclosed cockpit.
@@ -3016,23 +3041,32 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
- scene.environment=surfScene.environment;scene.environmentIntensity=.48;
- scene.add(new T.HemisphereLight(0xe9eef6,0x6a625b,.48));
- const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure;
+ scene.environment=surfScene.environment;scene.environmentIntensity=.40;
+ scene.add(new T.HemisphereLight(0xf0f3f8,0x80776f,.65));
+ const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
+ if(clipRange)renderer.localClippingEnabled=true;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
  const radius=Math.max(.4,s.length()*.58),lights=[];
- for(const [x,y,z,i,shadow] of [[1,2,2,2.1,true],[-2,.7,-1,.85,true],[0,-2,1,.35,false]]){
+ for(const [x,y,z,i,shadow] of [[1,2,2,1.65,true],[-2,.7,-1,1.05,true],[0,-2,1,.65,false]]){
   const light=new T.DirectionalLight(0xfff8ef,i);light.position.copy(c).add(new T.Vector3(x,y,z).normalize().multiplyScalar(radius*3));light.target.position.copy(c);scene.add(light,light.target);
   if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(2048,2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=3;}
   lights.push(light);
  }
  renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=.96;
- let png;
- try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}
- finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
+ let png,subjectMask=null;
+ try{
+  renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');
+  // Render a real silhouette with the same clipping and depth tests. QA
+  // uses subject pixels, not background contrast, for slender assemblies.
+  const saved=[],oldBg=scene.background,mask=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide});
+  if(clipRange){mask.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];mask.needsUpdate=true;}
+  try{scene.background=new T.Color(0);scene.traverse(o=>{if(o.isMesh){saved.push([o,o.material]);o.material=mask;}});renderer.render(scene,camera);subjectMask=renderer.domElement.toDataURL('image/png');}
+  finally{for(const [o,m] of saved)o.material=m;scene.background=oldBg;mask.dispose();}
+ }
+ finally{for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
  const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
  const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
- return {png,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
+ return {png,subjectMask,sectionInfo,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.

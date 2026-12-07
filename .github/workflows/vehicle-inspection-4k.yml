@@ -1,7 +1,7 @@
 name: Original V60 vehicle close-up 4K inspection
 on:
   push:
-    paths: ['.github/workflows/vehicle-inspection-4k.yml','tests/browser-vehicle-inspection.mjs','universe-vehicle-detail.js']
+    paths: ['.github/workflows/vehicle-inspection-4k.yml','tests/browser-vehicle-inspection.mjs','universe-vehicle-detail.js','app.js','tests/vehicle-finish.test.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [dragon, trunk, stage1, stage2, merlin, vacuum, heatshield, dragon-hardware, grid-fins, landing-legs, stage2-hardware, merlin-hardware, vacuum-hardware]
+        part: [dragon, trunk, stage1, stage2, merlin, vacuum, heatshield, dragon-hardware, grid-fins, landing-legs, stage2-hardware, merlin-hardware, vacuum-hardware, capsule, stage1-lower, stage1-mid, stage1-upper]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
