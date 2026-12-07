@@ -8,7 +8,7 @@ try{
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:18765',{waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:18765'+(process.env.UNIVERSE_DEEP_QA==='1'?'?launchqa=1':''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus,{},{timeout:120000});
  assert.equal(await page.locator('#lcGrid').count(),1);
  assert.equal(await page.locator('#lcCockpit').count(),1);
@@ -22,7 +22,8 @@ try{
   if(existsSync('assets/models/launchpad/manifest.json'))assert.equal(await page.evaluate(()=>UniverseStatus().pad),true,'published GLB imported');
   if(existsSync('assets/terrain/earth.json'))await page.waitForFunction(()=>!!UniverseStatus().terrain,{},{timeout:15000});
   console.log('Launch snapshot',await page.evaluate(()=>UniverseStatus()));
-  await page.screenshot({path:'launch-regression.png',timeout:180000});
+  /* No screenshot here: SwiftShader capture of the V60 surface can hang
+     for minutes; status/clip assertions are the regression gate. */
   if(existsSync('assets/models/falcon-v60/manifest.json'))assert.equal(await page.evaluate(()=>UniverseStatus().clips),42,'all original clips loaded');
  }
  await page.waitForTimeout(2000);
