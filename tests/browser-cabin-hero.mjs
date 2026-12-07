@@ -24,7 +24,10 @@ try{
    const issues=[];if(metrics.contrast<14)issues.push('Low image contrast');if(metrics.darkFraction>.55)issues.push('Excessive darkness');if(metrics.highlightFraction>.12)issues.push('Excessive clipped highlights');if(!meta.cutaway&&(!meta.clearCenterLine||meta.clearance<.14||meta.screenVisibility<.8))issues.push('Screen bank visibility below 80% or camera obstructed');if(view==='console'&&!meta.consoleFrame?.contained)issues.push('Console ends not fully contained in render');if(view==='console'&&(!meta.consoleOcclusion?.passed||meta.consoleOcclusion.centralSeatPixels!==0||meta.consoleOcclusion.seatOverlapPixels!==0||meta.consoleOcclusion.visibleFraction<.985))issues.push('Console foreground occlusion mask failed');
    if(view==='pilot'&&(!Number.isFinite(meta.pilotYaw)||meta.pilotYaw>5))issues.push('Pilot camera not aligned to cabin heading');
    if(meta.lightingSamples!==6)issues.push('Area-light sampling missing');
-   const optics=meta.report?.glazing;if(!optics||optics.count!==2||optics.maxSpecular>.35||optics.maxClearcoat!==0||optics.minTransmission<.95)issues.push('Glazing optical configuration regression');
+   const optics=meta.report?.glazing;if(!optics||optics.count!==2||optics.maxSpecular>.22||optics.maxClearcoat!==0||optics.minTransmission<.95||optics.normalAdjustedPanes!==2||optics.normalAdjustedVertices<6)issues.push('Glazing optical configuration regression');
+   const maps=meta.report?.surfaceMaps||{};
+   for(const k of ['liner','floor','fabric','seal','windowFrame','fascia'])if(!(maps[k]>0))issues.push('Missing distinct textured surface: '+k);
+   if(!meta.cutaway&&(!meta.reflectionProbe||meta.reflectionProbe.faces!==6||meta.reflectionProbe.panes!==2))issues.push('Local cabin reflection probe missing');
    if(view==='overhead'){
     if(!overheadMask||meta.projection!=='orthographic')issues.push('Overhead subject mask or orthographic projection missing');
     else{

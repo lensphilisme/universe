@@ -13,38 +13,68 @@ function classification(name,mat=''){
  if(/webbing|restraint.*strap|harness.*strap/.test(n))return 'webbing';
  if(/headrest|seat_cushion|back_padding|lumbar_pad|bolster|thigh_support/.test(n))return 'fabric';
  if(/fastener|bracket|floor_rail|seat_\d+_frame|metal_inlay|satin_collar|adjuster|anchor_visual|release_ring|release_disc|grab_handle|hinge/.test(n))return 'metal';
- if(/bezel|glare_hood|key_surround/.test(n))return 'bezel';
+ if(/bezel|glare_hood|key_surround|screen_\d+_edge/.test(n))return 'bezel';
+ if(/contoured_deck|deck_panel|aisle_inspection_cover(?!_gasket)/.test(n))return 'floor';
+ if(/elastomer|gasket|continuous_seal/.test(n))return 'seal';
+ if(/v34_liner_\d+_\d+|interior_backing_sector/.test(n))return 'liner';
+ if(/window.*beveled_surround/.test(n))return 'windowFrame';
+ if(/sculpted_control_fascia|upper_cabin_console/.test(n))return 'fascia';
+ if(/utility_door|recessed_utility_surround|vent_frame/.test(n))return 'utility';
  if(/fascia|rotary_grip|seat_pan|rear_composite|shell|elastomer|seal|vent_louver|utility_pull|handhold/.test(n))return 'trim';
  if(/liner|backing_sector|utility_door|surround|cabin_deck|deck_panel|console/.test(n+' '+m))return 'panel';
  return null;
 }
+// Deterministic material maps, not AI imagery. Separate scale bands for
+// molded polymer, woven fabric, anti-slip floor and machined hardware.
 function micro(T,kind){
- const n=256,p=new Uint8Array(n*n*4),r=new Uint8Array(n*n*4),a=new Uint8Array(n*n*4);let seed=119921;
+ const n=512,normal=new Uint8Array(n*n*4),rough=new Uint8Array(n*n*4),albedo=new Uint8Array(n*n*4),height=new Float32Array(n*n);
+ let seed=193731;for(const ch of kind)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
- const fabric=kind==='fabric'||kind==='webbing',metal=kind==='metal',panel=kind==='panel';
- const h=new Float32Array(n*n),tau=Math.PI*2;
+ const fabrics=kind==='fabric'||kind==='webbing',metal=kind==='metal',floor=kind==='floor',liner=kind==='liner'||kind==='panel'||kind==='utility'||kind==='windowFrame',tau=Math.PI*2;
+ const periodic=(x,y,f)=>Math.sin(tau*(x*f+y*(f+2))/n)*Math.cos(tau*(y*(f+3)-x*(f-1))/n);
+ const baseR={fabric:239,webbing:245,metal:144,floor:204,liner:192,panel:196,utility:184,windowFrame:169,seal:239,fascia:177,bezel:153,trim:207}[kind]??210;
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-  const i=y*n+x,noise=rand()-.5;
-  // Integer-period noise is seamless at the texture boundary. Small
-  // irregular fibers, no exaggerated diagonal ribs or repeating stripes.
-  const grain=Math.sin(tau*(x*3+y*2)/n)*Math.cos(tau*(y*5-x)/n);
-  const fleck=Math.sin(tau*(x*13+y*17)/n)*Math.sin(tau*(y*19-x*7)/n);
-  const fiber=fabric?(Math.sin(tau*x*61/n+.35*grain)*Math.sin(tau*y*59/n+.3*fleck))*.018:metal?Math.sin(tau*x*73/n)*.022:fleck*.013;
-  h[i]=fiber+noise*(fabric?.036:.026)+grain*.008;
-  const rough=kind==='fabric'?241:kind==='webbing'?245:metal?151:panel?189:209;
-  const v=Math.min(255,Math.max(0,rough+noise*10+grain*5+fleck*3));r.set([v,v,v,255],i*4);
-  const tint=Math.min(255,Math.max(0,237+grain*(fabric?5:2)+fleck*2+noise*(fabric?8:3)));
-  a.set([tint,tint,tint,255],i*4);
+  const i=y*n+x,g=rand()-.5,cloud=periodic(x,y,2)*.5+periodic(x,y,5)*.25+periodic(x,y,11)*.12,fine=periodic(x,y,31);
+  let detail=0;
+  if(fabrics)detail=.024*Math.sin(tau*x*113/n+.5*cloud)*Math.sin(tau*y*109/n+.35*fine)+.014*g;
+  else if(metal)detail=.015*Math.sin(tau*x*173/n+.3*cloud)+.007*g;
+  else if(floor)detail=.055*g+.018*fine;
+  else detail=.026*g+.012*fine+.012*cloud;
+  height[i]=detail;
+  const r=Math.max(0,Math.min(255,baseR+cloud*(floor?13:8)+fine*3+g*7));rough.set([r,r,r,255],4*i);
+  const v=Math.max(0,Math.min(255,244+cloud*(liner?7:floor?10:5)+fine*(floor?4:2)+g*(fabrics?9:floor?10:5)));
+  albedo.set([v,v,v,255],4*i);
  }
- const at=(x,y)=>h[(y+n)%n*n+(x+n)%n];
+ const at=(x,y)=>height[(y+n)%n*n+(x+n)%n];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-  const dx=(at(x-1,y)-at(x+1,y))*.65,dy=(at(x,y-1)-at(x,y+1))*.65,l=Math.hypot(dx,dy,1);
-  p.set([128+127*dx/l,128+127*dy/l,128+127/l,255],(y*n+x)*4);
+  const dx=(at(x-1,y)-at(x+1,y))*.8,dy=(at(x,y-1)-at(x,y+1))*.8,l=Math.hypot(dx,dy,1);
+  normal.set([128+127*dx/l,128+127*dy/l,128+127/l,255],4*(y*n+x));
  }
- const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(fabric?4:3,fabric?4:3);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
- return {normalMap:tex(p),roughnessMap:tex(r),map:tex(a,true)};
+ const make=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;const scale=fabrics?3:floor?5:metal?2:3;t.repeat.set(scale,scale);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
+ return {normalMap:make(normal),roughnessMap:make(rough),map:make(albedo,true)};
 }
-
+// Fit the optical normal to the actual pane's thinnest principal direction.
+// Preserve every vertex and the original window rim. The central surface
+// represents low-optical-power laminated glass, not a curved funhouse mirror.
+function opticalPane(T,o){
+ const source=o.geometry,p=source?.attributes?.position,n=source?.attributes?.normal;if(!p||!n||p.count<3)return null;
+ const c=new T.Vector3(),v=new T.Vector3();for(let i=0;i<p.count;i++)c.add(v.fromBufferAttribute(p,i));c.multiplyScalar(1/p.count);
+ const cov=[[0,0,0],[0,0,0],[0,0,0]],e=[[1,0,0],[0,1,0],[0,0,1]];
+ for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).sub(c);const q=[v.x,v.y,v.z];for(let j=0;j<3;j++)for(let k=0;k<3;k++)cov[j][k]+=q[j]*q[k]/p.count;}
+ for(let iter=0;iter<24;iter++){
+  let i=0,j=1;for(const [a,b] of [[0,2],[1,2]])if(Math.abs(cov[a][b])>Math.abs(cov[i][j])){i=a;j=b;}
+  if(Math.abs(cov[i][j])<1e-11)break;
+  const phi=.5*Math.atan2(2*cov[i][j],cov[j][j]-cov[i][i]),cs=Math.cos(phi),sn=Math.sin(phi);
+  for(let k=0;k<3;k++){const a=cov[k][i],b=cov[k][j];cov[k][i]=cs*a-sn*b;cov[k][j]=sn*a+cs*b;}
+  for(let k=0;k<3;k++){const a=cov[i][k],b=cov[j][k];cov[i][k]=cs*a-sn*b;cov[j][k]=sn*a+cs*b;}
+  for(let k=0;k<3;k++){const a=e[k][i],b=e[k][j];e[k][i]=cs*a-sn*b;e[k][j]=sn*a+cs*b;}
+ }
+ const k=[0,1,2].sort((a,b)=>cov[a][a]-cov[b][b])[0],axis=new T.Vector3(e[0][k],e[1][k],e[2][k]).normalize();
+ if(!Number.isFinite(axis.lengthSq())||axis.lengthSq()<.9)return null;
+ const clone=source.clone(),out=clone.attributes.normal;let adjusted=0;
+ for(let i=0;i<out.count;i++){v.fromBufferAttribute(n,i).normalize();const dot=v.dot(axis);if(Math.abs(dot)<.35)continue;v.lerp(axis.clone().multiplyScalar(Math.sign(dot)),.92).normalize();out.setXYZ(i,v.x,v.y,v.z);adjusted++;}
+ if(!adjusted){clone.dispose();return null;}out.needsUpdate=true;o.geometry=clone;return {adjusted,total:out.count};
+}
 // Fit furniture in a persistent cabin-relative frame. Coordinates are visual
 // simulator metres, not certified pressure-vessel or human-factors dimensions.
 function furniture(T,cabin){
@@ -257,27 +287,29 @@ function screenTexture(T,index){
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
- const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1}};const textures={},cache=new Map(),anchors=[];
+ const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1,normalAdjustedPanes:0,normalAdjustedVertices:0},surfaceMaps:{},linerPalette:{}};const textures={},cache=new Map(),anchors=[];
  cabin.traverse(o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
   let parent=o;while(parent&&parent!==cabin){if(/Astronaut_\d+_ROOT/i.test(parent.name))return;parent=parent.parent;}
   const k=classification(o.name,m.name||'');if(!k)return;
-  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+((k==='displayGlass'||k==='panel'||k==='fabric')?':'+o.name:'');let n=cache.get(key);
+  const textureReady=!!o.geometry?.attributes?.uv;
+  if(k==='windowGlass'){const optics=opticalPane(T,o);if(optics){report.glazing.normalAdjustedPanes++;report.glazing.normalAdjustedVertices+=optics.adjusted;}}
+  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+((['displayGlass','panel','fabric','liner','utility','floor','windowFrame','fascia'].includes(k))?':'+o.name:'');let n=cache.get(key);
   if(!n){
    n=m.clone();
-   const preset={fabric:[.97,0,.03],webbing:[.98,0,.02],stitch:[.94,0,.04],metal:[.53,.66,.44],trim:[.80,.02,.12],bezel:[.57,.09,.20],panel:[.79,.015,.20],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
+   const preset={fabric:[.97,0,.03],webbing:[.98,0,.02],stitch:[.94,0,.04],metal:[.53,.66,.44],trim:[.80,.02,.12],bezel:[.57,.09,.20],panel:[.79,.015,.20],liner:[.76,.01,.24],floor:[.85,.01,.12],seal:[.96,0,.03],windowFrame:[.62,.18,.25],fascia:[.73,.04,.16],utility:[.77,.015,.16],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
    n.roughness=preset[0];n.metalness=preset[1];n.envMapIntensity=preset[2];
    if(!['displayGlass','windowGlass','displaySurface','stitch'].includes(k)&&o.geometry?.attributes?.uv){
     const t=textures[k]||(textures[k]=micro(T,k));
     // Preserve authored albedo, emissive/display artwork and AO.
-    if(k==='fabric'||k==='webbing'||k==='trim'||k==='panel')n.normalMap=t.normalMap;else if(!n.normalMap)n.normalMap=t.normalMap;
-    n.normalScale?.setScalar(k==='fabric'?.085:k==='webbing'?.075:k==='metal'?.15:.065);
-    if(k==='fabric'||k==='webbing'||k==='trim'||k==='panel'){n.roughnessMap=t.roughnessMap;n.roughness=1;}
+    const finish=['fabric','webbing','trim','panel','liner','floor','seal','windowFrame','fascia','utility','bezel','metal'];
+    if(finish.includes(k)){n.normalMap=t.normalMap;n.roughnessMap=t.roughnessMap;n.roughness=1;}
+    n.normalScale?.setScalar(k==='fabric'?.085:k==='webbing'?.075:k==='metal'?.13:k==='floor'?.22:k==='liner'?.17:.09);
     // Remove the old obvious repeating upholstery albedo from padding only;
     // use a neutral fiber map over its original base color. Keep original
     // webbing markings, display graphics and panel artwork intact.
-    if(k==='fabric')n.map=t.map;else if(!n.map)n.map=t.map;
+    if(['fabric','liner','floor','seal','windowFrame','fascia','utility'].includes(k))n.map=t.map;else if(!n.map)n.map=t.map;
     if(!n.roughnessMap){n.roughnessMap=t.roughnessMap;n.roughness=1;}
    }
    if(k==='fabric'){
@@ -289,6 +321,23 @@ function apply(T,upper){
     if('sheen'in n){n.sheen=.13;n.sheenColor.setHex(0x5b6c7e);n.sheenRoughness=.95;}
     if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.22;
    }
+   if(k==='liner'){
+    // Establish a measured vertical palette using the original liner mesh
+    // positions, not hard-coded row numbers or an exterior shell change.
+    const local=cabin.userData.heroLayoutFrame;
+    const inv=local?cabin.matrixWorld.clone().multiply(new T.Matrix4().fromArray(local)).invert():cabin.matrixWorld.clone().invert();
+    const pts=framePoints(T,o,inv),bounds=pointBounds(T,pts),y=bounds.getCenter(new T.Vector3()).y;
+    const name=o.name.toLowerCase(),band=y<-.65?'lower':y>.68?'upper':'middle';
+    const palette={lower:0x354657,middle:0xc9c9c1,upper:0xe3e0d7};
+    n.color.setHex(palette[band]);let hash=0;for(const ch of name)hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
+    n.color.multiplyScalar(.97+(hash%7)*.009);report.linerPalette[band]=(report.linerPalette[band]||0)+1;
+    if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.22;
+   }
+   if(k==='floor'){n.color.setHex(/inspection_cover/i.test(o.name)?0x465365:0x374354);if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.19;}
+   if(k==='seal'){n.color.setHex(0x252a2c);n.metalness=0;if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.16;}
+   if(k==='windowFrame'){n.color.setHex(0xadb4b9);if('clearcoat'in n)n.clearcoat=.02;if('specularIntensity'in n)n.specularIntensity=.30;}
+   if(k==='fascia'){n.color.setHex(0x29343f);if('clearcoat'in n)n.clearcoat=.025;if('specularIntensity'in n)n.specularIntensity=.24;}
+   if(k==='utility'){n.color.setHex(0x586575);if('clearcoat'in n)n.clearcoat=.01;if('specularIntensity'in n)n.specularIntensity=.22;}
    if(k==='panel'){
     n.color.lerp(new T.Color(0xd1d2ce),.18);
     let hash=0;for(const ch of o.name)hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
@@ -312,12 +361,12 @@ function apply(T,upper){
     // coated dielectric, not a polished metallic or clear-coated surface.
     // The original glazing/frame geometry remains unchanged. Thin effective
     // optical path avoids distorting nearby frame geometry through the pane.
-    n=new T.MeshPhysicalMaterial({name:m.name+' low-reflectance cabin glazing',color:0xe6edf2,roughness:.24,metalness:0,transmission:.97,thickness:.009,ior:1.46,attenuationColor:0xdbe8ed,attenuationDistance:1.2,clearcoat:0,specularIntensity:.32,specularColor:0xffffff,envMapIntensity:.16,side:m.side});
+    n=new T.MeshPhysicalMaterial({name:m.name+' low-reflectance cabin glazing',color:0xe5edf2,roughness:.075,metalness:0,transmission:.97,thickness:.002,ior:1.46,attenuationColor:0xdbe8ed,attenuationDistance:1.2,clearcoat:0,specularIntensity:.20,specularColor:0xffffff,envMapIntensity:.30,side:m.side});
     n.depthWrite=true;
    }
    n.needsUpdate=true;cache.set(key,n);
   }
-  o.material=n;if(k==='windowGlass'){report.glazing.count++;report.glazing.maxSpecular=Math.max(report.glazing.maxSpecular,n.specularIntensity);report.glazing.maxClearcoat=Math.max(report.glazing.maxClearcoat,n.clearcoat);report.glazing.minTransmission=Math.min(report.glazing.minTransmission,n.transmission);}if(k==='fabric'){const v=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;report.upholstery.count++;report.upholstery.minLuminance=Math.min(report.upholstery.minLuminance,v);report.upholstery.maxLuminance=Math.max(report.upholstery.maxLuminance,v);}o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
+  o.material=n;if(textureReady&&n.map&&n.normalMap&&n.roughnessMap)report.surfaceMaps[k]=(report.surfaceMaps[k]||0)+1;if(k==='windowGlass'){report.glazing.count++;report.glazing.maxSpecular=Math.max(report.glazing.maxSpecular,n.specularIntensity);report.glazing.maxClearcoat=Math.max(report.glazing.maxClearcoat,n.clearcoat);report.glazing.minTransmission=Math.min(report.glazing.minTransmission,n.transmission);}if(k==='fabric'){const v=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;report.upholstery.count++;report.upholstery.minLuminance=Math.min(report.upholstery.minLuminance,v);report.upholstery.maxLuminance=Math.max(report.upholstery.maxLuminance,v);}o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
   if(/floor_rail|rear_composite_insert/i.test(o.name))anchors.push(o);
  });
  // Decorative capped fasteners on existing rail/insert surfaces, using their
@@ -555,7 +604,23 @@ async function capture(T,renderer,source,L,view){
  const samples=[[-.32,-.18],[.29,-.22],[-.17,.28],[.23,.25],[0,-.08],[-.04,.06]];
  const keyBase=key.position.clone(),softBase=soft.position.clone(),acc=document.createElement('canvas');acc.width=3840;acc.height=2160;
  const context=acc.getContext('2d',{alpha:false});
- let png,overheadMask=null;try{
+ let png,overheadMask=null,reflectionProbe=null,probeTarget=null,probePMREM=null;const windowOverrides=[];
+ try{
+  // Capture the actual modeled cabin as a local reflection probe. This is
+  // not a generated backdrop: only real cabin mesh and light are rendered.
+  // During the probe only, exclude glazing to avoid recursive reflection.
+  const panes=clones.filter(a=>/clear_curved_glass|window.*glass/i.test(a.o.name));
+  if(panes.length&&renderer.isWebGLRenderer&&T.CubeCamera&&T.WebGLCubeRenderTarget&&T.PMREMGenerator){
+   probeTarget=new T.WebGLCubeRenderTarget(128,{type:T.HalfFloatType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+   const cube=new T.CubeCamera(.025,12,probeTarget);cube.position.copy(C).addScaledVector(up,.18);
+   const prior=renderer.toneMapping;const visible=panes.map(a=>a.m.visible);let generator;
+   try{
+    for(const a of panes)a.m.visible=false;renderer.toneMapping=T.NoToneMapping;cube.update(renderer,scene);
+    generator=new T.PMREMGenerator(renderer);probePMREM=generator.fromCubemap(probeTarget.texture);
+   }finally{renderer.toneMapping=prior;panes.forEach((a,i)=>a.m.visible=visible[i]);generator?.dispose();}
+   for(const a of panes){const original=a.m.material,material=original.clone();material.envMap=probePMREM.texture;material.envMapIntensity=.36;material.needsUpdate=true;a.m.material=material;windowOverrides.push({m:a.m,original,material});}
+   reflectionProbe={source:'actual cabin mesh and light',resolution:128,faces:6,panes:panes.length};
+  }
   for(let i=0;i<samples.length;i++){
    const [a,b]=samples[i];
    key.position.copy(keyBase).addScaledVector(right,a).addScaledVector(front,b);
@@ -572,8 +637,8 @@ async function capture(T,renderer,source,L,view){
    try{scene.background=new T.Color(0x000000);scene.overrideMaterial=mask;renderer.render(scene,camera);overheadMask=renderer.domElement.toDataURL('image/png');}
    finally{scene.background=prior;scene.overrideMaterial=override;mask.dispose();}
   }
- }finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
- return {png,overheadMask,projection:camera.isOrthographicCamera?'orthographic':'perspective',part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,pilotYaw,lightingSamples:samples.length,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
+ }finally{for(const x of windowOverrides){x.m.material=x.original;x.material.dispose();}probePMREM?.dispose();probeTarget?.dispose();renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
+ return {png,overheadMask,projection:camera.isOrthographicCamera?'orthographic':'perspective',part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,pilotYaw,reflectionProbe,lightingSamples:samples.length,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
 root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow};
 })(typeof window!=='undefined'?window:globalThis);
