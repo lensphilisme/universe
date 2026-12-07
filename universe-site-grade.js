@@ -135,5 +135,30 @@ function install(T,L,group,obj,apron){
 }
 function report(s){if(!s?.ready)return null;let meshes=0,checked=0,changed=0,maxExcess=0;for(const m of s.meshes){const r=m.userData.siteGradeReport;if(!r)continue;meshes++;checked+=r.checked;changed+=r.changed;maxExcess=Math.max(maxExcess,r.maxExcess);}
  return {meshes,checked,changed,maxExcess,realism:s.realism?.report??null,realismError:s.realismError??null,separation:s.separation,gradeY:s.cap,zones:s.zones.length,padBounds:s.padBounds,clutter:s.clutter?{fence:s.clutter.fence,landing:s.clutter.landing,scatterHidden:s.clutter.scatterHidden,plantsHidden:s.clutter.plantsHidden,panelsHidden:s.clutter.panelsHidden,panelsRetained:s.clutter.panelsRetained,landingClearance:s.clutter.landingClearance,violations:s.clutter.violations()}:null};}
-const api={height,distance,boxZone,overlaps,segmentHits,applyMesh,install,report};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseSiteGrade=api;
+/* Classification masks from aerial pixel + zone logic. Returns weights
+ * for sand/sparseGrass/scrub/gravel/compactedSoil/paved summing ~1. */
+function classify(r,g,b,clearance=1){
+ const veg=g>r*.99&&g>b*1.07&&g>=35, bright=(r+g+b)/3;
+ const w={sand:0,sparseGrass:0,scrub:0,gravel:0,compactedSoil:0,paved:0};
+ if(bright>165&&Math.abs(r-g)<28)w.paved=1;
+ else if(veg&&g>95)w.sparseGrass=.75,w.scrub=.25;
+ else if(veg)w.scrub=.8,w.sparseGrass=.2;
+ else if(r>g*1.12&&bright>110)w.sand=.7,w.compactedSoil=.3;
+ else if(bright>95)w.gravel=.55,w.compactedSoil=.45;
+ else w.compactedSoil=.65,w.scrub=.35;
+ if(clearance<=0){for(const k in w)w[k]=0;w.paved=1;}
+ return w;
+}
+/* 0 inside operational footprints, rising to 1 away from them. */
+function clearanceWeight(s,x,z){
+ if(!s)return 1;let w=1;
+ for(const b of s.zones||[])w=Math.min(w,smooth((distance(x,z,b)-2)/26));
+ const c=s.clutter;
+ if(c){w=Math.min(w,smooth((distance(x,z,c.compound)-1)/22),smooth((distance(x,z,c.landing)-1)/22));
+  // distance to service-road segment
+  const a=c.roadA,b=c.roadB,dx=b.x-a.x,dz=b.z-a.z,t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1)));
+  w=Math.min(w,smooth((Math.hypot(x-(a.x+dx*t),z-(a.z+dz*t))-5)/20));}
+ return w;
+}
+const api={height,distance,boxZone,overlaps,segmentHits,applyMesh,install,report,classify,clearanceWeight};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseSiteGrade=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -4,7 +4,7 @@
 async function apply(T,L,group,obj,s){
  if(s.roadMaterialPromise)return s.roadMaterialPromise;
  s.roadMaterialPromise=(async()=>{
-  const load=async(k,srgb)=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
+  const load=async(k,srgb)=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
   const [map,normal,roughness]=await Promise.all([load('albedo',true),load('normal',false),load('roughness',false)]);
   const mat=new T.MeshStandardMaterial({map,normalMap:normal,roughnessMap:roughness,normalScale:new T.Vector2(.65,.65),roughness:1,metalness:0,color:0xd6d6d6});
   let count=0;const p=new T.Vector3();
@@ -33,7 +33,30 @@ async function apply(T,L,group,obj,s){
 /* Close-range site dressing, in world metres. Keep source placement and
  * surveyed terrain; replace only stylised surfaces and visible tree meshes. */
 function random(seed){let s=seed>>>0;return()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
-function texture(T,canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;}
+function texture(T,canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;}
+/* Layered ground detail: orthophoto stays low-frequency base; these
+ * world-metre detail families break it up. Each family gets albedo +
+ * normal + roughness from a procedural height field. */
+function detailMaps(T,seed,base,speckle,roughBase){
+ const n=256,r=random(seed),c=document.createElement('canvas');c.width=c.height=n;
+ const ctx=c.getContext('2d'),im=ctx.createImageData(n,n),h=new Float32Array(n*n),rc=document.createElement('canvas');rc.width=rc.height=n;
+ const rx=rc.getContext('2d'),rim=rx.createImageData(n,n);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const i=y*n+x,v=r(),cl=.5+.5*Math.sin(x*.11+seed)*Math.cos(y*.09);
+  h[i]=v*.7+cl*.3;const s=v<.12?speckle:base,contr=1+(v-.5)*.55+(cl-.5)*.3;
+  // contrast recovery + warm/dry bias baked into detail albedo
+  im.data.set([Math.min(255,s[0]*contr*1.06),Math.min(255,s[1]*contr),Math.min(255,s[2]*contr*.92),255],i*4);
+  const rv=Math.max(0,Math.min(255,roughBase+(v-.5)*70));rim.data.set([rv,rv,rv,255],i*4);}
+ ctx.putImageData(im,0,0);rx.putImageData(rim,0,0);
+ const nc=document.createElement('canvas');nc.width=nc.height=n;const nx=nc.getContext('2d'),nm=nx.createImageData(n,n);
+ const at=(x,y)=>h[((y+n)%n)*n+(x+n)%n];
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(at(x-1,y)-at(x+1,y))*1.4,b=(at(x,y-1)-at(x,y+1))*1.4,l=Math.hypot(a,b,1);nm.data.set([128+127*a/l,128+127*b/l,128+127/l,255],(y*n+x)*4);}
+ nx.putImageData(nm,0,0);
+ return {map:texture(T,c,true),normalMap:texture(T,nc,false),roughnessMap:texture(T,rc,false)};
+}
+const FAMILIES=[
+ ['sand',[196,178,140],[150,128,96],235],['scrub',[112,116,78],[70,78,48],250],
+ ['gravel',[150,146,138],[96,94,90],242],['dirt',[156,132,104],[104,84,62],248],
+ ['drygrass',[168,158,104],[116,110,66],252]];
 function concreteMaps(T){
  const n=512,r=random(173),c=document.createElement('canvas');c.width=c.height=n;const ctx=c.getContext('2d'),im=ctx.createImageData(n,n),h=new Float32Array(n*n);
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
@@ -68,6 +91,110 @@ function batch(T,group,name,geometry,material,items){
  items.forEach((v,i)=>{dummy.position.copy(v.p);dummy.quaternion.copy(v.q);dummy.scale.copy(v.s);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);if(v.c)mesh.setColorAt(i,v.c);});
  mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
  mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;mesh.computeBoundingSphere?.();group.add(mesh);return mesh;
+}
+function groundDetail(T,L,layer,group,s,report){
+ const cfg=group.userData.surfaceConfig,hd=group.userData.siteImagery,r=random(4451);
+ let pixels=null;
+ if(hd?.map?.image){try{const cv=document.createElement('canvas');cv.width=cv.height=512;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(hd.map.image,0,0,512,512);pixels=cx.getImageData(0,0,512,512).data;}catch(e){}}
+ const items={};for(const [name] of FAMILIES)items[name]=[];
+ let violations=0;
+ for(let j=0;j<26000;j++){
+  const x=(r()-.5)*420,z=(r()-.5)*420;
+  const cw=window.UniverseSiteGrade?UniverseSiteGrade.clearanceWeight(s,x,z):1;
+  if(cw<.25)continue;
+  let fam;
+  if(pixels&&hd.span){const px=Math.floor((x/hd.span+.5)*512),py=Math.floor((z/hd.span+.5)*512);
+   if(px<0||py<0||px>=512||py>=512)continue;const k=(py*512+px)*4;
+   const w=UniverseSiteGrade.classify(pixels[k],pixels[k+1],pixels[k+2],cw);
+   if(w.paved>.5)continue;
+   fam=w.sand>=w.scrub&&w.sand>=w.gravel?'sand':w.scrub>=w.gravel?'scrub':w.gravel>=w.compactedSoil?'gravel':r()<.5?'dirt':'drygrass';
+   if(w.sparseGrass>.5)fam='drygrass';
+  }else fam=FAMILIES[Math.floor(r()*FAMILIES.length)][0];
+  const y=cfg?.realDem&&window.UniverseTerrain?UniverseTerrain.worldHeight(cfg,x,z):s.cap;
+  if(!Number.isFinite(y))continue;
+  if(cw<=0)violations++;
+  const rad=1.6+r()*4.2;
+  items[fam].push({p:new T.Vector3(x,y+.02+r()*.02,z),q:new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,0,r()*Math.PI*2)),s:new T.Vector3(rad,rad*(.6+r()*.6),1),c:new T.Color().setRGB(.82+r()*.3,.82+r()*.3,.8+r()*.28)});
+ }
+ report.groundFamilies=0;report.detailPatches=0;
+ FAMILIES.forEach(([name,base,speck,rough],i)=>{
+  const list=items[name].slice(0,900);if(!list.length)return;
+  const maps=detailMaps(T,900+i*37,base,speck,rough);
+  const mat=new T.MeshStandardMaterial({...maps,roughness:1,metalness:0,normalScale:new T.Vector2(.85,.85),polygonOffset:true,polygonOffsetFactor:-1});
+  const m=batch(T,layer,'Ground detail '+name,new T.CircleGeometry(1,18),mat,list);
+  if(m){m.castShadow=false;report.groundFamilies++;report.detailPatches+=list.length;}
+ });
+ report.exclusionViolations=violations;
+}
+function speciesScatter(T,L,layer,group,s,report){
+ const cfg=group.userData.surfaceConfig,r=random(77123);
+ const pineTrunk=[],pineCanopy=[],oakTrunk=[],oakCanopy=[],palmetto=[],contact=[];
+ const up=new T.Vector3(0,1,0);
+ // Ecological clusters outside compound; meso patchiness via cluster centres.
+ for(let c=0;c<46;c++){
+  const a=r()*Math.PI*2,dist=105+r()*105,cx=L.padPos.x+Math.cos(a)*dist,cz=L.padPos.z+Math.sin(a)*dist;
+  const kind=c%3,members=4+Math.floor(r()*9);
+  for(let j=0;j<members;j++){
+   const x=cx+(r()-.5)*34,z=cz+(r()-.5)*34;
+   if(window.UniverseSiteGrade&&UniverseSiteGrade.clearanceWeight(s,x,z)<.55)continue;
+   const y=cfg?.realDem&&window.UniverseTerrain?UniverseTerrain.worldHeight(cfg,x,z):s.cap;
+   if(!Number.isFinite(y))continue;
+   const age=.45+r()*1.05,lean=(r()-.5)*.14,q=new T.Quaternion().setFromEuler(new T.Euler(lean,r()*Math.PI*2,(r()-.5)*.12));
+   contact.push({p:new T.Vector3(x,y+.03,z),q:new T.Quaternion().setFromEuler(new T.Euler(-Math.PI/2,0,0)),s:new T.Vector3(1.4*age,1.4*age,1)});
+   if(kind===0){ // Florida slash pine: tall straight trunk, high sparse crown
+    const h=(11+r()*6)*age;
+    pineTrunk.push({p:new T.Vector3(x,y+h/2,z),q,s:new T.Vector3(.16,h,.16)});
+    for(let k=0;k<5;k++)pineCanopy.push({p:new T.Vector3(x+(r()-.5)*1.6,y+h*(.78+k*.05),z+(r()-.5)*1.6),q:new T.Quaternion().setFromEuler(new T.Euler((r()-.5)*.5,r()*3,(r()-.5)*.5)),s:new T.Vector3(2.6*age,1.5*age,1),c:new T.Color().setRGB(.62+r()*.2,.72+r()*.2,.6+r()*.18)});
+   }else if(kind===1){ // live oak: short thick trunk, wide low spreading crown
+    const h=(5.5+r()*3)*age;
+    oakTrunk.push({p:new T.Vector3(x,y+h/2,z),q,s:new T.Vector3(.34*age,h,.34*age)});
+    for(let k=0;k<7;k++){const aa=k*2.4+r(),rr=(1.8+r()*2.4)*age;
+     oakCanopy.push({p:new T.Vector3(x+Math.cos(aa)*rr,y+h*(.85+r()*.3),z+Math.sin(aa)*rr),q:new T.Quaternion().setFromEuler(new T.Euler((r()-.5)*.6,aa,(r()-.5)*.6)),s:new T.Vector3(3.4*age,2*age,1),c:new T.Color().setRGB(.7+r()*.22,.76+r()*.2,.64+r()*.2)});}
+   }else{ // scrub palmetto: low fan rosette, no trunk
+    for(let k=0;k<6;k++){const aa=k*Math.PI/3+r()*.5;
+     palmetto.push({p:new T.Vector3(x+Math.cos(aa)*.5*age,y+.55*age,z+Math.sin(aa)*.5*age),q:new T.Quaternion().setFromEuler(new T.Euler(-.7,aa,0)),s:new T.Vector3(1.5*age,1.1*age,1),c:new T.Color().setRGB(.66+r()*.2,.74+r()*.2,.6+r()*.18)});}
+   }
+  }
+ }
+ const bark=new T.MeshStandardMaterial({color:0x6b5a49,roughness:1,metalness:0});
+ const foliage=new T.MeshStandardMaterial({map:leafMap(T),alphaTest:.45,side:T.DoubleSide,roughness:1,metalness:0});
+ batch(T,layer,'Slash pine trunks',new T.CylinderGeometry(.55,1,1,7),bark,pineTrunk);
+ batch(T,layer,'Slash pine crowns',new T.PlaneGeometry(1,1),foliage,pineCanopy);
+ batch(T,layer,'Live oak trunks',new T.CylinderGeometry(.6,1,1,8),bark,oakTrunk);
+ batch(T,layer,'Live oak crowns',new T.PlaneGeometry(1,1),foliage,oakCanopy);
+ batch(T,layer,'Scrub palmetto fans',new T.PlaneGeometry(1,1),foliage,palmetto);
+ const cm=new T.MeshBasicMaterial({color:0x141a12,transparent:true,opacity:.34,depthWrite:false});
+ const cmesh=batch(T,layer,'Contact grounding shadows',new T.CircleGeometry(1,20),cm,contact);
+ if(cmesh)cmesh.castShadow=false;
+ report.species={slashPine:pineTrunk.length,liveOak:oakTrunk.length,palmetto:Math.round(palmetto.length/6)};
+ report.contactShadows=contact.length;
+ report.vegetationTotal=pineTrunk.length+oakTrunk.length+Math.round(palmetto.length/6);
+}
+function shoulders(T,L,layer,group,s,report){
+ if(!s.road)return;const r=random(31337);
+ const maps=detailMaps(T,1207,[152,146,136],[98,95,90],242);
+ const mat=new T.MeshStandardMaterial({...maps,vertexColors:true,roughness:1,metalness:0,normalScale:new T.Vector2(.9,.9),polygonOffset:true,polygonOffsetFactor:-2});
+ s.road.updateWorldMatrix(true,false);
+ const len=s.road.geometry.parameters.depth,halfW=3;
+ report.shoulderMeshes=0;
+ for(const side of[-1,1]){
+  const pos=[],col=[],uv=[],idx=[],segs=90;
+  for(let i=0;i<=segs;i++){
+   const t=i/segs,z=-len/2+t*len;
+   const wCore=1.1+Math.sin(t*23+side)*.45+r()*.7,wFringe=wCore+1+r()*1.8;
+   const rows=[[halfW,0,[.62,.60,.56]],[halfW+wCore,.015,[.58,.55,.5]],[halfW+wFringe,-.03,[.72,.64,.5]]];
+   for(const [off,dy,c] of rows){
+    const v=new T.Vector3(side*off,.1+dy,z).applyMatrix4(s.road.matrixWorld);
+    pos.push(v.x,v.y,v.z);const streak=r()<.14?.72:1;col.push(c[0]*streak,c[1]*streak,c[2]*streak);uv.push(v.x/2.5,v.z/2.5);
+   }
+   if(i<segs){const k=i*3;idx.push(k,k+3,k+1,k+1,k+3,k+4,k+1,k+4,k+2,k+2,k+4,k+5);}
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(col,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
+  const m=new T.Mesh(g,mat);m.name='Procedural gravel shoulder';m.receiveShadow=true;layer.add(m);report.shoulderMeshes++;
+ }
 }
 function enhance(T,L,group,obj,s){
  if(s.realism?.root===obj)return s.realism.report;
@@ -129,6 +256,7 @@ function enhance(T,L,group,obj,s){
  batch(T,layer,'Tree trunks and branches',new T.CylinderGeometry(.6,1,1,7),bark,branches);
  const foliage=new T.MeshStandardMaterial({map:leafMap(T),color:0xffffff,alphaTest:.48,side:T.DoubleSide,roughness:1,metalness:0});
  batch(T,layer,'Individual leaf canopy clusters',new T.PlaneGeometry(1,1),foliage,leaves);report.leafClusters=leaves.length;
+ try{groundDetail(T,L,layer,group,s,report);speciesScatter(T,L,layer,group,s,report);shoulders(T,L,layer,group,s,report);}catch(e){report.detailError=String(e.message||e);console.warn('Ground detail',e);}
  console.log('Launch site realism',JSON.stringify(report));return report;
 }
 function grass(T,group){
@@ -143,7 +271,7 @@ function grass(T,group){
  for(let j=0;j<7;j++){const angle=j*2.399963,w=.018+r()*.022,h=.13+r()*.17,lean=.035+r()*.055,x=(r()-.5)*.14,z=(r()-.5)*.14,dx=Math.cos(angle)*w,dz=Math.sin(angle)*w,k=pos.length/3;
   pos.push(x-dx,0,z-dz,x+dx,0,z+dz,x+Math.sin(angle)*lean,h,z+Math.cos(angle)*lean);idx.push(k,k+1,k+2);for(const c of [dark,dark,light])col.push(c.r,c.g,c.b);}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
- for(let j=0;j<30000&&items.length<4500;j++){
+ for(let j=0;j<70000&&items.length<9500;j++){
   const x=(r()-.5)*390,z=(r()-.5)*390;
   if(s.zones.some(b=>window.UniverseSiteGrade.distance(x,z,b)<3))continue;
   if(s.clutter&&window.UniverseSiteGrade.overlaps({minX:x,maxX:x,minZ:z,maxZ:z},s.clutter.compound,2))continue;
