@@ -400,3 +400,10 @@ body.entering .topstack,body.entering .controls,body.entering #bubbleRail,body.e
 #lcExit{order:-1}
 @media(min-width:701px){.info{right:calc(68px + env(safe-area-inset-right))}}
 #loadIssue{bottom:auto;top:calc(var(--topH,150px) + 8px)}
+#travelOv{position:fixed;inset:0;z-index:80;background:#01030a;display:flex;align-items:center;justify-content:center}
+#travelOv[hidden]{display:none}
+#travelDisc{border-radius:50%;background-size:cover;background-position:center;box-shadow:0 0 60px rgba(125,211,252,.35);transition:none}
+#travelTxt{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));color:#e2e8f0;font:700 14px Inter,sans-serif;text-align:center;text-shadow:0 1px 8px #000;white-space:nowrap}
+#travelCancel{position:absolute;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));min-width:44px;min-height:44px;border-radius:999px}
+#surfPlaces{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+#surfPlaces .chip{min-height:44px}

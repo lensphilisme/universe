@@ -94,8 +94,10 @@
   <ul id="surfDists"></ul>
   <p class="surfHint">Drag to look around · hold <b>Walk</b> (or W) to stroll · the chips below aim your eyes at the sights · Esc returns to orbit.</p>
 </div>
+<div id="travelOv" hidden><div id="travelDisc"></div><div id="travelTxt"></div><button id="travelCancel" type="button">■</button></div>
 <div id="surfBar">
-  <div id="surfSights"></div>
+  <div id="surfSights"></div><div id="surfPlaces"></div>
+  <button id="surfObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
   <button id="walkBtn" type="button" aria-label="Hold to walk" title="Hold to walk">🚶</button><button id="jumpBtn" type="button" aria-label="Jump (J)" title="Jump (J)">↑</button>
   <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Gentle</option><option value="1" selected>Standard</option><option value="2">Brisk</option><option value="4">Fast</option></select>
   <button id="surfExit" type="button" aria-label="Back to orbit" title="Back to orbit">🚀</button>
@@ -207,6 +209,7 @@
 <script src="universe-missions.js"></script>
 <script src="universe-integration.js"></script>
 <script src="universe-ui-ux.js"></script>
+<script src="universe-realism.js"></script>
 
 </body>
 </html>

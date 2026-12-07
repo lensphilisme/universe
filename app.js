@@ -1998,7 +1998,7 @@ function vnoise(x,z){var xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;var u
 function fbm(x,z){return vnoise(x,z)*0.55+vnoise(x*2.13+7.3,z*2.13+2.9)*0.28+vnoise(x*4.31+3.1,z*4.31+8.7)*0.17}
 function mix3(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]}
 function dirYP(yaw,pitch){return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))}
-function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain)return UniverseTerrain.sample(cfg.realDem,x,z)+cfg.realDem.offset;var d=Math.sqrt(x*x+z*z);var flat=Math.min(1,Math.max(0,(d-7)/30));var h=(fbm(x*cfg.ground.freq+(cfg.seed||0),z*cfg.ground.freq)-0.5)*2*cfg.ground.amp;
+function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain){var ds=cfg.id==='earth'?1:20;return UniverseTerrain.sample(cfg.realDem,x*ds,z*ds)+cfg.realDem.offset;}var d=Math.sqrt(x*x+z*z);var flat=Math.min(1,Math.max(0,(d-7)/30));var h=(fbm(x*cfg.ground.freq+(cfg.seed||0),z*cfg.ground.freq)-0.5)*2*cfg.ground.amp;
  if(cfg.lake){var lx=x-cfg.lake.x,lz=z-cfg.lake.z,ld=Math.sqrt(lx*lx+lz*lz);var w=Math.min(1,Math.max(0,(cfg.lake.r+14-ld)/28));h=h*(1-w)+cfg.lake.y*w}
  return h*flat}
 function surfHeight(cfg,x,z){var h=surfBaseHeight(cfg,x,z);var fs=cfg.flatSpots;
@@ -2345,6 +2345,7 @@ function activateSurface(cfg){
  if(cfg.id==='moon'){mkSight('🛬 The lander',Math.atan2(-13,-9),0.02)}
  if(cfg.id==='titan'){mkSight('🛰 Huygens probe',Math.atan2(-(cfg.lake.x-20),-(cfg.lake.z+8)),0.02)}
  mkSight('— The horizon',surfYawT,0.0);
+ if(window.UniverseRealism)buildRealismBar(cfg);
  surfFov=74; surfCamera.fov=74; surfCamera.updateProjectionMatrix();
  updateSurface(0);
  if(typeof lcPending!=='undefined'&&lcPending&&cfg.id==='earth'){lcPending=false; beginLaunchAtPad()}
@@ -2410,7 +2411,7 @@ function updateSurface(dt){
   var sp=3.4*dt*Math.max(0.45,Math.min(1.15,Math.pow(9.8/Math.max(0.1,gNum),0.22))); surfPos.x+=-Math.sin(surfYaw)*sp; surfPos.z+=-Math.cos(surfYaw)*sp; var L=surfPos.length(); if(L>230)surfPos.multiplyScalar(230/L);
   walkBobT=(walkBobT||0)+dt*(4+6*Math.max(0.3,Math.min(1.4,9.8/Math.max(0.1,gNum)))); walkBob=Math.sin(walkBobT)*0.09*Math.max(0.4,Math.min(1.6,9.8/Math.max(0.1,gNum)))}
  else walkBob=(walkBob||0)*0.9;
- if(!exitingSurface){var grav=UniversePhysics.gravity(currentSurf.id,0);if(grav&&currentSurf.kind!=='deck'&&jumpHeight>=0&&(jumpHeight>0||jumpVelocity>0)){jumpHeight+=jumpVelocity*dt-.5*grav*dt*dt;jumpVelocity-=grav*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;}}surfCamera.position.set(surfPos.x,surfHeight(currentSurf,surfPos.x,surfPos.z)+1.7+(walkBob||0)+jumpHeight,surfPos.z);}
+ if(!exitingSurface){var grav=UniversePhysics.gravity(currentSurf.id,0);if(grav&&currentSurf.kind!=='deck'&&jumpHeight>=0&&(jumpHeight>0||jumpVelocity>0)){jumpHeight+=jumpVelocity*dt-.5*grav*dt*dt;jumpVelocity-=grav*dt;if(jumpHeight<=0){jumpHeight=0;jumpVelocity=0;}}var terrY=surfHeight(currentSurf,surfPos.x,surfPos.z);var eyeY=terrY+1.7+(walkBob||0)+jumpHeight;if(window.UniverseRealism)eyeY=UniverseRealism.clampAltitude(terrY,eyeY);surfCamera.position.set(surfPos.x,eyeY,surfPos.z);}
  surfCamera.rotation.order='YXZ'; surfCamera.rotation.y=surfYaw; surfCamera.rotation.x=surfPitch; surfCamera.rotation.z=0;
  var grp=surfCache[currentSurf.id];
  if(grp&&grp.userData.drift)grp.userData.drift.forEach(function(s,i){s.position.x+=dt*(0.6+(i%3)*0.3); if(s.position.x>380)s.position.x=-380});
@@ -2430,6 +2431,99 @@ renderer.domElement.addEventListener('touchmove',function(e){if(surfaceActive&&e
 renderer.domElement.addEventListener('touchend',function(){pinchD=0},{passive:true});
 window.addEventListener('pointerup',function(){lookDrag=null});
 document.getElementById('surfExit').onclick=exitSurface;
+/* ===== Realism: observable vs simulation =====
+   Observable (◎) = instant overview. Simulation travel (→ Body) =
+   continuous real-distance flight: distance counts down, target disc
+   grows by true angular diameter, then descent/landing. Sky bodies are
+   the same registry bodies as in space. */
+var travelAnim=null, earthGlobalDem=null;
+function fmtKm(km){return km>=1e6?(km/1e6).toFixed(2)+'M km':km>=1000?Math.round(km/1000)+'k km':Math.round(km)+' km'}
+function buildRealismBar(cfg){
+ var host=document.getElementById('surfPlaces');if(!host)return;host.innerHTML='';
+ var R=window.UniverseRealism;
+ var targets=[{id:'sun',label:'☀'}];
+ (cfg.skyBodies||[]).forEach(function(b){var id={earth:'earth',moon:'moon',mars:'mars',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus'}[b.tex];if(id&&id!==cfg.id)targets.push({id:id,label:b.label})});
+ if(cfg.id==='earth')targets.push({id:'moon',label:'🌙 Moon'});
+ if(cfg.id==='moon')targets.push({id:'earth',label:'🌍 Earth'});
+ var seen={};
+ targets.forEach(function(t){if(seen[t.id]||t.id===cfg.id)return;seen[t.id]=1;
+  var b=document.createElement('button');b.type='button';b.className='chip';
+  var d=R.separationKm(cfg.id,t.id);
+  b.textContent='→ '+R.BODIES[t.id].name+(d?' · '+fmtKm(d):'');
+  b.title='Travel to '+R.BODIES[t.id].name+' — real distance, no teleport';
+  b.onclick=function(){startRealTravel(cfg.id,t.id)};host.appendChild(b)});
+ if(cfg.id==='earth'){
+  R.PLACES.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='chip';
+   b.textContent='📍 '+p.name.split(',')[0];b.title='Land at '+p.name+' ('+p.lat+', '+p.lon+')';
+   b.onclick=function(){landAtPlace(p)};host.appendChild(b)});
+  var lat=document.createElement('input');lat.type='number';lat.placeholder='lat';lat.style.width='64px';lat.setAttribute('aria-label','Latitude');
+  var lon=document.createElement('input');lon.type='number';lon.placeholder='lon';lon.style.width='64px';lon.setAttribute('aria-label','Longitude');
+  var go=document.createElement('button');go.type='button';go.className='chip';go.textContent='📍 Go';
+  go.onclick=function(){var la=parseFloat(lat.value),lo=parseFloat(lon.value);
+   if(isFinite(la)&&isFinite(lo))landAtPlace({id:'custom',name:la.toFixed(2)+', '+lo.toFixed(2),lat:Math.max(-85,Math.min(85,la)),lon:((lo+540)%360)-180})};
+  host.appendChild(lat);host.appendChild(lon);host.appendChild(go);
+ }
+}
+function startRealTravel(from,to){
+ var R=window.UniverseRealism,plan=R.travelPlan(from,to,descSpeed);if(!plan)return;
+ var ov=document.getElementById('travelOv'),disc=document.getElementById('travelDisc'),txt=document.getElementById('travelTxt');
+ var tex={earth:'assets/tex/hires/earth.jpg',moon:'assets/tex/hires/moon.jpg',mars:'assets/tex/hires/mars.jpg',sun:'assets/tex/sun_2k.jpg',jupiter:'assets/tex/hires/jupiter.jpg',saturn:'assets/tex/hires/saturn.jpg'}[to];
+ disc.style.backgroundImage=tex?'url('+tex+')':'none';
+ disc.style.backgroundColor=to==='sun'?'#fde68a':'#334155';
+ ov.hidden=false;
+ var t0=performance.now(),dur=plan.durationSec*1000;
+ if(travelAnim)cancelAnimationFrame(travelAnim);
+ var step=function(now){
+  var t=Math.min(1,(now-t0)/dur),s=plan.sample(t);
+  var px=Math.max(6,Math.min(innerWidth*0.92,innerHeight*0.92,s.apparentDeg/60*Math.min(innerWidth,innerHeight)*2.2));
+  disc.style.width=px+'px';disc.style.height=px+'px';
+  txt.textContent=R.BODIES[from].name+' → '+R.BODIES[to].name+' · '+fmtKm(s.remainingKm)+' left · '+s.apparentDeg.toFixed(s.apparentDeg<1?2:1)+'° wide · '+s.phase;
+  if(t<1){travelAnim=requestAnimationFrame(step);return}
+  travelAnim=null;ov.hidden=true;
+  surfaceActive=false;currentSurf=null;exitingSurface=false;
+  document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();
+  if(SURF[to])enterAtmosphere(R.BODIES[to].name);
+  else if(REG[to]&&REG[to].ud)inspectObject(REG[to].ud,focusDist(REG[to].ud));
+ };
+ travelAnim=requestAnimationFrame(step);
+}
+document.getElementById('travelCancel').onclick=function(){if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;document.getElementById('travelOv').hidden=true};
+document.getElementById('surfObservable').onclick=function(){
+ if(!surfaceActive)return;
+ surfaceActive=false;currentSurf=null;exitingSurface=false;
+ document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();
+};
+function landAtPlace(p){
+ var R=window.UniverseRealism;
+ var apply=function(dem){
+  var patch=R.localPatch(dem,p.lat,p.lon,6000,65);if(!patch)return;
+  var grp=surfCache.earth;if(!grp||!grp.userData.groundMesh)return;
+  var gm=grp.userData.groundMesh,pos=gm.geometry.attributes.position;
+  var cols=gm.geometry.attributes.color;
+  for(var i=0;i<pos.count;i++){var x=pos.getX(i),z=pos.getZ(i);
+   var h=Math.max(-40,Math.min(90,patch.sample(x*8,z*8)*0.6));
+   pos.setY(i,h);
+   if(cols){var t=Math.max(0,Math.min(1,h/60+0.35));
+    cols.setXYZ(i,0.16+0.5*t,0.34+0.25*t,0.14+0.2*t)}}
+  pos.needsUpdate=true;if(cols)cols.needsUpdate=true;
+  gm.geometry.computeVertexNormals();gm.geometry.computeBoundingSphere();
+  gm.material.map=null;gm.material.vertexColors=true;gm.material.needsUpdate=true;
+  var L=grp.userData.launch,isKsc=p.id==='ksc';
+  if(L){if(L.falcon)L.falcon.visible=isKsc;if(L.legacyTower)L.legacyTower.visible=isKsc;
+   (L.legacyPad||[]).forEach(function(o){o.visible=isKsc});
+   (L.legacyLanding||[]).forEach(function(o){o.visible=isKsc});
+   (L.siteTags||[]).forEach(function(o){o.visible=isKsc})}
+  surfPos.set(0,0,0);jumpHeight=0;jumpVelocity=0;
+  document.getElementById('surfTitle').textContent='Standing on Earth — '+p.name;
+  var src=document.getElementById('surfDataSource');
+  if(src)src.textContent='Global DEM patch · '+p.lat.toFixed(3)+', '+p.lon.toFixed(3)+' · elev ≈'+Math.round(patch.baseElevationM)+' m';
+  updateSurface(0);
+ };
+ if(earthGlobalDem)apply(earthGlobalDem);
+ else fetch('assets/terrain/earth-global.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()})
+  .then(function(d){earthGlobalDem=d;apply(d)})
+  .catch(function(){window.UniverseLoadIssue&&UniverseLoadIssue('Global Earth DEM','KSC terrain in use')});
+}
 var dSpeedHudEl=document.getElementById('dSpeedHud');
 if(dSpeedHudEl)dSpeedHudEl.addEventListener('change',function(){descSpeed=parseFloat(this.value)||1;var dp=document.getElementById('dSpeed');if(dp)dp.value=this.value});
 var surfToggleEl=document.getElementById('surfToggle');

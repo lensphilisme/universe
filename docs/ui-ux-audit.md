@@ -188,3 +188,24 @@ targets, backdrop-filter fallback).
   under the right rail; launch copy mentions walking while walk controls
   are hidden; 1-char search hint race; cockpit cabin/flight-fuel/roll dash
   (no live source); real iPhone Safari untested.
+
+## Realism pass — observable vs simulation
+
+Flaws found landing/travelling:
+- Surface sky bodies were decorative sprites, not clickable/travel targets; no distinction between observable overview and simulation travel.
+- No land-anywhere Earth: walkable ground hard-wired to LC-39A; global DEM existed unused for landing.
+- Moon/Mars DEM sampled only central ~0.6% (680 m window over 120 km span) — effectively flat.
+- Other bodies: no DEMs (procedural), Titan/Pluto no globe texture; Earth/Moon/Mars/Mercury globe 8192px, Venus/Jupiter/Saturn 4096px.
+- Transit globe had no anisotropy setting.
+
+Built:
+- `universe-realism.js`: one body registry, mean separations, true angular diameter, continuous travel plan (no teleport, target grows), gravity floor/jump, landing places, global-DEM sampling/local patch.
+- Surface bar: `→ Body · distance` travel chips (same registry bodies as space), `◎` observable instant return, Earth place chips (KSC, Sydney, Uluru, Grand Canyon, Reykjavík, Sahara) + custom lat/lon from bundled global DEM; launch props hidden away from KSC.
+- Travel overlay: distance counts down in real km, disc grows by angular size, then descent/landing.
+- Moon/Mars DEM sampling scaled ×20 so relief is felt; gravity floor clamp in surface camera; transit anisotropy 16 (8K Earth/Moon/Mars globe, curvature on ascent).
+
+Limits (honest):
+- Global DEM is 0.5° (~55 km) Terrarium z2, heights clamped ≥0, no bathymetry/polar; land-anywhere ground is real-shaped coarse relief, not Cesium/flight-sim orthophoto detail. No free high-res satellite tile layer in repo; USGS importer is US-only.
+- Travel separations are mean distances, not live ephemeris intercept; duration is time-compressed.
+- Sky discs remain sprites at true apparent size; travel starts from chips, not raycast tap on disc.
+- Real iPhone Safari untested.
