@@ -1935,7 +1935,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
  var prevCamPos=camera.position.clone();
  if(now===undefined)now=performance.now();
  var dt=(now-lastT)/1000; lastT=now;
- if(!(dt>0))dt=0; if(dt>0.1)dt=0.1; frameDt=dt;                 // clamp tab-switch / hiccup jumps
+ if(!(dt>0))dt=0; var rawDt=dt; if(dt>0.1)dt=0.1; frameDt=dt;                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
  if(!paused){if(!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=dt*1000*speed*dirSign; visT+=dt;
   stars.rotation.y+=dt*0.006; milkyBand.rotation.y+=dt*0.008;
@@ -1962,7 +1962,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(dt);
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,dt)){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); if(!qaMode)renderer.render(surfScene,surfCamera)}
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); if(!qaMode)renderer.render(surfScene,surfCamera)}
  else if(launchActive){updateLaunch(dt);renderer.render(scene,camera)}
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
