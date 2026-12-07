@@ -143,8 +143,8 @@ function textureSet(T,kind){
   // carry the fine finish. The ablator's own map includes softly mottled
   // tonal variation, not an invented thermal history.
   h[i]=g*(kind==='ablator'?.13:.045)+f*.025+brush-cells*.008+(kind==='ablator'?broad*.06:0);
-  const v=(kind==='ablator'?210:235)+c*(kind==='ablator'?50:hot?24:10)+f*4+g*7+(kind==='ablator'?broad*45+fine*10:0),rv=Math.max(0,Math.min(255,base[1]*255+c*(kind==='tank'?25:15)+g*10));
-  a.set([v+cells*7,v+cells*9,v+cells*14,255],4*i);r.set([rv,rv,rv,255],4*i);
+  const v=(kind==='ablator'?210:235)+c*(kind==='ablator'?100:hot?24:10)+f*4+g*7+(kind==='ablator'?broad*105+fine*18:0),rv=Math.max(0,Math.min(255,base[1]*255+c*(kind==='tank'?25:15)+g*10));
+  a.set([Math.max(0,Math.min(255,v+cells*7)),Math.max(0,Math.min(255,v+cells*9)),Math.max(0,Math.min(255,v+cells*14)),255],4*i);r.set([rv,rv,rv,255],4*i);
  }
  const at=(x,y)=>h[(y+n)%n*n+(x+n)%n];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(at(x-1,y)-at(x+1,y))*.85,dy=(at(x,y-1)-at(x,y+1))*.85,l=Math.hypot(dx,dy,1);nm.set([128+127*dx/l,128+127*dy/l,128+127/l,255],4*(y*n+x));}
@@ -158,7 +158,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
  const size=bounds.getSize(new T.Vector3()),min=bounds.min.clone();
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
- const strength=heat?.14:kind==='tank'?.085:skin?.055:.055;
+ const strength=kind==='ablator'?.20:heat?.14:kind==='tank'?.085:skin?.075:.055;
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
   old.call(this,shader,renderer);
@@ -240,7 +240,7 @@ function visualDisc(cx,cz,y,radius,N=128,R=12){
   }
  }
  for(let k=0;k<N;k++)indices.push(0,1+k,2+k);
- for(let j=0;j<R-1;j++)for(let k=0;k<N;k++){const i=1+j*(N+1)+k,a=i,b=i+1,c=i+N+1,d=c+1;indices.push(a,b,c,b,d,c);}
+ for(let j=0;j<R-1;j++)for(let k=0;k<N;k++){const i=1+j*(N+1)+k,a=i,b=i+1,c=i+N+1,d=c+1;indices.push(a,c,b,b,c,d);}
  return {positions,uv,indices};
 }
 
@@ -273,8 +273,9 @@ function visualShield(T,section,texture){
  if(!Number.isFinite(low)||low<rMax*.45||high/low>1.28)return {created:false,reason:'Non-circular measured interface',angularBins:samples.length};
  const radius=low*.965;
  const {positions,uv,indices}=visualDisc(center.x,center.z,y,radius);
- const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();geometry.computeBoundingBox();
- const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x62574e,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
+ const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);
+ const normals=[];for(let i=0;i<positions.length;i+=3){const dx=positions[i]-center.x,dz=positions[i+2]-center.z,normal=new T.Vector3(.08*dx/(radius*radius),-1,.08*dz/(radius*radius)).normalize();normals.push(...normal.toArray());}geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));geometry.computeBoundingBox();
+ const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x89786a,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
  material.normalScale.setScalar(.27);
  shaderFinish(T,material,'ablator',geometry.boundingBox);
  const mesh=new T.Mesh(geometry,material);mesh.name='V60_visual_heatshield_surface';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,derivedFrom:'original capsule rim'};
@@ -290,37 +291,57 @@ function visualShield(T,section,texture){
 function trunkTiles(T,section){
  if(!section||section.source==='visual midpoint fallback')return {created:0,reason:'Unresolved source section'};
  const {root,inv,center,y,bounds}=section,ray=new T.Raycaster(),probeMat=new T.MeshBasicMaterial({side:T.DoubleSide}),probes=[],images=new Map(),groups=new Map();
- const c=new T.Vector3(),dir=new T.Vector3(),normal=new T.Vector3();
+ const c=new T.Vector3(),dir=new T.Vector3(),normal=new T.Vector3();const diagnostics={rays:0,miss:0,normal:0,radius:0,unreadable:0,light:0,accepted:0,crossPanel:0,probes:0};
  const r=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)*.5;
  const low=bounds.min.y+.18,high=y-.16;
  if(high-low<.5)return {created:0,reason:'Insufficient lower shell'};
  root.updateWorldMatrix(true,true);
  root.traverse(o=>{
-  if(!o.isMesh||!o.geometry?.attributes?.uv||!/Dragon_outer_surface_[AB]_panel/i.test(o.name)||Array.isArray(o.material))return;
+  if(!o.isMesh||!o.geometry?.attributes?.position||!/Dragon_outer_surface_[AB]_panel/i.test(o.name)||Array.isArray(o.material)||!o.visible)return;
   const m=new T.Mesh(o.geometry,probeMat);m.matrixAutoUpdate=false;m.matrix.multiplyMatrices(inv,o.matrixWorld);m.matrixWorld.copy(m.matrix);m.userData.source=o;probes.push(m);
- });
+ });diagnostics.probes=probes.length;
  function imageData(tex){
   if(!tex?.image)return null;if(images.has(tex))return images.get(tex);
   let result=null;
-  try{const im=tex.image,w=im.width,h=im.height;if(w&&h){const can=document.createElement('canvas');can.width=w;can.height=h;const ctx=can.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);result={w,h,data:ctx.getImageData(0,0,w,h).data};}}catch(e){}
+  try{const im=tex.image,w=im.width,h=im.height;if(w&&h){if(im.data&&im.data.length>=w*h*3){result={w,h,data:im.data,channels:im.data.length/(w*h)};}else{const can=document.createElement('canvas');can.width=w;can.height=h;const ctx=can.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);result={w,h,data:ctx.getImageData(0,0,w,h).data,channels:4};}}}catch(e){}
   images.set(tex,result);return result;
  }
  function sample(hit){
-  const m=hit.object.userData.source.material,tex=m.map,im=imageData(tex);
-  if(!im||!hit.uv)return null;
-  const uv=hit.uv.clone();tex.updateMatrix();tex.transformUv(uv);
-  const i=(Math.min(im.h-1,Math.max(0,Math.floor(uv.y*im.h)))*im.w+Math.min(im.w-1,Math.max(0,Math.floor(uv.x*im.w))))*4;
-  return (.2126*im.data[i]+.7152*im.data[i+1]+.0722*im.data[i+2])/255;
+  const source=hit.object.userData.source,m=source.material,tex=m.map,im=imageData(tex),color=m.color||new T.Color(1,1,1);
+  const rgb=color.clone();let evidence=!tex;
+  if(im&&hit.uv){
+   const uv=hit.uv.clone();tex.updateMatrix();tex.transformUv(uv);
+   const i=(Math.min(im.h-1,Math.max(0,Math.floor(uv.y*im.h)))*im.w+Math.min(im.w-1,Math.max(0,Math.floor(uv.x*im.w))))*im.channels;
+   const t=new T.Color(im.data[i]/255,im.data[i+1]/255,im.data[i+2]/255);if(tex.colorSpace===T.SRGBColorSpace)t.convertSRGBToLinear();rgb.multiply(t);evidence=true;
+  }
+  const attr=source.geometry.attributes.color;
+  if(m.vertexColors&&attr&&hit.face){
+   const local=hit.object.worldToLocal(hit.point.clone()),p=source.geometry.attributes.position;
+   const a=new T.Vector3().fromBufferAttribute(p,hit.face.a),b=new T.Vector3().fromBufferAttribute(p,hit.face.b),c=new T.Vector3().fromBufferAttribute(p,hit.face.c);
+   const weights=T.Triangle.getBarycoord(local,a,b,c,new T.Vector3());
+   if(weights){const v=new T.Color(0,0,0);for(const [idx,w] of [[hit.face.a,weights.x],[hit.face.b,weights.y],[hit.face.c,weights.z]]){v.r+=attr.getX(idx)*w;v.g+=attr.getY(idx)*w;v.b+=attr.getZ(idx)*w;}rgb.multiply(v);evidence=true;}
+  }
+  // A dark base material remains dark even when an unreadable map is white.
+  const l=.2126*rgb.r+.7152*rgb.g+.0722*rgb.b;
+  return evidence||l<.09?l:null;
  }
  function at(a,h){
-  const x=Math.cos(a),z=Math.sin(a);c.set(center.x+x*r*1.25,h,center.z+z*r*1.25);dir.set(-x,0,-z);
-  ray.set(c,dir);ray.near=0;ray.far=r*.65;
-  const hit=ray.intersectObjects(probes,false)[0];if(!hit||!hit.face)return null;
-  normal.copy(hit.face.normal).applyMatrix3(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
-  const rr=Math.hypot(hit.point.x-center.x,hit.point.z-center.z);
-  if(Math.abs(normal.x*x+normal.z*z)<.83||rr<r*.64||rr>r*.86)return null;
-  const l=sample(hit);if(l===null||l>.40)return null;
-  hit.point.addScaledVector(new T.Vector3(x,0,z),.003);return hit;
+  diagnostics.rays++;const x=Math.cos(a),z=Math.sin(a);c.set(center.x+x*r*1.35,h,center.z+z*r*1.35);dir.set(-x,0,-z);
+  ray.set(c,dir);ray.near=0;ray.far=r*.95;
+  const hits=ray.intersectObjects(probes,false);if(!hits.length){diagnostics.miss++;return null;}
+  // The asset includes overlapping inner and outer panel primitives.
+  // Choose the first cylindrical shell hit; never paint through a light
+  // outer panel to a darker internal mesh.
+  for(const hit of hits){
+   if(!hit.face)continue;
+   normal.copy(hit.face.normal).applyMatrix3(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+   const rr=Math.hypot(hit.point.x-center.x,hit.point.z-center.z);
+   if(Math.abs(normal.x*x+normal.z*z)<.70||Math.abs(normal.y)>.45){diagnostics.normal++;continue;}
+   if(rr<r*.60||rr>r*.91){diagnostics.radius++;continue;}
+   const l=sample(hit);if(l===null){diagnostics.unreadable++;return null;}if(l>.22){diagnostics.light++;return null;}
+   hit.point.addScaledVector(new T.Vector3(x,0,z),.009);diagnostics.accepted++;return hit;
+  }
+  return null;
  }
  let count=0,attempts=0;
  try{
@@ -329,7 +350,7 @@ function trunkTiles(T,section){
    const a0=(k+.07)/cols*Math.PI*2,a1=(k+.93)/cols*Math.PI*2,h0=low+(high-low)*(j+.07)/rows,h1=low+(high-low)*(j+.93)/rows;
    attempts++;const middle=at((a0+a1)/2,(h0+h1)/2);if(!middle)continue;
    const corners=[at(a0,h0),at(a1,h0),at(a1,h1),at(a0,h1)];
-   if(corners.some(h=>!h||h.object!==middle.object))continue;
+   if(corners.some(h=>!h||h.object!==middle.object)){diagnostics.crossPanel++;continue;}
    const source=middle.object.userData.source,transform=source.matrixWorld.clone().invert().multiply(section.frame);
    let g=groups.get(source);if(!g){g={pos:[],uv:[],idx:[]};groups.set(source,g);}
    const base=g.pos.length/3;for(const h of corners)g.pos.push(...h.point.applyMatrix4(transform).toArray());
@@ -345,7 +366,7 @@ function trunkTiles(T,section){
    for(const [source,g] of groups){const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);}
   }
  }finally{probeMat.dispose();}
- return {created:count,panels:groups.size,attempts,source:'sampled original dark trunk panels',visualOnly:true};
+ return {created:count,panels:groups.size,attempts,diagnostics,source:'sampled original dark trunk panels',visualOnly:true};
 }
 
 function apply(T,booster,upper,stage2){
@@ -397,7 +418,7 @@ function apply(T,booster,upper,stage2){
     m.color.multiplyScalar(.96+(h%9)*.005);
     if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));const rr=maps.roughnessMap.clone();rr.offset.set((h%997)/997,((h>>>10)%991)/991);rr.needsUpdate=true;m.roughnessMap=rr;m.roughness=1;}
    }
-   if(kind==='vacuum'){m.roughness=Math.max(.72,m.roughness);m.metalness=.46;m.envMapIntensity=.40;if('clearcoat'in m)m.clearcoat=0;}
+   if(kind==='vacuum'){m.roughness=Math.max(.72,m.roughness);m.metalness=.42;m.envMapIntensity=.32;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'){m.envMapIntensity=.50;if('clearcoat'in m)m.clearcoat=0;}
    shaderFinish(T,m,kind,o.geometry.boundingBox,merged?{matrix:section.inv.clone().multiply(o.matrixWorld),y:section.y,center:section.center}:null);
   }

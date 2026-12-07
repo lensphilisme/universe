@@ -36,5 +36,6 @@ assert.equal(centerVertices,1);
 for(let i=0;i<disc.indices.length;i+=3){
  const [a,b,c]=disc.indices.slice(i,i+3).map(k=>disc.positions.slice(3*k,3*k+3));const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]);
  assert.ok(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>1e-8,'Nondegenerate visual shield triangle');
+ assert.ok(u[2]*v[0]-u[0]*v[2]<0,'All visual shield triangles face downward');
 }
 console.log('Visual shield topology passed: one center, no degenerate faces, bounded surface');

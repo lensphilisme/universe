@@ -3048,13 +3048,13 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
- scene.environment=surfScene.environment;scene.environmentIntensity=.46;
- scene.add(new T.HemisphereLight(0xf0f3f8,0x80776f,.65));
+ scene.environment=surfScene.environment;scene.environmentIntensity=.40;
+ scene.add(new T.HemisphereLight(0xf0f3f8,0x80776f,.48));
  const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
  if(clipRange)renderer.localClippingEnabled=true;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
  const radius=Math.max(.4,s.length()*.58),lights=[];
- for(const [x,y,z,i,shadow] of [[1,2,2,1.8,true],[-2,.7,-1,1.05,true],[0,-2,1,part==='heatshield'?1.65:.72,false]]){
+ for(const [x,y,z,i,shadow] of [[1,2,2,2.1,true],[-2,.7,-1,.75,true],[0,-2,1,part==='heatshield'?2.7:.55,false]]){
   const light=new T.DirectionalLight(0xfff8ef,i);light.position.copy(c).add(new T.Vector3(x,y,z).normalize().multiplyScalar(radius*3));light.target.position.copy(c);scene.add(light,light.target);
   if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(2048,2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=3;}
   lights.push(light);
