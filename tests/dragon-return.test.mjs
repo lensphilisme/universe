@@ -1,9 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';import '../universe-dragon-return.js';
-const D=globalThis.UniverseDragonReturn;
-test('Dragon return integrates from LEO and deploys parachutes in descent order',()=>{
- const r=D.R+200000,m=D.create({position:[r,0,0],velocity:[0,Math.sqrt(D.MU/r),0]});let s=m.snapshot();
- for(let i=0;i<120000&&!m.done;i++)s=m.step(.2);
- assert.equal(s.phase,'sea-level-contact',JSON.stringify(s.events));assert.ok(s.speedRel<15);assert.deepEqual(s.events.map(e=>e.type),['deorbit','entry','drogue','main','sea-level-contact']);assert.ok(s.mainFraction>.99);
- const d=s.events.find(e=>e.type==='drogue'),c=s.events.find(e=>e.type==='main');assert.ok(d.altitude<=5486.4&&d.speed<=160);assert.ok(c.altitude<=1828.8&&c.speed<=55);
-});
-test('return requires orbital state',()=>assert.throws(()=>D.create({position:[D.R,0,0],velocity:[0,0,0]})));
+const D=globalThis.UniverseDragonReturn,r=D.R+200000,initial={position:[r,0,0],velocity:[0,Math.sqrt(D.MU/r),0]};
+function run(opts={},dt=.5,command){const m=D.create(initial,opts);let s=m.snapshot(),last=0;for(let i=0;i<Math.ceil(18001/dt)&&!m.done;i++){if(command)command(m,s);s=m.step(dt);assert.ok(Number.isFinite(s.heatWm2)&&Number.isFinite(s.temperatureK));assert.ok(s.stain>=last-1e-12);last=s.stain;}return s;}
+test('standard atmosphere and speed dependence',()=>{assert.ok(D.density(80000)>D.density(100000));assert.ok(D.density(100000)>D.density(120000));assert.equal(D.heatIndicator(.00001,6000)/D.heatIndicator(.00001,3000),8);});
+test('nominal orbital return, thermal exposure and parachute order',()=>{const s=run();assert.equal(s.phase,'sea-level-contact',JSON.stringify(s.events));assert.ok(s.speedRel<15);assert.deepEqual(s.events.map(e=>e.type),['deorbit','entry','drogue','main','sea-level-contact']);assert.ok(s.mainFraction>.99);const d=s.events.find(e=>e.type==='drogue'),c=s.events.find(e=>e.type==='main');assert.ok(d.altitude<=5486.4&&d.speed<=160);assert.ok(c.altitude<=1828.8&&c.speed<=55);assert.ok(s.hotSeconds>60&&s.entryElapsed>300);assert.ok(s.heatLoadJm2>0&&s.stain>0&&s.glow<.03&&s.shieldRemaining>0);});
+test('different entry profiles produce different peak heat and total dose',()=>{const a=run({profile:'shallow'}),b=run({profile:'steep'});assert.ok(Math.abs(a.peakHeatWm2-b.peakHeatWm2)>10000);assert.ok(Math.abs(a.heatLoadJm2-b.heatLoadJm2)>100000);});
+test('fragile fictional shield can fail and hold/early deployment can fail',()=>{const bad=run({condition:'fragile'});assert.equal(bad.failure,'thermal-breakup');assert.ok(bad.events.some(e=>e.type==='thermal-breakup'));const held=run({},.5,m=>m.controls({chuteMode:'hold'}));assert.equal(held.phase,'impact');assert.equal(held.failure,'parachute-failure');const early=run({},.5,(m,s)=>{if(s.phase==='entry'&&s.entryElapsed<1)m.controls({deploy:true});});assert.equal(early.failure,'parachute-failure');});
+test('fixed step convergence and invalid input',()=>{const a=run({},.5),b=run({},.2);assert.equal(a.phase,b.phase);assert.ok(Math.abs(a.heatLoadJm2-b.heatLoadJm2)/b.heatLoadJm2<.02);assert.throws(()=>D.create({position:[D.R,0,0],velocity:[0,0,0]}));});
