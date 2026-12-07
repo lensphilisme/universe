@@ -121,13 +121,14 @@ function attach(T,upper){
  const wakeMat=new T.MeshBasicMaterial({map:wakeMap,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,toneMapped:false});
  const wakes=new T.InstancedMesh(new T.ConeGeometry(1,1,10,1,true),wakeMat,wakeMax);
  wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
- const dummy=new T.Object3D(),tmp=new T.Matrix4(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0);
+ const dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0);
  let wasActive=false,last=null,built=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
+ let fine=null;const fineAge={value:0},fineHeat={value:0},fineCount=mobile?4096:24576;
  function build(){
   if(built)return;built=true;body.updateWorldMatrix(true,true);
   const sourceList=[];
   for(const a of [...restorable,...cabin]){
-   const o=a.o;if(hiddenSet.has(o)||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)continue;
+   const o=a.o;if(hiddenSet.has(o)||(!cabin.includes(a)&&!a.visible)||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)continue;
    if(/astronaut|parachute|solar|exhaust|flame|plume|educational_display|illustrative_volume|avionics_exhibit|display_ring/i.test(o.name))continue;
    const isCabin=cabin.includes(a),isShield=/heat.?shield|ablator|pica/i.test(o.name);
    // Use the original clipped exterior and actual cabin components. Do
@@ -161,6 +162,27 @@ function attach(T,upper){
    }
   }
  }
+
+ // GPU point layer samples real fragment vertices as its origins. The
+ // original large mesh pieces remain independent visible objects. The
+ // point layer is an artistic fine-ceramic-dust approximation.
+ function buildFine(){
+  if(gpu||!fragments.length)return;
+  const selected=fragments.filter(f=>f.kind==='shield'||f.kind==='shell');if(!selected.length)return;
+  const p=new Float32Array(fineCount*3),v=new Float32Array(fineCount*3),a=new Float32Array(fineCount*3),vec=new T.Vector3();
+  for(let i=0;i<fineCount;i++){
+   const f=selected[Math.floor(hash(i+1,19)*selected.length)],attr=f.geometry.attributes.position,id=Math.min(attr.count-1,Math.floor(hash(i+1,20)*attr.count));
+   vec.fromBufferAttribute(attr,id).applyMatrix4(f.source.matrix);p.set(vec.toArray(),i*3);
+   const angle=hash(i+1,21)*Math.PI*2,spread=.12+hash(i+1,22)*1.2;
+   v.set([(f.radial.x*.45+Math.cos(angle)*spread)*r,(.32+hash(i+1,23)*.70)*height,(f.radial.z*.45+Math.sin(angle)*spread)*r],i*3);
+   a.set([f.release+.08+hash(i+1,24)*.9,.25+hash(i+1,25)*1.15,hash(i+1,26)],i*3);
+  }
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('eject',new T.BufferAttribute(v,3));g.setAttribute('seedData',new T.BufferAttribute(a,3));
+  // Uniform elapsed-time update: no per-particle JS work on each frame.
+  const m=new T.ShaderMaterial({uniforms:{age:fineAge,heat:fineHeat},transparent:true,depthWrite:false,blending:T.NormalBlending,vertexShader:'attribute vec3 eject,seedData;uniform float age,heat;varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){float dt=max(0.,age-seedData.x);alive=step(seedData.x,age)*exp(-dt*(.22+seedData.z*.30));temperature=heat*exp(-dt*(.8+seedData.z));grain=seedData.z;vec3 p=position+eject*(dt+dt*dt*.025);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(seedData.y*55./max(1.,-mv.z),.6,3.5)*step(.015,alive);\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying float alive,temperature,grain;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat a=max(0.,1.-length(gl_PointCoord-.5)*2.);if(a<.02||alive<.015)discard;vec3 cold=mix(vec3(.19,.17,.15),vec3(.52,.46,.36),grain);vec3 hot=mix(vec3(.91,.29,.035),vec3(1.,.78,.33),temperature);gl_FragColor=vec4(mix(cold,hot,temperature),a*alive*.67);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
+  fine=new T.Points(g,m);fine.name='V60_return_fine_debris';fine.frustumCulled=false;fine.renderOrder=8;fragmentRoot.add(fine);
+ }
+
  function set(snapshot){
   const active=!!snapshot,broken=snapshot?.failure==='thermal-breakup',age=broken?Math.max(0,snapshot.t-snapshot.failedAt):0;
   const loss=broken?clamp(age/3):active?clamp((.12-snapshot.shieldRemaining)/.12)*.60:0;
@@ -176,7 +198,7 @@ function attach(T,upper){
   light.intensity=group.visible?u.glow.value*u.glow.value*24:0;
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
   if(broken){
-   build();
+   build();if(!fine&&!gpu)buildFine();
    for(const a of [...restorable,...cabin]){a.o.visible=false;originalHidden++;}
    // At t=0 the source-derived pieces occupy their original locations.
    // Their independent release/tumble is driven by simulation elapsed time,
@@ -198,9 +220,10 @@ function attach(T,upper){
    }
    wakes.count=activeWakes;wakes.visible=activeWakes>0;wakes.instanceMatrix.needsUpdate=true;if(wakes.instanceColor)wakes.instanceColor.needsUpdate=true;
   }else if(built){for(const f of fragments)f.mesh.visible=false;}
+  fineAge.value=age;fineHeat.value=u.glow.value;if(fine)fine.visible=!!broken&&age>.1;
   last=snapshot;wasActive=active;return report();
  }
- const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,maxTravel,omittedInterior,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  return {set,report,section,body,capsuleCenter,reset:()=>set(null)};
 }
 root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength};
