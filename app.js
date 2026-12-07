@@ -3008,7 +3008,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
  const c=box.getCenter(new T.Vector3()),s=box.getSize(new T.Vector3());
  const axes={front:[0,0,1],rear:[0,0,-1],left:[-1,0,0],right:[1,0,0],top:[0,1,0],bottom:[0,-1,0],quarter:[1,.42,1]};
- const d=new T.Vector3(...(part==='heatshield'?(view==='bottom'?[0,-1,0]:view==='front'?[0,-1,.45]:[.45,-1,.45]):(axes[view]||axes.quarter))).normalize();
+ const d=new T.Vector3(...(part==='trunk'&&view==='quarter'?[1,.22,-1]:part==='heatshield'?(view==='bottom'?[0,-1,0]:view==='front'?[0,-1,.45]:[.45,-1,.45]):(axes[view]||axes.quarter))).normalize();
  camera.up.set(0,1,0);if(Math.abs(d.y)>.95)camera.up.set(0,0,view==='top'?-1:1);
  // Fit the complete subject into the native landscape frame, including axial views.
  const vertical=Math.tan(camera.fov*Math.PI/360),horizontal=vertical*camera.aspect;
@@ -3060,9 +3060,17 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   lights.push(light);
  }
  renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=.96;
- let png,subjectMask=null;
+ let png,subjectMask=null,solarMask=null;
  try{
   renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');
+  // Independently test actual visible solar tiles in the same depth-tested
+  // frame. Counting created geometry alone does not prove it is visible.
+  if(part==='trunk'){
+   const saved=[],prior=scene.background,white=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide}),black=new T.MeshBasicMaterial({color:0x000000,toneMapped:false,side:T.DoubleSide});
+   if(clipRange){for(const m of [white,black])m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];}
+   try{scene.background=new T.Color(0);scene.traverse(o=>{if(o.isMesh){saved.push([o,o.material]);o.material=/V60_visual_trunk_photovoltaic_tiles/.test(o.name)?white:black;}});renderer.render(scene,camera);solarMask=renderer.domElement.toDataURL('image/png');}
+   finally{for(const [o,m] of saved)o.material=m;scene.background=prior;white.dispose();black.dispose();}
+  }
   // Render a real silhouette with the same clipping and depth tests. QA
   // uses subject pixels, not background contrast, for slender assemblies.
   const saved=[],oldBg=scene.background,mask=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide});
@@ -3073,7 +3081,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  finally{for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
  const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
  const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
- return {png,subjectMask,sectionInfo,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
+ return {png,subjectMask,solarMask,sectionInfo,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.

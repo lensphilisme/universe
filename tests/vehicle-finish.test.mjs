@@ -39,3 +39,11 @@ for(let i=0;i<disc.indices.length;i+=3){
  assert.ok(u[2]*v[0]-u[0]*v[2]<0,'All visual shield triangles face downward');
 }
 console.log('Visual shield topology passed: one center, no degenerate faces, bounded surface');
+
+const {inSolarRegion}=globalThis.UniverseVehicleDetail;
+for(const axis of [0,Math.PI/2,-Math.PI/2,Math.PI]){
+ assert.ok(inSolarRegion(axis,axis));assert.ok(inSolarRegion(axis+.9,axis));
+ assert.ok(!inSolarRegion(axis+Math.PI/2,axis));assert.ok(!inSolarRegion(axis+Math.PI,axis));
+ assert.ok(inSolarRegion(axis+2*Math.PI,axis));
+}
+console.log('Explicit photovoltaic hemisphere boundary tests passed');

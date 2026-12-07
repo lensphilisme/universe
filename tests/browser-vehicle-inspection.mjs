@@ -20,7 +20,7 @@ try{
  for(const part of parts){
   for(const view of ['dragon','trunk','stage1','stage2','merlin','vacuum'].includes(part)?['front','rear','left','right','top','bottom','quarter']:['front','bottom','quarter']){
    try{
-    const {png,subjectMask,...meta}=await page.evaluate(([p,v])=>UniverseVehicleInspection(p,v),[part,view]);
+    const {png,subjectMask,solarMask,...meta}=await page.evaluate(([p,v])=>UniverseVehicleInspection(p,v),[part,view]);
     if(!png){manifest.push(meta);console.warn(part,meta.unavailable);break;}
     const b=Buffer.from(png.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),3840);assert.equal(b.readUInt32BE(20),2160);assert.ok(b.length>10000);
     const file=part+'-'+view+'.png';writeFileSync(output+'/'+file,b);
@@ -29,7 +29,15 @@ try{
     if(!subjectMask)throw Error('Missing actual subject mask');const mask=PNG.sync.read(Buffer.from(subjectMask.split(',')[1],'base64'));let sn=0,ss=0,ss2=0,sh=0,minX=image.width,maxX=0,minY=image.height,maxY=0;
     for(let y=0;y<image.height;y+=4)for(let x=0;x<image.width;x+=4){const i=(y*image.width+x)*4;if(mask.data[i]<220)continue;const l=.2126*image.data[i]+.7152*image.data[i+1]+.0722*image.data[i+2];sn++;ss+=l;ss2+=l*l;sh+=l>249;minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
     const subject={occupancy:sn/((image.width/4)*(image.height/4)),mean:ss/Math.max(1,sn),contrast:Math.sqrt(Math.max(0,ss2/Math.max(1,sn)-(ss/Math.max(1,sn))**2)),highlightFraction:sh/Math.max(1,sn),spanX:(maxX-minX)/image.width,spanY:(maxY-minY)/image.height};
-    if(subject.occupancy<.012||Math.max(subject.spanX,subject.spanY)<.50)issues.push('Insufficient actual subject coverage');if(subject.contrast<8)issues.push('Low contrast on actual vehicle surface');if(subject.highlightFraction>.20)issues.push('Clipped actual vehicle highlights');if(bright/n>.35)issues.push('Excessive clipped highlights');if(meta.meshes<1)issues.push('Missing original geometry');if(!Object.values(meta.selectionFinish||{}).some(n=>n>0))issues.push('No refined surfaces in selected assembly');if(part==='heatshield'&&!(meta.selectionFinish?.ablator>0))issues.push('No fitted or original ablator surface in heatshield inspection');if(part==='trunk'&&!(meta.detailReport?.trunkTiles?.created>0&&meta.selectionFinish?.solar>0))issues.push('No source-conforming photovoltaic tiles');
+    if(subject.occupancy<.012||Math.max(subject.spanX,subject.spanY)<.50)issues.push('Insufficient actual subject coverage');if(subject.contrast<8)issues.push('Low contrast on actual vehicle surface');if(subject.highlightFraction>.20)issues.push('Clipped actual vehicle highlights');if(bright/n>.35)issues.push('Excessive clipped highlights');if(meta.meshes<1)issues.push('Missing original geometry');if(!Object.values(meta.selectionFinish||{}).some(n=>n>0))issues.push('No refined surfaces in selected assembly');if(part==='heatshield'&&!(meta.selectionFinish?.ablator>0))issues.push('No fitted or original ablator surface in heatshield inspection');if(part==='trunk'){
+     if(!(meta.detailReport?.trunkTiles?.created>=32&&meta.selectionFinish?.solar>0))issues.push('Insufficient source-conforming photovoltaic tiles');
+     if(!solarMask)issues.push('Missing actual photovoltaic visibility mask');
+     else{const sm=PNG.sync.read(Buffer.from(solarMask.split(',')[1],'base64'));let solar=0;for(let y=0;y<image.height;y+=4)for(let x=0;x<image.width;x+=4){const i=(y*image.width+x)*4;if(sm.data[i]>220)solar++;}subject.solarVisibleFraction=solar/Math.max(1,sn);
+      if(view==='rear'&&subject.solarVisibleFraction<.15)issues.push('Rear photovoltaic coverage not visible');
+      if(view==='front'&&subject.solarVisibleFraction>.03)issues.push('Photovoltaic tiles spill onto front radiator face');
+      if(view==='quarter'&&subject.solarVisibleFraction<.07)issues.push('Rear quarter photovoltaic coverage not visible');
+     }
+    }
     manifest.push({...meta,file,metrics:{contrast,mean:sum/n,highlightFraction:bright/n,subject},issues});console.log(file,b.length,meta.meshes);
    }catch(e){manifest.push({part,view,error:e.message});console.error(part,view,e.message);}
    finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));}

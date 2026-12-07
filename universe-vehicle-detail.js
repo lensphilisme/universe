@@ -158,7 +158,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
  const size=bounds.getSize(new T.Vector3()),min=bounds.min.clone();
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
- const strength=kind==='ablator'?.20:heat?.14:kind==='tank'?.085:skin?.075:.055;
+ const strength=kind==='ablator'?.20:heat?.14:kind==='tank'?.12:skin?.095:.065;
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
   old.call(this,shader,renderer);
@@ -172,6 +172,10 @@ function shaderFinish(T,m,kind,bounds,section=null){
    shader.fragmentShader='uniform mat4 v60SectionMatrix;\nuniform float v60SectionY;\nuniform vec3 v60SectionCenter;\n'+shader.fragmentShader;
    layer+='\nvec3 v60Q=(v60SectionMatrix*vec4(v60FinishPosition,1.0)).xyz; float v60Lower=1.0-smoothstep(v60SectionY-0.03,v60SectionY+0.03,v60Q.y); float v60Dark=1.0-smoothstep(0.035,0.16,dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722))); float v60U=atan(v60Q.z-v60SectionCenter.z,v60Q.x-v60SectionCenter.x); vec2 v60Cell=abs(fract(vec2(v60U*9.0,v60Q.y*4.0))-0.5); float v60Grid=smoothstep(0.455,0.49,max(v60Cell.x,v60Cell.y)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.90,1.04,1.25)+vec3(0.007,0.012,0.022),v60Lower*v60Dark*0.65); diffuseColor.rgb+=vec3(0.027,0.036,0.048)*v60Grid*v60Lower*v60Dark;';
   }
+  if(kind==='tank'||kind==='ceramic'){
+   // Restrict cosmetic streaks to light painted surfaces; retain markings.
+   layer+='\nfloat v60White=smoothstep(0.25,0.65,dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722))); float v60Grain=v60Noise(v60P*vec3(95.0,8.0,95.0)); float v60Speck=v60Noise(v60P*140.0); diffuseColor.rgb*=1.0-v60White*(0.07*smoothstep(0.45,0.85,v60Grain)+0.028*v60Speck);';
+  }
   if(kind==='vacuum'||kind==='bell'){
    // Cosmetic surface striations following the existing mesh UV-independent
    // local envelope, not cooling passage or functional engine geometry.
@@ -179,7 +183,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
   }
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
  };
- m.customProgramCacheKey=()=> 'v60-finish-3-'+kind+(section?'-merged-shell':'');
+ m.customProgramCacheKey=()=> 'v60-finish-4-'+kind+(section?'-merged-shell':'');
 }
 // Cosmetic collars around actual straight cylindrical tube sections only.
 // No plumbing topology, moving hinge, or engine geometry is redesigned.
@@ -288,85 +292,79 @@ function visualShield(T,section,texture){
 // mesh and its actual authored paint color; do not assume a dark hemisphere
 // or change the source trunk shape. Every patch is registered to its
 // original panel node so existing animations still move it correctly.
+// Appearance-only region, centered on the rear (dark) hemisphere seen
+// in the original inspection. Leave the opposite radiator face and fins
+// unmodified. Never use paint luminance as a geometry admission criterion.
+function inSolarRegion(angle,axis,margin=.10){
+ return Math.cos(angle-axis)>=Math.sin(margin);
+}
 function trunkTiles(T,section){
  if(!section||section.source==='visual midpoint fallback')return {created:0,reason:'Unresolved source section'};
- const {root,inv,center,y,bounds}=section,ray=new T.Raycaster(),probeMat=new T.MeshBasicMaterial({side:T.DoubleSide}),probes=[],images=new Map(),groups=new Map();
- const c=new T.Vector3(),dir=new T.Vector3(),normal=new T.Vector3();const diagnostics={rays:0,miss:0,normal:0,radius:0,unreadable:0,light:0,accepted:0,crossPanel:0,probes:0};
+ const {root,inv,center,y,bounds}=section,ray=new T.Raycaster(),probeMat=new T.MeshBasicMaterial({side:T.DoubleSide}),probes=[],groups=new Map();
+ const c=new T.Vector3(),dir=new T.Vector3(),normal=new T.Vector3();
+ const rear=new T.Vector3(0,0,-1).transformDirection(inv);
+ const axis=Math.atan2(rear.z,rear.x);
+ const diagnostics={rays:0,miss:0,normal:0,radius:0,accepted:0,crossPanel:0,probes:0,regionRejected:0,shapeRejected:0};
  const r=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)*.5;
- const low=bounds.min.y+.18,high=y-.16;
+ const low=bounds.min.y+.22,high=y-.20;
  if(high-low<.5)return {created:0,reason:'Insufficient lower shell'};
  root.updateWorldMatrix(true,true);
- root.traverse(o=>{
-  if(!o.isMesh||!o.geometry?.attributes?.position||!/Dragon_outer_surface_[AB]_panel/i.test(o.name)||Array.isArray(o.material)||!o.visible)return;
+ root.traverseVisible(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position||!/Dragon_outer_surface_[AB]_panel/i.test(o.name)||Array.isArray(o.material))return;
   const m=new T.Mesh(o.geometry,probeMat);m.matrixAutoUpdate=false;m.matrix.multiplyMatrices(inv,o.matrixWorld);m.matrixWorld.copy(m.matrix);m.userData.source=o;probes.push(m);
  });diagnostics.probes=probes.length;
- function imageData(tex){
-  if(!tex?.image)return null;if(images.has(tex))return images.get(tex);
-  let result=null;
-  try{const im=tex.image,w=im.width,h=im.height;if(w&&h){if(im.data&&im.data.length>=w*h*3){result={w,h,data:im.data,channels:im.data.length/(w*h)};}else{const can=document.createElement('canvas');can.width=w;can.height=h;const ctx=can.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);result={w,h,data:ctx.getImageData(0,0,w,h).data,channels:4};}}}catch(e){}
-  images.set(tex,result);return result;
- }
- function sample(hit){
-  const source=hit.object.userData.source,m=source.material,tex=m.map,im=imageData(tex),color=m.color||new T.Color(1,1,1);
-  const rgb=color.clone();let evidence=!tex;
-  if(im&&hit.uv){
-   const uv=hit.uv.clone();tex.updateMatrix();tex.transformUv(uv);
-   const i=(Math.min(im.h-1,Math.max(0,Math.floor(uv.y*im.h)))*im.w+Math.min(im.w-1,Math.max(0,Math.floor(uv.x*im.w))))*im.channels;
-   const t=new T.Color(im.data[i]/255,im.data[i+1]/255,im.data[i+2]/255);if(tex.colorSpace===T.SRGBColorSpace)t.convertSRGBToLinear();rgb.multiply(t);evidence=true;
-  }
-  const attr=source.geometry.attributes.color;
-  if(m.vertexColors&&attr&&hit.face){
-   const local=hit.object.worldToLocal(hit.point.clone()),p=source.geometry.attributes.position;
-   const a=new T.Vector3().fromBufferAttribute(p,hit.face.a),b=new T.Vector3().fromBufferAttribute(p,hit.face.b),c=new T.Vector3().fromBufferAttribute(p,hit.face.c);
-   const weights=T.Triangle.getBarycoord(local,a,b,c,new T.Vector3());
-   if(weights){const v=new T.Color(0,0,0);for(const [idx,w] of [[hit.face.a,weights.x],[hit.face.b,weights.y],[hit.face.c,weights.z]]){v.r+=attr.getX(idx)*w;v.g+=attr.getY(idx)*w;v.b+=attr.getZ(idx)*w;}rgb.multiply(v);evidence=true;}
-  }
-  // A dark base material remains dark even when an unreadable map is white.
-  const l=.2126*rgb.r+.7152*rgb.g+.0722*rgb.b;
-  return evidence||l<.09?l:null;
- }
  function at(a,h){
-  diagnostics.rays++;const x=Math.cos(a),z=Math.sin(a);c.set(center.x+x*r*1.35,h,center.z+z*r*1.35);dir.set(-x,0,-z);
+  diagnostics.rays++;if(!inSolarRegion(a,axis)){diagnostics.regionRejected++;return null;}
+  const x=Math.cos(a),z=Math.sin(a);c.set(center.x+x*r*1.35,h,center.z+z*r*1.35);dir.set(-x,0,-z);
   ray.set(c,dir);ray.near=0;ray.far=r*.95;
   const hits=ray.intersectObjects(probes,false);if(!hits.length){diagnostics.miss++;return null;}
-  // The asset includes overlapping inner and outer panel primitives.
-  // Choose the first cylindrical shell hit; never paint through a light
-  // outer panel to a darker internal mesh.
   for(const hit of hits){
    if(!hit.face)continue;
    normal.copy(hit.face.normal).applyMatrix3(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
    const rr=Math.hypot(hit.point.x-center.x,hit.point.z-center.z);
    if(Math.abs(normal.x*x+normal.z*z)<.70||Math.abs(normal.y)>.45){diagnostics.normal++;continue;}
    if(rr<r*.60||rr>r*.91){diagnostics.radius++;continue;}
-   const l=sample(hit);if(l===null){diagnostics.unreadable++;return null;}if(l>.22){diagnostics.light++;return null;}
-   hit.point.addScaledVector(new T.Vector3(x,0,z),.009);diagnostics.accepted++;return hit;
+   hit.point.addScaledVector(new T.Vector3(x,0,z),.012);diagnostics.accepted++;return hit;
   }
   return null;
  }
  let count=0,attempts=0;
  try{
-  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4),rows=mobile?8:12,cols=mobile?32:48;
+  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4),rows=mobile?8:14,cols=mobile?32:56;
   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){
-   const a0=(k+.07)/cols*Math.PI*2,a1=(k+.93)/cols*Math.PI*2,h0=low+(high-low)*(j+.07)/rows,h1=low+(high-low)*(j+.93)/rows;
-   attempts++;const middle=at((a0+a1)/2,(h0+h1)/2);if(!middle)continue;
+   const a0=(k+.10)/cols*Math.PI*2,a1=(k+.90)/cols*Math.PI*2,h0=low+(high-low)*(j+.10)/rows,h1=low+(high-low)*(j+.90)/rows,am=(a0+a1)/2,hm=(h0+h1)/2;
+   if(!inSolarRegion(a0,axis)||!inSolarRegion(a1,axis)){diagnostics.regionRejected++;continue;}
+   attempts++;const middle=at(am,hm);if(!middle)continue;
    const corners=[at(a0,h0),at(a1,h0),at(a1,h1),at(a0,h1)];
    if(corners.some(h=>!h||h.object!==middle.object)){diagnostics.crossPanel++;continue;}
+   const edges=corners.map((h,i)=>h.point.distanceTo(corners[(i+1)%4].point));
+   if(Math.min(...edges)<.015||Math.max(...edges)>Math.max((high-low)/rows,r*Math.PI*2/cols)*1.6){diagnostics.shapeRejected++;continue;}
    const source=middle.object.userData.source,transform=source.matrixWorld.clone().invert().multiply(section.frame);
-   let g=groups.get(source);if(!g){g={pos:[],uv:[],idx:[]};groups.set(source,g);}
-   const base=g.pos.length/3;for(const h of corners)g.pos.push(...h.point.applyMatrix4(transform).toArray());
-   g.uv.push(0,0,1,0,1,1,0,1);g.idx.push(base,base+1,base+2,base,base+2,base+3);count++;
+   let g=groups.get(source);if(!g){g={pos:[],uv:[],idx:[],color:[]};groups.set(source,g);}
+   const base=g.pos.length/3;
+   for(const h of [...corners,middle])g.pos.push(...h.point.applyMatrix4(transform).toArray());
+   // Sampled center keeps each curved tile close to the actual shell.
+   g.uv.push(0,0,1,0,1,1,0,1,.5,.5);
+   for(let i=0;i<4;i++)g.idx.push(base+i,base+4,base+(i+1)%4);
+   const tone=.84+((j*41+k*17)%19)/100;for(let i=0;i<5;i++)g.color.push(tone,tone,Math.min(1,tone*1.035));
+   count++;
   }
-  // Use a deterministic fine conductor-line texture, authored here without
-  // external images. The tile gaps expose the original painted shell.
   if(count){
-   const n=128,p=new Uint8Array(n*n*4);
-   for(let j=0;j<n;j++)for(let i=0;i<n;i++){const edge=i<2||j<2||i>=n-2||j>=n-2,line=i%16===0||i===64;const v=edge?72:line?85:0,noise=((i*13+j*29)%17)-8;p.set([22+v+noise,43+v+noise,72+v+noise,255],(j*n+i)*4);}
-   const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
-   const mat=new T.MeshStandardMaterial({color:0xffffff,map,roughness:.46,metalness:.12,envMapIntensity:.35,side:T.DoubleSide});
-   for(const [source,g] of groups){const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);}
+   const n=256,p=new Uint8Array(n*n*4);
+   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const edge=i<3||j<3||i>=n-3||j>=n-3,grid=i%32===0,bus=j===85||j===171,noise=((i*13+j*29)%17)-8;
+    const v=edge?50:bus?80:grid?31:0;
+    p.set([24+v+noise,43+v+noise,72+v+noise,255],(j*n+i)*4);
+   }
+   const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=8;map.needsUpdate=true;
+   const mat=new T.MeshStandardMaterial({name:'V60 visual photovoltaic laminate',color:0xffffff,map,vertexColors:true,roughness:.42,metalness:.08,envMapIntensity:.35,side:T.DoubleSide});
+   for(const [source,g] of groups){
+    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setAttribute('color',new T.Float32BufferAttribute(g.color,3));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();
+    const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true,tiles:g.pos.length/15};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);
+   }
   }
  }finally{probeMat.dispose();}
- return {created:count,panels:groups.size,attempts,diagnostics,source:'sampled original dark trunk panels',visualOnly:true};
+ return {created:count,panels:groups.size,attempts,diagnostics,source:'explicit rear visual hemisphere, fitted to original shell',axis,visualOnly:true};
 }
 
 function apply(T,booster,upper,stage2){
@@ -418,7 +416,7 @@ function apply(T,booster,upper,stage2){
     m.color.multiplyScalar(.96+(h%9)*.005);
     if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));const rr=maps.roughnessMap.clone();rr.offset.set((h%997)/997,((h>>>10)%991)/991);rr.needsUpdate=true;m.roughnessMap=rr;m.roughness=1;}
    }
-   if(kind==='vacuum'){m.roughness=Math.max(.72,m.roughness);m.metalness=.42;m.envMapIntensity=.32;if('clearcoat'in m)m.clearcoat=0;}
+   if(kind==='vacuum'){m.roughness=.77;m.metalness=.32;m.envMapIntensity=.24;m.metalnessMap=null;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'){m.envMapIntensity=.50;if('clearcoat'in m)m.clearcoat=0;}
    shaderFinish(T,m,kind,o.geometry.boundingBox,merged?{matrix:section.inv.clone().multiply(o.matrixWorld),y:section.y,center:section.center}:null);
   }
@@ -438,5 +436,5 @@ function apply(T,booster,upper,stage2){
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
 
-root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc};
+root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion};
 })(typeof window!=='undefined'?window:globalThis);
