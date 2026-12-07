@@ -10,30 +10,38 @@
   function mount() {
     var host = document.getElementById('cockpitMount');
     if (!host || !window.UniverseCockpit) return;
+    /* Only wired controls get hooks: time scale drives the real bottom
+       speed control (the app's speed lives in a closure, not on window).
+       Abort/autopilot/sound/velocity have no app API yet, so their
+       buttons render disabled instead of pretending to work. */
     var cockpit = window.UniverseCockpit.mount(host, {
       onTimeScale: function (scale) {
-        if (typeof window.speed === 'number') window.speed = scale;
+        var sel = document.getElementById('speedSel');
+        var custom = document.getElementById('speedCustom');
+        if (!sel || !(scale > 0)) return false;
+        var match = Array.prototype.some.call(sel.options, function (o) {
+          return parseFloat(o.value) === scale;
+        });
+        if (match) {
+          sel.value = String(scale);
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        } else if (custom) {
+          custom.value = String(scale);
+          custom.dispatchEvent(new Event('change', { bubbles: true }));
+        } else { return false; }
         return true;
-      },
-      onVelocityScale: function (scale) { velocityScale = scale; return true; },
-      onAbort: function () {
-        cockpit.appendEvent({ label: 'Abort requested by pilot', level: 'alert' });
-        return true;
-      },
-      onAutopilot: function (on) {
-        cockpit.appendEvent({ label: 'Autopilot ' + (on ? 'engaged' : 'disengaged'), level: 'info' });
-        return true;
-      },
-      onSound: function () { return true; }
-    }, { title: 'Cockpit', collapsed: window.innerWidth <= 700 });
+      }
+    }, { title: 'Cockpit', collapsed: true });
     window.UniverseCockpitInstance = cockpit;
     window.UniverseVelocityScale = function () { return velocityScale; };
     function tick() {
       var state = { velocityScale: velocityScale };
-      if (typeof window.simMs === 'number') {
-        state.clock = new Date(window.simMs).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+      var clockEl = document.getElementById('simClock');
+      if (clockEl && clockEl.textContent && clockEl.textContent !== '—') {
+        state.clock = clockEl.textContent.split('·')[0].trim();
       }
-      if (typeof window.speed === 'number') state.timeScale = window.speed;
+      var sel = document.getElementById('speedSel');
+      if (sel) state.timeScale = parseFloat(sel.value);
       var badge = document.getElementById('modeBadge');
       if (badge) state.phase = badge.childNodes[0] ? badge.childNodes[0].textContent.trim() : '';
       cockpit.update(state);

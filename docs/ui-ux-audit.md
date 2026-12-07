@@ -1,0 +1,76 @@
+# UI/UX audit — nothing hides the view
+
+Full-user walkthrough inventory: 18 modes (Solar, Spacecraft, Moons, Small
+bodies, Exoplanets, Stars, Deep Space, Milky Way, Interstellar, Cosmic Web,
+Events, Mission Control, Destinations, Surface, Flight, Launch, Deploy,
+Settings), 7-rung scale ladder, search, side list, info panel, distance
+telemetry, legend, hint, follow/flight HUDs, surface HUD/bar, atmosphere
+entry, launch HUD/buttons/lab, Dragon cockpit HUD, bottom time controls,
+and the separate Cockpit panel. Checked at phone 390×844 and laptop
+1440×900 geometry from the CSS/DOM, plus interaction code paths.
+
+## Fixed in this pass
+
+- Desktop chrome ate ~⅓ of the screen: long brand paragraph, 18 mode pills
+  wrapping to multiple rows, 7 long scale buttons, search, always-open
+  telemetry (~300px), legend (~290px), two-row controls, expanded cockpit
+  (380px × 70vh, z-60) overlapping controls. Now: one-line brand, single
+  scrolling rows for sections/scale/controls, time jumps behind the toggle
+  at every size, telemetry and legend collapsed to strips until tapped.
+- Right column was double-booked (info buried telemetry); left side panel
+  buried the legend. Opening info now hides telemetry; opening the side
+  panel hides the legend.
+- Cockpit: starts collapsed at every size, sits above the control bar,
+  capped at 45dvh, hidden during surface/launch. Its time-scale control
+  was dead (it wrote `window.speed`, but the app's speed is a closure
+  variable) — it now drives the real bottom speed control, and the clock
+  readout comes from the real clock element. Abort/autopilot/sound/
+  velocity hooks had no app API and only pretended to work; they are
+  removed so those buttons render disabled instead of lying.
+- Side/info sheets: minimise toggle now visible on desktop too (previously
+  the desktop side panel could only close via Esc or switching mode);
+  minimised info also hides its action row and footnote; panels are
+  height-capped and scrollable at every size.
+- Surface HUD collapses on desktop too (Details toggle), and its data
+  source line hides while collapsed. Launch HUD note hides until telemetry
+  is opened. Launch buttons are one scrolling row on phones instead of
+  wrapping over the HUD.
+- Atmosphere-entry veil no longer intercepts pointer input; cinema veil
+  dimming reduced.
+- Mobile touch targets raised to 44px (controls, search clear/results,
+  sheet/surface toggles, sight chips, follow/flight buttons, settings
+  selects/toggles); inputs are 16px so iOS does not zoom on focus.
+- Escape closes the topmost chrome layer first (modes menu, telemetry,
+  legend, time jumps) instead of doing everything at once. Space on a
+  focused button/link activates it instead of pausing the simulation.
+- Mobile section label stays in sync when modes change programmatically
+  (search, destinations, voyages). One-character search explains itself.
+  Error banner is height-capped and tap-to-dismiss. Focus-visible outline
+  added. Safe-area insets applied to cockpit, panels, telemetry, legend.
+
+## System flaws noted, not fixed here
+
+- Info panel Close also stops following (two unrelated actions fused in
+  app.js); tap-to-inspect also flies and locks follow; zooming in
+  auto-lands. Inspect vs travel should be separated.
+- Every mode switch resets camera, closes info, clears follow and
+  re-renders the side panel — clicking the already-active mode does this
+  too. Sheets forget their expanded state on each new selection. Settings
+  changes re-render the whole panel, losing focus/scroll.
+- Duplicate speed controls (bottom bar, cockpit presets, flight warp) are
+  only partly synced; custom speed is not reflected back into the select.
+- Deploy panel text/inventory no longer matches the repo and is not a user
+  feature; it belongs out of the main nav.
+- Settings contradictions: Cinematic forces the DPR cap regardless of the
+  Resolution select; Performance hides stars/nebula while toggles still
+  read On; nothing persists across reloads.
+- Catalogue entries can show enabled Fly/Follow buttons that do nothing
+  (no scene object). Search is substring-only, top 10, no ranking.
+- Loading: many synchronous scripts, no loading shell for the app itself
+  (the V60 assembly has a real progress bar). Some fetch failures are
+  swallowed with no fallback indication. Per-frame label DOM writes and
+  layout measurement are a performance cost on phones.
+- Cockpit telemetry beyond clock/time-scale/phase still shows dashes:
+  attitude, fuel, g-load and cabin need a real app state API.
+- Real iPhone Safari remains untested; phone checks are viewport-size
+  browser QA, not a physical device.

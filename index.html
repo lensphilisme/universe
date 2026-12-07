@@ -16,7 +16,7 @@
 <noscript><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="universe-cockpit.css">
-<style>#cockpitMount{position:fixed;right:10px;bottom:10px;z-index:60;width:min(380px,calc(100vw - 20px));max-height:min(70vh,640px);overflow:auto;border-radius:14px}</style>
+<style>#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
 </head>
 <body>
 <div id="scene"></div><div id="labels"></div><div id="err"></div><div id="eclipseBanner" role="status"></div>
@@ -215,6 +215,7 @@
 <script src="universe-cockpit3d.js"></script>
 <script src="universe-missions.js"></script>
 <script src="universe-integration.js"></script>
+<script src="universe-ui-ux.js"></script>
 
 </body>
 </html>

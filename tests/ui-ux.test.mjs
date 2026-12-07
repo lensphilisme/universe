@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const css = read('style.css');
+const html = read('index.html');
+const uiux = read('universe-ui-ux.js');
+const integration = read('universe-integration.js');
+
+test('chrome is compact: brand paragraph and wrapping nav rows are gone', () => {
+  assert.match(css, /\.brand p\{display:none\}/);
+  assert.match(css, /\.modes,\.scalebar\{flex-wrap:nowrap;overflow-x:auto/);
+  assert.match(css, /\.controls \.row\{flex-wrap:nowrap;overflow-x:auto/);
+  assert.match(css, /\.controls \.row\.jumps\{display:none\}/);
+});
+
+test('telemetry and legend start collapsed to strips', () => {
+  assert.match(css, /#telemetry \.trow,#telemetry \.tnote\{display:none\}/);
+  assert.match(css, /#telemetry\.open \.trow\{display:flex\}/);
+  assert.match(css, /\.legend\{[^}]*max-height:42px;overflow:hidden/);
+  assert.match(css, /\.legend\.open\{max-height:42dvh;overflow-y:auto/);
+  assert.match(uiux, /legendTgl/);
+});
+
+test('one panel at a time: info hides telemetry, side hides legend', () => {
+  assert.match(css, /body:has\(\.info\.show\) #telemetry,body:has\(\.side\.show\) \.legend\{display:none\}/);
+});
+
+test('cockpit starts collapsed, clear of controls, hidden in immersive modes', () => {
+  assert.match(integration, /collapsed: true/);
+  assert.match(html, /#cockpitMount\{[^}]*bottom:calc\(var\(--ctlH,84px\) \+ 10px\)[^}]*max-height:45dvh/);
+  assert.match(css, /body\.surfacing #cockpitMount,body\.launching #cockpitMount\{display:none!important\}/);
+});
+
+test('cockpit time scale drives the real speed control, dead hooks removed', () => {
+  assert.match(integration, /getElementById\('speedSel'\)/);
+  assert.doesNotMatch(integration, /onAbort|onAutopilot|onSound/);
+  assert.doesNotMatch(integration, /window\.speed|window\.simMs/);
+});
+
+test('panels are height-capped and scrollable at every size', () => {
+  assert.match(css, /\.side,\.info\{[^}]*max-height:min\(58dvh/);
+  assert.match(css, /#telemetry\{[^}]*max-height:52dvh;overflow-y:auto/);
+  assert.match(css, /\.sheetTgl\{display:inline-flex/);
+  assert.match(css, /\.info\.min #infoFact[^}]*\.info\.min \.actions/);
+});
+
+test('mobile touch targets are at least 44px and inputs avoid iOS zoom', () => {
+  const mobile = css.slice(css.lastIndexOf('@media(max-width:700px)'));
+  assert.match(mobile, /\.controls button[^{]*\{min-height:44px;font-size:16px\}/);
+  assert.match(mobile, /\.searchbar input\{font-size:16px\}/);
+  assert.match(mobile, /\.sheetTgl,#surfToggle\{min-height:44px\}/);
+  assert.match(mobile, /\.searchbar \.clearBtn\{width:44px;height:44px/);
+});
+
+test('veils do not intercept input or bury the scene', () => {
+  assert.match(css, /#atmoEntry\{pointer-events:none\}/);
+  assert.match(css, /#cinemaVeil\.on\{opacity:\.16\}/);
+});
+
+test('escape closes topmost chrome layer; space activates focused controls', () => {
+  assert.match(uiux, /e\.key !== 'Escape'/);
+  assert.match(uiux, /topstack\.classList\.contains\('open'\)/);
+  assert.match(uiux, /e\.code === 'Space'/);
+  assert.match(uiux, /BUTTON\|A\|INPUT\|SELECT\|TEXTAREA/);
+});
+
+test('ui-ux script is loaded by the page', () => {
+  assert.match(html, /<script src="universe-ui-ux\.js"><\/script>/);
+});

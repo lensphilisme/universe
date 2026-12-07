@@ -274,3 +274,86 @@ body.launch-open #launchMsg{display:block}
 #lcCockpit[hidden]{display:none}body:not(.launching) #lcCockpit{display:none}#lcCockpit{position:fixed;bottom:calc(145px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(420px,calc(100vw - 26px));z-index:28;background:#07111ded;border:1px solid #52748c;border-radius:14px;padding:12px 16px;color:#e2e8f0;font:12px ui-monospace,monospace;box-shadow:0 12px 30px #0006;pointer-events:none}#lcCockpit .lcCpHead,#lcCockpit .lcCpClock{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}#lcCockpit small{font-size:10px;color:#93b1c9}#lcCockpit .lcCpMetrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#lcCockpit .lcCpMetrics div{display:flex;flex-direction:column;gap:5px;border-top:1px solid #426075;padding-top:8px}#lcCockpit .lcCpMetrics b{font-size:14px;color:#f8fafc}@media(max-width:600px){#lcFx .lcFxGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(160px + env(safe-area-inset-bottom));max-height:48vh;overflow:auto}#lcCockpit{bottom:calc(180px + env(safe-area-inset-bottom));padding:9px 10px}}@media(max-height:500px){#lcCockpit{top:8px;bottom:auto;left:auto;right:8px;transform:none;width:min(310px,45vw)}#lcFx .lcFxGrid{max-height:52vh;bottom:48px}}
 
 #transitHeat{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;box-shadow:inset 0 0 110px 28px #ff572b;background:radial-gradient(ellipse at center,transparent 50%,#f5792444 100%)}#transitHud[hidden]{display:none}#transitHud{position:fixed;z-index:31;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 24px));padding:12px 15px;border:1px solid #7dd3fc66;background:#07111deb;color:#e2e8f0;border-radius:12px;font:13px Inter,sans-serif;line-height:1.45;pointer-events:none}#transitHud strong{display:block;color:#7dd3fc;font-size:14px;margin-bottom:5px}#transitHud small{color:#94a3b8;font-size:11px}
+
+/* ===== UI/UX pass: nothing hides the view =====
+   Compact chrome at every size: one-line brand, single scrolling rows for
+   sections/scale/controls, telemetry + legend collapsed to strips until
+   tapped, cockpit collapsed and clear of the control bar, every panel
+   height-capped and scrollable, 44px touch targets on phones. */
+.brand p{display:none}
+.badge{pointer-events:none;padding:6px 10px}
+.top{padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 2px calc(14px + env(safe-area-inset-left))}
+.topstack{left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));gap:6px}
+.modes,.scalebar{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;pointer-events:none;padding-bottom:2px}
+.modes::-webkit-scrollbar,.scalebar::-webkit-scrollbar{display:none}
+.mode-btn,.sc{flex:none;pointer-events:auto;min-height:40px}
+.sc{max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.searchbar{width:min(300px,calc(100vw - 24px))}
+.searchbar input{padding-right:48px;min-height:44px}
+.searchbar .clearBtn{width:40px;height:40px;min-height:40px;top:2px;right:2px}
+#telemetry{width:min(272px,calc(100vw - 24px));right:calc(12px + env(safe-area-inset-right));max-height:52dvh;overflow-y:auto;overscroll-behavior:contain;padding:8px 11px}
+#telemetry h4{cursor:pointer;margin:0;min-height:28px;align-items:center}
+#telemetry h4::after{content:'▸ distances';margin-left:auto;color:var(--accent);font-size:10px;letter-spacing:.06em}
+#telemetry.open h4::after{content:'▾ hide'}
+#telemetry .trow,#telemetry .tnote{display:none}
+#telemetry.open .trow{display:flex}
+#telemetry.open .tnote{display:block}
+#telemetry .tk{white-space:normal;min-width:0}
+.legend{left:calc(12px + env(safe-area-inset-left));max-width:min(272px,calc(100vw - 24px));max-height:42px;overflow:hidden;cursor:pointer;padding:8px 11px}
+.legend.open{max-height:42dvh;overflow-y:auto;overscroll-behavior:contain}
+.legend .legendTgl{display:block;width:100%;text-align:left;background:none;border:0;color:var(--accent);font-weight:800;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:2px 0 4px;min-height:24px}
+.hint{bottom:calc(var(--ctlH,84px) + 6px)}
+.controls{width:min(940px,calc(100vw - 16px));bottom:calc(8px + env(safe-area-inset-bottom));padding:7px 9px}
+.controls .row{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;justify-content:flex-start;scrollbar-width:none}
+.controls .row::-webkit-scrollbar{display:none}
+.controls .row>*{flex:none}
+.controls button,.controls select,.controls input{min-height:40px}
+.controls .row.jumps{display:none}
+.controls.expanded .row.jumps{display:flex}
+#timeToggle{display:inline-flex;align-items:center}
+.side,.info{width:min(344px,calc(100vw - 24px));max-height:min(58dvh,calc(100dvh - var(--topH,150px) - var(--ctlH,84px) - 20px));overscroll-behavior:contain}
+.side{left:calc(12px + env(safe-area-inset-left))}
+.info{right:calc(12px + env(safe-area-inset-right))}
+.sheetTgl{display:inline-flex;align-items:center;min-height:40px}
+.side.min .sheet-body{display:none}
+.info.min #infoFact,.info.min #infoFig,.info.min #infoGrid,.info.min #infoSrc,.info.min .actions,.info.min>p:last-child{display:none}
+#surfToggle{display:inline-flex;align-items:center;min-height:40px}
+body.surfacing:not(.surf-open) #surfHud #surfSub,body.surfacing:not(.surf-open) #surfHud #surfDataSource,body.surfacing:not(.surf-open) #surfHud #surfFacts,body.surfacing:not(.surf-open) #surfHud #surfDists,body.surfacing:not(.surf-open) #surfHud .surfHint{display:none}
+body:not(.launch-open) #launchHud .tnote{display:none}
+#atmoEntry{pointer-events:none}
+#cinemaVeil.on{opacity:.16}
+#followHud,#flightHud{bottom:calc(var(--ctlH,84px) + 10px);max-width:calc(100vw - 16px)}
+#followHud button,#flightHud button{min-height:40px}
+#fpsBadge{left:calc(12px + env(safe-area-inset-left));right:auto;bottom:calc(var(--ctlH,84px) + 54px);top:auto}
+#eclipseBanner{top:calc(var(--topH,150px) + 8px)}
+#err{bottom:calc(var(--ctlH,84px) + 10px);max-height:30dvh;overflow-y:auto;cursor:pointer}
+body.surfacing #cockpitMount,body.launching #cockpitMount{display:none!important}
+#launchBtns{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;justify-content:flex-start;scrollbar-width:none;padding-bottom:2px}
+#launchBtns::-webkit-scrollbar{display:none}
+#launchBtns>*{flex:none}
+:focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
+@media(max-width:700px){
+ .controls button,.controls select,.controls input[type=number],.controls input[type=datetime-local]{min-height:44px;font-size:16px}
+ .controls button{font-size:12.5px}
+ .searchbar input{font-size:16px}
+ .searchbar .clearBtn{width:44px;height:44px;min-height:44px;top:0;right:0}
+ .searchres button{min-height:44px}
+ .side .item{min-height:44px}
+ .sheetTgl,#surfToggle{min-height:44px}
+ #surfSights .chip{min-height:44px}
+ #followHud button,#flightHud button{min-height:44px}
+ .setrow select{min-height:44px;font-size:16px}
+ .tgl{width:56px;height:44px;min-height:44px}
+ .tgl::after{top:11px}
+ .tgl[aria-checked="true"]::after{left:31px}
+ .label{font-size:10.5px}
+ .side,.info{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));width:auto;bottom:calc(var(--ctlH,84px) + 8px);max-height:min(44dvh,calc(100dvh - var(--topH,150px) - var(--ctlH,84px) - 16px))}
+ #telemetry{left:auto;right:calc(8px + env(safe-area-inset-right));width:min(240px,calc(100vw - 16px))}
+ #launchHud{bottom:calc(72px + env(safe-area-inset-bottom));max-height:34dvh}
+ #lcCockpit{bottom:calc(150px + env(safe-area-inset-bottom))}
+ #cockpitMount{max-height:38dvh}
+}
+body:has(.info.show) #telemetry,body:has(.side.show) .legend{display:none}
+.scalebar .sc-lab{flex:none;white-space:nowrap}
+.ucp-is-collapsed .ucp-summary,.ucp-is-collapsed .ucp-actions{display:none}
+@media(max-width:700px){.searchbar{width:100%}}
