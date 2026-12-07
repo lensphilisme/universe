@@ -2916,7 +2916,7 @@ document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textC
 document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
 document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊 Sound: On':'🔇 Sound: Off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
-document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
+document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st?.returnMission&&!st.returnMission.done){const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
 document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
 
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
@@ -2943,26 +2943,27 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
  };
 
 // QA-only inspection of original V60 geometry. No substitute models.
-if(qaMode)window.UniverseVehicleInspection=async function(part,view){
+if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=null){
  const L=lcSurf(),T=THREE;if(!L?.lunxRoot||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');
  qaFrozen=true;L.lunxRoot.updateMatrixWorld(true);
  const booster=L.lunxRoot.getObjectByName('V26_Booster_visual_ROOT'),upper=L.lunxRoot.getObjectByName('V26_Upper_stack_visual_ROOT');
  const stage2=upper?.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));
  if(!booster||!upper||!stage2)throw Error('Missing original stage assembly');
- const scene=new T.Scene();scene.background=new T.Color(0x30383f);
+ const scene=new T.Scene();scene.background=new T.Color(part==='return'?0x111923:0x30383f);
  const camera=new T.PerspectiveCamera(38,3840/2160,.02,500);
  const meshData=[],box=new T.Box3();let sectionInfo=null,clipRange=null;const temporaryMaterials=[];
  function collect(root,exclude){
   root.traverseVisible(o=>{
-   if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)return;
+   if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||(o.isInstancedMesh&&part!=='return'))return;
    let p=o,names=[];while(p){if(p===exclude)return;names.push(p.name);if(p===root)break;p=p.parent;}
    const name=names.join(' / ');if(/exhaust|flame|plume|smoke|particle|helper|collision|shadow plane|parachute|educational_display|illustrative_volume|avionics_exhibit|display_ring/i.test(name))return;
    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
-   const b=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);if(b.isEmpty()||!Number.isFinite(b.min.x+b.max.y+b.max.z))return;
+   if(o.isInstancedMesh)o.computeBoundingBox();
+   const b=(o.isInstancedMesh?o.boundingBox:o.geometry.boundingBox).clone().applyMatrix4(o.matrixWorld);if(b.isEmpty()||!Number.isFinite(b.min.x+b.max.y+b.max.z))return;
    meshData.push({o,b,name});
   });
  }
- const isDragon=['dragon','interior','trunk','heatshield','dragon-hardware','capsule'].includes(part),isEngine=['merlin','vacuum','merlin-hardware','vacuum-hardware','merlin-single','merlin-installed','vacuum-installed'].includes(part);
+ const isDragon=['dragon','interior','trunk','heatshield','dragon-hardware','capsule','return'].includes(part),isEngine=['merlin','vacuum','merlin-hardware','vacuum-hardware','merlin-single','merlin-installed','vacuum-installed'].includes(part);
  const stageTwo=['stage2','vacuum','vacuum-hardware','stage2-hardware','vacuum-installed','stage2-surface'].includes(part);
  collect(isDragon?upper:stageTwo?stage2:booster,isDragon?stage2:null);
  if(!meshData.length)throw Error('No original mesh geometry: '+part);
@@ -2981,6 +2982,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   if(part.endsWith('-installed')){selected=meshData;clipRange=[whole.min.y-.02,whole.min.y+size.y*(stageTwo?.48:.12)];sectionInfo={source:'original installed lower vehicle section',visualSection:true};}
  }
  if(isDragon&&part!=='interior')selected=selected.filter(a=>!/DragonCabin_Interior|Astronaut/i.test(a.name));
+ if(part==='return')selected=selected.filter(a=>/Falcon9Crew_DragonExterior/i.test(a.name));
  const detailFilters={'dragon-hardware':/Side_hatch|Nose_cone|Dragon_capsule_surface|Crew_adapter_join/i,'grid-fins':/grid.?fin/i,'landing-legs':/landing.?leg|leg_\d+_hinge/i,'stage2-hardware':/V20_Second_Stage_Internal_System|V20_Second_Stage_Engine_Compartment|Existing_hardware/i,'merlin-hardware':/V20_Merlin_\d+_GIMBAL/i,'vacuum-hardware':/Falcon_m1d-vac_nozzle/i};
  if(detailFilters[part]){selected=selected.filter(a=>detailFilters[part].test(a.name));if(!selected.length)throw Error('No original named detail meshes: '+part);}
  if(['trunk','capsule','heatshield'].includes(part)){
@@ -3020,12 +3022,12 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   // Reuse original geometry and materials; preserve complete world transforms.
   let material=a.o.material;
   if(clipRange){const cloneMaterial=original=>{const m=original.clone();m.onBeforeCompile=original.onBeforeCompile;m.customProgramCacheKey=original.customProgramCacheKey;m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];m.clipShadows=true;m.needsUpdate=true;temporaryMaterials.push(m);return m;};material=Array.isArray(material)?material.map(cloneMaterial):cloneMaterial(material);}
-  const m=new T.Mesh(a.o.geometry,material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
+  const m=a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;}m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
  }
  if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
  const c=box.getCenter(new T.Vector3()),s=box.getSize(new T.Vector3());
  const axes={front:[0,0,1],rear:[0,0,-1],left:[-1,0,0],right:[1,0,0],top:[0,1,0],bottom:[0,-1,0],quarter:[1,.42,1]};
- const d=new T.Vector3(...(part==='trunk'&&view==='quarter'?[1,.22,-1]:part==='heatshield'?(view==='bottom'?[0,-1,0]:view==='front'?[0,-1,.45]:[.45,-1,.45]):(axes[view]||axes.quarter))).normalize();
+ const d=new T.Vector3(...(part==='return'&&view==='quarter'?[1,-.18,1]:part==='trunk'&&view==='quarter'?[1,.22,-1]:part==='heatshield'?(view==='bottom'?[0,-1,0]:view==='front'?[0,-1,.45]:[.45,-1,.45]):(axes[view]||axes.quarter))).normalize();
  camera.up.set(0,1,0);if(Math.abs(d.y)>.95)camera.up.set(0,0,view==='top'?-1:1);
  // Fit the complete subject into the native landscape frame, including axial views.
  const vertical=Math.tan(camera.fov*Math.PI/360),horizontal=vertical*camera.aspect;
@@ -3065,7 +3067,8 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
- scene.environment=surfScene.environment;scene.environmentIntensity=.32;
+ scene.environment=surfScene.environment;scene.environmentIntensity=part==='return'?.25:.32;
+ if(part==='return'&&returnState?.glow>.01){const l=new T.PointLight(0xff6420,returnState.glow**2*22,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
  scene.add(new T.HemisphereLight(0xe4edf8,0x7c7165,.38));
  const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
  if(clipRange)renderer.localClippingEnabled=true;
@@ -3107,6 +3110,26 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
  return {png,subjectMask,solarMask,sectionInfo,lightingSamples:3,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
+
+if(qaMode){
+ let returnProofStates=null;
+ window.UniverseReturnProof=async function(view){
+  const L=lcSurf(),D=UniverseDragonReturn,vis=L?.model?.returnVisual;if(!vis)throw Error('Original capsule return visual adapter missing');
+  if(!returnProofStates){
+   const r=D.R+200000,initial={position:[r,0,0],velocity:[0,Math.sqrt(D.MU/r),0]},m=D.create(initial);
+   let s=m.snapshot(),clean=s,early=null,peak=s,late=null;
+   for(let i=0;i<40000&&!m.done;i++){s=m.step(.5);if(!early&&s.stain>.12&&s.glow>.2)early=s;if(s.heatWm2>peak.heatWm2)peak=s;if(!late&&s.stain>.65&&s.glow<.12)late=s;}
+   if(!early||!late||s.phase!=='sea-level-contact')throw Error('Nominal solver proof milestones missing');
+   const f=D.create(initial,{condition:'fragile'});let fail=f.snapshot(),onset=null;for(let i=0;i<40000&&!f.done;i++){fail=f.step(.5);if(!onset&&fail.failure==='thermal-breakup'&&fail.t-fail.failedAt>=1)onset=fail;}
+   if(!onset||fail.failure!=='thermal-breakup')throw Error('Failure solver proof milestones missing');
+   returnProofStates={clean,early,peak,late,cooled:s,underside:s,'failure-onset':onset,breakup:fail};
+  }
+  const thermal=returnProofStates[view];if(!thermal)throw Error('Unknown return proof view');
+  qaFrozen=true;vis.reset();const visualReport=vis.set(thermal);L.lunxRoot.updateMatrixWorld(true);
+  try{const result=await window.UniverseVehicleInspection('return',view==='underside'?'bottom':'quarter',thermal);return {...result,thermal,visualReport,proofView:view};}
+  finally{vis.reset();L.lunxRoot.updateMatrixWorld(true);}
+ };
+}
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.
  window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};

@@ -1,0 +1,26 @@
+name: Dynamic Dragon return native 4K verification
+on:
+  push:
+    paths: ['universe-dragon-return.js','universe-return-visual.js','lunx-model.js','lunx-launch.js','app.js','index.html','tests/dragon-return.test.mjs','tests/return-visual.test.mjs','tests/browser-return-4k.mjs','.github/workflows/return-4k.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  return:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/dragon-return.test.mjs tests/return-visual.test.mjs
+      - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-return-4k.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dragon-return-native-4k
+          path: return-4k/
+          if-no-files-found: error

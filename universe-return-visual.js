@@ -12,6 +12,7 @@ function clipVisualGeometry(T,g,frame,y){
  const attrs=Object.entries(g.attributes).filter(([k,a])=>a.count===p.count&&a.itemSize<=4),data=Object.fromEntries(attrs.map(([k])=>[k,[]])),ids=new Map(),indices=[];
  const read=(a,i,k)=>a.getComponent?a.getComponent(i,k):a[['getX','getY','getZ','getW'][k]](i);
  function point(a,b=null){
+  if(b!==null){if(Math.abs(ds[a])<1e-7)return point(a);if(Math.abs(ds[b])<1e-7)return point(b);}
   const key=b===null?'v'+a:'e'+Math.min(a,b)+':'+Math.max(a,b);if(ids.has(key))return ids.get(key);
   const id=data.position.length/3;ids.set(key,id);const t=b===null?0:clamp(ds[a]/(ds[a]-ds[b]));
   for(const [k,attr] of attrs)for(let j=0;j<attr.itemSize;j++){const v=read(attr,a,j);data[k].push(b===null?v:v+(read(attr,b,j)-v)*t);}
@@ -33,7 +34,7 @@ function attach(T,upper){
  const shield=body.getObjectByName('V60_visual_heatshield_surface');let r=radius;
  if(shield?.geometry?.boundingBox){const b=shield.geometry.boundingBox.clone().applyMatrix4(inv.clone().multiply(shield.matrixWorld));r=Math.min(b.max.x-b.min.x,b.max.z-b.min.z)*.5||radius;}
  const frame=new T.Vector3(center.x,y,center.z),capsuleCenter=new T.Vector3(center.x,y+height*.48,center.z);
- const u={burn:{value:0},glow:{value:0},loss:{value:0},mode:{value:0}},entries=[],hidden=[],cut=[],restorable=[];
+ const u={burn:{value:0},glow:{value:0},loss:{value:0},mode:{value:0}},entries=[],hidden=[],cut=[],restorable=[],cabin=[];
  const gpu=!!root.UniverseGPU,baseColors=[0x4d3424,0x403d38,0x51463c];
  body.updateWorldMatrix(true,true);
  body.traverse(o=>{
@@ -69,6 +70,8 @@ function attach(T,upper){
   };
   m.customProgramCacheKey=()=>key+'-dragon-return-1-'+(isShield?'shield':'shell')+(isTile?'-tile':'');m.needsUpdate=true;o.material=m;entries.push({o,m,base,target,isShield});
  });
+ const existing=new Set(restorable.map(a=>a.o));
+ upper.traverse(o=>{if(!o.isMesh||existing.has(o))return;let n=o,names=[];while(n&&n!==upper){names.push(n.name);n=n.parent;}const path=names.join('/');if(/DragonCabin_Interior|Astronaut/i.test(path))cabin.push({o,visible:o.visible});else if(/V13_visual_junction_trim|trunk|crew_adapter_join/i.test(path)){const a={o,visible:o.visible};hidden.push(a);restorable.push(a);}});
  const group=new T.Group();group.name='V60_return_effects';group.position.copy(frame);group.visible=false;body.add(group);
  const segments=72,rings=[[-.23,.12],[-.19,.55],[-.12,.98],[-.035,1.10],[.12,1.15],[.35,1.08],[.70,.96],[1.05,.81],[1.45,.62],[1.85,.43],[2.2,.10]],pos=[],uv=[],indices=[];
  for(let j=0;j<rings.length;j++)for(let k=0;k<=segments;k++){const a=k/segments*Math.PI*2,[z,rr]=rings[j];pos.push(Math.cos(a)*rr*r,z*height,Math.sin(a)*rr*r);uv.push(k/segments,j/(rings.length-1));}
@@ -85,9 +88,9 @@ function attach(T,upper){
  function set(snapshot){
   const active=!!snapshot,broken=snapshot?.failure==='thermal-breakup',age=broken?Math.max(0,snapshot.t-snapshot.failedAt):0;
   const loss=broken?clamp(age/3):active?clamp((.12-snapshot.shieldRemaining)/.12)*.60:0;
-  if(active&&!wasActive){for(const a of hidden)a.o.visible=false;for(const a of cut){if(!a.clipped)a.clipped=clipVisualGeometry(T,a.original,a.matrix,y-.008);if(a.clipped){a.o.geometry=a.clipped.geometry;if(a.clipped.hidden)a.o.visible=false;}}}
-  if(!active&&wasActive){for(const a of restorable)a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;}
-  if(active&&broken&&age>2&&!wasBroken){for(const a of restorable)a.o.visible=false;wasBroken=true;}
+  if(active){for(const a of hidden)a.o.visible=false;for(const a of cut){if(!a.clipped&&!wasActive)a.clipped=clipVisualGeometry(T,a.original,a.matrix,y-.008);if(a.clipped){a.o.geometry=a.clipped.geometry;if(a.clipped.hidden)a.o.visible=false;}}}
+  if(!active&&wasActive){for(const a of [...restorable,...cabin])a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;}
+  if(active&&broken&&age>2){for(const a of [...restorable,...cabin])a.o.visible=false;wasBroken=true;}
   if(!active)wasBroken=false;
   u.burn.value=clamp(snapshot?.stain||0);u.glow.value=clamp(snapshot?.glow||0);u.loss.value=loss;u.mode.value=active?1:0;
   if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.78));plasmaMat.opacity=u.glow.value*.21;}
