@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [dragon, trunk, stage1, stage2, merlin, vacuum, heatshield, dragon-hardware, grid-fins, landing-legs, stage2-hardware, merlin-hardware, vacuum-hardware, capsule, stage1-lower, stage1-mid, stage1-upper]
+        part: [dragon, trunk, stage1, stage2, merlin, vacuum, heatshield, dragon-hardware, grid-fins, landing-legs, stage2-hardware, merlin-hardware, vacuum-hardware, capsule, stage1-lower, stage1-mid, stage1-upper, merlin-single, merlin-installed, vacuum-installed]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

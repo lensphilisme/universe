@@ -111,7 +111,7 @@ function classify(name,material,path,part){
  if(/nozzle|bell|expansion.?skirt/.test(n)&&/draco/.test(a))return 'draco';
  if(/nozzle|bell|expansion.?skirt/.test(n))return part==='stage2'?'vacuum':'bell';
  if(/pipe|tube|tubing|manifold|duct|feedline|feed.line|coolant.line|hose/.test(n))return 'pipe';
- if(/bolt|fastener|rivet|nut_|flange|clamp|bracket|hinge|actuator|bearing/.test(n))return 'fastener';
+ if(/bolt|fastener|rivet|nut[_0-9]|flange|clamp|bracket|hinge|actuator|bearing/.test(n))return 'fastener';
  if(/grid.?fin/.test(n))return 'fin';
  if(/landing.?leg|leg.*(?:shell|foot|strut|panel)/.test(n))return 'leg';
  if(/draco/.test(n))return 'draco';
@@ -254,26 +254,93 @@ function visualShield(T,section,texture){
  const low=samples[Math.floor(samples.length*.12)],median=samples[Math.floor(samples.length*.5)],high=samples[Math.floor(samples.length*.88)];
  if(!Number.isFinite(low)||low<rMax*.45||high/low>1.28)return {created:false,reason:'Non-circular measured interface',angularBins:samples.length};
  const radius=low*.965;
- const N=96,R=6,positions=[],uv=[],indices=[];
+ const N=128,R=12,positions=[center.x,y+.004,center.z],uv=[.5,.5],indices=[];
  // Shallow concave/convex visual surface kept inside existing capsule
  // envelope; the edge lies at the original measured seam, never outside it.
- for(let j=0;j<=R;j++){
-  const f=j/R,r=radius*Math.max(.0001,f);
-  const py=plane+.028*(f*f);
+ for(let j=1;j<=R;j++){
+  const f=j/R,r=radius*f;
+  const py=y+.004+.040*f*f;
   for(let k=0;k<=N;k++){
    const a=k/N*Math.PI*2,x=Math.cos(a),z=Math.sin(a);
    positions.push(center.x+x*r,py,center.z+z*r);
    uv.push(.5+.5*x*f,.5+.5*z*f);
   }
  }
- for(let j=0;j<R;j++)for(let k=0;k<N;k++){const i=j*(N+1)+k,a=i,b=i+1,c=i+N+1,d=c+1;indices.push(a,c,b,b,c,d);}
+ for(let k=0;k<N;k++)indices.push(0,1+k,2+k);
+ for(let j=0;j<R-1;j++)for(let k=0;k<N;k++){const i=1+j*(N+1)+k,a=i,b=i+1,c=i+N+1,d=c+1;indices.push(a,b,c,b,d,c);}
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();geometry.computeBoundingBox();
- const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x35312e,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
- material.normalScale.setScalar(.20);
+ const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x62574e,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
+ material.normalScale.setScalar(.27);
  shaderFinish(T,material,'ablator',geometry.boundingBox);
  const mesh=new T.Mesh(geometry,material);mesh.name='V60_visual_heatshield_surface';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,derivedFrom:'original capsule rim'};
  mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
  return {created:true,source:section.source,angularBins:samples.length,vertices:positions.length/3,visualOnly:true};
+}
+
+
+// Purely cosmetic conforming photovoltaic surface tiles. Sample the source
+// mesh and its actual authored paint color; do not assume a dark hemisphere
+// or change the source trunk shape. Every patch is registered to its
+// original panel node so existing animations still move it correctly.
+function trunkTiles(T,section){
+ if(!section||section.source==='visual midpoint fallback')return {created:0,reason:'Unresolved source section'};
+ const {root,inv,center,y,bounds}=section,ray=new T.Raycaster(),probeMat=new T.MeshBasicMaterial({side:T.DoubleSide}),probes=[],images=new Map(),groups=new Map();
+ const c=new T.Vector3(),dir=new T.Vector3(),normal=new T.Vector3();
+ const r=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)*.5;
+ const low=bounds.min.y+.18,high=y-.16;
+ if(high-low<.5)return {created:0,reason:'Insufficient lower shell'};
+ root.updateWorldMatrix(true,true);
+ root.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.uv||!/Dragon_outer_surface_[AB]_panel/i.test(o.name)||Array.isArray(o.material))return;
+  const m=new T.Mesh(o.geometry,probeMat);m.matrixAutoUpdate=false;m.matrix.multiplyMatrices(inv,o.matrixWorld);m.matrixWorld.copy(m.matrix);m.userData.source=o;probes.push(m);
+ });
+ function imageData(tex){
+  if(!tex?.image)return null;if(images.has(tex))return images.get(tex);
+  let result=null;
+  try{const im=tex.image,w=im.width,h=im.height;if(w&&h){const can=document.createElement('canvas');can.width=w;can.height=h;const ctx=can.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);result={w,h,data:ctx.getImageData(0,0,w,h).data};}}catch(e){}
+  images.set(tex,result);return result;
+ }
+ function sample(hit){
+  const m=hit.object.userData.source.material,tex=m.map,im=imageData(tex);
+  if(!im||!hit.uv)return null;
+  const uv=hit.uv.clone();tex.updateMatrix();tex.transformUv(uv);
+  const i=(Math.min(im.h-1,Math.max(0,Math.floor(uv.y*im.h)))*im.w+Math.min(im.w-1,Math.max(0,Math.floor(uv.x*im.w))))*4;
+  return (.2126*im.data[i]+.7152*im.data[i+1]+.0722*im.data[i+2])/255;
+ }
+ function at(a,h){
+  const x=Math.cos(a),z=Math.sin(a);c.set(center.x+x*r*1.25,h,center.z+z*r*1.25);dir.set(-x,0,-z);
+  ray.set(c,dir);ray.near=0;ray.far=r*.65;
+  const hit=ray.intersectObjects(probes,false)[0];if(!hit||!hit.face)return null;
+  normal.copy(hit.face.normal).applyMatrix3(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+  const rr=Math.hypot(hit.point.x-center.x,hit.point.z-center.z);
+  if(Math.abs(normal.x*x+normal.z*z)<.83||rr<r*.64||rr>r*.86)return null;
+  const l=sample(hit);if(l===null||l>.40)return null;
+  hit.point.addScaledVector(new T.Vector3(x,0,z),.003);return hit;
+ }
+ let count=0,attempts=0;
+ try{
+  const rows=12,cols=48;
+  for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){
+   const a0=(k+.07)/cols*Math.PI*2,a1=(k+.93)/cols*Math.PI*2,h0=low+(high-low)*(j+.07)/rows,h1=low+(high-low)*(j+.93)/rows;
+   attempts++;const middle=at((a0+a1)/2,(h0+h1)/2);if(!middle)continue;
+   const corners=[at(a0,h0),at(a1,h0),at(a1,h1),at(a0,h1)];
+   if(corners.some(h=>!h||h.object!==middle.object))continue;
+   const source=middle.object.userData.source,transform=source.matrixWorld.clone().invert().multiply(section.frame);
+   let g=groups.get(source);if(!g){g={pos:[],uv:[],idx:[]};groups.set(source,g);}
+   const base=g.pos.length/3;for(const h of corners)g.pos.push(...h.point.applyMatrix4(transform).toArray());
+   g.uv.push(0,0,1,0,1,1,0,1);g.idx.push(base,base+1,base+2,base,base+2,base+3);count++;
+  }
+  // Use a deterministic fine conductor-line texture, authored here without
+  // external images. The tile gaps expose the original painted shell.
+  if(count){
+   const n=128,p=new Uint8Array(n*n*4);
+   for(let j=0;j<n;j++)for(let i=0;i<n;i++){const edge=i<2||j<2||i>=n-2||j>=n-2,line=i%16===0||i===64;const v=edge?72:line?85:0,noise=((i*13+j*29)%17)-8;p.set([22+v+noise,43+v+noise,72+v+noise,255],(j*n+i)*4);}
+   const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;
+   const mat=new T.MeshStandardMaterial({color:0xffffff,map,roughness:.46,metalness:.12,envMapIntensity:.35,side:T.DoubleSide});
+   for(const [source,g] of groups){const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(g.pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setIndex(g.idx);geo.computeVertexNormals();geo.computeBoundingBox();const mesh=new T.Mesh(geo,mat);mesh.name='V60_visual_trunk_photovoltaic_tiles';mesh.userData.v60Finish={kind:'solar',region:'trunk',cosmetic:true};mesh.castShadow=false;mesh.receiveShadow=true;source.add(mesh);}
+  }
+ }finally{probeMat.dispose();}
+ return {created:count,panels:groups.size,attempts,source:'sampled original dark trunk panels',visualOnly:true};
 }
 
 function apply(T,booster,upper,stage2){
@@ -313,10 +380,11 @@ function apply(T,booster,upper,stage2){
    // Authored paint and logo maps remain intact, while glossy metal behavior
    // from source maps is disabled on these opaque visual panels.
    if(kind==='ceramic'){
-    m.roughness=.84;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=.16;
+    m.roughness=.78;m.roughnessMap=null;m.metalness=0;m.metalnessMap=null;m.envMapIntensity=.16;
     if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.20;
-    if(m.normalMap)m.normalScale?.setScalar(.12);
+    if(m.normalMap)m.normalScale?.setScalar(.25);
    }
+   if(kind==='tank'){m.envMapIntensity=.27;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.20);}
    if(kind==='vacuum'){m.roughness=Math.max(.72,m.roughness);m.metalness=.46;m.envMapIntensity=.40;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'){m.envMapIntensity=.50;if('clearcoat'in m)m.clearcoat=0;}
    shaderFinish(T,m,kind,o.geometry.boundingBox,merged?{matrix:section.inv.clone().multiply(o.matrixWorld),y:section.y,center:section.center}:null);
@@ -329,6 +397,8 @@ function apply(T,booster,upper,stage2){
  booster.traverse(o=>visit(o,'stage1',booster));
  stage2.traverse(o=>visit(o,'stage2',stage2));
  upper.traverse(o=>visit(o,'dragon',upper));
+ report.trunkTiles=trunkTiles(T,section);
+ if(report.trunkTiles.created){report.assemblies.trunk={meshes:report.trunkTiles.panels,classes:{solar:report.trunkTiles.panels},details:report.trunkTiles.created};report.details+=report.trunkTiles.created;report.paint+=report.trunkTiles.panels;}
  report.heatshield=visualShield(T,section,textures.ablator||(textures.ablator=textureSet(T,'ablator')));
  if(report.heatshield.created){const a=report.assemblies.dragon||(report.assemblies.dragon={meshes:0,classes:{},details:0});a.meshes++;a.details++;a.classes.ablator=(a.classes.ablator||0)+1;report.paint++;report.details++;report.materialMaps++;}
  for(const {o,stats} of candidates){if(report.details>=64)break;const n=collars(T,o,collarMat);report.details+=n;stats.details+=n;}
