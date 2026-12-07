@@ -177,3 +177,36 @@ test('round 2: iOS Safari compatibility markers (not device proof)', () => {
   assert.match(css, /@supports not \(\(backdrop-filter/);
   assert.match(css, /\.legendTgl\{min-height:44px;min-width:44px\}/);
 });
+
+test('round 3: right-side bubbles for search/distances/cockpit', () => {
+  assert.match(uiux, /bubbleRail/);
+  assert.match(uiux, /search-open/);
+  assert.match(uiux, /dist-open/);
+  assert.match(uiux, /cockpit-open/);
+  assert.match(css, /#bubbleRail\{position:fixed;right:/);
+  assert.match(css, /body\.search-open \.searchbar\{display:block/);
+  assert.match(css, /body\.dist-open #telemetry\{display:block/);
+  assert.match(css, /body\.cockpit-open #cockpitMount\{display:block/);
+  assert.match(uiux, /infoPanel.*sidePanel|closeBubbles\(null\)/s);
+});
+
+test('round 3: nav scrolls, panels never hide behind each other', () => {
+  assert.match(css, /\.modes\{pointer-events:auto;touch-action:pan-x pan-y/);
+  assert.match(css, /\.topstack\.open \.modes\{pointer-events:auto;touch-action:pan-y/);
+  assert.doesNotMatch(app, /telemetry'\)\.style\.display/);
+  assert.match(app, /searchInput\.blur\(\)/);
+  assert.match(css, /\.info\.min \.actions\{display:flex\}/);
+});
+
+test('round 3: surface/launch exit returns to a live mode', () => {
+  assert.match(app, /surfReturnMode/);
+  assert.match(app, /function restoreSurfMode/);
+  assert.match(app, /body\.classList\.add\('entering'\)/);
+  assert.match(css, /body\.entering \.topstack/);
+  assert.match(css, /#lcExit\{order:-1\}/);
+});
+
+test('round 3: parked personal spacecraft object removed', () => {
+  assert.doesNotMatch(app, /Your spacecraft|your spacecraft/);
+  assert.match(app, /shipGroup\.visible=flight\.active;/);
+});

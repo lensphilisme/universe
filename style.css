@@ -372,3 +372,31 @@ body.launch-cockpit-cam #launchHud{display:none!important}
 #err{right:auto;width:fit-content;max-width:min(520px,calc(100vw - 24px));padding:8px 10px}
 
 #loadIssue{position:fixed;left:12px;bottom:calc(var(--ctlH,84px) + 10px);z-index:98;display:none;width:fit-content;max-width:min(520px,calc(100vw - 24px));background:#713f12;color:#fff;padding:8px 10px;border-radius:10px;font-size:13px;cursor:pointer}
+
+/* ===== Round 3: right-side bubbles, nav scroll, no overlap ===== */
+.modes{pointer-events:auto;touch-action:pan-x pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.topstack.open .modes{pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#bubbleRail{position:fixed;right:calc(8px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:60;display:flex;flex-direction:column;gap:8px}
+#bubbleRail button{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:50%;border:1px solid var(--line);background:rgba(8,12,28,.92);color:#fff;font-size:20px;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(0,0,0,.45)}
+#bubbleRail button[aria-expanded="true"]{background:var(--accent);color:#082f49}
+body.surfacing #bubbleRail,body.launching #bubbleRail{display:none}
+.searchbar{display:none}
+body.search-open .searchbar{display:block;position:fixed;right:calc(64px + env(safe-area-inset-right));top:calc(var(--topH,150px) + 8px);z-index:55;width:min(300px,calc(100vw - 80px))}
+#telemetry{display:none}
+body.dist-open #telemetry{display:block;right:calc(64px + env(safe-area-inset-right));z-index:55}
+#telemetry .trow,#telemetry .tnote{display:flex}
+#telemetry .tnote{display:block}
+#cockpitMount{display:none}
+body.cockpit-open #cockpitMount{display:block;right:calc(64px + env(safe-area-inset-right));z-index:55}
+.info{z-index:50}
+@media(max-width:700px){
+ body.search-open .searchbar{right:calc(60px + env(safe-area-inset-right));width:min(280px,calc(100vw - 72px))}
+ body.dist-open #telemetry{right:calc(60px + env(safe-area-inset-right));width:min(240px,calc(100vw - 72px))}
+ body.cockpit-open #cockpitMount{right:calc(60px + env(safe-area-inset-right));width:min(320px,calc(100vw - 72px))}
+ .topstack.open .modes{max-height:min(52dvh,calc(100dvh - var(--topH,120px) - var(--ctlH,84px) - 24px))}
+}
+.info.min .actions{display:flex}
+body.entering .topstack,body.entering .controls,body.entering #bubbleRail,body.entering .side,body.entering .info{visibility:hidden}
+#lcExit{order:-1}
+@media(min-width:701px){.info{right:calc(68px + env(safe-area-inset-right))}}
+#loadIssue{bottom:auto;top:calc(var(--topH,150px) + 8px)}

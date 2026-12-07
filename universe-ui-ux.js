@@ -77,6 +77,17 @@
         return;
       }
       if (e.key !== 'Escape') return;
+      if (document.body.classList.contains('search-open') ||
+          document.body.classList.contains('dist-open') ||
+          document.body.classList.contains('cockpit-open')) {
+        document.body.classList.remove('search-open', 'dist-open', 'cockpit-open');
+        if (window.UniverseUIUX && window.UniverseUIUX.syncBubbles) {
+          window.UniverseUIUX.syncBubbles();
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       var topstack = document.getElementById('topstack');
       var controls = document.querySelector('.controls');
       var closed = false;
@@ -118,6 +129,9 @@
       var active = modesNav.querySelector('.mode-btn.active');
       if (active && modesTxt.textContent !== active.textContent.trim()) {
         modesTxt.textContent = active.textContent.trim();
+        if (active.scrollIntoView) {
+          active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
       }
     }
     if (modesNav && window.MutationObserver) {
@@ -147,6 +161,93 @@
       });
     }
 
-    window.UniverseUIUX = { version: 1, legendCollapsible: !!legend };
+    /* Round 3: Distance / Cockpit / Search live as right-side bubbles.
+       Click a bubble -> its panel takes its position back; click again
+       (or open another panel / pick a search result) -> back to bubble.
+       One panel at a time, so nothing hides behind anything else. */
+    var rail = document.createElement('div');
+    rail.id = 'bubbleRail';
+    rail.setAttribute('aria-label', 'Panel shortcuts');
+    var bubbles = [
+      { cls: 'search-open', icon: '🔍', label: 'Search' },
+      { cls: 'dist-open', icon: '↔', label: 'Distances' },
+      { cls: 'cockpit-open', icon: '🎛', label: 'Cockpit' }
+    ];
+    function closeBubbles(except) {
+      bubbles.forEach(function (b) {
+        if (b.cls !== except) document.body.classList.remove(b.cls);
+      });
+      syncBubbles();
+    }
+    function syncBubbles() {
+      Array.prototype.forEach.call(rail.children, function (btn, i) {
+        btn.setAttribute('aria-expanded',
+          document.body.classList.contains(bubbles[i].cls) ? 'true' : 'false');
+      });
+    }
+    bubbles.forEach(function (b) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = b.icon;
+      btn.title = b.label;
+      btn.setAttribute('aria-label', b.label);
+      btn.setAttribute('aria-expanded', 'false');
+      btn.addEventListener('click', function () {
+        var opening = !document.body.classList.contains(b.cls);
+        closeBubbles(b.cls);
+        if (opening) {
+          ['infoPanel', 'sidePanel'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.classList.remove('show');
+          });
+        }
+        document.body.classList.toggle(b.cls, opening);
+        if (opening && b.cls === 'search-open' && searchInput) {
+          searchInput.focus();
+        }
+        if (opening && b.cls === 'cockpit-open') {
+          var mount = document.getElementById('cockpitMount');
+          var exp = mount && mount.querySelector('.ucp-collapse[aria-expanded="false"]');
+          if (exp) exp.click();
+        }
+        syncBubbles();
+      });
+      rail.appendChild(btn);
+    });
+    document.body.appendChild(rail);
+    if (window.MutationObserver) {
+      new MutationObserver(function () {
+        if (document.body.classList.contains('surfacing') ||
+            document.body.classList.contains('launching')) {
+          closeBubbles(null);
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    /* Info/side panels opening sends bubbles back to the rail — the
+       search-Earth case: cockpit must not hide behind the info panel. */
+    ['infoPanel', 'sidePanel'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && window.MutationObserver) {
+        new MutationObserver(function () {
+          if (el.classList.contains('show')) closeBubbles(null);
+        }).observe(el, { attributes: true, attributeFilter: ['class'] });
+      }
+    });
+    if (searchRes) {
+      searchRes.addEventListener('click', function () { closeBubbles(null); });
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(
+          (e.target && e.target.tagName) || '')) {
+        closeBubbles('search-open');
+        document.body.classList.add('search-open');
+        syncBubbles();
+        if (searchInput) setTimeout(function () { searchInput.focus(); }, 0);
+      }
+    });
+
+    window.UniverseUIUX = { version: 3, legendCollapsible: !!legend,
+      bubbles: true, closeBubbles: closeBubbles, syncBubbles: syncBubbles };
   });
 })();

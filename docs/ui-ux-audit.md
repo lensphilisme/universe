@@ -158,3 +158,33 @@ cabin/propellant/roll source exists, nothing scripted; cockpit now says
 so. Real iPhone Safari untested — no WebKit/physical device here;
 compatibility only (viewport-fit, dvh, safe-area, 16px inputs, 44px
 targets, backdrop-filter fallback).
+
+## Round 3: bubbles + end-to-end flows (2026-12-07)
+
+- Distance, Cockpit and Search are right-side bubbles (🔍 ↔ 🎛) on phone
+  and desktop. Click: panel takes its position back beside the rail.
+  Click again, open another panel, pick a search result, or press Escape:
+  back to bubble. One panel at a time — opening a bubble closes info/side,
+  info/side opening bubbles the rest (search-Earth cockpit overlap fixed).
+- Nav scroll fixed: `.modes` had `pointer-events:none`, so the deployed
+  nav could not be scrolled. Now pointer/touch scroll both axes, active
+  mode scrolls into view.
+- Parked "Your spacecraft" object removed (label, search entry, pickable,
+  idle Earth-orbit visual); Crew Dragon is the crewed craft. The transfer
+  visual only appears during an active Flight.
+- Flow flaws found by audit + scripted phone/laptop walkthrough and fixed:
+  surface exit returned into dead `surface` mode (labels/telemetry off) —
+  return mode restored; launch exit double-transitioned — sequenced;
+  descent chrome stayed tappable mid-transit — `body.entering` locks it;
+  mobile Land hidden in minimised sheet — actions row stays visible;
+  Distances bubble dead in non-solar modes (inline display) — bubble owns
+  visibility; search keyboard leak — input blurs on select; launch exit
+  off-screen in phone scroller — pinned first; stale bubble state across
+  surface/launch — cleared on entry; load-issue banner covered phone sheet
+  title — moved below nav.
+- Still open: no browser-Back handling; tap picking needs near-exact mesh
+  hit (no enlarged proxy / nearest-body fallback); moon flight targets a
+  snapshot position; pinch vs look-drag pointer tracking; labels can slide
+  under the right rail; launch copy mentions walking while walk controls
+  are hidden; 1-char search hint race; cockpit cabin/flight-fuel/roll dash
+  (no live source); real iPhone Safari untested.
