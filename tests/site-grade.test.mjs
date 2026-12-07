@@ -7,3 +7,5 @@ test('road intersection detects fence segments even when their centers are off t
 test('landing safety envelope uses full object extents',()=>{assert.equal(G.overlaps({minX:0,maxX:10,minZ:0,maxZ:10},{minX:9,maxX:13,minZ:2,maxZ:4}),true);assert.equal(G.overlaps({minX:0,maxX:10,minZ:0,maxZ:10},{minX:14,maxX:15,minZ:2,maxZ:4},2),false);});
 
 test('vegetation exclusion uses extent, fence, graded shoulders and larger tree setbacks',()=>{const state={zones:[b],vegetationMasks:[{minX:40,maxX:41,minZ:-20,maxZ:20}],clutter:{compound:{minX:70,maxX:80,minZ:0,maxZ:10}}};assert.equal(G.vegetationExcluded(state,14.2,0,.5),true);assert.equal(G.vegetationExcluded(state,18,0,.5),false);assert.equal(G.vegetationExcluded(state,18,0,.5,true),true);assert.equal(G.vegetationExcluded(state,44,0,.5),true);assert.equal(G.vegetationExcluded(state,77,8,.5),true);assert.equal(G.vegetationExcluded(state,100,100,.5,true),false);});
+
+test('invalid vegetation footprints are rejected rather than bypassing exclusion',()=>{assert.equal(G.vegetationExcluded({zones:[b]},NaN,0,1),true);assert.equal(G.vegetationExcluded({zones:[b]},20,0,-1),true);});

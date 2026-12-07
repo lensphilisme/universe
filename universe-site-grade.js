@@ -54,6 +54,8 @@ function rect(b){return {minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z};}
 function overlaps(a,b,pad=0){return a.minX<=b.maxX+pad&&a.maxX>=b.minX-pad&&a.minZ<=b.maxZ+pad&&a.maxZ>=b.minZ-pad;}
 // Conservative rectangular masks include the complete plant footprint, not just its origin.
 function vegetationExcluded(s,x,z,radius=0,tree=false){
+ // Invalid geometry must fail closed rather than bypass the vegetation mask.
+ if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(radius)||radius<0)return true;
  const pad=radius+(tree?12:4);
  const b={minX:x-pad,maxX:x+pad,minZ:z-pad,maxZ:z+pad};
  return (s.zones||[]).some(z=>overlaps(b,z))||
