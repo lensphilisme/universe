@@ -52,6 +52,14 @@ const fenceName=n=>/^env_dl_fence_\d+_\d+$/.test(n);
 const plantName=n=>/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/.test(n);
 function rect(b){return {minX:b.min.x,maxX:b.max.x,minZ:b.min.z,maxZ:b.max.z};}
 function overlaps(a,b,pad=0){return a.minX<=b.maxX+pad&&a.maxX>=b.minX-pad&&a.minZ<=b.maxZ+pad&&a.maxZ>=b.minZ-pad;}
+// Conservative rectangular masks include the complete plant footprint, not just its origin.
+function vegetationExcluded(s,x,z,radius=0,tree=false){
+ const pad=radius+(tree?12:4);
+ const b={minX:x-pad,maxX:x+pad,minZ:z-pad,maxZ:z+pad};
+ return (s.zones||[]).some(z=>overlaps(b,z))||
+  (s.clutter?.compound&&overlaps(b,s.clutter.compound))||
+  (s.vegetationMasks||[]).some(z=>overlaps(b,z))||false;
+}
 function segmentHits(a,b,box,pad=0){
  let lo=0,hi=1;
  for(const [k,mn,mx] of [['x','minX','maxX'],['z','minZ','maxZ']]){
@@ -93,7 +101,7 @@ function layout(T,L,group,obj,s){
  for(const v of fences){v.o.visible=!overlaps(v.box,landing,2)&&!segmentHits(roadA,roadB,v.box,4.5);if(!v.o.visible)panelsHidden++;}
  // No other fence panels are removed. The opening remains accessible.
  const violations=()=>({vegetation:scatter.filter(o=>o.visible).length+plants.filter(v=>v.o.visible&&clear(v.box)).length,fence:fences.filter(v=>v.o.visible&&(overlaps(v.box,landing,2)||segmentHits(roadA,roadB,v.box,4.5))).length});
- s.clutter={fence,landing,compound,roadA,roadB,scatterHidden:scatter.length,plantsHidden,panelsHidden,panelsRetained:fences.length-panelsHidden,landingClearance:lz.z-20-fence.maxZ,violations};
+ s.vegetationMasks=fences.map(v=>v.box);s.clutter={fence,landing,compound,roadA,roadB,scatterHidden:scatter.length,plantsHidden,panelsHidden,panelsRetained:fences.length-panelsHidden,landingClearance:lz.z-20-fence.maxZ,violations};
  for(const o of L.legacyLanding||[]){o.position.x=lz.x;o.position.z=lz.z;}
  if(L.siteTags?.[1]){L.siteTags[1].position.x=lz.x;L.siteTags[1].position.z=lz.z;}
  return s.clutter;
@@ -123,6 +131,12 @@ function install(T,L,group,obj,apron){
  const start=54,end=len-11,roadLen=Math.max(1,end-start),mx=cx+ux*(start+end)/2,mz=cz+uz*(start+end)/2;
  const road=new T.Mesh(new T.BoxGeometry(6,.18,roadLen),new T.MeshStandardMaterial({color:0x4b4d4e,roughness:.96,metalness:0}));road.rotation.y=Math.atan2(ux,uz);road.position.set(mx,cap+.11,mz);road.name='Landing zone service road';road.receiveShadow=true;group.add(road);road.updateMatrixWorld(true);s.road=road;window.UniverseRoadMaterials?.apply(T,L,group,obj,s);
  s.zones.push(boxZone(new T.Box3().setFromObject(road),cap,25,3));
+ // Actual imported drainage, shoulders and paved features, including fences.
+ obj.traverse(o=>{
+  if(!/drain|ditch|culvert|swale|shoulder|gravel|parking|staging|sidewalk|runway|hardstand/i.test(o.name))return;
+  const b=new T.Box3().setFromObject(o);
+  if(!b.isEmpty()&&Number.isFinite(b.min.x+b.max.x+b.min.z+b.max.z)&&b.max.x-b.min.x<600&&b.max.z-b.min.z<600)s.vegetationMasks.push(rect(b));
+ });
  s.ready=true;s.cap=cap;s.padBounds={min:padBox.min.toArray(),max:padBox.max.toArray()};s.separation=len;
  if(group.userData.surfaceConfig)group.userData.surfaceConfig.siteGrade=s;
  L.siteGrade=s;L.lzPos.y=cap+.3;
@@ -135,5 +149,5 @@ function install(T,L,group,obj,apron){
 }
 function report(s){if(!s?.ready)return null;let meshes=0,checked=0,changed=0,maxExcess=0;for(const m of s.meshes){const r=m.userData.siteGradeReport;if(!r)continue;meshes++;checked+=r.checked;changed+=r.changed;maxExcess=Math.max(maxExcess,r.maxExcess);}
  return {meshes,checked,changed,maxExcess,realism:s.realism?.report??null,realismError:s.realismError??null,separation:s.separation,gradeY:s.cap,zones:s.zones.length,padBounds:s.padBounds,clutter:s.clutter?{fence:s.clutter.fence,landing:s.clutter.landing,scatterHidden:s.clutter.scatterHidden,plantsHidden:s.clutter.plantsHidden,panelsHidden:s.clutter.panelsHidden,panelsRetained:s.clutter.panelsRetained,landingClearance:s.clutter.landingClearance,violations:s.clutter.violations()}:null};}
-const api={height,distance,boxZone,overlaps,segmentHits,applyMesh,install,report};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseSiteGrade=api;
+const api={height,distance,boxZone,overlaps,segmentHits,vegetationExcluded,applyMesh,install,report};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseSiteGrade=api;
 })(typeof window!=='undefined'?window:globalThis);
