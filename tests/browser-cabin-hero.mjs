@@ -26,5 +26,5 @@ try{
   }catch(e){manifest.push({view,error:e.message});console.error(view,e.message);}
   finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));}
  }
- assert.equal(manifest.filter(v=>v.file).length,7);assert.ok(manifest.every(v=>v.report?.classes?.fabric>0&&v.report?.classes?.metal>0&&v.report?.classes?.displayGlass>0&&v.report?.classes?.windowGlass>0));assert.deepEqual(errors,[]);assert.deepEqual(manifest.flatMap(v=>v.issues||[]),[],'Image-level QA requires another pass');
+ assert.equal(manifest.filter(v=>v.file).length,7);assert.ok(manifest.every(v=>!v.report?.layout?.error&&v.report?.layout?.seatCount===4&&v.report.layout.clearances[0]>=.139&&v.report.layout.clearances[1]>=.239),'Actual furniture clearance regression');assert.ok(manifest.every(v=>v.report?.classes?.fabric>0&&v.report?.classes?.metal>0&&v.report?.classes?.displayGlass>0&&v.report?.classes?.windowGlass>0));assert.deepEqual(errors,[]);assert.deepEqual(manifest.flatMap(v=>v.issues||[]),[],'Image-level QA requires another pass');
 }finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));if(browser)await browser.close();server.kill();}

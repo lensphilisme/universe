@@ -23,7 +23,7 @@ function micro(T,kind){
  const fabric=kind==='fabric'||kind==='webbing',metal=kind==='metal';
  const h=new Float32Array(n*n);
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-  const i=y*n+x,wave=fabric?Math.sin(x*Math.PI/3)*Math.cos(y*Math.PI/3)*.055:metal?Math.sin(x*Math.PI/4)*.08:0;
+  const i=y*n+x,wave=fabric?Math.sin(x*Math.PI/3)*Math.cos(y*Math.PI/3)*.015:metal?Math.sin(x*Math.PI/4)*.08:0;
   h[i]=wave+(rand()-.5)*(fabric?.035:.09);
   const rough=kind==='fabric'?224:kind==='webbing'?231:kind==='metal'?133:kind==='panel'?187:198;
   const v=rough+(rand()-.5)*22+Math.sin(x*.12)*5; r.set([v,v,v,255],i*4);
@@ -33,16 +33,66 @@ function micro(T,kind){
  const tex=data=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(fabric?9:4,fabric?9:4);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;return t;};
  return {normalMap:tex(p),roughnessMap:tex(r)};
 }
+
+// Reflow real cabin nodes (not QA clones). Cosmetic simulator layout only.
+function reflow(T,cabin){
+ const consoleNode=cabin.getObjectByName('Flight_display_console'),deck=cabin.getObjectByName('Cabin_deck'),seats=['01','02','03','04'].map(n=>cabin.getObjectByName('Seat_'+n));
+ if(!consoleNode||seats.some(o=>!o))return {error:'missing cabin furniture roots'};
+ cabin.updateWorldMatrix(true,true);
+ const box=o=>new T.Box3().setFromObject(o),center=o=>box(o).getCenter(new T.Vector3());
+ const F=center(consoleNode),A=seats.reduce((v,o)=>v.add(center(o)),new T.Vector3()).multiplyScalar(.25);
+ const front=F.clone().sub(A);front.y=0;if(front.length()<.05)return {error:'ambiguous cabin axis'};
+ if(Math.abs(front.x)>Math.abs(front.z))front.set(Math.sign(front.x),0,0);else front.set(0,0,Math.sign(front.z));
+ const axis=Math.abs(front.x)>.5?'x':'z',sign=front[axis];
+ const interval=b=>sign>0?[b.min[axis],b.max[axis]]:[-b.max[axis],-b.min[axis]];
+ const range=nodes=>{const b=new T.Box3();for(const o of nodes)b.union(box(o));return interval(b);};
+ const sorted=seats.slice().sort((a,b)=>center(a).dot(front)-center(b).dot(front)),rows=[sorted.slice(0,2),sorted.slice(2),[consoleNode]],before=rows.map(range);
+ const cabinRange=interval(box(cabin)),deckRange=deck?interval(box(deck)):cabinRange;
+ const lo=Math.max(cabinRange[0]+.10,Math.min(before[0][0],deckRange[0]+.07));
+ const hi=Math.min(cabinRange[1]-.06,Math.max(before[2][1],deckRange[1]-.05));
+ const gaps=[.14,.24],depth=before.map(r=>r[1]-r[0]),available=hi-lo-gaps[0]-gaps[1];
+ let sizes=depth.slice(),excess=Math.max(0,depth.reduce((a,b)=>a+b,0)-available);
+ const consoleReduction=Math.min(excess,depth[2]*.48);sizes[2]-=consoleReduction;excess-=consoleReduction;
+ if(excess>0){const factor=Math.max(.62,1-excess/(depth[0]+depth[1]));sizes[0]*=factor;sizes[1]*=factor;}
+ const used=sizes.reduce((a,b)=>a+b,0)+gaps[0]+gaps[1];
+ if(used>hi-lo+.0001)return {error:'insufficient cabin depth',before,lo,hi,depth};
+ let cursor=lo+(hi-lo-used)*.5;
+ const transforms=rows.map((nodes,i)=>{const old=before[i],scale=sizes[i]/depth[i],mid=(old[0]+old[1])/2,next=cursor+sizes[i]/2;cursor+=sizes[i]+(gaps[i]||0);return {nodes,scale,mid,next};});
+ function wrap(o,tr){
+  const parent=o.parent;if(!parent)return;
+  parent.updateWorldMatrix(true,false);
+  const p=new T.Vector3().addScaledVector(front,tr.mid),q=new T.Vector3().addScaledVector(front,tr.next);
+  const factors=new T.Vector3(1,1,1);factors[axis]=tr.scale;
+  const world=new T.Matrix4().makeTranslation(q.x,q.y,q.z).multiply(new T.Matrix4().makeScale(factors.x,factors.y,factors.z)).multiply(new T.Matrix4().makeTranslation(-p.x,-p.y,-p.z));
+  const local=parent.matrixWorld.clone().invert().multiply(world).multiply(parent.matrixWorld);
+  const wrapper=new T.Group();wrapper.name='V60 cabin layout correction '+o.name;wrapper.matrixAutoUpdate=false;wrapper.matrix.copy(local);parent.add(wrapper);wrapper.add(o);
+ }
+ const crew=[];cabin.traverse(o=>{if(!/^Astronaut_\d+_ROOT$/i.test(o.name))return;let a=o.parent;while(a&&a!==cabin){if(seats.includes(a))return;a=a.parent;}const c=center(o);let nearest=seats[0],d=Infinity;for(const seat of seats){const x=center(seat).distanceToSquared(c);if(x<d){nearest=seat;d=x;}}crew.push({o,tr:transforms.find(tr=>tr.nodes.includes(nearest))});});
+ transforms.forEach(tr=>tr.nodes.forEach(o=>wrap(o,tr)));crew.forEach(({o,tr})=>{if(tr)wrap(o,tr);});
+ cabin.updateWorldMatrix(true,true);
+ const after=rows.map(range),clearances=[after[1][0]-after[0][1],after[2][0]-after[1][1]];
+ return {before,after,clearances,scales:transforms.map(x=>x.scale),crewAligned:crew.length,axis,seatCount:seats.length,deckRange,cabinRange};
+}
+function screenTexture(T,index){
+ const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d');
+ g.fillStyle='#101b27';g.fillRect(0,0,1024,512);g.fillStyle='#192a39';g.fillRect(0,0,1024,62);
+ g.font='bold 25px sans-serif';g.fillStyle='#d8e5ee';g.fillText(['VEHICLE STATUS','FLIGHT DISPLAY','CABIN SYSTEMS'][index-1]||'SYSTEMS',28,39);
+ g.font='17px sans-serif';g.fillStyle='#9ab7c8';g.fillText('LUNX / SIMULATION PREVIEW',650,39);
+ const labels=index===1?['MISSION PHASE','PROPULSION','NAVIGATION','COMMUNICATIONS']:index===2?['ATTITUDE','TRAJECTORY','GUIDANCE','VELOCITY']:['CABIN ENVIRONMENT','POWER','THERMAL','CREW SYSTEMS'];
+ labels.forEach((label,i)=>{const x=26+(i%2)*496,y=85+Math.floor(i/2)*194;g.strokeStyle='#355467';g.lineWidth=2;g.strokeRect(x,y,476,176);g.fillStyle='#89a9bc';g.font='20px sans-serif';g.fillText(label,x+18,y+32);g.fillStyle='#d1e3ea';g.font='30px sans-serif';g.fillText('—',x+20,y+82);g.font='16px sans-serif';g.fillStyle='#64899a';g.fillText('SIM DATA NOT CONNECTED',x+20,y+145);});
+ const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;
+}
+
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
- const report={classes:{},originalMeshes:0,decorativeDetails:0};const textures={},cache=new Map(),anchors=[];
+ const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin)};const textures={},cache=new Map(),anchors=[];
  cabin.traverse(o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
   let parent=o;while(parent&&parent!==cabin){if(/Astronaut_\d+_ROOT/i.test(parent.name))return;parent=parent.parent;}
   const k=classification(o.name,m.name||'');if(!k)return;
-  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv;let n=cache.get(key);
+  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+(k==='displayGlass'?':'+o.name:'');let n=cache.get(key);
   if(!n){
    n=m.clone();
    const preset={fabric:[.96,0,.035],webbing:[.98,0,.025],stitch:[.94,0,.05],metal:[.58,.66,.36],trim:[.82,.02,.10],panel:[.79,.015,.16],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
@@ -51,11 +101,11 @@ function apply(T,upper){
     const t=textures[k]||(textures[k]=micro(T,k));
     // Preserve authored albedo, emissive/display artwork and AO.
     if(k==='fabric'||k==='webbing')n.normalMap=t.normalMap;else if(!n.normalMap)n.normalMap=t.normalMap;
-    n.normalScale?.setScalar(k==='fabric'?.10:k==='webbing'?.08:k==='metal'?.13:.15);
+    n.normalScale?.setScalar(k==='fabric'?.045:k==='webbing'?.04:k==='metal'?.13:.12);
     if(k==='fabric'||k==='webbing'){n.roughnessMap=t.roughnessMap;n.roughness=1;}
     if(!n.roughnessMap){n.roughnessMap=t.roughnessMap;n.roughness=1;}
    }
-   if(k==='fabric'){n.color.lerp(new T.Color(0x344355),.28);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
+   if(k==='fabric'){n.color.lerp(new T.Color(0x465361),.35);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
    if(k==='panel')n.color.lerp(new T.Color(0xd1d2ce),.13);
    if(k==='trim')n.color.lerp(new T.Color(0x343b42),.12);
    if(k==='displayGlass'||k==='displaySurface'){
@@ -63,7 +113,8 @@ function apply(T,upper){
     if(k==='displayGlass'){
      // Use an optically neutral, low-opacity cover over the unchanged screen art.
      // MeshBasicMaterial removes direct lamp specular hotspots, not screen content.
-     const cover=new T.MeshBasicMaterial({color:0xadc6e1,transparent:true,opacity:.025,depthWrite:false,side:m.side});cover.name=m.name+' anti-glare cover';n=cover;
+     const index=Number(o.name.match(/display_(\d+)/i)?.[1]||1);
+     const cover=new T.MeshBasicMaterial({color:0xffffff,map:m.map||screenTexture(T,index),side:m.side,toneMapped:false});cover.name=m.name+' matte simulator display';n=cover;
     }
    }
    if(k==='windowGlass'){
@@ -95,7 +146,7 @@ function apply(T,upper){
 async function capture(T,renderer,source,L,view){
  const cabin=L.lunxRoot?.getObjectByName(cabinName);if(!cabin)throw Error('Original V60 cabin missing');if(!VIEWS.includes(view))throw Error('Unknown cabin hero view '+view);
  cabin.updateWorldMatrix(true,true);
- const scene=new T.Scene();scene.background=new T.Color(0x343a40);
+ const scene=new T.Scene();scene.background=new T.Color(view==='seats'?0x777e84:0x343a40);
  const all=[],B=new T.Box3();const by=(regex)=>{const b=new T.Box3();for(const a of all)if(regex.test(a.name))b.union(a.b);return b;};
  cabin.traverseVisible(o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)return;
@@ -127,8 +178,9 @@ async function capture(T,renderer,source,L,view){
  if(view==='pilot'){
   // The old camera was between the seat and screen, looking at the console
   // from its side. Use the visible display face from the rearward eye region.
-  pos.copy(A).addScaledVector(front,-.64).addScaledVector(right,P.clone().sub(A).dot(right)*.5);
-  pos.y=eye+.20;target.copy(F).addScaledVector(up,.08);camera.fov=66;
+  // Use the corrected forward pilot seat, not the center of both rows.
+  pos.copy(H).addScaledVector(front,.19);pos.y=H.y+.16;
+  target.copy(F).addScaledVector(up,.13);camera.fov=76;
  }
  if(view==='aisle'){pos.copy(middle).addScaledVector(front,-.38);pos.y=eye+.08;target.copy(F).lerp(C,.12);camera.fov=80;}
  if(view==='rear-to-front'){pos.copy(A).addScaledVector(front,-.72);pos.y=eye+.24;target.copy(F).lerp(C,.28);camera.fov=84;}
@@ -161,11 +213,11 @@ async function capture(T,renderer,source,L,view){
   const consoleSet=new Set(targets.map(a=>a.m));
   const nonConsole=blockers.filter(m=>!consoleSet.has(m));
   let best=null;
-  const ds=view==='pilot'?[0,-.18,-.36,-.54,.16]:[0,.16,-.16,.32,-.32];
+  const ds=view==='pilot'?[0,.14,-.10,.25,-.22]:[0,.16,-.16,.32,-.32];
   for(const dz of ds)for(const dx of [0,.18,-.18,.36,-.36])for(const dy of [0,.15,-.15,.30]){
    const q=limit(pos.clone().addScaledVector(front,dz).addScaledVector(right,dx).addScaledVector(up,dy));
    if(Math.hypot(q.x-C.x,q.z-C.z)>Math.min(S.x,S.z)*.45)continue;
-   if(q.clone().sub(F).dot(front)>-.20)continue;
+   if(q.clone().sub(F).dot(front)>-.16)continue;
    let visible=0,minDist=Infinity;
    for(const point of points){
     const dir=point.clone().sub(q),distance=dir.length();if(distance<.20)continue;
@@ -174,7 +226,7 @@ async function capture(T,renderer,source,L,view){
     if(!hit)visible++;minDist=Math.min(minDist,hit?.distance??distance);
    }
    const ratio=visible/points.length;
-   const rating=ratio*100+Math.min(minDist,.9)*3-Math.hypot(dx,dy,dz)*1.4;
+   const rating=ratio*100+Math.min(minDist,.65)*2-Math.hypot(dx,dy,dz)*(view==='pilot'?8:2);
    if(!best||rating>best.rating)best={q,rating,ratio,nearest:minDist};
    if(ratio===1&&Math.hypot(dx,dy,dz)<.01)break;
   }
@@ -182,7 +234,7 @@ async function capture(T,renderer,source,L,view){
  }
  camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();
  scene.environment=source.environment;scene.environmentIntensity=.14;
- scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,.56));
+ scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.80:.62));
  const oldShadow=renderer.shadowMap?.enabled;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;}
  function light(offset,intensity,color,shadow){
@@ -192,12 +244,12 @@ async function capture(T,renderer,source,L,view){
  }
  // Directional key is placed just inside the original liner to prevent
  // the opaque cutaway shell from shadowing the entire cabin.
- const key=light(front.clone().multiplyScalar(.55).addScaledVector(up,1.1).addScaledVector(right,.38),1.10,0xfff2e4,true);
+ const key=light(front.clone().multiplyScalar(.55).addScaledVector(up,1.1).addScaledVector(right,.38),cut?2.25:1.3,0xfff2e4,true);
  light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.55,0xd9e6ff,false);
- const soft=light(front.clone().multiplyScalar(.45).addScaledVector(up,1.1).addScaledVector(right,-.4),.55,0xfff4e9,true);
+ const soft=light(front.clone().multiplyScalar(.45).addScaledVector(up,1.1).addScaledVector(right,-.4),cut?.85:.65,0xfff4e9,true);
  const fill=new T.PointLight(0xe1ecff,1.1,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
  const rim=new T.PointLight(0xffeedb,.85,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=.88;
+ renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.05:.96;
  let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadow;key.shadow?.dispose?.();soft.shadow?.dispose?.();}
  return {png,part:'interior',view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
