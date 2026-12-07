@@ -21,7 +21,7 @@ async function apply(T,renderer,scene,group,L){
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   const sun=group.children.find(o=>o.isDirectionalLight);
   if(sun){sun.castShadow=true;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.4);group.add(sun.target);sun.shadow.mapSize.set(4096,4096);Object.assign(sun.shadow.camera,{left:-155,right:155,top:155,bottom:-155,near:1,far:480});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00008;sun.shadow.normalBias=.035;sun.shadow.radius=3;
-   for(const r of roots)r.traverse(o=>{if(o.isMesh&&!o.material?.transparent){o.castShadow=true;o.receiveShadow=true;}});
+   for(const r of roots)r.traverse(o=>{if(o.isMesh&&!o.material?.transparent){o.castShadow=!o.userData.noSiteShadow;o.receiveShadow=true;}});
    group.traverse(o=>{if(o.isMesh&&/terrain|ground|tiles/i.test(o.name))o.receiveShadow=true;});
   }
  }
@@ -35,5 +35,39 @@ async function apply(T,renderer,scene,group,L){
  }catch(e){console.warn('4K detail maps unavailable',e.message);}
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
 }
-window.UniverseCinematic={apply};
+// Live mode keeps the dynamic sky. Desktop PBR reflections and bounded
+// shadows; phones keep the cheaper tuned Earth direct lighting.
+async function live(T,renderer,scene,group,L){
+ if(L.liveSiteLighting)return;
+ const old={environment:scene.environment,environmentIntensity:scene.environmentIntensity,exposure:renderer.toneMappingExposure,shadows:renderer.shadowMap?.enabled};
+ const st=L.liveSiteLighting={old};renderer.toneMappingExposure=1.02;
+ const small=Math.min(screen.width,screen.height)<=820||(navigator.deviceMemory&&navigator.deviceMemory<=4);
+ if(small)return;
+ const sun=group.children.find(o=>o.isDirectionalLight);
+ if(renderer.shadowMap&&sun){
+  st.sun=sun;st.position=sun.position.clone();st.target=sun.target.position.clone();st.cast=sun.castShadow;st.added=!sun.target.parent;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+  sun.castShadow=true;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.35);if(st.added)group.add(sun.target);
+  sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-140,right:140,top:140,bottom:-140,near:1,far:450});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00009;sun.shadow.normalBias=.035;sun.shadow.radius=2;
+  for(const root of [L.importedPad,L.lunxRoot,L.siteGrade?.realism?.layer].filter(Boolean))root.traverse(o=>{if(o.isMesh&&!o.material?.transparent){o.castShadow=!o.userData.noSiteShadow;o.receiveShadow=true;}});
+  group.traverse(o=>{if(o.isMesh&&/terrain|ground|tiles/i.test(o.name))o.receiveShadow=true;});
+ }
+ try{
+  if(!L.liveSiteEnv){
+   const {RGBELoader}=await import('three/addons/loaders/RGBELoader.js');
+   const hdr=await new RGBELoader().loadAsync('assets/lighting/launch-day.hdr');hdr.mapping=T.EquirectangularReflectionMapping;
+   if(renderer.isWebGPURenderer)L.liveSiteEnv={texture:hdr};
+   else{const pmrem=new T.PMREMGenerator(renderer);try{L.liveSiteEnv=pmrem.fromEquirectangular(hdr);}finally{pmrem.dispose();hdr.dispose();}}
+  }
+  if(L.liveSiteLighting!==st)return;
+  scene.environment=L.liveSiteEnv.texture;scene.environmentIntensity=.42;
+ }catch(e){console.warn('Live site reflection fallback',e.message);}
+}
+function endLive(renderer,scene,L){
+ const st=L?.liveSiteLighting;if(!st)return;L.liveSiteLighting=null;
+ scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;renderer.toneMappingExposure=st.old.exposure;
+ if(renderer.shadowMap)renderer.shadowMap.enabled=st.old.shadows;
+ if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.castShadow=st.cast;if(st.added)st.sun.target.removeFromParent();}
+}
+window.UniverseCinematic={apply,live,endLive};
 })();

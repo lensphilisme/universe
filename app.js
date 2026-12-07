@@ -2733,7 +2733,8 @@ function beginLaunchAtPad(){
  var L=lcSurf(); if(!L)return;
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); controls.enabled=false;
- if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
+ if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
+ if(!qaMode&&L.assetsAttempted&&!L.assetLoading)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));
  if(surfScene.fog)surfScene.fog.far=6000;          // a clear launch day: the rocket stays in sight high into the blue
  resetSurfaceFalcon();
  /* stand on the land with the pad in view — unless you are already near
@@ -2750,6 +2751,7 @@ function beginLaunchAtPad(){
 }
 function exitLaunch(){
  lcAutoLaunch=false; resetSurfaceFalcon();
+ window.UniverseCinematic?.endLive(renderer,surfScene,lcSurf());
  launchActive=false; launchState=null; document.body.classList.remove('launching'); document.body.classList.remove('launch-open');
  lcAudioStop();
  if(surfScene.fog&&currentSurf)surfScene.fog.far=currentSurf.fogFar;

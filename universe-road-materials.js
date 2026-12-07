@@ -95,10 +95,9 @@ function enhance(T,L,group,obj,s){
  const maps=concreteMaps(T),concrete=new T.MeshStandardMaterial({...maps,color:0xe1dfd9,roughness:.94,metalness:0,normalScale:new T.Vector2(.6,.6)});
  const treeNodes=[],vehicleNodes=[],seen=new Set(),r=random(20261206),G=window.UniverseSiteGrade;
  const plantNode=/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i;
- const vehicleNode=/^(?:env_dl_)?(?:car|truck|pickup|suv|van|vehicle|sedan|bus|service_truck)(?:[_ .-]?\d+)?$/i;
+ const vehicleNode=/^(?:env_dl_)?(?:car|truck|pickup|suv|van|vehicle|sedan|bus|service_truck)(?:[_ .-]?\d+)*$/i;
  const footprint=b=>Math.max(b.max.x-b.min.x,b.max.z-b.min.z)*.71;
  const acceptedTrees=[];
- const roadBounds=new T.Box3().setFromObject(s.road);
  const safeVehicle=(x,z,rad)=>!G.overlaps({minX:x-rad,maxX:x+rad,minZ:z-rad,maxZ:z+rad},s.clutter.landing,3)&&Math.hypot(x-L.padPos.x,z-L.padPos.z)>55;
 
  obj.updateMatrixWorld(true);
@@ -139,7 +138,9 @@ function enhance(T,L,group,obj,s){
   const b=new T.Box3().setFromObject(o),v=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3()),length=Math.max(v.x,v.z);
   if(!Number.isFinite(length)||length<.5||v.y<.3)continue;
   const target=/truck|bus/i.test(o.name)?6.4:4.7;
-  if(length<target*.72||length>target*1.28){o.scale.multiplyScalar(target/length);o.updateWorldMatrix(true,true);report.vehiclesScaled++;}
+  if(length<target*.72||length>target*1.28){o.scale.multiplyScalar(target/length);o.updateWorldMatrix(true,true);
+   const after=new T.Box3().setFromObject(o),ac=after.getCenter(new T.Vector3()),wp=o.getWorldPosition(new T.Vector3());
+   wp.add(new T.Vector3(c.x-ac.x,b.min.y-after.min.y,c.z-ac.z));o.position.copy(o.parent.worldToLocal(wp));o.updateWorldMatrix(true,true);report.vehiclesScaled++;}
   const bb=new T.Box3().setFromObject(o),center=bb.getCenter(new T.Vector3()),radius=footprint(bb);
   const staged=/parking|service|staging|garage/i.test(names+' '+o.name);
   const roadside=G.segmentHits(s.clutter.roadA,s.clutter.roadB,{minX:center.x-radius,maxX:center.x+radius,minZ:center.z-radius,maxZ:center.z+radius},14);
@@ -153,7 +154,7 @@ function enhance(T,L,group,obj,s){
  for(const o of treeNodes){
   if(seen.has(o)||!o.visible)continue;let parent=o.parent,visible=true;while(parent&&parent!==obj){if(!parent.visible||seen.has(parent)){visible=false;break;}parent=parent.parent;}if(!visible)continue;
   const box=new T.Box3().setFromObject(o),size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3()),h=size.y*(.78+r()*.48),w=Math.max(size.x,size.z)*(.75+r()*.50);
-  if(!Number.isFinite(h+w)||h<1.8||h>28||w<.65||Math.hypot(center.x-L.padPos.x,center.z-L.padPos.z)>200||report.treesRebuilt>=120)continue;
+  if(!Number.isFinite(h+w)||h<1.8||h>28||w<.65||Math.hypot(center.x-L.padPos.x,center.z-L.padPos.z)>300||report.treesRebuilt>=180)continue;
   // Break authored rows using bounded deterministic offsets and reject overlaps.
   const old=center.clone();center.x+=(r()-.5)*8;center.z+=(r()-.5)*8;
   const radius=Math.max(.45,w*.56);
@@ -208,7 +209,7 @@ function grass(T,group){
  let count=0;
  for(let j=0;j<budget*18&&count<budget;j++){
   const x=(r()-.5)*520,z=(r()-.5)*520,scale=.48+r()*1.05;
-  if(G.vegetationExcluded(s,x,z,.50*scale))continue;
+  if(G.vegetationExcluded(s,x,z,.53*scale))continue;
   const px=Math.floor((x/hd.span+.5)*1024),py=Math.floor((z/hd.span+.5)*1024);if(px<0||py<0||px>=1024||py>=1024)continue;
   const k=(py*1024+px)*4,rr=pixels[k],gg=pixels[k+1],bb=pixels[k+2];
   const green=gg>rr*.97&&gg>bb*1.08&&gg>35&&gg<184;
@@ -219,7 +220,7 @@ function grass(T,group){
   const i=dry||density<.46?(r()<.72?2:3):(r()<.56?0:r()<.75?1:3);
   const tone=.75+r()*.24;items[i].push({p:new T.Vector3(x,y-.009,z),q:new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),r()*Math.PI*2),s:new T.Vector3(scale*(.75+r()*.3),scale,scale),c:new T.Color().setRGB(tone*(.96+r()*.06),tone,tone*(.87+r()*.12))});count++;
  }
- for(let i=0;i<species.length;i++){const d=species[i],m=batch(T,st.layer,d.name,tuft(T,d,912+i),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.96,metalness:0}),items[i]);if(m)m.castShadow=false;st.report.grassSpecies[d.name]=items[i].length;}
+ for(let i=0;i<species.length;i++){const d=species[i],m=batch(T,st.layer,d.name,tuft(T,d,912+i),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.96,metalness:0}),items[i]);if(m){m.castShadow=false;m.userData.noSiteShadow=true;}st.report.grassSpecies[d.name]=items[i].length;}
  st.report.maskViolations=items.flat().filter(v=>G.vegetationExcluded(s,v.p.x,v.p.z,.50*Math.max(v.s.x,v.s.z))).length;
  st.grassReady=true;st.report.grassReady=true;st.report.grassClumps=count;console.log('Launch site grass clumps',JSON.stringify(st.report));
 }
