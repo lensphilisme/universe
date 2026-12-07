@@ -15,3 +15,5 @@ test('source triangle partitions preserve triangle count, UVs and material group
  for(const p of parts){assert.equal(p.geometry.attributes.uv.count,3);assert.equal(p.geometry.attributes.position.count,3);assert.ok(p.size>0);}
 });
 test('fragment wake fades with elapsed time and different sizes',()=>{assert.equal(V.fragmentAge(1,2),0);assert.equal(V.fragmentAge(3,2),1);assert.ok(V.wakeStrength(1,2,.2)<V.wakeStrength(1,2,2));assert.ok(V.wakeStrength(1,8,1)<V.wakeStrength(1,1,1));assert.equal(V.wakeStrength(0,1,1),0);});
+
+test('secondary spatial split does not duplicate or remove original triangles',()=>{const g=new T.BoxGeometry(2,2,2);const p=V.partitionGeometry(T,g,new T.Matrix4(),new T.Vector3(),1,2,'secondary');assert.ok(p.length>1);assert.equal(p.reduce((n,x)=>n+x.triangles,0),g.index.count/3);assert.ok(p.every(q=>q.geometry.attributes.uv.count===q.geometry.attributes.position.count));});

@@ -42,7 +42,7 @@ function partitionGeometry(T,g,matrix,origin,r,h,mode='whole'){
   c.set(0,0,0);for(const id of ids)c.add(v.fromBufferAttribute(pos,id));c.multiplyScalar(1/3).applyMatrix4(matrix).sub(origin);
   const a=Math.atan2(c.z,c.x),sector=Math.floor((a+Math.PI)/(2*Math.PI)*(mode==='shield'?12:10));
   const ring=mode==='shield'?Math.min(3,Math.floor(Math.hypot(c.x,c.z)/Math.max(.001,r)*4)):Math.min(4,Math.max(0,Math.floor(c.y/Math.max(.001,h)*5)));
-  const key=(mode==='whole'?'whole':ring+':'+sector)+':'+(group.materialIndex||0);
+  const key=(mode==='whole'?'whole':mode==='secondary'?(c.x>=0?'1':'0')+':'+(c.y>=0?'1':'0')+':'+(c.z>=0?'1':'0'):ring+':'+sector)+':'+(group.materialIndex||0);
   let b=bins.get(key);if(!b){b={ids:[],materialIndex:group.materialIndex||0};bins.set(key,b);}b.ids.push(...ids);
  }
  const out=[];
@@ -140,8 +140,9 @@ function attach(T,upper){
  const wakes=new T.InstancedMesh(wakeGeo,wakeMat,wakeMax);
  wakes.userData.returnEffect=true;
  wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
- const dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0);
+ const dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0),childRotation=new T.Matrix4(),childShift=new T.Matrix4(),childCenter=new T.Vector3(),childOffset=new T.Vector3();
  let wasActive=false,last=null,built=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
+ let secondaryTotal=0,secondaryVisible=0,visibleFragments=0,visibleKinds={};
  let fine=null;const fineAge={value:0},fineHeat={value:0},fineCount=mobile?4096:24576;
  function build(){
   if(built)return;built=true;body.updateWorldMatrix(true,true);
@@ -180,6 +181,15 @@ function attach(T,upper){
     counts[s.kind]=(counts[s.kind]||0)+1;sourceTriangles+=piece.triangles;
    }
   }
+  // Secondary pieces partition the same original triangles. The parent is
+  // replaced, never rendered simultaneously, at a continuous visual split.
+  const candidates=fragments.filter(f=>f.kind==='shell'&&f.size>r*.23&&f.triangles>=48).sort((a,b)=>b.size-a.size).slice(0,mobile?18:58);
+  for(const f of candidates){
+   const parts=partitionGeometry(T,f.geometry,f.source.matrix,f.center,r,height,'secondary');
+   if(parts.length<2){for(const q of parts)q.geometry.dispose();continue;}
+   f.splitAt=f.release+1.1+hash(f.seed,30)*2.5;f.children=[];
+   for(const q of parts){const mesh=new T.Mesh(q.geometry,f.mesh.material);mesh.name=f.mesh.name+'_secondary_'+f.children.length;mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;mesh.visible=false;mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.returnFragment={source:f.source.o.name,kind:'shell',triangles:q.triangles,secondary:true};fragmentRoot.add(mesh);const offset=q.center.clone().sub(f.center),direction=offset.clone();if(direction.lengthSq()<1e-8)direction.copy(f.radial);direction.normalize();f.children.push({...q,mesh,offset,direction});secondaryTotal++;}
+  }
  }
 
  // GPU point layer samples real fragment vertices as its origins. The
@@ -215,7 +225,7 @@ function attach(T,upper){
   clock.value=snapshot?.t||0;
   group.visible=active&&!broken&&u.glow.value>.01;plasma.visible=group.visible;
   light.intensity=group.visible?u.glow.value*u.glow.value*48:0;
-  fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
+  fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;secondaryVisible=0;visibleFragments=0;visibleKinds={};
   if(broken){
    build();if(!fine&&!gpu)buildFine();
    for(const a of [...restorable,...cabin]){a.o.visible=false;originalHidden++;}
@@ -228,9 +238,16 @@ function attach(T,upper){
     euler.set(dt*(.30+hash(id,3)),dt*(hash(id,5)-.5)*1.9,dt*(hash(id,6)-.5)*1.8);
     rotation.makeRotationFromEuler(euler);
     f.mesh.matrix.makeTranslation(f.position.x,f.position.y,f.position.z).multiply(rotation).multiply(shift.makeTranslation(-f.center.x,-f.center.y,-f.center.z)).multiply(f.source.matrix);
-    f.mesh.matrixWorldNeedsUpdate=true;f.mesh.visible=true;maxTravel=Math.max(maxTravel,f.position.distanceTo(f.center));if(dt>.0001)activeCount++;
+    f.mesh.matrixWorldNeedsUpdate=true;const split=!!f.children&&age>=f.splitAt;f.mesh.visible=!split;maxTravel=Math.max(maxTravel,f.position.distanceTo(f.center));
+    if(!split){visibleFragments++;visibleKinds[f.kind]=(visibleKinds[f.kind]||0)+1;if(dt>.0001)activeCount++;}
+    if(f.children){for(let k=0;k<f.children.length;k++){const child=f.children[k];child.mesh.visible=split;if(!split)continue;
+     const elapsed=age-f.splitAt;childCenter.copy(child.offset).applyMatrix4(rotation).add(f.position);childOffset.copy(child.direction).transformDirection(rotation).multiplyScalar(elapsed*r*(.09+hash(id+k,31)*.22));childCenter.add(childOffset);
+     childRotation.makeRotationFromEuler(new T.Euler(elapsed*(hash(id+k,32)-.5),elapsed*(hash(id+k,33)-.5)*2,elapsed*(hash(id+k,34)-.5)*1.8)).multiply(rotation);
+     child.mesh.matrix.makeTranslation(childCenter.x,childCenter.y,childCenter.z).multiply(childRotation).multiply(childShift.makeTranslation(-child.center.x,-child.center.y,-child.center.z)).multiply(f.source.matrix);child.mesh.matrixWorldNeedsUpdate=true;
+     maxTravel=Math.max(maxTravel,childCenter.distanceTo(child.center));secondaryVisible++;visibleFragments++;visibleKinds.shell=(visibleKinds.shell||0)+1;activeCount++;
+    }}
     const heat=wakeStrength(u.glow.value,dt,f.size);
-    if(dt>.015&&heat>.025&&activeWakes<wakeMax&&f.size>.035){
+    if(!split&&dt>.015&&heat>.025&&activeWakes<wakeMax&&f.size>.035){
      const w=Math.min(r*.21,Math.max(.018,f.size*.26)),length=Math.min(height*.62,Math.max(w*2.2,f.size*(.45+heat*1.55)));
      tail.copy(f.position).addScaledVector(flow,length*.5);
      dummy.position.copy(tail);dummy.quaternion.setFromUnitVectors(flow,new T.Vector3(f.radial.x*.17,1,f.radial.z*.17).normalize());dummy.scale.set(w*Math.sqrt(heat),length,w*Math.sqrt(heat));dummy.updateMatrix();
@@ -238,11 +255,11 @@ function attach(T,upper){
     }
    }
    wakes.count=activeWakes;wakes.visible=activeWakes>0;wakes.instanceMatrix.needsUpdate=true;if(wakes.instanceColor)wakes.instanceColor.needsUpdate=true;
-  }else if(built){for(const f of fragments)f.mesh.visible=false;}
+  }else if(built){for(const f of fragments){f.mesh.visible=false;for(const c of f.children||[])c.mesh.visible=false;}}
   fineAge.value=age;fineHeat.value=u.glow.value;if(fine)fine.visible=!!broken&&age>.1;
   last=snapshot;wasActive=active;return report();
  }
- const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,plasmaModel:gpu?'rounded fallback':'32-step optical volume',wakeModel:'soft crossed ribbons',fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?visibleFragments:0,primaryFragments:fragmentRoot.visible?fragments.length:0,secondaryFragments:secondaryVisible,secondaryCapacity:secondaryTotal,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...visibleKinds}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,plasmaModel:gpu?'rounded fallback':'32-step optical volume',wakeModel:'soft crossed ribbons',fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  return {set,report,section,body,capsuleCenter,reset:()=>set(null)};
 }
 root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength};
