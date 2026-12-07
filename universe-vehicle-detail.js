@@ -179,11 +179,11 @@ function shaderFinish(T,m,kind,bounds,section=null){
   if(kind==='vacuum'||kind==='bell'){
    // Cosmetic surface striations following the existing mesh UV-independent
    // local envelope, not cooling passage or functional engine geometry.
-   layer+='\nfloat v60Bands=smoothstep(0.90,0.99,cos(v60P.y*31.4159)); diffuseColor.rgb*=1.0-v60Bands*0.075;';
+   layer+='\nfloat v60Bands=smoothstep(0.90,0.99,cos(v60P.y*31.4159)); float v60MetalGrain=v60Noise(v60P*vec3(32.0,120.0,32.0)); float v60Mottle=v60Noise(v60P*vec3(7.0,18.0,7.0)); diffuseColor.rgb*=1.0-v60Bands*0.065-v60MetalGrain*0.06; diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.92,0.97,1.08),v60Mottle*0.4);';
   }
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
  };
- m.customProgramCacheKey=()=> 'v60-finish-4-'+kind+(section?'-merged-shell':'');
+ m.customProgramCacheKey=()=> 'v60-finish-5-'+kind+(section?'-merged-shell':'');
 }
 // Cosmetic collars around actual straight cylindrical tube sections only.
 // No plumbing topology, moving hinge, or engine geometry is redesigned.
@@ -316,15 +316,15 @@ function shieldDecor(T,root,cx,cz,y,radius){
  // Pale decorative surface patches and small inspection marks inspired by
  // the reference photograph. These have no mechanical or functional role.
  const pos=[],norm=[],col=[],idx=[];
- function mark(x,z,w,h,a,shade){
+ function mark(x,z,w,h,a,shade,offset=.0095){
   const base=pos.length/3,cs=Math.cos(a),sn=Math.sin(a);
   for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
    const xx=x+u*w*cs-v*h*sn,zz=z+u*w*sn+v*h*cs,rr=xx*xx+zz*zz;
-   pos.push(cx+xx*radius,y+.004+.040*rr-.0095,cz+zz*radius);norm.push(0,-1,0);col.push(...shade);
+   pos.push(cx+xx*radius,y+.004+.040*rr-offset,cz+zz*radius);norm.push(0,-1,0);col.push(...shade);
   }
   idx.push(base,base+1,base+2,base,base+2,base+3);
  }
- for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2,rr=.87;mark(rr*Math.cos(a),rr*Math.sin(a),.034,.029,a,[.73,.70,.61]);mark(rr*Math.cos(a),rr*Math.sin(a),.015,.013,a,[.18,.20,.21]);}
+ for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2,rr=.87;mark(rr*Math.cos(a),rr*Math.sin(a),.034,.029,a,[.73,.70,.61]);mark(rr*Math.cos(a),rr*Math.sin(a),.015,.013,a,[.18,.20,.21],.0115);}
  for(let k=0;k<22;k++){const a=k/22*Math.PI*2+.03,rr=.81+.018*Math.sin(k*4);mark(rr*Math.cos(a),rr*Math.sin(a),.007,.005,a,[.47,.48,.46]);}
  const mg=new T.BufferGeometry();mg.setAttribute('position',new T.Float32BufferAttribute(pos,3));mg.setAttribute('normal',new T.Float32BufferAttribute(norm,3));mg.setAttribute('color',new T.Float32BufferAttribute(col,3));mg.setIndex(idx);
  const marks=new T.Mesh(mg,new T.MeshStandardMaterial({vertexColors:true,metalness:.12,roughness:.75,side:T.DoubleSide}));marks.name='V60_visual_heatshield_surface_marks';marks.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true};root.add(marks);
