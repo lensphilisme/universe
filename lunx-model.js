@@ -312,7 +312,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search).get('v60'):null;const mobile=tier==='mobile'||(tier!=='master'&&typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820);
  if(mobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
- const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
+ const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never
   * duplicating a name if a previous load attempt got this far. */
@@ -377,7 +377,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,flameAligned,batchStats,updateLighting,detailReport,
+  update,preview,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
