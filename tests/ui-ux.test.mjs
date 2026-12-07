@@ -7,6 +7,7 @@ const css = read('style.css');
 const html = read('index.html');
 const uiux = read('universe-ui-ux.js');
 const integration = read('universe-integration.js');
+const app = read('app.js');
 
 test('chrome is compact: brand paragraph and wrapping nav rows are gone', () => {
   assert.match(css, /\.brand p\{display:none\}/);
@@ -30,7 +31,7 @@ test('one panel at a time: info hides telemetry, side hides legend', () => {
 test('cockpit starts collapsed, clear of controls, hidden in immersive modes', () => {
   assert.match(integration, /collapsed: true/);
   assert.match(html, /#cockpitMount\{[^}]*bottom:calc\(var\(--ctlH,84px\) \+ 10px\)[^}]*max-height:45dvh/);
-  assert.match(css, /body\.surfacing #cockpitMount,body\.launching #cockpitMount\{display:none!important\}/);
+  assert.match(css, /body\.surfacing #cockpitMount\{display:none!important\}/);
 });
 
 test('cockpit time scale drives the real speed control, dead hooks removed', () => {
@@ -69,4 +70,26 @@ test('escape closes topmost chrome layer; space activates focused controls', () 
 
 test('ui-ux script is loaded by the page', () => {
   assert.match(html, /<script src="universe-ui-ux\.js"><\/script>/);
+});
+
+test('info close does not stop following; inspect does not lock follow', () => {
+  assert.match(app, /closeInfo'\).onclick=function\(\)\{infoPanel\.classList\.remove\('show'\)\}/);
+  assert.doesNotMatch(app, /flyToObject\(r\.obj,followDist,true\)/);
+  assert.doesNotMatch(app, /flyToObject\(ud\.obj,followDist,true\)/);
+});
+
+test('settings persist and restore with validation', () => {
+  assert.match(app, /universe\.settings\.v1/);
+  assert.match(app, /localStorage/);
+  assert.doesNotMatch(app, /held in memory only|Nothing is stored/);
+});
+
+test('catalogue entries disable Fly/Follow instead of dead buttons', () => {
+  assert.match(app, /Fly to — catalogue only/);
+  assert.match(css, /button:disabled\{opacity:\.45/);
+});
+
+test('cockpit gauges fed by real state API', () => {
+  assert.match(integration, /window\.UniverseState = \{ getState: getState/);
+  assert.match(integration, /UniverseState\.getState\(\)/);
 });

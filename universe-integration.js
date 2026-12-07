@@ -4,9 +4,378 @@
    drives the app's `speed` global (sim seconds per real second);
    velocity scale is stored for flight modes and does not touch time.
    Telemetry fed to the panel comes from live app state only. */
+
+/* UniverseState: real app state API for the cockpit gauges.
+ *
+ * The app keeps its simulation state in closures (launchState, flight),
+ * so this module captures the live state objects at the factory calls
+ * the app itself makes — UniverseFalcon.createMission,
+ * UniversePhysics.start (the Newtonian ship), and
+ * UniverseDragonReturn.create when present — and reads them back.
+ * Wrapping only records the returned object; arguments, return values
+ * and stepping are untouched. Mode/clock come from the app's own
+ * window.UniverseStatus() snapshot and DOM readouts it writes.
+ *
+ * Every gauge value traces to that live state:
+ *   launch  attitude pitch = Falcon snapshot pitchDeg (thrust axis
+ *           above local horizontal; planar model, so roll is 0 by
+ *           construction and heading is computed from the velocity
+ *           vector against local east/north), fuel = snapshot
+ *           propellant kg against the VEHICLE tank capacities (both
+ *           stages while attached, stage 2 after separation),
+ *           velocity = snapshot air-relative speed (same figure the
+ *           launch HUD shows), g = proper acceleration |dv/dt - g|
+ *           differentiated from successive snapshot velocity vectors,
+ *           delta-v = Tsiolkovsky capability from live propellant,
+ *           published dry masses and vacuum Isp (stage-1 reserve for
+ *           booster recovery excluded, so it is continuous at MECO).
+ *   flight  velocity/g = captured ship state (|v|, load in g);
+ *           attitude pitch/heading from the velocity vector in the
+ *           ecliptic frame the physics uses (+Y ecliptic north);
+ *           roll has no state in the point-mass model, so it dashes.
+ *           The ship model carries no propellant, so fuel/delta-v dash.
+ *           Cinematic (non-physical) flight captures nothing and the
+ *           captured ship is identity-checked against UniverseStatus,
+ *           so scripted flight never feeds the gauges.
+ *   surface body gravity from UniversePhysics.gravity(surfaceId, 0);
+ *           gForce is that gravity in Earth g (standing load).
+ *   cabin   always dashes: universe-human.js / universe-cockpit3d.js
+ *           are model factories with no live cabin instance in the
+ *           app; instantiating one here would script the values.
+ * Absent values are explicit nulls every tick so stale gauges clear
+ * when the mode changes instead of freezing on the last flight. */
 (function () {
   'use strict';
+  var G0 = 9.80665;
   var velocityScale = 1;
+  var captured = { mission: null, ship: null, dragonReturn: null };
+  var gHistory = []; /* recent Falcon samples {t, vel, pos} for dv/dt */
+  var lastG = null;
+
+  function num(x) {
+    return typeof x === 'number' && isFinite(x) ? x : null;
+  }
+  function clamp(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
+  function el(id) {
+    return typeof document !== 'undefined' ? document.getElementById(id) : null;
+  }
+  function elText(id) {
+    var node = el(id);
+    var text = node && node.textContent ? node.textContent.trim() : '';
+    return text === '' ? null : text;
+  }
+
+  function wrapFactory(obj, key, onCreate) {
+    if (!obj || typeof obj[key] !== 'function' || obj[key].__universeStateWrapped) return;
+    var original = obj[key];
+    var wrapped = function () {
+      var result = original.apply(this, arguments);
+      try { onCreate(result); } catch (e) { /* capture is best-effort */ }
+      return result;
+    };
+    wrapped.__universeStateWrapped = true;
+    try { obj[key] = wrapped; } catch (e) { /* read-only module: gauges dash */ }
+  }
+  function ensureWraps() {
+    wrapFactory(window.UniverseFalcon, 'createMission', function (mission) {
+      captured.mission = mission;
+      captured.dragonReturn = null;
+      gHistory = [];
+      lastG = null;
+      seedGSample(mission);
+    });
+    wrapFactory(window.UniversePhysics, 'start', function (ship) {
+      captured.ship = ship;
+    });
+    if (window.UniverseDragonReturn) {
+      wrapFactory(window.UniverseDragonReturn, 'create', function (ret) {
+        captured.dragonReturn = ret;
+      });
+    }
+  }
+
+  function blankState() {
+    return {
+      phase: null,
+      clock: null,
+      timeScale: null,
+      velocityScale: velocityScale,
+      attitude: { pitchDeg: null, rollDeg: null, headingDeg: null },
+      velocityMps: null,
+      deltaV: { remainingMps: null, budgetMps: null, usedMps: null },
+      fuel: { fraction: null, percent: null, massKg: null, capacityKg: null },
+      gForce: null,
+      cabin: {
+        o2Percent: null, o2Fraction: null, o2PartialPressureKpa: null,
+        powerW: null, powerPercent: null, temperatureC: null,
+        pressureKpa: null
+      },
+      bodyGravityMps2: null
+    };
+  }
+
+  function appStatus() {
+    try {
+      return typeof window.UniverseStatus === 'function'
+        ? window.UniverseStatus() : null;
+    } catch (e) { return null; }
+  }
+
+  /* Proper acceleration from successive Falcon snapshots: felt load is
+   * the non-gravitational part of dv/dt, so it reads ~1 g on the pad,
+   * thrust+drag in ascent, and ~0 in orbit coast. */
+  function seedGSample(mission) {
+    try {
+      var snap = mission.snapshot();
+      if (snap && num(snap.t) !== null) {
+        gHistory.push({ t: snap.t, vel: snap.velocity.slice(), pos: snap.position.slice() });
+      }
+    } catch (e) { /* first tick will seed instead */ }
+  }
+  function properG(snap) {
+    var t = num(snap.t);
+    if (t === null || !snap.velocity || !snap.position) return lastG;
+    var latest = gHistory[gHistory.length - 1];
+    if (!latest || t > latest.t) {
+      gHistory.push({ t: t, vel: snap.velocity.slice(), pos: snap.position.slice() });
+      while (gHistory.length > 40 || (gHistory.length > 2 && t - gHistory[0].t > 12)) {
+        gHistory.shift();
+      }
+    } else if (t < latest.t) {
+      gHistory = [{ t: t, vel: snap.velocity.slice(), pos: snap.position.slice() }];
+      lastG = null;
+      return null;
+    }
+    /* Differentiate over at least ~1 s of mission time when available. */
+    var base = null;
+    for (var i = 0; i < gHistory.length; i++) {
+      if (t - gHistory[i].t >= 1) { base = gHistory[i]; break; }
+    }
+    if (!base && gHistory.length > 1 && t - gHistory[0].t >= 0.2) base = gHistory[0];
+    if (!base) return lastG;
+    var dt = t - base.t;
+    if (dt > 30) { /* event skip: no honest derivative across the jump */
+      gHistory = [{ t: t, vel: snap.velocity.slice(), pos: snap.position.slice() }];
+      lastG = null;
+      return null;
+    }
+    var mu = null;
+    if (window.UniverseSim && UniverseSim.BODIES && UniverseSim.BODIES.earth) {
+      mu = num(UniverseSim.BODIES.earth.mu);
+    }
+    if (mu === null && window.UniversePhysics && UniversePhysics.bodies &&
+        UniversePhysics.bodies.earth) {
+      mu = num(UniversePhysics.bodies.earth[1]);
+    }
+    if (mu === null) return lastG;
+    var mid = [
+      (snap.position[0] + base.pos[0]) / 2,
+      (snap.position[1] + base.pos[1]) / 2,
+      (snap.position[2] + base.pos[2]) / 2
+    ];
+    var r = Math.sqrt(mid[0] * mid[0] + mid[1] * mid[1] + mid[2] * mid[2]);
+    if (!(r > 0)) return lastG;
+    var gScale = -mu / (r * r * r);
+    var proper = [0, 1, 2].map(function (axis) {
+      var accel = (snap.velocity[axis] - base.vel[axis]) / dt;
+      return accel - gScale * mid[axis];
+    });
+    var magnitude = Math.sqrt(
+      proper[0] * proper[0] + proper[1] * proper[1] + proper[2] * proper[2]);
+    lastG = magnitude / G0;
+    return lastG;
+  }
+
+  function falconDeltaV(snap, vehicle, attached) {
+    var dragonKg = num(vehicle.dragonMassKg);
+    var s2DryKg = num(vehicle.stage2.dryMassKg);
+    var s2CapKg = num(vehicle.stage2.propellantKg);
+    var s2Kg = num(snap.propellant.stage2Kg);
+    var isp2 = num(vehicle.stage2.ispVacuumS);
+    if (dragonKg === null || s2DryKg === null || s2CapKg === null ||
+        s2Kg === null || isp2 === null) return null;
+    var dryUpperKg = dragonKg + s2DryKg;
+    var remaining = isp2 * G0 * Math.log((dryUpperKg + s2Kg) / dryUpperKg);
+    var budget = isp2 * G0 * Math.log((dryUpperKg + s2CapKg) / dryUpperKg);
+    if (attached) {
+      var s1DryKg = num(vehicle.stage1.dryMassKg);
+      var s1CapKg = num(vehicle.stage1.propellantKg);
+      var s1Kg = num(snap.propellant.stage1Kg);
+      var isp1 = num(vehicle.stage1.ispVacuumS);
+      var reserveKg = num(vehicle.stage1ReserveKg) || 0;
+      var opts = captured.mission && captured.mission.options;
+      if (opts && num(opts.stage1ReserveKg) !== null) reserveKg = opts.stage1ReserveKg;
+      if (s1DryKg === null || s1CapKg === null || s1Kg === null || isp1 === null) {
+        return null;
+      }
+      var massNowKg = s1DryKg + s1Kg + dryUpperKg + s2Kg;
+      var usableKg = Math.max(0, s1Kg - reserveKg);
+      remaining += isp1 * G0 * Math.log(massNowKg / (massNowKg - usableKg));
+      var massFullKg = s1DryKg + s1CapKg + dryUpperKg + s2CapKg;
+      var usableFullKg = Math.max(0, s1CapKg - reserveKg);
+      budget += isp1 * G0 * Math.log(massFullKg / (massFullKg - usableFullKg));
+    }
+    return {
+      remainingMps: remaining,
+      budgetMps: budget,
+      usedMps: budget - remaining
+    };
+  }
+
+  function fillLaunch(state) {
+    var mission = captured.mission;
+    if (!mission || typeof mission.snapshot !== 'function') return false;
+    /* Dragon return runs after the Falcon mission completes; its own
+     * snapshot carries live g/speed, but no propellant or attitude
+     * model, so those gauges dash rather than freeze on ascent values. */
+    if (captured.dragonReturn && mission.done &&
+        typeof captured.dragonReturn.snapshot === 'function') {
+      try {
+        var ret = captured.dragonReturn.snapshot();
+        if (ret && (num(ret.g) !== null || num(ret.speedRel) !== null)) {
+          state.gForce = num(ret.g);
+          state.velocityMps = num(ret.speedRel);
+          state.phase = 'Dragon return' +
+            (typeof ret.phase === 'string' && ret.phase ? ' — ' + ret.phase : '');
+          return true;
+        }
+      } catch (e) { /* fall through to the Falcon snapshot */ }
+    }
+    var snap;
+    try { snap = mission.snapshot(); } catch (e) { return false; }
+    if (!snap) return false;
+    var vehicle = window.UniverseFalcon && UniverseFalcon.VEHICLE;
+    var attached = !!(snap.booster && snap.booster.phase === 'attached');
+    var dragonCoast = snap.phase === 'dragon-coast';
+    state.velocityMps = num(snap.speedRel);
+    state.gForce = properG(snap);
+    state.phase = elText('lcPhase') ||
+      (typeof snap.phase === 'string' ? snap.phase : state.phase);
+    if (!dragonCoast) {
+      state.attitude.pitchDeg = num(snap.pitchDeg);
+      state.attitude.rollDeg = 0; /* planar model: no roll degree of freedom */
+      if (snap.position && snap.velocity) {
+        var r = Math.sqrt(snap.position[0] * snap.position[0] +
+          snap.position[1] * snap.position[1] +
+          snap.position[2] * snap.position[2]);
+        if (r > 0) {
+          var up = [snap.position[0] / r, snap.position[1] / r, snap.position[2] / r];
+          var east = [-up[1], up[0], 0];
+          var eastMag = Math.sqrt(east[0] * east[0] + east[1] * east[1]);
+          if (eastMag > 0) {
+            var vEast = (snap.velocity[0] * east[0] + snap.velocity[1] * east[1]) / eastMag;
+            var vNorth = snap.velocity[2];
+            if (Math.sqrt(vEast * vEast + vNorth * vNorth) >= 0.5) {
+              state.attitude.headingDeg =
+                (Math.atan2(vEast, vNorth) * 180 / Math.PI + 360) % 360;
+            }
+          }
+        }
+      }
+      if (vehicle && snap.propellant) {
+        var s1Kg = num(snap.propellant.stage1Kg);
+        var s2Kg = num(snap.propellant.stage2Kg);
+        var s1CapKg = num(vehicle.stage1.propellantKg);
+        var s2CapKg = num(vehicle.stage2.propellantKg);
+        var massKg = attached
+          ? (s1Kg === null || s2Kg === null ? null : s1Kg + s2Kg)
+          : s2Kg;
+        var capacityKg = attached
+          ? (s1CapKg === null || s2CapKg === null ? null : s1CapKg + s2CapKg)
+          : s2CapKg;
+        if (massKg !== null && capacityKg !== null && capacityKg > 0) {
+          state.fuel.massKg = massKg;
+          state.fuel.capacityKg = capacityKg;
+          state.fuel.fraction = clamp(massKg / capacityKg, 0, 1);
+          state.fuel.percent = state.fuel.fraction * 100;
+        }
+        var deltaV = falconDeltaV(snap, vehicle, attached);
+        if (deltaV) state.deltaV = deltaV;
+      }
+    }
+    return true;
+  }
+
+  function shipIsLive(status, ship) {
+    if (!ship || !ship.v) return false;
+    if (status && num(status.flightElapsed) !== null) {
+      /* Same object the app is stepping: elapsed and load match exactly.
+       * A stale capture from an earlier physical flight (now cinematic)
+       * does not, because the app nulls its physical state. */
+      return Math.abs(status.flightElapsed - (num(ship.elapsed) || 0)) < 1e-6 &&
+        Math.abs((num(status.flightG) || 0) - (num(ship.load) || 0)) < 1e-9;
+    }
+    var hud = elText('flHudTxt');
+    return !!hud && hud.indexOf('g felt') !== -1;
+  }
+
+  function fillFlight(state, status) {
+    var ship = captured.ship;
+    if (!shipIsLive(status, ship)) return false;
+    var v = ship.v;
+    var speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    state.velocityMps = speed;
+    state.gForce = num(ship.load);
+    if (speed > 0) {
+      /* Physics frame is ecliptic (x, z_ecl, -y_ecl): +Y is ecliptic
+       * north, so pitch is elevation above the ecliptic plane and
+       * heading is azimuth within it. Roll is not modelled: dash. */
+      state.attitude.pitchDeg = Math.asin(clamp(v[1] / speed, -1, 1)) * 180 / Math.PI;
+      state.attitude.headingDeg =
+        (Math.atan2(-v[2], v[0]) * 180 / Math.PI + 360) % 360;
+    }
+    return true;
+  }
+
+  function getState() {
+    ensureWraps();
+    var state = blankState();
+    var clockText = elText('simClock');
+    if (clockText && clockText !== '—') {
+      state.clock = clockText.split('·')[0].trim() || null;
+    }
+    var sel = el('speedSel');
+    if (sel) state.timeScale = num(parseFloat(sel.value));
+    var badge = el('modeBadge');
+    if (badge && badge.childNodes[0]) {
+      state.phase = badge.childNodes[0].textContent.trim() || null;
+    }
+    var status = appStatus();
+    var bodyClass = function (name) {
+      return typeof document !== 'undefined' && document.body &&
+        document.body.classList && document.body.classList.contains(name);
+    };
+    var launchActive = status ? !!status.launch : bodyClass('launching');
+    var flightActive = status ? !!status.flight
+      : !!(el('flightHud') && el('flightHud').classList &&
+           el('flightHud').classList.contains('show'));
+    if (status && !status.launch) {
+      captured.mission = null;
+      captured.dragonReturn = null;
+      gHistory = [];
+      lastG = null;
+    }
+    if (status && !status.flight) captured.ship = null;
+    if (launchActive && fillLaunch(state)) return state;
+    if (flightActive && fillFlight(state, status)) return state;
+    if (status && status.surface && window.UniversePhysics &&
+        typeof UniversePhysics.gravity === 'function') {
+      var gravity = num(UniversePhysics.gravity(status.surface, 0));
+      if (gravity !== null) {
+        state.bodyGravityMps2 = gravity;
+        state.gForce = gravity / G0;
+      }
+    }
+    return state;
+  }
+
+  ensureWraps();
+  window.UniverseState = { getState: getState, version: 1 };
+  window.UniverseVelocityScale = function () { return velocityScale; };
+})();
+
+(function () {
+  'use strict';
   function mount() {
     var host = document.getElementById('cockpitMount');
     if (!host || !window.UniverseCockpit) return;
@@ -33,18 +402,12 @@
       }
     }, { title: 'Cockpit', collapsed: true });
     window.UniverseCockpitInstance = cockpit;
-    window.UniverseVelocityScale = function () { return velocityScale; };
     function tick() {
-      var state = { velocityScale: velocityScale };
-      var clockEl = document.getElementById('simClock');
-      if (clockEl && clockEl.textContent && clockEl.textContent !== '—') {
-        state.clock = clockEl.textContent.split('·')[0].trim();
-      }
-      var sel = document.getElementById('speedSel');
-      if (sel) state.timeScale = parseFloat(sel.value);
-      var badge = document.getElementById('modeBadge');
-      if (badge) state.phase = badge.childNodes[0] ? badge.childNodes[0].textContent.trim() : '';
-      cockpit.update(state);
+      /* Full state with explicit nulls: gauges clear on mode change
+         instead of freezing on the last flight's values. */
+      cockpit.update(window.UniverseState
+        ? window.UniverseState.getState()
+        : { velocityScale: 1 });
     }
     tick();
     setInterval(tick, 1000);

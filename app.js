@@ -226,10 +226,21 @@ var loadSimMs=simMs;            // sim time at page load — for the elapsed-mot
    At 1 day/sec the Moon circles Earth in ~27 s and Mercury orbits in ~88 s: motion you can see. */
 var speed=86400, paused=false, dirSign=1;
 var J2000=Date.UTC(2000,0,1,12,0,0);
-/* ===== Phase 5: settings & performance (in-memory only — nothing is stored) ===== */
+/* ===== Phase 5: settings & performance (persisted in this browser) ===== */
 var SETTINGS={quality:'auto',pixelCap:2,stars:true,nebula:true,orbits:true,labels:true,fpsMeter:false,flight:1}; // flight: 0.6 quick · 1 standard · 1.6 leisurely
 var perfState={fps:60,frames:0,acc:0,lowSince:0,degraded:false};
 var reducedMotion=false; try{reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
+var reducedMotionSaved=null;   // only set when the user explicitly toggles it — the OS preference stays in charge until then
+var SETTINGS_KEY='universe.settings.v1';
+try{var savedSettings=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'null');
+ if(savedSettings&&typeof savedSettings==='object'){
+  if(['auto','cinematic','balanced','performance'].indexOf(savedSettings.quality)>=0)SETTINGS.quality=savedSettings.quality;
+  if([1,1.5,2].indexOf(savedSettings.pixelCap)>=0)SETTINGS.pixelCap=savedSettings.pixelCap;
+  ['stars','nebula','orbits','labels','fpsMeter'].forEach(function(k){if(typeof savedSettings[k]==='boolean')SETTINGS[k]=savedSettings[k]});
+  if([0,0.6,1,1.6].indexOf(savedSettings.flight)>=0)SETTINGS.flight=savedSettings.flight;
+  if(typeof savedSettings.reducedMotion==='boolean'){reducedMotionSaved=savedSettings.reducedMotion;reducedMotion=reducedMotionSaved}
+ }}catch(e){}
+function saveSettings(){try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({quality:SETTINGS.quality,pixelCap:SETTINGS.pixelCap,stars:SETTINGS.stars,nebula:SETTINGS.nebula,orbits:SETTINGS.orbits,labels:SETTINGS.labels,fpsMeter:SETTINGS.fpsMeter,flight:SETTINGS.flight,reducedMotion:reducedMotionSaved}))}catch(e){}}
 function simDays(){return (simMs-J2000)/86400000}
 function fmtAU(x){return x<10?x.toFixed(2):x<100?x.toFixed(1):Math.round(x).toLocaleString('en-US')}
 
@@ -1324,6 +1335,7 @@ function closestPairing(){
 /* ================= UI ================= */
 var mode='solar', following=null, selected=null;
 var infoPanel=document.getElementById('infoPanel'), sidePanel=document.getElementById('sidePanel');
+var sheetMinState={};   // remembered expanded/minimised choice per sheet, across selections
 var hintEl=document.getElementById('hint'), legendEl=document.getElementById('legend');
 function showInfo(ud){selected=ud;document.getElementById('infoType').textContent=ud.type;document.getElementById('infoName').textContent=ud.name;document.getElementById('infoFact').textContent=ud.fact;
  var fig=document.getElementById('infoFig'), fim=document.getElementById('infoImg');
@@ -1334,7 +1346,12 @@ function showInfo(ud){selected=ud;document.getElementById('infoType').textConten
  (ud.grid||[]).forEach(function(pair){var dv=document.createElement('div');var dt=document.createElement('dt');dt.textContent=pair[0];var dd=document.createElement('dd');dd.textContent=pair[1];dv.appendChild(dt);dv.appendChild(dd);g.appendChild(dv)});
  if(ud.craft&&ud.craft.kind==='escape'){var au=craftAU(ud.craft);var dd2=g.querySelectorAll('dd');for(var i=0;i<ud.grid.length;i++){if(ud.grid[i][0]==='Distance from Sun'&&dd2[i])dd2[i].textContent=fmtAU(au)+' AU ('+(au*149.6).toFixed(0)+'M km) — calculated'}}
  document.getElementById('infoSrc').innerHTML=ud.src||'';infoPanel.classList.add('show');armSheet(infoPanel);if(window.innerWidth<=700)sidePanel.classList.remove('show');
- document.getElementById('followBtn').textContent=(following===ud.obj)?'Following — tap to stop':'Follow';
+ var flyB=document.getElementById('flyBtn'), folB=document.getElementById('followBtn'), hasObj=!!ud.obj;
+ flyB.disabled=!hasObj; folB.disabled=!hasObj;
+ flyB.textContent=hasObj?'🎬 Fly to':'Fly to — catalogue only';
+ folB.textContent=hasObj?((following===ud.obj)?'Following — tap to stop':'Follow'):'Follow — catalogue only';
+ flyB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to fly to';
+ folB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to follow';
  var lb=document.getElementById('landBtn'); if(lb){var surfCfg=(typeof SURF!=='undefined')?SURF[ud.name.toLowerCase()]:null; lb.style.display=surfCfg?'':'none'; if(surfCfg)lb.textContent=surfCfg.kind==='deck'?'☁ Descend into the atmosphere':'🌍 Land — enter the atmosphere';}
  syncFollowHud();}
 /* ===== Phase 5: cinematic camera flights + true object-following =====
@@ -1375,15 +1392,17 @@ function syncFollowHud(){
  if(on&&selected&&selected.obj===following)followHudTxt.textContent='Following '+selected.name+' — camera travels with it';
  else if(on)followHudTxt.textContent='Following — camera travels with the object';
  if(!on)lastFollowPos=null;
- var fb=document.getElementById('followBtn'); if(fb&&selected)fb.textContent=(following===selected.obj)?'Following — tap to stop':'Follow';
+ var fb=document.getElementById('followBtn'); if(fb&&selected&&selected.obj)fb.textContent=(following===selected.obj)?'Following — tap to stop':'Follow';
 }
 document.getElementById('followStop').onclick=function(){following=null;syncFollowHud();if(selected)showInfo(selected)};
 document.getElementById('followCloser').onclick=function(){if(!following)return;followDist=Math.max(3.5,followDist*0.65);flyToObject(following,followDist,true)};
 document.getElementById('followWider').onclick=function(){if(!following)return;followDist=Math.min(60,followDist*1.5);flyToObject(following,followDist,true)};
-document.getElementById('followBtn').onclick=function(){if(!selected)return;if(following===selected.obj){following=null}else{followDist=selected.type==='Spacecraft'?7:selected.type.indexOf('Moon')===0?5:14;flyToObject(selected.obj,followDist,true)}syncFollowHud();showInfo(selected)};
+document.getElementById('followBtn').onclick=function(){if(!selected||!selected.obj)return;if(following===selected.obj){following=null}else{followDist=selected.type==='Spacecraft'?7:selected.type.indexOf('Moon')===0?5:14;flyToObject(selected.obj,followDist,true)}syncFollowHud();showInfo(selected)};
 document.getElementById('flyBtn').onclick=function(){if(!selected||!selected.obj)return;var d=selected.type==='Spacecraft'?7:selected.type.indexOf('Moon')===0?5:14;following=null;syncFollowHud();flyToObject(selected.obj,d,false);showInfo(selected)};
-document.getElementById('closeInfo').onclick=function(){infoPanel.classList.remove('show');following=null;syncFollowHud()};
-document.getElementById('infoTgl').onclick=function(){var mn=infoPanel.classList.toggle('min');this.textContent=mn?'Show ▾':'Hide ▴';this.setAttribute('aria-expanded',mn?'false':'true')};
+/* Closing the info panel only closes the panel — following continues until
+   the user stops it explicitly (follow HUD, Follow button, F, or Esc). */
+document.getElementById('closeInfo').onclick=function(){infoPanel.classList.remove('show')};
+document.getElementById('infoTgl').onclick=function(){var mn=infoPanel.classList.toggle('min');sheetMinState[infoPanel.id]=mn;this.textContent=mn?'Show ▾':'Hide ▴';this.setAttribute('aria-expanded',mn?'false':'true')};
 var CATALOG={};EXO.forEach(function(x){if(!REG[x.n.toLowerCase()])CATALOG[x.n.toLowerCase()]={name:x.n,type:'Exoplanet · catalogue entry',fact:x.f+' (Catalogue entry — this system is not modelled in 3D in this view.)',grid:[['Host star',x.host],['Distance from Earth',x.dist],['Orbital period',x.per],['Radius',x.rad],['Discovered',x.yr+' · '+x.method],['Habitable zone',x.hz]],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'}});
 CRAFT_CATALOG.forEach(function(x){CATALOG[x.name.toLowerCase()]={name:x.name,type:'Spacecraft · catalogue entry',fact:x.f,grid:[['Launched',x.launch],['Status',x.status],['Position status','Catalogue entry — no position invented']],src:'Source: '+x.src+' (NASA mission pages).'}});
 CATALOG['local group — you are here']={name:'Local Group — you are here',type:'Large-scale structure · galaxy group',fact:'Our galactic neighbourhood: the Milky Way, Andromeda, Triangulum and ~80 known dwarf galaxies across ~10 million light-years. There is no marker ball for it in the scene, because the scene is INSIDE it — the Sun at the centre of everything here is a Local Group member, and Andromeda and Triangulum float in this same universe at their real log distances (see Deep Space).',grid:[['Members','Milky Way · Andromeda · Triangulum · ~80 dwarfs'],['Span','~10 million ly'],['Parent structure','Virgo Supercluster → Laniakea'],['Position','You are inside it — no outside view exists']],src:'Source: <a href="https://science.nasa.gov/galaxy/" target="_blank" rel="noopener">NASA — galaxies & large-scale structure</a>.'};
@@ -1393,11 +1412,13 @@ function focusByName(name){var r=REG[name.toLowerCase()];if(r){if(r.ud.view&&mod
 /* side panels */
 /* On phones a sheet opens MINIMISED — header strip only — so opening a
    section never covers the scene with text; the reader expands it when
-   they actually want the words. On wider screens it opens in full. */
-function armSheet(p){var mob=window.innerWidth<=700;p.classList.toggle('min',mob);var tgl=p.querySelector('.sheetTgl');if(tgl){tgl.textContent=mob?'Show ▾':'Hide ▴';tgl.setAttribute('aria-expanded',mob?'false':'true')}}
+   they actually want the words. On wider screens it opens in full.
+   Once the reader expands or minimises a sheet, that choice is remembered
+   across selections instead of resetting on every new panel. */
+function armSheet(p){var remembered=sheetMinState[p.id];var mn=(remembered!=null)?remembered:window.innerWidth<=700;p.classList.toggle('min',mn);var tgl=p.querySelector('.sheetTgl');if(tgl){tgl.textContent=mn?'Show ▾':'Hide ▴';tgl.setAttribute('aria-expanded',mn?'false':'true')}}
 function sideHTML(h,sub,body){sidePanel.innerHTML='<div class="sheet-head"><h3>'+h+'</h3><button type="button" class="sheetTgl" aria-expanded="false">Show ▾</button></div><div class="sheet-body"><p class="sub">'+sub+'</p>'+body+'</div>';sidePanel.classList.add('show');armSheet(sidePanel)}
 function itemBtn(name,small,pill){return '<button class="item" data-go="'+name.replace(/"/g,'')+'"><b>'+name+(pill?'<span class="pill '+(pill==='CALC'?'calc':'cat')+'">'+pill+'</span>':'')+'</b><small>'+small+'</small></button>'}
-sidePanel.addEventListener('click',function(e){var st0=e.target.closest('.sheetTgl');if(st0){var mn=sidePanel.classList.toggle('min');st0.textContent=mn?'Show ▾':'Hide ▴';st0.setAttribute('aria-expanded',mn?'false':'true');return}
+sidePanel.addEventListener('click',function(e){var st0=e.target.closest('.sheetTgl');if(st0){var mn=sidePanel.classList.toggle('min');sheetMinState[sidePanel.id]=mn;st0.textContent=mn?'Show ▾':'Hide ▴';st0.setAttribute('aria-expanded',mn?'false':'true');return}
  var cp=e.target.closest('[data-copyvercel]');if(cp){var msg=document.getElementById('copyMsg');
   function done(){if(msg)msg.textContent='Copied ✓ — paste it into a file named vercel.json next to index.html'}
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(VERCEL_JSON).then(done,function(){if(msg)msg.textContent=VERCEL_JSON})}else if(msg){msg.textContent=VERCEL_JSON}return}
@@ -1539,7 +1560,7 @@ function renderDeploy(){
  '<li><span class="ok">✓</span> The single simulation clock, time travel, pause/play, reverse, speeds to 30 days/sec</li>'+
  '<li><span class="ok">✓</span> Phase 2 astronomy: eclipse shadow geometry, Moon phase, seasons, conjunction scan</li>'+
  '<li><span class="ok">✓</span> Phase 3 spacecraft propagation (16 missions)</li>'+
- '<li><span class="ok">✓</span> Phase 5: grouped search, cinematic flights, follow cameras, settings & adaptive performance — all client-side, held in memory only</li></ul>'+
+ '<li><span class="ok">✓</span> Phase 5: grouped search, cinematic flights, follow cameras, settings & adaptive performance — all client-side; settings saved in the visitor’s own browser</li></ul>'+
  '<div class="grp">What static cannot do — stated plainly</div><ul>'+
  '<li><span class="no">✕ Live JPL Horizons / NASA API calls at page-open</span> — browser CORS rules and API-key secrecy mean these need <b>one small serverless proxy</b> (a single Vercel Function, ~20 lines) or a scheduled rebuild that bakes fresh data in. The page does not fake this today: positions are calculated locally and labelled CALCULATED.</li>'+
  '<li><span class="no">✕ True live telemetry</span> (NASA DSN Now status) — that still needs a small proxy. ISS/Hubble TLE refresh no longer does: the page fetches CelesTrak directly (CORS-friendly) and falls back to the bundled seed TLE.</li>'+
@@ -1577,33 +1598,48 @@ function renderMission(){
 
 /* ===== Phase 5: settings & performance engine ===== */
 var fpsBadgeEl=document.getElementById('fpsBadge');
+/* The Resolution select is authoritative: a preset sets its starting value,
+   but no preset silently overrides it afterwards. Only Auto's temporary
+   frame-rate step-down caps it further, and the panel says so. */
+function effectivePixelCap(){var cap=SETTINGS.pixelCap;if(perfState.degraded)cap=Math.min(cap,1.2);return cap}
 function applySettings(){
- var q=SETTINGS.quality, cap=SETTINGS.pixelCap;
- if(q==='performance')cap=Math.min(cap,1); if(q==='cinematic')cap=2;
- if(perfState.degraded)cap=Math.min(cap,1.2);
- renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,cap));
- var bandOK=SETTINGS.stars&&q!=='performance';
- stars.visible=SETTINGS.stars&&!realStars; if(realStars)realStars.visible=SETTINGS.stars;
- milkyBand.visible=bandOK;
+ var q=SETTINGS.quality;
+ renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,effectivePixelCap()));
+ var starsOn=SETTINGS.stars&&q!=='performance';
+ stars.visible=starsOn&&!realStars; if(realStars)realStars.visible=starsOn;
+ milkyBand.visible=starsOn;
  nebulaSprites.forEach(function(s){s.visible=SETTINGS.nebula&&q!=='performance'});
  orbitLines.forEach(function(l){l.visible=SETTINGS.orbits});
  labelsOn=SETTINGS.labels; labelsEl.style.display=labelsOn?'':'none';
  var lb=document.getElementById('labelsBtn'); if(lb)lb.textContent='Labels: '+(labelsOn?'On':'Off');
  fpsBadgeEl.classList.toggle('show',SETTINGS.fpsMeter);
 }
-function tglRow(key,label,sub){return '<div class="setrow"><label>'+label+'<small>'+sub+'</small></label><button class="tgl" type="button" role="switch" data-set="'+key+'" aria-checked="'+(SETTINGS[key]?'true':'false')+'" aria-label="'+label+'"></button></div>'}
+function tglRow(key,label,sub,hiddenByPreset){
+ /* While the Performance preset hides an effect, the switch shows the
+    effective state (off, disabled) instead of reading On over a hidden
+    effect; the saved preference returns when another preset is chosen. */
+ if(hiddenByPreset)return '<div class="setrow"><label>'+label+'<small>'+sub+' — hidden by the Performance preset</small></label><button class="tgl" type="button" role="switch" data-set="'+key+'" aria-checked="false" aria-label="'+label+'" disabled></button></div>';
+ return '<div class="setrow"><label>'+label+'<small>'+sub+'</small></label><button class="tgl" type="button" role="switch" data-set="'+key+'" aria-checked="'+(SETTINGS[key]?'true':'false')+'" aria-label="'+label+'"></button></div>'}
 function renderSettings(){
  var q=SETTINGS.quality;
+ /* Re-rendering must not steal focus or scroll from the control in use. */
+ var active=document.activeElement, focusSel=null, scrollTop=sidePanel.scrollTop;
+ if(active&&sidePanel.contains(active)){
+  if(active.id)focusSel='#'+active.id;
+  else if(active.dataset&&active.dataset.set)focusSel='[data-set="'+active.dataset.set+'"]';
+  else if(active.dataset&&active.dataset.preset)focusSel='[data-preset="'+active.dataset.preset+'"]';
+  else if(active.classList&&active.classList.contains('sheetTgl'))focusSel='.sheetTgl';
+ }
  var preset=function(id,name,sub){return '<button type="button" data-preset="'+id+'" class="'+(q===id?'active':'')+'">'+name+'<small>'+sub+'</small></button>'};
- sideHTML('⚙ Settings & Performance','Applied instantly and held in memory for this visit only — nothing is written to your device. Current rendering: <b id="setFps">'+Math.round(perfState.fps)+' FPS</b> · DPR cap '+SETTINGS.pixelCap+'×'+(perfState.degraded?' · <b style="color:var(--warn)">auto quality reduced to hold frame rate</b>':''),
+ sideHTML('⚙ Settings & Performance','Applied instantly and saved in this browser for your next visit. Current rendering: <b id="setFps">'+Math.round(perfState.fps)+' FPS</b> · DPR cap '+effectivePixelCap()+'×'+(perfState.degraded?' · <b style="color:var(--warn)">auto quality reduced to hold frame rate</b>':''),
  '<div class="grp">Quality preset</div><div class="presetRow">'+
  preset('auto','Auto (recommended)','Adapts resolution if the frame rate drops')+
  preset('cinematic','Cinematic','Full resolution & all effects — powerful devices')+
  preset('balanced','Balanced','Capped resolution, all effects on')+
  preset('performance','Performance','Lowest load — phones & older laptops')+'</div>'+
  '<div class="grp">Scene</div>'+
- tglRow('stars','Starfield & Milky Way band','The real HYG sky — 8,920 stars at true RA/Dec, coloured by B−V')+
- tglRow('nebula','Nebula glows','Soft colour glows behind the system')+
+ tglRow('stars','Starfield & Milky Way band','The real HYG sky — 8,920 stars at true RA/Dec, coloured by B−V',q==='performance')+
+ tglRow('nebula','Nebula glows','Soft colour glows behind the system',q==='performance')+
  tglRow('orbits','Orbit paths','Orbit lines for planets, dwarfs & Halley — planets sampled from VSOP87')+
  tglRow('labels','Object labels','Name tags that track bodies on screen')+
  '<div class="grp">Camera</div>'+
@@ -1616,27 +1652,30 @@ function renderSettings(){
  '<p class="sub">Shortcuts: <kbd>Space</kbd> pause/play · <kbd>/</kbd> search · <kbd>F</kbd> follow selected · <kbd>Esc</kbd> stop following / close panels · double-click a body to travel closer.</p>');
  var sf=document.getElementById('setFlight'); if(sf)sf.value=String(SETTINGS.flight);
  var sd=document.getElementById('setDpr'); if(sd)sd.value=String(SETTINGS.pixelCap);
+ sidePanel.scrollTop=scrollTop;
+ if(focusSel&&!sidePanel.classList.contains('min')){var restore=sidePanel.querySelector(focusSel);if(restore&&!restore.disabled)restore.focus({preventScroll:true});sidePanel.scrollTop=scrollTop}
 }
 sidePanel.addEventListener('click',function(e){
  var t=e.target.closest('[data-set]'); if(t){var k=t.dataset.set;
-  if(k==='rm'){reducedMotion=!reducedMotion;t.setAttribute('aria-checked',String(reducedMotion));return}
-  SETTINGS[k]=!SETTINGS[k]; t.setAttribute('aria-checked',String(SETTINGS[k])); applySettings(); return}
- var p=e.target.closest('[data-preset]'); if(p){var id=p.dataset.preset; SETTINGS.quality=id;
+  if(k==='rm'){reducedMotion=!reducedMotion;reducedMotionSaved=reducedMotion;t.setAttribute('aria-checked',String(reducedMotion));saveSettings();return}
+  SETTINGS[k]=!SETTINGS[k]; t.setAttribute('aria-checked',String(SETTINGS[k])); applySettings(); saveSettings(); return}
+ var p=e.target.closest('[data-preset]'); if(p){var id=p.dataset.preset; SETTINGS.quality=id; perfState.degraded=false;
   if(id==='cinematic'){SETTINGS.pixelCap=2;SETTINGS.stars=true;SETTINGS.nebula=true}
   if(id==='balanced'){SETTINGS.pixelCap=1.5}
   if(id==='performance'){SETTINGS.pixelCap=1}
-  if(id==='auto'){SETTINGS.pixelCap=2;perfState.degraded=false}
-  applySettings(); renderSettings(); return}
+  if(id==='auto'){SETTINGS.pixelCap=2}
+  applySettings(); saveSettings(); renderSettings(); return}
 });
 sidePanel.addEventListener('change',function(e){
  if(e.target.id==='dSpeed'){descSpeed=parseFloat(e.target.value)||1;var hd=document.getElementById('dSpeedHud');if(hd)hd.value=e.target.value}
- if(e.target.id==='setFlight'){SETTINGS.flight=parseFloat(e.target.value)}
- if(e.target.id==='setDpr'){SETTINGS.pixelCap=parseFloat(e.target.value);applySettings();renderSettings()}
+ if(e.target.id==='setFlight'){SETTINGS.flight=parseFloat(e.target.value);saveSettings()}
+ if(e.target.id==='setDpr'){SETTINGS.pixelCap=parseFloat(e.target.value);applySettings();saveSettings();renderSettings()}
 });
 
 /* modes — in the ONE UNIVERSE a mode is a scale + a panel, never a separate scene */
 function inSolarMode(){return mode==='solar'||mode==='spacecraft'||mode==='moons'||mode==='small'||mode==='events'||mode==='mission'||mode==='dest'||mode==='deploy'||mode==='settings'||mode==='flight'||mode==='launch'}
-function setMode(m){mode=m;document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
+function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))renderSide();return}   /* re-tapping the active mode must not reset camera, panels, or follow — it only reopens a closed side panel */
+ mode=m;document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
  document.querySelectorAll('.sc').forEach(function(b){b.classList.toggle('active',b.dataset.scale===m)});
  var inSolar=inSolarMode();
  /* Nothing is shown or hidden: the solar system, heliosphere, stars, exoplanet
@@ -1659,7 +1698,7 @@ function setMode(m){mode=m;document.querySelectorAll('.mode-btn').forEach(functi
  events:'<b>Now viewing: Events</b><br>Pick an eclipse or shower from the list to jump the clock to it.',
  mission:'<b>Now viewing: Mission Control</b><br>Live-computed readouts from the simulation clock — Moon phase, Voyager 1, next event.',
  dest:'<b>Now viewing: Destinations</b><br>Real places only: the Moon, Europa, Titan, Halley, Voyager 1, Andromeda…',
- settings:'<b>Now viewing: Settings</b><br>Quality, camera flights, follow behaviour and performance — applied instantly, held in memory only. Nothing is stored on your device.',
+ settings:'<b>Now viewing: Settings</b><br>Quality, camera flights, follow behaviour and performance — applied instantly and saved in this browser for your next visit.',
  surface:'<b>Now viewing: Surface</b><br>Pick a world and stand on it: real terrain underfoot, its real sky overhead, and the Sun, its moons and its parent planet at their true apparent sizes — the ground-level view, not a telescope view. Gas giants have no ground: you descend into their cloud decks instead.',
  flight:'<b>Now viewing: Fly a Spacecraft</b><br>Your ship waits in Earth orbit. Pick a destination and launch: the target keeps moving on its real orbit while you fly, and the console counts down the REAL distance in kilometres, calculated from the same JPL positions as the scene.',
  launch:'<b>Now viewing: Launch — Falcon 9, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised engine sound, Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, time-compressed.'};
@@ -1692,7 +1731,9 @@ function gotoSearchResult(it){
  if(need){if(mode!==need)setMode(need)}
  else if(!inSolarMode())setMode('solar');
  if(r.ud.sysId)showExoSystem(r.ud.sysId,false);
- showInfo(r.ud); followDist=focusDist(r.ud); flyToObject(r.obj,followDist,true); syncFollowHud();
+ /* Inspecting flies to a view without locking follow — follow starts only
+    from the Follow button or F key, and any existing follow is left alone. */
+ showInfo(r.ud); flyToObject(r.obj,focusDist(r.ud),false); syncFollowHud();
 }
 function runSearch(){
  var q=searchInput.value.trim().toLowerCase(); searchRes.innerHTML=''; searchItems=[]; searchActive=-1;
@@ -1741,13 +1782,19 @@ function syncMotionUI(){
 pauseBtn.onclick=function(){paused=!paused;syncMotionUI();syncClockUI()};
 document.getElementById('revBtn').onclick=function(){dirSign*=-1;document.getElementById('revBtn').textContent=dirSign<0?'⏩ Forward':'⏪ Reverse';syncMotionUI();syncClockUI()};
 var speedSel=document.getElementById('speedSel');
-speedSel.onchange=function(){speed=parseFloat(speedSel.value);syncMotionUI();syncClockUI()};
-document.getElementById('speedCustom').addEventListener('change',function(e){var v=parseFloat(e.target.value);if(v>0){speed=v;syncMotionUI();syncClockUI()}});
+speedSel.onchange=function(){speed=parseFloat(speedSel.value);document.getElementById('speedCustom').value='';syncMotionUI();syncClockUI()};
+document.getElementById('speedCustom').addEventListener('change',function(e){var v=parseFloat(e.target.value);if(v>0){speed=v;
+ /* Reflect the custom speed back into the select so the two controls
+    never disagree about the current speed. */
+ var match=null;for(var i=0;i<speedSel.options.length;i++){if(parseFloat(speedSel.options[i].value)===v){match=speedSel.options[i];break}}
+ if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+' (custom)'}
+ else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
+ speedSel.value=match.value;syncMotionUI();syncClockUI()}});
 document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}});
 document.querySelectorAll('[data-jump]').forEach(function(b){b.onclick=function(){simMs+=parseFloat(b.dataset.jump)*1000;syncClockUI()}});
 document.getElementById('goDate').onclick=function(){var v=document.getElementById('datePick').value;if(v){simMs=Date.parse(v);syncClockUI()}};
 document.getElementById('nowBtn').onclick=function(){simMs=Date.now();syncClockUI()};
-document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETTINGS.labels=labelsOn;e.target.textContent='Labels: '+(labelsOn?'On':'Off');labelsEl.style.display=labelsOn?'':'none'};
+document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETTINGS.labels=labelsOn;saveSettings();e.target.textContent='Labels: '+(labelsOn?'On':'Off');labelsEl.style.display=labelsOn?'':'none'};
 function resetView(){following=null;syncFollowHud();var dest,tgt=new THREE.Vector3(0,0,0);if(mode==='exo'){var eg=exoSysGroups[currentExoSys];if(eg){eg.getWorldPosition(tmpV);tgt=tmpV.clone();dest=tgt.clone().add(new THREE.Vector3(0,26,58))}else dest=new THREE.Vector3(0,26,58)}else if(mode==='deep')dest=new THREE.Vector3(0,1100,5100);else if(mode==='milkyway'&&GALC){tgt=GALC.clone();dest=GALC.clone().addScaledVector(GALN,4000)}else if(mode==='stars')dest=new THREE.Vector3(0,900,4600);else if(mode==='cosmic')dest=new THREE.Vector3(0,1700,8200);else if(mode==='interstellar')dest=new THREE.Vector3(0,750,2900);else{var f=framePos();dest=new THREE.Vector3(f[0],f[1],f[2])}
  var dur=Math.min(2200,Math.max(600,camera.position.distanceTo(dest)*7))*SETTINGS.flight;startCamFlight(tgt,dest,dur)}
 document.getElementById('resetBtn').onclick=resetView;
@@ -1774,7 +1821,7 @@ renderer.domElement.addEventListener('pointerup',function(e){if(surfaceActive||l
    var ok=(om===pmode)||(pmode==='interstellar'&&om==='solar')||(pmode==='milkyway'&&om==='deep'&&u.name.indexOf('Sagittarius')===0);
    if(!ok)return false}
   var p=o;while(p){if(p.visible===false)return false;p=p.parent}return true}),false);
- if(hits.length){var ud=hits[0].object.userData;if(ud&&ud.name){if(ud.sysId)showExoSystem(ud.sysId,false);showInfo(ud);followDist=focusDist(ud);flyToObject(ud.obj,followDist,true);syncFollowHud()}}});
+ if(hits.length){var ud=hits[0].object.userData;if(ud&&ud.name){if(ud.sysId)showExoSystem(ud.sysId,false);showInfo(ud);flyToObject(ud.obj,focusDist(ud),false);syncFollowHud()}}});
 /* double-click / double-tap to travel closer */
 renderer.domElement.addEventListener('dblclick',function(){if(surfaceActive)return;if(selected&&selected.obj)focusObject(selected.obj,selected.type==='Spacecraft'?5:9)});
 

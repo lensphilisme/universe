@@ -74,3 +74,26 @@ and the separate Cockpit panel. Checked at phone 390×844 and laptop
   attitude, fuel, g-load and cabin need a real app state API.
 - Real iPhone Safari remains untested; phone checks are viewport-size
   browser QA, not a physical device.
+
+## Remaining-flaws pass (2026-12-06)
+
+Fixed: info Close no longer stops following; canvas tap and search
+inspect fly without locking follow (Follow button/F key only);
+settings persist in localStorage (`universe.settings.v1`, validated)
+and focus/scroll survive settings re-render; Cinematic/Performance
+contradictions resolved (Resolution select authoritative, hidden
+toggles render off+disabled); catalogue-only entries disable
+Fly/Follow with reason; re-tapping active mode no longer resets
+camera/panels; sheets remember minimised state; custom speed syncs
+into the select; cockpit gauges fed by `window.UniverseState`
+(real Falcon/flight/surface state; cabin, flight fuel/delta-v/roll
+and cinematic flight stay dash — no live source, nothing scripted);
+cockpit no longer hidden during launch (collapsed strip, expandable).
+
+Still open: side-list/destination travel and double-click still lock
+follow (explicit travel); inspecting B while following A — follow
+recentres target; zoom auto-lands; Deploy panel stale; search
+substring-only; no app loading shell; some fetch failures swallowed;
+per-frame label DOM cost. Real iPhone Safari untested — no WebKit
+engine or physical device here; checks are Chromium viewport QA plus
+dvh/safe-area/viewport-fit/16px-input compatibility in code.
