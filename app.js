@@ -1950,7 +1950,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
      body (1.06× its radius) so you can skim the atmosphere glow and clouds */
   if(following)controls.minDistance=(following===shipGroup)?3:Math.max(0.35,visRadius(following)*1.06);
   else controls.minDistance=2.5;
-  controls.update(); enforceBodyCollisions(prevCamPos); updateLabels(); renderer.render(scene,camera)}
+  controls.update(); checkAtmosphereDive(); enforceBodyCollisions(prevCamPos); updateLabels(); renderer.render(scene,camera)}
  uiTick+=dt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err)}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -2002,7 +2002,7 @@ function discTex(kind){
   else{disc(120,'#b8a89a');craterField(x,w,h,160,14,0.45)}})}
 var EARTH_PAD={x:16,z:-34}, EARTH_LZ={x:78,z:128};   // LC-39A and its landing zone, on the walkable Earth land (surface-scene metres)
 var SURF={
- earth:{name:'Earth',sky:0x87b5e5,fog:0xa9cbee,fogFar:330,hemiSky:0xcfe5ff,hemiGnd:0x3a5a34,hemiI:0.95,sunCol:0xfff3d6,sunI:2.6,sunYaw:0.55,sunPitch:0.40,sunSize:7,startYaw:1.5,seed:3,ground:{low:[0.13,0.30,0.12],mid:[0.22,0.42,0.16],high:[0.48,0.40,0.26],amp:7,freq:0.016},scatter:'trees',lake:{x:58,z:-38,r:30,y:-0.5,col:0x2563eb},clouds:true,flatSpots:[{x:EARTH_PAD.x,z:EARTH_PAD.z,r:24},{x:EARTH_LZ.x,z:EARTH_LZ.z,r:17}],
+ earth:{name:'Earth',sky:0x87b5e5,fog:0xa9cbee,fogFar:330,hemiSky:0xd4e1ef,hemiGnd:0x706c56,hemiI:0.67,sunCol:0xfff1df,sunI:2.35,ambI:0.07,sunYaw:0.55,sunPitch:0.40,sunSize:7,startYaw:1.5,seed:3,ground:{low:[0.20,0.24,0.14],mid:[0.30,0.32,0.19],high:[0.46,0.40,0.29],amp:7,freq:0.016},scatter:'trees',lake:{x:58,z:-38,r:30,y:-0.5,col:0x2563eb},clouds:true,flatSpots:[{x:EARTH_PAD.x,z:EARTH_PAD.z,r:24},{x:EARTH_LZ.x,z:EARTH_LZ.z,r:17}],
   sub:'You are standing on the surface — the view no telescope gives you: ground under your feet, weather overhead, and everything else suddenly very far away.',
   facts:[['Gravity','9.8 m/s² — what your body is built for'],['Temperature','15 °C mean'],['Atmosphere','78% N₂ · 21% O₂ · 1.013 bar'],['Sky','Blue — air scatters blue sunlight']],
   dists:['The Sun: 149.6 million km away. Its disc spans just 0.53° — hold your thumb at arm’s length (≈2°) and the Sun is a quarter of that. It looks small because it is far.','The Moon: 384,400 km away on average, spanning 0.52° — almost exactly the Sun’s apparent size, the coincidence that makes total eclipses possible.','The horizon at eye height is only ~4.7 km away. Everything past it is sky — and distance.'],
@@ -2371,10 +2371,49 @@ function exitSurface(){
    },reducedMotion?60:300)}
  },50);
 }
-/* ============ BODY COLLISION ============
-   Zooming close never auto-lands: descent starts only from the Surface
-   list or the Land button. The camera must still never pass through a
-   world — enforceBodyCollisions is a hard floor under every solid body. */
+/* ============ ZOOM-IN ENTRY & BODY COLLISION ============
+   The camera must never pass through a world and come out the other side.
+   Two guards run every frame in the orbital view:
+   1) checkAtmosphereDive — when you zoom right into a landable world, down
+      inside its atmosphere shell (~1.3× its radius, where its glow shell
+      sits), the descent takes over: through the clouds and the atmosphere
+      layers, down to the actual land and terrain. This is for EVERY planet
+      and moon that has a surface — Earth, the Moon, Mars, Titan, Io,
+      Ganymede, Charon, all of them — not just Earth.
+   2) enforceBodyCollisions — a hard floor under every solid body (the Sun,
+      the planets, the dwarf planets, all the moons, the spacecraft):
+      resolveSegmentCollision slides the camera along the surface instead of
+      letting it pass through, so no globe can ever be flown through,
+      whatever the controls target happens to be.
+   MERGE — DUAL BEHAVIOUR, keyed to the observable-vs-simulation seam:
+   auto-dive (1) runs ONLY in the OBSERVABLE view, i.e. while the real
+   simulation is not active. The simulation is active exactly when
+   simOrbit is set (enterOrbit, merged line ~2687) or a real voyage is
+   running (travelAnim set by startRealTravel, merged line ~2759); both are
+   cleared by leaveSimulationToObservable. In the simulation, zooming close
+   never auto-lands: descent starts only from the Surface list or the Land
+   button, and the collision floor (2) still applies. */
+var diveTmp=new THREE.Vector3();
+function checkAtmosphereDive(){
+ /* Observable view only — see the dual-behaviour note above. In the real
+    simulation (orbiting: simOrbit set; travelling: travelAnim running)
+    zooming never auto-dives. */
+ if(simOrbit||travelAnim)return;
+ if(surfaceActive||camAnim||exitingSurface||(window.UniverseTransit&&UniverseTransit.active()))return;
+ var now=performance.now();
+ if(now<diveLockUntil||now-lastDiveExit<4000)return;
+ if(typeof flight!=='undefined'&&flight.active)return;
+ if(typeof voyage!=='undefined'&&voyage.active)return;
+ if(typeof launchActive!=='undefined'&&launchActive)return;
+ if(following&&typeof shipGroup!=='undefined'&&following===shipGroup)return;
+ if(!solidBodies)buildSolidBodies();
+ var best=null,bestRatio=1;
+ for(var i=0;i<solidBodies.length;i++){var b=solidBodies[i],cfg=SURF[b.name.toLowerCase()]; if(!cfg)continue;
+  b.obj.getWorldPosition(diveTmp);
+  var trig=Math.max(b.r*1.30,0.40), ratio=camera.position.distanceTo(diveTmp)/trig;
+  if(ratio<bestRatio){bestRatio=ratio;best=cfg}}
+ if(best)enterAtmosphere(best.name);
+}
 var solidBodies=null;
 function buildSolidBodies(){
  solidBodies=[{obj:sun,r:6,name:'Sun'}];
@@ -2383,7 +2422,6 @@ function buildSolidBodies(){
  Object.keys(craftRecs).forEach(function(id){solidBodies.push({obj:craftRecs[id].grp,r:0.65,name:craftRecs[id].cr.name})});
  solidBodies.push({obj:halleyMesh,r:0.42,name:"Halley's Comet"});
 }
-var diveTmp=new THREE.Vector3();
 function enforceBodyCollisions(prevPos){
  if(!solidBodies)buildSolidBodies();
  var spheres=solidBodies.map(function(b){
@@ -3129,7 +3167,9 @@ function resetSurfaceFalcon(){
  L.flame.material.opacity=0; L.flame2.material.opacity=0;
  L.smoke.forEach(function(s){s.material.opacity=0; s.userData.r=4});
  if(window.Lunx)Lunx.reset(L);
+ lcReturnControlsReset();
 }
+function lcReturnControlsReset(){for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition']){const e=document.getElementById(id);if(e)e.disabled=false;}const status=document.getElementById('lcReturnStatus');if(status)status.textContent='Plan a return after orbital insertion.';const b=document.getElementById('lcChuteRequest');if(b)b.disabled=true;}
 function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textContent=t}
 function lcSetPhase(t){var e=document.getElementById('lcPhase'); if(e)e.textContent=t}
 function lcAudioStart(){
@@ -3198,7 +3238,8 @@ function beginLaunchAtPad(){
  var L=lcSurf(); if(!L)return;
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); controls.enabled=false;
- if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
+ if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
+ if(!qaMode&&L.assetsAttempted&&!L.assetLoading)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));
  if(surfScene.fog)surfScene.fog.far=6000;          // a clear launch day: the rocket stays in sight high into the blue
  resetSurfaceFalcon();
  /* stand on the land with the pad in view — unless you are already near
@@ -3215,6 +3256,7 @@ function beginLaunchAtPad(){
 }
 function exitLaunch(){
  lcAutoLaunch=false; resetSurfaceFalcon();
+ window.UniverseCinematic?.endLive(renderer,surfScene,lcSurf());
  launchActive=false; launchState=null; document.body.classList.remove('launching'); document.body.classList.remove('launch-open');
  lcAudioStop();
  if(surfScene.fog&&currentSurf)surfScene.fog.far=currentSurf.fogFar;
@@ -3340,11 +3382,25 @@ function updateLaunch(dt){
   }
   } else if(st&&st.done){thrust=0;lcAudioSet(0);
  if(st.returnMission){
-  st.returnAcc=(st.returnAcc||0)+Math.max(0,window.UniverseSpeed.simDt(dt));let budget=300;
+  const value=id=>document.getElementById(id)?.value;
+  const rate=Number(value('lcReturnRate'))||1;
+  st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode')});
+  st.returnAcc=(st.returnAcc||0)+dt*rate;let budget=300;
   while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;}
-  const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);L.s2.quaternion.identity();st.trackPos.copy(L.s2.position);st.trackPos.y+=25;
-  launchTelemetry.alt=(rs.altitude/1000).toFixed(2)+' km';launchTelemetry.vel=compactNum(Math.round(rs.speedRel*3.6))+' km/h';
-  lcSetPhase('Dragon return — '+rs.phase);lcSetMsg('Ballistic return demo · '+Math.round(rs.heatWm2/1000)+' kW/m² · '+rs.g.toFixed(2)+' g · main chutes '+Math.round(rs.mainFraction*100)+'%');
+  const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);
+  // Local heat-shield-first attitude from relative motion; the visual root
+  // is recentered on the capsule in the model adapter.
+  const horizontal=Math.sqrt(Math.max(0,rs.speedRel**2-rs.radialSpeed**2)),nose=L.dirH.clone().multiplyScalar(-horizontal).addScaledVector(YAXIS,-rs.radialSpeed);
+  if(nose.lengthSq()<1)nose.copy(YAXIS);nose.normalize();
+  if(L.continuous?.ready)nose.applyAxisAngle(L.axis,rs.downrangeM/UniverseContinuousEarth.R);
+  L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(YAXIS,rs.bank*Math.PI/180));st.trackPos.copy(L.s2.position);
+  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
+  set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');
+  set('lcClock','R+'+String(Math.floor(rs.t/60)).padStart(2,'0')+':'+String(Math.floor(rs.t%60)).padStart(2,'0'));
+  const status=(rs.speedRel/1000).toFixed(2)+' km/s air-relative · '+Math.round(rs.heatWm2/1000)+' kW/m² · '+(rs.heatLoadJm2/1e6).toFixed(1)+' MJ/m² · '+Math.round(rs.temperatureK-273.15)+' °C proxy · '+rs.g.toFixed(2)+' g · stain '+Math.round(rs.stain*100)+'% · sim shield '+Math.round(rs.shieldRemaining*100)+'% · chutes '+rs.chuteStatus;
+  set('lcReturnStatus',status);lcSetPhase('Dragon return — '+rs.phase);lcSetMsg(status+(rs.failure?' · '+rs.failure:'')+' · '+rate+'× playback');
+  const request=document.getElementById('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
+  lcAudioSet(rs.done?0:rs.glow*.25,180+rs.glow*260);
  }
  }
  var ph=document.getElementById('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
@@ -3363,13 +3419,14 @@ document.getElementById('lcPadOffset').oninput=function(){var L=lcSurf();if(L&&L
 document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.model&&!launchState)L.model.preview(this.value);};
 document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
-document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st?.done||!st.snap||!st.snap.orbit||st.snap.orbit.periapsisAltitude<140000||!lcSurf()?.model){lcSetMsg('Complete orbital insertion with the V60 loaded first.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap);st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;const camChoice=document.getElementById('lcCam');if(camChoice&&Array.from(camChoice.options).some(o=>o.value==='dragon')){camChoice.value='dragon';camChoice.dispatchEvent(new Event('change'));}lcSetMsg('Dragon return started — simplified ballistic model, not a real mission profile.');}catch(e){lcSetMsg(e.message);}};
-document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Restart'};
-document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 S2':'🎥 Booster'};
-document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive){surfReturnMode='solar';exitSurface();}else setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
-document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇';this.setAttribute('aria-label','Sound '+(lcSoundOn?'on':'off')); if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
-document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
-document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'📊 ▴':'📊 ▾';this.setAttribute('aria-expanded',open?'true':'false')};
+document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st?.done||!st.snap||!st.snap.orbit||st.snap.orbit.periapsisAltitude<140000||!lcSurf()?.model){lcSetMsg('Complete orbital insertion with the V60 loaded first.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap,{profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value});for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;const camChoice=document.getElementById('lcCam');if(camChoice&&Array.from(camChoice.options).some(o=>o.value==='dragon')){camChoice.value='dragon';camChoice.dispatchEvent(new Event('change'));}lcSetMsg('Dragon return started — orbital state, dynamic heat and persistent surface damage. Simulation only.');}catch(e){lcSetMsg(e.message);}};
+document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
+document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
+document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
+document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
+document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊 Sound: On':'🔇 Sound: Off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
+document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st?.returnMission&&!st.returnMission.done){const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
+document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
 
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
  if(qaMode)window.UniverseTerrainEdgeQA=()=>UniverseTerrain.auditEdges(THREE,surfCache.earth);
@@ -3394,6 +3451,207 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
   renderer.render(surfScene,surfCamera);return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null,padBounds:new THREE.Box3().setFromObject(L.importedPad).min.toArray(),padHeight:L.importedPad.userData.height,padDeck:L.padDeckY,foundation:L.lunxRoot?.position.y,siteGrade:UniverseSiteGrade.report(L.siteGrade),foundations:L.foundationReport,landing:L.landingReport};
  };
 
+// QA-only inspection of original V60 geometry. No substitute models.
+if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=null,options={}){
+ const L=lcSurf(),T=THREE;if(!L?.lunxRoot||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');
+ qaFrozen=true;L.lunxRoot.updateMatrixWorld(true);
+ const booster=L.lunxRoot.getObjectByName('V26_Booster_visual_ROOT'),upper=L.lunxRoot.getObjectByName('V26_Upper_stack_visual_ROOT');
+ const stage2=upper?.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));
+ if(!booster||!upper||!stage2)throw Error('Missing original stage assembly');
+ const scene=new T.Scene();scene.background=new T.Color(part==='return'?0x111923:0x30383f);
+ const camera=new T.PerspectiveCamera(38,3840/2160,.02,500);
+ const meshData=[],box=new T.Box3();let sectionInfo=null,clipRange=null;const temporaryMaterials=[];
+ function collect(root,exclude){
+  root.traverseVisible(o=>{
+   if((!o.isMesh&&!(part==='return'&&o.isPoints))||!o.geometry?.attributes?.position||o.isSkinnedMesh||(o.isInstancedMesh&&part!=='return'))return;
+   let p=o,names=[];while(p){if(p===exclude)return;names.push(p.name);if(p===root)break;p=p.parent;}
+   const name=names.join(' / ');if(/exhaust|flame|plume|smoke|particle|helper|collision|shadow plane|parachute|educational_display|illustrative_volume|avionics_exhibit|display_ring/i.test(name))return;
+   if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+   if(o.isInstancedMesh)o.computeBoundingBox();
+   const b=(o.isInstancedMesh?o.boundingBox:o.geometry.boundingBox).clone().applyMatrix4(o.matrixWorld);if(b.isEmpty()||!Number.isFinite(b.min.x+b.max.y+b.max.z))return;
+   meshData.push({o,b,name});
+  });
+ }
+ const isDragon=['dragon','interior','trunk','heatshield','dragon-hardware','capsule','return'].includes(part),isEngine=['merlin','vacuum','merlin-hardware','vacuum-hardware','merlin-single','merlin-installed','vacuum-installed'].includes(part);
+ const stageTwo=['stage2','vacuum','vacuum-hardware','stage2-hardware','vacuum-installed','stage2-surface'].includes(part);
+ collect(isDragon?upper:stageTwo?stage2:booster,isDragon?stage2:null);
+ if(!meshData.length)throw Error('No original mesh geometry: '+part);
+ for(const a of meshData)box.union(a.b);
+ const whole=box.clone(),size=whole.getSize(new T.Vector3());
+ let selected=meshData;
+ if(isEngine){
+  // Use the actual compartment and engine roots, not the broad height
+  // heuristic that pulled detached display rings and skin fasteners in.
+  const engineRE=stageTwo?/Falcon_m1d-vac_nozzle|Falcon_stage_two_clamps|V20_Second_Stage_Engine_Compartment/i:/Existing_engine_geometry|V20_Engine_Compartment|V20_Merlin_\d+_GIMBAL/i;
+  selected=meshData.filter(a=>engineRE.test(a.name));
+  if(!selected.length)throw Error('Original engine compartment missing');
+  if(part==='merlin-single'){const names=selected.map(a=>a.name.match(/V20_Merlin_\d+_GIMBAL/i)?.[0]).filter(Boolean).sort();if(!names.length)throw Error('Original individual gimbal missing');selected=selected.filter(a=>a.name.includes(names[0])&&!/Ignition_Core|ENERGY_CUBE|core_cube/i.test(a.name));}
+  if(part==='merlin'||part==='merlin-hardware')selected=selected.filter(a=>/V20_Merlin_\d+_GIMBAL/i.test(a.name)&&!/Ignition_Core|ENERGY_CUBE|core_cube/i.test(a.name));
+  if(part==='vacuum'||part==='vacuum-hardware')selected=selected.filter(a=>/Falcon_m1d-vac_nozzle/i.test(a.name));
+  if(part.endsWith('-installed')){selected=meshData;clipRange=[whole.min.y-.02,whole.min.y+size.y*(stageTwo?.48:.12)];sectionInfo={source:'original installed lower vehicle section',visualSection:true};}
+ }
+ if(isDragon&&part!=='interior')selected=selected.filter(a=>! /Astronaut/i.test(a.name)&&(!/DragonCabin_Interior/i.test(a.name)||(part==='return'&&/V60_return_fragment_/i.test(a.name))));
+ if(part==='return')selected=selected.filter(a=>/Falcon9Crew_DragonExterior/i.test(a.name));
+ const detailFilters={'dragon-hardware':/Side_hatch|Nose_cone|Dragon_capsule_surface|Crew_adapter_join/i,'grid-fins':/grid.?fin/i,'landing-legs':/landing.?leg|leg_\d+_hinge/i,'stage2-hardware':/V20_Second_Stage_Internal_System|V20_Second_Stage_Engine_Compartment|Existing_hardware/i,'merlin-hardware':/V20_Merlin_\d+_GIMBAL/i,'vacuum-hardware':/Falcon_m1d-vac_nozzle/i};
+ if(detailFilters[part]){selected=selected.filter(a=>detailFilters[part].test(a.name));if(!selected.length)throw Error('No original named detail meshes: '+part);}
+ if(['trunk','capsule','heatshield'].includes(part)){
+  const section=UniverseVehicleDetail.dragonSection(T,upper);
+  if(!section)throw Error('No original Dragon exterior section geometry');
+  const globalY=new T.Vector3(0,section.y,0).applyMatrix4(section.frame).y;
+  // Use a horizontal visual section only when the model is in its upright
+  // inspection pose. Never present the merged underside as a verified TPS.
+  const axis=new T.Vector3(0,1,0).transformDirection(section.frame);
+  if(Math.abs(axis.y)<.98)throw Error('Dragon inspection requires upright pose');
+  const outer=selected.filter(a=>/Falcon9Crew_DragonExterior|V13_visual_junction_trim/i.test(a.name));
+  const ob=new T.Box3();for(const a of outer)ob.union(a.b);
+  if(ob.isEmpty()||globalY<=ob.min.y||globalY>=ob.max.y)throw Error('Invalid Dragon section boundary');
+  selected=outer;
+  clipRange=part==='trunk'?[ob.min.y-.02,globalY]:[globalY,ob.max.y+.02];
+  const shields=outer.filter(a=>/heat.?shield|ablator|pica/i.test(a.name));
+  if(part==='heatshield'&&!shields.length)throw Error('No original or successfully fitted cosmetic underside mesh');
+  if(part==='heatshield'){selected=shields;clipRange=null;}
+  sectionInfo={source:section.source,worldY:globalY,visualSection:true,heatshieldVerified:false,cosmeticHeatshield:shields.some(a=>a.o.userData.v60Finish?.cosmetic),description:part==='heatshield'?'Capsule underside with source-fitted visual ablator, not engineering-verified hardware':part==='trunk'?'Lower merged Dragon exterior':'Upper merged Dragon exterior'};
+ }
+ if(['stage1-lower','stage1-mid','stage1-upper','stage1-surface','stage2-surface'].includes(part)){
+  const h=whole.max.y-whole.min.y,range=part==='stage1-surface'?[.42,.53]:part==='stage2-surface'?[.55,.83]:part==='stage1-lower'?[0,.28]:part==='stage1-mid'?[.26,.70]:[.68,1];
+  clipRange=[whole.min.y+h*range[0]-.01,whole.min.y+h*range[1]+.01];
+  sectionInfo={source:'original vehicle geometry',visualSection:true,range};
+ }
+ if(part==='interior'){
+  selected=meshData.filter(a=>/DragonCabin_Interior/i.test(a.name));
+  // Explicitly use the original cabin hierarchy, never the capsule exterior.
+  // For cutaways omit the liner, deck and pressure shell that obscure the furnishings.
+  if(['top','bottom','quarter'].includes(view))selected=selected.filter(a=>! /Segmented_curved_cabin_liner|Cabin_deck|pressure.shell|cabin.shell|cabin.wall|V34_liner_/i.test(a.name));
+  if(!selected.length)return {unavailable:'No identifiable interior meshes in the original V60 Dragon hierarchy',inventory:meshData.map(a=>a.name).slice(0,500)};
+ }
+ box.makeEmpty();
+ if(clipRange)selected=selected.filter(a=>a.b.max.y>=clipRange[0]&&a.b.min.y<=clipRange[1]);
+ for(const a of selected){
+  const bounds=a.b.clone();if(clipRange){bounds.min.y=Math.max(bounds.min.y,clipRange[0]);bounds.max.y=Math.min(bounds.max.y,clipRange[1]);}if(!a.o.isPoints)box.union(bounds);
+  // Reuse original geometry and materials; preserve complete world transforms.
+  let material=a.o.material;
+  if(clipRange){const cloneMaterial=original=>{const m=original.clone();m.onBeforeCompile=original.onBeforeCompile;m.customProgramCacheKey=original.customProgramCacheKey;m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];m.clipShadows=true;m.needsUpdate=true;temporaryMaterials.push(m);return m;};material=Array.isArray(material)?material.map(cloneMaterial):cloneMaterial(material);}
+  const m=a.o.isPoints?new T.Points(a.o.geometry,material):a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;if(a.o.instanceColor){m.instanceColor=a.o.instanceColor.clone();m.instanceColor.needsUpdate=true;}}m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
+ }
+ if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
+ if(options.fixedBounds){box.min.fromArray(options.fixedBounds[0]);box.max.fromArray(options.fixedBounds[1]);}
+ const captureBounds=[box.min.toArray(),box.max.toArray()];
+ const c=box.getCenter(new T.Vector3()),s=box.getSize(new T.Vector3());
+ const axes={front:[0,0,1],rear:[0,0,-1],left:[-1,0,0],right:[1,0,0],top:[0,1,0],bottom:[0,-1,0],quarter:[1,.42,1]};
+ const d=new T.Vector3(...(part==='return'&&view==='quarter'?[1,-.18,1]:part==='trunk'&&view==='quarter'?[1,.22,-1]:part==='heatshield'?(view==='bottom'?[0,-1,0]:view==='front'?[0,-1,.45]:[.45,-1,.45]):(axes[view]||axes.quarter))).normalize();
+ camera.up.set(0,1,0);if(Math.abs(d.y)>.95)camera.up.set(0,0,view==='top'?-1:1);
+ // Fit the complete subject into the native landscape frame, including axial views.
+ const vertical=Math.tan(camera.fov*Math.PI/360),horizontal=vertical*camera.aspect;
+ // Fit projected extents instead of the entire bounding sphere, so axial
+ // engine and stage views are no longer tiny in a 4K frame.
+ const up=camera.up.clone(),right=new T.Vector3().crossVectors(up,d).normalize(),vup=new T.Vector3().crossVectors(d,right).normalize();
+ let dist=.1;
+ for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+  const v=new T.Vector3(x,y,z).sub(c);
+  dist=Math.max(dist,v.dot(d)+Math.max(Math.abs(v.dot(right))/horizontal,Math.abs(v.dot(vup))/vertical)*1.12);
+ }
+ camera.position.copy(c).addScaledVector(d,dist);
+ if(part==='dragon'&&view==='top')camera.position.copy(c).addScaledVector(d,dist*.90);
+ if(part==='grid-fins'&&view==='quarter'){camera.position.copy(c).addScaledVector(new T.Vector3(1,.70,1).normalize(),dist*1.08);}
+ if(part==='interior'){
+  // Interior cutaway: remove exterior meshes, inspect only actually named cabin components.
+  // Six views are of the exposed original cabin, not an invented enclosed cockpit.
+  camera.fov=70;camera.near=.015;
+  if(!['top','bottom','quarter'].includes(view)){
+   // Four actual inside-cabin viewpoints. Anchor them to original seats
+   // and instrument console rather than exterior dimensions.
+   const boundsFor=re=>{const b=new T.Box3();for(const a of meshData)if(re.test(a.name))b.union(a.b);return b;};
+   const cabin=boundsFor(/DragonCabin_Interior/i),consoleBox=boundsFor(/Flight_display_console/i),seatBox=boundsFor(/Four_independent_seat_assemblies/i);
+   const cc=cabin.getCenter(new T.Vector3()),cs=cabin.getSize(new T.Vector3()),fc=consoleBox.isEmpty()?cc.clone():consoleBox.getCenter(new T.Vector3()),sc=seatBox.isEmpty()?cc.clone():seatBox.getCenter(new T.Vector3());
+   const forward=fc.clone().sub(sc);forward.y=0;if(forward.length()<.05)forward.set(0,0,1);forward.normalize();
+   const lateral=new T.Vector3().crossVectors(forward,new T.Vector3(0,1,0)).normalize();
+   const middle=sc.clone().lerp(fc,.48);middle.y=Math.max(cabin.min.y+.65,Math.min(cabin.max.y-.65,middle.y+.48));
+   const v= view==='front'?forward.clone().negate():view==='rear'?forward.clone():view==='left'?lateral.clone().negate():lateral.clone();
+   camera.position.copy(middle).addScaledVector(v,Math.min(.8,cs.x*.25,cs.z*.25));
+   c.copy(view==='front'?fc:view==='rear'?sc:middle.clone().addScaledVector(v,-.8));
+   if(view==='left'||view==='right')c.y-=.16;
+   scene.add(new T.PointLight(0xe7efff,18,7,2));scene.children[scene.children.length-1].position.copy(middle).add(new T.Vector3(0,.6,0));
+  }else{
+   camera.fov=38;
+  }
+  camera.updateProjectionMatrix();
+ }
+ camera.lookAt(c);camera.updateProjectionMatrix();
+ if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
+ scene.environment=surfScene.environment;scene.environmentIntensity=part==='return'?.25:.32;
+ if(part==='return'&&returnState?.glow>.01&&returnState.failure!=='thermal-breakup'){const l=new T.PointLight(0xff6420,returnState.glow**2*22,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
+ scene.add(new T.HemisphereLight(0xe4edf8,0x7c7165,.38));
+ const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
+ if(clipRange)renderer.localClippingEnabled=true;
+ if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
+ const radius=Math.max(.4,s.length()*.58),lights=[];
+ for(const [x,y,z,i,shadow] of [[1,2,2,1.9,true],[-2,.7,-1,.85,true],[0,-2,1,part==='heatshield'?2.1:.60,false]]){
+  const light=new T.DirectionalLight(x<0?0xe3edff:0xfff6e9,i);light.position.copy(c).add(new T.Vector3(x,y,z).normalize().multiplyScalar(radius*3));light.target.position.copy(c);scene.add(light,light.target);
+  if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(options.motion?1024:2048,options.motion?1024:2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=4;}
+  lights.push(light);
+ }
+ const width=options.motion?1280:3840,height=options.motion?720:2160;
+ renderer.setPixelRatio(1);renderer.setSize(width,height);renderer.toneMappingExposure=.96;
+ let png,subjectMask=null,solarMask=null;
+ try{
+  // Sample broad source positions on the actual renderer to soften
+  // inspection highlights and hard shadow boundaries. Native resolution.
+  const samples=options.motion?[[0,0]]:[[-.14,.10],[.14,.10],[0,-.14]],originals=lights.map(l=>l.position.clone()),acc=document.createElement('canvas');acc.width=width;acc.height=height;const ctx=acc.getContext('2d',{alpha:false});
+  for(let j=0;j<samples.length;j++){
+   for(let k=0;k<lights.length;k++){const [a,b]=samples[j];lights[k].position.copy(originals[k]).addScaledVector(right,radius*a*(k===1?-1:1)).addScaledVector(vup,radius*b);if(lights[k].shadow)lights[k].shadow.needsUpdate=true;}
+   renderer.render(scene,camera);ctx.globalAlpha=1/(j+1);ctx.drawImage(renderer.domElement,0,0,width,height);
+  }
+  ctx.globalAlpha=1;png=acc.toDataURL('image/png');for(let k=0;k<lights.length;k++)lights[k].position.copy(originals[k]);
+  // Independently test actual visible solar tiles in the same depth-tested
+  // frame. Counting created geometry alone does not prove it is visible.
+  if(options.motion)return {png,captureBounds};
+  if(part==='trunk'){
+   const saved=[],prior=scene.background,white=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide}),black=new T.MeshBasicMaterial({color:0x000000,toneMapped:false,side:T.DoubleSide});
+   if(clipRange){for(const m of [white,black])m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];}
+   try{scene.background=new T.Color(0);scene.traverse(o=>{if(o.isMesh){saved.push([o,o.material]);o.material=/V60_visual_trunk_photovoltaic_tiles/.test(o.name)?white:black;}});renderer.render(scene,camera);solarMask=renderer.domElement.toDataURL('image/png');}
+   finally{for(const [o,m] of saved)o.material=m;scene.background=prior;white.dispose();black.dispose();}
+  }
+  // Render a real silhouette with the same clipping and depth tests. QA
+  // uses subject pixels, not background contrast, for slender assemblies.
+  const saved=[],oldBg=scene.background,mask=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide});
+  if(clipRange){mask.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];mask.needsUpdate=true;}
+  try{scene.background=new T.Color(0);scene.traverse(o=>{if(o.isMesh){saved.push([o,o.material]);o.material=mask;}});renderer.render(scene,camera);subjectMask=renderer.domElement.toDataURL('image/png');}
+  finally{for(const [o,m] of saved)o.material=m;scene.background=oldBg;mask.dispose();}
+ }
+ finally{for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
+ const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
+ const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
+ return {png,subjectMask,solarMask,sectionInfo,captureBounds,lightingSamples:3,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
+};
+
+if(qaMode){
+ let returnProofStates=null,returnMotionStates=null,motionBounds=null;
+ window.UniverseReturnProof=async function(view){
+  const L=lcSurf(),D=UniverseDragonReturn,vis=L?.model?.returnVisual;if(!vis)throw Error('Original capsule return visual adapter missing');
+  if(!returnProofStates){
+   const r=D.R+200000,initial={position:[r,0,0],velocity:[0,Math.sqrt(D.MU/r),0]},m=D.create(initial);
+   let s=m.snapshot(),clean=s,early=null,peak=s,late=null;
+   for(let i=0;i<40000&&!m.done;i++){s=m.step(.5);if(!early&&s.stain>.12&&s.glow>.2)early=s;if(s.heatWm2>peak.heatWm2)peak=s;if(!late&&s.stain>.65&&s.glow<.12)late=s;}
+   if(!early||!late||s.phase!=='sea-level-contact')throw Error('Nominal solver proof milestones missing');
+   const f=D.create(initial,{condition:'fragile'});let fail=f.snapshot(),onset=null,history=[];for(let i=0;i<180000&&!f.done;i++){fail=f.step(.125);history.push(fail);if(history.length>80)history.shift();if(!onset&&fail.failure==='thermal-breakup'&&fail.t-fail.failedAt>=1)onset=fail;}returnMotionStates=history.slice();
+   if(!onset||fail.failure!=='thermal-breakup')throw Error('Failure solver proof milestones missing');
+   returnProofStates={clean,early,peak,late,cooled:s,underside:s,'failure-onset':onset,breakup:fail};
+  }
+  const thermal=returnProofStates[view];if(!thermal)throw Error('Unknown return proof view');
+  qaFrozen=true;vis.reset();const visualReport=vis.set(thermal);L.lunxRoot.updateMatrixWorld(true);
+  try{const result=await window.UniverseVehicleInspection('return',view==='underside'?'bottom':'quarter',thermal);return {...result,thermal,visualReport,proofView:view};}
+  finally{vis.reset();L.lunxRoot.updateMatrixWorld(true);}
+ };
+ window.UniverseReturnMotionProof=async function(index){
+  if(!returnMotionStates)await window.UniverseReturnProof('breakup');
+  const L=lcSurf(),vis=L.model.returnVisual;
+  if(!motionBounds){const bounds=new THREE.Box3();for(const state of [returnMotionStates[0],returnMotionStates.at(-1)]){vis.reset();vis.set(state);L.lunxRoot.updateMatrixWorld(true);try{const b=(await window.UniverseVehicleInspection('return','quarter',state,{motion:true})).captureBounds;bounds.union(new THREE.Box3(new THREE.Vector3().fromArray(b[0]),new THREE.Vector3().fromArray(b[1])));}finally{vis.reset();}}motionBounds=[bounds.min.toArray(),bounds.max.toArray()];}
+  if(index>=returnMotionStates.length)return {done:true,frames:returnMotionStates.length};
+  const thermal=returnMotionStates[index];vis.reset();const visualReport=vis.set(thermal);L.lunxRoot.updateMatrixWorld(true);
+  try{const result=await window.UniverseVehicleInspection('return','quarter',thermal,{motion:true,fixedBounds:motionBounds});return {png:result.png,visualReport,t:thermal.t,failedAt:thermal.failedAt,frames:returnMotionStates.length};}finally{vis.reset();L.lunxRoot.updateMatrixWorld(true);}
+ };
+}
+if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.
  window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
  updatePositions(); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
