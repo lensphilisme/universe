@@ -33,7 +33,7 @@ function micro(T,kind){
   h[i]=fiber+noise*(fabric?.036:.026)+grain*.008;
   const rough=kind==='fabric'?241:kind==='webbing'?245:metal?151:panel?189:209;
   const v=Math.min(255,Math.max(0,rough+noise*10+grain*5+fleck*3));r.set([v,v,v,255],i*4);
-  const tint=Math.min(255,Math.max(0,249+grain*(fabric?3:2)+fleck*1.7+noise*(fabric?5:3)));
+  const tint=Math.min(255,Math.max(0,237+grain*(fabric?5:2)+fleck*2+noise*(fabric?8:3)));
   a.set([tint,tint,tint,255],i*4);
  }
  const at=(x,y)=>h[(y+n)%n*n+(x+n)%n];
@@ -257,13 +257,13 @@ function screenTexture(T,index){
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
- const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin)};const textures={},cache=new Map(),anchors=[];
+ const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0}};const textures={},cache=new Map(),anchors=[];
  cabin.traverse(o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
   let parent=o;while(parent&&parent!==cabin){if(/Astronaut_\d+_ROOT/i.test(parent.name))return;parent=parent.parent;}
   const k=classification(o.name,m.name||'');if(!k)return;
-  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+((k==='displayGlass'||k==='panel')?':'+o.name:'');let n=cache.get(key);
+  const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+((k==='displayGlass'||k==='panel'||k==='fabric')?':'+o.name:'');let n=cache.get(key);
   if(!n){
    n=m.clone();
    const preset={fabric:[.97,0,.03],webbing:[.98,0,.02],stitch:[.94,0,.04],metal:[.53,.66,.44],trim:[.80,.02,.12],bezel:[.57,.09,.20],panel:[.79,.015,.20],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
@@ -272,7 +272,7 @@ function apply(T,upper){
     const t=textures[k]||(textures[k]=micro(T,k));
     // Preserve authored albedo, emissive/display artwork and AO.
     if(k==='fabric'||k==='webbing'||k==='trim'||k==='panel')n.normalMap=t.normalMap;else if(!n.normalMap)n.normalMap=t.normalMap;
-    n.normalScale?.setScalar(k==='fabric'?.12:k==='webbing'?.09:k==='metal'?.18:.08);
+    n.normalScale?.setScalar(k==='fabric'?.085:k==='webbing'?.075:k==='metal'?.15:.065);
     if(k==='fabric'||k==='webbing'||k==='trim'||k==='panel'){n.roughnessMap=t.roughnessMap;n.roughness=1;}
     // Remove the old obvious repeating upholstery albedo from padding only;
     // use a neutral fiber map over its original base color. Keep original
@@ -280,14 +280,22 @@ function apply(T,upper){
     if(k==='fabric')n.map=t.map;else if(!n.map)n.map=t.map;
     if(!n.roughnessMap){n.roughnessMap=t.roughnessMap;n.roughness=1;}
    }
-   if(k==='fabric'){n.color.lerp(new T.Color(0x435467),.30);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
+   if(k==='fabric'){
+    // glTF used a white color multiplier and a colored upholstery map.
+    // Replacing the map without replacing the multiplier bleached the seat.
+    // Explicit sRGB textile colors, converted by Three to working linear RGB.
+    const base=/headrest|bolster/i.test(o.name)?0x43586e:0x34495f;
+    n.color.setHex(base);n.metalness=0;n.roughness=1;n.envMapIntensity=.035;
+    if('sheen'in n){n.sheen=.13;n.sheenColor.setHex(0x5b6c7e);n.sheenRoughness=.95;}
+    if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.22;
+   }
    if(k==='panel'){
     n.color.lerp(new T.Color(0xd1d2ce),.18);
     let hash=0;for(const ch of o.name)hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
     n.color.multiplyScalar(.96+(hash%9)*.007);
     if('clearcoat'in n)n.clearcoat=.025;if('specularIntensity'in n)n.specularIntensity=.26;
    }
-   if(k==='trim'){n.color.lerp(new T.Color(0x343b42),.18);if('clearcoat'in n)n.clearcoat=.025;if('specularIntensity'in n)n.specularIntensity=.25;}
+   if(k==='trim'){n.color.lerp(new T.Color(0x343b42),.12);if('clearcoat'in n)n.clearcoat=.025;if('specularIntensity'in n)n.specularIntensity=.25;}
    if(k==='bezel'){n.color.lerp(new T.Color(0x56616b),.18);if('clearcoat'in n)n.clearcoat=.08;if('specularIntensity'in n)n.specularIntensity=.32;}
    if(k==='displayGlass'||k==='displaySurface'){
     n.roughnessMap=null;n.normalMap=null;if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.08;
@@ -304,7 +312,7 @@ function apply(T,upper){
    }
    n.needsUpdate=true;cache.set(key,n);
   }
-  o.material=n;o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
+  o.material=n;if(k==='fabric'){const v=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;report.upholstery.count++;report.upholstery.minLuminance=Math.min(report.upholstery.minLuminance,v);report.upholstery.maxLuminance=Math.max(report.upholstery.maxLuminance,v);}o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
   if(/floor_rail|rear_composite_insert/i.test(o.name))anchors.push(o);
  });
  // Decorative capped fasteners on existing rail/insert surfaces, using their
@@ -327,7 +335,7 @@ function apply(T,upper){
 // temporary semantic masks at 480x270 with normal depth testing, using the
 // same camera and geometry as the 4K beauty pass. No occluders are hidden.
 async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up,right,B){
- const targets=clones.filter(a=>/Flight_display_console/.test(a.name)),seatSet=new Set(clones.filter(a=>/Four_independent_seat_assemblies/.test(a.name)).map(a=>a.m));
+ const targets=clones.filter(a=>/Flight_display_console/.test(a.name)&&!/V60 fitted console (?:support|foot plate|upper mount)/i.test(a.name)),seatSet=new Set(clones.filter(a=>/Four_independent_seat_assemblies/.test(a.name)).map(a=>a.m));
  const consoleSet=new Set(targets.map(a=>a.m)),W=480,H=270;
  const maskCanvas=document.createElement('canvas');maskCanvas.width=W;maskCanvas.height=H;const ctx=maskCanvas.getContext('2d',{willReadFrequently:true});
  const saved=clones.map(a=>({m:a.m,material:a.m.material,order:a.m.renderOrder}));
@@ -339,8 +347,12 @@ async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up
  const v=new T.Vector3(),q=new T.Vector3(),corners=[];
  // Use original visible geometry extents for whole-bank composition,
  // including switches, both end pods and the lower fascia.
- for(const x of [consoleBox.min.x,consoleBox.max.x])for(const y of [consoleBox.min.y,consoleBox.max.y])for(const z of [consoleBox.min.z,consoleBox.max.z])corners.push(new T.Vector3(x,y,z));
- const target=F.clone().addScaledVector(up,.12),candidates=[];
+ // Frame the original display bank, end pods, switches and fascia rather
+ // than the newly added floor-mount struts. The struts remain in the scene.
+ const focus=new T.Box3();for(const a of targets)focus.union(a.b);
+ if(focus.isEmpty())throw Error('No console focus geometry');
+ for(const x of [focus.min.x,focus.max.x])for(const y of [focus.min.y,focus.max.y])for(const z of [focus.min.z,focus.max.z])corners.push(new T.Vector3(x,y,z));
+ const target=focus.getCenter(new T.Vector3()),candidates=[];
  const original=clones.map(a=>a.m);
  function project(p,fov){
   camera.position.copy(p);camera.fov=fov;camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
@@ -350,14 +362,14 @@ async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up
  }
  // Search higher, centered viewpoints, including the narrow gap in front
  // of the seat row. Do not force a farther-back camera into an occluding seat.
- for(const d of [.78,.90,1.02,1.14,1.26,.66,.58,1.38,1.50])for(const lift of [.45,.60,.75,.30,.90,.15,1.05])for(const side of [0,.045,-.045]){
+ for(const d of [.55,.65,.75,.85,.95,1.05,1.15,1.30,1.45,.45,.35])for(const lift of [.35,.50,.65,.80,.95,1.10,1.25,1.40,1.55,1.70])for(const side of [0,.035,-.035]){
   const p=F.clone().addScaledVector(front,-d).addScaledVector(up,lift).addScaledVector(right,side);
   if(p.y>B.max.y-.18||p.y<B.min.y+.35)continue;
   let pr=project(p,65);if(pr.behind)continue;
   const fov=Math.max(54,2*Math.atan(Math.tan(65*Math.PI/360)*pr.max/.88)*180/Math.PI);
   if(fov>112)continue;pr=project(p,fov);
   if(pr.behind||pr.max>.94)continue;
-  const cost=Math.abs(d-.95)*.7+Math.abs(lift-.64)*.6+Math.abs(side)*4+Math.max(0,fov-78)*.018;
+  const cost=Math.abs(d-.75)*.65+Math.abs(lift-1.12)*.55+Math.abs(side)*7+Math.max(0,fov-85)*.012;
   candidates.push({p,fov,pr,cost});
  }
  candidates.sort((a,b)=>a.cost-b.cost);
@@ -375,7 +387,7 @@ async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up
  let best=null,attempts=0;
  try{
   renderer.setPixelRatio(1);renderer.setSize(W,H);renderer.toneMappingExposure=1;scene.background=new T.Color(0x000000);
-  for(const candidate of candidates.slice(0,100)){
+  for(const candidate of candidates.slice(0,220)){
    attempts++;const pr=project(candidate.p,candidate.fov);
    assign(true);const ref=await pixels();assign(false);const actual=await pixels();
    let total=0,visible=0,seatOverlap=0,centralSeat=0,seatPixels=0;
@@ -386,7 +398,7 @@ async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up
    }
    if(total<W*H*.06)continue;
    const metrics={referencePixels:total,visiblePixels:visible,visibleFraction:visible/total,seatOverlapPixels:seatOverlap,centralSeatPixels:centralSeat,seatPixels,maskResolution:[W,H]};
-   if(!best||metrics.centralSeatPixels+metrics.seatOverlapPixels<best.metrics.centralSeatPixels+best.metrics.seatOverlapPixels)best={...candidate,metrics};
+   if(!best||metrics.centralSeatPixels+metrics.seatOverlapPixels+(1-metrics.visibleFraction)*W*H<best.metrics.centralSeatPixels+best.metrics.seatOverlapPixels+(1-best.metrics.visibleFraction)*W*H)best={...candidate,metrics};
    if(metrics.visibleFraction>=.985&&seatOverlap===0&&centralSeat===0){best={...candidate,metrics};break;}
   }
  }finally{
@@ -435,8 +447,13 @@ async function capture(T,renderer,source,L,view){
   // The old camera was between the seat and screen, looking at the console
   // from its side. Use the visible display face from the rearward eye region.
   // Use the corrected forward pilot seat, not the center of both rows.
-  pos.copy(H).addScaledVector(front,.19);pos.y=H.y+.16;
-  target.copy(F).addScaledVector(up,.13);camera.fov=76;
+  // Pilot-facing eye-height centerline view: avoid the old steep
+  // sideways view from the offset seat. This is a centered inspection
+  // perspective, not a literal camera embedded in the pilot's head.
+  const displays=by(/display_\d+_glass|screen_glass/i);
+  const D=displays.isEmpty()?F.clone():displays.getCenter(new T.Vector3());
+  pos.copy(D).addScaledVector(front,-1.02);pos.y=Math.max(H.y+.10,D.y+.10);
+  target.copy(D);target.y=pos.y-.08;camera.fov=70;
  }
  if(view==='aisle'){pos.copy(middle).addScaledVector(front,-.38);pos.y=eye+.08;target.copy(F).lerp(C,.12);camera.fov=80;}
  if(view==='rear-to-front'){pos.copy(A).addScaledVector(front,-.72);pos.y=eye+.24;target.copy(F).lerp(C,.28);camera.fov=84;}
@@ -472,8 +489,9 @@ async function capture(T,renderer,source,L,view){
   const consoleSet=new Set(targets.map(a=>a.m));
   const nonConsole=blockers.filter(m=>!consoleSet.has(m));
   let best=null;
-  const ds=view==='pilot'?[0,.14,-.10,.25,-.22,-.35]:[0,.16,-.16,.32,-.32];
-  for(const dz of ds)for(const dx of [0,.18,-.18,.36,-.36])for(const dy of [0,.15,-.15,.30]){
+  const ds=view==='pilot'?[0,-.14,.14,-.28,.28,-.40]:[0,.16,-.16,.32,-.32];
+  const lateral=view==='pilot'?[0,.025,-.025,.05,-.05]:[0,.18,-.18,.36,-.36];
+  for(const dz of ds)for(const dx of lateral)for(const dy of [0,.15,-.15,.30]){
    const q=limit(pos.clone().addScaledVector(front,dz).addScaledVector(right,dx).addScaledVector(up,dy));
    if(Math.hypot(q.x-C.x,q.z-C.z)>Math.min(S.x,S.z)*.45)continue;
    if(q.clone().sub(F).dot(front)>-.16)continue;
@@ -490,35 +508,54 @@ async function capture(T,renderer,source,L,view){
    if(ratio===1&&Math.hypot(dx,dy,dz)<.01)break;
   }
   if(best){pos.copy(best.q);clearance=best.nearest;screenVisibility=best.ratio;score=best.ratio>=.8?1:0;}else limit(pos);
+  if(view==='pilot'){target.copy(pos).addScaledVector(front,1);target.y-=.08;}
  }
  camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
- let consoleFrame=null,consoleOcclusion=null;
+ let consoleFrame=null,consoleOcclusion=null,pilotYaw=null;
+ if(view==='pilot'){
+  const d=target.clone().sub(pos);d.y=0;d.normalize();pilotYaw=Math.acos(Math.max(-1,Math.min(1,d.dot(front))))*180/Math.PI;
+ }
  if(view==='console'){
   const shot=await solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up,right,B);
   pos.copy(shot.position);target.copy(shot.target);camera.position.copy(pos);camera.fov=shot.fov;camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
-  consoleFrame={contained:shot.contained,fov:shot.fov};consoleOcclusion={...shot.metrics,attempts:shot.attempts,passed:shot.passed};
+  consoleFrame={contained:shot.contained,fov:shot.fov,scope:'display bank, end pods and fascia; floor mounts not required in close-up'};consoleOcclusion={...shot.metrics,attempts:shot.attempts,passed:shot.passed};
   clearance=pos.distanceTo(target);screenVisibility=shot.metrics.visibleFraction;score=shot.passed?1:0;
  }
- scene.environment=source.environment;scene.environmentIntensity=.22;
- scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.66:.40));
+ scene.environment=source.environment;scene.environmentIntensity=.19;
+ scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.58:.36));
  const oldShadow=renderer.shadowMap?.enabled,oldShadowType=renderer.shadowMap?.type;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
  function light(offset,intensity,color,shadow){
   const l=new T.DirectionalLight(color,intensity);l.position.copy(C).add(offset);l.target.position.copy(C);scene.add(l,l.target);
-  if(shadow&&renderer.shadowMap){l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:.08,far:12});l.shadow.camera.updateProjectionMatrix();l.shadow.bias=-.000045;l.shadow.normalBias=.004;l.shadow.radius=5;}
+  if(shadow&&renderer.shadowMap){l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:.08,far:12});l.shadow.camera.updateProjectionMatrix();l.shadow.bias=-.000035;l.shadow.normalBias=.003;l.shadow.radius=3;l.shadow.intensity=.82;}
   return l;
  }
  // Directional key is placed just inside the original liner to prevent
  // the opaque cutaway shell from shadowing the entire cabin.
- const key=light(front.clone().multiplyScalar(.40).addScaledVector(up,1.15).addScaledVector(right,.52),cut?1.65:1.05,0xfff5ed,true);
+ const key=light(front.clone().multiplyScalar(.40).addScaledVector(up,1.15).addScaledVector(right,.40),cut?1.55:1.12,0xfff5ed,true);
  light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.35,0xe3ebf4,false);
- const soft=light(front.clone().multiplyScalar(.15).addScaledVector(up,1.05).addScaledVector(right,-.52),cut?.85:.62,0xfff8f0,true);
- const bounce=light(front.clone().multiplyScalar(-.65).addScaledVector(up,.9),cut?.30:.28,0xe7eef7,true);
- const fill=new T.PointLight(0xe7effa,.95,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
+ const soft=light(front.clone().multiplyScalar(.15).addScaledVector(up,1.05).addScaledVector(right,-.40),cut?.75:.62,0xf0f5ff,true);
+ const bounce=light(front.clone().multiplyScalar(-.65).addScaledVector(up,.9),cut?.35:.30,0xe7eef7,false);
+ const fill=new T.PointLight(0xe7effa,1.15,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
  const rim=new T.PointLight(0xffeedb,.55,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.02:.91;
- let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
- return {png,part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
+ renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.03:.96;
+ // Native 4K area-light sampling: keep camera and geometry fixed while
+ // sampling two broad luminaires at six deterministic offsets. Average the
+ // actual framebuffer outputs; no image synthesis, blur or upscaling.
+ const samples=[[-.32,-.18],[.29,-.22],[-.17,.28],[.23,.25],[0,-.08],[-.04,.06]];
+ const keyBase=key.position.clone(),softBase=soft.position.clone(),acc=document.createElement('canvas');acc.width=3840;acc.height=2160;
+ const context=acc.getContext('2d',{alpha:false});
+ let png;try{
+  for(let i=0;i<samples.length;i++){
+   const [a,b]=samples[i];
+   key.position.copy(keyBase).addScaledVector(right,a).addScaledVector(front,b);
+   soft.position.copy(softBase).addScaledVector(right,-b*.8).addScaledVector(front,a*.8);
+   key.shadow.needsUpdate=true;soft.shadow.needsUpdate=true;
+   renderer.render(scene,camera);context.globalAlpha=1/(i+1);context.drawImage(renderer.domElement,0,0,3840,2160);
+  }
+  context.globalAlpha=1;png=acc.toDataURL('image/png');
+ }finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
+ return {png,part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,pilotYaw,lightingSamples:samples.length,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
 root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow};
 })(typeof window!=='undefined'?window:globalThis);
