@@ -1,54 +1,202 @@
-/* Universe realism: one body registry for observable + simulation.
+/* Universe realism: one destination registry for observable + simulation.
    Observable = overview map (instant return allowed).
-   Simulation = standing/travelling: travel is continuous real-distance
-   flight, target apparent size grows by true angular diameter, gravity
-   floor keeps the traveller on/above terrain, never under a body. */
+   Simulation = standing/travelling/orbiting: travel uses the current
+   calculated separation when the app supplies positions, target apparent
+   size is true angular diameter, and the gravity floor keeps the traveller
+   on/above terrain, never under a body. Mean separations remain only as a
+   labelled fallback. */
 (function(root){'use strict';
+const AU_KM=149597870.7;
+function body(id,name,group,radiusKm,muKm3S2,opts){
+ return Object.assign({id:id,name:name,group:group,radiusKm:radiusKm,muKm3S2:muKm3S2||null,
+  gravity:(muKm3S2&&radiusKm)?muKm3S2/(radiusKm*radiusKm)*1000:null,landable:false},opts||{});
+}
 const BODIES={
- sun:{id:'sun',name:'Sun',radiusKm:696000,gravity:274,landable:false},
- earth:{id:'earth',name:'Earth',radiusKm:6371,gravity:9.81,landable:true,parent:'sun',distParentKm:149597870},
- moon:{id:'moon',name:'Moon',radiusKm:1737.4,gravity:1.62,landable:true,parent:'earth',distParentKm:384400},
- mars:{id:'mars',name:'Mars',radiusKm:3389.5,gravity:3.71,landable:true,parent:'sun',distParentKm:227939366},
- mercury:{id:'mercury',name:'Mercury',radiusKm:2439.7,gravity:3.70,landable:true,parent:'sun',distParentKm:57909050},
- venus:{id:'venus',name:'Venus',radiusKm:6051.8,gravity:8.87,landable:true,parent:'sun',distParentKm:108208000},
- jupiter:{id:'jupiter',name:'Jupiter',radiusKm:69911,gravity:24.79,landable:false,parent:'sun',distParentKm:778479000},
- saturn:{id:'saturn',name:'Saturn',radiusKm:58232,gravity:10.44,landable:false,parent:'sun',distParentKm:1432040000},
- titan:{id:'titan',name:'Titan',radiusKm:2574.7,gravity:1.35,landable:true,parent:'saturn',distParentKm:1221870},
- europa:{id:'europa',name:'Europa',radiusKm:1560.8,gravity:1.31,landable:true,parent:'jupiter',distParentKm:671034},
- enceladus:{id:'enceladus',name:'Enceladus',radiusKm:252.1,gravity:0.113,landable:true,parent:'saturn',distParentKm:237948},
- triton:{id:'triton',name:'Triton',radiusKm:1353.4,gravity:0.78,landable:true,parent:'neptune',distParentKm:354760},
- pluto:{id:'pluto',name:'Pluto',radiusKm:1188.3,gravity:0.62,landable:true,parent:'sun',distParentKm:5906380000}
+ sun:body('sun','Sun','other',696000,132712440018,{parent:null,distParentKm:0,defaultOrbitKm:3480000,minOrbitKm:1044000,maxOrbitKm:6960000,kind:'star'}),
+ mercury:body('mercury','Mercury','planets',2439.7,22031.9,{landable:true,parent:'sun',distParentKm:57909050}),
+ venus:body('venus','Venus','planets',6051.8,324858.6,{landable:true,parent:'sun',distParentKm:108208000}),
+ earth:body('earth','Earth','planets',6371,398600.4,{landable:true,parent:'sun',distParentKm:AU_KM}),
+ mars:body('mars','Mars','planets',3389.5,42828.4,{landable:true,parent:'sun',distParentKm:227939366}),
+ jupiter:body('jupiter','Jupiter','planets',69911,126686534,{deck:true,parent:'sun',distParentKm:778479000}),
+ saturn:body('saturn','Saturn','planets',58232,37931187,{deck:true,parent:'sun',distParentKm:1432040000}),
+ uranus:body('uranus','Uranus','planets',25362,5793939,{deck:true,parent:'sun',distParentKm:2875043000}),
+ neptune:body('neptune','Neptune','planets',24622,6836529,{deck:true,parent:'sun',distParentKm:4501660000}),
+
+ moon:body('moon','Moon','moons',1737.4,4902.8,{landable:true,parent:'earth',distParentKm:384400}),
+ phobos:body('phobos','Phobos','moons',11.1,0.000711,{landable:true,parent:'mars',distParentKm:9376}),
+ deimos:body('deimos','Deimos','moons',6.2,0.000098,{landable:true,parent:'mars',distParentKm:23463}),
+ io:body('io','Io','moons',1821.6,5959.9,{landable:true,parent:'jupiter',distParentKm:421700}),
+ europa:body('europa','Europa','moons',1560.8,3202.7,{landable:true,parent:'jupiter',distParentKm:671034}),
+ ganymede:body('ganymede','Ganymede','moons',2634.1,9887.8,{landable:true,parent:'jupiter',distParentKm:1070412}),
+ callisto:body('callisto','Callisto','moons',2410.3,7179.3,{landable:true,parent:'jupiter',distParentKm:1882709}),
+ amalthea:body('amalthea','Amalthea','moons',83.5,0.139,{landable:true,parent:'jupiter',distParentKm:181400}),
+ mimas:body('mimas','Mimas','moons',198.2,2.503,{landable:true,parent:'saturn',distParentKm:185539}),
+ enceladus:body('enceladus','Enceladus','moons',252.1,7.21037,{landable:true,parent:'saturn',distParentKm:237948}),
+ tethys:body('tethys','Tethys','moons',531.1,41.21,{landable:true,parent:'saturn',distParentKm:294619}),
+ dione:body('dione','Dione','moons',561.4,73.11,{landable:true,parent:'saturn',distParentKm:377396}),
+ rhea:body('rhea','Rhea','moons',763.8,153.94,{landable:true,parent:'saturn',distParentKm:527108}),
+ titan:body('titan','Titan','moons',2574.7,8978.14,{landable:true,parent:'saturn',distParentKm:1221870}),
+ iapetus:body('iapetus','Iapetus','moons',734.5,120.5,{landable:true,parent:'saturn',distParentKm:3560820}),
+ miranda:body('miranda','Miranda','moons',235.8,4.4,{landable:true,parent:'uranus',distParentKm:129390}),
+ ariel:body('ariel','Ariel','moons',578.9,90.3,{landable:true,parent:'uranus',distParentKm:191020}),
+ umbriel:body('umbriel','Umbriel','moons',584.7,78.2,{landable:true,parent:'uranus',distParentKm:266300}),
+ titania:body('titania','Titania','moons',788.4,235.3,{landable:true,parent:'uranus',distParentKm:435910}),
+ oberon:body('oberon','Oberon','moons',761.4,205.3,{landable:true,parent:'uranus',distParentKm:583520}),
+ proteus:body('proteus','Proteus','moons',210,2.94,{landable:true,parent:'neptune',distParentKm:117647}),
+ triton:body('triton','Triton','moons',1353.4,1427.6,{landable:true,parent:'neptune',distParentKm:354760}),
+ nereid:body('nereid','Nereid','moons',170,2.07,{landable:true,parent:'neptune',distParentKm:5513400}),
+ charon:body('charon','Charon','moons',606,105.88,{landable:true,parent:'pluto',distParentKm:19591}),
+
+ ceres:body('ceres','Ceres','other',469.7,62.63,{parent:'sun',distParentKm:2.767*AU_KM,kind:'asteroid'}),
+ pluto:body('pluto','Pluto','other',1188.3,869.6,{landable:true,parent:'sun',distParentKm:39.482*AU_KM,kind:'dwarf planet'}),
+ haumea:body('haumea','Haumea','other',816,267,{parent:'sun',distParentKm:43.13*AU_KM,kind:'dwarf planet'}),
+ makemake:body('makemake','Makemake','other',715,207,{parent:'sun',distParentKm:45.43*AU_KM,kind:'dwarf planet'}),
+ eris:body('eris','Eris','other',1163,1108,{parent:'sun',distParentKm:67.78*AU_KM,kind:'dwarf planet'}),
+ halley:body('halley',"Halley's Comet",'other',5.5,null,{parent:'sun',distParentKm:17.83*AU_KM,kind:'comet',defaultOrbitKm:25,minOrbitKm:8,maxOrbitKm:500,dynamicsParent:'sun'}),
+ iss:body('iss','ISS','other',0.0545,null,{parent:'earth',distParentKm:6779,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.15,maxOrbitKm:50,dynamicsParent:'earth',dynamicsRadiusKm:6779}),
+ hubble:body('hubble','Hubble','other',0.0065,null,{parent:'earth',distParentKm:6906,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'earth',dynamicsRadiusKm:6906}),
+ jwst:body('jwst','James Webb','other',0.0105,null,{parent:'earth',distParentKm:1500000,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.1,maxOrbitKm:100,dynamicsParent:'sun',dynamicsRadiusKm:1.01*AU_KM}),
+ parker:body('parker','Parker Solar Probe','other',0.0015,null,{parent:'sun',distParentKm:0.388*AU_KM,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'sun'}),
+ juno:body('juno','Juno','other',0.01,null,{parent:'jupiter',distParentKm:75692,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.1,maxOrbitKm:100,dynamicsParent:'jupiter',dynamicsRadiusKm:75692}),
+ mro:body('mro','Mars Reconnaissance Orbiter','other',0.007,null,{parent:'mars',distParentKm:3690,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'mars',dynamicsRadiusKm:3690}),
+ maven:body('maven','MAVEN','other',0.006,null,{parent:'mars',distParentKm:6465,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'mars',dynamicsRadiusKm:6465}),
+ odyssey:body('odyssey','Mars Odyssey','other',0.0035,null,{parent:'mars',distParentKm:3790,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'mars',dynamicsRadiusKm:3790}),
+ clipper:body('clipper','Europa Clipper','other',0.015,null,{parent:'sun',distParentKm:3*AU_KM,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.1,maxOrbitKm:100,dynamicsParent:'sun'}),
+ lucy:body('lucy','Lucy','other',0.007,null,{parent:'sun',distParentKm:3*AU_KM,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'sun'}),
+ voyager1:body('voyager1','Voyager 1','other',0.00185,null,{parent:'sun',distParentKm:162.7*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
+ voyager2:body('voyager2','Voyager 2','other',0.00185,null,{parent:'sun',distParentKm:138.3*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
+ newhorizons:body('newhorizons','New Horizons','other',0.0015,null,{parent:'sun',distParentKm:60.5*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'})
 };
-/* Mean separation used for travel readout; labelled mean in UI. */
-function separationKm(a,b){
+/* Published surface values where the spherical mu/R^2 value is not the
+   conventional quoted gravity (gas-giant 1-bar level, irregular moons). */
+Object.assign(BODIES.sun,{gravity:274});
+Object.assign(BODIES.jupiter,{gravity:24.79});
+Object.assign(BODIES.saturn,{gravity:10.44});
+Object.assign(BODIES.uranus,{gravity:8.87});
+Object.assign(BODIES.neptune,{gravity:11.15});
+Object.assign(BODIES.phobos,{gravity:0.0057});
+Object.assign(BODIES.deimos,{gravity:0.003});
+Object.assign(BODIES.amalthea,{gravity:0.02});
+
+function destinations(){
+ const groups={planets:[],moons:[],other:[]};
+ Object.keys(BODIES).forEach(function(id){const b=BODIES[id];if(groups[b.group])groups[b.group].push(b);});
+ groups.planets.sort(function(a,b){return a.distParentKm-b.distParentKm});
+ groups.moons.sort(function(a,b){
+  const pa=BODIES[a.parent]?BODIES[a.parent].distParentKm:0,pb=BODIES[b.parent]?BODIES[b.parent].distParentKm:0;
+  return pa-pb||a.distParentKm-b.distParentKm;});
+ groups.other.sort(function(a,b){return a.name.localeCompare(b.name)});
+ return groups;
+}
+function heliocentricKm(b){
+ if(!b)return null;if(b.id==='sun')return 0;
+ if(b.parent==='sun')return b.distParentKm;
+ const p=BODIES[b.parent];return p?heliocentricKm(p):b.distParentKm;
+}
+/* Mean separation fallback. If positions (km, heliocentric scene axes) are
+   supplied for both bodies, this is the current calculated separation. */
+function separationKm(a,b,positions){
  if(a===b)return 0;
  const A=BODIES[a],B=BODIES[b];if(!A||!B)return null;
+ if(positions&&positions[a]&&positions[b]){
+  const p=positions[a],q=positions[b];
+  return Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
+ }
  if(A.parent===b)return A.distParentKm;
  if(B.parent===a)return B.distParentKm;
- if(A.parent&&A.parent===B.parent)return Math.abs(A.distParentKm-B.distParentKm)+Math.min(A.distParentKm,B.distParentKm)*0.5;
- const da=A.parent==='sun'?A.distParentKm:(BODIES[A.parent]&&BODIES[A.parent].distParentKm)||A.distParentKm;
- const db=B.parent==='sun'?B.distParentKm:(BODIES[B.parent]&&BODIES[B.parent].distParentKm)||B.distParentKm;
- if(a==='sun')return db; if(b==='sun')return da;
- return Math.abs(da-db)+0.35*Math.min(da,db); /* mean geometry, not ephemeris */
+ if(A.parent&&A.parent===B.parent&&A.parent!=='sun')return Math.hypot(A.distParentKm,B.distParentKm);
+ const da=heliocentricKm(A),db=heliocentricKm(B);
+ if(a==='sun')return db;if(b==='sun')return da;
+ return Math.hypot(da,db); /* RMS mean geometry, labelled mean by callers */
 }
 function angularDiameterDeg(radiusKm,distKm){
- if(!(distKm>0))return 180;
- return 2*Math.atan(radiusKm/Math.max(distKm,radiusKm*0.5))*180/Math.PI;
+ if(!(radiusKm>0)||!(distKm>0))return 0;
+ if(distKm<=radiusKm)return 180;
+ return 2*Math.asin(Math.min(1,radiusKm/distKm))*180/Math.PI;
 }
-/* Continuous travel: remaining distance falls smoothly (log-eased so the
-   target visibly grows late, like real approach), never jumps. Duration
-   scales with log distance so Moon hop and Mars cruise both read. */
-function travelPlan(from,to,pace){
- const dist=separationKm(from,to);if(dist==null)return null;
- const target=BODIES[to];
+function apparentPx(angularDeg,viewportH,fovDeg){
+ if(!(angularDeg>0)||!(viewportH>0))return 0;
+ const fov=(fovDeg||60)*Math.PI/180;
+ return 2*Math.tan(Math.min(179,angularDeg)*Math.PI/360)/Math.tan(fov/2)*viewportH;
+}
+function phaseAngleDeg(observerKm,targetKm,sunKm){
+ if(!observerKm||!targetKm)return null;
+ const sun=sunKm||[0,0,0];
+ const a=[sun[0]-targetKm[0],sun[1]-targetKm[1],sun[2]-targetKm[2]];
+ const b=[observerKm[0]-targetKm[0],observerKm[1]-targetKm[1],observerKm[2]-targetKm[2]];
+ const na=Math.hypot(a[0],a[1],a[2]),nb=Math.hypot(b[0],b[1],b[2]);
+ if(!na||!nb)return null;
+ const c=Math.max(-1,Math.min(1,(a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/(na*nb)));
+ return Math.acos(c)*180/Math.PI;
+}
+function illuminatedFraction(phaseDeg){
+ if(phaseDeg==null||!isFinite(phaseDeg))return null;
+ return (1+Math.cos(phaseDeg*Math.PI/180))/2;
+}
+function gravityAt(id,altitudeKm){
+ const b=BODIES[id];if(!b)return null;
+ if(b.muKm3S2&&b.radiusKm){
+  const r=b.radiusKm+Math.max(0,altitudeKm||0);
+  return b.muKm3S2/(r*r)*1000;
+ }
+ return b.gravity;
+}
+function orbitBounds(id){
+ const b=BODIES[id];if(!b)return null;
+ const min=b.minOrbitKm||Math.max(b.radiusKm+Math.max(2,b.radiusKm*0.03),b.radiusKm*1.03);
+ let max=b.maxOrbitKm||Math.max(min*2,b.radiusKm*20);
+ let def=b.defaultOrbitKm||Math.min(max,Math.max(min,b.radiusKm*3));
+ const parent=BODIES[b.parent];
+ if(b.muKm3S2&&parent&&parent.muKm3S2&&b.distParentKm){
+  /* A moon orbit must stay well inside its Hill sphere or the parent
+     planet's gravity, not the moon's, runs the trajectory. */
+  const hill=b.distParentKm*Math.cbrt(b.muKm3S2/(3*parent.muKm3S2));
+  if(hill>min){max=Math.min(max,Math.max(min*1.2,hill*0.5));def=Math.min(def,Math.max(min,hill*0.35));}
+ }
+ return{minKm:min,maxKm:max,defaultKm:def};
+}
+function orbitState(id,distanceKm,opts){
+ const b=BODIES[id];if(!b)return null;opts=opts||{};
+ const bounds=orbitBounds(id);
+ const dist=Math.max(bounds.minKm,Math.min(bounds.maxKm,
+  isFinite(distanceKm)?distanceKm:bounds.defaultKm));
+ let mu=b.muKm3S2,dynRadius=dist,dynamics=b.name+' gravity',rendezvous=false;
+ if(!mu){
+  const parent=BODIES[b.dynamicsParent||b.parent];
+  mu=parent?parent.muKm3S2:null;
+  dynRadius=opts.dynamicsRadiusKm||b.dynamicsRadiusKm||heliocentricKm(b)||dist;
+  dynamics=parent?parent.name+' gravity · rendezvous offset':'rendezvous offset';
+  rendezvous=true;
+ }
+ const velocityKmS=mu?Math.sqrt(mu/dynRadius):null;
+ const periodSec=mu?2*Math.PI*Math.sqrt(Math.pow(dynRadius,3)/mu):null;
+ const gravityMps2=mu?mu/(dynRadius*dynRadius)*1000:null;
+ return{id:id,distanceKm:dist,altitudeKm:dist-b.radiusKm,
+  angularDeg:angularDiameterDeg(b.radiusKm,dist),
+  velocityKmS:velocityKmS,periodSec:periodSec,gravityMps2:gravityMps2,
+  dynamics:dynamics,dynamicsRadiusKm:dynRadius,rendezvous:rendezvous,
+  minKm:bounds.minKm,maxKm:bounds.maxKm};
+}
+/* Continuous travel. distanceKm is centre-to-centre at departure;
+   arrivalDistanceKm is the centre distance where approach ends (orbit
+   radius, or surface/transit handoff for landing). Remaining never jumps. */
+function travelPlan(from,to,pace,opts){
+ opts=opts||{};
+ const dist=isFinite(opts.distanceKm)?opts.distanceKm:separationKm(from,to,opts.positions);
+ if(dist==null||!(dist>=0))return null;
+ const target=BODIES[to],bounds=target?orbitBounds(to):null;
+ const arrival=Math.max(0,Math.min(dist,
+  isFinite(opts.arrivalDistanceKm)?opts.arrivalDistanceKm:(bounds?bounds.defaultKm:0)));
  const durationSec=Math.max(6,Math.min(45,4+3.2*Math.log10(Math.max(10,dist))))/(pace||1);
- return{from,to,distanceKm:dist,durationSec,teleport:false,landable:!!(target&&target.landable),
+ return{from:from,to:to,distanceKm:dist,arrivalDistanceKm:arrival,durationSec:durationSec,
+  teleport:false,landable:!!(target&&target.landable),source:opts.source||(opts.positions?'current calculated positions':'mean separation'),
   sample:function(t01){
    const t=Math.max(0,Math.min(1,t01));
    const e=1-Math.pow(1-t,2.2); /* ease-out approach */
-   const remaining=Math.max(0,dist*(1-e));
-   const apparent=target?angularDiameterDeg(target.radiusKm,Math.max(remaining,target.radiusKm*1.02)):0;
-   return{t,remainingKm:remaining,travelledKm:dist-remaining,apparentDeg:apparent,
+   const remaining=Math.max(this.arrivalDistanceKm,dist*(1-e));
+   const apparent=target?angularDiameterDeg(target.radiusKm,Math.max(remaining,target.radiusKm*1.001)):0;
+   return{t:t,remainingKm:remaining,surfaceRemainingKm:target?Math.max(0,remaining-target.radiusKm):remaining,
+    travelledKm:Math.max(0,dist-remaining),apparentDeg:apparent,
     phase:t<0.08?'depart':t<0.75?'cruise':t<1?'approach':'arrive'};
   }};
 }
@@ -64,6 +212,37 @@ function jumpStep(g,h,v,dt){
  return{h:nh,v:nv,grounded:false};
 }
 function jumpApex(g,v0){return g>0?v0*v0/(2*g):0;}
+function jumpAirtime(g,v0){return g>0?2*v0/g:0;}
+/* Swept segment/sphere collision: returns the earliest point on prev->next
+   that is outside every sphere, so a fast camera cannot tunnel through a
+   moon between frames. bodies: [{center:[x,y,z],radius}] in scene units. */
+function resolveSegmentCollision(prev,next,bodies){
+ let p=prev.slice(),hit=null;
+ for(let iter=0;iter<3;iter++){
+  let moved=false;
+  for(const b of bodies||[]){
+   const c=b.center,r=b.radius;
+   const d=[next[0]-p[0],next[1]-p[1],next[2]-p[2]];
+   const f=[p[0]-c[0],p[1]-c[1],p[2]-c[2]];
+   const A=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
+   const C=f[0]*f[0]+f[1]*f[1]+f[2]*f[2]-r*r;
+   if(C<=0){
+    const dist=Math.sqrt(Math.max(1e-12,f[0]*f[0]+f[1]*f[1]+f[2]*f[2]));
+    const dir=dist>1e-9?f.map(function(x){return x/dist}):[0,1,0];
+    p=c.map(function(x,i){return x+dir[i]*r});hit=b;moved=true;continue;
+   }
+   if(A<1e-12)continue;
+   const B=2*(f[0]*d[0]+f[1]*d[1]+f[2]*d[2]);
+   const disc=B*B-4*A*C;if(disc<0)continue;
+   const t=(-B-Math.sqrt(disc))/(2*A);
+   if(t>=0&&t<=1){
+    p=p.map(function(x,i){return x+d[i]*Math.max(0,t-1e-6)});hit=b;moved=true;
+   }
+  }
+  if(!moved)break;
+ }
+ return{position:p,hit:hit};
+}
 /* Earth landing places: real coordinates. Terrain from bundled global DEM. */
 const PLACES=[
  {id:'ksc',name:'Kennedy Space Center',lat:28.5729,lon:-80.6490},
@@ -73,8 +252,6 @@ const PLACES=[
  {id:'reykjavik',name:'Reykjavík',lat:64.1466,lon:-21.9426},
  {id:'sahara',name:'Sahara',lat:23.4162,lon:12.0}
 ];
-/* Global DEM: width x height equirect grid, heights metres, lon -180..180,
-   lat 90..-90. Bilinear, wraps longitude. */
 function sampleGlobalDem(dem,lat,lon){
  if(!dem||!dem.heights)return null;
  const w=dem.width,h=dem.height;
@@ -84,8 +261,6 @@ function sampleGlobalDem(dem,lat,lon){
  const at=(x,y)=>dem.heights[y*w+((x%w)+w)%w];
  return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
 }
-/* Local terrain patch around a landing point from the global DEM.
-   spanM metres across, n x n grid, heights relative to landing point. */
 function localPatch(dem,lat,lon,spanM,n){
  n=n||33;spanM=spanM||4000;
  const base=sampleGlobalDem(dem,lat,lon);if(base==null)return null;
@@ -95,7 +270,7 @@ function localPatch(dem,lat,lon,spanM,n){
   const dx=(i/(n-1)-0.5)*spanM,dz=(j/(n-1)-0.5)*spanM;
   heights[j*n+i]=sampleGlobalDem(dem,lat-dz/mPerDegLat,lon+dx/mPerDegLon)-base;
  }
- return{lat,lon,spanM,n,baseElevationM:base,heights,
+ return{lat:lat,lon:lon,spanM:spanM,n:n,baseElevationM:base,heights:heights,
   sample:function(x,z){
    const u=Math.max(0,Math.min(n-1,(x/spanM+0.5)*(n-1))),v=Math.max(0,Math.min(n-1,(z/spanM+0.5)*(n-1)));
    const i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;
@@ -103,7 +278,12 @@ function localPatch(dem,lat,lon,spanM,n){
    return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
   }};
 }
-const api={BODIES,PLACES,separationKm,angularDiameterDeg,travelPlan,clampAltitude,jumpStep,jumpApex,sampleGlobalDem,localPatch,
+const api={BODIES:BODIES,PLACES:PLACES,AU_KM:AU_KM,destinations:destinations,
+ separationKm:separationKm,angularDiameterDeg:angularDiameterDeg,apparentPx:apparentPx,
+ phaseAngleDeg:phaseAngleDeg,illuminatedFraction:illuminatedFraction,
+ gravityAt:gravityAt,orbitBounds:orbitBounds,orbitState:orbitState,travelPlan:travelPlan,
+ clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,jumpAirtime:jumpAirtime,
+ resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localPatch:localPatch,
  MODES:{OBSERVABLE:'observable',SIMULATION:'simulation'}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.UniverseRealism=api;

@@ -94,9 +94,43 @@
   <ul id="surfDists"></ul>
   <p class="surfHint">Drag to look around · hold <b>Walk</b> (or W) to stroll · the chips below aim your eyes at the sights · Esc returns to orbit.</p>
 </div>
-<div id="travelOv" hidden><div id="travelDisc"></div><div id="travelTxt"></div><button id="travelCancel" type="button">■</button></div>
+<div id="travelOv" hidden>
+  <div id="travelDisc"><div id="travelShade"></div></div>
+  <div id="travelTxt" role="status"></div>
+  <div id="orbitCtl" hidden>
+    <label><span id="orbitDistLabel">Orbit distance</span>
+      <input id="orbitDistRange" type="range" step="any" aria-label="Orbit distance">
+      <span class="orbit-num"><input id="orbitDistNum" type="number" step="any" aria-label="Orbit distance in kilometres"> km</span>
+    </label>
+    <div id="orbitReadout" role="status"></div>
+    <div class="orbit-actions">
+      <button id="orbitLand" type="button" hidden>🌍 Land</button>
+      <button id="orbitWhere" type="button">🧭 Where to go</button>
+      <button id="orbitObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
+    </div>
+  </div>
+  <button id="travelCancel" type="button" aria-label="Cancel travel" title="Cancel">■</button>
+</div>
+<section id="destPicker" hidden aria-label="Where to go">
+  <div class="dest-head"><strong>🧭 Where to go</strong><span id="destFrom"></span><button id="destClose" type="button" aria-label="Close destination picker">✕</button></div>
+  <div id="destList"></div>
+  <div id="destFooter">
+    <div id="destSelected">Pick a destination</div>
+    <div class="dest-mode" role="group" aria-label="Arrival mode">
+      <button id="destLandMode" type="button">🌍 Land</button>
+      <button id="destOrbitMode" type="button">🛰 Orbit</button>
+    </div>
+    <label id="destOrbitWrap"><span>Orbit distance</span>
+      <input id="destOrbitRange" type="range" step="any" aria-label="Chosen orbit distance">
+      <span class="orbit-num"><input id="destOrbitNum" type="number" step="any" aria-label="Chosen orbit distance in kilometres"> km</span>
+    </label>
+    <div id="destOrbitReadout"></div>
+    <button id="destGo" type="button" disabled>→ Go</button>
+  </div>
+</section>
 <div id="surfBar">
   <div id="surfSights"></div><div id="surfPlaces"></div>
+  <button id="surfWhere" type="button">🧭 Where to go</button>
   <button id="surfObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
   <button id="walkBtn" type="button" aria-label="Hold to walk" title="Hold to walk">🚶</button><button id="jumpBtn" type="button" aria-label="Jump (J)" title="Jump (J)">↑</button>
   <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Gentle</option><option value="1" selected>Standard</option><option value="2">Brisk</option><option value="4">Fast</option></select>

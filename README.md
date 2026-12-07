@@ -109,6 +109,9 @@ The photo skins exist in the live Space's working directory at
   `assets/tex/` and adding it to the `TEX` map.
 - Atmosphere dive + collision floor: `checkAtmosphereDive()` /
   `enforceBodyCollisions()` in `app.js`.
+- Simulation destinations: `universe-realism.js` registry (planets, moons,
+  other objects), true angular size, orbit velocity/period/gravity;
+  `🧭 Where to go` picker and orbit controls in `app.js`/`index.html`.
 - Falcon: `falconMat()` and the `MAT_F9*` materials; launch profile in
   `LC_EVENTS` / `LC_PROF`.
 - Deploy tab / `vercel.json`: the `VERCEL_JSON` string in `app.js`.

@@ -209,3 +209,44 @@ Limits (honest):
 - Travel separations are mean distances, not live ephemeris intercept; duration is time-compressed.
 - Sky discs remain sprites at true apparent size; travel starts from chips, not raycast tap on disc.
 - Real iPhone Safari untested.
+
+## Gravity / destination / orbit pass
+
+Built:
+- One destination registry: 8 planets, 24 moons, 20 other objects
+  (Sun, dwarf planets, Ceres, Halley's Comet and modeled spacecraft
+  including ISS, Hubble, James Webb, Voyagers and New Horizons).
+- `🧭 Where to go` on the surface bar and in orbit view. Destinations are
+  grouped Moons / Planets / Other objects, each with current calculated
+  distance and source, plus LAND or ORBIT badge. Bodies without ground
+  data are orbit/rendezvous destinations; gas giants offer orbit or
+  cloud deck.
+- Orbit distance is user-chosen in the picker and editable during
+  approach and while orbiting. Readouts use circular-orbit physics:
+  velocity `sqrt(mu/r)`, period `2πsqrt(r³/mu)`, local gravity `mu/r²`,
+  altitude and true angular diameter `2asin(R/d)`. Spacecraft use
+  rendezvous offset plus their parent body's orbital dynamics (ISS reads
+  Earth-orbit velocity/period); tiny-moon orbits are capped inside the
+  Hill sphere.
+- Travel distance now comes from current calculated positions where the
+  app has them: planet ephemeris, current lunar vector, cached moon
+  vectors, SGP4 for ISS/Hubble, modeled spacecraft positions. The HUD
+  labels the source; mean moon orbit / modeled position / mean separation
+  are named as such. Duration remains time-compressed and says so.
+- Approach disc size is calibrated to a 60° field of view from true
+  angular diameter; phase shading comes from Sun-target-observer geometry.
+- Gravity: every solid surface uses registry gravity for jump, fall and
+  stride (generated moons no longer fall back to Earth gravity). Walking
+  off a drop makes the traveller airborne and fall under local gravity.
+  Surface eye height is clamped at terrain + 1.7 m; overview collision is
+  swept segment-vs-sphere (no tunneling through moons) and includes
+  spacecraft; physical flight collision includes every modeled body.
+
+Limits:
+- Travel/orbit view is a calibrated disc, not a full 3D rendezvous scene;
+  spacecraft discs use effective radius, and orbit visual motion is
+  time-compressed while readouts keep real period/velocity.
+- Moon positions outside the cached ephemeris window use a mean circular
+  orbit; cruise spacecraft positions are modeled, not live telemetry.
+- Saturn's rings are not a collision solid; surface terrain limits from
+  the realism pass still apply. Real iPhone Safari untested.
