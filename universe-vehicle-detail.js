@@ -138,13 +138,17 @@ function textureSet(T,kind){
   const i=y*n+x,g=rand()-.5,c=noise(x,y,5)*.62+noise(x,y,17)*.28+noise(x,y,43)*.10,f=noise(x,y,97);
   const brush=metal?Math.sin(tau*x*137/n+c*.8)*.009:0;
   const cells=kind==='solar'?Math.max(Math.exp(-Math.pow(Math.sin(tau*x*8/n)*28,2)),Math.exp(-Math.pow(Math.sin(tau*y*5/n)*28,2))):0;
-  h[i]=g*(kind==='ablator'?.09:.035)+f*.023+brush-cells*.008;
-  const v=235+c*(hot?24:10)+f*4+g*7,rv=Math.max(0,Math.min(255,base[1]*255+c*15+g*10));
+  const broad=noise(x,y,3),fine=noise(x,y,61);
+  // Painted skins retain their artwork; their roughness and normal maps
+  // carry the fine finish. The ablator's own map includes softly mottled
+  // tonal variation, not an invented thermal history.
+  h[i]=g*(kind==='ablator'?.13:.045)+f*.025+brush-cells*.008+(kind==='ablator'?broad*.06:0);
+  const v=(kind==='ablator'?210:235)+c*(kind==='ablator'?50:hot?24:10)+f*4+g*7+(kind==='ablator'?broad*45+fine*10:0),rv=Math.max(0,Math.min(255,base[1]*255+c*(kind==='tank'?25:15)+g*10));
   a.set([v+cells*7,v+cells*9,v+cells*14,255],4*i);r.set([rv,rv,rv,255],4*i);
  }
  const at=(x,y)=>h[(y+n)%n*n+(x+n)%n];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(at(x-1,y)-at(x+1,y))*.85,dy=(at(x,y-1)-at(x,y+1))*.85,l=Math.hypot(dx,dy,1);nm.set([128+127*dx/l,128+127*dy/l,128+127/l,255],4*(y*n+x));}
- const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;const repeat=kind==='solar'?1:kind==='tank'?4:2;t.repeat.set(repeat,repeat);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
+ const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;const repeat=kind==='solar'||kind==='ablator'?1:kind==='tank'?4:2;t.repeat.set(repeat,repeat);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
  return {map:tex(a,true),normalMap:tex(nm),roughnessMap:tex(r)};
 }
 // Non-repeating 3D finish layered on authored maps, in mesh coordinates.
@@ -154,7 +158,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
  const size=bounds.getSize(new T.Vector3()),min=bounds.min.clone();
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
- const strength=heat?.14:skin?.035:.055;
+ const strength=heat?.14:kind==='tank'?.085:skin?.055:.055;
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
   old.call(this,shader,renderer);
@@ -226,6 +230,20 @@ function dragonSection(T,upper){
 // Surface-only underside dressing, attached to the original capsule root.
 // The radius is obtained from the existing exterior mesh intersection.
 // No pressure vessel, flight physics, or operational heat-shield model.
+function visualDisc(cx,cz,y,radius,N=128,R=12){
+ const positions=[cx,y+.004,cz],uv=[.5,.5],indices=[];
+ for(let j=1;j<=R;j++){
+  const f=j/R,r=radius*f,py=y+.004+.040*f*f;
+  for(let k=0;k<=N;k++){
+   const a=k/N*Math.PI*2,x=Math.cos(a),z=Math.sin(a);
+   positions.push(cx+x*r,py,cz+z*r);uv.push(.5+.5*x*f,.5+.5*z*f);
+  }
+ }
+ for(let k=0;k<N;k++)indices.push(0,1+k,2+k);
+ for(let j=0;j<R-1;j++)for(let k=0;k<N;k++){const i=1+j*(N+1)+k,a=i,b=i+1,c=i+N+1,d=c+1;indices.push(a,b,c,b,d,c);}
+ return {positions,uv,indices};
+}
+
 function visualShield(T,section,texture){
  if(!section||section.source==='visual midpoint fallback')return {created:false,reason:'No named capsule or adapter boundary'};
  const {root,inv,y,center,bounds}=section;
@@ -254,20 +272,7 @@ function visualShield(T,section,texture){
  const low=samples[Math.floor(samples.length*.12)],median=samples[Math.floor(samples.length*.5)],high=samples[Math.floor(samples.length*.88)];
  if(!Number.isFinite(low)||low<rMax*.45||high/low>1.28)return {created:false,reason:'Non-circular measured interface',angularBins:samples.length};
  const radius=low*.965;
- const N=128,R=12,positions=[center.x,y+.004,center.z],uv=[.5,.5],indices=[];
- // Shallow concave/convex visual surface kept inside existing capsule
- // envelope; the edge lies at the original measured seam, never outside it.
- for(let j=1;j<=R;j++){
-  const f=j/R,r=radius*f;
-  const py=y+.004+.040*f*f;
-  for(let k=0;k<=N;k++){
-   const a=k/N*Math.PI*2,x=Math.cos(a),z=Math.sin(a);
-   positions.push(center.x+x*r,py,center.z+z*r);
-   uv.push(.5+.5*x*f,.5+.5*z*f);
-  }
- }
- for(let k=0;k<N;k++)indices.push(0,1+k,2+k);
- for(let j=0;j<R-1;j++)for(let k=0;k<N;k++){const i=1+j*(N+1)+k,a=i,b=i+1,c=i+N+1,d=c+1;indices.push(a,b,c,b,d,c);}
+ const {positions,uv,indices}=visualDisc(center.x,center.z,y,radius);
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();geometry.computeBoundingBox();
  const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x62574e,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
  material.normalScale.setScalar(.27);
@@ -319,7 +324,7 @@ function trunkTiles(T,section){
  }
  let count=0,attempts=0;
  try{
-  const rows=12,cols=48;
+  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4),rows=mobile?8:12,cols=mobile?32:48;
   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){
    const a0=(k+.07)/cols*Math.PI*2,a1=(k+.93)/cols*Math.PI*2,h0=low+(high-low)*(j+.07)/rows,h1=low+(high-low)*(j+.93)/rows;
    attempts++;const middle=at((a0+a1)/2,(h0+h1)/2);if(!middle)continue;
@@ -385,6 +390,13 @@ function apply(T,booster,upper,stage2){
     if(m.normalMap)m.normalScale?.setScalar(.25);
    }
    if(kind==='tank'){m.envMapIntensity=.27;m.metalness=.025;m.metalnessMap=null;if(m.normalMap)m.normalScale?.setScalar(.20);}
+   if(kind==='weld'){m.color.lerp(new T.Color(0x8a9291),.30);m.envMapIntensity=.34;m.roughness=Math.max(.65,m.roughness);}
+   if(kind==='tank'||kind==='ceramic'||kind==='weld'){
+    // Vary finish per original panel without touching the authored artwork.
+    let h=0;for(const ch of o.name)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;
+    m.color.multiplyScalar(.96+(h%9)*.005);
+    if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));const rr=maps.roughnessMap.clone();rr.offset.set((h%997)/997,((h>>>10)%991)/991);rr.needsUpdate=true;m.roughnessMap=rr;m.roughness=1;}
+   }
    if(kind==='vacuum'){m.roughness=Math.max(.72,m.roughness);m.metalness=.46;m.envMapIntensity=.40;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'){m.envMapIntensity=.50;if('clearcoat'in m)m.clearcoat=0;}
    shaderFinish(T,m,kind,o.geometry.boundingBox,merged?{matrix:section.inv.clone().multiply(o.matrixWorld),y:section.y,center:section.center}:null);
@@ -401,9 +413,9 @@ function apply(T,booster,upper,stage2){
  if(report.trunkTiles.created){report.assemblies.trunk={meshes:report.trunkTiles.panels,classes:{solar:report.trunkTiles.panels},details:report.trunkTiles.created};report.details+=report.trunkTiles.created;report.paint+=report.trunkTiles.panels;}
  report.heatshield=visualShield(T,section,textures.ablator||(textures.ablator=textureSet(T,'ablator')));
  if(report.heatshield.created){const a=report.assemblies.dragon||(report.assemblies.dragon={meshes:0,classes:{},details:0});a.meshes++;a.details++;a.classes.ablator=(a.classes.ablator||0)+1;report.paint++;report.details++;report.materialMaps++;}
- for(const {o,stats} of candidates){if(report.details>=64)break;const n=collars(T,o,collarMat);report.details+=n;stats.details+=n;}
+ let collarCount=0;for(const {o,stats} of candidates){if(collarCount>=64)break;const n=collars(T,o,collarMat);collarCount+=n;report.details+=n;stats.details+=n;}report.collars=collarCount;
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
 
-root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection};
+root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc};
 })(typeof window!=='undefined'?window:globalThis);

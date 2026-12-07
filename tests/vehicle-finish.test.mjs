@@ -24,3 +24,17 @@ const cases=[
 ];
 for(const [name,mat,path,part,expected] of cases){assert.equal(classify(name,mat,path,part),expected,name);if(expected){assert.ok(FINISH[expected]);for(const v of FINISH[expected].slice(1))assert.ok(v>=0&&v<=1);}}
 console.log(cases.length+' material classification / preservation cases passed');
+
+const {visualDisc}=globalThis.UniverseVehicleDetail;
+const disc=visualDisc(3,-2,5,1.7,32,5);
+assert.equal(disc.positions.length/3,1+5*33);
+assert.equal(disc.uv.length/2,disc.positions.length/3);
+assert.equal(disc.indices.length/3,32+4*32*2);
+let centerVertices=0;
+for(let i=0;i<disc.positions.length;i+=3){const [x,y,z]=disc.positions.slice(i,i+3);const r=Math.hypot(x-3,z+2);assert.ok(r<=1.700001);assert.ok(y>=5.004-1e-9&&y<=5.044+1e-9);if(r<1e-8)centerVertices++;}
+assert.equal(centerVertices,1);
+for(let i=0;i<disc.indices.length;i+=3){
+ const [a,b,c]=disc.indices.slice(i,i+3).map(k=>disc.positions.slice(3*k,3*k+3));const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]);
+ assert.ok(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])>1e-8,'Nondegenerate visual shield triangle');
+}
+console.log('Visual shield topology passed: one center, no degenerate faces, bounded surface');

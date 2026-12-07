@@ -16,7 +16,7 @@ try{
  await page.evaluate(()=>document.querySelector('[data-mode="launch"]').click());
  await page.waitForFunction(()=>UniverseStatus().launch&&!UniverseStatus().assetLoading&&UniverseStatus().model,{},{timeout:240000});
  assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60');
- const parts=process.env.VEHICLE_PART?process.env.VEHICLE_PART.split(','):['dragon','trunk','stage1','stage2','merlin','vacuum','heatshield','dragon-hardware','grid-fins','landing-legs','stage2-hardware','merlin-hardware','vacuum-hardware','capsule','stage1-lower','stage1-mid','stage1-upper','merlin-single','merlin-installed','vacuum-installed'];
+ const parts=process.env.VEHICLE_PART?process.env.VEHICLE_PART.split(','):['dragon','trunk','stage1','stage2','merlin','vacuum','heatshield','dragon-hardware','grid-fins','landing-legs','stage2-hardware','merlin-hardware','vacuum-hardware','capsule','stage1-lower','stage1-mid','stage1-upper','merlin-single','merlin-installed','vacuum-installed','stage1-surface','stage2-surface'];
  for(const part of parts){
   for(const view of ['dragon','trunk','stage1','stage2','merlin','vacuum'].includes(part)?['front','rear','left','right','top','bottom','quarter']:['front','bottom','quarter']){
    try{

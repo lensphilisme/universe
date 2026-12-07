@@ -2946,7 +2946,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   });
  }
  const isDragon=['dragon','interior','trunk','heatshield','dragon-hardware','capsule'].includes(part),isEngine=['merlin','vacuum','merlin-hardware','vacuum-hardware','merlin-single','merlin-installed','vacuum-installed'].includes(part);
- const stageTwo=['stage2','vacuum','vacuum-hardware','stage2-hardware','vacuum-installed'].includes(part);
+ const stageTwo=['stage2','vacuum','vacuum-hardware','stage2-hardware','vacuum-installed','stage2-surface'].includes(part);
  collect(isDragon?upper:stageTwo?stage2:booster,isDragon?stage2:null);
  if(!meshData.length)throw Error('No original mesh geometry: '+part);
  for(const a of meshData)box.union(a.b);
@@ -2984,10 +2984,10 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
   if(part==='heatshield'){selected=shields;clipRange=null;}
   sectionInfo={source:section.source,worldY:globalY,visualSection:true,heatshieldVerified:false,cosmeticHeatshield:shields.some(a=>a.o.userData.v60Finish?.cosmetic),description:part==='heatshield'?'Capsule underside with source-fitted visual ablator, not engineering-verified hardware':part==='trunk'?'Lower merged Dragon exterior':'Upper merged Dragon exterior'};
  }
- if(['stage1-lower','stage1-mid','stage1-upper'].includes(part)){
-  const h=whole.max.y-whole.min.y,range=part==='stage1-lower'?[0,.28]:part==='stage1-mid'?[.26,.70]:[.68,1];
+ if(['stage1-lower','stage1-mid','stage1-upper','stage1-surface','stage2-surface'].includes(part)){
+  const h=whole.max.y-whole.min.y,range=part==='stage1-surface'?[.42,.53]:part==='stage2-surface'?[.55,.83]:part==='stage1-lower'?[0,.28]:part==='stage1-mid'?[.26,.70]:[.68,1];
   clipRange=[whole.min.y+h*range[0]-.01,whole.min.y+h*range[1]+.01];
-  sectionInfo={source:'original booster geometry',visualSection:true,range};
+  sectionInfo={source:'original vehicle geometry',visualSection:true,range};
  }
  if(part==='interior'){
   selected=meshData.filter(a=>/DragonCabin_Interior/i.test(a.name));
