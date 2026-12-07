@@ -17,17 +17,26 @@ try{
  await page.waitForFunction(()=>UniverseStatus().launch&&!UniverseStatus().assetLoading&&UniverseStatus().model,{},{timeout:240000});
  for(const view of views){
   try{
-   const {png,overheadMask,...meta}=await page.evaluate(v=>UniverseCabinCapture(v),view);
+   const {png,overheadMask,windowMask,...meta}=await page.evaluate(v=>UniverseCabinCapture(v),view);
    const bytes=Buffer.from(png.split(',')[1],'base64'),file=view+'.png',p=PNG.sync.read(bytes);assert.equal(p.width,3840);assert.equal(p.height,2160);writeFileSync(output+'/'+file,bytes);
    let sum=0,sum2=0,dark=0,bright=0,n=0;for(let y=0;y<p.height;y+=8)for(let x=0;x<p.width;x+=8){const i=(y*p.width+x)*4,l=.2126*p.data[i]+.7152*p.data[i+1]+.0722*p.data[i+2];sum+=l;sum2+=l*l;dark+=l<9;bright+=l>249;n++;}
    const metrics={mean:sum/n,contrast:Math.sqrt(Math.max(0,sum2/n-(sum/n)**2)),darkFraction:dark/n,highlightFraction:bright/n};
    const issues=[];if(metrics.contrast<14)issues.push('Low image contrast');if(metrics.darkFraction>.55)issues.push('Excessive darkness');if(metrics.highlightFraction>.12)issues.push('Excessive clipped highlights');if(!meta.cutaway&&(!meta.clearCenterLine||meta.clearance<.14||meta.screenVisibility<.8))issues.push('Screen bank visibility below 80% or camera obstructed');if(view==='console'&&!meta.consoleFrame?.contained)issues.push('Console ends not fully contained in render');if(view==='console'&&(!meta.consoleOcclusion?.passed||meta.consoleOcclusion.centralSeatPixels!==0||meta.consoleOcclusion.seatOverlapPixels!==0||meta.consoleOcclusion.visibleFraction<.985))issues.push('Console foreground occlusion mask failed');
    if(view==='pilot'&&(!Number.isFinite(meta.pilotYaw)||meta.pilotYaw>5))issues.push('Pilot camera not aligned to cabin heading');
    if(meta.lightingSamples!==6)issues.push('Area-light sampling missing');
-   const optics=meta.report?.glazing;if(!optics||optics.count!==2||optics.maxSpecular>.22||optics.maxClearcoat!==0||optics.minTransmission<.95||optics.normalAdjustedPanes!==2||optics.normalAdjustedVertices<6)issues.push('Glazing optical configuration regression');
+   const optics=meta.report?.glazing;if(!optics||optics.count!==2||optics.maxSpecular>.06||optics.maxClearcoat!==0||optics.minTransmission<.95||optics.normalAdjustedPanes!==2||optics.normalAdjustedVertices<6)issues.push('Glazing optical configuration regression');
    const maps=meta.report?.surfaceMaps||{};
    for(const k of ['liner','floor','fabric','seal','windowFrame','fascia'])if(!(maps[k]>0))issues.push('Missing distinct textured surface: '+k);
    if(!meta.cutaway&&(!meta.reflectionProbe||meta.reflectionProbe.faces!==6||meta.reflectionProbe.panes!==2))issues.push('Local cabin reflection probe missing');
+   const design=meta.report?.design;
+   if(!design||design.panelFinishes<40||design.patternedInserts<4||Object.keys(design.seatTones||{}).length<2||design.accentStitch<1)issues.push('Cabin design material regression');
+   if(windowMask){
+    const wm=PNG.sync.read(Buffer.from(windowMask.split(',')[1],'base64'));let count=0,bright=0,hot=0,max=0;
+    // Interior pixels only; disregard antialiased pane edges.
+    for(let y=4;y<p.height-4;y+=2)for(let x=4;x<p.width-4;x+=2){const i=(y*p.width+x)*4;if(wm.data[i]<240||wm.data[i-8]<240||wm.data[i+8]<240||wm.data[i-8*p.width]<240||wm.data[i+8*p.width]<240)continue;const l=.2126*p.data[i]+.7152*p.data[i+1]+.0722*p.data[i+2];count++;bright+=l>165;hot+=l>210;max=Math.max(max,l);}
+    metrics.glazing={sampledPixels:count,brightFraction:bright/Math.max(1,count),hotFraction:hot/Math.max(1,count),peak:max};
+    if(count>1000&&(metrics.glazing.brightFraction>.001||metrics.glazing.hotFraction>.00005))issues.push('Excessive isolated window reflection glare');
+   }else if(view==='pilot'||view==='rear-to-front')issues.push('Window glare mask missing');
    if(view==='overhead'){
     if(!overheadMask||meta.projection!=='orthographic')issues.push('Overhead subject mask or orthographic projection missing');
     else{
