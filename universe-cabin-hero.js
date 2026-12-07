@@ -68,28 +68,39 @@ function makeFrame(T,cabin,f){
  const frame=new T.Matrix4().makeBasis(x,y,z).setPosition(center);
  return cabin.matrixWorld.clone().invert().multiply(frame);
 }
-function linerProfile(T,liner,inv){
+function linerProfile(T,liner,inv,deckNode){
  const pts=framePoints(T,liner,inv),b=pointBounds(T,pts),n=32,dy=(b.max.y-b.min.y)/n,ys=Array(n+1).fill(Infinity);
  if(pts.length<100||!(dy>0))throw Error('Insufficient liner sampling');
  for(const p of pts){const k=Math.max(0,Math.min(n,Math.round((p[1]-b.min.y)/dy)));ys[k]=Math.min(ys[k],Math.hypot(p[0],p[2]));}
+ // The deck closes the measured gap below the segmented liner.
+ const floorPts=deckNode?framePoints(T,deckNode,inv):[];
+ const floor=pointBounds(T,floorPts);
+ const floorTop=floorPts.length?floor.max.y:b.min.y;
+ const floorBottom=floorPts.length?floor.min.y:b.min.y;
+ const floorRadius=floorPts.length?Math.min(floor.max.x,-floor.min.x,floor.max.z,-floor.min.z):0;
  const radius=y=>{
-  if(y<b.min.y-.005||y>b.max.y+.005)return -Infinity;
+  if(y<Math.min(b.min.y,floorBottom)-.005||y>b.max.y+.005)return -Infinity;
+  if(y<b.min.y-.005){
+   if(!floorPts.length)return -Infinity;
+   const bottomR=ys.find(Number.isFinite);
+   return Math.min(floorRadius,bottomR??floorRadius);
+  }
   const k=Math.max(0,Math.min(n,Math.round((y-b.min.y)/dy)));
   let near=[];for(let j=Math.max(0,k-1);j<=Math.min(n,k+1);j++)if(Number.isFinite(ys[j]))near.push(ys[j]);
   if(!near.length){for(let d=2;d<=n;d++){for(const j of [k-d,k+d])if(j>=0&&j<=n&&Number.isFinite(ys[j]))near.push(ys[j]);if(near.length)break;}}
   return near.length?Math.min(...near):0;
  };
- return {b,pts:pts.length,radius};
+ return {b,pts:pts.length,radius,floorTop,floorBottom,floorRadius};
 }
 function gapFor(pts,profile){let g=Infinity;for(const p of pts)g=Math.min(g,profile.radius(p[1])-Math.hypot(p[0],p[2]));return g;}
-function inFrame(p,plan){return [(p[0]-plan.cx)*plan.sx+plan.x,p[1],(p[2]-plan.cz)*plan.sz+plan.z];}
+function inFrame(p,plan){return [(p[0]-plan.cx)*plan.sx+plan.x,p[1]+(plan.dy||0),(p[2]-plan.cz)*plan.sz+plan.z];}
 function planPoints(pts,plan){return pts.map(p=>inFrame(p,plan));}
 // Fast early-out for the search; the final audit still measures all vertices.
 function fitGap(pts,plan,profile,required){
  let g=Infinity;
  for(const p of pts){
   const x=(p[0]-plan.cx)*plan.sx+plan.x,z=(p[2]-plan.cz)*plan.sz+plan.z;
-  const v=(p[3]??profile.radius(p[1]))-Math.hypot(x,z);
+  const v=(p[3]??profile.radius(p[1]+(plan.dy||0)))-Math.hypot(x,z);
   if(v<required)return v;g=Math.min(g,v);
  }return g;
 }
@@ -98,8 +109,10 @@ function cacheRadius(pts,profile){for(const p of pts)p[3]=profile.radius(p[1]);}
 function measureLayout(T,cabin){
  const f=furniture(T,cabin),local=cabin.userData.heroLayoutFrame;if(!local)return {error:'No stable cabin reference frame'};
  cabin.updateWorldMatrix(true,true);
- const frame=cabin.matrixWorld.clone().multiply(new T.Matrix4().fromArray(local)),inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv);
+ const frame=cabin.matrixWorld.clone().multiply(new T.Matrix4().fromArray(local)),inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv,f.deck);
  const seatPts=f.seats.map(o=>framePoints(T,o,inv)),consolePts=framePoints(T,f.consoleNode,inv),seatBoxes=seatPts.map(p=>pointBounds(T,p)),cb=pointBounds(T,consolePts);
+ const floor=pointBounds(T,framePoints(T,f.deck,inv));
+ const seatDeckOffsets=seatBoxes.map(b=>b.min.y-floor.max.y);
  const sorted=seatBoxes.slice().sort((a,b)=>a.getCenter(new T.Vector3()).z-b.getCenter(new T.Vector3()).z),rows=[sorted.slice(0,2),sorted.slice(2)];
  const ranges=rows.map(r=>[Math.min(...r.map(b=>b.min.z)),Math.max(...r.map(b=>b.max.z))]);ranges.push([cb.min.z,cb.max.z]);
  const aisle=rows.map(r=>{const a=r.slice().sort((a,b)=>a.min.x-b.min.x);return a[1].min.x-a[0].max.x;});
@@ -115,61 +128,65 @@ function measureLayout(T,cabin){
  const samples=consolePts.filter((p,i)=>i%stride===0).concat(extremes.slice(0,8),extremes.slice(-8));
  for(const p of samples){const r=Math.hypot(p[0],p[2]);if(r<.01)continue;origin.set(0,p[1],0);dir.set(p[0]/r,0,p[2]/r);ray.set(origin,dir);ray.near=.01;ray.far=8;const hit=ray.intersectObjects(walls,false)[0];if(hit){hits++;rayGap=Math.min(rayGap,hit.distance-r);}else misses++;}
  wallMat.dispose();
- return {seatCount:4,clearances:[ranges[1][0]-ranges[0][1],ranges[2][0]-ranges[1][1]],aisle,consoleWallGap:gapFor(consolePts,profile),seatWallGaps:seatPts.map(p=>gapFor(p,profile)),rayWallGap:Number.isFinite(rayGap)?rayGap:null,rayHits:hits,rayMisses:misses,consoleWidth:cb.max.x-cb.min.x,consoleDepth:cb.max.z-cb.min.z,linerVertices:profile.pts,ranges,frame:'cabin-relative actual mesh vertices'};
+ return {seatCount:4,seatDeckOffsets,linerY:[profile.b.min.y,profile.b.max.y],deckY:[floor.min.y,floor.max.y],seatBounds:seatBoxes.map(b=>[b.min.toArray(),b.max.toArray()]),consoleBounds:[cb.min.toArray(),cb.max.toArray()],clearances:[ranges[1][0]-ranges[0][1],ranges[2][0]-ranges[1][1]],aisle,consoleWallGap:gapFor(consolePts,profile),seatWallGaps:seatPts.map(p=>gapFor(p,profile)),rayWallGap:Number.isFinite(rayGap)?rayGap:null,rayHits:hits,rayMisses:misses,consoleWidth:cb.max.x-cb.min.x,consoleDepth:cb.max.z-cb.min.z,linerVertices:profile.pts,ranges,frame:'cabin-relative actual mesh vertices'};
 }
 function reflow(T,cabin){
  let f;try{f=furniture(T,cabin);}catch(e){return {error:e.message};}
  cabin.updateWorldMatrix(true,true);
  const local=makeFrame(T,cabin,f),frame=cabin.matrixWorld.clone().multiply(local),inv=frame.clone().invert();
  cabin.userData.heroLayoutFrame=local.toArray();
- const profile=linerProfile(T,f.liner,inv),deck=pointBounds(T,framePoints(T,f.deck,inv));
- const items=f.seats.map(o=>{const pts=framePoints(T,o,inv),b=pointBounds(T,pts);return {o,pts,b,c:b.getCenter(new T.Vector3()),s:b.getSize(new T.Vector3())};}).sort((a,b)=>a.c.z-b.c.z);
+ const profile=linerProfile(T,f.liner,inv,f.deck),deck=pointBounds(T,framePoints(T,f.deck,inv));
+ const items=f.seats.map(o=>{const pts=framePoints(T,o,inv),b=pointBounds(T,pts);
+  // Align complete seat bases and their crew to the real deck top.
+  const dy=deck.max.y+.008-b.min.y;
+  return {o,pts,b,c:b.getCenter(new T.Vector3()),s:b.getSize(new T.Vector3()),dy};
+ }).sort((a,b)=>a.c.z-b.c.z);
  const cp=framePoints(T,f.consoleNode,inv),cb=pointBounds(T,cp),cc=cb.getCenter(new T.Vector3()),cs=cb.getSize(new T.Vector3());
- cacheRadius(cp,profile);items.forEach(i=>cacheRadius(i.pts,profile));
+ cacheRadius(cp,profile);items.forEach(i=>{for(const p of i.pts)p[3]=profile.radius(p[1]+i.dy);});
  const rows=[items.slice(0,2),items.slice(2)],before=measureLayout(T,cabin);
  const rowDepth=rows.map(r=>Math.max(...r.map(i=>i.s.z)));
  const gap=.14,frontGap=.22,minAisle=.30,wallGap=.055;
  // Start near the existing display bank. Search for compact, collision-free
  // placement in the actual liner; keep seat proportions as far as possible.
- let best=null;
+ let best=null;const diagnostic={longitudinal:0,consoleFits:0,seatFits:0};
  const rearLimit=Math.max(deck.min.z+.045,profile.b.min.z+.10);
- for(const cDepthScale of [.78,.68,.58,.50,.44])for(const seatDepthScale of [1,.95,.90,.85,.80,.75]){
+ for(const cDepthScale of [.85,.78,.68,.58,.50,.44,.38])for(const seatDepthScale of [1,.95,.90,.85,.80,.75,.70,.66]){
   const cd=cs.z*cDepthScale,d0=rowDepth[0]*seatDepthScale,d1=rowDepth[1]*seatDepthScale;
   const earliest=rearLimit+d0+gap+d1+frontGap+cd/2;
   const latest=Math.min(deck.max.z+.04,profile.b.max.z-.08)-cd/2;
-  if(earliest>latest)continue;
-  for(let z=Math.min(latest,Math.max(earliest,cc.z+.08));z>=earliest-.00001;z-=.04){
-   for(const sx of [.88,.82,.76,.70,.64,.58,.52,.46]){
+  if(earliest>latest)continue;diagnostic.longitudinal++;
+  const start=Math.min(latest,Math.max(earliest,cc.z+.08)),zs=[start,earliest];for(let z=start-.035;z>earliest;z-=.035)zs.push(z);
+  for(const z of zs){
+   for(const sx of [.94,.88,.82,.76,.70,.64,.58,.52,.46,.40]){
     const plan={cx:cc.x,cz:cc.z,x:0,z,sx,sz:cDepthScale};
-    const cg=fitGap(cp,plan,profile,wallGap);if(cg<wallGap)continue;
+    const cg=fitGap(cp,plan,profile,wallGap);if(cg<wallGap)continue;diagnostic.consoleFits++;
     const frontZ=z-cd/2-frontGap-d1/2,rearZ=frontZ-d1/2-gap-d0/2;
     const plans=[];let valid=true,seatQuality=0;
     for(let j=0;j<2;j++){
      const rr=rows[j].slice().sort((a,b)=>a.c.x-b.c.x),rz=j?frontZ:rearZ;let fit=null;
-     for(const width of [1,.95,.90,.85,.80,.75]){
-      for(const extra of [.02,.07,.12]){
-       const pair=rr.map((a,k)=>({a,plan:{cx:a.c.x,cz:a.c.z,x:(k?1:-1)*(minAisle/2+a.s.x*width/2+extra),z:rz,sx:width,sz:seatDepthScale}}));
+     for(const width of [1,.95,.90,.85,.80,.75,.70]){
+      for(const extra of [.008,.025,.07,.12]){
+       const pair=rr.map((a,k)=>({a,plan:{cx:a.c.x,cz:a.c.z,x:(k?1:-1)*(minAisle/2+a.s.x*width/2+extra),z:rz,sx:width,sz:seatDepthScale,dy:a.dy}}));
        if(pair.every(v=>fitGap(v.a.pts,v.plan,profile,.025)>=.025)){fit=pair;break;}
       }if(fit)break;
      }
      if(!fit){valid=false;break;}plans.push(...fit);seatQuality+=fit[0].plan.sx;
     }
-    if(!valid)continue;
+    if(!valid)continue;diagnostic.seatFits++;
     const score=seatDepthScale*5+seatQuality*2+sx*2+cDepthScale-Math.abs(z-cc.z)*.25;
     if(!best||score>best.score)best={score,plan,plans,cg};
     break;
    }
   }
  }
- if(!best)return {error:'No furniture arrangement fits sampled liner with required clearances',before,deck:deck.min.toArray().concat(deck.max.toArray())};
+ if(!best)return {error:'No furniture arrangement fits sampled liner with required clearances',before,diagnostic,deck:deck.min.toArray().concat(deck.max.toArray()),liner:[profile.b.min.toArray(),profile.b.max.toArray()],seatMountCorrections:items.map(i=>i.dy)};
  // Store real TRS on wrappers, not a manually frozen matrix. Preserve all
  // original node names/TRS for the existing animation mixer and ray controls.
  function wrap(o,plan){
   const parent=o.parent;parent.updateWorldMatrix(true,false);
-  const xf=new T.Matrix4().makeTranslation(plan.x,0,plan.z).multiply(new T.Matrix4().makeScale(plan.sx,1,plan.sz)).multiply(new T.Matrix4().makeTranslation(-plan.cx,0,-plan.cz));
+  const xf=new T.Matrix4().makeTranslation(plan.x,plan.dy||0,plan.z).multiply(new T.Matrix4().makeScale(plan.sx,1,plan.sz)).multiply(new T.Matrix4().makeTranslation(-plan.cx,0,-plan.cz));
   const world=frame.clone().multiply(xf).multiply(inv),m=parent.matrixWorld.clone().invert().multiply(world).multiply(parent.matrixWorld);
-  const wrapper=new T.Group();wrapper.name='V60 fitted '+o.name;m.decompose(wrapper.position,wrapper.quaternion,wrapper.scale);
-  wrapper.updateMatrix();parent.add(wrapper);wrapper.add(o);wrapper.updateMatrixWorld(true);
+  const wrapper=new T.Group();wrapper.name='V60 fitted '+o.name;wrapper.matrixAutoUpdate=false;wrapper.matrix.copy(m);parent.add(wrapper);wrapper.add(o);wrapper.matrixWorldNeedsUpdate=true;wrapper.updateMatrixWorld(true);
  }
  const crew=[];cabin.traverse(o=>{if(!/^Astronaut_\d+_ROOT$/i.test(o.name))return;let a=o.parent;while(a&&a!==cabin){if(f.seats.includes(a))return;a=a.parent;}
   const c=new T.Box3().setFromObject(o).getCenter(new T.Vector3()).applyMatrix4(inv);const p=best.plans.slice().sort((a,b)=>a.a.c.distanceToSquared(c)-b.a.c.distanceToSquared(c))[0];crew.push({o,plan:p.plan});
@@ -178,14 +195,14 @@ function reflow(T,cabin){
  cabin.updateWorldMatrix(true,true);
  const supportCount=consoleSupports(T,cabin,f,frame);
  const after=measureLayout(T,cabin);
- return {...after,before,supportCount,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg};
+ return {...after,before,diagnostic,supportCount,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg};
 }
 // Cosmetic support geometry uses existing console and deck anchors. Every
 // added support is inside the fitted console envelope and sampled liner.
 function consoleSupports(T,cabin,f,frame){
  if(!T.CylinderGeometry||!T.BoxGeometry)return 0;
  cabin.updateWorldMatrix(true,true);
- const inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv);
+ const inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv,f.deck);
  const cb=pointBounds(T,framePoints(T,f.consoleNode,inv)),db=pointBounds(T,framePoints(T,f.deck,inv)),size=cb.getSize(new T.Vector3()),c=cb.getCenter(new T.Vector3());
  const housing=f.consoleNode.getObjectByName('V37_sculpted_control_fascia');
  if(!housing)return 0;
