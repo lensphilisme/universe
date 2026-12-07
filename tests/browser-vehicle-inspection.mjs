@@ -27,5 +27,5 @@ try{
    finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));}
   }
  }
- assert.ok(manifest.some(x=>x.file),'No actual renders produced');
+ assert.equal(manifest.filter(x=>x.file).length,parts.length*7,'All requested original views must render');assert.ok(manifest.some(x=>x.detailReport?.paint>0&&x.detailReport?.metal>0),'Appearance refinement applied');
 }finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));if(browser)await browser.close();server.kill();}

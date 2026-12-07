@@ -2953,11 +2953,15 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  let selected=meshData;
  if(isEngine){
   const cutoff=whole.min.y+Math.min(part==='merlin'?5.5:6,size.y*.38);
-  selected=meshData.filter(a=>a.b.max.y<=cutoff+.35&&a.b.min.y<=cutoff);
+  const namedEngines=meshData.filter(a=>/merlin|engine|nozzle|bell|octaweb|turbopump|manifold|thrust.structure/i.test(a.name)&&a.b.max.y<=cutoff+1.5);
+  selected=namedEngines.length>8?namedEngines:meshData.filter(a=>a.b.max.y<=cutoff+.35&&a.b.min.y<=cutoff);
   if(!selected.length)throw Error('No independently inspectable engine geometry');
  }
  if(part==='interior'){
-  selected=meshData.filter(a=>/interior|cabin|crew seat|crew_seat|seat|couch|console|display|instrument panel|control panel|footrest|harness|restraint|life support|cabin wall|cabin floor/i.test(a.name));
+  selected=meshData.filter(a=>/DragonCabin_Interior/i.test(a.name));
+  // Explicitly use the original cabin hierarchy, never the capsule exterior.
+  // For cutaways omit the liner, deck and pressure shell that obscure the furnishings.
+  if(['top','bottom','quarter'].includes(view))selected=selected.filter(a=>! /Segmented_curved_cabin_liner|Cabin_deck|pressure.shell|cabin.shell|cabin.wall|V34_liner_/i.test(a.name));
   if(!selected.length)return {unavailable:'No identifiable interior meshes in the original V60 Dragon hierarchy',inventory:meshData.map(a=>a.name).slice(0,500)};
  }
  box.makeEmpty();
@@ -2973,21 +2977,46 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  camera.up.set(0,1,0);if(Math.abs(d.y)>.95)camera.up.set(0,0,view==='top'?-1:1);
  // Fit the complete subject into the native landscape frame, including axial views.
  const vertical=Math.tan(camera.fov*Math.PI/360),horizontal=vertical*camera.aspect;
- const radius=Math.max(.35,s.length()/2),dist=radius/Math.min(vertical,horizontal)*1.12;
+ // Fit projected extents instead of the entire bounding sphere, so axial
+ // engine and stage views are no longer tiny in a 4K frame.
+ const up=camera.up.clone(),right=new T.Vector3().crossVectors(up,d).normalize(),vup=new T.Vector3().crossVectors(d,right).normalize();
+ let dist=.1;
+ for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+  const v=new T.Vector3(x,y,z).sub(c);
+  dist=Math.max(dist,v.dot(d)+Math.max(Math.abs(v.dot(right))/horizontal,Math.abs(v.dot(vup))/vertical)*1.12);
+ }
  camera.position.copy(c).addScaledVector(d,dist);
  if(part==='interior'){
   // Interior cutaway: remove exterior meshes, inspect only actually named cabin components.
   // Six views are of the exposed original cabin, not an invented enclosed cockpit.
-  camera.fov=48;camera.updateProjectionMatrix();
+  camera.fov=70;camera.near=.015;
+  if(!['top','bottom','quarter'].includes(view)){
+   // Four actual inside-cabin viewpoints. Anchor them to original seats
+   // and instrument console rather than exterior dimensions.
+   const boundsFor=re=>{const b=new T.Box3();for(const a of meshData)if(re.test(a.name))b.union(a.b);return b;};
+   const cabin=boundsFor(/DragonCabin_Interior/i),consoleBox=boundsFor(/Flight_display_console/i),seatBox=boundsFor(/Four_independent_seat_assemblies/i);
+   const cc=cabin.getCenter(new T.Vector3()),cs=cabin.getSize(new T.Vector3()),fc=consoleBox.isEmpty()?cc.clone():consoleBox.getCenter(new T.Vector3()),sc=seatBox.isEmpty()?cc.clone():seatBox.getCenter(new T.Vector3());
+   const forward=fc.clone().sub(sc);forward.y=0;if(forward.length()<.05)forward.set(0,0,1);forward.normalize();
+   const lateral=new T.Vector3().crossVectors(forward,new T.Vector3(0,1,0)).normalize();
+   const middle=sc.clone().lerp(fc,.48);middle.y=Math.max(cabin.min.y+.65,Math.min(cabin.max.y-.65,middle.y+.48));
+   const v= view==='front'?forward.clone().negate():view==='rear'?forward.clone():view==='left'?lateral.clone().negate():lateral.clone();
+   camera.position.copy(middle).addScaledVector(v,Math.min(.8,cs.x*.25,cs.z*.25));
+   c.copy(view==='front'?fc:view==='rear'?sc:middle.clone().addScaledVector(v,-.8));
+   if(view==='left'||view==='right')c.y-=.16;
+   scene.add(new T.PointLight(0xe7efff,18,7,2));scene.children[scene.children.length-1].position.copy(middle).add(new T.Vector3(0,.6,0));
+  }else{
+   camera.fov=38;
+  }
+  camera.updateProjectionMatrix();
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
  scene.environment=surfScene.environment;scene.environmentIntensity=.65;
- scene.add(new T.HemisphereLight(0xe5edff,0x55504c,1.0));
- for(const [x,y,z,i] of [[1,2,2,2.8],[-2,.5,-1,1.2],[0,-2,1,.7]]){const light=new T.DirectionalLight(0xfff4e7,i);light.position.copy(c).add(new T.Vector3(x,y,z).multiplyScalar(20));scene.add(light);}
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=1;
+ scene.add(new T.HemisphereLight(0xe5edff,0x55504c,.56));
+ for(const [x,y,z,i] of [[1,2,2,2.3],[-2,.5,-1,1.15],[0,-2,1,.45]]){const light=new T.DirectionalLight(0xfff4e7,i);light.position.copy(c).add(new T.Vector3(x,y,z).multiplyScalar(20));light.target.position.copy(c);scene.add(light,light.target);}
+ renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=.94;
  renderer.render(scene,camera);
- return {png:renderer.domElement.toDataURL('image/png'),part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,inventory:part==='interior'?selected.map(a=>a.name):undefined};
+ return {png:renderer.domElement.toDataURL('image/png'),part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport:L.model.detailReport,inventory:part==='interior'?selected.map(a=>a.name):undefined};
 };
 // Read-only simulation snapshot for regression checks and diagnostics.
  window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false};};

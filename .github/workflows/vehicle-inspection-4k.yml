@@ -1,7 +1,7 @@
 name: Original V60 vehicle close-up 4K inspection
 on:
   push:
-    paths: ['.github/workflows/vehicle-inspection-4k.yml','tests/browser-vehicle-inspection.mjs']
+    paths: ['.github/workflows/vehicle-inspection-4k.yml','tests/browser-vehicle-inspection.mjs','universe-vehicle-detail.js']
   workflow_dispatch:
 permissions:
   contents: read
