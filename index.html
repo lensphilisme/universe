@@ -157,10 +157,10 @@
 <section id="lcCockpit" hidden aria-label="Simulated Dragon cockpit telemetry">
 <div class="lcCpHead"><strong>LUNX / DRAGON</strong><small>SIMULATED FLIGHT DATA</small></div>
 <div class="lcCpClock"><span id="lcCockpitClock">T−00:10</span><span id="lcCockpitPhase">On the pad</span></div>
-<div class="lcCpMetrics"><div><small>ALT</small><b id="lcCockpitAlt">0.0 km</b></div><div><small>VEL</small><b id="lcCockpitVel">0 km/h</b></div><div><small>S2</small><b id="lcCockpitFuel">100%</b></div></div>
+<div class="lcCpMetrics"><div><small>ALTITUDE</small><b id="lcCockpitAlt">0.0 km</b></div><div><small>VELOCITY</small><b id="lcCockpitVel">0 km/h</b></div><div><small id="lcCockpitFuelLabel">STAGE 2 FUEL</small><b id="lcCockpitFuel">100%</b></div></div>
 </section>
 <div id="launchBtns">
-  <button id="lcIgnite" type="button" style="background:var(--accent);color:#082f49;border-color:var(--accent)">🔥 IGNITION</button><button id="lcDragonReturn" type="button" title="Approximate ballistic return after orbit" aria-label="Dragon return">↩ Dragon</button>
+  <button id="lcIgnite" type="button" style="background:var(--accent);color:#082f49;border-color:var(--accent)">🔥 IGNITION</button><button id="lcDragonReturn" type="button" title="Physics-driven educational return after orbit">Dragon return</button>
   <button id="lcView" type="button" style="display:none">🎥 View: Booster</button>
   <button id="lcSound" type="button" aria-label="Sound on" title="Sound">🔊</button>
   <button id="lcSkip" type="button" aria-label="Next event" title="Next event">⏭</button>
@@ -172,7 +172,8 @@
 <label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120" selected>120 m</option><option value="180">180 m</option></select></label>
 <label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
 <label>Pad width (m) <input id="lcPadScale" type="range" min="25" max="200" step="5" value="75"></label><label>Pad elevation offset (m) <input id="lcPadOffset" type="range" min="-20" max="20" step=".5" value="0"></label><label class="lcAsset">Original animation preview <select id="lcClip"><option value="">Mission mode</option></select></label><label class="lcAsset">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original model until LUNX import</small><small id="lcGpu">Starting fluid</small><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
-  <button id="lcExit" type="button" aria-label="Leave launch" title="Leave launch">✕</button>
+<details id="lcReturnLab"><summary>Return lab</summary><div class="lcReturnGrid"><label>Entry profile<select id="lcEntryProfile"><option value="nominal">Nominal</option><option value="shallow">Shallow</option><option value="steep">Steep</option></select></label><label>Atmosphere<select id="lcEntryDensity"><option value="1">Standard</option><option value=".75">Thin</option><option value="1.35">Dense</option></select></label><label>Simulated shield<select id="lcEntryCondition"><option value="new">Nominal</option><option value="worn">Worn</option><option value="fragile">Fragile</option></select></label><label>Playback<select id="lcReturnRate"><option value="1" selected>1× real time</option><option value="4">4×</option><option value="16">16×</option><option value="60">60× coast</option></select></label><label>Lift / bank<select id="lcEntryBank"><option value="0">Lift up</option><option value="90">Neutral</option><option value="180">Lift down</option></select></label><label>Chute logic<select id="lcChuteMode"><option value="auto">Automatic</option><option value="hold">Hold</option></select></label><button type="button" id="lcChuteRequest" disabled>Request chute (sim)</button><small id="lcReturnStatus">Plan a return after orbital insertion.</small><small>Educational simulation. Heating and failure limits are approximations, not spacecraft operating limits.</small></div></details>
+  <button id="lcExit" type="button">✕ Leave launch</button>
 </div>
 
 <div class="legend" id="legend"><b>Solar System</b><br>Sun · 8 planets · 5 dwarfs · 27 moons · belts &amp; Halley. True proportional distances; sizes enlarged.</div>
@@ -229,6 +230,9 @@
 <script src="universe-transit.js"></script>
 <script src="lunx-launch.js"></script>
 <script src="universe-dragon-return.js"></script>
+<script src="universe-return-visual.js"></script>
+<script src="universe-vehicle-detail.js"></script>
+<script src="universe-cabin-hero.js"></script>
 <script src="lunx-model.js"></script>
 <script src="lunx-assets.js"></script>
 <script src="universe-cinematic.js"></script>

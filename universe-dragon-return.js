@@ -1,37 +1,82 @@
-/* Approximate ballistic Dragon return in SI ECI. Impulsive deorbit,
- exponential atmosphere, no lift/trunk aerodynamics. NASA nominal chute
- thresholds: 18,000 ft / 350 mph, 6,000 ft / 119 mph.
- CdA and mass are engineering estimates, not flight-qualified data. */
+/* Educational Earth-return model, SI units. No flight-qualified guidance.
+ * Layered standard-atmosphere approximation; rotating air; numerical orbit,
+ * drag and illustrative lift; Sutton-Graves-style heating indicator.
+ * Thermal capacity, damage limits, chute failure and surface response are
+ * fictional simulator calibration, not Dragon material data or predictions.
+ * References: NASA Demo-2 return overview; US Standard Atmosphere 1976.
+ */
 (function(root){'use strict';
-const R=6371000,MU=3.986004418e14,W=7.292115e-5,MASS=9500;
+const R=6371000,MU=3.986004418e14,W=7.292115e-5,MASS=9500,G=9.80665;
 const norm=v=>Math.hypot(...v),scale=(v,s)=>v.map(x=>x*s),add=(a,b)=>a.map((x,i)=>x+b[i]),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
-const density=h=>1.225*Math.exp(-Math.max(0,h)/8500);
-function create(initial){
- let p=initial.position.slice(),v=initial.velocity.slice(),t=0,phase='deorbit',mainAt=null,drogueAt=null,done=false,events=[];
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),unit=v=>scale(v,1/Math.max(1e-12,norm(v)));
+const layers=[[0,1.225],[10,.4135],[20,.08891],[30,.01841],[40,.003996],[50,.001027],[60,.0003097],[70,.0000828],[80,.00001846],[90,.000003416],[100,5.6e-7],[110,9.7e-8],[120,2.2e-8],[150,2.1e-9],[200,2.8e-10],[300,2.4e-11],[400,3.7e-12],[600,1.5e-13],[1000,3e-15]];
+function density(h){const km=Math.max(0,h/1000);for(let i=1;i<layers.length;i++){const [b,y]=layers[i];if(km<=b){const [a,x]=layers[i-1];return Math.exp(Math.log(x)+(km-a)/(b-a)*Math.log(y/x));}}return layers.at(-1)[1]*Math.exp(-(km-1000)/150);}
+function heatIndicator(rho,speed){return 1.83e-4*Math.sqrt(Math.max(0,rho)/1.8)*Math.max(0,speed)**3;}
+const profiles={shallow:65000,nominal:25000,steep:-90000};
+function create(initial,opts={}){
+ if(!initial?.position||!initial?.velocity||initial.position.length!==3||initial.velocity.length!==3||![...initial.position,...initial.velocity].every(Number.isFinite))throw Error('Invalid orbital state');
+ let p=initial.position.slice(),v=initial.velocity.slice(),t=0,phase='deorbit',mainAt=null,drogueAt=null,done=false,events=[],entryAt=null,failure=null,failedAt=null;
  const r=norm(p),up=scale(p,1/r),radial=dot(v,up),tangent=add(v,scale(up,-radial)),vt=norm(tangent);
  if(r<R+140000||vt<6500||!Number.isFinite(r+vt))throw Error('A stable Earth orbit is required');
- const per=R+25000,a=(r+per)/2,target=Math.sqrt(MU*(2/r-1/a));
- const dv=Math.max(0,vt-target);v=add(v,scale(tangent,-dv/vt));
+ const profile=Object.hasOwn(profiles,opts.profile)?opts.profile:'nominal',densityScale=clamp(Number.isFinite(opts.densityScale)?opts.densityScale:1,.65,1.45),condition=opts.condition==='worn'?.55:opts.condition==='fragile'?.20:1;
+ let bank=0,chuteMode='auto',commandChute=false,chuteFailed=false;
+ const per=R+profiles[profile],a=(r+per)/2,target=Math.sqrt(MU*(2/r-1/a)),dv=Math.max(0,vt-target);
+ v=add(v,scale(tangent,-dv/vt));
+ let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle;
+ const rhoAt=h=>density(h)*densityScale;
  function relative(p,v){const air=[-W*p[1],W*p[0],0],vr=add(v,scale(air,-1));return {vr,speed:norm(vr)};}
- const emit=type=>events.push({type,t,altitude:norm(p)-R,speed:relative(p,v).speed});
- function area(at){if(mainAt!==null)return 135+(2300-135)*Math.min(1,Math.max(0,(at-mainAt)/8));if(drogueAt!==null)return 14+121*Math.min(1,Math.max(0,(at-drogueAt)/3));return 14;}
- function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed}=relative(p,v);return add(scale(p,-MU/rr**3),scale(vr,-.5*density(h)*area(at)*speed/MASS));}
- function snapshot(){const h=norm(p)-R,{speed}=relative(p,v),q=.5*density(h)*speed*speed;return {t,phase,done,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,h),speedRel:speed,downrangeM:(Math.atan2(p[1],p[0])-W*t)*R,deltaV:dv,q,g:q*area(t)/MASS/9.80665,heatWm2:1.83e-4*Math.sqrt(density(h)/1.8)*speed**3,mainFraction:mainAt===null?0:Math.min(1,(t-mainAt)/8),events:events.slice()};}
+ function emit(type){events.push({type,t,altitude:norm(p)-R,speed:relative(p,v).speed});}
+ function area(at){if(failure==='thermal-breakup')return 14;if(chuteFailed)return 14;if(mainAt!==null)return 135+2165*clamp((at-mainAt)/8);if(drogueAt!==null)return 14+121*clamp((at-drogueAt)/3);return 14;}
+ function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed}=relative(p,v),d=.5*rhoAt(h)*area(at)*speed*speed/MASS,flow=unit(vr),gravity=scale(p,-MU/rr**3),drag=scale(flow,-d);
+  const liftDir=unit(add(unit(p),scale(flow,-dot(unit(p),flow))));
+  const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(liftDir,d*.14*Math.cos(bank*Math.PI/180)):[0,0,0];
+  return add(add(gravity,drag),lift);}
+ function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/MASS/G};}
+ function snapshot(){const m=metrics();return {t,phase,done,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
+ function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
+ function thermal(m0,m1,dt){
+  const h=(m0.heat+m1.heat)*.5;
+  if(entryAt!==null){dose+=h*dt;peak=Math.max(peak,m1.heat);peakG=Math.max(peakG,m1.g);if(h>15000)hotSeconds+=dt;}
+  // One-node surface temperature proxy. Persistent scorch and consumption
+  // integrate exposure, independently from visible plasma and cooling.
+  const absorbed=h*.72,radiated=.82*5.670374419e-8*(temp**4-290**4),conducted=14*(temp-290);
+  temp=clamp(temp+(absorbed-radiated-conducted)*dt/26000,180,3500);peakTemp=Math.max(peakTemp,temp);
+  stain=clamp(stain+(1-stain)*(1-Math.exp(-(h/1.35e8)*dt*(.3+.7*clamp((temp-350)/650)))));
+  if(entryAt!==null){damage+=dt*(h/3.4e8+Math.max(0,temp-1750)/250000+Math.max(0,h-8e5)/3e8+Math.max(0,m1.g-8)/6000);shieldRemaining=clamp(condition-damage);}
+  const targetGlow=clamp((Math.log10(Math.max(1,h))-4.0)/1.9)*clamp((m1.speed-800)/4500);
+  glow+=(targetGlow-glow)*(1-Math.exp(-dt/1.8));
+  if(entryAt!==null&&shieldRemaining<=0&&failure!=='thermal-breakup'){failure='thermal-breakup';failedAt=t;phase='breakup';emit('thermal-breakup');}
+ }
  emit('deorbit');
+ function controls(next={}){
+  if(Number.isFinite(next.bank))bank=clamp(next.bank,-180,180);
+  if(next.chuteMode==='hold'||next.chuteMode==='auto')chuteMode=next.chuteMode;
+  if(next.deploy===true)commandChute=true;
+  return snapshot();
+ }
  function step(dt=.1){
   if(done)return snapshot();if(!(dt>0&&dt<=.5))throw Error('Return step must be 0–0.5 s');
-  const h=norm(p)-R,{speed}=relative(p,v),descending=dot(p,v)<0;
-  if(phase==='deorbit'&&h<=120000&&descending){phase='entry';emit('entry');}
-  if(drogueAt===null&&descending&&h<=5486.4&&speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
-  if(drogueAt!==null&&mainAt===null&&descending&&h<=1828.8&&speed<=55){mainAt=t;phase='main';emit('main');}
+  const m0=metrics(),descending=dot(p,v)<0;
+  if(entryAt===null&&m0.h<=120000&&descending){phase='entry';entryAt=t;emit('entry');}
+  if(failure!=='thermal-breakup'&&!chuteFailed&&descending){
+   if(commandChute){commandChute=false;if(drogueAt===null){if(m0.h<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(m0.h<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}else failChute();}}
+   if(chuteMode==='auto'){
+    if(drogueAt===null&&m0.h<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
+    if(drogueAt!==null&&mainAt===null&&m0.h<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}
+   }
+   if(mainAt===null&&m0.h<150)failChute();
+  }else commandChute=false;
   const k1p=v,k1v=accel(p,v,t),k2p=add(v,scale(k1v,dt/2)),k2v=accel(add(p,scale(k1p,dt/2)),k2p,t+dt/2),k3p=add(v,scale(k2v,dt/2)),k3v=accel(add(p,scale(k2p,dt/2)),k3p,t+dt/2),k4p=add(v,scale(k3v,dt)),k4v=accel(add(p,scale(k3p,dt)),k4p,t+dt);
   const sum=(a,b,c,d)=>a.map((x,i)=>(x+2*b[i]+2*c[i]+d[i])*dt/6);
   p=add(p,sum(k1p,k2p,k3p,k4p));v=add(v,sum(k1v,k2v,k3v,k4v));t+=dt;
-  if(norm(p)<=R){p=scale(p,R/norm(p));done=true;phase=mainAt!==null&&relative(p,v).speed<15?'sea-level-contact':'impact';emit(phase);}
-  if(t>12000){done=true;phase='timeout';emit(phase);}
+  const aNow=Math.atan2(p[1],p[0]);angle+=Math.atan2(Math.sin(aNow-lastAngle),Math.cos(aNow-lastAngle));lastAngle=aNow;
+  thermal(m0,metrics(),dt);
+  if(failure==='thermal-breakup'&&t-failedAt>=8){done=true;phase='breakup';}
+  if(!done&&norm(p)<=R){p=scale(p,R/norm(p));done=true;phase=mainAt!==null&&!failure&&relative(p,v).speed<15?'sea-level-contact':'impact';emit(phase);}
+  if(!done&&t>18000){done=true;phase='timeout';emit(phase);}
   return snapshot();
  }
- return {step,snapshot,get done(){return done;}};
+ return {step,snapshot,controls,get done(){return done;}};
 }
-const api={create,R,MU};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
+const api={create,R,MU,density,heatIndicator};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
 })(typeof window!=='undefined'?window:globalThis);
