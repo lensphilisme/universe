@@ -3031,7 +3031,8 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}
  finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
  const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
- return {png,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,inventory:selected.map(a=>a.name).slice(0,1000)};
+ const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
+ return {png,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.

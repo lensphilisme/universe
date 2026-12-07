@@ -25,7 +25,7 @@ try{
     const b=Buffer.from(png.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),3840);assert.equal(b.readUInt32BE(20),2160);assert.ok(b.length>10000);
     const file=part+'-'+view+'.png';writeFileSync(output+'/'+file,b);
     const image=PNG.sync.read(b);let n=0,sum=0,sum2=0,bright=0;for(let y=0;y<image.height;y+=8)for(let x=0;x<image.width;x+=8){const i=(y*image.width+x)*4,l=.2126*image.data[i]+.7152*image.data[i+1]+.0722*image.data[i+2];n++;sum+=l;sum2+=l*l;bright+=l>249;}
-    const contrast=Math.sqrt(Math.max(0,sum2/n-(sum/n)**2)),issues=[];if(contrast<8)issues.push('Low contrast / potentially blank inspection');if(bright/n>.35)issues.push('Excessive clipped highlights');if(meta.meshes<1)issues.push('Missing original geometry');
+    const contrast=Math.sqrt(Math.max(0,sum2/n-(sum/n)**2)),issues=[];if(contrast<8)issues.push('Low contrast / potentially blank inspection');if(bright/n>.35)issues.push('Excessive clipped highlights');if(meta.meshes<1)issues.push('Missing original geometry');if(!Object.values(meta.selectionFinish||{}).some(n=>n>0))issues.push('No refined surfaces in selected assembly');
     manifest.push({...meta,file,metrics:{contrast,mean:sum/n,highlightFraction:bright/n},issues});console.log(file,b.length,meta.meshes);
    }catch(e){manifest.push({part,view,error:e.message});console.error(part,view,e.message);}
    finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));}

@@ -93,7 +93,7 @@ const FINISH={
 // A specific mesh/material name takes priority over its assembly ancestry.
 function classify(name,material,path,part){
  const n=(name+' '+material).toLowerCase(),a=path.toLowerCase();
- if(/astronaut|dragoncabin_interior|exhaust|flame|plume|smoke|particle|collision|helper|logo|decal|letter|text|emissive|indicator|display|screen|parachute/.test(a+' '+n))return null;
+ if(/astronaut|dragoncabin_interior|exhaust|flame|plume|smoke|particle|collision|helper|logo|decal|letter|(?:^|[ _])text(?:[ _]|$)|emissive|indicator|display|screen|parachute/.test(a+' '+n))return null;
  if(/heat.?shield|pica|ablator|ablative/.test(n))return 'ablator';
  if(/glass|glazing|window.*(?:pane|lens)/.test(n))return 'glass';
  if(/gasket|rubber|elastomer|o.?ring|seal/.test(n))return 'seal';
@@ -121,7 +121,7 @@ function classify(name,material,path,part){
  return null;
 }
 function textureSet(T,kind){
- const n=512,a=new Uint8Array(n*n*4),r=new Uint8Array(n*n*4),h=new Float32Array(n*n),nm=new Uint8Array(n*n*4);
+ const n=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4)?128:512,a=new Uint8Array(n*n*4),r=new Uint8Array(n*n*4),h=new Float32Array(n*n),nm=new Uint8Array(n*n*4);
  let seed=81937;for(const ch of kind)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
  const grids=new Map(),noise=(x,y,s)=>{let g=grids.get(s);if(!g){g=Float32Array.from({length:s*s},()=>rand()-.5);grids.set(s,g);}
@@ -172,7 +172,7 @@ function collars(T,o,material){
  if(radii.length<12||bins.filter(x=>x>0).length<9||radii.some(x=>Math.abs(x-r)>r*.18))return 0;
  let count=0;for(const f of [.19,.81]){
   const ring=new T.Mesh(new T.TorusGeometry(r*1.006,Math.min(r*.065,.004),8,32),material);
-  ring.name='V60 cosmetic tube collar';ring.position.copy(c);ring.position[keys[axis]]=b.min[keys[axis]]+d[axis]*f;
+  ring.name='V60 cosmetic tube collar';ring.userData.v60Finish={kind:'fastener',region:o.userData.v60Finish?.region,cosmetic:true};ring.position.copy(c);ring.position[keys[axis]]=b.min[keys[axis]]+d[axis]*f;
   if(axis===0)ring.rotation.y=Math.PI/2;else if(axis===1)ring.rotation.x=Math.PI/2;
   ring.castShadow=true;ring.receiveShadow=true;o.add(ring);count++;
  }return count;
@@ -211,7 +211,7 @@ function apply(T,booster,upper,stage2){
    if('clearcoat'in m)m.clearcoat=Math.min(m.clearcoat,kind==='solar'?.16:.06);
    shaderFinish(T,m,kind,o.geometry.boundingBox);
   }
-  m.needsUpdate=true;o.material=m;o.castShadow=kind!=='glass';o.receiveShadow=true;
+  m.needsUpdate=true;o.material=m;o.userData.v60Finish={kind,region,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
   stats.meshes++;stats.classes[kind]=(stats.classes[kind]||0)+1;
   if(preset[2]>.3)report.metal++;else report.paint++;
   if(kind==='pipe'&&/^(?!.*(?:bend|elbow|flex|hose|cable)).*(?:pipe|tube|feedline)/i.test(o.name))candidates.push({o,stats});

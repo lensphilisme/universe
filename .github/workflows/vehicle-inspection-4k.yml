@@ -20,6 +20,7 @@ jobs:
           node-version: '22'
       - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
       - run: npx playwright install --with-deps chromium
+      - run: node tests/vehicle-finish.test.mjs
       - run: VEHICLE_PART=${{ matrix.part }} node tests/browser-vehicle-inspection.mjs
       - uses: actions/upload-artifact@v4
         if: always()
