@@ -38,6 +38,17 @@ try{
       if(view==='quarter'&&subject.solarVisibleFraction<.07)issues.push('Rear quarter photovoltaic coverage not visible');
      }
     }
+    if(process.env.LUNX_LIVERY_QA==='1'&&part==='stage1'&&!['top','bottom'].includes(view)){
+     let gold=0,blue=0;
+     for(let y=Math.max(0,minY);y<=maxY;y+=2)for(let x=Math.max(0,minX);x<=maxX;x+=2){
+      const i=(y*image.width+x)*4;if(mask.data[i]<220)continue;
+      const h=(maxY-y)/Math.max(1,maxY-minY),r=image.data[i],g=image.data[i+1],b=image.data[i+2];
+      if(h>.40&&h<.70&&r>65&&g>55&&r>b*1.35&&g>b*1.25)gold++;
+      if(h>.055&&h<.38&&b>r*1.25&&b>g*1.12&&b-r>22)blue++;
+     }
+     subject.liveryGoldPixels=gold;subject.oldBluePixels=blue;
+     if(!(meta.detailReport?.stage1Livery?.applied>=4&&meta.detailReport.stage1Livery.cableTunnelPreserved))issues.push('LUNX paint did not attach to original shell');
+    }
     manifest.push({...meta,file,metrics:{contrast,mean:sum/n,highlightFraction:bright/n,subject},issues});console.log(file,b.length,meta.meshes);
    }catch(e){manifest.push({part,view,error:e.message});console.error(part,view,e.message);}
    finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));}
@@ -45,5 +56,10 @@ try{
  }
  assert.equal(manifest.filter(x=>x.file).length,parts.reduce((n,p)=>n+(['dragon','trunk','stage1','stage2','merlin','vacuum'].includes(p)?7:3),0),'All requested original views must render');
  assert.ok(manifest.every(x=>x.detailReport?.paint>0&&x.detailReport?.metal>0&&x.detailReport?.preservedAlbedo>0&&x.detailReport?.materialMaps>0),'Exterior appearance refinement applied');
+ if(process.env.LUNX_LIVERY_QA==='1'){
+  const sides=manifest.filter(x=>x.part==='stage1'&&!['top','bottom'].includes(x.view));
+  assert.ok(sides.filter(x=>x.metrics?.subject?.liveryGoldPixels>25).length>=2,'Golden X must be visible on opposing sides of the actual vehicle');
+  assert.ok(sides.every(x=>(x.metrics?.subject?.oldBluePixels??Infinity)<40),'Old blue markings remain visible');
+ }
  assert.deepEqual(manifest.flatMap(x=>x.issues||[]),[],'Image quality checks failed');
 }finally{writeFileSync(output+'/manifest.json',JSON.stringify(manifest,null,2));if(browser)await browser.close();server.kill();}

@@ -65,3 +65,18 @@ for(let i=0;i<panel.indices.length;i+=3){
  assert.ok(u[2]*v[0]-u[0]*v[2]<0,'Tile face must point down');
 }
 console.log('Reference-inspired tile layer: six rings, 114 segments, valid bounds and downward winding');
+
+
+const {isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT}=globalThis.UniverseVehicleDetail;
+assert.ok(isStage1PaintSkin('Booster_skin_panel_01_V38_compact_topology'));
+assert.ok(isStage1PaintSkin('Booster_skin_panel_04_V38_compact_topology_1'));
+for(const name of ['Falcon_stage_one_primary_cable_tunnel_0','V39_cosmetic_flush_cover_259','Falcon_leg_0','Dragon_outer_surface','Merlin_bell'])assert.ok(!isStage1PaintSkin(name));
+assert.equal(LUNX_PAINT.black.length,3);assert.equal(LUNX_PAINT.gold.length,3);assert.equal(LUNX_PAINT.goldColor,'#ffe300');
+for(const cableAngle of [-Math.PI,-1,0,Math.PI/2,Math.PI]){
+ const l=stage1LiveryLayout(1.85,45,cableAngle);
+ assert.ok(l&&l.clearanceRadians>.25);assert.ok(l.logoHeight>7&&l.logoHeight<8);
+ assert.ok(Math.abs(l.axis-cableAngle-l.offset)<1e-9);
+ assert.ok(l.centerHeight-.165/2>.40&&l.centerHeight+.165/2<.70);
+}
+assert.equal(stage1LiveryLayout(0,45,0),null);
+console.log('LUNX reference shapes, skin-only targeting and cable clearance passed');

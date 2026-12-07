@@ -16,7 +16,7 @@
  function sky(opts){const m=new T.MeshBasicNodeMaterial({side:T.BackSide,depthWrite:false,fog:false});const sun=S.uniform(opts.uniforms.sun.value),clock=S.uniform(0),alt=S.uniform(0);const d=S.positionLocal.normalize(),y=d.y.max(0),mu=S.dot(d,sun);const ray=mu.mul(mu).add(1).mul(.75);const mie=S.float(1-.76*.76).div(S.float(1+.76*.76).sub(mu.mul(1.52)).max(.05).pow(1.5));const base=S.mix(S.vec3(.73,.84,.95),S.vec3(.12,.32,.67),y.pow(.45)).mul(ray).mul(.8).add(S.vec3(1,.81,.52).mul(mie).mul(.025));const q=d.xz.div(d.y.max(.1)).mul(4).add(S.vec2(clock.mul(.009),0));const noise=S.sin(q.x.mul(1.7).add(S.sin(q.y.mul(2.3)))).add(S.sin(q.y.mul(2.9).add(S.sin(q.x.mul(3.1))))).mul(.25).add(.5);const cloud=S.smoothstep(.52,.82,noise).mul(S.smoothstep(.025,.16,d.y)).mul(S.smoothstep(85,220,alt).oneMinus());m.colorNode=S.mix(S.mix(base,S.vec3(.88,.92,.97),cloud),S.vec3(.006,.012,.025),S.smoothstep(100,1500,alt));m.uniforms={sun,clock,alt};return m;}
  function Material(opts){if(opts.uniforms?.vol)return volume(opts);if(opts.uniforms?.sun)return sky(opts);if(opts.uniforms?.c&&opts.uniforms?.a)return shell(opts);throw Error('Unported custom shader');}
  window.THREE={...T,OrbitControls,ShaderMaterial:Material};
- window.UniverseGPU={renderer,GLTFLoader};document.documentElement.dataset.renderer='webgpu';
+ window.UniverseGPU={renderer,GLTFLoader,tsl:S};document.documentElement.dataset.renderer='webgpu';
  }catch(e){console.warn('Native renderer initialization failed; using original WebGL',e);document.documentElement.dataset.renderer='webgl-fallback';}
  start();
 })();

@@ -76,8 +76,8 @@ function legacyCabin(T,booster,upper,stage2){
  console.log('V60 appearance refinement',JSON.stringify(report));return report;
 }
 
-// Appearance-only V60 exterior finishes. All source markings, meshes,
-// moving joints, rigging and simulation data remain the original asset.
+// Appearance-only V60 exterior finishes. The first-stage LUNX paint is
+// the only branding override; original moving joints, rigging and simulation data remain intact.
 const FINISH={
  ceramic:[0xe5e3df,.82,0,.23,.14],ablator:[0x34302e,.94,0,.12,.22],
  glass:[0x263744,.24,0,.22,.00],hatch:[0xb8b9b5,.65,.12,.32,.10],
@@ -451,6 +451,131 @@ function trunkTiles(T,section){
  return {created:count,panels:groups.size,attempts,diagnostics,source:'explicit rear visual hemisphere, fitted to original shell',axis,visualOnly:true};
 }
 
+
+// LUNX first-stage paint: contours traced from the supplied black L/u/n and
+// golden X reference, not a font approximation or a generated picture.
+// The artwork is a base-color operation on the original removable skin.
+// It follows the surface, including during separation and shell inspection.
+const LUNX_PAINT={
+ black:[
+ [[304,98],[304,300],[451,300],[450,261],[353,260],[351,233],[352,99],[335,97]],
+ [[299,445],[300,547],[307,571],[322,589],[336,597],[355,602],[385,600],[407,588],[412,590],[413,600],[456,599],[455,444],[410,445],[409,536],[401,552],[394,558],[384,562],[363,561],[350,550],[347,544],[345,534],[345,445]],
+ [[434,754],[417,745],[400,741],[385,741],[367,745],[345,758],[344,756],[342,757],[341,744],[298,745],[298,899],[344,899],[345,808],[353,792],[363,784],[372,781],[388,781],[396,784],[404,791],[410,804],[410,898],[414,900],[456,899],[455,791],[447,769]]
+ ],
+ gold:[
+ [[659,1009],[615,1009],[561,1017],[497,1037],[446,1062],[413,1083],[365,1122],[306,1183],[255,1245],[317,1245],[378,1170],[426,1120],[476,1079],[512,1056],[550,1037],[595,1021]],
+ [[255,1042],[334,1135],[368,1102],[317,1042]],
+ [[382,1185],[432,1245],[494,1245],[415,1151],[405,1159]]
+ ],
+ goldColor:'#ffe300',blackColor:'#050505'
+};
+const isStage1PaintSkin=name=>/^Booster_skin_panel_\d+_V38_compact_topology(?:_\d+)?$/i.test(name);
+function stage1LiveryLayout(radius,height,cableAngle){
+ // Two opposing marks above the folded landing legs. The width is measured
+ // along the circumference, rather than stretched on a flat billboard.
+ const logoHeight=height*.165,halfAngle=logoHeight*(425/1177)/(2*radius);
+ if(!Number.isFinite(halfAngle)||radius<=0||height<=0||halfAngle>.82)return null;
+ // Keep the entire artwork away from either of the two raceway meridians.
+ const offset=1.06,axis=cableAngle+offset;
+ return {logoHeight,halfAngle,offset,axis,centerHeight:.55,clearanceRadians:Math.min(offset,Math.PI-offset)-halfAngle};
+}
+function stage1LiveryTexture(T){
+ const canvas=document.createElement('canvas');canvas.width=512;canvas.height=1440;
+ const ctx=canvas.getContext('2d');ctx.scale(canvas.width/425,canvas.height/1177);ctx.translate(-245,-83);
+ for(const [polys,color] of [[LUNX_PAINT.black,LUNX_PAINT.blackColor],[LUNX_PAINT.gold,LUNX_PAINT.goldColor]]){
+  ctx.fillStyle=color;for(const polygon of polys){ctx.beginPath();polygon.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill();}
+ }
+ const tex=new T.CanvasTexture(canvas);tex.name='LUNX reference-traced stage 1 paint';tex.colorSpace=T.SRGBColorSpace;
+ tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.anisotropy=8;return tex;
+}
+function stage1Livery(T,booster){
+ const skins=[],tunnels=[],report={applied:0,source:'reference contours on original V60 skin',originalGeometryPreserved:true,cableTunnelPreserved:true};
+ booster.updateWorldMatrix(true,true);const inv=booster.matrixWorld.clone().invert(),box=new T.Box3(),p=new T.Vector3();
+ booster.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position)return;
+  if(/^Falcon_stage_one_primary_cable_tunnel/i.test(o.name))tunnels.push(o);
+  if(isStage1PaintSkin(o.name)&&o.material?.isMeshStandardMaterial&&!Array.isArray(o.material)){
+   const matrix=inv.clone().multiply(o.matrixWorld),positions=o.geometry.attributes.position;
+   for(let i=0;i<positions.count;i++)box.expandByPoint(p.fromBufferAttribute(positions,i).applyMatrix4(matrix));
+   skins.push({o,matrix});
+  }
+ });
+ if(!skins.length||!tunnels.length||box.isEmpty())return {...report,reason:'Named V60 skin or cable tunnel missing'};
+ const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3()),radius=(size.x+size.z)*.25;
+ // Determine the cable meridian from the actual hardware, including meshes
+ // containing opposite-side pieces. The second harmonic is pi-periodic.
+ let sx=0,sy=0,count=0;
+ for(const tunnel of tunnels){
+  const matrix=inv.clone().multiply(tunnel.matrixWorld),pos=tunnel.geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+   p.fromBufferAttribute(pos,i).applyMatrix4(matrix).sub(center);
+   if(Math.hypot(p.x,p.z)<radius*.7)continue;
+   const a=Math.atan2(p.z,p.x);sx+=Math.cos(2*a);sy+=Math.sin(2*a);count++;
+  }
+ }
+ if(!count||Math.hypot(sx,sy)/count<.15)return {...report,reason:'Cable meridian ambiguous'};
+ const cableAngle=Math.atan2(sy,sx)*.5,layout=stage1LiveryLayout(radius,size.y,cableAngle);
+ if(!layout||layout.clearanceRadians<.15)return {...report,reason:'Insufficient clear shell width'};
+ const axis=new T.Vector2(Math.cos(layout.axis),Math.sin(layout.axis)),cable=new T.Vector2(Math.cos(cableAngle),Math.sin(cableAngle));
+ const tangent=new T.Vector2(-axis.y,axis.x),origin=new T.Vector2(center.x,center.z);
+ const tex=stage1LiveryTexture(T),S=root.UniverseGPU?.tsl;
+ const native=!!root.UniverseGPU?.renderer;
+ const basePaint=new T.Color(0xd4d4cf);
+ for(const {o,matrix} of skins){
+  let m=o.material;const nMatrix=new T.Matrix3().getNormalMatrix(matrix);
+  if(native){
+   if(!S||!T.MeshStandardNodeMaterial)continue;
+   // Native WebGPU counterpart of the same projection, preserving all
+   // standard PBR channels instead of depending on onBeforeCompile.
+   const NodeClass=m.isMeshPhysicalMaterial&&T.MeshPhysicalNodeMaterial?T.MeshPhysicalNodeMaterial:T.MeshStandardNodeMaterial;
+   const node=new NodeClass();
+   for(const key of ['name','color','map','normalMap','normalScale','normalMapType','roughness','roughnessMap','metalness','metalnessMap','aoMap','aoMapIntensity','lightMap','lightMapIntensity','envMap','envMapIntensity','emissive','emissiveMap','emissiveIntensity','vertexColors','side','shadowSide','opacity','transparent','alphaTest','depthTest','depthWrite','fog','flatShading','clearcoat','clearcoatMap','clearcoatRoughness','clearcoatRoughnessMap','clearcoatNormalMap','clearcoatNormalScale','ior','specularIntensity','specularIntensityMap','specularColor','specularColorMap','sheen','sheenColor','sheenRoughness','transmission','thickness','attenuationColor','attenuationDistance']){
+    if(key in m&&key in node){const v=m[key];node[key]=v&&(v.isColor||v.isVector2||v.isVector3)?v.clone():v;}
+   }
+   const q=S.uniform(matrix).mul(S.vec4(S.positionLocal,1)).xyz;
+   const r=q.xz.sub(S.uniform(origin)),d=r.div(S.max(S.length(r),.0001));
+   const n=S.normalize(S.uniform(nMatrix).mul(S.normalLocal));
+   const outer=S.smoothstep(.2,.65,S.dot(n.xz,d)).mul(S.smoothstep(radius*.86,radius*.94,S.length(r)));
+   const h=q.y.sub(box.min.y).div(size.y);
+   const rgb=S.materialColor.rgb;
+   const blue=S.smoothstep(.018,.11,rgb.b.sub(rgb.r)).mul(S.smoothstep(.008,.06,rgb.b.sub(rgb.g)));
+   const oldBand=S.smoothstep(.055,.085,h).mul(S.float(1).sub(S.smoothstep(.34,.38,h)));
+   const oldX=S.smoothstep(.055,.08,h).mul(S.float(1).sub(S.smoothstep(.18,.21,h))).mul(S.smoothstep(.56,.70,S.abs(S.dot(d,S.uniform(cable))))).mul(S.float(1).sub(S.smoothstep(.32,.52,S.dot(rgb,S.vec3(.2126,.7152,.0722)))));
+   const cleaned=S.mix(rgb,S.uniform(basePaint),S.max(blue.mul(oldBand),oldX).mul(outer));
+   const facing=S.dot(d,S.uniform(axis)),delta=S.asin(S.clamp(S.dot(d,S.uniform(tangent)).mul(S.sign(facing)),-1,1));
+   const u=S.float(.5).sub(delta.div(2*layout.halfAngle)),v=h.sub(layout.centerHeight).div(.165).add(.5);
+   const mask=S.step(0,u).mul(S.step(u,1)).mul(S.step(0,v)).mul(S.step(v,1)).mul(outer);
+   const art=S.texture(tex,S.vec2(S.clamp(u,0,1),S.clamp(v,0,1)));
+   node.colorNode=S.vec4(S.mix(cleaned,art.rgb,art.a.mul(mask)),1);node.userData={...m.userData};node.needsUpdate=true;o.material=node;
+  }else{
+   // The existing finish callback remains active, including fine
+   // weathering and original normal/roughness maps.
+   const old=m.onBeforeCompile,key=m.customProgramCacheKey.bind(m);
+   m.onBeforeCompile=function(shader,renderer){
+    old.call(this,shader,renderer);
+    Object.assign(shader.uniforms,{
+     lunxMatrix:{value:matrix},lunxNormalMatrix:{value:nMatrix},lunxOrigin:{value:origin},
+     lunxAxis:{value:axis},lunxTangent:{value:tangent},lunxCable:{value:cable},
+     lunxY:{value:box.min.y},lunxHeight:{value:size.y},lunxRadius:{value:radius},
+     lunxHalf:{value:layout.halfAngle},lunxPaint:{value:basePaint},lunxArtwork:{value:tex}
+    });
+    shader.vertexShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform mat4 lunxMatrix;\nuniform mat3 lunxNormalMatrix;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlunxPosition=(lunxMatrix*vec4(position,1.0)).xyz;\nlunxNormal=lunxNormalMatrix*normal;');
+    shader.fragmentShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform vec2 lunxOrigin,lunxAxis,lunxTangent,lunxCable;\nuniform float lunxY,lunxHeight,lunxRadius,lunxHalf;\nuniform vec3 lunxPaint;\nuniform sampler2D lunxArtwork;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+
+     'vec2 lr=lunxPosition.xz-lunxOrigin; vec2 ld=lr/max(length(lr),0.0001); float lh=(lunxPosition.y-lunxY)/lunxHeight; float lo=smoothstep(0.2,0.65,dot(normalize(lunxNormal).xz,ld))*smoothstep(lunxRadius*0.86,lunxRadius*0.94,length(lr));'+
+     'vec3 lc=diffuseColor.rgb; float lb=smoothstep(0.018,0.11,lc.b-lc.r)*smoothstep(0.008,0.06,lc.b-lc.g); float lband=smoothstep(0.055,0.085,lh)*(1.0-smoothstep(0.34,0.38,lh));'+
+     'float lx=smoothstep(0.055,0.08,lh)*(1.0-smoothstep(0.18,0.21,lh))*smoothstep(0.56,0.70,abs(dot(ld,lunxCable)))*(1.0-smoothstep(0.32,0.52,dot(lc,vec3(0.2126,0.7152,0.0722))));'+
+     'diffuseColor.rgb=mix(lc,lunxPaint,max(lb*lband,lx)*lo); float lf=dot(ld,lunxAxis); float ldelta=asin(clamp(dot(ld,lunxTangent)*sign(lf),-1.0,1.0));'+
+     'vec2 luv=vec2(0.5-ldelta/(2.0*lunxHalf),(lh-0.55)/0.165+0.5); float lm=step(0.0,luv.x)*step(luv.x,1.0)*step(0.0,luv.y)*step(luv.y,1.0)*lo; vec4 la=texture2D(lunxArtwork,clamp(luv,0.0,1.0)); diffuseColor.rgb=mix(diffuseColor.rgb,la.rgb,la.a*lm);\n');
+   };
+   m.customProgramCacheKey=()=>key()+'-lunx-stage1-reference-1';m.needsUpdate=true;
+  }
+  o.userData.lunxStage1Paint=true;report.applied++;
+ }
+ if(!report.applied){tex.dispose();return {...report,reason:'Renderer cannot apply paint'};}
+ return {...report,renderer:native?'webgpu':'webgl',shells:skins.length,cableMeshes:tunnels.length,radius,layout,faces:2,originalAlbedoRetainedOutsideMarkings:true};
+}
+
 function apply(T,booster,upper,stage2){
  if(typeof document==='undefined'||!T.DataTexture||!T.Box3||!stage2)return null;
  const prior=legacyCabin(T,booster,upper,stage2)||{},section=dragonSection(T,upper);
@@ -516,6 +641,7 @@ function apply(T,booster,upper,stage2){
   if(kind==='pipe'&&/^(?!.*(?:bend|elbow|flex|hose|cable)).*(?:pipe|tube|feedline)/i.test(o.name))candidates.push({o,stats});
  }
  booster.traverse(o=>visit(o,'stage1',booster));
+ report.stage1Livery=stage1Livery(T,booster);
  stage2.traverse(o=>visit(o,'stage2',stage2));
  upper.traverse(o=>visit(o,'dragon',upper));
  report.trunkTiles=trunkTiles(T,section);
@@ -526,5 +652,5 @@ function apply(T,booster,upper,stage2){
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
 
-root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion,shieldTileLayout};
+root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT};
 })(typeof window!=='undefined'?window:globalThis);
