@@ -12,13 +12,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [dragon, interior, merlin, vacuum, stage1, stage2]
+        part: [dragon, trunk, stage1, stage2, merlin, vacuum, heatshield, dragon-hardware, grid-fins, landing-legs, stage2-hardware, merlin-hardware, vacuum-hardware]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save playwright@1.51.1
+      - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
       - run: npx playwright install --with-deps chromium
       - run: VEHICLE_PART=${{ matrix.part }} node tests/browser-vehicle-inspection.mjs
       - uses: actions/upload-artifact@v4

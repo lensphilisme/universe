@@ -2945,18 +2945,23 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
    meshData.push({o,b,name});
   });
  }
- const isDragon=part==='dragon'||part==='interior',isEngine=part==='merlin'||part==='vacuum';
- collect(isDragon?upper:part==='stage2'||part==='vacuum'?stage2:booster,isDragon?stage2:null);
+ const isDragon=['dragon','interior','trunk','heatshield','dragon-hardware'].includes(part),isEngine=part==='merlin'||part==='vacuum'||part==='merlin-hardware'||part==='vacuum-hardware';
+ const stageTwo=['stage2','vacuum','vacuum-hardware','stage2-hardware'].includes(part);
+ collect(isDragon?upper:stageTwo?stage2:booster,isDragon?stage2:null);
  if(!meshData.length)throw Error('No original mesh geometry: '+part);
  for(const a of meshData)box.union(a.b);
  const whole=box.clone(),size=whole.getSize(new T.Vector3()),center=whole.getCenter(new T.Vector3());
  let selected=meshData;
  if(isEngine){
-  const cutoff=whole.min.y+Math.min(part==='merlin'?5.5:6,size.y*.38);
+  const cutoff=whole.min.y+Math.min(part.startsWith('merlin')?5.5:6,size.y*.38);
   const namedEngines=meshData.filter(a=>/merlin|engine|nozzle|bell|octaweb|turbopump|manifold|thrust.structure/i.test(a.name)&&a.b.max.y<=cutoff+1.5);
   selected=namedEngines.length>8?namedEngines:meshData.filter(a=>a.b.max.y<=cutoff+.35&&a.b.min.y<=cutoff);
   if(!selected.length)throw Error('No independently inspectable engine geometry');
  }
+ // Exclude original cabin internals from the exterior inspection scene.
+ if(isDragon&&part!=='interior')selected=selected.filter(a=>!/DragonCabin_Interior|Astronaut/i.test(a.name));
+ const detailFilters={trunk:/trunk|solar|radiator/i,heatshield:/heat.?shield|ablator|pica/i,'dragon-hardware':/hatch|window|draco|docking|nose.?cone/i,'grid-fins':/grid.?fin/i,'landing-legs':/landing.?leg|leg_\d+_hinge/i,'stage2-hardware':/insulat|blanket|pipe|tube|duct|bulkhead|interstage/i,'merlin-hardware':/pipe|tube|manifold|turbopump|gimbal|injector|chamber/i,'vacuum-hardware':/nozzle|bell|cool|pipe|tube|manifold|turbopump/i};
+ if(detailFilters[part]){selected=selected.filter(a=>detailFilters[part].test(a.name));if(!selected.length)throw Error('No original named detail meshes: '+part);}
  if(part==='interior'){
   selected=meshData.filter(a=>/DragonCabin_Interior/i.test(a.name));
   // Explicitly use the original cabin hierarchy, never the capsule exterior.
@@ -2968,7 +2973,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  for(const a of selected){
   box.union(a.b);
   // Reuse original geometry and materials; preserve complete world transforms.
-  const m=new T.Mesh(a.o.geometry,a.o.material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;scene.add(m);
+  const m=new T.Mesh(a.o.geometry,a.o.material);m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
  }
  if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
  const c=box.getCenter(new T.Vector3()),s=box.getSize(new T.Vector3());
@@ -3011,12 +3016,22 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
- scene.environment=surfScene.environment;scene.environmentIntensity=.65;
- scene.add(new T.HemisphereLight(0xe5edff,0x55504c,.56));
- for(const [x,y,z,i] of [[1,2,2,2.3],[-2,.5,-1,1.15],[0,-2,1,.45]]){const light=new T.DirectionalLight(0xfff4e7,i);light.position.copy(c).add(new T.Vector3(x,y,z).multiplyScalar(20));light.target.position.copy(c);scene.add(light,light.target);}
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=.94;
- renderer.render(scene,camera);
- return {png:renderer.domElement.toDataURL('image/png'),part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport:L.model.detailReport,inventory:part==='interior'?selected.map(a=>a.name):undefined};
+ scene.environment=surfScene.environment;scene.environmentIntensity=.48;
+ scene.add(new T.HemisphereLight(0xe9eef6,0x6a625b,.48));
+ const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure;
+ if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
+ const radius=Math.max(.4,s.length()*.58),lights=[];
+ for(const [x,y,z,i,shadow] of [[1,2,2,2.1,true],[-2,.7,-1,.85,true],[0,-2,1,.35,false]]){
+  const light=new T.DirectionalLight(0xfff8ef,i);light.position.copy(c).add(new T.Vector3(x,y,z).normalize().multiplyScalar(radius*3));light.target.position.copy(c);scene.add(light,light.target);
+  if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(2048,2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=3;}
+  lights.push(light);
+ }
+ renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=.96;
+ let png;
+ try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}
+ finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
+ const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
+ return {png,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.
