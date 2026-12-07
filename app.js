@@ -2943,7 +2943,7 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
  };
 
 // QA-only inspection of original V60 geometry. No substitute models.
-if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=null){
+if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=null,options={}){
  const L=lcSurf(),T=THREE;if(!L?.lunxRoot||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');
  qaFrozen=true;L.lunxRoot.updateMatrixWorld(true);
  const booster=L.lunxRoot.getObjectByName('V26_Booster_visual_ROOT'),upper=L.lunxRoot.getObjectByName('V26_Upper_stack_visual_ROOT');
@@ -3022,9 +3022,11 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
   // Reuse original geometry and materials; preserve complete world transforms.
   let material=a.o.material;
   if(clipRange){const cloneMaterial=original=>{const m=original.clone();m.onBeforeCompile=original.onBeforeCompile;m.customProgramCacheKey=original.customProgramCacheKey;m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];m.clipShadows=true;m.needsUpdate=true;temporaryMaterials.push(m);return m;};material=Array.isArray(material)?material.map(cloneMaterial):cloneMaterial(material);}
-  const m=a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;}m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
+  const m=a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;if(a.o.instanceColor){m.instanceColor=a.o.instanceColor.clone();m.instanceColor.needsUpdate=true;}}m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
  }
  if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
+ if(options.fixedBounds){box.min.fromArray(options.fixedBounds[0]);box.max.fromArray(options.fixedBounds[1]);}
+ const captureBounds=[box.min.toArray(),box.max.toArray()];
  const c=box.getCenter(new T.Vector3()),s=box.getSize(new T.Vector3());
  const axes={front:[0,0,1],rear:[0,0,-1],left:[-1,0,0],right:[1,0,0],top:[0,1,0],bottom:[0,-1,0],quarter:[1,.42,1]};
  const d=new T.Vector3(...(part==='return'&&view==='quarter'?[1,-.18,1]:part==='trunk'&&view==='quarter'?[1,.22,-1]:part==='heatshield'?(view==='bottom'?[0,-1,0]:view==='front'?[0,-1,.45]:[.45,-1,.45]):(axes[view]||axes.quarter))).normalize();
@@ -3068,7 +3070,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
  scene.environment=surfScene.environment;scene.environmentIntensity=part==='return'?.25:.32;
- if(part==='return'&&returnState?.glow>.01){const l=new T.PointLight(0xff6420,returnState.glow**2*22,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
+ if(part==='return'&&returnState?.glow>.01&&returnState.failure!=='thermal-breakup'){const l=new T.PointLight(0xff6420,returnState.glow**2*22,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
  scene.add(new T.HemisphereLight(0xe4edf8,0x7c7165,.38));
  const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
  if(clipRange)renderer.localClippingEnabled=true;
@@ -3079,19 +3081,21 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
   if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(2048,2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=4;}
   lights.push(light);
  }
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=.96;
+ const width=options.motion?1280:3840,height=options.motion?720:2160;
+ renderer.setPixelRatio(1);renderer.setSize(width,height);renderer.toneMappingExposure=.96;
  let png,subjectMask=null,solarMask=null;
  try{
   // Sample broad source positions on the actual renderer to soften
   // inspection highlights and hard shadow boundaries. Native resolution.
-  const samples=[[-.14,.10],[.14,.10],[0,-.14]],originals=lights.map(l=>l.position.clone()),acc=document.createElement('canvas');acc.width=3840;acc.height=2160;const ctx=acc.getContext('2d',{alpha:false});
+  const samples=options.motion?[[0,0]]:[[-.14,.10],[.14,.10],[0,-.14]],originals=lights.map(l=>l.position.clone()),acc=document.createElement('canvas');acc.width=width;acc.height=height;const ctx=acc.getContext('2d',{alpha:false});
   for(let j=0;j<samples.length;j++){
    for(let k=0;k<lights.length;k++){const [a,b]=samples[j];lights[k].position.copy(originals[k]).addScaledVector(right,radius*a*(k===1?-1:1)).addScaledVector(vup,radius*b);if(lights[k].shadow)lights[k].shadow.needsUpdate=true;}
-   renderer.render(scene,camera);ctx.globalAlpha=1/(j+1);ctx.drawImage(renderer.domElement,0,0,3840,2160);
+   renderer.render(scene,camera);ctx.globalAlpha=1/(j+1);ctx.drawImage(renderer.domElement,0,0,width,height);
   }
   ctx.globalAlpha=1;png=acc.toDataURL('image/png');for(let k=0;k<lights.length;k++)lights[k].position.copy(originals[k]);
   // Independently test actual visible solar tiles in the same depth-tested
   // frame. Counting created geometry alone does not prove it is visible.
+  if(options.motion)return {png,captureBounds};
   if(part==='trunk'){
    const saved=[],prior=scene.background,white=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,side:T.DoubleSide}),black=new T.MeshBasicMaterial({color:0x000000,toneMapped:false,side:T.DoubleSide});
    if(clipRange){for(const m of [white,black])m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];}
@@ -3108,11 +3112,11 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
  finally{for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
  const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
  const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
- return {png,subjectMask,solarMask,sectionInfo,lightingSamples:3,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
+ return {png,subjectMask,solarMask,sectionInfo,captureBounds,lightingSamples:3,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
 
 if(qaMode){
- let returnProofStates=null;
+ let returnProofStates=null,returnMotionStates=null,motionBounds=null;
  window.UniverseReturnProof=async function(view){
   const L=lcSurf(),D=UniverseDragonReturn,vis=L?.model?.returnVisual;if(!vis)throw Error('Original capsule return visual adapter missing');
   if(!returnProofStates){
@@ -3120,7 +3124,7 @@ if(qaMode){
    let s=m.snapshot(),clean=s,early=null,peak=s,late=null;
    for(let i=0;i<40000&&!m.done;i++){s=m.step(.5);if(!early&&s.stain>.12&&s.glow>.2)early=s;if(s.heatWm2>peak.heatWm2)peak=s;if(!late&&s.stain>.65&&s.glow<.12)late=s;}
    if(!early||!late||s.phase!=='sea-level-contact')throw Error('Nominal solver proof milestones missing');
-   const f=D.create(initial,{condition:'fragile'});let fail=f.snapshot(),onset=null;for(let i=0;i<40000&&!f.done;i++){fail=f.step(.5);if(!onset&&fail.failure==='thermal-breakup'&&fail.t-fail.failedAt>=1)onset=fail;}
+   const f=D.create(initial,{condition:'fragile'});let fail=f.snapshot(),onset=null,history=[];for(let i=0;i<180000&&!f.done;i++){fail=f.step(.125);history.push(fail);if(history.length>80)history.shift();if(!onset&&fail.failure==='thermal-breakup'&&fail.t-fail.failedAt>=1)onset=fail;}returnMotionStates=history.slice();
    if(!onset||fail.failure!=='thermal-breakup')throw Error('Failure solver proof milestones missing');
    returnProofStates={clean,early,peak,late,cooled:s,underside:s,'failure-onset':onset,breakup:fail};
   }
@@ -3128,6 +3132,14 @@ if(qaMode){
   qaFrozen=true;vis.reset();const visualReport=vis.set(thermal);L.lunxRoot.updateMatrixWorld(true);
   try{const result=await window.UniverseVehicleInspection('return',view==='underside'?'bottom':'quarter',thermal);return {...result,thermal,visualReport,proofView:view};}
   finally{vis.reset();L.lunxRoot.updateMatrixWorld(true);}
+ };
+ window.UniverseReturnMotionProof=async function(index){
+  if(!returnMotionStates)await window.UniverseReturnProof('breakup');
+  const L=lcSurf(),vis=L.model.returnVisual;
+  if(!motionBounds){const last=returnMotionStates.at(-1);vis.reset();vis.set(last);L.lunxRoot.updateMatrixWorld(true);try{motionBounds=(await window.UniverseVehicleInspection('return','quarter',last,{motion:true})).captureBounds;}finally{vis.reset();}}
+  if(index>=returnMotionStates.length)return {done:true,frames:returnMotionStates.length};
+  const thermal=returnMotionStates[index];vis.reset();const visualReport=vis.set(thermal);L.lunxRoot.updateMatrixWorld(true);
+  try{const result=await window.UniverseVehicleInspection('return','quarter',thermal,{motion:true,fixedBounds:motionBounds});return {png:result.png,visualReport,t:thermal.t,failedAt:thermal.failedAt,frames:returnMotionStates.length};}finally{vis.reset();L.lunxRoot.updateMatrixWorld(true);}
  };
 }
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};

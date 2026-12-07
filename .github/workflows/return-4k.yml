@@ -17,10 +17,14 @@ jobs:
       - run: node --test tests/dragon-return.test.mjs tests/return-visual.test.mjs
       - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
       - run: npx playwright install --with-deps chromium
+      - run: command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: node tests/browser-return-4k.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: dragon-return-native-4k
-          path: return-4k/
+          path: |
+            return-4k/*.png
+            return-4k/*.json
+            return-4k/*.mp4
           if-no-files-found: error

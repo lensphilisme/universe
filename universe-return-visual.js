@@ -27,6 +27,37 @@ function clipVisualGeometry(T,g,frame,y){
  if(!indices.length)return {geometry:g,hidden:true};
  const out=new T.BufferGeometry();for(const [k,a] of attrs)out.setAttribute(k,new T.Float32BufferAttribute(data[k],a.itemSize));out.setIndex(indices);if(!out.attributes.normal)out.computeVertexNormals();out.computeBoundingBox();out.computeBoundingSphere();return {geometry:out,hidden:false};
 }
+
+// Partition existing triangles by spatial region, preserving local vertex
+// coordinates for original UVs and the existing thermal-weathering shader.
+// This is a visual surface partition, not a structural fracture prediction.
+function partitionGeometry(T,g,matrix,origin,r,h,mode='whole'){
+ const pos=g.attributes.position;if(!pos)return [];
+ const attrs=Object.entries(g.attributes).filter(([k,a])=>a.count===pos.count&&a.itemSize<=4&&!/^skin/.test(k));
+ const index=g.index,total=index?index.count:pos.count,groups=g.groups?.length?g.groups:[{start:0,count:total,materialIndex:0}],bins=new Map();
+ const v=new T.Vector3(),c=new T.Vector3();
+ const read=(a,i,k)=>a.getComponent?a.getComponent(i,k):a[['getX','getY','getZ','getW'][k]](i);
+ for(const group of groups)for(let i=group.start;i+2<Math.min(total,group.start+group.count);i+=3){
+  const ids=[0,1,2].map(k=>index?index.getX(i+k):i+k);
+  c.set(0,0,0);for(const id of ids)c.add(v.fromBufferAttribute(pos,id));c.multiplyScalar(1/3).applyMatrix4(matrix).sub(origin);
+  const a=Math.atan2(c.z,c.x),sector=Math.floor((a+Math.PI)/(2*Math.PI)*(mode==='shield'?12:10));
+  const ring=mode==='shield'?Math.min(3,Math.floor(Math.hypot(c.x,c.z)/Math.max(.001,r)*4)):Math.min(4,Math.max(0,Math.floor(c.y/Math.max(.001,h)*5)));
+  const key=(mode==='whole'?'whole':ring+':'+sector)+':'+(group.materialIndex||0);
+  let b=bins.get(key);if(!b){b={ids:[],materialIndex:group.materialIndex||0};bins.set(key,b);}b.ids.push(...ids);
+ }
+ const out=[];
+ for(const b of bins.values()){
+  const data=Object.fromEntries(attrs.map(([k])=>[k,[]])),ids=new Map(),indices=[];
+  for(const id of b.ids){let n=ids.get(id);if(n===undefined){n=ids.size;ids.set(id,n);for(const [k,a] of attrs)for(let j=0;j<a.itemSize;j++)data[k].push(read(a,id,j));}indices.push(n);}
+  const geo=new T.BufferGeometry();for(const [k,a] of attrs)geo.setAttribute(k,new T.Float32BufferAttribute(data[k],a.itemSize));geo.setIndex(indices);if(!geo.attributes.normal)geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere();
+  const center=geo.boundingBox.getCenter(new T.Vector3()).applyMatrix4(matrix),size=geo.boundingBox.clone().applyMatrix4(matrix).getSize(new T.Vector3()).length();
+  out.push({geometry:geo,center,size,materialIndex:b.materialIndex,triangles:indices.length/3});
+ }
+ return out;
+}
+function fragmentAge(age,release){return Math.max(0,age-release);}
+function wakeStrength(glow,elapsed,size){return clamp(glow)*Math.exp(-Math.max(0,elapsed)/Math.max(.25,1.1+size*1.6));}
+
 function attach(T,upper){
  const section=root.UniverseVehicleDetail?.dragonSection(T,upper);if(!section||section.source==='visual midpoint fallback')return null;
  const {root:body,inv,center,y,bounds}=section;
@@ -81,28 +112,96 @@ function attach(T,upper){
  const plasmaMat=gpu?new T.MeshBasicMaterial({color:0xff7327,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide}):new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,uniforms:{strength:u.glow,clock},vertexShader:'varying vec2 vUv;varying vec3 vN,vV;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*mv;\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying vec2 vUv;varying vec3 vN,vV;uniform float strength,clock;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat y=vUv.y,a=vUv.x*6.2831853;float rim=pow(1.-abs(dot(normalize(vN),normalize(vV))),1.65);float streak=.5+.5*sin(a*19.+y*23.-clock*5.+sin(a*5.+y*12.)*2.);float filament=pow(streak,3.);float fall=pow(max(0.,1.-y),1.8);vec3 hot=mix(vec3(1.,.70,.28),vec3(1.,.13,.025),smoothstep(.10,.65,y));hot=mix(hot,vec3(.40,.12,.32),smoothstep(.65,1.,y)*.55);float alpha=strength*fall*(.09+.50*rim+.23*filament);gl_FragColor=vec4(hot*(.7+strength*.8),alpha);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}'});
  const plasma=new T.Mesh(geo,plasmaMat);plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;group.add(plasma);
  const light=new T.PointLight(0xff6420,0,r*5,2);light.position.y=-.15*height;group.add(light);
- const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4),count=mobile?96:256;
- const debris=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({color:0x63594f,roughness:.89,metalness:.12}),count);
- debris.name='V60_return_cosmetic_fragments';debris.frustumCulled=false;debris.visible=false;group.add(debris);
- const dummy=new T.Object3D();let wasActive=false,wasBroken=false,last=null;
+ const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4);
+ const fragmentRoot=new T.Group();fragmentRoot.name='V60_return_original_geometry_fragments';fragmentRoot.visible=false;body.add(fragmentRoot);
+ const fragments=[],sources=[],hiddenSet=new Set(hidden.map(a=>a.o)),cutMap=new Map(cut.map(a=>[a.o,a]));
+ const wakeMax=mobile?96:256,alpha=new Uint8Array(64*4);
+ for(let i=0;i<64;i++){alpha.set([255,255,255,Math.round(225*Math.pow(1-i/63,2.1))],i*4);}
+ const wakeMap=new T.DataTexture(alpha,1,64,T.RGBAFormat);wakeMap.needsUpdate=true;wakeMap.magFilter=T.LinearFilter;wakeMap.minFilter=T.LinearFilter;
+ const wakeMat=new T.MeshBasicMaterial({map:wakeMap,transparent:true,opacity:.85,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,toneMapped:false});
+ const wakes=new T.InstancedMesh(new T.ConeGeometry(1,1,10,1,true),wakeMat,wakeMax);
+ wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
+ const dummy=new T.Object3D(),tmp=new T.Matrix4(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0);
+ let wasActive=false,last=null,built=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
+ function build(){
+  if(built)return;built=true;body.updateWorldMatrix(true,true);
+  const sourceList=[];
+  for(const a of [...restorable,...cabin]){
+   const o=a.o;if(hiddenSet.has(o)||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)continue;
+   if(/astronaut|parachute|solar|exhaust|flame|plume|educational_display|illustrative_volume|avionics_exhibit|display_ring/i.test(o.name))continue;
+   const isCabin=cabin.includes(a),isShield=/heat.?shield|ablator|pica/i.test(o.name);
+   // Use the original clipped exterior and actual cabin components. Do
+   // not include crew figures or the already detached trunk.
+   const clipped=cutMap.get(o)?.clipped;if(clipped?.hidden)continue;
+   const geo=clipped?.geometry||o.geometry,matrix=body.matrixWorld.clone().invert().multiply(o.matrixWorld);
+   if(!geo.boundingBox)geo.computeBoundingBox();
+   const bb=geo.boundingBox.clone().applyMatrix4(matrix),size=bb.getSize(new T.Vector3()).length();
+   if(!Number.isFinite(size)||size<.008||(!isShield&&!isCabin&&bb.max.y<y-.025))continue;
+   const kind=isShield?'shield':isCabin?'interior':/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface|ceramic|shell/i.test(o.name)?'shell':'hardware';
+   const mode=isShield?'shield':kind==='shell'&&size>r*.65?'shell':isCabin&&size>r*1.15?'shell':'whole';
+   sourceList.push({o,a,geo,matrix,size,kind,mode});
+  }
+  // Retain every exterior source mesh; bound only small cabin accessories.
+  // Large cabin fixtures are prioritized over decorative screws.
+  const interior=sourceList.filter(s=>s.kind==='interior').sort((a,b)=>b.size-a.size);
+  const keep=new Set(interior.slice(0,mobile?64:180));omittedInterior=Math.max(0,interior.length-keep.size);
+  for(const s of sourceList){
+   if(s.kind==='interior'&&!keep.has(s))continue;
+   const pieces=partitionGeometry(T,s.geo,s.matrix,frame,r,height,s.mode);
+   if(!pieces.length)continue;sources.push(s);
+   for(const piece of pieces){
+    const id=fragments.length+1,material=Array.isArray(s.o.material)?s.o.material[piece.materialIndex]:s.o.material;if(!material){piece.geometry.dispose();continue;}
+    const mesh=new T.Mesh(piece.geometry,material);mesh.name='V60_return_fragment_'+s.kind+'_'+id+'_'+s.o.name;
+    mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;mesh.castShadow=s.kind!=='shield';mesh.receiveShadow=true;mesh.visible=false;
+    mesh.userData.returnFragment={source:s.o.name,kind:s.kind,triangles:piece.triangles};fragmentRoot.add(mesh);
+    const center=piece.center,radial=new T.Vector3(center.x-frame.x,0,center.z-frame.z);if(radial.lengthSq()<1e-8)radial.set(Math.cos(id),0,Math.sin(id));radial.normalize();
+    const release=s.kind==='shield'?.03+hash(id,4)*.65:s.kind==='shell'?.25+hash(id,4)*1.30:s.kind==='hardware'?.65+hash(id,4)*1.15:1.05+hash(id,4)*1.20;
+    fragments.push({...piece,mesh,source:s,kind:s.kind,release,radial,seed:id,position:center.clone()});
+    counts[s.kind]=(counts[s.kind]||0)+1;sourceTriangles+=piece.triangles;
+   }
+  }
+ }
  function set(snapshot){
   const active=!!snapshot,broken=snapshot?.failure==='thermal-breakup',age=broken?Math.max(0,snapshot.t-snapshot.failedAt):0;
   const loss=broken?clamp(age/3):active?clamp((.12-snapshot.shieldRemaining)/.12)*.60:0;
   if(active){for(const a of hidden)a.o.visible=false;for(const a of cut){if(!a.clipped&&!wasActive)a.clipped=clipVisualGeometry(T,a.original,a.matrix,y-.008);if(a.clipped){a.o.geometry=a.clipped.geometry;if(a.clipped.hidden)a.o.visible=false;}}}
   if(!active&&wasActive){for(const a of [...restorable,...cabin])a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;}
-  if(active&&broken&&age>2){for(const a of [...restorable,...cabin])a.o.visible=false;wasBroken=true;}
-  if(!active)wasBroken=false;
-  u.burn.value=clamp(snapshot?.stain||0);u.glow.value=clamp(snapshot?.glow||0);u.loss.value=loss;u.mode.value=active?1:0;
+  u.burn.value=clamp(snapshot?.stain||0);u.glow.value=clamp(snapshot?.glow||0);
+  // The source shield is replaced by geometric segments at failure.
+  // Do not discard the detached tile geometry in its material shader.
+  u.loss.value=broken?0:loss;u.mode.value=active?1:0;
   if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.78));plasmaMat.opacity=u.glow.value*.21;}
-  clock.value=snapshot?.t||0;group.visible=active&&(u.glow.value>.01||broken);plasma.visible=u.glow.value>.01;light.intensity=u.glow.value*u.glow.value*24;
-  debris.visible=!!broken&&age>.05;
-  if(debris.visible){for(let i=0;i<count;i++){const a=hash(i,1)*Math.PI*2,rr=.25+hash(i,2)*.8,vel=.6+hash(i,3)*2.1,size=.025+hash(i,4)*.11;
-   dummy.position.set(Math.cos(a)*r*(rr+age*vel*.32),height*(.02+hash(i,5)*.65)+age*(.8+hash(i,6)*1.8),Math.sin(a)*r*(rr+age*vel*.32));dummy.rotation.set(age*(.5+hash(i,7)),a+age*.7,age*hash(i,8));dummy.scale.set(size*r,size*r*(.22+hash(i,9)*.6),size*r);dummy.updateMatrix();debris.setMatrixAt(i,dummy.matrix);}debris.instanceMatrix.needsUpdate=true;}
-  last=snapshot;wasActive=active;
-  return {surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:debris.visible?count:0,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss};
+  clock.value=snapshot?.t||0;
+  group.visible=active&&!broken&&u.glow.value>.01;plasma.visible=group.visible;
+  light.intensity=group.visible?u.glow.value*u.glow.value*24:0;
+  fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
+  if(broken){
+   build();
+   for(const a of [...restorable,...cabin]){a.o.visible=false;originalHidden++;}
+   // At t=0 the source-derived pieces occupy their original locations.
+   // Their independent release/tumble is driven by simulation elapsed time,
+   // with different visually tuned inertia and cooling for different sizes.
+   for(const f of fragments){
+    const dt=fragmentAge(age,f.release),id=f.seed,small=1/Math.max(.15,f.size),spread=dt*(.27+hash(id,1)*.45)*r,lag=dt*(.19+hash(id,2)*.25)*height*(.6+Math.min(2,small*.20));
+    f.position.copy(f.center).addScaledVector(f.radial,spread);f.position.y+=lag;
+    euler.set(dt*(.30+hash(id,3)),dt*(hash(id,5)-.5)*1.9,dt*(hash(id,6)-.5)*1.8);
+    rotation.makeRotationFromEuler(euler);
+    f.mesh.matrix.makeTranslation(f.position.x,f.position.y,f.position.z).multiply(rotation).multiply(shift.makeTranslation(-f.center.x,-f.center.y,-f.center.z)).multiply(f.source.matrix);
+    f.mesh.matrixWorldNeedsUpdate=true;f.mesh.visible=true;maxTravel=Math.max(maxTravel,f.position.distanceTo(f.center));if(dt>.0001)activeCount++;
+    const heat=wakeStrength(u.glow.value,dt,f.size);
+    if(dt>.015&&heat>.025&&activeWakes<wakeMax&&f.size>.035){
+     const w=Math.min(r*.21,Math.max(.014,f.size*.17)),length=Math.min(height*1.3,Math.max(w*2.2,f.size*(.7+heat*3.3)));
+     tail.copy(f.position).addScaledVector(flow,length*.5);
+     dummy.position.copy(tail);dummy.quaternion.setFromUnitVectors(flow,new T.Vector3(f.radial.x*.17,1,f.radial.z*.17).normalize());dummy.scale.set(w*Math.sqrt(heat),length,w*Math.sqrt(heat));dummy.updateMatrix();
+     wakes.setMatrixAt(activeWakes,dummy.matrix);color.setRGB(Math.min(1,.35+heat),.12+heat*.49,.035+heat*.24);wakes.setColorAt(activeWakes,color);activeWakes++;
+    }
+   }
+   wakes.count=activeWakes;wakes.visible=activeWakes>0;wakes.instanceMatrix.needsUpdate=true;if(wakes.instanceColor)wakes.instanceColor.needsUpdate=true;
+  }else if(built){for(const f of fragments)f.mesh.visible=false;}
+  last=snapshot;wasActive=active;return report();
  }
- const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:debris.visible?count:0,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,maxTravel,omittedInterior,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  return {set,report,section,body,capsuleCenter,reset:()=>set(null)};
 }
-root.UniverseReturnVisual={attach,clipVisualGeometry};
+root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength};
 })(typeof window!=='undefined'?window:globalThis);

@@ -7,3 +7,11 @@ test('visual section clips actual triangles and interpolates UVs without mutatin
  for(let i=0;i<q.geometry.attributes.position.count;i++){assert.ok(q.geometry.attributes.position.getY(i)>=-1e-6);assert.ok(q.geometry.attributes.uv.getY(i)>=.5-1e-6);}
  assert.equal(V.clipVisualGeometry(T,g,new T.Matrix4(),2).hidden,true);assert.equal(V.clipVisualGeometry(T,g,new T.Matrix4(),-2).geometry,g);
 });
+
+test('source triangle partitions preserve triangle count, UVs and material groups',()=>{
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute([1,0,0,2,0,0,1,1,0,-1,2,0,-2,2,0,-1,3,0],3));g.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,0,1,0,0,1,0,0,1],2));g.setIndex([0,1,2,3,4,5]);g.addGroup(0,3,0);g.addGroup(3,3,1);g.computeVertexNormals();
+ const parts=V.partitionGeometry(T,g,new T.Matrix4(),new T.Vector3(),2,4,'shell');
+ assert.equal(parts.length,2);assert.equal(parts.reduce((n,p)=>n+p.triangles,0),2);assert.deepEqual(parts.map(p=>p.materialIndex),[0,1]);assert.equal(g.index.count,6);
+ for(const p of parts){assert.equal(p.geometry.attributes.uv.count,3);assert.equal(p.geometry.attributes.position.count,3);assert.ok(p.size>0);}
+});
+test('fragment wake fades with elapsed time and different sizes',()=>{assert.equal(V.fragmentAge(1,2),0);assert.equal(V.fragmentAge(3,2),1);assert.ok(V.wakeStrength(1,2,.2)<V.wakeStrength(1,2,2));assert.ok(V.wakeStrength(1,8,1)<V.wakeStrength(1,1,1));assert.equal(V.wakeStrength(0,1,1),0);});
