@@ -158,7 +158,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
  const size=bounds.getSize(new T.Vector3()),min=bounds.min.clone();
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
- const strength=kind==='ablator'?.20:heat?.14:kind==='tank'?.12:skin?.095:.065;
+ const strength=kind==='ablator'?.13:heat?.14:kind==='tank'?.13:skin?.095:.065;
  const old=m.onBeforeCompile;
  m.onBeforeCompile=function(shader,renderer){
   old.call(this,shader,renderer);
@@ -248,6 +248,89 @@ function visualDisc(cx,cz,y,radius,N=128,R=12){
  return {positions,uv,indices};
 }
 
+
+// Artistic reference-inspired charcoal tile dressing. The geometry is
+// deliberately a cosmetic layer over the existing measured circular disc.
+// It does not represent actual Orion/Dragon TPS construction or mechanics.
+function shieldTileLayout(cx,cz,y,radius){
+ const positions=[],uv=[],indices=[],colors=[],normals=[],tiles=[];
+ const rings=[.009,.19,.36,.54,.72,.88,.994],counts=[4,10,16,22,28,34];
+ const tau=2*Math.PI,hash=(a,b)=>{const x=Math.sin(a*127.1+b*311.7+41.3)*43758.5453;return x-Math.floor(x);};
+ const boundary=(j,a)=>rings[j]+(j===0||j===6?0:.004*Math.sin(a*5+j*.9)+.002*Math.sin(a*13-j*1.4));
+ const angle=(j,k,n)=>tau*(k+(j%2)*.36)/n+.018*(hash(j,((k%n)+n)%n)-.5);
+ const gap=.0025,subU=8,subV=4;
+ for(let j=0;j<counts.length;j++)for(let k=0;k<counts[j];k++){
+  const n=counts[j],a0=angle(j,k,n),a1=angle(j,k+1,n),base=positions.length/3;
+  const tint=.72+hash(j,k)*.29,outer=j>=4?.81:1.0,blue=.98+hash(j+18,k)*.10;
+  // Each tile is an irregular curved quadrilateral with a small recessed
+  // perimeter; seams expose the dark warm backing rather than painted lines.
+  for(let v=0;v<=subV;v++)for(let u=0;u<=subU;u++){
+   const f=v/subV,t=u/subU,mid=(rings[j]+rings[j+1])*.5;
+   const angularGap=gap/Math.max(.035,mid);
+   const a=a0+angularGap+(a1-a0-2*angularGap)*t+.005*Math.sin(Math.PI*f)*Math.sin(k*2.4+j);
+   const r0=boundary(j,a)+gap,r1=boundary(j+1,a)-gap,r=r0+(r1-r0)*f;
+   const edge=Math.min(u,subU-u,v,subV-v)===0;
+   const py=y+.004+.040*r*r-(edge?.003:.007);
+   const x=Math.cos(a)*r,z=Math.sin(a)*r;
+   positions.push(cx+x*radius,py,cz+z*radius);
+   const len=Math.hypot(.08*x/radius,1,.08*z/radius);normals.push(.08*x/radius/len,-1/len,.08*z/radius/len);
+   // Independent texture phase and rotation per tile.
+   const rot=hash(j+9,k)*tau,du=(t-.5)*.52,dv=(f-.5)*.52;
+   uv.push(.5+(du*Math.cos(rot)-dv*Math.sin(rot))+hash(j,k+44)*.30,.5+(du*Math.sin(rot)+dv*Math.cos(rot))+hash(j+44,k)*.30);
+   const tone=tint*outer*(edge?.84:1);colors.push(tone*.96,tone,tone*blue);
+  }
+  for(let v=0;v<subV;v++)for(let u=0;u<subU;u++){
+   const a=base+v*(subU+1)+u,b=a+1,c=a+subU+1,d=c+1;indices.push(a,c,b,b,c,d);
+  }
+  tiles.push({ring:j,index:k,base,count:(subU+1)*(subV+1)});
+ }
+ return {positions,uv,indices,normals,colors,tiles,rings:counts.length};
+}
+function shieldFinishMaps(T){
+ const n=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4)?256:1024;
+ const a=new Uint8Array(n*n*4),r=new Uint8Array(n*n*4),h=new Float32Array(n*n),normal=new Uint8Array(n*n*4);
+ let seed=37891;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ const fields=new Map(),noise=(x,y,s)=>{let g=fields.get(s);if(!g){g=Float32Array.from({length:s*s},()=>rand()-.5);fields.set(s,g);}
+  const u=x*s/n,v=y*s/n,i=Math.floor(u),j=Math.floor(v),f=u-i,q=v-j,px=f*f*(3-2*f),py=q*q*(3-2*q),at=(a,b)=>g[((b+s)%s)*s+(a+s)%s];return (at(i,j)*(1-px)+at(i+1,j)*px)*(1-py)+(at(i,j+1)*(1-px)+at(i+1,j+1)*px)*py;};
+ const clamp=v=>Math.max(0,Math.min(255,v));
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const i=y*n+x,g=rand()-.5,cloud=noise(x,y,7)*.65+noise(x,y,23)*.35,grain=noise(x,y,89);
+  const streak=noise(x*5+y*.7,y*.8,61),scratch=Math.max(0,streak-.23)*2.5;
+  const stain=Math.max(0,noise(x,y,13)-.16)*1.7;
+  const v=104+cloud*66+grain*24+g*18+scratch*38;
+  a.set([clamp(v+stain*28),clamp(v+4+stain*8),clamp(v+9-stain*16),255],4*i);
+  const rough=clamp(223+cloud*24-grain*8-scratch*13);r.set([rough,rough,rough,255],4*i);
+  h[i]=g*.11+grain*.08+streak*.08+cloud*.045;
+ }
+ const at=(x,y)=>h[((y+n)%n)*n+((x+n)%n)];
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(at(x-1,y)-at(x+1,y))*1.35,dy=(at(x,y-1)-at(x,y+1))*1.35,l=Math.hypot(dx,dy,1);normal.set([128+127*dx/l,128+127*dy/l,128+127/l,255],4*(y*n+x));}
+ const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
+ return {map:tex(a,true),normalMap:tex(normal),roughnessMap:tex(r)};
+}
+function shieldDecor(T,root,cx,cz,y,radius){
+ const tile=shieldTileLayout(cx,cz,y,radius),g=new T.BufferGeometry();
+ for(const [key,arr,n] of [['position',tile.positions,3],['uv',tile.uv,2],['normal',tile.normals,3],['color',tile.colors,3]])g.setAttribute(key,new T.Float32BufferAttribute(arr,n));
+ g.setIndex(tile.indices);g.computeBoundingBox();
+ const maps=shieldFinishMaps(T),m=new T.MeshStandardMaterial({name:'Reference-inspired charcoal thermal tile finish',...maps,color:0xffffff,vertexColors:true,roughness:1,metalness:0,envMapIntensity:.18,side:T.DoubleSide});m.normalScale.setScalar(.52);
+ const mesh=new T.Mesh(g,m);mesh.name='V60_visual_heatshield_segmented_tiles';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,tileCount:tile.tiles.length};mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
+ // Pale decorative surface patches and small inspection marks inspired by
+ // the reference photograph. These have no mechanical or functional role.
+ const pos=[],norm=[],col=[],idx=[];
+ function mark(x,z,w,h,a,shade){
+  const base=pos.length/3,cs=Math.cos(a),sn=Math.sin(a);
+  for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
+   const xx=x+u*w*cs-v*h*sn,zz=z+u*w*sn+v*h*cs,rr=xx*xx+zz*zz;
+   pos.push(cx+xx*radius,y+.004+.040*rr-.0095,cz+zz*radius);norm.push(0,-1,0);col.push(...shade);
+  }
+  idx.push(base,base+1,base+2,base,base+2,base+3);
+ }
+ for(let k=0;k<4;k++){const a=Math.PI/4+k*Math.PI/2,rr=.87;mark(rr*Math.cos(a),rr*Math.sin(a),.034,.029,a,[.73,.70,.61]);mark(rr*Math.cos(a),rr*Math.sin(a),.015,.013,a,[.18,.20,.21]);}
+ for(let k=0;k<22;k++){const a=k/22*Math.PI*2+.03,rr=.81+.018*Math.sin(k*4);mark(rr*Math.cos(a),rr*Math.sin(a),.007,.005,a,[.47,.48,.46]);}
+ const mg=new T.BufferGeometry();mg.setAttribute('position',new T.Float32BufferAttribute(pos,3));mg.setAttribute('normal',new T.Float32BufferAttribute(norm,3));mg.setAttribute('color',new T.Float32BufferAttribute(col,3));mg.setIndex(idx);
+ const marks=new T.Mesh(mg,new T.MeshStandardMaterial({vertexColors:true,metalness:.12,roughness:.75,side:T.DoubleSide}));marks.name='V60_visual_heatshield_surface_marks';marks.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true};root.add(marks);
+ return {tiles:tile.tiles.length,rings:tile.rings,decorativeMarks:30,textureResolution:maps.map.image.width};
+}
+
 function visualShield(T,section,texture){
  if(!section||section.source==='visual midpoint fallback')return {created:false,reason:'No named capsule or adapter boundary'};
  const {root,inv,y,center,bounds}=section;
@@ -279,12 +362,13 @@ function visualShield(T,section,texture){
  const {positions,uv,indices}=visualDisc(center.x,center.z,y,radius);
  const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);
  const normals=[];for(let i=0;i<positions.length;i+=3){const dx=positions[i]-center.x,dz=positions[i+2]-center.z,normal=new T.Vector3(.08*dx/(radius*radius),-1,.08*dz/(radius*radius)).normalize();normals.push(...normal.toArray());}geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));geometry.computeBoundingBox();
- const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x89786a,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
+ const material=new T.MeshStandardMaterial({name:'V60 visual ablator finish',color:0x51473c,map:texture.map,normalMap:texture.normalMap,roughnessMap:texture.roughnessMap,roughness:1,metalness:0,envMapIntensity:.12,side:T.DoubleSide});
  material.normalScale.setScalar(.27);
  shaderFinish(T,material,'ablator',geometry.boundingBox);
  const mesh=new T.Mesh(geometry,material);mesh.name='V60_visual_heatshield_surface';mesh.userData.v60Finish={kind:'ablator',region:'dragon',cosmetic:true,derivedFrom:'original capsule rim'};
  mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);
- return {created:true,source:section.source,angularBins:samples.length,vertices:positions.length/3,visualOnly:true};
+ const decor=shieldDecor(T,root,center.x,center.z,y,radius);
+ return {created:true,source:section.source,angularBins:samples.length,vertices:positions.length/3,...decor,visualOnly:true,style:'reference-inspired segmented charcoal surface'};
 }
 
 
@@ -332,7 +416,7 @@ function trunkTiles(T,section){
  try{
   const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4),rows=mobile?8:14,cols=mobile?32:56;
   for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){
-   const a0=(k+.10)/cols*Math.PI*2,a1=(k+.90)/cols*Math.PI*2,h0=low+(high-low)*(j+.10)/rows,h1=low+(high-low)*(j+.90)/rows,am=(a0+a1)/2,hm=(h0+h1)/2;
+   const a0=(k+.035)/cols*Math.PI*2,a1=(k+.965)/cols*Math.PI*2,h0=low+(high-low)*(j+.035)/rows,h1=low+(high-low)*(j+.965)/rows,am=(a0+a1)/2,hm=(h0+h1)/2;
    if(!inSolarRegion(a0,axis)||!inSolarRegion(a1,axis)){diagnostics.regionRejected++;continue;}
    attempts++;const middle=at(am,hm);if(!middle)continue;
    const corners=[at(a0,h0),at(a1,h0),at(a1,h1),at(a0,h1)];
@@ -353,7 +437,7 @@ function trunkTiles(T,section){
    const n=256,p=new Uint8Array(n*n*4);
    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const edge=i<3||j<3||i>=n-3||j>=n-3,grid=i%32===0,bus=j===85||j===171,noise=((i*13+j*29)%17)-8;
-    const v=edge?50:bus?80:grid?31:0;
+    const v=edge?26:bus?45:grid?19:0;
     p.set([24+v+noise,43+v+noise,72+v+noise,255],(j*n+i)*4);
    }
    const map=new T.DataTexture(p,n,n,T.RGBAFormat);map.colorSpace=T.SRGBColorSpace;map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.anisotropy=8;map.needsUpdate=true;
@@ -417,7 +501,13 @@ function apply(T,booster,upper,stage2){
     if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));const rr=maps.roughnessMap.clone();rr.offset.set((h%997)/997,((h>>>10)%991)/991);rr.needsUpdate=true;m.roughnessMap=rr;m.roughness=1;}
    }
    if(kind==='vacuum'){m.roughness=.77;m.metalness=.32;m.envMapIntensity=.24;m.metalnessMap=null;if('clearcoat'in m)m.clearcoat=0;}
-   if(kind==='engine'){m.envMapIntensity=.50;if('clearcoat'in m)m.clearcoat=0;}
+   if(kind==='engine'||kind==='pipe'||kind==='fastener'){
+    const h=Array.from(o.name).reduce((v,ch)=>(Math.imul(v,31)+ch.charCodeAt(0))>>>0,113);
+    m.envMapIntensity=kind==='pipe'?.42:.36;m.roughnessMap=null;m.roughness=.48+(h%23)*.012;
+    m.metalnessMap=null;m.metalness=kind==='fastener'?.52:.56;
+    if(!authored)m.color.lerp(new T.Color([0x8d9698,0x646b70,0x9b9185,0x777e81][h%4]),.25);
+    if('clearcoat'in m)m.clearcoat=0;
+   }
    shaderFinish(T,m,kind,o.geometry.boundingBox,merged?{matrix:section.inv.clone().multiply(o.matrixWorld),y:section.y,center:section.center}:null);
   }
   m.needsUpdate=true;o.material=m;o.userData.v60Finish={kind,region,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
@@ -436,5 +526,5 @@ function apply(T,booster,upper,stage2){
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
 
-root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion};
+root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion,shieldTileLayout};
 })(typeof window!=='undefined'?window:globalThis);

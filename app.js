@@ -3048,21 +3048,28 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
- scene.environment=surfScene.environment;scene.environmentIntensity=.40;
- scene.add(new T.HemisphereLight(0xf0f3f8,0x80776f,.48));
+ scene.environment=surfScene.environment;scene.environmentIntensity=.32;
+ scene.add(new T.HemisphereLight(0xe4edf8,0x7c7165,.38));
  const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
  if(clipRange)renderer.localClippingEnabled=true;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
  const radius=Math.max(.4,s.length()*.58),lights=[];
- for(const [x,y,z,i,shadow] of [[1,2,2,2.1,true],[-2,.7,-1,.75,true],[0,-2,1,part==='heatshield'?2.7:.55,false]]){
-  const light=new T.DirectionalLight(0xfff8ef,i);light.position.copy(c).add(new T.Vector3(x,y,z).normalize().multiplyScalar(radius*3));light.target.position.copy(c);scene.add(light,light.target);
-  if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(2048,2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=3;}
+ for(const [x,y,z,i,shadow] of [[1,2,2,1.9,true],[-2,.7,-1,.85,true],[0,-2,1,part==='heatshield'?2.1:.60,false]]){
+  const light=new T.DirectionalLight(x<0?0xe3edff:0xfff6e9,i);light.position.copy(c).add(new T.Vector3(x,y,z).normalize().multiplyScalar(radius*3));light.target.position.copy(c);scene.add(light,light.target);
+  if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(2048,2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=4;}
   lights.push(light);
  }
  renderer.setPixelRatio(1);renderer.setSize(3840,2160);renderer.toneMappingExposure=.96;
  let png,subjectMask=null,solarMask=null;
  try{
-  renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');
+  // Sample broad source positions on the actual renderer to soften
+  // inspection highlights and hard shadow boundaries. Native resolution.
+  const samples=[[-.14,.10],[.14,.10],[0,-.14]],originals=lights.map(l=>l.position.clone()),acc=document.createElement('canvas');acc.width=3840;acc.height=2160;const ctx=acc.getContext('2d',{alpha:false});
+  for(let j=0;j<samples.length;j++){
+   for(let k=0;k<lights.length;k++){const [a,b]=samples[j];lights[k].position.copy(originals[k]).addScaledVector(right,radius*a*(k===1?-1:1)).addScaledVector(vup,radius*b);if(lights[k].shadow)lights[k].shadow.needsUpdate=true;}
+   renderer.render(scene,camera);ctx.globalAlpha=1/(j+1);ctx.drawImage(renderer.domElement,0,0,3840,2160);
+  }
+  ctx.globalAlpha=1;png=acc.toDataURL('image/png');for(let k=0;k<lights.length;k++)lights[k].position.copy(originals[k]);
   // Independently test actual visible solar tiles in the same depth-tested
   // frame. Counting created geometry alone does not prove it is visible.
   if(part==='trunk'){
@@ -3081,7 +3088,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view){
  finally{for(const m of temporaryMaterials)m.dispose();renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldType;}for(const light of lights)light.shadow?.dispose?.();}
  const report=L.model.detailReport||{},detailReport={...report,inventory:undefined};
  const selectionFinish={};for(const a of selected){const k=a.o.userData.v60Finish?.kind;if(k)selectionFinish[k]=(selectionFinish[k]||0)+1;}
- return {png,subjectMask,solarMask,sectionInfo,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
+ return {png,subjectMask,solarMask,sectionInfo,lightingSamples:3,part,view,meshes:selected.length,bounds:s.toArray(),source:L.assetVariant,detailReport,selectionFinish,inventory:selected.map(a=>a.name).slice(0,1000)};
 };
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.

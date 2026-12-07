@@ -47,3 +47,21 @@ for(const axis of [0,Math.PI/2,-Math.PI/2,Math.PI]){
  assert.ok(inSolarRegion(axis+2*Math.PI,axis));
 }
 console.log('Explicit photovoltaic hemisphere boundary tests passed');
+
+const {shieldTileLayout}=globalThis.UniverseVehicleDetail;
+const panel=shieldTileLayout(2,-3,5,1.7);
+assert.equal(panel.tiles.length,114);assert.equal(panel.rings,6);
+assert.equal(panel.positions.length,panel.normals.length);
+assert.equal(panel.positions.length,panel.colors.length);
+assert.equal(panel.positions.length/3,panel.uv.length/2);
+for(let i=0;i<panel.positions.length;i+=3){
+ const [x,y,z]=panel.positions.slice(i,i+3);assert.ok(Math.hypot(x-2,z+3)<1.7);
+ assert.ok(y>=4.996&&y<=5.044);
+ assert.ok(panel.normals[i+1]<-.99);
+}
+for(let i=0;i<panel.indices.length;i+=3){
+ const [a,b,c]=panel.indices.slice(i,i+3).map(k=>panel.positions.slice(k*3,k*3+3));
+ const u=b.map((v,j)=>v-a[j]),v=c.map((v,j)=>v-a[j]);
+ assert.ok(u[2]*v[0]-u[0]*v[2]<0,'Tile face must point down');
+}
+console.log('Reference-inspired tile layer: six rings, 114 segments, valid bounds and downward winding');
