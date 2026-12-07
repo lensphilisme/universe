@@ -2390,9 +2390,9 @@ function exitSurface(){
    simulation is not active. The simulation is active exactly when
    simOrbit is set (enterOrbit, merged line ~2687) or a real voyage is
    running (travelAnim set by startRealTravel, merged line ~2759); both are
-   cleared by leaveSimulationToObservable. In the simulation, zooming close
-   never auto-lands: descent starts only from the Surface list or the Land
-   button, and the collision floor (2) still applies. */
+   cleared by leaveSimulationToObservable. In the simulation,
+   Zooming close never auto-lands: descent starts only from the Surface
+   list or the Land button, and the collision floor (2) still applies. */
 var diveTmp=new THREE.Vector3();
 function checkAtmosphereDive(){
  /* Observable view only — see the dual-behaviour note above. In the real
