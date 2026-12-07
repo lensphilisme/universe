@@ -13,25 +13,36 @@ function classification(name,mat=''){
  if(/webbing|restraint.*strap|harness.*strap/.test(n))return 'webbing';
  if(/headrest|seat_cushion|back_padding|lumbar_pad|bolster|thigh_support/.test(n))return 'fabric';
  if(/fastener|bracket|floor_rail|seat_\d+_frame|metal_inlay|satin_collar|adjuster|anchor_visual|release_ring|release_disc|grab_handle|hinge/.test(n))return 'metal';
- if(/bezel|glare_hood|key_surround|fascia|rotary_grip|seat_pan|rear_composite|shell|elastomer|seal|vent_louver|utility_pull|handhold/.test(n))return 'trim';
+ if(/bezel|glare_hood|key_surround/.test(n))return 'bezel';
+ if(/fascia|rotary_grip|seat_pan|rear_composite|shell|elastomer|seal|vent_louver|utility_pull|handhold/.test(n))return 'trim';
  if(/liner|backing_sector|utility_door|surround|cabin_deck|deck_panel|console/.test(n+' '+m))return 'panel';
  return null;
 }
 function micro(T,kind){
- const n=128,p=new Uint8Array(n*n*4),r=new Uint8Array(n*n*4);let seed=119921;
+ const n=256,p=new Uint8Array(n*n*4),r=new Uint8Array(n*n*4),a=new Uint8Array(n*n*4);let seed=119921;
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
- const fabric=kind==='fabric'||kind==='webbing',metal=kind==='metal';
- const h=new Float32Array(n*n);
+ const fabric=kind==='fabric'||kind==='webbing',metal=kind==='metal',panel=kind==='panel';
+ const h=new Float32Array(n*n),tau=Math.PI*2;
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-  const i=y*n+x,wave=fabric?Math.sin(x*Math.PI/3)*Math.cos(y*Math.PI/3)*.015:metal?Math.sin(x*Math.PI/4)*.08:0;
-  h[i]=wave+(rand()-.5)*(fabric?.035:.09);
-  const rough=kind==='fabric'?224:kind==='webbing'?231:kind==='metal'?133:kind==='panel'?187:198;
-  const v=rough+(rand()-.5)*22+Math.sin(x*.12)*5; r.set([v,v,v,255],i*4);
+  const i=y*n+x,noise=rand()-.5;
+  // Integer-period noise is seamless at the texture boundary. Small
+  // irregular fibers, no exaggerated diagonal ribs or repeating stripes.
+  const grain=Math.sin(tau*(x*3+y*2)/n)*Math.cos(tau*(y*5-x)/n);
+  const fleck=Math.sin(tau*(x*13+y*17)/n)*Math.sin(tau*(y*19-x*7)/n);
+  const fiber=fabric?(Math.sin(tau*x*61/n+.35*grain)*Math.sin(tau*y*59/n+.3*fleck))*.018:metal?Math.sin(tau*x*73/n)*.022:fleck*.013;
+  h[i]=fiber+noise*(fabric?.036:.026)+grain*.008;
+  const rough=kind==='fabric'?241:kind==='webbing'?245:metal?151:panel?189:209;
+  const v=Math.min(255,Math.max(0,rough+noise*10+grain*5+fleck*3));r.set([v,v,v,255],i*4);
+  const tint=Math.min(255,Math.max(0,249+grain*(fabric?3:2)+fleck*1.7+noise*(fabric?5:3)));
+  a.set([tint,tint,tint,255],i*4);
  }
  const at=(x,y)=>h[(y+n)%n*n+(x+n)%n];
- for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(at(x-1,y)-at(x+1,y))*.7,b=(at(x,y-1)-at(x,y+1))*.7,l=Math.hypot(a,b,1);p.set([128+127*a/l,128+127*b/l,128+127/l,255],(y*n+x)*4);}
- const tex=data=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(fabric?9:4,fabric?9:4);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;return t;};
- return {normalMap:tex(p),roughnessMap:tex(r)};
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const dx=(at(x-1,y)-at(x+1,y))*.65,dy=(at(x,y-1)-at(x,y+1))*.65,l=Math.hypot(dx,dy,1);
+  p.set([128+127*dx/l,128+127*dy/l,128+127/l,255],(y*n+x)*4);
+ }
+ const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(fabric?4:3,fabric?4:3);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
+ return {normalMap:tex(p),roughnessMap:tex(r),map:tex(a,true)};
 }
 
 // Fit furniture in a persistent cabin-relative frame. Coordinates are visual
@@ -255,24 +266,29 @@ function apply(T,upper){
   const key=m.uuid+':'+k+':'+!!o.geometry?.attributes?.uv+((k==='displayGlass'||k==='panel')?':'+o.name:'');let n=cache.get(key);
   if(!n){
    n=m.clone();
-   const preset={fabric:[.96,0,.035],webbing:[.98,0,.025],stitch:[.94,0,.05],metal:[.58,.66,.36],trim:[.82,.02,.10],panel:[.79,.015,.16],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
+   const preset={fabric:[.97,0,.03],webbing:[.98,0,.02],stitch:[.94,0,.04],metal:[.53,.66,.44],trim:[.80,.02,.12],bezel:[.57,.09,.20],panel:[.79,.015,.20],displayGlass:[.32,0,.025],windowGlass:[.16,0,.25],displaySurface:[.87,0,.015]}[k];
    n.roughness=preset[0];n.metalness=preset[1];n.envMapIntensity=preset[2];
    if(!['displayGlass','windowGlass','displaySurface','stitch'].includes(k)&&o.geometry?.attributes?.uv){
     const t=textures[k]||(textures[k]=micro(T,k));
     // Preserve authored albedo, emissive/display artwork and AO.
-    if(k==='fabric'||k==='webbing')n.normalMap=t.normalMap;else if(!n.normalMap)n.normalMap=t.normalMap;
-    n.normalScale?.setScalar(k==='fabric'?.045:k==='webbing'?.04:k==='metal'?.13:.12);
-    if(k==='fabric'||k==='webbing'){n.roughnessMap=t.roughnessMap;n.roughness=1;}
+    if(k==='fabric'||k==='webbing'||k==='trim'||k==='panel')n.normalMap=t.normalMap;else if(!n.normalMap)n.normalMap=t.normalMap;
+    n.normalScale?.setScalar(k==='fabric'?.12:k==='webbing'?.09:k==='metal'?.18:.08);
+    if(k==='fabric'||k==='webbing'||k==='trim'||k==='panel'){n.roughnessMap=t.roughnessMap;n.roughness=1;}
+    // Remove the old obvious repeating upholstery albedo from padding only;
+    // use a neutral fiber map over its original base color. Keep original
+    // webbing markings, display graphics and panel artwork intact.
+    if(k==='fabric')n.map=t.map;else if(!n.map)n.map=t.map;
     if(!n.roughnessMap){n.roughnessMap=t.roughnessMap;n.roughness=1;}
    }
-   if(k==='fabric'){n.color.lerp(new T.Color(0x3f4b57),.43);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
+   if(k==='fabric'){n.color.lerp(new T.Color(0x435467),.30);if('sheen'in n){n.sheen=.10;n.sheenRoughness=.95;}if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.23;}
    if(k==='panel'){
     n.color.lerp(new T.Color(0xd1d2ce),.18);
     let hash=0;for(const ch of o.name)hash=(Math.imul(hash,31)+ch.charCodeAt(0))>>>0;
     n.color.multiplyScalar(.96+(hash%9)*.007);
     if('clearcoat'in n)n.clearcoat=.025;if('specularIntensity'in n)n.specularIntensity=.26;
    }
-   if(k==='trim'){n.color.lerp(new T.Color(0x343b42),.19);if('clearcoat'in n)n.clearcoat=.02;if('specularIntensity'in n)n.specularIntensity=.20;}
+   if(k==='trim'){n.color.lerp(new T.Color(0x343b42),.18);if('clearcoat'in n)n.clearcoat=.025;if('specularIntensity'in n)n.specularIntensity=.25;}
+   if(k==='bezel'){n.color.lerp(new T.Color(0x56616b),.18);if('clearcoat'in n)n.clearcoat=.08;if('specularIntensity'in n)n.specularIntensity=.32;}
    if(k==='displayGlass'||k==='displaySurface'){
     n.roughnessMap=null;n.normalMap=null;if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=.08;
     if(k==='displayGlass'){
@@ -284,7 +300,7 @@ function apply(T,upper){
    }
    if(k==='windowGlass'){
     // Explicit physical glazing for the original curved pane, retaining UVs.
-    n=new T.MeshPhysicalMaterial({name:m.name+' layered cabin glazing',color:0xd5e3ee,roughness:.13,metalness:0,transmission:.83,thickness:.026,ior:1.46,attenuationColor:0xbcd4e7,attenuationDistance:.65,clearcoat:.16,clearcoatRoughness:.19,envMapIntensity:.36,side:m.side});
+    n=new T.MeshPhysicalMaterial({name:m.name+' layered cabin glazing',color:0xd5e3ee,roughness:.13,metalness:0,transmission:.90,thickness:.035,ior:1.46,attenuationColor:0xcbdfe8,attenuationDistance:.85,clearcoat:.07,clearcoatRoughness:.24,envMapIntensity:.24,side:m.side});
    }
    n.needsUpdate=true;cache.set(key,n);
   }
@@ -307,6 +323,82 @@ function apply(T,upper){
  }
  cabin.userData.heroReport=report;console.log('Cabin hero refinement',JSON.stringify(report));return report;
 }
+// Dedicated console shot: keep all seat and wall geometry present. Render
+// temporary semantic masks at 480x270 with normal depth testing, using the
+// same camera and geometry as the 4K beauty pass. No occluders are hidden.
+async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up,right,B){
+ const targets=clones.filter(a=>/Flight_display_console/.test(a.name)),seatSet=new Set(clones.filter(a=>/Four_independent_seat_assemblies/.test(a.name)).map(a=>a.m));
+ const consoleSet=new Set(targets.map(a=>a.m)),W=480,H=270;
+ const maskCanvas=document.createElement('canvas');maskCanvas.width=W;maskCanvas.height=H;const ctx=maskCanvas.getContext('2d',{willReadFrequently:true});
+ const saved=clones.map(a=>({m:a.m,material:a.m.material,order:a.m.renderOrder}));
+ const mask=(color,side=T.FrontSide)=>new T.MeshBasicMaterial({color,toneMapped:false,side,depthTest:true,depthWrite:true,transparent:false});
+ const red=mask(0xff0000,T.DoubleSide),green=mask(0x00ff00,T.DoubleSide),black=mask(0x000000,T.DoubleSide),clear=mask(0x000000);
+ clear.colorWrite=false;clear.depthWrite=false;clear.depthTest=false;
+ const oldBackground=scene.background,oldExposure=renderer.toneMappingExposure;
+ const oldSize=renderer.getSize(new T.Vector2()),oldRatio=renderer.getPixelRatio();
+ const v=new T.Vector3(),q=new T.Vector3(),corners=[];
+ // Use original visible geometry extents for whole-bank composition,
+ // including switches, both end pods and the lower fascia.
+ for(const x of [consoleBox.min.x,consoleBox.max.x])for(const y of [consoleBox.min.y,consoleBox.max.y])for(const z of [consoleBox.min.z,consoleBox.max.z])corners.push(new T.Vector3(x,y,z));
+ const target=F.clone().addScaledVector(up,.12),candidates=[];
+ const original=clones.map(a=>a.m);
+ function project(p,fov){
+  camera.position.copy(p);camera.fov=fov;camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  const bounds=[Infinity,Infinity,-Infinity,-Infinity];let behind=false;
+  for(const c of corners){q.copy(c).applyMatrix4(camera.matrixWorldInverse);if(q.z>=-.035)behind=true;v.copy(c).project(camera);bounds[0]=Math.min(bounds[0],v.x);bounds[1]=Math.min(bounds[1],v.y);bounds[2]=Math.max(bounds[2],v.x);bounds[3]=Math.max(bounds[3],v.y);}
+  return {bounds,behind,max:Math.max(...bounds.map(Math.abs))};
+ }
+ // Search higher, centered viewpoints, including the narrow gap in front
+ // of the seat row. Do not force a farther-back camera into an occluding seat.
+ for(const d of [.78,.90,1.02,1.14,1.26,.66,.58,1.38,1.50])for(const lift of [.45,.60,.75,.30,.90,.15,1.05])for(const side of [0,.045,-.045]){
+  const p=F.clone().addScaledVector(front,-d).addScaledVector(up,lift).addScaledVector(right,side);
+  if(p.y>B.max.y-.18||p.y<B.min.y+.35)continue;
+  let pr=project(p,65);if(pr.behind)continue;
+  const fov=Math.max(54,2*Math.atan(Math.tan(65*Math.PI/360)*pr.max/.88)*180/Math.PI);
+  if(fov>112)continue;pr=project(p,fov);
+  if(pr.behind||pr.max>.94)continue;
+  const cost=Math.abs(d-.95)*.7+Math.abs(lift-.64)*.6+Math.abs(side)*4+Math.max(0,fov-78)*.018;
+  candidates.push({p,fov,pr,cost});
+ }
+ candidates.sort((a,b)=>a.cost-b.cost);
+ function assign(reference){
+  for(const a of saved){
+   a.m.renderOrder=0;
+   a.m.material=consoleSet.has(a.m)?green:reference?clear:seatSet.has(a.m)?red:/window.*glass|clear_curved_glass/i.test(a.m.name)?clear:black;
+  }
+ }
+ async function pixels(){
+  renderer.render(scene,camera);
+  const img=new Image();img.src=renderer.domElement.toDataURL('image/png');await img.decode();
+  ctx.clearRect(0,0,W,H);ctx.drawImage(img,0,0,W,H);return ctx.getImageData(0,0,W,H).data;
+ }
+ let best=null,attempts=0;
+ try{
+  renderer.setPixelRatio(1);renderer.setSize(W,H);renderer.toneMappingExposure=1;scene.background=new T.Color(0x000000);
+  for(const candidate of candidates.slice(0,100)){
+   attempts++;const pr=project(candidate.p,candidate.fov);
+   assign(true);const ref=await pixels();assign(false);const actual=await pixels();
+   let total=0,visible=0,seatOverlap=0,centralSeat=0,seatPixels=0;
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=4*(y*W+x),isRef=ref[i+1]>180&&ref[i]<70,isGreen=actual[i+1]>180&&actual[i]<70,isRed=actual[i]>180&&actual[i+1]<70;
+    if(isRef){total++;if(isGreen)visible++;if(isRed)seatOverlap++;}
+    if(isRed){seatPixels++;if(x>W*.10&&x<W*.90&&y>H*.10&&y<H*.90)centralSeat++;}
+   }
+   if(total<W*H*.06)continue;
+   const metrics={referencePixels:total,visiblePixels:visible,visibleFraction:visible/total,seatOverlapPixels:seatOverlap,centralSeatPixels:centralSeat,seatPixels,maskResolution:[W,H]};
+   if(!best||metrics.centralSeatPixels+metrics.seatOverlapPixels<best.metrics.centralSeatPixels+best.metrics.seatOverlapPixels)best={...candidate,metrics};
+   if(metrics.visibleFraction>=.985&&seatOverlap===0&&centralSeat===0){best={...candidate,metrics};break;}
+  }
+ }finally{
+  saved.forEach(a=>{a.m.material=a.material;a.m.renderOrder=a.order;});
+  scene.background=oldBackground;renderer.toneMappingExposure=oldExposure;renderer.setPixelRatio(oldRatio);renderer.setSize(oldSize.x,oldSize.y);
+  [red,green,black,clear].forEach(m=>m.dispose());
+ }
+ if(!best)throw Error('No usable console mask candidate');
+ project(best.p,best.fov);
+ return {position:best.p,target,fov:best.fov,metrics:best.metrics,attempts,contained:!best.pr.behind&&best.pr.max<=.94,passed:best.metrics.visibleFraction>=.985&&best.metrics.seatOverlapPixels===0&&best.metrics.centralSeatPixels===0};
+}
+
 async function capture(T,renderer,source,L,view){
  const cabin=L.lunxRoot?.getObjectByName(cabinName);if(!cabin)throw Error('Original V60 cabin missing');if(!VIEWS.includes(view))throw Error('Unknown cabin hero view '+view);
  cabin.updateWorldMatrix(true,true);
@@ -371,7 +463,7 @@ async function capture(T,renderer,source,L,view){
  // Select a nearby candidate when the original cabin geometry blocks the
  // center line. Prefer a clear console/seat target and no near-plane obstruction.
  let clearance=null,score=0,screenVisibility=null;
- if(!cut){
+ if(!cut&&view!=='console'){
   const ray=new T.Raycaster(),targets=clones.filter(a=>/Flight_display_console/.test(a.name)),blockers=clones.filter(a=>! /glass|diffuser|legend|indicator/i.test(a.name)).map(a=>a.m);
   const displayMeshes=targets.filter(a=>/display_\d+_glass|screen_glass|display_\d+_(?:screen|surface|face|image|lcd)/i.test(a.o.name));
   // Project multiple points across the screen bank, not merely the console
@@ -400,35 +492,33 @@ async function capture(T,renderer,source,L,view){
   if(best){pos.copy(best.q);clearance=best.nearest;screenVisibility=best.ratio;score=best.ratio>=.8?1:0;}else limit(pos);
  }
  camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
- let consoleFrame=null;
+ let consoleFrame=null,consoleOcclusion=null;
  if(view==='console'){
-  const projected=()=>{let max=0,behind=false;for(const x of [consoleBox.min.x,consoleBox.max.x])for(const y of [consoleBox.min.y,consoleBox.max.y])for(const z of [consoleBox.min.z,consoleBox.max.z]){
-   const q=new T.Vector3(x,y,z);if(q.clone().applyMatrix4(camera.matrixWorldInverse).z>=-.04)behind=true;
-   q.project(camera);max=Math.max(max,Math.abs(q.x),Math.abs(q.y));
-  }return {max,behind};};
-  let q=projected();
-  if(!q.behind&&q.max>.86){camera.fov=Math.min(88,2*Math.atan(Math.tan(camera.fov*Math.PI/360)*q.max/.86)*180/Math.PI);camera.updateProjectionMatrix();q=projected();}
-  consoleFrame={...q,fov:camera.fov,contained:!q.behind&&q.max<=.98};
+  const shot=await solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up,right,B);
+  pos.copy(shot.position);target.copy(shot.target);camera.position.copy(pos);camera.fov=shot.fov;camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  consoleFrame={contained:shot.contained,fov:shot.fov};consoleOcclusion={...shot.metrics,attempts:shot.attempts,passed:shot.passed};
+  clearance=pos.distanceTo(target);screenVisibility=shot.metrics.visibleFraction;score=shot.passed?1:0;
  }
- scene.environment=source.environment;scene.environmentIntensity=.19;
- scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.74:.48));
- const oldShadow=renderer.shadowMap?.enabled;
- if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;}
+ scene.environment=source.environment;scene.environmentIntensity=.22;
+ scene.add(new T.HemisphereLight(0xe6edf7,0x49423d,cut?.66:.40));
+ const oldShadow=renderer.shadowMap?.enabled,oldShadowType=renderer.shadowMap?.type;
+ if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
  function light(offset,intensity,color,shadow){
   const l=new T.DirectionalLight(color,intensity);l.position.copy(C).add(offset);l.target.position.copy(C);scene.add(l,l.target);
-  if(shadow&&renderer.shadowMap){l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:.08,far:12});l.shadow.camera.updateProjectionMatrix();l.shadow.bias=-.00008;l.shadow.normalBias=.012;l.shadow.radius=4;}
+  if(shadow&&renderer.shadowMap){l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-2.2,right:2.2,top:2.2,bottom:-2.2,near:.08,far:12});l.shadow.camera.updateProjectionMatrix();l.shadow.bias=-.000045;l.shadow.normalBias=.004;l.shadow.radius=5;}
   return l;
  }
  // Directional key is placed just inside the original liner to prevent
  // the opaque cutaway shell from shadowing the entire cabin.
- const key=light(front.clone().multiplyScalar(.55).addScaledVector(up,1.1).addScaledVector(right,.38),cut?2.25:1.55,0xfff2e4,true);
- light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.55,0xd9e6ff,false);
- const soft=light(front.clone().multiplyScalar(.45).addScaledVector(up,1.1).addScaledVector(right,-.4),cut?.85:.48,0xfff4e9,true);
- const fill=new T.PointLight(0xe1ecff,1.25,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
- const rim=new T.PointLight(0xffeedb,.85,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
- renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.05:.96;
- let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadow;key.shadow?.dispose?.();soft.shadow?.dispose?.();}
- return {png,part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
+ const key=light(front.clone().multiplyScalar(.40).addScaledVector(up,1.15).addScaledVector(right,.52),cut?1.65:1.05,0xfff5ed,true);
+ light(front.clone().multiplyScalar(-.8).addScaledVector(up,.85).addScaledVector(right,-.7),.35,0xe3ebf4,false);
+ const soft=light(front.clone().multiplyScalar(.15).addScaledVector(up,1.05).addScaledVector(right,-.52),cut?.85:.62,0xfff8f0,true);
+ const bounce=light(front.clone().multiplyScalar(-.65).addScaledVector(up,.9),cut?.30:.28,0xe7eef7,true);
+ const fill=new T.PointLight(0xe7effa,.95,5,2);fill.position.copy(C).addScaledVector(up,.75);scene.add(fill);
+ const rim=new T.PointLight(0xffeedb,.55,4,2);rim.position.copy(A).addScaledVector(up,.7);scene.add(rim);
+ renderer.setPixelRatio(1);renderer.setSize(3840,2160);const oldExposure=renderer.toneMappingExposure;renderer.toneMappingExposure=cut?1.02:.91;
+ let png;try{renderer.render(scene,camera);png=renderer.domElement.toDataURL('image/png');}finally{renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
+ return {png,part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
 root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow};
 })(typeof window!=='undefined'?window:globalThis);
