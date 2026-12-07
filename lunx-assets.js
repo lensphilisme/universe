@@ -1,11 +1,11 @@
 (function(){'use strict';
 const base='assets/models/';
 const source="https://muse.ai/files/1235464609659893/1732322601823706/xoeppteb4j7f2mj6z4szxihg/launchpad.glb";
-async function readParts(kind){
+async function readParts(kind,onProgress){
  const dir=base+kind+'/';const res=await fetch(dir+'manifest.json',{cache:'no-store'});if(!res.ok)throw Error(kind+' not published');
  const m=await res.json();if(m.version!==1||!Array.isArray(m.parts)||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
- const parts=[];let size=0;
- for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const r=await fetch(dir+p.path);if(!r.ok)throw Error('Missing '+p.path);const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}parts.push(b);size+=b.byteLength;}
+ const parts=[];let size=0;if(onProgress)onProgress({kind,stage:'download',done:0,total:m.bytes,parts:m.parts.length,part:0});
+ for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const r=await fetch(dir+p.path);if(!r.ok)throw Error('Missing '+p.path);const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}parts.push(b);size+=b.byteLength;if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:parts.length});}
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
 let activeRenderer=null;
@@ -71,6 +71,31 @@ async function pad(T,L,parent,blob){
  console.log('Imported original apron',JSON.stringify(root.userData));
  return {scale,animations:gltf.animations.length};
 }
+
+function progressUI(){
+ let bar=document.getElementById('lcV60Progress');
+ if(!bar){const status=document.getElementById('lcAssetStatus');
+  bar=document.createElement('div');bar.id='lcV60Progress';
+  bar.style.cssText='margin:6px 0;font-size:12px;color:#e2e8f0';
+  bar.innerHTML='<div id="lcV60ProgressLabel">Loading LUNX V60…</div><div style="height:10px;background:#1e293b;border-radius:5px;overflow:hidden"><div id="lcV60ProgressFill" style="height:100%;width:0%;background:#38bdf8;transition:width .2s"></div></div>';
+  if(status&&status.parentNode)status.parentNode.insertBefore(bar,status.nextSibling);else document.body.appendChild(bar);}
+ return bar;
+}
+function showProgress(info){
+ const bar=progressUI(),fill=document.getElementById('lcV60ProgressFill'),label=document.getElementById('lcV60ProgressLabel');
+ bar.style.display='block';
+ if(info.stage==='download'){const pct=info.total?Math.floor(info.done/info.total*100):0;
+  fill.style.width=pct+'%';
+  label.textContent='Loading LUNX V60 ('+info.kind+') — '+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB · part '+info.part+'/'+info.parts+' · '+pct+'% — legacy hidden, V60 will replace it';}
+ else if(info.stage==='parse'){fill.style.width='100%';label.textContent='LUNX V60 downloaded ('+info.kind+') — parsing model…';}
+ else if(info.stage==='done'){fill.style.width='100%';label.textContent='LUNX V60 loaded ('+info.kind+') — legacy replaced';setTimeout(()=>{bar.style.display='none';},4000);}
+ else if(info.stage==='error'){label.textContent='LUNX V60 load failed ('+info.kind+'): '+info.message;}
+}
+function hideLegacyNow(L){
+ const roots=[...(L.s1?L.s1.children.filter(o=>o!==L.flame):[]),...(L.s2?L.s2.children.filter(o=>o!==L.flame2):[]),L.legacyTower,...(L.legacyLanding||[])];
+ for(const r of roots)if(r)r.visible=false;
+ L.legacyHiddenEarly=true;
+}
 async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)return;L.assetsAttempted=true;L.assetLoading=true;const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');button.disabled=true;
  try{try{status.textContent='Loading launchpad…';await pad(T,L,parent,await readParts('launchpad'));status.textContent='Launchpad loaded';}catch(e){status.textContent='Pad not published — original terrain retained';console.warn(e);}
  /* Master V60 is 349 MB / 10,211 nodes: phones and low-memory
@@ -81,8 +106,25 @@ async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)ret
  const smallScreen=Math.min(screen.width,screen.height)<=820;
  const lowMem=navigator.deviceMemory&&navigator.deviceMemory<=4;
  const kind=forced==='master'?'falcon-v60':forced==='runtime'?'falcon-v60-runtime':forced==='mobile'||(!forced&&(smallScreen||lowMem))?'falcon-v60-mobile':forced==='compressed'?'falcon-v60-compressed':'falcon-v60';
- try{status.textContent+=' · Loading LUNX…';await window.loadLunxAsset(T,L,parent,await readParts(kind));L.assetVariant=kind;status.textContent='Original LUNX V60 loaded'+(kind!=='falcon-v60'?' (runtime variant)':'')+(L.importedPad?' · imported pad':'');}
- catch(e){try{const alt=kind==='falcon-v60-mobile'?'falcon-v60-compressed':kind==='falcon-v60-runtime'&&!smallScreen&&!lowMem?'falcon-v60':'falcon-v60-runtime';await window.loadLunxAsset(T,L,parent,await readParts(alt));L.assetVariant=alt;status.textContent='Original LUNX V60 loaded ('+alt+')';}catch(e2){status.textContent=(L.importedPad?'Pad loaded · ':'')+'V60 not published — local import available';console.warn(e2);}}}
- finally{L.assetLoading=false;button.disabled=false;if(onReady)onReady();}}
+ /* Legacy must never be co-visible with (or mistaken for) the V60:
+    hide it the moment V60 loading starts; progress bar shows the
+    real download instead. */
+ hideLegacyNow(L);
+ const order=[kind,...['falcon-v60-mobile','falcon-v60-compressed','falcon-v60-runtime','falcon-v60'].filter(k=>k!==kind)];
+ let lastErr=null,loaded=false;
+ for(const variant of order){
+  try{status.textContent='Loading LUNX V60 ('+variant+')…';
+   const blob=await readParts(variant,showProgress);
+   showProgress({kind:variant,stage:'parse'});
+   await window.loadLunxAsset(T,L,parent,blob);
+   L.assetVariant=variant;loaded=true;
+   showProgress({kind:variant,stage:'done'});
+   status.textContent='Original LUNX V60 loaded ('+variant+')'+(L.importedPad?' · imported pad':'');
+   break;
+  }catch(e){lastErr=e;console.warn('V60 variant failed',variant,e);
+   showProgress({kind:variant,stage:'error',message:e.message||String(e)});}
+ }
+ if(!loaded)status.textContent='V60 load failed: '+(lastErr?lastErr.message:lastErr)+' — legacy hidden, reload to retry';
+ }finally{L.assetLoading=false;button.disabled=false;if(onReady)onReady();}}
 window.LunxAssets={readParts,load,pad,auto,source,setRenderer};
 })();
