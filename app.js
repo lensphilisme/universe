@@ -256,24 +256,13 @@ if(!window.UniverseLoadIssue)window.UniverseLoadIssue=reportLoadIssue;
 /* Kepler solver: position (display units) from elements at day d (days since J2000). */
 var D2R=Math.PI/180;
 function dispDist(aAU){return aAU*20}   // TRUE proportional distance scale: 1 AU = 20 units — no compression, no offset
-/* ============ LOCAL DISTANCE SCALE — moons & orbiters ============
-   Everything that orbits a planet (every moon, the ISS, Hubble, the Mars
-   orbiters, Juno, Webb at L2) now uses ONE proportional rate: LOCAL_K
-   scene units per real kilometre of orbit radius, the same rate for every
-   system in the app. A displayed orbit radius is exactly orbitKm ×
-   LOCAL_K wherever that clears the planet — the Moon's real 384,400 km
-   puts it 11.5 units from Earth's centre (2.2× farther out than the old
-   log-compressed spacing), Phobos really does hug Mars 41× closer-in than
-   the Moon hugs Earth, Iapetus really does roam ~2.9× farther from Saturn
-   than Titan, and Webb really does sit ~3.9× farther from Earth than the
-   Moon. The ONLY departure from the pure rate is a no-collision floor:
-   where the proportional radius would fall inside the enlarged planet
-   (or inside Saturn's rings, or inside an enlarged model's own reach),
-   the radius is lifted just clear — a floor, never an added offset.
-   Sizes and models are enlarged; distances are never padded. */
-var LOCAL_K=3.0e-5;   // scene units per km of real orbit radius — one rate for every moon & orbiter in the app
-function localOrbitR(planetVr,orbitKm){return Math.max(orbitKm*LOCAL_K,planetVr+1.1)}
-function craftOrbitR(cr,hostVr,reach){return Math.max((cr.orbKm||0)*LOCAL_K,hostVr+(reach||0.65)+0.2)}
+/* Observatory-only local spacing. Enlarged planet meshes cannot share the
+   true AU scale with physical moon orbits. Keep compact parent-relative
+   groups for viewing; navigation and physical flight use bodyPositionKm. */
+var UScale=window.UniverseScale;
+function localOrbitR(planetVr,orbitKm){return UScale.overviewRadius(orbitKm,planetVr+1.1)}
+function craftOrbitR(cr,hostVr,reach){return UScale.overviewRadius(cr.orbKm||0,hostVr+(reach||.65)+.2)}
+function orbitOffset(radius,angle,inclination){return new THREE.Vector3(...UScale.circularOffset(radius,angle,inclination))}
 /* ============ ONE UNIVERSE — a single continuous scene scale ============
    Everything in this app lives in ONE scene around ONE Sun. Inside the
    planetary system, distances are TRUE and proportional above (1 AU = 20
@@ -331,7 +320,7 @@ function keplerPos(el,d){
 }
 /* Real heliocentric position in AU — NO display compression. This is what the
    telemetry panel reports, so distances on screen readouts are true values. */
-var AU_KM=149597870.7;
+var AU_KM=UScale.AU_KM;
 function keplerAU(el,d){
  var sp=el&&window.UniverseEphemeris?.get('spice-'+el.id,J2000+d*86400000);if(sp)return new THREE.Vector3(...sp).multiplyScalar(1/AU_KM);
  if(el&&ASTRO_BODY[el.id]){var av=astroAU(ASTRO_BODY[el.id],astroDate(d));if(av)return av}
@@ -506,7 +495,7 @@ function buildBody(el,isDwarf){
 PLANETS.forEach(function(p){buildBody(p,false)});
 DWARFS.forEach(function(p){buildBody(p,true)});
 
-/* moons — parent-child hierarchy, real periods & distances on the ONE proportional local scale (LOCAL_K) */
+/* Moons — true directions/periods, compact illustrative observatory radii. */
 var moonRecs=[];
 MOONS.forEach(function(mn,idx){
  var parent=planetRecs[mn.p]; if(!parent)return;
@@ -515,19 +504,19 @@ MOONS.forEach(function(mn,idx){
  if(mn.n==='Moon')loadTex('moon',mat); else mat.map=moonTex(mn.c);
  var mesh=new THREE.Mesh(new THREE.SphereGeometry(r,24,24),mat);
  var holder=new THREE.Group(); parent.tiltG.add(holder); holder.add(mesh);
- var dVis=localOrbitR(parent.el.vr,mn.dist);
+ var nominal=localOrbitR(parent.el.vr,mn.dist),dVis=nominal;
  /* NO-COLLISION RULE: a moon's orbit must clear the planet's surface AND its ring
     system, with the moon's own radius plus margin to spare. Saturn's inner moons
     previously orbited INSIDE the rings' outer edge (ring outer 8.2 vs Mimas 6.5). */
  var minD=Math.max(parent.el.vr+1.1,(parent.ringOuter||0)+r+0.85);
- if(dVis<minD)dVis=minD;
+ dVis=UScale.overviewRadius(mn.dist,minD);
  mesh.position.set(dVis,0,0);
  if(mn.n!=='Moon'){(function(k,material){fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;loader.load('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));})(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
  if(mn.n==='Triton')addAtmoShell(mesh,r,0xf9a8d4,0.3);
- var ud={name:mn.n,type:'Moon of '+parent.el.name,fact:mn.f,grid:[['Parent planet',parent.el.name],['Diameter',mn.d.toLocaleString('en-US')+' km'],['Orbital period',Math.abs(mn.per).toFixed(mn.per<10?3:2)+' days'+(mn.per<0?' (retrograde)':'')],['Distance from parent',mn.dist.toLocaleString('en-US')+' km'],['Position status',mn.n==='Moon'?'Real — Astronomy Engine GeoVector, LROC texture (NASA)':'Calculated — mean orbit']],src:'Source: <a href="https://science.nasa.gov/solar-system/moons/" target="_blank" rel="noopener">NASA planetary satellite data</a>. Moon longitudes are propagated from mean orbital periods for the simulation date (approximate phase) — distances in the scene use the one proportional local scale (the same km rate for every moon and orbiter in the app), lifted only where a moon would otherwise intersect its planet or its rings.'};
+ var ud={name:mn.n,type:'Moon of '+parent.el.name,fact:mn.f,grid:[['Parent planet',parent.el.name],['Diameter',mn.d.toLocaleString('en-US')+' km'],['Orbital period',Math.abs(mn.per).toFixed(mn.per<10?3:2)+' days'+(mn.per<0?' (retrograde)':'')],['Distance from parent',mn.dist.toLocaleString('en-US')+' km'],['Position status',mn.n==='Moon'?'Real — Astronomy Engine GeoVector, LROC texture (NASA)':'Calculated — mean orbit']],src:'Source: <a href="https://science.nasa.gov/solar-system/moons/" target="_blank" rel="noopener">NASA planetary satellite data</a>. Moon longitudes are propagated from mean orbital periods for the simulation date (approximate phase) — local orbit radii and body sizes are illustrative in the Observatory. Simulation distances use physical kilometre coordinates, independent of the drawing.'};
  register(mn.n,mesh,ud);
- var rec={mn:mn,mesh:mesh,holder:holder,dVis:dVis,phase:(idx*2.399)%(Math.PI*2)}; moonRecs.push(rec); parent.moons.push(rec);
+ var rec={mn:mn,mesh:mesh,holder:holder,dVis:dVis,nominalRadius:UScale.overviewRadius(mn.dist,minD),minD:minD,phase:(idx*2.399)%(Math.PI*2)}; moonRecs.push(rec); parent.moons.push(rec);
 });
 /* keep each moon system ordered & separated: no two moons share an orbit shell */
 Object.keys(planetRecs).forEach(function(pid){var ms=planetRecs[pid].moons.slice().sort(function(a,b){return a.mn.dist-b.mn.dist});
@@ -756,7 +745,7 @@ CRAFT.forEach(function(cr){
  REG[cr.name.toLowerCase()]={obj:hit,ud:ud}; pickables.push(hit);
  var el=document.createElement('div');el.className='label';el.textContent=cr.name;labelsEl.appendChild(el);labelItems.push({obj:mk,el:el,name:cr.name,ud:ud,craft:true});
  craftRecs[cr.id]={cr:cr,grp:mk,core:hit,ud:ud};
- /* Orbiters fly the ONE proportional local scale (LOCAL_K on their real
+ /* Orbiters use compact local display spacing (based on their real
     orbit radius in km), floored only by the no-collision rule — the
     enlarged model must clear its planet. The radius is computed ONCE here
     and stored on the record: the ring drawn below and updatePositions()
@@ -771,7 +760,7 @@ CRAFT.forEach(function(cr){
   var host=cr.kind==='earth'?planetRecs.earth:planetRecs.mars;
   var orr=cr._orbR;
   var osq=cr.kind==='earth'?0.42:0.85, opts=[];
-  for(var ok=0;ok<=120;ok++){var oa=ok/120*Math.PI*2;opts.push(new THREE.Vector3(Math.cos(oa)*orr,Math.sin(oa)*orr*osq,Math.sin(oa)*orr))}
+  for(var ok=0;ok<=120;ok++){var oa=ok/120*Math.PI*2;opts.push(new THREE.Vector3(Math.cos(oa)*orr,Math.sin(oa)*orr*osq,Math.sin(oa)*orr*Math.sqrt(1-osq*osq)))}
   var ol=new THREE.Line(new THREE.BufferGeometry().setFromPoints(opts),new THREE.LineBasicMaterial({color:cr.color,transparent:true,opacity:0.4}));
   host.tiltG.add(ol); orbitLines.push(ol);
  }
@@ -792,7 +781,7 @@ CRAFT.forEach(function(cr){
    period propagation in updatePositions and the panels say so. SGP4
    output is ECI kilometres (TEME): mapped into the scene with the same
    axis convention as everything else — (x, z, -y) — and flown at the
-   no-collision floor radius, since the true radius x LOCAL_K would sit
+   illustrative clearance radius, since the true AU-scale radius would sit
    inside the enlarged Earth; the DIRECTION (inclination, node, phase) is
    the real propagated one. */
 var SGP={recs:{},live:false,issAlt:null,issVel:null};
@@ -818,7 +807,7 @@ function sgpOffset(id){
   if(!pv||!pv.position||typeof pv.position.x!=='number')return null;
   var p=pv.position, off=new THREE.Vector3(p.x,p.z,-p.y), km=off.length();
   var cr=craftRecs[id]?craftRecs[id].cr:null;
-  var rr=Math.max(km*LOCAL_K,cr&&cr._orbR?cr._orbR:2.6);
+  var rr=cr&&cr._orbR?cr._orbR:localOrbitR(planetRecs.earth.el.vr,km);
   if(id==='iss'&&pv.velocity){SGP.issAlt=km-6371;SGP.issVel=Math.sqrt(pv.velocity.x*pv.velocity.x+pv.velocity.y*pv.velocity.y+pv.velocity.z*pv.velocity.z)}
   return off.normalize().multiplyScalar(rr);
  }catch(e){return null}
@@ -1197,7 +1186,7 @@ exoSysHosts.trappist=REG['trappist-1'].ud;
 
 /* ================= POSITION ENGINE ================= */
 var tmpV=new THREE.Vector3(), tmpV2=new THREE.Vector3();
-function craftAU(cr,d){var yrs=(simMs-Date.parse(cr.refDate))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
+function craftAU(cr,d){var yrs=((d==null?simMs:J2000+d*86400000)-Date.parse(cr.refDate))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
 function updatePositions(){
  var d=simDays();
  Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id];var p=keplerPos(rec.el,d);rec.tiltG.position.copy(p);
@@ -1206,22 +1195,11 @@ function updatePositions(){
   if(!(id==='earth'&&launchActive)){rec.mesh.rotation.y=(d*24/rec.el.rotH)*Math.PI*2; if(rec.clouds)rec.clouds.rotation.y=(d*24/rec.el.rotH)*0.55+0.4;}});
  sun.rotation.y=d*0.09;
  moonRecs.forEach(function(mr){
-  /* THE MOON flies its REAL geocentric position (Astronomy Engine
-     GeoVector — the same lunar theory behind its eclipse predictions),
-     at its real distance on the shared LOCAL_K rate, floored only by the
-     no-collision rule. Every other moon keeps its mean-orbit propagation. */
-  if(mr.mn.n==='Moon'){
-   var spmoon=window.UniverseEphemeris?.get('spice-moon',simMs);
-   if(spmoon){var spvec=new THREE.Vector3(...spmoon);mr.mesh.position.copy(spvec.normalize().multiplyScalar(Math.max(new THREE.Vector3(...spmoon).length()*LOCAL_K,planetRecs.earth.el.vr+1.1)));mr.mesh.rotation.y=d*0.5;return;}
-   try{var gv=Astronomy.GeoVector('Moon',new Date(simMs),false);
-    var gye=gv.y*CEPS+gv.z*SEPS, gze=-gv.y*SEPS+gv.z*CEPS;
-    var goff=new THREE.Vector3(gv.x,gze,-gye), gkm=goff.length()*AU_KM;
-    var grr=Math.max(gkm*LOCAL_K,planetRecs.earth.el.vr+1.1);
-    mr.mesh.position.copy(goff.normalize().multiplyScalar(grr)); mr.mesh.rotation.y=d*0.5; return;
-   }catch(e){}
-  }
-  var measured=window.UniverseEphemeris&&UniverseEphemeris.get(mr.mn.n.toLowerCase(),simMs);if(measured){var ep=new THREE.Vector3(...measured);var actual=ep.length()*LOCAL_K;mr.mesh.position.copy(ep.normalize().multiplyScalar(Math.max(actual,planetRecs[mr.mn.p].el.vr+1.1)));mr.mesh.rotation.y=d*0.5;return;}
-  var ang=mr.phase+(d/mr.mn.per)*Math.PI*2;mr.mesh.position.set(Math.cos(ang)*mr.dVis,Math.sin(ang)*mr.dVis*0.18,Math.sin(ang)*mr.dVis);mr.mesh.rotation.y=d*0.5;});
+  var offset=moonOffsetKm(mr,simMs),km=Math.hypot(...offset);
+  var radius=Math.max(mr.minD,UScale.overviewRadius(km,mr.minD)+(mr.dVis-mr.nominalRadius));
+  mr.mesh.position.set(...offset).normalize().multiplyScalar(radius);
+  mr.mesh.rotation.y=d*.5;
+ });
  var hp=keplerPos(HALLEY,d); halleyMesh.position.copy(hp);
  if(halleyMesh.position.length()<8.2)halleyMesh.position.setLength(8.2);   // perihelion 0.586 AU would otherwise dive inside the Sun mesh — clamped outside it, real value in its panel
  /* spacecraft */
@@ -1230,17 +1208,17 @@ function updatePositions(){
   if(cr.kind==='earth'){var sgp=sgpOffset(cr.id);
    if(sgp){R.grp.position.copy(earthP).add(sgp)}
    else{var per=cr.perMin/1440;var ang=(d/per)*Math.PI*2+(cr.id==='hubble'?2.1:0);var rr=cr._orbR;
-   R.grp.position.copy(earthP).add(tmpV.set(Math.cos(ang)*rr,Math.sin(ang)*rr*0.42,Math.sin(ang)*rr));}}
-  else if(cr.kind==='l2'){var dirv=earthP.clone().normalize();R.grp.position.copy(earthP).add(dirv.multiplyScalar(1500000*LOCAL_K));}   // Webb at Sun–Earth L2: a real 1.5M km from Earth on the same proportional rate — ~3.9× farther out than the Moon, as in reality
+   R.grp.position.copy(earthP).add(orbitOffset(rr,ang,Math.asin(.42)));}}
+  else if(cr.kind==='l2'){var dirv=earthP.clone().normalize();R.grp.position.copy(earthP).add(dirv.multiplyScalar(localOrbitR(planetRecs.earth.el.vr,1500000)));}   // Webb at Sun–Earth L2: 1.5M km in navigation; compact marker in the Observatory
   else if(cr.kind==='sunorbit'){var el2={a:cr.a,e:cr.e,I:8,L:40,lp:280,om:100,period:cr.period};R.grp.position.copy(keplerPos(el2,d));
    /* Parker's real perihelion (0.046 AU) falls inside the Sun mesh — clamp
       the display path outside the Sun + model + margin. Real values stay in its panel. */
    if(R.grp.position.length()<7.0)R.grp.position.setLength(7.0);}
-  else if(cr.kind==='jupiter'){var ang2=(d/cr.per)*Math.PI*2;var jr=localOrbitR(planetRecs.jupiter.el.vr,75692);R.grp.position.copy(jupP).add(tmpV.set(Math.cos(ang2)*jr,Math.sin(ang2)*jr*0.33,Math.sin(ang2)*jr));}   // Juno: real perijove orbit radius ~75,700 km on the same proportional rate
+  else if(cr.kind==='jupiter'){var ang2=(d/cr.per)*Math.PI*2;var jr=localOrbitR(planetRecs.jupiter.el.vr,75692);R.grp.position.copy(jupP).add(orbitOffset(jr,ang2,Math.asin(.33)));}   // Juno: real perijove orbit radius ~75,700 km on the same proportional rate
   else if(cr.kind==='mars'){var off=cr.off||[0.9,0.85,0.5];var ov=tmpV.set(off[0],off[1],off[2]).normalize().multiplyScalar(planetRecs.mars.el.vr+0.02);
    R.grp.position.copy(marsP).add(ov); R.grp.quaternion.setFromUnitVectors(YAXIS,ov.clone().normalize());}
   else if(cr.kind==='marsorbit'){var perD=cr.perH/24;var ph=(cr.id==='maven'?1.9:cr.id==='odyssey'?4.0:0);var ang3=ph+(d/perD)*Math.PI*2;var rr3=cr._orbR;
-   R.grp.position.copy(marsP).add(tmpV.set(Math.cos(ang3)*rr3,Math.sin(ang3)*rr3*0.85,Math.sin(ang3)*rr3));}
+   R.grp.position.copy(marsP).add(orbitOffset(rr3,ang3,Math.asin(.85)));}
   else if(cr.kind==='cruise'){var f=(simMs-Date.parse(cr.launchDate))/(Date.parse(cr.arrivalDate)-Date.parse(cr.launchDate));f=Math.max(0,Math.min(1,f));
    R.grp.position.copy(cr._p0).lerp(cr._p1,f);R.grp.position.y+=Math.sin(f*Math.PI)*cr._p0.distanceTo(cr._p1)*0.14;}
   else if(cr.kind==='escape'){var au=craftAU(cr,d);var dirv=new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R));R.grp.position.copy(dirv.multiplyScalar(dispDist(Math.max(au,1))));}
@@ -1492,7 +1470,7 @@ function renderSide(){
   '<div class="grp">Catalogue — no invented position</div>'+CRAFT_CATALOG.map(function(x){return itemBtn(x.name,x.launch+' · '+x.status,'CAT')}).join(''));return}
  if(mode==='moons'){var byP={};MOONS.forEach(function(m){(byP[m.p]=byP[m.p]||[]).push(m)});
   var h='';Object.keys(byP).forEach(function(pid){var pn=planetRecs[pid].el.name;h+='<div class="grp">'+pn+'</div>'+byP[pid].map(function(m){return itemBtn(m.n,'⌀ '+compactNum(m.d)+' km · '+Math.abs(m.per)+'d · '+compactNum(m.dist)+' km')}).join('')});
-  sideHTML('🌙 Moons — real satellite systems','27 major moons with real diameters, periods and distances — every moon orbits at its proportional real distance on the one shared local scale, so far moons really are far: you will have to travel out to them. Tap any moon to fly to it.',h);return}
+  sideHTML('🌙 Moons — real satellite systems','27 major moons with real diameters, periods and distances — moons stay near their parent in the Observatory, with illustrative orbit sizes. In Simulation, travel uses actual kilometre distances and physical time. Tap any moon to fly to it.',h);return}
  if(mode==='small'){sideHTML('☄ Asteroids & Comets','Small bodies with real orbital elements. The belt between Mars and Jupiter holds millions of rocks; Ceres is its largest resident.',
   itemBtn('Ceres','Dwarf planet · a 2.767 AU · period 4.6 yr')+itemBtn("Halley's Comet",'1P/Halley · period 75.3 yr · next perihelion 2061')+itemBtn('Pluto','Kuiper Belt dwarf planet · a 39.5 AU')+itemBtn('Eris','Scattered disc · a 67.8 AU · most massive dwarf planet')+'<p class="sub">Also in scene: main asteroid belt (2.2–3.2 AU) and Kuiper Belt (35–48 AU) particle fields.</p>');return}
  if(mode==='exo'){var sysBtn=function(id,name,small){return '<button class="item" data-sys="'+id+'"><b>🚀 Visit '+name+'</b><small>'+small+'</small></button>'};
@@ -1674,8 +1652,8 @@ function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))render
     all times. Switching mode only flies the camera to that scale, swaps the
     side panel and chooses which labels are drawn. */
  /* Distances visibility is owned by the right-side bubble (body.dist-open). */
- document.getElementById('modeBadge').firstChild.textContent=(m==='solar'?'◉ SOLAR SYSTEM':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
- var L={solar:'<b>Solar System</b><br>Sun · 8 planets · 5 dwarf planets · 27 major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters fly their real proportional distances too (one shared km rate for every local system) — you only see a world up close when you have actually travelled to it. Real distances stream in the telemetry panel.',
+ document.getElementById('modeBadge').firstChild.textContent=(m==='solar'?'◉ OBSERVATORY':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
+ var L={solar:'<b>Observable Solar System</b><br>Sun · 8 planets · 5 dwarf planets · 27 major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters use compact illustrative spacing in this Observatory. Enter Simulation for physical distances, apparent size, gravity and travel time. Real distances stream in the telemetry panel.',
  spacecraft:'<b>Spacecraft</b><br>Every mission is its own recognisable 3D model — the ISS with its truss and solar wings, Voyager’s big dish, Webb’s gold mirror, Juno’s three panel arms, the Mars rovers — each riding on its calculated position. Tap one and fly in close to inspect it.',
  deploy:'<b>Deploy</b><br>Static multi-file site — GitHub Pages or Vercel, no backend.',
  moons:'<b>Moons</b><br>Every major moon orbits its real parent with its real period. Pick from the list or tap a moon in the scene.',
@@ -2575,27 +2553,25 @@ function surfaceGravity(id){
  var b=window.UniverseRealism&&UniverseRealism.BODIES[id];
  return b?b.gravity:null;
 }
+function moonOffsetKm(mr,ms){
+ var id=mr.mn.n.toLowerCase(),measured=window.UniverseEphemeris?.get(id==='moon'?'spice-moon':id,ms);
+ if(measured&&measured.length===3&&measured.every(Number.isFinite))return Array.from(measured);
+ if(id==='moon')try{
+  var gv=Astronomy.GeoVector('Moon',new Date(ms),false);
+  var y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;
+  return [gv.x*AU_KM,z*AU_KM,-y*AU_KM];
+ }catch(e){}
+ var angle=mr.phase+(ms-J2000)/86400000/mr.mn.per*Math.PI*2;
+ return UScale.circularOffset(mr.mn.dist,angle,Math.asin(.18));
+}
+function addKm(a,b){return a&&b?a.map((n,i)=>n+b[i]):null;}
 function bodyPositionKm(id,ms){
  ms=ms==null?simMs:ms;
  if(id==='sun')return[0,0,0];
  var rec=planetRecs[id];
  if(rec){var v=keplerAU(rec.el,(ms-J2000)/86400000);return[v.x*AU_KM,v.y*AU_KM,v.z*AU_KM]}
- if(id==='moon'){
-  var sp=window.UniverseEphemeris&&UniverseEphemeris.get('spice-moon',ms);
-  var earth=bodyPositionKm('earth',ms);
-  if(sp)return[earth[0]+sp[0],earth[1]+sp[1],earth[2]+sp[2]];
-  try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false);
-   var gy=gv.y*CEPS+gv.z*SEPS,gz=-gv.y*SEPS+gv.z*CEPS;
-   return[earth[0]+gv.x*AU_KM,earth[1]+gz*AU_KM,earth[2]-gy*AU_KM];}catch(e){}
- }
  var mr=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});
- if(mr){
-  var parent=bodyPositionKm(mr.mn.p,ms);if(!parent)return null;
-  var measured=window.UniverseEphemeris&&UniverseEphemeris.get(id,ms);
-  if(measured)return[parent[0]+measured[0],parent[1]+measured[1],parent[2]+measured[2]];
-  var ang=mr.phase+((ms-J2000)/86400000)/mr.mn.per*Math.PI*2;
-  return[parent[0]+Math.cos(ang)*mr.mn.dist,parent[1]+Math.sin(ang)*mr.mn.dist*0.18,parent[2]+Math.sin(ang)*mr.mn.dist];
- }
+ if(mr)return addKm(bodyPositionKm(mr.mn.p,ms),moonOffsetKm(mr,ms));
  var cr=craftRecs[id]&&craftRecs[id].cr;
  if(cr){
   var d=(ms-J2000)/86400000;
@@ -2607,18 +2583,18 @@ function bodyPositionKm(id,ms){
       return[ep[0]+pv.position.x,ep[1]+pv.position.z,ep[2]-pv.position.y];}}catch(e){}
    }
    var ep2=bodyPositionKm('earth',ms),a=(d/(cr.perMin/1440))*Math.PI*2+(id==='hubble'?2.1:0);
-   return[ep2[0]+Math.cos(a)*cr.orbKm,ep2[1]+Math.sin(a)*cr.orbKm*0.42,ep2[2]+Math.sin(a)*cr.orbKm];
+   return addKm(ep2,UScale.circularOffset(cr.orbKm,a,Math.asin(.42)));
   }
   if(cr.kind==='l2'){var e3=bodyPositionKm('earth',ms),len=Math.hypot(e3[0],e3[1],e3[2])||1;
    return[e3[0]+e3[0]/len*1500000,e3[1]+e3[1]/len*1500000,e3[2]+e3[2]/len*1500000]}
   if(cr.kind==='sunorbit'){var pv2=keplerAU({a:cr.a,e:cr.e,I:8,L:40,lp:280,om:100,period:cr.period},d);
    return[pv2.x*AU_KM,pv2.y*AU_KM,pv2.z*AU_KM]}
   if(cr.kind==='jupiter'){var jp=bodyPositionKm('jupiter',ms),ja=(d/cr.per)*Math.PI*2;
-   return[jp[0]+Math.cos(ja)*75692,jp[1]+Math.sin(ja)*75692*0.33,jp[2]+Math.sin(ja)*75692]}
+   return addKm(jp,UScale.circularOffset(75692,ja,Math.asin(.33)))}
   if(cr.kind==='mars'||cr.kind==='marsorbit'){var mp=bodyPositionKm('mars',ms);
    if(cr.kind==='mars')return mp;
    var ma=((id==='maven'?1.9:id==='odyssey'?4.0:0)+(d/(cr.perH/24))*Math.PI*2);
-   return[mp[0]+Math.cos(ma)*cr.orbKm,mp[1]+Math.sin(ma)*cr.orbKm*0.85,mp[2]+Math.sin(ma)*cr.orbKm]}
+   return addKm(mp,UScale.circularOffset(cr.orbKm,ma,Math.asin(.85)))}
   if(cr.kind==='cruise'){
    var p0=keplerAU(planetRecs.earth.el,(Date.parse(cr.launchDate)-J2000)/86400000);
    var targetEl=planetRecs[cr.target==='jupiterL4'?'jupiter':cr.target].el;
@@ -2981,6 +2957,8 @@ document.getElementById('travelCancel').onclick=function(){
 };
 document.getElementById('surfObservable').onclick=leaveSimulationToObservable;
 window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,
+ // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
+ coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
  enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,
  bodyPositionKm:bodyPositionKm,surfaceGravity:surfaceGravity};
 function landAtPlace(p){
@@ -3072,11 +3050,8 @@ var shipA=new THREE.Vector3(), shipB=new THREE.Vector3(), shipC=new THREE.Vector
 var C_KM_S=299792.458, LY_KM=9.4607e12;
 // Physical coordinates are independent of the enlarged observatory drawing.
 function physicalBody(id,ms){
- var d=(ms-J2000)/86400000,p=planetRecs[id];if(id==='sun')return [0,0,0];
- if(p)return keplerAU(p.el,d).multiplyScalar(UniversePhysics.AU).toArray();
- if(id==='moon'){var sm=window.UniverseEphemeris?.get('spice-moon',ms);if(sm)return UniversePhysics.add(physicalBody('earth',ms),sm.map(v=>v*1000));try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false),e=physicalBody('earth',ms),y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;return UniversePhysics.add(e,[gv.x*UniversePhysics.AU,z*UniversePhysics.AU,-y*UniversePhysics.AU]);}catch(e){}}
- if(id==='iss'){var parent=physicalBody('earth',ms),ang=(ms/1000)/5544*Math.PI*2;return UniversePhysics.add(parent,[6779000*Math.cos(ang),0,6779000*Math.sin(ang)]);}
- var moon=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});if(moon){var m=moon.mn,angle=moon.phase+d/m.per*Math.PI*2,pp=physicalBody(m.p,ms),measured=window.UniverseEphemeris&&UniverseEphemeris.get(id,ms);return UniversePhysics.add(pp,measured?measured.map(function(v){return v*1000;}):[Math.cos(angle)*m.dist*1000,0,Math.sin(angle)*m.dist*1000]);}return null;
+ var km=bodyPositionKm(id,ms);
+ return km?km.map(function(n){return n*1000}):null;
 }
 function flightTarget(id,ms){
  var P=UniversePhysics,p=physicalBody(id,ms);if(!p)return null;var vel=P.mul(P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500)),1);
@@ -3110,10 +3085,20 @@ function advancePhysical(dt){
  if(flight.collision){flight.active=false;document.getElementById('flHudTxt').textContent='Collision — flight terminated';}
 }
 function displayPhysical(){
- var P=UniversePhysics,s=flight.physical;if(!s)return;var earth=physicalBody('earth',simMs),p=planetRecs.earth.tiltG.position,near=P.norm(P.sub(s.p,earth)),scale=20/P.AU;
- // Local orbital render scale is blended into heliocentric render scale; numbers remain SI.
- if(near<2e9){var blend=Math.max(0,Math.min(1,(near-5e8)/1.5e9)),k=(LOCAL_K/1000)*(1-blend)+scale*blend;shipGroup.position.copy(p).add(new THREE.Vector3(...P.mul(P.sub(s.p,earth),k)));}else shipGroup.position.set(...P.mul(s.p,scale));
- if(flight.arrived){var T=FLIGHT_TARGETS[flight.targetKey];T.obj().getWorldPosition(shipB);shipGroup.position.copy(shipB).add(new THREE.Vector3(0,visRadius(T.obj())+3.4,0));}
+ var P=UniversePhysics,s=flight.physical;if(!s)return;
+ var positionKm=s.p.map(n=>n/1000),nearest=null;
+ Object.keys(planetRecs).forEach(function(id){
+  var km=bodyPositionKm(id,simMs),range=UScale.distance(km,positionKm);
+  if(!nearest||range<nearest.range)nearest={id:id,km:km,range:range,rec:planetRecs[id]};
+ });
+ if(nearest&&nearest.range<5e6){
+  var off=new THREE.Vector3(...positionKm.map((n,i)=>n-nearest.km[i]));
+  var radiusKm=P.bodies[nearest.id]?P.bodies[nearest.id][0]/1000:0;
+  var mapped=UScale.markerOffset(nearest.range,nearest.rec.el.vr,radiusKm);
+  shipGroup.position.copy(nearest.rec.tiltG.position).add(off.normalize().multiplyScalar(mapped));
+ }else shipGroup.position.set(...UScale.projectKm(positionKm));
+ // No artificial arrival teleport. The marker continues to follow its
+ // computed physical coordinates even after reaching the target.
  var direction=new THREE.Vector3(...P.unit(s.v));shipGroup.lookAt(shipGroup.position.clone().add(direction));
 }
 function startFlight(key){

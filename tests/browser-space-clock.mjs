@@ -13,6 +13,23 @@ try{
   const state=()=>page.evaluate(()=>UniverseStatus());
   await page.goto('http://127.0.0.1:18767',{waitUntil:'domcontentloaded'});
   await deadline(page.waitForFunction(()=>window.UniverseStatus&&UniverseStatus().clock.renderedFrames>=2,{},{timeout:90000}),95000,'Initial space frames');
+  // Check actual rendered Moon's parent-relative position and real physical distance.
+  const audit=await page.evaluate(()=>UniverseSimulation.coordinateAudit());
+  const norm=v=>Math.hypot(...v),dist=(x,y)=>norm(x.map((n,i)=>n-y[i]));
+  assert.ok(audit.moonLocal<3.6&&audit.moonLocal>2.3);
+  assert.ok(norm(audit.moon)>norm(audit.mercury)&&norm(audit.moon)>norm(audit.venus));
+  assert.ok(dist(audit.earthKm,audit.moonKm)>350000&&dist(audit.earthKm,audit.moonKm)<410000);
+  // Sample a full lunar cycle without letting the overview's visual scale leak into navigation.
+  await page.evaluate(()=>document.getElementById('pauseBtn').click());
+  for(let i=0;i<30;i++){
+   await page.evaluate(()=>document.querySelector('[data-jump="86400"]').click());
+   const prev=await state();
+   await page.waitForFunction(n=>UniverseStatus().clock.renderedFrames>n,prev.clock.renderedFrames,{timeout:20000});
+   const q=await page.evaluate(()=>UniverseSimulation.coordinateAudit());
+   assert.ok(norm(q.moon)>norm(q.venus),'Moon crossed Venus orbit scale');
+   assert.ok(dist(q.earthKm,q.moonKm)>350000&&dist(q.earthKm,q.moonKm)<410000,'Physical moon range changed by display scaling');
+  }
+  await page.evaluate(()=>document.getElementById('pauseBtn').click());
   const a=await state();
   assert.equal(a.clock.speed,86400);assert.equal(a.clock.profile,'overview');assert.equal(a.clock.paused,false);
   await page.waitForFunction(date=>UniverseStatus().simDate>date+3600000,a.simDate,{timeout:20000});
