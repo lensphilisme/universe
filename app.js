@@ -224,7 +224,10 @@ var loadSimMs=simMs;            // sim time at page load — for the elapsed-mot
 /* Default speed is 1 day/sec (86,400×). At 1× real time a planet moves a fraction of a
    degree per minute, so Play and Pause looked identical — that was the "freeze".
    At 1 day/sec the Moon circles Earth in ~27 s and Mercury orbits in ~88 s: motion you can see. */
-var speed=1, paused=false, dirSign=1;
+var speed=86400, paused=false, dirSign=1;
+// Separate overview warp from mission/surface time. Never carry an accelerated
+// observatory clock into the launch dynamics by default.
+var clockProfile='overview',clockSpeeds={overview:86400,mission:1};
 var J2000=Date.UTC(2000,0,1,12,0,0);
 /* ===== Phase 5: settings & performance (persisted in this browser) ===== */
 var SETTINGS={quality:'auto',pixelCap:2,stars:true,nebula:true,orbits:true,labels:true,fpsMeter:false,flight:1}; // flight: 0.6 quick · 1 standard · 1.6 leisurely
@@ -1664,7 +1667,7 @@ sidePanel.addEventListener('change',function(e){
 /* modes — in the ONE UNIVERSE a mode is a scale + a panel, never a separate scene */
 function inSolarMode(){return mode==='solar'||mode==='spacecraft'||mode==='moons'||mode==='small'||mode==='events'||mode==='mission'||mode==='dest'||mode==='deploy'||mode==='settings'||mode==='flight'||mode==='launch'}
 function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))renderSide();return}   /* re-tapping the active mode must not reset camera, panels, or follow — it only reopens a closed side panel */
- mode=m;document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
+ mode=m;syncClockProfile();document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
  var inSolar=inSolarMode();
  /* Nothing is shown or hidden: the solar system, heliosphere, stars, exoplanet
     systems, Milky Way, deep sky and cosmic web all live in the single scene at
@@ -1786,7 +1789,9 @@ function syncMotionUI(){
 pauseBtn.onclick=function(){paused=!paused;syncMotionUI();syncClockUI()};
 document.getElementById('revBtn').onclick=function(){dirSign*=-1;var rb=document.getElementById('revBtn');rb.textContent=dirSign<0?'⏩':'⏪';rb.setAttribute('aria-label',dirSign<0?'Forward time':'Reverse time');rb.title=rb.getAttribute('aria-label');syncMotionUI();syncClockUI()};
 var speedSel=document.getElementById('speedSel');
-function setSpeed(v){if(!(v>0))return false;speed=v;
+function currentClockProfile(){return (surfaceActive||launchActive||mode==='surface'||mode==='launch'||mode==='flight'||simOrbit||travelAnim||flight?.active||voyage?.active)?'mission':'overview'}
+function syncClockProfile(){var profile=currentClockProfile();if(profile!==clockProfile){clockProfile=profile;setSpeed(clockSpeeds[profile],true);}}
+function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return false;if(!automatic){clockProfile=currentClockProfile();clockSpeeds[clockProfile]=v;}speed=v;
  var match=null;for(var i=0;i<speedSel.options.length;i++){if(parseFloat(speedSel.options[i].value)===v){match=speedSel.options[i];break}}
  if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+'*'}
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
@@ -1803,7 +1808,7 @@ document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETT
 function resetView(){following=null;syncFollowHud();var dest,tgt=new THREE.Vector3(0,0,0);if(mode==='exo'){var eg=exoSysGroups[currentExoSys];if(eg){eg.getWorldPosition(tmpV);tgt=tmpV.clone();dest=tgt.clone().add(new THREE.Vector3(0,26,58))}else dest=new THREE.Vector3(0,26,58)}else if(mode==='deep')dest=new THREE.Vector3(0,1100,5100);else if(mode==='milkyway'&&GALC){tgt=GALC.clone();dest=GALC.clone().addScaledVector(GALN,4000)}else if(mode==='stars')dest=new THREE.Vector3(0,900,4600);else if(mode==='cosmic')dest=new THREE.Vector3(0,1700,8200);else if(mode==='interstellar')dest=new THREE.Vector3(0,750,2900);else{var f=framePos();dest=new THREE.Vector3(f[0],f[1],f[2])}
  var dur=Math.min(2200,Math.max(600,camera.position.distanceTo(dest)*7))*SETTINGS.flight;startCamFlight(tgt,dest,dur)}
 document.getElementById('resetBtn').onclick=resetView;
-function fmtClock(){return fmtShortDateTime(simMs)}
+function fmtClock(){return fmtShortDateTime(simMs)+':'+String(new Date(simMs).getUTCSeconds()).padStart(2,'0')}
 function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Date(simMs).toISOString().replace('T',' ').slice(0,16)+' UTC · '+(dirSign<0?'−':'')+speedLabel();clockBadge.textContent=fmtClock();
  var elapsedDays=(simMs-loadSimMs)/86400000;
  elapsedEl.textContent=(elapsedDays>=0?'+':'')+elapsedDays.toFixed(2)+'d';elapsedEl.title='Elapsed simulation time since page load';
@@ -1956,15 +1961,19 @@ function updateSiteTags(){
    Frame timing uses the requestAnimationFrame timestamp + performance.now() directly,
    NOT THREE.Clock (deprecated in this Three.js build and a needless failure point).
    When paused, simMs AND all ambient motion freeze together, so Play/Pause is unmistakable. */
-var lastT=performance.now(), visT=0, uiTick=0;
+var lastT=performance.now(), visT=0, uiTick=0, renderedFrames=0;
+// The observer's astronomical clock follows visible wall time, not the
+// tiny physics/controls step. No catch-up jump when returning from a hidden tab.
+document.addEventListener('visibilitychange',function(){lastT=performance.now();});
 var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
 function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
  var prevCamPos=camera.position.clone();
  if(now===undefined)now=performance.now();
  var dt=(now-lastT)/1000; lastT=now;
- if(!(dt>0))dt=0; var rawDt=dt; if(dt>0.1)dt=0.1; frameDt=dt;                 // clamp tab-switch / hiccup jumps
+ if(!(dt>0))dt=0; var rawDt=document.hidden?0:dt; if(dt>0.1)dt=0.1; frameDt=paused?0:dt;
+ syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
- if(!paused){if(!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=dt*1000*speed*dirSign; visT+=dt;
+ if(!paused){if(!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=Math.min(rawDt,2)*1000*speed*dirSign; visT+=dt;
   stars.rotation.y+=dt*0.006; milkyBand.rotation.y+=dt*0.008;
   sunGlow.scale.setScalar(15+Math.sin(visT*1.4)*0.7);}
  updatePositions();
@@ -1981,14 +1990,14 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
   else controls.target.lerp(tmpV,0.15);
   if(lastFollowPos)lastFollowPos.copy(tmpV);else lastFollowPos=tmpV.clone()}
  /* Phase 5: FPS tracking + Auto quality step-down/up */
- if(dt>0){perfState.frames++;perfState.acc+=dt;
+ if(dt>0){perfState.frames++;perfState.acc+=rawDt;
   if(perfState.acc>=0.5){perfState.fps=perfState.frames/perfState.acc;perfState.frames=0;perfState.acc=0;
    if(SETTINGS.fpsMeter)fpsBadgeEl.innerHTML='<b>'+Math.round(perfState.fps)+' FPS</b> · DPR '+renderer.getPixelRatio().toFixed(2)+'×';
    var sfEl=document.getElementById('setFps'); if(sfEl&&mode==='settings')sfEl.textContent=Math.round(perfState.fps)+' FPS';
    if(SETTINGS.quality==='auto'){
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
- updateVoyage(dt);
+ updateVoyage(paused?0:dt);
  if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); if(!qaMode)renderer.render(surfScene,surfCamera)}
  else if(launchActive){updateLaunch(dt);renderer.render(scene,camera)}
  else{
@@ -1997,7 +2006,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
   if(following)controls.minDistance=(following===shipGroup)?3:Math.max(0.35,visRadius(following)*1.06);
   else controls.minDistance=2.5;
   controls.update(); checkAtmosphereDive(); enforceBodyCollisions(prevCamPos); updateLabels(); renderer.render(scene,camera)}
- uiTick+=dt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
+ renderedFrames++;uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err)}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
    A fresnel rim of air around every world that has one — the thing you dive
@@ -3984,8 +3993,8 @@ if(qaMode){
 }
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
- updatePositions(); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
+ updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
 })();
 

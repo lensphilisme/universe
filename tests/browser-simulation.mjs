@@ -11,7 +11,7 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:18766',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus&&window.UniverseSimulation,{},{timeout:120000});
- await page.evaluate(()=>UniverseSpeed.set(100000));
+ // The overview and mission clock have independent warp settings.
 
  /* Moon gravity jump arithmetic in the live page. */
  const apex=await page.evaluate(()=>UniverseRealism.jumpApex(UniverseSimulation.surfaceGravity('moon'),3));
@@ -33,7 +33,7 @@ try{
  await page.evaluate(()=>document.querySelector('[data-dest="iss"]').click());
  await page.evaluate(()=>{const n=document.getElementById('destOrbitNum');n.value='2';n.dispatchEvent(new Event('change',{bubbles:true}));});
  assert.match(await page.locator('#destOrbitReadout').textContent(),/7\.6\d km\/s/);
- await page.evaluate(()=>document.getElementById('destGo').click());
+ await page.evaluate(()=>{document.getElementById('destGo').click();UniverseSpeed.set(100000);});
  await page.waitForFunction(()=>/Moon → ISS/.test(document.getElementById('travelTxt').textContent));
  await page.waitForFunction(()=>UniverseStatus().orbit&&UniverseStatus().orbit.id==='iss',{},{timeout:90000});
  assert.equal(await page.evaluate(()=>UniverseStatus().orbit.orbitKm),2);
