@@ -106,8 +106,13 @@ def extract(doc, binary):
         x,y=a.get("byteOffset",0),b["byteOffset"];n=a["byteLength"]
         assert binary[x:x+n]==payload[y:y+n]
     assert len(out["nodes"])<len(nodes)
-    assert any(n.get("name","").startswith("Falcon_stage_one_primary_cable_tunnel") for n in out["nodes"])
-    assert any("Booster_skin_panel_" in n.get("name","") for n in out["nodes"])
+    # GLTFLoader names multi-primitive mesh children from the mesh name, not the node name.
+    # Validate both namespaces after normalizing exporter punctuation and whitespace.
+    canonical=lambda s: "".join(ch for ch in s.lower() if ch.isalnum())
+    names=[canonical(n.get("name","")) for n in out["nodes"]+out["meshes"]]
+    print(json.dumps({"cableNames":[n for n in names if "cabletunnel" in n],"skinNames":[n for n in names if "boosterskinpanel" in n][:30]}),flush=True)
+    assert any("falconstageoneprimarycabletunnel" in n for n in names), "Cable tunnel missing from extracted node/mesh names"
+    assert any("boosterskinpanel" in n for n in names), "Removable skin missing"
     return out,payload
 def main():
     manifest=json.loads((ROOT/"manifest.json").read_text())
