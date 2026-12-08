@@ -35,7 +35,9 @@ try{
  const camera=new T.PerspectiveCamera(38,3840/2160,.02,500);
  const axes={front:[0,0,1],rear:[0,0,-1],left:[-1,0,0],right:[1,0,0],quarter:[1,.25,1],top:[0,1,0],bottom:[0,-1,0]};
  const aim=new T.Vector3(Math.cos(report.stage1Livery.layout.axis),0,Math.sin(report.stage1Livery.layout.axis)).transformDirection(booster.matrixWorld);
- const mid=center.clone();mid.y=bounds.min.y+size.y*.55;
+ const paint=report.stage1Livery;
+ const mid=new T.Vector3(paint.skinCenter[0],paint.skinMinY+paint.skinHeight*paint.layout.centerHeight,paint.skinCenter[2]).applyMatrix4(booster.matrixWorld);
+ const closeHalf=paint.layout.logoHeight*.57;
  const up=new T.Vector3(0,1,0);
  state.capture=(view)=>{
   const close=view.startsWith('livery'),farSide=view==='livery-rear';
@@ -44,7 +46,7 @@ try{
   camera.up.copy(up);if(Math.abs(dir.y)>.95)camera.up.set(0,0,view==='top'?-1:1);
   const right=new T.Vector3().crossVectors(camera.up,dir).normalize(),vup=new T.Vector3().crossVectors(dir,right).normalize(),v=Math.tan(camera.fov*Math.PI/360),h=v*camera.aspect;
   let distance=.1;
-  const frame=close?new T.Box3(new T.Vector3(center.x-size.x*.5,mid.y-size.y*.115,center.z-size.z*.5),new T.Vector3(center.x+size.x*.5,mid.y+size.y*.115,center.z+size.z*.5)):bounds;
+  const frame=close?new T.Box3(new T.Vector3(center.x-size.x*.5,mid.y-closeHalf,center.z-size.z*.5),new T.Vector3(center.x+size.x*.5,mid.y+closeHalf,center.z+size.z*.5)):bounds;
   for(const x of [frame.min.x,frame.max.x])for(const y of [frame.min.y,frame.max.y])for(const z of [frame.min.z,frame.max.z]){
    const q=new T.Vector3(x,y,z).sub(focus);
    distance=Math.max(distance,q.dot(dir)+Math.max(Math.abs(q.dot(right))/h,Math.abs(q.dot(vup))/v)*1.12);

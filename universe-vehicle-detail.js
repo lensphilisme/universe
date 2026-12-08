@@ -457,43 +457,65 @@ function trunkTiles(T,section){
 // The artwork is a base-color operation on the original removable skin.
 // It follows the surface, including during separation and shell inspection.
 const LUNX_PAINT={
+ // Alpha-mask contours traced from the replacement transparent reference.
+ // Each deliberate diagonal cut is preserved, including the separated N stem.
  black:[
- [[304,98],[304,300],[451,300],[450,261],[353,260],[351,233],[352,99],[335,97]],
- [[299,445],[300,547],[307,571],[322,589],[336,597],[355,602],[385,600],[407,588],[412,590],[413,600],[456,599],[455,444],[410,445],[409,536],[401,552],[394,558],[384,562],[363,561],[350,550],[347,544],[345,534],[345,445]],
- [[434,754],[417,745],[400,741],[385,741],[367,745],[345,758],[344,756],[342,757],[341,744],[298,745],[298,899],[344,899],[345,808],[353,792],[363,784],[372,781],[388,781],[396,784],[404,791],[410,804],[410,898],[414,900],[456,899],[455,791],[447,769]]
+ [[337,99],[294,99],[294,288],[337,245]],
+ [[306,299],[440,299],[461,259],[346,259]],
+ [[294,444],[294,546],[298,566],[306,580],[320,592],[339,599],[355,600],[387,567],[354,567],[343,563],[337,557],[333,547],[333,444]],
+ [[461,444],[422,444],[421,551],[415,562],[377,601],[401,601],[423,597],[438,590],[452,576],[458,563],[461,547]],
+ [[295,743],[295,757],[422,898],[460,898],[460,743],[423,744],[422,843],[333,744]],
+ [[295,782],[295,898],[332,898],[332,823]]
  ],
  gold:[
- [[659,1009],[615,1009],[561,1017],[497,1037],[446,1062],[413,1083],[365,1122],[306,1183],[255,1245],[317,1245],[378,1170],[426,1120],[476,1079],[512,1056],[550,1037],[595,1021]],
- [[255,1042],[334,1135],[368,1102],[317,1042]],
- [[382,1185],[432,1245],[494,1245],[415,1151],[405,1159]]
+ [[655,1010],[626,1009],[600,1011],[547,1021],[489,1041],[442,1065],[410,1086],[367,1121],[315,1174],[256,1244],[317,1244],[378,1169],[425,1120],[459,1091],[504,1060],[542,1040],[593,1021],[627,1013]],
+ [[256,1043],[333,1134],[367,1102],[317,1043]],
+ [[383,1185],[432,1244],[493,1244],[414,1151]]
  ],
- goldColor:'#ffe300',blackColor:'#050505'
+ // Source medians: black #0b0c10, gold #ffd500. Darker saturated gold
+ // base pigment compensates for the bright PBR studio lighting/tonemap.
+ goldColor:'#e0ae00',referenceGold:'#ffd500',blackColor:'#0b0c10',
+ bounds:{x:252,y:95,width:408,height:1154},gap:{top:601,bottom:743}
 };
 const isStage1PaintSkin=name=>/^Booster_skin_panel_\d+_V38_compact_topology(?:_\d+)?$/i.test(name);
-function stage1LiveryLayout(radius,height,cableAngle){
- // Two opposing marks above the folded landing legs. The width is measured
- // along the circumference, rather than stretched on a flat billboard.
- const logoHeight=height*.165,halfAngle=logoHeight*(425/1177)/(2*radius);
- if(!Number.isFinite(halfAngle)||radius<=0||height<=0||halfAngle>.82)return null;
- // Keep the entire artwork away from either of the two raceway meridians.
- const offset=1.06,axis=cableAngle+offset;
- return {logoHeight,halfAngle,offset,axis,centerHeight:.55,clearanceRadians:Math.min(offset,Math.PI-offset)-halfAngle};
+function stage1LiveryLayout(radius,height,cableAngle,seam=.569){
+ // Larger mark retains the source aspect ratio along the cylindrical arc.
+ const heightFraction=.21,logoHeight=height*heightFraction,halfAngle=logoHeight*(LUNX_PAINT.bounds.width/LUNX_PAINT.bounds.height)/(2*radius);
+ if(!Number.isFinite(halfAngle)||radius<=0||height<=0||halfAngle>1.13)return null;
+ const offset=1.37,axis=cableAngle+offset;
+ // Align the exact middle of the reference's U/N gap to the measured band.
+ const gapMid=(LUNX_PAINT.gap.top+LUNX_PAINT.gap.bottom)*.5;
+ const gapV=1-(gapMid-LUNX_PAINT.bounds.y)/LUNX_PAINT.bounds.height;
+ const centerHeight=seam-(gapV-.5)*heightFraction;
+ return {logoHeight,heightFraction,halfAngle,offset,axis,centerHeight,seamHeight:seam,gapClearanceMeters:logoHeight*(LUNX_PAINT.gap.bottom-LUNX_PAINT.gap.top)/(2*LUNX_PAINT.bounds.height),clearanceRadians:Math.min(offset,Math.PI-offset)-halfAngle};
 }
 function stage1LiveryTexture(T){
- const canvas=document.createElement('canvas');canvas.width=512;canvas.height=1440;
- const ctx=canvas.getContext('2d');ctx.scale(canvas.width/425,canvas.height/1177);ctx.translate(-245,-83);
- for(const [polys,color] of [[LUNX_PAINT.black,LUNX_PAINT.blackColor],[LUNX_PAINT.gold,LUNX_PAINT.goldColor]]){
-  ctx.fillStyle=color;for(const polygon of polys){ctx.beginPath();polygon.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill();}
+ const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=2896;
+ const ctx=canvas.getContext('2d'),b=LUNX_PAINT.bounds;ctx.scale(canvas.width/b.width,canvas.height/b.height);ctx.translate(-b.x,-b.y);
+ // Smooth curved edges of U and the long sweep of X with the measured
+ // alpha-contour landmarks. Straight diagonal stencil cuts stay sharp.
+ const paths=[
+ ['M337 99 H294 V288 L337 245 Z','M306 299 H440 L461 259 H346 Z',
+ 'M294 444 V546 C294 579 318 600 355 600 L387 567 H354 C340 567 333 559 333 547 V444 Z',
+ 'M461 444 H422 V546 Q422 555 415 562 L377 601 H401 C437 601 461 580 461 547 Z',
+ 'M295 743 V757 L422 898 H460 V743 H423 V843 L333 744 Z',
+ 'M295 782 V898 H332 V823 Z'],
+ ['M655 1010 C575 1001 492 1037 410 1086 C347 1130 299 1194 256 1244 H317 C373 1173 422 1118 482 1074 C540 1037 600 1015 655 1010 Z',
+ 'M256 1043 L333 1134 L367 1102 L317 1043 Z','M383 1185 L432 1244 H493 L414 1151 Z']
+ ];
+ for(const [i,color] of [[0,LUNX_PAINT.blackColor],[1,LUNX_PAINT.goldColor]]){
+  ctx.fillStyle=color;for(const path of paths[i])ctx.fill(new Path2D(path));
  }
- const tex=new T.CanvasTexture(canvas);tex.name='LUNX reference-traced stage 1 paint';tex.colorSpace=T.SRGBColorSpace;
+ const tex=new T.CanvasTexture(canvas);tex.name='LUNX uppercase split-stroke reference stage 1 paint';tex.colorSpace=T.SRGBColorSpace;
  tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.anisotropy=8;return tex;
 }
 function stage1Livery(T,booster){
- const skins=[],tunnels=[],report={applied:0,source:'reference contours on original V60 skin',originalGeometryPreserved:true,cableTunnelPreserved:true};
+ const skins=[],tunnels=[],bands=[],report={applied:0,source:'reference contours on original V60 skin',originalGeometryPreserved:true,cableTunnelPreserved:true};
  booster.updateWorldMatrix(true,true);const inv=booster.matrixWorld.clone().invert(),box=new T.Box3(),p=new T.Vector3();
  booster.traverse(o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;
   if(/^Falcon_stage_one_primary_cable_tunnel/i.test(o.name))tunnels.push(o);
+  if(/V38[ _]+decorative[ _]+sectional[ _]+band/i.test(o.name))bands.push(o);
   if(isStage1PaintSkin(o.name)&&o.material?.isMeshStandardMaterial&&!Array.isArray(o.material)){
    const matrix=inv.clone().multiply(o.matrixWorld),positions=o.geometry.attributes.position;
    for(let i=0;i<positions.count;i++)box.expandByPoint(p.fromBufferAttribute(positions,i).applyMatrix4(matrix));
@@ -514,7 +536,14 @@ function stage1Livery(T,booster){
   }
  }
  if(!count||Math.hypot(sx,sy)/count<.15)return {...report,reason:'Cable meridian ambiguous'};
- const cableAngle=Math.atan2(sy,sx)*.5,layout=stage1LiveryLayout(radius,size.y,cableAngle);
+ const seamCandidates=[];
+ for(const band of bands){
+  if(!band.geometry.boundingBox)band.geometry.computeBoundingBox();
+  const q=band.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(inv.clone().multiply(band.matrixWorld));
+  const h=(q.y-box.min.y)/size.y;if(h>.45&&h<.68)seamCandidates.push(h);
+ }
+ const seam=seamCandidates.length?seamCandidates.reduce((a,b)=>a+b,0)/seamCandidates.length:.569;
+ const cableAngle=Math.atan2(sy,sx)*.5,layout=stage1LiveryLayout(radius,size.y,cableAngle,seam);
  if(!layout||layout.clearanceRadians<.15)return {...report,reason:'Insufficient clear shell width'};
  const axis=new T.Vector2(Math.cos(layout.axis),Math.sin(layout.axis)),cable=new T.Vector2(Math.cos(cableAngle),Math.sin(cableAngle));
  const tangent=new T.Vector2(-axis.y,axis.x),origin=new T.Vector2(center.x,center.z);
@@ -543,7 +572,7 @@ function stage1Livery(T,booster){
    const oldX=S.smoothstep(.055,.08,h).mul(S.float(1).sub(S.smoothstep(.18,.21,h))).mul(S.smoothstep(.56,.70,S.abs(S.dot(d,S.uniform(cable))))).mul(S.float(1).sub(S.smoothstep(.32,.52,S.dot(rgb,S.vec3(.2126,.7152,.0722)))));
    const cleaned=S.mix(rgb,S.uniform(basePaint),S.max(blue.mul(oldBand),oldX).mul(outer));
    const facing=S.dot(d,S.uniform(axis)),delta=S.asin(S.clamp(S.dot(d,S.uniform(tangent)).mul(S.sign(facing)),-1,1));
-   const u=S.float(.5).sub(delta.div(2*layout.halfAngle)),v=h.sub(layout.centerHeight).div(.165).add(.5);
+   const u=S.float(.5).sub(delta.div(2*layout.halfAngle)),v=h.sub(layout.centerHeight).div(layout.heightFraction).add(.5);
    const mask=S.step(0,u).mul(S.step(u,1)).mul(S.step(0,v)).mul(S.step(v,1)).mul(outer);
    const art=S.texture(tex,S.vec2(S.clamp(u,0,1),S.clamp(v,0,1)));
    node.colorNode=S.vec4(S.mix(cleaned,art.rgb,art.a.mul(mask)),1);node.userData={...m.userData};node.needsUpdate=true;o.material=node;
@@ -557,23 +586,23 @@ function stage1Livery(T,booster){
      lunxMatrix:{value:matrix},lunxNormalMatrix:{value:nMatrix},lunxOrigin:{value:origin},
      lunxAxis:{value:axis},lunxTangent:{value:tangent},lunxCable:{value:cable},
      lunxY:{value:box.min.y},lunxHeight:{value:size.y},lunxRadius:{value:radius},
-     lunxHalf:{value:layout.halfAngle},lunxPaint:{value:basePaint},lunxArtwork:{value:tex}
+     lunxHalf:{value:layout.halfAngle},lunxCenterH:{value:layout.centerHeight},lunxHeightFrac:{value:layout.heightFraction},lunxPaint:{value:basePaint},lunxArtwork:{value:tex}
     });
     shader.vertexShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform mat4 lunxMatrix;\nuniform mat3 lunxNormalMatrix;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlunxPosition=(lunxMatrix*vec4(position,1.0)).xyz;\nlunxNormal=lunxNormalMatrix*normal;');
-    shader.fragmentShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform vec2 lunxOrigin,lunxAxis,lunxTangent,lunxCable;\nuniform float lunxY,lunxHeight,lunxRadius,lunxHalf;\nuniform vec3 lunxPaint;\nuniform sampler2D lunxArtwork;\n'+shader.fragmentShader;
+    shader.fragmentShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform vec2 lunxOrigin,lunxAxis,lunxTangent,lunxCable;\nuniform float lunxY,lunxHeight,lunxRadius,lunxHalf,lunxCenterH,lunxHeightFrac;\nuniform vec3 lunxPaint;\nuniform sampler2D lunxArtwork;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+
      'vec2 lr=lunxPosition.xz-lunxOrigin; vec2 ld=lr/max(length(lr),0.0001); float lh=(lunxPosition.y-lunxY)/lunxHeight; float lo=smoothstep(0.2,0.65,dot(normalize(lunxNormal).xz,ld))*smoothstep(lunxRadius*0.86,lunxRadius*0.94,length(lr));'+
      'vec3 lc=diffuseColor.rgb; float lb=smoothstep(0.018,0.11,lc.b-lc.r)*smoothstep(0.008,0.06,lc.b-lc.g); float lband=smoothstep(0.055,0.085,lh)*(1.0-smoothstep(0.34,0.38,lh));'+
      'float lx=smoothstep(0.055,0.08,lh)*(1.0-smoothstep(0.18,0.21,lh))*smoothstep(0.56,0.70,abs(dot(ld,lunxCable)))*(1.0-smoothstep(0.32,0.52,dot(lc,vec3(0.2126,0.7152,0.0722))));'+
      'diffuseColor.rgb=mix(lc,lunxPaint,max(lb*lband,lx)*lo); float lf=dot(ld,lunxAxis); float ldelta=asin(clamp(dot(ld,lunxTangent)*sign(lf),-1.0,1.0));'+
-     'vec2 luv=vec2(0.5-ldelta/(2.0*lunxHalf),(lh-0.55)/0.165+0.5); float lm=step(0.0,luv.x)*step(luv.x,1.0)*step(0.0,luv.y)*step(luv.y,1.0)*lo; vec4 la=texture2D(lunxArtwork,clamp(luv,0.0,1.0)); diffuseColor.rgb=mix(diffuseColor.rgb,la.rgb,la.a*lm);\n');
+     'vec2 luv=vec2(0.5-ldelta/(2.0*lunxHalf),(lh-lunxCenterH)/lunxHeightFrac+0.5); float lm=step(0.0,luv.x)*step(luv.x,1.0)*step(0.0,luv.y)*step(luv.y,1.0)*lo; vec4 la=texture2D(lunxArtwork,clamp(luv,0.0,1.0)); diffuseColor.rgb=mix(diffuseColor.rgb,la.rgb,la.a*lm);\n');
    };
-   m.customProgramCacheKey=()=>key()+'-lunx-stage1-reference-1';m.needsUpdate=true;
+   m.customProgramCacheKey=()=>key()+'-lunx-stage1-uppercase-reference-2';m.needsUpdate=true;
   }
   o.userData.lunxStage1Paint=true;report.applied++;
  }
  if(!report.applied){tex.dispose();return {...report,reason:'Renderer cannot apply paint'};}
- return {...report,renderer:native?'webgpu':'webgl',shells:skins.length,cableMeshes:tunnels.length,radius,layout,faces:2,originalAlbedoRetainedOutsideMarkings:true};
+ return {...report,renderer:native?'webgpu':'webgl',shells:skins.length,cableMeshes:tunnels.length,radius,layout,skinCenter:center.toArray(),skinMinY:box.min.y,skinHeight:size.y,measuredSeamMeshes:seamCandidates.length,faces:2,originalAlbedoRetainedOutsideMarkings:true};
 }
 
 function apply(T,booster,upper,stage2){
