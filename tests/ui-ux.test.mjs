@@ -214,3 +214,62 @@ test('round 3: parked personal spacecraft object removed', () => {
   assert.doesNotMatch(app, /Your spacecraft|your spacecraft/);
   assert.match(app, /shipGroup\.visible=flight\.active;/);
 });
+
+test('package A: cue banner is a slim fixed edge strip, outside the launch HUD', () => {
+  // The banner element sits after the launch HUD's closing tag (the HUD
+  // closes just before the cockpit section), never inside it.
+  const hudStart = html.indexOf('id="launchHud"');
+  const cockpitStart = html.indexOf('id="lcCockpit"');
+  const bannerAt = html.indexOf('id="lcCueBanner"');
+  assert.ok(hudStart > -1 && cockpitStart > -1 && bannerAt > -1);
+  assert.ok(bannerAt > hudStart && bannerAt < cockpitStart);
+  assert.ok(html.slice(hudStart, bannerAt).includes('</div>'), 'banner is outside the HUD div');
+  assert.match(css, /#lcCueBanner\{position:fixed;top:calc\(var\(--topH,150px\) \+ 48px \+ env\(safe-area-inset-top\)\);right:/);
+  assert.match(css, /#lcCueBanner\{[^}]*width:min\(480px,calc\(100vw - 24px\)\)/);
+  assert.match(css, /#lcCueBanner #lcCueText\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
+  assert.match(css, /body:not\(\.launching\) #lcCueBanner\{display:none\}/);
+  assert.doesNotMatch(css, /#lcCueBanner\{[^}]*margin-top:6px/);
+  // Rendering only: the engine still owns expiry, the tick hides the strip.
+  assert.match(app, /if\(!cue\)\{banner\.hidden=true;return;\}/);
+  assert.match(app, /dis\.onclick=function\(\)\{st\.cues\.dismiss\(cue\.id\);banner\.hidden=true;\}/);
+  // Strip shows label + time only (one short line); the full cue text,
+  // including the detail, is kept as a tooltip.
+  assert.match(app, /txt\.textContent=cue\.label\+\(cue\.secondsToWindow!=null\?' — '\+cue\.secondsToWindow\.toFixed\(1\)\+' s':''\);txt\.title=full;/);
+});
+
+test('package A: launch bar is icon-only and fits a 390px phone with no scroll', () => {
+  assert.match(html, /id="lcIgnite"[^>]*class="icon-btn"[^>]*aria-label="Ignition[^>]*>🔥<\/button>/);
+  assert.match(html, /id="lcDragonReturn"[^>]*class="icon-btn"[^>]*aria-label="Dragon return"[^>]*>🐉<\/button>/);
+  assert.match(html, /id="lcSound"[^>]*class="icon-btn"[^>]*aria-label="Sound on"[^>]*>🔊<\/button>/);
+  assert.match(html, /id="lcSkip"[^>]*class="icon-btn"[^>]*aria-label="Next event"[^>]*>⏭<\/button>/);
+  assert.match(html, /id="lcDetails"[^>]*class="icon-btn"[^>]*aria-label="Telemetry"[^>]*>📊 ▾<\/button>/);
+  assert.match(html, /id="lcExit"[^>]*class="icon-btn"[^>]*aria-label="Leave launch"[^>]*>✕<\/button>/);
+  assert.match(html, /id="lcAbortBtn"[^>]*aria-label="Abort"[^>]*>🛑<\/button>/);
+  assert.doesNotMatch(html, />🔥 IGNITION</);
+  assert.doesNotMatch(html, />Dragon return</);
+  assert.doesNotMatch(html, />✕ Leave launch</);
+  assert.doesNotMatch(html, />Abort</);
+  assert.match(css, /#launchBtns\{flex-wrap:wrap;overflow:visible;justify-content:center/);
+  assert.doesNotMatch(css, /#launchBtns\{flex-wrap:nowrap;overflow-x:auto/);
+  assert.match(css, /#launchBtns button\.icon-btn\{width:44px/);
+  // Handlers stay icon-only: flying state is an icon + class, not text.
+  assert.match(app, /this\.textContent='🔥'; this\.classList\.add\('flying'\)/);
+  assert.match(app, /this\.textContent=lcSoundOn\?'🔊':'🔇'/);
+  assert.match(app, /this\.textContent=open\?'📊 ▴':'📊 ▾'/);
+  // Stage now keeps its short text: no single icon unambiguously means
+  // "separate the stages now" — a rocket would read as "launch".
+  assert.match(html, /id="lcStageBtn">Stage now<\/button>/);
+});
+
+test('package A: launch status line follows the live phase, never stale ground text', () => {
+  assert.match(html, /<h3 id="lcTitle">🚀 Falcon 9 — LC-39A · On the pad<\/h3>/);
+  assert.doesNotMatch(html, /standing on Earth land/);
+  assert.match(app, /function lcSetPhase\(t\)\{var e=document\.getElementById\('lcPhase'\); if\(e\)e\.textContent=t; var h=document\.getElementById\('lcTitle'\); if\(h\)h\.textContent='🚀 Falcon 9 — LC-39A · '\+t\}/);
+  assert.match(app, /lcSetPhase\('On the pad'\)/);
+});
+
+test('package A: UniverseStatus exposes the Falcon flight; flight stays the interplanetary voyage', () => {
+  assert.match(app, /launchActive:launchActive,launchPhase:launchTelemetry\.phase,launchClock:launchTelemetry\.clock/);
+  assert.match(app, /flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission/);
+  assert.match(app, /flight:flight\.active/);
+});

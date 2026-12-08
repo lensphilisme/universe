@@ -139,7 +139,7 @@
 <div id="transitHeat" aria-hidden="true"></div><section id="transitHud" hidden aria-live="off"><div id="transitMetrics"></div><div id="transitPhysics"></div></section><div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
 
 <div id="launchHud">
-  <h3>🚀 Falcon 9 — LC-39A · standing on Earth land</h3>
+  <h3 id="lcTitle">🚀 Falcon 9 — LC-39A · On the pad</h3>
   <div class="lphase" id="lcPhase">On the pad</div>
   <div class="lmini"><span id="lcClockM">T−00:10</span><span id="lcAltM">0.0 km</span><span id="lcVelM">0 km/h</span></div>
   <div id="launchBarWrap"><div id="launchBar"></div></div>
@@ -150,30 +150,36 @@
     <div><dt>Down</dt><dd id="lcDown">0 km</dd></div>
     <div><dt>S1</dt><dd id="lcFuel1">100%</dd></div>
     <div><dt>S2</dt><dd id="lcFuel2">100%</dd></div>
+    <div><dt>Δv rem</dt><dd id="lcDvRem">—</dd></div>
+    <div><dt>Δv budget</dt><dd id="lcDvBudget">—</dd></div>
   </dl>
   
   <p id="launchMsg"></p>
 </div>
+<!-- Package A — cue strip lives OUTSIDE #launchHud, docked at the top-right
+     edge, so it never covers the centre of the view or the rocket. -->
+<div id="lcCueBanner" hidden><span id="lcCueText"></span><button id="lcCueAction" type="button"></button><button id="lcCueDismiss" type="button" aria-label="Dismiss cue">✕</button></div>
 <section id="lcCockpit" hidden aria-label="Simulated Dragon cockpit telemetry">
 <div class="lcCpHead"><strong>LUNX / DRAGON</strong><small>SIMULATED FLIGHT DATA</small></div>
 <div class="lcCpClock"><span id="lcCockpitClock">T−00:10</span><span id="lcCockpitPhase">On the pad</span></div>
-<div class="lcCpMetrics"><div><small>ALTITUDE</small><b id="lcCockpitAlt">0.0 km</b></div><div><small>VELOCITY</small><b id="lcCockpitVel">0 km/h</b></div><div><small id="lcCockpitFuelLabel">STAGE 2 FUEL</small><b id="lcCockpitFuel">100%</b></div></div>
+<div class="lcCpMetrics"><div><small>ALTITUDE</small><b id="lcCockpitAlt">0.0 km</b></div><div><small>VELOCITY</small><b id="lcCockpitVel">0 km/h</b></div><div><small id="lcCockpitFuelLabel">STAGE 2 FUEL</small><b id="lcCockpitFuel">100%</b></div><div><small>Δv REMAINING</small><b id="lcCockpitDvRem">—</b></div><div><small>Δv BUDGET</small><b id="lcCockpitDvBudget">—</b></div></div>
 </section>
 <div id="launchBtns">
-  <button id="lcIgnite" type="button" style="background:var(--accent);color:#082f49;border-color:var(--accent)">🔥 IGNITION</button><button id="lcDragonReturn" type="button" title="Physics-driven educational return after orbit">Dragon return</button>
-  <button id="lcView" type="button" style="display:none">🎥 View: Booster</button>
-  <button id="lcSound" type="button" aria-label="Sound on" title="Sound">🔊</button>
-  <button id="lcSkip" type="button" aria-label="Next event" title="Next event">⏭</button>
-  <button id="lcDetails" type="button" aria-label="Telemetry" title="Telemetry">📊 ▾</button>
-<select id="lcCam" aria-label="Camera mode"><option value="ground">Ground · interactive</option><option value="chase">Booster chase</option><option value="dragon">Dragon chase</option><option value="tower">Tower</option><option value="cockpit">Cockpit</option></select>
-<details id="lcFx"><summary>Launch lab</summary><div class="lcFxGrid">
+  <button id="lcIgnite" type="button" class="icon-btn" style="background:var(--accent);color:#082f49;border-color:var(--accent)" aria-label="Ignition — launch Falcon 9" title="Ignition — launch Falcon 9">🔥</button><button id="lcDragonReturn" type="button" class="icon-btn" aria-label="Dragon return" title="Dragon return — physics-driven educational return after orbit">🐉</button>
+  <button id="lcSound" type="button" class="icon-btn" aria-label="Sound on" title="Sound on">🔊</button>
+  <button id="lcSkip" type="button" class="icon-btn" aria-label="Next event" title="Next event">⏭</button>
+  <button id="lcDetails" type="button" class="icon-btn" aria-label="Telemetry" title="Telemetry" aria-expanded="false">📊 ▾</button>
+<!-- Package C — the camera switcher is one eye-icon button: each tap cycles to the next view (ground → top → bottom → chase → orbit → cabin → screens → window → ground). No text, no view name, no list. No zoom or rotate buttons: drag the screen to turn, pinch or scroll to zoom. -->
+<button id="lcCamEye" type="button" class="icon-btn" aria-label="Camera — switch view" title="Camera — switch view">👁</button>
+<details id="lcFx"><summary class="icon-btn" aria-label="Launch lab" title="Launch lab">🧪</summary><div class="lcFxGrid">
 <label>Vapor <select id="lcVapor"><option value="0">Off</option><option value=".6">Low</option><option value="1.5" selected>High</option><option value="3">Extreme</option></select></label>
 <label>Grid <select id="lcGrid"><option value="16">16³</option><option value="24" selected>24³</option><option value="32">32³</option><option value="48">48³</option></select></label>
 <label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120" selected>120 m</option><option value="180">180 m</option></select></label>
 <label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
 <label>Pad width (m) <input id="lcPadScale" type="range" min="25" max="200" step="5" value="75"></label><label>Pad elevation offset (m) <input id="lcPadOffset" type="range" min="-20" max="20" step=".5" value="0"></label><label class="lcAsset">Original animation preview <select id="lcClip"><option value="">Mission mode</option></select></label><label class="lcAsset">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original model until LUNX import</small><small id="lcGpu">Starting fluid</small><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
-<details id="lcReturnLab"><summary>Return lab</summary><div class="lcReturnGrid"><label>Entry profile<select id="lcEntryProfile"><option value="nominal">Nominal</option><option value="shallow">Shallow</option><option value="steep">Steep</option></select></label><label>Atmosphere<select id="lcEntryDensity"><option value="1">Standard</option><option value=".75">Thin</option><option value="1.35">Dense</option></select></label><label>Simulated shield<select id="lcEntryCondition"><option value="new">Nominal</option><option value="worn">Worn</option><option value="fragile">Fragile</option></select></label><label>Playback<select id="lcReturnRate"><option value="1" selected>1× real time</option><option value="4">4×</option><option value="16">16×</option><option value="60">60× coast</option></select></label><label>Lift / bank<select id="lcEntryBank"><option value="0">Lift up</option><option value="90">Neutral</option><option value="180">Lift down</option></select></label><label>Chute logic<select id="lcChuteMode"><option value="auto">Automatic</option><option value="hold">Hold</option></select></label><button type="button" id="lcChuteRequest" disabled>Request chute (sim)</button><small id="lcReturnStatus">Plan a return after orbital insertion.</small><small>Educational simulation. Heating and failure limits are approximations, not spacecraft operating limits.</small></div></details>
-  <button id="lcExit" type="button">✕ Leave launch</button>
+<details id="lcFlightLab"><summary class="icon-btn" aria-label="Flight control" title="Flight control">✈️</summary><div class="lcFlightGrid"><label>Guidance<select id="lcGuidance"><option value="autopilot" selected>Autopilot</option><option value="manual">Manual</option></select></label><label>Throttle<input id="lcThrottle" type="range" min="0" max="100" step="1" value="100"></label><label>Pitch from vertical (°)<input id="lcPitch" type="range" min="-30" max="120" step="1" value="0"></label><button type="button" id="lcStageBtn">Stage now</button><button type="button" id="lcAbortBtn" aria-label="Abort" title="Abort — cut thrust, start abort sequence">🛑</button><button type="button" id="lcThrottleAuto">Auto throttle</button><label>Target orbit (km)<input id="lcTargetAlt" type="number" min="100" max="100000" step="10" value="200"></label><label>Inclination (°)<input id="lcTargetInc" type="number" min="0" max="180" step="1" value="0"></label><label>Payload — Dragon (kg)<input id="lcPayload" type="number" min="1000" max="50000" step="100" value="12519"></label><label>Stage-1 reserve (t)<input id="lcReserve" type="number" min="0" max="395" step="1" value="60"></label><label>Landing downrange (km)<input id="lcLandDown" type="number" min="-1000" max="1000" step="1" placeholder="scene LZ"></label><small id="lcDvWarn"></small><small id="lcMissionWarn"></small><small>Manual guidance: pitch and throttle are yours — the physics decides the outcome, including a crash. The throttle slider drives manual throttle, or overrides autopilot throttle. Retargets warn when the delta-v budget cannot afford them; nothing is ever refused.</small></div></details>
+<details id="lcReturnLab"><summary class="icon-btn" aria-label="Return lab" title="Return lab">🛬</summary><div class="lcReturnGrid"><label>Entry profile<select id="lcEntryProfile"><option value="nominal">Nominal</option><option value="shallow">Shallow</option><option value="steep">Steep</option></select></label><label>Atmosphere<select id="lcEntryDensity"><option value="1">Standard</option><option value=".75">Thin</option><option value="1.35">Dense</option></select></label><label>Simulated shield<select id="lcEntryCondition"><option value="new">Nominal</option><option value="worn">Worn</option><option value="fragile">Fragile</option></select></label><label>Playback<select id="lcReturnRate"><option value="1" selected>1× real time</option><option value="4">4×</option><option value="16">16×</option><option value="60">60× coast</option></select></label><label>Lift / bank<select id="lcEntryBank"><option value="0">Lift up</option><option value="90">Neutral</option><option value="180">Lift down</option></select></label><label>Chute logic<select id="lcChuteMode"><option value="auto">Automatic</option><option value="hold">Hold</option></select></label><button type="button" id="lcChuteRequest" disabled>Request chute (sim)</button><small id="lcReturnPreview"></small><small id="lcReturnStatus">Plan a return after orbital insertion.</small><small>Educational simulation. Heating and failure limits are approximations, not spacecraft operating limits.</small></div></details>
+  <button id="lcExit" type="button" class="icon-btn" aria-label="Leave launch" title="Leave launch">✕</button>
 </div>
 
 <div class="legend" id="legend"><b>Solar System</b><br>Sun · 8 planets · 5 dwarfs · 27 moons · belts &amp; Halley. True proportional distances; sizes enlarged.</div>
@@ -213,8 +219,11 @@
 <script src="lib/satellite.min.js"></script>
 <script src="universe-physics.js"></script>
 <script src="universe-sim.js"></script>
+<script src="universe-retarget.js"></script>
 <script src="universe-core.js"></script>
 <script src="universe-falcon.js"></script>
+<script src="universe-cues.js"></script>
+<script src="universe-labels.js"></script>
 <script src="universe-gfx.js"></script>
 <script src="universe-human.js"></script>
 <script src="universe-env.js"></script>
@@ -228,8 +237,10 @@
 <script src="universe-physical-atmosphere.js"></script>
 <script src="universe-continuous-earth.js"></script>
 <script src="universe-transit.js"></script>
+<script src="universe-launch-cam.js"></script>
 <script src="lunx-launch.js"></script>
 <script src="universe-dragon-return.js"></script>
+<script src="universe-return-preview.js"></script>
 <script src="universe-return-visual.js"></script>
 <script src="universe-vehicle-detail.js"></script>
 <script src="universe-cabin-hero.js"></script>

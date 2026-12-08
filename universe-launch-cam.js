@@ -1,0 +1,434 @@
+/* Package C — multi-camera system for the live Falcon flight.
+ *
+ * One eye-icon button (#lcCamEye) cycles the views, like flight
+ * simulator games: ground -> top -> bottom -> chase -> orbit ->
+ * cabin interior -> instrument screens -> window (forward) ->
+ * window (side) -> back to ground. The button is only the eye icon:
+ * no text, no view-name label, no details panel, no list of views.
+ *
+ * There is no zoom button and no rotate button anywhere: the user
+ * drags the screen itself to rotate in any direction and pinches (or
+ * scrolls) to zoom. Drag and pinch are handled here, on the canvas,
+ * and only while a flight camera is active; in ground mode the
+ * surface scene keeps its own drag-look / wheel / pinch zoom.
+ *
+ * Views:
+ * - top / bottom / chase / orbit: the camera orbits the tracked
+ *   vehicle (st.trackPos when flying, else the Falcon on the pad).
+ *   Drag orbits around the vehicle, wheel/pinch changes distance.
+ * - cabin: inside the real Dragon cabin — the camera sits between
+ *   the original V60 seats and flight console (the same anchors the
+ *   QA interior inspection uses), looking at the console. Drag looks
+ *   around, wheel/pinch narrows the field of view.
+ * - screens: the same cabin seat, closer to the console, with the
+ *   #lcCockpit panel shown. The panel reads window.
+ *   UniverseLaunchTelemetry — the exact same live source the HUD
+ *   renders — so screen and HUD always agree.
+ * - window-fwd / window-side: from the cabin, looking out the
+ *   forward (nose) / side window direction. Drag orbits the look
+ *   direction, wheel/pinch zooms the field of view.
+ *
+ * If the V60 model (and its cabin) is not loaded, cabin views fall
+ * back to the legacy cockpit pose on the Stage 2 stack, so the views
+ * still work on the procedural Falcon.
+ *
+ * Classic script, no dependencies, no DOM at load. In the browser it
+ * attaches window.UniverseLaunchCam; in Node it sets module.exports.
+ * Every rule below is Node-testable without a GPU.
+ */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.UniverseLaunchCam = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function () {
+  'use strict';
+
+  /* The cycle, in the order the user specified. Ground is the start
+     state (standing on the pad); the first tap goes to top, and after
+     the side window the cycle returns to ground. */
+  var VIEWS = ['ground', 'top', 'bottom', 'chase', 'orbit', 'cabin', 'screens', 'window-fwd', 'window-side'];
+  var ORBIT_VIEWS = ['top', 'bottom', 'chase', 'orbit'];
+  var CABIN_VIEWS = ['cabin', 'screens', 'window-fwd', 'window-side'];
+  /* yaw/pitch in radians, dist in scene metres, fov in degrees.
+     Top/bottom pitch stays off the exact vertical so lookAt never
+     meets a parallel up vector. */
+  var DEFAULTS = {
+    'top': { yaw: 0, pitch: 1.35, dist: 170, fov: 60 },
+    'bottom': { yaw: 0, pitch: -1.35, dist: 130, fov: 60 },
+    'chase': { yaw: 3.5, pitch: 0.18, dist: 70, fov: 60 },
+    'orbit': { yaw: 0.7, pitch: 0.42, dist: 320, fov: 60 },
+    'cabin': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
+    'screens': { yaw: 0, pitch: 0, dist: 0, fov: 55 },
+    'window-fwd': { yaw: 0, pitch: 0.1, dist: 0, fov: 70 },
+    'window-side': { yaw: 0, pitch: 0, dist: 0, fov: 70 }
+  };
+  var DIST_LIMITS = { top: [40, 600], bottom: [30, 500], chase: [15, 400], orbit: [60, 1200] };
+  var FOV_LIMITS = [24, 100];
+  var ORBIT_PITCH_LIMIT = 1.53, CABIN_PITCH_LIMIT = 1.2;
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function freshViews() {
+    var o = {};
+    for (var k in DEFAULTS) o[k] = { yaw: DEFAULTS[k].yaw, pitch: DEFAULTS[k].pitch, dist: DEFAULTS[k].dist, fov: DEFAULTS[k].fov };
+    return o;
+  }
+  var state = { mode: 'ground', views: freshViews(), anchors: null, anchorsFor: null, lastPos: null, lastTarget: null };
+
+  function next(m) { var i = VIEWS.indexOf(m); return VIEWS[(i < 0 ? 0 : i + 1) % VIEWS.length]; }
+  function isOrbit(m) { return ORBIT_VIEWS.indexOf(m) > -1; }
+  function isCabin(m) { return CABIN_VIEWS.indexOf(m) > -1; }
+  function mode() { return state.mode; }
+  function setBodyClass() {
+    if (typeof document === 'undefined' || !document.body) return;
+    for (var i = 0; i < VIEWS.length; i++) document.body.classList.remove('launch-cam-' + VIEWS[i]);
+    if (state.mode !== 'ground') document.body.classList.add('launch-cam-' + state.mode);
+  }
+  function set(m) {
+    if (VIEWS.indexOf(m) < 0) m = 'ground';
+    state.mode = m;
+    setBodyClass();
+    return m;
+  }
+  function cycle() { return set(next(state.mode)); }
+  function reset() {
+    state.mode = 'ground';
+    state.views = freshViews();
+    state.anchors = null;
+    state.anchorsFor = null;
+    state.anchorInfo = null;
+    state._T = null;
+    state._L = null;
+    state.lastPos = null;
+    state.lastTarget = null;
+    setBodyClass();
+  }
+  /* The instrument screens are the #lcCockpit panel: visible only in
+     the screens view, never in the other cabin views. */
+  function cockpitPanelOn() { return state.mode === 'screens'; }
+
+  /* Drag in screen pixels: orbit views swing the camera around the
+     vehicle; cabin views turn the head. Both are live every frame. */
+  function drag(dx, dy) {
+    var v = state.views[state.mode];
+    if (!v) return false;
+    if (isOrbit(state.mode)) {
+      v.yaw -= dx * 0.005;
+      v.pitch = clamp(v.pitch + dy * 0.005, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT);
+    } else if (isCabin(state.mode)) {
+      v.yaw -= dx * 0.004;
+      v.pitch = clamp(v.pitch - dy * 0.004, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT);
+    } else return false;
+    return true;
+  }
+  /* Wheel down (positive deltaY) zooms out: a longer orbit distance,
+     or a wider field of view inside the cabin. */
+  function zoomWheel(deltaY) {
+    var v = state.views[state.mode];
+    if (!v) return false;
+    if (isOrbit(state.mode)) {
+      var lim = DIST_LIMITS[state.mode];
+      v.dist = clamp(v.dist * Math.exp(deltaY * 0.001), lim[0], lim[1]);
+    } else if (isCabin(state.mode)) {
+      v.fov = clamp(v.fov + deltaY * 0.03, FOV_LIMITS[0], FOV_LIMITS[1]);
+    } else return false;
+    return true;
+  }
+  /* Pinch scale > 1 (fingers apart) zooms in: a shorter orbit
+     distance, or a narrower field of view inside the cabin. */
+  function zoomPinch(scale) {
+    var v = state.views[state.mode];
+    if (!v || !(scale > 0)) return false;
+    if (isOrbit(state.mode)) {
+      var lim = DIST_LIMITS[state.mode];
+      v.dist = clamp(v.dist / scale, lim[0], lim[1]);
+    } else if (isCabin(state.mode)) {
+      v.fov = clamp(v.fov / scale, FOV_LIMITS[0], FOV_LIMITS[1]);
+    } else return false;
+    return true;
+  }
+
+  /* Spherical offset of the camera from its target: yaw around the
+     vertical, pitch above the horizon, distance out. Pure math, so
+     the top view is +Y and the bottom view is -Y by construction. */
+  function orbitOffset(yaw, pitch, dist) {
+    var cp = Math.cos(pitch);
+    return [Math.sin(yaw) * cp * dist, Math.sin(pitch) * dist, Math.cos(yaw) * cp * dist];
+  }
+
+  /* --- Cabin anchors: the original V60 interior, live ---
+     The objects are found once per launch root and cached; their
+     world boxes are recomputed every frame from the cached objects,
+     so the cabin follows Stage 2 as it climbs. Only the topmost
+     matching objects are kept (a seat mesh inside the seat assembly
+     does not get its own box — its assembly does).
+     The search is restricted to the flying upper stack
+     (V26_Upper_stack_visual_ROOT) — the same scope the QA interior
+     inspection collects under. Searching the whole launch root can
+     pick up a second, static cabin (a ground display), and the
+     union of the two boxes puts the camera in empty sky. */
+  var CABIN_RE = /DragonCabin_Interior/i, CONSOLE_RE = /Flight_display_console/i, SEAT_RE = /Four_independent_seat_assemblies/i;
+  var UPPER_NAME = 'V26_Upper_stack_visual_ROOT';
+  function findAnchors(L) {
+    if (!L || !L.lunxRoot || typeof L.lunxRoot.traverse !== 'function') return null;
+    if (state.anchors && state.anchorsFor === L.lunxRoot) return state.anchors;
+    var scope = (typeof L.lunxRoot.getObjectByName === 'function' && L.lunxRoot.getObjectByName(UPPER_NAME)) || L.lunxRoot;
+    var found = { cabin: [], console: [], seat: [] };
+    scope.traverse(function (o) {
+      if (!o || !o.name) return;
+      if (CABIN_RE.test(o.name)) found.cabin.push(o);
+      else if (CONSOLE_RE.test(o.name)) found.console.push(o);
+      else if (SEAT_RE.test(o.name)) found.seat.push(o);
+    });
+    function topmost(list) {
+      return list.filter(function (o) {
+        var p = o.parent;
+        while (p) { if (list.indexOf(p) > -1) return false; p = p.parent; }
+        return true;
+      });
+    }
+    var a = (found.cabin.length || found.console.length || found.seat.length)
+      ? { cabin: topmost(found.cabin), console: topmost(found.console), seat: topmost(found.seat) }
+      : null;
+    state.anchors = a;
+    state.anchorsFor = L.lunxRoot;
+    return a;
+  }
+  function boxOf(T, objects) {
+    var box = null;
+    for (var i = 0; i < objects.length; i++) {
+      var o = objects[i];
+      if (o.updateWorldMatrix) o.updateWorldMatrix(true, false);
+      var b = new T.Box3().setFromObject(o);
+      if (!b || b.isEmpty()) continue;
+      if (!box) box = b;
+      else box.union(b);
+    }
+    return box;
+  }
+  /* Same anchor math as the QA interior inspection (seats -> console
+     midpoint, forward from seats to console, lateral across it), but
+     in live world space, recomputed every frame. The boxes are also
+     recorded (state.anchorInfo) so a live drive can show whether the
+     anchors sit on the flying capsule or on a stray display. */
+  function cabinAnchors(T, L) {
+    var found = findAnchors(L);
+    if (!found) return null;
+    var cabinBox = boxOf(T, found.cabin);
+    if (!cabinBox) return null;
+    var consoleBox = found.console.length ? boxOf(T, found.console) : null;
+    var seatBox = found.seat.length ? boxOf(T, found.seat) : null;
+    var cc = cabinBox.getCenter(new T.Vector3()), cs = cabinBox.getSize(new T.Vector3());
+    var fc = consoleBox ? consoleBox.getCenter(new T.Vector3()) : cc.clone();
+    var sc = seatBox ? seatBox.getCenter(new T.Vector3()) : cc.clone();
+    var forward = fc.clone().sub(sc);
+    forward.y = 0;
+    if (forward.length() < 0.05) forward.set(0, 0, 1);
+    forward.normalize();
+    var lateral = new T.Vector3().crossVectors(forward, new T.Vector3(0, 1, 0)).normalize();
+    var middle = sc.clone().lerp(fc, 0.48);
+    middle.y = Math.max(cabinBox.min.y + 0.65, Math.min(cabinBox.max.y - 0.65, middle.y + 0.48));
+    var boxInfo = function (b) { return b ? { min: b.min.toArray(), max: b.max.toArray(), size: b.getSize(new T.Vector3()).toArray() } : null; };
+    state.anchorInfo = {
+      cabinNames: found.cabin.map(function (o) { return o.name; }),
+      consoleNames: found.console.map(function (o) { return o.name; }),
+      seatNames: found.seat.map(function (o) { return o.name; }),
+      cabinBox: boxInfo(cabinBox), consoleBox: boxInfo(consoleBox), seatBox: boxInfo(seatBox),
+      middle: middle.toArray(), console: fc.toArray(), seats: sc.toArray()
+    };
+    return { center: cc, size: cs, console: fc, seats: sc, middle: middle, forward: forward, lateral: lateral, minY: cabinBox.min.y, maxY: cabinBox.max.y };
+  }
+
+  function setCamFov(cam, fov, near) {
+    var changed = false;
+    if (cam.fov !== fov) { cam.fov = fov; changed = true; }
+    if (near != null && cam.near !== near) { cam.near = near; changed = true; }
+    if (changed && cam.updateProjectionMatrix) cam.updateProjectionMatrix();
+  }
+
+  /* Drive the launch camera for this frame. Returns true when the
+     camera was positioned (every non-ground view), false for ground —
+     there the surface scene keeps its own drag-look camera. */
+  function apply(T, L, cam, st) {
+    var m = state.mode;
+    if (T && L) { state._T = T; state._L = L; }
+    if (m === 'ground') {
+      var gf = (typeof window !== 'undefined' && window.surfFov) || 74;
+      setCamFov(cam, gf, 0.3);
+      return false;
+    }
+    if (!L || !cam || !T) return false;
+    var v = state.views[m];
+    var target = new T.Vector3(), q = new T.Quaternion(), tmp = new T.Vector3();
+    if (isOrbit(m)) {
+      var tracked = (st && st.trackPos) ? st.trackPos : (L.falcon ? L.falcon.position : null);
+      if (!tracked) return false;
+      target.copy(tracked);
+      var off = orbitOffset(v.yaw, v.pitch, v.dist);
+      cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
+      /* A bottom view on the pad must not sink under the ground. */
+      if (m === 'bottom' && L.padPos) {
+        var minY = L.padPos.y + 2;
+        if (cam.position.y < minY) cam.position.y = minY;
+      }
+      cam.up.set(0, 1, 0);
+      cam.lookAt(target);
+      setCamFov(cam, 60, 0.3);
+      state.lastPos = cam.position.clone();
+      state.lastTarget = target.clone();
+      return true;
+    }
+    /* Cabin views: inside the Dragon. */
+    var body = L.s2 || L.falcon;
+    if (!body) return false;
+    body.getWorldPosition(target);
+    body.getWorldQuaternion(q);
+    var eye = new T.Vector3(), look = new T.Vector3();
+    var a = cabinAnchors(T, L);
+    if (a) {
+      if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console); }
+      else if (m === 'screens') { eye.copy(a.middle).lerp(a.console, 0.35); look.copy(a.console); }
+      else if (m === 'window-fwd') {
+        /* Eye just outside the capsule skin, looking out the nose
+           window: the cabin is ~3 m across, so 0.9 m from the centre
+           leaves the camera inside, staring at the inner wall. */
+        var skin = Math.max(a.size.x, a.size.z) / 2 + 0.25;
+        eye.copy(a.middle).addScaledVector(a.forward, skin);
+        eye.y += 0.3;
+        look.copy(eye).addScaledVector(a.forward, 10);
+      } else { /* window-side */
+        var skinS = Math.max(a.size.x, a.size.z) / 2 + 0.25;
+        eye.copy(a.middle).addScaledVector(a.lateral, skinS);
+        look.copy(eye).addScaledVector(a.lateral, 10);
+      }
+      cam.position.copy(eye);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(look);
+    } else {
+      /* No V60 cabin in the scene: the legacy cockpit pose on the
+         Stage 2 stack, the same pose the old cockpit mode used. */
+      cam.position.copy(target).add(tmp.set(0, 20.3, 0.65).applyQuaternion(q));
+      cam.quaternion.copy(q);
+      if (m === 'window-fwd') cam.rotateY(Math.PI);
+      else if (m === 'window-side') cam.rotateY(Math.PI / 2);
+    }
+    /* Drag turns the head in every cabin view. */
+    cam.rotateY(v.yaw);
+    cam.rotateX(v.pitch);
+    setCamFov(cam, v.fov, 0.1);
+    state.lastPos = cam.position.clone();
+    state.lastTarget = look.clone();
+    return true;
+  }
+
+  /* --- Input: drag to rotate, pinch/wheel to zoom ---
+     Active only while launching in a non-ground view; in ground mode
+     the surface handlers own the canvas (app.js gates them on
+     mode()==='ground'), so the two never fight. */
+  function isActive() {
+    return (typeof document !== 'undefined') && document.body &&
+      document.body.classList.contains('launching') && state.mode !== 'ground';
+  }
+  var attachedCanvas = null, pointers = {}, pinchLast = 0;
+  function attach(canvas) {
+    if (!canvas || attachedCanvas === canvas || !canvas.addEventListener) return;
+    attachedCanvas = canvas;
+    canvas.addEventListener('pointerdown', function (e) {
+      if (!isActive()) return;
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (ids.length === 2) {
+        var a = pointers[ids[0]], b = pointers[ids[1]];
+        pinchLast = Math.hypot(a.x - b.x, a.y - b.y);
+      }
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!isActive() || !pointers[e.pointerId]) return;
+      var prev = pointers[e.pointerId];
+      pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pointers);
+      if (ids.length === 2) {
+        var p = pointers[ids[0]], r = pointers[ids[1]];
+        var d = Math.hypot(p.x - r.x, p.y - r.y);
+        if (pinchLast > 0 && d > 0) zoomPinch(d / pinchLast);
+        pinchLast = d;
+        return;
+      }
+      drag(e.clientX - prev.x, e.clientY - prev.y);
+    });
+    function endPointer(e) {
+      delete pointers[e.pointerId];
+      if (Object.keys(pointers).length < 2) pinchLast = 0;
+    }
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('wheel', function (e) {
+      if (!isActive()) return;
+      e.preventDefault();
+      zoomWheel(e.deltaY);
+    }, { passive: false });
+  }
+
+  function debug() {
+    var v = state.views[state.mode];
+    return {
+      mode: state.mode,
+      yaw: v ? v.yaw : null, pitch: v ? v.pitch : null,
+      dist: v ? v.dist : null, fov: v ? v.fov : null,
+      anchors: !!state.anchors,
+      anchorInfo: state.anchorInfo || null,
+      lastPos: state.lastPos ? state.lastPos.toArray() : null,
+      lastTarget: state.lastTarget ? state.lastTarget.toArray() : null
+    };
+  }
+
+  /* Live diagnostics: are the cached cabin objects actually rendered
+     where the camera sits? Counts visible descendant meshes per
+     anchor, the visibility chain to the root, and the Stage 2 /
+     Falcon world positions from the last apply() frame. */
+  function inspect() {
+    var T = state._T, L = state._L;
+    if (!T || !L) return null;
+    function chainVisible(o) {
+      var p = o, vis = true;
+      while (p) { if (p.visible === false) vis = false; p = p.parent; }
+      return vis;
+    }
+    function describe(list) {
+      return (list || []).map(function (o) {
+        var meshes = 0, visMeshes = 0;
+        if (o.traverse) o.traverse(function (c) {
+          if (c.isMesh) { meshes++; if (c.visible !== false && chainVisible(c)) visMeshes++; }
+        });
+        var p = new T.Vector3();
+        if (o.getWorldPosition) o.getWorldPosition(p);
+        return { name: o.name, visible: o.visible, chainVisible: chainVisible(o), world: p.toArray(), meshes: meshes, visMeshes: visMeshes };
+      });
+    }
+    function worldPos(o) {
+      if (!o || !o.getWorldPosition) return null;
+      var p = new T.Vector3();
+      o.getWorldPosition(p);
+      return p.toArray();
+    }
+    var a = state.anchors || {};
+    return {
+      cabin: describe(a.cabin), console: describe(a.console), seat: describe(a.seat),
+      s2: L.s2 ? { pos: worldPos(L.s2), visible: L.s2.visible } : null,
+      falcon: L.falcon ? { pos: worldPos(L.falcon) } : null,
+      upperVisible: L.lunxRoot && typeof L.lunxRoot.getObjectByName === 'function'
+        ? (function () { var u = L.lunxRoot.getObjectByName(UPPER_NAME); return u ? { visible: u.visible, chainVisible: chainVisible(u), pos: worldPos(u) } : null; })()
+        : null
+    };
+  }
+
+  return {
+    VIEWS: VIEWS, ORBIT_VIEWS: ORBIT_VIEWS, CABIN_VIEWS: CABIN_VIEWS,
+    DEFAULTS: DEFAULTS, DIST_LIMITS: DIST_LIMITS, FOV_LIMITS: FOV_LIMITS,
+    clamp: clamp, next: next, mode: mode, set: set, cycle: cycle,
+    reset: reset, cockpitPanelOn: cockpitPanelOn,
+    drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch,
+    orbitOffset: orbitOffset, cabinAnchors: cabinAnchors,
+    apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect
+  };
+});

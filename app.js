@@ -1905,6 +1905,52 @@ function updateLabels(){
   var rx=Math.round(x*2)/2,ry=Math.round(y*2)/2;
   if(it._shown!==true){it.el.style.display='';it._shown=true}
   if(it._lx!==rx||it._ly!==ry){it._lx=rx;it._ly=ry;it.el.style.transform='translate3d('+rx+'px,'+ry+'px,0) translate(-50%,-150%)'}})}
+/* Package B — site-tag culling. updateLabels (above) already guarantees
+   the DOM labels never truncate: it hides behind-camera anchors and
+   clamps every pill fully inside the viewport, so a pill is always
+   complete and readable. The world-space sprites had no equivalent:
+   a sprite is a 3D object, so when the camera moved the LC-39A tag
+   rendered as a clipped half-sentence at the screen edge. This runs
+   every frame after the surface/launch camera is final, and applies
+   the same rule to every registered tag: hide unless the anchor is in
+   front of the camera AND the tag's whole projected rect fits inside
+   the viewport AND no hill stands between camera and anchor. The
+   labels toggle (SETTINGS.labels) hides the sprites too — a label is
+   a label. Tags switched off by other logic (a non-KSC landing sets
+   _tagOff in landAtPlace) are left alone, never re-shown here.
+   Occlusion is the cheap terrain line-of-sight check only: a full
+   raycast per tag per frame was judged too expensive, and occlusion
+   by the rocket or a building is a known gap, not a covered case. */
+function updateSiteTags(){
+ if(!surfaceActive||!currentSurf||!window.UniverseLabels)return;
+ var grp=surfCache[currentSurf.id]; if(!grp)return;
+ var tags=grp.userData.siteTags; if(!tags||!tags.length)return;
+ var L=window.UniverseLabels, vw=innerWidth, vh=innerHeight;
+ surfCamera.updateMatrixWorld();
+ var cam=surfCamera.position;
+ var dbg=[];
+ tags.forEach(function(s){
+  if(s.userData._tagOff){if(s.visible)s.visible=false;dbg.push({off:true});return}
+  if(!labelsOn){if(s.visible)s.visible=false;s.userData._culled=true;dbg.push({labelsOff:true});return}
+  s.getWorldPosition(tmpV);
+  var wx=tmpV.x,wy=tmpV.y,wz=tmpV.z, dist=cam.distanceTo(tmpV);
+  tmpV.project(surfCamera);
+  var half=L.spriteScreenHalfSize(s.scale.x,s.scale.y,dist,surfCamera.fov,surfCamera.aspect,vw,vh);
+  var show=L.labelRectVisible(tmpV.x,tmpV.y,tmpV.z,half.halfW,half.halfH,vw,vh,4);
+  if(show){try{show=!L.terrainOccluded(cam.x,cam.y,cam.z,wx,wy,wz,function(x,z){return surfHeight(currentSurf,x,z);},5)}catch(e){show=true}}
+  dbg.push({x:Math.round(wx),y:Math.round(wy),z:Math.round(wz),ndc:[+tmpV.x.toFixed(2),+tmpV.y.toFixed(2),+tmpV.z.toFixed(2)],halfW:Math.round(half.halfW),halfH:Math.round(half.halfH),dist:Math.round(dist),show:show});
+  if(show){if(!s.visible)s.visible=true;s.userData._culled=false}
+  else{if(s.visible)s.visible=false;s.userData._culled=true}
+ });
+ /* debug snapshot for live verification: which tags the culler hid/kept.
+    _cam/_tags stash the live objects so a probe can independently
+    re-project with THREE and compare against the culler's numbers. */
+ window.UniverseLabelCull={surface:currentSurf.id,labelsOn:labelsOn,
+  cam:{x:+cam.x.toFixed(1),y:+cam.y.toFixed(1),z:+cam.z.toFixed(1),fov:surfCamera.fov},
+  tags:tags.map(function(s,i){var d=dbg[i]||{};return{x:Math.round(s.position.x),y:Math.round(s.position.y),z:Math.round(s.position.z),visible:s.visible,culled:!!s.userData._culled,off:!!s.userData._tagOff,ndc:d.ndc,halfW:d.halfW,halfH:d.halfH,dist:d.dist,show:d.show}})};
+ window.UniverseLabelCull._cam=surfCamera;
+ window.UniverseLabelCull._tags=tags;
+}
 
 /* animate — everything derives from simMs.
    Frame timing uses the requestAnimationFrame timestamp + performance.now() directly,
@@ -1943,7 +1989,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(dt);
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); if(!qaMode)renderer.render(surfScene,surfCamera)}
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); if(!qaMode)renderer.render(surfScene,surfCamera)}
  else if(launchActive){updateLaunch(dt);renderer.render(scene,camera)}
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
@@ -2165,7 +2211,23 @@ function buildSurfaceGroup(cfg){
  /* ===== Distinct ground truth per world — no two terrains alike =====
     Each world gets the features its real surface is known for, placed on the
     same height function you walk on, close enough to stroll up to. */
- function tagSprite(text,col){var t=canvasTex(512,96,function(x,w,h){x.clearRect(0,0,w,h);x.fillStyle='rgba(2,6,23,0.78)';x.beginPath();if(x.roundRect)x.roundRect(6,14,w-12,68,16);else x.rect(6,14,w-12,68);x.fill();x.fillStyle=col||'#fff';x.font='700 30px Inter,sans-serif';x.textAlign='center';x.fillText(text,w/2,60)});var s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthWrite:false}));s.scale.set(13,2.4,1);return s}
+ function tagSprite(text,col){var t=canvasTex(512,96,function(x,w,h){x.clearRect(0,0,w,h);x.fillStyle='rgba(2,6,23,0.78)';x.beginPath();if(x.roundRect)x.roundRect(6,14,w-12,68,16);else x.rect(6,14,w-12,68);x.fill();x.fillStyle=col||'#fff';x.textAlign='center';
+  /* Package B, second half of the defect: the pill is 500 px wide inside
+     a 512 px canvas, but the label at 30 px is ~600 px wide — so the text
+     was clipped INSIDE its own texture ("39A · FALCON 9 — walk up and
+     lo"), and every frame showed a truncated sentence even when the
+     sprite itself was fully on screen. Measure the text and shrink the
+     font until the whole label fits the pill; short labels keep 30 px. */
+  var fs=30;x.font='700 '+fs+'px Inter,sans-serif';
+  var tw=x.measureText(text).width;
+  if(tw>472){fs=Math.max(15,Math.floor(30*472/tw));x.font='700 '+fs+'px Inter,sans-serif'}
+  x.fillText(text,w/2,48+fs*0.36)});var s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthWrite:false}));s.scale.set(13,2.4,1);
+  /* Package B: every site tag registers here so the per-frame culler in
+     updateSiteTags can hide it the moment its projected rect would clip
+     at a screen edge, its anchor goes behind the camera, or a hill
+     occludes it — a sprite with no culling renders half a sentence in
+     the sky (the LC-39A "and lo…" fragment seen during ascent). */
+  s.userData.isSiteTag=true;(g.userData.siteTags=g.userData.siteTags||[]).push(s);return s}
  function rover(scale){var rv=new THREE.Group();var bm=stdM(0xd8d3c8,0.35,0.55);
   var body=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.9,1.5),bm);body.position.y=1.15;rv.add(body);
   var deck=new THREE.Mesh(new THREE.BoxGeometry(1.9,0.18,1.3),MAT_GOLD);deck.position.y=1.68;rv.add(deck);
@@ -2472,15 +2534,19 @@ function updateSurface(dt){
  if(grp&&grp.userData.drift)grp.userData.drift.forEach(function(s,i){s.position.x+=dt*(0.6+(i%3)*0.3); if(s.position.x>380)s.position.x=-380});
 }
 var lookDrag=null;
-renderer.domElement.addEventListener('pointerdown',function(e){if(surfaceActive)lookDrag={x:e.clientX,y:e.clientY}});
+/* Package C — the launch camera owns drag/zoom whenever it is not in
+   ground mode; the surface look only runs in ground mode, so the two
+   never fight over the same drag. */
+function lcCamGround(){return !(window.UniverseLaunchCam&&window.UniverseLaunchCam.mode&&window.UniverseLaunchCam.mode()!=='ground');}
+renderer.domElement.addEventListener('pointerdown',function(e){if(surfaceActive&&lcCamGround())lookDrag={x:e.clientX,y:e.clientY}});
 window.addEventListener('pointermove',function(e){if(lookDrag&&surfaceActive){if(typeof launchActive!=='undefined'&&launchActive)lcUserLookT=performance.now(); surfYawT-=(e.clientX-lookDrag.x)*0.0046; surfPitchT=Math.max(-1.25,Math.min(1.35,surfPitchT-(e.clientY-lookDrag.y)*0.0046)); lookDrag={x:e.clientX,y:e.clientY}}});
 /* zoom with your eyes on the ground: wheel / pinch narrows the surface
    camera's field of view, so you can lean in close on the Falcon, a rover,
    a lander — the close look the orbital zoom used to deny you */
 var surfFov=74;
-renderer.domElement.addEventListener('wheel',function(e){if(surfaceActive){surfFov=Math.max(24,Math.min(90,surfFov+e.deltaY*0.03)); surfCamera.fov=surfFov; surfCamera.updateProjectionMatrix()}},{passive:true});
+renderer.domElement.addEventListener('wheel',function(e){if(surfaceActive&&lcCamGround()){surfFov=Math.max(24,Math.min(90,surfFov+e.deltaY*0.03)); surfCamera.fov=surfFov; surfCamera.updateProjectionMatrix()}},{passive:true});
 var pinchD=0;
-renderer.domElement.addEventListener('touchmove',function(e){if(surfaceActive&&e.touches.length===2){var dx=e.touches[0].clientX-e.touches[1].clientX,dy=e.touches[0].clientY-e.touches[1].clientY,d=Math.sqrt(dx*dx+dy*dy);
+renderer.domElement.addEventListener('touchmove',function(e){if(surfaceActive&&lcCamGround()&&e.touches.length===2){var dx=e.touches[0].clientX-e.touches[1].clientX,dy=e.touches[0].clientY-e.touches[1].clientY,d=Math.sqrt(dx*dx+dy*dy);
  if(pinchD>0){surfFov=Math.max(24,Math.min(90,surfFov+(pinchD-d)*0.05)); surfCamera.fov=surfFov; surfCamera.updateProjectionMatrix()}
  pinchD=d}},{passive:true});
 renderer.domElement.addEventListener('touchend',function(){pinchD=0},{passive:true});
@@ -2658,7 +2724,7 @@ function setTravelDisc(id,angularDeg,phaseDeg){
  }
  return capped;
 }
-function closeDestinationPicker(){document.getElementById('destPicker').hidden=true}
+function closeDestinationPicker(){document.getElementById('destPicker').hidden=true;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
 function updateDestinationFooter(){
  var R=window.UniverseRealism,b=R.BODIES[destState.to];
  var sel=document.getElementById('destSelected'),landBtn=document.getElementById('destLandMode'),
@@ -2680,8 +2746,60 @@ function updateDestinationFooter(){
   syncOrbitInputs(document.getElementById('destOrbitRange'),document.getElementById('destOrbitNum'),state);
   read.textContent=orbitReadoutText(b.id,state);
  }else read.textContent='';
+ // Package 3: retargeting a Newtonian flight in progress. The Go
+ // button becomes two-step: first click computes the Hohmann +
+ // plane-change plan against the maneuver Δv budget, second click
+ // (same destination) burns. The plan is shown here, never refused.
+ if(typeof flight!=='undefined'&&flight.active&&flight.physical&&!flight.arrived&&FLIGHT_TARGETS[destState.to]){
+  if(flight.retargetPlan&&flight.retargetTarget===destState.to){
+   var p=flight.retargetPlan;
+   read.textContent='Retarget: '+(p.totalDeltaVMps/1000).toFixed(2)+' km/s needed (Hohmann '+
+    ((Math.abs(p.dv1Mps)+Math.abs(p.dv2Mps))/1000).toFixed(2)+
+    (p.planeChangeMps>1?' + plane change '+(p.planeChangeMps/1000).toFixed(2):'')+
+    '), maneuver budget '+(flight.deltaV?(flight.deltaV.remainingMps/1000).toFixed(1):'?')+
+    ' km/s · transfer ~'+fmtDur(p.transferTimeS)+
+    (p.warning?' · ⚠ '+p.warning:'');
+   go.textContent='🔥 Burn — confirm retarget';
+  }else{
+   read.textContent='Newtonian flight active — Go computes a retarget plan (Hohmann + plane change) against the maneuver Δv budget. An unaffordable plan warns and still burns on confirmation.';
+   go.textContent='→ Plan retarget';
+  }
+  go.disabled=false;
+  return;
+ }
  go.disabled=destState.from===destState.to;
  go.textContent='→ Go';
+}
+/* Package 3: two-step ship retargeting from the destination picker.
+ * While a Newtonian flight is active, picking a new destination does
+ * not start cinematic travel — it plans a maneuver. First call
+ * computes the plan (Hohmann + plane change, Sun-centred) and stores
+ * it on the flight for the footer to show; a second call for the same
+ * destination executes the departure burn through the physics,
+ * spends the maneuver budget (overdraft allowed, never refused) and
+ * hands the autopilot the new target. Returns false when retargeting
+ * does not apply (no Newtonian flight, or not a flyable target), so
+ * the caller falls through to cinematic travel. */
+function retargetFlight(to){
+ var R=window.UniverseRetarget;
+ if(!R||typeof flight==='undefined'||!flight.active||!flight.physical||flight.arrived)return false;
+ if(!FLIGHT_TARGETS[to])return false;
+ var muSun=UniversePhysics.bodies.sun[1];
+ var target=flightTarget(to,simMs); if(!target)return false;
+ if(flight.retargetPlan&&flight.retargetTarget===to){
+  var res=R.executeRetarget(flight.physical,flight.retargetPlan,flight.deltaV);
+  flight.targetKey=to; flight.arrived=false; flight.t=0;
+  flight.initialRange=UniversePhysics.norm(UniversePhysics.sub(target.p,flight.physical.p));
+  flight.range=flight.initialRange;
+  flight.speedNote=' · retargeted mid-flight'+(res.warning?' · ⚠ overdrew the maneuver budget':'');
+  flight.retargetPlan=null; flight.retargetTarget=null;
+  closeDestinationPicker(); updateFlightUI();
+  return true;
+ }
+ flight.retargetPlan=R.planRetarget(muSun,flight.physical,target,flight.deltaV);
+ flight.retargetTarget=to;
+ updateDestinationFooter(); updateFlightUI();
+ return true;
 }
 function openDestinationPicker(from){
  var R=window.UniverseRealism;if(!R)return;
@@ -2809,7 +2927,13 @@ document.getElementById('destOrbitRange').addEventListener('input',function(){
 document.getElementById('destOrbitNum').addEventListener('change',function(){
  destState.orbitKm=parseFloat(this.value);updateDestinationFooter();});
 document.getElementById('destGo').onclick=function(){
- if(destState.to)startRealTravel(destState.from,destState.to,{mode:destState.mode,orbitKm:destState.orbitKm});};
+ if(!destState.to)return;
+ // Newtonian flight active: two-step retarget (plan, then burn)
+ // instead of cinematic travel.
+ if(typeof flight!=='undefined'&&flight.active&&flight.physical&&!flight.arrived&&FLIGHT_TARGETS[destState.to]){
+  if(retargetFlight(destState.to))return;
+ }
+ startRealTravel(destState.from,destState.to,{mode:destState.mode,orbitKm:destState.orbitKm});};
 document.getElementById('orbitDistRange').addEventListener('input',function(){
  var km=Math.pow(10,parseFloat(this.value));
  if(simOrbit)updateOrbitDistance(km);
@@ -2869,7 +2993,7 @@ function landAtPlace(p){
   if(L){if(L.falcon)L.falcon.visible=isKsc;if(L.legacyTower)L.legacyTower.visible=isKsc;
    (L.legacyPad||[]).forEach(function(o){o.visible=isKsc});
    (L.legacyLanding||[]).forEach(function(o){o.visible=isKsc});
-   (L.siteTags||[]).forEach(function(o){o.visible=isKsc})}
+   (L.siteTags||[]).forEach(function(o){o.visible=isKsc;o.userData._tagOff=!isKsc})}
   surfPos.set(0,0,0);jumpHeight=0;jumpVelocity=0;surfGrounded=true;
   document.getElementById('surfTitle').textContent=p.name;
   var src=document.getElementById('surfDataSource');
@@ -2953,6 +3077,11 @@ function physicalStart(key){
  var P=UniversePhysics,earth=physicalBody('earth',simMs),dest=flightTarget(key,simMs);if(!dest)return false;
  var dir=P.unit(P.sub(dest.p,earth)),ep=P.add(earth,P.mul(dir,6771000)),ev=P.sub(physicalBody('earth',simMs+500),physicalBody('earth',simMs-500));
  flight.physical=P.start(ep,ev);flight.initialRange=P.norm(P.sub(dest.p,ep));flight.range=flight.initialRange;flight.epoch=simMs;flight.realSec=0;flight.speedNote=' · Newtonian thrust-limited autopilot';flight.arrived=false;flight.t=0;
+ // Package 3: maneuver delta-v budget for the retarget planner
+ // (universe-retarget.js). It covers the planner's burns only, not
+ // the autopilot's cruise thrust — see that module's header.
+ if(window.UniverseRetarget){flight.deltaV=window.UniverseRetarget.createShipBudget();}
+ flight.retargetPlan=null; flight.retargetTarget=null;
  return true;
 }
 function advancePhysical(dt){
@@ -2998,7 +3127,7 @@ function startFlight(key){
 }
 function fmtDur(s){if(s<90)return s.toFixed(s<10?1:0)+' s'; if(s<5400)return Math.round(s/60)+' min'; if(s<129600)return (s/3600).toFixed(1)+' h'; if(s<31557600)return Math.round(s/86400)+' days'; return (s/31557600).toFixed(1)+' years'}
 function abortFlight(){
- flight.active=false; flight.arrived=false;
+ flight.active=false; flight.arrived=false; flight.retargetPlan=null; flight.retargetTarget=null;
  if(following===shipGroup)following=null;
  syncFollowHud(); updateFlightUI();
 }
@@ -3045,7 +3174,7 @@ function updateFlightUI(){
  if(flight.active){var T=FLIGHT_TARGETS[flight.targetKey];
   if(T){var s=flight.t*flight.t*(3-2*flight.t), range=flight.physical?flight.range/1000:Math.max(0,T.km()*(1-s));
    document.getElementById('flHudTxt').textContent=flight.arrived?('Arrived at '+T.label+' — you made it'):('Flying to '+T.label+' · range '+fmtKm(range)+' · '+Math.round(flight.t*100)+'%'+(flight.speedNote||''));
-   if(flight.physical){var ps=flight.physical;document.getElementById('flHudTxt').textContent=(flight.arrived?'Arrived at '+T.label:'Flying to '+T.label+' · '+fmtKm(range))+' · '+(UniversePhysics.norm(ps.v)/1000).toFixed(2)+' km/s · '+ps.load.toFixed(2)+' g felt · time ×'+Math.round(flight.appliedWarp||0)+' · '+fmtDur(ps.elapsed);}
+   if(flight.physical){var ps=flight.physical;document.getElementById('flHudTxt').textContent=(flight.arrived?'Arrived at '+T.label:'Flying to '+T.label+' · '+fmtKm(range))+' · '+(UniversePhysics.norm(ps.v)/1000).toFixed(2)+' km/s · '+ps.load.toFixed(2)+' g felt · time ×'+Math.round(flight.appliedWarp||0)+' · '+fmtDur(ps.elapsed)+(flight.deltaV?(' · maneuver Δv '+(flight.deltaV.remainingMps/1000).toFixed(1)+' / '+(flight.deltaV.totalDeltaVMps/1000).toFixed(1)+' km/s'+(flight.deltaV.overdrawnMps>0?' · ⚠ overdrawn '+(flight.deltaV.overdrawnMps/1000).toFixed(1)+' km/s':'')):'');}
     document.getElementById('flHudBar').style.width=(flight.t*100)+'%';
    var lb=document.getElementById('flHudLand'), cfg=T.land?SURF[T.land.toLowerCase()]:null;
    var canLand=flight.arrived&&cfg; lb.style.display=canLand?'':'none';
@@ -3171,7 +3300,115 @@ function resetSurfaceFalcon(){
 }
 function lcReturnControlsReset(){for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition']){const e=document.getElementById(id);if(e)e.disabled=false;}const status=document.getElementById('lcReturnStatus');if(status)status.textContent='Plan a return after orbital insertion.';const b=document.getElementById('lcChuteRequest');if(b)b.disabled=true;}
 function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textContent=t}
-function lcSetPhase(t){var e=document.getElementById('lcPhase'); if(e)e.textContent=t}
+/* Package A — the status line follows the live phase: the h3 title
+   always names the real phase, so it never reads "standing on Earth
+   land" while the vehicle is flying at altitude. */
+function lcSetPhase(t){var e=document.getElementById('lcPhase'); if(e)e.textContent=t; var h=document.getElementById('lcTitle'); if(h)h.textContent='🚀 Falcon 9 — LC-39A · '+t}
+function lcVal(id){var e=document.getElementById(id);return e?e.value:null}
+function lcNumInput(id,fb){var v=parseFloat(lcVal(id));return isFinite(v)?v:fb}
+function lcBind(id,evt,fn){var e=document.getElementById(id);if(e)e[evt]=fn;return e}
+/* Live flight command: forwards to the Falcon mission's command API.
+ * No-ops before ignition (pre-launch values are read at mission
+ * creation instead). Commands never refuse — the mission clamps,
+ * warns, and lets the physics decide. */
+function lcFlightCmd(cmd){var st=launchState;if(st&&st.mission&&typeof st.mission.command==='function'){try{st.mission.command(cmd)}catch(err){lcSetMsg('Command not applied: '+err.message)}}}
+function lcMissionsEngine(){return (window.UniversePhase3&&window.UniversePhase3.missions)||null;}
+/* Package 2, item 7 — per physics step: feed the live snapshot to the
+ * consequence engine. Events are queued on launchState and surfaced
+ * once per frame by lcMissionsSurface. The return state is mapped onto
+ * the engine's inputs (altitude, speed, vr, q, g) but carries no
+ * avionics thermal block, so a nominal entry never invents an
+ * overheating failure from the surface-temperature proxy. */
+function lcMissionsStep(falconSnap,returnSnap){
+ var eng=lcMissionsEngine(),st=launchState;if(!eng||!st)return;
+ var state=falconSnap||null;
+ if(!state&&returnSnap){var rs=returnSnap;
+  state={t:rs.t,phase:'return-'+rs.phase,altitude:rs.altitude,speed:rs.speedRel,vr:rs.radialSpeed,dynamicPressure:rs.q,gForce:rs.g,events:rs.events,throttle:0};}
+ if(!state)return;
+ var res=eng.update(state);st.missionsResult=res;
+ if(res.events&&res.events.length){(st.missionsEventQueue=st.missionsEventQueue||[]).push.apply(st.missionsEventQueue,res.events);}
+}
+/* Package 2, item 7 — once per frame: surface queued engine events as
+ * warnings (never blocks), step the abort sequence with the live
+ * capsule context, and update the warning line in the Flight Lab. */
+function lcMissionsSurface(falconSnap,returnSnap){
+ var eng=lcMissionsEngine(),st=launchState;if(!eng||!st)return;
+ var queue=st.missionsEventQueue||[];st.missionsEventQueue=[];
+ queue.forEach(function(ev){
+  if(ev.type==='failure-active')lcSetMsg('⚠ Failure active: '+ev.failureId+' — physics continues; abort is your call.');
+  else if(ev.type==='abort-recommended')lcSetMsg('⚠ ABORT RECOMMENDED — '+ev.failureIds.join(', ')+'. The Abort button is armed; nothing is blocked.');
+  else if(ev.type==='objective-complete')lcSetMsg('Objective complete: '+ev.objectiveId+'.');
+  else if(ev.type==='objective-failed')lcSetMsg('Objective failed: '+ev.objectiveId+'.');
+ });
+ var ab=eng.abortState,ctx=null,nowT=null;
+ if(falconSnap){ctx={altitude:falconSnap.altitude,verticalSpeedMps:falconSnap.vr,speed:falconSnap.speedRel,dynamicPressure:falconSnap.q};nowT=falconSnap.t;}
+ else if(returnSnap){ctx={altitude:returnSnap.altitude,verticalSpeedMps:returnSnap.radialSpeed,speed:returnSnap.speedRel,dynamicPressure:returnSnap.q};nowT=returnSnap.t;}
+ if(ctx&&ab&&ab.phase!=='none'&&ab.phase!=='recovery'&&ab.phase!=='failed'){
+  var dtS=st.missionsLastT!=null&&nowT!=null?Math.max(0,nowT-st.missionsLastT):0;
+  var stepped=eng.stepAbort(dtS,ctx);
+  stepped.events.forEach(function(ev){
+   if(ev.type==='splashdown'){
+    lcSetMsg('Abort splashdown — '+((ab.splashdown&&ab.splashdown.verdict)||'unknown')+' ('+((ab.splashdown&&ab.splashdown.touchdownSpeedMps)||'?')+' m/s).');
+    /* Package 4 — the abort splashdown gets the same water marker
+       as a Dragon splashdown, at the vehicle's live position. */
+    var L2=lcSurf();
+    if(L2&&L2.model&&typeof L2.model.splashAt==='function'&&st&&st.trackPos)
+     L2.model.splashAt(st.trackPos.x,st.trackPos.y,st.trackPos.z,(ab.splashdown&&ab.splashdown.touchdownSpeedMps)||0);
+   }
+   else if(ev.type==='abort-failed')lcSetMsg('Abort failed — '+(ab.splashdown?ab.splashdown.verdict:'no splashdown')+'. The consequence is recorded, not hidden.');
+  });
+ }
+ if(nowT!=null)st.missionsLastT=nowT;
+ var warnEl=document.getElementById('lcMissionWarn');
+ if(warnEl&&st.missionsResult){
+  var parts=[];
+  st.missionsResult.failures.forEach(function(f){if(f.active)parts.push(f.label+' ('+f.severity+')');});
+  if(st.missionsResult.abortRecommended)parts.push('⚠ ABORT RECOMMENDED');
+  if(ab&&ab.phase!=='none')parts.push('Abort: '+ab.phase+(ab.splashdown?' — '+ab.splashdown.verdict:''));
+  warnEl.textContent=parts.join(' · ');
+ }
+}
+/* Package 2, item 3 — drive the cue engine and render the banner. The
+ * engine is DOM-free; this is the only place prompts become visible. */
+function lcCueTick(falconSnap,returnSnap){
+ var st=launchState;if(!st||!st.cues)return;
+ var res=st.cues.update(falconSnap||null,returnSnap||null);
+ res.events.forEach(function(ev){
+  if(ev.type==='cue-missed')lcSetMsg('Cue missed — '+ev.label+'. The physics decides the outcome.');
+ });
+ var banner=document.getElementById('lcCueBanner');if(!banner)return;
+ var cue=res.active[0]||null;
+ if(!cue){banner.hidden=true;return;}
+ banner.hidden=false;
+ var txt=document.getElementById('lcCueText');
+ if(txt){var full=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'')+(cue.detail?' · '+cue.detail:'');txt.textContent=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'');txt.title=full;}
+ var btn=document.getElementById('lcCueAction');
+ if(btn){btn.textContent=cue.actionLabel+(cue.windowOpen?'':' (not yet)');btn.disabled=!cue.actionEnabled;
+  btn.onclick=function(){var r=st.cues.act(cue.id);if(!r.ok)lcSetMsg('Cue action not ready: '+r.reason);else banner.hidden=true;};}
+ var dis=document.getElementById('lcCueDismiss');
+ if(dis)dis.onclick=function(){st.cues.dismiss(cue.id);banner.hidden=true;};
+}
+/* Package 2, item 9 — pre-flight outcome preview: a fast headless run
+ * of the same return solver, from the live orbit when there is one,
+ * else a 200 km circular reference orbit. Shown in the Return Lab as
+ * a warning when the predicted outcome is a failure. */
+function lcReturnPreview(){
+ var el=document.getElementById('lcReturnPreview');if(!el)return;
+ if(!window.UniverseDragonReturn||!window.UniverseReturnPreview){el.textContent='';return;}
+ var st=launchState,initial=null,source='';
+ if(st&&st.snap&&Array.isArray(st.snap.position)&&Array.isArray(st.snap.velocity)){
+  initial={position:st.snap.position.slice(),velocity:st.snap.velocity.slice()};source='from current orbit';
+ }else{
+  var r=UniverseDragonReturn.R+200000;
+  initial={position:[r,0,0],velocity:[0,Math.sqrt(UniverseDragonReturn.MU/r),0]};source='200 km circular reference orbit';
+ }
+ var opts={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value};
+ try{
+  var pred=UniverseReturnPreview.predictReturn(UniverseDragonReturn,initial,opts);
+  el.textContent=UniverseReturnPreview.formatPreview(pred,source);
+  el.style.color=pred.failure?'#fca5a5':'';
+ }catch(e){el.textContent='Preview unavailable: '+e.message;}
+}
 function lcAudioStart(){
  if(!lcSoundOn)return;
  try{
@@ -3189,29 +3426,6 @@ function lcAudioStart(){
 function lcAudioSet(level,freq){if(lcAudio&&lcSoundOn){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(level,t,0.12); lcAudio.filter.frequency.setTargetAtTime(freq||420,t,0.2)}}
 function lcAudioStop(){if(lcAudio){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(0,t,0.15)}}
 function lcThump(){if(!lcAudio||!lcSoundOn)return; var ctx=lcAudio.ctx,o=ctx.createOscillator(),gn=ctx.createGain(); o.type='sine'; o.frequency.setValueAtTime(90,ctx.currentTime); o.frequency.exponentialRampToValueAtTime(34,ctx.currentTime+0.35); gn.gain.setValueAtTime(0.5,ctx.currentTime); gn.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.4); o.connect(gn); gn.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.45)}
-/* Flight profile: t = seconds since ignition ( vs real).
-   alt km / vel km/h / downrange km are interpolated from the real profile. */
-var LC_PROF=[[0,0,0,0],[6,0.4,150,0],[16,2.5,1250,0.4],[30,12,2600,2],[42,22,3900,5],[55,40,5600,11],[63,65,7500,19],[78,85,9800,38],[120,105,16500,120],[150,150,23000,205],[170,178,27000,290],[185,196,27200,330],[215,214,27400,470]];
-function lcProf(t){for(var i=1;i<LC_PROF.length;i++){if(t<=LC_PROF[i][0]){var a=LC_PROF[i-1],b=LC_PROF[i],k=(t-a[0])/Math.max(1,b[0]-a[0]);return{alt:a[1]+(b[1]-a[1])*k,vel:a[2]+(b[2]-a[2])*k,down:a[3]+(b[3]-a[3])*k}}}var L=LC_PROF[LC_PROF.length-1];return{alt:L[1],vel:L[2],down:L[3]}}
-/* the returning booster's own speed profile (km/h against seconds since
-   separation): it leaves the stack at MECO velocity, the boostback and
-   entry burns bleed speed off, and the landing burn brings it to zero */
-var LC_BPROF=[[0,7950],[12,6300],[40,4600],[74,2700],[84,1900],[100,1250],[119,650],[135,140],[139,0]];
-function lcBProf(ts){if(ts<=0)return LC_BPROF[0][1];for(var i=1;i<LC_BPROF.length;i++){if(ts<=LC_BPROF[i][0]){var a=LC_BPROF[i-1],b=LC_BPROF[i],k=(ts-a[0])/(b[0]-a[0]);return a[1]+(b[1]-a[1])*k}}return 0}
-var LC_EVENTS=[
- {t:-10,phase:'T−10 s — terminal count',msg:'Terminal count. Falcon 9 is on internal power; the strongback is retracted.'},
- {t:0,phase:'IGNITION',msg:'Ignition sequence start — nine Merlin 1D engines light. Liftoff in 3… 2… 1…',fx:'ignite'},
- {t:3,phase:'LIFTOFF',msg:'LIFTOFF! Falcon 9 has cleared the tower — 7,607 kN of thrust against 549 tonnes.',fx:'liftoff'},
- {t:18,phase:'Ascent — pitch programme',msg:'The vehicle pitches downrange, throttling up as the air thins.'},
- {t:34,phase:'MAX-Q',msg:'Max-Q — peak aerodynamic pressure. The booster throttles down through it, then back up.',fx:'maxq'},
- {t:63,phase:'MECO — main engine cutoff',msg:'MECO. Nine Merlins shut down at ~65 km and 7,500 km/h. Stage separation in seconds…',fx:'meco'},
- {t:66,phase:'STAGE SEPARATION',msg:'Separation confirmed! The booster flips end-over-end; the vacuum Merlin lights and Stage 2 flies on.',fx:'sep'},
- {t:74,phase:'Boostback burn',msg:'Three Merlins relight on the booster — the boostback burn aims it home. Stage 2 continues toward orbit.',fx:'boostback'},
- {t:110,phase:'Stage 2 — second burn phase',msg:'Stage 2 passes 100 km. Below, the booster falls back through the atmosphere it climbed through.'},
- {t:140,phase:'Booster entry burn',msg:'Entry burn: three engines cushion the booster’s fall through the upper atmosphere.',fx:'entry'},
- {t:170,phase:'SECO — orbit insertion',msg:'SECO! Stage 2 shuts down in a ~200 km parking orbit at ~27,000 km/h. Dragon is in orbit.',fx:'seco'},
- {t:185,phase:'Booster landing burn',msg:'The booster lights its centre Merlin for the last time and unfolds its landing legs…',fx:'landburn'},
- {t:205,phase:'TOUCHDOWN — the Falcon has landed',msg:'TOUCHDOWN. The booster stands back on Earth, flown twice by physics and once by fire. Stage 2 and Dragon circle overhead. Mission complete.',fx:'landed'}];
 function startLaunch(){
  var assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
  if(!launchActive){enterLaunchPad(); if(!launchActive){lcAutoLaunch=true; return}}
@@ -3220,7 +3434,20 @@ function startLaunch(){
  resetSurfaceFalcon();                    // a fresh rocket on the pad for every flight
  lcAudioStart();
  launchState={t:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0};
- lcTrackS2=false; var vb=document.getElementById('lcView'); if(vb){vb.style.display='none'; vb.textContent='🎥 View: Booster'}
+ /* Package 2, item 3 — a fresh cue engine per flight. The "do it"
+    inputs call the real commands; nothing here renders prompts. */
+ launchState.cues=window.UniverseCues?UniverseCues.createCueEngine({
+  stage:function(){lcFlightCmd({stage:true});lcSetMsg('Manual staging commanded — MECO now.');},
+  watchBooster:function(){lcTrackS2=false;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');},
+  /* Package 4, item D — booster-attitude cue: re-engage the
+     autopilot (the proven controller). In the tested roll/yaw/pitch
+     miscommands that recovers the booster; missing the cue ends in
+     a tumble or a crash. The panel select is synced so it shows
+     what the vehicle is actually doing. */
+  recover:function(){lcFlightCmd({guidance:'autopilot'});var g=document.getElementById('lcGuidance');if(g)g.value='autopilot';lcSetMsg('Autopilot re-engaged — recovering the booster; physics decides.');},
+  deploy:function(){var st=launchState;if(st&&st.returnMission)st.returnMission.controls({deploy:true});}
+ }):null;
+ lcTrackS2=false;
  lcSetPhase('T−10 s — terminal count'); lcSetMsg('Terminal count started. Sound on for the full effect.');
 }
 /* Going to the launch means going to the land: descend to the walkable
@@ -3238,6 +3465,7 @@ function beginLaunchAtPad(){
  var L=lcSurf(); if(!L)return;
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); controls.enabled=false;
+ if(window.UniverseLaunchCam)window.UniverseLaunchCam.attach(renderer.domElement);
  if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
  if(!qaMode&&L.assetsAttempted&&!L.assetLoading)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));
  if(surfScene.fog)surfScene.fog.far=6000;          // a clear launch day: the rocket stays in sight high into the blue
@@ -3256,12 +3484,20 @@ function beginLaunchAtPad(){
 }
 function exitLaunch(){
  lcAutoLaunch=false; resetSurfaceFalcon();
+ var cb=document.getElementById('lcCueBanner');if(cb)cb.hidden=true;
  window.UniverseCinematic?.endLive(renderer,surfScene,lcSurf());
  launchActive=false; launchState=null; document.body.classList.remove('launching'); document.body.classList.remove('launch-open');
  lcAudioStop();
+ /* Package A — leaving the launch resets the phase title and the
+    IGNITION button, so the next entry starts from "On the pad". */
+ lcSetPhase('On the pad');
+ var ig=document.getElementById('lcIgnite'); if(ig){ig.textContent='🔥';ig.classList.remove('flying');ig.setAttribute('aria-label','Ignition — launch Falcon 9');ig.title='Ignition — launch Falcon 9';}
  if(surfScene.fog&&currentSurf)surfScene.fog.far=currentSurf.fogFar;
  controls.enabled=!surfaceActive; camera.up.set(0,1,0);
- var vb=document.getElementById('lcView'); if(vb)vb.style.display='none';
+ /* Package C — leaving the launch resets the camera to ground and
+    restores the surface field of view the cabin views narrowed. */
+ if(window.UniverseLaunchCam)window.UniverseLaunchCam.reset();
+ surfCamera.fov=surfFov; surfCamera.near=0.3; surfCamera.updateProjectionMatrix();
 }
 /* Flight in the surface scene: the stack climbs out of the pad on the
    land, pitches downrange (toward and past the landing zone), separates
@@ -3303,10 +3539,10 @@ function lcBoosterPosition(L,b,out){
  const local=L.lzPos.clone().addScaledVector(L.dirH,d);local.y+=alt;
  return out.lerp(local,1-w);
 }
-var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%'};
+var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%',dvRem:'—',dvBudget:'—'};
 window.UniverseLaunchTelemetry=launchTelemetry;
 function renderLaunchTelemetry(){
- var map={lcClock:launchTelemetry.clock,lcClockM:launchTelemetry.clock,lcAlt:launchTelemetry.alt,lcAltM:launchTelemetry.alt,lcVel:launchTelemetry.vel,lcVelM:launchTelemetry.vel,lcDown:launchTelemetry.down,lcFuel1:launchTelemetry.fuel1,lcFuel2:launchTelemetry.fuel2};
+ var map={lcClock:launchTelemetry.clock,lcClockM:launchTelemetry.clock,lcAlt:launchTelemetry.alt,lcAltM:launchTelemetry.alt,lcVel:launchTelemetry.vel,lcVelM:launchTelemetry.vel,lcDown:launchTelemetry.down,lcFuel1:launchTelemetry.fuel1,lcFuel2:launchTelemetry.fuel2,lcDvRem:launchTelemetry.dvRem,lcDvBudget:launchTelemetry.dvBudget};
  Object.keys(map).forEach(function(id){var e=document.getElementById(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
 }
 function updateLaunch(dt){
@@ -3316,24 +3552,45 @@ function updateLaunch(dt){
  var st=launchState;
  var thrust=0, thrust2=0, smokeAmt=0;
  if(st&&!st.done){
-  if(!st.mission&&window.UniverseFalcon){st.mission=UniverseFalcon.createMission({landingSiteDownrangeM:Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z),landingSiteRadiusM:8});st.evSeen=0;st.acc=0}
+  if(!st.mission&&window.UniverseFalcon){
+   /* Pre-launch flight plan from the Flight control panel (defaults
+      match the module defaults); every value stays live-editable
+      mid-flight through mission.command. */
+   var sceneDown=Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z);
+   var manualGuidance=lcVal('lcGuidance')==='manual';
+   st.mission=UniverseFalcon.createMission({
+     landingSiteDownrangeM:lcNumInput('lcLandDown',sceneDown/1000)*1000,
+     landingSiteRadiusM:8,
+     targetAltitudeM:lcNumInput('lcTargetAlt',200)*1000,
+     targetInclinationDeg:lcNumInput('lcTargetInc',0),
+     dragonMassKg:lcNumInput('lcPayload',12519),
+     stage1ReserveKg:lcNumInput('lcReserve',60)*1000,
+     guidance:manualGuidance?'manual':'autopilot',
+     manualPitchDeg:manualGuidance?lcNumInput('lcPitch',0):null,
+     manualThrottle:manualGuidance?lcNumInput('lcThrottle',100)/100:null
+   });
+   /* Package 2, item 7 — a new flight gets a fresh consequence engine. */
+   var _eng=lcMissionsEngine();if(_eng)_eng.reset();
+   st.missionsLastT=null;st.missionsEventQueue=[];
+   st.evSeen=0;st.acc=0}
   st.t+=window.UniverseSpeed.simDt(dt);
   var t=st.t;
-  var setT=function(id,v){var k={lcClock:'clock',lcAlt:'alt',lcVel:'vel',lcDown:'down',lcFuel1:'fuel1',lcFuel2:'fuel2'}[id];if(k)launchTelemetry[k]=v};
+  var setT=function(id,v){var k={lcClock:'clock',lcAlt:'alt',lcVel:'vel',lcDown:'down',lcFuel1:'fuel1',lcFuel2:'fuel2',lcDvRem:'dvRem',lcDvBudget:'dvBudget'}[id];if(k)launchTelemetry[k]=v};
   var clk=t<0?('T−00:'+String(Math.ceil(-t)).padStart(2,'0')):('T+'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'));
   setT('lcClock',clk);
   if(t<0){lcSetPhase('T−'+Math.ceil(-t)+' s — terminal count');}
   else if(st.mission){
    st.acc=Math.min(600,st.acc+Math.max(0,window.UniverseSpeed.simDt(dt)));
    var snap=st.snap||st.mission.snapshot();
-   while(st.acc>=0.1&&!st.mission.done){snap=st.mission.step(0.1);st.acc-=0.1}
+   while(st.acc>=0.1&&!st.mission.done){snap=st.mission.step(0.1);st.acc-=0.1;lcMissionsStep(snap,null);}
    st.snap=snap;
+   lcMissionsSurface(snap,null);
+   lcCueTick(snap,st.returnSnap||null);
    var evs=st.mission.events;
    while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
     if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
     if(ev.type==='sep'&&!st.sep){st.sep=true;lcThump();
-     var grp=surfCache.earth;grp.attach(L.s1);grp.attach(L.s2);
-     var vb2=document.getElementById('lcView');if(vb2)vb2.style.display='';}
+     var grp=surfCache.earth;grp.attach(L.s1);grp.attach(L.s2);}
     if(ev.type==='meco'||ev.type==='seco'||ev.type==='touchdown')lcThump();
     if(ev.type==='touchdown'){L.s1.userData.legs.forEach(function(lg){lg.visible=true});lcSetPhase(ev.success?'Booster touchdown — on target':'Booster touchdown — outside limits');lcSetMsg('Landing error '+Math.abs(ev.downrangeErrorM).toFixed(2)+' m · touchdown '+ev.touchdownSpeed.toFixed(2)+' m/s');}
    }
@@ -3350,8 +3607,10 @@ function updateLaunch(dt){
     L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
     if(!L.continuous?.ready&&L.s2.position.distanceTo(surfCamera.position)>4200)L.s2.visible=false;else if(L.continuous?.ready)L.s2.visible=true;
     lcBoosterPosition(L,b,L.s1.position);
-    /* booster pitch from physics; blend to upright near touchdown */
-    var bp=Math.PI/2-(b.pitchRad||Math.PI/2);
+    /* Booster pitch from physics — upright when landed, tipped over
+       when crashed (LunxModel.boosterPitchAngle, a pure function of
+       the live booster phase and pitch). */
+    var bp=window.LunxModel&&LunxModel.boosterPitchAngle?LunxModel.boosterPitchAngle(b.phase,b.pitchRad):Math.PI/2-(b.pitchRad||Math.PI/2);
     if(b.phase==='landed')bp=0;
     L.s1.quaternion.setFromAxisAngle(L.axis,bp+(L.continuous?.ready&&b.phase!=='landed'?b.downrangeM/UniverseContinuousEarth.R:0));
     if(b.altitude<3000)L.s1.userData.legs.forEach(function(lg){lg.visible=true});
@@ -3363,11 +3622,23 @@ function updateLaunch(dt){
    setT('lcDown',compactNum(Math.round(focus.downrangeM/1000))+' km');
    setT('lcFuel1',Math.round((b.propellantFraction!=null?b.propellantFraction:snap.propellant.stage1Fraction)*100)+'%');
    setT('lcFuel2',Math.round(snap.propellant.stage2Fraction*100)+'%');
+   /* Delta-v telemetry, live every step: remaining against the fixed
+      liftoff-total budget, plus the warning line. A shortfall warns;
+      it never blocks the flight. */
+   if(snap.deltaV){
+    setT('lcDvRem',(snap.deltaV.remainingMps/1000).toFixed(2)+' km/s');
+    setT('lcDvBudget',(snap.deltaV.budgetMps/1000).toFixed(2)+' km/s');
+    var dvWarn=document.getElementById('lcDvWarn');
+    if(dvWarn)dvWarn.textContent=snap.warnings.join(' ');
+   }
    var bar=document.getElementById('launchBar');
    if(bar)bar.style.width=Math.max(0,Math.min(100,(t+10)/610*100))+'%';
    if(st.mission.done){st.done=true;lcAudioStop();
     lcSetPhase(snap.aborted?'Mission aborted':b.phase==='landed'?'Mission complete — booster landed within target':'Mission ended — booster '+b.phase);
-    setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');}
+    setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');
+    /* Package 2, item 9 — the return preview refreshes from the real
+       orbit the moment the mission ends. */
+    if(!st.previewShown){st.previewShown=true;lcReturnPreview();}}
   }
   lcAudioSet(thrust>0||thrust2>0?0.14+0.3*Math.max(thrust,thrust2):0,thrust>0?380+thrust*160:300);
   if(t>-2&&performance.now()-lcUserLookT>2600&&st.trackPos){
@@ -3386,7 +3657,7 @@ function updateLaunch(dt){
   const rate=Number(value('lcReturnRate'))||1;
   st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode')});
   st.returnAcc=(st.returnAcc||0)+dt*rate;let budget=300;
-  while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;}
+  while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;lcMissionsStep(null,st.returnSnap);}
   const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);
   // Local heat-shield-first attitude from relative motion; the visual root
   // is recentered on the capsule in the model adapter.
@@ -3401,11 +3672,15 @@ function updateLaunch(dt){
   set('lcReturnStatus',status);lcSetPhase('Dragon return — '+rs.phase);lcSetMsg(status+(rs.failure?' · '+rs.failure:'')+' · '+rate+'× playback');
   const request=document.getElementById('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
   lcAudioSet(rs.done?0:rs.glow*.25,180+rs.glow*260);
+  lcMissionsSurface(null,rs);
+  lcCueTick(null,rs);
  }
+ else lcMissionsSurface(st.snap||null,null);
  }
  var ph=document.getElementById('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
  renderLaunchTelemetry();
- if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(performance.now()*0.05));L.flame.scale.y=10+thrust*11+Math.sin(performance.now()*0.07)*2}
+ var ft=st?st.t:0; /* flame flicker phase from the mission clock, not the wall clock: same snapshot, same flame */
+ if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(ft*50));L.flame.scale.y=10+thrust*11+Math.sin(ft*70)*2}
  if(L.flame2)L.flame2.material.opacity=thrust2*0.85*(L.s2.visible?1:0);
  if(window.Lunx){var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}if(fluidReady)return;}
  var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=Math.min(1,Math.max(smokeAmt,!st||st.t<0?.25:0)*vapor);
@@ -3419,14 +3694,70 @@ document.getElementById('lcPadOffset').oninput=function(){var L=lcSurf();if(L&&L
 document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.model&&!launchState)L.model.preview(this.value);};
 document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
 document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
-document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st?.done||!st.snap||!st.snap.orbit||st.snap.orbit.periapsisAltitude<140000||!lcSurf()?.model){lcSetMsg('Complete orbital insertion with the V60 loaded first.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap,{profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value});for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;const camChoice=document.getElementById('lcCam');if(camChoice&&Array.from(camChoice.options).some(o=>o.value==='dragon')){camChoice.value='dragon';camChoice.dispatchEvent(new Event('change'));}lcSetMsg('Dragon return started — orbital state, dynamic heat and persistent surface damage. Simulation only.');}catch(e){lcSetMsg(e.message);}};
+/* Package 2, item 4a — warn-and-allow (Rule 1). The old gate refused
+   unless the orbit was stable AND the V60 was loaded. Now a return
+   starts from any flown state: a sub-orbital orbit or a missing model
+   only adds a warning, and the solver decides the outcome. The only
+   things that cannot start are a return with no flight state at all,
+   or one asked for while the Falcon is still flying (sequencing: the
+   return loop only runs after mission end). */
+document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st||!st.done){lcSetMsg('The Falcon is still flying — the return starts when the mission ends.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap,{profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value});for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Dragon return started — orbital state, dynamic heat and persistent surface damage. Simulation only.');}catch(e){lcSetMsg(e.message);}};
 document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
-document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥 Flying — tap to restart'};
-document.getElementById('lcView').onclick=function(){lcTrackS2=!lcTrackS2; lcUserLookT=0; this.textContent=lcTrackS2?'🎥 View: Stage 2 + Dragon':'🎥 View: Booster'};
+document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥'; this.classList.add('flying'); this.setAttribute('aria-label','Flying — tap to restart'); this.title='Flying — tap to restart'};
+/* Flight control panel (Package 1): autopilot/manual switch, throttle,
+   pitch, staging, abort, and live target/vehicle edits. All of them
+   forward to mission.command(); the mission clamps and warns, never
+   refuses. */
+lcBind('lcGuidance','onchange',function(){
+ var manual=this.value==='manual';
+ lcFlightCmd({guidance:this.value});
+ /* Sync the sliders to the hold values the mission captured on
+    engaging manual, so they show what the vehicle is actually doing. */
+ var st=launchState;
+ if(st&&st.snap&&st.snap.manual){
+  var p=document.getElementById('lcPitch');
+  if(p&&st.snap.manual.pitchDeg!=null)p.value=Math.round(st.snap.manual.pitchDeg);
+  var th=document.getElementById('lcThrottle');
+  if(th&&st.snap.manual.throttle!=null)th.value=Math.round(st.snap.manual.throttle*100);
+ }
+ lcSetMsg(manual?'Manual guidance — pitch and throttle are yours. The physics decides the outcome.':'Autopilot guidance — pitch programme, Max-Q bucket and S2 velocity targeting.');
+});
+lcBind('lcThrottle','oninput',function(){
+ if(lcVal('lcGuidance')==='manual')lcFlightCmd({throttle:Number(this.value)/100});
+ else lcFlightCmd({throttleOverride:Number(this.value)/100});
+});
+lcBind('lcPitch','oninput',function(){lcFlightCmd({pitchDeg:Number(this.value)})});
+lcBind('lcStageBtn','onclick',function(){lcFlightCmd({stage:true});lcSetMsg('Manual staging commanded — MECO now.');});
+/* Package 2, item 7 — Abort cuts thrust (Package 1) AND starts the
+   consequence engine's abort sequence, which lcMissionsSurface then
+   steps every frame with the live falling state. The sequence is a
+   warning-driven tracker, never a block: the physics still decides. */
+lcBind('lcAbortBtn','onclick',function(){
+ lcFlightCmd({abort:true});
+ var eng=lcMissionsEngine(),st=launchState;
+ if(eng&&st&&st.snap){
+  var r=eng.initiateAbort('manual',st.snap.t);
+  lcSetMsg(r.ok?'Abort commanded — thrust cut. Abort sequence running; the capsule falls on live state, physics decides.':'Abort commanded — thrust cut. Abort sequence already '+eng.abortState.phase+'.');
+ }else lcSetMsg('Abort commanded — thrust cut. The vehicle falls ballistically.');
+});
+lcBind('lcThrottleAuto','onclick',function(){lcFlightCmd({throttleOverride:null});var th=document.getElementById('lcThrottle');if(th)th.value=100;lcSetMsg('Throttle override cleared — autopilot throttle restored.');});
+lcBind('lcTargetAlt','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetAltitudeM:v*1000});});
+/* Package 2, item 9 — the pre-flight preview refreshes whenever a
+   Return Lab choice changes (reference orbit until a flight exists). */
+lcBind('lcEntryProfile','onchange',function(){lcReturnPreview();});
+lcBind('lcEntryDensity','onchange',function(){lcReturnPreview();});
+lcBind('lcEntryCondition','onchange',function(){lcReturnPreview();});
+lcBind('lcTargetInc','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetInclinationDeg:v});});
+lcBind('lcPayload','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({dragonMassKg:v});});
+lcBind('lcReserve','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
+lcBind('lcLandDown','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({landingSiteDownrangeM:v*1000});});
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(surfaceActive)exitSurface(); setMode('solar'); if(typeof syncModesLabel==='function')syncModesLabel();};
-document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊 Sound: On':'🔇 Sound: Off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
+document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇'; this.setAttribute('aria-label',lcSoundOn?'Sound on':'Sound off'); this.title=lcSoundOn?'Sound on':'Sound off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
 document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st?.returnMission&&!st.returnMission.done){const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}if(st&&st.mission&&!st.done){var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
-document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'Telemetry ▴':'Telemetry ▾'};
+document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'📊 ▴':'📊 ▾'; this.setAttribute('aria-expanded',open?'true':'false')};
+/* Package C — the camera switcher: one eye-icon button, each tap cycles
+   to the next view. No text, no view name, no list. */
+document.getElementById('lcCamEye').onclick=function(){if(window.UniverseLaunchCam)window.UniverseLaunchCam.cycle();lcUserLookT=performance.now();};
 
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
  if(qaMode)window.UniverseTerrainEdgeQA=()=>UniverseTerrain.auditEdges(THREE,surfCache.earth);
@@ -3653,7 +3984,7 @@ if(qaMode){
 }
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
  updatePositions(); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
 })();

@@ -11,12 +11,25 @@
  * can never move the vehicle. Sub-node clips (Dragon separation, nose
  * cone, grid fins, legs, gimbals, exhaust scale, water) pose normally.
  *
- * Clip fractions derive from physics state when available
- * (st.snap / st.mission.events from UniverseFalcon, passed through
- * launchState by app.js) and fall back to mission time only when no
- * snapshot exists yet. Missing clips are guarded everywhere: a GLB
- * without a named clip simply leaves that action unposed, and every
- * clip present is still listed in #lcClip for isolated preview.
+ * Clip fractions derive from the live physics snapshot — never from
+ * a canned timeline. Each fraction is a pure function of the
+ * snapshot (throttle, altitude, phase, positions, thermal state,
+ * chute fractions); the same snapshot always poses the same frame,
+ * and with no snapshot nothing is posed. The visual scales (20 m
+ * for full separation, 100 m for liftoff, 3000/1500 m for the legs)
+ * are documented below; they set how far a live quantity has to go,
+ * not when a clip plays.
+ *
+ * Honest exceptions, kept and labelled rather than faked:
+ * - Dragon separation / nose cone: the solver tracks no second
+ *   stage after dragonsep, and no nose-cone actuator state, so
+ *   those two clips stay anchored to their physics event times.
+ * - Crew access arm: a ground operation with no flight-physics
+ *   state; it follows the terminal-count clock.
+ * - Water spray / crew idle: repeating ambient loops gated by live
+ *   state (deluge window, pre-launch), whose loop phase has no
+ *   physics counterpart.
+ * - Hatch / tower elevator: no state, not part of the flight; 0.
  *
  * Flame sprites (L.flame/L.flame2, children of L.s1/L.s2) are aligned
  * to the V60 booster/upper base at load. The exhaust point lights
@@ -64,38 +77,66 @@ function eventTime(st,type){
 /* Pure mission-state -> clip-fraction mapping (exported for tests).
  * st is app.js launchState ({t,sep,done,snap,mission}) or null.
  * Event times are physics seconds, aligned with st.t (mission steps
- * start at ignition, st.t=0). */
+ * start at ignition, st.t=0). Every fraction below is a pure
+ * function of the live snapshot; nothing here advances on its own. */
 function clipFractions(st){
  const t=st&&Number.isFinite(st.t)?st.t:-10;
  const snap=st&&st.snap?st.snap:null;
  const booster=snap&&snap.booster?snap.booster:null;
- const sepT=eventTime(st,'sep'),entryT=eventTime(st,'entryburn'),
-       landT=eventTime(st,'landingburn'),touchT=eventTime(st,'touchdown'),
+ const sepT=eventTime(st,'sep'),
+       touchT=eventTime(st,'touchdown'),
        dragonT=eventTime(st,'dragonsep');
  const separated=!!(st&&st.sep)||sepT!==null;
  const boosterPhase=booster?booster.phase:null;
  const landed=boosterPhase==='landed'||boosterPhase==='crashed'||touchT!==null;
- /* Burning: main stack before separation, booster during its own
-  * boostback/entry/landing burns. Time fallback only without a snap. */
- const burning=snap
-   ? (separated?(booster&&booster.throttle>0.02):snap.throttle>0.02)
-   : (t>=0&&t<136);
- const landing=landed?1:landT!==null?clamp01((t-landT)/10)
-   :boosterPhase==='landingburn'?0.5
-   :snap?0:clamp01((t-180)/10);
+ /* Live stage throttle: the exhaust clip follows the thrust the
+  * solver is actually producing, including the ignition ramp and
+  * the Max-Q bucket — not a fixed 0.65 while "burning". */
+ const liveThrottle=snap?(separated?(booster?booster.throttle||0:0):(snap.throttle||0)):0;
+ /* Separation: the live distance between the stack and the booster
+  * (ECI metres). The clip completes at 20 m — about 6 s at the
+  * nominal post-separation drift, but driven by distance, not time.
+  * Without positions (never in a real Falcon snapshot) the clip is
+  * fully posed once separated, never ramped on a clock. */
+ var sepGapM=null;
+ if(snap&&Array.isArray(snap.position)&&booster&&Array.isArray(booster.position)){
+  var dx=snap.position[0]-booster.position[0],dy=snap.position[1]-booster.position[1],dz=snap.position[2]-booster.position[2];
+  sepGapM=Math.sqrt(dx*dx+dy*dy+dz*dz);
+ }
+ const separation=sepGapM!==null?clamp01(sepGapM/20):(separated?1:0);
+ /* Grid fins: deployed from the descent on — a discrete state, not a
+  * timed ramp. There is no fin-angle state in the solver. */
+ const finsDeployed=boosterPhase==='descent'||boosterPhase==='entryburn'||boosterPhase==='landingburn'||landed;
+ /* Landing legs: unfold as the booster descends through the final
+  * 3000 m (the same threshold app.js uses to show the legacy legs),
+  * fully out by 1500 m; out on touchdown. */
+ const landing=landed?1:boosterPhase==='landingburn'?clamp01((3000-(booster&&Number.isFinite(booster.altitude)?booster.altitude:0))/1500):0;
+ /* Liftoff: the clip completes once the vehicle has risen 100 m —
+  * about T+7 s at the nominal climb, but driven by live altitude. */
+ const liftoff=snap?clamp01((snap.altitude||0)/100):0;
+ /* Booster gimbal: the solver tracks a live TVC deflection for the
+  * booster only (limit 6 deg); the main stack has no gimbal state,
+  * so the clip stays unposed before separation. */
+ const gimbalDeg=booster&&booster.attitude&&Number.isFinite(booster.attitude.gimbalDeg)?booster.attitude.gimbalDeg:0;
+ const gimbal=separated?clamp01(gimbalDeg/6):0;
+ /* Parachute: one clip covers the whole sequence — the drogue opens
+  * the compartment (first half), the main completes it (second
+  * half), both from the live Dragon fractions. */
+ const rs=st&&st.returnSnap?st.returnSnap:null;
+ const drogueFrac=rs?clamp01(rs.drogueFraction||0):0;
+ const mainFrac=rs?clamp01(rs.mainFraction||0):0;
+ const parachute=mainFrac>0?0.5+0.5*mainFrac:0.5*drogueFrac;
  const deluge=t>=-5&&(t<15||(snap&&t<40&&snap.altitude<400&&snap.throttle>0.02));
  return {
   'V26_Crew_access_arm_retract':clamp01((t+10)/9),
   /* Visual only: follow() overwrites the Falcon9/stage-root motion. */
-  'V26_Cinematic_liftoff':clamp01(t/7),
-  'V20_Engine_Ignition_And_Exhaust':burning?(t>=0&&t<2?0.65*t/2:0.65):0,
-  'V20_Merlin_Gimbal_Preview':burning?loopFrac(t,4):0,
+  'V26_Cinematic_liftoff':liftoff,
+  'V20_Engine_Ignition_And_Exhaust':0.65*clamp01(liveThrottle),
+  'V20_Merlin_Gimbal_Preview':gimbal,
   'V25_Baked_water_surface_and_spray_loop':deluge?loopFrac(t+5,6):0,
   'V25_Water_visibility_preview':deluge?loopFrac(t+5,6):0,
-  'V26_First_stage_separation':sepT!==null?clamp01((t-sepT)/6):separated?1:0,
-  'V26_Grid_fin_deployment':entryT!==null?clamp01((t-entryT)/10)
-    :(boosterPhase==='descent'||boosterPhase==='entryburn'||boosterPhase==='landingburn'||landed)?1
-    :snap?0:clamp01((t-80)/10),
+  'V26_First_stage_separation':separation,
+  'V26_Grid_fin_deployment':finsDeployed?1:0,
   /* Leg deployment and the landing visual share one fraction so the
    * two actions writing the leg hinges stay in agreement. */
   'V26_Landing_leg_deployment':landing,
@@ -103,15 +144,37 @@ function clipFractions(st){
   'V26_Dragon_separation':dragonT!==null?clamp01((t-dragonT)/6):0,
   /* Nose cone opens after the separation clip completes. */
   'V26_Dragon_nose_cone_open':st?.returnSnap?0:dragonT!==null?clamp01((t-dragonT-6)/4):0,
-  /* No Dragon descent/reentry state exists in UniverseFalcon (the
-   * mission ends at dragon-coast), so there is nothing honest to wire
-   * the parachute to: posed closed in mission mode, previewable. */
-  'V26_Parachute_compartment_and_deployment':st?.returnSnap?.mainFraction||0,
+  'V26_Parachute_compartment_and_deployment':parachute,
   'V26_Dragon_hatch_open_close':0,
   'V26_Tower_elevator_travel':0,
   'V45 All crew coordinated seated idle':loopFrac(Math.max(0,t+10),8),
   'V45 Ground engineer tablet inspection':loopFrac(Math.max(0,t+10),6)
  };
+}
+
+/* Booster pitch for the scene: the live pitch angle, upright when
+ * landed, tipped over when crashed. A crash has no single true final
+ * attitude in the solver — the booster phase is the state — so a
+ * tip-over of ~76 deg is the visual for "did not land upright",
+ * driven by the phase and nothing else. */
+function boosterPitchAngle(phase,pitchRad){
+ var p=Number.isFinite(pitchRad)?pitchRad:Math.PI/2;
+ var bp=Math.PI/2-p;
+ if(phase==='landed')return 0;
+ if(phase==='crashed')return Math.PI/2*0.85;
+ return bp;
+}
+
+/* Splashdown marker: visible only on water contact, sized by the
+ * impact speed from the live snapshot. radiusM = 3 + speed/2,
+ * capped at 40 m — a visual scale, not a wave model. */
+function splashRadius(speedMps){
+ return Math.max(3,Math.min(40,3+Math.max(0,speedMps||0)*0.5));
+}
+function splashState(returnSnap){
+ if(!returnSnap)return {visible:false,radiusM:0};
+ var splash=returnSnap.phase==='sea-level-contact'||returnSnap.phase==='impact';
+ return {visible:splash,radiusM:splash?splashRadius(returnSnap.speedRel||0):0};
 }
 
 function collectResources(obj,into){
@@ -266,7 +329,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
  return stats;
 }
 
-window.LunxModel={clipFractions,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -353,11 +416,27 @@ window.loadLunxAsset=async function(T,L,parent,file){
  ];
  L.legacyDisposed=disposeLegacy(parent,legacyRoots);
  L.legacyHidden=true; /* fallback flag: V60 active, legacy released */
+ /* Splashdown ring: a flat marker at the capsule's waterline, sized
+  * by the impact speed from the live snapshot (splashState). Shown
+  * on a Dragon sea-level-contact/impact and on an abort splashdown
+  * (via model.splashAt); hidden on reset. The mesh is created
+  * lazily and only when the renderer exposes the geometry/material
+  * classes, so a headless harness without them simply skips it. */
+ let splashRing=null;
+ function showSplash(x,y,z,speedMps){
+  if(!T.RingGeometry||!T.MeshBasicMaterial||!T.Mesh||!T.DoubleSide)return false;
+  if(!splashRing){
+   splashRing=new T.Mesh(new T.RingGeometry(0.55,1,48),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.8,side:T.DoubleSide,depthWrite:false}));
+   splashRing.name='V60 splashdown ring';splashRing.rotation.x=-Math.PI/2;splashRing.renderOrder=4;splashRing.visible=false;parent.add(splashRing);L.splashRing=splashRing;
+  }
+  splashRing.position.set(x,y,z);splashRing.scale.setScalar(splashRadius(speedMps));splashRing.visible=true;return true;
+ }
  function update(st){
   if(previewAction&&!st){
    const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;
    previewStamp=now;mixer.update(dt);return;
   }
+  if(!st&&splashRing)splashRing.visible=false;
   const fractions=clipFractions(st);
   for(const name of MISSION_CLIPS)pose(name,fractions[name]);
   mixer.update(0);
@@ -365,6 +444,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
   follow(booster,L.s1,b);follow(upper,L.s2,u);
   if(L.s1.userData.legs)L.s1.userData.legs.forEach(x=>x.visible=false);
   upper.visible=st?.returnSnap?true:L.s2.visible;if(stage2Visual)stage2Visual.visible=!st?.returnSnap;
+  if(st&&st.returnSnap){
+   var sp=splashState(st.returnSnap);
+   if(sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
+  }
   if(returnVisual){
    if(st?.returnSnap){const wanted=L.s2.getWorldPosition(new T.Vector3()),actual=returnVisual.body.localToWorld(returnVisual.capsuleCenter.clone());const delta=upper.parent.worldToLocal(wanted).sub(upper.parent.worldToLocal(actual));upper.position.add(delta);upper.updateMatrixWorld(true);}
    returnVisual.set(st?.returnSnap||null);
@@ -385,6 +468,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
+  splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
   reset(){previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();update(null);}
  };
  L.model.reset();

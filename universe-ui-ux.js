@@ -175,7 +175,15 @@
     ];
     function closeBubbles(except) {
       bubbles.forEach(function (b) {
-        if (b.cls !== except) document.body.classList.remove(b.cls);
+        /* Guard the remove with contains(): in this Chromium build
+           classList.remove() of an ABSENT class still queues a class
+           mutation record, so an unconditional remove re-fires the
+           body-class MutationObserver below, which calls closeBubbles
+           again — an infinite microtask loop that starves rAF, fetch
+           resolution and CDP from the moment 'surfacing'/'launching'
+           is added (the dive/launch stall). Skipping absent classes
+           makes closeBubbles mutation-free when nothing is open. */
+        if (b.cls !== except && document.body.classList.contains(b.cls)) document.body.classList.remove(b.cls);
       });
       syncBubbles();
     }

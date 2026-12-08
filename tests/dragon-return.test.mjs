@@ -5,7 +5,29 @@ test('standard atmosphere and speed dependence',()=>{assert.ok(D.density(80000)>
 test('nominal orbital return, thermal exposure and parachute order',()=>{const s=run();assert.equal(s.phase,'sea-level-contact',JSON.stringify(s.events));assert.ok(s.speedRel<15);assert.deepEqual(s.events.map(e=>e.type),['deorbit','entry','drogue','main','sea-level-contact']);assert.ok(s.mainFraction>.99);const d=s.events.find(e=>e.type==='drogue'),c=s.events.find(e=>e.type==='main');assert.ok(d.altitude<=5486.4&&d.speed<=160);assert.ok(c.altitude<=1828.8&&c.speed<=55);assert.ok(s.hotSeconds>60&&s.entryElapsed>300);assert.ok(s.heatLoadJm2>0&&s.stain>0&&s.glow<.03&&s.shieldRemaining>0);});
 test('different entry profiles produce different peak heat and total dose',()=>{const a=run({profile:'shallow'}),b=run({profile:'steep'});assert.ok(Math.abs(a.peakHeatWm2-b.peakHeatWm2)>10000);assert.ok(Math.abs(a.heatLoadJm2-b.heatLoadJm2)>100000);});
 test('fragile fictional shield can fail and hold/early deployment can fail',()=>{const bad=run({condition:'fragile'});assert.equal(bad.failure,'thermal-breakup');assert.ok(bad.events.some(e=>e.type==='thermal-breakup'));const held=run({},.5,m=>m.controls({chuteMode:'hold'}));assert.equal(held.phase,'impact');assert.equal(held.failure,'parachute-failure');const early=run({},.5,(m,s)=>{if(s.phase==='entry'&&s.entryElapsed<1)m.controls({deploy:true});});assert.equal(early.failure,'parachute-failure');});
-test('fixed step convergence and invalid input',()=>{const a=run({},.5),b=run({},.2);assert.equal(a.phase,b.phase);assert.ok(Math.abs(a.heatLoadJm2-b.heatLoadJm2)/b.heatLoadJm2<.02);assert.throws(()=>D.create({position:[D.R,0,0],velocity:[0,0,0]}));});
+test('fixed step convergence and invalid input',()=>{const a=run({},.5),b=run({},.2);assert.equal(a.phase,b.phase);assert.ok(Math.abs(a.heatLoadJm2-b.heatLoadJm2)/b.heatLoadJm2<.02);assert.throws(()=>D.create({}));assert.throws(()=>D.create({position:[D.R,0,0],velocity:[0,NaN,0]}));});
+test('sub-orbital return is warned and allowed, not refused',()=>{
+ // Behaviour intentionally changed (Package 2, Rule 1): a sub-orbital
+ // state no longer throws — it plays out to its physical outcome.
+ const low=D.create({position:[D.R+50000,0,0],velocity:[0,3000,0]});
+ const s0=low.snapshot();
+ assert.equal(s0.suborbital,true);
+ assert.deepEqual(s0.events.map(e=>e.type),['deorbit','suborbital']);
+ let s=s0;for(let i=0;i<36000&&!low.done;i++)s=low.step(.5);
+ // 50 km at 3 km/s is a survivable ballistic entry: the auto chutes
+ // still fire and it splashes down. The point is the physics decided,
+ // not a gate — the outcome is whatever the state produces.
+ assert.equal(s.phase,'sea-level-contact');
+ assert.deepEqual(s.events.map(e=>e.type),['deorbit','suborbital','entry','drogue','main','sea-level-contact']);
+ // A state already on the ground is an immediate impact, still no throw.
+ const ground=D.create({position:[D.R,0,0],velocity:[0,0,0]});
+ assert.equal(ground.step(.5).phase,'impact');
+ // A low-but-fast state still flies its entry instead of throwing.
+ const fast=D.create({position:[D.R+200000,0,0],velocity:[0,5000,0]});
+ assert.equal(fast.snapshot().suborbital,true);
+ let f=fast.snapshot();for(let i=0;i<36000&&!fast.done;i++)f=fast.step(.5);
+ assert.ok(['impact','sea-level-contact'].includes(f.phase));
+});
 
 test('persistent discoloration does not saturate to one identical final color',()=>{const a=run(),b=run({profile:'steep'});assert.ok(a.stain<1&&b.stain<1&&Math.abs(a.stain-b.stain)>.02);});
 test('bank input changes the integrated trajectory and heating',()=>{const a=run(),b=run({},.5,(m,s)=>{if(s.phase==='entry')m.controls({bank:180});});assert.ok(Math.abs(a.peakHeatWm2-b.peakHeatWm2)>10000);});

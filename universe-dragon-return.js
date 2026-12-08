@@ -17,11 +17,21 @@ function create(initial,opts={}){
  if(!initial?.position||!initial?.velocity||initial.position.length!==3||initial.velocity.length!==3||![...initial.position,...initial.velocity].every(Number.isFinite))throw Error('Invalid orbital state');
  let p=initial.position.slice(),v=initial.velocity.slice(),t=0,phase='deorbit',mainAt=null,drogueAt=null,done=false,events=[],entryAt=null,failure=null,failedAt=null;
  const r=norm(p),up=scale(p,1/r),radial=dot(v,up),tangent=add(v,scale(up,-radial)),vt=norm(tangent);
- if(r<R+140000||vt<6500||!Number.isFinite(r+vt))throw Error('A stable Earth orbit is required');
+ if(!Number.isFinite(r+vt))throw Error('Invalid orbital state');
+ // Warn-and-allow (Rule 1): a sub-orbital state is not refused. The
+ // deorbit burn is sized from whatever orbit the state describes (or
+ // skipped when the state is already below the target perigee) and the
+ // flight plays out — uncontrolled entry, skip-out, or impact — instead
+ // of throwing. `suborbital` is exposed on the snapshot so the UI can
+ // warn before the return starts; only a malformed state still throws.
  const profile=Object.hasOwn(profiles,opts.profile)?opts.profile:'nominal',densityScale=clamp(Number.isFinite(opts.densityScale)?opts.densityScale:1,.65,1.45),condition=opts.condition==='worn'?.55:opts.condition==='fragile'?.20:1;
+ const suborbital=r<R+140000||vt<6500;
  let bank=0,chuteMode='auto',commandChute=false,chuteFailed=false;
  const per=R+profiles[profile],a=(r+per)/2,target=Math.sqrt(MU*(2/r-1/a)),dv=Math.max(0,vt-target);
- v=add(v,scale(tangent,-dv/vt));
+ // No burn when dv is zero: scaling the (possibly zero) tangent by
+ // dv/vt would be 0/0 = NaN for a stationary state. dv > 0 implies
+ // vt > 0, so the division is safe whenever a burn is applied.
+ if(dv>0)v=add(v,scale(tangent,-dv/vt));
  let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle;
  const rhoAt=h=>density(h)*densityScale;
  function relative(p,v){const air=[-W*p[1],W*p[0],0],vr=add(v,scale(air,-1));return {vr,speed:norm(vr)};}
@@ -32,7 +42,7 @@ function create(initial,opts={}){
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(liftDir,d*.14*Math.cos(bank*Math.PI/180)):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/MASS/G};}
- function snapshot(){const m=metrics();return {t,phase,done,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
+ function snapshot(){const m=metrics();return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -48,6 +58,7 @@ function create(initial,opts={}){
   if(entryAt!==null&&shieldRemaining<=0&&failure!=='thermal-breakup'){failure='thermal-breakup';failedAt=t;phase='breakup';emit('thermal-breakup');}
  }
  emit('deorbit');
+ if(suborbital)emit('suborbital');
  function controls(next={}){
   if(Number.isFinite(next.bank))bank=clamp(next.bank,-180,180);
   if(next.chuteMode==='hold'||next.chuteMode==='auto')chuteMode=next.chuteMode;

@@ -220,10 +220,31 @@ body.launching #launchHud{display:block}
 #launchBarWrap{height:7px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden;margin:8px 0 4px}
 #launchBar{height:100%;width:0;background:var(--accent);border-radius:99px}
 #launchMsg{color:#dbeafe;font-size:12px;line-height:1.5;margin:4px 0 0;min-height:18px}
+/* Package A — cue banner: a slim fixed strip docked at the top-right
+   edge, outside #launchHud, so it never covers the centre of the view
+   or the rocket. One short line (ellipsis), the action button inside,
+   ✕ to dismiss; the engine hides it when its window ends. It sits
+   48px below --topH so it never overlaps the #loadIssue banner, which
+   docks at --topH + 8px (e.g. the "bundled seed in use" TLE fallback). */
+#lcCueBanner{position:fixed;top:calc(var(--topH,150px) + 48px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:31;width:min(480px,calc(100vw - 24px));display:flex;gap:8px;align-items:center;background:#451a03;border:1px solid #f59e0b;color:#fde68a;font-size:12px;line-height:1.4;border-radius:999px;padding:6px 8px 6px 12px;animation:lcCuePulse 1s ease-in-out infinite}
+body:not(.launching) #lcCueBanner{display:none}
+#lcCueBanner[hidden]{display:none}
+#lcCueBanner #lcCueText{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lcCueBanner button{flex:none;min-height:32px}
+#lcCueAction{background:#f59e0b;border-color:#f59e0b;color:#451a03;font-weight:800}
+#lcCueAction:disabled{opacity:.45}
+@keyframes lcCuePulse{0%,100%{border-color:#f59e0b}50%{border-color:#fde68a;box-shadow:0 0 12px #f59e0b88}}
 #launchBtns{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;display:none;gap:7px;flex-wrap:wrap;justify-content:center;width:min(760px,calc(100vw - 16px))}
 body.launching #launchBtns{display:flex}
 #launchBtns button{min-height:44px;border-radius:999px;padding:9px 15px;font-weight:700;font-size:13px;background:#0f172a;color:#fff;border:1px solid var(--line)}
 #launchBtns #lcExit{background:var(--gold);color:#451a03;border-color:var(--gold)}
+/* Package A — icon-only launch bar: every button is a 44px square with
+   the label kept as aria-label + title only, so the whole bar fits a
+   390px phone with no horizontal scroll and no clipped button. */
+#launchBtns button.icon-btn{width:44px;padding:9px 0;font-size:16px;text-align:center}
+#launchBtns summary.icon-btn{width:44px;padding:9px 0;font-size:16px;justify-content:center}
+#lcIgnite.flying{box-shadow:0 0 0 2px #fff,0 0 14px #38bdf8;animation:lcIgniteFly 1.2s ease-in-out infinite}
+@keyframes lcIgniteFly{0%,100%{box-shadow:0 0 0 2px #fff,0 0 6px #38bdf8}50%{box-shadow:0 0 0 2px #fff,0 0 18px #38bdf8}}
 body.launching .top,body.launching .topstack,body.launching .controls,body.launching .side,body.launching .info,body.launching #telemetry,body.launching .legend,body.launching .hint,body.launching #followHud,body.launching #flightHud,body.launching #labels,body.launching #eclipseBanner,body.launching #fpsBadge{display:none!important}
 body.launching #surfHud,body.launching #surfBar{display:none!important}
 @media(max-width:700px){
@@ -325,7 +346,9 @@ body:not(.launch-open) #launchHud .tnote{display:none}
 #err{bottom:calc(var(--ctlH,84px) + 10px);max-height:30dvh;overflow-y:auto;cursor:pointer}
 body.surfacing #cockpitMount{display:none!important}
 button:disabled{opacity:.45;cursor:not-allowed}
-#launchBtns{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;justify-content:flex-start;scrollbar-width:none;padding-bottom:2px}
+/* Package A — the launch bar wraps instead of scrolling sideways: with
+   icon-only buttons it fits a 390px phone in two rows, nothing clipped. */
+#launchBtns{flex-wrap:wrap;overflow:visible;justify-content:center;scrollbar-width:none;padding-bottom:2px}
 #launchBtns::-webkit-scrollbar{display:none}
 #launchBtns>*{flex:none}
 :focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
@@ -346,7 +369,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  .label{font-size:10.5px}
  .side,.info{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));width:auto;bottom:calc(var(--ctlH,84px) + 8px);max-height:min(44dvh,calc(100dvh - var(--topH,150px) - var(--ctlH,84px) - 16px))}
  #telemetry{left:auto;right:calc(8px + env(safe-area-inset-right));width:min(240px,calc(100vw - 16px))}
- #launchHud{bottom:calc(72px + env(safe-area-inset-bottom));max-height:34dvh}
+ #launchHud{bottom:calc(118px + env(safe-area-inset-bottom));max-height:34dvh}
  #lcCockpit{bottom:calc(150px + env(safe-area-inset-bottom))}
  #cockpitMount{max-height:38dvh}
 }
@@ -365,6 +388,10 @@ body:has(.info.show) #telemetry,body:has(.side.show) .legend{display:none}
 
 body.launch-open #launchHud .lmini{display:none}
 body.launch-cockpit-cam #launchHud{display:none!important}
+/* Package C — instrument screens view: the cabin panel docks at the top
+   so it never covers the bottom-docked launch HUD; both stay readable
+   at once, showing the same live telemetry. */
+body.launch-cam-screens #lcCockpit{top:calc(12px + env(safe-area-inset-top));bottom:auto}
 
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.controls,.side,.info,#telemetry,.legend,#launchHud,#surfHud{background:rgba(2,6,23,.94)}}
 .legendTgl{min-height:44px;min-width:44px}
@@ -443,3 +470,4 @@ body.entering .topstack,body.entering .controls,body.entering #bubbleRail,body.e
  #destPicker{left:8px;right:8px;top:auto;width:auto;max-height:82dvh}
 }
 #lcReturnLab{position:relative}#lcReturnLab summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px;display:flex;align-items:center;cursor:pointer}#lcReturnLab .lcReturnGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(330px,86vw);box-shadow:0 8px 28px #0008}#lcReturnLab label{display:flex;flex-direction:column;gap:3px;color:#cbd5e1;font-size:11px}#lcReturnLab select{min-height:35px;padding:6px 8px;width:100%;font-size:11px}#lcReturnLab small,#lcChuteRequest{grid-column:1/-1}#lcReturnLab small{font-size:11px;color:#b9c7d5;line-height:1.4}#lcReturnLab #lcChuteRequest{min-height:32px;font-size:11px;padding:6px 10px}#lcChuteRequest:disabled{opacity:.45}@media(max-width:600px){#lcReturnLab .lcReturnGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(155px + env(safe-area-inset-bottom));width:min(330px,86vw)}}@media(max-height:500px){#lcReturnLab .lcReturnGrid{bottom:48px;max-height:70vh;overflow:auto}}
+#lcFlightLab{position:relative}#lcFlightLab summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px;display:flex;align-items:center;cursor:pointer}#lcFlightLab .lcFlightGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(330px,86vw);box-shadow:0 8px 28px #0008}#lcFlightLab label{display:flex;flex-direction:column;gap:3px;color:#cbd5e1;font-size:11px}#lcFlightLab select,#lcFlightLab input{min-height:35px;padding:6px 8px;width:100%;font-size:11px;background:#0f172a;color:#fff;border:1px solid var(--line);border-radius:8px}#lcFlightLab small{grid-column:1/-1;font-size:11px;color:#b9c7d5;line-height:1.4}#lcFlightLab #lcDvWarn{color:#fca5a5}#lcFlightLab #lcMissionWarn{color:#fca5a5;font-weight:700}#lcReturnLab #lcReturnPreview{color:#fde68a}#lcFlightLab button{min-height:32px;font-size:11px;padding:6px 10px}#lcAbortBtn{background:#7f1d1d;border-color:#7f1d1d}@media(max-width:600px){#lcFlightLab .lcFlightGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(155px + env(safe-area-inset-bottom));width:min(330px,86vw);max-height:48vh;overflow:auto}}@media(max-height:500px){#lcFlightLab .lcFlightGrid{bottom:48px;max-height:70vh;overflow:auto}}

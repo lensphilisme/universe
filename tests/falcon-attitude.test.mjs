@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Falcon from '../universe-falcon.js';
+
+const { runMission, createMission } = Falcon;
+const byType = (events, type) => events.find((e) => e.type === type);
+
+// Step a mission with a timed script of live commands, tracking the
+// booster attitude, thermal state and cue hooks along the way.
+function fly(options, script, maxSteps = 20000) {
+  const mission = createMission(options);
+  const entries = (script || []).slice().sort((a, b) => a.t - b.t);
+  let i = 0;
+  let snap = mission.snapshot();
+  let maxAttErr = 0, maxOmegaDegS = 0, minQuatNorm = Infinity;
+  let maxQuatErr = 0, heatCueOpen = false, attCueOpen = false;
+  let minThermalRemaining = 1;
+  for (let n = 0; n < maxSteps && !mission.done; n++) {
+    while (i < entries.length && mission.t >= entries[i].t) {
+      mission.command(entries[i].cmd);
+      i++;
+    }
+    snap = mission.step(0.1);
+    const b = snap.booster;
+    if (b && b.attitude) {
+      const q = b.attitude.quaternion;
+      const norm = Math.hypot(q[0], q[1], q[2], q[3]);
+      minQuatNorm = Math.min(minQuatNorm, norm);
+      maxQuatErr = Math.max(maxQuatErr, Math.abs(norm - 1));
+      const om = b.attitude.angularVelocityDegS;
+      maxOmegaDegS = Math.max(maxOmegaDegS,
+        Math.hypot(om[0], om[1], om[2]));
+      if (b.phase === 'descent' || b.phase === 'landingburn') {
+        maxAttErr = Math.max(maxAttErr, b.attitude.attitudeErrorDeg);
+      }
+    }
+    if (b && b.thermal) {
+      minThermalRemaining = Math.min(minThermalRemaining,
+        b.thermal.thermalRemaining);
+    }
+    if (snap.cues && snap.cues.boosterHeat && snap.cues.boosterHeat.windowOpen) {
+      heatCueOpen = true;
+    }
+    if (snap.cues && snap.cues.boosterAttitude && snap.cues.boosterAttitude.windowOpen) {
+      attCueOpen = true;
+    }
+  }
+  return {
+    mission, snap, maxAttErr, maxOmegaDegS, minQuatNorm, maxQuatErr,
+    heatCueOpen, attCueOpen, minThermalRemaining
+  };
+}
+
+test('baseline still lands, at dt 0.1 and dt 0.05, with a tracked 6DOF attitude', () => {
+  for (const dt of [0.1, 0.05]) {
+    const r = runMission({ dt });
+    const td = byType(r.events, 'touchdown');
+    assert.ok(td.success, JSON.stringify(td));
+    assert.ok(td.touchdownSpeed < 5, `speed ${td.touchdownSpeed}`);
+    assert.ok(Math.abs(td.downrangeErrorM) < 12,
+      `error ${td.downrangeErrorM} m`);
+  }
+  const f = fly({});
+  assert.equal(f.snap.booster.phase, 'landed');
+  // Quaternion stays unit and angular velocity stays finite.
+  assert.ok(f.maxQuatErr < 1e-6, `quaternion drift ${f.maxQuatErr}`);
+  assert.ok(Number.isFinite(f.maxOmegaDegS), 'omega finite');
+  // The servo tracks the desired pitch through the descent and the
+  // landing burn within ~15 degrees (the transient lag of a 1.5 rad/s
+  // servo following a 30 deg/s slew; steady-state lag is ~0 thanks to
+  // the velocity feedforward).
+  assert.ok(f.maxAttErr < 15,
+    `attitude error ${f.maxAttErr.toFixed(1)} deg in descent/landing`);
+  // Normal reentry barely warms the booster.
+  assert.ok(f.minThermalRemaining > 0.7,
+    `thermal remaining ${f.minThermalRemaining}`);
+  assert.ok(f.snap.booster.thermal.peakTemperatureK < 900,
+    `peak temp ${f.snap.booster.thermal.peakTemperatureK} K`);
+});
+
+test('retarget envelope lands: 500 m to 10 km', () => {
+  for (const d of [500, 1000, 2000, 3000, 5000, 10000]) {
+    const r = runMission({ landingSiteDownrangeM: d });
+    const td = byType(r.events, 'touchdown');
+    assert.ok(td, `no touchdown for ${d} m`);
+    assert.ok(td.success,
+      `${d} m retarget: speed ${td.touchdownSpeed}, error ${td.downrangeErrorM}, reason ${r.boosterState.failureReason || ''}`);
+    assert.ok(td.touchdownSpeed < 5, `${d} m speed ${td.touchdownSpeed}`);
+    assert.ok(Math.abs(td.downrangeErrorM) < 12,
+      `${d} m error ${td.downrangeErrorM}`);
+  }
+});
+
+test('heavy reserve lands; light reserve fails honestly on return propellant', () => {
+  const heavy = runMission({ stage1ReserveKg: 90000 });
+  const tdHeavy = byType(heavy.events, 'touchdown');
+  assert.ok(tdHeavy.success, JSON.stringify(tdHeavy));
+  assert.ok(tdHeavy.touchdownSpeed < 5, `90t speed ${tdHeavy.touchdownSpeed}`);
+
+  const light = runMission({ stage1ReserveKg: 30000 });
+  const tdLight = byType(light.events, 'touchdown');
+  assert.equal(tdLight.success, false);
+  assert.ok(light.boosterState.failureReason.includes('Boostback propellant exhausted'),
+    `30t reason: ${light.boosterState.failureReason}`);
+});
+
+test('commanded bad rotation during descent ends in a crash with a reason, never a silent landing', () => {
+  // Yaw 60 deg out of the flight plane during the descent.
+  const yaw = fly({}, [{ t: 460, cmd: { guidance: 'manual', yawDeg: 60 } }]);
+  assert.notEqual(yaw.snap.booster.phase, 'landed');
+  assert.ok(yaw.snap.booster.failureReason,
+    'yaw 60 produced no failure reason');
+  assert.ok(yaw.attCueOpen, 'boosterAttitude cue never opened');
+  // Pitch 120 deg from vertical during the descent (thrust down-ish).
+  const pitch = fly({}, [{ t: 460, cmd: { guidance: 'manual', pitchDeg: 120 } }]);
+  assert.notEqual(pitch.snap.booster.phase, 'landed');
+  assert.ok(pitch.snap.booster.failureReason,
+    'pitch 120 produced no failure reason');
+});
+
+test('starved entry burn ends in thermal breakup with the heating telemetry to prove it', () => {
+  // A 6 t reserve leaves almost nothing for the entry burn, so the
+  // booster enters at full speed and broadside: the heating model
+  // consumes the thermal protection and the vehicle breaks up.
+  const f = fly({ stage1ReserveKg: 6000 });
+  const breakup = byType(f.mission.events, 'thermal-breakup');
+  assert.ok(breakup, 'no thermal-breakup event');
+  assert.ok(f.snap.booster.failureReason.includes('Thermal breakup'),
+    `reason: ${f.snap.booster.failureReason}`);
+  assert.equal(f.snap.booster.thermal.thermalRemaining, 0);
+  assert.ok(f.snap.booster.thermal.heatLoadJm2 > 10e6,
+    `dose ${f.snap.booster.thermal.heatLoadJm2 / 1e6} MJ/m2`);
+  assert.ok(f.snap.booster.thermal.peakHeatWm2 > 400e3,
+    `peak flux ${f.snap.booster.thermal.peakHeatWm2 / 1e3} kW/m2`);
+  assert.ok(f.heatCueOpen, 'boosterHeat cue never opened');
+});
+
+test('boosterHeat cue opens while a hot reentry degrades the thermal protection', () => {
+  // Manual throttle 0 before the entry burn: the booster enters hot
+  // (no entry-burn braking) and the heat cue opens while the
+  // protection degrades, well before any failure.
+  const f = fly({}, [{ t: 420, cmd: { guidance: 'manual', throttle: 0 } }]);
+  assert.ok(f.heatCueOpen, 'boosterHeat cue never opened in a hot reentry');
+  assert.ok(f.minThermalRemaining < 0.7,
+    `thermal remaining never degraded: ${f.minThermalRemaining}`);
+});
+
+test('touchdown event carries a reason string for crashes', () => {
+  const r = runMission({
+    landingSiteDownrangeM: 0,
+    script: [{ t: 100, cmd: { landingSiteDownrangeM: 100000 } }]
+  });
+  const td = byType(r.events, 'touchdown');
+  assert.ok(td, 'no touchdown event');
+  assert.equal(td.success, false);
+  assert.ok(td.failureReason || r.boosterState.failureReason,
+    'crash touchdown carried no reason');
+  assert.ok((td.failureReason || r.boosterState.failureReason).length > 10,
+    'crash reason is empty');
+});

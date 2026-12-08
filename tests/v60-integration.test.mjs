@@ -122,13 +122,17 @@ test('mission clips include every event-wired V60 clip',()=>{
 test('clipFractions: physics events drive separation, dragon, nose, landing',()=>{
  const{window}=loadScript(fakeGltf([]));
  const f=window.LunxModel.clipFractions;
+ /* Separation follows the live gap between the stack and the booster:
+  * 10 m apart poses the clip halfway, whatever the clock says. */
  const snap=(boosterPhase,throttle=0)=>({phase:'ascent-s2',throttle:1,altitude:70000,
-  booster:{phase:boosterPhase,throttle,altitude:69000},events:[]});
+  position:[6571000,0,0],
+  booster:{phase:boosterPhase,throttle,altitude:69000,position:[6571000,10,0],
+   attitude:{gimbalDeg:0}},events:[]});
  let fr=f({t:142,sep:true,snap:snap('flip'),
   mission:{events:[{type:'sep',t:139}]}});
  assert.equal(fr['V26_First_stage_separation'],0.5);
  assert.equal(fr['V26_Dragon_separation'],0);
- assert.equal(fr['V20_Merlin_Gimbal_Preview'],0); /* booster not burning */
+ assert.equal(fr['V20_Merlin_Gimbal_Preview'],0); /* booster not burning, gimbal 0 */
  fr=f({t:601,sep:true,snap:snap('landed'),
   mission:{events:[{type:'sep',t:139},{type:'dragonsep',t:593},
    {type:'touchdown',t:535}]}});
@@ -138,26 +142,39 @@ test('clipFractions: physics events drive separation, dragon, nose, landing',()=
  assert.equal(fr['V26_First_stage_landing_visual'],1);
  assert.equal(fr['V26_Parachute_compartment_and_deployment'],0,
   'no Dragon descent state: parachute stays closed, never faked');
- fr=f({t:525,sep:true,snap:snap('landingburn',1),
+ /* Legs follow booster altitude during the landing burn: 2250 m of
+  * the 3000 m window poses them halfway. */
+ fr=f({t:525,sep:true,snap:{phase:'ascent-s2',throttle:1,altitude:2000,
+  position:[6571000,0,0],
+  booster:{phase:'landingburn',throttle:1,altitude:2250,position:[6571000,30,0],
+   attitude:{gimbalDeg:3}},events:[]},
   mission:{events:[{type:'landingburn',t:520}]}});
  assert.equal(fr['V26_First_stage_landing_visual'],0.5);
  assert.equal(fr['V26_Landing_leg_deployment'],0.5);
  assert.equal(fr['V20_Engine_Ignition_And_Exhaust'],0.65); /* booster burn */
- assert.equal(fr['V20_Merlin_Gimbal_Preview'],0.25); /* loopFrac(525,4) */
+ assert.equal(fr['V20_Merlin_Gimbal_Preview'],0.5); /* live TVC 3 of 6 deg */
+ /* Grid fins are a discrete state from the descent on. */
  fr=f({t:435,sep:true,snap:snap('entryburn',1),
   mission:{events:[{type:'entryburn',t:430}]}});
- assert.equal(fr['V26_Grid_fin_deployment'],0.5);
+ assert.equal(fr['V26_Grid_fin_deployment'],1);
 });
 
 test('clipFractions: ascent gimbal/ignition, cinematic clamp, deluge window',()=>{
  const{window}=loadScript(fakeGltf([]));
  const f=window.LunxModel.clipFractions;
+ /* Exhaust follows live throttle (0.8 -> 0.52); the gimbal clip has
+  * no main-stack state, so it stays unposed before separation. */
  let fr=f({t:10,snap:{phase:'ascent-s1',throttle:0.8,altitude:3000,
-  booster:{phase:'attached',throttle:0.8,altitude:3000},events:[]}});
- assert.equal(fr['V20_Engine_Ignition_And_Exhaust'],0.65);
- assert.equal(fr['V20_Merlin_Gimbal_Preview'],0.5);
+  position:[6571000,0,0],
+  booster:{phase:'attached',throttle:0.8,altitude:3000,position:[6571000,0,0],
+   attitude:{gimbalDeg:0}},events:[]}});
+ assert.equal(fr['V20_Engine_Ignition_And_Exhaust'],0.52);
+ assert.equal(fr['V20_Merlin_Gimbal_Preview'],0);
  assert.equal(fr['V26_Cinematic_liftoff'],1);
- assert.equal(f({t:3.5})['V26_Cinematic_liftoff'],0.5);
+ /* Liftoff follows live altitude: 50 m poses it halfway; with no
+  * snapshot nothing is posed. */
+ assert.equal(f({t:3.5,snap:{phase:'ascent-s1',throttle:1,altitude:50,booster:{phase:'attached',throttle:1,altitude:50},events:[]}})['V26_Cinematic_liftoff'],0.5);
+ assert.equal(f({t:3.5})['V26_Cinematic_liftoff'],0);
  assert.equal(f({t:-5})['V26_Cinematic_liftoff'],0);
  assert.equal(f(null)['V26_Crew_access_arm_retract'],0);
  assert.equal(f({t:-2})['V25_Baked_water_surface_and_spray_loop'],0.5);
@@ -166,9 +183,104 @@ test('clipFractions: ascent gimbal/ignition, cinematic clamp, deluge window',()=
  const low=f({t:20,snap:{phase:'ascent-s1',throttle:1,altitude:100,
   booster:{phase:'attached',throttle:1,altitude:100},events:[]}});
  assert.ok(Math.abs(low['V25_Baked_water_surface_and_spray_loop']-1/6)<1e-9);
- /* time fallback only when no snapshot exists */
- assert.equal(f({t:85})['V26_Grid_fin_deployment'],0.5);
- assert.equal(f({t:185})['V26_Landing_leg_deployment'],0.5);
+ /* No snapshot means no pose: the old mission-time fallbacks are gone. */
+ assert.equal(f({t:85})['V26_Grid_fin_deployment'],0);
+ assert.equal(f({t:185})['V26_Landing_leg_deployment'],0);
+ assert.equal(f({t:85})['V20_Engine_Ignition_And_Exhaust'],0);
+});
+
+test('clipFractions: separation follows the live gap, not the clock',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const f=window.LunxModel.clipFractions;
+ const at=(t,gap)=>f({t,sep:true,
+  snap:{phase:'ascent-s2',throttle:1,altitude:70000,position:[6571000,0,0],
+   booster:{phase:'flip',throttle:0,altitude:69900,position:[6571000,gap,0]},events:[]},
+  mission:{events:[{type:'sep',t:139}]}});
+ assert.equal(at(142,0)['V26_First_stage_separation'],0);
+ assert.equal(at(142,10)['V26_First_stage_separation'],0.5);
+ assert.equal(at(142,20)['V26_First_stage_separation'],1);
+ assert.equal(at(142,500)['V26_First_stage_separation'],1);
+ /* Same gap at a different mission time poses the same frame. */
+ assert.equal(at(300,10)['V26_First_stage_separation'],at(142,10)['V26_First_stage_separation']);
+});
+
+test('clipFractions: legs follow booster altitude during the landing burn',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const f=window.LunxModel.clipFractions;
+ const at=(phase,alt)=>f({t:525,sep:true,
+  snap:{phase:'ascent-s2',throttle:1,altitude:alt,position:[6571000,0,0],
+   booster:{phase,throttle:1,altitude:alt,position:[6571000,30,0]},events:[]},
+  mission:{events:[{type:'landingburn',t:520}]}});
+ assert.equal(at('landingburn',3000)['V26_Landing_leg_deployment'],0);
+ assert.equal(at('landingburn',2250)['V26_Landing_leg_deployment'],0.5);
+ assert.equal(at('landingburn',1500)['V26_Landing_leg_deployment'],1);
+ assert.equal(at('landingburn',0)['V26_Landing_leg_deployment'],1);
+ assert.equal(at('descent',500)['V26_Landing_leg_deployment'],0);
+ assert.equal(at('landed',0)['V26_Landing_leg_deployment'],1);
+ assert.equal(at('crashed',0)['V26_Landing_leg_deployment'],1);
+});
+
+test('clipFractions: exhaust follows live throttle, gimbal follows live TVC',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const f=window.LunxModel.clipFractions;
+ const at=(throttle,gimbalDeg,separated)=>f({t:200,sep:separated,
+  snap:{phase:separated?'ascent-s2':'ascent-s1',throttle,altitude:70000,position:[6571000,0,0],
+   booster:{phase:separated?'boostback':'attached',throttle,altitude:69000,position:[6571000,30,0],
+    attitude:{gimbalDeg}},events:[]}});
+ assert.equal(at(1,0,true)['V20_Engine_Ignition_And_Exhaust'],0.65);
+ assert.equal(at(0.5,0,true)['V20_Engine_Ignition_And_Exhaust'],0.325);
+ assert.equal(at(0,0,true)['V20_Engine_Ignition_And_Exhaust'],0);
+ assert.equal(at(1,6,true)['V20_Merlin_Gimbal_Preview'],1);
+ assert.equal(at(1,3,true)['V20_Merlin_Gimbal_Preview'],0.5);
+ assert.equal(at(1,0,true)['V20_Merlin_Gimbal_Preview'],0);
+ assert.equal(at(1,6,false)['V20_Merlin_Gimbal_Preview'],0,
+  'no main-stack gimbal state: unposed before separation');
+});
+
+test('clipFractions: parachute follows drogue then main fractions',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const f=window.LunxModel.clipFractions;
+ const at=(drogueFraction,mainFraction)=>f({t:900,sep:true,
+  snap:{phase:'dragon-coast',throttle:0,altitude:200000,booster:{phase:'landed',throttle:0,altitude:0},events:[]},
+  returnSnap:{drogueFraction,mainFraction}});
+ assert.equal(at(0,0)['V26_Parachute_compartment_and_deployment'],0);
+ assert.equal(at(0.5,0)['V26_Parachute_compartment_and_deployment'],0.25);
+ assert.equal(at(1,0)['V26_Parachute_compartment_and_deployment'],0.5);
+ assert.equal(at(1,0.5)['V26_Parachute_compartment_and_deployment'],0.75);
+ assert.equal(at(1,1)['V26_Parachute_compartment_and_deployment'],1);
+ assert.equal(f({t:900,sep:true,
+  snap:{phase:'dragon-coast',throttle:0,altitude:200000,booster:{phase:'landed',throttle:0,altitude:0},events:[]}}
+ )['V26_Parachute_compartment_and_deployment'],0);
+});
+
+test('boosterPitchAngle: landed upright, crashed tipped, flying from live pitch',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const a=window.LunxModel.boosterPitchAngle;
+ assert.equal(a('landed',0),0);
+ assert.equal(a('landed',Math.PI/2),0);
+ assert.equal(a('crashed',Math.PI/2),Math.PI/2*0.85);
+ assert.equal(a('crashed',0),Math.PI/2*0.85);
+ assert.equal(a('descent',Math.PI/2),0);
+ assert.equal(a('descent',0),Math.PI/2);
+ assert.equal(a('landingburn',Math.PI/4),Math.PI/4);
+});
+
+test('splashState: visible only on water contact, radius from impact speed',()=>{
+ const{window}=loadScript(fakeGltf([]));
+ const s=window.LunxModel.splashState;
+ /* Field-by-field: the state crosses the vm boundary, so its
+  * prototype differs from a local literal and deepEqual would fail
+  * on that alone. */
+ const check=(snap,visible,radiusM)=>{
+  const st=s(snap);assert.equal(st.visible,visible);assert.equal(st.radiusM,radiusM);
+ };
+ check(null,false,0);
+ check({phase:'entry',speedRel:7000},false,0);
+ check({phase:'drogue',speedRel:120},false,0);
+ check({phase:'sea-level-contact',speedRel:8},true,7);
+ check({phase:'sea-level-contact',speedRel:0},true,3);
+ check({phase:'impact',speedRel:100},true,40);
+ check({phase:'impact',speedRel:14},true,10);
 });
 
 test('disposeLegacy: hides all legacy, disposes own GPU, retains shared',()=>{
@@ -226,10 +338,10 @@ test('loadLunxAsset: missing clips guarded, update poses from events',async()=>{
  assert.ok(!L.model.missionClips.includes('V20_Merlin_Gimbal_Preview'));
  const sepClip=gltf.animations.find(a=>a.name==='V26_First_stage_separation');
  L.model.update({t:142,sep:true,
-  snap:{phase:'ascent-s2',throttle:1,altitude:70000,
-   booster:{phase:'flip',throttle:0,altitude:69000},events:[]},
+  snap:{phase:'ascent-s2',throttle:1,altitude:70000,position:[6571000,0,0],
+   booster:{phase:'flip',throttle:0,altitude:69000,position:[6571000,10,0]},events:[]},
   mission:{events:[{type:'sep',t:139}]}});
- assert.equal(sepClip._action.time,3,'fraction 0.5 x duration 6');
+ assert.equal(sepClip._action.time,3,'10 m gap poses the clip halfway: fraction 0.5 x duration 6');
  assert.equal(sepClip._action.paused,true);
  L.model.reset(); /* must not throw with missing clips */
 });
