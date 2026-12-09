@@ -40,7 +40,8 @@ test('land-or-orbit list is exactly the bodies with a real DEM on file', () => {
   const listed = [...m[1].matchAll(/([a-z]+):true/g)].map(x => x[1]);
   const onDisk = readdirSync(new URL('../assets/terrain/', import.meta.url))
     .filter(f => f.endsWith('.json') && !f.includes('global') && !f.includes('region') && !f.includes('site-hd'))
-    .map(f => f.replace('.json', ''));
+    .map(f => f.replace('.json', ''))
+    .filter(id => {const d=json('assets/terrain/'+id+'.json');return Number.isInteger(d.n)&&Array.isArray(d.heights);});
   assert.deepEqual(new Set(listed), new Set(onDisk),
     'REAL_TERRAIN must match the DEM files on disk (no guessing, no drift)');
   assert.equal(listed.length, 15, 'fifteen bodies have a real surveyed DEM');
