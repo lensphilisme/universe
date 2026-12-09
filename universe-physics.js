@@ -49,6 +49,24 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
  s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat:0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);}s.arrived=false;return s;
 }
+
+// Fictional generic powered lander; not Dragon. Parameters are simulator
+// assumptions, not a validated vehicle design. Landing is not site targeted.
+const landerProfiles=Object.freeze({moon:Object.freeze({wetKg:20000,dryKg:6000,ispS:350,thrustN:220000,cdA:12}),mars:Object.freeze({wetKg:30000,dryKg:6500,ispS:380,thrustN:420000,cdA:20})});
+function beginPoweredLanding(s,id){if(!landerProfiles[id])return false;const p=landerProfiles[id];s.lander={id,phase:'braking',massKg:p.wetKg,fuelKg:p.wetKg-p.dryKg,thrustN:0,deltaV:0};return true;}
+function landingFrame(s,body){const r=sub(s.p,body.p),up=unit(r),surfaceV=add(body.v||[0,0,0],cross(body.omega||[0,0,0],r)),relative=sub(s.v,surfaceV),vertical=dot(relative,up),horizontal=sub(relative,mul(up,vertical));return {up,relative,vertical,horizontal,horizontalSpeed:norm(horizontal),height:norm(r)-(body.surfaceRadius||body.referenceRadius||body.radius),radius:norm(r),surfaceV};}
+function poweredLandingStep(s,dt,points,limit=G0){
+ const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
+ const f=landingFrame(s,body),h=Math.max(0,f.height),g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
+ if(effectiveMax>0){
+  const inertial=sub(s.v,body.v||[0,0,0]),tan=sub(inertial,mul(f.up,dot(inertial,f.up))),support=g-dot(tan,tan)/f.radius,braking=Math.max(.2,effectiveMax-g);
+  if(l.phase==='braking'&&f.horizontalSpeed<80)l.phase='descent';if(l.phase==='descent'&&h<150)l.phase='terminal';
+  const desired=l.phase==='braking'?0:-Math.max(.6,Math.min(500,Math.sqrt(2*braking*h)*.8,Math.max(.6,h*.4)));
+  const radial=Math.max(-effectiveMax,Math.min(effectiveMax,support+(desired-f.vertical)/Math.max(.7,dt*4)));
+  const horizontalCap=Math.sqrt(Math.max(0,effectiveMax**2-radial**2)),lateral=mul(unit(f.horizontal),-Math.min(horizontalCap,f.horizontalSpeed/Math.max(2,dt*4)));cmd=add(mul(f.up,radial),lateral);
+ }
+ const acc=norm(cmd),fuel=Math.min(l.fuelKg,acc*l.massKg*dt/(p.ispS*G0));l.thrustN=acc*l.massKg;l.fuelKg-=fuel;l.massKg=p.dryKg+l.fuelKg;l.deltaV+=acc*dt;if(l.fuelKg<=1e-8)l.phase='fuel exhausted';controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;
+}
 function retrogradeDeltaV(mu,r,periapsis){if(!(mu>0&&r>periapsis&&periapsis>0))return null;return Math.sqrt(mu/r)-Math.sqrt(mu*(2/r-2/(r+periapsis)));}
 function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
 function field(p,points){let a=[0,0,0];for(const b of points){const delta=sub(b.p,p),r=Math.max(b.radius||1,norm(delta));a=add(a,mul(delta,b.mu/(r*r*r)));}return a;}
@@ -95,5 +113,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,poweredLandingStep,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
