@@ -19,6 +19,7 @@ const dragonReturn=Object.freeze({massKg:9500,capsuleCdA:13,drogueCdA:45,mainCdA
 function returnAerodynamics(s,air,dt){
  const r=s.returnVehicle;if(!r||r.type!=='dragon-earth')return null;
  if(!air||air.id!=='earth')return {beta:dragonReturn.massKg/dragonReturn.capsuleCdA,phase:r.phase};
+ if(r.failure)return {beta:dragonReturn.massKg/dragonReturn.capsuleCdA,phase:r.phase};
  const down=dot(air.relative,air.up||[0,0,0])<0;
  if(r.phase==='capsule'&&down&&air.h<=5500&&air.speed<=180&&air.q<=12000){r.phase='drogue';r.phaseTime=0;}
  if(r.phase==='drogue'&&down&&r.phaseTime>=5&&air.h<=2000&&air.speed<=80&&air.q<=3500){r.phase='main';r.phaseTime=0;}
@@ -35,7 +36,21 @@ function liftDirection(air,bank){
  if(norm(radial)<1e-8)return [0,0,0];
  const up=unit(radial);return add(mul(up,Math.cos(bank)),mul(cross(along,up),Math.sin(bank)));
 }
-function beginEarthReturn(s){s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA,bankRad:0,bankCommandRad:0,peakG:0,heatLoadJm2:0,peakHeatWm2:0};return s;}
+function beginEarthReturn(s,condition=1){s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA,bankRad:0,bankCommandRad:0,peakG:0,heatLoadJm2:0,peakHeatWm2:0,condition:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),shieldRemaining:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),temperatureK:290,peakTemperatureK:290,damage:0,stain:0,glow:0,failure:null,failedAt:null};return s;}
+
+function returnThermal(r,heat,speed,g,dt,elapsed){
+ const clamp=x=>Math.max(0,Math.min(1,x)),temp=r.temperatureK;
+ // One-node radiation/conduction and persistent scorch proxy as in launch return.
+ const absorbed=heat*.72,radiated=.82*5.670374419e-8*(temp**4-290**4),conducted=14*(temp-290);
+ r.temperatureK=Math.max(180,Math.min(3500,temp+(absorbed-radiated-conducted)*dt/26000));
+ r.peakTemperatureK=Math.max(r.peakTemperatureK,r.temperatureK);
+ r.stain=clamp(r.stain+(1-r.stain)*(1-Math.exp(-(heat/1.35e8)*dt*(.3+.7*clamp((r.temperatureK-350)/650)))));
+ r.damage+=dt*(heat/3.4e8+Math.max(0,r.temperatureK-1750)/250000+Math.max(0,heat-8e5)/3e8+Math.max(0,g-8)/6000);
+ r.shieldRemaining=clamp(r.condition-r.damage);
+ const target=clamp((Math.log10(Math.max(1,heat))-4)/1.9)*clamp((speed-800)/4500);
+ r.glow+=(target-r.glow)*(1-Math.exp(-dt/1.8));
+ if(r.shieldRemaining<=0&&!r.failure){r.failure='thermal-breakup';r.failedAt=elapsed;r.phase='breakup';}
+}
 function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule'||!Number.isFinite(degrees))return false;r.bankCommandRad=Math.max(-90,Math.min(90,degrees))*Math.PI/180;return true;}
 function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  const aero=returnAerodynamics(s,atmosphericFlow(s.p,s.v,points,beta),dt);if(aero)beta=aero.beta;
@@ -47,7 +62,7 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  if(rv?.phase==='capsule'&&air.id==='earth'&&air.speed>500){const dir=liftDirection(air,rv.bankRad),fade=Math.min(1,(air.speed-500)/1000),angle=dragonReturn.liftToDrag*fade*Math.log(1/scale);if(norm(dir)>.5)relative=add(mul(relative,Math.cos(angle)),mul(dir,norm(relative)*Math.sin(angle)));}
  const out=add(air.wind,relative);aeroImpulse=add(aeroImpulse,sub(out,v));return out;}
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
- s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat:0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);}s.arrived=false;return s;
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat*Math.sqrt(.8/1.8):0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,heat,s.air?.speed||0,s.load,dt,s.elapsed);}s.arrived=false;return s;
 }
 
 // Fictional generic powered lander; not Dragon. Parameters are simulator
@@ -122,5 +137,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,poweredLandingStep,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,poweredLandingStep,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
