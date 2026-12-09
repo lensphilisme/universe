@@ -650,7 +650,8 @@ MOONS.forEach(function(mn,idx){
     no map at all — uniform catalogue colour, not a painted moonTex. */
  var _mid=mn.n.toLowerCase();
  if(TEX[_mid])loadTex(_mid,mat); else mat.color.set(mn.c);
- var mesh=new THREE.Mesh(new THREE.SphereGeometry(r,24,24),mat);
+ var mesh=new THREE.Mesh(new THREE.SphereGeometry(r,_mid==='moon'?128:48,_mid==='moon'?96:32),mat);
+ var bodyAxes=UniverseRealism.BODIES[_mid];if(bodyAxes?.equatorialRadiusKm)mesh.geometry.scale(bodyAxes.equatorialRadiusKm/bodyAxes.radiusKm,bodyAxes.polarRadiusKm/bodyAxes.radiusKm,bodyAxes.equatorialRadiusKm/bodyAxes.radiusKm);
  attachMeasuredMoonShape(_mid,mesh,r);
  var holder=new THREE.Group(); parent.tiltG.add(holder); holder.add(mesh);
  var nominal=localOrbitR(parent.el.vr,mn.dist),dVis=nominal;
@@ -1532,8 +1533,8 @@ function updatePositions(){
   if(!skyBorrowedHas(mr.mesh)){
    if(simTrueScaleActive()){
     /* SIM — true LOCAL_K distance and true LOCAL_K radius (option A). */
-    mr.mesh.scale.setScalar(((mr.mn.d/2)*LOCAL_K)/mr.r);
-    mr.mesh.position.set(offset[0],offset[1],offset[2]).normalize().multiplyScalar(Math.max(km*LOCAL_K,planetRecs[mr.mn.p].el.vr+1.1));
+    mr.mesh.scale.setScalar(((UniverseRealism.BODIES[mr.mn.n.toLowerCase()]?.radiusKm||mr.mn.d/2)*LOCAL_K)/mr.r);
+    mr.mesh.position.set(offset[0],offset[1],offset[2]).multiplyScalar(LOCAL_K);
    }else{
     /* OBSERVATORY — compact UScale radius, real direction. */
     mr.mesh.scale.setScalar(1);

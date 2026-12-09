@@ -2,7 +2,7 @@ import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-const id=process.argv[2],out='solar-distance-1080/'+id;mkdirSync(out,{recursive:true});const server=spawn('python3',['-m','http.server','18777','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
+const id=process.argv[2],out=process.env.UNIVERSE_DISTANCE_OUTPUT||'solar-distance-1080/'+id;mkdirSync(out,{recursive:true});const server=spawn('python3',['-m','http.server','18777','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
 const alts=[30000,40000,80000,100000,150000,200000,300000],manifest=[],hires=JSON.parse(readFileSync('assets/tex/hires/manifest.json','utf8'));
 try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:18777')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
