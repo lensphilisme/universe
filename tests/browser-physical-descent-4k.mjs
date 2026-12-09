@@ -2,7 +2,7 @@ import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
-const out='physical-descent-4k';mkdirSync(out,{recursive:true});
+const dragon=process.env.UNIVERSE_DRAGON_X==='1';const out=dragon?'dragon-x-descent-4k':'physical-descent-4k';mkdirSync(out,{recursive:true});
 const server=spawn('python3',['-m','http.server','18771','--bind','127.0.0.1'],{stdio:'ignore'});
 const manifest=[];let browser;
 const save=()=>writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2));
@@ -15,7 +15,7 @@ try{
    page.on('pageerror',e=>console.error(id,e.message));
    await page.goto('http://127.0.0.1:18771/?destinationqa=1',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>window.UniverseSimulation&&window.UniverseDestinationCapture&&window.UniverseStatus,{},{timeout:120000});
-   await page.evaluate(id=>{UniverseSpeed.set(1);UniverseSimulation.enterOrbit(id,UniverseRealism.BODIES[id].radiusKm+100,0);if(!UniverseSimulation.startPhysicalTransfer(id,{deorbit:true}))throw Error('Physical descent start rejected');UniversePhysicalAdvance(0);},id);
+   await page.evaluate(async ({id,dragon})=>{UniverseSpeed.set(1);if(dragon)await UniverseSimulation.prepareDragonX();UniverseSimulation.enterOrbit(id,UniverseRealism.BODIES[id].radiusKm+100,0);if(!UniverseSimulation.startPhysicalTransfer(id,{deorbit:true,vehicle:dragon?'dragon-x':'generic'}))throw Error('Physical descent start rejected');UniversePhysicalAdvance(0);},{id,dragon});
    await page.waitForFunction(()=>UniverseSimulation.physicalTransferReport()?.demReady,{},{timeout:120000});
    const start=await page.evaluate(()=>UniverseSimulation.physicalTransferReport());
    const requested=await page.evaluate(id=>UniverseRealism.orbitState(id,UniverseRealism.BODIES[id].radiusKm+100).altitudeKm*1000,id);
@@ -29,7 +29,7 @@ try{
     console.log(id,label,JSON.stringify({altitudeM:meta.report.altitudeM,lander:meta.report.lander,terrain:meta.report.terrain,contact:meta.report.contact,visual:meta.report.visual}));
     return meta.report;
    }
-   await page.evaluate(()=>UniversePhysicalAdvance(.25));await capture('orbital-braking');
+   await page.evaluate(()=>UniversePhysicalAdvance(.25));const orbital=await capture('orbital-braking');if(dragon){assert.equal(orbital.visual.legFraction,0);assert.ok(orbital.visual.originalExteriorMeshes>0);assert.ok(orbital.visual.originalCabinMeshes>0);assert.equal(orbital.visual.legCount,4);assert.equal(orbital.visual.engineCount,4);assert.ok(orbital.visual.originalClipNames.includes('V26_Dragon_hatch_open_close'));assert.ok(orbital.visual.originalClipNames.includes('V26_Dragon_nose_cone_open'));}
    for(const [label,threshold] of [['regional',30000],['local',1000],['contact',0]]){
     let report=await page.evaluate(()=>UniverseSimulation.physicalTransferReport());
     for(let i=0;i<1500&&!report.stop&&(label==='contact'||report.altitudeM>threshold);i++){
@@ -38,7 +38,7 @@ try{
     report=await capture(label);
     if(label==='regional')assert.ok(report.terrain.some(t=>t.spanM===120000),'Regional terrain not active');
     if(label==='local')assert.ok(report.terrain.some(t=>t.spanM===6000),'Local terrain not active');
-    if(label==='contact'){assert.ok(report.contact?.lowSpeed,'No low-speed physical contact');assert.ok(Math.abs(report.altitudeM)<.25,'Rendered touchdown altitude diverges from physical surface: '+report.altitudeM);assert.ok(Math.abs(report.contact.height)<.25,'Contact solver residual exceeds 25 cm');assert.equal(report.visual?.exhaustVisible,false);assert.ok(report.lander.fuelKg>1000,'Landing reserve below 1000 kg');assert.ok(report.terrain.some(t=>t.spanM===180),'Footprint terrain patch missing');assert.ok(report.visual.meshCount>100,'Refined lander hardware missing');assert.equal(report.visual.depthPartition,'near-ground depth pass');assert.ok(report.vehicle?.includes('separate from Crew Dragon'),'Powered lander identity missing');}
+    if(label==='contact'){assert.ok(report.contact?.lowSpeed,'No low-speed physical contact');assert.ok(Math.abs(report.altitudeM)<.25,'Rendered touchdown altitude diverges from physical surface: '+report.altitudeM);assert.ok(Math.abs(report.contact.height)<.25,'Contact solver residual exceeds 25 cm');assert.equal(report.visual?.exhaustVisible,false);assert.ok(report.lander.fuelKg>1000,'Landing reserve below 1000 kg');assert.ok(report.terrain.some(t=>t.spanM===180),'Footprint terrain patch missing');assert.ok(report.visual.meshCount>100,'Refined lander hardware missing');assert.equal(report.visual.depthPartition,'near-ground depth pass');if(dragon){assert.ok(report.vehicle?.includes('LUNX Dragon X V61'));assert.equal(report.visual.legFraction,1);assert.ok(Math.abs(report.visual.footPlaneM)<.001);}else assert.ok(report.vehicle?.includes('separate from Crew Dragon'),'Powered lander identity missing');}
    }
   }catch(e){manifest.push({id,error:String(e)});save();console.error(id,e.stack||e.message);}
   finally{await page.close();}
