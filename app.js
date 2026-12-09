@@ -569,7 +569,9 @@ function buildBody(el,isDwarf){
      Haumea, Makemake and Eris (never visited, no resolved imaging), so
      there is NO painted texture for them — a uniform globe in the
      body's measured catalogue colour, not a procedural stand-in. */}
- var tiltG=new THREE.Group(); var mesh=new THREE.Mesh(new THREE.SphereGeometry(el.vr,el.id==='earth'?128:40,el.id==='earth'?96:40),mat);
+ var tiltG=new THREE.Group(); var mesh=new THREE.Mesh(new THREE.SphereGeometry(el.vr,128,96),mat);
+ var physical=window.UniverseRealism?.BODIES[el.id];if(physical?.equatorialRadiusKm)mesh.geometry.scale(physical.equatorialRadiusKm/physical.radiusKm,physical.polarRadiusKm/physical.radiusKm,physical.equatorialRadiusKm/physical.radiusKm);
+ mesh.rotation.order='ZYX';
  mesh.rotation.z=el.tilt*D2R; tiltG.add(mesh); solarGroup.add(tiltG);
  orbitPoints(el,solarGroup);
  /* atmosphere glow shell — every world with a real atmosphere gets a visible
@@ -586,7 +588,7 @@ function buildBody(el,isDwarf){
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
   loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.SRGBColorSpace;cloudMat.alphaMap=t;cloudMat.needsUpdate=true},undefined,function(){cloudMat.alphaMap=canvasTex(1024,512,function(x,w,h){x.clearRect(0,0,w,h);for(var i=0;i<300;i++){x.globalAlpha=0.05+Math.random()*0.17;x.fillStyle='#ffffff';x.beginPath();x.ellipse(Math.random()*w,h*0.1+Math.random()*h*0.8,16+Math.random()*72,3.5+Math.random()*10,(Math.random()-0.5)*0.3,0,7);x.fill()}x.globalAlpha=1});cloudMat.needsUpdate=true});
-  var clouds=new THREE.Mesh(new THREE.SphereGeometry(el.vr*(1+12/6371),128,96),cloudMat);mesh.add(clouds);rec.clouds=clouds;
+  var cloudGeo=new THREE.SphereGeometry(el.vr,128,96);cloudGeo.scale((6378.137+12)/6371,(6356.752+12)/6371,(6378.137+12)/6371);var clouds=new THREE.Mesh(cloudGeo,cloudMat);mesh.add(clouds);rec.clouds=clouds;
   loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
  if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
     TRUE span — the old 1.4/2.35 annulus covered only ~76% of the real
@@ -1497,7 +1499,7 @@ function updatePositions(){
   /* FIX3 item 12 (unified) — a borrowed mesh keeps the scale surfSkyCompute
      set for its true angular size in the surface scene; updatePositions
      must not reset it (rotation.y below still updates — that is the spin). */
-  if(!skyBorrowedHas(rec.mesh))rec.mesh.scale.setScalar(simTrueScaleActive()&&_dk?((_dk/2)*LOCAL_K)/rec.el.vr:1);
+  if(!skyBorrowedHas(rec.mesh))rec.mesh.scale.setScalar(simTrueScaleActive()?((UniverseRealism.BODIES[id]?.radiusKm||_dk/2)*LOCAL_K)/rec.el.vr:1);
   /* while the Falcon is on the pad, Earth's spin is held so the launch site
      stays fixed on the ground it stands on; everything else keeps moving */
   if(!(id==='earth'&&launchActive)){rec.mesh.rotation.y=(d*24/rec.el.rotH)*Math.PI*2; if(rec.clouds)rec.clouds.rotation.y=(d*24/rec.el.rotH)*0.55+0.4;}});
@@ -1511,7 +1513,7 @@ function updatePositions(){
   var dSun=camera.position.distanceTo(tmpV);
   var sunDistKm=Math.max(696001,dSun*(AU_KM/20));
   var sunTrueR=dSun*Math.tan(Math.asin(696000/sunDistKm));
-  var sunMinR=dSun*Math.tan(0.75*simPixelAngle());
+  var sunMinR=0; // no artificial minimum geometric size in real Simulation
   /* FIX3 item 12 (unified) — the borrowed Sun keeps surfSkyCompute's scale. */
   if(!skyBorrowedHas(sun))sun.scale.setScalar(Math.max(sunTrueR,sunMinR)/6);
   sunGlow.visible=false;
@@ -3400,7 +3402,7 @@ function surfSkyCompute(cfg,ms){
     viewport and camera FOV, so the clamp holds at any window size. */
  var _fov=(surfCamera&&surfCamera.fov?surfCamera.fov:74)*Math.PI/180,
   _vh=Math.max(1,renderer.getDrawingBufferSize(new THREE.Vector2()).y),
-  sunMinScale=2*9600*Math.tan(_fov/2)*4/_vh;
+  sunMinScale=0; // never inflate the geometric solar disc
  /* --- Sun: real direction, true apparent size --- */
  var sunDir=surfBodyDir(cfg.id,'sun',ms),sunDist=surfBodyDist(cfg.id,'sun',ms);
  if(sunDir&&sunDist){
@@ -4227,7 +4229,7 @@ function makeOrbitState(id,km){
 var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
 var destinationMeshes=new Map();
 function destinationObject(id){
- var cached=destinationMeshes.get(id);if(cached)return cached;
+ var cached=destinationMeshes.get(id);if(cached){if(cached.src.isMesh&&cached.mesh.geometry!==cached.src.geometry)cached.mesh.geometry=cached.src.geometry;return cached;}
  var cr=craftRecs[id],src=cr?cr.grp:skyRealObj(id);
  if(!src)return null;
  // Copy only drawable geometry, retaining shared real textures/materials.
@@ -4245,7 +4247,7 @@ function destinationObject(id){
  var mesh=copy(src,true),B=window.UniverseRealism.BODIES[id];
  if(!mesh||!B)return null;
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
- if(id==='earth'){const atmosphere=new THREE.Mesh(new THREE.SphereGeometry(skyMeshGeoR(src,id)*(1+85/B.radiusKm),128,96),new THREE.MeshBasicMaterial({color:0x64aaff,transparent:true,opacity:.075,side:THREE.BackSide,depthWrite:false,toneMapped:false}));atmosphere.name='Earth optical atmosphere approximate 85 km';mesh.add(atmosphere);}
+ if(id==='earth'){const ag=new THREE.SphereGeometry(skyMeshGeoR(src,id),128,96);ag.scale((6378.137+85)/6371,(6356.752+85)/6371,(6378.137+85)/6371);const atmosphere=new THREE.Mesh(ag,new THREE.MeshBasicMaterial({color:0x64aaff,transparent:true,opacity:.075,side:THREE.BackSide,depthWrite:false,toneMapped:false}));atmosphere.name='Earth optical atmosphere approximate 85 km';mesh.add(atmosphere);}
  var rec={mesh,src,ratio,id,craft:!!cr};
  destinationScene.add(mesh);destinationMeshes.set(id,rec);return rec;
 }
@@ -4278,22 +4280,21 @@ function renderDestinationFrame(){
  if(!destinationStars&&realStars){
   destinationStars=makeSimulationSky();orientAppSky(destinationStars,new THREE.Vector3());destinationScene.add(destinationStars);
  }
- if(destinationStars)setSkyOpacity(destinationStars,SETTINGS.stars?1:0);
+ if(destinationStars){setSkyOpacity(destinationStars,SETTINGS.stars?1:0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity=0.035*(SETTINGS.stars?1:0);}
  destinationMeshes.forEach(r=>r.mesh.visible=false);
- const unit=100/view.rangeKm;
- var targetPoint=null;
+ const unit=100/view.rangeKm; // common floating-origin conversion for EVERY object; no independent distance compression
+ var targetPoint=null,far=12000,near=Infinity;
  const unique=[...new Set(ids)];
  for(const id of unique){
   var b=UniverseRealism.BODIES[id],p=bodyPositionKm(id);if(!p||!b)continue;
   var offset=p.map((v,i)=>v-origin[i]),range=Math.hypot(...offset);
   if(id===view.id){offset=view.offset.map(v=>-v*view.rangeKm);range=view.rangeKm;}
   if(range<=b.radiusKm)continue;
-  // Distant bodies can be moved radially inward only with their size scaled
-  // by the SAME factor. This preserves angular size, not visual distance.
+  // Objects below the pixel sampling limit may be culled, never enlarged.
   const diameter=b.radiusKm*2,angle=diameter/range;
   if(id!==view.id&&angle<.00013)continue;
   var r=destinationObject(id);if(!r)continue;
-  var scale=Math.min(unit,12000/range);
+  var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.05));
   r.mesh.position.set(...offset.map(v=>v*scale));r.mesh.quaternion.copy(r.src.quaternion);
   r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
   if(id===view.id)targetPoint=r.mesh.position.clone();
@@ -4303,7 +4304,7 @@ function renderDestinationFrame(){
  if(sdir.lengthSq()<.1)sdir.set(1,0,0);
  destinationSun.position.copy(sdir).multiplyScalar(200);
  var size=renderer.getSize(new THREE.Vector2());
- destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.position.set(0,0,0);
+ destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.near=Math.max(.000001,Math.min(near,5));destinationCamera.far=far;destinationCamera.position.set(0,0,0);
  destinationCamera.up.set(0,1,0);if(Math.abs(targetPoint.clone().normalize().y)>.98)destinationCamera.up.set(0,0,1);
  destinationCamera.lookAt(targetPoint);destinationCamera.updateProjectionMatrix();
  renderer.render(destinationScene,destinationCamera);return true;
@@ -4318,6 +4319,19 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDest
   r.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
   return {png:renderer.domElement.toDataURL('image/png'),id:simOrbit.id,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r.src.material?.map?.image?.width||0,height:r.src.material?.map?.image?.height||0,source:r.src.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[simOrbit.id].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(simOrbit.id),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
+};
+// Controlled observation snapshot: arbitrary range is NOT represented as a stable orbit.
+// Uses the live orbit/travel renderer, actual object geometry, and its fixed perspective camera.
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDistanceCapture=function(altitudeKm,width=1920,height=1080){
+ if(!simOrbit||!destinationView||!(altitudeKm>0))throw Error('Enter a simulation target first');
+ const id=simOrbit.id,b=UniverseRealism.BODIES[id],range=b.radiusKm+altitudeKm,old=destinationView,size=renderer.getSize(new THREE.Vector2()),dpr=renderer.getPixelRatio();
+ try{setDestinationView(id,range,old.offset);const cap=UniverseDestinationCapture(width,height);const r=destinationMeshes.get(id),unit=100/range;
+  const g=r.mesh.geometry;g.computeBoundingBox();const box=g.boundingBox;const physicalAxes=[box.max.x-box.min.x,box.max.y-box.min.y,box.max.z-box.min.z].map(v=>v*r.mesh.scale.x/unit);
+  // Separate geometry-only mask from the very same mesh, transforms and camera.
+  // Beauty capture above is untouched. The mask removes clouds/rings/stars for a reliable body silhouette measurement.
+  const maskScene=new THREE.Scene();maskScene.background=new THREE.Color(0x000000);const maskMat=new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false});const maskMesh=new THREE.Mesh(g,maskMat);maskMesh.position.copy(r.mesh.position);maskMesh.quaternion.copy(r.mesh.quaternion);maskMesh.scale.copy(r.mesh.scale);maskScene.add(maskMesh);renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderer.render(maskScene,destinationCamera);const mask=renderer.domElement.toDataURL('image/png');maskMat.dispose();
+  return {...cap,mask,altitudeKm,physicalAxesKm:physicalAxes,referenceRadiusKm:b.radiusKm,renderUnitPerKm:unit,centerRangeKm:r.mesh.position.length()/unit,observationOnly:true,geometryType:g.type,shapeSource:measuredShapes.get(id)?.source||null};
+ }finally{destinationView=old;renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
 function closeDestinationPicker(){document.getElementById('destPicker').hidden=true;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
 function updateDestinationFooter(){

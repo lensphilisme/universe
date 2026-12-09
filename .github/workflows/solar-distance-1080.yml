@@ -1,0 +1,30 @@
+name: Solar system true size 77 native 1080p renders
+on:
+  push:
+    paths: ['tests/browser-solar-distance.mjs','.github/workflows/solar-distance-1080.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        body: [mercury, venus, earth, mars, jupiter, saturn, uranus, neptune, moon, ceres, phobos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-solar-distance.mjs ${{ matrix.body }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: solar-distance-${{ matrix.body }}
+          path: solar-distance-1080/${{ matrix.body }}/
+          if-no-files-found: warn

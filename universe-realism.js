@@ -23,7 +23,7 @@ const BODIES={
  neptune:body('neptune','Neptune','planets',24622,6836529,{parent:'sun',distParentKm:4501660000}),
 
  moon:body('moon','Moon','moons',1737.4,4902.8,{landable:true,parent:'earth',distParentKm:384400}),
- phobos:body('phobos','Phobos','moons',11.1,0.000711,{parent:'mars',distParentKm:9376}),
+ phobos:body('phobos','Phobos','moons',11.118816520787691,0.000711,{parent:'mars',distParentKm:9376}),
  deimos:body('deimos','Deimos','moons',6.2,0.000098,{parent:'mars',distParentKm:23463}),
  io:body('io','Io','moons',1821.6,5959.9,{parent:'jupiter',distParentKm:421700}),
  europa:body('europa','Europa','moons',1560.8,3202.7,{landable:true,parent:'jupiter',distParentKm:671034}),
@@ -67,6 +67,10 @@ const BODIES={
  voyager2:body('voyager2','Voyager 2','other',0.00185,null,{parent:'sun',distParentKm:144.68*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
  newhorizons:body('newhorizons','New Horizons','other',0.0015,null,{parent:'sun',distParentKm:66.25*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'})
 };
+// Reference ellipsoid semiaxes (km); gas giants use the conventional 1-bar level.
+// Mean radii remain the altitude reference and the gravity model's convention.
+const AXES={mercury:[2440.53,2438.26],venus:[6051.8,6051.8],earth:[6378.137,6356.752],mars:[3396.19,3376.2],jupiter:[71492,66854],saturn:[60268,54364],uranus:[25559,24973],neptune:[24764,24341],moon:[1738.1,1736.0],ceres:[482.1,445.9]};
+for(const [id,[equatorial,polar]] of Object.entries(AXES))Object.assign(BODIES[id],{equatorialRadiusKm:equatorial,polarRadiusKm:polar});
 /* Published surface values where the spherical mu/R^2 value is not the
    conventional quoted gravity (gas-giant 1-bar level, irregular moons). */
 Object.assign(BODIES.sun,{gravity:274});
