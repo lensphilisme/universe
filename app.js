@@ -524,14 +524,14 @@ function fillSimulationSky(root){
   // NASA plate carree: RA=0 at center, increases left. SphereGeometry
   // has RA=0 at u=.5 after rotation; reverse u to match NASA's handedness.
   const g=new THREE.SphereGeometry(11200,64,32);g.rotateX(Math.PI/2);
-  const p=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:skyMap,color:0xffffff,side:THREE.BackSide,transparent:true,opacity:root.userData.opacity*(root.userData.isSurfStars?.18:.38),depthWrite:false,fog:false,blending:THREE.AdditiveBlending,toneMapped:false}));
+  const p=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:skyMap,color:0xffffff,side:THREE.BackSide,transparent:true,opacity:root.userData.opacity*(root.userData.isSurfStars?.065:.38),depthWrite:false,fog:false,blending:THREE.AdditiveBlending,toneMapped:false}));
   p.name='NASA SVS 4851 Milky Way background';p.renderOrder=-80;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);root.userData.mapReady=true;
  }
 }
 function makeSimulationSky(){
  const root=new THREE.Group();root.name='J2000 measured celestial sky';root.userData.opacity=1;skyInstances.add(root);fillSimulationSky(root);return root;
 }
-function setSkyOpacity(root,op){if(!root)return;root.userData.opacity=op;for(const p of root.children)if(p.material)p.material.opacity=op*(p.isMesh?(root.userData.isSurfStars?.18:.38):1);root.visible=op>0;}
+function setSkyOpacity(root,op){if(!root)return;root.userData.opacity=op;for(const p of root.children)if(p.material)p.material.opacity=op*(p.isMesh?(root.userData.isSurfStars?.065:.38):1);root.visible=op>0;}
 function orientAppSky(root,eye){if(!root)return;root.position.copy(eye);root.rotation.set(23.4392911*Math.PI/180-Math.PI/2,0,0);}
 fetch('assets/data/stars.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{
  if(!Array.isArray(data.stars)||!data.stars.length)throw Error('Empty HYG catalogue');
@@ -2903,7 +2903,7 @@ function buildSurfSkyDome(cfg,g){
   ' col=mix(col,uHor*0.82,(1.-smoothstep(-0.12,0.,el)));',
   ' float mu=max(dot(d,normalize(uSunDir)),0.);',
   ' col+=uHaloCol*(pow(mu,6.)*0.28+pow(mu,32.)*0.30)*uHalo;',
-  ' col=mix(col,uNightCol,uNight);',' vec3 tc=mix(vec3(0.62,0.20,0.045),vec3(0.10,0.32,0.72),uMars);',' float glow=pow(mu,mix(8.,28.,uMars))*uTwilight*max(uMars,uEarth);',' col=mix(col,tc,glow*0.72);',
+  ' col=mix(col,uNightCol,uNight);',' vec3 tc=mix(vec3(0.85,0.16,0.018),vec3(0.025,0.22,0.72),uMars);',' float glow=pow(mu,mix(6.,18.,uMars))*uTwilight*max(uMars,uEarth);',' col=mix(col,tc,clamp(glow*0.96,0.,1.));',
   ' col*=1.-uDarken;',
   ' float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);',
   ' col=max(vec3(0.),col+(n-0.5)*0.001*(1.-uNight));',
@@ -2915,10 +2915,10 @@ function buildSurfSkyDome(cfg,g){
 }
 function buildSurfaceGroup(cfg){
  var g=new THREE.Group();g.userData.surfaceConfig=cfg;
- g.add(new THREE.HemisphereLight(cfg.hemiSky==null?0xbfd9ff:cfg.hemiSky,cfg.hemiGnd==null?0x2a2f3a:cfg.hemiGnd,cfg.hemiI==null?0.85:cfg.hemiI));
+ var surfaceHemi=new THREE.HemisphereLight(cfg.hemiSky==null?0xbfd9ff:cfg.hemiSky,cfg.hemiGnd==null?0x2a2f3a:cfg.hemiGnd,cfg.hemiI==null?0.85:cfg.hemiI);g.add(surfaceHemi);surfaceHemi.userData.skyBase=surfaceHemi.intensity;
  var sd=dirYP(cfg.sunYaw,cfg.sunPitch);
  var dl=new THREE.DirectionalLight(cfg.sunCol||0xfff3d6,cfg.sunI==null?2.4:cfg.sunI); dl.position.copy(sd.clone().multiplyScalar(120)); g.add(dl);
- g.add(new THREE.AmbientLight(0xffffff,cfg.ambI==null?0.12:cfg.ambI));
+ var surfaceAmbient=new THREE.AmbientLight(0xffffff,cfg.ambI==null?0.12:cfg.ambI);g.add(surfaceAmbient);surfaceAmbient.userData.skyBase=surfaceAmbient.intensity;
  var seg=150,size=680,geo=new THREE.PlaneGeometry(size,size,seg,seg); geo.rotateX(-Math.PI/2);
  var pa=geo.attributes.position, cols=new Float32Array(pa.count*3), G=cfg.ground;
  for(var i=0;i<pa.count;i++){var x=pa.getX(i),z=pa.getZ(i),h=surfHeight(cfg,x,z); pa.setY(i,h);
@@ -3433,7 +3433,11 @@ function surfSkyCompute(cfg,ms){
    var dayF=s01((aa.altDeg+6)/12);
    if(sky.sunLight&&!launchActive){
     sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
-    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*Math.max(0.04,dayF);
+    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3);
+    // Ambient is local sky/terrain bounce, not permanent artificial daylight.
+    // Approximate indirect lighting: no atmospheric fill in lunar vacuum.
+    const bounce=airless?(aa.altDeg>0?.035:.0006):(.002+.998*s01((aa.altDeg+16)/24));
+    for(const light of g.children)if(light.userData.skyBase!=null)light.intensity=light.userData.skyBase*bounce;
    }else if(sky.sunLight){sky.sunLight.position.copy(sd.clone().multiplyScalar(120));}
    if(g.userData.launch&&g.userData.launch.lunxSky)g.userData.launch.lunxSky.material.uniforms.sun.value.copy(sd);
    /* FIX3 — the gradient dome and the forward-scatter halo track the real
@@ -3450,7 +3454,7 @@ function surfSkyCompute(cfg,ms){
     if(!sky.dayBgC){sky.dayBgC=new THREE.Color(cfg.sky);sky.nightBgC=new THREE.Color(SURF_NIGHT_BG[cfg.id]||0x05070d);}
     var nf=s01((-aa.altDeg+1)/(cfg.id==='mars'?19:17));if(sky.dome)sky.dome.material.uniforms.uTwilight.value=s01(1-Math.abs(aa.altDeg)/12);
     surfScene.background.lerpColors(sky.dayBgC,sky.nightBgC,nf);
-    if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
+    if(surfScene.fog&&sky.dome)surfScene.fog.color.copy(sky.dome.material.uniforms.uHor.value).multiplyScalar(1-nf);
     if(sky.dome)sky.dome.material.uniforms.uNight.value=nf;
    }
   }

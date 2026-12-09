@@ -105,7 +105,10 @@ async function localPatch(lat,lon,spanM=680,n=65){
 async function localImagery(lat,lon,spanM=680,n=128){
  const lat0=lat*PI/180,lon0=lon*PI/180;
  if(Math.abs(lat0)>MAX_LAT-.002)throw Error('Outside imagery coverage');
- const zoom=14,N=2**zoom*256,keys=new Set(),refs=[];
+ let zoom=14,N,keys,refs;
+ // Web Mercator magnifies high-latitude ground patches; choose the highest
+ // usable zoom within the same bounded request budget, not a failed patch.
+ for(;zoom>=9;zoom--){N=2**zoom*256;keys=new Set();refs=[];
  function ref(x,y){x=((x%N)+N)%N;y=Math.max(0,Math.min(N-1,y));const key=Math.floor(x/256)+'/'+Math.floor(y/256);keys.add(key);return [key,((y%256)*256+x%256)*4];}
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const dx=((i+.5)/n-.5)*spanM,dz=((j+.5)/n-.5)*spanM,s=Math.hypot(dx,dz)/R,b=Math.atan2(dx,-dz);
@@ -115,7 +118,9 @@ async function localImagery(lat,lon,spanM=680,n=128){
   const ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
   refs.push({p:[ref(ix,iy),ref(ix+1,iy),ref(ix,iy+1),ref(ix+1,iy+1)],w:[(1-u)*(1-v),u*(1-v),(1-u)*v,u*v]});
  }
- if(keys.size>12)throw Error('Imagery tile budget exceeded');
+ if(keys.size<=12)break;
+ }
+ if(zoom<9||keys.size>12)throw Error('Imagery tile budget exceeded');
  const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),12000);
  try{const list=[...keys];for(let i=0;i<list.length;i+=4)await Promise.all(list.slice(i,i+4).map(async key=>{
    const [x,y]=key.split('/');const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+zoom+'/'+y+'/'+x+'.jpg';
@@ -128,7 +133,7 @@ async function localImagery(lat,lon,spanM=680,n=128){
  for(let k=0;k<refs.length;k++){const {p,w}=refs[k];let sum=0;for(let c=0;c<3;c++){const val=Math.round(p.reduce((a,[key,index],i)=>a+tiles.get(key)[index+c]*w[i],0));image.data[k*4+c]=val;sum+=val;}image.data[k*4+3]=255;if(sum>10)nonBlack++;}
  if(nonBlack<refs.length*.95)throw Error('Imagery has missing coverage');
  ctx.putImageData(image,0,0);
- return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
+ return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,nominalTileResolutionM:2*PI*R*Math.cos(lat0)/N,coverage:nonBlack/refs.length,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
 }
 const api={bounds,tileFor,pixels,mount,localPatch,localImagery};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);
