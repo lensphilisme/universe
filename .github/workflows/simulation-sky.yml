@@ -1,7 +1,7 @@
 name: Real Simulation celestial sky 4K
 on:
   push:
-    paths: ['assets/tex/sky/nasa-milkyway-2020.jpg','tests/browser-simulation-sky.mjs','.github/workflows/simulation-sky.yml','app.js']
+    paths: ['assets/tex/sky/nasa-milkyway-2020.jpg','tests/browser-simulation-sky.mjs','.github/workflows/simulation-sky.yml','app.js','renderer-bootstrap.js']
   workflow_dispatch:
 permissions:
   contents: read
