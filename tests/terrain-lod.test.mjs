@@ -22,6 +22,7 @@ class Attr {
   getY(i) { return this.array[i * this.itemSize + 1]; }
   getZ(i) { return this.array[i * this.itemSize + 2]; }
   setY(i, v) { this.array[i * this.itemSize + 1] = v; }
+  setXY(i,x,y) { this.array[i*this.itemSize]=x;this.array[i*this.itemSize+1]=y; }
   setXYZ(i, x, y, z) { this.array[i * this.itemSize] = x; this.array[i * this.itemSize + 1] = y; this.array[i * this.itemSize + 2] = z; }
 }
 class Geometry {
@@ -42,11 +43,12 @@ class Group {
   add(o) { this.children.push(o); return this; }
 }
 class TextureLoader {
-  load(path, ok) { setTimeout(() => ok({ repeat: { set(x, y) { this.x = x; this.y = y; } }, offset: { set(x, y) { this.x = x; this.y = y; } } }), 0); }
+  load(path, ok) { setTimeout(() => ok({ image:{width:1024,height:1024}, repeat: { set(x, y) { this.x = x; this.y = y; } }, offset: { set(x, y) { this.x = x; this.y = y; } } }), 0); }
 }
 const T = {
   Float32BufferAttribute: Attr, BufferGeometry: Geometry, Mesh, Group,
   MeshStandardMaterial: class { constructor(o) { Object.assign(this, o); this.needsUpdate = false; this.color = { set() {} }; } },
+  Vector3: class { fromBufferAttribute(p,i){this.x=p.getX(i);this.y=p.getY(i);this.z=p.getZ(i);return this;} applyMatrix4(){return this;} },
   TextureLoader, SRGBColorSpace: 'srgb',
 };
 
@@ -144,6 +146,11 @@ test('apply() writes REAL DEM heights for Mars (never the procedural function)',
   await new Promise((r) => setTimeout(r, 50));
   assert.ok(ground.material.map, 'Mars CTX albedo texture applied');
   assert.equal(ground.material.vertexColors, false);
+  assert.equal(group.userData.surfaceAlbedo.span,680);
+  const uv=ground.geometry.attributes.uv;
+  assert.equal(uv.getX(0),0);assert.equal(uv.getY(0),1);
+  assert.equal(uv.getX(24),1);assert.equal(uv.getY(24),0);
+  assert.ok(!ground.material.map.repeat.x||ground.material.map.repeat.x===1,'No artificial CTX repetition');
   // LOD shell attached for a non-Earth world.
   assert.ok(group.userData.terrainTiles, 'DEM tile shell attached');
   assert.equal(group.userData.terrainTiles.stats.resident, 4, 'four root tiles');

@@ -22,6 +22,18 @@ try{
    await page.evaluate(()=>{UniverseSpeed.set(1);if(document.getElementById('pauseBtn').getAttribute('aria-label')==='Pause')document.getElementById('pauseBtn').click();});
    if(id==='titan')await page.waitForFunction(()=>!!UniverseSurfGroup.userData.groundMesh.material.map?.image,{},{timeout:45000});
    await page.waitForFunction(()=>!!UniverseSurfSky.report().sun,{},{timeout:20000});
+   // Titan at the default date was genuinely nighttime. Advance the normal
+   // clock by one day at a time until this same landing site sees daylight.
+   // Never replace the Sun direction or move Huygens to fake the frame.
+   if(id==='titan'){
+    for(let i=0;i<20;i++){
+     const sky=await page.evaluate(()=>UniverseSurfSky.report());if(sky.sun.altDeg>12)break;
+     await page.evaluate(()=>{const d=document.getElementById('datePick');d.value=new Date(UniverseStatus().simDate+86400000).toISOString().slice(0,16);document.getElementById('goDate').click();});
+     await page.waitForFunction(old=>Math.abs(UniverseSurfSky.report().simMs-old)>80000000,sky.simMs,{timeout:15000});
+     await page.waitForTimeout(400);
+    }
+    assert.ok((await page.evaluate(()=>UniverseSurfSky.report().sun.altDeg))>12,'Titan daylight not reached');
+   }
    const views=id==='europa'?['ground','jupiter']:['ground','huygens'];
    for(const view of views){
     try{

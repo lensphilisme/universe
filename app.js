@@ -4172,7 +4172,9 @@ function destinationObject(id){
  // Copy only drawable geometry, retaining shared real textures/materials.
  // Avoid Object3D.clone's circular registry userData; no locator sprites.
  function copy(o,root){
-  if(o.isSprite||o.userData?.isSiteTag||o.userData?.isGlobeDemShell||o.material?.colorWrite===false)return null;
+  // Local DEM tile shells are camera-LOD specific and cannot be copied into a
+  // rendezvous camera. Their old local transform produced floating Earth facets.
+  if(o.isSprite||o.userData?.isSiteTag||o.userData?.isGlobeDemShell||o.userData?.atmoShell||/^Surveyed DEM tile shell|^DEM tile /i.test(o.name)||o.material?.colorWrite===false)return null;
   var m=o.isMesh?new THREE.Mesh(o.geometry,o.material):o.isGroup?new THREE.Group():new THREE.Object3D();
   if(!root){m.position.copy(o.position);m.quaternion.copy(o.quaternion);m.scale.copy(o.scale);m.visible=o.visible;}
   m.name=o.name;m.renderOrder=o.renderOrder;m.frustumCulled=o.frustumCulled;

@@ -1,0 +1,45 @@
+name: Publish verified Jezero HiRISE crop
+on:
+  push:
+    paths: ['.github/workflows/publish-jezero-verified.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: jezero-georeferenced-hirise
+          run-id: 48271266849
+          github-token: ${{ github.token }}
+          path: assets/terrain
+      - name: Validate crop provenance and exact image bytes
+        run: |
+          python - <<'PY'
+          import json,hashlib,pathlib,struct
+          p=pathlib.Path('assets/terrain')
+          m=json.loads((p/'mars-hirise-site.json').read_text())
+          d=json.loads((p/'mars.json').read_text())
+          assert (m['siteLatitude'],m['siteLongitude'])==(d['latitude'],d['longitude'])
+          assert m['span']==680 and .2<=m['nativeMPerPixel']<=.3
+          assert m['image']=='mars-hirise-site.png' and 'HiRISE' in m['source']
+          b=(p/m['image']).read_bytes()
+          assert hashlib.sha256(b).hexdigest()==m['sha256']
+          assert b[:8]==b'\x89PNG\r\n\x1a\n'
+          assert struct.unpack('>II',b[16:24])==(2720,2720)
+          print(m)
+          PY
+      - name: Publish only the two verified assets, no force push
+        run: |
+          git add assets/terrain/mars-hirise-site.json assets/terrain/mars-hirise-site.png
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish verified native-resolution Jezero HiRISE crop"
+          git push origin HEAD:main
