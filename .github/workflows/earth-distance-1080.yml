@@ -1,7 +1,5 @@
 name: Earth actual orbital distance 1080p renders
 on:
-  push:
-    paths: ['app.js','universe-realism.js','tests/browser-earth-distance.mjs','.github/workflows/earth-distance-1080.yml']
   workflow_dispatch:
 permissions:
   contents: read

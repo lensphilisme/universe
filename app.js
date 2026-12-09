@@ -4290,7 +4290,7 @@ function renderDestinationFrame(){
   var b=UniverseRealism.BODIES[id],p=bodyPositionKm(id);if(!p||!b)continue;
   var offset=p.map((v,i)=>v-origin[i]),range=Math.hypot(...offset);
   if(id===view.id){offset=view.offset.map(v=>-v*view.rangeKm);range=view.rangeKm;}
-  if(range<=b.radiusKm)continue;
+  if(id!==view.id&&range<=b.radiusKm)continue;
   // Objects below the pixel sampling limit may be culled, never enlarged.
   const diameter=b.radiusKm*2,angle=diameter/range;
   if(id!==view.id&&angle<.00013)continue;
@@ -4307,7 +4307,7 @@ function renderDestinationFrame(){
  var size=renderer.getSize(new THREE.Vector2());
  destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.near=Math.max(.000001,Math.min(near,5));destinationCamera.far=far;destinationCamera.position.set(0,0,0);
  destinationCamera.up.set(0,1,0);if(Math.abs(targetPoint.clone().normalize().y)>.98)destinationCamera.up.set(0,0,1);
- destinationCamera.lookAt(targetPoint);destinationCamera.updateProjectionMatrix();
+ if(view.horizonDirection){destinationCamera.up.set(...view.offset);destinationCamera.lookAt(new THREE.Vector3(...view.horizonDirection));destinationCamera.near=Math.max(.000001,10*unit/1000);}else destinationCamera.lookAt(targetPoint);destinationCamera.updateProjectionMatrix();
  renderer.render(destinationScene,destinationCamera);return true;
 }
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
@@ -4333,6 +4333,27 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDist
   const maskScene=new THREE.Scene();maskScene.background=new THREE.Color(0x000000);const maskMat=new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false});const maskMesh=new THREE.Mesh(g,maskMat);maskMesh.position.copy(r.mesh.position);maskMesh.quaternion.copy(r.mesh.quaternion);maskMesh.scale.copy(r.mesh.scale);maskScene.add(maskMesh);renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderer.render(maskScene,destinationCamera);const mask=renderer.domElement.toDataURL('image/png');maskMat.dispose();
   return {...cap,mask,altitudeKm,physicalAxesKm:physicalAxes,referenceRadiusKm:b.radiusKm,renderUnitPerKm:unit,centerRangeKm:r.mesh.position.length()/unit,observationOnly:true,geometryType:g.type,shapeSource:measuredShapes.get(id)?.source||null};
  }finally{destinationView=old;renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
+};
+// QA-only local horizon observer for the other real solar system bodies.
+if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseBodyAltitudeCapture=function(feet){
+ if(!simOrbit||!destinationView||!(feet>0))throw Error('Enter a simulation target first');
+ const id=simOrbit.id,b=UniverseRealism.BODIES[id],src=skyRealObj(id),old=destinationView;
+ if(!src?.geometry)throw Error('Physical target geometry unavailable');
+ const q=src.quaternion.clone(),dir=new THREE.Vector3(...old.offset).normalize(),localDir=dir.clone().applyQuaternion(q.clone().invert());
+ // Ray intersection on the actual mesh, not an invented spherical height.
+ const geo=src.geometry;geo.computeBoundingSphere();
+ const mat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide}),probe=new THREE.Mesh(geo,mat);probe.updateMatrixWorld(true);
+ const outer=geo.boundingSphere.radius*3;
+ const hits=new THREE.Raycaster(localDir.clone().multiplyScalar(outer),localDir.clone().negate()).intersectObject(probe,false);
+ mat.dispose();if(!hits.length)throw Error('Surface intersection missing');
+ const ratio=b.radiusKm/skyMeshGeoR(src,id),surfaceKm=hits[0].point.length()*ratio,h=feet*.0003048,range=surfaceKm+h,center=bodyPositionKm(id);
+ const up=dir.clone(),tangent=new THREE.Vector3(0,1,0).projectOnPlane(up);if(tangent.lengthSq()<.01)tangent.set(1,0,0).projectOnPlane(up);tangent.normalize();
+ const pitch=-6*Math.PI/180,forward=tangent.multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch));
+ try{
+  destinationView={id,rangeKm:range,offset:dir.toArray(),observerKm:center.map((v,i)=>v+dir.toArray()[i]*range),horizonDirection:forward.toArray()};
+  const cap=UniverseDestinationCapture(1920,1080);
+  return {...cap,feet,altitudeM:(range-surfaceKm)*1000,surfaceRadiusKm:surfaceKm,expectedAltitudeM:feet*.3048,pitchDeg:-6,reference: ['jupiter','saturn','uranus','neptune'].includes(id)?'reference cloud-top ellipsoid, not solid ground':'physical reference mesh',atmosphere:'orbital renderer; local atmospheric scattering not yet validated'};
+ }finally{destinationView=old;}
 };
 // QA flight-height observation: same continuous Earth, actual altitude in metres.
 // No orbit or spacecraft state is invented. Camera pitch remains fixed relative to local level.

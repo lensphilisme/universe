@@ -1,7 +1,7 @@
-name: Solar system true size 77 native 1080p renders
+name: Solar system 77 real altitude renders in feet
 on:
   push:
-    paths: ['tests/browser-solar-distance.mjs','.github/workflows/solar-distance-1080.yml']
+    paths: ['tests/browser-solar-altitude-feet.mjs','tests/browser-earth-altitude-feet.mjs','.github/workflows/solar-distance-1080.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,10 +21,17 @@ jobs:
           node-version: '22'
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - run: node tests/browser-solar-distance.mjs ${{ matrix.body }}
+      - run: |
+          if [ '${{ matrix.body }}' = earth ]; then
+            node tests/browser-earth-altitude-feet.mjs
+            mkdir -p solar-altitude-feet/earth
+            cp earth-altitude-feet-1080/* solar-altitude-feet/earth/
+          else
+            node tests/browser-solar-altitude-feet.mjs '${{ matrix.body }}'
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: solar-distance-${{ matrix.body }}
-          path: solar-distance-1080/${{ matrix.body }}/
+          name: solar-altitude-feet-${{ matrix.body }}
+          path: solar-altitude-feet/${{ matrix.body }}/
           if-no-files-found: warn
