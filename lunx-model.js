@@ -90,8 +90,8 @@ function physicalReturnSnapshot(s){
  const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
  const drogueFraction=r.phase==='main'?1:r.phase==='drogue'?smooth(r.phaseTime/5):0;
  const mainFraction=r.phase==='main'?smooth(r.phaseTime/12):0;
- return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:s.air?.heat||0,heatLoadJm2:r.heatLoadJm2||0,
-  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:1,stain:0,glow:0};
+ return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0)*Math.sqrt(.8/1.8),heatLoadJm2:r.heatLoadJm2||0,
+  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt};
 }
 function clipFractions(st){
  const t=st&&Number.isFinite(st.t)?st.t:-10;
