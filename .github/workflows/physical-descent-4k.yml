@@ -7,6 +7,10 @@ on:
       - 'app.js'
       - 'universe-descent-visual.js'
       - 'universe-physics.js'
+      - 'universe-ephemeris.js'
+      - 'universe-physical-atmosphere.js'
+      - 'universe-realism.js'
+      - 'tests/observer.test.mjs'
       - 'tests/browser-physical-descent-4k.mjs'
       - '.github/workflows/physical-descent-4k.yml'
 jobs:
