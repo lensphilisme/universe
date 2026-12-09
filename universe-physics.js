@@ -68,7 +68,7 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
 // Fictional generic powered lander; not Dragon. Parameters are simulator
 // assumptions, not a validated vehicle design. Terminal site guidance is local only.
 const landerProfiles=Object.freeze({moon:Object.freeze({wetKg:20000,dryKg:6000,ispS:350,thrustN:220000,cdA:12}),mars:Object.freeze({wetKg:30000,dryKg:6500,ispS:380,thrustN:420000,cdA:20})});
-function beginPoweredLanding(s,id){if(!landerProfiles[id])return false;const p=landerProfiles[id];s.lander={id,phase:id==='mars'?'deorbit':'braking',burnRemaining:null,massKg:p.wetKg,fuelKg:p.wetKg-p.dryKg,thrustN:0,deltaV:0};return true;}
+function beginPoweredLanding(s,id){if(!landerProfiles[id])return false;const p=landerProfiles[id];s.lander={id,phase:'deorbit',burnRemaining:null,massKg:p.wetKg,fuelKg:p.wetKg-p.dryKg,thrustN:0,deltaV:0};return true;}
 function landingFrame(s,body){const r=sub(s.p,body.p),up=unit(r),surfaceV=add(body.v||[0,0,0],cross(body.omega||[0,0,0],r)),relative=sub(s.v,surfaceV),vertical=dot(relative,up),horizontal=sub(relative,mul(up,vertical));return {up,relative,vertical,horizontal,horizontalSpeed:norm(horizontal),height:norm(r)-(body.surfaceRadius||body.referenceRadius||body.radius),radius:norm(r),surfaceV};}
 // Target is expressed in the same inertial basis as the body. The
 // caller updates it from geographic coordinates and rotation every step.
@@ -80,9 +80,10 @@ function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height),g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
  if(l.phase==='deorbit'){
-  // Lower periapsis to the upper atmosphere, then coast instead of
-  // spending fuel holding altitude while cancelling orbital velocity.
-  if(l.burnRemaining===null)l.burnRemaining=retrogradeDeltaV(body.mu,f.radius,(body.surfaceRadius||body.referenceRadius||body.radius)+20000)||0;
+  // Coast to a low approach before braking. The Moon needs a vacuum
+  // approach clearance, while Mars also benefits from atmospheric drag.
+  if(l.burnRemaining===null&&f.height<=40000&&f.vertical<=0){l.phase='braking';l.burnRemaining=0;return poweredLandingStep(s,dt,points,limit);}
+  if(l.burnRemaining===null)l.burnRemaining=retrogradeDeltaV(body.mu,f.radius,(body.surfaceRadius||body.referenceRadius||body.radius)+(l.id==='moon'?10000:20000))||0;
   const burn=Math.min(effectiveMax,l.burnRemaining/dt);
   cmd=mul(unit(sub(s.v,body.v||[0,0,0])),-burn);l.burnRemaining=Math.max(0,l.burnRemaining-burn*dt);
   if(l.burnRemaining<=1e-7)l.phase='coast';
