@@ -262,6 +262,20 @@ const PLACES=[
  {id:'reykjavik',name:'Reykjavík',lat:64.1466,lon:-21.9426},
  {id:'sahara',name:'Sahara',lat:23.4162,lon:12.0}
 ];
+// A registered local survey contributes only inside its measured bounds.
+// Blend to the global datum over the outer 15% of the survey extent.
+function localSurveyCoverage(dem,lat,lon){
+ const q=dem?.localSurvey;if(!q||!Number.isFinite(q.latitude)||!Number.isFinite(q.longitude)||!(q.span>0&&q.n>1)||q.heights?.length!==q.n*q.n)return null;
+ const rad=Math.PI/180,R=q.radiusM,a=q.latitude*rad,b=lat*rad,L=((lon-q.longitude+540)%360-180)*rad;
+ if(!(R>0))return null;
+ const cos=Math.max(-1,Math.min(1,Math.sin(a)*Math.sin(b)+Math.cos(a)*Math.cos(b)*Math.cos(L))),arc=Math.acos(cos);
+ const bearing=Math.atan2(Math.sin(L)*Math.cos(b),Math.cos(a)*Math.sin(b)-Math.sin(a)*Math.cos(b)*Math.cos(L));
+ const x=R*arc*Math.sin(bearing),z=-R*arc*Math.cos(bearing),edge=Math.max(Math.abs(x),Math.abs(z))/(q.span*.5);
+ if(edge>1)return null;
+ const f=Math.max(0,Math.min(1,(1-edge)/.15)),weight=f*f*(3-2*f),u=(x/q.span+.5)*(q.n-1),v=(z/q.span+.5)*(q.n-1),i=Math.max(0,Math.min(q.n-2,Math.floor(u))),j=Math.max(0,Math.min(q.n-2,Math.floor(v))),dx=u-i,dz=v-j,H=q.heights;
+ const h=H[j*q.n+i]*(1-dx)*(1-dz)+H[j*q.n+i+1]*dx*(1-dz)+H[(j+1)*q.n+i]*(1-dx)*dz+H[(j+1)*q.n+i+1]*dx*dz;
+ return Number.isFinite(h)?{heightM:h,weight,source:q.source,nativeSpacingM:q.nativeSpacingM??null,x,z,spanM:q.span}:null;
+}
 function sampleGlobalDem(dem,lat,lon){
  if(!dem||!dem.heights)return null;
  const w=dem.width,h=dem.height;
@@ -269,7 +283,9 @@ function sampleGlobalDem(dem,lat,lon){
  let v=(90-Math.max(-90,Math.min(90,lat)))/180*(h-1);
  const i=Math.floor(u),j=Math.min(h-2,Math.floor(v)),a=u-i,b=v-j;
  const at=(x,y)=>dem.heights[y*w+((x%w)+w)%w];
- return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
+ const global=at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
+ const survey=localSurveyCoverage(dem,lat,lon);
+ return survey?global+(survey.heightM-global)*survey.weight:global;
 }
 function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
  n=n||33;spanM=spanM||4000;
@@ -300,20 +316,21 @@ function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
 function landingHazards(dem,lat,lon,id,footprintM=25){
  if(!dem?.heights||!(dem.width>1&&dem.height>1))return {status:'unavailable',obstacles:'unknown'};
  const radius=(BODIES[id]?.radiusKm||6371)*1000,dy=Math.PI*radius/(dem.height-1),dx=2*Math.PI*radius*Math.max(.001,Math.cos(lat*Math.PI/180))/(dem.width-1);
- const native=Math.max(dx,dy),span=Math.max(footprintM*2,native*2),patch=localPatch(dem,lat,lon,span,9,id);
+ const survey=localSurveyCoverage(dem,lat,lon),native=survey?.weight===1&&Number.isFinite(survey.nativeSpacingM)?survey.nativeSpacingM:Math.max(dx,dy);
+ const span=Math.max(footprintM*2,native*2),patch=localPatch(dem,lat,lon,span,9,id);
  if(!patch||!patch.heights.every(Number.isFinite))return {status:'unavailable',obstacles:'unknown'};
  const d=span/8,h=patch.heights;let maxSlope=0;
  for(let j=1;j<8;j++)for(let i=1;i<8;i++){const sx=(h[j*9+i+1]-h[j*9+i-1])/(2*d),sz=(h[(j+1)*9+i]-h[(j-1)*9+i])/(2*d);maxSlope=Math.max(maxSlope,Math.atan(Math.hypot(sx,sz))*180/Math.PI);}
  const centerSlope=Math.atan(Math.hypot((h[41]-h[39])/(2*d),(h[49]-h[31])/(2*d)))*180/Math.PI;
  const resolved=native<=footprintM/4;
- return {status:maxSlope>12?'steep terrain':resolved?'footprint sampled; obstacles unverified':'coarse terrain only',obstacles:'unknown',nativeSpacingM:native,screeningSpanM:span,centerSlopeDeg:centerSlope,maxSlopeDeg:maxSlope,reliefM:Math.max(...h)-Math.min(...h),footprintResolved:resolved};
+ return {status:maxSlope>12?'steep terrain':resolved?'footprint sampled; obstacles unverified':'coarse terrain only',obstacles:'unknown',nativeSpacingM:native,screeningSpanM:span,centerSlopeDeg:centerSlope,maxSlopeDeg:maxSlope,reliefM:Math.max(...h)-Math.min(...h),footprintResolved:resolved,source:survey?.weight===1?survey.source:dem.source||'global DEM',localSurveyWeight:survey?.weight||0};
 }
 const api={BODIES:BODIES,PLACES:PLACES,AU_KM:AU_KM,destinations:destinations,
  separationKm:separationKm,angularDiameterDeg:angularDiameterDeg,apparentPx:apparentPx,
  phaseAngleDeg:phaseAngleDeg,illuminatedFraction:illuminatedFraction,
  gravityAt:gravityAt,orbitBounds:orbitBounds,orbitState:orbitState,travelPlan:travelPlan,
  clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,jumpAirtime:jumpAirtime,
- resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localPatch:localPatch,landingHazards:landingHazards,
+ resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,landingHazards:landingHazards,
  MODES:{OBSERVABLE:'observable',SIMULATION:'simulation'}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.UniverseRealism=api;
