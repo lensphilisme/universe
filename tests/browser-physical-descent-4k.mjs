@@ -38,7 +38,7 @@ try{
     report=await capture(label);
     if(label==='regional')assert.ok(report.terrain.some(t=>t.spanM===120000),'Regional terrain not active');
     if(label==='local')assert.ok(report.terrain.some(t=>t.spanM===6000),'Local terrain not active');
-    if(label==='contact'){assert.ok(report.contact?.lowSpeed,'No low-speed physical contact');assert.ok(Math.abs(report.altitudeM)<.25,'Rendered touchdown altitude diverges from physical surface: '+report.altitudeM);assert.ok(Math.abs(report.contact.height)<.25,'Contact solver residual exceeds 25 cm');assert.equal(report.visual?.exhaustVisible,false);assert.ok(report.lander.fuelKg>1000,'Landing reserve below 1000 kg');assert.ok(report.terrain.some(t=>t.spanM===180),'Footprint terrain patch missing');assert.ok(report.visual.meshCount>100,'Refined lander hardware missing');}
+    if(label==='contact'){assert.ok(report.contact?.lowSpeed,'No low-speed physical contact');assert.ok(Math.abs(report.altitudeM)<.25,'Rendered touchdown altitude diverges from physical surface: '+report.altitudeM);assert.ok(Math.abs(report.contact.height)<.25,'Contact solver residual exceeds 25 cm');assert.equal(report.visual?.exhaustVisible,false);assert.ok(report.lander.fuelKg>1000,'Landing reserve below 1000 kg');assert.ok(report.terrain.some(t=>t.spanM===180),'Footprint terrain patch missing');assert.ok(report.visual.meshCount>100,'Refined lander hardware missing');assert.equal(report.visual.depthPartition,'near-ground depth pass');assert.ok(report.vehicle?.includes('separate from Crew Dragon'),'Powered lander identity missing');}
    }
   }catch(e){manifest.push({id,error:String(e)});save();console.error(id,e.stack||e.message);}
   finally{await page.close();}
