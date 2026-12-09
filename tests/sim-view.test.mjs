@@ -34,7 +34,7 @@ test('sim-view: showInfo never opens the observatory info card in the sim, but s
 });
 
 test('sim-view: surface frames hide labels and the info card (updateLabels does not run while surfaceActive)', () => {
-  assert.match(app, /updateSiteTags\(\); hideAllLabels\(\); hideInfoPanel\(\); if\(!qaMode\)renderer\.render\(surfScene,surfCamera\)/);
+  assert.match(app, /updateSiteTags\(\); hideAllLabels\(\); hideInfoPanel\(\); if\(!qaMode\)renderSurfaceFrame\(\)/);
 });
 
 test('sim-view: site tags never render in the surface sim — every tag is hidden and reported as such', () => {

@@ -2358,7 +2358,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(paused?0:dt);
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode)renderSurfaceFrame()}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if((simOrbit||travelAnim)&&destinationView&&!document.getElementById('travelOv').hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode)renderSurfaceFrame()}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
@@ -3613,7 +3613,7 @@ if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceC
   }else{surfPitch=surfPitchT=-.08;}
   renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);surfCamera.aspect=3840/2160;surfCamera.fov=58;surfCamera.updateProjectionMatrix();
   updateSurface(0);surfSkyCompute(cfg,simMs);renderSurfaceFrame();
-  return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.realDem.source,terrainSite:cfg.realDem.site,terrainCoordinates:[cfg.realDem.latitude,cfg.realDem.longitude],albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
+  return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.realDem.source,terrainSite:cfg.realDem.site,terrainCoordinates:[cfg.realDem.latitude,cfg.realDem.longitude],albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:g.userData.surfaceAlbedo?.source||cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
  }finally{
   for(const [o,v] of hidden)o.visible=v;
   surfYaw=old.yaw;surfPitch=old.pitch;surfYawT=old.yawT;surfPitchT=old.pitchT;
@@ -4158,23 +4158,101 @@ function dynamicsRadiusFor(id){
 function makeOrbitState(id,km){
  return window.UniverseRealism.orbitState(id,km,{dynamicsRadiusKm:dynamicsRadiusFor(id)});
 }
-function setTravelDisc(id,angularDeg,phaseDeg){
- var R=window.UniverseRealism,disc=document.getElementById('travelDisc'),
-  shade=document.getElementById('travelShade'),tex=destinationTexture(id);
- disc.style.backgroundImage=tex?'url('+tex+')':'none';
- disc.style.backgroundColor=id==='sun'?'#fde68a':(R.BODIES[id].group==='moons'?'#94a3b8':'#334155');
- var px=R.apparentPx(angularDeg,innerHeight,60);
- var capped=px>Math.min(innerWidth,innerHeight)*1.35;
- px=Math.max(2,Math.min(Math.min(innerWidth,innerHeight)*1.35,px));
- disc.style.width=px+'px';disc.style.height=px+'px';
- var lit=R.illuminatedFraction(phaseDeg);
- if(lit==null||id==='sun')shade.style.background='transparent';
- else{
-  var dark=Math.round((1-lit)*100);
-  shade.style.background='linear-gradient(90deg, rgba(0,0,0,.88) 0%, rgba(0,0,0,.88) '+dark+'%, rgba(0,0,0,0) '+Math.min(100,dark+18)+'%)';
+
+// Actual simulation destination camera: use the original authored geometry
+// and materials, and evaluate the camera and target in kilometres. All
+// rendering coordinates are eye-relative; a single frame scale is chosen
+// from the target range. No CSS planet disc or navigation-size enlargement.
+var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
+var destinationMeshes=new Map();
+function destinationObject(id){
+ var cached=destinationMeshes.get(id);if(cached)return cached;
+ var cr=craftRecs[id],src=cr?cr.grp:skyRealObj(id);
+ if(!src)return null;
+ // Copy only drawable geometry, retaining shared real textures/materials.
+ // Avoid Object3D.clone's circular registry userData; no locator sprites.
+ function copy(o,root){
+  if(o.isSprite||o.userData?.isSiteTag||o.userData?.isGlobeDemShell||o.material?.colorWrite===false)return null;
+  var m=o.isMesh?new THREE.Mesh(o.geometry,o.material):o.isGroup?new THREE.Group():new THREE.Object3D();
+  if(!root){m.position.copy(o.position);m.quaternion.copy(o.quaternion);m.scale.copy(o.scale);m.visible=o.visible;}
+  m.name=o.name;m.renderOrder=o.renderOrder;m.frustumCulled=o.frustumCulled;
+  for(const ch of o.children){var c=copy(ch,false);if(c)m.add(c);}
+  return m;
  }
- return capped;
+ var mesh=copy(src,true),B=window.UniverseRealism.BODIES[id];
+ if(!mesh||!B)return null;
+ var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
+ var rec={mesh,src,ratio,id,craft:!!cr};
+ destinationScene.add(mesh);destinationMeshes.set(id,rec);return rec;
 }
+function setDestinationView(id,rangeKm,offset,observerKm){
+ var b=window.UniverseRealism.BODIES[id];
+ if(!b)return;
+ var range=Math.max(rangeKm,b.radiusKm*1.001,1e-7);
+ var target=bodyPositionKm(id);
+ if(!target)return;
+ var dir=offset?new THREE.Vector3(...offset).normalize():new THREE.Vector3(...target).negate().normalize();
+ if(dir.lengthSq()<.1)dir.set(1,.35,.3).normalize();
+ destinationView={id,rangeKm:range,offset:dir.toArray(),observerKm:observerKm||target.map((v,i)=>v+dir.toArray()[i]*range)};
+}
+function orbitDestinationDirection(st){
+ var axis=new THREE.Vector3(...st.initialOffset);
+ // A rendezvous offset is not a fictitious orbit around a small probe.
+ if(!st.rendezvous)axis.applyAxisAngle(new THREE.Vector3(0,1,0),st.angle);
+ return axis.toArray();
+}
+function renderDestinationFrame(){
+ if(!destinationView)return false;
+ if(!destinationScene){
+  destinationScene=new THREE.Scene();destinationScene.background=new THREE.Color(0x01020a);
+  destinationCamera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.0001,24000);
+  destinationSun=new THREE.DirectionalLight(0xffffff,3.2);destinationScene.add(destinationSun);
+  // A small exposure floor for the existing stylized metallic craft models.
+  destinationScene.add(new THREE.AmbientLight(0xffffff,.12));
+ }
+ var view=destinationView,origin=view.observerKm,ids=[view.id,'sun','earth','moon','mercury','venus','mars','jupiter','saturn','uranus','neptune'];
+ if(!destinationStars&&realStars){
+  destinationStars=new THREE.Points(realStars.geometry,realStars.material);destinationStars.frustumCulled=false;destinationStars.scale.setScalar(1.4);destinationScene.add(destinationStars);
+ }
+ destinationMeshes.forEach(r=>r.mesh.visible=false);
+ const unit=100/view.rangeKm;
+ var targetPoint=null;
+ const unique=[...new Set(ids)];
+ for(const id of unique){
+  var b=UniverseRealism.BODIES[id],p=bodyPositionKm(id);if(!p||!b)continue;
+  var offset=p.map((v,i)=>v-origin[i]),range=Math.hypot(...offset);
+  if(id===view.id){offset=view.offset.map(v=>-v*view.rangeKm);range=view.rangeKm;}
+  if(range<=b.radiusKm)continue;
+  // Distant bodies can be moved radially inward only with their size scaled
+  // by the SAME factor. This preserves angular size, not visual distance.
+  const diameter=b.radiusKm*2,angle=diameter/range;
+  if(id!==view.id&&angle<.00013)continue;
+  var r=destinationObject(id);if(!r)continue;
+  var scale=Math.min(unit,12000/range);
+  r.mesh.position.set(...offset.map(v=>v*scale));r.mesh.quaternion.copy(r.src.quaternion);
+  r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
+  if(id===view.id)targetPoint=r.mesh.position.clone();
+ }
+ if(!targetPoint)return false;
+ var targetKm=bodyPositionKm(view.id),sdir=new THREE.Vector3(...targetKm).negate().normalize();
+ if(sdir.lengthSq()<.1)sdir.set(1,0,0);
+ destinationSun.position.copy(sdir).multiplyScalar(200);
+ var size=renderer.getSize(new THREE.Vector2());
+ destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.position.set(0,0,0);
+ destinationCamera.up.set(0,1,0);if(Math.abs(targetPoint.clone().normalize().y)>.98)destinationCamera.up.set(0,0,1);
+ destinationCamera.lookAt(targetPoint);destinationCamera.updateProjectionMatrix();
+ renderer.render(destinationScene,destinationCamera);return true;
+}
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(){
+ if(!simOrbit||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous');
+ var size=renderer.getSize(new THREE.Vector2()),dpr=renderer.getPixelRatio();
+ try{
+  renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);if(!renderDestinationFrame())throw Error('Missing actual target mesh');
+  var r=destinationMeshes.get(simOrbit.id),meshes=0,triangles=0,ring=false;
+  r.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
+  return {png:renderer.domElement.toDataURL('image/png'),id:simOrbit.id,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[simOrbit.id].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(simOrbit.id),date:new Date(simMs).toISOString()};
+ }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
+};
 function closeDestinationPicker(){document.getElementById('destPicker').hidden=true;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
 function updateDestinationFooter(){
  var R=window.UniverseRealism,b=R.BODIES[destState.to];
@@ -4302,7 +4380,10 @@ function openDestinationPicker(from){
 }
 function enterOrbit(id,orbitKm,phaseDeg){
  var R=window.UniverseRealism,state=makeOrbitState(id,orbitKm);
- simLocationId=id;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now()};
+ var prior=destinationView,pk=bodyPositionKm(id),axis=prior&&prior.id===id?new THREE.Vector3(...prior.offset):new THREE.Vector3(...pk).negate().normalize();
+ if(axis.lengthSq()<.1)axis.set(1,.4,.2).normalize();
+ if(!prior||prior.id!==id){var side=new THREE.Vector3().crossVectors(axis,new THREE.Vector3(0,1,0)).normalize();axis.addScaledVector(side,.55).add(new THREE.Vector3(0,.45,0)).normalize();}
+ simLocationId=id;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now(),initialOffset:axis.toArray(),rendezvous:state.rendezvous};
  /* FIX3 item 12 (unified) — leaving the surface for the main scene: the
     borrowed globe meshes go back before the orbit view renders. */
  if(typeof skyReturnAll==='function')skyReturnAll();
@@ -4313,7 +4394,7 @@ function enterOrbit(id,orbitKm,phaseDeg){
  document.getElementById('orbitDistLabel').textContent='↔';
  document.getElementById('orbitLand').hidden=!canLandOn(id);
  syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),state);
- var capped=setTravelDisc(id,state.angularDeg,phaseDeg);
+ setDestinationView(id,state.distanceKm,orbitDestinationDirection(simOrbit));
  document.getElementById('travelTxt').textContent='🛰 '+R.BODIES[id].name;
  document.getElementById('orbitReadout').textContent=orbitReadoutText(id,state);
  if(travelAnim)cancelAnimationFrame(travelAnim);
@@ -4322,8 +4403,7 @@ function enterOrbit(id,orbitKm,phaseDeg){
   var dt=Math.min(0.1,(now-simOrbit.last)/1000);simOrbit.last=now;
   var st=makeOrbitState(id,simOrbit.orbitKm);
   simOrbit.angle+=window.UniverseSpeed.simDt(dt)*(st.periodSec?2*Math.PI/st.periodSec:0);
-  var phase=simOrbit.phaseDeg==null?null:(simOrbit.phaseDeg+simOrbit.angle*180/Math.PI)%360;
-  setTravelDisc(id,st.angularDeg,phase);
+  setDestinationView(id,st.distanceKm,orbitDestinationDirection(simOrbit));
   travelAnim=requestAnimationFrame(tick);
  };
  travelAnim=requestAnimationFrame(tick);
@@ -4333,7 +4413,7 @@ function updateOrbitDistance(km){
  var state=makeOrbitState(simOrbit.id,km);simOrbit.orbitKm=state.distanceKm;
  syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),state);
  document.getElementById('orbitReadout').textContent=orbitReadoutText(simOrbit.id,state);
- var capped=setTravelDisc(simOrbit.id,state.angularDeg,simOrbit.phaseDeg);
+ setDestinationView(simOrbit.id,state.distanceKm,orbitDestinationDirection(simOrbit));
  document.getElementById('travelTxt').textContent='🛰 '+window.UniverseRealism.BODIES[simOrbit.id].name;
 }
 function startRealTravel(from,to,opts){
@@ -4348,6 +4428,11 @@ function startRealTravel(from,to,opts){
  var plan=R.travelPlan(from,to,1,{distanceKm:sep.km,arrivalDistanceKm:arrival,source:sep.source});
  if(!plan)return;
  simOrbit=null;simLocationId=from;
+ // Leave the old surface before flight starts; otherwise the surface renderer
+ // continues to render behind the destination UI for the whole trip.
+ if(surfaceActive){skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');restoreSurfMode();}
+ var departure=bodyPositionKm(from),arrivalCenter=bodyPositionKm(to),approach=departure&&arrivalCenter?departure.map((v,i)=>v-arrivalCenter[i]):[1,0,0];
+ setDestinationView(to,sep.km,approach);
  var ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');
  ov.hidden=false;
  var ctl=document.getElementById('orbitCtl');
@@ -4365,7 +4450,7 @@ function startRealTravel(from,to,opts){
  var step=function(now){
   elapsed=Math.max(0,elapsed+window.UniverseSpeed.simDt(Math.min(0.25,(now-lastT)/1000)));lastT=now;
   var t=plan.durationSec>0?Math.min(1,elapsed/plan.durationSec):1,s=plan.sample(t);
-  var capped=setTravelDisc(to,s.apparentDeg,phase0);
+  setDestinationView(to,s.remainingKm,approach);
   txt.textContent='→ '+target.name+' · '+fmtKm(s.remainingKm)+' · '+Math.round(t*100)+'%';
   if(t<1){travelAnim=requestAnimationFrame(step);return}
   travelAnim=null;
@@ -4427,7 +4512,7 @@ document.getElementById('orbitLand').onclick=function(){
  enterAtmosphere(window.UniverseRealism.BODIES[id].name);
 };
 function leaveSimulationToObservable(){
- if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;simOrbit=null;
+ if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;simOrbit=null;destinationView=null;
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
  closeDestinationPicker();
  /* FIX3 item 12 (unified) — leaving the sim for the observatory: borrowed
@@ -5312,7 +5397,7 @@ function voyageHud(){
  if(pl)pl.innerHTML='✦ <b>Interstellar voyage to '+V.label+'</b> — '+compactNum(V.ly)+' ly at '+voyage.speed.toLocaleString('en-US')+' ly/s. Honest duration: '+fmtDur(voyage.realSec)+(voyage.compressed>1.05?' — compressed ×'+compactNum(Math.round(voyage.compressed))+' so you do not wait it out.':'.')+' No teleporting: watch the range count down in the flight bar.';
 }
 document.getElementById('flHudAbort').onclick=function(){abortFlight();abortVoyage()};
-document.getElementById('flHudLand').onclick=function(){var T=FLIGHT_TARGETS[flight.targetKey]; if(T&&T.land)enterAtmosphere(T.land)};
+document.getElementById('flHudLand').onclick=function(){var T=FLIGHT_TARGETS[flight.targetKey]; if(!flight.arrived||!T?.land||!canLandOn(T.land.toLowerCase()))return;simLocationId=T.land.toLowerCase();abortFlight();enterAtmosphere(T.land)};
 sidePanel.addEventListener('change',function(e){if(e.target.id==='flSpeed'&&flight.active)flight.dur=parseFloat(e.target.value)});
 
 /* ================= FALCON 9 LAUNCH — FROM EARTH LAND =================

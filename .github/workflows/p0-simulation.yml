@@ -1,0 +1,52 @@
+name: P0 real simulation arrivals, Moon flight and Mars HiRISE
+on:
+  push:
+    paths: ['app.js','style.css','universe-terrain.js','tools/crop-jezero-hirise.py','tests/browser-p0-simulation.mjs','.github/workflows/p0-simulation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [arrivals, moon, mars]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        if: matrix.mode == 'mars'
+        with:
+          python-version: '3.12'
+      - name: Read the actual USGS 25 cm Jezero mosaic
+        if: matrix.mode == 'mars'
+        run: |
+          pip install rasterio pillow numpy
+          timeout --kill-after=15s 8m python tools/crop-jezero-hirise.py
+      - run: npm install --no-save playwright@1.51.1
+        if: always()
+      - run: npx playwright install --with-deps chromium
+        if: always()
+      - name: Native simulation captures
+        if: always()
+        env:
+          P0_MODE: ${{ matrix.mode }}
+        run: timeout --kill-after=15s 16m node tests/browser-p0-simulation.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p0-simulation-${{ matrix.mode }}-4k
+          path: simulation-p0-4k/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.mode == 'mars'
+        with:
+          name: jezero-georeferenced-hirise
+          path: |
+            assets/terrain/mars-hirise-site.json
+            assets/terrain/mars-hirise-site.png
+          if-no-files-found: warn
