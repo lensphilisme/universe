@@ -79,6 +79,9 @@ function landingTarget(f,dir){
 function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height),g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
+ if(l.phase==='await-window'){
+  if(s.elapsed+1e-8>=l.departureWaitS)l.phase='deorbit';else{l.thrustN=0;l.thrustVector=[0,0,0];controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;}
+ }
  if(l.phase==='deorbit'){
   // Coast to a low approach before braking. The Moon needs a vacuum
   // approach clearance, while Mars also benefits from atmospheric drag.
@@ -106,6 +109,58 @@ function poweredLandingStep(s,dt,points,limit=G0){
   cmd=add(mul(f.up,radial),lateral);
  }
  const acc=norm(cmd),fuel=Math.min(l.fuelKg,acc*l.massKg*dt/(p.ispS*G0));l.thrustVector=cmd.slice();l.thrustN=acc*l.massKg;l.fuelKg-=fuel;l.massKg=p.dryKg+l.fuelKg;l.deltaV+=acc*dt;if(l.fuelKg<=1e-8)l.phase='fuel exhausted';controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;
+}
+
+// Local two-body planning preview. No live position or velocity is overwritten.
+// Orbit plane changes, terrain and third-body perturbations are not included.
+function rotateAxis(v,axis,angle){
+ const u=unit(axis);if(norm(u)<.5)return v.slice();
+ return add(add(mul(v,Math.cos(angle)),mul(cross(u,v),Math.sin(angle))),mul(u,dot(u,v)*(1-Math.cos(angle))));
+}
+function predictPoweredFootprint(id,r,v,omega,limit=G0){
+ const b=bodies[id];if(!landerProfiles[id]||!b||!(limit>0))return null;
+ const point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},st=start(r,v);beginPoweredLanding(st,id);
+ // Match the live control step for braking; accelerate only unpowered coast.
+ for(let i=0;i<30000&&st.elapsed<30000;i++){
+  const f=landingFrame(st,point);
+  if(f.height<=0||st.lander.fuelKg<=0)return null;
+  if((st.lander.phase==='descent'||st.lander.phase==='terminal')&&f.height<3000){
+   return {direction:f.up,elapsed:st.elapsed,fuelKg:st.lander.fuelKg,altitudeM:f.height};
+  }
+  const dt=st.lander.phase==='coast'&&f.height>50000?2:.25;
+  poweredLandingStep(st,dt,[point],limit);
+ }
+ return null;
+}
+function planLandingWindow(id,r,v,omega,target,limit=G0){
+ const b=bodies[id],radius=norm(r),speed=norm(v),normal=unit(cross(r,v)),rate=Math.sqrt((b?.[1]||0)/radius**3),period=2*Math.PI/rate,spin=norm(omega);
+ if(!b||!landerProfiles[id]||!(radius>b[0]+40000&&rate>0)||norm(normal)<.5||norm(target)<.5||Math.abs(dot(unit(r),unit(v)))>.02||Math.abs(speed-radius*rate)>radius*rate*.025)return {status:'requires near-circular parking orbit'};
+ const base=predictPoweredFootprint(id,r,v,omega,limit);if(!base)return {status:'no viable predicted descent'};
+ const targetAt=t=>rotateAxis(unit(target),omega,spin*t);
+ // Predicted footprint rotates with the initial orbit phase; this cheap
+ // search is refined by integrating the actual candidate departure state.
+ const approx=t=>Math.acos(Math.max(-1,Math.min(1,dot(rotateAxis(base.direction,normal,rate*t),targetAt(t+base.elapsed)))))*b[0];
+ const horizon=period*3,step=period/360,candidates=[];
+ for(let t=0;t<=horizon;t+=step)candidates.push({t,error:approx(t)});
+ candidates.sort((a,b)=>a.error-b.error);
+ const evaluate=t=>{
+  t=Math.max(0,Math.min(horizon,t));
+  const pred=predictPoweredFootprint(id,rotateAxis(r,normal,rate*t),rotateAxis(v,normal,rate*t),omega,limit);if(!pred)return null;
+  const error=Math.acos(Math.max(-1,Math.min(1,dot(pred.direction,targetAt(t+pred.elapsed)))))*b[0];
+  return {waitS:t,estimatedMissM:error,predictedTerminalAltitudeM:pred.altitudeM,predictedTerminalFuelKg:pred.fuelKg,estimatedApproachS:pred.elapsed};
+ };
+ let best=null;const considered=[];
+ for(const c of candidates){
+  if(considered.some(t=>Math.abs(t-c.t)<step*6))continue;
+  considered.push(c.t);const result=evaluate(c.t);
+  if(result&&(!best||result.estimatedMissM<best.estimatedMissM))best=result;
+  if(considered.length>=4)break;
+ }
+ if(!best)return {status:'no viable predicted descent'};
+ for(const delta of [step*2,step,.5*step,.25*step,.125*step]){
+  const t=best.waitS;for(const sign of [-1,1]){const result=evaluate(t+sign*delta);if(result&&result.estimatedMissM<best.estimatedMissM)best=result;}
+ }
+ return {...best,status:best.estimatedMissM<12000?'candidate window':'outside terminal reach',periodS:period,searchOrbits:3,model:'two-body spherical preview; actual terrain and perturbations may shift approach'};
 }
 function retrogradeDeltaV(mu,r,periapsis){if(!(mu>0&&r>periapsis&&periapsis>0))return null;return Math.sqrt(mu/r)-Math.sqrt(mu*(2/r-2/(r+periapsis)));}
 function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
@@ -153,5 +208,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
