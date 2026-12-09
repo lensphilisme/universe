@@ -25,6 +25,7 @@ try{
   }else await page.evaluate(({lat,lon})=>{if(!UniverseSimulation.landAtCoordinates('earth',lat,lon))throw Error('Landing rejected');},{lat,lon});
   await page.waitForFunction(({lat,lon})=>{const s=UniverseStatus();return s.surface==='earth'&&s.customSite&&Math.abs(s.customSite.lat-lat)<1e-5&&Math.abs(s.customSite.lon-lon)<1e-5;},{lat,lon},{timeout:240000});
   await page.evaluate(()=>UniverseSpeed.set(1));
+  if(name!=='antarctica')try{await page.waitForFunction(()=>!!UniverseSurfGroup.userData.customImagery,{},{timeout:16000});}catch(e){console.warn(name,'satellite imagery unavailable');}
   const before=await page.evaluate(()=>UniverseStatus().surf);
   await page.keyboard.down('w');await page.waitForFunction(t=>UniverseStatus().surf?.simS>t+2,before.simS,{timeout:60000});await page.keyboard.up('w');
   const after=await page.evaluate(()=>UniverseStatus().surf),walk=Math.hypot(after.x-before.x,after.z-before.z);assert.ok(walk>1);
@@ -33,6 +34,7 @@ try{
   const data=Buffer.from(png.split(',')[1],'base64');assert.equal(data.readUInt32BE(16),3840);assert.equal(data.readUInt32BE(20),2160);const file=name+'-simulation-ground.png';writeFileSync(out+'/'+file,data);
   manifest.push({file,walkM:walk,...meta});save();
  }
+ assert.ok(manifest.some(m=>m.imageryCoverage?.source?.includes('Sentinel-2')),'No actual satellite imagery loaded at any test site');
  await page.close();
  const mobile=await browser.newPage({viewport:{width:320,height:568},deviceScaleFactor:1});
  await mobile.goto('http://127.0.0.1:18771/',{waitUntil:'domcontentloaded'});
