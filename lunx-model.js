@@ -434,9 +434,10 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   if(o.visible){exterior++;o.castShadow=true;o.receiveShadow=true;}
  });
  upper.traverse(o=>{
-  if(!o.isMesh||keep.has(o))return;
+  if(!o.isMesh)return;
   let n=o,names=[];while(n&&n!==upper){names.push(n.name);n=n.parent;}const path=names.join('/');
-  if(/DragonCabin_Interior|Astronaut/i.test(path)){cabin++;return;}
+  if(/DragonCabin_Interior/i.test(path)){cabin++;return;}
+  if(keep.has(o))return;
   if(/trunk|crew_adapter_join|V13_visual_junction_trim|parachute|solar/i.test(path)){o.visible=false;hidden++;}
  });
  if(!exterior||!cabin)throw Error('Original V60 exterior or cabin geometry unavailable');
