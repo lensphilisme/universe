@@ -10,14 +10,30 @@ function gravity(id,h){const b=bodies[id];return b?b[1]/Math.pow(b[0]+Math.max(0
 const earthDensity=[[0,1.225],[10000,.4135],[20000,.08891],[30000,.01841],[40000,.003996],[50000,.001027],[60000,.0003097],[70000,.00008283],[80000,.00001846],[90000,.000003416],[100000,5.604e-7],[120000,2.222e-8],[150000,2.076e-9],[200000,2.541e-10],[300000,1.916e-11],[400000,2.803e-12],[600000,1.137e-13],[1000000,3.019e-15]];
 function density(id,h){const b=bodies[id];if(!b||!b[2])return 0;h=Math.max(0,h);if(id==='earth'){for(let i=1;i<earthDensity.length;i++){const [a,r]=earthDensity[i-1],[z,s]=earthDensity[i];if(h<=z)return r*Math.exp(Math.log(s/r)*(h-a)/(z-a));}return earthDensity.at(-1)[1]*Math.exp(-(h-1000000)/120000);}return b[2]*Math.exp(-h/b[3]);}
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-function atmosphericFlow(p,v,points,beta=350){let best=null;for(const b of points){if(!b.id||!bodies[b.id]?.[2]||!b.v)continue;const r=sub(p,b.p),h=norm(r)-(b.referenceRadius||b.radius),rho=density(b.id,h);if(rho<1e-18||best&&rho<=best.rho)continue;const wind=add(b.v,cross(b.omega||[0,0,0],r)),relative=sub(v,wind),speed=norm(relative);best={id:b.id,h,rho,wind,relative,speed,q:.5*rho*speed*speed,drag:.5*rho*speed*speed/beta,heat:1.83e-4*Math.sqrt(rho/.8)*speed**3};}return best;}
+function atmosphericFlow(p,v,points,beta=350){let best=null;for(const b of points){if(!b.id||!bodies[b.id]?.[2]||!b.v)continue;const r=sub(p,b.p),h=norm(r)-(b.referenceRadius||b.radius),rho=density(b.id,h);if(rho<1e-18||best&&rho<=best.rho)continue;const wind=add(b.v,cross(b.omega||[0,0,0],r)),relative=sub(v,wind),speed=norm(relative);best={id:b.id,h,rho,wind,relative,up:unit(r),speed,q:.5*rho*speed*speed,drag:.5*rho*speed*speed/beta,heat:1.83e-4*Math.sqrt(rho/.8)*speed**3};}return best;}
 // Operator-split gravity/thrust and quadratic drag. Drag integration is analytic
 // over the frozen local density, avoiding an unstable velocity sign reversal.
+// Educational Dragon-like Earth return only. Effective CdA and mass are
+// illustrative, not SpaceX flight data. Deployment is latched and reefed.
+const dragonReturn=Object.freeze({massKg:9500,capsuleCdA:13,drogueCdA:45,mainCdA:2300});
+function returnAerodynamics(s,air,dt){
+ const r=s.returnVehicle;if(!r||r.type!=='dragon-earth')return null;
+ if(!air||air.id!=='earth')return {beta:dragonReturn.massKg/dragonReturn.capsuleCdA,phase:r.phase};
+ const down=dot(air.relative,air.up||[0,0,0])<0;
+ if(r.phase==='capsule'&&down&&air.h<=5500&&air.speed<=180&&air.q<=12000){r.phase='drogue';r.phaseTime=0;}
+ if(r.phase==='drogue'&&down&&r.phaseTime>=5&&air.h<=2000&&air.speed<=80&&air.q<=3500){r.phase='main';r.phaseTime=0;}
+ r.phaseTime+=dt;
+ const smooth=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+ const area=r.phase==='main'?dragonReturn.drogueCdA+(dragonReturn.mainCdA-dragonReturn.drogueCdA)*smooth(r.phaseTime/12):r.phase==='drogue'?dragonReturn.capsuleCdA+(dragonReturn.drogueCdA-dragonReturn.capsuleCdA)*smooth(r.phaseTime/5):dragonReturn.capsuleCdA;
+ r.cdA=area;return {beta:dragonReturn.massKg/area,phase:r.phase};
+}
+function beginEarthReturn(s){s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA};return s;}
 function controlled(s,dt,points,thrust=[0,0,0],beta=350){
+ const aero=returnAerodynamics(s,atmosphericFlow(s.p,s.v,points,beta),dt);if(aero)beta=aero.beta;
  const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let dragImpulse=[0,0,0];
  function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));const out=add(air.wind,mul(air.relative,scale));dragImpulse=add(dragImpulse,sub(out,v));return out;}
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
- s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(dragImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);s.arrived=false;return s;
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(dragImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=s.returnVehicle?.phase||'generic';}s.arrived=false;return s;
 }
 function retrogradeDeltaV(mu,r,periapsis){if(!(mu>0&&r>periapsis&&periapsis>0))return null;return Math.sqrt(mu/r)-Math.sqrt(mu*(2/r-2/(r+periapsis)));}
 function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
@@ -65,5 +81,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnAerodynamics,dragonReturn,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
