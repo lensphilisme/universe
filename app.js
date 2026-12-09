@@ -1411,8 +1411,8 @@ function applyTrueScaleSim(){
  var sim=simTrueScaleActive();
  if(exoGroup)exoGroup.visible=!sim;
  if(milkyBand)milkyBand.visible=!sim&&SETTINGS.stars;
- if(sim)stars.visible=false;
- if(simulationSky){orientAppSky(simulationSky,camera.position);setSkyOpacity(simulationSky,SETTINGS.stars?1:0);}
+ stars.visible=!sim&&!realStars&&SETTINGS.stars;
+ if(simulationSky){orientAppSky(simulationSky,camera.position);setSkyOpacity(simulationSky,SETTINGS.stars&&SETTINGS.quality!=='performance'?1:0);}
  nebulaSprites.forEach(function(m){m.visible=!sim;});
  beltPts.forEach(function(p){p.visible=!sim;});
  if(ismPts)ismPts.visible=!sim;
@@ -3330,7 +3330,7 @@ function surfStarQuat(id,ms){
    at their true places for this site and sim time. Points follow the
    camera (they are effectively at infinity) and ignore fog — the old
    procedural layer was fogged out entirely at 9000+ m. */
-function surfRealStars(cfg){var pts=makeSimulationSky();pts.layers.set(2);pts.traverse(o=>o.layers.set(2));setSkyOpacity(pts,0);return pts;}
+function surfRealStars(cfg){var pts=makeSimulationSky();pts.userData.isSurfStars=true;pts.layers.set(2);pts.traverse(o=>o.layers.set(2));setSkyOpacity(pts,0);return pts;}
 /* Extra bodies that have no fixed skyBodies entry: Deimos for Mars, and
    ephemeris-backed sibling moons for moon surfaces (cap 2, only if the
    disc resolves to more than 0.05 deg). Sprites reuse the grey moon disc. */

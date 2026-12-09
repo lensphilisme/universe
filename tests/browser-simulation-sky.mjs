@@ -13,6 +13,7 @@ try{
   await page.evaluate(id=>{UniverseSimulation.enterOrbit(id,100,0);document.getElementById('orbitLand').click();},id);
   await page.waitForFunction(id=>UniverseStatus().surface===id&&UniverseSurfGroup?.userData.demApplied&&UniverseSurfSky.report().stars.loaded,id,{timeout:120000});
   await page.evaluate(()=>UniverseSpeed.set(1));
+  await page.waitForFunction(()=>UniverseSurfSky.report().stars.milkyWay,{},{timeout:60000});
   for(let i=0;i<120;i++){
    const q=await page.evaluate(()=>({star:UniverseSurfSky.star(266.4051,-28.936175),sky:UniverseSurfSky.report()}));
    assert.ok(q.star.error<1e-6,'Equatorial to topocentric orientation mismatch');

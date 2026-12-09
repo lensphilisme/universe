@@ -1,7 +1,7 @@
 name: Real Simulation celestial sky 4K
 on:
   push:
-    paths: ['assets/tex/sky/nasa-milkyway-2020.jpg','tests/browser-simulation-sky.mjs']
+    paths: ['assets/tex/sky/nasa-milkyway-2020.jpg','tests/browser-simulation-sky.mjs','.github/workflows/simulation-sky.yml','app.js']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Ensure actual NASA asset exists before render
+        run: |
+          if [ ! -f assets/tex/sky/nasa-milkyway-2020.jpg ]; then
+            pip install OpenEXR numpy pillow
+            python tools/import-nasa-sky.py
+          fi
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: timeout --kill-after=15s 12m node tests/browser-simulation-sky.mjs
