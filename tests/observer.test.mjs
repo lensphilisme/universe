@@ -173,3 +173,12 @@ test('finite plane correction consumes propellant then permits physical landing'
   const f=P.landingFrame(st,point);assert.ok(f.height<=0&&P.norm(f.relative)<2&&st.lander.fuelKg>2500);
  }
 });
+
+test('Dragon X legs deploy only during low-altitude descending flight and latch',()=>{
+ const b=P.bodies.moon,point={id:'moon',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]},st=P.start([b[0]+1800,0,0],[-2,0,0]);
+ P.beginPoweredLanding(st,'moon');Object.assign(st.lander,{vehicle:'dragon-x',phase:'descent',legFraction:0});
+ P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,0);
+ st.p=[b[0]+1400,0,0];st.v=[-2,0,0];P.poweredLandingStep(st,.05,[point]);assert.ok(st.lander.legsCommanded);assert.ok(Math.abs(st.lander.legFraction-.05/8)<1e-12);
+ for(let i=0;i<160;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,1);
+ const generic=P.start([b[0]+1000,0,0],[-2,0,0]);P.beginPoweredLanding(generic,'moon');generic.lander.phase='descent';P.poweredLandingStep(generic,.05,[point]);assert.equal(generic.lander.legsCommanded,undefined);
+});
