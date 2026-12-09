@@ -1532,9 +1532,11 @@ function updatePositions(){
 function setTel(id,v){var e=document.getElementById(id);if(e)e.textContent=v}
 function dirvOf(cr){return new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R))}   /* scene axes are (x, z_ecl, -y_ecl) like keplerAU: the minus sign is what makes this ecliptic longitude +lon instead of -lon */
 function moonDistKm(){
- /* real geocentric distance from the same GeoVector that flies the Moon */
- if(typeof Astronomy!=='undefined'){try{var gv=Astronomy.GeoVector('Moon',new Date(simMs),false);return Math.sqrt(gv.x*gv.x+gv.y*gv.y+gv.z*gv.z)*AU_KM}catch(e){}}
- var cyc=((simDays()%27.5546)+27.5546)%27.5546;return 384400-21000*Math.cos(cyc/27.5546*Math.PI*2)}   // fallback: anomalistic month 27.5546 d, perigee ≈356,400 km ↔ apogee ≈406,700 km
+ // Use precisely the same cached/analytical vector as navigation and the
+ // displayed Moon, including the same out-of-cache fallback.
+ var mr=moonRecs.find(x=>x.mn.n.toLowerCase()==='moon');
+ return mr?Math.hypot(...moonOffsetKm(mr,simMs)):384400;
+}
 function updateTelemetry(){
  var d=simDays();
  var eAU=keplerAU(planetRecs.earth.el,d), mAU=keplerAU(planetRecs.mars.el,d);
@@ -4533,7 +4535,7 @@ document.getElementById('travelCancel').onclick=function(){
 document.getElementById('surfObservable').onclick=leaveSimulationToObservable;
 window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
- coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
+ coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
  enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,
  bodyPositionKm:bodyPositionKm,surfaceGravity:surfaceGravity,
  landAtCoordinates:function(id,lat,lon){return landAtPlace({id:'custom',lat,lon},id);}};
@@ -5220,7 +5222,8 @@ var C_KM_S=299792.458, LY_KM=9.4607e12;
 function physicalBody(id,ms){
  var d=(ms-J2000)/86400000,p=planetRecs[id];if(id==='sun')return [0,0,0];
  if(p)return keplerAU(p.el,d).multiplyScalar(UniversePhysics.AU).toArray();
- if(id==='moon'){var sm=window.UniverseEphemeris?.get('spice-moon',ms);if(sm)return UniversePhysics.add(physicalBody('earth',ms),sm.map(v=>v*1000));try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false),e=physicalBody('earth',ms),y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;return UniversePhysics.add(e,[gv.x*UniversePhysics.AU,z*UniversePhysics.AU,-y*UniversePhysics.AU]);}catch(e){}}
+ var lunar=moonRecs.find(x=>x.mn.n.toLowerCase()===id);
+ if(lunar){var moonKm=bodyPositionKm(id,ms);return moonKm?moonKm.map(v=>v*1000):null;}
  /* Spacecraft — the SAME calculated positions the observable scene flies
     (bodyPositionKm: SGP4 TLEs for ISS/Hubble, Keplerian/L2/cruise/
     escape reference data for the rest), km -> m. This replaces the old
@@ -5240,7 +5243,7 @@ function physicalBody(id,ms){
  }
  /* Halley's Comet — same Keplerian position the scene flies, km -> m. */
  if(id==='halley'){var hv=bodyPositionKm('halley',ms);return hv?[hv[0]*1000,hv[1]*1000,hv[2]*1000]:null;}
- var moon=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});if(moon){var m=moon.mn,angle=moon.phase+d/m.per*Math.PI*2,pp=physicalBody(m.p,ms),measured=window.UniverseEphemeris&&UniverseEphemeris.get(id,ms);return UniversePhysics.add(pp,measured?measured.map(function(v){return v*1000;}):[Math.cos(angle)*m.dist*1000,Math.sin(angle)*m.dist*0.18*1000,Math.sin(angle)*m.dist*1000]);}return null;
+ return null;
 }
 function flightTarget(id,ms){
  var P=UniversePhysics,p=physicalBody(id,ms);if(!p)return null;var vel=P.mul(P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500)),1);
