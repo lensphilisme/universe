@@ -4744,17 +4744,18 @@ function startPhysicalTransfer(to,opts={}){
    if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0){f.coasting=false;const relative=P.sub(state.v,vel),burn=Math.min(limit,d.remaining/ds);P.controlled(state,ds,pts,P.mul(P.unit(relative),-burn));d.remaining=Math.max(0,d.remaining-burn*ds);d.burned+=burn*ds;}else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
    if(f.deorbit&&(f.to==='earth'||state.lander)){
-    const endCenter=physicalBody(f.to,ms+ds*1000),end=clearance(f,state.p,endCenter,ms+ds*1000),start=clearance(f,previous,center,ms);
+    const previousElapsed=state.elapsed-ds,endMs=f.epoch+state.elapsed*1000,endCenter=physicalBody(f.to,endMs),end=clearance(f,state.p,endCenter,endMs),start=clearance(f,previous,center,ms);
     if(end.height<=0){
      let lo=0,hi=1;const delta=P.sub(state.p,previous),dc=P.sub(endCenter,center),dv=P.sub(state.v,previousV);
-     if(start.height>0)for(let k=0;k<16;k++){const mid=(lo+hi)/2;if(clearance(f,P.add(previous,P.mul(delta,mid)),P.add(center,P.mul(dc,mid)),ms+ds*mid*1000).height>0)lo=mid;else hi=mid;}
+     if(start.height>0)for(let k=0;k<16;k++){const mid=(lo+hi)/2,midMs=f.epoch+(previousElapsed+ds*mid)*1000;
+     if(clearance(f,P.add(previous,P.mul(delta,mid)),physicalBody(f.to,midMs),midMs).height>0)lo=mid;else hi=mid;}
      else hi=0;
-     const frac=hi;state.p=P.add(previous,P.mul(delta,frac));state.v=P.add(previousV,P.mul(dv,frac));state.elapsed-=ds*(1-frac);state.proper=previousProper+(state.proper-previousProper)*frac;state.distance=previousDistance+(state.distance-previousDistance)*frac;used-=ds*(1-frac);
-     const contactCenter=P.add(center,P.mul(dc,frac)),c=clearance(f,state.p,contactCenter,ms+ds*frac*1000),ep=physicalGravityPoints(ms+ds*frac*1000,state.p),air=P.atmosphericFlow(state.p,state.v,ep,state.air?.beta||350);
-     const landFrame=state.lander?P.landingFrame(state,landingBody(f,ep,ms+ds*frac*1000,state.p,contactCenter)):null;
+     const frac=hi;state.p=P.add(previous,P.mul(delta,frac));state.v=P.add(previousV,P.mul(dv,frac));state.elapsed=previousElapsed+ds*frac;state.proper=previousProper+(state.proper-previousProper)*frac;state.distance=previousDistance+(state.distance-previousDistance)*frac;used-=ds*(1-frac);
+     const contactMs=f.epoch+state.elapsed*1000,contactCenter=physicalBody(f.to,contactMs),c=clearance(f,state.p,contactCenter,contactMs),ep=physicalGravityPoints(contactMs,state.p),air=P.atmosphericFlow(state.p,state.v,ep,state.air?.beta||350);
+     const landFrame=state.lander?P.landingFrame(state,landingBody(f,ep,contactMs,state.p,contactCenter)):null;
      const speed=landFrame?P.norm(landFrame.relative):air?.speed??P.norm(P.sub(state.v,vel)),vertical=landFrame?landFrame.vertical:air?P.dot(air.relative,air.up):null;
      const low=state.lander?speed<=2&&Math.abs(vertical)<=2&&landFrame.horizontalSpeed<=1:state.returnVehicle?.phase==='main'&&speed<=12;
-     f.contact={...c,speedMps:speed,verticalMps:vertical,phase:state.lander?.phase||state.returnVehicle?.phase,lowSpeed:low,waterOrLandUnverified:f.to==='earth',localTerrainUnverified:true,hazards:UniverseRealism.landingHazards(f.contactDem,c.lat,c.lon,f.to),target:f.targetSite||null,targetErrorM:landFrame&&f.targetSite?P.landingTarget(landFrame,landingBody(f,ep,ms+ds*frac*1000,state.p,contactCenter).targetDirection).distanceM:null};
+     f.contact={...c,speedMps:speed,verticalMps:vertical,phase:state.lander?.phase||state.returnVehicle?.phase,lowSpeed:low,waterOrLandUnverified:f.to==='earth',localTerrainUnverified:true,hazards:UniverseRealism.landingHazards(f.contactDem,c.lat,c.lon,f.to),target:f.targetSite||null,targetErrorM:landFrame&&f.targetSite?P.landingTarget(landFrame,landingBody(f,ep,contactMs,state.p,contactCenter).targetDirection).distanceM:null};
      f.contact.targetReached=f.targetSite?low&&Number.isFinite(f.contact.targetErrorM)&&f.contact.targetErrorM<=10:null;
      f.stop=(low?'Low-speed surface contact':'Surface impact')+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':c.localSurveyWeight===1?'registered local survey':'global / blended DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · '+(f.contact.targetReached?'within 10 m of target':'target not reached')+' · miss '+Math.round(f.contact.targetErrorM)+' m':'');break;
     }
