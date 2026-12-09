@@ -1,7 +1,7 @@
 name: Continuous Earth global terrain browser QA
 on:
   push:
-    paths: ['.github/workflows/earth-continuous-qa.yml']
+    paths: ['.github/workflows/earth-continuous-qa.yml','universe-earth-tiles.js','universe-continuous-earth.js','tests/browser-earth-imagery.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,10 +16,13 @@ jobs:
           node-version: '22'
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-earth-imagery.mjs
       - run: UNIVERSE_DEEP_QA=1 UNIVERSE_EARTH_QA=1 node tests/browser-launch.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: continuous-earth-render
-          path: launch-regression-*.png
+          path: |
+            launch-regression-*.png
+            earth-imagery-qa/
           if-no-files-found: ignore
