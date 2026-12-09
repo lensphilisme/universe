@@ -104,11 +104,13 @@
     </label>
     <div id="orbitReadout" role="status"></div>
     <div class="orbit-actions">
-      <button id="orbitLand" type="button" hidden>🌍 Land</button>
+      <button id="orbitLand" type="button" hidden>Visit surface (preview)</button>
+      <button id="physicalDeorbit" type="button" hidden>Physical deorbit</button>
       <button id="orbitWhere" type="button">🧭 Where to go</button>
       <button id="orbitObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
     </div>
   </div>
+  <div id="physicalViewCtl" hidden><button id="physicalLook" type="button">Look at horizon</button></div>
   <button id="travelCancel" type="button" aria-label="Cancel travel" title="Cancel">■</button>
 </div>
 <section id="destPicker" hidden aria-label="Where to go">

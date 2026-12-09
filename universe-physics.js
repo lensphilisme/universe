@@ -5,7 +5,21 @@ const bodies={
  sun:[695700000,1.32712440018e20,0,0],mercury:[2439700,2.2032e13,0,0],venus:[6051800,3.24859e14,65,15900],earth:[6371000,3.986004418e14,1.225,8500],moon:[1737400,4.9048695e12,0,0],mars:[3389500,4.282837e13,.015,11000],jupiter:[69911000,1.26686534e17,.16,27000],saturn:[58232000,3.7931187e16,.19,59500],uranus:[25362000,5.793939e15,.42,27700],neptune:[24622000,6.836529e15,.45,19700],io:[1821600,5.959916e12,0,0],europa:[1560800,3.202739e12,0,0],ganymede:[2634100,9.887834e12,0,0],callisto:[2410300,7.179289e12,0,0],titan:[2574730,8.978138e12,5.3,40000],enceladus:[252100,7.21037e9,0,0],triton:[1353400,1.4276e12,0,0],pluto:[1188300,8.696e11,0.00001,50000],charon:[606000,1.0588e11,0,0]};
 const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),norm=a=>Math.hypot(...a),unit=a=>mul(a,1/Math.max(1e-20,norm(a))),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
 function gravity(id,h){const b=bodies[id];return b?b[1]/Math.pow(b[0]+Math.max(0,h),2):null}
-function density(id,h){const b=bodies[id];if(!b||!b[2])return 0;return b[2]*Math.exp(-Math.max(0,h)/b[3]);}
+// Representative US Standard Atmosphere density samples (kg/m³, geometric m).
+// Log interpolation; above 120 km a nominal thermosphere, not real-time space weather.
+const earthDensity=[[0,1.225],[10000,.4135],[20000,.08891],[30000,.01841],[40000,.003996],[50000,.001027],[60000,.0003097],[70000,.00008283],[80000,.00001846],[90000,.000003416],[100000,5.604e-7],[120000,2.222e-8],[150000,2.076e-9],[200000,2.541e-10],[300000,1.916e-11],[400000,2.803e-12],[600000,1.137e-13],[1000000,3.019e-15]];
+function density(id,h){const b=bodies[id];if(!b||!b[2])return 0;h=Math.max(0,h);if(id==='earth'){for(let i=1;i<earthDensity.length;i++){const [a,r]=earthDensity[i-1],[z,s]=earthDensity[i];if(h<=z)return r*Math.exp(Math.log(s/r)*(h-a)/(z-a));}return earthDensity.at(-1)[1]*Math.exp(-(h-1000000)/120000);}return b[2]*Math.exp(-h/b[3]);}
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function atmosphericFlow(p,v,points,beta=350){let best=null;for(const b of points){if(!b.id||!bodies[b.id]?.[2]||!b.v)continue;const r=sub(p,b.p),h=norm(r)-(b.referenceRadius||b.radius),rho=density(b.id,h);if(rho<1e-18||best&&rho<=best.rho)continue;const wind=add(b.v,cross(b.omega||[0,0,0],r)),relative=sub(v,wind),speed=norm(relative);best={id:b.id,h,rho,wind,relative,speed,q:.5*rho*speed*speed,drag:.5*rho*speed*speed/beta,heat:1.83e-4*Math.sqrt(rho/.8)*speed**3};}return best;}
+// Operator-split gravity/thrust and quadratic drag. Drag integration is analytic
+// over the frozen local density, avoiding an unstable velocity sign reversal.
+function controlled(s,dt,points,thrust=[0,0,0],beta=350){
+ const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let dragImpulse=[0,0,0];
+ function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));const out=add(air.wind,mul(air.relative,scale));dragImpulse=add(dragImpulse,sub(out,v));return out;}
+ let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(dragImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);s.arrived=false;return s;
+}
+function retrogradeDeltaV(mu,r,periapsis){if(!(mu>0&&r>periapsis&&periapsis>0))return null;return Math.sqrt(mu/r)-Math.sqrt(mu*(2/r-2/(r+periapsis)));}
 function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
 function field(p,points){let a=[0,0,0];for(const b of points){const delta=sub(b.p,p),r=Math.max(b.radius||1,norm(delta));a=add(a,mul(delta,b.mu/(r*r*r)));}return a;}
 function start(p,v){return {p:p.slice(),v:v.slice(),elapsed:0,proper:0,load:0,distance:0,arrived:false};}
@@ -25,7 +39,7 @@ function orbitVelocity(mu,rVec,refVel){
  return mul(unit(alt),vCirc);
 }
 // Unpowered free flight uses velocity Verlet. In free fall the accelerometer reads zero even as gravity changes trajectory.
-function coast(s,dt,points){const old=s.p,a=field(s.p,points);s.p=add(s.p,add(mul(s.v,dt),mul(a,.5*dt*dt)));const advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p})),a1=field(s.p,advanced);s.v=add(s.v,mul(add(a,a1),.5*dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=0;s.arrived=false;return s;}
+function coast(s,dt,points){if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))return controlled(s,dt,points);const old=s.p,a=field(s.p,points);s.p=add(s.p,add(mul(s.v,dt),mul(a,.5*dt*dt)));const advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p})),a1=field(s.p,advanced);s.v=add(s.v,mul(add(a,a1),.5*dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=0;s.arrived=false;return s;}
 function step(s,dt,target,points,limit,cruise){
  if(limit===0)return coast(s,dt,points);
  const d=sub(target.p,s.p),r=norm(d),rel=sub(s.v,target.v),n=unit(d),g=field(s.p,points),gT=field(target.p,points);
@@ -40,7 +54,7 @@ function step(s,dt,target,points,limit,cruise){
  // (Moon, planets) gT is small, so this behaves like the old full
  // cancellation there.
  const cmd=sub(mul(err,1/Math.max(2,dt*4)),sub(g,gT)),thrust=mul(cmd,Math.min(1,limit/Math.max(1e-20,norm(cmd))));
- const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));
+ if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))controlled(s,dt,points,thrust);else{const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}
  // Arrival is judged on the true relative state: propagate the target by
  // its velocity over dt. The target is frozen during the substep, so
  // comparing the ship's new position against the frozen target mixed
@@ -51,5 +65,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
