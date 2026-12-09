@@ -13,8 +13,8 @@ try{
  for(const mode of ['deep','milkyway','interstellar','cosmic']){
   await page.evaluate(mode=>document.querySelector('[data-mode="'+mode+'"]').click(),mode);
   let cap;
-  for(let i=0;i<30;i++){try{cap=await page.evaluate(()=>UniverseFarCapture());break;}catch(e){await page.waitForTimeout(1000);}}
-  assert.ok(cap,'Camera did not settle: '+mode);assert.equal(cap.mode,mode);assert.equal(cap.simulation,false);
+  for(let i=0;i<60;i++){try{cap=await page.evaluate(()=>UniverseFarCapture());break;}catch(e){await page.waitForTimeout(1000);}}
+  assert.ok(cap,'Camera did not settle: '+mode);assert.equal(cap.mode,mode);assert.equal(cap.simulation,false);if(mode!=='interstellar')assert.ok(cap.heliosphereAlpha.every(a=>a===0));
   const {png,...meta}=cap,data=Buffer.from(png.split(',')[1],'base64');assert.equal(data.readUInt32BE(16),3840);assert.equal(data.readUInt32BE(20),2160);assert.ok(data.length>15000);
   const file=mode+'.png';writeFileSync(out+'/'+file,data);manifest.push({file,...meta});writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2));
  }

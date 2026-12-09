@@ -1005,7 +1005,7 @@ fetch('assets/data/deepsky.json').then(function(r){if(!r.ok)throw Error(r.status
   var b=o.mag!=null?Math.max(0.25,Math.min(1.1,1.15-0.09*o.mag)):0.5;
   col.set([c.r*b,c.g*b,c.b*b],i*3)}
  var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
- deepGroup.add(new THREE.Points(g,new THREE.PointsMaterial({size:1.9,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.6})));
+ deepGroup.add(new THREE.Points(g,new THREE.PointsMaterial({size:2.2,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.7})));
 }).catch(function(){reportLoadIssue('Deep-sky catalogue','catalogue points unavailable')});
 var GALC=null,GALN=null;   // galactic centre position + disc normal, exposed by the builder below so the Milky Way view can frame the disc itself
 var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
@@ -1015,7 +1015,7 @@ var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
   pos.set([Math.cos(ang)*r,(Math.random()-0.5)*(16*(1-t)+3),Math.sin(ang)*r],i*3);
   c.set(t<0.25?0xfde68a:t<0.6?0xffffff:0x93c5fd); col.set([c.r,c.g,c.b],i*3)}
  var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
- var pts=new THREE.Points(g,new THREE.PointsMaterial({size:3.4,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.9}));
+ var pts=new THREE.Points(g,new THREE.PointsMaterial({size:3.0,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.85}));
  milkyGroup.add(pts);
  var core=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xfbbf24,transparent:true,opacity:0.8,depthWrite:false,blending:THREE.AdditiveBlending})); core.scale.setScalar(34); milkyGroup.add(core);
  /* ONE UNIVERSE — no second Sun in this galaxy. The disc is scaled and rotated
@@ -1105,10 +1105,10 @@ function updateLayerFades(dt){
  var T={stars:0.7,deep:0.35,milky:0.4,cosmic:0.5};
  if(mode==='stars'){T.stars=1;T.deep=0.15;T.milky=0.15;T.cosmic=0.4}
  else if(mode==='exo'){T.stars=0.9;T.deep=0.2;T.milky=0.2;T.cosmic=0.35}
- else if(mode==='deep'){T.deep=1;T.milky=0.12;T.cosmic=0.45;T.stars=0.25}
- else if(mode==='milkyway'){T.milky=1;T.deep=0.2;T.cosmic=0.2;T.stars=0.35}
- else if(mode==='cosmic'){T.cosmic=1;T.deep=0.55;T.milky=0.2;T.stars=0.35}
- else if(mode==='interstellar'){T.stars=0.55;T.deep=0.08;T.milky=0.1;T.cosmic=0.3}
+ else if(mode==='deep'){T.deep=1;T.milky=0;T.cosmic=0;T.stars=0.25}
+ else if(mode==='milkyway'){T.milky=1;T.deep=0;T.cosmic=0;T.stars=0.12}
+ else if(mode==='cosmic'){T.cosmic=1;T.deep=0.08;T.milky=0;T.stars=0.12}
+ else if(mode==='interstellar'){T.stars=0.55;T.deep=0;T.milky=0;T.cosmic=0}
  /* fix3 — in the simulation the log-scale schematic layers (nearby-star
     markers, deep-sky markers, Milky Way disc, cosmic web) are not real
     objects at those positions/brightnesses, so they render nothing. The real
@@ -1127,8 +1127,8 @@ function updateLayerFades(dt){
     Interstellar framing (~3,000) is outside both, so the bubble is there
     in full. The observable-edge shell likewise only forms as the camera
     crosses out through it (~6,250–6,950). */
- for(var hs=0;hs<helioShells.length;hs++){var hsh=helioShells[hs];hsh.mat.uniforms.a.value=hsh.base*sstep(hsh.r*0.85,hsh.r*1.15,camR)}
- if(edgeShellMat)edgeShellMat.userData.__bA=0.5*sstep(6250,6950,camR);
+ for(var hs=0;hs<helioShells.length;hs++){var hsh=helioShells[hs];hsh.mat.uniforms.a.value=(mode==='interstellar'&&!simTrueScaleActive()?hsh.base:0)*sstep(hsh.r*0.85,hsh.r*1.15,camR)}
+ if(edgeShellMat)edgeShellMat.userData.__bA=0.10*sstep(6250,6950,camR);
  var k=Math.min(1,dt*2.4);
  layerCur.stars+=(T.stars-layerCur.stars)*k; layerCur.deep+=(T.deep-layerCur.deep)*k;
  layerCur.milky+=(T.milky-layerCur.milky)*k; layerCur.cosmic+=(T.cosmic-layerCur.cosmic)*k;
@@ -1172,18 +1172,21 @@ var cosmicGroup=new THREE.Group(); scene.add(cosmicGroup);
   var segs=[];
   nodes.forEach(function(nd,i){var ds=[];nodes.forEach(function(o,j){if(j!==i)ds.push([nd.distanceTo(o),j])});ds.sort(function(a,b){return a[0]-b[0]});
    for(var k=0;k<2&&k<ds.length;k++){var j=ds[k][1];if(j>i)segs.push([nd,nodes[j]])}});
+  // Connect distinct clusters as well as the tiny intra-cluster links.
+  // This is a deterministic schematic, not a measured galaxy survey.
+  centres.forEach(function(c,i){if(c===voidPos)return;var near=centres.map((v,j)=>[v.distanceTo(c),j]).filter(x=>x[1]!==i&&centres[x[1]]!==voidPos).sort((a,b)=>a[0]-b[0]);for(const [,j] of near.slice(0,3)){if(j>i)segs.push([c,centres[j]]);}});
   var lp=[];segs.forEach(function(s){lp.push(s[0].x,s[0].y,s[0].z,s[1].x,s[1].y,s[1].z)});
   var lg=new THREE.BufferGeometry(); lg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(lp),3));
   cosmicGroup.add(new THREE.LineSegments(lg,new THREE.LineBasicMaterial({color:0xa78bfa,transparent:true,opacity:0.24,blending:THREE.AdditiveBlending,depthWrite:false})));
   var pp=[],pc=[],cA=new THREE.Color(0xc4b5fd),cB=new THREE.Color(0xf5d0fe),cC=new THREE.Color(0xf0abfc),tc=new THREE.Color();
-  segs.forEach(function(s){for(var k=0;k<22;k++){var t=k/22;
+  segs.forEach(function(s){for(var k=0,steps=Math.max(22,Math.min(180,Math.ceil(s[0].distanceTo(s[1])/12)));k<steps;k++){var t=k/steps;
    var pv=new THREE.Vector3(s[0].x+(s[1].x-s[0].x)*t+(rnd()-0.5)*16,s[0].y+(s[1].y-s[0].y)*t+(rnd()-0.5)*16,s[0].z+(s[1].z-s[0].z)*t+(rnd()-0.5)*16);
    if(pv.distanceTo(voidPos)<110)continue; pp.push(pv.x,pv.y,pv.z); var u=rnd(); tc.copy(u<0.45?cA:u<0.75?cB:cC); pc.push(tc.r,tc.g,tc.b)}});
   for(var f=0;f<700;f++){var th2=rnd()*Math.PI*2,ph2=Math.acos(2*rnd()-1),rr2=380+rnd()*500;
    var fv=new THREE.Vector3(rr2*Math.sin(ph2)*Math.cos(th2),rr2*Math.cos(ph2)*0.7,rr2*Math.sin(ph2)*Math.sin(th2));
    if(fv.distanceTo(voidPos)<110)continue; pp.push(fv.x,fv.y,fv.z); tc.copy(cA).multiplyScalar(0.55); pc.push(tc.r,tc.g,tc.b)}
   var pg=new THREE.BufferGeometry(); pg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pp),3)); pg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(pc),3));
-  cosmicGroup.add(new THREE.Points(pg,new THREE.PointsMaterial({size:3.1,map:dotTex,vertexColors:true,transparent:true,opacity:0.62,blending:THREE.AdditiveBlending,depthWrite:false})));
+  cosmicGroup.add(new THREE.Points(pg,new THREE.PointsMaterial({size:2.4,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,opacity:0.8,blending:THREE.AdditiveBlending,depthWrite:false})));
  })();
  /* ============ THE EDGE OF THE OBSERVABLE UNIVERSE — and beyond it, honestly labelled ============ */
  var edgeR=uniLy(4.65e10);
@@ -1448,7 +1451,7 @@ function updatePositions(){
   /* FIX3 item 12 (unified) — the borrowed Sun keeps surfSkyCompute's scale. */
   if(!skyBorrowedHas(sun))sun.scale.setScalar(Math.max(sunTrueR,sunMinR)/6);
   sunGlow.visible=false;
- } else { if(!skyBorrowedHas(sun))sun.scale.setScalar(1); sunGlow.visible=true; }
+ } else { if(!skyBorrowedHas(sun))sun.scale.setScalar(1); sunGlow.visible=!['deep','milkyway','cosmic'].includes(mode); }
  moonRecs.forEach(function(mr){
   /* fix3 catalogue audit (2026-12-09, parent direction — reverses the
      fix3 true-angular-size call): in the sim a moon renders at its TRUE
@@ -3357,7 +3360,7 @@ function surfSkyCompute(cfg,ms){
     so the disc edge stays sharp and true-sized. Computed from the live
     viewport and camera FOV, so the clamp holds at any window size. */
  var _fov=(surfCamera&&surfCamera.fov?surfCamera.fov:74)*Math.PI/180,
-  _vh=(typeof innerHeight!=='undefined'&&innerHeight>0)?innerHeight:844,
+  _vh=Math.max(1,renderer.getDrawingBufferSize(new THREE.Vector2()).y),
   sunMinScale=2*9600*Math.tan(_fov/2)*4/_vh;
  /* --- Sun: real direction, true apparent size --- */
  var sunDir=surfBodyDir(cfg.id,'sun',ms),sunDist=surfBodyDist(cfg.id,'sun',ms);
@@ -3379,7 +3382,7 @@ function surfSkyCompute(cfg,ms){
        module note: a 1/sin(ang/2) distance puts a big body at eye height). */
     sky.sun.position.copy(sd.clone().multiplyScalar(SKY_MESH_D)).add(surfCamera.position);
     sky.sun.scale.setScalar(SKY_MESH_D*Math.sin(angUse/2)/6);
-    sky.sun.visible=aa.alt>-0.005;
+    sky.sun.visible=aa.alt+angD/2>0;
     sunVis=sky.sun.visible;
    }
    cfg.sunYaw=-aa.az;cfg.sunPitch=aa.alt;cfg.sunSize=sc/12.64;
@@ -3400,7 +3403,7 @@ function surfSkyCompute(cfg,ms){
       daylight (dayF) and vanishing at night. The disc itself is untouched
       here — its size stays max(true, clamp), never enlarged by the halo. */
    if(sky.dome){sky.dome.material.uniforms.uSunDir.value.copy(sd);sky.dome.material.uniforms.uHalo.value=(sky.haloBase||0)*dayF;}
-   if(sky.sunHalo){sky.sunHalo.position.copy(sd.clone().multiplyScalar(9600));var _hs=sc*2.5;sky.sunHalo.scale.set(_hs,_hs,1);sky.sunHalo.visible=sunVis;sky.sunHalo.material.opacity=(sky.haloBase||0)*0.4*dayF;}
+   if(sky.sunHalo){sky.sunHalo.position.copy(sd.clone().multiplyScalar(9600)).add(surfCamera.position);var _hs=sc*2.5;sky.sunHalo.scale.set(_hs,_hs,1);sky.sunHalo.visible=sunVis;sky.sunHalo.material.opacity=(sky.haloBase||0)*0.4*dayF;}
    /* Night darkening for worlds with air (not during a launch — the
       launch keeps its existing day lighting; the sky blackening with
       altitude is owned by updateLaunchAltSky). */
@@ -4838,10 +4841,11 @@ window.UniverseLODSource={
    theory in the real simulation. */
 if(new URLSearchParams(location.search).has('farqa'))window.UniverseFarCapture=function(){
  if(!['deep','milkyway','interstellar','cosmic'].includes(mode)||surfaceActive||simTrueScaleActive()||camAnim)throw Error('Wait for live Observatory camera to settle');
+ const layer=({deep:'deep',milkyway:'milky',cosmic:'cosmic',interstellar:'stars'})[mode];if(layerCur[layer]<(mode==='interstellar'?.52:.95))throw Error('Wait for active scale to finish fading');
  const old=renderer.getSize(new THREE.Vector2()),dpr=renderer.getPixelRatio(),aspect=camera.aspect,fov=camera.fov;
  try{
   renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);camera.aspect=3840/2160;camera.updateProjectionMatrix();renderer.render(scene,camera);
-  return {png:renderer.domElement.toDataURL('image/png'),mode,simulation:false,scale:'illustrative logarithmic Observatory',camera:camera.position.toArray(),layers:{...layerCur},date:new Date(simMs).toISOString()};
+  return {png:renderer.domElement.toDataURL('image/png'),mode,simulation:false,heliosphereAlpha:helioShells.map(h=>h.mat.uniforms.a.value),scale:'illustrative logarithmic Observatory',camera:camera.position.toArray(),layers:{...layerCur},date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(old.x,old.y,false);camera.aspect=aspect;camera.fov=fov;camera.updateProjectionMatrix();}
 };
 window.UniverseSimDebug={

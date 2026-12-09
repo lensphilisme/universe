@@ -1,11 +1,22 @@
 (function(){'use strict';
 const base='assets/models/';
 const source="https://muse.ai/files/1235464609659893/1732322601823706/xoeppteb4j7f2mj6z4szxihg/launchpad.glb";
+async function retryAsset(fn,attempts=3){
+ let last;
+ for(let attempt=0;attempt<attempts;attempt++){
+  try{return await fn(attempt);}catch(e){last=e;if(attempt+1<attempts)await new Promise(r=>setTimeout(r,250*2**attempt));}
+ }
+ throw last;
+}
+async function assetResponse(url,attempt,consume){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),60000);
+ try{const r=await fetch(url,{cache:attempt?'reload':'no-store',signal:c.signal});if(!r.ok)throw Error(url+' HTTP '+r.status);return await consume(r);}
+ finally{clearTimeout(timer);}
+}
 async function readParts(kind,onProgress){
- const dir=base+kind+'/';const res=await fetch(dir+'manifest.json',{cache:'no-store'});if(!res.ok)throw Error(kind+' not published');
- const m=await res.json();if(m.version!==1||!Array.isArray(m.parts)||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
+ const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
  const parts=[];let size=0;if(onProgress)onProgress({kind,stage:'download',done:0,total:m.bytes,parts:m.parts.length,part:0});
- for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const r=await fetch(dir+p.path);if(!r.ok)throw Error('Missing '+p.path);const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}parts.push(b);size+=b.byteLength;if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:parts.length});}
+ for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}));parts.push(b);size+=b.byteLength;if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:parts.length});}
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
 let activeRenderer=null;
@@ -124,7 +135,7 @@ async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)ret
   }catch(e){lastErr=e;console.warn('V60 variant failed',variant,e);
    showProgress({kind:variant,stage:'error',message:e.message||String(e)});}
  }
- if(!loaded)status.textContent='V60 load failed: '+(lastErr?lastErr.message:lastErr)+' — legacy hidden, reload to retry';
- }finally{L.assetLoading=false;button.disabled=false;if(onReady)onReady();}}
+ if(!loaded){L.assetsAttempted=false;status.textContent='V60 load failed: '+(lastErr?lastErr.message:lastErr)+' — legacy hidden; re-enter launch to retry';window.UniverseLoadIssue?.('V60 model','asset retry available');}else window.UniverseClearLoadIssue?.('V60 model');
+ }finally{L.assetLoading=false;button.disabled=!L.model;if(L.model&&onReady)onReady();}}
 window.LunxAssets={readParts,load,pad,auto,source,setRenderer};
 })();

@@ -10,7 +10,7 @@ const save=()=>writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2
 try{
  for(let i=0;i<50;i++){try{if((await fetch('http://127.0.0.1:18769')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
- for(const id of ['europa','titan']){
+ for(const id of ['europa','titan','triton']){
   const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1,reducedMotion:'reduce'});
   try{
    page.on('pageerror',e=>console.error(id,e.message));page.on('console',m=>{if(m.type()==='error')console.log(id,m.text().slice(0,800));});
@@ -25,7 +25,7 @@ try{
    // Titan at the default date was genuinely nighttime. Advance the normal
    // clock by one day at a time until this same landing site sees daylight.
    // Never replace the Sun direction or move Huygens to fake the frame.
-   if(id==='titan'){
+   if(id==='titan'||id==='triton'){
     for(let i=0;i<20;i++){
      const sky=await page.evaluate(()=>UniverseSurfSky.report());if(sky.sun.altDeg>12)break;
      await page.evaluate(()=>{const d=document.getElementById('datePick');d.value=new Date(UniverseStatus().simDate+86400000).toISOString().slice(0,16);document.getElementById('goDate').click();});
@@ -34,7 +34,7 @@ try{
     }
     assert.ok((await page.evaluate(()=>UniverseSurfSky.report().sun.altDeg))>12,'Titan daylight not reached');
    }
-   const views=id==='europa'?['ground','jupiter']:['ground','huygens'];
+   const views=id==='europa'?['ground','jupiter']:id==='triton'?['ground','sun']:['ground','huygens'];
    for(const view of views){
     try{
      const cap=await page.evaluate(view=>UniverseSurfaceCapture(view),view),{png,...meta}=cap;
@@ -49,4 +49,5 @@ try{
  }
  assert.ok(manifest.some(m=>m.file==='europa-jupiter.png'),'Europa Jupiter screenshot missing');
  assert.ok(manifest.some(m=>m.file==='titan-huygens.png'),'Titan Huygens screenshot missing');
+ assert.ok(manifest.some(m=>m.file==='triton-sun.png'&&m.sky.sun.visible&&m.sky.sun.renderPx>=3.9),'Triton Sun screenshot missing');
 }finally{save();if(browser)await browser.close();server.kill();}
