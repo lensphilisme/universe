@@ -76,13 +76,39 @@ function landingTarget(f,dir){
  const u=unit(dir),c=Math.max(-1,Math.min(1,dot(f.up,u))),angle=Math.acos(c);
  return {distanceM:angle*f.radius,direction:unit(sub(u,mul(f.up,c)))};
 }
+
+/* Finite plane correction, not an instantaneous change of velocity.
+   A bounded feedback law follows a requested inertial plane while
+   maintaining approximately the original circular orbit radius. */
+function planeChangeCommand(s,body,l,limit){
+ const r=sub(s.p,body.p),v=sub(s.v,body.v||[0,0,0]),R=norm(r),up=unit(r),n=unit(l.planeNormal),normal=unit(cross(r,v));
+ const err=Math.acos(Math.max(-1,Math.min(1,dot(normal,n)))),off=dot(r,n),vc=Math.sqrt(body.mu/R);
+ if(err<.0005&&Math.abs(off)<500)return {done:true,cmd:[0,0,0],err,off};
+ const tangent=unit(cross(n,up)),side=unit(sub(n,mul(up,dot(n,up)))),want=add(mul(tangent,vc),mul(side,Math.max(-100,Math.min(100,-off/30))));
+ const radial=Math.max(-50,Math.min(50,(l.planeRadiusM-R)/20)),desired=add(want,mul(up,radial)),dv=sub(desired,v),mag=norm(dv);
+ return {done:false,cmd:mul(dv,Math.min(limit,mag/2)/Math.max(1e-20,mag)),err,off};
+}
+function beginPlaneChange(s,body,normal,postWaitS=0){
+ const l=s.lander;if(!l||!normal?.every(Number.isFinite)||norm(normal)<.5||!Number.isFinite(postWaitS)||postWaitS<0)return false;
+ const r=sub(s.p,body.p),v=sub(s.v,body.v||[0,0,0]),n=unit(normal),current=unit(cross(r,v)),angle=Math.acos(Math.max(-1,Math.min(1,dot(current,n)))),p=landerProfiles[l.id];
+ if(angle>Math.PI/6||Math.abs(dot(unit(r),n))>.001||norm(current)<.5||!p)return false;
+ const dv=2*norm(v)*Math.sin(angle/2),minimumFuel=l.massKg*(1-Math.exp(-dv/(p.ispS*G0)));
+ if(l.fuelKg-minimumFuel<1000)return false;
+ Object.assign(l,{phase:'plane-change',planeNormal:n,planeRadiusM:norm(r),postPlaneWaitS:postWaitS,planeStartedAt:s.elapsed,planeAngleDeg:angle*180/Math.PI,idealPlaneDeltaVMps:dv,planeStartFuelKg:l.fuelKg});return true;
+}
 function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height),g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
- if(l.phase==='await-window'){
+ if(l.phase==='plane-change'){
+  const result=planeChangeCommand(s,body,l,effectiveMax);l.planeErrorRad=result.err;l.planeOffsetM=result.off;
+  if(result.done){l.planeFinishedAt=s.elapsed;l.planeFuelKg=l.planeStartFuelKg-l.fuelKg;l.departureWaitS=s.elapsed+(l.postPlaneWaitS||0);l.phase=l.postPlaneWaitS>0?'await-window':'deorbit';}
+  else if(s.elapsed-l.planeStartedAt>1200||l.fuelKg<1000||f.height<40000){l.windowAborted='plane change limit reached; emergency descent';l.phase='braking';}
+  else cmd=result.cmd;
+ }
+ if(l.phase==='plane-change'){}else if(l.phase==='await-window'){
   if(f.height<40000){l.phase='braking';l.windowAborted='parking altitude fell below 40 km; emergency descent';}else if(s.elapsed+1e-8>=l.departureWaitS)l.phase='deorbit';else{l.thrustN=0;l.thrustVector=[0,0,0];controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;}
  }
- if(l.phase==='deorbit'){
+ if(l.phase==='plane-change'){}else if(l.phase==='deorbit'){
   // Coast to a low approach before braking. The Moon needs a vacuum
   // approach clearance, while Mars also benefits from atmospheric drag.
   if(l.burnRemaining===null&&f.height<=40000&&f.vertical<=0){l.phase='braking';l.burnRemaining=0;return poweredLandingStep(s,dt,points,limit);}
@@ -216,5 +242,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
