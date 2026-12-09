@@ -400,6 +400,56 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant='falcon-v60-mobile'
  }
  group.visible=false;return {group,pose,variant};
 };
+
+// V61 is an independent runtime configuration of the verified V60 asset.
+// Retain capsule exterior, cabin, articulated hatch and nose cone hierarchy;
+// detach the trunk/stages in this loaded copy only.
+window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progress){
+ const file=await window.LunxAssets.readParts(variant,progress),gltf=await window.LunxAssets.load(file,T);
+ const model=gltf.scene,upper=named(model,'V26_Upper_stack_visual_ROOT');
+ if(!upper)throw Error('Original V60 upper assembly missing');
+ const group=new T.Group();group.name='LUNX Dragon X V61';group.add(model);
+ for(let n=upper;n&&n!==model;n=n.parent)for(const sibling of n.parent.children)if(sibling!==n)sibling.visible=false;
+ const stage2=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));if(stage2)stage2.visible=false;
+ group.updateMatrixWorld(true);
+ const section=window.UniverseVehicleDetail?.dragonSection(T,upper);
+ if(!section||section.source==='visual midpoint fallback')throw Error('V60 capsule interface not verified');
+ const {root:body,inv,center,y,bounds,frame}=section;
+ const base=new T.Vector3(center.x,y,center.z).applyMatrix4(frame),axis=new T.Vector3(0,1,0).transformDirection(frame);
+ if(axis.y<.98)throw Error('V60 capsule not upright');
+ const diameter=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z),scale=new T.Vector3().setFromMatrixScale(frame);
+ const radius=diameter*Math.min(scale.x,scale.z)*.5;
+ const module=window.UniverseDescentVisual.makeDragonXModule(T,radius);
+ const keep=new Set();let clipped=0,hidden=0,cabin=0,exterior=0;
+ body.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position)return;keep.add(o);
+  if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+  const matrix=inv.clone().multiply(o.matrixWorld),b=o.geometry.boundingBox.clone().applyMatrix4(matrix);
+  const shield=/heat.?shield|ablator|pica/i.test(o.name);
+  if(!shield&&(b.max.y<y-.025||/parachute|solar|trunk/i.test(o.name))){o.visible=false;hidden++;return;}
+  if(!shield&&b.min.y<y-.02&&b.max.y>y+.02&&!Array.isArray(o.material)&&!o.isSkinnedMesh){
+   const c=window.UniverseReturnVisual.clipVisualGeometry(T,o.geometry,matrix,y-.008);
+   if(c){if(c.hidden){o.visible=false;hidden++;return;}if(c.geometry!==o.geometry){o.geometry=c.geometry;clipped++;}}
+  }
+  if(o.visible){exterior++;o.castShadow=true;o.receiveShadow=true;}
+ });
+ upper.traverse(o=>{
+  if(!o.isMesh||keep.has(o))return;
+  let n=o,names=[];while(n&&n!==upper){names.push(n.name);n=n.parent;}const path=names.join('/');
+  if(/DragonCabin_Interior|Astronaut/i.test(path)){cabin++;return;}
+  if(/trunk|crew_adapter_join|V13_visual_junction_trim|parachute|solar/i.test(path)){o.visible=false;hidden++;}
+ });
+ if(!exterior||!cabin)throw Error('Original V60 exterior or cabin geometry unavailable');
+ model.position.add(new T.Vector3(-base.x,module.baseY-base.y,-base.z));group.add(module.group);group.updateMatrixWorld(true);
+ const clips=gltf.animations.filter(c=>/V26_Dragon_(?:nose_cone_open|hatch_open_close)/.test(c.name));
+ const mixer=new T.AnimationMixer(model),actions=new Map();
+ for(const c of clips){const a=mixer.clipAction(c);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.time=0;actions.set(c.name,a);}mixer.update(0);
+ function pose(l,profile,stopped=false){
+  const report=module.pose(l,profile,stopped);
+  return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
+ }
+ group.visible=false;return {group,pose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()]};
+};
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
  const gltf=await window.LunxAssets.load(file,T);
