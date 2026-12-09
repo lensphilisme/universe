@@ -1,5 +1,7 @@
 (function(){'use strict';const data=new Map(),base='assets/data/ephemeris/';
 fetch(base+'manifest.json').then(r=>{if(!r.ok)throw Error('No cached vectors');return r.json();}).then(async m=>{for(const key of Object.keys(m)){try{const r=await fetch(base+m[key].file);if(r.ok){const d=await r.json();if(d.rows?.length>1)data.set(key,d.rows);}}catch(e){console.warn('Ephemeris unavailable:',key);window.UniverseLoadIssue&&UniverseLoadIssue('Ephemeris cache','calculated ephemeris in use');}}}).catch(()=>{window.UniverseLoadIssue&&UniverseLoadIssue('Ephemeris cache','calculated ephemeris in use')});
+// Independent spacecraft cache, so a partial Voyager update never replaces lunar vectors.
+fetch(base+'voyager-manifest.json').then(r=>{if(!r.ok)throw Error('Voyager cache absent');return r.json();}).then(async m=>{for(const key of ['voyager1','voyager2']){const meta=m[key];if(!meta)continue;const r=await fetch(base+meta.file);if(!r.ok)continue;const d=await r.json();if(d.center===10&&d.rows?.length>1)data.set(key,d.rows);}}).catch(()=>{});
 const spiceData=new Map();let spiceSource=null;
 fetch('assets/data/spice/manifest.json').then(r=>{if(!r.ok)throw Error('SPICE dataset unavailable');return r.json();}).then(async m=>{
  const pairs=await Promise.all(Object.entries(m.bodies).map(async ([key,meta])=>{const r=await fetch('assets/data/spice/'+meta.file);if(!r.ok)throw Error(key);const d=await r.json();if(!Array.isArray(d.rows)||d.rows.length<2)throw Error(key);return [key,d.rows];}));

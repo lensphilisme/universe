@@ -92,7 +92,7 @@ test('surfSkyCompute places borrowed meshes at true angular size', () => {
   assert.match(app, /sky\.sun\.scale\.setScalar\(SKY_MESH_D\*Math\.sin\(angUse\/2\)\/6\);/);
   // Below the horizon, the borrowed mesh is hidden, never rendered.
   assert.match(app, /b\.mesh\.visible=ab\.alt\+ang\/2>0;/);
-  assert.match(app, /sky\.sun\.visible=aa\.alt>-0\.005;/);
+  assert.match(app, /sky\.sun\.visible=aa\.alt\+angD\/2>0;/);
 });
 
 test('borrowed globes have independent illumination in a depth-preserving render pass', () => {

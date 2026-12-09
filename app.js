@@ -1010,14 +1010,21 @@ fetch('assets/data/deepsky.json').then(function(r){if(!r.ok)throw Error(r.status
 var GALC=null,GALN=null;   // galactic centre position + disc normal, exposed by the builder below so the Milky Way view can frame the disc itself
 var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
 (function(){
- var N=15000,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color();
- for(var i=0;i<N;i++){var arm=i%3, t=Math.pow(Math.random(),0.65), ang=arm*2.1+t*4.4+(Math.random()-0.5)*0.55, r=14+t*300;
-  pos.set([Math.cos(ang)*r,(Math.random()-0.5)*(16*(1-t)+3),Math.sin(ang)*r],i*3);
-  c.set(t<0.25?0xfde68a:t<0.6?0xffffff:0x93c5fd); col.set([c.r,c.g,c.b],i*3)}
+ var N=42000,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color();
+ var seed=918273;function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+ // Illustrative four-arm barred spiral, deterministic geometry. This is
+ // NOT a measured external photograph of our Galaxy.
+ for(var i=0;i<N;i++){
+  var arm=i%4,t=Math.pow(rnd(),.85),ang=arm*Math.PI/2+t*4.8+(rnd()-.5)*(.22+.30*t),r=14+t*300,y=(rnd()-.5)*(12*(1-t)+2);
+  if(i<N*.12){r=55*Math.pow(rnd(),1.8);ang=rnd()*Math.PI*2;y=(rnd()-.5)*22*(1-r/60);}
+  var xx=Math.cos(ang)*r,zz=Math.sin(ang)*r;if(i<N*.12)zz*=.48;
+  pos.set([xx,y,zz],i*3);c.set(r<65?0xffe1aa:t<.65?0xf0f4ff:0x9ebcff);
+  c.multiplyScalar(.65+.35*rnd());col.set([c.r,c.g,c.b],i*3);
+ }
  var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
  var pts=new THREE.Points(g,new THREE.PointsMaterial({size:3.0,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.85}));
  milkyGroup.add(pts);
- var core=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xfbbf24,transparent:true,opacity:0.8,depthWrite:false,blending:THREE.AdditiveBlending})); core.scale.setScalar(34); milkyGroup.add(core);
+ var core=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xfbbf24,transparent:true,opacity:0.8,depthWrite:false,blending:THREE.AdditiveBlending})); core.scale.setScalar(16); milkyGroup.add(core);
  /* ONE UNIVERSE — no second Sun in this galaxy. The disc is scaled and rotated
     so the Sun's real location within it (the local point (120,0,60), ~26,000 ly
     from the centre) lands EXACTLY on the one real Sun at the scene origin:
@@ -1318,7 +1325,7 @@ exoSysHosts.trappist=REG['trappist-1'].ud;
 
 /* ================= POSITION ENGINE ================= */
 var tmpV=new THREE.Vector3(), tmpV2=new THREE.Vector3();
-function craftAU(cr,d){var yrs=((d==null?simMs:J2000+d*86400000)-Date.parse(cr.refDate))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
+function craftAU(cr,d){var measured=voyagerVector(cr.id,d==null?simMs:J2000+d*86400000);if(measured)return Math.hypot(...measured)/AU_KM;var yrs=((d==null?simMs:J2000+d*86400000)-Date.parse(cr.refDate))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
 /* ================= fix3 — TRUE ANGULAR SIZE IN THE SIMULATION (2026-12-08) ===
    Governing rule: in the real simulation every object is as it is in real
    life — true size, true distance, true brightness, true visibility from
@@ -1497,7 +1504,7 @@ function updatePositions(){
    R.grp.position.copy(marsP).add(orbitOffset(rr3,ang3,Math.asin(.85)));}
   else if(cr.kind==='cruise'){var f=(simMs-Date.parse(cr.launchDate))/(Date.parse(cr.arrivalDate)-Date.parse(cr.launchDate));f=Math.max(0,Math.min(1,f));
    R.grp.position.copy(cr._p0).lerp(cr._p1,f);R.grp.position.y+=Math.sin(f*Math.PI)*cr._p0.distanceTo(cr._p1)*0.14;}
-  else if(cr.kind==='escape'){var au=craftAU(cr,d);var dirv=new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R));R.grp.position.copy(dirv.multiplyScalar(dispDist(Math.max(au,1))));}
+  else if(cr.kind==='escape'){var au=craftAU(cr,d);var dirv=dirvOf(cr,simMs);R.grp.position.copy(dirv.multiplyScalar(dispDist(Math.max(au,1))));}
   /* fix3 — TRUE ANGULAR SIZE: in the simulation a craft shows only at its
      true angular size from the camera (or not at all when sub-pixel); its
      locator reticle never shows in the sim. Outside the sim the observatory
@@ -1533,7 +1540,8 @@ function updatePositions(){
    JPL elements as the 3D scene — real AU geometry via keplerAU(), never the
    compressed display scale, and never labelled a live radio feed. */
 function setTel(id,v){var e=document.getElementById(id);if(e)e.textContent=v}
-function dirvOf(cr){return new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R))}   /* scene axes are (x, z_ecl, -y_ecl) like keplerAU: the minus sign is what makes this ecliptic longitude +lon instead of -lon */
+function voyagerVector(id,ms){return /^voyager[12]$/.test(id)?window.UniverseEphemeris?.get(id,ms)||null:null;}
+function dirvOf(cr,ms=simMs){var v=voyagerVector(cr.id,ms);if(v)return new THREE.Vector3(...v).normalize();return new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R))}   /* scene axes are (x, z_ecl, -y_ecl) like keplerAU: the minus sign is what makes this ecliptic longitude +lon instead of -lon */
 function moonDistKm(){
  // Use precisely the same cached/analytical vector as navigation and the
  // displayed Moon, including the same out-of-cache fallback.
@@ -1576,7 +1584,7 @@ function updateTelemetry(){
    synodic-month estimate (new moon 2000-01-06 18:14 UTC) as fallback */
 function moonPhaseName(age){return age<1.85?'New Moon':age<5.54?'Waxing Crescent':age<9.23?'First Quarter':age<12.92?'Waxing Gibbous':age<16.61?'Full Moon':age<20.30?'Waning Gibbous':age<23.99?'Last Quarter':'Waning Crescent'}
 function moonPhase(){
- if(typeof Astronomy!=='undefined'){try{var ph=Astronomy.MoonPhase(new Date(simMs));var ageA=ph/360*29.530588853;return {age:ageA,illum:(1-Math.cos(ph*D2R))/2,name:moonPhaseName(ageA)}}catch(e){}}
+ if(typeof Astronomy!=='undefined'){try{var ph=Astronomy.MoonPhase(new Date(simMs));var ageA=ph/360*29.530588853;return {age:ageA,illum:skyIlluminatedFraction('earth','moon',simMs)??(1-Math.cos(ph*D2R))/2,name:moonPhaseName(ageA)}}catch(e){}}
  var syn=29.530588853;var age=((simMs-Date.UTC(2000,0,6,18,14))/86400000)%syn;if(age<0)age+=syn;var illum=(1-Math.cos(2*Math.PI*age/syn))/2;
  return {age:age,illum:illum,name:moonPhaseName(age)}}
 
@@ -1953,7 +1961,7 @@ sidePanel.addEventListener('change',function(e){
 /* modes — in the ONE UNIVERSE a mode is a scale + a panel, never a separate scene */
 function inSolarMode(){return mode==='solar'||mode==='spacecraft'||mode==='moons'||mode==='small'||mode==='events'||mode==='mission'||mode==='dest'||mode==='deploy'||mode==='settings'||mode==='flight'||mode==='launch'}
 function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))renderSide();return}   /* re-tapping the active mode must not reset camera, panels, or follow — it only reopens a closed side panel */
- mode=m;syncClockProfile();document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
+ mode=m;camera.far=m==='milkyway'?65000:24000;controls.maxDistance=m==='milkyway'?40000:12000;camera.updateProjectionMatrix();syncClockProfile();document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
  var inSolar=inSolarMode();
  /* Nothing is shown or hidden: the solar system, heliosphere, stars, exoplanet
     systems, Milky Way, deep sky and cosmic web all live in the single scene at
@@ -2091,7 +2099,7 @@ document.querySelectorAll('[data-jump]').forEach(function(b){b.onclick=function(
 document.getElementById('goDate').onclick=function(){var v=document.getElementById('datePick').value;if(v){simMs=Date.parse(v);syncClockUI()}};
 document.getElementById('nowBtn').onclick=function(){simMs=Date.now();syncClockUI()};
 document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETTINGS.labels=labelsOn;saveSettings();e.currentTarget.textContent=labelsOn?'🏷':'🚫🏷';e.currentTarget.setAttribute('aria-label','Labels '+(labelsOn?'on':'off'));e.currentTarget.setAttribute('aria-pressed',labelsOn?'true':'false');labelsEl.style.display=labelsOn?'':'none'};
-function resetView(){following=null;syncFollowHud();var dest,tgt=new THREE.Vector3(0,0,0);if(mode==='exo'){var eg=exoSysGroups[currentExoSys];if(eg){eg.getWorldPosition(tmpV);tgt=tmpV.clone();dest=tgt.clone().add(new THREE.Vector3(0,26,58))}else dest=new THREE.Vector3(0,26,58)}else if(mode==='deep')dest=new THREE.Vector3(0,1100,5100);else if(mode==='milkyway'&&GALC){tgt=GALC.clone();dest=GALC.clone().addScaledVector(GALN,4000)}else if(mode==='stars')dest=new THREE.Vector3(0,900,4600);else if(mode==='cosmic')dest=new THREE.Vector3(0,1700,8200);else if(mode==='interstellar')dest=new THREE.Vector3(0,750,2900);else{var f=framePos();dest=new THREE.Vector3(f[0],f[1],f[2])}
+function resetView(){following=null;syncFollowHud();var dest,tgt=new THREE.Vector3(0,0,0);if(mode==='exo'){var eg=exoSysGroups[currentExoSys];if(eg){eg.getWorldPosition(tmpV);tgt=tmpV.clone();dest=tgt.clone().add(new THREE.Vector3(0,26,58))}else dest=new THREE.Vector3(0,26,58)}else if(mode==='deep')dest=new THREE.Vector3(0,1100,5100);else if(mode==='milkyway'&&GALC){tgt=GALC.clone();dest=GALC.clone().addScaledVector(GALN,Math.max(22000,11600/Math.tan(camera.fov*D2R/2)*1.15))}else if(mode==='stars')dest=new THREE.Vector3(0,900,4600);else if(mode==='cosmic')dest=new THREE.Vector3(0,1700,8200);else if(mode==='interstellar')dest=new THREE.Vector3(0,750,2900);else{var f=framePos();dest=new THREE.Vector3(f[0],f[1],f[2])}
  var dur=Math.min(2200,Math.max(600,camera.position.distanceTo(dest)*7))*SETTINGS.flight;startCamFlight(tgt,dest,dur)}
 document.getElementById('resetBtn').onclick=resetView;
 function fmtClock(){return fmtShortDateTime(simMs)+':'+String(new Date(simMs).getUTCSeconds()).padStart(2,'0')}
@@ -4059,7 +4067,7 @@ function bodyPositionKm(id,ms){
    var f=Math.max(0,Math.min(1,(ms-Date.parse(cr.launchDate))/(Date.parse(cr.arrivalDate)-Date.parse(cr.launchDate))));
    return[(p0.x+(p1.x-p0.x)*f)*AU_KM,(p0.y+(p1.y-p0.y)*f)*AU_KM,(p0.z+(p1.z-p0.z)*f)*AU_KM];
   }
-  if(cr.kind==='escape'){var au=craftAU(cr,d),dir=dirvOf(cr);
+  if(cr.kind==='escape'){var measured=voyagerVector(id,ms);if(measured)return measured;var au=craftAU(cr,d),dir=dirvOf(cr,ms);
    return[dir.x*au*AU_KM,dir.y*au*AU_KM,dir.z*au*AU_KM]}
  }
  if(id==='halley'){var hv=keplerAU(HALLEY,(ms-J2000)/86400000);return[hv.x*AU_KM,hv.y*AU_KM,hv.z*AU_KM]}
@@ -4072,7 +4080,8 @@ function positionSource(id){
  if(moonRecs.some(function(x){return x.mn.n.toLowerCase()===id}))
   return window.UniverseEphemeris&&UniverseEphemeris.get(id,simMs)?'cached ephemeris':'mean moon orbit';
  if(id==='iss'||id==='hubble')return SGP.recs[id]?'SGP4 TLE':'mean orbit';
- if(craftRecs[id])return'modeled position';
+ if(voyagerVector(id,simMs))return'NASA/JPL Horizons cached vector';
+ if(craftRecs[id])return'modeled position (reference direction outside cached range)';
  return'mean separation';
 }
 function currentSeparation(from,to){
