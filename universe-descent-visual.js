@@ -29,6 +29,28 @@ function makeTerrain(T,data,sourceMaterial){
  const mesh=new T.Mesh(g,m);mesh.name='Measured curved near-ground patch';mesh.frustumCulled=false;mesh.receiveShadow=true;
  return {mesh,data,dispose(){g.dispose();if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.dispose();mesh.removeFromParent();}};
 }
+
+async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
+ const survey=dem?.localSurvey;if(!survey||!['moon','mars'].includes(id)||!survey.albedo)return null;
+ let image=survey.albedo,source=survey.albedoSource||image,nativeMPerPixel=id==='moon'?1:5,span=680;
+ if(id==='mars')try{const response=await fetch('assets/terrain/mars-hirise-site.json');if(response.ok){const m=await response.json();if(m.siteLatitude===survey.latitude&&m.siteLongitude===survey.longitude&&m.span===680&&m.nativeMPerPixel<=.3){image=m.image;source=m.source;nativeMPerPixel=m.nativeMPerPixel;}}}catch(e){console.warn('HiRISE descent imagery unavailable',e.message);}
+ const data=patchData(id,dem,survey.latitude,survey.longitude,span,65);if(!data)return null;
+ for(let j=0;j<data.n;j++)for(let i=0;i<data.n;i++){const k=(j*data.n+i)*2;data.uv[k]=i/(data.n-1);data.uv[k+1]=1-j/(data.n-1);}
+ const patch=makeTerrain(T,data,sourceMaterial),m=patch.mesh.material;
+ try{
+  const tex=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad));
+  tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
+  if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.map=tex;m.color?.set(0xffffff);m.vertexColors=false;
+  // Feather only the edge of the registered photographic crop. No texture
+  // repetition or invented survey features outside the observed footprint.
+  const n=64,mask=new Uint8Array(n*n*4);for(let y=0;y<n;y++)for(let x=0;x<n;x++){const edge=Math.min(x,y,n-1-x,n-1-y)/(n-1),a=Math.round(255*clamp(edge/.09,0,1)),k=(y*n+x)*4;mask[k]=mask[k+1]=mask[k+2]=a;mask[k+3]=255;}
+  const alpha=new T.DataTexture(mask,n,n,T.RGBAFormat);alpha.needsUpdate=true;alpha.magFilter=T.LinearFilter;alpha.minFilter=T.LinearFilter;
+  m.alphaMap=alpha;m.transparent=true;m.depthWrite=false;m.polygonOffsetFactor=-4;m.polygonOffsetUnits=-4;m.needsUpdate=true;
+  patch.mesh.renderOrder=4;patch.mesh.name='Registered '+id+' local photographic crop';
+  const dispose=patch.dispose;patch.dispose=()=>{alpha.dispose();dispose();};
+  patch.photo={source,spanM:span,nativeMPerPixel,latitude:survey.latitude,longitude:survey.longitude};return patch;
+ }catch(e){patch.dispose();throw e;}
+}
 function makeLander(T){
  const group=new T.Group();group.name='Universe generic powered lander (fictional)';
  const metal=new T.MeshStandardMaterial({color:0xadb1b5,metalness:.72,roughness:.32}),dark=new T.MeshStandardMaterial({color:0x272c32,metalness:.55,roughness:.45}),foil=new T.MeshStandardMaterial({color:0xb69a54,metalness:.65,roughness:.48}),white=new T.MeshStandardMaterial({color:0xe3e4df,metalness:.18,roughness:.55}),glass=new T.MeshStandardMaterial({color:0x172c3d,metalness:.65,roughness:.15});
@@ -77,5 +99,5 @@ function makeLander(T){
   return {throttle,exhaustVisible:exhaust.visible,meshCount:group.children.length,geometry:'fictional realtime mesh; not a flight-qualified design',plume:'translucent visual proxy, not CFD'};}
  return {group,pose};
 }
-root.UniverseDescentVisual={dir,geo,surface,patchData,makeTerrain,makeLander};
+root.UniverseDescentVisual={dir,geo,surface,patchData,makeTerrain,makeRegisteredPhoto,makeLander};
 })(typeof window==='undefined'?globalThis:window);
