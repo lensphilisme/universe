@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';import assert from 'node:assert/strict';import '../universe-realism.js';import '../universe-physics.js';import '../universe-observer.js';
 const O=globalThis.UniverseObserver,P=globalThis.UniversePhysics;
 test('common body catalogue supplies SI gravity including small bodies',()=>{O.syncPhysics();for(const id of ['earth','moon','mars','phobos','ceres','titan','jupiter']){const b=O.body(id);assert.equal(P.bodies[id][0],b.meanRadiusM);assert.equal(P.bodies[id][1],b.mu);assert.ok(Math.abs(P.gravity(id,9000)-O.gravity(id,9000))<1e-10);}assert.ok(O.gravity('phobos',0)<.01);assert.ok(O.gravity('earth',0)>9.7);});
@@ -50,4 +51,15 @@ test('bank rotates lift perpendicular to relative flow with opposite crossrange'
 test('lift does not add air-relative kinetic energy',()=>{
  const b=P.bodies.earth,point={id:'earth',p:[0,0,0],v:[0,0,0],mu:0,radius:b[0]},p=[b[0]+50000,0,0],v=[0,6500,0],st=P.beginEarthReturn(P.start(p,v));
  P.controlled(st,.05,[point]);assert.ok(P.norm(st.v)<P.norm(v));assert.ok(st.v[0]>0);assert.ok(st.load>0);
+});
+
+test('physical Earth parachute inflation poses the authored V60 clip monotonically',()=>{
+ const w={};new Function('window',readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'))(w);
+ const M=w.LunxModel,key='V26_Parachute_compartment_and_deployment';
+ for(const [phase,phaseTime,want] of [['capsule',100,0],['drogue',0,0],['drogue',2.5,.25],['drogue',5,.5],['main',0,.5],['main',6,.75],['main',12,1]]){
+  const state={elapsed:500,returnVehicle:{type:'dragon-earth',phase,phaseTime,bankRad:0}};
+  assert.equal(M.clipFractions({physicalState:state})[key],want);
+ }
+ assert.equal(M.physicalReturnSnapshot({}),null);
+ assert.equal(M.clipFractions({returnSnap:{drogueFraction:.5,mainFraction:0}})[key],.25);
 });
