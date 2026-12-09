@@ -83,26 +83,30 @@ test('surfSkyCompute places borrowed meshes at true angular size', () => {
   // height, below the horizon it hangs above); scale makes the relevant
   // half-extent subtend ang at that distance.
   assert.match(app, /var SKY_MESH_D=5000;/);
-  assert.match(app, /b\.mesh\.position\.copy\(dirYP\(-ab\.az,ab\.alt\)\.multiplyScalar\(SKY_MESH_D\)\);/);
+  assert.match(app, /b\.mesh\.position\.copy\(dirYP\(-ab\.az,ab\.alt\)\.multiplyScalar\(SKY_MESH_D\)\)\.add\(surfCamera\.position\);/);
   assert.match(app, /b\.mesh\.scale\.setScalar\(SKY_MESH_D\*Math\.sin\(ang\/2\)\/\(b\.geoR\*b\.extF\)\);/);
   // Saturn is still sized by the 140,000 km ring span (fix2 sizing).
   assert.match(app, /if\(b\.target==='saturn'\)rad=140000;/);
   // The Sun mesh is placed the same way, with the minimum-bright-point clamp.
-  assert.match(app, /sky\.sun\.position\.copy\(sd\.clone\(\)\.multiplyScalar\(SKY_MESH_D\)\);/);
+  assert.match(app, /sky\.sun\.position\.copy\(sd\.clone\(\)\.multiplyScalar\(SKY_MESH_D\)\)\.add\(surfCamera\.position\);/);
   assert.match(app, /sky\.sun\.scale\.setScalar\(SKY_MESH_D\*Math\.sin\(angUse\/2\)\/6\);/);
   // Below the horizon, the borrowed mesh is hidden, never rendered.
-  assert.match(app, /b\.mesh\.visible=ab\.alt>-0\.005;/);
+  assert.match(app, /b\.mesh\.visible=ab\.alt\+ang\/2>0;/);
   assert.match(app, /sky\.sun\.visible=aa\.alt>-0\.005;/);
 });
 
-test('borrowed globes are lit only by the directional Sun (layer 1)', () => {
+test('borrowed globes have independent illumination in a depth-preserving render pass', () => {
   // The borrow moves the mesh and its children onto layer 1 and records
   // the original layer mask for the return.
   assert.match(app, /rec\.layers\.push\(\{o:o,mask:o\.layers\.mask\}\);o\.layers\.set\(1\);/);
   assert.match(app, /rec\.layers\[k\]\.o\.layers\.mask=rec\.layers\[k\]\.mask;/);
   // The surface camera renders layer 1 and the surface Sun light lights it.
   assert.match(app, /surfCamera\.layers\.enable\(1\);/);
-  assert.match(app, /_sky\.sunLight\.layers\.enable\(1\);/);
+  assert.match(app, /_sky\.sunLight\.layers\.set\(0\);/);
+  assert.match(app, /globeSun\.layers\.set\(1\)/);
+  assert.match(app, /renderer\.autoClear=false;surfScene\.background=null;/);
+  assert.match(app, /surfCamera\.layers\.set\(1\);renderer\.render\(surfScene,surfCamera\);/);
+  assert.match(app, /surfCamera\.layers\.set\(0\);renderer\.render\(surfScene,surfCamera\);/);
 });
 
 test('Pluto/Charon are wired as sky targets from each other', () => {

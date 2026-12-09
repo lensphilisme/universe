@@ -2358,7 +2358,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(paused?0:dt);
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode)renderer.render(surfScene,surfCamera)}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode)renderSurfaceFrame()}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
@@ -2500,6 +2500,35 @@ var skyBorrowed=[];
    relevant half-extent (disc radius, or ring outer for Saturn) subtend
    exactly its true angular size at that distance. */
 var SKY_MESH_D=5000;
+/* Three's lights are selected by the CAMERA's layer mask, not by the
+   receiving object's layer. A single render with layers 0 and 1 enabled
+   therefore did not isolate the local ground light from the planets.
+   Render the sky background, celestial meshes, then the local world as
+   three depth-preserving passes. No synthetic planet or full-phase map.
+   Ground terrain naturally occludes any limb below the local horizon. */
+function renderSurfaceFrame(){
+ var sky=currentSurf&&surfCache[currentSurf.id]?.userData.sky;
+ if(!sky||!skyBorrowed.length){renderer.render(surfScene,surfCamera);return;}
+ var mask=surfCamera.layers.mask,bg=surfScene.background,auto=renderer.autoClear;
+ try{
+  renderer.autoClear=true;surfCamera.layers.set(2);renderer.render(surfScene,surfCamera);
+  renderer.autoClear=false;surfScene.background=null;
+  surfCamera.layers.set(1);renderer.render(surfScene,surfCamera);
+  surfCamera.layers.set(0);renderer.render(surfScene,surfCamera);
+ }finally{surfCamera.layers.mask=mask;surfScene.background=bg;renderer.autoClear=auto;}
+}
+function skyTopocentric(aa,dist,observerRadius){
+ // Local vertical displacement from the centre of the observing body
+ // to its surface. No arbitrary lift to satisfy a reference screenshot.
+ var horizontal=dist*Math.cos(aa.alt),vertical=dist*Math.sin(aa.alt)-observerRadius;
+ var alt=Math.atan2(vertical,horizontal);
+ return {...aa,alt:alt,altDeg:alt*180/Math.PI,dist:Math.hypot(horizontal,vertical)};
+}
+function skyIlluminatedFraction(observer,target,ms){
+ var v=surfBodyVec(target,observer,ms),s=surfBodyVec(target,'sun',ms);
+ if(!v||!s)return null;
+ var d=Math.hypot(...v)*Math.hypot(...s);return d>0?(1+Math.max(-1,Math.min(1,s3dot(v,s)/d)))/2:null;
+}
 function skyBorrowedHas(obj){if(!skyBorrowed||!obj)return false;for(var i=0;i<skyBorrowed.length;i++)if(skyBorrowed[i].obj===obj)return true;return false;}
 function skyBorrowObj(obj){
  if(!obj||skyBorrowedHas(obj))return null;
@@ -2859,6 +2888,8 @@ function buildSurfaceGroup(cfg){
  /* FIX3 — the gradient sky dome (see SURF_SKY above): real sky, not a
     flat fill. Built here so it is part of this world's surface group. */
  var _skyDome=buildSurfSkyDome(cfg,g), _skyP=surfSkyParams(cfg);
+ _skyDome.layers.set(2);_srfStars.layers.set(2);
+ var globeSun=new THREE.DirectionalLight(0xffffff,3.0);globeSun.name='Independent celestial sunlight (exposure normalized)';globeSun.layers.set(1);g.add(globeSun);
  /* The sky shell sits ~9,600 m out — three times farther than anything that
     flies in this ground scene ever reaches (the Falcon tops out near
     3,100 m from the pad at SECO), so a launch can NEVER climb to, past or
@@ -2890,7 +2921,8 @@ function buildSurfaceGroup(cfg){
   var tgt=_skyTexTarget[b.tex]||null;
   if(b.tex==='moon')tgt=(cfg.id==='mars')?'phobos':(cfg.id==='earth'?'moon':null);
   _skyBodies.push({mesh:null,target:tgt,tex:b.tex,cfgBody:b,geoR:0,extF:1});});
- g.userData.sky={sun:null,sunHalo:sunHalo,dome:_skyDome,haloBase:_skyP.halo,sunLight:dl,bodies:_skyBodies,stars:null,sunAlt:null,last:null,extraBuilt:false};
+ if(sunHalo)sunHalo.layers.set(2);
+ g.userData.sky={sun:null,sunHalo:sunHalo,dome:_skyDome,haloBase:_skyP.halo,sunLight:dl,globeSun:globeSun,bodies:_skyBodies,stars:null,sunAlt:null,last:null,extraBuilt:false};
  if(cfg.id==='earth')g.userData.sky.isEarth=true;
  g.traverse(function(o){if(o.userData&&o.userData.isSurfStars)g.userData.sky.stars=o;});
  var drift=[];
@@ -2971,7 +3003,7 @@ function buildSurfaceGroup(cfg){
   var vnT=tagSprite('VENERA-STYLE LANDER · built like a bathysphere','#fcd34d');vnT.position.set(-14,surfHeight(cfg,-14,-8)+4.6,-8);g.add(vnT)}
  if(cfg.id==='titan'){
   /* Huygens probe by the methane shore + water-ice boulders */
-  var hy=new THREE.Group();var hyb=new THREE.Mesh(new THREE.ConeGeometry(1.3,1.1,14),MAT_SILVER);hyb.position.y=0.8;hy.add(hyb);
+  var hy=new THREE.Group();hy.name='Huygens probe (illustrative geometry)';var hyb=new THREE.Mesh(new THREE.ConeGeometry(1.3,1.1,14),MAT_SILVER);hyb.position.y=0.8;hy.add(hyb);
   var hym=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,1.4,5),MAT_DARK);hym.position.y=1.9;hy.add(hym);
   /* FIX3 catalogue audit: the Huygens probe stands at fixed coordinates
      (-72, 38) on the surveyed Titan ground. It used to be anchored to
@@ -3329,6 +3361,7 @@ function surfSkyCompute(cfg,ms){
  if(sunDir&&sunDist){
   var aa=surfAltAz(cfg.id,ms,sunDir);
   if(aa){
+   aa=skyTopocentric(aa,sunDist,R?.BODIES[cfg.id]?.radiusKm||0);sunDist=aa.dist;
    var sd=dirYP(-aa.az,aa.alt);
    var angD=2*Math.atan(696000/Math.max(1,sunDist));
    var scTrue=2*9600*Math.tan(angD/2);
@@ -3341,7 +3374,7 @@ function surfSkyCompute(cfg,ms){
     var angUse=Math.max(angD,2*Math.atan((sunMinScale/2)/9600));
     /* FIX3 item 12 — the borrowed real Sun mesh at SKY_MESH_D (see the
        module note: a 1/sin(ang/2) distance puts a big body at eye height). */
-    sky.sun.position.copy(sd.clone().multiplyScalar(SKY_MESH_D));
+    sky.sun.position.copy(sd.clone().multiplyScalar(SKY_MESH_D)).add(surfCamera.position);
     sky.sun.scale.setScalar(SKY_MESH_D*Math.sin(angUse/2)/6);
     sky.sun.visible=aa.alt>-0.005;
     sunVis=sky.sun.visible;
@@ -3349,6 +3382,9 @@ function surfSkyCompute(cfg,ms){
    cfg.sunYaw=-aa.az;cfg.sunPitch=aa.alt;cfg.sunSize=sc/12.64;
    sky.sunAlt=aa.altDeg;
    rep.sun={altDeg:+aa.altDeg.toFixed(2),azDeg:+aa.azDeg.toFixed(2),angularDeg:+(angD*180/Math.PI).toFixed(3),distKm:Math.round(sunDist),visible:sunVis,yaw:-aa.az,pitch:aa.alt,clamped:sc>scTrue,truePx:+(R?R.apparentPx(angD*180/Math.PI,_vh,_fov*180/Math.PI):0).toFixed(2),renderPx:+(sc*_vh/(2*9600*Math.tan(_fov/2))).toFixed(2)};
+   // Local darkness/atmospheric haze must not dim an independently sunlit planet.
+   // The globe's own terminator is still determined by the actual solar direction.
+   if(sky.globeSun){sky.globeSun.position.copy(sd).multiplyScalar(120);sky.globeSun.intensity=3.0;}
    var dayF=s01((aa.altDeg+6)/12);
    if(sky.sunLight&&!launchActive){
     sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
@@ -3382,6 +3418,7 @@ function surfSkyCompute(cfg,ms){
   if(!dir||!dist||!rad){b.mesh.visible=false;return;}
   var ab=surfAltAz(cfg.id,ms,dir);
   if(!ab){b.mesh.visible=false;return;}
+  ab=skyTopocentric(ab,dist,R?.BODIES[cfg.id]?.radiusKm||0);dist=ab.dist;
   /* Close-range angular size is asin-based, not atan-based: a flat atan
      understates a big nearby body (Saturn's disc is 28.4 deg from
      Enceladus, not 27.6). Saturn is sized by its RING outer radius
@@ -3397,14 +3434,14 @@ function surfSkyCompute(cfg,ms){
      note: a 1/sin(ang/2) distance puts a huge body at eye height, below
      the horizon it hangs above). Scale makes its relevant half-extent
      (disc radius, or ring outer for Saturn) subtend exactly ang at D. */
-  b.mesh.position.copy(dirYP(-ab.az,ab.alt).multiplyScalar(SKY_MESH_D));
+  b.mesh.position.copy(dirYP(-ab.az,ab.alt).multiplyScalar(SKY_MESH_D)).add(surfCamera.position);
   b.mesh.scale.setScalar(SKY_MESH_D*Math.sin(ang/2)/(b.geoR*b.extF));
-  b.mesh.visible=ab.alt>-0.005;
+  b.mesh.visible=ab.alt+ang/2>0;
   if(b.cfgBody){b.cfgBody.yaw=-ab.az;b.cfgBody.pitch=ab.alt;}
   var sub=skySubPoint(cfg.id,b.target,ms,0);
   rep.bodies[b.target]={altDeg:+ab.altDeg.toFixed(2),azDeg:+ab.azDeg.toFixed(2),angularDeg:+(ang*180/Math.PI).toFixed(3),distKm:Math.round(dist),visible:b.mesh.visible,yaw:-ab.az,pitch:ab.alt,
    /* FIX3 item 12 (unified) — the sky object IS the globe mesh. */
-   tex:'mesh:'+b.target,
+   tex:'mesh:'+b.target,illuminatedFraction:skyIlluminatedFraction(cfg.id,b.target,ms),globeSunIntensity:sky.globeSun?.intensity||0,
    subLonDeg:sub?+sub.lon.toFixed(2):null,subLatDeg:sub?+sub.lat.toFixed(2):null,
    ringOpenDeg:b.target==='saturn'&&sub?+Math.abs(sub.lat).toFixed(2):null};
  });
@@ -3422,6 +3459,10 @@ function updateSurfSky(cfg){
  var sky=g.userData.sky,ms=simMs;
  var need=surfSkyLastId!==cfg.id||Math.abs(ms-surfSkyLastMs)>5000;
  if(need){surfSkyLastId=cfg.id;surfSkyLastMs=ms;surfSkyCompute(cfg,ms);}
+ // Sky parallax from walking a few metres is imperceptible at astronomical
+ // distances. Re-anchor to the eye every frame, even with time paused.
+ if(sky.last){if(sky.sun&&sky.last.sun)sky.sun.position.copy(dirYP(sky.last.sun.yaw,sky.last.sun.pitch).multiplyScalar(SKY_MESH_D)).add(surfCamera.position);
+  for(const body of sky.bodies){const p=sky.last.bodies[body.target];if(body.mesh&&p)body.mesh.position.copy(dirYP(p.yaw,p.pitch).multiplyScalar(SKY_MESH_D)).add(surfCamera.position);}}
  if(sky.stars){
   sky.stars.position.copy(surfCamera.position);
   if(!launchActive){
@@ -3549,6 +3590,38 @@ window.UniverseSurfSky={
    latDeg:+(Math.asin(Math.max(-1,Math.min(1,vbf[2])))*180/Math.PI).toFixed(2)};
  }
 };
+
+/* Explicit, read-only render proof of the live ground simulation. No new
+   scene, no overlays, no manufactured date or changed ephemeris. */
+if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceCapture=function(view='ground'){
+ if(!surfaceActive||!currentSurf||launchActive)throw Error('Land through Simulation before capturing');
+ var cfg=currentSurf,g=surfCache[cfg.id],ground=g.userData.groundMesh,sky=g.userData.sky;
+ if(!g.userData.demApplied||!cfg.realDem)throw Error('Measured terrain not ready');
+ var old={yaw:surfYaw,pitch:surfPitch,yawT:surfYawT,pitchT:surfPitchT,dpr:renderer.getPixelRatio(),size:renderer.getSize(new THREE.Vector2()),aspect:surfCamera.aspect,fov:surfCamera.fov};
+ var hidden=(g.userData.siteTags||[]).map(o=>[o,o.visible]);
+ try{
+  for(const [o] of hidden)o.visible=false;
+  if(view==='jupiter'){
+   var q=sky.last?.bodies?.jupiter;if(!q||!q.visible)throw Error('Jupiter genuinely below horizon at this site/date');
+   surfYaw=surfYawT=q.yaw;surfPitch=surfPitchT=Math.max(.025,q.pitch*.65);
+  }else if(view==='huygens'){
+   var probe=g.getObjectByName('Huygens probe (illustrative geometry)');if(!probe)throw Error('Huygens mesh missing');
+   var v=probe.position.clone().sub(surfCamera.position);surfYaw=surfYawT=Math.atan2(-v.x,-v.z);surfPitch=surfPitchT=Math.atan2(v.y+1,Math.hypot(v.x,v.z));
+  }else if(view==='sun'){
+   if(!sky.last?.sun?.visible)throw Error('Sun below horizon');
+   surfYaw=surfYawT=sky.last.sun.yaw;surfPitch=surfPitchT=sky.last.sun.pitch;
+  }else{surfPitch=surfPitchT=-.08;}
+  renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);surfCamera.aspect=3840/2160;surfCamera.fov=58;surfCamera.updateProjectionMatrix();
+  updateSurface(0);surfSkyCompute(cfg,simMs);renderSurfaceFrame();
+  return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.realDem.source,terrainSite:cfg.realDem.site,terrainCoordinates:[cfg.realDem.latitude,cfg.realDem.longitude],albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
+ }finally{
+  for(const [o,v] of hidden)o.visible=v;
+  surfYaw=old.yaw;surfPitch=old.pitch;surfYawT=old.yawT;surfPitchT=old.pitchT;
+  renderer.setPixelRatio(old.dpr);renderer.setSize(old.size.x,old.size.y,false);surfCamera.aspect=old.aspect;surfCamera.fov=old.fov;surfCamera.updateProjectionMatrix();
+  updateSurface(0);
+ }
+};
+
 /* The traveller sets the pace of every planet/moon entry and return:
    descSpeed divides every duration of the trip (approach flight, the
    layer-by-layer descent, the climb back to orbit), so going down and
@@ -3628,7 +3701,7 @@ function buildSurfaceSights(cfg){
  mkSight('— The horizon',surfYawT,0.0);
 }
 function activateSurface(cfg){
- currentSurf=cfg; surfaceActive=true; camAnim=null; controls.enabled=false;
+ currentSurf=cfg; surfaceActive=true; camAnim=null; controls.enabled=false;surfSkyLastId=null;
  /* FIX3 item 12 (unified) — clean slate: any meshes borrowed by a previous
     surface go back before this scene is cleared, or the clear would
     orphan them. */
@@ -3645,7 +3718,7 @@ function activateSurface(cfg){
      surface camera renders it, and the surface Sun light (directional)
      lights it, while the hemisphere + ambient lights stay on layer 0. */
   if(surfCamera&&surfCamera.layers)surfCamera.layers.enable(1);
-  if(_sky.sunLight&&_sky.sunLight.layers)_sky.sunLight.layers.enable(1);
+  if(_sky.sunLight&&_sky.sunLight.layers)_sky.sunLight.layers.set(0);
   var _sunObj=skyRealObj('sun');
   if(_sunObj){skyBorrowObj(_sunObj);_sky.sun=_sunObj;}
   (_sky.bodies||[]).forEach(function(b){
@@ -5801,7 +5874,7 @@ document.getElementById('lcCamEye').onclick=function(){if(window.UniverseLaunchC
   if(width>=1920&&window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);
   if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;/* FIX3 — the gradient dome goes night-dark too, or a QA night capture would show a day sky. */var _qd=surfCache.earth&&surfCache.earth.userData.sky?surfCache.earth.userData.sky.dome:null;if(_qd){_qd.material.uniforms.uNight.value=1;_qd.material.uniforms.uHalo.value=0;}}
   else if(L.lunxSky){L.lunxSky.position.copy(surfCamera.position);if(L.cinematicSky)L.lunxSky.visible=false;}
-  renderer.render(surfScene,surfCamera);return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null,padBounds:new THREE.Box3().setFromObject(L.importedPad).min.toArray(),padHeight:L.importedPad.userData.height,padDeck:L.padDeckY,foundation:L.lunxRoot?.position.y,siteGrade:UniverseSiteGrade.report(L.siteGrade),foundations:L.foundationReport,landing:L.landingReport};
+  renderSurfaceFrame();return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null,padBounds:new THREE.Box3().setFromObject(L.importedPad).min.toArray(),padHeight:L.importedPad.userData.height,padDeck:L.padDeckY,foundation:L.lunxRoot?.position.y,siteGrade:UniverseSiteGrade.report(L.siteGrade),foundations:L.foundationReport,landing:L.landingReport};
  };
 
 // QA-only inspection of original V60 geometry. No substitute models.
