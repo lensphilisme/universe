@@ -15,7 +15,7 @@ function atmosphericFlow(p,v,points,beta=350){let best=null;for(const b of point
 // over the frozen local density, avoiding an unstable velocity sign reversal.
 // Educational Dragon-like Earth return only. Effective CdA and mass are
 // illustrative, not SpaceX flight data. Deployment is latched and reefed.
-const dragonReturn=Object.freeze({massKg:9500,capsuleCdA:13,drogueCdA:45,mainCdA:2300});
+const dragonReturn=Object.freeze({massKg:9500,capsuleCdA:13,drogueCdA:45,mainCdA:2300,liftToDrag:.25,maxBankRateRadS:Math.PI/12});
 function returnAerodynamics(s,air,dt){
  const r=s.returnVehicle;if(!r||r.type!=='dragon-earth')return null;
  if(!air||air.id!=='earth')return {beta:dragonReturn.massKg/dragonReturn.capsuleCdA,phase:r.phase};
@@ -27,13 +27,27 @@ function returnAerodynamics(s,air,dt){
  const area=r.phase==='main'?dragonReturn.drogueCdA+(dragonReturn.mainCdA-dragonReturn.drogueCdA)*smooth(r.phaseTime/12):r.phase==='drogue'?dragonReturn.capsuleCdA+(dragonReturn.drogueCdA-dragonReturn.capsuleCdA)*smooth(r.phaseTime/5):dragonReturn.capsuleCdA;
  r.cdA=area;return {beta:dragonReturn.massKg/area,phase:r.phase};
 }
-function beginEarthReturn(s){s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA};return s;}
+// The bank angle rotates the lift vector around the relative wind. A
+// lift-up default reduces peak load; signed bank commands allow crossrange.
+// These are point-mass approximations, not a six-DOF attitude solution.
+function liftDirection(air,bank){
+ const along=unit(air.relative),radial=sub(air.up,mul(along,dot(air.up,along)));
+ if(norm(radial)<1e-8)return [0,0,0];
+ const up=unit(radial);return add(mul(up,Math.cos(bank)),mul(cross(along,up),Math.sin(bank)));
+}
+function beginEarthReturn(s){s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA,bankRad:0,bankCommandRad:0,peakG:0,heatLoadJm2:0,peakHeatWm2:0};return s;}
+function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule'||!Number.isFinite(degrees))return false;r.bankCommandRad=Math.max(-90,Math.min(90,degrees))*Math.PI/180;return true;}
 function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  const aero=returnAerodynamics(s,atmosphericFlow(s.p,s.v,points,beta),dt);if(aero)beta=aero.beta;
- const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let dragImpulse=[0,0,0];
- function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));const out=add(air.wind,mul(air.relative,scale));dragImpulse=add(dragImpulse,sub(out,v));return out;}
+ const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let aeroImpulse=[0,0,0];const rv=s.returnVehicle;if(rv?.phase==='capsule'){const delta=rv.bankCommandRad-rv.bankRad,cap=dt*dragonReturn.maxBankRateRadS;rv.bankRad+=Math.max(-cap,Math.min(cap,delta));}
+ function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));let relative=mul(air.relative,scale);
+ // Integrate lift as a rotation of the drag-retarded air-relative velocity:
+ // lift itself does no work. Fade the illustrative hypersonic L/D to zero
+ // below 500 m/s; parachutes never generate this capsule lift.
+ if(rv?.phase==='capsule'&&air.id==='earth'&&air.speed>500){const dir=liftDirection(air,rv.bankRad),fade=Math.min(1,(air.speed-500)/1000),angle=dragonReturn.liftToDrag*fade*Math.log(1/scale);if(norm(dir)>.5)relative=add(mul(relative,Math.cos(angle)),mul(dir,norm(relative)*Math.sin(angle)));}
+ const out=add(air.wind,relative);aeroImpulse=add(aeroImpulse,sub(out,v));return out;}
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
- s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(dragImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=s.returnVehicle?.phase||'generic';}s.arrived=false;return s;
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat:0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);}s.arrived=false;return s;
 }
 function retrogradeDeltaV(mu,r,periapsis){if(!(mu>0&&r>periapsis&&periapsis>0))return null;return Math.sqrt(mu/r)-Math.sqrt(mu*(2/r-2/(r+periapsis)));}
 function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
@@ -81,5 +95,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnAerodynamics,dragonReturn,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
