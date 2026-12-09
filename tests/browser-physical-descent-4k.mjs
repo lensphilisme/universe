@@ -17,6 +17,11 @@ try{
    await page.waitForFunction(()=>window.UniverseSimulation&&window.UniverseDestinationCapture&&window.UniverseStatus,{},{timeout:120000});
    await page.evaluate(id=>{UniverseSpeed.set(1);UniverseSimulation.enterOrbit(id,UniverseRealism.BODIES[id].radiusKm+100,0);if(!UniverseSimulation.startPhysicalTransfer(id,{deorbit:true}))throw Error('Physical descent start rejected');UniversePhysicalAdvance(0);},id);
    await page.waitForFunction(()=>UniverseSimulation.physicalTransferReport()?.demReady,{},{timeout:120000});
+   const start=await page.evaluate(()=>UniverseSimulation.physicalTransferReport());
+   const requested=await page.evaluate(id=>UniverseRealism.orbitState(id,UniverseRealism.BODIES[id].radiusKm+100).altitudeKm*1000,id);
+   assert.ok(Math.abs(start.departureAltitudeM-requested)<2,'Departure altitude differs from selected orbit');
+   assert.ok(Math.abs(start.altitudeM-requested)<15000,'Physical altitude jumped after ephemeris download');
+   assert.ok(start.ephemeris,'No pinned ephemeris source');
    async function capture(label){
     const {png,...meta}=await page.evaluate(()=>{const c=UniverseDestinationCapture(3840,2160);return {...c,report:UniverseSimulation.physicalTransferReport()};});
     const bytes=Buffer.from(png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);
@@ -33,7 +38,7 @@ try{
     report=await capture(label);
     if(label==='regional')assert.ok(report.terrain.some(t=>t.spanM===120000),'Regional terrain not active');
     if(label==='local')assert.ok(report.terrain.some(t=>t.spanM===6000),'Local terrain not active');
-    if(label==='contact'){assert.ok(report.contact?.lowSpeed,'No low-speed physical contact');assert.equal(report.visual?.exhaustVisible,false);assert.ok(report.lander.fuelKg>0,'Fuel exhausted');}
+    if(label==='contact'){assert.ok(report.contact?.lowSpeed,'No low-speed physical contact');assert.equal(report.visual?.exhaustVisible,false);assert.ok(report.lander.fuelKg>1000,'Landing reserve below 1000 kg');assert.ok(report.terrain.some(t=>t.spanM===180),'Footprint terrain patch missing');assert.ok(report.visual.meshCount>100,'Refined lander hardware missing');}
    }
   }catch(e){manifest.push({id,error:String(e)});save();console.error(id,e.stack||e.message);}
   finally{await page.close();}
