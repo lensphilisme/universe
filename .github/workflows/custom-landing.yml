@@ -1,0 +1,26 @@
+name: Custom landing and mobile cue verification
+on:
+  push:
+    paths: ['app.js','universe-realism.js','style.css','tests/browser-custom-landing.mjs','.github/workflows/custom-landing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/free-landing.test.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: timeout --kill-after=15s 12m node tests/browser-custom-landing.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: custom-landing-and-mobile-cue
+          path: simulation-next-4k/
+          if-no-files-found: warn

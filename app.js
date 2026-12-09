@@ -2408,7 +2408,7 @@ function surfHeight(cfg,x,z){
     else, so the walking/camera height reads the same patch, with the same
     mapping and clamp the mesh was written with — the eye rides the ground
     it stands on, never the preset site's heights. */
- if(cfg.customTerrain){var _p=cfg.customTerrain.patch;return Math.max(-40,Math.min(90,_p.sample(x*8,z*8)*0.6));}
+ if(cfg.customTerrain){var _p=cfg.customTerrain.patch;return _p.sample(x,z);}
  var h=surfBaseHeight(cfg,x,z);var fs=cfg.flatSpots;
  if(fs){for(var i=0;i<fs.length;i++){var f=fs[i],dx=x-f.x,dz=z-f.z,d=Math.sqrt(dx*dx+dz*dz);
   if(d<f.r){var hc=surfBaseHeight(cfg,f.x,f.z);var t=Math.max(0,Math.min(1,(d-f.r*0.5)/(f.r*0.5)));var w=1-(t*t*(3-2*t));h=h*(1-w)+hc*w}}}
@@ -3613,7 +3613,7 @@ if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceC
   }else{surfPitch=surfPitchT=-.08;}
   renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);surfCamera.aspect=3840/2160;surfCamera.fov=58;surfCamera.updateProjectionMatrix();
   updateSurface(0);surfSkyCompute(cfg,simMs);renderSurfaceFrame();
-  return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.realDem.source,terrainSite:cfg.realDem.site,terrainCoordinates:[cfg.realDem.latitude,cfg.realDem.longitude],albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:g.userData.surfaceAlbedo?.source||cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
+  return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.customTerrain?.source||cfg.realDem.source,terrainSite:cfg.customTerrain?.name||cfg.realDem.site,terrainCoordinates:cfg.customTerrain?[cfg.customTerrain.lat,cfg.customTerrain.lon]:[cfg.realDem.latitude,cfg.realDem.longitude],customSite:cfg.customTerrain?{spanM:cfg.customTerrain.patch.spanM,radiusM:cfg.customTerrain.patch.radiusM,baseElevationM:cfg.customTerrain.baseElevationM,spacingDegrees:cfg.customTerrain.spacingDegrees}:null,date:new Date(simMs).toISOString(),albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:g.userData.surfaceAlbedo?.source||cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
  }finally{
   for(const [o,v] of hidden)o.visible=v;
   surfYaw=old.yaw;surfPitch=old.pitch;surfYawT=old.yawT;surfPitchT=old.pitchT;
@@ -3733,7 +3733,7 @@ function activateSurface(cfg){
      over from a previous visit) is applied only AFTER the preset terrain
      pass, which would otherwise overwrite the chosen ground with the
      preset site's DEM. */
-  if(pendingCustomSite){var _pc=pendingCustomSite;pendingCustomSite=null;landAtPlace({id:'custom',name:_pc.name,lat:_pc.lat,lon:_pc.lon},cfg.id);}
+  if(pendingCustomSite&&surfaceActive&&currentSurf===cfg){var _pc=pendingCustomSite;pendingCustomSite=null;landAtPlace({id:'custom',name:_pc.name,lat:_pc.lat,lon:_pc.lon},cfg.id);}
   else if(cfg.customTerrain&&!surfCache[cfg.id].userData.customTerrainApplied)reapplyCustomLanding(cfg);
  }).catch(e=>console.warn('Measured terrain apply failed',e));
  surfScene.background=new THREE.Color(cfg.sky); surfScene.fog=new THREE.Fog(cfg.fog,20,cfg.fogFar);
@@ -4566,7 +4566,7 @@ function _hideForCustom(o){if(!o||o.userData._visBeforeCustom!==undefined)return
 function _showAfterCustom(o){if(!o)return;if(o.userData._visBeforeCustom!==undefined)o.visible=o.userData._visBeforeCustom;delete o.userData._visBeforeCustom;}
 function applyCustomLanding(cfg,p,dem){
  var R=window.UniverseRealism;
- var patch=(dem&&dem.__patch)?dem.__patch:R.localPatch(dem,p.lat,p.lon,6000,65);if(!patch)return false;
+ var patch=(dem&&dem.__patch)?dem.__patch:R.localPatch(dem,p.lat,p.lon,680,65,cfg.id);if(!patch)return false;
  var grp=surfCache[cfg.id];if(!grp||!grp.userData.groundMesh)return false;
  var gm=grp.userData.groundMesh,pos=gm.geometry.attributes.position,cols=gm.geometry.attributes.color;
  if(!grp.userData.presetGround){
@@ -4580,7 +4580,7 @@ function applyCustomLanding(cfg,p,dem){
  }
  var G=cfg.ground;
  for(var i=0;i<pos.count;i++){var x=pos.getX(i),z=pos.getZ(i);
-  var h=Math.max(-40,Math.min(90,patch.sample(x*8,z*8)*0.6));
+  var h=patch.sample(x,z);
   pos.setY(i,h);
   if(cols){var t=Math.max(0,Math.min(1,h/60+0.35));
    if(cfg.id==='earth')cols.setXYZ(i,0.16+0.5*t,0.34+0.25*t,0.14+0.2*t);
@@ -4658,12 +4658,13 @@ function restorePresetSite(id){
 function landAtPlace(p,bodyId){
  var id=String(bodyId||(currentSurf&&currentSurf.id)||'earth').toLowerCase();
  var cfg=SURF[id];if(!cfg||!surfaceActive||currentSurf!==cfg)return false;
- if(p&&p.preset)return restorePresetSite(id);
+ if(p&&p.preset){cfg.customLandingTicket=null;return restorePresetSite(id);}
  if(!hasGlobalDem(id))return false;
  var la=parseFloat(p.lat),lo=parseFloat(p.lon);
  if(!isFinite(la)||!isFinite(lo))return false;
  var spot={id:'custom',name:p.name||(la.toFixed(2)+'°, '+lo.toFixed(2)+'°'),lat:Math.max(-90,Math.min(90,la)),lon:((lo+540)%360)-180};
- loadGlobalDem(id).then(function(dem){if(dem)applyCustomLanding(cfg,spot,dem)});
+ var ticket=Symbol('landing');cfg.customLandingTicket=ticket;
+ loadGlobalDem(id).then(function(dem){if(cfg.customLandingTicket!==ticket||!surfaceActive||currentSurf!==cfg)return;if(dem){applyCustomLanding(cfg,spot,dem);surfSkyLastId=null;updateSurface(0);}else{var e=document.getElementById('surfDataSource');if(e)e.textContent='Chosen landing terrain unavailable — still at previous site';}});
  return true;
 }
 var dSpeedHudEl=document.getElementById('dSpeedHud');

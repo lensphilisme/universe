@@ -178,3 +178,16 @@ test('a real globe texture is not terrain: textured moons without a DEM stay orb
       id + ' has no DEM despite its texture');
   }
 });
+
+test('custom terrain sampling uses body-specific radii and uncompressed local metres',()=>{
+  const dem={width:360,height:181,spacingDegrees:1,heights:Array.from({length:360*181},(_,i)=>Math.floor(i/360)*100)};
+  const earth=R.localPatch(dem,0,0,680,65,'earth');
+  const moon=R.localPatch(dem,0,0,680,65,'moon');
+  const mars=R.localPatch(dem,0,0,680,65,'mars');
+  assert.equal(earth.spanM,680);assert.equal(moon.radiusM,1737400);
+  assert.ok(Math.abs(moon.sample(0,200))>Math.abs(mars.sample(0,200)));
+  assert.ok(Math.abs(mars.sample(0,200))>Math.abs(earth.sample(0,200)));
+  assert.ok(Math.abs(earth.sample(0,0))<1e-6);
+  assert.ok(app.includes('return _p.sample(x,z);')&&app.includes('var h=patch.sample(x,z);'));
+  assert.ok(!app.includes('patch.sample(x*8,z*8)'));
+});

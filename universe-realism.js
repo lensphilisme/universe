@@ -267,16 +267,21 @@ function sampleGlobalDem(dem,lat,lon){
  const at=(x,y)=>dem.heights[y*w+((x%w)+w)%w];
  return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
 }
-function localPatch(dem,lat,lon,spanM,n){
+function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
  n=n||33;spanM=spanM||4000;
  const base=sampleGlobalDem(dem,lat,lon);if(base==null)return null;
- const mPerDegLat=111320,mPerDegLon=111320*Math.max(0.05,Math.cos(lat*Math.PI/180));
+ const radiusM=(BODIES[bodyId]?.radiusKm||6371)*1000;
+ const lat0=lat*Math.PI/180,lon0=lon*Math.PI/180;
  const heights=new Array(n*n);
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const dx=(i/(n-1)-0.5)*spanM,dz=(j/(n-1)-0.5)*spanM;
-  heights[j*n+i]=sampleGlobalDem(dem,lat-dz/mPerDegLat,lon+dx/mPerDegLon)-base;
+  // Direct spherical geodesic from the landing point, in local metres.
+  const distance=Math.hypot(dx,dz),bearing=Math.atan2(dx,-dz),sigma=distance/radiusM;
+  const qlat=Math.asin(Math.max(-1,Math.min(1,Math.sin(lat0)*Math.cos(sigma)+Math.cos(lat0)*Math.sin(sigma)*Math.cos(bearing))));
+  const qlon=lon0+Math.atan2(Math.sin(bearing)*Math.sin(sigma)*Math.cos(lat0),Math.cos(sigma)-Math.sin(lat0)*Math.sin(qlat));
+  heights[j*n+i]=sampleGlobalDem(dem,qlat*180/Math.PI,qlon*180/Math.PI)-base;
  }
- return{lat:lat,lon:lon,spanM:spanM,n:n,baseElevationM:base,heights:heights,
+ return{lat:lat,lon:lon,spanM:spanM,n:n,bodyId,radiusM,baseElevationM:base,heights:heights,
   sample:function(x,z){
    const u=Math.max(0,Math.min(n-1,(x/spanM+0.5)*(n-1))),v=Math.max(0,Math.min(n-1,(z/spanM+0.5)*(n-1)));
    const i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;
