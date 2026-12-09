@@ -133,3 +133,7 @@ test('registered local surveys blend to global terrain without a boundary step',
  assert.ok(Math.abs(P.norm(P.sub(p,q))-100)<1e-6);
  assert.equal(R.landingHazards(d,0,179.8,'moon').obstacles,'unknown');
 });
+
+test('high lunar orbit retains useful propellant reserve after coast-first braking',()=>{
+ const {st,f}=landTrial('moon',523000);assert.ok(st.lander.fuelKg>3000);assert.ok(f.height<=0&&Math.abs(f.vertical)<2&&f.horizontalSpeed<1);
+});
