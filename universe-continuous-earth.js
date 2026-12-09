@@ -27,7 +27,13 @@ async function attach(T,L,group,scene){
  for(let j=0;j<rings;j++)for(let i=0;i<seg;i++){let a=j*(seg+1)+i,b=a+seg+1;idx.push(a,a+1,b,a+1,b+1,b);}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
  const globe=new T.Mesh(g,new T.MeshStandardMaterial({map:tex,roughness:1,metalness:0,side:T.DoubleSide,fog:false}));globe.position.copy(origin);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';group.add(globe);
- const clouds=new T.Mesh(new T.SphereGeometry(R+8500,128,64),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.14,depthWrite:false,side:T.FrontSide,fog:false}));clouds.position.copy(origin).add(new T.Vector3(0,-R,0));clouds.visible=false;group.add(clouds);
+ // Existing archived real cloud map, registered to the same geographic UVs as terrain.
+ const cloudTex=await new Promise(resolve=>new T.TextureLoader().load('assets/tex/earth_clouds_2k.jpg',resolve,undefined,()=>resolve(null)));
+ const cxyz=[],cuv=[],cidx=[],cs=360,cr=180;
+ for(let j=0;j<=cr;j++)for(let i=0;i<=cs;i++){cxyz.push(...local(Math.PI/2-j/cr*Math.PI,-Math.PI+i/cs*2*Math.PI,6500));cuv.push(i/cs,1-j/cr);}
+ for(let j=0;j<cr;j++)for(let i=0;i<cs;i++){const a=j*(cs+1)+i,b=a+cs+1;cidx.push(a,a+1,b,a+1,b+1,b);}
+ const cg=new T.BufferGeometry();cg.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));cg.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));cg.setIndex(cidx);cg.computeVertexNormals();
+ const clouds=new T.Mesh(cg,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin)||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,group,origin,tex,d);globe.visible=false;}catch(e){console.warn('Global tile fallback',e);}}

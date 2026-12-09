@@ -12,17 +12,17 @@ function mount(T,E,group,origin,texture,globalDEM){
  const mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820,maxZoom=mobile?11:13,maxResident=mobile?96:180,N=32;
  const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.DoubleSide,fog:false});
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
- const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0};let last=0,tick=0;
+ const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0};let last=0,tick=0;
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
  function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
- function geom(n,dem){
+ function geom(n,dem,image){
   const b=n.b,center=E.local((b.north+b.south)/2,(b.west+b.east)/2,0),pos=[],uv=[],idx=[];
   function vertex(i,j,hOffset=0){
    const fx=i/N,fy=j/N,lon=b.west+(b.east-b.west)*fx,lat=n.z<0?b.north+(b.south-b.north)*fy:latAt(n.y+fy,2**n.z);
    const fine=dem?dem(Math.min(255,fx*255),Math.min(255,fy*255)):E.sample(globalDEM,lat,lon);
    const d=nearPad(lat,lon),fade=Math.max(0,Math.min(1,(d-12000)/80000)),height=Math.max(0,fine)*fade-100*(1-fade)+hOffset;
-   const p=E.local(lat,lon,height);pos.push(p[0]-center[0],p[1]-center[1],p[2]-center[2]);uv.push((lon+PI)/(2*PI),(lat+PI/2)/PI);return pos.length/3-1;
+   const p=E.local(lat,lon,height);pos.push(p[0]-center[0],p[1]-center[1],p[2]-center[2]);uv.push(image?fx:(lon+PI)/(2*PI),image?1-fy:(lat+PI/2)/PI);return pos.length/3-1;
   }
   for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)vertex(i,j);
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+N+1;idx.push(a,b,a+1,a+1,b,b+1);}
@@ -32,7 +32,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   edge.forEach(([i,j])=>vertex(i,j,-skirt));
   for(let k=0;k<edge.length;k++){const [i,j]=edge[k],[ii,jj]=edge[(k+1)%edge.length],a=j*(N+1)+i,b=jj*(N+1)+ii,c=start+k,d=start+(k+1)%edge.length;idx.push(a,c,b,b,c,d);}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
-  const m=new T.Mesh(g,mat);m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);n.mesh=m;stats.resident++;return m;
+  const m=new T.Mesh(g,image?new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.DoubleSide,fog:false}):mat);m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);n.mesh=m;stats.resident++;return m;
  }
  for(let y=0;y<4;y++)for(let x=0;x<4;x++){const n=make(2,x,y);geom(n,null);roots.push(n);}
  for(const [y,north,south] of [[-1,PI/2,MAX_LAT],[-2,-MAX_LAT,-PI/2]]){const n=make(-1,0,y,{west:-PI,east:PI,north,south});geom(n,null);roots.push(n);}
@@ -40,15 +40,16 @@ function mount(T,E,group,origin,texture,globalDEM){
   const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+n.z+'/'+n.x+'/'+n.y+'.png',r=await fetch(url,{mode:'cors'});if(!r.ok)throw Error('DEM '+r.status);const bmp=await createImageBitmap(await r.blob()),canvas=document.createElement('canvas');canvas.width=canvas.height=256;const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(bmp,0,0,256,256);bmp.close();const a=c.getImageData(0,0,256,256).data;
   return (x,y)=>{const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,at=(i,j)=>{const k=(Math.min(255,j)*256+Math.min(255,i))*4;return a[k]*256+a[k+1]+a[k+2]/256-32768;};return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;};
  }
+ async function fetchImagery(n){if(n.z<3||n.z>13)return null;const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+n.z+'/'+n.y+'/'+n.x+'.jpg';const r=await fetch(url,{mode:'cors',signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error('EOX '+r.status);const bitmap=await createImageBitmap(await r.blob(),{imageOrientation:'flipY'});const t=new T.Texture(bitmap);t.colorSpace=T.SRGBColorSpace;t.flipY=false;t.anisotropy=8;t.needsUpdate=true;return t;}
  function load(n){if(n.mesh||n.loading||Date.now()-n.failedAt<60000||stats.loading>=4||stats.resident+stats.loading>=maxResident)return;
-  n.loading=true;stats.loading++;fetchDEM(n).then(d=>{if(!nodes.has(n.id))return;geom(n,d);stats.loaded++;}).catch(()=>{n.failedAt=Date.now();stats.failures++;}).finally(()=>{n.loading=false;stats.loading--;});}
+  n.loading=true;stats.loading++;Promise.all([fetchDEM(n),fetchImagery(n).catch(()=>{stats.imageryFailures++;return null;})]).then(([d,image])=>{if(!nodes.has(n.id)){image?.dispose();image?.image?.close?.();return;}geom(n,d,image);stats.loaded++;if(image)stats.imageryLoaded++;}).catch(()=>{n.failedAt=Date.now();stats.failures++;}).finally(()=>{n.loading=false;stats.loading--;});}
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
  function hasLoading(n){return n.loading||(n.children||[]).some(hasLoading);}
- function dispose(n){for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();n.mesh.removeFromParent();n.mesh=null;stats.resident--;}nodes.delete(n.id);}
+ function dispose(n){for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;tex?.dispose();tex?.image?.close?.();n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;}nodes.delete(n.id);}
  function prune(n){if(n.children&&tick-n.lastRefine>8&&!n.children.some(hasLoading)){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
  function visit(n,lat,lon,h,screenH){if(!n.mesh)return;const b=n.b;let dx=Math.max(b.west-lon,0,lon-b.east);dx=Math.min(dx,2*PI-dx);const dy=Math.max(b.south-lat,0,lat-b.north);const distance=Math.max(50,Math.hypot(h,R*dy,R*dx*Math.max(.05,Math.cos(lat))));
-  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,refine=n.z>=0&&n.z<maxZoom&&error*screenH/distance>10;
+  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,refine=n.z>=0&&n.z<maxZoom&&error*screenH/distance>4;
   n.last=tick;
   if(refine){n.lastRefine=tick;const cs=children(n);for(const c of cs)load(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of cs)visit(c,lat,lon,h,screenH);return;}}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.z);
@@ -59,7 +60,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   const q=e.map((x,i)=>x*v[0]+u[i]*v[1]+s[i]*v[2]),lat=Math.asin(q[2]/r),lon=Math.atan2(q[1],q[0]);
   for(const n of roots)visit(n,lat,lon,h,Math.min(900,innerHeight));for(const n of roots)prune(n);
  }
- roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent};
+ roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
 
 // Bounded, georeferenced near-site sampling for arbitrary Earth landings.

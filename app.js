@@ -3550,6 +3550,7 @@ function updateLaunchAltSky(L,st){
  var grp=surfCache.earth,sky=grp&&grp.userData.sky;
  if(sky&&sky.stars){setSkyOpacity(sky.stars,SETTINGS.stars?s01((h-25000)/55000):0);sky.stars.position.copy(surfCamera.position);}
  if(L.continuous&&L.continuous.ready){
+  if(sky?.last?.sun){const q=sky.last.sun;L.continuous.atmosphere?.setSun(dirYP(q.yaw,q.pitch));}
   if(L.lunxSky)L.lunxSky.visible=false; /* the dome must not re-blue the sky */
   /* FIX3 — the surface gradient dome must not re-blue the sky either: the
      continuous globe + physical atmosphere own the sky up here. */
@@ -4370,15 +4371,16 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAl
  try{
   for(const o of g.children)if(!o.isLight&&!holder.flightObjects.includes(o))o.visible=false;
   if(state.tiles?.parent)state.tiles.parent.visible=true;else state.globe.visible=true;
-  state.atmosphere.mesh.visible=true;
+  state.atmosphere.mesh.visible=true;state.clouds.visible=!!state.clouds.material.alphaMap;
   // The integrated atmosphere is driven by the same date-dependent local sun.
-  if(sky?.last?.sun){const q=sky.last.sun;state.atmosphere.setSun(dirYP(q.yaw,q.pitch));}
+  if(sky?.last?.sun){const q=sky.last.sun;state.atmosphere.setSun(dirYP(q.yaw,q.pitch));if(sky.sunLight){sky.sunLight.position.copy(dirYP(q.yaw,q.pitch)).multiplyScalar(120);sky.sunLight.intensity=2.4;}}
   const h=feet*.3048,origin=state.origin,heading=0,pitch=-6*Math.PI/180;
   renderer.setPixelRatio(1);renderer.setSize(1920,1080,false);
   surfCamera.layers.set(0);surfCamera.near=10;surfCamera.far=40000000;surfCamera.fov=60;surfCamera.aspect=1920/1080;surfCamera.updateProjectionMatrix();
   surfCamera.position.copy(origin).add(new THREE.Vector3(0,h,0));
   surfCamera.lookAt(surfCamera.position.clone().add(new THREE.Vector3(Math.sin(heading)*Math.cos(pitch),Math.sin(pitch),-Math.cos(heading)*Math.cos(pitch))));
   const measured=state.update(surfCamera);
+  if(state.tiles?.settle)await state.tiles.settle(surfCamera,feet===30000?14000:3500);
   renderer.render(surfScene,surfCamera);
   return {png:renderer.domElement.toDataURL('image/png'),feet,altitudeM:measured,expectedAltitudeM:h,horizonDipDeg:Math.acos(UniverseContinuousEarth.R/(UniverseContinuousEarth.R+h))*180/Math.PI,horizonDistanceKm:Math.sqrt(h*(2*UniverseContinuousEarth.R+h))/1000,fov:60,pitchDeg:-6,latitude:28.6084,longitude:-80.6043,date:new Date(simMs).toISOString(),physicalAtmosphere:true,terrain:state.relief,tiles:state.tiles?.stats?{...state.tiles.stats}:null,texture:'NASA Blue Marble 8192 x 4096',clouds:state.clouds.visible};
  }finally{for(const [o,v] of visible)o.visible=v;for(const o of holder.flightObjects)o.visible=false;surfCamera.position.copy(old.pos);surfCamera.quaternion.copy(old.quat);surfCamera.near=old.near;surfCamera.far=old.far;surfCamera.fov=old.fov;surfCamera.aspect=old.aspect;surfCamera.layers.mask=old.mask;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(old.dpr);renderer.setSize(old.size.x,old.size.y,false);surfScene.background.copy(old.bg);qaFrozen=old.frozen;}
