@@ -63,3 +63,30 @@ test('physical Earth parachute inflation poses the authored V60 clip monotonical
  assert.equal(M.physicalReturnSnapshot({}),null);
  assert.equal(M.clipFractions({returnSnap:{drogueFraction:.5,mainFraction:0}})[key],.25);
 });
+
+function landTrial(id,alt,limit=P.G0){
+ const b=P.bodies[id],r=b[0]+alt,point={id,p:[0,0,0],v:[0,0,0],omega:[0,0,id==='moon'?2.66e-6:7.09e-5],mu:b[1],radius:b[0]};
+ const st=P.start([r,0,0],[0,Math.sqrt(b[1]/r),0]);assert.equal(P.beginPoweredLanding(st,id),true);
+ let n=0,prior=st.lander.fuelKg;
+ while(P.norm(st.p)>b[0]&&n++<30000){
+  const f=P.landingFrame(st,point),air=P.atmosphericFlow(st.p,st.v,[point]),dt=f.height<1000||air?.rho>1e-8?.05:.25;
+  P.poweredLandingStep(st,dt,[point],limit);
+  assert.ok(st.lander.fuelKg>=0&&st.lander.fuelKg<=prior);prior=st.lander.fuelKg;
+  assert.ok(st.lander.thrustN<=P.landerProfiles[id].thrustN+1e-6);assert.ok(st.p.every(Number.isFinite)&&st.v.every(Number.isFinite));
+ }
+ return {st,f:P.landingFrame(st,point)};
+}
+test('generic lander reaches low speed contact on Moon and Mars from 100 km orbit',()=>{
+ for(const id of ['moon','mars']){
+  const {st,f}=landTrial(id,100000);assert.ok(f.height<=0);assert.ok(Math.abs(f.vertical)<2&&f.horizontalSpeed<1);assert.ok(st.lander.fuelKg>0);assert.equal(st.lander.phase,'terminal');assert.equal(st.returnVehicle,undefined);
+ }
+});
+test('high Mars orbit can exhaust propellant and impact without false landing',()=>{
+ const {st,f}=landTrial('mars',400000);assert.equal(st.lander.fuelKg,0);assert.equal(st.lander.phase,'fuel exhausted');assert.ok(f.height<=0&&Math.abs(f.vertical)>2);
+});
+test('zero thrust preserves propellant and no Dragon parachute is created',()=>{
+ const b=P.bodies.moon,point={id:'moon',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]},r=b[0]+100000,st=P.start([r,0,0],[0,Math.sqrt(b[1]/r),0]);
+ assert.equal(P.beginPoweredLanding(st,'earth'),false);assert.equal(P.beginPoweredLanding(st,'moon'),true);const fuel=st.lander.fuelKg;
+ for(let i=0;i<400;i++)P.poweredLandingStep(st,.25,[point],0);
+ assert.equal(st.lander.fuelKg,fuel);assert.equal(st.lander.thrustN,0);assert.ok(Math.abs(P.norm(st.p)-r)<1);assert.equal(st.returnVehicle,undefined);
+});
