@@ -569,7 +569,7 @@ function buildBody(el,isDwarf){
      Haumea, Makemake and Eris (never visited, no resolved imaging), so
      there is NO painted texture for them — a uniform globe in the
      body's measured catalogue colour, not a procedural stand-in. */}
- var tiltG=new THREE.Group(); var mesh=new THREE.Mesh(new THREE.SphereGeometry(el.vr,40,40),mat);
+ var tiltG=new THREE.Group(); var mesh=new THREE.Mesh(new THREE.SphereGeometry(el.vr,el.id==='earth'?128:40,el.id==='earth'?96:40),mat);
  mesh.rotation.z=el.tilt*D2R; tiltG.add(mesh); solarGroup.add(tiltG);
  orbitPoints(el,solarGroup);
  /* atmosphere glow shell — every world with a real atmosphere gets a visible
@@ -585,8 +585,8 @@ function buildBody(el,isDwarf){
      sky where it is black. Real night lights ride the surface material as
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
-  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.SRGBColorSpace;cloudMat.map=t;cloudMat.alphaMap=t;cloudMat.needsUpdate=true},undefined,function(){cloudMat.alphaMap=canvasTex(1024,512,function(x,w,h){x.clearRect(0,0,w,h);for(var i=0;i<300;i++){x.globalAlpha=0.05+Math.random()*0.17;x.fillStyle='#ffffff';x.beginPath();x.ellipse(Math.random()*w,h*0.1+Math.random()*h*0.8,16+Math.random()*72,3.5+Math.random()*10,(Math.random()-0.5)*0.3,0,7);x.fill()}x.globalAlpha=1});cloudMat.needsUpdate=true});
-  var clouds=new THREE.Mesh(new THREE.SphereGeometry(el.vr*1.035,40,40),cloudMat);mesh.add(clouds);rec.clouds=clouds;
+  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.SRGBColorSpace;cloudMat.alphaMap=t;cloudMat.needsUpdate=true},undefined,function(){cloudMat.alphaMap=canvasTex(1024,512,function(x,w,h){x.clearRect(0,0,w,h);for(var i=0;i<300;i++){x.globalAlpha=0.05+Math.random()*0.17;x.fillStyle='#ffffff';x.beginPath();x.ellipse(Math.random()*w,h*0.1+Math.random()*h*0.8,16+Math.random()*72,3.5+Math.random()*10,(Math.random()-0.5)*0.3,0,7);x.fill()}x.globalAlpha=1});cloudMat.needsUpdate=true});
+  var clouds=new THREE.Mesh(new THREE.SphereGeometry(el.vr*(1+12/6371),128,96),cloudMat);mesh.add(clouds);rec.clouds=clouds;
   loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
  if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
     TRUE span — the old 1.4/2.35 annulus covered only ~76% of the real
@@ -4245,6 +4245,7 @@ function destinationObject(id){
  var mesh=copy(src,true),B=window.UniverseRealism.BODIES[id];
  if(!mesh||!B)return null;
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
+ if(id==='earth'){const atmosphere=new THREE.Mesh(new THREE.SphereGeometry(skyMeshGeoR(src,id)*(1+85/B.radiusKm),128,96),new THREE.MeshBasicMaterial({color:0x64aaff,transparent:true,opacity:.075,side:THREE.BackSide,depthWrite:false,toneMapped:false}));atmosphere.name='Earth optical atmosphere approximate 85 km';mesh.add(atmosphere);}
  var rec={mesh,src,ratio,id,craft:!!cr};
  destinationScene.add(mesh);destinationMeshes.set(id,rec);return rec;
 }
@@ -4307,14 +4308,15 @@ function renderDestinationFrame(){
  destinationCamera.lookAt(targetPoint);destinationCamera.updateProjectionMatrix();
  renderer.render(destinationScene,destinationCamera);return true;
 }
-if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(){
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if(!simOrbit||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous');
  var size=renderer.getSize(new THREE.Vector2()),dpr=renderer.getPixelRatio();
  try{
-  renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);if(!renderDestinationFrame())throw Error('Missing actual target mesh');
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<320||height<180||width>3840||height>2160)throw Error('Invalid capture dimensions');
+  renderer.setPixelRatio(1);renderer.setSize(width,height,false);if(!renderDestinationFrame())throw Error('Missing actual target mesh');
   var r=destinationMeshes.get(simOrbit.id),meshes=0,triangles=0,ring=false;
   r.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
-  return {png:renderer.domElement.toDataURL('image/png'),id:simOrbit.id,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[simOrbit.id].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(simOrbit.id),date:new Date(simMs).toISOString()};
+  return {png:renderer.domElement.toDataURL('image/png'),id:simOrbit.id,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r.src.material?.map?.image?.width||0,height:r.src.material?.map?.image?.height||0,source:r.src.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[simOrbit.id].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(simOrbit.id),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
 function closeDestinationPicker(){document.getElementById('destPicker').hidden=true;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}

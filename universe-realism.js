@@ -15,7 +15,7 @@ const BODIES={
  sun:body('sun','Sun','other',696000,132712440018,{parent:null,distParentKm:0,defaultOrbitKm:3480000,minOrbitKm:1044000,maxOrbitKm:6960000,kind:'star'}),
  mercury:body('mercury','Mercury','planets',2439.7,22031.9,{landable:true,parent:'sun',distParentKm:57909050}),
  venus:body('venus','Venus','planets',6051.8,324858.6,{landable:true,parent:'sun',distParentKm:108208000}),
- earth:body('earth','Earth','planets',6371,398600.4,{landable:true,parent:'sun',distParentKm:AU_KM}),
+ earth:body('earth','Earth','planets',6371,398600.4,{landable:true,parent:'sun',distParentKm:AU_KM,maxOrbitKm:500000}),
  mars:body('mars','Mars','planets',3389.5,42828.4,{landable:true,parent:'sun',distParentKm:227939366}),
  jupiter:body('jupiter','Jupiter','planets',69911,126686534,{parent:'sun',distParentKm:778479000}),
  saturn:body('saturn','Saturn','planets',58232,37931187,{parent:'sun',distParentKm:1432040000}),
