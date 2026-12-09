@@ -32,7 +32,7 @@ try{
      await page.waitForFunction(old=>Math.abs(UniverseSurfSky.report().simMs-old)>80000000,sky.simMs,{timeout:15000});
      await page.waitForTimeout(400);
     }
-    assert.ok((await page.evaluate(()=>UniverseSurfSky.report().sun.altDeg))>12,'Titan daylight not reached');
+    assert.ok((await page.evaluate(()=>UniverseSurfSky.report().sun.altDeg))>12,id+' daylight not reached');
    }
    const views=id==='europa'?['ground','jupiter']:id==='triton'?['ground','sun']:['ground','huygens'];
    for(const view of views){
@@ -49,5 +49,12 @@ try{
  }
  assert.ok(manifest.some(m=>m.file==='europa-jupiter.png'),'Europa Jupiter screenshot missing');
  assert.ok(manifest.some(m=>m.file==='titan-huygens.png'),'Titan Huygens screenshot missing');
- assert.ok(manifest.some(m=>m.file==='triton-sun.png'&&m.sky.sun.visible&&m.sky.sun.renderPx>=3.9),'Triton Sun screenshot missing');
+ const triton=manifest.find(m=>m.file==='triton-sun.png');
+ assert.ok(triton?.sky?.sun?.visible,'Triton Sun screenshot missing or below horizon');
+ const ts=triton.sky.sun;
+ // At Neptune's distance the solar disc is genuinely subpixel at 4K
+ // with this camera FOV. Test physical angular sizing, not enlargement.
+ assert.ok(ts.truePx>0&&ts.truePx<2,'Triton true solar angular size unexpected');
+ assert.ok(Math.abs(ts.renderPx-ts.truePx)<.05&&!ts.clamped,'Triton Sun was artificially enlarged');
+ assert.ok(Math.abs(triton.sky.camera.pitch-ts.pitch)<.02,'Triton camera not aimed at Sun');
 }finally{save();if(browser)await browser.close();server.kill();}
