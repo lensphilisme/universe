@@ -487,26 +487,59 @@ var milkyBand=starPoints(6000,true); milkyBand.rotation.z=0.5; milkyBand.rotatio
    procedural points stay only as the fallback if the catalogue cannot
    load; once the real sky arrives they are switched off (applySettings
    honours the same toggle for both). */
-var realStars=null;
+var realStars=null,simulationSky=null,skyCatalogue=null,skyMap=null;
+var skyInstances=new Set();
 function bvColor(bv,out){
  var stops=[[-0.4,0x9db4ff],[0.0,0xcfe0ff],[0.35,0xffffff],[0.65,0xfff0c8],[1.0,0xffd9a0],[1.5,0xffb27a],[2.0,0xff8a66]];
  if(bv==null)bv=0.4;
  for(var i=1;i<stops.length;i++){if(bv<=stops[i][0]){var f=(bv-stops[i-1][0])/(stops[i][0]-stops[i-1][0]);out.set(stops[i-1][1]).lerp(new THREE.Color(stops[i][1]),Math.max(0,Math.min(1,f)));return out}}
- out.set(stops[stops.length-1][1]); return out;
+ out.set(stops[stops.length-1][1]);return out;
 }
-fetch('assets/data/stars.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(function(data){
- var arr=data.stars||[]; if(!arr.length)return;
- var N=arr.length,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color(),R=12000;
- for(var i=0;i<N;i++){var ra=arr[i][0]*Math.PI/180,dc=arr[i][1]*Math.PI/180,mag=arr[i][2];
-  pos.set([R*Math.cos(dc)*Math.cos(ra),R*Math.sin(dc),R*Math.cos(dc)*Math.sin(ra)],i*3);
-  bvColor(arr[i][3],c);
-  var b=0.16+1.25*Math.pow(10,-0.4*(mag+1.44)); if(b>1.5)b=1.5;
-  col.set([c.r*b,c.g*b,c.b*b],i*3)}
- var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
- realStars=new THREE.Points(g,new THREE.PointsMaterial({size:2.6,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.95}));
- realStars.visible=SETTINGS.stars; scene.add(realStars);
- stars.visible=false;
-}).catch(function(){reportLoadIssue('Star catalogue','fallback sky in use')});
+// J2000 standard equatorial Cartesian axes. Never use the previous
+// reflected x,declination,y convention with the topocentric quaternion.
+function catalogueDirection(ra,dec){ra*=Math.PI/180;dec*=Math.PI/180;return [Math.cos(dec)*Math.cos(ra),Math.cos(dec)*Math.sin(ra),Math.sin(dec)];}
+function magnitudeFlux(m){return Math.pow(10,-.4*m);}
+function starBucket(m){return m<0?0:m<1.5?1:m<3?2:m<4.5?3:4;}
+var skyBins=null;
+function makeCatalogueBins(arr){
+ var bins=Array.from({length:5},()=>({p:[],c:[],n:0})),c=new THREE.Color();
+ for(const row of arr){
+  if(!row||!row.slice(0,3).every(Number.isFinite))continue;
+  const [ra,dec,mag,bv]=row,bin=bins[starBucket(mag)],d=catalogueDirection(ra,dec);
+  bin.p.push(...d.map(v=>v*11000));bvColor(bv,c);
+  // Flux is logarithmic; a display shoulder compresses its huge dynamic
+  // range. Pixel footprint is a PSF, not the star's physical angular disc.
+  const b=Math.min(1.8,Math.max(.025,Math.pow(magnitudeFlux(mag),.48)*1.1));
+  bin.c.push(c.r*b,c.g*b,c.b*b);bin.n++;
+ }
+ return bins.map(b=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));return {g,n:b.n};});
+}
+function fillSimulationSky(root){
+ if(skyBins&&!root.userData.catalogueReady){
+  const sizes=[4.2,3.2,2.5,1.8,1.2];
+  skyBins.forEach((bin,i)=>{const p=new THREE.Points(bin.g,new THREE.PointsMaterial({size:sizes[i],sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,fog:false,blending:THREE.AdditiveBlending,opacity:root.userData.opacity,toneMapped:false}));p.name='HYG magnitude bin '+i;p.renderOrder=-70;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);});
+  root.userData.catalogueReady=true;
+ }
+ if(skyMap&&!root.userData.mapReady){
+  // NASA plate carree: RA=0 at center, increases left. SphereGeometry
+  // has RA=0 at u=.5 after rotation; reverse u to match NASA's handedness.
+  const g=new THREE.SphereGeometry(11200,64,32);g.rotateX(Math.PI/2);
+  const p=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:skyMap,color:0xffffff,side:THREE.BackSide,transparent:true,opacity:root.userData.opacity*.38,depthWrite:false,fog:false,blending:THREE.AdditiveBlending,toneMapped:false}));
+  p.name='NASA SVS 4851 Milky Way background';p.renderOrder=-80;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);root.userData.mapReady=true;
+ }
+}
+function makeSimulationSky(){
+ const root=new THREE.Group();root.name='J2000 measured celestial sky';root.userData.opacity=1;skyInstances.add(root);fillSimulationSky(root);return root;
+}
+function setSkyOpacity(root,op){if(!root)return;root.userData.opacity=op;for(const p of root.children)if(p.material)p.material.opacity=op*(p.isMesh?.38:1);root.visible=op>0;}
+function orientAppSky(root,eye){if(!root)return;root.position.copy(eye);root.rotation.set(23.4392911*Math.PI/180-Math.PI/2,0,0);}
+fetch('assets/data/stars.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{
+ if(!Array.isArray(data.stars)||!data.stars.length)throw Error('Empty HYG catalogue');
+ skyCatalogue=data.stars;skyBins=makeCatalogueBins(skyCatalogue);
+ simulationSky=makeSimulationSky();scene.add(simulationSky);realStars=simulationSky;stars.visible=false;
+ skyInstances.forEach(fillSimulationSky);
+}).catch(()=>reportLoadIssue('Star catalogue','measured sky unavailable'));
+loader.load('assets/tex/sky/nasa-milkyway-2020.jpg',t=>{t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.repeat.x=-1;t.offset.x=1;skyMap=t;skyInstances.forEach(fillSimulationSky);},undefined,()=>console.warn('NASA faint-star sky asset unavailable; catalogue only'));
 var nebulaSprites=[];
 [['#7dd3fc',-6240,1680,-8640,1200],['#f0abfc',7440,-1080,-9600,1360],['#fbbf24',-1440,-2160,10320,1040]].forEach(function(n){var m=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:n[0],transparent:true,opacity:0.13,depthWrite:false,blending:THREE.AdditiveBlending}));m.position.set(n[1],n[2],n[3]);m.scale.setScalar(n[4]);scene.add(m);nebulaSprites.push(m)});
 
@@ -1377,7 +1410,9 @@ function simCraftTheta(cr){
 function applyTrueScaleSim(){
  var sim=simTrueScaleActive();
  if(exoGroup)exoGroup.visible=!sim;
- if(milkyBand)milkyBand.visible=!sim;
+ if(milkyBand)milkyBand.visible=!sim&&SETTINGS.stars;
+ if(sim)stars.visible=false;
+ if(simulationSky){orientAppSky(simulationSky,camera.position);setSkyOpacity(simulationSky,SETTINGS.stars?1:0);}
  nebulaSprites.forEach(function(m){m.visible=!sim;});
  beltPts.forEach(function(p){p.visible=!sim;});
  if(ismPts)ismPts.visible=!sim;
@@ -1882,7 +1917,7 @@ function applySettings(){
  var q=SETTINGS.quality;
  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,effectivePixelCap()));
  var starsOn=SETTINGS.stars&&q!=='performance';
- stars.visible=starsOn&&!realStars; if(realStars)realStars.visible=starsOn;
+ stars.visible=starsOn&&!realStars; if(realStars)setSkyOpacity(realStars,starsOn?1:0);
  milkyBand.visible=starsOn;
  nebulaSprites.forEach(function(s){s.visible=SETTINGS.nebula&&q!=='performance'});
  orbitLines.forEach(function(l){l.visible=SETTINGS.orbits});
@@ -2379,7 +2414,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
      body (1.06× its radius) so you can skim the atmosphere glow and clouds */
   if(following)controls.minDistance=(following===shipGroup)?(approachViewOn?0.005:3):Math.max(0.35,visRadius(following)*1.06); /* fix3 item 15: in the approach view the camera sits ~0.06 units from the target's centre — the 3-unit floor would shove it out and the body would shrink back to a dot */
   else controls.minDistance=unfollowedMinDistance();
-  controls.update(); checkAtmosphereDive(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); renderer.render(scene,camera)}
+  controls.update(); checkAtmosphereDive(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  renderedFrames++;uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err)}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -3295,33 +3330,7 @@ function surfStarQuat(id,ms){
    at their true places for this site and sim time. Points follow the
    camera (they are effectively at infinity) and ignore fog — the old
    procedural layer was fogged out entirely at 9000+ m. */
-var surfStarData=null,surfStarPending=false;
-function surfRealStars(cfg){
- var R=11000,N=8920;
- var geo=new THREE.BufferGeometry();
- geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(N*3),3));
- geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(N*3),3));
- var pts=new THREE.Points(geo,new THREE.PointsMaterial({size:2.4,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0,fog:false}));
- pts.name='Real star catalogue (HYG v4.1)';pts.frustumCulled=false;pts.userData.isSurfStars=true;
- pts.userData.fill=function(){
-  if(!surfStarData)return false;
-  var arr=surfStarData,pos=geo.attributes.position.array,col=geo.attributes.color.array,c=new THREE.Color(),n=Math.min(N,arr.length);
-  for(var i=0;i<n;i++){var ra=arr[i][0]*Math.PI/180,dc=arr[i][1]*Math.PI/180,mag=arr[i][2];
-   pos[i*3]=R*Math.cos(dc)*Math.cos(ra);pos[i*3+1]=R*Math.sin(dc);pos[i*3+2]=R*Math.cos(dc)*Math.sin(ra);
-   bvColor(arr[i][3],c);
-   var b=0.16+1.25*Math.pow(10,-0.4*(mag+1.44));if(b>1.5)b=1.5;
-   col[i*3]=c.r*b;col[i*3+1]=c.g*b;col[i*3+2]=c.b*b;}
-  geo.setDrawRange(0,n);
-  geo.attributes.position.needsUpdate=true;geo.attributes.color.needsUpdate=true;
-  return true;};
- if(surfStarData)pts.userData.fill();
- else if(!surfStarPending){surfStarPending=true;
-  fetch('assets/data/stars.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json();}).then(function(data){
-   surfStarData=data.stars||[];
-   Object.keys(surfCache).forEach(function(k){var g=surfCache[k];if(!g)return;g.traverse(function(o){if(o.userData&&o.userData.isSurfStars&&o.userData.fill)o.userData.fill();});});
-  }).catch(function(){console.warn('Surface star catalogue unavailable');});}
- return pts;
-}
+function surfRealStars(cfg){var pts=makeSimulationSky();pts.layers.set(2);pts.traverse(o=>o.layers.set(2));setSkyOpacity(pts,0);return pts;}
 /* Extra bodies that have no fixed skyBodies entry: Deimos for Mars, and
    ephemeris-backed sibling moons for moon surfaces (cap 2, only if the
    disc resolves to more than 0.05 deg). Sprites reuse the grey moon disc. */
@@ -3484,8 +3493,8 @@ function updateSurfSky(cfg){
    if(cfg.id==='venus')op=0; /* Venus only: the unbroken acid-cloud deck hides every star, day and night — the real HYG layer stays built but is never shown from this surface */
    else if(cfg.sky===0x01020a)op=1; /* airless: black sky, stars visible at noon */
    else if(sky.sunAlt==null)op=0;
-   else op=s01((10-sky.sunAlt)/16); /* 1 below -6 deg, 0 above +10 deg */
-   sky.stars.material.opacity=op;
+   else op=s01((-sky.sunAlt-4)/14); // Civil twilight to astronomical darkness.
+   setSkyOpacity(sky.stars,SETTINGS.stars?op:0);
   }
   /* during a launch the launch hook owns star opacity (altitude-driven) */
  }
@@ -3509,7 +3518,7 @@ function launchTrueAltM(st){
 function updateLaunchAltSky(L,st){
  var h=launchTrueAltM(st);
  var grp=surfCache.earth,sky=grp&&grp.userData.sky;
- if(sky&&sky.stars){sky.stars.material.opacity=s01((h-25000)/55000);sky.stars.position.copy(surfCamera.position);}
+ if(sky&&sky.stars){setSkyOpacity(sky.stars,SETTINGS.stars?s01((h-25000)/55000):0);sky.stars.position.copy(surfCamera.position);}
  if(L.continuous&&L.continuous.ready){
   if(L.lunxSky)L.lunxSky.visible=false; /* the dome must not re-blue the sky */
   /* FIX3 — the surface gradient dome must not re-blue the sky either: the
@@ -3531,13 +3540,14 @@ window.UniverseSurfSky={
  land:function(n){ /* debug-only entry that enters a surface through the same enterAtmosphere() the panel buttons call. FIX3 item 16: it no longer forces landable=true — a body with no real ground DEM cannot be landed on through the debug entry either; enterAtmosphere() routes it to the orbit picker instead. */
   enterAtmosphere(n);return canLandOn(String(n).toLowerCase());},
  site:function(id){return surfSite(id);},
+ star:function(ra,dec){if(!currentSurf)return null;var d=catalogueDirection(ra,dec),aa=surfAltAz(currentSurf.id,simMs,d),q=surfStarQuat(currentSurf.id,simMs),v=new THREE.Vector3(...d).applyQuaternion(q),expected=dirYP(-aa.az,aa.alt);return {altDeg:aa.altDeg,azDeg:aa.azDeg,error:v.distanceTo(expected)};},
  report:function(){
   var cfg=currentSurf;
   if(!cfg)return {surface:null,simMs:simMs,simISO:new Date(simMs).toISOString()};
   var sky=surfCache[cfg.id]&&surfCache[cfg.id].userData.sky;
   return {surface:cfg.id,simISO:new Date(simMs).toISOString(),simMs:simMs,site:surfSite(cfg.id),
    sun:sky&&sky.last?sky.last.sun:null,bodies:sky&&sky.last?sky.last.bodies:{},
-   stars:{loaded:!!surfStarData,opacity:sky&&sky.stars?+sky.stars.material.opacity.toFixed(2):null},
+   stars:{loaded:!!skyCatalogue, count:skyCatalogue?.length||0,opacity:sky&&sky.stars?+sky.stars.userData.opacity.toFixed(2):null,milkyWay:!!sky?.stars?.userData.mapReady,source:'HYG v4.1 J2000 / NASA SVS 4851',bins:skyBins?.map(x=>x.n)||[]},
    launch:{active:!!launchActive,trueAltM:launchTrueAltM(launchState),
     continuous:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.ready),
     atmosphere:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.atmosphere)},
@@ -3621,12 +3631,15 @@ if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceC
   }else if(view==='huygens'){
    var probe=g.getObjectByName('Huygens probe (illustrative geometry)');if(!probe)throw Error('Huygens mesh missing');
    var v=probe.position.clone().sub(surfCamera.position);surfYaw=surfYawT=Math.atan2(-v.x,-v.z);surfPitch=surfPitchT=Math.atan2(v.y+1,Math.hypot(v.x,v.z));
+  }else if(view==='sky'){
+   var aa=surfAltAz(cfg.id,simMs,catalogueDirection(266.4051,-28.936175));if(!aa||aa.altDeg<10)throw Error('Galactic centre below usable horizon');
+   surfYaw=surfYawT=-aa.az;surfPitch=surfPitchT=aa.alt;
   }else if(view==='sun'){
    if(!sky.last?.sun?.visible)throw Error('Sun below horizon');
    surfYaw=surfYawT=sky.last.sun.yaw;surfPitch=surfPitchT=sky.last.sun.pitch;
   }else{surfPitch=surfPitchT=-.08;}
   renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);surfCamera.aspect=3840/2160;surfCamera.fov=58;surfCamera.updateProjectionMatrix();
-  updateSurface(0);surfSkyCompute(cfg,simMs);renderSurfaceFrame();
+  updateSurface(0);surfSkyCompute(cfg,simMs);updateSurfSky(cfg);renderSurfaceFrame();
   return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.customTerrain?.source||cfg.realDem.source,terrainSite:cfg.customTerrain?.name||cfg.realDem.site,terrainCoordinates:cfg.customTerrain?[cfg.customTerrain.lat,cfg.customTerrain.lon]:[cfg.realDem.latitude,cfg.realDem.longitude],customSite:cfg.customTerrain?{spanM:cfg.customTerrain.patch.spanM,radiusM:cfg.customTerrain.patch.radiusM,baseElevationM:cfg.customTerrain.baseElevationM,spacingDegrees:cfg.customTerrain.spacingDegrees,nominalMPerPixel:cfg.customTerrain.patch.nominalMPerPixel||null,tileCount:cfg.customTerrain.patch.tileCount||null}:null,date:new Date(simMs).toISOString(),albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:g.userData.surfaceAlbedo?.source||cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
  }finally{
   for(const [o,v] of hidden)o.visible=v;
@@ -4229,8 +4242,9 @@ function renderDestinationFrame(){
  }
  var view=destinationView,origin=view.observerKm,ids=[view.id,'sun','earth','moon','mercury','venus','mars','jupiter','saturn','uranus','neptune'];
  if(!destinationStars&&realStars){
-  destinationStars=new THREE.Points(realStars.geometry,realStars.material);destinationStars.frustumCulled=false;destinationStars.scale.setScalar(1.4);destinationScene.add(destinationStars);
+  destinationStars=makeSimulationSky();orientAppSky(destinationStars,new THREE.Vector3());destinationScene.add(destinationStars);
  }
+ if(destinationStars)setSkyOpacity(destinationStars,SETTINGS.stars?1:0);
  destinationMeshes.forEach(r=>r.mesh.visible=false);
  const unit=100/view.rangeKm;
  var targetPoint=null;
