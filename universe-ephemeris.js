@@ -7,12 +7,18 @@ fetch('assets/data/spice/manifest.json').then(r=>{if(!r.ok)throw Error('SPICE da
  const pairs=await Promise.all(Object.entries(m.bodies).map(async ([key,meta])=>{const r=await fetch('assets/data/spice/'+meta.file);if(!r.ok)throw Error(key);const d=await r.json();if(!Array.isArray(d.rows)||d.rows.length<2)throw Error(key);return [key,d.rows];}));
  for(const [key,rows] of pairs)spiceData.set(key,rows);spiceSource=m;
 }).catch(e=>{console.warn('SPICE cache not available; existing ephemeris retained',e.message);window.UniverseLoadIssue&&UniverseLoadIssue('SPICE cache','existing ephemeris retained')});
-function get(key,ms){const rows=spiceData.get(key)||data.get(key);if(!rows)return null;
+// Once a physical flight starts, its coordinate source must not switch
+// under the integrator while asynchronous cache downloads finish.
+let pinned=null;
+function pin(){if(!pinned)pinned={spice:new Map(spiceData),legacy:new Map(data),source:spiceSource};return pinnedInfo();}
+function release(){pinned=null;}
+function pinnedInfo(){return pinned?{spiceBodies:pinned.spice.size,cachedBodies:pinned.legacy.size,source:pinned.source?'SPICE snapshot':'calculated / available cache snapshot'}:null;}
+function get(key,ms){const rows=pinned?(pinned.spice.get(key)||pinned.legacy.get(key)):(spiceData.get(key)||data.get(key));if(!rows)return null;
  // UTC to TDB approximation (leap seconds plus TT offset; millisecond periodic TDB term ignored).
  const jd=ms/86400000+2440587.5+69.184/86400;if(jd<rows[0][0]||jd>rows[rows.length-1][0])return null;
  let lo=0,hi=rows.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(rows[m][0]<=jd)lo=m;else hi=m;}
  const a=rows[lo],b=rows[hi],t=(jd-a[0])/(b[0]-a[0]),dt=(b[0]-a[0])*86400,h00=2*t*t*t-3*t*t+1,h10=t*t*t-2*t*t+t,h01=-2*t*t*t+3*t*t,h11=t*t*t-t*t;
  const p=[1,2,3].map(i=>h00*a[i]+h10*dt*a[i+3]+h01*b[i]+h11*dt*b[i+3]);return [p[0],p[2],-p[1]];
 }
-window.UniverseEphemeris={get,loaded:()=>[...data.keys()].filter(k=>!/^voyager[12]$/.test(k)).length,voyagerLoaded:()=>[...data.keys()].filter(k=>/^voyager[12]$/.test(k)).length,spiceLoaded:()=>spiceData.size,spiceSource:()=>spiceSource};
+window.UniverseEphemeris={get,pin,release,pinnedInfo,loaded:()=>[...data.keys()].filter(k=>!/^voyager[12]$/.test(k)).length,voyagerLoaded:()=>[...data.keys()].filter(k=>/^voyager[12]$/.test(k)).length,spiceLoaded:()=>spiceData.size,spiceSource:()=>spiceSource};
 })();
