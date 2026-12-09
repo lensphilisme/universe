@@ -14,7 +14,7 @@ test('same registry: Earth from Moon apparent size ~1.9deg',()=>{
  assert.ok(s>0.5&&s<0.56,s);
  /* True close-range angular diameter is asin-based, not atan-based. */
  assert.ok(Math.abs(R.angularDiameterDeg(6371,12742)-60)<1e-9);
- assert.ok(Math.abs(R.apparentPx(1.8993,800,74)-35.2)<0.2);
+ assert.ok(Math.abs(R.apparentPx(1.8993,800,74)-17.6)<0.2);
 });
 
 test('destination picker groups: moons, planets, other objects',()=>{
@@ -194,3 +194,5 @@ test('LAND: real DEM terrain where surveyed; illustrative-only worlds labelled',
  assert.doesNotMatch(app,/time compressed/);
  assert.match(app,/UniverseSpeed\.simDt/);
 });
+
+test('angular diameter projects across exactly one vertical FOV',()=>{assert.ok(Math.abs(R.apparentPx(60,2160,60)-2160)<1e-8);assert.ok(Math.abs(R.apparentPx(.53,2160,58)-18.02)<.1);});

@@ -29,7 +29,7 @@ try{
   const q=await page.evaluate(()=>UniverseSurfSky.star(266.4051,-28.936175));assert.ok(q.error<1e-6,'Equatorial to topocentric orientation mismatch');
   assert.ok(q.altDeg>15);
   const cap=await page.evaluate(()=>UniverseSurfaceCapture('sky'));const {png,...meta}=cap;
-  console.log(id,JSON.stringify(meta.sky));assert.equal(meta.sky.stars.count,8920);assert.equal(meta.sky.stars.milkyWay,true,'NASA map not loaded');assert.ok(meta.sky.stars.opacity>.8);
+  console.log(id,JSON.stringify(meta.sky));assert.equal(meta.sky.stars.count,8920);assert.ok(Math.abs(meta.sky.sun.truePx-meta.sky.sun.renderPx)<.12||meta.sky.sun.clamped,'True angular diameter must agree with projection');assert.equal(meta.sky.stars.milkyWay,true,'NASA map not loaded');assert.ok(meta.sky.stars.opacity>.8);
   const data=Buffer.from(png.split(',')[1],'base64');assert.equal(data.readUInt32BE(16),3840);assert.equal(data.readUInt32BE(20),2160);
   const file=id+'-simulation-sky.png';writeFileSync(out+'/'+file,data);manifest.push({file,...meta});writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2));assert.deepEqual(errors,[]);await page.close();
  }

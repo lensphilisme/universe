@@ -20,7 +20,9 @@ jobs:
           node-version: '22'
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - run: node tests/browser-measured-worlds.mjs
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth libvulkan1 mesa-vulkan-drivers
+        if: matrix.backend == 'webgpu'
+      - run: xvfb-run -a node tests/browser-measured-worlds.mjs
         env:
           UNIVERSE_NATIVE_GPU: ${{ matrix.backend == 'webgpu' && '1' || '0' }}
       - uses: actions/upload-artifact@v4

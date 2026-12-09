@@ -117,7 +117,7 @@ function angularDiameterDeg(radiusKm,distKm){
 function apparentPx(angularDeg,viewportH,fovDeg){
  if(!(angularDeg>0)||!(viewportH>0))return 0;
  const fov=(fovDeg||60)*Math.PI/180;
- return 2*Math.tan(Math.min(179,angularDeg)*Math.PI/360)/Math.tan(fov/2)*viewportH;
+ return Math.tan(Math.min(179,angularDeg)*Math.PI/360)/Math.tan(fov/2)*viewportH;
 }
 function phaseAngleDeg(observerKm,targetKm,sunKm){
  if(!observerKm||!targetKm)return null;

@@ -17,7 +17,10 @@
  function surfaceSky(opts){const m=new T.MeshBasicNodeMaterial({side:T.BackSide,depthWrite:false,fog:false,toneMapped:false});const u={};for(const [k,v] of Object.entries(opts.uniforms))u[k]=S.uniform(v.value);const d=S.positionLocal.normalize(),el=d.y.clamp(-1,1).asin(),mu=S.dot(d,u.uSunDir.normalize()).max(0);let col=S.mix(u.uHor,u.uZen,el.div(1.5708).clamp(0,1).pow(.55));col=S.mix(col,u.uHor.mul(.82),S.smoothstep(-.12,0,el).oneMinus());col=col.add(u.uHaloCol.mul(mu.pow(6).mul(.28).add(mu.pow(32).mul(.30))).mul(u.uHalo));col=S.mix(col,u.uNightCol,u.uNight);const tc=S.mix(S.vec3(.85,.16,.018),S.vec3(.025,.22,.72),u.uMars);const glow=mu.pow(S.mix(S.float(6),S.float(18),u.uMars)).mul(u.uTwilight).mul(u.uMars.max(u.uEarth));m.colorNode=S.mix(col,tc,glow.mul(.96).clamp(0,1)).mul(u.uDarken.oneMinus()).mul(u.uAirless.oneMinus());m.uniforms=u;return m;}
  function Material(opts){if(opts.uniforms?.uZen)return surfaceSky(opts);if(opts.uniforms?.vol)return volume(opts);if(opts.uniforms?.sun)return sky(opts);if(opts.uniforms?.c&&opts.uniforms?.a)return shell(opts);throw Error('Unported custom shader');}
  window.THREE={...T,OrbitControls,ShaderMaterial:Material};
- window.UniverseGPU={renderer,GLTFLoader,tsl:S};document.documentElement.dataset.renderer='webgpu';
+ window.UniverseGPU={renderer,GLTFLoader,tsl:S,deviceLost:false};document.documentElement.dataset.renderer='webgpu';
+ // A GPU reset can occur long after initialization. Do not leave a frozen
+ // canvas labelled as a working native renderer or reload without consent.
+ const onLost=renderer.onDeviceLost?.bind(renderer);renderer.onDeviceLost=function(info){if(onLost)onLost(info);window.UniverseGPU.deviceLost=true;document.documentElement.dataset.renderer='webgpu-lost';const banner=document.getElementById('err');if(banner){banner.style.display='block';banner.textContent='Graphics device lost. Your current simulation cannot render. ';const button=document.createElement('button');button.textContent='Restart using WebGL';button.onclick=()=>{const u=new URL(location.href);u.searchParams.set('renderer','webgl');location.assign(u.href);};banner.appendChild(button);}};
  }catch(e){console.warn('Native renderer initialization failed; using original WebGL',e);document.documentElement.dataset.renderer='webgl-fallback';}
  start();
 })();
