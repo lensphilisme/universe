@@ -12,3 +12,29 @@ test('inclined circular orbit preserves radius and has derivative-consistent vel
 test('standard atmosphere decreases by orders of magnitude with altitude',()=>{assert.ok(P.density('earth',9144)>.4);assert.ok(P.density('earth',91440)<4e-6);assert.equal(P.density('moon',100),0);});
 test('drag opposes relative air motion and contributes felt g',()=>{O.syncPhysics();const b=O.body('earth'),p=[b.meanRadiusM+9000,0,0],v=[0,300,0],pts=[{id:'earth',p:[0,0,0],v:[0,0,0],mu:b.mu,radius:b.meanRadiusM}],s=P.start(p,v);P.controlled(s,.1,pts);assert.ok(s.v[1]<300);assert.ok(s.v[0]<0);assert.ok(s.load>0);assert.equal(s.air.id,'earth');const corot=P.atmosphericFlow(p,[0,300,0],[{...pts[0],omega:[0,0,300/p[0]]}]);assert.ok(corot.speed<1e-8);});
 test('retrograde deorbit uses finite delta-v and lowers periapsis',()=>{const mu=O.body('earth').mu,r=6771000,rp=6361000,dv=P.retrogradeDeltaV(mu,r,rp),v=Math.sqrt(mu/r)-dv;assert.ok(dv>100&&dv<150);const a=1/(2/r-v*v/mu);assert.ok(Math.abs(2*a-r-rp)<1e-6);});
+
+
+test('Earth return deployment is descending, pressure gated, reefed and latched',()=>{
+ const b=P.bodies.earth,point={id:'earth',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]};
+ const s=P.beginEarthReturn(P.start([b[0]+5000,0,0],[150,0,0]));
+ P.controlled(s,.05,[point]);assert.equal(s.returnVehicle.phase,'capsule');
+ s.v=[-300,0,0];P.controlled(s,.05,[point]);assert.equal(s.returnVehicle.phase,'capsule');
+ s.v=[-150,0,0];P.controlled(s,.05,[point]);assert.equal(s.returnVehicle.phase,'drogue');
+ assert.ok(s.returnVehicle.cdA>P.dragonReturn.capsuleCdA&&s.returnVehicle.cdA<P.dragonReturn.drogueCdA);
+ s.v=[50,0,0];P.controlled(s,.05,[point]);assert.equal(s.returnVehicle.phase,'drogue');
+});
+test('finite-thrust return from 400 km reaches parachute-retarded contact in the idealized Earth model',()=>{
+ const b=P.bodies.earth,point={id:'earth',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]},r=b[0]+400000;
+ const s=P.beginEarthReturn(P.start([r,0,0],[0,Math.sqrt(b[1]/r),0]));
+ let dv=P.retrogradeDeltaV(b[1],r,b[0]-10000),peakG=0,steps=0;const phases=new Set();
+ while(P.norm(s.p)>b[0]&&steps++<100000){
+  const air=P.atmosphericFlow(s.p,s.v,[point]),dt=air&&air.rho>1e-8?.05:.5,burn=Math.min(P.G0,dv/dt);
+  P.controlled(s,dt,[point],P.mul(P.unit(s.v),-burn));dv=Math.max(0,dv-burn*dt);
+  phases.add(s.returnVehicle.phase);peakG=Math.max(peakG,s.load);assert.ok(s.p.every(Number.isFinite)&&s.v.every(Number.isFinite));
+ }
+ assert.deepEqual([...phases],['capsule','drogue','main']);assert.equal(dv,0);assert.ok(P.norm(s.p)<=b[0]);assert.ok(P.norm(s.v)>5&&P.norm(s.v)<12);assert.ok(peakG>1&&peakG<15);
+});
+test('generic vacuum flight does not acquire parachutes',()=>{
+ const b=P.bodies.moon,s=P.start([b[0]+1000,0,0],[-10,0,0]);
+ P.controlled(s,.1,[{id:'moon',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]}]);assert.equal(s.returnVehicle,undefined);assert.equal(s.air,null);
+});
