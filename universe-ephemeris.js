@@ -14,5 +14,5 @@ function get(key,ms){const rows=spiceData.get(key)||data.get(key);if(!rows)retur
  const a=rows[lo],b=rows[hi],t=(jd-a[0])/(b[0]-a[0]),dt=(b[0]-a[0])*86400,h00=2*t*t*t-3*t*t+1,h10=t*t*t-2*t*t+t,h01=-2*t*t*t+3*t*t,h11=t*t*t-t*t;
  const p=[1,2,3].map(i=>h00*a[i]+h10*dt*a[i+3]+h01*b[i]+h11*dt*b[i+3]);return [p[0],p[2],-p[1]];
 }
-window.UniverseEphemeris={get,loaded:()=>data.size,spiceLoaded:()=>spiceData.size,spiceSource:()=>spiceSource};
+window.UniverseEphemeris={get,loaded:()=>[...data.keys()].filter(k=>!/^voyager[12]$/.test(k)).length,voyagerLoaded:()=>[...data.keys()].filter(k=>/^voyager[12]$/.test(k)).length,spiceLoaded:()=>spiceData.size,spiceSource:()=>spiceSource};
 })();

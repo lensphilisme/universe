@@ -613,6 +613,23 @@ DWARFS.forEach(function(p){buildBody(p,true)});
 
 /* Moons — true directions/periods, compact illustrative observatory radii. */
 var moonRecs=[];
+var measuredShapes=new Map();
+function attachMeasuredMoonShape(id,mesh,r){
+ if(id!=='phobos')return;
+ fetch('assets/shape/phobos.json').then(res=>{if(!res.ok)throw Error('Measured shape not installed');return res.json();}).then(d=>{
+  if(d.id!==id||d.positions.length%3||d.indices.length%3||!d.positions.every(Number.isFinite)||!d.indices.every(i=>Number.isInteger(i)&&i>=0&&i<d.positions.length/3))throw Error('Invalid measured shape');
+  const g=new THREE.BufferGeometry(),p=d.positions.map(v=>v*r);g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setIndex(d.indices);g.computeVertexNormals();
+  // Use the actual irregular shape, with its existing spacecraft map projected
+  // onto body-centred directions. Exact longitudinal registration unverified.
+  const uv=[];for(let i=0;i<p.length;i+=3){const x=p[i],y=p[i+1],z=p[i+2],n=Math.hypot(x,y,z);let u=Math.atan2(z,-x)/(2*Math.PI);if(u<0)u+=1;uv.push(u,Math.asin(Math.max(-1,Math.min(1,y/n)))/Math.PI+.5);}
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  // Split UV seam on crossing triangles to prevent the map spanning the body.
+  const ng=g.toNonIndexed(),u=ng.attributes.uv;for(let i=0;i<u.count;i+=3){const us=[u.getX(i),u.getX(i+1),u.getX(i+2)];if(Math.max(...us)-Math.min(...us)>.5)for(let j=0;j<3;j++)if(us[j]<.5)u.setX(i+j,us[j]+1);}
+  ng.computeBoundingSphere();const old=mesh.geometry;mesh.geometry=ng;g.dispose();old.dispose();
+  if(mesh.material.map){mesh.material.map.wrapS=THREE.RepeatWrapping;mesh.material.map.needsUpdate=true;}
+  mesh.userData.measuredShape={source:d.source,triangles:d.indices.length/3,sourceRadiusKm:d.volumeRadiusKm,textureRegistration:'approximate'};measuredShapes.set(id,mesh.userData.measuredShape);
+ }).catch(err=>console.warn(id,err.message));
+}
 MOONS.forEach(function(mn,idx){
  var parent=planetRecs[mn.p]; if(!parent)return;
  var r=Math.max(0.11,Math.min(0.85,(mn.d/12742)*3.4));
@@ -629,6 +646,7 @@ MOONS.forEach(function(mn,idx){
  var _mid=mn.n.toLowerCase();
  if(TEX[_mid])loadTex(_mid,mat); else mat.color.set(mn.c);
  var mesh=new THREE.Mesh(new THREE.SphereGeometry(r,24,24),mat);
+ attachMeasuredMoonShape(_mid,mesh,r);
  var holder=new THREE.Group(); parent.tiltG.add(holder); holder.add(mesh);
  var nominal=localOrbitR(parent.el.vr,mn.dist),dVis=nominal;
  /* NO-COLLISION RULE: a moon's orbit must clear the planet's surface AND its ring
@@ -3535,12 +3553,15 @@ function updateLaunchAltSky(L,st){
  if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
 }
 /* Debug / verification API for the real sky (read-only state + aiming). */
+window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.surfaceAlbedo||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
 window.UniverseSurfSky={
  SITE:(function(){var c={};Object.keys(SURF_SITE).forEach(function(k){c[k]=Object.freeze({lat:SURF_SITE[k].lat,lon:SURF_SITE[k].lon,note:SURF_SITE[k].note})});return Object.freeze(c)})(), /* read-only snapshot of the real landing sites, for inspection only — assigning to it cannot move a site or change a sky; the product reads the frozen SURF_SITE table, never this copy */
  land:function(n){ /* debug-only entry that enters a surface through the same enterAtmosphere() the panel buttons call. FIX3 item 16: it no longer forces landable=true — a body with no real ground DEM cannot be landed on through the debug entry either; enterAtmosphere() routes it to the orbit picker instead. */
   enterAtmosphere(n);return canLandOn(String(n).toLowerCase());},
  site:function(id){return surfSite(id);},
- star:function(ra,dec){if(!currentSurf)return null;var d=catalogueDirection(ra,dec),aa=surfAltAz(currentSurf.id,simMs,d),q=surfStarQuat(currentSurf.id,simMs),v=new THREE.Vector3(...d).applyQuaternion(q),expected=dirYP(-aa.az,aa.alt);return {altDeg:aa.altDeg,azDeg:aa.azDeg,error:v.distanceTo(expected)};},
+ star:function(ra,dec,ms=simMs){if(!currentSurf)return null;var d=catalogueDirection(ra,dec),aa=surfAltAz(currentSurf.id,ms,d),q=surfStarQuat(currentSurf.id,ms),v=new THREE.Vector3(...d).applyQuaternion(q),expected=dirYP(-aa.az,aa.alt);return {altDeg:aa.altDeg,azDeg:aa.azDeg,error:v.distanceTo(expected)};},
+ // Find a real observing window, without modifying the clock, site, or lighting.
+ observingWindow:function(ra,dec){if(!currentSurf)return null;const id=currentSurf.id,d=catalogueDirection(ra,dec),airless=currentSurf.sky===0x01020a;for(let h=0;h<365*24;h+=2){const ms=simMs+h*3600000,s=surfBodyDir(id,'sun',ms),sun=s&&surfAltAz(id,ms,s),star=surfAltAz(id,ms,d);if(star&&star.altDeg>20&&(airless||sun&&sun.altDeg<-20))return {ms,altDeg:star.altDeg,sunAltDeg:sun?.altDeg??null};}return null;},
  report:function(){
   var cfg=currentSurf;
   if(!cfg)return {surface:null,simMs:simMs,simISO:new Date(simMs).toISOString()};

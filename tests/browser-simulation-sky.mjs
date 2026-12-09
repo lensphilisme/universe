@@ -14,15 +14,13 @@ try{
   await page.waitForFunction(id=>UniverseStatus().surface===id&&UniverseSurfGroup?.userData.demApplied&&UniverseSurfSky.report().stars.loaded,id,{timeout:120000});
   await page.evaluate(()=>UniverseSpeed.set(1));
   await page.waitForFunction(()=>UniverseSurfSky.report().stars.milkyWay,{},{timeout:60000});
-  for(let i=0;i<120;i++){
-   const q=await page.evaluate(()=>({star:UniverseSurfSky.star(266.4051,-28.936175),sky:UniverseSurfSky.report()}));
-   assert.ok(q.star.error<1e-6,'Equatorial to topocentric orientation mismatch');
-   if(q.star.altDeg>15&&q.sky.stars.opacity>.8)break;
-   await page.evaluate(()=>{const d=document.getElementById('datePick');d.value=new Date(UniverseStatus().simDate+3*3600000).toISOString().slice(0,16);document.getElementById('goDate').click();});
-   await page.waitForTimeout(300);
-  }
+  const window=await page.evaluate(()=>UniverseSurfSky.observingWindow(266.4051,-28.936175));assert.ok(window,'No physically valid Galactic centre observing window');
+  await page.evaluate(ms=>{const d=document.getElementById('datePick');d.value=new Date(ms).toISOString().slice(0,16);document.getElementById('goDate').click();},window.ms);
+  await page.waitForFunction(ms=>{const q=UniverseSurfSky.report();return Math.abs(q.simMs-ms)<120000&&q.stars.opacity>.8;},window.ms,{timeout:45000});
+  const q=await page.evaluate(()=>UniverseSurfSky.star(266.4051,-28.936175));assert.ok(q.error<1e-6,'Equatorial to topocentric orientation mismatch');
+  assert.ok(q.altDeg>15);
   const cap=await page.evaluate(()=>UniverseSurfaceCapture('sky'));const {png,...meta}=cap;
-  assert.equal(meta.sky.stars.count,8920);assert.equal(meta.sky.stars.milkyWay,true,'NASA map not loaded');assert.ok(meta.sky.stars.opacity>.8);
+  console.log(id,JSON.stringify(meta.sky));assert.equal(meta.sky.stars.count,8920);assert.equal(meta.sky.stars.milkyWay,true,'NASA map not loaded');assert.ok(meta.sky.stars.opacity>.8);
   const data=Buffer.from(png.split(',')[1],'base64');assert.equal(data.readUInt32BE(16),3840);assert.equal(data.readUInt32BE(20),2160);
   const file=id+'-simulation-sky.png';writeFileSync(out+'/'+file,data);manifest.push({file,...meta});writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2));assert.deepEqual(errors,[]);await page.close();
  }

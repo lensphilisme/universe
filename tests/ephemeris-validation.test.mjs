@@ -373,6 +373,7 @@ test('universe-ephemeris.js: Hermite interpolation, axes, coverage window', asyn
   }
   globalThis.fetch = realFetch;
   assert.equal(Eph.loaded(), 23, 'all moon vector files loaded');
+  assert.ok(Eph.voyagerLoaded()<=2,'Voyager cache is counted independently');
 
   const io = JSON.parse(fs.readFileSync(path.join(EPH_DIR, 'io.json'), 'utf8'));
   // Module maps UTC ms -> JD(TDB) with +69.184 s; invert to hit a row node.
