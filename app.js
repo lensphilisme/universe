@@ -4574,6 +4574,10 @@ function startPhysicalTransfer(to,opts={}){
  if(deorbit&&to==='earth')P.beginEarthReturn(initial);
  const direction=P.unit(P.sub(initial.p,destination)),targetAxis=new THREE.Vector3(...direction),targetTangent=new THREE.Vector3(0,1,0).cross(targetAxis);if(targetTangent.lengthSq()<.001)targetTangent.set(1,0,0).cross(targetAxis);const targetNormal=targetAxis.clone().cross(targetTangent).normalize().toArray();physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,targetNormal,coasting:false,arrived:false,appliedWarp:0,stop:null,deorbit,look:opts.deorbit?'horizon':'target'};
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=false;document.getElementById('physicalLook').textContent=opts.deorbit?'Look at target':'Look at horizon';window.__travelPlan=null;
+ const viewCtl=document.getElementById('physicalViewCtl');
+ let bankCtl=document.getElementById('physicalBankCtl');
+ if(!bankCtl){bankCtl=document.createElement('label');bankCtl.id='physicalBankCtl';bankCtl.style.cssText='display:flex;align-items:center;gap:.35rem;flex-wrap:wrap';const title=document.createElement('span');title.textContent='Entry bank';const input=document.createElement('input');input.type='range';input.min='-90';input.max='90';input.step='5';input.value='0';input.id='physicalBank';input.setAttribute('aria-label','Entry bank angle in degrees');input.style.maxWidth='min(36vw,140px)';const readout=document.createElement('span');readout.id='physicalBankReadout';readout.textContent='0°';const reset=document.createElement('button');reset.type='button';reset.textContent='Lift up';input.oninput=()=>{const f=physicalTransfer;if(f&&!f.stop)UniversePhysics.commandReturnBank(f.state,Number(input.value));};reset.onclick=()=>{input.value='0';input.oninput();};bankCtl.append(title,input,readout,reset);viewCtl.append(bankCtl);}
+ bankCtl.style.display=initial.returnVehicle?'flex':'none';document.getElementById('physicalBank').value='0';
  // Keep the same physical state through entry and parachute descent. The
  // global DEM is optional; never report surveyed contact if it is unavailable.
  const descent=physicalTransfer;
@@ -4600,7 +4604,7 @@ function startPhysicalTransfer(to,opts={}){
    const flow=P.atmosphericFlow(state.p,state.v,pts),ds=Math.min(budget,near<2e7?.5:near<1e9?5:60,flow&&flow.rho>1e-8?.05:Infinity);const previous=state.p.slice(),previousV=state.v.slice(),previousProper=state.proper,previousDistance=state.distance;
    const orbit=UniverseObserver.circular(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed);
    const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
-   if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0){const relative=P.sub(state.v,vel),burn=Math.min(limit,d.remaining/ds);P.controlled(state,ds,pts,P.mul(P.unit(relative),-burn));d.remaining=Math.max(0,d.remaining-burn*ds);d.burned+=burn*ds;}else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
+   if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0){f.coasting=false;const relative=P.sub(state.v,vel),burn=Math.min(limit,d.remaining/ds);P.controlled(state,ds,pts,P.mul(P.unit(relative),-burn));d.remaining=Math.max(0,d.remaining-burn*ds);d.burned+=burn*ds;}else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
    if(f.deorbit&&f.to==='earth'){
     const endCenter=physicalBody(f.to,ms+ds*1000),end=clearance(f,state.p,endCenter),start=clearance(f,previous,center);
@@ -4622,8 +4626,10 @@ function startPhysicalTransfer(to,opts={}){
   simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
   setDestinationView(f.to,range/1000,rel,state.p.map(x=>x/1000));if(f.deorbit&&f.to==='earth')destinationView.surfaceRadiusKm=clearance(f,state.p,center).radiusM/1000;const g=UniverseObserver.relative(f.to,state.p,center);
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),v=new THREE.Vector3(...P.sub(state.v,bodyVelocity(f.to,simMs))).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
-  const air=state.air;
-  txt.textContent=f.stop||((f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near '):f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · altitude ref '+fmtKm(Math.max(0,g.meanAltitudeM/1000))+' · '+g.gravityMps2.toPrecision(3)+' m/s² gravity · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(state.returnVehicle?' · '+state.returnVehicle.phase:'')+' · time ×'+f.appliedWarp.toFixed(0));
+  const air=state.air,rv=state.returnVehicle;
+  bankCtl.style.display=rv?.phase==='capsule'&&!f.stop?'flex':'none';
+  if(rv)document.getElementById('physicalBankReadout').textContent=(rv.bankRad*180/Math.PI).toFixed(0)+'° actual';
+  txt.textContent=f.stop||((f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near '):f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · altitude ref '+fmtKm(Math.max(0,g.meanAltitudeM/1000))+' · '+g.gravityMps2.toPrecision(3)+' m/s² gravity · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(rv?' · '+rv.phase+' · peak '+rv.peakG.toFixed(2)+' g'+(air?.id==='earth'?' · heat '+(air.heat/1000).toFixed(1)+' kW/m²':''):'')+' · time ×'+f.appliedWarp.toFixed(0));
   travelAnim=requestAnimationFrame(step);
  }
  travelAnim=requestAnimationFrame(step);return true;
