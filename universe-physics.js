@@ -145,11 +145,19 @@ function planLandingWindow(id,r,v,omega,target,limit=G0){
  candidates.sort((a,b)=>a.error-b.error);
  const evaluate=t=>{
   t=Math.max(0,Math.min(horizon,t));
-  const pred=predictPoweredFootprint(id,rotateAxis(r,normal,rate*t),rotateAxis(v,normal,rate*t),omega,limit);if(!pred)return null;
+  // Integrate the waiting orbit as well: Mars drag can invalidate a
+  // mathematically convenient window long before the planned burn.
+  const parked=start(r,v),point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},p=landerProfiles[id];
+  while(parked.elapsed<t-1e-8){
+   const f=landingFrame(parked,point);if(f.height<40000)return null;
+   controlled(parked,Math.min(2,t-parked.elapsed),[point],[0,0,0],p.wetKg/p.cdA);
+  }
+  if(landingFrame(parked,point).height<40000)return null;
+  const pred=predictPoweredFootprint(id,parked.p,parked.v,omega,limit);if(!pred)return null;
   const error=Math.acos(Math.max(-1,Math.min(1,dot(pred.direction,targetAt(t+pred.elapsed)))))*b[0];
   return {waitS:t,estimatedMissM:error,predictedTerminalAltitudeM:pred.altitudeM,predictedTerminalFuelKg:pred.fuelKg,estimatedApproachS:pred.elapsed};
  };
- let best=null;const considered=[];
+ let best=evaluate(0);const considered=[];
  for(const c of candidates){
   if(considered.some(t=>Math.abs(t-c.t)<step*6))continue;
   considered.push(c.t);const result=evaluate(c.t);
