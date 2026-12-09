@@ -32,9 +32,22 @@ test('finite-thrust return from 400 km reaches parachute-retarded contact in the
   P.controlled(s,dt,[point],P.mul(P.unit(s.v),-burn));dv=Math.max(0,dv-burn*dt);
   phases.add(s.returnVehicle.phase);peakG=Math.max(peakG,s.load);assert.ok(s.p.every(Number.isFinite)&&s.v.every(Number.isFinite));
  }
- assert.deepEqual([...phases],['capsule','drogue','main']);assert.equal(dv,0);assert.ok(P.norm(s.p)<=b[0]);assert.ok(P.norm(s.v)>5&&P.norm(s.v)<12);assert.ok(peakG>1&&peakG<15);
+ assert.deepEqual([...phases],['capsule','drogue','main']);assert.equal(dv,0);assert.ok(P.norm(s.p)<=b[0]);assert.ok(P.norm(s.v)>5&&P.norm(s.v)<12);assert.ok(peakG>1&&peakG<4);assert.ok(s.returnVehicle.heatLoadJm2>0&&s.returnVehicle.peakHeatWm2>0);
 });
 test('generic vacuum flight does not acquire parachutes',()=>{
  const b=P.bodies.moon,s=P.start([b[0]+1000,0,0],[-10,0,0]);
  P.controlled(s,.1,[{id:'moon',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]}]);assert.equal(s.returnVehicle,undefined);assert.equal(s.air,null);
+});
+
+test('bank rotates lift perpendicular to relative flow with opposite crossrange',()=>{
+ const air={up:[1,0,0],relative:[0,7000,0]},up=P.liftDirection(air,0),a=P.liftDirection(air,Math.PI/3),b=P.liftDirection(air,-Math.PI/3);
+ assert.ok(Math.abs(P.dot(a,air.relative))<1e-9);assert.equal(up[0],1);assert.ok(Math.abs(P.norm(a)-1)<1e-12);assert.ok(a[2]*b[2]<0);assert.equal(a[0],b[0]);
+ const st=P.beginEarthReturn(P.start([P.bodies.earth[0]+70000,0,0],[0,7000,0]));
+ assert.equal(P.commandReturnBank(st,180),true);assert.equal(st.returnVehicle.bankCommandRad,Math.PI/2);
+ P.controlled(st,1,[]);assert.ok(Math.abs(st.returnVehicle.bankRad-Math.PI/12)<1e-12);
+ st.returnVehicle.phase='main';assert.equal(P.commandReturnBank(st,0),false);
+});
+test('lift does not add air-relative kinetic energy',()=>{
+ const b=P.bodies.earth,point={id:'earth',p:[0,0,0],v:[0,0,0],mu:0,radius:b[0]},p=[b[0]+50000,0,0],v=[0,6500,0],st=P.beginEarthReturn(P.start(p,v));
+ P.controlled(st,.05,[point]);assert.ok(P.norm(st.v)<P.norm(v));assert.ok(st.v[0]>0);assert.ok(st.load>0);
 });
