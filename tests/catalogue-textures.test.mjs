@@ -97,8 +97,8 @@ test('bodies without real data render in uniform catalogue colour, not procedura
 });
 
 test('sim renders planets and moons at their true LOCAL_K radius',()=>{
- assert.match(app,/\(\(_dk\/2\)\*LOCAL_K\)\/rec\.el\.vr/,'planets scale to LOCAL_K radius in the sim');
- assert.match(app,/\(\(mr\.mn\.d\/2\)\*LOCAL_K\)\/mr\.r/,'moons scale to LOCAL_K radius in the sim');
+ assert.match(app,/\(\(UniverseRealism\.BODIES\[id\]\?\.radiusKm\|\|_dk\/2\)\*LOCAL_K\)\/rec\.el\.vr/,'planets scale to LOCAL_K radius in the sim');
+ assert.match(app,/UniverseRealism\.BODIES\[mr\.mn\.n\.toLowerCase\(\)\]\?\.radiusKm\|\|mr\.mn\.d\/2/,'moons scale to LOCAL_K radius in the sim');
  assert.ok(!app.includes('?mr.trueR/mr.r:1'),'old proportional moon scale is gone');
  assert.ok(!app.includes('(dk/12742)*1.55'),'old proportional dwarf scale is gone');
  assert.ok(!app.includes("it is the sim's navigation scale"),'navigation-scale justification is gone');

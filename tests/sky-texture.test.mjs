@@ -65,8 +65,8 @@ test('updatePositions never resets a borrowed mesh position or scale', () => {
   // distance/radius) and the observatory branch (compact UScale radius),
   // both fed by moonOffsetKm's real direction (SPICE/GeoVector/mean orbit).
   assert.match(app, /if\(!skyBorrowedHas\(mr\.mesh\)\)\{\n\s*if\(simTrueScaleActive\(\)\)\{/);
-  assert.match(app, /mr\.mesh\.scale\.setScalar\(\(\(mr\.mn\.d\/2\)\*LOCAL_K\)\/mr\.r\);/);
-  assert.match(app, /mr\.mesh\.position\.set\(offset\[0\],offset\[1\],offset\[2\]\)\.normalize\(\)\.multiplyScalar\(Math\.max\(km\*LOCAL_K,planetRecs\[mr\.mn\.p\]\.el\.vr\+1\.1\)\);/);
+  assert.match(app, /mr\.mesh\.scale\.setScalar\(\(\(UniverseRealism\.BODIES\[mr\.mn\.n\.toLowerCase\(\)\]\?\.radiusKm\|\|mr\.mn\.d\/2\)\*LOCAL_K\)\/mr\.r\);/);
+  assert.match(app, /mr\.mesh\.position\.set\(offset\[0\],offset\[1\],offset\[2\]\)\.multiplyScalar\(LOCAL_K\);/);
   assert.match(app, /var radius=Math\.max\(mr\.minD,UScale\.overviewRadius\(km,mr\.minD\)\+\(mr\.dVis-mr\.nominalRadius\)\);/);
   assert.match(app, /mr\.mesh\.position\.set\(offset\[0\],offset\[1\],offset\[2\]\)\.normalize\(\)\.multiplyScalar\(radius\);/);
   // The old per-branch one-liners are gone — no unguarded moon write survives.

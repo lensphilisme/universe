@@ -120,13 +120,13 @@ test('land anywhere: places + global DEM patch',()=>{
  assert.ok(Math.abs(patch.sample(0,0))<30);
 });
 
-test('sky fixes: Saturn true ring span, Sun clamp, Venus star gate, Titan/Pluto copy',()=>{
+test('sky fixes: Saturn true ring span, true Sun disc, Venus star gate, Titan/Pluto copy',()=>{
  /* Saturn: D-ring inner edge 66,900 km (factor 1.149 of 58,232 km) and the
     stated 280,000 km span (outer radius 140,000 km, factor 2.404). */
  assert.match(app,/rInF=el\.id==='saturn'\?1\.149:1\.4,rOutF=el\.id==='saturn'\?2\.404/);
  assert.match(app,/ringOuter=el\.vr\*rOutF/);
- /* Sun clamp: the surface Sun sprite never renders below ~1.5 px bright core. */
- assert.match(app,/sunMinScale=2\*9600\*Math\.tan\(_fov\/2\)\*4\/_vh/);
+ /* The actual solar disc has no artificially inflated minimum size. */
+ assert.match(app,/sunMinScale=0;/);
  assert.match(app,/sc=Math\.max\(scTrue,sunMinScale\)/);
  /* Venus: stars are gated off by the cloud deck, day and night. */
  assert.match(app,/if\(cfg\.id==='venus'\)op=0;/);

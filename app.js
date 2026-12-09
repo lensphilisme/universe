@@ -467,7 +467,7 @@ function loadTexHiAllowed(key){
   return L.bandFor(d,b.radius)>=2;
  }catch(e){return true;}
 }
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','procedural fallback in use');mat.map=procedural(key);mat.needsUpdate=true})}
+function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true})}
 
 /* starfield + Milky Way band + nebula glows */
 function starPoints(count,band){
@@ -4308,7 +4308,7 @@ function renderDestinationFrame(){
  if(!targetPoint)return false;
  var targetKm=bodyPositionKm(view.id),sdir=new THREE.Vector3(...targetKm).negate().normalize();
  if(sdir.lengthSq()<.1)sdir.set(1,0,0);
- destinationSun.position.copy(sdir).multiplyScalar(200);
+ destinationSun.position.copy(sdir).multiplyScalar(200);destinationSun.color.set(0xffffff);
  const b=UniverseRealism.BODIES[view.id],targetRec=destinationMeshes.get(view.id),profile=UniversePhysicalAtmosphere.profiles[view.id];
  if(profile&&targetRec){const localR=view.surfaceRadiusKm||b.radiusKm,key=view.id+':'+localR.toFixed(1);let atmosphere=destinationAtmospheres.get(view.id);if(atmosphere&&atmosphere.key!==key){atmosphere.mesh.removeFromParent();atmosphere.mesh.geometry.dispose();atmosphere.mesh.material.dispose();destinationAtmospheres.delete(view.id);atmosphere=null;}if(!atmosphere){atmosphere=UniversePhysicalAtmosphere.attach(THREE,destinationScene,targetPoint,{id:view.id,radiusKm:localR,unitsPerKm:1,centered:true});if(atmosphere){atmosphere.key=key;destinationAtmospheres.set(view.id,atmosphere);}}if(atmosphere){atmosphere.mesh.position.copy(targetPoint);atmosphere.mesh.visible=true;atmosphere.setSun(sdir);atmosphere.update(destinationCamera,unit);}}
  // The daylight eye is not dark adapted; faint stars must not shine through dense air.
