@@ -3553,7 +3553,7 @@ function updateLaunchAltSky(L,st){
  if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
 }
 /* Debug / verification API for the real sky (read-only state + aiming). */
-window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.surfaceAlbedo||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
+window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.customImagery||surfCache[id]?.userData?.surfaceAlbedo||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
 window.UniverseSurfSky={
  SITE:(function(){var c={};Object.keys(SURF_SITE).forEach(function(k){c[k]=Object.freeze({lat:SURF_SITE[k].lat,lon:SURF_SITE[k].lon,note:SURF_SITE[k].note})});return Object.freeze(c)})(), /* read-only snapshot of the real landing sites, for inspection only — assigning to it cannot move a site or change a sky; the product reads the frozen SURF_SITE table, never this copy */
  land:function(n){ /* debug-only entry that enters a surface through the same enterAtmosphere() the panel buttons call. FIX3 item 16: it no longer forces landable=true — a body with no real ground DEM cannot be landed on through the debug entry either; enterAtmosphere() routes it to the orbit picker instead. */
@@ -3661,7 +3661,7 @@ if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceC
   }else{surfPitch=surfPitchT=-.08;}
   renderer.setPixelRatio(1);renderer.setSize(3840,2160,false);surfCamera.aspect=3840/2160;surfCamera.fov=58;surfCamera.updateProjectionMatrix();
   updateSurface(0);surfSkyCompute(cfg,simMs);updateSurfSky(cfg);renderSurfaceFrame();
-  return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.customTerrain?.source||cfg.realDem.source,terrainSite:cfg.customTerrain?.name||cfg.realDem.site,terrainCoordinates:cfg.customTerrain?[cfg.customTerrain.lat,cfg.customTerrain.lon]:[cfg.realDem.latitude,cfg.realDem.longitude],customSite:cfg.customTerrain?{spanM:cfg.customTerrain.patch.spanM,radiusM:cfg.customTerrain.patch.radiusM,baseElevationM:cfg.customTerrain.baseElevationM,spacingDegrees:cfg.customTerrain.spacingDegrees,nominalMPerPixel:cfg.customTerrain.patch.nominalMPerPixel||null,tileCount:cfg.customTerrain.patch.tileCount||null}:null,date:new Date(simMs).toISOString(),albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:g.userData.surfaceAlbedo?.source||cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
+  return {png:renderer.domElement.toDataURL('image/png'),surface:cfg.id,terrain:cfg.customTerrain?.source||cfg.realDem.source,terrainSite:cfg.customTerrain?.name||cfg.realDem.site,imageryCoverage:g.userData.customImagery||g.userData.surfaceAlbedo||null,referenceImagery:g.userData.referenceImagery||null,terrainCoordinates:cfg.customTerrain?[cfg.customTerrain.lat,cfg.customTerrain.lon]:[cfg.realDem.latitude,cfg.realDem.longitude],customSite:cfg.customTerrain?{spanM:cfg.customTerrain.patch.spanM,radiusM:cfg.customTerrain.patch.radiusM,baseElevationM:cfg.customTerrain.baseElevationM,spacingDegrees:cfg.customTerrain.spacingDegrees,nominalMPerPixel:cfg.customTerrain.patch.nominalMPerPixel||null,tileCount:cfg.customTerrain.patch.tileCount||null}:null,date:new Date(simMs).toISOString(),albedo:ground.material.map?.image?{width:ground.material.map.image.width,height:ground.material.map.image.height,source:g.userData.customImagery?.source||g.userData.surfaceAlbedo?.source||cfg.realDem.albedoSource||cfg.realDem.albedo||null}:null,sky:UniverseSurfSky.report(),camera:surfCamera.position.toArray(),grounded:surfGrounded,labels:hidden.length,probe:!!g.getObjectByName('Huygens probe (illustrative geometry)')};
  }finally{
   for(const [o,v] of hidden)o.visible=v;
   surfYaw=old.yaw;surfPitch=old.pitch;surfYawT=old.yawT;surfPitchT=old.pitchT;
@@ -4627,7 +4627,7 @@ function applyCustomLanding(cfg,p,dem){
      restored ground at ±340 m — caught live in the restore probe.) */
   var _ys=new Float32Array(pos.count);
   for(var _yi=0;_yi<pos.count;_yi++)_ys[_yi]=pos.getY(_yi);
-  grp.userData.presetGround={y:_ys,color:cols?Float32Array.from(cols.array):null,map:gm.material.map||null};
+  grp.userData.presetGround={y:_ys,color:cols?Float32Array.from(cols.array):null,map:gm.material.map||null,uv:gm.geometry.attributes.uv?.clone()||null};
  }
  var G=cfg.ground;
  for(var i=0;i<pos.count;i++){var x=pos.getX(i),z=pos.getZ(i);
@@ -4640,6 +4640,8 @@ function applyCustomLanding(cfg,p,dem){
     cols.setXYZ(i,c[0]*v,c[1]*v,c[2]*v)}}}
  pos.needsUpdate=true;if(cols)cols.needsUpdate=true;
  gm.geometry.computeVertexNormals();gm.geometry.computeBoundingSphere();
+ if(grp.userData.customImageryTexture){grp.userData.customImageryTexture.dispose();delete grp.userData.customImageryTexture;}
+ delete grp.userData.customImagery;
  gm.material.map=null;gm.material.vertexColors=true;gm.material.needsUpdate=true;
  gm.visible=true; /* the LC-39A 3D-tile pass hides the ground mesh when its tiles are ready — the chosen ground is this mesh, so it stays visible */
  grp.userData.customTerrainApplied=true;
@@ -4667,6 +4669,16 @@ function applyCustomLanding(cfg,p,dem){
  if(src)src.textContent=dem.source+' · '+p.name+' ('+p.lat.toFixed(2)+'°, '+p.lon.toFixed(2)+'°) · base elevation '+Math.round(patch.baseElevationM)+' m';
  buildSurfaceSights(cfg);
  updateSurface(0);
+ if(cfg.id==='earth'&&window.UniverseEarthTiles?.localImagery){
+  const selected=cfg.customTerrain;
+  UniverseEarthTiles.localImagery(p.lat,p.lon,680).then(im=>{
+   if(cfg.customTerrain!==selected||!surfaceActive||currentSurf!==cfg)return;
+   const tex=new THREE.CanvasTexture(im.canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;tex.generateMipmaps=true;
+   UniverseTerrain.setMap(THREE,gm,tex,im.spanM);grp.userData.customImageryTexture=tex;
+   grp.userData.customImagery={source:im.source,sourceUrl:im.sourceUrl,span:im.spanM,nativeResolutionM:im.nativeResolutionM,width:im.n,height:im.n,tileCount:im.tileCount};
+   if(src){src.append(' · ');const link=document.createElement('a');link.href=im.sourceUrl;link.target='_blank';link.rel='noopener';link.textContent=im.source;src.append(link);}
+  }).catch(err=>{if(cfg.customTerrain===selected)console.warn('Real Earth imagery unavailable at selected location:',err.message);});
+ }
  return true;
 }
 function reapplyCustomLanding(cfg){
@@ -4687,6 +4699,8 @@ function restorePresetSite(id){
   if(cols&&pg.color)for(var j=0;j<cols.count;j++){cols.setXYZ(j,pg.color[j*3],pg.color[j*3+1],pg.color[j*3+2]);}
   pos.needsUpdate=true;if(cols)cols.needsUpdate=true;
   grp.userData.groundMesh.geometry.computeVertexNormals();grp.userData.groundMesh.geometry.computeBoundingSphere();
+  if(grp.userData.customImageryTexture){grp.userData.customImageryTexture.dispose();delete grp.userData.customImageryTexture;}delete grp.userData.customImagery;
+  if(pg.uv)grp.userData.groundMesh.geometry.setAttribute('uv',pg.uv.clone());
   grp.userData.groundMesh.material.map=pg.map;grp.userData.groundMesh.material.vertexColors=!pg.map;grp.userData.groundMesh.material.needsUpdate=true;}
  delete cfg.customTerrain;delete SURF_CUSTOM_SITE[id];grp.userData.customTerrainApplied=false;
  (grp.userData.groundSeated||[]).forEach(_showAfterCustom);
