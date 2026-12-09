@@ -1,0 +1,18 @@
+{
+  "image": "mars-hirise-site.png",
+  "source": "USGS Astrogeology Mars 2020 TRN HiRISE orthorectified mosaic (Fergason et al., 2020; NASA/JPL/UArizona), greyscale",
+  "url": "https://planetarymaps.usgs.gov/mosaic/mars2020_trn/HiRISE/JEZ_hirise_soc_006_orthoMosaic_25cm_Eqc_latTs0_lon0_first.tif",
+  "siteLatitude": 18.4447,
+  "siteLongitude": 77.4508,
+  "span": 680,
+  "nativeMPerPixel": 0.25,
+  "width": 2720,
+  "height": 2720,
+  "sha256": "6b355e96a31afca10c01ad92ed1922179b351f1b773f40102a6f3f2187961c8d",
+  "window": [
+    52593.32452809438,
+    51895.94636749476,
+    2867.294448494911,
+    2720.0
+  ]
+}
