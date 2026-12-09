@@ -83,6 +83,16 @@ function eventTime(st,type){
  * Event times are physics seconds, aligned with st.t (mission steps
  * start at ignition, st.t=0). Every fraction below is a pure
  * function of the live snapshot; nothing here advances on its own. */
+// The orbital solver uses phaseTime and the same smooth inflation law
+// as its drag integration. Convert it to the original V60 clip's two halves.
+function physicalReturnSnapshot(s){
+ const r=s?.returnVehicle;if(r?.type!=='dragon-earth')return null;
+ const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
+ const drogueFraction=r.phase==='main'?1:r.phase==='drogue'?smooth(r.phaseTime/5):0;
+ const mainFraction=r.phase==='main'?smooth(r.phaseTime/12):0;
+ return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:s.air?.heat||0,heatLoadJm2:r.heatLoadJm2||0,
+  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:1,stain:0,glow:0};
+}
 function clipFractions(st){
  const t=st&&Number.isFinite(st.t)?st.t:-10;
  const snap=st&&st.snap?st.snap:null;
@@ -126,7 +136,7 @@ function clipFractions(st){
  /* Parachute: one clip covers the whole sequence — the drogue opens
   * the compartment (first half), the main completes it (second
   * half), both from the live Dragon fractions. */
- const rs=st&&st.returnSnap?st.returnSnap:null;
+ const rs=st?.returnSnap||physicalReturnSnapshot(st?.physicalState);
  const drogueFrac=rs?clamp01(rs.drogueFraction||0):0;
  const mainFrac=rs?clamp01(rs.mainFraction||0):0;
  const parachute=mainFrac>0?0.5+0.5*mainFrac:0.5*drogueFrac;
@@ -333,7 +343,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
  return stats;
 }
 
-window.LunxModel={landingExhaustEngine,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -365,6 +375,31 @@ function alignLandingZone(T,L,lz){
  L.lzPos.y=after.max.y;L.landingVisual=lz;return {center:c.toArray(),bottom:after.min.y,deck:after.max.y};
 }
 
+// On-demand orbital chase view. Keep the authored V60 hierarchy so
+// AnimationMixer track targets resolve exactly as in the launch scene.
+// No substitute geometry, no separate trajectory or animation clock.
+window.LunxModel.loadPhysicalReturn=async function(T,variant='falcon-v60-mobile',progress){
+ const file=await window.LunxAssets.readParts(variant,progress),gltf=await window.LunxAssets.load(file,T);
+ const model=gltf.scene,upper=named(model,'V26_Upper_stack_visual_ROOT');
+ const clip=gltf.animations.find(c=>c.name==='V26_Parachute_compartment_and_deployment');
+ if(!upper||!clip)throw Error('Original V60 return assembly or parachute clip missing');
+ const group=new T.Group();group.name='Original V60 physical return';group.add(model);
+ // Hide siblings on the ancestry path while retaining original transforms.
+ for(let n=upper;n&&n!==model;n=n.parent)for(const sibling of n.parent.children)if(sibling!==n)sibling.visible=false;
+ const stage2=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));if(stage2)stage2.visible=false;
+ group.updateMatrixWorld(true);
+ const visual=window.UniverseReturnVisual?.attach(T,upper);if(!visual)throw Error('Original capsule section unavailable');
+ const mixer=new T.AnimationMixer(model),action=mixer.clipAction(clip);action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play();action.paused=true;
+ const initial=model.position.clone(),center=new T.Vector3();
+ function pose(state){
+  const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
+  const fraction=clipFractions({returnSnap:snapshot})[clip.name];action.time=fraction*clip.duration;mixer.update(0);
+  model.position.copy(initial);group.updateWorldMatrix(true,true);visual.set(snapshot);
+  visual.body.localToWorld(center.copy(visual.capsuleCenter));group.worldToLocal(center);model.position.sub(center);group.updateWorldMatrix(true,true);
+  return {variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction};
+ }
+ group.visible=false;return {group,pose,variant};
+};
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
  const gltf=await window.LunxAssets.load(file,T);
