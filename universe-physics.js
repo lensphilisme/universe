@@ -98,7 +98,9 @@ function beginPlaneChange(s,body,normal,postWaitS=0){
 }
 function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
- const f=landingFrame(s,body),h=Math.max(0,f.height),g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
+ const f=landingFrame(s,body),h=Math.max(0,f.height);
+ if(l.vehicle==='dragon-x'){if(h<=1500&&f.vertical<0&&['braking','descent','terminal'].includes(l.phase))l.legsCommanded=true;if(l.legsCommanded)l.legFraction=Math.min(1,(l.legFraction||0)+dt/8);}
+ const g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
  if(l.phase==='plane-change'){
   const result=planeChangeCommand(s,body,l,effectiveMax);l.planeErrorRad=result.err;l.planeOffsetM=result.off;
   if(result.done){l.planeFinishedAt=s.elapsed;l.planeFuelKg=l.planeStartFuelKg-l.fuelKg;l.departureWaitS=s.elapsed+(l.postPlaneWaitS||0);l.phase=l.postPlaneWaitS>0?'await-window':'deorbit';}
