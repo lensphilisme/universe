@@ -66,10 +66,16 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
 }
 
 // Fictional generic powered lander; not Dragon. Parameters are simulator
-// assumptions, not a validated vehicle design. Landing is not site targeted.
+// assumptions, not a validated vehicle design. Terminal site guidance is local only.
 const landerProfiles=Object.freeze({moon:Object.freeze({wetKg:20000,dryKg:6000,ispS:350,thrustN:220000,cdA:12}),mars:Object.freeze({wetKg:30000,dryKg:6500,ispS:380,thrustN:420000,cdA:20})});
 function beginPoweredLanding(s,id){if(!landerProfiles[id])return false;const p=landerProfiles[id];s.lander={id,phase:id==='mars'?'deorbit':'braking',burnRemaining:null,massKg:p.wetKg,fuelKg:p.wetKg-p.dryKg,thrustN:0,deltaV:0};return true;}
 function landingFrame(s,body){const r=sub(s.p,body.p),up=unit(r),surfaceV=add(body.v||[0,0,0],cross(body.omega||[0,0,0],r)),relative=sub(s.v,surfaceV),vertical=dot(relative,up),horizontal=sub(relative,mul(up,vertical));return {up,relative,vertical,horizontal,horizontalSpeed:norm(horizontal),height:norm(r)-(body.surfaceRadius||body.referenceRadius||body.radius),radius:norm(r),surfaceV};}
+// Target is expressed in the same inertial basis as the body. The
+// caller updates it from geographic coordinates and rotation every step.
+function landingTarget(f,dir){
+ const u=unit(dir),c=Math.max(-1,Math.min(1,dot(f.up,u))),angle=Math.acos(c);
+ return {distanceM:angle*f.radius,direction:unit(sub(u,mul(f.up,c)))};
+}
 function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height),g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
@@ -85,11 +91,20 @@ function poweredLandingStep(s,dt,points,limit=G0){
  }else if(effectiveMax>0){
   const inertial=sub(s.v,body.v||[0,0,0]),tan=sub(inertial,mul(f.up,dot(inertial,f.up))),support=g-dot(tan,tan)/f.radius,braking=Math.max(.2,effectiveMax-g);
   if(l.phase==='braking'&&f.horizontalSpeed<80)l.phase='descent';if(l.phase==='descent'&&h<150)l.phase='terminal';
-  const desired=l.phase==='braking'?-Math.min(100,Math.max(0,(h-20000)/100)):-Math.max(.6,Math.min(500,Math.sqrt(2*braking*h)*.8,Math.max(.6,h*.4)));
+  const target=body.targetDirection?landingTarget(f,body.targetDirection):null;
+  l.targetErrorM=target?.distanceM??null;
+  const local=target&&target.distanceM<20000&&l.phase!=='braking';
+  l.targetStatus=target?(local?'terminal guidance':'outside terminal guidance range'):'untargeted';
+  // Preserve altitude until a reachable local target has been approached.
+  const hold=local&&h<Math.max(30,Math.min(3000,target.distanceM*.3))&&target.distanceM>12;
+  const desired=hold?Math.max(0,Math.min(40,(Math.max(30,Math.min(3000,target.distanceM*.3))-h)*.1)):l.phase==='braking'?-Math.min(100,Math.max(0,(h-20000)/100)):-Math.max(.6,Math.min(500,Math.sqrt(2*braking*h)*.8,Math.max(.6,h*.4)));
   const radial=Math.max(-effectiveMax,Math.min(effectiveMax,support+(desired-f.vertical)/Math.max(.7,dt*4)));
-  const horizontalCap=Math.sqrt(Math.max(0,effectiveMax**2-radial**2)),lateral=mul(unit(f.horizontal),-Math.min(horizontalCap,f.horizontalSpeed/Math.max(2,dt*4)));cmd=add(mul(f.up,radial),lateral);
+  const horizontalCap=Math.sqrt(Math.max(0,effectiveMax**2-radial**2));
+  const wanted=local?mul(target.direction,Math.min(80,target.distanceM*.15,Math.sqrt(Math.max(0,target.distanceM)*Math.max(.1,horizontalCap)))):[0,0,0];
+  const error=sub(wanted,f.horizontal),lateral=mul(unit(error),Math.min(horizontalCap,norm(error)/Math.max(2,dt*4)));
+  cmd=add(mul(f.up,radial),lateral);
  }
- const acc=norm(cmd),fuel=Math.min(l.fuelKg,acc*l.massKg*dt/(p.ispS*G0));l.thrustN=acc*l.massKg;l.fuelKg-=fuel;l.massKg=p.dryKg+l.fuelKg;l.deltaV+=acc*dt;if(l.fuelKg<=1e-8)l.phase='fuel exhausted';controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;
+ const acc=norm(cmd),fuel=Math.min(l.fuelKg,acc*l.massKg*dt/(p.ispS*G0));l.thrustVector=cmd.slice();l.thrustN=acc*l.massKg;l.fuelKg-=fuel;l.massKg=p.dryKg+l.fuelKg;l.deltaV+=acc*dt;if(l.fuelKg<=1e-8)l.phase='fuel exhausted';controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;
 }
 function retrogradeDeltaV(mu,r,periapsis){if(!(mu>0&&r>periapsis&&periapsis>0))return null;return Math.sqrt(mu/r)-Math.sqrt(mu*(2/r-2/(r+periapsis)));}
 function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
@@ -137,5 +152,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,poweredLandingStep,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
