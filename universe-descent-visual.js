@@ -26,20 +26,38 @@ function makeTerrain(T,data,sourceMaterial){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));g.setIndex(data.indices);g.computeVertexNormals();g.computeBoundingSphere();
  const m=sourceMaterial.clone();m.side=T.DoubleSide;m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-2;
  if(m.map){m.map=m.map.clone();m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}
- const mesh=new T.Mesh(g,m);mesh.name='Measured curved near-ground patch';mesh.frustumCulled=false;
+ const mesh=new T.Mesh(g,m);mesh.name='Measured curved near-ground patch';mesh.frustumCulled=false;mesh.receiveShadow=true;
  return {mesh,data,dispose(){g.dispose();if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.dispose();mesh.removeFromParent();}};
 }
 function makeLander(T){
  const group=new T.Group();group.name='Universe generic powered lander (fictional)';
  const metal=new T.MeshStandardMaterial({color:0xadb1b5,metalness:.72,roughness:.32}),dark=new T.MeshStandardMaterial({color:0x272c32,metalness:.55,roughness:.45}),foil=new T.MeshStandardMaterial({color:0xb69a54,metalness:.65,roughness:.48}),white=new T.MeshStandardMaterial({color:0xe3e4df,metalness:.18,roughness:.55}),glass=new T.MeshStandardMaterial({color:0x172c3d,metalness:.65,roughness:.15});
- function mesh(g,m,x,y,z){const o=new T.Mesh(g,m);o.position.set(x,y,z);group.add(o);return o;}
+ function mesh(g,m,x,y,z){const o=new T.Mesh(g,m);o.position.set(x,y,z);group.add(o);o.castShadow=true;o.receiveShadow=true;return o;}
  function rod(a,b,r,m=metal){const A=new T.Vector3(...a),B=new T.Vector3(...b),d=B.clone().sub(A),c=A.clone().add(B).multiplyScalar(.5);const q=mesh(new T.CylinderGeometry(r,r,d.length(),8),m,c.x,c.y,c.z);q.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());return q;}
- mesh(new T.CylinderGeometry(1.85,2.1,1.3,12),foil,0,1.25,0);
- mesh(new T.CylinderGeometry(1.2,1.6,2.0,12),white,0,2.9,0);mesh(new T.CylinderGeometry(.65,1.2,.55,12),white,0,4.17,0);
+ mesh(new T.CylinderGeometry(1.85,2.1,1.3,24),foil,0,1.25,0);
+ mesh(new T.CylinderGeometry(1.2,1.6,2.0,32),white,0,2.9,0);mesh(new T.CylinderGeometry(.65,1.2,.55,32),white,0,4.17,0);
+ const frame=new T.MeshStandardMaterial({color:0x68737e,metalness:.45,roughness:.48}),insulation=new T.MeshStandardMaterial({color:0xc2a665,metalness:.43,roughness:.58});
+ for(const [y,radius] of [[.62,2.08],[1.9,1.85],[2.03,1.57],[3.87,1.21],[4.43,.65]])mesh(new T.TorusGeometry(radius,.036,8,48),frame,0,y,0).rotation.x=Math.PI/2;
+ // Real modeled fictional assembly hardware: seams, blanket panels, fasteners,
+ // service piping and attachment lugs; no changes to the original Dragon.
+ for(let i=0;i<24;i++){
+  const a=i*Math.PI/12,c=Math.cos(a),s=Math.sin(a);
+  rod([2.08*c,.65,2.08*s],[1.86*c,1.86,1.86*s],.017,dark);
+  for(const [y,r] of [[.72,2.07],[1.82,1.87],[2.08,1.56],[3.8,1.23]])mesh(new T.SphereGeometry(.028,6,4),frame,r*c,y,r*s);
+  if(i%2===0){const p=mesh(new T.BoxGeometry(.35,.88,.035),insulation,1.96*c,1.22,1.96*s);p.rotation.y=Math.PI/2-a;p.rotation.x=-.12*Math.sin(a);p.rotation.z=.12*Math.cos(a);}
+ }
+ for(let i=0;i<8;i++){const a=i*Math.PI/4,c=Math.cos(a),s=Math.sin(a);rod([1.53*c,2.14,1.53*s],[1.23*c,3.78,1.23*s],.014,frame);}
+
  mesh(new T.CylinderGeometry(.65,.65,.15,16),dark,0,4.51,0);
  for(let i=0;i<4;i++){const a=i*Math.PI/2+Math.PI/4,c=Math.cos(a),s=Math.sin(a);
   mesh(new T.SphereGeometry(.68,16,12),metal,1.42*c,1.6,1.42*s);
-  const w=mesh(new T.BoxGeometry(.73,.52,.09),glass,.0,3.26,0);w.position.set(1.44*c,3.26,1.44*s);w.rotation.y=Math.PI/2-a;
+  const w=mesh(new T.BoxGeometry(.79,.58,.1),frame,1.4*c,3.26,1.4*s);w.rotation.y=Math.PI/2-a;
+  const pane=mesh(new T.BoxGeometry(.68,.47,.065),glass,1.46*c,3.26,1.46*s);pane.rotation.y=Math.PI/2-a;
+  const hatch=mesh(new T.BoxGeometry(.48,.8,.085),white,1.49*Math.cos(a+.39),2.7,1.49*Math.sin(a+.39));hatch.rotation.y=Math.PI/2-a-.39;
+  rod([1.7*c,1.86,1.7*s],[1.66*c,2.16,1.66*s],.055,frame);
+  rod([2.28*c,.72,2.28*s],[2.92*c,.19,2.92*s],.095,frame);
+  mesh(new T.SphereGeometry(.14,12,8),dark,1.65*c,1.15,1.65*s);
+  mesh(new T.SphereGeometry(.12,12,8),frame,2.8*c,.37,2.8*s);
   rod([1.65*c,1.15,1.65*s],[3.02*c,.16,3.02*s],.12);rod([1.7*c,1.85,1.7*s],[2.8*c,.37,2.8*s],.075,dark);
   mesh(new T.CylinderGeometry(.34,.52,.14,16),dark,3.02*c,.08,3.02*s);
   for(let j=0;j<3;j++){const q=a+(j-1)*.22;rod([1.9*Math.cos(q),1.0,1.9*Math.sin(q)],[1.9*Math.cos(q),1.8,1.9*Math.sin(q)],.035,dark);}
@@ -48,8 +66,15 @@ function makeLander(T){
  for(let i=0;i<5;i++)mesh(new T.TorusGeometry(.34+i*.065,.035,8,24),metal,0,.92-i*.13,0).rotation.x=Math.PI/2;
  rod([.35,4.45,0],[.35,5.18,0],.025);mesh(new T.SphereGeometry(.07,8,8),metal,.35,5.18,0);
  const exhaust=new T.Group();exhaust.name='Thrust-driven exhaust proxy';exhaust.position.y=.25;group.add(exhaust);
- const layers=[];for(let i=0;i<3;i++){const m=new T.MeshBasicMaterial({color:[0xfff4d8,0xff9d45,0x799aff][i],transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending});const o=new T.Mesh(new T.CylinderGeometry(.25+i*.11,.065+i*.06,1,20,1,true),m);o.position.y=-.5;exhaust.add(o);layers.push(o);}
- function pose(l,profile,stopped=false){const throttle=stopped?0:clamp((l.thrustN||0)/profile.thrustN,0,1);exhaust.visible=throttle>.001;const length=(l.id==='moon'?5:3)*(Math.sqrt(throttle));exhaust.scale.set(1+throttle*.4,Math.max(.001,length),1+throttle*.4);layers.forEach((o,i)=>o.material.opacity=throttle*[.6,.26,.13][i]);return {throttle,exhaustVisible:exhaust.visible,geometry:'fictional realtime mesh; not a flight-qualified design'};}
+ // Nested translucent axial slices soften the plume instead of drawing
+ // one opaque cone. This is a visualization, not combustion CFD.
+ const layers=[];for(let i=0;i<18;i++){const t=i/18,r=.25+.21*Math.sin(Math.PI*t)+.17*t,m=new T.MeshBasicMaterial({color:i<3?0xffefd2:i<9?0xffae72:0x9bb4ff,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending});const o=new T.Mesh(new T.CylinderGeometry(r,r*.98,1/18,24,1,true),m);o.position.y=-(i+.5)/18;exhaust.add(o);layers.push({o,t});}
+ const coreMat=new T.MeshBasicMaterial({color:0xfffff2,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending});
+ const core=new T.Mesh(new T.CylinderGeometry(.19,.065,.35,20,1,true),coreMat);core.position.y=-.175;exhaust.add(core);
+ function pose(l,profile,stopped=false){const throttle=stopped?0:clamp((l.thrustN||0)/profile.thrustN,0,1);exhaust.visible=throttle>.001;const length=(l.id==='moon'?5:3)*Math.sqrt(throttle);exhaust.scale.set((l.id==='moon'?1.6:1)+throttle*.35,Math.max(.001,length), (l.id==='moon'?1.6:1)+throttle*.35);
+  for(const {o,t} of layers)o.material.opacity=throttle*.20*Math.pow(1-t,1.7);
+  coreMat.opacity=throttle*.45;
+  return {throttle,exhaustVisible:exhaust.visible,meshCount:group.children.length,geometry:'fictional realtime mesh; not a flight-qualified design',plume:'translucent visual proxy, not CFD'};}
  return {group,pose};
 }
 root.UniverseDescentVisual={dir,geo,surface,patchData,makeTerrain,makeLander};
