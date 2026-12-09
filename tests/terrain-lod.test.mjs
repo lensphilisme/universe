@@ -175,7 +175,7 @@ test('apply() for the Moon writes real LOLA heights + NAC albedo', async () => {
   assert.ok(ground.material.map, 'Moon NAC albedo texture applied');
 });
 
-test('apply() for Titan writes real Cassini DEM heights + Huygens DISR albedo', async () => {
+test('apply() for Titan preserves Cassini DEM heights and treats unregistered DISR imagery as reference only', async () => {
   const { UT } = loadTerrain();
   const coords = [[0, 0], [100, -50], [-200, 150]];
   const ground = mockGroundMesh(coords, () => 1.5);
@@ -192,14 +192,9 @@ test('apply() for Titan writes real Cassini DEM heights + Huygens DISR albedo', 
     assert.ok(Math.abs(p.getY(i) - (sampleDem(titanDem, x, z) + offset)) < 1e-6);
   }
   await new Promise((r) => setTimeout(r, 50));
-  assert.ok(ground.material.map, 'Titan DISR albedo texture applied');
-  assert.equal(ground.material.vertexColors, false);
-  // True scale: the 512 px DISR crop spans ~435 m, so repeat 680/435 = 1.56.
-  // Offset 0.90/0.45 puts the mosaic's ridge-and-channel ground in the view
-  // corridor from the spawn (the spawn itself stands on dark lakebed).
-  assert.ok(Math.abs(ground.material.map.repeat.x - 1.56) < 1e-9, 'Titan albedo repeat is true-scale 1.56');
-  assert.ok(Math.abs(ground.material.map.offset.x - 0.90) < 1e-9, 'Titan albedo offset puts the ridge ground in view');
-  assert.ok(Math.abs(ground.material.map.offset.y - 0.45) < 1e-9, 'Titan albedo offset puts the ridge ground in view');
+  assert.ok(!ground.material.map, 'Unregistered DISR photograph must not be tiled over the DEM');
+  assert.equal(ground.material.vertexColors, true);
+  assert.match(group.userData.referenceImagery.reason, /not georeferenced/);
   // The DEM names its albedo file, and that file is the real DISR crop.
   assert.equal(titanDem.albedo, 'titan-albedo.jpg');
   assert.ok(String(titanDem.albedoSource || '').includes('PIA07871'), 'Titan albedo source is the Huygens DISR mosaic');
