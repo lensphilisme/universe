@@ -1,0 +1,30 @@
+name: Original V60 vehicle close-up 4K inspection
+on:
+  push:
+    paths: ['.github/workflows/vehicle-inspection-4k.yml','tests/browser-vehicle-inspection.mjs','universe-vehicle-detail.js','app.js','tests/vehicle-finish.test.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [dragon, trunk, stage1, stage2, merlin, vacuum, heatshield, dragon-hardware, grid-fins, landing-legs, stage2-hardware, merlin-hardware, vacuum-hardware, capsule, stage1-lower, stage1-mid, stage1-upper, merlin-single, merlin-installed, vacuum-installed, stage1-surface, stage2-surface]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1 pngjs@7.0.0
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/vehicle-finish.test.mjs
+      - run: VEHICLE_PART=${{ matrix.part }} node tests/browser-vehicle-inspection.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vehicle-4k-${{ matrix.part }}
+          path: vehicle-4k/
+          if-no-files-found: ignore
