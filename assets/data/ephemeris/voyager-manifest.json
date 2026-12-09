@@ -1,0 +1,14 @@
+{
+  "voyager1": {
+    "file": "voyager1.json",
+    "startJD": 2461338.5,
+    "endJD": 2461518.5,
+    "samples": 181
+  },
+  "voyager2": {
+    "file": "voyager2.json",
+    "startJD": 2461338.5,
+    "endJD": 2461518.5,
+    "samples": 181
+  }
+}
