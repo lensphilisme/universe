@@ -120,3 +120,16 @@ test('thermal damage persists after cooling and failure disables parachutes',()=
  P.returnThermal(r,0,0,0,20,200);assert.equal(r.stain,stain);assert.equal(r.shieldRemaining,0);
  s.p=[b[0]+1000,0,0];s.v=[-50,0,0];P.controlled(s,.05,[{id:'earth',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]}]);assert.equal(r.phase,'breakup');
 });
+
+test('registered local surveys blend to global terrain without a boundary step',()=>{
+ const R=globalThis.UniverseRealism,V=globalThis.UniverseDescentVisual,b=R.BODIES.moon,r=b.radiusKm*1000,span=120000;
+ const d={width:361,height:181,heights:Array(361*181).fill(100),localSurvey:{n:3,span,latitude:0,longitude:179.8,radiusM:r,heights:Array(9).fill(200),nativeSpacingM:60000,source:'synthetic survey'}};
+ const lonAt=x=>179.8+x/r*180/Math.PI;
+ assert.ok(Math.abs(R.sampleGlobalDem(d,0,179.8)-200)<1e-7);
+ assert.ok(Math.abs(R.sampleGlobalDem(d,0,lonAt(span*.5+10))-100)<1e-7);
+ assert.ok(Math.abs(R.sampleGlobalDem(d,0,lonAt(span*.5-10))-100)<.01);
+ assert.ok(R.sampleGlobalDem(d,0,lonAt(span*.5*.925))>100&&R.sampleGlobalDem(d,0,lonAt(span*.5*.925))<200);
+ const p=V.surface('moon',d,0,179.8),q=V.surface('moon',{...d,localSurvey:null},0,179.8);
+ assert.ok(Math.abs(P.norm(P.sub(p,q))-100)<1e-6);
+ assert.equal(R.landingHazards(d,0,179.8,'moon').obstacles,'unknown');
+});
