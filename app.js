@@ -4668,7 +4668,8 @@ function startPhysicalTransfer(to,opts={}){
   let lat=Math.asin(Math.max(-1,Math.min(1,dir.y)))*180/Math.PI,lon=((Math.atan2(dir.z,-dir.x)*180/Math.PI+360)%360)-180;
   const h=f.contactDem?UniverseRealism.sampleGlobalDem(f.contactDem,lat,lon):NaN;
   const terrainM=Number.isFinite(h)?(f.to==='earth'?Math.max(0,h):h):null;
-  return {height:P.norm(rel)-radius-(terrainM??0),lat,lon,terrainM,radiusM:radius+(terrainM??0)};
+  const survey=UniverseRealism.localSurveyCoverage(f.contactDem,lat,lon);
+  return {height:P.norm(rel)-radius-(terrainM??0),lat,lon,terrainM,radiusM:radius+(terrainM??0),terrainSource:survey?.weight===1?survey.source:f.contactDem?.source||null,localSurveyWeight:survey?.weight||0};
  }
  function landingBody(f,pts,ms,p,center){
   const point=pts.find(x=>x.id===f.to);if(!point)return null;
@@ -4709,7 +4710,7 @@ function startPhysicalTransfer(to,opts={}){
      const speed=landFrame?P.norm(landFrame.relative):air?.speed??P.norm(P.sub(state.v,vel)),vertical=landFrame?landFrame.vertical:air?P.dot(air.relative,air.up):null;
      const low=state.lander?speed<=2&&Math.abs(vertical)<=2&&landFrame.horizontalSpeed<=1:state.returnVehicle?.phase==='main'&&speed<=12;
      f.contact={...c,speedMps:speed,verticalMps:vertical,phase:state.lander?.phase||state.returnVehicle?.phase,lowSpeed:low,waterOrLandUnverified:f.to==='earth',localTerrainUnverified:true,hazards:UniverseRealism.landingHazards(f.contactDem,c.lat,c.lon,f.to),target:f.targetSite||null,targetErrorM:landFrame&&f.targetSite?P.landingTarget(landFrame,landingBody(f,ep,ms+ds*frac*1000,state.p,contactCenter).targetDirection).distanceM:null};
-     f.stop=(low?'Low-speed surface contact':'Surface impact')+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':'global DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · target miss '+Math.round(f.contact.targetErrorM)+' m':'');break;
+     f.stop=(low?'Low-speed surface contact':'Surface impact')+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':c.localSurveyWeight===1?'registered local survey':'global / blended DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · target miss '+Math.round(f.contact.targetErrorM)+' m':'');break;
     }
    }
    const impact=pts.find(x=>{if(f.deorbit&&(f.to==='earth'||state.lander)&&x.id===f.to)return false;const delta=P.sub(state.p,previous),q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
@@ -4884,7 +4885,18 @@ var globalDemCache={};
 function loadGlobalDem(id){
  var file=GLOBAL_DEM_FILE[id];if(!file)return Promise.resolve(null);
  if(globalDemCache[id])return globalDemCache[id];
- return globalDemCache[id]=fetch('assets/terrain/'+file+'.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).catch(function(){delete globalDemCache[id];window.UniverseLoadIssue&&UniverseLoadIssue('Global '+id+' DEM','preset-site terrain in use');return null});
+ return globalDemCache[id]=fetch('assets/terrain/'+file+'.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(async function(d){
+  // Reuse the registered, measured preset-site DEM, not its illustrative
+  // scene heights. A failed local survey leaves the global survey intact.
+  if(['earth','moon','mars'].includes(id))try{
+   const q=await UniverseTerrain.load(id,'Local '+id+' survey','global terrain retained');
+   if(q&&Number.isFinite(q.latitude)&&Number.isFinite(q.longitude)&&q.span>0){
+    const spacing=q.span/(q.n-1),native=id==='moon'?Math.max(spacing,1900):id==='mars'?Math.max(spacing,463):null;
+    d.localSurvey={...q,radiusM:UniverseRealism.BODIES[id].radiusKm*1000,nativeSpacingM:native};
+   }
+  }catch(e){console.warn('Registered local survey unavailable',id,e.message);}
+  return d;
+ }).catch(function(){delete globalDemCache[id];window.UniverseLoadIssue&&UniverseLoadIssue('Global '+id+' DEM','preset-site terrain in use');return null});
 }
 function _hideForCustom(o){if(!o||o.userData._visBeforeCustom!==undefined)return;o.userData._visBeforeCustom=o.visible;o.visible=false;}
 function _showAfterCustom(o){if(!o)return;if(o.userData._visBeforeCustom!==undefined)o.visible=o.userData._visBeforeCustom;delete o.userData._visBeforeCustom;}
