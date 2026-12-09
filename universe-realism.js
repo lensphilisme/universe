@@ -293,12 +293,27 @@ function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
    return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
   }};
 }
+
+/* DEM-scale screening, not lidar. A coarse grid must never certify that
+   the landing footprint is obstacle-free. Native horizontal spacing is
+   reported separately from interpolation spacing. */
+function landingHazards(dem,lat,lon,id,footprintM=25){
+ if(!dem?.heights||!(dem.width>1&&dem.height>1))return {status:'unavailable',obstacles:'unknown'};
+ const radius=(BODIES[id]?.radiusKm||6371)*1000,dy=Math.PI*radius/(dem.height-1),dx=2*Math.PI*radius*Math.max(.001,Math.cos(lat*Math.PI/180))/(dem.width-1);
+ const native=Math.max(dx,dy),span=Math.max(footprintM*2,native*2),patch=localPatch(dem,lat,lon,span,9,id);
+ if(!patch||!patch.heights.every(Number.isFinite))return {status:'unavailable',obstacles:'unknown'};
+ const d=span/8,h=patch.heights;let maxSlope=0;
+ for(let j=1;j<8;j++)for(let i=1;i<8;i++){const sx=(h[j*9+i+1]-h[j*9+i-1])/(2*d),sz=(h[(j+1)*9+i]-h[(j-1)*9+i])/(2*d);maxSlope=Math.max(maxSlope,Math.atan(Math.hypot(sx,sz))*180/Math.PI);}
+ const centerSlope=Math.atan(Math.hypot((h[41]-h[39])/(2*d),(h[49]-h[31])/(2*d)))*180/Math.PI;
+ const resolved=native<=footprintM/4;
+ return {status:maxSlope>12?'steep terrain':resolved?'footprint sampled; obstacles unverified':'coarse terrain only',obstacles:'unknown',nativeSpacingM:native,screeningSpanM:span,centerSlopeDeg:centerSlope,maxSlopeDeg:maxSlope,reliefM:Math.max(...h)-Math.min(...h),footprintResolved:resolved};
+}
 const api={BODIES:BODIES,PLACES:PLACES,AU_KM:AU_KM,destinations:destinations,
  separationKm:separationKm,angularDiameterDeg:angularDiameterDeg,apparentPx:apparentPx,
  phaseAngleDeg:phaseAngleDeg,illuminatedFraction:illuminatedFraction,
  gravityAt:gravityAt,orbitBounds:orbitBounds,orbitState:orbitState,travelPlan:travelPlan,
  clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,jumpAirtime:jumpAirtime,
- resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localPatch:localPatch,
+ resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localPatch:localPatch,landingHazards:landingHazards,
  MODES:{OBSERVABLE:'observable',SIMULATION:'simulation'}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.UniverseRealism=api;
