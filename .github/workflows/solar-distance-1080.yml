@@ -1,7 +1,7 @@
 name: Solar system 77 real altitude renders in feet
 on:
   push:
-    paths: ['tests/browser-solar-altitude-feet.mjs','tests/browser-earth-altitude-feet.mjs','.github/workflows/solar-distance-1080.yml']
+    paths: ['tests/browser-solar-altitude-feet.mjs','tests/browser-earth-altitude-feet.mjs','universe-physical-atmosphere.js','universe-observer.js','.github/workflows/solar-distance-1080.yml']
   workflow_dispatch:
 permissions:
   contents: read

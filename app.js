@@ -2432,7 +2432,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(paused?0:dt);
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if((simOrbit||travelAnim)&&destinationView&&!document.getElementById('travelOv').hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode)renderSurfaceFrame()}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if((simOrbit||travelAnim)&&destinationView&&!document.getElementById('travelOv').hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode)renderSurfaceFrame()}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
@@ -4063,7 +4063,7 @@ document.getElementById('surfExit').onclick=exitSurface;
 var travelAnim=null, earthGlobalDem=null;
 var simLocationId='earth', simOrbit=null, destState={from:'earth',to:null,mode:'orbit',orbitKm:null};
 function surfaceGravity(id){
- var p=window.UniversePhysics?UniversePhysics.gravity(id,0):null;
+ var p=window.UniverseObserver?UniverseObserver.gravity(id,0):window.UniversePhysics?UniversePhysics.gravity(id,0):null;
  if(p)return p;
  var b=window.UniverseRealism&&UniverseRealism.BODIES[id];
  return b?b.gravity:null;
@@ -4229,9 +4229,12 @@ function makeOrbitState(id,km){
 // rendering coordinates are eye-relative; a single frame scale is chosen
 // from the target range. No CSS planet disc or navigation-size enlargement.
 var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
-var destinationMeshes=new Map();
+var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
+// Measured global relief in the same longitude/latitude UV frame as the global image.
+async function prepareDestinationRelief(id){if(!['earth','moon','mars'].includes(id))return null;if(destinationRelief.has(id))return destinationRelief.get(id);const promise=loadGlobalDem(id).then(d=>{if(!d)throw Error('Measured global terrain unavailable: '+id);const src=skyRealObj(id),b=UniverseRealism.BODIES[id],base=skyMeshGeoR(src,id),g=new THREE.SphereGeometry(base,720,360),p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++){const lat=(uv.getY(i)-.5)*180,lon=uv.getX(i)*360-180,h=UniverseRealism.sampleGlobalDem(d,lat,lon);if(!Number.isFinite(h))throw Error('Invalid surveyed height');const v=new THREE.Vector3().fromBufferAttribute(p,i).normalize(),eq=b.equatorialRadiusKm||b.radiusKm,pol=b.polarRadiusKm||b.radiusKm,r=1/Math.sqrt((v.x*v.x+v.z*v.z)/(eq*eq)+v.y*v.y/(pol*pol));v.multiplyScalar((r+h/1000)*base/b.radiusKm);p.setXYZ(i,v.x,v.y,v.z);}p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();return {geometry:g,source:d.source||id+' global surveyed DEM',width:d.width,height:d.height};}).catch(e=>{destinationRelief.delete(id);console.warn(e.message);return null});destinationRelief.set(id,promise);return promise;}
+var destinationTerrainReady=new Map();
 function destinationObject(id){
- var cached=destinationMeshes.get(id);if(cached){if(cached.src.isMesh&&cached.mesh.geometry!==cached.src.geometry)cached.mesh.geometry=cached.src.geometry;return cached;}
+ var cached=destinationMeshes.get(id);if(cached)return cached;
  var cr=craftRecs[id],src=cr?cr.grp:skyRealObj(id);
  if(!src)return null;
  // Copy only drawable geometry, retaining shared real textures/materials.
@@ -4249,7 +4252,7 @@ function destinationObject(id){
  var mesh=copy(src,true),B=window.UniverseRealism.BODIES[id];
  if(!mesh||!B)return null;
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
- if(id==='earth'){const ag=new THREE.SphereGeometry(skyMeshGeoR(src,id),128,96);ag.scale((6378.137+85)/6371,(6356.752+85)/6371,(6378.137+85)/6371);const atmosphere=new THREE.Mesh(ag,new THREE.MeshBasicMaterial({color:0x64aaff,transparent:true,opacity:.075,side:THREE.BackSide,depthWrite:false,toneMapped:false}));atmosphere.name='Earth optical atmosphere approximate 85 km';mesh.add(atmosphere);}
+
  var rec={mesh,src,ratio,id,craft:!!cr};
  destinationScene.add(mesh);destinationMeshes.set(id,rec);return rec;
 }
@@ -4283,7 +4286,7 @@ function renderDestinationFrame(){
   destinationStars=makeSimulationSky();orientAppSky(destinationStars,new THREE.Vector3());destinationScene.add(destinationStars);
  }
  if(destinationStars){setSkyOpacity(destinationStars,SETTINGS.stars?1:0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity=0.003*(SETTINGS.stars?1:0);}
- destinationMeshes.forEach(r=>r.mesh.visible=false);
+ destinationMeshes.forEach(r=>r.mesh.visible=false);destinationAtmospheres.forEach(a=>a.mesh.visible=false);
  const unit=100/view.rangeKm; // common floating-origin conversion for EVERY object; no independent distance compression
  var targetPoint=null,far=12000,near=Infinity;
  const unique=[...new Set(ids)];
@@ -4296,6 +4299,7 @@ function renderDestinationFrame(){
   const diameter=b.radiusKm*2,angle=diameter/range;
   if(id!==view.id&&angle<.00013)continue;
   var r=destinationObject(id);if(!r)continue;
+  if(r.src.isMesh){const near=range-(b.equatorialRadiusKm||b.radiusKm)<2500;if(near&&['earth','moon','mars'].includes(id)&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:r.src.geometry;}
   var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.05));
   r.mesh.position.set(...offset.map(v=>v*scale));r.mesh.quaternion.copy(r.src.quaternion);
   r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
@@ -4305,6 +4309,10 @@ function renderDestinationFrame(){
  var targetKm=bodyPositionKm(view.id),sdir=new THREE.Vector3(...targetKm).negate().normalize();
  if(sdir.lengthSq()<.1)sdir.set(1,0,0);
  destinationSun.position.copy(sdir).multiplyScalar(200);
+ const b=UniverseRealism.BODIES[view.id],targetRec=destinationMeshes.get(view.id),profile=UniversePhysicalAtmosphere.profiles[view.id];
+ if(profile&&targetRec){const localR=view.surfaceRadiusKm||b.radiusKm,key=view.id+':'+localR.toFixed(1);let atmosphere=destinationAtmospheres.get(view.id);if(atmosphere&&atmosphere.key!==key){atmosphere.mesh.removeFromParent();atmosphere.mesh.geometry.dispose();atmosphere.mesh.material.dispose();destinationAtmospheres.delete(view.id);atmosphere=null;}if(!atmosphere){atmosphere=UniversePhysicalAtmosphere.attach(THREE,destinationScene,targetPoint,{id:view.id,radiusKm:localR,unitsPerKm:1,centered:true});if(atmosphere){atmosphere.key=key;destinationAtmospheres.set(view.id,atmosphere);}}if(atmosphere){atmosphere.mesh.position.copy(targetPoint);atmosphere.mesh.visible=true;atmosphere.setSun(sdir);atmosphere.update(destinationCamera,unit);}}
+ // The daylight eye is not dark adapted; faint stars must not shine through dense air.
+ if(destinationStars){const altitude=Math.max(0,view.rangeKm-(view.surfaceRadiusKm||b.radiusKm)),sunAltitude=sdir.dot(new THREE.Vector3(...view.offset)),day=profile&&sunAltitude>-.08?Math.exp(-altitude/profile.hr):0;setSkyOpacity(destinationStars,SETTINGS.stars?Math.max(0,1-day*8):0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity*=.008;}
  var size=renderer.getSize(new THREE.Vector2());
  destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.near=Math.max(.000001,Math.min(near,5));destinationCamera.far=far;destinationCamera.position.set(0,0,0);
  destinationCamera.up.set(0,1,0);if(Math.abs(targetPoint.clone().normalize().y)>.98)destinationCamera.up.set(0,0,1);
@@ -4336,13 +4344,13 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDist
  }finally{destinationView=old;renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
 // QA-only local horizon observer for the other real solar system bodies.
-if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseBodyAltitudeCapture=function(feet){
+if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseBodyAltitudeCapture=async function(feet){
  if(!simOrbit||!destinationView||!(feet>0))throw Error('Enter a simulation target first');
  const id=simOrbit.id,b=UniverseRealism.BODIES[id],src=skyRealObj(id),old=destinationView;
  if(!src?.geometry)throw Error('Physical target geometry unavailable');
  const q=src.quaternion.clone(),dir=new THREE.Vector3(...old.offset).normalize(),localDir=dir.clone().applyQuaternion(q.clone().invert());
  // Ray intersection on the actual mesh, not an invented spherical height.
- const geo=src.geometry;geo.computeBoundingSphere();
+ const terrain=await prepareDestinationRelief(id);if(terrain)destinationTerrainReady.set(id,terrain);const geo=terrain?.geometry||src.geometry;geo.computeBoundingSphere();
  const mat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide}),probe=new THREE.Mesh(geo,mat);probe.updateMatrixWorld(true);
  const outer=geo.boundingSphere.radius*3;
  const hits=new THREE.Raycaster(localDir.clone().multiplyScalar(outer),localDir.clone().negate()).intersectObject(probe,false);
@@ -4351,9 +4359,9 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseBodyAlt
  const up=dir.clone(),tangent=new THREE.Vector3(0,1,0).projectOnPlane(up);if(tangent.lengthSq()<.01)tangent.set(1,0,0).projectOnPlane(up);tangent.normalize();
  const pitch=-6*Math.PI/180,forward=tangent.multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch));
  try{
-  destinationView={id,rangeKm:range,offset:dir.toArray(),observerKm:center.map((v,i)=>v+dir.toArray()[i]*range),horizonDirection:forward.toArray()};
+  destinationView={id,rangeKm:range,offset:dir.toArray(),observerKm:center.map((v,i)=>v+dir.toArray()[i]*range),horizonDirection:forward.toArray(),surfaceRadiusKm:surfaceKm};
   const cap=UniverseDestinationCapture(1920,1080);
-  return {...cap,feet,altitudeM:(range-surfaceKm)*1000,surfaceRadiusKm:surfaceKm,expectedAltitudeM:feet*.3048,pitchDeg:-6,reference: ['jupiter','saturn','uranus','neptune'].includes(id)?'reference cloud-top ellipsoid, not solid ground':'physical reference mesh',atmosphere:'orbital renderer; local atmospheric scattering not yet validated'};
+  return {...cap,feet,altitudeM:(range-surfaceKm)*1000,surfaceRadiusKm:surfaceKm,expectedAltitudeM:feet*.3048,pitchDeg:-6,reference: ['jupiter','saturn','uranus','neptune'].includes(id)?'reference cloud-top ellipsoid, not solid ground':'physical reference mesh',atmosphere:UniversePhysicalAtmosphere.profiles[id]?.source||'airless',terrainSource:terrain?.source||(id==='phobos'?measuredShapes.get(id)?.source:null),terrainCoverage:terrain?'global measured relief':id==='phobos'?'measured shape':'global image on reference ellipsoid; local elevations unavailable'};
  }finally{destinationView=old;}
 };
 // QA flight-height observation: same continuous Earth, actual altitude in metres.

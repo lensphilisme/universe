@@ -1,7 +1,7 @@
 name: Earth horizon at seven real altitudes in feet
 on:
   push:
-    paths: ['tests/browser-earth-altitude-feet.mjs','.github/workflows/earth-altitude-feet.yml']
+    paths: ['tests/browser-earth-altitude-feet.mjs','universe-physical-atmosphere.js','universe-continuous-earth.js','universe-earth-tiles.js','.github/workflows/earth-altitude-feet.yml']
   workflow_dispatch:
 permissions:
   contents: read

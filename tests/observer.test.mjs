@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import '../universe-realism.js';import '../universe-physics.js';import '../universe-observer.js';
+const O=globalThis.UniverseObserver,P=globalThis.UniversePhysics;
+test('common body catalogue supplies SI gravity including small bodies',()=>{O.syncPhysics();for(const id of ['earth','moon','mars','phobos','ceres','titan','jupiter']){const b=O.body(id);assert.equal(P.bodies[id][0],b.meanRadiusM);assert.equal(P.bodies[id][1],b.mu);assert.ok(Math.abs(P.gravity(id,9000)-O.gravity(id,9000))<1e-10);}assert.ok(O.gravity('phobos',0)<.01);assert.ok(O.gravity('earth',0)>9.7);});
+test('gravity points toward body and obeys inverse square',()=>{const r=O.body('earth').meanRadiusM,a=O.relative('earth',[r,0,0],[0,0,0]),b=O.relative('earth',[2*r,0,0],[0,0,0]);assert.ok(a.acceleration[0]<0);assert.equal(a.gravityMps2/b.gravityMps2,4);assert.equal(b.meanAltitudeM,r);});
+test('real ellipsoid and gas cloud reference are distinct',()=>{assert.ok(O.radialRadius('jupiter',[1,0,0])>O.radialRadius('jupiter',[0,1,0]));assert.equal(O.body('jupiter').solid,false);assert.equal(O.body('mars').solid,true);});
