@@ -9,7 +9,7 @@ function bounds(z,x,y){const n=2**z;return {west:x/n*2*PI-PI,east:(x+1)/n*2*PI-P
 function tileFor(lat,lon,z){const n=2**z;lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;lat=Math.max(-MAX_LAT,Math.min(MAX_LAT,lat));return {z,x:Math.min(n-1,Math.floor((lon+PI)/(2*PI)*n)),y:Math.max(0,Math.min(n-1,Math.floor((1-Math.asinh(Math.tan(lat))/PI)*n/2)))};}
 function pixels(a){return a[0]*256+a[1]+a[2]/256-32768;}
 function mount(T,E,group,origin,texture,globalDEM){
- const mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820,maxZoom=mobile?11:13,maxResident=mobile?96:180,N=32;
+ const mobile=typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
  const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.DoubleSide,fog:false});
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
  const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0};let last=0,tick=0;
@@ -48,17 +48,18 @@ function mount(T,E,group,origin,texture,globalDEM){
  function hasLoading(n){return n.loading||(n.children||[]).some(hasLoading);}
  function dispose(n){for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;tex?.dispose();tex?.image?.close?.();n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;}nodes.delete(n.id);}
  function prune(n){if(n.children&&tick-n.lastRefine>8&&!n.children.some(hasLoading)){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
- function visit(n,lat,lon,h,screenH){if(!n.mesh)return;const b=n.b;let dx=Math.max(b.west-lon,0,lon-b.east);dx=Math.min(dx,2*PI-dx);const dy=Math.max(b.south-lat,0,lat-b.north);const distance=Math.max(50,Math.hypot(h,R*dy,R*dx*Math.max(.05,Math.cos(lat))));
-  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,refine=n.z>=0&&n.z<maxZoom&&error*screenH/distance>4;
+ function groundDistance(n,lat,lon){const b=n.b;let dx=Math.max(b.west-lon,0,lon-b.east);dx=Math.min(dx,2*PI-dx);const dy=Math.max(b.south-lat,0,lat-b.north);return Math.hypot(R*dy,R*dx*Math.max(.05,Math.cos(lat)));}
+ function visit(n,lat,lon,h,screenH){if(!n.mesh)return;const b=n.b,ground=groundDistance(n,lat,lon),distance=Math.max(50,Math.hypot(h,ground));
+  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,refine=n.z>=0&&n.z<maxZoom&&ground<Math.max(45000,1.3*Math.sqrt(h*(2*R+h)))&&error*screenH/distance>4;
   n.last=tick;
-  if(refine){n.lastRefine=tick;const cs=children(n);for(const c of cs)load(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of cs)visit(c,lat,lon,h,screenH);return;}}
+  if(refine){n.lastRefine=tick;const cs=children(n);const sorted=cs.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon));for(const c of sorted)load(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of sorted)visit(c,lat,lon,h,screenH);return;}}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.z);
  }
  function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);
   // Rotate tangent frame back to geocentric coordinates.
   const e=[-Math.sin(lon0),Math.cos(lon0),0],u=[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],s=[Math.sin(lat0)*Math.cos(lon0),Math.sin(lat0)*Math.sin(lon0),-Math.cos(lat0)];
   const q=e.map((x,i)=>x*v[0]+u[i]*v[1]+s[i]*v[2]),lat=Math.asin(q[2]/r),lon=Math.atan2(q[1],q[0]);
-  for(const n of roots)visit(n,lat,lon,h,Math.min(900,innerHeight));for(const n of roots)prune(n);
+  for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,Math.max(720,Math.min(1080,innerHeight)));for(const n of roots)prune(n);
  }
  roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
