@@ -161,3 +161,15 @@ test('reject unreachable orbital plane and a decaying Mars parking window',()=>{
  const b=P.bodies.mars,st=P.start([b[0]+39000,0,0],[0,0,100]),point={id:'mars',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]};
  P.beginPoweredLanding(st,'mars');st.lander.phase='await-window';st.lander.departureWaitS=100;P.poweredLandingStep(st,.05,[point]);assert.ok(st.lander.windowAborted);assert.equal(st.lander.phase,'braking');
 });
+
+test('finite plane correction consumes propellant then permits physical landing',()=>{
+ for(const id of ['moon','mars']){
+  const b=P.bodies[id],R=b[0]+400000,point={id,p:[0,0,0],v:[0,0,0],omega:[0,id==='moon'?2.66e-6:7.09e-5,0],mu:b[1],radius:b[0]},st=P.start([R,0,0],[0,0,-Math.sqrt(b[1]/R)]);
+  P.beginPoweredLanding(st,id);const fuel=st.lander.fuelKg,normal=[0,Math.cos(Math.PI/36),Math.sin(Math.PI/36)];
+  assert.equal(P.beginPlaneChange(st,point,[0,0,1]),false);assert.equal(P.beginPlaneChange(st,point,normal),true);
+  let n=0;while(st.lander.phase==='plane-change'&&n++<4800){P.poweredLandingStep(st,.25,[point]);assert.ok(st.lander.thrustN<=P.landerProfiles[id].thrustN+1e-6);}
+  assert.equal(st.lander.phase,'deorbit');assert.ok(st.lander.planeErrorRad<.0005);assert.ok(st.lander.planeFuelKg>0&&st.lander.fuelKg<fuel);assert.ok(st.elapsed>1);
+  while(P.norm(st.p)>b[0]&&n++<150000){const f=P.landingFrame(st,point);P.poweredLandingStep(st,f.height<1000?.05:.25,[point]);}
+  const f=P.landingFrame(st,point);assert.ok(f.height<=0&&P.norm(f.relative)<2&&st.lander.fuelKg>2500);
+ }
+});
