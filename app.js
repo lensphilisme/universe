@@ -4571,8 +4571,22 @@ function startPhysicalTransfer(to,opts={}){
  if(travelAnim)cancelAnimationFrame(travelAnim);
  const departureRange=simOrbit?.orbitKm*1000||0;simOrbit=null;const desiredRange=makeOrbitState(to,opts.orbitKm||b.radiusKm+400).distanceKm*1000;
  const deorbit=opts.deorbit?{remaining:P.retrogradeDeltaV(b.muKm3S2*1e9,departureRange,b.radiusKm*1000-10000),burned:0}:null;
+ if(deorbit&&to==='earth')P.beginEarthReturn(initial);
  const direction=P.unit(P.sub(initial.p,destination)),targetAxis=new THREE.Vector3(...direction),targetTangent=new THREE.Vector3(0,1,0).cross(targetAxis);if(targetTangent.lengthSq()<.001)targetTangent.set(1,0,0).cross(targetAxis);const targetNormal=targetAxis.clone().cross(targetTangent).normalize().toArray();physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,targetNormal,coasting:false,arrived:false,appliedWarp:0,stop:null,deorbit,look:opts.deorbit?'horizon':'target'};
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=false;document.getElementById('physicalLook').textContent=opts.deorbit?'Look at target':'Look at horizon';window.__travelPlan=null;
+ // Keep the same physical state through entry and parachute descent. The
+ // global DEM is optional; never report surveyed contact if it is unavailable.
+ const descent=physicalTransfer;
+ if(deorbit&&to==='earth')loadGlobalDem(to).then(d=>{if(physicalTransfer===descent)descent.contactDem=d;});
+ function clearance(f,p,center){
+  const rel=P.sub(p,center),local=new THREE.Vector3(...rel);
+  const src=skyRealObj(f.to);if(src)local.applyQuaternion(src.quaternion.clone().invert());
+  const dir=local.normalize(),eq=(b.equatorialRadiusKm||b.radiusKm)*1000,pol=(b.polarRadiusKm||b.radiusKm)*1000;
+  const radius=1/Math.sqrt((dir.x*dir.x+dir.z*dir.z)/(eq*eq)+dir.y*dir.y/(pol*pol));
+  let lat=Math.asin(Math.max(-1,Math.min(1,dir.y)))*180/Math.PI,lon=((Math.atan2(dir.z,-dir.x)*180/Math.PI+360)%360)-180;
+  const h=f.contactDem?UniverseRealism.sampleGlobalDem(f.contactDem,lat,lon):NaN;
+  return {height:P.norm(rel)-radius-(Number.isFinite(h)?Math.max(0,h):0),lat,lon,terrainM:Number.isFinite(h)?Math.max(0,h):null,radiusM:radius+(Number.isFinite(h)?Math.max(0,h):0)};
+ }
  let last=performance.now();
  function step(now){
   const f=physicalTransfer;if(!f)return;
@@ -4583,19 +4597,33 @@ function startPhysicalTransfer(to,opts={}){
    const ms=f.epoch+state.elapsed*1000,center=physicalBody(f.to,ms),vel=bodyVelocity(f.to,ms);
    const pts=physicalGravityPoints(ms,state.p);
    const near=Math.min(...pts.map(x=>Math.max(0,P.norm(P.sub(x.p,state.p))-x.radius)));
-   const flow=P.atmosphericFlow(state.p,state.v,pts),ds=Math.min(budget,near<2e7?.5:near<1e9?5:60,flow&&flow.rho>1e-8?.05:Infinity);const previous=state.p.slice();
+   const flow=P.atmosphericFlow(state.p,state.v,pts),ds=Math.min(budget,near<2e7?.5:near<1e9?5:60,flow&&flow.rho>1e-8?.05:Infinity);const previous=state.p.slice(),previousV=state.v.slice(),previousProper=state.proper,previousDistance=state.distance;
    const orbit=UniverseObserver.circular(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed);
    const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
    if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0){const relative=P.sub(state.v,vel),burn=Math.min(limit,d.remaining/ds);P.controlled(state,ds,pts,P.mul(P.unit(relative),-burn));d.remaining=Math.max(0,d.remaining-burn*ds);d.burned+=burn*ds;}else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
-   const impact=pts.find(x=>{const delta=P.sub(state.p,previous),q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
+   if(f.deorbit&&f.to==='earth'){
+    const endCenter=physicalBody(f.to,ms+ds*1000),end=clearance(f,state.p,endCenter),start=clearance(f,previous,center);
+    if(end.height<=0){
+     let lo=0,hi=1;const delta=P.sub(state.p,previous),dc=P.sub(endCenter,center),dv=P.sub(state.v,previousV);
+     if(start.height>0)for(let k=0;k<16;k++){const mid=(lo+hi)/2;if(clearance(f,P.add(previous,P.mul(delta,mid)),P.add(center,P.mul(dc,mid))).height>0)lo=mid;else hi=mid;}
+     else hi=0;
+     const frac=hi;state.p=P.add(previous,P.mul(delta,frac));state.v=P.add(previousV,P.mul(dv,frac));state.elapsed-=ds*(1-frac);state.proper=previousProper+(state.proper-previousProper)*frac;state.distance=previousDistance+(state.distance-previousDistance)*frac;used-=ds*(1-frac);
+     const contactCenter=P.add(center,P.mul(dc,frac)),c=clearance(f,state.p,contactCenter),ep=physicalGravityPoints(ms+ds*frac*1000,state.p),air=P.atmosphericFlow(state.p,state.v,ep,state.air?.beta||350);
+     const speed=air?.speed??P.norm(P.sub(state.v,vel)),vertical=air?P.dot(air.relative,air.up):null;
+     const low=state.returnVehicle?.phase==='main'&&speed<=12;
+     f.contact={...c,speedMps:speed,verticalMps:vertical,phase:state.returnVehicle?.phase,lowSpeed:low,waterOrLandUnverified:true};
+     f.stop=(low?'Low-speed surface contact':'Surface impact')+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':'global DEM / sea-level approximation')+' · water/land unverified';break;
+    }
+   }
+   const impact=pts.find(x=>{if(f.deorbit&&f.to==='earth'&&x.id==='earth')return false;const delta=P.sub(state.p,previous),q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
    if(state.arrived){f.arrived=true;f.coasting=true;}
   }
   simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
-  setDestinationView(f.to,range/1000,rel,state.p.map(x=>x/1000));const g=UniverseObserver.relative(f.to,state.p,center);
+  setDestinationView(f.to,range/1000,rel,state.p.map(x=>x/1000));if(f.deorbit&&f.to==='earth')destinationView.surfaceRadiusKm=clearance(f,state.p,center).radiusM/1000;const g=UniverseObserver.relative(f.to,state.p,center);
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),v=new THREE.Vector3(...P.sub(state.v,bodyVelocity(f.to,simMs))).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
   const air=state.air;
-  txt.textContent=f.stop||((f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near '):f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · altitude ref '+fmtKm(Math.max(0,g.meanAltitudeM/1000))+' · '+g.gravityMps2.toPrecision(3)+' m/s² gravity · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+' · time ×'+f.appliedWarp.toFixed(0));
+  txt.textContent=f.stop||((f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near '):f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · altitude ref '+fmtKm(Math.max(0,g.meanAltitudeM/1000))+' · '+g.gravityMps2.toPrecision(3)+' m/s² gravity · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(state.returnVehicle?' · '+state.returnVehicle.phase:'')+' · time ×'+f.appliedWarp.toFixed(0));
   travelAnim=requestAnimationFrame(step);
  }
  travelAnim=requestAnimationFrame(step);return true;
@@ -4718,7 +4746,7 @@ document.getElementById('surfObservable').onclick=leaveSimulationToObservable;
 window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
- enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,physicalTransferReport:()=>physicalTransfer?{target:physicalTransfer.to,positionM:physicalTransfer.state.p.slice(),velocityMps:physicalTransfer.state.v.slice(),elapsed:physicalTransfer.state.elapsed,coasting:physicalTransfer.coasting,stop:physicalTransfer.stop,deorbit:physicalTransfer.deorbit,air:physicalTransfer.state.air||null}:null,
+ enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,physicalTransferReport:()=>physicalTransfer?{target:physicalTransfer.to,positionM:physicalTransfer.state.p.slice(),velocityMps:physicalTransfer.state.v.slice(),elapsed:physicalTransfer.state.elapsed,coasting:physicalTransfer.coasting,stop:physicalTransfer.stop,deorbit:physicalTransfer.deorbit,air:physicalTransfer.state.air||null,returnVehicle:physicalTransfer.state.returnVehicle||null,contact:physicalTransfer.contact||null}:null,
  bodyPositionKm:bodyPositionKm,surfaceGravity:surfaceGravity,
  landAtCoordinates:function(id,lat,lon){return landAtPlace({id:'custom',lat,lon},id);}};
 /* FIX3 item 16 — FREE LANDING ANYWHERE (Earth, Moon, Mars).
