@@ -9,15 +9,44 @@ function density(id,h){const b=bodies[id];if(!b||!b[2])return 0;return b[2]*Math
 function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
 function field(p,points){let a=[0,0,0];for(const b of points){const delta=sub(b.p,p),r=Math.max(b.radius||1,norm(delta));a=add(a,mul(delta,b.mu/(r*r*r)));}return a;}
 function start(p,v){return {p:p.slice(),v:v.slice(),elapsed:0,proper:0,load:0,distance:0,arrived:false};}
+/* Circular-orbit velocity at radius vector rVec around a body of mu,
+   prograde with refVel (the target's velocity relative to that body):
+   refVel projected onto the plane perpendicular to rVec, scaled to the
+   circular speed sqrt(mu/|rVec|). Used for the flight console's
+   parking-orbit departure: a ship leaving Earth orbit starts with this
+   velocity instead of at rest, so the 1 g autopilot only has to close
+   the gap and match velocities instead of building 7.66 km/s from a
+   dead stop while gravity pulls it down. If refVel is almost radial
+   (no orbital sense to follow) any perpendicular direction is used. */
+function orbitVelocity(mu,rVec,refVel){
+ const r=norm(rVec),vCirc=Math.sqrt(mu/r),tang=sub(refVel,mul(rVec,dot(refVel,rVec)/(r*r))),tn=norm(tang);
+ if(tn>=1)return mul(tang,vCirc/tn);
+ var alt=sub([0,0,1],mul(rVec,rVec[2]/(r*r)));if(norm(alt)<.5)alt=sub([1,0,0],mul(rVec,rVec[0]/(r*r)));
+ return mul(unit(alt),vCirc);
+}
 function step(s,dt,target,points,limit,cruise){
- const d=sub(target.p,s.p),r=norm(d),rel=sub(s.v,target.v),n=unit(d),g=field(s.p,points);
+ const d=sub(target.p,s.p),r=norm(d),rel=sub(s.v,target.v),n=unit(d),g=field(s.p,points),gT=field(target.p,points);
  const speed=Math.min(cruise,Math.sqrt(2*limit*Math.max(0,r-1000))*.85);
  const desired=add(target.v,mul(n,speed)),err=sub(desired,s.v),mag=norm(err);
- // bounded autopilot thrust, cancels modeled gravity where thrust budget allows.
- const cmd=sub(mul(err,1/Math.max(2,dt*4)),g),thrust=mul(cmd,Math.min(1,limit/Math.max(1e-20,norm(cmd))));
+ // Bounded autopilot thrust. It cancels only the DIFFERENTIAL gravity
+ // (ship minus target): the target falls on the same field, so the
+ // autopilot only corrects the relative motion and the ship keeps its
+ // orbit. Cancelling the full gravity made an orbiting ship spend its
+ // 1 g budget hovering instead of matching velocities, and the ship
+ // stalled ~1 km from the ISS instead of arriving. Far from the target
+ // (Moon, planets) gT is small, so this behaves like the old full
+ // cancellation there.
+ const cmd=sub(mul(err,1/Math.max(2,dt*4)),sub(g,gT)),thrust=mul(cmd,Math.min(1,limit/Math.max(1e-20,norm(cmd))));
  const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));
- s.arrived=norm(sub(target.p,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
+ // Arrival is judged on the true relative state: propagate the target by
+ // its velocity over dt. The target is frozen during the substep, so
+ // comparing the ship's new position against the frozen target mixed
+ // ~|v|*dt of common-mode heliocentric motion into the range — a ship
+ // parked ~900 m from the ISS at ~1 m/s relative speed never "arrived"
+ // (the check saw ~3 km). Thresholds unchanged: 1500 m, 30 m/s.
+ var endP=add(target.p,mul(target.v,dt));
+ s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,entry};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);

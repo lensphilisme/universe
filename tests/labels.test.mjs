@@ -83,10 +83,26 @@ test('labels: tagSprite registers every site tag; culler runs after updateLaunch
   assert.match(app, /terrainOccluded\(cam\.x,cam\.y,cam\.z,wx,wy,wz,function\(x,z\)\{return surfHeight\(currentSurf,x,z\);\},5\)/);
 });
 
-test('labels: culler respects the labels toggle and the non-KSC switch-off', () => {
+// fix3 — the isKsc switch-off is gone. Site tags belong to the preset
+// site (KSC pad / landing zone): a custom landing hides them with
+// _tagOff=true (prior visibility saved in _visBeforeCustom, so restore
+// is exact) and restoring the preset site re-shows them with
+// _tagOff=false. In the sim itself every tag is hidden outright
+// (simNoLabels) — the culler below is kept for an observatory preview.
+test('labels: culler respects the labels toggle and the preset-site switch-off', () => {
   assert.match(app, /if\(!labelsOn\)\{if\(s\.visible\)s\.visible=false;s\.userData\._culled=true;dbg\.push\(\{labelsOff:true\}\);return\}/);
   assert.match(app, /if\(s\.userData\._tagOff\)\{if\(s\.visible\)s\.visible=false;dbg\.push\(\{off:true\}\);return\}/);
-  assert.match(app, /\(L\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{o\.visible=isKsc;o\.userData\._tagOff=!isKsc\}\)/);
+  // Custom landing: site tags hide, _tagOff set, prior visibility saved.
+  assert.match(app, /function _hideForCustom\(o\)\{if\(!o\|\|o\.userData\._visBeforeCustom!==undefined\)return;o\.userData\._visBeforeCustom=o\.visible;o\.visible=false;\}/);
+  assert.match(app, /\(grp\.userData\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{_hideForCustom\(o\);o\.userData\._tagOff=true\}\)/);
+  assert.match(app, /\(L\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{_hideForCustom\(o\);o\.userData\._tagOff=true\}\)/);
+  // Preset-site restore: tags re-show, _tagOff cleared.
+  assert.match(app, /function _showAfterCustom\(o\)\{if\(!o\)return;if\(o\.userData\._visBeforeCustom!==undefined\)o\.visible=o\.userData\._visBeforeCustom;delete o\.userData\._visBeforeCustom;\}/);
+  assert.match(app, /\(grp\.userData\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{_showAfterCustom\(o\);o\.userData\._tagOff=false\}\)/);
+  assert.match(app, /\(L\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{_showAfterCustom\(o\);o\.userData\._tagOff=false\}\)/);
+  // In the sim every site tag is hidden outright, and the run reports it.
+  assert.match(app, /tags\.forEach\(function\(s\)\{if\(s\.visible\)s\.visible=false;s\.userData\._culled=true\}\)/);
+  assert.match(app, /simNoLabels:true/);
 });
 
 test('labels: tag texture fits its text — long labels shrink the font instead of clipping inside the pill', () => {
@@ -106,4 +122,27 @@ test('labels: module is loaded before app.js', () => {
   // app.js is injected dynamically by renderer-bootstrap.js, so the
   // labels module must precede that bootstrap script.
   assert.ok(html.indexOf('universe-labels.js') < html.indexOf('renderer-bootstrap.js'), 'labels must load before renderer-bootstrap.js (which injects app.js)');
+});
+
+// fix3 — NO LABELS IN THE SIMULATION: the label gate must be the same
+// predicate as the true-scale gate, not a mode-only check. Orbiting a
+// body (simOrbit) and running a real voyage (travelAnim) ARE simulation
+// even though mode stays 'solar' while they run; a mode-only check left
+// the name tags on during an orbit or a voyage.
+test('labels: simViewActive is the true-scale predicate plus launch', () => {
+  assert.match(app, /function simViewActive\(\)\{return mode==='launch'\|\|simTrueScaleActive\(\)\}/);
+  assert.match(app, /function simTrueScaleActive\(\)\{return mode==='flight'\|\|mode==='surface'\|\|!!simOrbit\|\|!!travelAnim\|\|\(typeof flight!=='undefined'&&flight\.active\)\|\|surfaceActive;\}/);
+});
+
+test('labels: updateLabels hides everything while the sim is active', () => {
+  assert.match(app, /function updateLabels\(\)\{\s*if\(simViewActive\(\)\)\{hideAllLabels\(\);hideInfoPanel\(\);return\}/);
+});
+
+test('labels: the info card can only open outside the sim', () => {
+  assert.match(app, /if\(!simViewActive\(\)\)\{infoPanel\.classList\.add\('show'\)/);
+});
+
+test('labels: launch-only and dive-transit frames hide labels too', () => {
+  assert.match(app, /else if\(launchActive\)\{updateLaunch\(dt\);hideAllLabels\(\);hideInfoPanel\(\);renderer\.render\(scene,camera\)\}/);
+  assert.match(app, /UniverseTransit\.frame\(renderer,Math\.min\(rawDt,2\)\)\)\{hideAllLabels\(\);hideInfoPanel\(\)\}/);
 });

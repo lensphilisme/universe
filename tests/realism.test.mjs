@@ -95,6 +95,21 @@ test('swept collision cannot tunnel through a moon',()=>{
  assert.match(app,/enforceBodyCollisions\(prevCamPos\)/);
 });
 
+test('camera fix 2026-12-08: clear segment reaches next, not prev',()=>{
+ // Regression: returning prev on no hit pinned the camera to its previous
+ // frame position and undid every flight/follow/drag motion.
+ const bodies=[{center:[0,0,0],radius:1,name:'Moon'}];
+ const clear=R.resolveSegmentCollision([0,720,1980],[-100,800,1500],bodies);
+ assert.deepEqual(clear.position,[-100,800,1500]);
+ assert.equal(clear.hit,null);
+ const still=R.resolveSegmentCollision([0,720,1980],[0,720,1980],bodies);
+ assert.deepEqual(still.position,[0,720,1980]);
+ // A hit still stops at the surface instead of passing through.
+ const hit=R.resolveSegmentCollision([0,720,1980],[0,0,0],bodies);
+ assert.ok(hit.hit&&hit.hit.radius===1);
+ assert.ok(Math.abs(Math.hypot(...hit.position)-1)<1e-3);
+});
+
 test('land anywhere: places + global DEM patch',()=>{
  assert.ok(R.PLACES.some(p=>p.id==='ksc'));
  assert.ok(R.PLACES.some(p=>/Australia/.test(p.name)));
@@ -105,10 +120,72 @@ test('land anywhere: places + global DEM patch',()=>{
  assert.ok(Math.abs(patch.sample(0,0))<30);
 });
 
-test('LAND only real DEM terrain; travel real-time cruise',()=>{
+test('sky fixes: Saturn true ring span, Sun clamp, Venus star gate, Titan/Pluto copy',()=>{
+ /* Saturn: D-ring inner edge 66,900 km (factor 1.149 of 58,232 km) and the
+    stated 280,000 km span (outer radius 140,000 km, factor 2.404). */
+ assert.match(app,/rInF=el\.id==='saturn'\?1\.149:1\.4,rOutF=el\.id==='saturn'\?2\.404/);
+ assert.match(app,/ringOuter=el\.vr\*rOutF/);
+ /* Sun clamp: the surface Sun sprite never renders below ~1.5 px bright core. */
+ assert.match(app,/sunMinScale=2\*9600\*Math\.tan\(_fov\/2\)\*4\/_vh/);
+ assert.match(app,/sc=Math\.max\(scTrue,sunMinScale\)/);
+ /* Venus: stars are gated off by the cloud deck, day and night. */
+ assert.match(app,/if\(cfg\.id==='venus'\)op=0;/);
+ /* Titan/Pluto copy no longer promises Saturn/Charon in the sky from the
+    real sites, and says plainly they never rise there. */
+ assert.doesNotMatch(app,/Saturn hangs in the haze/);
+ assert.doesNotMatch(app,/fixed in the sky forever/);
+ assert.match(app,/From this landing site Saturn never rises/);
+ assert.match(app,/from Sputnik Planitia it never rises/);
+ /* Landing sites are frozen: no debug override can move Huygens or
+    Sputnik Planitia, and the exposed SITE is a read-only snapshot. */
+ assert.match(app,/Object\.freeze\(SURF_SITE\)/);
+ assert.match(app,/SITE:\(function\(\)\{var c=\{\};Object\.keys\(SURF_SITE\)/);
+ /* Surface-sky Saturn: the texture packs disc + rings in one quad with
+    the disc at 53/128 of the half-width (41.4% of the ring span, the true
+    58,232/140,000 = 41.6%) and the ring's outer edge at the canvas edge;
+    the sky engine sizes the sprite by the ring outer radius (140,000 km)
+    with an asin-based close-range angular diameter. */
+ assert.match(app,/x\.ellipse\(0,0,123,34,0,0,7\)/);
+ assert.match(app,/disc\(53,'#e7d8a8'\)/);
+ assert.match(app,/if\(b\.target==='saturn'\)rad=140000;/);
+ assert.match(app,/2\*Math\.asin\(Math\.min\(1,rad\/dist\)\)/);
+ /* Europa, Triton and Pluto are landable through the same gate as every
+    other world — no hardcoded list. canLandOn() requires BODIES landable
+    + a SURF entry + real terrain; the Surface/dive enumeration and the
+    Land button all read that gate, and the destination picker badges
+    LAND vs ORBIT from it. */
+ assert.match(app,/function canLandOn\(id\)\{var _id=String\(id\|\|''\)\.toLowerCase\(\);var b=window\.UniverseRealism&&UniverseRealism\.BODIES\[_id\];return !!\(b&&b\.landable&&SURF\[_id\]&&hasRealTerrain\(_id\)\);\}/);
+ assert.match(app,/cfg=canLandOn\(b\.name\.toLowerCase\(\)\)\?SURF\[b\.name\.toLowerCase\(\)\]:null/);
+ assert.match(app,/lb\.style\.display=canLandOn\(_lid\)\?'':'none'/);
+ assert.match(app,/var badge=canLandOn\(b\.id\)\?'LAND':'ORBIT';/);
+ assert.match(app,/europa:\{name:'Europa'/);
+ assert.match(app,/triton:\{name:'Triton'/);
+ assert.match(app,/pluto:\{name:'Pluto'/);
+ assert.ok(R.BODIES.europa.landable&&R.BODIES.triton.landable&&R.BODIES.pluto.landable);
+});
+
+test('LAND: real DEM terrain where surveyed; illustrative-only worlds labelled',()=>{
  const land=Object.values(R.BODIES).filter(b=>b.landable).map(b=>b.id).sort();
- assert.deepEqual(land,['ceres','dione','earth','enceladus','mars','mercury','mimas','moon','rhea','tethys','titan','venus']);
- for(const id of land){const d=JSON.parse(readFileSync(new URL('../assets/terrain/'+id+'.json',import.meta.url),'utf8'));assert.equal(d.heights.length,d.n*d.n,id);assert.ok(d.source&&d.site,id);}
+ assert.deepEqual(land,['ceres','dione','earth','enceladus','europa','mars','mercury','mimas','moon','pluto','rhea','tethys','titan','triton','venus']);
+ /* FIX3 (2026-12-08): Europa and Triton are no longer illustrative.
+    Their old product sites had no surveyed grid in any public archive,
+    so the sites were MOVED to where surveyed grids exist: Europa now
+    stands in Pwyll crater on the USGS Galileo controlled DTM (one of
+    five USGS Galileo DTMs — Agenor, Cilix, Pwyll, Rhadamanthys,
+    Yelland; Pwyll is the only one where Jupiter is visible at all,
+    ~1 deg above the horizon), and Triton on the cantaloupe terrain at
+    20 N, 32 E on the Schenk et al. 2021 merged stereo + photoclinometric
+    DEM (Voyager 2, via the USRA Data Repository; 16.8% of the surface
+    has valid posts, the old 0,0 site had none). Juno was checked too:
+    the 2022 flyby produced no publicly downloadable DEM (Lesage et al.
+    2026 is a conference-abstract research product). Both DEMs are wired
+    in like MOLA/LOLA — 101x101, 60 km span, zero synthetic fill — so
+    every landable world below must have its DEM file. */
+ const illustrative=[];
+ for(const id of land){
+  if(illustrative.includes(id))continue;
+  const d=JSON.parse(readFileSync(new URL('../assets/terrain/'+id+'.json',import.meta.url),'utf8'));assert.equal(d.heights.length,d.n*d.n,id);assert.ok(d.source&&d.site,id);}
+ for(const id of illustrative)assert.ok(!(()=>{try{readFileSync(new URL('../assets/terrain/'+id+'.json',import.meta.url),'utf8');return true}catch(e){return false}})(),id+' must have no DEM file until a surveyed grid exists at its site');
  assert.ok(!Object.values(R.BODIES).some(b=>b.deck));
  const p=R.travelPlan('moon','earth',1,{distanceKm:384400,arrivalDistanceKm:20000});
  assert.equal(p.cruiseKmS,30);

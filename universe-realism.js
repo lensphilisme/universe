@@ -26,7 +26,7 @@ const BODIES={
  phobos:body('phobos','Phobos','moons',11.1,0.000711,{parent:'mars',distParentKm:9376}),
  deimos:body('deimos','Deimos','moons',6.2,0.000098,{parent:'mars',distParentKm:23463}),
  io:body('io','Io','moons',1821.6,5959.9,{parent:'jupiter',distParentKm:421700}),
- europa:body('europa','Europa','moons',1560.8,3202.7,{parent:'jupiter',distParentKm:671034}),
+ europa:body('europa','Europa','moons',1560.8,3202.7,{landable:true,parent:'jupiter',distParentKm:671034}),
  ganymede:body('ganymede','Ganymede','moons',2634.1,9887.8,{parent:'jupiter',distParentKm:1070412}),
  callisto:body('callisto','Callisto','moons',2410.3,7179.3,{parent:'jupiter',distParentKm:1882709}),
  amalthea:body('amalthea','Amalthea','moons',83.5,0.139,{parent:'jupiter',distParentKm:181400}),
@@ -43,12 +43,12 @@ const BODIES={
  titania:body('titania','Titania','moons',788.4,235.3,{parent:'uranus',distParentKm:435910}),
  oberon:body('oberon','Oberon','moons',761.4,205.3,{parent:'uranus',distParentKm:583520}),
  proteus:body('proteus','Proteus','moons',210,2.94,{parent:'neptune',distParentKm:117647}),
- triton:body('triton','Triton','moons',1353.4,1427.6,{parent:'neptune',distParentKm:354760}),
+ triton:body('triton','Triton','moons',1353.4,1427.6,{landable:true,parent:'neptune',distParentKm:354760}),
  nereid:body('nereid','Nereid','moons',170,2.07,{parent:'neptune',distParentKm:5513400}),
  charon:body('charon','Charon','moons',606,105.88,{parent:'pluto',distParentKm:19591}),
 
  ceres:body('ceres','Ceres','other',469.7,62.63,{landable:true,parent:'sun',distParentKm:2.767*AU_KM,kind:'asteroid'}),
- pluto:body('pluto','Pluto','other',1188.3,869.6,{parent:'sun',distParentKm:39.482*AU_KM,kind:'dwarf planet'}),
+ pluto:body('pluto','Pluto','other',1188.3,869.6,{landable:true,parent:'sun',distParentKm:39.482*AU_KM,kind:'dwarf planet'}),
  haumea:body('haumea','Haumea','other',816,267,{parent:'sun',distParentKm:43.13*AU_KM,kind:'dwarf planet'}),
  makemake:body('makemake','Makemake','other',715,207,{parent:'sun',distParentKm:45.43*AU_KM,kind:'dwarf planet'}),
  eris:body('eris','Eris','other',1163,1108,{parent:'sun',distParentKm:67.78*AU_KM,kind:'dwarf planet'}),
@@ -63,9 +63,9 @@ const BODIES={
  odyssey:body('odyssey','Mars Odyssey','other',0.0035,null,{parent:'mars',distParentKm:3790,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'mars',dynamicsRadiusKm:3790}),
  clipper:body('clipper','Europa Clipper','other',0.015,null,{parent:'sun',distParentKm:3*AU_KM,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.1,maxOrbitKm:100,dynamicsParent:'sun'}),
  lucy:body('lucy','Lucy','other',0.007,null,{parent:'sun',distParentKm:3*AU_KM,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'sun'}),
- voyager1:body('voyager1','Voyager 1','other',0.00185,null,{parent:'sun',distParentKm:162.7*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
- voyager2:body('voyager2','Voyager 2','other',0.00185,null,{parent:'sun',distParentKm:138.3*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
- newhorizons:body('newhorizons','New Horizons','other',0.0015,null,{parent:'sun',distParentKm:60.5*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'})
+ voyager1:body('voyager1','Voyager 1','other',0.00185,null,{parent:'sun',distParentKm:172.59*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
+ voyager2:body('voyager2','Voyager 2','other',0.00185,null,{parent:'sun',distParentKm:144.68*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
+ newhorizons:body('newhorizons','New Horizons','other',0.0015,null,{parent:'sun',distParentKm:66.25*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'})
 };
 /* Published surface values where the spherical mu/R^2 value is not the
    conventional quoted gravity (gas-giant 1-bar level, irregular moons). */
@@ -242,12 +242,17 @@ function resolveSegmentCollision(prev,next,bodies){
   }
   if(!moved)break;
  }
- return{position:p,hit:hit};
+ // No sphere touched: the whole segment is clear, so the camera reaches
+ // `next`. Returning `prev` here pinned the camera to its previous frame
+ // position and undid every flight/follow motion (fixed 2026-12-08).
+ return{position:hit?p:next.slice(),hit:hit};
 }
 /* Earth landing places: real coordinates. Terrain from bundled global DEM. */
 const PLACES=[
  {id:'ksc',name:'Kennedy Space Center',lat:28.5729,lon:-80.6490},
  {id:'sydney',name:'Sydney, Australia',lat:-33.8688,lon:151.2093},
+ {id:'jacksonville',name:'Jacksonville, Florida',lat:30.3322,lon:-81.6557},
+ {id:'zagreb',name:'Zagreb, Croatia',lat:45.8150,lon:15.9819},
  {id:'uluru',name:'Uluru, Australia',lat:-25.3444,lon:131.0369},
  {id:'grandcanyon',name:'Grand Canyon',lat:36.1069,lon:-112.1129},
  {id:'reykjavik',name:'Reykjavík',lat:64.1466,lon:-21.9426},

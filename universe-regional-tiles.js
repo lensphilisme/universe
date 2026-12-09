@@ -28,7 +28,7 @@ async function attach(T,cfg,group){
   if(refine){for(const c of t.children)load(c);if(t.children.every(c=>c.object)){t.object.visible=false;for(const c of t.children)visit(c,camera);return true;}}
   for(const c of t.children||[])hide(c);t.object.visible=true;return true;
  }
- state.update=camera=>{for(const t of all)load(t);if(leaves.every(t=>t.object)){hide(doc.root);leaves.forEach(t=>t.object.visible=true);group.userData.groundMesh.visible=false;state.stitched=true;state.leafObjects=leaves.map(t=>t.object);}else if(doc.root.object){hide(doc.root);doc.root.object.visible=true;group.userData.groundMesh.visible=false;}};
+ state.update=camera=>{/* FIX3 item 16 — LC-39A 3D Tiles are the preset site's ground; at a chosen spot they stay hidden until the preset site is restored. */if(cfg.customTerrain){hide(doc.root);if(group.userData.groundMesh)group.userData.groundMesh.visible=true;return;}for(const t of all)load(t);if(leaves.every(t=>t.object)){hide(doc.root);leaves.forEach(t=>t.object.visible=true);group.userData.groundMesh.visible=false;state.stitched=true;state.leafObjects=leaves.map(t=>t.object);}else if(doc.root.object){hide(doc.root);doc.root.object.visible=true;group.userData.groundMesh.visible=false;}};
  load(doc.root);
  }catch(e){state.error=e.message;console.warn('Regional tiles fallback:',e.message);}
 }

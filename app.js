@@ -56,9 +56,9 @@ var CRAFT=[
  {id:'jwst',name:'James Webb Space Telescope',kind:'l2',launch:'25 Dec 2021',status:'Active — Sun–Earth L2 halo orbit',color:0xfbbf24,f:'Webb orbits the Sun–Earth Lagrange point 2, about 1.5 million km beyond Earth, shielded by its tennis-court-sized sunshield. Shown at the L2 point relative to Earth’s calculated position.',src:'NASA Webb mission page'},
  {id:'parker',name:'Parker Solar Probe',kind:'sunorbit',a:0.388,e:0.88,period:88,launch:'12 Aug 2018',status:'Active — closest spacecraft to the Sun',color:0xfb923c,f:'In December 2024 Parker made the closest approach to the Sun ever — 6.1 million km — at 692,000 km/h, the fastest human-made object. Shown on a Keplerian ellipse matching its real orbit (period 88 days).',src:'NASA Parker Solar Probe'},
  {id:'juno',name:'Juno',kind:'jupiter',per:53,launch:'5 Aug 2011',status:'Active — extended mission at Jupiter',color:0xe7d8a8,f:'Juno has orbited Jupiter since 2016 on a long polar orbit, probing its gravity, magnetic field and deep atmosphere, and flying by Ganymede, Europa and Io.',src:'NASA Juno mission page'},
- {id:'voyager1',name:'Voyager 1',kind:'escape',refAU:162.7,refDate:'2025-01-01',auPerYr:3.586,lon:255,lat:33,launch:'5 Sep 1977',status:'Active — interstellar space (since 2012)',color:0x4ade80,f:'The most distant human-made object. It crossed into interstellar space in August 2012 and still returns data on a signal weaker than a watch battery, taking ~22.5 hours one-way. Distance calculated from JPL’s reference distance and velocity — not live telemetry.',src:'NASA Voyager mission status'},
- {id:'voyager2',name:'Voyager 2',kind:'escape',refAU:138.3,refDate:'2025-01-01',auPerYr:3.24,lon:290,lat:-33,launch:'20 Aug 1977',status:'Active — interstellar space (since 2018)',color:0x4ade80,f:'The only spacecraft to visit Uranus and Neptune. It entered interstellar space in November 2018 and still studies the heliosphere boundary. Distance calculated from JPL reference values — not live telemetry.',src:'NASA Voyager mission status'},
- {id:'newhorizons',name:'New Horizons',kind:'escape',refAU:60.5,refDate:'2025-01-01',auPerYr:2.9,lon:287,lat:-4,launch:'19 Jan 2006',status:'Active — Kuiper Belt extended mission',color:0xf0abfc,f:'Flew past Pluto in July 2015 and the Kuiper Belt object Arrokoth in 2019 — the most distant object ever explored up close. Distance calculated from mission reference values — not live telemetry.',src:'NASA New Horizons'},
+ {id:'voyager1',name:'Voyager 1',kind:'escape',refAU:172.59,refDate:'2026-12-08',auPerYr:3.57,lon:255,lat:33,launch:'5 Sep 1977',status:'Active — interstellar space (since 2012)',color:0x4ade80,f:'The most distant human-made object. It crossed into interstellar space in August 2012 and still returns data on a signal weaker than a watch battery, taking ~24 hours one-way. Distance calculated from JPL’s reference distance and velocity — not live telemetry.',src:'NASA Voyager mission status'},
+ {id:'voyager2',name:'Voyager 2',kind:'escape',refAU:144.68,refDate:'2026-12-08',auPerYr:3.18,lon:290,lat:-33,launch:'20 Aug 1977',status:'Active — interstellar space (since 2018)',color:0x4ade80,f:'The only spacecraft to visit Uranus and Neptune. It entered interstellar space in November 2018 and still studies the heliosphere boundary. Distance calculated from JPL reference values — not live telemetry.',src:'NASA Voyager mission status'},
+ {id:'newhorizons',name:'New Horizons',kind:'escape',refAU:66.25,refDate:'2026-12-08',auPerYr:2.86,lon:287,lat:-4,launch:'19 Jan 2006',status:'Active — Kuiper Belt extended mission',color:0xf0abfc,f:'Flew past Pluto in July 2015 and the Kuiper Belt object Arrokoth in 2019 — the most distant object ever explored up close. Distance calculated from mission reference values — not live telemetry.',src:'NASA New Horizons'},
  {id:'perseverance',name:'Perseverance rover',kind:'mars',launch:'30 Jul 2020 · landed 18 Feb 2021',status:'Active — Jezero Crater, Mars',color:0xfb923c,f:'NASA’s Mars 2020 rover is caching rock samples in Jezero Crater and carried the Ingenuity helicopter. Shown riding on Mars at its calculated position.',src:'NASA Mars 2020'},
  {id:'curiosity',name:'Curiosity rover',kind:'mars',off:[ -1.0,0.7,-0.6],launch:'26 Nov 2011 · landed 6 Aug 2012',status:'Active — Gale Crater, Mars',color:0xfacc15,f:'The car-sized rover that found ancient lakebeds and organic molecules in Gale Crater, still climbing Mount Sharp after more than a decade. Shown riding on Mars at its calculated position, offset from Perseverance (Jezero vs Gale).',src:'NASA Mars Science Laboratory'},
  {id:'mro',name:'Mars Reconnaissance Orbiter',kind:'marsorbit',perH:1.87,orbKm:3690,launch:'12 Aug 2005',status:'Active — Mars polar orbit',color:0x93c5fd,f:'NASA’s powerful Mars orbiter images the surface at ~30 cm/pixel with HiRISE and relays data for the rovers. Shown circling Mars at its real ~112-minute orbital period — propagated, not live tracking.',src:'NASA MRO mission page'},
@@ -67,6 +67,13 @@ var CRAFT=[
  {id:'clipper',name:'Europa Clipper',kind:'cruise',launchDate:'2024-10-14',arrivalDate:'2030-04-11',target:'jupiter',launch:'14 Oct 2024',status:'Active — cruising to Jupiter, arrival Apr 2030',color:0x7dd3fc,f:'NASA’s largest planetary spacecraft is flying to Jupiter to make ~50 close flybys of the ocean moon Europa. Its marker interpolates between Earth’s real position at launch and Jupiter’s real position at arrival — an illustrative cruise path, not an ephemeris.',src:'NASA Europa Clipper mission page'},
  {id:'lucy',name:'Lucy',kind:'cruise',launchDate:'2021-10-16',arrivalDate:'2027-08-12',target:'jupiterL4',launch:'16 Oct 2021',status:'Active — en route to the Jupiter Trojans',color:0xf0abfc,f:'Lucy is touring the Jupiter Trojan asteroids — fossils of planet formation sharing Jupiter’s orbit. Its marker interpolates between Earth’s real position at launch and Jupiter’s L4 Trojan cloud position at its first Trojan encounter (Eurybates, Aug 2027) — an illustrative cruise path, not an ephemeris.',src:'NASA Lucy mission page'}];
 /* Catalogue-only missions: real, documented, but with no honest in-scene position to propagate — listed in the Spacecraft panel without a fake marker. */
+/* fix3 — numeric diameter from a REG diam string ('12,742 km',
+   '≈1,632 km (elongated)'). Used for true proportional radii of moons
+   and dwarf planets in the simulation. */
+function numDiamKm(el){return parseFloat(String(el.diam||'').replace(/[^\d.]/g,''))||0;}
+/* fix3 — dwarf-planet ids (Ceres, Pluto, Haumea, Makemake, Eris). */
+var DWARF_IDS={}; DWARFS.forEach(function(e){DWARF_IDS[e.id]=1;});
+var CRAFT_SIZE_M={iss:109,hubble:13.2,jwst:21.2,parker:4.5,juno:20,voyager1:13,voyager2:13,newhorizons:2.1,perseverance:3,curiosity:3,mro:13.6,maven:11.4,odyssey:6,clipper:30,lucy:14.5};
 var CRAFT_CATALOG=[
  {name:'Psyche',launch:'13 Oct 2023',status:'Active — cruising to asteroid 16 Psyche, arrival Aug 2029',f:'NASA’s Psyche mission is travelling to the metal-rich asteroid 16 Psyche (a 2.92 AU, 5-year orbit) to test whether it is the exposed core of an early planetesimal. Listed as a catalogue entry: this scene does not invent a cruise position for it.',src:'NASA Psyche mission page'},
  {name:'OSIRIS-APEX',launch:'8 Sep 2016 (as OSIRIS-REx)',status:'Active — en route to asteroid Apophis, arrival Apr 2029',f:'After delivering Bennu samples to Earth in Sep 2023, OSIRIS-REx was renamed OSIRIS-APEX and retargeted to asteroid Apophis, arriving just after Apophis’s close Earth flyby in April 2029. Listed as a catalogue entry: no position is invented for it here.',src:'NASA OSIRIS-APEX mission page'}];
@@ -213,7 +220,7 @@ var DESTS=[
  {n:'Saturn’s rings',go:'Saturn',f:'280,000 km of ice, in places only 10 m thick.'},
  {n:'Asteroid belt',go:'Ceres',f:'Ceres, Vesta’s neighbourhood and millions of rocky leftovers between Mars and Jupiter.'},
  {n:'Halley’s Comet',go:'Halley',f:'The most famous comet — next perihelion 28 July 2061. Jump the clock to meet it.'},
- {n:'Voyager 1',go:'Voyager 1',f:'Ride along with the farthest human-made object, ~163 AU out and still talking.'},
+ {n:'Voyager 1',go:'Voyager 1',f:'Ride along with the farthest human-made object, ~173 AU out and still talking.'},
  {n:'Interstellar space',go:'Voyager 1',f:'Zoom out to the heliosphere: the bubble wrapped around the real solar system, both Voyagers outside it, the Oort cloud beyond.'},
  {n:'TRAPPIST-1 system',go:'TRAPPIST-1 e',f:'Seven Earth-sized worlds around one small star, 39.5 light-years away.'},
  {n:'Andromeda Galaxy',go:'Andromeda Galaxy (M31)',f:'A trillion stars, 2.5 million light-years away — and coming closer.'}];
@@ -250,12 +257,36 @@ function compactNum(n){var a=Math.abs(n);function trim(v){return (Math.round(v*1
 function fmtShortDate(ms){var d=new Date(ms);return String(d.getUTCFullYear()).slice(-2)+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate()}
 function fmtShortDateTime(ms){var d=new Date(ms);return fmtShortDate(ms)+' '+String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0')}
 var loadIssues={};
-function reportLoadIssue(label,fallback){if(loadIssues[label])return;loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}if(window.console&&console.warn)console.warn(label+' failed',fallback||'')}
+function reportLoadIssue(label,fallback){if(loadIssues[label])return;loadIssues[label]=true;if(window.__loadIssues)window.__loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}if(window.console&&console.warn)console.warn(label+' failed',fallback||'')}
 if(!window.UniverseLoadIssue)window.UniverseLoadIssue=reportLoadIssue;
+/* fix2 (2026-12-08): a load issue is a live condition, not a permanent
+   verdict — clearLoadIssue retracts one when its data later loads (the
+   terrain DEM retrying successfully on a later surface entry), so the
+   banner stops claiming a fallback that is no longer in use. It clears
+   both dedupe stores (this closure's and the inline banner script's
+   window.__loadIssues) and hides the element only when it is showing
+   this label, so another live issue stays visible. */
+function clearLoadIssue(label){delete loadIssues[label];if(window.__loadIssues)delete window.__loadIssues[label];var e=document.getElementById('loadIssue');if(e&&(e.textContent||'').indexOf(label)>=0){e.style.display='none';e.textContent=''}}
+window.UniverseClearLoadIssue=clearLoadIssue;
 
 /* Kepler solver: position (display units) from elements at day d (days since J2000). */
 var D2R=Math.PI/180;
 function dispDist(aAU){return aAU*20}   // TRUE proportional distance scale: 1 AU = 20 units — no compression, no offset
+/* ============ SIM LOCAL DISTANCE SCALE — LOCAL_K (option A, user-decided 2026-12-08) ============
+   The SIMULATION keeps its own proportional rate: LOCAL_K scene units per
+   real kilometre of orbit radius, the same rate for every system in the sim.
+   A displayed orbit radius is exactly orbitKm × LOCAL_K wherever that clears
+   the planet — the Moon's real 384,400 km puts it 11.5 units from Earth's
+   centre, Phobos really does hug Mars 41× closer-in than the Moon hugs Earth,
+   Iapetus really does roam ~2.9× farther from Saturn than Titan, and Webb
+   really does sit ~3.9× farther from Earth than the Moon. The ONLY departure
+   from the pure rate is a no-collision floor: where the proportional radius
+   would fall inside the enlarged planet, the radius is lifted just clear —
+   a floor, never an added offset. Sizes and models are enlarged; distances
+   are never padded. The OBSERVATORY uses UScale.overviewRadius (compact)
+   instead — see below. LOCAL_K and SI kilometres are the same geometry:
+   a unit conversion only (display units = km × LOCAL_K). */
+var LOCAL_K=3.0e-5;   // scene units per km of real orbit radius — one rate for every moon & orbiter in the sim
 /* Observatory-only local spacing. Enlarged planet meshes cannot share the
    true AU scale with physical moon orbits. Keep compact parent-relative
    groups for viewing; navigation and physical flight use bodyPositionKm. */
@@ -394,12 +425,49 @@ function galaxyTex(color){return canvasTex(256,256,function(x){x.translate(128,1
    (CC BY 4.0, credit in every planet panel) for the Sun & planets, and the
    real NASA LRO LROC colour map (public domain, SVS CGI Moon Kit) for the
    Moon in place of the set's Moon. The procedural painters above remain
-   only as the offline/error fallback inside loadTex(). */
+   only as the offline/error fallback inside loadTex().
+   FIX3 catalogue audit (2026-12-09): ONE real texture per body, used
+   everywhere. The dwarf planets and the moons below now have real maps
+   too (see assets/tex/README-real-textures.md for the source of each):
+   Pluto = New Horizons global mosaic; Ceres = Dawn HAMO map; Titan =
+   Cassini ISS mosaic PIA22770; Charon = New Horizons LORRI+MVIC mosaic
+   (PDS); Phobos/Deimos = Stooke/Askaniy spacecraft maps; Miranda/Ariel/
+   Umbriel/Titania/Oberon = JPL/USGS Voyager 2 maps; Proteus = Stooke
+   Voyager cylindrical map; the 11 hires moons (Io, Europa, Ganymede,
+   Callisto, Mimas, Enceladus, Tethys, Dione, Rhea, Iapetus, Triton) use
+   1024x512 downscales of their real hires mosaics as the far tier, with
+   the hires file streaming in on approach exactly as before. Bodies
+   with NO resolved surface data anywhere (Haumea, Makemake, Eris,
+   Amalthea, Nereid) have NO entry here: buildBody/moon build render
+   them in uniform catalogue colour instead of a painted stand-in. */
 var BASE='assets/tex/';
-var TEX={sun:BASE+'sun_2k.jpg',mercury:BASE+'mercury_2k.jpg',venus:BASE+'venus_atmosphere_2k.jpg',earth:BASE+'earth_daymap_2k.jpg',mars:BASE+'mars_2k.jpg',jupiter:BASE+'jupiter_2k.jpg',saturn:BASE+'saturn_2k.jpg',uranus:BASE+'uranus_2k.jpg',neptune:BASE+'neptune_2k.jpg',moon:BASE+'moon_lroc_2k.jpg'};
+var TEX={sun:BASE+'sun_2k.jpg',mercury:BASE+'mercury_2k.jpg',venus:BASE+'venus_atmosphere_2k.jpg',earth:BASE+'earth_daymap_2k.jpg',mars:BASE+'mars_2k.jpg',jupiter:BASE+'jupiter_2k.jpg',saturn:BASE+'saturn_2k.jpg',uranus:BASE+'uranus_2k.jpg',neptune:BASE+'neptune_2k.jpg',moon:BASE+'moon_lroc_2k.jpg',
+ceres:BASE+'ceres_2k.jpg',pluto:BASE+'pluto_2k.jpg',
+titan:BASE+'titan_2k.jpg',charon:BASE+'charon_2k.jpg',phobos:BASE+'phobos_2k.png',deimos:BASE+'deimos_2k.png',
+miranda:BASE+'miranda_2k.jpg',ariel:BASE+'ariel_2k.jpg',umbriel:BASE+'umbriel_2k.jpg',titania:BASE+'titania_2k.jpg',oberon:BASE+'oberon_2k.jpg',proteus:BASE+'proteus_2k.jpg',
+io:BASE+'io_2k.jpg',europa:BASE+'europa_2k.jpg',ganymede:BASE+'ganymede_2k.jpg',callisto:BASE+'callisto_2k.jpg',mimas:BASE+'mimas_2k.jpg',enceladus:BASE+'enceladus_2k.jpg',tethys:BASE+'tethys_2k.jpg',dione:BASE+'dione_2k.jpg',rhea:BASE+'rhea_2k.jpg',iapetus:BASE+'iapetus_2k.jpg',triton:BASE+'triton_2k.jpg'};
 var TEX_CLOUDS=BASE+'earth_clouds_2k.jpg', TEX_NIGHT=BASE+'earth_nightmap_2k.jpg', TEX_RING=BASE+'saturn_ring_alpha_2k.png';
 var loader=new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','procedural fallback in use');mat.map=procedural(key);mat.needsUpdate=true})}
+/* C2 (2026-12-08): gate the eager hires fetch in loadTex on the LOD band —
+   high-res maps load only when the camera is close enough (band >= 2, per
+   UniverseLOD.bandFor). Far bodies keep their real 2K map; the LOD loop
+   (universe-integration.js) streams hires in on approach and releases it on
+   retreat. Fail-open: if the LOD module/source is unavailable, or the body
+   is not in the LOD source, the hires fetch proceeds as before, so a
+   texture can never go missing because of this gate. */
+function loadTexHiAllowed(key){
+ try{
+  var L=window.UniverseLOD,S=window.UniverseLODSource;
+  if(!L||typeof L.bandFor!=='function'||!S||typeof S.bodies!=='function'||typeof S.cameraPosition!=='function')return true;
+  var bs=S.bodies(),b=null;
+  for(var i=0;i<bs.length;i++){if(bs[i].id===key){b=bs[i];break;}}
+  if(!b||!(b.radius>0)||typeof b.position!=='function')return true;
+  var p=b.position(),c=S.cameraPosition();
+  var d=Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)+(p.z-c.z)*(p.z-c.z));
+  return L.bandFor(d,b.radius)>=2;
+ }catch(e){return true;}
+}
+function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','procedural fallback in use');mat.map=procedural(key);mat.needsUpdate=true})}
 
 /* starfield + Milky Way band + nebula glows */
 function starPoints(count,band){
@@ -460,7 +528,11 @@ var sunGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xfbbf24
 var planetRecs={};   // id -> {el, mesh, tiltGroup, moons:[]}
 function buildBody(el,isDwarf){
  var mat=new THREE.MeshStandardMaterial({roughness:0.85,metalness:0.05,color:0xffffff});
- if(TEX[el.id])loadTex(el.id,mat); else {mat.map=procedural(el.id);mat.color.set(0xffffff)}
+ if(TEX[el.id])loadTex(el.id,mat); else {mat.color.set(el.color||0x9ca3af);
+  /* fix3 catalogue audit: no resolved surface data exists anywhere for
+     Haumea, Makemake and Eris (never visited, no resolved imaging), so
+     there is NO painted texture for them — a uniform globe in the
+     body's measured catalogue colour, not a procedural stand-in. */}
  var tiltG=new THREE.Group(); var mesh=new THREE.Mesh(new THREE.SphereGeometry(el.vr,40,40),mat);
  mesh.rotation.z=el.tilt*D2R; tiltG.add(mesh); solarGroup.add(tiltG);
  orbitPoints(el,solarGroup);
@@ -480,14 +552,25 @@ function buildBody(el,isDwarf){
   loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.SRGBColorSpace;cloudMat.map=t;cloudMat.alphaMap=t;cloudMat.needsUpdate=true},undefined,function(){cloudMat.alphaMap=canvasTex(1024,512,function(x,w,h){x.clearRect(0,0,w,h);for(var i=0;i<300;i++){x.globalAlpha=0.05+Math.random()*0.17;x.fillStyle='#ffffff';x.beginPath();x.ellipse(Math.random()*w,h*0.1+Math.random()*h*0.8,16+Math.random()*72,3.5+Math.random()*10,(Math.random()-0.5)*0.3,0,7);x.fill()}x.globalAlpha=1});cloudMat.needsUpdate=true});
   var clouds=new THREE.Mesh(new THREE.SphereGeometry(el.vr*1.035,40,40),cloudMat);mesh.add(clouds);rec.clouds=clouds;
   loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
- if(el.rings){rec.ringOuter=el.vr*(el.thin?1.9:2.35);var rc=canvasTex(512,32,function(x,w,h){for(var k=0;k<90;k++){x.globalAlpha=0.12+Math.random()*0.6;x.fillStyle=['#e7d8a8','#c2a86b','#fff7ed'][k%3];x.fillRect(Math.random()*w,0,2+Math.random()*7,h)}});
-  var ring=new THREE.Mesh(new THREE.RingGeometry(el.vr*1.4,el.vr*(el.thin?1.9:2.35),96),new THREE.MeshBasicMaterial({map:rc,side:THREE.DoubleSide,transparent:true,opacity:el.thin?0.4:0.95}));
+ if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
+    TRUE span — the old 1.4/2.35 annulus covered only ~76% of the real
+    ring system's radial width (55,300 km of the true 73,100 km): its inner
+    edge sat at 81,500 km, outside the real D-ring inner edge (66,900 km,
+    factor 1.149), and its outer edge gave a 273,600 km span, short of the
+    280,000 km the fact panel states (outer radius 140,000 km, factor
+    2.404). Both edges are now the real ones, and the texture remap below
+    is anchored to them, so the strip's transparent lead-in stays the faint
+    D ring and its opaque body stays the main rings. ringOuter moves with
+    the outer edge so the inner moons still orbit clear of the rings. */
+  var rInF=el.id==='saturn'?1.149:1.4,rOutF=el.id==='saturn'?2.404:(el.thin?1.9:2.35);
+  rec.ringOuter=el.vr*rOutF;var rc=canvasTex(512,32,function(x,w,h){for(var k=0;k<90;k++){x.globalAlpha=0.12+Math.random()*0.6;x.fillStyle=['#e7d8a8','#c2a86b','#fff7ed'][k%3];x.fillRect(Math.random()*w,0,2+Math.random()*7,h)}});
+  var ring=new THREE.Mesh(new THREE.RingGeometry(el.vr*rInF,el.vr*rOutF,96),new THREE.MeshBasicMaterial({map:rc,side:THREE.DoubleSide,transparent:true,opacity:el.thin?0.4:0.95}));
   ring.rotation.x=Math.PI/2+ (el.id==='uranus'?0.0:0.12); ring.rotation.z=el.tilt*D2R*0.4; mesh.add(ring); ring.position.set(0,0,0);
   ring.geometry.translate(0,0,0);
   /* Saturn wears its REAL ring texture (Solar System Scope ring strip with
      alpha, CC BY 4.0): RingGeometry UVs are planar, so remap them radially
      — u = fractional radius across the ring — and sample the strip. */
-  if(el.id==='saturn'){var rg=ring.geometry,rp=rg.attributes.position,ruv=rg.attributes.uv,rv3=new THREE.Vector3(),rIn=el.vr*1.4,rOut=el.vr*2.35;
+  if(el.id==='saturn'){var rg=ring.geometry,rp=rg.attributes.position,ruv=rg.attributes.uv,rv3=new THREE.Vector3(),rIn=el.vr*rInF,rOut=el.vr*rOutF;
    for(var ri=0;ri<rp.count;ri++){rv3.fromBufferAttribute(rp,ri);ruv.setXY(ri,Math.max(0,Math.min(1,(rv3.length()-rIn)/(rOut-rIn))),0.5)}
    loader.load(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;ring.material.map=t;ring.material.needsUpdate=true},undefined,function(){})}}
  return rec;
@@ -500,8 +583,18 @@ var moonRecs=[];
 MOONS.forEach(function(mn,idx){
  var parent=planetRecs[mn.p]; if(!parent)return;
  var r=Math.max(0.11,Math.min(0.85,(mn.d/12742)*3.4));
+ /* fix3 — true proportional radius of this moon: its diameter vs its
+    parent's, on the parent's display radius. (The 0.11 floor above makes
+    Phobos/Deimos visible dots; the 0.85 cap shrinks the big moons.) */
+ var _pd=numDiamKm(parent.el); var trueR=_pd?(mn.d/_pd)*parent.el.vr:r;
  var mat=new THREE.MeshStandardMaterial({roughness:0.95,metalness:0});
- if(mn.n==='Moon')loadTex('moon',mat); else mat.map=moonTex(mn.c);
+ /* fix3 catalogue audit: ONE real texture per moon, used everywhere —
+    the 2K map above (real spacecraft mosaic) is the base at every
+    distance; the hires mosaic streams in on approach exactly as before.
+    Moons with no resolved surface data anywhere (Amalthea, Nereid) get
+    no map at all — uniform catalogue colour, not a painted moonTex. */
+ var _mid=mn.n.toLowerCase();
+ if(TEX[_mid])loadTex(_mid,mat); else mat.color.set(mn.c);
  var mesh=new THREE.Mesh(new THREE.SphereGeometry(r,24,24),mat);
  var holder=new THREE.Group(); parent.tiltG.add(holder); holder.add(mesh);
  var nominal=localOrbitR(parent.el.vr,mn.dist),dVis=nominal;
@@ -511,19 +604,41 @@ MOONS.forEach(function(mn,idx){
  var minD=Math.max(parent.el.vr+1.1,(parent.ringOuter||0)+r+0.85);
  dVis=UScale.overviewRadius(mn.dist,minD);
  mesh.position.set(dVis,0,0);
- if(mn.n!=='Moon'){(function(k,material){fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;loader.load('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));})(mn.n.toLowerCase(),mat);}
+ if(mn.n!=='Moon'){(function(k,material){
+  /* C2-policy gate (2026-12-08): same LOD-band rule as loadTex — the
+     eager hires fetch runs only when the camera is close enough
+     (band >= 2, fail-open via loadTexHiAllowed). Far moons keep their
+     procedural map. NOTE: this IIFE runs while app.js is still
+     evaluating, before window.UniverseLODSource exists further down the
+     file — loadTexHiAllowed would fail open at that point and the fetch
+     would still happen at boot — so defer the gate check until the
+     source exists (short retries, then fail open so a texture can never
+     go missing because of this gate). AND: a one-shot gate is not
+     enough — the LOD loop never loads these maps itself (they are
+     1440px, below its 2048px LOW_MAX_WIDTH), so this IIFE is the only
+     loader: when the band does not allow yet, re-check every 2s until
+     it does (bounded: 30 min), so the hires map still loads on
+     approach instead of never. */
+  var tries=0;
+  (function attempt(){
+   if(!window.UniverseLODSource){if(++tries<12){setTimeout(attempt,500);return;}}
+   if(!loadTexHiAllowed(k)){if(++tries<900){setTimeout(attempt,2000);}return;}
+   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;loader.load('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
+  })();
+ })(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
  if(mn.n==='Triton')addAtmoShell(mesh,r,0xf9a8d4,0.3);
  var ud={name:mn.n,type:'Moon of '+parent.el.name,fact:mn.f,grid:[['Parent planet',parent.el.name],['Diameter',mn.d.toLocaleString('en-US')+' km'],['Orbital period',Math.abs(mn.per).toFixed(mn.per<10?3:2)+' days'+(mn.per<0?' (retrograde)':'')],['Distance from parent',mn.dist.toLocaleString('en-US')+' km'],['Position status',mn.n==='Moon'?'Real — Astronomy Engine GeoVector, LROC texture (NASA)':'Calculated — mean orbit']],src:'Source: <a href="https://science.nasa.gov/solar-system/moons/" target="_blank" rel="noopener">NASA planetary satellite data</a>. Moon longitudes are propagated from mean orbital periods for the simulation date (approximate phase) — local orbit radii and body sizes are illustrative in the Observatory. Simulation distances use physical kilometre coordinates, independent of the drawing.'};
  register(mn.n,mesh,ud);
- var rec={mn:mn,mesh:mesh,holder:holder,dVis:dVis,nominalRadius:UScale.overviewRadius(mn.dist,minD),minD:minD,phase:(idx*2.399)%(Math.PI*2)}; moonRecs.push(rec); parent.moons.push(rec);
+ var rec={mn:mn,mesh:mesh,holder:holder,dVis:dVis,r:r,trueR:trueR,nominalRadius:UScale.overviewRadius(mn.dist,minD),minD:minD,phase:(idx*2.399)%(Math.PI*2)}; moonRecs.push(rec); parent.moons.push(rec);
 });
 /* keep each moon system ordered & separated: no two moons share an orbit shell */
 Object.keys(planetRecs).forEach(function(pid){var ms=planetRecs[pid].moons.slice().sort(function(a,b){return a.mn.dist-b.mn.dist});
  for(var i=1;i<ms.length;i++){var need=ms[i-1].dVis+0.62;if(ms[i].dVis<need)ms[i].dVis=need}});
 
 /* asteroid belt + Kuiper belt */
-(function(){function belt(n,r0,r1,y,c,size,op){var g=new THREE.BufferGeometry(),pos=new Float32Array(n*3);for(var i=0;i<n;i++){var a=Math.random()*Math.PI*2,r=r0+Math.random()*(r1-r0);pos.set([Math.cos(a)*r,(Math.random()-0.5)*y,Math.sin(a)*r],i*3)}g.setAttribute('position',new THREE.BufferAttribute(pos,3));var p=new THREE.Points(g,new THREE.PointsMaterial({size:size,color:c,map:dotTex,transparent:true,opacity:op,depthWrite:false}));solarGroup.add(p)}
+var beltPts=[];   // fix3: handles so the sim can hide these schematic dots
+(function(){function belt(n,r0,r1,y,c,size,op){var g=new THREE.BufferGeometry(),pos=new Float32Array(n*3);for(var i=0;i<n;i++){var a=Math.random()*Math.PI*2,r=r0+Math.random()*(r1-r0);pos.set([Math.cos(a)*r,(Math.random()-0.5)*y,Math.sin(a)*r],i*3)}g.setAttribute('position',new THREE.BufferAttribute(pos,3));var p=new THREE.Points(g,new THREE.PointsMaterial({size:size,color:c,map:dotTex,transparent:true,opacity:op,depthWrite:false}));solarGroup.add(p);beltPts.push(p)}
  belt(2200,dispDist(2.2),dispDist(3.2),2.2,0xa8a29e,0.55,0.8);
  belt(1500,dispDist(35),dispDist(48),7,0x94a3b8,0.7,0.5);})();
 /* Halley's Comet — real elements: a 17.83 AU, e 0.967, i 162.3 (retrograde), period 75.3 yr, perihelion 1986-02-09 */
@@ -712,6 +827,12 @@ function buildCraftModel(cr){
   panel(g,1.05,0.45,MAT_PANEL,0.85,0,0); panel(g,1.05,0.45,MAT_PANEL,-0.85,0,0);
  }
  /* locator reticle — a flat ring, normal blending, NO glow: visible at system range, unobtrusive up close */
+ /* fix3 — record the model's built max dimension (ring/hit not yet added) so
+    the simulation can scale it to its true angular size, and its observatory
+    base scale so the sim can restore it. */
+ var _bb=new THREE.Box3().setFromObject(g); var _bs=new THREE.Vector3(); _bb.getSize(_bs);
+ g.userData.baseWidth=Math.max(_bs.x,_bs.y,_bs.z)||4;
+ g.userData.baseScale=cr.kind==='mars'?0.55:0.42;
  var ring=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTexC,color:cr.color,transparent:true,opacity:0.55,depthWrite:false}));
  ring.scale.setScalar(cr.kind==='escape'?3.6:2.9); g.add(ring); g.userData.ring=ring;
  /* invisible-but-raycastable hit target at the model's centre */
@@ -765,7 +886,7 @@ CRAFT.forEach(function(cr){
   host.tiltG.add(ol); orbitLines.push(ol);
  }
  if(cr.kind==='escape'){
-  var dirv=new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R));
+  var dirv=new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R));
   var p0=dirv.clone().multiplyScalar(dispDist(5)); var p1=dirv.clone().multiplyScalar(dispDist(cr.refAU));
   var line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([p0,p1]),new THREE.LineBasicMaterial({color:cr.color,transparent:true,opacity:0.35})); craftGroup.add(line);
  }
@@ -988,6 +1109,13 @@ function updateLayerFades(dt){
  else if(mode==='milkyway'){T.milky=1;T.deep=0.2;T.cosmic=0.2;T.stars=0.35}
  else if(mode==='cosmic'){T.cosmic=1;T.deep=0.55;T.milky=0.2;T.stars=0.35}
  else if(mode==='interstellar'){T.stars=0.55;T.deep=0.08;T.milky=0.1;T.cosmic=0.3}
+ /* fix3 — in the simulation the log-scale schematic layers (nearby-star
+    markers, deep-sky markers, Milky Way disc, cosmic web) are not real
+    objects at those positions/brightnesses, so they render nothing. The real
+    HYG star points live in the scene itself, not in these groups, and stay.
+    The fade is INSTANT in the sim (not lerped): under a starved frame loop
+    the lerp would leave the markers half-visible for minutes. */
+ if(simTrueScaleActive()){T.stars=0;T.deep=0;T.milky=0;T.cosmic=0;layerCur.stars=0;layerCur.deep=0;layerCur.milky=0;layerCur.cosmic=0;}
  T.cosmic*=webD;
  /* THE CIRCLE: a fresnel bubble seen from deep inside draws one big rim
     ring across the screen — the "weird circle" hanging over the solar
@@ -1109,6 +1237,7 @@ var cosmicGroup=new THREE.Group(); scene.add(cosmicGroup);
    the interstellar wind streaming past, and Proxima Centauri at the unified
    log light-year scale in its real direction. */
 var ismPts=null, ismBase=null, ismPhase=null, ISM_N=420;
+var oortPts=null, oortMk=null, proximaMk=null, proximaLine=null;   // fix3: sim hides these schematic markers
 var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
 (function(){
  function shell(r,color,op,name,ud){var m=bubbleShell(r,color,op*2.8);solarGroup.add(m);helioShells.push({mat:m.material,base:op*2.8,r:r});register(name,m,ud);labelItems[labelItems.length-1].inter=true;   // smooth fresnel bubble — the old wireframe sphere was the green grid cage in the user's screenshot; updateLayerFades distance-gates it so its rim never rings the solar system from inside
@@ -1119,8 +1248,8 @@ var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
  var N=2600,opos=new Float32Array(N*3);
  for(var i=0;i<N;i++){var th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1),rr=oortR(2000)+Math.random()*(oortR(100000)-oortR(2000));opos.set([rr*Math.sin(ph)*Math.cos(th),rr*Math.cos(ph)*0.82,rr*Math.sin(ph)*Math.sin(th)],i*3)}
  var og=new THREE.BufferGeometry(); og.setAttribute('position',new THREE.BufferAttribute(opos,3));
- solarGroup.add(new THREE.Points(og,new THREE.PointsMaterial({size:1.6,map:dotTex,color:0xbae6fd,transparent:true,opacity:0.65,depthWrite:false})));
- var omk=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTexC,color:0xbae6fd,transparent:true,opacity:0.8,depthWrite:false})); omk.scale.setScalar(7); omk.position.set(oortR(10000),26,0); solarGroup.add(omk);
+ oortPts=new THREE.Points(og,new THREE.PointsMaterial({size:1.6,map:dotTex,color:0xbae6fd,transparent:true,opacity:0.65,depthWrite:false})); solarGroup.add(oortPts);
+ var omk=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTexC,color:0xbae6fd,transparent:true,opacity:0.8,depthWrite:false})); omk.scale.setScalar(7); omk.position.set(oortR(10000),26,0); solarGroup.add(omk); oortMk=omk;
  register('Oort cloud',omk,{name:'Oort cloud',view:'interstellar',type:'Interstellar · comet reservoir',fact:'A vast spherical shell of perhaps trillions of icy bodies left over from the planets’ formation, stretching from ~2,000 AU to ~100,000 AU — nearly a third of the way to Proxima Centauri. Passing stars and the galactic tide occasionally knock one inward: that is where long-period comets come from. No Oort object has ever been seen directly; its existence is inferred from comet orbits (Oort, 1950). The marker sits at 10,000 AU on the shell’s log scale — and the whole shell wraps the real solar system in this same scene.',grid:[['Inner edge','~2,000 AU'],['Outer edge','~100,000 AU (~1.6 ly)'],['Bodies','Trillions (estimated)'],['Directly observed','None — inferred from comets'],['View scale','LOGARITHMIC shell beyond the heliopause — labelled; inside Proxima’s distance, as in reality']],src:'Source: <a href="https://science.nasa.gov/solar-system/comets/" target="_blank" rel="noopener">NASA — comets & the Oort cloud</a>.'});
  labelItems[labelItems.length-1].inter=true;
  /* interstellar wind — particles of the local interstellar medium streaming past */
@@ -1135,9 +1264,9 @@ var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
  /* the nearest star, in its real direction, at the unified log-scale distance —
     the same point where the Nearby Stars Proxima and its exoplanet system sit */
  var pp=radecVec(14.495,-62.68,uniLy(4.2465));
- var pm=new THREE.Mesh(new THREE.SphereGeometry(2.2,16,16),new THREE.MeshBasicMaterial({color:0xf87171})); pm.position.copy(pp); solarGroup.add(pm);
+ var pm=new THREE.Mesh(new THREE.SphereGeometry(2.2,16,16),new THREE.MeshBasicMaterial({color:0xf87171})); pm.position.copy(pp); solarGroup.add(pm); proximaMk=pm;
  var pgl=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xf87171,transparent:true,opacity:0.8,depthWrite:false,blending:THREE.AdditiveBlending})); pgl.scale.setScalar(13); pm.add(pgl);
- solarGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),pp.clone()]),new THREE.LineBasicMaterial({color:0xf87171,transparent:true,opacity:0.22})));
+ proximaLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),pp.clone()]),new THREE.LineBasicMaterial({color:0xf87171,transparent:true,opacity:0.22})); solarGroup.add(proximaLine);
  register('Proxima Centauri — 4.24 ly this way',pm,{name:'Proxima Centauri — 4.24 ly this way',view:'interstellar',type:'Interstellar · nearest star',fact:'The nearest star to the Sun: 4.2465 light-years — 268,000 AU — in this real direction (RA 14h 29m, Dec −62° 41′). On the unified log scale it sits just beyond the Oort cloud’s shell — exactly where the Nearby Stars view and the Proxima exoplanet system place it, because it is the same point in the same universe. At Voyager 1’s speed, the trip would take ~73,000 years.',grid:[['Distance','4.2465 ly · 268,000 AU'],['Direction','Real RA / Dec (J2000)'],['At Voyager 1 speed','~73,000 years'],['View scale','Unified LOGARITHMIC ly scale — the one scene scale beyond the planets']],src:'Sources: <a href="https://simbad.cds.unistra.fr/simbad/" target="_blank" rel="noopener">SIMBAD</a> parallax; <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'});
  labelItems[labelItems.length-1].inter=true;
 })();
@@ -1187,19 +1316,163 @@ exoSysHosts.trappist=REG['trappist-1'].ud;
 /* ================= POSITION ENGINE ================= */
 var tmpV=new THREE.Vector3(), tmpV2=new THREE.Vector3();
 function craftAU(cr,d){var yrs=((d==null?simMs:J2000+d*86400000)-Date.parse(cr.refDate))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
+/* ================= fix3 — TRUE ANGULAR SIZE IN THE SIMULATION (2026-12-08) ===
+   Governing rule: in the real simulation every object is as it is in real
+   life — true size, true distance, true brightness, true visibility from
+   where the camera actually is. If it is too small to see, you do not see it.
+   The observatory view (solar / spacecraft / moons / deep / stars / exo /
+   milkyway / cosmic / interstellar modes) keeps its enlarged models, reticles,
+   markers and panels; the simulation does not.
+   SIMULATION = flight mode, surface mode, orbiting (simOrbit set), a real
+   voyage running (travelAnim), a spacecraft flight active, or standing on a
+   surface. In those states:
+   - spacecraft/rovers: hidden unless their TRUE angular size from the camera
+     is >= ~1 px; when shown, the model is scaled so its screen size equals
+     its true angular size. With a physical flight the range is the ship's
+     real SI range (so the ISS appears, ~30 deg across, only on arrival at
+     ~200 m). Without a physical viewpoint there is nothing to scale from —
+     and the proof holds anyway: the largest craft (Clipper, 30 m) at the
+     closest reachable camera distance (0.35 units) subtends 2.6e-6 rad,
+     ~500x below one pixel, so hiding is exactly right, not an approximation.
+   - the Sun: scaled to its true angular size (0.53 deg from Earth), floored
+     at the approved minimum bright point (~1.5 px); its additive glow sprite
+     is observatory-only.
+   - log-scale schematic layers (nearby-star markers, deep-sky markers,
+     Milky Way disc, cosmic web, exoplanet systems), the decorative nebula
+     glows, the asteroid-belt dots, the ISM drift points, the Oort shell +
+     marker, the Proxima marker + guide line, and the orbit path lines are
+     all hidden. The real HYG star catalogue (true positions, magnitude-scaled
+     brightness, ~1 px point sources) stays, as does the surface sky, which
+     already renders bodies at true angular size.
+   - atmosphere shells shrink from their 1.28x aura to a thin 1.04x limb at
+     0.4x opacity; Halley's nucleus hides beyond 3 AU, where it has no coma.
+   Labels and info panels in the sim are NOT gated here — the sim-labels
+   agent owns those; this change covers rendered scale/markers/reticles. */
+function simTrueScaleActive(){return mode==='flight'||mode==='surface'||!!simOrbit||!!travelAnim||(typeof flight!=='undefined'&&flight.active)||surfaceActive;}
+function simPixelAngle(){return (camera.fov*Math.PI/180)/Math.max(1,innerHeight);}
+function simCraftTheta(cr){
+ /* True angular size (radians) of a craft from the camera. Only a physical
+    flight defines the camera's real position (the camera rides the ship):
+    the target's range is flight.range (frozen at arrival); any other craft's
+    range is its SI separation from the ship. Anything else returns null. */
+ if(typeof flight!=='undefined'&&flight.active&&flight.physical){
+  var sizeM=CRAFT_SIZE_M[cr.id]||3, dist;
+  if(cr.id===flight.targetKey){dist=flight.range||0;}
+  else{var p=physicalBody(cr.id,simMs); if(!p)return 0; var s=flight.physical.p; dist=Math.hypot(p[0]-s[0],p[1]-s[1],p[2]-s[2]);}
+  if(!(dist>0))return 0;
+  return 2*Math.atan(sizeM/2/dist);
+ }
+ return null;
+}
+function applyTrueScaleSim(){
+ var sim=simTrueScaleActive();
+ if(exoGroup)exoGroup.visible=!sim;
+ if(milkyBand)milkyBand.visible=!sim;
+ nebulaSprites.forEach(function(m){m.visible=!sim;});
+ beltPts.forEach(function(p){p.visible=!sim;});
+ if(ismPts)ismPts.visible=!sim;
+ if(oortPts)oortPts.visible=!sim;
+ if(oortMk)oortMk.visible=!sim;
+ if(proximaMk)proximaMk.visible=!sim;
+ if(proximaLine)proximaLine.visible=!sim;
+ orbitLines.forEach(function(l){l.visible=SETTINGS.orbits&&!sim;});
+ if(halleyMesh)halleyMesh.visible=!sim||halleyMesh.position.length()<60;   // 60 units = 3 AU: no coma beyond that
+ if(shipGroup&&shipGroup.userData.ring)shipGroup.userData.ring.visible=!sim;
+ Object.keys(planetRecs).forEach(function(id){var m=planetRecs[id].mesh; if(!m)return;
+  m.children.forEach(function(ch){if(!ch.userData.atmoShell)return;
+   if(sim){ch.scale.setScalar(1.04/1.28); ch.material.uniforms.a.value=(ch.userData.baseA||0.8)*0.4;}
+   else{ch.scale.setScalar(1); ch.material.uniforms.a.value=ch.userData.baseA||0.8;}
+  });});
+}
+/* fix3 — live diagnostic hook for verification drives (read-only). app.js
+   runs inside an IIFE, so no top-level binding reaches window; this hook is
+   the only way a drive can read sim-gate state (craft visibility/scales,
+   Sun scale, layer fades, marker visibility). */
+window.UniverseTrueScaleDiag=function(){
+ var out={sim:simTrueScaleActive(),mode:mode,sunScale:+sun.scale.x.toFixed(5),sunGlowVisible:sunGlow.visible,
+  layerCur:layerCur,exoVisible:exoGroup?exoGroup.visible:null,milkyBandVisible:milkyBand.visible,
+  ismVisible:ismPts?ismPts.visible:null,oortVisible:oortPts?oortPts.visible:null,oortMkVisible:oortMk?oortMk.visible:null,
+  proximaVisible:proximaMk?proximaMk.visible:null,beltVisible:beltPts.map(function(p){return p.visible;}),
+  orbitLinesVisible:orbitLines.filter(function(l){return l.visible;}).length,
+  nebulaVisible:nebulaSprites.map(function(m){return m.visible;}),halleyVisible:halleyMesh.visible,
+  labelsVisible:0,infoPanelShown:false,craft:{}};
+ try{out.labelsVisible=[...document.querySelectorAll('#labels .label')].filter(function(e){return e.style.display!=='none';}).length;
+ out.infoPanelShown=!!(document.getElementById('infoPanel')&&document.getElementById('infoPanel').classList.contains('show'));}catch(e){}
+ Object.keys(craftRecs).forEach(function(id){var g=craftRecs[id].grp;
+  var v=new THREE.Vector3(); g.getWorldPosition(v);
+  var cd=camera.position.distanceTo(v); v.project(camera);
+  out.craft[id]={visible:g.visible,scale:+g.scale.x.toFixed(3),ringVisible:g.userData.ring?g.userData.ring.visible:null,
+   camDist:+cd.toFixed(2),ndc:[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)]};});
+ /* fix3 — every REG body (planets, dwarfs, moons) + the flown ship, so a
+    drive can identify every dot in a frame and check true sizes. */
+ out.bodies={};
+ Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id];var v=new THREE.Vector3();rec.mesh.getWorldPosition(v);var cd=camera.position.distanceTo(v);v.project(camera);out.bodies[id]={vr:rec.el.vr,localR:+((numDiamKm(rec.el)/2)*LOCAL_K).toFixed(4),scale:+rec.mesh.scale.x.toFixed(4),camDist:+cd.toFixed(2),ndc:[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)]};});
+ moonRecs.forEach(function(mr){var v=new THREE.Vector3();mr.mesh.getWorldPosition(v);var cd=camera.position.distanceTo(v);v.project(camera);out.bodies[mr.mn.n.toLowerCase()]={vr:+mr.r.toFixed(4),trueR:+mr.trueR.toFixed(4),localR:+((mr.mn.d/2)*LOCAL_K).toFixed(4),scale:+mr.mesh.scale.x.toFixed(4),camDist:+cd.toFixed(2),ndc:[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)]};});
+ if(typeof shipGroup!=='undefined'&&shipGroup){var v=new THREE.Vector3();shipGroup.getWorldPosition(v);var cd=camera.position.distanceTo(v);v.project(camera);out.ship={visible:shipGroup.visible,camDist:+cd.toFixed(2),ndc:[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)]};}
+ return out;
+};
 function updatePositions(){
+ applyTrueScaleSim();   // fix3: sim gating runs every frame; observatory state is restored, not clobbered
  var d=simDays();
  Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id];var p=keplerPos(rec.el,d);rec.tiltG.position.copy(p);
+  /* fix3 catalogue audit (2026-12-09, parent direction — overrides the
+     fix3 true-angular-size "navigation scale" call): in the sim EVERY
+     planet renders at its TRUE LOCAL_K radius (radius_km x 3e-5), the
+     scale the moon-orbit geometry is laid out on — not its display
+     radius vr, and not a proportional-to-Earth radius. Display radii
+     made Earth 15 deg from the Moon (true 1.9 deg) and Mars a 100+ px
+     disc in the Moon-arrival frame (true sub-pixel); the Moon's old
+     proportional radius was likewise 8x its LOCAL_K radius (0.4226 vs
+     0.052). Outside the sim the observatory keeps vr (LOD bands and
+     fly-to standoffs are defined on it). Rings, atmo shells, clouds and
+     the DEM shell are children of the mesh, so they scale with it. */
+  var _dk=numDiamKm(rec.el);
+  /* FIX3 item 12 (unified) — a borrowed mesh keeps the scale surfSkyCompute
+     set for its true angular size in the surface scene; updatePositions
+     must not reset it (rotation.y below still updates — that is the spin). */
+  if(!skyBorrowedHas(rec.mesh))rec.mesh.scale.setScalar(simTrueScaleActive()&&_dk?((_dk/2)*LOCAL_K)/rec.el.vr:1);
   /* while the Falcon is on the pad, Earth's spin is held so the launch site
      stays fixed on the ground it stands on; everything else keeps moving */
   if(!(id==='earth'&&launchActive)){rec.mesh.rotation.y=(d*24/rec.el.rotH)*Math.PI*2; if(rec.clouds)rec.clouds.rotation.y=(d*24/rec.el.rotH)*0.55+0.4;}});
  sun.rotation.y=d*0.09;
+ /* fix3 — the Sun in the simulation: its TRUE angular size from the camera
+    (0.53 deg from Earth), floored at the approved minimum bright point
+    (~1.5 px diameter) so it stays a bright point from Triton/Pluto; the
+    additive glow sprite is observatory-only. 1 scene unit = 1/20 AU. */
+ if(simTrueScaleActive()){
+  sun.getWorldPosition(tmpV);
+  var dSun=camera.position.distanceTo(tmpV);
+  var sunDistKm=Math.max(696001,dSun*(AU_KM/20));
+  var sunTrueR=dSun*Math.tan(Math.asin(696000/sunDistKm));
+  var sunMinR=dSun*Math.tan(0.75*simPixelAngle());
+  /* FIX3 item 12 (unified) — the borrowed Sun keeps surfSkyCompute's scale. */
+  if(!skyBorrowedHas(sun))sun.scale.setScalar(Math.max(sunTrueR,sunMinR)/6);
+  sunGlow.visible=false;
+ } else { if(!skyBorrowedHas(sun))sun.scale.setScalar(1); sunGlow.visible=true; }
  moonRecs.forEach(function(mr){
+  /* fix3 catalogue audit (2026-12-09, parent direction — reverses the
+     fix3 true-angular-size call): in the sim a moon renders at its TRUE
+     LOCAL_K radius (diameter_km/2 x 3e-5) — the scale its orbit is laid
+     out on — not its proportional radius vs its parent's display radius.
+     The proportional radius made the Moon 8x too big on the Moon-landing
+     approach (0.4226 vs the true 0.052) and Earth 15 deg from the Moon.
+     Outside the sim the observatory keeps the floored/capped radii. */
+  /* FIX3 item 12 (unified) — a borrowed moon keeps surfSkyCompute's
+     position and scale; its spin (rotation.y) still updates below. */
   var offset=moonOffsetKm(mr,simMs),km=Math.hypot(...offset);
-  var radius=Math.max(mr.minD,UScale.overviewRadius(km,mr.minD)+(mr.dVis-mr.nominalRadius));
-  mr.mesh.position.set(...offset).normalize().multiplyScalar(radius);
-  mr.mesh.rotation.y=d*.5;
- });
+  if(!skyBorrowedHas(mr.mesh)){
+   if(simTrueScaleActive()){
+    /* SIM — true LOCAL_K distance and true LOCAL_K radius (option A). */
+    mr.mesh.scale.setScalar(((mr.mn.d/2)*LOCAL_K)/mr.r);
+    mr.mesh.position.set(offset[0],offset[1],offset[2]).normalize().multiplyScalar(Math.max(km*LOCAL_K,planetRecs[mr.mn.p].el.vr+1.1));
+   }else{
+    /* OBSERVATORY — compact UScale radius, real direction. */
+    mr.mesh.scale.setScalar(1);
+    var radius=Math.max(mr.minD,UScale.overviewRadius(km,mr.minD)+(mr.dVis-mr.nominalRadius));
+    mr.mesh.position.set(offset[0],offset[1],offset[2]).normalize().multiplyScalar(radius);
+   }
+  }
+  mr.mesh.rotation.y=d*0.5;});
  var hp=keplerPos(HALLEY,d); halleyMesh.position.copy(hp);
  if(halleyMesh.position.length()<8.2)halleyMesh.position.setLength(8.2);   // perihelion 0.586 AU would otherwise dive inside the Sun mesh — clamped outside it, real value in its panel
  /* spacecraft */
@@ -1221,11 +1494,31 @@ function updatePositions(){
    R.grp.position.copy(marsP).add(orbitOffset(rr3,ang3,Math.asin(.85)));}
   else if(cr.kind==='cruise'){var f=(simMs-Date.parse(cr.launchDate))/(Date.parse(cr.arrivalDate)-Date.parse(cr.launchDate));f=Math.max(0,Math.min(1,f));
    R.grp.position.copy(cr._p0).lerp(cr._p1,f);R.grp.position.y+=Math.sin(f*Math.PI)*cr._p0.distanceTo(cr._p1)*0.14;}
-  else if(cr.kind==='escape'){var au=craftAU(cr,d);var dirv=new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R));R.grp.position.copy(dirv.multiplyScalar(dispDist(Math.max(au,1))));}
-  /* slow tumble so the model's shape reads in 3D (rovers stay planted on Mars);
-     the locator reticle fades out once you are close enough to see the craft itself */
-  if(cr.kind!=='mars')R.grp.rotation.y=(cr.id.length*1.37)+(d*0.3)%(Math.PI*2);
-  if(R.grp.userData.ring)R.grp.userData.ring.material.opacity=camera.position.distanceTo(R.grp.position)<17?0:0.55;
+  else if(cr.kind==='escape'){var au=craftAU(cr,d);var dirv=new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R));R.grp.position.copy(dirv.multiplyScalar(dispDist(Math.max(au,1))));}
+  /* fix3 — TRUE ANGULAR SIZE: in the simulation a craft shows only at its
+     true angular size from the camera (or not at all when sub-pixel); its
+     locator reticle never shows in the sim. Outside the sim the observatory
+     keeps its enlarged models, reticles and slow tumble. */
+  if(simTrueScaleActive()){
+   if(R.grp.userData.ring)R.grp.userData.ring.visible=false;
+   var th=simCraftTheta(cr);
+   if(th==null||th<simPixelAngle()){R.grp.visible=false; if(R.grp.userData.hit)R.grp.userData.hit.visible=false;}
+   else{
+    R.grp.visible=true; if(R.grp.userData.hit)R.grp.userData.hit.visible=true;
+    var cd=camera.position.distanceTo(R.grp.position);
+    var needW=2*cd*Math.tan(Math.min(th,2.0)/2);
+    var sc=needW/(R.grp.userData.baseWidth||4);
+    R.grp.scale.setScalar(sc);
+    var hs=R.grp.userData.hit; if(hs)hs.scale.setScalar((R.grp.userData.baseScale||0.42)/sc);
+   }
+  } else {
+   R.grp.visible=true; if(R.grp.userData.hit)R.grp.userData.hit.visible=true;
+   R.grp.scale.setScalar(R.grp.userData.baseScale||0.42);
+   var hs2=R.grp.userData.hit; if(hs2)hs2.scale.setScalar(1);
+   if(R.grp.userData.ring){R.grp.userData.ring.visible=true;R.grp.userData.ring.material.opacity=camera.position.distanceTo(R.grp.position)<17?0:0.55;}
+   /* slow tumble so the model's shape reads in 3D (rovers stay planted on Mars) */
+   if(cr.kind!=='mars')R.grp.rotation.y=(cr.id.length*1.37)+(d*0.3)%(Math.PI*2);
+  }
  });
  exoRecs.forEach(function(x){var ang=x.phase+(d/x.per)*Math.PI*2;if(x.parent){x.mesh.position.set(Math.cos(ang)*x.d,0,Math.sin(ang)*x.d)}else{x.mesh.position.set(Math.cos(ang)*x.d,0,Math.sin(ang)*x.d)}});
  updateEclipseGeometry();
@@ -1237,7 +1530,7 @@ function updatePositions(){
    JPL elements as the 3D scene — real AU geometry via keplerAU(), never the
    compressed display scale, and never labelled a live radio feed. */
 function setTel(id,v){var e=document.getElementById(id);if(e)e.textContent=v}
-function dirvOf(cr){return new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R))}
+function dirvOf(cr){return new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R))}   /* scene axes are (x, z_ecl, -y_ecl) like keplerAU: the minus sign is what makes this ecliptic longitude +lon instead of -lon */
 function moonDistKm(){
  /* real geocentric distance from the same GeoVector that flies the Moon */
  if(typeof Astronomy!=='undefined'){try{var gv=Astronomy.GeoVector('Moon',new Date(simMs),false);return Math.sqrt(gv.x*gv.x+gv.y*gv.y+gv.z*gv.z)*AU_KM}catch(e){}}
@@ -1331,14 +1624,20 @@ function showInfo(ud){selected=ud;document.getElementById('infoType').textConten
  var g=document.getElementById('infoGrid');g.innerHTML='';
  (ud.grid||[]).forEach(function(pair){var dv=document.createElement('div');var dt=document.createElement('dt');dt.textContent=pair[0];var dd=document.createElement('dd');dd.textContent=pair[1];dv.appendChild(dt);dv.appendChild(dd);g.appendChild(dv)});
  if(ud.craft&&ud.craft.kind==='escape'){var au=craftAU(ud.craft);var dd2=g.querySelectorAll('dd');for(var i=0;i<ud.grid.length;i++){if(ud.grid[i][0]==='Distance from Sun'&&dd2[i])dd2[i].textContent=fmtAU(au)+' AU ('+(au*149.6).toFixed(0)+'M km) — calculated'}}
- document.getElementById('infoSrc').innerHTML=ud.src||'';infoPanel.classList.add('show');armSheet(infoPanel);if(window.innerWidth<=700)sidePanel.classList.remove('show');
+ document.getElementById('infoSrc').innerHTML=ud.src||'';
+ /* fix3: the observatory info card never opens in the simulation — see
+    simViewActive above. showInfo still records the selection (follow /
+    land logic reads it) and the caller still flies the camera; only the
+    card itself stays shut. A card already open when the sim is entered
+    is closed every frame by updateLabels. */
+ if(!simViewActive()){infoPanel.classList.add('show');armSheet(infoPanel);if(window.innerWidth<=700)sidePanel.classList.remove('show')}
  var flyB=document.getElementById('flyBtn'), folB=document.getElementById('followBtn'), hasObj=!!ud.obj;
  flyB.disabled=!hasObj; folB.disabled=!hasObj;
  flyB.textContent=hasObj?'🎬 Fly to':'Fly to — catalogue only';
  folB.textContent=hasObj?((following===ud.obj)?'● Following — stop':'Follow'):'Follow — catalogue only';
  flyB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to fly to';
  folB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to follow';
- var lb=document.getElementById('landBtn'); if(lb){var _lid=ud.name.toLowerCase();var surfCfg=(typeof SURF!=='undefined'&&window.UniverseRealism&&UniverseRealism.BODIES[_lid]&&UniverseRealism.BODIES[_lid].landable)?SURF[_lid]:null; lb.style.display=surfCfg?'':'none'; if(surfCfg)lb.textContent='🌍 Land';}
+ var lb=document.getElementById('landBtn'); if(lb){var _lid=ud.name.toLowerCase(); lb.style.display=canLandOn(_lid)?'':'none'; if(canLandOn(_lid))lb.textContent='🌍 Land';}
  syncFollowHud();}
 /* ===== Phase 5: cinematic camera flights + true object-following =====
    A flight tweens camera position AND controls.target with cubic ease-in-out.
@@ -1371,7 +1670,7 @@ function focusObject(obj,dist,durMul,forceAnim){flyToObject(obj,dist,true,durMul
 /* Inspect/travel never locks follow. Inspecting B while following A stops
    following A, otherwise the follow loop recentres A after the flight. */
 function inspectObject(ud,dist){if(!ud||!ud.obj)return;if(following&&following!==ud.obj)following=null;showInfo(ud);flyToObject(ud.obj,dist||focusDist(ud),false);syncFollowHud()}
-var followHud=document.getElementById('followHud'), followHudTxt=document.getElementById('followHudTxt'), followDist=12, lastFollowPos=null;
+var followHud=document.getElementById('followHud'), followHudTxt=document.getElementById('followHudTxt'), followDist=12, lastFollowPos=null, approachChaseDir=new THREE.Vector3(0,0,1), approachTmp=new THREE.Vector3(), approachDir=new THREE.Vector3(), approachViewOn=false, approachViewW=0;
 function syncFollowHud(){
  var on=!!following;
  /* while a flight or voyage is running, its own HUD owns that screen
@@ -1427,7 +1726,11 @@ function renderSide(){
  if(mode==='solar'||mode==='dest'){if(mode==='solar'){sidePanel.classList.remove('show');return}
   sideHTML('🚀 Destinations','Scientifically meaningful places — the old fictional portals are retired. Every destination below is a real object in this scene.',DESTS.map(function(x){return '<button class="item" data-dest="'+x.n+'"><b>'+x.n+'</b><small>'+x.f+'</small></button>'}).join(''));return}
  if(mode==='surface'){var landBtn2=function(n){return '<button class="item" data-land="'+n+'"><b>🌍 '+n+'</b></button>'};
-  sideHTML('🚶 Surface','',['Earth','Moon','Mars','Mercury','Venus','Titan','Enceladus','Mimas','Tethys','Dione','Rhea','Ceres'].map(landBtn2).join(''));return}
+  /* FIX3 item 16 — the Surface list offers only bodies with a real
+     surveyed ground DEM. Everything else is orbit-only and is reached
+     from the destination picker, never from this list. */
+  var _surfNames=REAL_TERRAIN_ORDER.map(function(id){return SURF[id]?SURF[id].name:null}).filter(Boolean);
+  sideHTML('🚶 Surface','',_surfNames.map(landBtn2).join(''));return}
  if(mode==='flight'){var flyBtn2=function(k,n,small){return '<button class="item" data-flyto="'+k+'"><b>🚀 '+n+'</b><small>'+small+'</small></button>'};
   sideHTML('🛸 Fly a Spacecraft','Choose a destination and it launches immediately: a real intercept — the target keeps moving on its calculated orbit while you fly, and the console counts down the <b>real distance in kilometres</b> between the two bodies. On arrival you can orbit the destination, land on it if it has a surface, or fly somewhere else.',
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
@@ -1446,7 +1749,7 @@ function renderSide(){
   flyBtn2('jupiter','Jupiter','The giant · descend into its cloud decks')+
   flyBtn2('europa','Europa','Jupiter’s ocean moon · land on the ice')+
   flyBtn2('saturn','Saturn','The rings · descend into the gold clouds')+
-  flyBtn2('titan','Titan','Saturn’s orange moon · land by the methane lakes')+
+  flyBtn2('titan','Titan','Saturn’s orange moon · land at the Huygens site')+
   flyBtn2('neptune','Neptune','The far shore of the planets · descend into blue winds')+
   '<div class="grp">Interstellar voyages — feel the light-years</div>'+
   '<div class="setrow"><label>Warp speed<small>Fictional faster-than-light travel. At 1 ly/s, Proxima takes 4.2 s and Andromeda takes about 29 days. Choose a custom rate to go faster.</small></label><select id="voySpeed"><option value="0.01">0.01 ly/s</option><option value="1" selected>1 ly/s</option><option value="100">100 ly/s</option><option value="10000">10k ly/s</option><option value="1000000">1M ly/s</option></select><input id="voySpeedCustom" type="number" min="0.000000001" step="any" placeholder="Custom fictional ly/s"></div>'+
@@ -1457,7 +1760,7 @@ function renderSide(){
   '<button class="item" data-voyage="edge"><b>✦ Edge of the observable universe</b><small>46.5 billion ly · nothing real lies beyond this in any data we have</small></button>'+
   '<p class="sub">Flight paths are smooth illustrative arcs between the bodies’ real calculated positions; every range readout is computed from the same JPL elements as the 3D scene — calculated, honestly labelled, never a fake live feed. Voyages animate the whole way — no teleporting: the range counts down at your chosen speed the entire trip.</p>');return}
  if(mode==='launch'){
-  sideHTML('🚀 Launch — Falcon 9, from Earth land','The Falcon stands on the land itself — the same walkable Earth ground as the Surface section, at LC-39A under a blue sky, with grass, trees and the lake around the pad. That is where launches happen: on Earth, inside the atmosphere, watched from the ground — not out on the orbital globe among the other planets. You stand on the ground nearby (walk closer if you like, scroll or pinch to zoom in on the rocket), and the flight is the real profile, : ignition and liftoff, Max-Q, MECO, stage separation high in the sky, the booster’s flip and boostback, SECO — Stage 2 and Dragon climb away into the blue until they are gone from sight, the way a real launch leaves them — and the booster flies itself home and lands on the landing zone a short walk from the pad. The rocket wears its real skin — photo textures built from NASA and US Space Force photographs of actual Falcon 9s (the SAOCOM 1B vehicle and Crew-3’s Dragon), soot, panel lines, raceway, NASA worm and all. Engine sound is synthesised live (WebAudio) — rumble, crackle and all.',
+  sideHTML('🚀 Launch — Falcon 9, from Earth land','The Falcon stands on the land itself — the same walkable Earth ground as the Surface section, at LC-39A under a blue sky, with grass and trees around the pad. That is where launches happen: on Earth, inside the atmosphere, watched from the ground — not out on the orbital globe among the other planets. You stand on the ground nearby (walk closer if you like, scroll or pinch to zoom in on the rocket), and the flight is the real profile, : ignition and liftoff, Max-Q, MECO, stage separation high in the sky, the booster’s flip and boostback, SECO — Stage 2 and Dragon climb away into the blue until they are gone from sight, the way a real launch leaves them — and the booster flies itself home and lands on the landing zone a short walk from the pad. The rocket wears its real skin — photo textures built from NASA and US Space Force photographs of actual Falcon 9s (the SAOCOM 1B vehicle and Crew-3’s Dragon), soot, panel lines, raceway, NASA worm and all. Engine sound is synthesised live (WebAudio) — rumble, crackle and all.',
   '<button class="item" data-launch="1"><b>🔥 IGNITION — launch Falcon 9</b><small>T−10 s countdown, full ascent, stage separation, booster recovery</small></button>'+
   '<button class="item" data-launchpad="1"><b>🏗 Just show me the pad</b><small>Stand on the land next to the rocket first — walk up to it, scroll to zoom in close</small></button>'+
   '<div class="grp">The vehicle — SpaceX published figures</div>'+
@@ -1547,7 +1850,7 @@ function renderMission(){
  (cp?'<div class="grp">Closest planetary pairing — next 12 months (Phase 2)</div><p class="sub"><b>'+cp.a+' & '+cp.b+'</b> come within '+cp.ang.toFixed(1)+'° of each other as seen from Earth, around '+fmtShortDate(cp.when.getTime())+'. Found by scanning the real Keplerian positions every 5 sim-days — a computed conjunction search, not a copied table.</p>':'')+
  '<div class="grp">Spacecraft fleet (Phase 3)</div><p class="sub">'+CRAFT.length+' missions tracked in 3D — Earth orbiters, Mars rovers & orbiters, Jupiter & cruise craft, and the escaping Voyagers — plus '+CRAFT_CATALOG.length+' catalogue missions listed without invented positions (Psyche, OSIRIS-APEX). Open the Spacecraft tab for the full fleet.</p>'+
  '<div class="grp">The Moon right now (simulated)</div><p class="sub">'+mp.name+' · '+Math.round(mp.illum*100)+'% illuminated · age '+mp.age.toFixed(1)+' days. Computed from the synodic month (29.53059 d) and the known new moon of 6 Jan 2000.</p>'+
- '<div class="grp">Voyager 1</div><p class="sub">'+fmtAU(au1)+' AU from the Sun ('+(au1*149.6).toFixed(0)+'M km) · light-time ≈ '+(au1*0.0057755).toFixed(1)+' days one way · status: interstellar, still transmitting. Calculated from JPL reference distance (162.7 AU, 1 Jan 2025) + 3.586 AU/yr — <b>not</b> live telemetry.</p>'+
+ '<div class="grp">Voyager 1</div><p class="sub">'+fmtAU(au1)+' AU from the Sun ('+(au1*149.6).toFixed(0)+'M km) · light-time ≈ '+(au1*0.0057755).toFixed(1)+' days one way · status: interstellar, still transmitting. Calculated from JPL reference distance (172.59 AU, 8 Dec 2026) + 3.57 AU/yr — <b>not</b> live telemetry.</p>'+
  '<div class="grp">ISS</div><p class="sub">Period 92.9 min · ~408 km · ~16 orbits and 16 sunrises per day. Propagated in-scene by SGP4 from its real CelesTrak TLE (satellite.js) — watch the Telemetry panel for its live-computed altitude &amp; velocity.</p>'+
  '<div class="grp">Live distance telemetry</div><p class="sub">The <b>Telemetry panel</b> recomputes real distances from this same clock as time flows: ISS altitude, Moon range (perigee↔apogee over the 27.55-day anomalistic month), Earth–Sun and Earth–Mars in AU/km/light-time, both Voyagers from the Sun and from Earth, and the distance from Earth to whatever you select. All calculated from JPL elements — honestly labelled, never a fake live feed.</p>'+
  '<div class="grp">Proportional distances, no collisions</div><p class="sub">Distances are proportional at every level: planets at 1 AU = 20 units, and moons & orbiters on one shared rate for their real kilometres — the Moon orbits ~11.5 units out from Earth’s centre, Webb sits ~3.9× farther than the Moon at L2, Iapetus roams ~2.9× farther from Saturn than Titan. Orbit radii are additionally floored at planet radius + model reach + clearance, with the flown path drawn as a ring, so nothing ever touches its planet: the ISS and Hubble circle clear of Earth, the Mars orbiters clear of Mars, the rovers sit ON the surface, Saturn’s moons orbit OUTSIDE the rings, and Parker Solar Probe and Halley’s Comet are clamped outside the Sun mesh at perihelion. Only body and model sizes are enlarged — never distances.</p>'+
@@ -1833,6 +2136,10 @@ function measureLabelClear(){var rs=document.documentElement.style;
  var sh=0;[sidePanel,infoPanel].forEach(function(p){if(p&&p.classList.contains('show')){var r=p.getBoundingClientRect();if(r.height>0)sh=Math.max(sh,Math.ceil(r.height)+4)}});
  chromeSheetH=sh; rs.setProperty('--sheetH',sh+'px');
  var hh=0; if(followHud&&followHud.classList.contains('show'))hh=Math.ceil(followHud.getBoundingClientRect().height)+4;
+ /* FIX3: the flight/arrival HUD is a bottom sheet too — measure it into --hudH
+    (max of the two HUDs; they are mutually exclusive) so the bottom sheets
+    and the eclipse banner stack above it instead of sliding underneath. */
+ var fh=document.getElementById('flightHud'); if(fh&&fh.classList.contains('show'))hh=Math.max(hh,Math.ceil(fh.getBoundingClientRect().height)+4);
  rs.setProperty('--hudH',hh+'px')}
 function chainVisible(o){while(o){if(o.visible===false)return false;o=o.parent}return true}
 function groupVisibleFor(it){
@@ -1846,7 +2153,27 @@ function groupVisibleFor(it){
  return inSolarMode();
 }
 function hideLabel(it){if(it._shown!==false){it.el.style.display='none';it._shown=false}}
+/* fix3 — NO LABELS, NO OBSERVATORY PANELS IN THE SIMULATION (user rule,
+   2026-12-08; governing rule: every object as in real life). The real
+   simulation is flight, surface and launch mode. In those modes the sky
+   must show objects as they truly are — no floating name tags on
+   planets, moons or spacecraft, and no observatory info card (the
+   PLANET/Saturn card with Fly to / Follow belongs to the observatory).
+   The flight HUD, flight controls, panels, buttons and arrival messages
+   are interface, not object labels, and are untouched by this gate.
+   The gate is the SAME predicate as the true-scale gate
+   (simTrueScaleActive): orbiting a body (simOrbit) and running a real
+   voyage (travelAnim) ARE simulation even though mode stays 'solar'
+   while they run, and a physical flight / standing on a surface count
+   too — a mode-only check left labels on during an orbit or a voyage.
+   Launch mode is the one extra case (it rides the surface scene, not
+   the true-scale predicate). */
+function simViewActive(){return mode==='launch'||simTrueScaleActive()}
+function hideAllLabels(){labelItems.forEach(hideLabel);if(labelsEl.style.display!=='none')labelsEl.style.display='none'}
+function hideInfoPanel(){if(infoPanel&&infoPanel.classList.contains('show'))infoPanel.classList.remove('show')}
 function updateLabels(){
+ if(simViewActive()){hideAllLabels();hideInfoPanel();return}
+ labelsEl.style.display=labelsOn?'':'none';
  var placed=[];
  labelItems.forEach(function(it){var show=labelsOn&&groupVisibleFor(it)&&chainVisible(it.obj);
   /* declutter: moons & spacecraft label only when near or followed; major bodies always */
@@ -1908,6 +2235,15 @@ function updateSiteTags(){
  if(!surfaceActive||!currentSurf||!window.UniverseLabels)return;
  var grp=surfCache[currentSurf.id]; if(!grp)return;
  var tags=grp.userData.siteTags; if(!tags||!tags.length)return;
+ /* fix3 — NO LABELS IN THE SIMULATION: the surface scene IS the sim, and
+    a site tag is a floating name label, so none of them render here —
+    not the pad tag, not the rover-site tags. The culler below stays in
+    place (and headless-tested) for an observatory surface preview, but
+    in the sim every tag is hidden and the run is reported as such. */
+ tags.forEach(function(s){if(s.visible)s.visible=false;s.userData._culled=true});
+ window.UniverseLabelCull={surface:currentSurf.id,labelsOn:labelsOn,simNoLabels:true,
+  tags:tags.map(function(s){return{visible:false,culled:true,off:!!s.userData._tagOff}})};
+ return;
  var L=window.UniverseLabels, vw=innerWidth, vh=innerHeight;
  surfCamera.updateMatrixWorld();
  var cam=surfCamera.position;
@@ -1952,7 +2288,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
  if(!paused){if(!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=Math.min(rawDt,2)*1000*speed*dirSign; visT+=dt;
-  stars.rotation.y+=dt*0.006; milkyBand.rotation.y+=dt*0.008;
+  if(!simTrueScaleActive()){stars.rotation.y+=dt*0.006; milkyBand.rotation.y+=dt*0.008;}   // fix3: the real sky is fixed — the procedural starfield/band must not sweep around the observer in the sim
   sunGlow.scale.setScalar(15+Math.sin(visT*1.4)*0.7);}
  updatePositions();
  updateLayerFades(dt);
@@ -1967,6 +2303,52 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
   if(lastFollowPos){tmpV2.copy(tmpV).sub(lastFollowPos);camera.position.add(tmpV2);controls.target.copy(tmpV)}
   else controls.target.lerp(tmpV,0.15);
   if(lastFollowPos)lastFollowPos.copy(tmpV);else lastFollowPos=tmpV.clone()}
+ /* FIX3 item 15 — CONTINUOUS APPROACH VIEW. In the sim the globes render
+    at their TRUE LOCAL_K radius (Moon 0.052 units, Mars 0.102), so a chase
+    camera held 6.5 units behind the ship can never show the body filling
+    the screen: at arrival the Moon was a 0.9° dot, the camera sitting
+    ~125 Moon-radii out. As the target's true angular size from the ship
+    grows past ~4°, the camera dollies in to the ship and looks AT the
+    target — the astronaut's view out the window — so the body grows
+    exactly by its true angular size (4° → 60°+) and fills the screen at
+    arrival. The camera never closes inside 1.6 target radii (the body
+    still fills the frame there), and the near plane drops with it so the
+    ground stays in front of the clip plane. The ship model is
+    observatory-scale (23× the true Moon), so it is hidden once the camera
+    is inside its hull: you are looking out of it, not at it. The chase
+    view returns automatically as the angular size falls (leaving, abort,
+    retarget). Craft targets (ISS: no globe geometry) keep the chase view.
+    Flight physics, arrival logic and the Land flow are untouched; the
+    minDistance / collision guards below read approachViewOn. */
+ if(!surfaceActive&&!camAnim&&following===shipGroup&&flight.active&&flight.physical){
+  var _T=FLIGHT_TARGETS[flight.targetKey],_obj=_T&&_T.obj();
+  var _geo=_obj&&_obj.geometry, _hasGeo=_geo&&_geo.parameters&&typeof _geo.parameters.radius==='number';
+  if(_obj&&_hasGeo){_obj.getWorldPosition(tmpV);
+   var _rT=visRadius(_obj)*_obj.scale.x,_d=shipGroup.position.distanceTo(tmpV);
+   if(_rT>0&&_d>_rT){
+    var _ang=2*Math.atan(_rT/_d);
+    approachViewW=Math.max(0,Math.min(1,(_ang-0.07)/(0.35-0.07))); /* 4° → 20° */
+    if(approachViewW<=0){
+     if(camera.position.distanceTo(shipGroup.position)>followDist*0.8)approachChaseDir.copy(camera.position).sub(shipGroup.position).normalize();
+     /* leave the approach view only once the camera is clear of the body,
+        or the restored 0.05 near plane would clip the ground it just left */
+     if(approachViewOn&&camera.position.distanceTo(tmpV)>0.5){approachViewOn=false;if(camera.near!==0.05){camera.near=0.05;camera.updateProjectionMatrix();}if(!shipGroup.visible)shipGroup.visible=true;}
+    }
+    /* chase pose: the ship + the remembered offset at the live follow distance */
+    tmpV2.copy(approachChaseDir).multiplyScalar(followDist).add(shipGroup.position);
+    /* approach pose: on the ship→target line, no closer than 1.6 radii */
+    approachDir.copy(tmpV).sub(shipGroup.position).normalize();
+    var _c=Math.max(_d,_rT*1.6);
+    approachTmp.copy(tmpV).addScaledVector(approachDir,-_c);
+    approachTmp.lerp(tmpV2,1-approachViewW); /* desired camera: chase ↔ approach */
+    if(approachViewW>0)approachViewOn=true;
+    camera.position.lerp(approachTmp,Math.min(1,dt*4+0.02));
+    controls.target.copy(shipGroup.position).lerp(tmpV,approachViewW);
+    if(approachViewW>0){var _near=Math.max(0.0005,Math.min(0.05,(_c-_rT)*0.25)); if(Math.abs(camera.near-_near)>_near*0.05){camera.near=_near;camera.updateProjectionMatrix();}}
+    shipGroup.visible=camera.position.distanceTo(shipGroup.position)>0.9;
+   }
+  }
+ } else if(approachViewOn){approachViewOn=false;approachViewW=0;if(camera.near!==0.05){camera.near=0.05;camera.updateProjectionMatrix();}if(!shipGroup.visible)shipGroup.visible=true;}
  /* Phase 5: FPS tracking + Auto quality step-down/up */
  if(dt>0){perfState.frames++;perfState.acc+=rawDt;
   if(perfState.acc>=0.5){perfState.fps=perfState.frames/perfState.acc;perfState.frames=0;perfState.acc=0;
@@ -1976,14 +2358,14 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
     if(perfState.fps<30&&perfState.fps>1){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
     else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
  updateVoyage(paused?0:dt);
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); if(!qaMode)renderer.render(surfScene,surfCamera)}
- else if(launchActive){updateLaunch(dt);renderer.render(scene,camera)}
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode)renderer.render(surfScene,surfCamera)}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
  else{
   /* dive right down to a followed world's surface: the zoom floor hugs the
      body (1.06× its radius) so you can skim the atmosphere glow and clouds */
-  if(following)controls.minDistance=(following===shipGroup)?3:Math.max(0.35,visRadius(following)*1.06);
-  else controls.minDistance=2.5;
-  controls.update(); checkAtmosphereDive(); enforceBodyCollisions(prevCamPos); updateLabels(); renderer.render(scene,camera)}
+  if(following)controls.minDistance=(following===shipGroup)?(approachViewOn?0.005:3):Math.max(0.35,visRadius(following)*1.06); /* fix3 item 15: in the approach view the camera sits ~0.06 units from the target's centre — the 3-unit floor would shove it out and the body would shrink back to a dot */
+  else controls.minDistance=unfollowedMinDistance();
+  controls.update(); checkAtmosphereDive(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); renderer.render(scene,camera)}
  renderedFrames++;uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err)}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -1995,14 +2377,18 @@ function addAtmoShell(parentMesh,r,hex,alpha){
   vertexShader:'varying vec3 vN;void main(){vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
   fragmentShader:'varying vec3 vN;uniform vec3 c;uniform float a;void main(){float i=pow(0.62-dot(vN,vec3(0.0,0.0,1.0)),3.0);gl_FragColor=vec4(c,1.0)*i*a;}',
   transparent:true,blending:THREE.AdditiveBlending,side:THREE.BackSide,depthWrite:false});
- var sh=new THREE.Mesh(new THREE.SphereGeometry(r*1.28,36,36),mat); sh.raycast=function(){}; parentMesh.add(sh); return sh;
+ var sh=new THREE.Mesh(new THREE.SphereGeometry(r*1.28,36,36),mat); sh.raycast=function(){}; sh.userData.atmoShell=true; sh.userData.baseA=alpha; parentMesh.add(sh); return sh;   // fix3: tagged so the sim can shrink the shell to a true thin limb
 }
 function visRadius(o){if(!o)return 3;var g=o.geometry;if(g&&g.parameters&&typeof g.parameters.radius==='number')return g.parameters.radius;return 3}
 
 /* ================= SURFACE MODE — stand on a world =================
-   A first-person ground scene per world: procedural terrain from an analytic
-   height function (so walking can query it), that world's real sky — black
-   where there is no air, coloured where there is — and the Sun / parent
+   A first-person ground scene per world: REAL SURVEYED terrain from the
+   world's measured DEM (UniverseTerrain.rawHeight), so the mesh you see,
+   the heights you walk on and the props you approach are one and the same
+   ground — no procedural height function anywhere in the ground path.
+   Before the DEM loads, the mesh is built from the analytic fallback so
+   there is always something to stand on; apply() then re-sets every
+   vertex to the surveyed heights. That world's real sky — black where
    planet / moon drawn as discs at close to their TRUE apparent sizes from
    that surface, with the real distances written in the HUD. That contrast —
    a small Sun disc and a number like 149.6 million km — is what makes the
@@ -2013,10 +2399,17 @@ function vnoise(x,z){var xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;var u
 function fbm(x,z){return vnoise(x,z)*0.55+vnoise(x*2.13+7.3,z*2.13+2.9)*0.28+vnoise(x*4.31+3.1,z*4.31+8.7)*0.17}
 function mix3(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]}
 function dirYP(yaw,pitch){return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))}
-function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain){var ds=cfg.id==='earth'?1:20;return UniverseTerrain.sample(cfg.realDem,x*ds,z*ds)+cfg.realDem.offset;}var d=Math.sqrt(x*x+z*z);var flat=Math.min(1,Math.max(0,(d-7)/30));var h=(fbm(x*cfg.ground.freq+(cfg.seed||0),z*cfg.ground.freq)-0.5)*2*cfg.ground.amp;
- if(cfg.lake){var lx=x-cfg.lake.x,lz=z-cfg.lake.z,ld=Math.sqrt(lx*lx+lz*lz);var w=Math.min(1,Math.max(0,(cfg.lake.r+14-ld)/28));h=h*(1-w)+cfg.lake.y*w}
+function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain)return UniverseTerrain.rawHeight(cfg,x,z);var d=Math.sqrt(x*x+z*z);var flat=Math.min(1,Math.max(0,(d-7)/30));var h=(fbm(x*cfg.ground.freq+(cfg.seed||0),z*cfg.ground.freq)-0.5)*2*cfg.ground.amp;
  return h*flat}
-function surfHeight(cfg,x,z){var h=surfBaseHeight(cfg,x,z);var fs=cfg.flatSpots;
+function surfHeight(cfg,x,z){
+ /* FIX3 item 16 — a chosen landing spot stands on ITS OWN real terrain:
+    the global-DEM patch landAtPlace() wrote into the ground mesh. The
+    preset site's local DEM (cfg.realDem) is the wrong ground anywhere
+    else, so the walking/camera height reads the same patch, with the same
+    mapping and clamp the mesh was written with — the eye rides the ground
+    it stands on, never the preset site's heights. */
+ if(cfg.customTerrain){var _p=cfg.customTerrain.patch;return Math.max(-40,Math.min(90,_p.sample(x*8,z*8)*0.6));}
+ var h=surfBaseHeight(cfg,x,z);var fs=cfg.flatSpots;
  if(fs){for(var i=0;i<fs.length;i++){var f=fs[i],dx=x-f.x,dz=z-f.z,d=Math.sqrt(dx*dx+dz*dz);
   if(d<f.r){var hc=surfBaseHeight(cfg,f.x,f.z);var t=Math.max(0,Math.min(1,(d-f.r*0.5)/(f.r*0.5)));var w=1-(t*t*(3-2*t));h=h*(1-w)+hc*w}}}
  if(cfg.id==='earth'&&cfg.siteGrade?.ready)h=UniverseSiteGrade.height(cfg.siteGrade.zones,x,z,h);
@@ -2025,17 +2418,166 @@ function discTex(kind){
  return canvasTex(256,256,function(x,w,h){x.clearRect(0,0,w,h);var cx=128,cy=128;
   function disc(r,fill){x.beginPath();x.arc(cx,cy,r,0,7);x.fillStyle=fill;x.fill()}
   if(kind==='sun'){var g=x.createRadialGradient(cx,cy,10,cx,cy,126);g.addColorStop(0,'#fffbe6');g.addColorStop(0.32,'#fde68a');g.addColorStop(0.6,'rgba(251,191,36,0.5)');g.addColorStop(1,'rgba(251,191,36,0)');x.fillStyle=g;x.fillRect(0,0,w,h);disc(50,'#fff7d6')}
+  /* FIX3 — the Sun split in two, so the disc is the disc and the glow is
+     the glow. 'sunDisc' is a SHARP bright disc filling 240/256 of the quad
+     (a hard edge with 3% antialiasing): the sprite quad is sized to the
+     Sun's TRUE angular diameter (clamped to the approved ~4 px minimum),
+     so the disc now renders at its true size instead of as a 100/256
+     bright core lost inside an amber halo the same colour as the sky.
+     'sunHalo' is ONLY forward-scattered light — a soft radial falloff
+     with no edge and no disc in it — the dusty-air brightening around
+     the Sun, never a bigger disc. Airless worlds get no halo at all. */
+  else if(kind==='sunDisc'){var g2=x.createRadialGradient(cx,cy,0,cx,cy,120);g2.addColorStop(0,'#fffdf2');g2.addColorStop(0.82,'#fff3c4');g2.addColorStop(0.96,'#ffe9a8');g2.addColorStop(1,'rgba(255,233,168,0)');x.fillStyle=g2;x.beginPath();x.arc(cx,cy,120,0,7);x.fill()}
+  else if(kind==='sunHalo'){var g3=x.createRadialGradient(cx,cy,0,cx,cy,128);g3.addColorStop(0,'rgba(255,238,196,0.55)');g3.addColorStop(0.25,'rgba(255,222,150,0.28)');g3.addColorStop(0.6,'rgba(255,200,110,0.08)');g3.addColorStop(1,'rgba(255,200,110,0)');x.fillStyle=g3;x.fillRect(0,0,w,h)}
   else if(kind==='moon'){disc(120,'#c9ccd1');craterField(x,w,h,240,16,0.5)}
   else if(kind==='earth'){disc(120,'#1d4ed8');blob(x,88,100,36,'#2f7a3d',0.95);blob(x,162,142,44,'#3d7a44',0.95);blob(x,118,182,27,'#8a7a3a',0.9);noiseOn(x,w,h,['#ffffff'],90,26,0.35)}
   else if(kind==='jupiter'){x.save();x.beginPath();x.arc(cx,cy,120,0,7);x.clip();var pal=['#c8a165','#e8d5b5','#a67c52','#e3cfa3','#b98a5a','#f0e3c8'];for(var i=0;i<12;i++){x.fillStyle=pal[i%pal.length];x.fillRect(0,i*22,256,24)}x.globalAlpha=0.85;x.fillStyle='#c1440e';x.beginPath();x.ellipse(160,150,30,12,0,0,7);x.fill();x.restore()}
-  else if(kind==='saturn'){x.save();x.translate(cx,cy);x.rotate(-0.28);x.globalAlpha=0.9;x.strokeStyle='#d9c48c';x.lineWidth=10;x.beginPath();x.ellipse(0,0,118,34,0,0,7);x.stroke();x.restore();disc(74,'#e7d8a8');noiseOn(x,w,h,['#d9c48c'],60,20,0.3)}
-  else if(kind==='neptune'){disc(120,'#2563eb');noiseOn(x,w,h,['#3b82f6','#1e40af','#e0f2fe'],80,30,0.4)}
+  else if(kind==='saturn'){x.save();x.translate(cx,cy);x.rotate(-0.28);x.globalAlpha=0.9;x.strokeStyle='#d9c48c';x.lineWidth=10;x.beginPath();x.ellipse(0,0,123,34,0,0,7);x.stroke();x.restore();disc(53,'#e7d8a8');x.save();x.beginPath();x.arc(cx,cy,53,0,7);x.clip();noiseOn(x,w,h,['#d9c48c'],60,20,0.3);x.restore()}
+  /* Saturn sky texture: the disc is 53/128 of the half-width (41.4% of the
+     ring span) and the ring's outer edge sits at the canvas edge — the true
+     58,232/140,000 km = 41.6%. The sprite is sized to the ring span (see
+     surfSkyCompute), so disc and rings both render at true angular size.
+     The old texture had the disc at 74/128 (58% of the quad) with the ring
+     packed around it, so from Enceladus the disc rendered at ~51% and the
+     rings at ~38% of their true span. */
+/* Saturn disc texture: the banding noise is clipped to the disc — unclipped,
+   the speckles scatter over the whole canvas and, at the huge angular sizes
+   Saturn reaches from its moons (27 deg from Enceladus), they read as grey
+   blobs floating in the sky around the planet. */
+  else if(kind==='neptune'){disc(120,'#2563eb');x.save();x.beginPath();x.arc(cx,cy,120,0,7);x.clip();noiseOn(x,w,h,['#3b82f6','#1e40af','#e0f2fe'],80,30,0.4);x.restore()}
+/* Neptune disc texture: same clip as Saturn — the banding noise is kept on
+   the disc only, so no speckles float in the sky around it at the 8 deg size
+   it reaches from Triton. */
   else if(kind==='mars'){disc(120,'#c1552b');blob(x,96,90,40,'#8a3a1c',0.8);blob(x,170,170,48,'#a34a26',0.8);blob(x,128,34,20,'#e8dcc8',0.9);noiseOn(x,w,h,['#7a2f16'],70,22,0.3)}
   else if(kind==='uranus'){disc(120,'#9fd8e8');noiseOn(x,w,h,['#c4ecf5','#7cc4da'],50,20,0.25)}
   else{disc(120,'#b8a89a');craterField(x,w,h,160,14,0.45)}})}
+/* ===== FIX3 (item 12, UNIFIED 2026-12-09) — ONE REAL OBJECT, TWO VIEWS =====
+   REDIRECT (user, 2026-12-08 20:26 EST): "you already have the real globe
+   objects etc in the observable universe why not use them in the real
+   flight". Stop fixing objects one by one. The surface sky NO LONGER
+   paints sprites — the item-12 disc canvases are deleted — and keeps NO
+   separate texture: it BORROWS the real globe meshes (the same objects,
+   the same materials, the same texture maps) into the surface scene and
+   returns them to the observatory scene on exit. One set of real objects,
+   rendered in both views; the views differ only in camera, controls and
+   UI, never in the objects.
+   HOW IT WORKS: on entering a surface (activateSurface), the sky bodies
+   for that world (parent planet, Sun, visible sibling moons) are borrowed
+   by skyBorrowObj(): the mesh is re-parented into surfScene with its
+   original parent/transform/material fog recorded. surfSkyCompute then
+   places each borrowed mesh along its true alt/az at the distance that
+   makes its real radius subtend its true angular size (Saturn by its
+   140,000 km ring span, exactly as the fix2 sprite sizing did), with a
+   scale that makes its relevant half-extent 1 unit — so disc and rings
+   both render at true angular size, lit by the surface Sun light from the
+   real Sun direction, with the real terminator, the real rings, the real
+   clouds and the real DEM shell, all children of the same mesh. The
+   mesh's spin (rotation.y) keeps updating from the sim clock via
+   updatePositions, so the face shown is the face the globe shows toward
+   the observer — same bands, same colours, same Great Red Spot.
+   updatePositions is guarded so it never resets a borrowed mesh's
+   position or scale. Fog is switched off on a borrowed mesh's materials
+   while borrowed (the surface fog would otherwise swallow distant sky
+   objects) and restored on return; the main scene is not rendered while
+   a borrow is live, so the shared materials are never observed
+   mid-change. On exit (exitSurface, and a safety net in the render loop
+   before any main-scene render), skyReturnAll() puts every mesh back
+   exactly where it came from. Nothing is copied, nothing is painted,
+   nothing is simplified.
+   skySubPoint/skyPoleApp survive as diagnostics: the report still states
+   the sub-observer point (which face of the globe the surface sees). */
+var skyBorrowed=[];
+/* FIX3 item 12 — borrowed sky meshes sit at a fixed large distance
+   (SKY_MESH_D) from the surface origin, NOT at 1/sin(ang/2): a mesh placed
+   at its angular-size distance for a huge body (Saturn, 72–100 deg) ends up
+   ~1.7 m from the origin — the same as the camera's eye height — so from
+   the camera it sits 38 deg BELOW the horizon it is supposed to hang 15
+   deg above, and the camera (aimed at the sky) never sees it. At 5000 m
+   the 1.7 m eye height is a 0.02 deg parallax, Saturn's ring span still
+   fits inside the 12000 m far plane (5000 + 5000·sin(50°) = 8830), and a
+   100 m walk shifts a sky object by only ~1 deg (the sprite system's
+   9400 m had the same order of parallax). The scale makes the mesh's
+   relevant half-extent (disc radius, or ring outer for Saturn) subtend
+   exactly its true angular size at that distance. */
+var SKY_MESH_D=5000;
+function skyBorrowedHas(obj){if(!skyBorrowed||!obj)return false;for(var i=0;i<skyBorrowed.length;i++)if(skyBorrowed[i].obj===obj)return true;return false;}
+function skyBorrowObj(obj){
+ if(!obj||skyBorrowedHas(obj))return null;
+ var rec={obj:obj,parent:obj.parent,pos:obj.position.clone(),scale:obj.scale.clone(),rot:obj.rotation.clone(),mats:[],layers:[]};
+ /* Fog off (the surface fog would swallow distant sky objects) and onto
+    layer 1: the surface hemisphere + ambient lights stay on layer 0, so a
+    borrowed globe is lit ONLY by the directional Sun light — the same
+    lighting model as the globe in the observatory — instead of being
+    washed pale by the ground's hemisphere wash. The surface Sun light and
+    the surface camera both get layer 1 enabled in activateSurface. */
+ obj.traverse(function(o){if(o.material){var ms=Array.isArray(o.material)?o.material:[o.material];for(var i=0;i<ms.length;i++){var m=ms[i];if(m&&m.fog){rec.mats.push({m:m,fog:m.fog});m.fog=false;}}}rec.layers.push({o:o,mask:o.layers.mask});o.layers.set(1);});
+ surfScene.add(obj);
+ skyBorrowed.push(rec);
+ return rec;
+}
+function skyReturnObj(obj){
+ if(!obj)return;
+ for(var i=0;i<skyBorrowed.length;i++){if(skyBorrowed[i].obj!==obj)continue;
+  var rec=skyBorrowed[i];skyBorrowed.splice(i,1);
+  for(var j=0;j<rec.mats.length;j++)rec.mats[j].m.fog=rec.mats[j].fog;
+  for(var k=0;k<rec.layers.length;k++)rec.layers[k].o.layers.mask=rec.layers[k].mask;
+  obj.position.copy(rec.pos);obj.scale.copy(rec.scale);obj.rotation.copy(rec.rot);
+  if(rec.parent)rec.parent.add(obj);
+  return;}
+}
+function skyReturnAll(){if(!skyBorrowed||!skyBorrowed.length)return;while(skyBorrowed.length)skyReturnObj(skyBorrowed[0].obj);}
+/* The real globe object for a sky target id: the Sun mesh, a planet mesh,
+   or a moon mesh — the same object the observatory renders. */
+function skyRealObj(target){
+ if(!target)return null;
+ if(target==='sun')return (typeof sun!=='undefined')?sun:null;
+ var pr=(typeof planetRecs!=='undefined')?planetRecs[target]:null;if(pr)return pr.mesh;
+ if(typeof moonRecs!=='undefined')for(var i=0;i<moonRecs.length;i++)if(moonRecs[i].mn.n.toLowerCase()===target)return moonRecs[i].mesh;
+ return null;
+}
+/* Geometry radius (the SphereGeometry radius) of a borrowed mesh. */
+function skyMeshGeoR(obj,target){
+ if(target==='sun')return 6;
+ var pr=(typeof planetRecs!=='undefined')?planetRecs[target]:null;if(pr)return pr.el.vr;
+ if(typeof moonRecs!=='undefined')for(var i=0;i<moonRecs.length;i++)if(moonRecs[i].mn.n.toLowerCase()===target)return moonRecs[i].r;
+ return 1;
+}
+/* Sub-observer point (texture lon/lat of the hemisphere facing the
+   observer) from the app's OWN globe-spin model: planets/dwarfs spin at
+   mesh.rotation.y = 2*PI*d*24/rotH with rotation.z = tilt (updatePositions);
+   moon meshes spin at rotation.y = d*0.5 with no tilt. The direction is
+   the parent->observer vector in the app frame, run through the inverse of
+   that rotation. extraSpin applies an additional Ry(-extra) after the mesh
+   inverse — the Earth cloud sphere's own spin. */
+function skySubPoint(observerId,target,ms,extraSpin){
+ var d=(ms-J2000)/86400000,theta,tilt,rec=planetRecs[target];
+ if(rec){theta=(d*24/rec.el.rotH)*Math.PI*2;tilt=(rec.el.tilt||0)*D2R;}
+ else{theta=d*0.5;tilt=0;}
+ var v=surfBodyVec(observerId,target,ms);
+ if(!v)return null;
+ var l=Math.hypot(v[0],v[1],v[2]);if(!(l>0))return null;
+ var vx=-v[0]/l,vy=-v[1]/l,vz=-v[2]/l;
+ var ct=Math.cos(theta),st=Math.sin(theta);
+ var x1=vx*ct-vz*st,y1=vy,z1=vx*st+vz*ct;
+ var ci=Math.cos(tilt),si=Math.sin(tilt);
+ var x2=x1*ci+y1*si,y2=-x1*si+y1*ci,z2=z1;
+ if(extraSpin){var ce=Math.cos(extraSpin),se=Math.sin(extraSpin);
+  var x3=x2*ce-z2*se,z3=x2*se+z2*ce;x2=x3;z2=z3;}
+ var lat=Math.asin(Math.max(-1,Math.min(1,y2)))*180/Math.PI;
+ var lon=(((Math.atan2(z2,-x2)/(2*Math.PI)-0.5)*360+540)%360)-180;
+ return {lon:lon,lat:lat};
+}
+/* The parent's north-pole direction in the app frame (same spin model). */
+function skyPoleApp(target,ms){
+ var d=(ms-J2000)/86400000,theta,tilt,rec=planetRecs[target];
+ if(rec){theta=(d*24/rec.el.rotH)*Math.PI*2;tilt=(rec.el.tilt||0)*D2R;}
+ else{theta=d*0.5;tilt=0;}
+ var sx=-Math.sin(tilt),cy=Math.cos(tilt),ct=Math.cos(theta),st=Math.sin(theta);
+ return [sx*ct,cy,-sx*st];
+}
 var EARTH_PAD={x:16,z:-34}, EARTH_LZ={x:78,z:128};   // LC-39A and its landing zone, on the walkable Earth land (surface-scene metres)
 var SURF={
- earth:{name:'Earth',sky:0x87b5e5,fog:0xa9cbee,fogFar:330,hemiSky:0xd4e1ef,hemiGnd:0x706c56,hemiI:0.67,sunCol:0xfff1df,sunI:2.35,ambI:0.07,sunYaw:0.55,sunPitch:0.40,sunSize:7,startYaw:1.5,seed:3,ground:{low:[0.20,0.24,0.14],mid:[0.30,0.32,0.19],high:[0.46,0.40,0.29],amp:7,freq:0.016},scatter:'trees',lake:{x:58,z:-38,r:30,y:-0.5,col:0x2563eb},clouds:true,flatSpots:[{x:EARTH_PAD.x,z:EARTH_PAD.z,r:24},{x:EARTH_LZ.x,z:EARTH_LZ.z,r:17}],
+ earth:{name:'Earth',sky:0x87b5e5,fog:0xa9cbee,fogFar:330,hemiSky:0xd4e1ef,hemiGnd:0x706c56,hemiI:0.67,sunCol:0xfff1df,sunI:2.35,ambI:0.07,sunYaw:0.55,sunPitch:0.40,sunSize:7,startYaw:1.5,seed:3,ground:{low:[0.20,0.24,0.14],mid:[0.30,0.32,0.19],high:[0.46,0.40,0.29],amp:7,freq:0.016},scatter:'trees',clouds:true,flatSpots:[{x:EARTH_PAD.x,z:EARTH_PAD.z,r:24},{x:EARTH_LZ.x,z:EARTH_LZ.z,r:17}],
   sub:'You are standing on the surface — the view no telescope gives you: ground under your feet, weather overhead, and everything else suddenly very far away.',
   facts:[['Gravity','9.8 m/s² — what your body is built for'],['Temperature','15 °C mean'],['Atmosphere','78% N₂ · 21% O₂ · 1.013 bar'],['Sky','Blue — air scatters blue sunlight']],
   dists:['The Sun: 149.6 million km away. Its disc spans just 0.53° — hold your thumb at arm’s length (≈2°) and the Sun is a quarter of that. It looks small because it is far.','The Moon: 384,400 km away on average, spanning 0.52° — almost exactly the Sun’s apparent size, the coincidence that makes total eclipses possible.','The horizon at eye height is only ~4.7 km away. Everything past it is sky — and distance.'],
@@ -2059,16 +2601,17 @@ var SURF={
   dists:['The Sun: 108.2 million km away — nearer than from Earth, yet invisible: tens of kilometres of cloud and haze swallow it whole.','The pressure at your feet: 92 atmospheres. The Venera landers were built like bathyspheres to survive it.'],
   layers:['Upper haze — above 70 km','Cloud decks — 50–70 km: concentrated sulphuric acid','Below the clouds — pressure climbing past 90 bar, temperature past 400 °C','Touchdown — standing on Venus'],
   skyBodies:[]},
- titan:{name:'Titan',sky:0xcc8a3a,fog:0xc07f33,fogFar:150,hemiSky:0xd9a860,hemiGnd:0x4a3418,hemiI:0.85,sunCol:0xffd9a0,sunI:1.5,sunYaw:1.8,sunPitch:0.3,sunSize:8,startYaw:0.9,seed:14,ground:{low:[0.36,0.26,0.15],mid:[0.48,0.36,0.20],high:[0.62,0.52,0.36],amp:5,freq:0.017},scatter:'ice',lake:{x:-52,z:30,r:26,y:-0.4,col:0x3a2a12},
-  sub:'Orange smog, water-ice bedrock hard as stone, and rain, rivers and lakes of liquid methane. Saturn hangs in the haze — when the haze lets you see it — nearly six degrees wide.',
+ titan:{name:'Titan',sky:0xcc8a3a,fog:0xc07f33,fogFar:150,hemiSky:0xd9a860,hemiGnd:0x4a3418,hemiI:0.85,sunCol:0xffd9a0,sunI:1.5,sunYaw:1.8,sunPitch:0.3,sunSize:8,startX:-28,startZ:15,startYaw:2.05,seed:14,ground:{low:[0.36,0.26,0.15],mid:[0.48,0.36,0.20],high:[0.62,0.52,0.36],amp:5,freq:0.017},scatter:'ice',
+  sub:'Orange smog, water-ice bedrock hard as stone, and rain, rivers and lakes of liquid methane. From this landing site Saturn never rises — Huygens came down on Titan’s far side from Saturn — so the sky holds only haze, the Sun and the stars.',
   facts:[['Gravity','1.35 m/s² — with wings strapped on, you could fly here'],['Temperature','−179 °C'],['Atmosphere','95% N₂ · 1.5 bar — thicker than Earth’s'],['Sky','Orange photochemical haze']],
-  dists:['Saturn: 1,221,870 km away, spanning ~5.5° of sky — eleven times wider than our Moon looks from Earth.','The Sun: 1.43 billion km (9.58 AU). Its disc is a mere 0.055° — sunlight here is 1% of Earth’s, a permanent deep twilight by human standards.'],
+  dists:['Saturn: 1,221,870 km away, ~5.5° wide — eleven times wider than our Moon looks from Earth — but it never rises from Huygens’ site: this is Titan’s anti-Saturn hemisphere, so Saturn stays below your horizon. Fly toward it and you will meet it in space.','The Sun: 1.43 billion km (9.58 AU). Its disc is a mere 0.055° — sunlight here is 1% of Earth’s, a permanent deep twilight by human standards.'],
   layers:['Haze layers — out to ~600 km: thicker than Earth’s whole atmosphere','Stratosphere — orange smog made by sunlight breaking methane','Near the surface — 1.5 bar of nitrogen, denser than Earth air','Touchdown — standing on Titan'],
   skyBodies:[{tex:'saturn',size:70,yaw:0.9,pitch:0.42,label:'🪐 Saturn'}]},
- europa:{name:'Europa',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xa8c4de,hemiGnd:0x20242c,hemiI:0.55,sunCol:0xfff6e0,sunI:2.4,sunYaw:2.2,sunPitch:0.35,sunSize:9,startYaw:0.8,seed:19,ground:{low:[0.82,0.88,0.94],mid:[0.90,0.94,0.98],high:[0.97,0.99,1.0],amp:1.7,freq:0.03,crack:[0.55,0.36,0.22]},scatter:'ice',stars:true,
-  sub:'A ball of cracked ice over a global saltwater ocean. Jupiter fills the sky — twelve degrees of banded giant — and barely moves: Europa is tidally locked, so Jupiter hangs at nearly the same spot forever.',
+ europa:{name:'Europa',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xa8c4de,hemiGnd:0x20242c,hemiI:0.55,sunCol:0xfff6e0,sunI:2.4,sunYaw:2.2,sunPitch:0.35,sunSize:9,startYaw:0.8,seed:19,ground:{low:[0.52,0.58,0.68],mid:[0.80,0.85,0.92],high:[1,1,1],amp:1.7,freq:0.03,crack:[0.55,0.36,0.22]},scatter:'ice',stars:true,
+  sub:'A ball of cracked ice over a global saltwater ocean, standing in Pwyll crater — a young impact scar with bright rays. Jupiter rests on the horizon, twelve degrees of banded giant, half-risen: Europa is tidally locked, so Jupiter never sets and never climbs from here.',
   facts:[['Gravity','1.31 m/s²'],['Temperature','−160 °C mean'],['Atmosphere','Trace O₂ exosphere — effectively vacuum'],['Beneath you','A global ocean under ~15–25 km of ice']],
-  dists:['Jupiter: 671,034 km away, spanning ~12° — twenty-four full Moons side by side. From here it is not a point of light; it is a presence.','The Sun: 778.6 million km (5.2 AU), disc 0.1° — sunlight is 4% of Earth’s.'],
+  facts:[['Gravity','1.31 m/s²'],['Temperature','−160 °C mean'],['Atmosphere','Trace O₂ exosphere — effectively vacuum'],['Beneath you','A global ocean under ~15–25 km of ice']],
+  dists:['Jupiter: 671,034 km away, spanning ~12° — twenty-four full Moons side by side. From Pwyll it never rises above the horizon — a twelve-degree giant resting on the ice, and it never moves.','The Sun: 778.6 million km (5.2 AU), disc 0.1° — sunlight is 4% of Earth’s.'],
   layers:['Exosphere — a whisper of oxygen, sputtered from the ice','Radiation belts — Jupiter’s magnetosphere sandblasts this surface','Touchdown — standing on Europa'],
   skyBodies:[{tex:'jupiter',size:150,yaw:0.8,pitch:0.5,label:'Jupiter'}]},
  enceladus:{name:'Enceladus',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xbcd2e8,hemiGnd:0x232830,hemiI:0.55,sunCol:0xfff6e0,sunI:2.4,sunYaw:2.6,sunPitch:0.3,sunSize:8,startYaw:1.4,seed:23,ground:{low:[0.88,0.92,0.97],mid:[0.94,0.97,1.0],high:[1,1,1],amp:1.3,freq:0.028},scatter:'ice',stars:true,plumes:true,
@@ -2077,16 +2620,16 @@ var SURF={
   dists:['Saturn: 237,948 km away, spanning ~28° — a wall of banded gold filling the sky.','The Sun: 1.43 billion km (9.58 AU) — sunlight at 1% strength.'],
   layers:['No atmosphere — straight down to the ice','The plume zone — geyser jets rise hundreds of kilometres','Touchdown — standing on Enceladus'],
   skyBodies:[{tex:'saturn',size:330,yaw:1.4,pitch:0.55,label:'🪐 Saturn'}]},
- triton:{name:'Triton',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xd8b8c4,hemiGnd:0x2a2026,hemiI:0.5,sunCol:0xffffff,sunI:2.2,sunYaw:2.9,sunPitch:0.8,sunSize:7,startYaw:0.7,seed:29,ground:{low:[0.62,0.45,0.42],mid:[0.76,0.60,0.56],high:[0.88,0.76,0.72],amp:2.6,freq:0.022},scatter:'ice',stars:true,
-  sub:'Pink nitrogen frost on the coldest measured surface in the solar system. Neptune glows blue overhead; the Sun is a brilliant star that gives almost no warmth.',
+ triton:{name:'Triton',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xd8b8c4,hemiGnd:0x2a2026,hemiI:0.5,sunCol:0xffffff,sunI:2.2,sunYaw:2.9,sunPitch:0.8,sunSize:7,startYaw:0.7,seed:29,ground:{low:[0.38,0.26,0.24],mid:[0.66,0.50,0.46],high:[0.93,0.83,0.79],amp:2.6,freq:0.022},scatter:'ice',stars:true,
+  sub:'Pink nitrogen frost on the coldest measured surface in the solar system. Neptune glows blue high in the sky; the Sun is a brilliant star that gives almost no warmth. Underfoot: the cantaloupe terrain, dimpled nitrogen ice mapped by Voyager 2.',
   facts:[['Gravity','0.78 m/s²'],['Temperature','−235 °C — coldest surface ever measured'],['Atmosphere','Thin N₂ · ~0.0014 bar'],['Oddity','A captured Kuiper Belt world orbiting backwards']],
   dists:['Neptune: 354,760 km away, spanning ~8° of sky.','The Sun: 4.50 billion km (30.1 AU) — sunlight here is ~900× weaker than on Earth; noon feels like deep twilight.'],
   layers:['Thin nitrogen exosphere — barely an atmosphere at all','Nitrogen geyser zone — dark plumes stain the pink ice','Touchdown — standing on Triton'],
   skyBodies:[{tex:'neptune',size:100,yaw:0.7,pitch:0.48,label:'Neptune'}]},
  pluto:{name:'Pluto',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xcbb59a,hemiGnd:0x241c14,hemiI:0.5,sunCol:0xffffff,sunI:2.2,sunYaw:3.4,sunPitch:0.75,sunSize:6,startYaw:2.0,seed:31,ground:{low:[0.42,0.32,0.20],mid:[0.60,0.46,0.30],high:[0.80,0.70,0.54],amp:3.2,freq:0.02},scatter:'rocks',rockCol:0xa8845c,stars:true,
-  sub:'A dim, rust-and-cream world of nitrogen glaciers. The Sun is a dazzling star that lights the ground about as well as a full Moon lights Earth. Charon — half Pluto’s size — looms close and never moves: the two worlds are locked face to face.',
+  sub:'A dim, rust-and-cream world of nitrogen glaciers. The Sun is a dazzling star that lights the ground about as well as a full Moon lights Earth. Charon — half Pluto’s size — is locked face to face with Pluto, but from Sputnik Planitia it never rises: this glacier sits on Pluto’s far side from Charon, so Charon stays below your horizon.',
   facts:[['Gravity','0.62 m/s²'],['Temperature','−229 °C mean'],['Atmosphere','Thin N₂, CH₄, CO — freezes out as Pluto cools'],['Famous for','Sputnik Planitia, the heart-shaped glacier']],
-  dists:['Charon: just 19,591 km away, spanning 3.5° — seven times wider than our Moon from Earth, and fixed in the sky forever.','The Sun: 5.9 billion km (39.5 AU) — a point of light ~1,600× dimmer than from Earth.'],
+  dists:['Charon: just 19,591 km away, 3.5° wide — seven times wider than our Moon from Earth — but it never rises from Sputnik Planitia: this site is on Pluto’s anti-Charon hemisphere, so Charon stays below the horizon here. It hangs fixed in the sky only on Pluto’s Charon-facing side. Fly toward it and you will meet it in space.','The Sun: 5.9 billion km (39.5 AU) — a point of light ~1,600× dimmer than from Earth.'],
   layers:['Seasonal nitrogen atmosphere — thin and freezing out','Above the heart glacier — Sputnik Planitia','Touchdown — standing on Pluto'],
   skyBodies:[{tex:'charon',size:45,yaw:2.0,pitch:0.55,label:'Charon'}]},
  jupiter:{name:'Jupiter',kind:'deck',sky:0xc8a165,fog:0xbb9257,fogFar:130,hemiSky:0xe8d5b5,hemiGnd:0x6a4a26,hemiI:1.0,sunCol:0xfff0d0,sunI:2.0,sunYaw:0.8,sunPitch:0.5,sunSize:9,startYaw:1.9,seed:37,ground:{low:[0.58,0.42,0.24],mid:[0.78,0.62,0.38],high:[0.94,0.86,0.68],amp:2.6,freq:0.008},scatter:null,
@@ -2137,7 +2680,7 @@ MOONS.forEach(function(mn,mi){
  var pc=new THREE.Color(mn.c), lum=0.2126*pc.r+0.7152*pc.g+0.0722*pc.b;
  var pDiam=parseFloat(String(parent.el.diam).replace(/[^0-9.]/g,''))||1000;
  var angDeg=2*Math.atan(pDiam/2/mn.dist)*180/Math.PI;
- var pTex={earth:'earth',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus',mars:'mars'}[parent.el.id]||'moon';
+ var pTex={earth:'earth',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus',mars:'mars',pluto:'pluto'}[parent.el.id]||'moon';
  var sunDeg=0.533/Math.max(0.2,parent.el.a);
  SURF[key]={name:mn.n,id:key,generated:true,sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0x8a93a5,hemiGnd:0x1a1c20,hemiI:0.5,sunCol:0xffffff,sunI:2.6,sunYaw:0.5,sunPitch:0.45,sunSize:Math.max(4,sunDeg*12.7),startYaw:1.4,seed:60+mi*7,
   ground:{low:[pc.r*0.42,pc.g*0.42,pc.b*0.42],mid:[pc.r*0.68,pc.g*0.68,pc.b*0.68],high:[Math.min(1,pc.r*0.68+0.3),Math.min(1,pc.g*0.68+0.3),Math.min(1,pc.b*0.68+0.3)],amp:2.8,freq:0.02},scatter:lum>0.72?'ice':'rocks',rockCol:mn.c,stars:true,
@@ -2147,11 +2690,129 @@ MOONS.forEach(function(mn,mi){
   layers:['Descent — no substantial atmosphere here to slow the fall','Touchdown — standing on '+mn.n],
   skyBodies:[{tex:pTex,size:Math.max(3,Math.min(330,angDeg*12.7)),yaw:2.3,pitch:0.5,label:parent.el.name}]};
 });
+/* ===== FIX3 item 16 — FREE LANDING ANYWHERE + ORBIT ONLY WHERE THERE
+   IS NO REAL TERRAIN =====
+   LAND OR ORBIT (real surveyed ground DEM on file, assets/terrain/<id>.json):
+   Mercury, Venus, Earth, Mars, Moon, Europa, Mimas, Enceladus, Tethys,
+   Dione, Rhea, Titan, Ceres, Triton, Pluto. Their local DEM is a single
+   60-120 km surveyed crop around the preset site, so free landing away
+   from that site needs a GLOBAL DEM too — on file for Earth (Mapzen
+   Terrarium 0.5 deg), the Moon (LRO LOLA 4 px/deg) and Mars (MGS MOLA
+   4 px/deg) only; the other twelve stay preset-site landings until a
+   global DEM for them is sourced, and are never landed on illustrative
+   ground in the meantime.
+   ORBIT ONLY (no real ground DEM anywhere — verified against the files,
+   not guessed): every gas giant (Jupiter, Saturn, Uranus, Neptune — no
+   ground at any depth), Io, Ganymede, Callisto, Phobos, Deimos, Amalthea,
+   Iapetus, Miranda, Ariel, Umbriel, Titania, Oberon, Charon, Proteus,
+   Nereid, Haumea, Makemake, Eris, and every spacecraft/comet. A real globe
+   texture is NOT terrain: Io, Ganymede, Callisto, Charon and the rest have
+   real maps and no DEM, so they are orbit-only. No landing option for
+   these bodies is offered anywhere — picker, Land button, flight HUD,
+   auto-dive, Surface list, debug entry — the option is to orbit them.
+   canLandOn() is the single gate every one of those paths reads. */
+var REAL_TERRAIN={mercury:true,venus:true,earth:true,mars:true,moon:true,europa:true,mimas:true,enceladus:true,tethys:true,dione:true,rhea:true,titan:true,ceres:true,triton:true,pluto:true};
+var REAL_TERRAIN_ORDER=['earth','moon','mars','mercury','venus','titan','enceladus','mimas','tethys','dione','rhea','ceres','europa','triton','pluto'];
+var GLOBAL_DEM_FILE={earth:'earth-global',moon:'moon-global',mars:'mars-global'};
+function hasRealTerrain(id){return !!REAL_TERRAIN[String(id||'').toLowerCase()];}
+function hasGlobalDem(id){return !!GLOBAL_DEM_FILE[String(id||'').toLowerCase()];}
+function canLandOn(id){var _id=String(id||'').toLowerCase();var b=window.UniverseRealism&&UniverseRealism.BODIES[_id];return !!(b&&b.landable&&SURF[_id]&&hasRealTerrain(_id));}
+/* Named free-landing spots (real places, real coordinates) for the bodies
+   with a global DEM. The preset site is always first, as the way back:
+   choosing it restores the surveyed local terrain and its site objects. */
+var FREE_LAND_SPOTS={
+ earth:null, /* filled at first use from UniverseRealism.PLACES (KSC first) */
+ moon:[{id:'preset',name:'Apollo 11 site',lat:0.6741,lon:23.4731,preset:true},
+  {id:'imbrium',name:'Mare Imbrium',lat:32.8,lon:-15.6},
+  {id:'tycho',name:'Tycho crater',lat:-43.3,lon:-11.4},
+  {id:'spa',name:'South Pole–Aitken basin',lat:-53,lon:169},
+  {id:'aristarchus',name:'Aristarchus plateau',lat:23.7,lon:-47.4}],
+ mars:[{id:'preset',name:'Jezero Crater',lat:18.38,lon:77.58,preset:true},
+  {id:'olympus',name:'Olympus Mons',lat:18.65,lon:-133.8},
+  {id:'valles',name:'Valles Marineris',lat:-13.5,lon:-65},
+  {id:'gale',name:'Gale Crater floor',lat:-4.6,lon:137.4},
+  {id:'hellas',name:'Hellas Basin',lat:-42.7,lon:70.5}]
+};
+var pendingCustomSite=null;
+window.UniverseFreeLanding={hasRealTerrain:hasRealTerrain,canLandOn:canLandOn,hasGlobalDem:hasGlobalDem,realTerrain:Object.keys(REAL_TERRAIN).sort(),globalDem:Object.keys(GLOBAL_DEM_FILE).sort()};
 function moonSurfBtns(){return ''}
 var surfScene=new THREE.Scene();
 var surfCamera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,0.3,12000);
 var surfaceActive=false, currentSurf=null, lastSurfKey='earth', surfCache={},jumpHeight=0,jumpVelocity=0,surfGrounded=true;
-var surfYaw=0,surfPitch=0,surfYawT=0,surfPitchT=0,surfPos=new THREE.Vector3(0,0,0), walking=false, walkBob=0, walkBobT=0;
+var surfYaw=0,surfPitch=0,surfYawT=0,surfPitchT=0,surfPos=new THREE.Vector3(0,0,0), walking=false, walkBob=0, walkBobT=0, surfSimS=0;
+/* ===== FIX3 — REAL SURFACE SKIES: gradient, haze, Sun disc =====
+   The old surface sky was a flat fill: surfScene.background = cfg.sky, one
+   uniform colour in every direction. From Mars that read as flat soft
+   brown, and the Sun — a 100/256 bright core inside an amber halo the
+   same colour as that fill — vanished into it. A real sky is never a flat
+   fill: it is paler toward the horizon (more air along the line of sight)
+   and deeper overhead, brighter around the Sun where dust forward-scatters
+   sunlight, and dark at night. So every surface now gets a gradient sky
+   dome (buildSurfSkyDome): zenith colour, horizon colour, a Sun-direction
+   forward-scattering brightening in the shader, and a night mix — all
+   computed from the world's real character, never painted on. Colours are
+   chosen from what the real sky looks like from that surface (Mars:
+   deeper rose-tan overhead, pale butterscotch at the horizon — the
+   Curiosity/Perseverance sky; Earth: deep blue to pale horizon blue).
+   Airless worlds keep a black sky (zenith = horizon = near-black, no
+   halo): no air, no scattering, stars at noon. The dome is BackSide,
+   depthWrite off, renderOrder -100, radius 9000 m — inside the star shell
+   (11,000 m) and the Sun/bodies shells (9,400–9,600 m), so stars, Sun and
+   parent planets still render over it at their true sizes, and the ground
+   (which writes depth) still covers it below the horizon. It follows the
+   camera every frame in updateSurface, so it reads as an infinite sky.
+   The fog colour is set to the horizon colour so distant terrain fades
+   into the same pale haze the dome shows at the horizon — no seam where
+   the terrain plane ends. Venus keeps its old soft diffuse Sun (the Sun
+   never breaks through the cloud deck there); every other world gets the
+   sharp true-size disc. The settled decisions stand: Sun clamp, Venus
+   night stars hidden, Titan/Pluto sites and visibility unchanged. */
+var SURF_SKY={
+ earth:{zen:0x1e5fc0,hor:0xd6e9f8,halo:0.30,haloCol:0xfff3d0},
+ mars:{zen:0x7c4527,hor:0xe8c39a,halo:0.55,haloCol:0xffd9a0},
+ venus:{zen:0x6b4413,hor:0xe9bd6e,halo:0.50,haloCol:0xffe0a0,diffuseSun:true},
+ titan:{zen:0x5f3610,hor:0xdfa45e,halo:0.50,haloCol:0xffcf90},
+ jupiter:{zen:0x7a5c30,hor:0xecd6a4,halo:0.25,haloCol:0xfff0d0},
+ saturn:{zen:0x96742f,hor:0xf2e6bd,halo:0.25,haloCol:0xfff3d6},
+ uranus:{zen:0x2f8aa8,hor:0xc8ecf4,halo:0.25,haloCol:0xeaf6ff},
+ neptune:{zen:0x0f2f7d,hor:0x6ea7ef,halo:0.25,haloCol:0xdfeaff}
+};
+function surfSkyParams(cfg){
+ var p=SURF_SKY[cfg.id];
+ if(p)return p;
+ if(cfg.sky===0x01020a)return{zen:0x01020a,hor:0x01020a,halo:0,haloCol:0xffffff};
+ return{zen:cfg.sky,hor:cfg.sky,halo:0.30,haloCol:0xfff3d0};
+}
+function buildSurfSkyDome(cfg,g){
+ var p=surfSkyParams(cfg);
+ /* Fog must meet the sky at the horizon: distant terrain fades into the
+    same pale haze the dome shows at the horizon. Set here because
+    buildSurfaceGroup runs before activateSurface builds the THREE.Fog
+    from cfg.fog. Airless worlds keep their black fog. */
+ if(cfg.sky!==0x01020a)cfg.fog=p.hor;
+ var mat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+  uniforms:{uZen:{value:new THREE.Color(p.zen)},uHor:{value:new THREE.Color(p.hor)},
+   uSunDir:{value:new THREE.Vector3(0,1,0)},uHaloCol:{value:new THREE.Color(p.haloCol)},
+   uNightCol:{value:new THREE.Color(SURF_NIGHT_BG[cfg.id]||0x05070d)},
+   uHalo:{value:0},uNight:{value:0},uDarken:{value:0}},
+  vertexShader:'varying vec3 vDir;void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:[
+  'varying vec3 vDir;uniform vec3 uZen,uHor,uSunDir,uHaloCol,uNightCol;uniform float uHalo,uNight,uDarken;',
+  'void main(){vec3 d=normalize(vDir);float el=asin(clamp(d.y,-1.,1.));',
+  ' vec3 col=mix(uHor,uZen,pow(clamp(el/1.5708,0.,1.),0.55));',
+  ' col=mix(col,uHor*0.82,smoothstep(0.,-0.12,el));',
+  ' float mu=max(dot(d,normalize(uSunDir)),0.);',
+  ' col+=uHaloCol*(pow(mu,6.)*0.28+pow(mu,32.)*0.30)*uHalo;',
+  ' col=mix(col,uNightCol,uNight);',
+  ' col*=1.-uDarken;',
+  ' float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);',
+  ' col+=(n-0.5)*0.008;',
+  ' gl_FragColor=vec4(col,1.);}'].join('\n')});
+ var dome=new THREE.Mesh(new THREE.SphereGeometry(9000,48,32),mat);
+ dome.name='Surface sky dome (gradient + haze)';dome.userData.isSky=true;
+ dome.renderOrder=-100;dome.frustumCulled=false;g.add(dome);
+ return dome;
+}
 function buildSurfaceGroup(cfg){
  var g=new THREE.Group();g.userData.surfaceConfig=cfg;
  g.add(new THREE.HemisphereLight(cfg.hemiSky==null?0xbfd9ff:cfg.hemiSky,cfg.hemiGnd==null?0x2a2f3a:cfg.hemiGnd,cfg.hemiI==null?0.85:cfg.hemiI));
@@ -2168,7 +2829,14 @@ function buildSurfaceGroup(cfg){
   cols[i*3]=c[0]*v; cols[i*3+1]=c[1]*v; cols[i*3+2]=c[2]*v}
  geo.setAttribute('color',new THREE.BufferAttribute(cols,3)); geo.computeVertexNormals();
  var groundMesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0}));g.add(groundMesh);g.userData.groundMesh=groundMesh;var syntheticStart=g.children.length;
- if(cfg.lake){var lk=new THREE.Mesh(new THREE.CircleGeometry(cfg.lake.r,40),new THREE.MeshStandardMaterial({color:cfg.lake.col,roughness:0.12,metalness:0.25,transparent:true,opacity:0.94})); lk.rotation.x=-Math.PI/2; lk.position.set(cfg.lake.x,cfg.lake.y+0.12,cfg.lake.z); g.add(lk)}
+ /* FIX3 catalogue audit (2026-12-09): NO lake discs. A flat coloured
+    circle used to sit here as "the lake" — an invented pond on Earth
+    (no pond exists by LC-39A in the real 680 m DEM tile) and an
+    invented methane lake on Titan (Huygens landed on a dry riverbed
+    plain; Titan's real lakes are at the poles, not at the landing
+    site). The terrain pass already hid these discs once the real DEM
+    loaded; removing them outright also keeps the no-DEM fallback
+    honest. Real water, when it is in the data, comes from the DEM. */
  var R1=function(n){return vhash(n*3.7+(cfg.seed||0),n*9.1)};
  if(cfg.scatter==='trees'){for(var ti=0;ti<30;ti++){var ta=R1(ti)*6.283,tb=24+R1(ti+50)*190,tx=Math.cos(ta)*tb,tz=Math.sin(ta)*tb;
    if(cfg.flatSpots){var tskip=false;for(var fi=0;fi<cfg.flatSpots.length;fi++){var fdx=tx-cfg.flatSpots[fi].x,fdz=tz-cfg.flatSpots[fi].z;if(Math.sqrt(fdx*fdx+fdz*fdz)<cfg.flatSpots[fi].r+5)tskip=true}if(tskip)continue}
@@ -2180,7 +2848,17 @@ function buildSurfaceGroup(cfg){
   for(var ri=0;ri<44;ri++){var ra2=R1(ri+200)*6.283,rb=10+R1(ri+260)*210,rx=Math.cos(ra2)*rb,rz=Math.sin(ra2)*rb;
    var rk=new THREE.Mesh(cfg.scatter==='ice'?new THREE.OctahedronGeometry(1):new THREE.DodecahedronGeometry(1),rockMat);
    var rs=0.3+R1(ri+300)*1.9; rk.scale.set(rs,rs*(0.6+R1(ri+320)*0.7),rs); rk.position.set(rx,surfHeight(cfg,rx,rz)+rs*0.2,rz); rk.rotation.set(R1(ri)*3,R1(ri+7)*3,0); g.add(rk)}}
- g.userData.syntheticProps=g.children.slice(syntheticStart);if(cfg.stars)g.add(starPoints(1100,false));
+ g.userData.syntheticProps=g.children.slice(syntheticStart);
+ /* Package B, Phase 1 — the old procedural starPoints(1100) never rendered:
+    its PointsMaterial had fog on, and this scene's fog ends at 3000 m while
+    the points sit 9000–15000 m out, so fog swallowed every star (that is
+    why the Moon sweep was pure black). The real sky is the HYG catalogue
+    (assets/data/stars.json), fog off, oriented per frame from the sim clock
+    by updateSurfSky() below. */
+ var _srfStars=surfRealStars(cfg);_srfStars.userData.isSky=true;g.add(_srfStars);
+ /* FIX3 — the gradient sky dome (see SURF_SKY above): real sky, not a
+    flat fill. Built here so it is part of this world's surface group. */
+ var _skyDome=buildSurfSkyDome(cfg,g), _skyP=surfSkyParams(cfg);
  /* The sky shell sits ~9,600 m out — three times farther than anything that
     flies in this ground scene ever reaches (the Falcon tops out near
     3,100 m from the pad at SECO), so a launch can NEVER climb to, past or
@@ -2189,11 +2867,34 @@ function buildSurfaceGroup(cfg){
     with the shell distance to preserve those sizes exactly — Earth's Sun
     and Moon both span their real ~0.53°). Celestial discs ignore ground
     fog — they are above the weather, not in it. */
- var sunSpr=new THREE.Sprite(new THREE.SpriteMaterial({map:discTex('sun'),transparent:true,depthWrite:false,opacity:cfg.sunOp==null?1:cfg.sunOp,fog:false}));
- sunSpr.name='Surface sun sprite';sunSpr.position.copy(sd.clone().multiplyScalar(9600)); var ss=(cfg.sunSize||26)*12.64; sunSpr.scale.set(ss,ss,1); g.add(sunSpr);
- (cfg.skyBodies||[]).forEach(function(b){var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:discTex(b.tex),transparent:true,depthWrite:false,opacity:b.op==null?1:b.op,fog:false})); sp.position.copy(dirYP(b.yaw,b.pitch).multiplyScalar(9400)); var bs=b.size*12.7; sp.scale.set(bs,bs,1); g.add(sp)});
+ /* FIX3 item 12 (unified) — NO sun sprite: the real Sun mesh is borrowed
+    into this scene by activateSurface (skyBorrowObj) and returned on exit.
+    The halo below stays: it is forward-scattered air, not a Sun copy. */
+ /* FIX3 — the forward-scatter halo is a separate sprite from the disc:
+    soft falloff, no edge, 2.5x the disc's true size, low opacity, and
+    zero on airless worlds. It is dusty air brightening near the Sun, not
+    a bigger Sun — the disc above stays the only sharp object, at its true
+    angular size (clamped to the approved minimum bright point). */
+ var sunHalo=null;
+ if(_skyP.halo>0){sunHalo=new THREE.Sprite(new THREE.SpriteMaterial({map:discTex('sunHalo'),transparent:true,depthWrite:false,opacity:0,fog:false}));sunHalo.name='Surface sun forward-scatter halo';sunHalo.userData.isSky=true;sunHalo.position.copy(sd.clone().multiplyScalar(9600));sunHalo.scale.set(10,10,1);g.add(sunHalo);}
+ /* Package B, Phase 1 — record the sky objects so updateSurfSky() can move
+    them to their real ephemeris positions each frame (Sun, parent planet,
+    moons), instead of the fixed hand-written yaw/pitch they ship with. */
+ var _skyTexTarget={earth:'earth',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus',mars:'mars',charon:'charon',pluto:'pluto'};
+ var _skyBodies=[];
+ /* FIX3 item 12 (unified) — NO sky-body sprites: the manifest below only
+    records WHICH real object each sky entry is. The meshes are borrowed
+    by activateSurface (skyBorrowObj) and positioned by surfSkyCompute;
+    the extras (surfSkyAddExtras) borrow the same way. */
+ (cfg.skyBodies||[]).forEach(function(b){
+  var tgt=_skyTexTarget[b.tex]||null;
+  if(b.tex==='moon')tgt=(cfg.id==='mars')?'phobos':(cfg.id==='earth'?'moon':null);
+  _skyBodies.push({mesh:null,target:tgt,tex:b.tex,cfgBody:b,geoR:0,extF:1});});
+ g.userData.sky={sun:null,sunHalo:sunHalo,dome:_skyDome,haloBase:_skyP.halo,sunLight:dl,bodies:_skyBodies,stars:null,sunAlt:null,last:null,extraBuilt:false};
+ if(cfg.id==='earth')g.userData.sky.isEarth=true;
+ g.traverse(function(o){if(o.userData&&o.userData.isSurfStars)g.userData.sky.stars=o;});
  var drift=[];
- if(cfg.clouds){for(var ci=0;ci<14;ci++){var cs=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xffffff,transparent:true,opacity:0.35,depthWrite:false})); cs.position.set((R1(ci+400)-0.5)*700,55+R1(ci+430)*50,(R1(ci+460)-0.5)*700); var csc=90+R1(ci+480)*130; cs.scale.set(csc,csc*0.36,1); g.add(cs); drift.push(cs)}}
+ if(cfg.clouds){for(var ci=0;ci<14;ci++){var cs=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xffffff,transparent:true,opacity:0.35,depthWrite:false})); cs.userData.isSky=true; cs.position.set((R1(ci+400)-0.5)*700,55+R1(ci+430)*50,(R1(ci+460)-0.5)*700); var csc=90+R1(ci+480)*130; cs.scale.set(csc,csc*0.36,1); g.add(cs); drift.push(cs)}}
  if(cfg.plumes){for(var pi2=0;pi2<6;pi2++){var ps=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xeaf6ff,transparent:true,opacity:0.30,depthWrite:false})); var pa2=R1(pi2+500)*6.283,pd=90+R1(pi2+520)*70,px=Math.cos(pa2)*pd,pz=Math.sin(pa2)*pd; ps.position.set(px,surfHeight(cfg,px,pz)+16,pz); ps.scale.set(16,42,1); g.add(ps); drift.push(ps)}}
  /* ===== Distinct ground truth per world — no two terrains alike =====
     Each world gets the features its real surface is known for, placed on the
@@ -2232,14 +2933,23 @@ function buildSurfaceGroup(cfg){
   var pvT=tagSprite('PERSEVERANCE · Jezero Crater','#fdba74');pvT.position.set(15,surfHeight(cfg,15,-11)+5.6,-11);g.add(pvT);
   var cu=rover(0.95);cu.position.set(-24,surfHeight(cfg,-24,18),18);cu.rotation.y=1.9;g.add(cu);
   var cuT=tagSprite('CURIOSITY · Gale Crater','#fdba74');cuT.position.set(-24,surfHeight(cfg,-24,18)+5,18);g.add(cuT);
-  /* wind-carved dune ridges */
-  for(var di=0;di<9;di++){var da3=R1(di+700)*6.283,dd2=40+R1(di+720)*150,dx2=Math.cos(da3)*dd2,dz2=Math.sin(da3)*dd2;
-   var dune=new THREE.Mesh(new THREE.SphereGeometry(9+R1(di+740)*10,14,8),new THREE.MeshStandardMaterial({color:0xb45a28,roughness:1}));dune.scale.set(1.6,0.16,0.55);dune.rotation.y=da3;dune.position.set(dx2,surfHeight(cfg,dx2,dz2)-0.4,dz2);g.add(dune)}}
+  /* FIX3 (user correction 2026-12-08): NO procedural dune ridges here.
+     Nine smooth single-colour flattened spheres used to sit on this
+     ground as "wind-carved dune ridges" — generic illustration, and in
+     the Sun frame one of them read as a smooth dune ridge that is NOT the
+     real Mars terrain. The ground already IS the real terrain: the MOLA
+     DEM (assets/terrain/mars.json) sets every vertex height and the MRO
+     CTX albedo (mars-albedo.jpg, repeat 16) paints the real mottling, so
+     there is nothing to add and no illustrated relief may sit on top of
+     surveyed relief. Rovers and tags stay — they are objects, not terrain. */}
  if(cfg.id==='moon'){
-  /* crater rims you can walk into */
-  for(var cri=0;cri<10;cri++){var ca=R1(cri+800)*6.283,cd=18+R1(cri+820)*170,cx2=Math.cos(ca)*cd,cz2=Math.sin(ca)*cd,cr2=3+R1(cri+840)*7;
-   var rim=new THREE.Mesh(new THREE.TorusGeometry(cr2,cr2*0.14,6,26),new THREE.MeshStandardMaterial({color:0x84898f,roughness:1}));rim.rotation.x=Math.PI/2;rim.position.set(cx2,surfHeight(cfg,cx2,cz2)+0.15,cz2);g.add(rim);
-   var bowl=new THREE.Mesh(new THREE.CircleGeometry(cr2,26),new THREE.MeshStandardMaterial({color:0x55585e,roughness:1}));bowl.rotation.x=-Math.PI/2;bowl.position.set(cx2,surfHeight(cfg,cx2,cz2)+0.06,cz2);g.add(bowl)}
+  /* FIX3 catalogue audit (2026-12-09): NO generic crater rims here. Ten
+     torus rims + dark bowls used to sit on this ground as "craters you
+     can walk into" — generic illustration, and the ground already IS the
+     real terrain: the LOLA DEM (assets/terrain/moon.json) sets every
+     vertex height. No illustrated relief may sit on top of surveyed
+     relief (same rule that removed the Mars dune ridges). The Apollo
+     lander and flag stay — they are objects, not terrain. */
   /* an Apollo-style lander, gold foil and all */
   var lm=new THREE.Group();var lmb=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.7,2.6),MAT_GOLDFOIL);lmb.position.y=1.9;lm.add(lmb);
   var lmt=new THREE.Mesh(new THREE.CylinderGeometry(0.85,1.15,1.3,8),MAT_SILVER);lmt.position.y=3.4;lm.add(lmt);
@@ -2250,9 +2960,11 @@ function buildSurfaceGroup(cfg){
   var pole=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,2.4,5),MAT_SILVER);pole.position.set(17.5,surfHeight(cfg,17.5,12)+1.2,12);g.add(pole);
   var flag=new THREE.Mesh(new THREE.PlaneGeometry(1.5,0.9),new THREE.MeshStandardMaterial({color:0xb91c1c,side:THREE.DoubleSide,roughness:0.9}));flag.position.set(18.3,surfHeight(cfg,17.5,12)+1.95,12);g.add(flag)}
  if(cfg.id==='venus'){
-  /* cracked basalt slabs & a Venera-style lander that survived ~2 hours */
-  for(var vi=0;vi<12;vi++){var va=R1(vi+900)*6.283,vd=12+R1(vi+920)*150,vx=Math.cos(va)*vd,vz=Math.sin(va)*vd;
-   var slab=new THREE.Mesh(new THREE.BoxGeometry(2+R1(vi+940)*3.4,0.35,1.6+R1(vi+960)*2.4),new THREE.MeshStandardMaterial({color:0x3d2b18,roughness:1}));slab.position.set(vx,surfHeight(cfg,vx,vz)+0.1,vz);slab.rotation.y=va;g.add(slab)}
+  /* FIX3 catalogue audit (2026-12-09): NO generic basalt slabs here.
+     Twelve random boxes used to sit on this ground as "cracked basalt
+     slabs" — generic illustration on top of the surveyed Venus DEM
+     (assets/terrain/venus.json). The Venera-style lander stays — it is
+     an object, not terrain. */
   var vn=new THREE.Group();var vnb=new THREE.Mesh(new THREE.SphereGeometry(1.05,16,12),MAT_SILVER);vnb.position.y=1.3;vn.add(vnb);
   var vnr=new THREE.Mesh(new THREE.TorusGeometry(1.5,0.16,8,20),MAT_DARK);vnr.rotation.x=Math.PI/2;vnr.position.y=0.35;vn.add(vnr);
   vn.position.set(-14,surfHeight(cfg,-14,-8),-8);g.add(vn);
@@ -2261,29 +2973,46 @@ function buildSurfaceGroup(cfg){
   /* Huygens probe by the methane shore + water-ice boulders */
   var hy=new THREE.Group();var hyb=new THREE.Mesh(new THREE.ConeGeometry(1.3,1.1,14),MAT_SILVER);hyb.position.y=0.8;hy.add(hyb);
   var hym=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,1.4,5),MAT_DARK);hym.position.y=1.9;hy.add(hym);
-  hy.position.set(cfg.lake.x-20,surfHeight(cfg,cfg.lake.x-20,cfg.lake.z+8),cfg.lake.z+8);g.add(hy);
-  var hyT=tagSprite('HUYGENS PROBE · landed 14 Jan 2005','#fcd34d');hyT.position.set(cfg.lake.x-20,surfHeight(cfg,cfg.lake.x-20,cfg.lake.z+8)+4.2,cfg.lake.z+8);g.add(hyT)}
+  /* FIX3 catalogue audit: the Huygens probe stands at fixed coordinates
+     (-72, 38) on the surveyed Titan ground. It used to be anchored to
+     the (removed) invented methane lake at cfg.lake.x-20, cfg.lake.z+8. */
+  hy.position.set(-72,surfHeight(cfg,-72,38),38);g.add(hy);
+  var hyT=tagSprite('HUYGENS PROBE · landed 14 Jan 2005','#fcd34d');hyT.position.set(-72,surfHeight(cfg,-72,38)+4.2,38);g.add(hyT)}
  if(cfg.id==='europa'){
-  /* chaos terrain: tilted ice rafts among the lineae */
-  for(var ei=0;ei<14;ei++){var ea=R1(ei+1000)*6.283,ed=16+R1(ei+1020)*170,ex=Math.cos(ea)*ed,ez=Math.sin(ea)*ed;
-   var raft=new THREE.Mesh(new THREE.BoxGeometry(2.5+R1(ei+1040)*4,0.5,2+R1(ei+1060)*3),new THREE.MeshStandardMaterial({color:0xdcecf7,roughness:0.6}));raft.position.set(ex,surfHeight(cfg,ex,ez)+0.2,ez);raft.rotation.set((R1(ei+1080)-0.5)*0.3,R1(ei+1100)*3,(R1(ei+1120)-0.5)*0.3);g.add(raft)}}
+  /* FIX3 catalogue audit (2026-12-09): NO generic ice rafts here.
+     Fourteen tilted boxes used to sit on this ground as "chaos terrain"
+     — generic illustration on top of the surveyed Pwyll-crater DTM
+     (assets/terrain/europa.json). The ground already IS the real
+     terrain; no illustrated relief may sit on top of surveyed relief. */
+ }
  if(cfg.id==='enceladus'){
-  /* the tiger stripes: four dark fractures near the south pole terrain */
-  for(var si=0;si<4;si++){var stripe=new THREE.Mesh(new THREE.BoxGeometry(46,0.12,1.1),new THREE.MeshStandardMaterial({color:0x7fb2d9,roughness:0.4,emissive:0x1d4ed8,emissiveIntensity:0.25}));stripe.position.set(-30+si*7,surfHeight(cfg,-30+si*7,34)+0.25,34+si*3);stripe.rotation.y=0.5;g.add(stripe)}
-  var stT=tagSprite('TIGER STRIPES · the geysers’ source fractures','#bae6fd');stT.position.set(-16,surfHeight(cfg,-16,36)+5,36);g.add(stT)}
+  /* FIX3 catalogue audit (2026-12-09): NO generic tiger-stripe boxes
+     here. Four flat blue boxes used to mark the south-pole fractures —
+     illustration on top of the surveyed tiger-stripe DEM
+     (assets/terrain/enceladus.json); the stripes are in the terrain
+     itself. The geyser plumes (cfg.plumes) stay — they are the real
+     phenomenon, not relief. */
+ }
  if(cfg.id==='pluto'){
-  /* the heart: a smooth nitrogen-ice plain inlay, Sputnik Planitia */
-  var heart=new THREE.Mesh(new THREE.CircleGeometry(34,36),new THREE.MeshStandardMaterial({color:0xe8dcc2,roughness:0.35}));heart.rotation.x=-Math.PI/2;heart.position.set(46,surfHeight(cfg,46,-20)+0.15,-20);heart.scale.set(1,1.35,1);g.add(heart);
-  var hT=tagSprite('SPUTNIK PLANITIA · nitrogen glacier','#fde68a');hT.position.set(46,surfHeight(cfg,46,-20)+6,-20);g.add(hT)}
+  /* FIX3 catalogue audit (2026-12-09): NO heart-shaped inlay here. A
+     flat cream circle used to sit on this ground as "Sputnik Planitia"
+     — a marker painted on top of the surveyed Tombaugh Regio DEM
+     (assets/terrain/pluto.json). The nitrogen glacier is in the
+     terrain itself; no illustrated shape may sit on top of it. */
+ }
  if(cfg.id==='triton'){
-  /* cantaloupe terrain: dimpled nitrogen ice */
-  for(var ti2=0;ti2<16;ti2++){var ta2=R1(ti2+1200)*6.283,td2=14+R1(ti2+1220)*160,tx2=Math.cos(ta2)*td2,tz2=Math.sin(ta2)*td2;
-   var dim=new THREE.Mesh(new THREE.SphereGeometry(1.6+R1(ti2+1240)*1.6,10,6),new THREE.MeshStandardMaterial({color:0xc9a0a0,roughness:1}));dim.scale.y=0.35;dim.position.set(tx2,surfHeight(cfg,tx2,tz2)+0.1,tz2);g.add(dim)}}
+  /* FIX3 catalogue audit (2026-12-09): NO generic dimples here.
+     Sixteen flattened pink spheres used to sit on this ground as
+     "cantaloupe terrain" — generic illustration on top of the surveyed
+     cantaloupe-terrain DEM (assets/terrain/triton.json). The ground
+     already IS the real terrain; no illustrated relief may sit on top
+     of surveyed relief. */
+ }
  if(cfg.id==='earth'){
   /* ===== LC-39A ON THE LAND YOU WALK ON =====
      The Falcon 9 stands at full human scale (the model is built in metres)
-     on a concrete pad on this same terrain — blue sky overhead, trees and
-     the lake around it, the Moon in the sky. This is where launches happen:
+     on a concrete pad on this same terrain — blue sky overhead, trees
+     around it, the Moon in the sky. This is where launches happen:
      on Earth, inside the atmosphere, watched from the ground — never on
      the orbital globe among the other planets. Walk right up to it. */
   var padY=surfHeight(cfg,EARTH_PAD.x,EARTH_PAD.z), lzY=surfHeight(cfg,EARTH_LZ.x,EARTH_LZ.z);
@@ -2319,9 +3048,507 @@ function buildSurfaceGroup(cfg){
    dirH:new THREE.Vector3(dhx/dhl,0,dhz/dhl),faceYaw:0.6,
    axis:new THREE.Vector3(dhz/dhl,0,-dhx/dhl)};
  }
+ /* Package A — every ground-seated object added after the ground mesh
+    (rovers, landers, tags, pad, tower, Falcon…), so the real-DEM
+    apply pass can re-seat them on the surveyed ground. Sky objects
+    (stars, Sun/Moon sprites, clouds) carry isSky and are excluded.
+    syntheticProps (sliced earlier) covers only the rocks; the per-world
+    blocks above add their props after that slice, so this list is the
+    one the terrain pass re-seats. */
+ g.userData.groundSeated=g.children.slice(syntheticStart).filter(function(o){return !o.userData.isSky;});
  g.userData.drift=drift;
  return g;
 }
+/* ================= REAL SURFACE SKY — Package B, Phase 1 =================
+   The sky from a landable surface is computed, never painted: for the
+   simulation clock (simMs) the Sun, the parent planet and the visible moons
+   are placed at their real directions and true apparent sizes, and the
+   stars are the real HYG catalogue (assets/data/stars.json, 8920 stars
+   mag <= 6.5) at their real J2000 RA/Dec. Positions come from the app's own
+   ephemeris (bodyPositionKm: cached JPL SPICE rows via UniverseEphemeris,
+   Astronomy Engine VSOP87, or JPL Keplerian elements — the same sources
+   the main scene uses), so a body is shown exactly when it is above the
+   horizon at that place at that time.
+   Frames: bodyPositionKm returns heliocentric vectors in the app frame
+   (X = ecliptic x, Y = ecliptic north, Z = -ecliptic y). surfAppToEq
+   rotates those into J2000 equatorial. The local frame is built from the
+   IAU pole (right ascension/declination of the body's north pole) and
+   prime-meridian angle W (Archinal et al., IAU WGCCRE 2009); synchronously
+   rotating moons use their parent's pole with the sub-parent meridian as
+   longitude 0, which is exact for a locked moon up to libration (a few
+   degrees). The surface scene's own convention is -Z = local north,
+   +X = local east, +Y = up, so scene yaw = -azimuth, pitch = altitude.
+   Landing sites are real places where the scene already models one
+   (LC-39A, Apollo 11, Jezero, Huygens, Occator, Sputnik Planitia); other
+   worlds use the equator/prime meridian and say so in surfSite().
+   What is NOT rendered: other planets as seen from a planet's surface.
+   Their discs are < 0.02 deg (Earth from Mars ~0.005 deg) — below one
+   screen pixel at phone width — so they are honestly out of scope for a
+   disc sprite; the Sun, the parent planet and ephemeris-backed moons are
+   the bodies that resolve. */
+var SURF_SITE={
+ earth:{lat:28.6084,lon:-80.6043,note:'LC-39A, Kennedy Space Center'},
+ moon:{lat:0.6741,lon:23.4731,note:'Apollo 11 landing site, Mare Tranquillitatis'},
+ mars:{lat:18.38,lon:77.58,note:'Jezero Crater (Perseverance)'},
+ mercury:{lat:0,lon:0,note:'no defined site — equator / prime meridian'},
+ venus:{lat:0,lon:0,note:'no defined site — equator / prime meridian'},
+ titan:{lat:-10.2,lon:167.6,note:'Huygens landing site (approx)'},
+ europa:{lat:-25.2,lon:88.6,note:'Pwyll crater (USGS Galileo DTM)'},
+ enceladus:{lat:-75,lon:0,note:'south-polar tiger-stripe terrain'},
+ triton:{lat:20,lon:32,note:'cantaloupe terrain (Schenk et al. 2021 merged DEM)'},
+ pluto:{lat:20,lon:180,note:'Sputnik Planitia (approx)'},
+ ceres:{lat:19.9,lon:238.9,note:'Occator crater (approx)'}
+};
+/* FIX3 item 16 — FREE LANDING ANYWHERE: the preset sites in SURF_SITE
+   stay frozen, but a landing the user chooses (lat/lon, or a named spot)
+   is recorded here per body and the sky engine reads it through surfSite()
+   below, so the Sun, parent planet and stars sit at their true places for
+   the spot actually stood on — not for the preset site left behind. The
+   override is a user choice, never a silent move: it is set only by
+   landAtPlace()/restorePresetSite() and cleared when the user returns to
+   the preset site. */
+var SURF_CUSTOM_SITE={};
+function surfSite(id){var c=SURF_CUSTOM_SITE[id];if(c)return c;return SURF_SITE[id]||{lat:0,lon:0,note:'equator / prime meridian (no defined site)'};}
+/* The product's landing sites are REAL and FROZEN: Huygens for Titan,
+   Sputnik Planitia for Pluto, and the rest. No code path — product or
+   debug — may move them: freezing the table (and every site in it) means
+   an assignment to SURF_SITE or to a site entry cannot silently move a
+   landing site, and UniverseSurfSky.SITE below is a read-only snapshot
+   for inspection, not a live handle. A verification run once "restored" a
+   Saturn-facing Titan override and left the page on the equator/prime
+   meridian fallback with Saturn overhead — a faked sky in the product
+   path. That cannot happen again: the override has no effect on the
+   product, and a parent that is truly visible is verified from a world
+   whose real site actually faces it (Enceladus for Saturn).
+   FIX3 (2026-12-08, user direction "use its real terrain"): Europa and
+   Triton were MOVED in this source literal — not by any runtime path —
+   because their old sites had no surveyed terrain in any public archive
+   (the USGS holds only five local Galileo DTMs for Europa, none at the
+   sub-Jovian point; the merged Schenk et al. 2021 Triton DEM covers
+   ~17% of the surface and not the equator/prime meridian). The site
+   follows the data: Europa now stands in Pwyll crater (USGS Galileo
+   DTM), Triton on the cantaloupe terrain at 20 N, 32 E (Schenk merged
+   DEM). The freeze below still blocks any runtime move; a future site
+   change needs a source edit with the same justification recorded here. */
+Object.keys(SURF_SITE).forEach(function(k){Object.freeze(SURF_SITE[k]);});
+Object.freeze(SURF_SITE);
+/* IAU WGCCRE 2009 pole (a0/d0, deg) and prime meridian W0 (deg at J2000)
+   with rotation rate (deg/day). Earth is special: its pole is the
+   degenerate IAU case, so it uses the GMST frame directly (surfBasis).
+   Moons marked sync:* are tidally locked; their frame is derived from the
+   live parent direction instead of a tabulated W0. */
+var SURF_SPIN={
+ mars:{a0:317.681,d0:52.886,w0:176.901,rate:350.891983},
+ mercury:{a0:281.01,d0:61.45,w0:329.55,rate:6.1385025},
+ venus:{a0:272.76,d0:67.16,w0:160.2,rate:-1.4813688},
+ ceres:{a0:291.42744,d0:66.76033,w0:170.65,rate:952.15327},
+ pluto:{a0:313.02,d0:9.09,w0:236.77,rate:-56.3623195},
+ moon:{sync:'earth'},phobos:{sync:'mars'},deimos:{sync:'mars'},
+ io:{sync:'jupiter'},europa:{sync:'jupiter'},ganymede:{sync:'jupiter'},callisto:{sync:'jupiter'},amalthea:{sync:'jupiter'},
+ mimas:{sync:'saturn'},enceladus:{sync:'saturn'},tethys:{sync:'saturn'},dione:{sync:'saturn'},rhea:{sync:'saturn'},titan:{sync:'saturn'},iapetus:{sync:'saturn'},
+ miranda:{sync:'uranus'},ariel:{sync:'uranus'},umbriel:{sync:'uranus'},titania:{sync:'uranus'},oberon:{sync:'uranus'},
+ triton:{sync:'neptune'},proteus:{sync:'neptune'},nereid:{sync:'neptune'},charon:{sync:'pluto'}
+};
+var SURF_POLE={
+ earth:{a0:0,d0:90},jupiter:{a0:268.056,d0:64.495},saturn:{a0:40.589,d0:83.537},
+ mars:{a0:317.681,d0:52.886},neptune:{a0:299.36,d0:43.46},uranus:{a0:257.311,d0:-15.175},
+ pluto:{a0:313.02,d0:9.09}
+};
+/* A moon's own spin pole (IAU/SPICE PCK, NAIF pck00007 — IAU 1994/1997).
+   Using the PARENT's pole here was the first version's bug: the Moon's pole
+   is 23 deg from Earth's, so Earth sat at latitude 26.5 deg in the Moon
+   frame instead of ~0 (caught by moonEarthCheck). A moon's pole is close
+   to — but not the same as — its parent's; Iapetus (318.16, 75.03) is
+   15 deg from Saturn's pole, and Triton (299.36, 41.17) is not Neptune's.
+   Moons with no entry fall back to the parent's pole (error < ~1 deg for
+   the Jovian/Saturnian regulars; Nereid has no IAU pole — its rotation
+   is not synchronous — so Neptune's pole is a documented approximation). */
+var SURF_MOON_POLE={
+ moon:{a0:269.9949,d0:66.5392},phobos:{a0:317.68,d0:52.90},deimos:{a0:316.65,d0:53.52},
+ io:{a0:268.05,d0:64.50},europa:{a0:268.08,d0:64.51},ganymede:{a0:268.20,d0:64.57},callisto:{a0:268.72,d0:64.83},
+ mimas:{a0:40.66,d0:83.52},enceladus:{a0:40.66,d0:83.52},tethys:{a0:40.66,d0:83.52},dione:{a0:40.66,d0:83.52},
+ rhea:{a0:40.38,d0:83.55},titan:{a0:36.41,d0:83.94},iapetus:{a0:318.16,d0:75.03},
+ miranda:{a0:257.43,d0:-15.10},ariel:{a0:257.43,d0:-15.10},umbriel:{a0:257.43,d0:-15.10},titania:{a0:257.43,d0:-15.10},oberon:{a0:257.43,d0:-15.08},
+ triton:{a0:299.36,d0:41.17},proteus:{a0:299.27,d0:42.91},charon:{a0:313.02,d0:9.09}
+};
+var SURF_NIGHT_BG={earth:0x0a1626,mars:0x140d08,venus:0x241a08,titan:0x1d1204};
+function s01(x){return Math.max(0,Math.min(1,x));}
+function s3dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function s3cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];}
+function s3sub(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function s3scale(a,s){return [a[0]*s,a[1]*s,a[2]*s];}
+function s3norm(a){var l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];}
+/* App frame [X,Y,Z] -> J2000 equatorial unit vector. App: X = ecliptic x,
+   Y = ecliptic north, Z = -ecliptic y. Inverse of the rotation app.js
+   already applies to Astronomy vectors (see bodyPositionKm). */
+function surfAppToEq(v){
+ return [v[0],(-v[2])*CEPS-v[1]*SEPS,(-v[2])*SEPS+v[1]*CEPS];
+}
+function surfPoleVec(p){var a=p.a0*D2R,d=p.d0*D2R;return [Math.cos(d)*Math.cos(a),Math.cos(d)*Math.sin(a),Math.sin(d)];}
+function surfGMST(ms){var d=(ms-J2000)/86400000,T=d/36525,g=280.46061837+360.98564736629*d+0.000387933*T*T-T*T*T/38710000;g%=360;if(g<0)g+=360;return g*D2R;}
+function surfBodyVec(fromId,toId,ms){
+ var pf=bodyPositionKm(fromId,ms),pt=bodyPositionKm(toId,ms);
+ if(!pf||!pt)return null;
+ return s3sub(pt,pf);
+}
+function surfBodyDir(fromId,toId,ms){
+ var v=surfBodyVec(fromId,toId,ms);if(!v)return null;
+ var l=Math.hypot(v[0],v[1],v[2]);if(!(l>0))return null;
+ return surfAppToEq([v[0]/l,v[1]/l,v[2]/l]);
+}
+function surfBodyDist(fromId,toId,ms){
+ var v=surfBodyVec(fromId,toId,ms);if(!v)return null;
+ return Math.hypot(v[0],v[1],v[2]);
+}
+function surfRaDec(raDeg,decDeg){var ra=raDeg*D2R,dc=decDeg*D2R;return [Math.cos(dc)*Math.cos(ra),Math.sin(dc),Math.cos(dc)*Math.sin(ra)];}
+/* Body-fixed basis {X,Y,Z} in J2000 equatorial coords: X = prime meridian
+   on the equator, Y = 90 deg east of X, Z = north pole. */
+function surfBasis(id,ms){
+ var d=(ms-J2000)/86400000,sp=SURF_SPIN[id];
+ if(id==='earth'){
+  var g=surfGMST(ms);
+  return {X:[Math.cos(g),Math.sin(g),0],Y:[-Math.sin(g),Math.cos(g),0],Z:[0,0,1]};
+ }
+ if(sp&&sp.sync){
+  var pp=SURF_MOON_POLE[id]||SURF_POLE[sp.sync]||SURF_POLE.earth,P=surfPoleVec(pp);
+  var upar=surfBodyDir(id,sp.sync,ms);if(!upar)return null;
+  var X=s3norm(s3sub(upar,s3scale(P,s3dot(upar,P))));
+  if(!isFinite(X[0]+X[1]+X[2]))return null;
+  return {X:X,Y:s3cross(P,X),Z:P};
+ }
+ var pole=surfPoleVec(sp||{a0:0,d0:90}),P2=pole;
+ var a0=(sp?sp.a0:0)*D2R,Q=[-Math.sin(a0),Math.cos(a0),0],W=((sp?sp.w0:0)+(sp?sp.rate:0)*d)*D2R;
+ var PxQ=s3cross(P2,Q),cw=Math.cos(W),sw=Math.sin(W);
+ var X2=[Q[0]*cw+PxQ[0]*sw,Q[1]*cw+PxQ[1]*sw,Q[2]*cw+PxQ[2]*sw];
+ return {X:X2,Y:s3cross(P2,X2),Z:P2};
+}
+function surfAltAz(id,ms,eqVec){
+ var b=surfBasis(id,ms);if(!b)return null;
+ var site=surfSite(id),lat=site.lat*D2R,lon=site.lon*D2R;
+ var vbf=[s3dot(eqVec,b.X),s3dot(eqVec,b.Y),s3dot(eqVec,b.Z)];
+ var E=[-Math.sin(lon),Math.cos(lon),0];
+ var N=[-Math.sin(lat)*Math.cos(lon),-Math.sin(lat)*Math.sin(lon),Math.cos(lat)];
+ var U=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];
+ var e=s3dot(vbf,E),n=s3dot(vbf,N),u=s3dot(vbf,U);
+ var alt=Math.asin(Math.max(-1,Math.min(1,u))),az=Math.atan2(e,n);
+ return {alt:alt,az:az,altDeg:alt*180/Math.PI,azDeg:(az*180/Math.PI+360)%360,basis:b};
+}
+function surfStarQuat(id,ms){
+ var b=surfBasis(id,ms);if(!b)return null;
+ var site=surfSite(id),lat=site.lat*D2R,lon=site.lon*D2R;
+ var E=[-Math.sin(lon),Math.cos(lon),0];
+ var N=[-Math.sin(lat)*Math.cos(lon),-Math.sin(lat)*Math.sin(lon),Math.cos(lat)];
+ var U=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];
+ function toEq(v){return new THREE.Vector3(v[0]*b.X[0]+v[1]*b.Y[0]+v[2]*b.Z[0],v[0]*b.X[1]+v[1]*b.Y[1]+v[2]*b.Z[1],v[0]*b.X[2]+v[1]*b.Y[2]+v[2]*b.Z[2]);}
+ var m=new THREE.Matrix4().makeBasis(toEq(E),toEq(U),toEq(N).multiplyScalar(-1));
+ var q=new THREE.Quaternion().setFromRotationMatrix(m);q.invert();return q;
+}
+/* Real star catalogue as a surface-scene layer. Geometry is in J2000
+   equatorial coords (same mapping as the main scene's realStars); the
+   object's quaternion is set per frame by updateSurfSky so the stars sit
+   at their true places for this site and sim time. Points follow the
+   camera (they are effectively at infinity) and ignore fog — the old
+   procedural layer was fogged out entirely at 9000+ m. */
+var surfStarData=null,surfStarPending=false;
+function surfRealStars(cfg){
+ var R=11000,N=8920;
+ var geo=new THREE.BufferGeometry();
+ geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(N*3),3));
+ geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(N*3),3));
+ var pts=new THREE.Points(geo,new THREE.PointsMaterial({size:2.4,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0,fog:false}));
+ pts.name='Real star catalogue (HYG v4.1)';pts.frustumCulled=false;pts.userData.isSurfStars=true;
+ pts.userData.fill=function(){
+  if(!surfStarData)return false;
+  var arr=surfStarData,pos=geo.attributes.position.array,col=geo.attributes.color.array,c=new THREE.Color(),n=Math.min(N,arr.length);
+  for(var i=0;i<n;i++){var ra=arr[i][0]*Math.PI/180,dc=arr[i][1]*Math.PI/180,mag=arr[i][2];
+   pos[i*3]=R*Math.cos(dc)*Math.cos(ra);pos[i*3+1]=R*Math.sin(dc);pos[i*3+2]=R*Math.cos(dc)*Math.sin(ra);
+   bvColor(arr[i][3],c);
+   var b=0.16+1.25*Math.pow(10,-0.4*(mag+1.44));if(b>1.5)b=1.5;
+   col[i*3]=c.r*b;col[i*3+1]=c.g*b;col[i*3+2]=c.b*b;}
+  geo.setDrawRange(0,n);
+  geo.attributes.position.needsUpdate=true;geo.attributes.color.needsUpdate=true;
+  return true;};
+ if(surfStarData)pts.userData.fill();
+ else if(!surfStarPending){surfStarPending=true;
+  fetch('assets/data/stars.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json();}).then(function(data){
+   surfStarData=data.stars||[];
+   Object.keys(surfCache).forEach(function(k){var g=surfCache[k];if(!g)return;g.traverse(function(o){if(o.userData&&o.userData.isSurfStars&&o.userData.fill)o.userData.fill();});});
+  }).catch(function(){console.warn('Surface star catalogue unavailable');});}
+ return pts;
+}
+/* Extra bodies that have no fixed skyBodies entry: Deimos for Mars, and
+   ephemeris-backed sibling moons for moon surfaces (cap 2, only if the
+   disc resolves to more than 0.05 deg). Sprites reuse the grey moon disc. */
+function surfSkyAddExtras(cfg,ms){
+ var g=surfCache[cfg.id];if(!g||!g.userData.sky)return;
+ var sky=g.userData.sky,R=window.UniverseRealism;
+ function addMoon(target){
+  if(!R||!R.BODIES[target])return;
+  /* FIX3 item 12 (unified) — no sprite: borrow the real moon mesh. */
+  var o=skyRealObj(target);
+  if(o)skyBorrowObj(o);
+  sky.bodies.push({mesh:o||null,target:target,tex:'moon',cfgBody:null,geoR:o?skyMeshGeoR(o,target):0,extF:1});
+ }
+ if(cfg.id==='mars'){addMoon('deimos');return;}
+ var parent=R&&R.BODIES[cfg.id]&&R.BODIES[cfg.id].parent;
+ if(!parent||parent==='sun')return;
+ var cands=[];
+ (typeof MOONS!=='undefined'?MOONS:[]).forEach(function(mn){
+  var key=mn.n.toLowerCase();
+  if(mn.p!==parent||key===cfg.id)return;
+  if(!R.BODIES[key])return;
+  var dist=surfBodyDist(cfg.id,key,ms);if(!dist)return;
+  var ang=2*Math.atan(R.BODIES[key].radiusKm/dist)*180/Math.PI;
+  if(ang>0.05&&window.UniverseEphemeris&&window.UniverseEphemeris.get(key,ms))cands.push({key:key,ang:ang});
+ });
+ cands.sort(function(a,b){return b.ang-a.ang;});
+ cands.slice(0,2).forEach(function(c){addMoon(c.key);});
+}
+function surfSkyCompute(cfg,ms){
+ var g=surfCache[cfg.id];if(!g||!g.userData.sky)return;
+ var sky=g.userData.sky,R=window.UniverseRealism,rep={sun:null,bodies:{}};
+ if(!sky.extraBuilt){sky.extraBuilt=true;surfSkyAddExtras(cfg,ms);}
+ var airless=(cfg.sky===0x01020a);
+ /* --- Sun: real direction, true apparent size, CLAMPED to a visible point ---
+    The Sun's TRUE disc is below one screen pixel from Triton (0.018 deg)
+    and Pluto (0.015 deg), so the unclamped sprite rasterised to nothing
+    and the Sun vanished from those skies. Clamp the sprite quad to a
+    minimum of ~4 screen px. FIX3: the disc texture is now the sharp
+    'sunDisc' (bright disc filling 240/256 of the quad), so a clamped 4 px
+    quad reads as a ~3.8 px bright disc — the approved minimum bright
+    point, which is what the Sun truly is from out there — instead of the
+    old 100/256 core (~1.5 px) lost inside an amber halo the colour of
+    the sky. The halo is a separate sprite now (forward scattering only),
+    so the disc edge stays sharp and true-sized. Computed from the live
+    viewport and camera FOV, so the clamp holds at any window size. */
+ var _fov=(surfCamera&&surfCamera.fov?surfCamera.fov:74)*Math.PI/180,
+  _vh=(typeof innerHeight!=='undefined'&&innerHeight>0)?innerHeight:844,
+  sunMinScale=2*9600*Math.tan(_fov/2)*4/_vh;
+ /* --- Sun: real direction, true apparent size --- */
+ var sunDir=surfBodyDir(cfg.id,'sun',ms),sunDist=surfBodyDist(cfg.id,'sun',ms);
+ if(sunDir&&sunDist){
+  var aa=surfAltAz(cfg.id,ms,sunDir);
+  if(aa){
+   var sd=dirYP(-aa.az,aa.alt);
+   var angD=2*Math.atan(696000/Math.max(1,sunDist));
+   var scTrue=2*9600*Math.tan(angD/2);
+   var sc=Math.max(scTrue,sunMinScale); /* Sun clamp: never below ~1.5 px bright core */
+   /* FIX3 item 12 (unified) — the borrowed real Sun mesh, placed at the
+      distance that makes its real radius subtend the (clamped) true
+      angle. The halo below still uses the sprite quad size sc. */
+   var sunVis=false;
+   if(sky.sun){
+    var angUse=Math.max(angD,2*Math.atan((sunMinScale/2)/9600));
+    /* FIX3 item 12 — the borrowed real Sun mesh at SKY_MESH_D (see the
+       module note: a 1/sin(ang/2) distance puts a big body at eye height). */
+    sky.sun.position.copy(sd.clone().multiplyScalar(SKY_MESH_D));
+    sky.sun.scale.setScalar(SKY_MESH_D*Math.sin(angUse/2)/6);
+    sky.sun.visible=aa.alt>-0.005;
+    sunVis=sky.sun.visible;
+   }
+   cfg.sunYaw=-aa.az;cfg.sunPitch=aa.alt;cfg.sunSize=sc/12.64;
+   sky.sunAlt=aa.altDeg;
+   rep.sun={altDeg:+aa.altDeg.toFixed(2),azDeg:+aa.azDeg.toFixed(2),angularDeg:+(angD*180/Math.PI).toFixed(3),distKm:Math.round(sunDist),visible:sunVis,yaw:-aa.az,pitch:aa.alt,clamped:sc>scTrue,truePx:+(R?R.apparentPx(angD*180/Math.PI,_vh,_fov*180/Math.PI):0).toFixed(2),renderPx:+(sc*_vh/(2*9600*Math.tan(_fov/2))).toFixed(2)};
+   var dayF=s01((aa.altDeg+6)/12);
+   if(sky.sunLight&&!launchActive){
+    sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
+    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*Math.max(0.04,dayF);
+   }else if(sky.sunLight){sky.sunLight.position.copy(sd.clone().multiplyScalar(120));}
+   if(g.userData.launch&&g.userData.launch.lunxSky)g.userData.launch.lunxSky.material.uniforms.sun.value.copy(sd);
+   /* FIX3 — the gradient dome and the forward-scatter halo track the real
+      Sun: the dome's forward-scattering brightening points at it, and the
+      halo sprite sits on it at 2.5x the disc's true size, fading with
+      daylight (dayF) and vanishing at night. The disc itself is untouched
+      here — its size stays max(true, clamp), never enlarged by the halo. */
+   if(sky.dome){sky.dome.material.uniforms.uSunDir.value.copy(sd);sky.dome.material.uniforms.uHalo.value=(sky.haloBase||0)*dayF;}
+   if(sky.sunHalo){sky.sunHalo.position.copy(sd.clone().multiplyScalar(9600));var _hs=sc*2.5;sky.sunHalo.scale.set(_hs,_hs,1);sky.sunHalo.visible=sunVis;sky.sunHalo.material.opacity=(sky.haloBase||0)*0.4*dayF;}
+   /* Night darkening for worlds with air (not during a launch — the
+      launch keeps its existing day lighting; the sky blackening with
+      altitude is owned by updateLaunchAltSky). */
+   if(!airless&&!launchActive){
+    if(!sky.dayBgC){sky.dayBgC=new THREE.Color(cfg.sky);sky.nightBgC=new THREE.Color(SURF_NIGHT_BG[cfg.id]||0x05070d);}
+    var nf=s01((0-aa.altDeg)/12);
+    surfScene.background.lerpColors(sky.dayBgC,sky.nightBgC,nf);
+    if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
+    if(sky.dome)sky.dome.material.uniforms.uNight.value=nf;
+   }
+  }
+ }
+ /* --- Parent planet and moons: real direction, true apparent size --- */
+ sky.bodies.forEach(function(b){
+  if(!b.target||!b.mesh){if(b.mesh)b.mesh.visible=false;return;}
+  var dir=surfBodyDir(cfg.id,b.target,ms),dist=surfBodyDist(cfg.id,b.target,ms);
+  var rad=R&&R.BODIES[b.target]?R.BODIES[b.target].radiusKm:null;
+  if(!dir||!dist||!rad){b.mesh.visible=false;return;}
+  var ab=surfAltAz(cfg.id,ms,dir);
+  if(!ab){b.mesh.visible=false;return;}
+  /* Close-range angular size is asin-based, not atan-based: a flat atan
+     understates a big nearby body (Saturn's disc is 28.4 deg from
+     Enceladus, not 27.6). Saturn is sized by its RING outer radius
+     (140,000 km). FIX3 item 12 (unified) — the borrowed real mesh is
+     scaled so its relevant half-extent is 1 unit (disc radius 1, or ring
+     outer 1 for Saturn) and placed at 1/sin(ang/2), so the real globe —
+     disc, rings, clouds, DEM shell, all children of the same mesh —
+     subtends exactly its true angular size, lit by the surface Sun light
+     from the real Sun direction. No sprite, no painted disc. */
+  if(b.target==='saturn')rad=140000;
+  var ang=2*Math.asin(Math.min(1,rad/dist));
+  /* FIX3 item 12 — the borrowed real mesh at SKY_MESH_D (see the module
+     note: a 1/sin(ang/2) distance puts a huge body at eye height, below
+     the horizon it hangs above). Scale makes its relevant half-extent
+     (disc radius, or ring outer for Saturn) subtend exactly ang at D. */
+  b.mesh.position.copy(dirYP(-ab.az,ab.alt).multiplyScalar(SKY_MESH_D));
+  b.mesh.scale.setScalar(SKY_MESH_D*Math.sin(ang/2)/(b.geoR*b.extF));
+  b.mesh.visible=ab.alt>-0.005;
+  if(b.cfgBody){b.cfgBody.yaw=-ab.az;b.cfgBody.pitch=ab.alt;}
+  var sub=skySubPoint(cfg.id,b.target,ms,0);
+  rep.bodies[b.target]={altDeg:+ab.altDeg.toFixed(2),azDeg:+ab.azDeg.toFixed(2),angularDeg:+(ang*180/Math.PI).toFixed(3),distKm:Math.round(dist),visible:b.mesh.visible,yaw:-ab.az,pitch:ab.alt,
+   /* FIX3 item 12 (unified) — the sky object IS the globe mesh. */
+   tex:'mesh:'+b.target,
+   subLonDeg:sub?+sub.lon.toFixed(2):null,subLatDeg:sub?+sub.lat.toFixed(2):null,
+   ringOpenDeg:b.target==='saturn'&&sub?+Math.abs(sub.lat).toFixed(2):null};
+ });
+ /* --- Stars: orient the catalogue sphere for this site and clock --- */
+ if(sky.stars){
+  var q=surfStarQuat(cfg.id,ms);
+  if(q)sky.stars.quaternion.copy(q);
+ }
+ sky.last=rep;
+}
+var surfSkyLastMs=0,surfSkyLastId=null;
+function updateSurfSky(cfg){
+ if(!cfg)return;
+ var g=surfCache[cfg.id];if(!g||!g.userData.sky)return;
+ var sky=g.userData.sky,ms=simMs;
+ var need=surfSkyLastId!==cfg.id||Math.abs(ms-surfSkyLastMs)>5000;
+ if(need){surfSkyLastId=cfg.id;surfSkyLastMs=ms;surfSkyCompute(cfg,ms);}
+ if(sky.stars){
+  sky.stars.position.copy(surfCamera.position);
+  if(!launchActive){
+   var op;
+   if(cfg.id==='venus')op=0; /* Venus only: the unbroken acid-cloud deck hides every star, day and night — the real HYG layer stays built but is never shown from this surface */
+   else if(cfg.sky===0x01020a)op=1; /* airless: black sky, stars visible at noon */
+   else if(sky.sunAlt==null)op=0;
+   else op=s01((10-sky.sunAlt)/16); /* 1 below -6 deg, 0 above +10 deg */
+   sky.stars.material.opacity=op;
+  }
+  /* during a launch the launch hook owns star opacity (altitude-driven) */
+ }
+}
+/* True altitude (m) of the flying vehicle from the live mission snapshot. */
+function launchTrueAltM(st){
+ if(st&&st.returnSnap&&st.returnSnap.altitude!=null)return Math.max(0,st.returnSnap.altitude);
+ if(st&&st.snap&&st.snap.altitude!=null)return Math.max(0,st.snap.altitude);
+ return 0;
+}
+/* High-altitude sky for the Falcon launch / chase view — Package B, Phase 1.
+   The chase frame at 148 km was navy with a straight horizon because the
+   launch ran in the compressed flat scene (6 m per km: the vehicle sits
+   ~900 scene-m over a 680 m terrain plane) with the Lunx sky dome driven
+   by compressed scene metres. Two layers fix it:
+   (1) the continuous spherical Earth (globe + physical atmosphere, attached
+   by default — see updateLaunch) gives the real limb and a near-black
+   background; (2) while the globe is still loading, the Lunx dome is
+   driven by TRUE altitude instead of scene metres, and the real star
+   catalogue fades in from ~25 km, full by ~80 km. */
+function updateLaunchAltSky(L,st){
+ var h=launchTrueAltM(st);
+ var grp=surfCache.earth,sky=grp&&grp.userData.sky;
+ if(sky&&sky.stars){sky.stars.material.opacity=s01((h-25000)/55000);sky.stars.position.copy(surfCamera.position);}
+ if(L.continuous&&L.continuous.ready){
+  if(L.lunxSky)L.lunxSky.visible=false; /* the dome must not re-blue the sky */
+  /* FIX3 — the surface gradient dome must not re-blue the sky either: the
+     continuous globe + physical atmosphere own the sky up here. */
+  if(sky&&sky.dome)sky.dome.visible=false;
+  return;
+ }
+ if(L.lunxSky)L.lunxSky.material.uniforms.alt.value=1500*Math.min(1,h/100000);
+ var bg=surfScene.background;
+ if(bg){var m=1-Math.exp(-h/25000);bg.setRGB(0.53*(1-m)+0.002*m,0.71*(1-m)+0.003*m,0.90*(1-m)+0.008*m);
+  /* FIX3 — the gradient dome blackens with true altitude exactly like the
+     background does, so the climb out of the atmosphere reads the same. */
+  if(sky&&sky.dome)sky.dome.material.uniforms.uDarken.value=m;}
+ if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
+}
+/* Debug / verification API for the real sky (read-only state + aiming). */
+window.UniverseSurfSky={
+ SITE:(function(){var c={};Object.keys(SURF_SITE).forEach(function(k){c[k]=Object.freeze({lat:SURF_SITE[k].lat,lon:SURF_SITE[k].lon,note:SURF_SITE[k].note})});return Object.freeze(c)})(), /* read-only snapshot of the real landing sites, for inspection only — assigning to it cannot move a site or change a sky; the product reads the frozen SURF_SITE table, never this copy */
+ land:function(n){ /* debug-only entry that enters a surface through the same enterAtmosphere() the panel buttons call. FIX3 item 16: it no longer forces landable=true — a body with no real ground DEM cannot be landed on through the debug entry either; enterAtmosphere() routes it to the orbit picker instead. */
+  enterAtmosphere(n);return canLandOn(String(n).toLowerCase());},
+ site:function(id){return surfSite(id);},
+ report:function(){
+  var cfg=currentSurf;
+  if(!cfg)return {surface:null,simMs:simMs,simISO:new Date(simMs).toISOString()};
+  var sky=surfCache[cfg.id]&&surfCache[cfg.id].userData.sky;
+  return {surface:cfg.id,simISO:new Date(simMs).toISOString(),simMs:simMs,site:surfSite(cfg.id),
+   sun:sky&&sky.last?sky.last.sun:null,bodies:sky&&sky.last?sky.last.bodies:{},
+   stars:{loaded:!!surfStarData,opacity:sky&&sky.stars?+sky.stars.material.opacity.toFixed(2):null},
+   launch:{active:!!launchActive,trueAltM:launchTrueAltM(launchState),
+    continuous:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.ready),
+    atmosphere:!!(lcSurf()&&lcSurf().continuous&&lcSurf().continuous.atmosphere)},
+   background:surfScene.background?('#'+surfScene.background.getHexString()):null,
+   dome:sky&&sky.dome?{zenith:'#'+sky.dome.material.uniforms.uZen.value.getHexString(),horizon:'#'+sky.dome.material.uniforms.uHor.value.getHexString(),haloBase:sky.haloBase||0,night:+sky.dome.material.uniforms.uNight.value.toFixed(2),darken:+sky.dome.material.uniforms.uDarken.value.toFixed(2)}:null,
+   camera:{yaw:+surfYaw.toFixed(3),pitch:+surfPitch.toFixed(3)}};
+ },
+ /* TEMPORARY FIX3 item 12 debug: live borrowed-mesh state for the current
+    surface sky (parent, position, scale, visibility, world position) and
+    the surface camera — remove after the Saturn invisibility is diagnosed. */
+ debugSky:function(){
+  var cfg=currentSurf;if(!cfg)return {ok:false,reason:'no surface'};
+  var sky=surfCache[cfg.id]&&surfCache[cfg.id].userData.sky;
+  if(!sky)return {ok:false,reason:'no sky'};
+  function st(o){
+   if(!o)return null;
+   var wp=new THREE.Vector3();o.getWorldPosition(wp);
+   var bs=null;try{var b3=new THREE.Box3().setFromObject(o);bs={min:b3.min.toArray().map(function(v){return +v.toFixed(2)}),max:b3.max.toArray().map(function(v){return +v.toFixed(2)})};}catch(e){bs='box-err';}
+   return {parent:o.parent?(o.parent.type+(o.parent.name?':'+o.parent.name:'')):'none',pos:o.position.toArray().map(function(v){return +v.toFixed(3)}),scale:o.scale.toArray().map(function(v){return +v.toFixed(4)}),visible:o.visible,worldPos:wp.toArray().map(function(v){return +v.toFixed(3)}),children:o.children.length,box:bs,frustumCulled:o.frustumCulled};
+  }
+  var out={surface:cfg.id,borrowed:(typeof skyBorrowed!=='undefined'?skyBorrowed.length:null),camPos:surfCamera.position.toArray().map(function(v){return +v.toFixed(2)}),camNear:surfCamera.near,camFar:surfCamera.far};
+  var fwd=new THREE.Vector3();surfCamera.getWorldDirection(fwd);out.camFwd=fwd.toArray().map(function(v){return +v.toFixed(3)});
+  out.sun=st(sky.sun);
+  out.bodies={};
+  (sky.bodies||[]).forEach(function(b){out.bodies[b.target||b.tex]={mesh:st(b.mesh),geoR:b.geoR,extF:b.extF};});
+  return out;
+ },
+ aim:function(what){
+  var cfg=currentSurf;if(!cfg)return {ok:false,reason:'no surface'};
+  var sky=surfCache[cfg.id]&&surfCache[cfg.id].userData.sky;
+  if(!sky||!sky.last)return {ok:false,reason:'sky not computed yet'};
+  var t=null;
+  if(what==='sun'&&sky.last.sun)t={yaw:sky.last.sun.yaw,pitch:sky.last.sun.pitch};
+  else if(sky.last.bodies[what])t=sky.last.bodies[what];
+  else if(what==='zenith')t={yaw:surfYawT,pitch:1.5};
+  else if(what==='horizon')t={yaw:surfYawT,pitch:0.02};
+  else if(what==='sirius'){var aa=surfAltAz(cfg.id,simMs,surfRaDec(101.28722,-16.71612));if(aa)t={yaw:-aa.az,pitch:aa.alt};}
+  if(!t)return {ok:false,reason:'unknown target '+what};
+  surfYawT=t.yaw;surfPitchT=t.pitch;
+  return {ok:true,aimed:what,yaw:+t.yaw.toFixed(3),pitch:+t.pitch.toFixed(3),altDeg:+(t.pitch*180/Math.PI).toFixed(1)};
+ },
+ crossCheckSun:function(){
+  /* Earth only: my IAU/GMST Sun alt/az vs Astronomy Engine's Horizon. */
+  if(typeof Astronomy==='undefined')return {ok:false,reason:'no Astronomy Engine'};
+  try{
+   var date=new Date(simMs),obs=new Astronomy.Observer(surfSite('earth').lat,surfSite('earth').lon,0);
+   var eq=Astronomy.Equator('Sun',date,obs,true,true);
+   var hor=Astronomy.Horizon(date,obs,eq.ra,eq.dec,'normal');
+   var dir=surfBodyDir('earth','sun',simMs),mine=null;
+   if(dir){var aa=surfAltAz('earth',simMs,dir);if(aa)mine={altDeg:+aa.altDeg.toFixed(2),azDeg:+aa.azDeg.toFixed(2)};}
+   return {ok:true,astronomy:{altDeg:+hor.altitude.toFixed(2),azDeg:+hor.azimuth.toFixed(2)},mine:mine,
+    dAltDeg:mine?+(mine.altDeg-hor.altitude).toFixed(2):null,
+    dAzDeg:mine?+(((mine.azDeg-hor.azimuth+540)%360)-180).toFixed(2):null};
+  }catch(e){return {ok:false,reason:String(e)};}
+ },
+ moonEarthCheck:function(){
+  /* The Moon keeps one face to Earth: in Moon body-fixed coords the Earth
+     direction must sit near lon 0, lat 0 (libration +-7 deg). If the frame
+     math were rotated, this would read ~90 or ~180 deg instead. */
+  var dir=surfBodyDir('moon','earth',simMs),b=surfBasis('moon',simMs);
+  if(!dir||!b)return {ok:false,reason:'no vector/basis'};
+  var vbf=[s3dot(dir,b.X),s3dot(dir,b.Y),s3dot(dir,b.Z)];
+  return {ok:true,lonDeg:+(Math.atan2(vbf[1],vbf[0])*180/Math.PI).toFixed(2),
+   latDeg:+(Math.asin(Math.max(-1,Math.min(1,vbf[2])))*180/Math.PI).toFixed(2)};
+ }
+};
 /* The traveller sets the pace of every planet/moon entry and return:
    descSpeed divides every duration of the trip (approach flight, the
    layer-by-layer descent, the climb back to orbit), so going down and
@@ -2346,24 +3573,99 @@ function showAtmoEntry(cfg,done){
  },stepMs);
 }
 var surfReturnMode='solar';
-function enterAtmosphere(name){var _id=String(name).toLowerCase();if(window.UniverseRealism&&UniverseRealism.BODIES[_id]&&!UniverseRealism.BODIES[_id].landable){openDestinationPicker(simLocationId||'earth');destState.to=_id;destState.mode='orbit';updateDestinationFooter();return}
- var key=String(name).toLowerCase(), cfg=SURF[key]; if(!cfg||(window.UniverseTransit&&UniverseTransit.active()))return; lastSurfKey=key; surfReturnMode=(mode==='surface'||mode==='launch')?'solar':mode; document.body.classList.add('entering');
+function enterAtmosphere(name,opts){
+ /* FIX3 item 16 — ORBIT ONLY where there is no real ground DEM: a body
+    without one never enters a surface here; the destination picker opens
+    with orbit pre-selected instead. opts may carry a chosen landing spot
+    {lat,lon,name}: it is applied after the surface activates (see
+    activateSurface), once the preset terrain pass has run, so the chosen
+    spot's real global-DEM ground is never overwritten by the preset DEM. */
+ var _id=String(name).toLowerCase();
+ if(!canLandOn(_id)){openDestinationPicker(simLocationId||'earth');destState.to=_id;destState.mode='orbit';updateDestinationFooter();return}
+ var key=_id, cfg=SURF[key]; if(!cfg||(window.UniverseTransit&&UniverseTransit.active()))return;
+ pendingCustomSite=(opts&&opts.lat!=null&&opts.lon!=null&&isFinite(opts.lat)&&isFinite(opts.lon)&&hasGlobalDem(key))?{lat:Math.max(-90,Math.min(90,opts.lat)),lon:((opts.lon+540)%360)-180,name:opts.name||(opts.lat.toFixed(2)+'°, '+opts.lon.toFixed(2)+'°')}:null;
+ lastSurfKey=key; surfReturnMode=(mode==='surface'||mode==='launch')?'solar':mode; document.body.classList.add('entering');
  diveLockUntil=performance.now()+25000;
  infoPanel.classList.remove('show'); sidePanel.classList.remove('show');
  var reg=REG[key];
  if(reg&&reg.obj&&!surfaceActive){following=null; syncFollowHud(); var r=visRadius(reg.obj); flyToObject(reg.obj,Math.max(r*1.18,r+0.35),false,tripMul(),true)}
  showAtmoEntry(cfg,function(){activateSurface(cfg)});
 }
+function buildSurfaceSights(cfg){
+ /* Sights are real directions, not promises: a chip is offered only for a
+    body that is actually above the horizon at this site and time, and it
+    aims at the sky engine's live alt/az (not the config's static fallback
+    yaw/pitch). Saturn from Huygens and Charon from Sputnik Planitia sit
+    ~70 deg below the horizon, so they get no chip — aiming at them would
+    point the camera at empty ground. A target the engine cannot compute
+    keeps its static chip (fail-open); the sprite itself is still
+    horizon-culled by surfSkyCompute, so nothing below the horizon can
+    ever render.
+    FIX3 item 16: the site chips (Falcon, rovers, lander, Huygens) point
+    at objects that exist only at the preset site, so a chosen landing
+    spot gets none of them — the sky chips (Sun, parent planet) are
+    recomputed for the chosen spot through surfSite() and stay. Rebuilt
+    on every custom landing, since the sky for the new spot differs. */
+ var sg=document.getElementById('surfSights'); sg.innerHTML='';
+ var mkSight=function(label,yaw,pitch){var b=document.createElement('button'); b.type='button'; b.className='chip'; b.textContent=label; b.onclick=function(){surfYawT=yaw; surfPitchT=pitch}; sg.appendChild(b)};
+ var _skyTgt={earth:'earth',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus',mars:'mars',charon:'charon',pluto:'pluto'};
+ function _skyAA(target){try{var d=surfBodyDir(cfg.id,target,simMs);if(!d)return null;return surfAltAz(cfg.id,simMs,d)}catch(e){return null}}
+ var _sunAA=_skyAA('sun');
+ if(_sunAA){if(_sunAA.altDeg>-0.005)mkSight('☀ The Sun',-_sunAA.az,_sunAA.alt);}
+ else mkSight('☀ The Sun',cfg.sunYaw,cfg.sunPitch);
+ (cfg.skyBodies||[]).forEach(function(b){
+  var tgt=_skyTgt[b.tex]||null;
+  if(b.tex==='moon')tgt=(cfg.id==='mars')?'phobos':(cfg.id==='earth'?'moon':null);
+  var aa=tgt?_skyAA(tgt):null;
+  if(aa&&aa.altDeg<=-0.005)return; /* below the horizon from this site: no sight chip */
+  if(aa)mkSight(b.label,-aa.az,aa.alt); else mkSight(b.label,b.yaw,b.pitch)});
+ if(!cfg.customTerrain){
+  if(cfg.id==='earth'){mkSight('🚀 Falcon 9 at LC-39A',Math.atan2(-EARTH_PAD.x,-EARTH_PAD.z),0.16); mkSight('🎯 Landing Zone',Math.atan2(-EARTH_LZ.x,-EARTH_LZ.z),0.05)}
+  if(cfg.id==='mars'){mkSight('🤖 Perseverance',Math.atan2(-15,11),0.02); mkSight('🤖 Curiosity',Math.atan2(24,-18),0.02)}
+  if(cfg.id==='moon'){mkSight('🛬 The lander',Math.atan2(-13,-9),0.02)}
+  if(cfg.id==='titan'){mkSight('🛰 Huygens probe',Math.atan2(72,-38),0.02)}
+ }
+ mkSight('— The horizon',surfYawT,0.0);
+}
 function activateSurface(cfg){
  currentSurf=cfg; surfaceActive=true; camAnim=null; controls.enabled=false;
+ /* FIX3 item 12 (unified) — clean slate: any meshes borrowed by a previous
+    surface go back before this scene is cleared, or the clear would
+    orphan them. */
+ skyReturnAll();
  if(!surfCache[cfg.id])surfCache[cfg.id]=buildSurfaceGroup(cfg);
  while(surfScene.children.length)surfScene.remove(surfScene.children[0]);
  surfScene.add(surfCache[cfg.id]);
+ /* FIX3 item 12 (unified) — borrow the real globe objects for this sky:
+    the Sun and every sky body become the observatory's own meshes, in
+    this scene, at true angular size (placed by surfSkyCompute). */
+ var _sky=surfCache[cfg.id].userData.sky;
+ if(_sky){
+  /* FIX3 item 12 (unified) — layer 1 carries the borrowed globes: the
+     surface camera renders it, and the surface Sun light (directional)
+     lights it, while the hemisphere + ambient lights stay on layer 0. */
+  if(surfCamera&&surfCamera.layers)surfCamera.layers.enable(1);
+  if(_sky.sunLight&&_sky.sunLight.layers)_sky.sunLight.layers.enable(1);
+  var _sunObj=skyRealObj('sun');
+  if(_sunObj){skyBorrowObj(_sunObj);_sky.sun=_sunObj;}
+  (_sky.bodies||[]).forEach(function(b){
+   var o=b.target?skyRealObj(b.target):null;
+   if(o){skyBorrowObj(o);b.mesh=o;b.geoR=skyMeshGeoR(o,b.target);b.extF=(b.target==='saturn')?2.404:1;}
+   else b.mesh=null;
+  });
+ }
  document.getElementById('jumpBtn').disabled=cfg.kind==='deck'||!surfaceGravity(cfg.id);var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent='';
- if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight).catch(e=>console.warn('Measured terrain apply failed',e));
+ if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight).then(function(){
+  /* FIX3 item 16 — a spot chosen in the destination picker (or carried
+     over from a previous visit) is applied only AFTER the preset terrain
+     pass, which would otherwise overwrite the chosen ground with the
+     preset site's DEM. */
+  if(pendingCustomSite){var _pc=pendingCustomSite;pendingCustomSite=null;landAtPlace({id:'custom',name:_pc.name,lat:_pc.lat,lon:_pc.lon},cfg.id);}
+  else if(cfg.customTerrain&&!surfCache[cfg.id].userData.customTerrainApplied)reapplyCustomLanding(cfg);
+ }).catch(e=>console.warn('Measured terrain apply failed',e));
  surfScene.background=new THREE.Color(cfg.sky); surfScene.fog=new THREE.Fog(cfg.fog,20,cfg.fogFar);
  document.body.classList.remove('entering'); document.body.classList.add('surfacing');
- surfPos.set(0,0,0); jumpHeight=0;jumpVelocity=0;surfGrounded=true;surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
+ surfPos.set(cfg.startX||0,0,cfg.startZ||0); /* FIX3 item 14: stand at the world's site when SURF sets startX/startZ (Titan: 50 m from the Huygens probe, facing it); origin otherwise. Custom landings (item 16) still reposition afterwards. */surfSimS=0;jumpHeight=0;jumpVelocity=0;surfGrounded=true;surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
  document.getElementById('surfTitle').textContent=cfg.name;
  document.body.classList.remove('surf-open'); var stg=document.getElementById('surfToggle'); if(stg){stg.textContent='Details ▾';stg.setAttribute('aria-expanded','false')}
  var gv=document.getElementById('surfGrav'); if(gv&&cfg.facts&&cfg.facts[0])gv.textContent='g = '+String(cfg.facts[0][1]).split(' —')[0];
@@ -2372,15 +3674,7 @@ function activateSurface(cfg){
  cfg.facts.slice(0,0).forEach(function(p){var dv=document.createElement('div'); var dt=document.createElement('dt'); dt.textContent=p[0]; var dd=document.createElement('dd'); dd.textContent=p[1]; dv.appendChild(dt); dv.appendChild(dd); f.appendChild(dv)});
  var dl2=document.getElementById('surfDists'); dl2.innerHTML='';
  cfg.dists.slice(0,0).forEach(function(s){var li=document.createElement('li'); li.textContent=s; dl2.appendChild(li)});
- var sg=document.getElementById('surfSights'); sg.innerHTML='';
- var mkSight=function(label,yaw,pitch){var b=document.createElement('button'); b.type='button'; b.className='chip'; b.textContent=label; b.onclick=function(){surfYawT=yaw; surfPitchT=pitch}; sg.appendChild(b)};
- mkSight('☀ The Sun',cfg.sunYaw,cfg.sunPitch);
- (cfg.skyBodies||[]).forEach(function(b){mkSight(b.label,b.yaw,b.pitch)});
- if(cfg.id==='earth'){mkSight('🚀 Falcon 9 at LC-39A',Math.atan2(-EARTH_PAD.x,-EARTH_PAD.z),0.16); mkSight('🎯 Landing Zone',Math.atan2(-EARTH_LZ.x,-EARTH_LZ.z),0.05)}
- if(cfg.id==='mars'){mkSight('🤖 Perseverance',Math.atan2(-15,11),0.02); mkSight('🤖 Curiosity',Math.atan2(24,-18),0.02)}
- if(cfg.id==='moon'){mkSight('🛬 The lander',Math.atan2(-13,-9),0.02)}
- if(cfg.id==='titan'){mkSight('🛰 Huygens probe',Math.atan2(-(cfg.lake.x-20),-(cfg.lake.z+8)),0.02)}
- mkSight('— The horizon',surfYawT,0.0);
+ buildSurfaceSights(cfg);
  if(window.UniverseRealism)buildRealismBar(cfg);
  surfFov=74; surfCamera.fov=74; surfCamera.updateProjectionMatrix();
  updateSurface(0);
@@ -2389,14 +3683,44 @@ function activateSurface(cfg){
 /* Leaving a world is a flight, not a cut: the camera climbs, the atmosphere
    layers pass in reverse with a live altitude readout, the sky blackens —
    and only then are you back in orbit, with the camera flying out to the
-   normal viewing distance. */
+   normal viewing distance. Before that flight, controls.target is re-anchored
+   on the body's CURRENT position: after an unfollowed dive it still holds the
+   body's position from dive time, and the flight direction (camera minus
+   target) would then cut straight through the body, so enforceBodyCollisions
+   would hold the camera on the surface and the dive would re-trigger. */
 var exitingSurface=false;
+/* Before the exit flight: re-anchor controls.target on the body's CURRENT
+   position (see the note above exitSurface) AND lift the camera out to just
+   outside the dive trigger if it is inside it. A wheel-zoom dive can leave
+   the main camera deep inside the planet (one wheel step overshoots the
+   trigger); starting the exit flight from inside means the first frame's
+   collision segment starts inside the sphere, and resolveSegmentCollision
+   then returns the surface point instead of the flight's next position on
+   every frame — the flight never moves the camera, the 4s lockout expires,
+   and the dive re-triggers. Lifting the camera out first makes the flight
+   start outside the body, so it flies out normally. */
+function prepExitFlight(reg){
+ if(!reg||!reg.ud||!reg.ud.obj)return;
+ reg.ud.obj.getWorldPosition(tmpV);
+ controls.target.copy(tmpV);
+ if(!solidBodies)buildSolidBodies();
+ var r=0;
+ for(var i=0;i<solidBodies.length;i++){if(solidBodies[i].name.toLowerCase()===reg.ud.name.toLowerCase()){r=solidBodies[i].r;break;}}
+ if(!(r>0))r=visRadius(reg.ud.obj);
+ var trig=Math.max(r*1.30,0.40)*1.05,off=camera.position.clone().sub(tmpV);
+ if(off.lengthSq()<1e-8)off.set(0,1,0);
+ if(off.length()<trig)camera.position.copy(tmpV).addScaledVector(off.normalize(),trig);
+}
 function restoreSurfMode(){if(mode==='surface'||mode==='launch'){mode=surfReturnMode||'solar';document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode)});if(typeof syncModesLabel==='function')syncModesLabel();}}
 function exitSurface(){
  if(!surfaceActive||exitingSurface)return; exitingSurface=true;
  if(launchActive)exitLaunch();          // leaving the ground ends any launch in progress — HUD, sound and fog go with it
  var cfg=currentSurf, reg=REG[lastSurfKey];
- if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;diveLockUntil=0;lastDiveExit=performance.now();document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();if(reg&&reg.ud){inspectObject(reg.ud,focusDist(reg.ud));}}))return;
+ /* FIX3 item 12 (unified) — the exit flight renders the main scene, so the
+    borrowed meshes go back before the transit starts (the planet you are
+    leaving must be there to fly away from). */
+ skyReturnAll();
+ if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;diveLockUntil=0;lastDiveExit=performance.now();document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud));}}))return;
  var ov=document.getElementById('atmoEntry'), list=document.getElementById('atmoLayers');
  document.getElementById('atmoTitle').textContent='Leaving '+cfg.name+' — climbing back to orbit';
  var layers=cfg.layers.slice().reverse();
@@ -2414,9 +3738,11 @@ function exitSurface(){
   alt.textContent='Altitude ≈ '+Math.round(maxAlt*e).toLocaleString('en-US')+' km · '+(k>=1?'orbit reached':(cfg.kind==='deck'?'rising through the cloud decks':'rising through the sky'));
   if(k>=1){clearInterval(climb); veilEl.classList.add('on');
    setTimeout(function(){ov.classList.remove('show'); veilEl.classList.remove('on');
+    /* FIX3 item 12 (unified) — meshes back before the main scene resumes. */
+    skyReturnAll();
     surfaceActive=false; currentSurf=null; exitingSurface=false; diveLockUntil=0; lastDiveExit=performance.now();
     document.body.classList.remove('surfacing'); document.body.classList.remove('surf-open'); controls.enabled=true; restoreSurfMode();
-    if(reg&&reg.ud){inspectObject(reg.ud,focusDist(reg.ud))}
+    if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud))}
    },reducedMotion?60:300)}
  },50);
 }
@@ -2443,6 +3769,39 @@ function exitSurface(){
    Zooming close never auto-lands: descent starts only from the Surface
    list or the Land button, and the collision floor (2) still applies. */
 var diveTmp=new THREE.Vector3();
+/* Unfollowed zoom-dive floor (fix, 2026-12-08): OrbitControls clamps the
+   camera-to-target distance at minDistance, so with the fixed 2.5 floor
+   the camera could never reach the dive trigger of a small world (Moon
+   1.105, Mars 1.495, Earth 2.015) unless it was following it first —
+   the wheel zoom pinned at 2.5 units (Moon distanceR 2.94) and the dive
+   never fired. Let the floor hug the dive trigger of a landable world
+   the camera is already approaching (inside 8× its trigger): 0.85×
+   trigger, never below 0.35, never above the old 2.5. The dive itself
+   fires at 1.30× radius — before the camera could reach the lowered
+   floor — and the collision floor (1.04× radius) still applies
+   underneath. Far from every landable world the old 2.5 floor stands,
+   so ordinary wide zooming is untouched. Dive triggers unchanged. */
+function unfollowedMinDistance(){
+ if(!solidBodies)buildSolidBodies();
+ var best=2.5,bestRatio=Infinity;
+ for(var i=0;i<solidBodies.length;i++){
+  var b=solidBodies[i];
+  /* FIX3 item 16 — the dive floor follows only bodies with a real ground
+     DEM; a body without one keeps the old 2.5 floor and never dives. */
+  if(!canLandOn(b.name.toLowerCase()))continue;
+  b.obj.getWorldPosition(diveTmp);
+  var trig=Math.max(b.r*1.30,0.40);
+  var d=camera.position.distanceTo(diveTmp),ratio=d/trig;
+  /* Floor follows the body the camera is nearest to IN TRIGGER UNITS
+     (same criterion checkAtmosphereDive uses to pick its target) — taking
+     the min floor over every body in range let a tiny moon (trig 0.40,
+     floor 0.35) drag the floor down while zooming into a big planet, so
+     the camera plunged deep inside the planet instead of stopping just
+     under its trigger. */
+  if(d<trig*8&&ratio<bestRatio){bestRatio=ratio;best=Math.max(0.35,trig*0.85);}
+ }
+ return best;
+}
 function checkAtmosphereDive(){
  /* Observable view only — see the dual-behaviour note above. In the real
     simulation (orbiting: simOrbit set; travelling: travelAnim running)
@@ -2457,7 +3816,7 @@ function checkAtmosphereDive(){
  if(following&&typeof shipGroup!=='undefined'&&following===shipGroup)return;
  if(!solidBodies)buildSolidBodies();
  var best=null,bestRatio=1;
- for(var i=0;i<solidBodies.length;i++){var b=solidBodies[i],cfg=SURF[b.name.toLowerCase()]; if(!cfg)continue;
+ for(var i=0;i<solidBodies.length;i++){var b=solidBodies[i],cfg=canLandOn(b.name.toLowerCase())?SURF[b.name.toLowerCase()]:null; if(!cfg)continue;
   b.obj.getWorldPosition(diveTmp);
   var trig=Math.max(b.r*1.30,0.40), ratio=camera.position.distanceTo(diveTmp)/trig;
   if(ratio<bestRatio){bestRatio=ratio;best=cfg}}
@@ -2492,12 +3851,23 @@ function enforceBodyCollisions(prevPos){
 function updateSurface(dt){
  if(!currentSurf)return;
  surfCache[currentSurf.id]?.userData.regionalTiles?.update?.(surfCamera);
+ surfCache[currentSurf.id]?.userData.terrainTiles?.update?.(surfCamera);
+ surfSimS+=dt; /* fix3 item 15 — accumulated surface sim-time, so a live drive can measure walk speed and jump hang time in sim-seconds: wall time is frame-rate dependent under SwiftShader (dt is clamped to 0.1 s/frame), so a 5 s wall walk is only ~0.5 sim-seconds there */
  var k=Math.min(1,dt*4+0.001); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
  var gNum=surfaceGravity(currentSurf.id)||9.80665;
  var prevTerrY=surfHeight(currentSurf,surfPos.x,surfPos.z);
- if(walking&&!exitingSurface){/* stride speed and step-bob scale with this world's real g */
-  var sp=3.4*dt*Math.max(0.45,Math.min(1.15,Math.pow(9.80665/Math.max(0.003,gNum),0.22))); surfPos.x+=-Math.sin(surfYaw)*sp; surfPos.z+=-Math.cos(surfYaw)*sp; var L=surfPos.length(); if(L>230)surfPos.multiplyScalar(230/L);
-  walkBobT=(walkBobT||0)+dt*(4+6*Math.max(0.3,Math.min(1.4,9.80665/Math.max(0.003,gNum)))); walkBob=Math.sin(walkBobT)*0.09*Math.max(0.4,Math.min(1.6,9.80665/Math.max(0.003,gNum)))}
+ if(walking&&!exitingSurface){/* FIX3 item 15 — stride and step-bob follow
+    Froude similarity (UniverseHuman.jumpWalkComparison: comfortable walk
+    speed scales as sqrt(g), step rate as sqrt(g), bob higher in low g), so
+    the Moon walks slower and bouncier than Mars and both slower than
+    Earth. The old formula scaled speed as (g0/g)^0.22 and clamped it to
+    [0.45,1.15], which collapsed EVERY low-g world to the same 3.91 m/s,
+    the same 12.4 rad/s bob and the same 0.144 m bob — Moon 1.62 felt
+    byte-identical to Mars 3.7, Titan 1.35 and Europa 1.31. Earth is
+    unchanged (gR=1 → 3.4 m/s, 10 rad/s, 0.09 m, exactly as before). */
+  var gR=Math.sqrt(Math.max(0.003,gNum)/9.80665); /* Moon 0.406, Mars 0.615, Earth 1 */
+  var sp=3.4*dt*gR; surfPos.x+=-Math.sin(surfYaw)*sp; surfPos.z+=-Math.cos(surfYaw)*sp; var L=surfPos.length(); if(L>230)surfPos.multiplyScalar(230/L);
+  walkBobT=(walkBobT||0)+dt*(4+6*gR); walkBob=Math.sin(walkBobT)*0.09*Math.pow(9.80665/Math.max(0.003,gNum),0.25)}
  else walkBob=(walkBob||0)*0.9;
  if(!exitingSurface){
   var terrY=surfHeight(currentSurf,surfPos.x,surfPos.z);
@@ -2514,11 +3884,19 @@ function updateSurface(dt){
   }
   var eyeY=terrY+1.7+(walkBob||0)+jumpHeight;
   if(window.UniverseRealism)eyeY=UniverseRealism.clampAltitude(terrY,eyeY);
+  if(currentSurf.kind!=='deck'&&surfGrounded)eyeY=terrY+1.7+(walkBob||0); // grounded: the eye rides the surveyed terrain exactly — no stale jump offset can ever lift the camera off the ground it walks on
   surfCamera.position.set(surfPos.x,eyeY,surfPos.z);
  }
  surfCamera.rotation.order='YXZ'; surfCamera.rotation.y=surfYaw; surfCamera.rotation.x=surfPitch; surfCamera.rotation.z=0;
  var grp=surfCache[currentSurf.id];
  if(grp&&grp.userData.drift)grp.userData.drift.forEach(function(s,i){s.position.x+=dt*(0.6+(i%3)*0.3); if(s.position.x>380)s.position.x=-380});
+ /* FIX3 — the sky dome is centred on the camera every frame, so it reads
+    as an infinite sky however far you walk; outside a launch it is always
+    visible (updateLaunchAltSky may hide it mid-launch, and this restores
+    it the moment the launch is over). */
+ if(grp&&grp.userData.sky&&grp.userData.sky.dome){grp.userData.sky.dome.position.copy(surfCamera.position);if(!launchActive)grp.userData.sky.dome.visible=true;}
+ /* Package B, Phase 1 — keep the sky real for this place and sim time. */
+ if(currentSurf)updateSurfSky(currentSurf);
 }
 var lookDrag=null;
 /* Package C — the launch camera owns drag/zoom whenever it is not in
@@ -2630,7 +4008,7 @@ function buildRealismBar(cfg){
  simLocationId=cfg.id;
  var targets=[{id:'sun'}];
  (cfg.skyBodies||[]).forEach(function(b){
-  var id=b.targetId||{earth:'earth',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus',mars:'mars'}[b.tex];
+  var id=b.targetId||{earth:'earth',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus',mars:'mars',charon:'charon',pluto:'pluto'}[b.tex];
   if(id&&R.BODIES[id]&&id!==cfg.id)targets.push({id:id});});
  if(cfg.id==='earth')targets.push({id:'moon'});
  if(cfg.id==='moon')targets.push({id:'earth'});
@@ -2643,15 +4021,24 @@ function buildRealismBar(cfg){
   b.textContent='→ '+R.BODIES[t.id].name+(sep.km?' · '+fmtKm(sep.km):'');
   b.title='Travel to '+R.BODIES[t.id].name+' — '+sep.source+', no teleport';
   b.onclick=function(){startRealTravel(cfg.id,t.id)};host.appendChild(b)});
- if(cfg.id==='earth'){
-  R.PLACES.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='chip';
-   b.textContent='📍 '+p.name.split(',')[0];b.title='Land at '+p.name+' ('+p.lat+', '+p.lon+')';
-   b.onclick=function(){landAtPlace(p)};host.appendChild(b)});
-  var lat=document.createElement('input');lat.type='number';lat.placeholder='lat';lat.style.width='64px';lat.setAttribute('aria-label','Latitude');
-  var lon=document.createElement('input');lon.type='number';lon.placeholder='lon';lon.style.width='64px';lon.setAttribute('aria-label','Longitude');
+ /* FIX3 item 16 — FREE LANDING ANYWHERE on bodies with a global DEM
+    (Earth, Moon, Mars): the named spots are shortcuts, and the lat/lon
+    inputs land anywhere else on the same real global DEM — the ground,
+    the walking height and the sky all follow the chosen spot. Bodies
+    whose DEM is a single preset-site crop only (Mercury, Venus, Titan,
+    …) get no spot picker here: landing away from their surveyed site
+    would be illustrative ground, so they stay preset-site landings. */
+ if(hasGlobalDem(cfg.id)){
+  if(!FREE_LAND_SPOTS.earth&&R.PLACES){FREE_LAND_SPOTS.earth=R.PLACES.map(function(p){return {id:p.id,name:p.name,lat:p.lat,lon:p.lon,preset:p.id==='ksc'}});}
+  var spots=FREE_LAND_SPOTS[cfg.id]||[];
+  spots.forEach(function(p){var b=document.createElement('button');b.type='button';b.className='chip';
+   b.textContent=(p.preset?'⌂ ':'📍 ')+p.name.split(',')[0];b.title=(p.preset?'Return to the preset site — ':'Land at ')+p.name+' ('+p.lat+', '+p.lon+')';
+   b.onclick=function(){landAtPlace(p,cfg.id)};host.appendChild(b)});
+  var lat=document.createElement('input');lat.type='number';lat.placeholder='lat';lat.style.width='64px';lat.setAttribute('aria-label','Latitude');lat.step='any';
+  var lon=document.createElement('input');lon.type='number';lon.placeholder='lon';lon.style.width='64px';lon.setAttribute('aria-label','Longitude');lon.step='any';
   var go=document.createElement('button');go.type='button';go.className='chip';go.textContent='📍 Go';
   go.onclick=function(){var la=parseFloat(lat.value),lo=parseFloat(lon.value);
-   if(isFinite(la)&&isFinite(lo))landAtPlace({id:'custom',name:la.toFixed(2)+', '+lo.toFixed(2),lat:Math.max(-85,Math.min(85,la)),lon:((lo+540)%360)-180})};
+   if(isFinite(la)&&isFinite(lo))landAtPlace({id:'custom',name:la.toFixed(2)+'°, '+lo.toFixed(2)+'°',lat:Math.max(-90,Math.min(90,la)),lon:((lo+540)%360)-180},cfg.id)};
   host.appendChild(lat);host.appendChild(lon);host.appendChild(go);
  }
 }
@@ -2659,7 +4046,13 @@ function destinationTexture(id){
  var hires={earth:1,moon:1,mercury:1,venus:1,mars:1,jupiter:1,saturn:1,uranus:1,neptune:1,
   io:1,europa:1,ganymede:1,callisto:1,mimas:1,enceladus:1,tethys:1,dione:1,rhea:1,iapetus:1,triton:1};
  if(hires[id])return'assets/tex/hires/'+id+'.jpg';
- if(id==='sun')return'assets/tex/sun_2k.jpg';
+ /* fix3 catalogue audit: ONE real texture per body, used everywhere —
+    the travel/orbit disc shows the body's real 2K map too. Ceres,
+    Pluto, Titan, Charon, the Uranian moons, Phobos, Deimos and Proteus
+    used to fall back to a flat colour disc here. Bodies with no real
+    data anywhere (Haumea, Makemake, Eris, Amalthea, Nereid) keep the
+    flat colour — that is the honest rendering for them. */
+ if(typeof TEX!=='undefined'&&TEX[id])return TEX[id];
  return null;
 }
 function fmtOrbitPeriod(sec){
@@ -2718,12 +4111,20 @@ function updateDestinationFooter(){
  if(!b){sel.textContent='Pick a destination';go.disabled=true;return}
  var sep=currentSeparation(destState.from,destState.to);
  sel.textContent=b.name+' · '+fmtKm(sep.km);
- var canLand=!!(b.landable&&SURF[b.id]),canDeck=false;
+ var canLand=canLandOn(b.id),canDeck=false;
  landBtn.disabled=!(canLand||canDeck);
  landBtn.textContent='🌍 Land';
  if(!(canLand||canDeck))destState.mode='orbit';
  landBtn.setAttribute('aria-pressed',destState.mode==='land'?'true':'false');
  orbitBtn.setAttribute('aria-pressed',destState.mode==='orbit'?'true':'false');
+ /* FIX3 item 16 — landing spot in the picker itself: when landing on a
+    world with a global DEM, lat/lon inputs choose any spot on it; the
+    values ride destState into startRealTravel → enterAtmosphere. */
+ var where=document.getElementById('destLandWhere');
+ if(where){var showWhere=destState.mode==='land'&&hasGlobalDem(destState.to);where.style.display=showWhere?'flex':'none';
+  if(showWhere){var _la=parseFloat(document.getElementById('destLat').value),_lo=parseFloat(document.getElementById('destLon').value);
+   destState.lat=isFinite(_la)?_la:null;destState.lon=isFinite(_lo)?_lo:null;}
+  else{destState.lat=null;destState.lon=null;}}
  wrap.style.display=destState.mode==='orbit'?'flex':'none';
  if(destState.mode==='orbit'){
   var state=makeOrbitState(b.id,destState.orbitKm);
@@ -2802,15 +4203,18 @@ function openDestinationPicker(from){
    var btn=document.createElement('button');btn.type='button';btn.className='dest-item';
    btn.dataset.dest=b.id;btn.setAttribute('aria-pressed',destState.to===b.id?'true':'false');
    var parent=b.parent&&R.BODIES[b.parent]?R.BODIES[b.parent].name:'';
-   var badge=b.landable&&SURF[b.id]?'LAND':'ORBIT';
+   var badge=canLandOn(b.id)?'LAND':'ORBIT';
    btn.innerHTML='<span><b></b><small></small></span><span class="dest-badge"></span>';
    btn.querySelector('b').textContent=b.name;
    btn.querySelector('small').textContent=fmtKm(sep.km);
    btn.querySelector('.dest-badge').textContent=badge;
    btn.onclick=function(){
     destState.to=b.id;
-    destState.mode=(b.landable&&SURF[b.id])?'land':'orbit';
+    destState.mode=canLandOn(b.id)?'land':'orbit';
     destState.orbitKm=R.orbitBounds(b.id).defaultKm;
+    destState.lat=null;destState.lon=null;
+    var _dla=document.getElementById('destLat'),_dlo=document.getElementById('destLon');
+    if(_dla)_dla.value='';if(_dlo)_dlo.value='';
     list.querySelectorAll('.dest-item').forEach(function(x){x.setAttribute('aria-pressed',x.dataset.dest===b.id?'true':'false')});
     updateDestinationFooter();
    };
@@ -2818,7 +4222,7 @@ function openDestinationPicker(from){
   });
  });
  var b=R.BODIES[destState.to];
- destState.mode=(b&&b.landable&&SURF[b.id])?'land':'orbit';
+ destState.mode=(b&&canLandOn(b.id))?'land':'orbit';
  if(destState.orbitKm==null&&b)destState.orbitKm=R.orbitBounds(b.id).defaultKm;
  picker.hidden=false;
  updateDestinationFooter();
@@ -2826,12 +4230,15 @@ function openDestinationPicker(from){
 function enterOrbit(id,orbitKm,phaseDeg){
  var R=window.UniverseRealism,state=makeOrbitState(id,orbitKm);
  simLocationId=id;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now()};
+ /* FIX3 item 12 (unified) — leaving the surface for the main scene: the
+    borrowed globe meshes go back before the orbit view renders. */
+ if(typeof skyReturnAll==='function')skyReturnAll();
  surfaceActive=false;currentSurf=null;exitingSurface=false;
  document.body.classList.remove('surfacing','surf-open');
  var ov=document.getElementById('travelOv');ov.hidden=false;
  document.getElementById('orbitCtl').hidden=false;
  document.getElementById('orbitDistLabel').textContent='↔';
- document.getElementById('orbitLand').hidden=!(R.BODIES[id].landable&&SURF[id]);
+ document.getElementById('orbitLand').hidden=!canLandOn(id);
  syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),state);
  var capped=setTravelDisc(id,state.angularDeg,phaseDeg);
  document.getElementById('travelTxt').textContent='🛰 '+R.BODIES[id].name;
@@ -2861,7 +4268,7 @@ function startRealTravel(from,to,opts){
  var R=window.UniverseRealism;if(!R||!R.BODIES[from]||!R.BODIES[to]||from===to)return;
  closeDestinationPicker();
  var target=R.BODIES[to];
- var mode=opts.mode||((target.landable&&SURF[to])?'land':'orbit');
+ var mode=opts.mode||(canLandOn(to)?'land':'orbit');
  var orbitKm=isFinite(opts.orbitKm)?opts.orbitKm:R.orbitBounds(to).defaultKm;
  var sep=currentSeparation(from,to);
  var arrival=mode==='orbit'?makeOrbitState(to,orbitKm).distanceKm:target.radiusKm+400;
@@ -2891,10 +4298,13 @@ function startRealTravel(from,to,opts){
   travelAnim=null;
   if(mode==='orbit'){enterOrbit(to,plan.arrivalDistanceKm,phase0);return}
   ov.hidden=true;ctl.hidden=true;
+  /* FIX3 item 12 (unified) — travel arrival leaves the surface for the
+     main scene: borrowed globe meshes go back first. */
+  if(typeof skyReturnAll==='function')skyReturnAll();
   surfaceActive=false;currentSurf=null;exitingSurface=false;
   document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();
   simLocationId=to;
-  if(SURF[to])enterAtmosphere(target.name);
+  if(SURF[to])enterAtmosphere(target.name,{lat:opts.lat,lon:opts.lon});
   else enterOrbit(to,orbitKm,phase0);
  };
  travelAnim=requestAnimationFrame(step);
@@ -2907,6 +4317,7 @@ document.getElementById('orbitWhere').onclick=function(){openDestinationPicker(s
 document.getElementById('destClose').onclick=closeDestinationPicker;
 document.getElementById('destLandMode').onclick=function(){destState.mode='land';updateDestinationFooter()};
 document.getElementById('destOrbitMode').onclick=function(){destState.mode='orbit';updateDestinationFooter()};
+['destLat','destLon'].forEach(function(id){var _el=document.getElementById(id);if(_el)_el.addEventListener('input',function(){updateDestinationFooter()})});
 document.getElementById('destOrbitRange').addEventListener('input',function(){
  destState.orbitKm=Math.pow(10,parseFloat(this.value));updateDestinationFooter();});
 document.getElementById('destOrbitNum').addEventListener('change',function(){
@@ -2918,7 +4329,7 @@ document.getElementById('destGo').onclick=function(){
  if(typeof flight!=='undefined'&&flight.active&&flight.physical&&!flight.arrived&&FLIGHT_TARGETS[destState.to]){
   if(retargetFlight(destState.to))return;
  }
- startRealTravel(destState.from,destState.to,{mode:destState.mode,orbitKm:destState.orbitKm});};
+ startRealTravel(destState.from,destState.to,{mode:destState.mode,orbitKm:destState.orbitKm,lat:destState.lat,lon:destState.lon});};
 document.getElementById('orbitDistRange').addEventListener('input',function(){
  var km=Math.pow(10,parseFloat(this.value));
  if(simOrbit)updateOrbitDistance(km);
@@ -2946,6 +4357,9 @@ function leaveSimulationToObservable(){
  if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;simOrbit=null;
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
  closeDestinationPicker();
+ /* FIX3 item 12 (unified) — leaving the sim for the observatory: borrowed
+    globe meshes go back before the main scene renders. */
+ if(typeof skyReturnAll==='function')skyReturnAll();
  surfaceActive=false;currentSurf=null;exitingSurface=false;
  document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();
 }
@@ -2961,36 +4375,136 @@ window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startReal
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
  enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,
  bodyPositionKm:bodyPositionKm,surfaceGravity:surfaceGravity};
-function landAtPlace(p){
+/* FIX3 item 16 — FREE LANDING ANYWHERE (Earth, Moon, Mars).
+   The ground underfoot is always real surveyed terrain, never illustration:
+   - At the preset site the ground is the body's local DEM (UniverseTerrain.apply).
+   - Anywhere else it is the body's GLOBAL DEM (earth-global / moon-global /
+     mars-global), sampled as a 6 km local patch around the chosen lat/lon
+     through UniverseRealism.localPatch — the same real-terrain system, not
+     a second one. The ground mesh is the same 680 m mesh in every case;
+     the patch is sampled at x*8/z*8, i.e. 5.44 km of real terrain shown
+     across it (the pre-existing Earth behaviour, kept for all three bodies
+     so the three landings are comparable; horizontal scale is compressed
+     8x and relief is capped at -40..+90 m — see the report for the honest
+     limits of this coarse global grid).
+   - The walking height (surfHeight), the sky (surfSite override) and the
+     sight chips all follow the chosen spot. Site-specific objects (Falcon,
+     pad, rovers, lander, tags, preset-site terrain shells) belong to the
+     preset site and are hidden at a chosen spot — never shown standing on
+     ground they never stood on — and restored on return.
+   - Bodies with no global DEM on file take no custom spot at all: their
+     landing stays at the preset site, where their local DEM actually is.
+   landAtPlace(p, bodyId) keeps its old call shape (chips + Go button);
+   p.preset (the ⌂ preset-site chip) restores the preset site instead. */
+var globalDemCache={};
+function loadGlobalDem(id){
+ var file=GLOBAL_DEM_FILE[id];if(!file)return Promise.resolve(null);
+ if(globalDemCache[id])return globalDemCache[id];
+ return globalDemCache[id]=fetch('assets/terrain/'+file+'.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).catch(function(){delete globalDemCache[id];window.UniverseLoadIssue&&UniverseLoadIssue('Global '+id+' DEM','preset-site terrain in use');return null});
+}
+function _hideForCustom(o){if(!o||o.userData._visBeforeCustom!==undefined)return;o.userData._visBeforeCustom=o.visible;o.visible=false;}
+function _showAfterCustom(o){if(!o)return;if(o.userData._visBeforeCustom!==undefined)o.visible=o.userData._visBeforeCustom;delete o.userData._visBeforeCustom;}
+function applyCustomLanding(cfg,p,dem){
  var R=window.UniverseRealism;
- var apply=function(dem){
-  var patch=R.localPatch(dem,p.lat,p.lon,6000,65);if(!patch)return;
-  var grp=surfCache.earth;if(!grp||!grp.userData.groundMesh)return;
-  var gm=grp.userData.groundMesh,pos=gm.geometry.attributes.position;
-  var cols=gm.geometry.attributes.color;
-  for(var i=0;i<pos.count;i++){var x=pos.getX(i),z=pos.getZ(i);
-   var h=Math.max(-40,Math.min(90,patch.sample(x*8,z*8)*0.6));
-   pos.setY(i,h);
-   if(cols){var t=Math.max(0,Math.min(1,h/60+0.35));
-    cols.setXYZ(i,0.16+0.5*t,0.34+0.25*t,0.14+0.2*t)}}
+ var patch=(dem&&dem.__patch)?dem.__patch:R.localPatch(dem,p.lat,p.lon,6000,65);if(!patch)return false;
+ var grp=surfCache[cfg.id];if(!grp||!grp.userData.groundMesh)return false;
+ var gm=grp.userData.groundMesh,pos=gm.geometry.attributes.position,cols=gm.geometry.attributes.color;
+ if(!grp.userData.presetGround){
+  /* Snapshot the preset ground's heights — Y components ONLY. (A first
+     version stored the whole interleaved xyz array here and restored it
+     with setY(i, pg.y[i]), which wrote x/z values into Y and left the
+     restored ground at ±340 m — caught live in the restore probe.) */
+  var _ys=new Float32Array(pos.count);
+  for(var _yi=0;_yi<pos.count;_yi++)_ys[_yi]=pos.getY(_yi);
+  grp.userData.presetGround={y:_ys,color:cols?Float32Array.from(cols.array):null,map:gm.material.map||null};
+ }
+ var G=cfg.ground;
+ for(var i=0;i<pos.count;i++){var x=pos.getX(i),z=pos.getZ(i);
+  var h=Math.max(-40,Math.min(90,patch.sample(x*8,z*8)*0.6));
+  pos.setY(i,h);
+  if(cols){var t=Math.max(0,Math.min(1,h/60+0.35));
+   if(cfg.id==='earth')cols.setXYZ(i,0.16+0.5*t,0.34+0.25*t,0.14+0.2*t);
+   else{var c=t<0.5?mix3(G.low,G.mid,t*2):mix3(G.mid,G.high,(t-0.5)*2);
+    var v=0.86+0.28*(Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1);
+    cols.setXYZ(i,c[0]*v,c[1]*v,c[2]*v)}}}
+ pos.needsUpdate=true;if(cols)cols.needsUpdate=true;
+ gm.geometry.computeVertexNormals();gm.geometry.computeBoundingSphere();
+ gm.material.map=null;gm.material.vertexColors=true;gm.material.needsUpdate=true;
+ gm.visible=true; /* the LC-39A 3D-tile pass hides the ground mesh when its tiles are ready — the chosen ground is this mesh, so it stays visible */
+ grp.userData.customTerrainApplied=true;
+ cfg.customTerrain={patch:patch,lat:p.lat,lon:p.lon,name:p.name,source:dem.source,spacingDegrees:dem.spacingDegrees,baseElevationM:patch.baseElevationM};
+ SURF_CUSTOM_SITE[cfg.id]={lat:p.lat,lon:p.lon,note:p.name+' — chosen landing spot'};
+ /* Site objects stay at the preset site: hide them (prior visibility
+    saved per object, so restore is exact — the launch sky mesh, for
+    instance, is invisible by default and must stay invisible). */
+ (grp.userData.groundSeated||[]).forEach(_hideForCustom);
+ (grp.userData.siteTags||[]).forEach(function(o){_hideForCustom(o);o.userData._tagOff=true});
+ var L=grp.userData.launch;
+ if(L){[L.falcon,L.legacyTower].forEach(_hideForCustom);
+  (L.legacyPad||[]).forEach(_hideForCustom);(L.legacyLanding||[]).forEach(_hideForCustom);
+  (L.siteTags||[]).forEach(function(o){_hideForCustom(o);o.userData._tagOff=true});
+  if(L.continuous){if(L.continuous.globe)_hideForCustom(L.continuous.globe);if(L.continuous.tiles&&L.continuous.tiles.parent)_hideForCustom(L.continuous.tiles.parent);}}
+ /* Preset-site terrain shells are the wrong ground anywhere else: the
+    local-DEM tile shell hides here (its update() hides it too while
+    customTerrain is set); the KSC regional backdrop rings hide by name;
+    the LC-39A 3D-tile update hides itself while customTerrain is set. */
+ if(grp.userData.terrainTiles&&grp.userData.terrainTiles.parent)_hideForCustom(grp.userData.terrainTiles.parent);
+ grp.traverse(function(o){if(o.name==='HD measured near-site terrain'||o.name==='Measured Cape Canaveral region')_hideForCustom(o)});
+ surfPos.set(0,0,0);jumpHeight=0;jumpVelocity=0;surfGrounded=true;
+ document.getElementById('surfTitle').textContent=p.name;
+ var src=document.getElementById('surfDataSource');
+ if(src)src.textContent=dem.source+' · '+p.name+' ('+p.lat.toFixed(2)+'°, '+p.lon.toFixed(2)+'°) · base elevation '+Math.round(patch.baseElevationM)+' m';
+ buildSurfaceSights(cfg);
+ updateSurface(0);
+ return true;
+}
+function reapplyCustomLanding(cfg){
+ /* The surface group was rebuilt (or the terrain pass re-ran) after a
+    custom landing: re-write the chosen ground from the stored patch —
+    no fetch, no preset-site fallback. */
+ var ct=cfg.customTerrain;if(!ct)return false;
+ var grp=surfCache[cfg.id];if(!grp||!grp.userData.groundMesh)return false;
+ grp.userData.customTerrainApplied=false;
+ return applyCustomLanding(cfg,{id:'custom',name:ct.name,lat:ct.lat,lon:ct.lon},{source:ct.source,spacingDegrees:ct.spacingDegrees,heights:null,width:0,height:0,__patch:ct.patch});
+}
+function restorePresetSite(id){
+ var cfg=SURF[id];if(!cfg)return false;
+ var grp=surfCache[id];if(!grp||!grp.userData.groundMesh)return false;
+ var pg=grp.userData.presetGround;
+ if(pg){var pos=grp.userData.groundMesh.geometry.attributes.position,cols=grp.userData.groundMesh.geometry.attributes.color;
+  for(var i=0;i<pos.count;i++)pos.setY(i,pg.y[i]);
+  if(cols&&pg.color)for(var j=0;j<cols.count;j++){cols.setXYZ(j,pg.color[j*3],pg.color[j*3+1],pg.color[j*3+2]);}
   pos.needsUpdate=true;if(cols)cols.needsUpdate=true;
-  gm.geometry.computeVertexNormals();gm.geometry.computeBoundingSphere();
-  gm.material.map=null;gm.material.vertexColors=true;gm.material.needsUpdate=true;
-  var L=grp.userData.launch,isKsc=p.id==='ksc';
-  if(L){if(L.falcon)L.falcon.visible=isKsc;if(L.legacyTower)L.legacyTower.visible=isKsc;
-   (L.legacyPad||[]).forEach(function(o){o.visible=isKsc});
-   (L.legacyLanding||[]).forEach(function(o){o.visible=isKsc});
-   (L.siteTags||[]).forEach(function(o){o.visible=isKsc;o.userData._tagOff=!isKsc})}
-  surfPos.set(0,0,0);jumpHeight=0;jumpVelocity=0;surfGrounded=true;
-  document.getElementById('surfTitle').textContent=p.name;
-  var src=document.getElementById('surfDataSource');
-  if(src)src.textContent='';
-  updateSurface(0);
- };
- if(earthGlobalDem)apply(earthGlobalDem);
- else fetch('assets/terrain/earth-global.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()})
-  .then(function(d){earthGlobalDem=d;apply(d)})
-  .catch(function(){window.UniverseLoadIssue&&UniverseLoadIssue('Global Earth DEM','KSC terrain in use')});
+  grp.userData.groundMesh.geometry.computeVertexNormals();grp.userData.groundMesh.geometry.computeBoundingSphere();
+  grp.userData.groundMesh.material.map=pg.map;grp.userData.groundMesh.material.vertexColors=!pg.map;grp.userData.groundMesh.material.needsUpdate=true;}
+ delete cfg.customTerrain;delete SURF_CUSTOM_SITE[id];grp.userData.customTerrainApplied=false;
+ (grp.userData.groundSeated||[]).forEach(_showAfterCustom);
+ (grp.userData.siteTags||[]).forEach(function(o){_showAfterCustom(o);o.userData._tagOff=false});
+ var L=grp.userData.launch;
+ if(L){[L.falcon,L.legacyTower].forEach(_showAfterCustom);
+  (L.legacyPad||[]).forEach(_showAfterCustom);(L.legacyLanding||[]).forEach(_showAfterCustom);
+  (L.siteTags||[]).forEach(function(o){_showAfterCustom(o);o.userData._tagOff=false});
+  if(L.continuous){if(L.continuous.globe)_showAfterCustom(L.continuous.globe);if(L.continuous.tiles&&L.continuous.tiles.parent)_showAfterCustom(L.continuous.tiles.parent);}}
+ if(grp.userData.terrainTiles&&grp.userData.terrainTiles.parent)_showAfterCustom(grp.userData.terrainTiles.parent);
+ grp.traverse(function(o){if(o.name==='HD measured near-site terrain'||o.name==='Measured Cape Canaveral region')_showAfterCustom(o)});
+ surfPos.set(0,0,0);jumpHeight=0;jumpVelocity=0;surfGrounded=true;
+ document.getElementById('surfTitle').textContent=cfg.name;
+ var src=document.getElementById('surfDataSource');
+ if(src)src.textContent=cfg.realDem?cfg.realDem.source+' · '+cfg.realDem.resolution+' · '+cfg.realDem.site:'';
+ buildSurfaceSights(cfg);
+ updateSurface(0);
+ return true;
+}
+function landAtPlace(p,bodyId){
+ var id=String(bodyId||(currentSurf&&currentSurf.id)||'earth').toLowerCase();
+ var cfg=SURF[id];if(!cfg||!surfaceActive||currentSurf!==cfg)return false;
+ if(p&&p.preset)return restorePresetSite(id);
+ if(!hasGlobalDem(id))return false;
+ var la=parseFloat(p.lat),lo=parseFloat(p.lon);
+ if(!isFinite(la)||!isFinite(lo))return false;
+ var spot={id:'custom',name:p.name||(la.toFixed(2)+'°, '+lo.toFixed(2)+'°'),lat:Math.max(-90,Math.min(90,la)),lon:((lo+540)%360)-180};
+ loadGlobalDem(id).then(function(dem){if(dem)applyCustomLanding(cfg,spot,dem)});
+ return true;
 }
 var dSpeedHudEl=document.getElementById('dSpeedHud');
 if(dSpeedHudEl)dSpeedHudEl.addEventListener('change',function(){descSpeed=parseFloat(this.value)||1;var dp=document.getElementById('dSpeed');if(dp)dp.value=this.value});
@@ -3024,7 +4538,7 @@ function buildShip(){
  var eng=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0x7dd3fc,transparent:true,opacity:0.15,depthWrite:false,blending:THREE.AdditiveBlending}));
  eng.position.set(0,0,-1.1); eng.scale.setScalar(1.1); g.add(eng); g.userData.engine=eng;
  var ring=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTexC,color:0x7dd3fc,transparent:true,opacity:0.5,depthWrite:false}));
- ring.scale.setScalar(3.4); g.add(ring);
+ ring.scale.setScalar(3.4); g.add(ring); g.userData.ring=ring;   // fix3: stored so the sim can hide this locator reticle (the ship only ever renders while flying, i.e. in the sim)
  return g;
 }
 var shipGroup=buildShip(); solarGroup.add(shipGroup); shipGroup.visible=false;
@@ -3045,13 +4559,503 @@ var FLIGHT_TARGETS={
  titan:{label:'Titan',obj:function(){return moonObj('Titan')},km:function(){return auDistKm('saturn')+1221870},land:'Titan'},
  neptune:{label:'Neptune',obj:function(){return planetRecs.neptune.mesh},km:function(){return auDistKm('neptune')},land:'Neptune'}
 };
+/* Package C — simulation presence: every object the observable scene
+   shows, resolved to a real position in the Newtonian simulation
+   (SI heliocentric metres, same frame as physicalBody). positionOf()
+   is the live resolver; table() is the honest per-object audit —
+   inSimulation true means the simulation can navigate to it, and
+   flightTarget lists the objects the flight console can launch to.
+   Objects with no meaningful simulation position (catalogue-only
+   missions, deep-sky / exoplanet markers on the log scale) report
+   inSimulation:false with the reason, never a faked position. */
+window.UniverseSimPresence={
+ version:1,
+ positionOf:function(id,ms){
+  try{var p=physicalBody(id,ms==null?simMs:ms);return p?p.slice():null}catch(e){return null}
+ },
+ targets:function(){return Object.keys(FLIGHT_TARGETS)},
+ table:function(){
+  var rows=[];
+  function row(id,name,kind,note){
+   var p=null;try{p=physicalBody(id,simMs)}catch(e){p=null}
+   rows.push({id:id,name:name,kind:kind,inSimulation:!!p,
+    flightTarget:!!FLIGHT_TARGETS[id],
+    positionKind:p?(craftRecs[id]?'spacecraft':'body'):(note||'none'),
+    note:note||''});
+  }
+  Object.keys(planetRecs).forEach(function(id){row(id,planetRecs[id].el.name,'planet')});
+  MOONS.forEach(function(m){row(m.n.toLowerCase(),m.n,'moon')});
+  CRAFT.forEach(function(cr){row(cr.id,cr.name,'spacecraft',
+   cr.kind==='cruise'?'illustrative cruise interpolation — not an ephemeris':null)});
+  row('halley',"Halley's Comet",'comet');
+  CRAFT_CATALOG.forEach(function(c){rows.push({id:c.name.toLowerCase().replace(/[^a-z0-9]/g,''),name:c.name,kind:'spacecraft (catalogue)',inSimulation:false,flightTarget:false,positionKind:'none',note:'Catalogue-only: listed without an invented position'})});
+  DEEP.forEach(function(o){rows.push({id:'deep:'+o.n,name:o.n,kind:'deep-sky marker',inSimulation:false,flightTarget:false,positionKind:'none',note:'Log-scale direction marker at '+o.dist+' — no SI position at sim scale; reached by interstellar voyage, not Newtonian flight'})});
+  NEARBY_STARS.forEach(function(s){rows.push({id:'star:'+s.n,name:s.n,kind:'nearby star marker',inSimulation:false,flightTarget:false,positionKind:'none',note:'Log-scale marker at real RA/Dec, '+s.d+' ly — no SI position at sim scale'})});
+  EXO.forEach(function(x){rows.push({id:'exo:'+x.n,name:x.n,kind:'exoplanet (catalogue)',inSimulation:false,flightTarget:false,positionKind:'none',note:'Catalogue entry in its host system at '+x.dist+' — visited via the exoplanet-system view, not Newtonian flight'})});
+  /* Exoplanet host stars ARE real 3D objects in the one scene — each at
+     its host's real RA/Dec direction and real catalogue distance on the
+     unified log scale (uniLy). Their planets orbit at illustrative
+     log-spaced radii (periods/radii/masses are the real archive values).
+     No SI simulation position: light-year distances have no meaningful
+     place in the SI heliocentric resolver, so they report as real
+     observable objects without a Newtonian position — not as sim objects. */
+  rows.push({id:'exo-host:trappist-1',name:'TRAPPIST-1',kind:'exoplanet host star (3D)',inSimulation:false,flightTarget:false,positionKind:'log-scale',note:'Real 3D system at real RA 23h06m / Dec −05°02′, 39.5 ly — planets log-spaced illustrative'});
+  EXO_SYSTEMS.forEach(function(s){rows.push({id:'exo-host:'+s.id,name:s.host,kind:'exoplanet host star (3D)',inSimulation:false,flightTarget:false,positionKind:'log-scale',note:'Real 3D system at real RA/Dec, '+s.dist+' — planets log-spaced illustrative'})});
+  return rows;
+ }
+};
+/* Package C — LOD source (Phase 1): read-only accessor the LOD policy
+   loop (universe-lod.js, booted from universe-integration.js) uses to
+   evaluate distance bands. It exposes the active camera position and
+   the observable bodies with their radii and texture keys. It does not
+   move, rescale or reposition anything — LOD changes rendered detail
+   only. When the user is standing on a world's surface, that world's
+   distance is its own radius (band 3); everything else is measured
+   from the main camera. */
+window.UniverseLODSource={
+ version:1,
+ cameraPosition:function(){
+  return {x:camera.position.x,y:camera.position.y,z:camera.position.z};
+ },
+ distanceOverride:function(body){
+  if(typeof surfaceActive!=='undefined'&&surfaceActive&&currentSurf&&body.id===currentSurf.id)return body.radius*1.001;
+  return null;
+ },
+ bodies:function(){
+  var out=[],tmp=new THREE.Vector3();
+  function posOf(obj){return function(){obj.getWorldPosition(tmp);return{x:tmp.x,y:tmp.y,z:tmp.z}}}
+  out.push({id:'sun',name:'Sun',kind:'star',radius:6,hero:false,object:sun,material:sun.material,position:posOf(sun)});
+  Object.keys(planetRecs).forEach(function(id){
+   var rec=planetRecs[id];
+   out.push({id:id,name:rec.el.name,kind:'planet',radius:rec.el.vr,hero:false,
+    object:rec.mesh,material:rec.mesh.material,position:posOf(rec.mesh),
+    lowUrl:(typeof TEX!=='undefined'&&TEX[id])||null});
+  });
+  moonRecs.forEach(function(mr){
+   var id=mr.mn.n.toLowerCase(),mat=mr.mesh.material;
+   var entry={id:id,name:mr.mn.n,kind:'moon',
+    radius:(mr.mesh.geometry&&mr.mesh.geometry.parameters&&mr.mesh.geometry.parameters.radius)||0.3,
+    hero:false,object:mr.mesh,material:mat,position:posOf(mr.mesh)};
+   /* fix3 catalogue audit: the low tier is the SAME real 2K map, never a
+      regenerated procedural moonTex. Moons with no real texture keep no
+      lowUrl and no lowFactory, so the LOD loop leaves the uniform
+      catalogue colour alone. */
+   entry.lowUrl=(typeof TEX!=='undefined'&&TEX[id])||null;
+   out.push(entry);
+  });
+  Object.keys(craftRecs).forEach(function(id){
+   var R=craftRecs[id];
+   out.push({id:id,name:R.cr.name,kind:'spacecraft',radius:2,hero:false,
+    object:R.grp,material:null,position:posOf(R.grp)});
+  });
+  return out;
+ }
+};
+/* fix3 — read-only verification handle for the sim scene (no mutation,
+   no behaviour change): the live main camera and scene, the current
+   mode, and Saturn's ring geometry as built (inner/outer radius in
+   scene units against the planet's own radius), so a drive probe can
+   project world geometry to screen pixels and audit the rings against
+   theory in the real simulation. */
+window.UniverseSimDebug={
+ camera:function(){return camera},
+ scene:function(){return scene},
+ mode:function(){return mode},
+ saturnRing:function(){var rec=planetRecs.saturn;if(!rec)return null;var ring=null;
+  rec.mesh.children.forEach(function(c){if(c.geometry&&c.geometry.type==='RingGeometry')ring=c});
+  if(!ring)return null;
+  return{planetRadius:rec.el.vr,innerRadius:ring.geometry.parameters.innerRadius,
+   outerRadius:ring.geometry.parameters.outerRadius,
+   innerFactor:ring.geometry.parameters.innerRadius/rec.el.vr,
+   outerFactor:ring.geometry.parameters.outerRadius/rec.el.vr};}
+};
+/* ================= ORBITAL-GLOBE DEM DISPLACEMENT (Phase 1, item 3) ===
+   Package A built the surveyed-DEM tile shell (UniverseTerrain.mountTiles)
+   and proved it in the SURFACE scenes, but the orbital globes never got
+   it: globe creation lives here, with no hook exposing the orbital scene
+   to universe-terrain.js. This is that hook: the same shell, mounted on
+   the globe meshes themselves, driven by the same DEMs (Mars MOLA, Moon
+   LOLA, the other surveyed local grids, and Earth's global Terrarium
+   grid — see globeDemGlobalResample), at the same LOD 1/2 bands the
+   shell already implements (band 0 hides the tiles, band 1 shows the
+   coarse root mesh, band 2 streams in). The shell is a child of the
+   globe mesh, so it rides the planet's spin, tilt and orbit exactly
+   like the texture it sits on; the per-frame driver hands update() the
+   camera in the shell group's own local frame (metres from the body
+   centre), which is the frame mountTiles assumes.
+   VERTICAL EXAGGERATION (disclosed, not hidden): at true scale the
+   tallest real relief is ~0.1% of a body's radius — sub-pixel on any
+   screen, so a true-scale globe can never SHOW its terrain. Each shell
+   therefore renders heights multiplied by a per-body factor chosen so
+   the DEM's full true range spans 2.5% of the body's radius (clamped
+   1..40x). The SHAPE is the real DEM — same peaks, valleys and relative
+   heights — only the vertical scale is stretched, the way the atmosphere
+   shells already exaggerate air thickness with real presence. The probe
+   handle below reports both the true DEM range and the rendered range,
+   so the factor is always auditable; distances, positions and physics
+   are untouched. */
+var globeDemShells=[];
+var globeDemLastFrame=0;
+var GLOBE_DEM_RADIUS_M={mercury:2439700,venus:6051800,earth:6371000,mars:3389500,moon:1737400,titan:2574700,enceladus:252100,mimas:198200,tethys:531100,dione:561400,rhea:763800,ceres:469700,pluto:1188300};
+function globeDemSmooth(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
+/* Adapt one surveyed DEM for the globe shell: heights are re-centred on
+   their own mean (the globe sphere IS the mean surface, so the patch
+   straddles it — high ground pokes out, low ground hides inside the
+   globe where the real texture shows), multiplied by the per-body
+   exaggeration, and feathered to exactly the sphere over the outer 15%
+   of the patch so the rim never floats above the globe or leaves a gap. */
+function globeDemAdapt(dem,radiusM){
+ var n=dem.n,h=dem.heights,mn=Infinity,mx=-Infinity,sum=0,i;
+ for(i=0;i<h.length;i++){if(h[i]<mn)mn=h[i];if(h[i]>mx)mx=h[i];sum+=h[i];}
+ var mean=sum/h.length,range=mx-mn;
+ var exag=Math.max(1,Math.min(40,0.025*radiusM/Math.max(1,range)));
+ var span=dem.span,half=span/2,out=new Float32Array(h.length);
+ for(var j=0;j<n;j++)for(var k=0;k<n;k++){
+  var x=(k/(n-1)-0.5)*span,z=(j/(n-1)-0.5)*span;
+  var dEdge=half-Math.max(Math.abs(x),Math.abs(z));
+  out[j*n+k]=(h[j*n+k]-mean)*exag*globeDemSmooth(dEdge/(0.25*half));
+ }
+ var rmn=Infinity,rmx=-Infinity;
+ for(i=0;i<out.length;i++){if(out[i]<rmn)rmn=out[i];if(out[i]>rmx)rmx=out[i];}
+ return {dem:{n:n,heights:out,span:span,latitude:dem.latitude,longitude:dem.longitude,offset:0},
+  trueMin:mn,trueMax:mx,trueMean:mean,trueRange:range,exag:exag,renderedMin:rmn,renderedMax:rmx};
+}
+function globeDemSampleGlobal(d,lat,lon){
+ var x=(((lon*180/Math.PI+180)%360)+360)%360/360*d.width,y=Math.max(0,Math.min(d.height-1,(90-lat*180/Math.PI)/180*(d.height-1)));
+ var i=Math.floor(x)%d.width,j=Math.min(d.height-2,Math.floor(y)),u=x-Math.floor(x),v=y-j;
+ var f=function(a,b){return d.heights[b*d.width+(((a%d.width)+d.width)%d.width)];};
+ return (f(i,j)*(1-u)+f(i+1,j)*u)*(1-v)+(f(i,j+1)*(1-u)+f(i+1,j+1)*u)*v;
+}
+/* Resample the global Terrarium grid (720x361, 0.5 deg) onto the shell's
+   local tangent grid centred on the Himalayas (28 N, 86 E) — the only
+   Earth DEM with globe-scale coverage. The 680 m site grid and the 16 km
+   region grid are real but sub-pixel on a globe (16 km is 0.13% of
+   Earth's diameter), so they cannot show relief here. Bilinear sampling
+   is the same as UniverseContinuousEarth.sample. */
+function globeDemGlobalResample(d,latDeg,lonDeg,spanM){
+ var n=101,half=spanM/2,lat0=latDeg*Math.PI/180,lon0=lonDeg*Math.PI/180,R=6371000;
+ var east=[-Math.sin(lon0),Math.cos(lon0),0],up=[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],south=[Math.sin(lat0)*Math.cos(lon0),Math.sin(lat0)*Math.sin(lon0),-Math.cos(lat0)];
+ var heights=new Float32Array(n*n);
+ for(var j=0;j<n;j++)for(var i=0;i<n;i++){
+  var x=(i/(n-1)-0.5)*spanM,z=(j/(n-1)-0.5)*spanM;
+  var gx=east[0]*x+up[0]*R+south[0]*z,gy=east[1]*x+up[1]*R+south[1]*z,gz=east[2]*x+up[2]*R+south[2]*z;
+  var l=Math.hypot(gx,gy,gz),lat=Math.asin(gz/l),lon=Math.atan2(gy,gx);
+  heights[j*n+i]=globeDemSampleGlobal(d,lat,lon);
+ }
+ return {n:n,heights:heights,span:spanM,latitude:latDeg,longitude:lonDeg,offset:0};
+}
+function globeDemMount(cfg){
+ var T=window.UniverseTerrain;
+ if(!T||typeof T.mountTiles!=='function'){console.warn('Globe DEM: tile shell unavailable');return;}
+ var demP=cfg.dem&&typeof cfg.dem.then==='function'?cfg.dem:Promise.resolve(cfg.dem);
+ demP.then(function(dem){
+  if(!dem)throw new Error('no DEM for '+cfg.id);
+  var adapted=cfg.earthGlobal?globeDemAdapt(globeDemGlobalResample(dem,28,86,4000000),cfg.radiusM):globeDemAdapt(dem,cfg.radiusM);
+  var lat=adapted.dem.latitude*Math.PI/180,lon=adapted.dem.longitude*Math.PI/180;
+  var cl=Math.cos(lat),sl=Math.sin(lat),co=Math.cos(lon),so=Math.sin(lon);
+  /* Mesh-local tangent basis at the site (SphereGeometry UV convention:
+     u=0 is lon -180, so mesh-local (x,y,z) = geocentric (x,z,-y)).
+     east = d/dlon, up = radial, south = -d/dlat; (east,up,south) is
+     right-handed, so the shell's local frame IS the site tangent frame
+     mountTiles builds its geometry in. */
+  var up=new THREE.Vector3(cl*co,sl,-cl*so);
+  var east=new THREE.Vector3(-so,0,-co);
+  var south=new THREE.Vector3(sl*co,-cl,-sl*so);
+  var group=new THREE.Group();
+  group.position.copy(up).multiplyScalar(cfg.vrScene);
+  group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(east,up,south));
+  group.scale.setScalar(cfg.vrScene/cfg.radiusM);
+  cfg.mesh.add(group);
+  var ground=(typeof SURF!=='undefined'&&SURF[cfg.id]&&SURF[cfg.id].ground)||null;
+  var shell=T.mountTiles(THREE,{id:cfg.id,realDem:adapted.dem,ground:ground},group);
+  /* Geocentric tangent basis at the site, for dressing the tiles with
+     the globe's own imagery (globeDemDressShell): the same basis
+     mountTiles builds its geometry in. */
+  var lat0=adapted.dem.latitude*Math.PI/180,lon0=adapted.dem.longitude*Math.PI/180;
+  var rec={id:cfg.id,mesh:cfg.mesh,vrScene:cfg.vrScene,radiusM:cfg.radiusM,group:group,shell:shell,adapted:adapted,site:{lat:adapted.dem.latitude,lon:adapted.dem.longitude},spanM:adapted.dem.span,
+   geoBasis:{east:[-Math.sin(lon0),Math.cos(lon0),0],up:[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],south:[Math.sin(lat0)*Math.cos(lon0),Math.sin(lat0)*Math.sin(lon0),-Math.cos(lat0)]}};
+  globeDemShells.push(rec);
+  globeDemDressShell(rec);
+ }).catch(function(e){console.warn('Globe DEM unavailable for '+cfg.id+': '+(e&&e.message||e));});
+}
+/* Dress the shell's tiles in the globe's own imagery, so the displaced
+   patch reads as the same world with real relief — not a flat coloured
+   sticker. Each tile vertex gets the equirectangular UV of its true
+   lat/lon (same formula as universe-earth-tiles.js), and the tile
+   material shares the globe mesh's live texture object (re-synced here,
+   so a later hires upgrade flows through instead of stranding the
+   tiles on a disposed map). Vertex colours are switched off once a map
+   is on — the map already carries the world's real colours. Runs cheap
+   after the first pass: UVs are set once per geometry, the map only
+   when the globe's pointer actually changes. */
+function globeDemDressShell(s){
+ if(s.noDress)return; /* a diagnostic tint is holding the material */
+ var map=s.mesh.material?s.mesh.material.map:null;
+ s.shell.parent.traverse(function(o){
+  if(!o.isMesh)return;
+  var g=o.geometry;
+  if(!g.attributes.uv){
+   var p=g.attributes.position,uv=new THREE.Float32BufferAttribute(new Float32Array(p.count*2),2),b=s.geoBasis,R=s.radiusM;
+   for(var i=0;i<p.count;i++){
+    var x=p.getX(i),z=p.getZ(i);
+    var gx=b.east[0]*x+b.up[0]*R+b.south[0]*z,gy=b.east[1]*x+b.up[1]*R+b.south[1]*z,gz=b.east[2]*x+b.up[2]*R+b.south[2]*z;
+    var l=Math.hypot(gx,gy,gz),lat=Math.asin(gz/l),lon=Math.atan2(gy,gx);
+    uv.setXY(i,(lon+Math.PI)/(2*Math.PI),(lat+Math.PI/2)/Math.PI);
+   }
+   g.setAttribute('uv',uv);
+  }
+  var m=o.material;
+  if(map&&m.map!==map){m.map=map;m.vertexColors=false;m.color.set(0xffffff);m.needsUpdate=true;}
+ });
+}
+/* Mount the shell on every globe with a surveyed DEM. Gas giants have no
+   solid-surface DEM in the repo (and no surface to displace); Haumea /
+   Makemake / Eris and the moons without a DEM file (Io, Europa,
+   Ganymede, Callisto, Charon, Phobos, Deimos, ...) likewise stay smooth
+   spheres — reported, not faked. */
+function globeDemBoot(){
+ var T=window.UniverseTerrain;
+ if(!T)return;
+ Object.keys(planetRecs).forEach(function(id){
+  var rec=planetRecs[id];
+  if(id==='earth'){
+   fetch('assets/terrain/earth-global.json').then(function(r){if(!r.ok)throw new Error('earth-global '+r.status);return r.json();}).then(function(d){
+    globeDemMount({id:'earth',mesh:rec.mesh,vrScene:rec.el.vr,radiusM:GLOBE_DEM_RADIUS_M.earth,dem:d,earthGlobal:true});
+   }).catch(function(e){console.warn('Globe DEM: Earth global grid unavailable: '+(e&&e.message||e));});
+   return;
+  }
+  if(['mercury','venus','mars','ceres','pluto'].indexOf(id)<0)return;
+  globeDemMount({id:id,mesh:rec.mesh,vrScene:rec.el.vr,radiusM:GLOBE_DEM_RADIUS_M[id],dem:T.load(id)});
+ });
+ moonRecs.forEach(function(mr){
+  var id=mr.mn.n.toLowerCase();
+  if(['moon','titan','enceladus','mimas','tethys','dione','rhea'].indexOf(id)<0)return;
+  var r=(mr.mesh.geometry&&mr.mesh.geometry.parameters&&mr.mesh.geometry.parameters.radius)||0.3;
+  globeDemMount({id:id,mesh:mr.mesh,vrScene:r,radiusM:GLOBE_DEM_RADIUS_M[id],dem:T.load(id)});
+ });
+}
+globeDemBoot();
+/* Per-frame driver (orbital view only): hand each shell the camera in the
+   shell group's own local frame — mountTiles.update() assumes the camera
+   position is already in that frame (true in the surface scenes, where
+   the group sits at the world origin). worldToLocal inverts the globe's
+   spin, tilt, orbit and the metre-to-scene scale, so the band math sees
+   metres from the body centre exactly as the shell expects. */
+var _globeDemV=new THREE.Vector3();
+function updateGlobeDem(){
+ var now=performance.now();
+ if(now-globeDemLastFrame<300)return;
+ globeDemLastFrame=now;
+ for(var i=0;i<globeDemShells.length;i++){
+  var s=globeDemShells[i];
+  try{
+   s.group.updateWorldMatrix(true,false);
+   _globeDemV.copy(camera.position);
+   s.group.worldToLocal(_globeDemV);
+   s.shell.update({position:_globeDemV});
+   globeDemDressShell(s);
+  }catch(e){/* a shell that fails to update stays hidden; never break the frame */}
+ }
+}
+/* Read-only probe handle for live verification (same pattern as
+   UniverseLabelCull._tags/_cam): band/level/resident counts, true vs
+   rendered height ranges, and a direct vertex-height sample off the live
+   tile meshes. aim() parks the camera on the patch side at a chosen LOD
+   distance so the relief can be photographed deterministically. */
+function globeDemVertexProbe(s){
+ var mn=Infinity,mx=-Infinity,n=0,vis=0;
+ s.shell.parent.traverse(function(o){
+  if(!o.isMesh||!o.visible)return;
+  var p=o.geometry.attributes.position;
+  for(var i=0;i<p.count;i++){
+   var dx=p.getX(i),dy=p.getY(i)+s.radiusM,dz=p.getZ(i);
+   var h=Math.sqrt(dx*dx+dy*dy+dz*dz)-s.radiusM;
+   if(h<mn)mn=h;if(h>mx)mx=h;n++;
+  }
+  vis++;
+ });
+ if(!n)return {vertices:0,visibleMeshes:0};
+ return {vertices:n,visibleMeshes:vis,minM:+mn.toFixed(1),maxM:+mx.toFixed(1),reliefM:+(mx-mn).toFixed(1)};
+}
+window.UniverseGlobeDem={
+ version:1,
+ shells:function(){
+  return globeDemShells.map(function(s){
+   return {id:s.id,site:s.site,spanM:s.spanM,exag:+s.adapted.exag.toFixed(2),
+    trueMinM:s.adapted.trueMin,trueMaxM:s.adapted.trueMax,trueMeanM:+s.adapted.trueMean.toFixed(1),
+    renderedMinM:+s.adapted.renderedMin.toFixed(1),renderedMaxM:+s.adapted.renderedMax.toFixed(1),
+    band:s.shell.stats.band,level:s.shell.stats.level,resident:s.shell.stats.resident,visible:s.shell.stats.visible,
+    vertexProbe:globeDemVertexProbe(s)};
+  });
+ },
+ state:function(id){
+  var out=this.shells();
+  if(!id)return out;
+  for(var i=0;i<out.length;i++)if(out[i].id===id)return out[i];
+  return null;
+ },
+ /* Dress audit: do the tile meshes carry equirectangular UVs, and does
+    their material share the globe mesh's live texture object? */
+ dressCheck:function(id){
+  var s=null;
+  for(var i=0;i<globeDemShells.length;i++)if(globeDemShells[i].id===id)s=globeDemShells[i];
+  if(!s)return null;
+  var meshes=0,withUv=0,mapSet=false,mapIsGlobe=false;
+  var globeMap=s.mesh.material?s.mesh.material.map:null;
+  s.shell.parent.traverse(function(o){
+   if(!o.isMesh)return;meshes++;
+   if(o.geometry.attributes.uv)withUv++;
+   if(o.material.map){mapSet=true;if(o.material.map===globeMap)mapIsGlobe=true;}
+  });
+  return {meshes:meshes,withUv:withUv,mapSet:mapSet,mapIsGlobeMap:mapIsGlobe};
+ },
+ /* Framing audit: is the orbital camera actually looking at this body?
+    (lookAngleDeg is the angle between the camera forward and the
+    direction to the body centre; targetDistR is the controls target's
+    distance from the centre in body radii.) */
+ camCheck:function(id){
+  var s=null;
+  for(var i=0;i<globeDemShells.length;i++)if(globeDemShells[i].id===id)s=globeDemShells[i];
+  if(!s)return null;
+  var centre=new THREE.Vector3(),toC=new THREE.Vector3(),fwd=new THREE.Vector3();
+  s.mesh.getWorldPosition(centre);
+  toC.copy(centre).sub(camera.position).normalize();
+  camera.getWorldDirection(fwd);
+  var tgt=controls.target.clone();
+  var transit=false;try{transit=!!(window.UniverseTransit&&UniverseTransit.active&&UniverseTransit.active());}catch(e){}
+  return {camDistR:+((camera.position.distanceTo(centre))/s.vrScene).toFixed(3),
+   targetDistR:+((tgt.distanceTo(centre))/s.vrScene).toFixed(3),
+   lookAngleDeg:+(Math.acos(Math.max(-1,Math.min(1,toC.dot(fwd))))*180/Math.PI).toFixed(2),
+   surfaceActive:!!surfaceActive,transitActive:transit};
+ },
+ /* Diagnostic tint: paint every tile mesh of one shell a flat colour
+    (map off) so its footprint can be seen at a glance, or restore the
+    dressed globe texture (null). The per-update dress re-sync restores
+    the globe map on its own when the map pointer changes. */
+ tint:function(id,hex){
+  var s=null;
+  for(var i=0;i<globeDemShells.length;i++)if(globeDemShells[i].id===id)s=globeDemShells[i];
+  if(!s)return false;
+  var n=0;
+  s.shell.parent.traverse(function(o){
+   if(o.isMesh&&o.material){n++;
+    if(hex===null){s.noDress=false;o.material.map=o.userData._globeMap||null;o.material.color.set(0xffffff);o.material.vertexColors=false;}
+    else{s.noDress=true;o.userData._globeMap=o.material.map;o.material.map=null;o.material.color.set(hex);}
+    o.material.needsUpdate=true;}
+  });
+  return {meshes:n};
+ },
+ /* Renderer draw counters (last completed frame): if toggling a shell
+    changes calls/triangles, its meshes ARE being drawn, whatever the
+    pixels say. */
+ renderInfo:function(){
+  var r=(typeof renderer!=='undefined'&&renderer&&renderer.info&&renderer.info.render)||null;
+  return r?{calls:r.calls,triangles:r.triangles,geometries:r.geometries,textures:r.textures}:null;
+ },
+ /* Per-mesh world debug: where each tile mesh actually sits in the
+    world, whether it projects inside the frame, and its live material
+    state at probe time. */
+ debug:function(id){
+  var s=null;
+  for(var i=0;i<globeDemShells.length;i++)if(globeDemShells[i].id===id)s=globeDemShells[i];
+  if(!s)return null;
+  var out={groupVisible:s.shell.parent.visible,noDress:!!s.noDress,groupPos:null,groupScale:null,meshPos:null,meshes:[]};
+  var v=new THREE.Vector3();
+  s.group.getWorldPosition(v);out.groupPos=[+v.x.toFixed(4),+v.y.toFixed(4),+v.z.toFixed(4)];
+  out.groupScale=s.group.scale.x;
+  s.mesh.getWorldPosition(v);out.meshPos=[+v.x.toFixed(4),+v.y.toFixed(4),+v.z.toFixed(4)];
+  s.shell.parent.traverse(function(o){
+   if(!o.isMesh)return;
+   var wp=new THREE.Vector3();o.getWorldPosition(wp);
+   var ndc=wp.clone().project(camera);
+   var bs=o.geometry.boundingSphere;
+   var bc=bs?bs.center.clone().applyMatrix4(o.matrixWorld):null;
+   var bndc=bc?bc.clone().project(camera):null;
+   out.meshes.push({name:o.name,visible:o.visible,
+    mat:{map:!!o.material.map,color:'#'+o.material.color.getHexString(),vertexColors:o.material.vertexColors,transparent:o.material.transparent,opacity:o.material.opacity,side:o.material.side,depthWrite:o.material.depthWrite,depthTest:o.material.depthTest},
+    worldPos:[+wp.x.toFixed(4),+wp.y.toFixed(4),+wp.z.toFixed(4)],
+    ndc:[+ndc.x.toFixed(2),+ndc.y.toFixed(2),+ndc.z.toFixed(2)],
+    boundCentre:bc?[+bc.x.toFixed(4),+bc.y.toFixed(4),+bc.z.toFixed(4)]:null,
+    boundRadius:bs?+bs.radius.toFixed(4):null,
+    boundNdc:bndc?[+bndc.x.toFixed(2),+bndc.y.toFixed(2),+bndc.z.toFixed(2)]:null,
+    inScene:(function(){var p=o;while(p){if(p.isScene)return true;p=p.parent;}return false;})()});
+  });
+  return out;
+ },
+ /* Sun check: is this site sunlit IN THE SCENE right now? Returns the
+    cosine of the Sun's elevation above the site's horizon (1 = Sun
+    overhead, 0 = on the horizon, negative = night). The scene's
+    Sun-Moon geometry does not track the real calendar phase, so this —
+    not the date — decides whether a relief shot is lit. */
+ sunCheck:function(id){
+  var s=null;
+  for(var i=0;i<globeDemShells.length;i++)if(globeDemShells[i].id===id)s=globeDemShells[i];
+  if(!s||!window.UniverseLODSource)return null;
+  var site=new THREE.Vector3(),centre=new THREE.Vector3();
+  s.group.getWorldPosition(site);s.mesh.getWorldPosition(centre);
+  var normal=site.clone().sub(centre).normalize();
+  var sunPos=null,bs=window.UniverseLODSource.bodies();
+  for(var i=0;i<bs.length;i++)if(bs[i].id==='sun')sunPos=bs[i].position();
+  if(!sunPos)return null;
+  var toSun=new THREE.Vector3(sunPos.x-site.x,sunPos.y-site.y,sunPos.z-site.z).normalize();
+  return {sunCos:+normal.dot(toSun).toFixed(3)};
+ },
+ /* QA-only visibility toggle for before/after proof shots. */
+ setVisible:function(id,on){
+  var s=null;
+  for(var i=0;i<globeDemShells.length;i++)if(globeDemShells[i].id===id)s=globeDemShells[i];
+  if(!s)return false;s.shell.parent.visible=!!on;return true;
+ },
+ aim:function(id,distanceR,limbDeg){
+  var s=null;
+  for(var i=0;i<globeDemShells.length;i++)if(globeDemShells[i].id===id)s=globeDemShells[i];
+  if(!s)return {ok:false,error:'no globe DEM shell for '+id};
+  var centre=new THREE.Vector3(),site=new THREE.Vector3();
+  s.mesh.getWorldPosition(centre);
+  s.group.getWorldPosition(site);
+  var dir=site.clone().sub(centre).normalize();
+  var axis=new THREE.Vector3(0,1,0);
+  if(Math.abs(dir.y)>0.9)axis.set(1,0,0);
+  axis.crossVectors(dir,axis).normalize();
+  var ang=(limbDeg==null?30:limbDeg)*Math.PI/180;
+  var viewDir=dir.clone().applyAxisAngle(axis,ang);
+  var dist=(distanceR||2.5)*s.vrScene;
+  camAnim=null;
+  following=s.mesh;
+  lastFollowPos=null;
+  controls.target.copy(centre);
+  camera.position.copy(centre).addScaledVector(viewDir,dist);
+  return {ok:true,id:id,distanceR:distanceR||2.5,limbDeg:limbDeg==null?30:limbDeg,distUnits:+dist.toFixed(3)};
+ }
+};
 var flight={active:false,arrived:false,t:0,dur:30,targetKey:null,realSec:0,compressed:1,speedNote:''};
 var shipA=new THREE.Vector3(), shipB=new THREE.Vector3(), shipC=new THREE.Vector3();
 var C_KM_S=299792.458, LY_KM=9.4607e12;
 // Physical coordinates are independent of the enlarged observatory drawing.
 function physicalBody(id,ms){
- var km=bodyPositionKm(id,ms);
- return km?km.map(function(n){return n*1000}):null;
+ var d=(ms-J2000)/86400000,p=planetRecs[id];if(id==='sun')return [0,0,0];
+ if(p)return keplerAU(p.el,d).multiplyScalar(UniversePhysics.AU).toArray();
+ if(id==='moon'){var sm=window.UniverseEphemeris?.get('spice-moon',ms);if(sm)return UniversePhysics.add(physicalBody('earth',ms),sm.map(v=>v*1000));try{var gv=Astronomy.GeoVector('Moon',new Date(ms),false),e=physicalBody('earth',ms),y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;return UniversePhysics.add(e,[gv.x*UniversePhysics.AU,z*UniversePhysics.AU,-y*UniversePhysics.AU]);}catch(e){}}
+ /* Spacecraft — the SAME calculated positions the observable scene flies
+    (bodyPositionKm: SGP4 TLEs for ISS/Hubble, Keplerian/L2/cruise/
+    escape reference data for the rest), km -> m. This replaces the old
+    ISS-only circular approximation, whose phase never matched the
+    rendered station. Rovers ride on Mars: return the surface point
+    under the rover's rendered offset, not Mars' centre — a flight to a
+    rover must stop at the surface, not inside the planet. */
+ var cr=craftRecs[id]&&craftRecs[id].cr;
+ if(cr){
+  var km=bodyPositionKm(id,ms);if(!km)return null;
+  if(cr.kind==='mars'){
+   var off=cr.off||[0.9,0.85,0.5],ol=Math.hypot(off[0],off[1],off[2])||1;
+   var rr=UniversePhysics.bodies.mars[0]+2000;
+   return [km[0]*1000+off[0]/ol*rr,km[1]*1000+off[1]/ol*rr,km[2]*1000+off[2]/ol*rr];
+  }
+  return [km[0]*1000,km[1]*1000,km[2]*1000];
+ }
+ /* Halley's Comet — same Keplerian position the scene flies, km -> m. */
+ if(id==='halley'){var hv=bodyPositionKm('halley',ms);return hv?[hv[0]*1000,hv[1]*1000,hv[2]*1000]:null;}
+ var moon=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});if(moon){var m=moon.mn,angle=moon.phase+d/m.per*Math.PI*2,pp=physicalBody(m.p,ms),measured=window.UniverseEphemeris&&UniverseEphemeris.get(id,ms);return UniversePhysics.add(pp,measured?measured.map(function(v){return v*1000;}):[Math.cos(angle)*m.dist*1000,Math.sin(angle)*m.dist*0.18*1000,Math.sin(angle)*m.dist*1000]);}return null;
 }
 function flightTarget(id,ms){
  var P=UniversePhysics,p=physicalBody(id,ms);if(!p)return null;var vel=P.mul(P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500)),1);
@@ -3059,7 +5063,19 @@ function flightTarget(id,ms){
 }
 function physicalStart(key){
  var P=UniversePhysics,earth=physicalBody('earth',simMs),dest=flightTarget(key,simMs);if(!dest)return false;
- var dir=P.unit(P.sub(dest.p,earth)),ep=P.add(earth,P.mul(dir,6771000)),ev=P.sub(physicalBody('earth',simMs+500),physicalBody('earth',simMs-500));
+ var dir=P.unit(P.sub(dest.p,earth)),ep=P.add(earth,P.mul(dir,6771000)),earthV=P.sub(physicalBody('earth',simMs+500),physicalBody('earth',simMs-500));
+ // Parking-orbit departure (ISS fix): the ship leaves a 400 km circular
+ // orbit around Earth, moving with the target's orbital sense, instead
+ // of starting at rest above the atmosphere. At rest the 1 g autopilot
+ // spends its thrust chasing an orbiting target's 7.66 km/s while
+ // gravity pulls it down uncancelled, so the flight fell into Earth
+ // (~300 s) before reaching orbital speed. From the parking orbit the
+ // same 1 g autopilot only closes the gap and matches velocities — a
+ // real rendezvous under the sim's own dynamics. The same departure
+ // serves the Moon (translunar injection from parking orbit) and the
+ // planets. No teleport, no arrival shortcut: the arrival condition
+ // in UniversePhysics.step is untouched.
+ var ev=P.add(earthV,P.orbitVelocity(P.bodies.earth[1],P.sub(ep,earth),P.sub(dest.v,earthV)));
  flight.physical=P.start(ep,ev);flight.initialRange=P.norm(P.sub(dest.p,ep));flight.range=flight.initialRange;flight.epoch=simMs;flight.realSec=0;flight.speedNote=' · Newtonian thrust-limited autopilot';flight.arrived=false;flight.t=0;
  // Package 3: maneuver delta-v budget for the retarget planner
  // (universe-retarget.js). It covers the planner's burns only, not
@@ -3085,20 +5101,20 @@ function advancePhysical(dt){
  if(flight.collision){flight.active=false;document.getElementById('flHudTxt').textContent='Collision — flight terminated';}
 }
 function displayPhysical(){
- var P=UniversePhysics,s=flight.physical;if(!s)return;
- var positionKm=s.p.map(n=>n/1000),nearest=null;
- Object.keys(planetRecs).forEach(function(id){
-  var km=bodyPositionKm(id,simMs),range=UScale.distance(km,positionKm);
-  if(!nearest||range<nearest.range)nearest={id:id,km:km,range:range,rec:planetRecs[id]};
- });
- if(nearest&&nearest.range<5e6){
-  var off=new THREE.Vector3(...positionKm.map((n,i)=>n-nearest.km[i]));
-  var radiusKm=P.bodies[nearest.id]?P.bodies[nearest.id][0]/1000:0;
-  var mapped=UScale.markerOffset(nearest.range,nearest.rec.el.vr,radiusKm);
-  shipGroup.position.copy(nearest.rec.tiltG.position).add(off.normalize().multiplyScalar(mapped));
- }else shipGroup.position.set(...UScale.projectKm(positionKm));
- // No artificial arrival teleport. The marker continues to follow its
- // computed physical coordinates even after reaching the target.
+ var P=UniversePhysics,s=flight.physical;if(!s)return;var earth=physicalBody('earth',simMs),p=planetRecs.earth.tiltG.position,near=P.norm(P.sub(s.p,earth)),scale=20/P.AU;
+ // Local orbital render scale is blended into heliocentric render scale; numbers remain SI.
+ if(near<2e9){var blend=Math.max(0,Math.min(1,(near-5e8)/1.5e9)),k=(LOCAL_K/1000)*(1-blend)+scale*blend;shipGroup.position.copy(p).add(new THREE.Vector3(...P.mul(P.sub(s.p,earth),k)));}else shipGroup.position.set(...P.mul(s.p,scale));
+ /* FIX3 item 15 — the old arrival snap parked the ship at the target mesh
+    + (geometry radius + 3.4) scene units. In the sim the globes are true
+    LOCAL_K size (Moon radius 0.052 units), so that snap put the ship
+    ~4.25 units — ~140,000 km — from a body the physics says is 100 km
+    away, and the approach view below could never show the body filling
+    the screen. At arrival the ship now keeps the SI-blended position the
+    branch above computed (the true ~100 km standoff) and faces the target.
+    The oversized ship model overlapping the tiny true-scale globe is only
+    visible in the chase view; the approach view hides the ship. Arrival
+    state, the Land button and the transit are untouched. */
+ if(flight.arrived){var T=FLIGHT_TARGETS[flight.targetKey];T.obj().getWorldPosition(shipB);shipGroup.lookAt(shipB);return;}
  var direction=new THREE.Vector3(...P.unit(s.v));shipGroup.lookAt(shipGroup.position.clone().add(direction));
 }
 function startFlight(key){
@@ -3171,8 +5187,9 @@ function updateFlightUI(){
    if(flight.physical){var ps=flight.physical;document.getElementById('flHudTxt').textContent=(flight.arrived?'Arrived at '+T.label:'Flying to '+T.label+' · '+fmtKm(range))+' · '+(UniversePhysics.norm(ps.v)/1000).toFixed(2)+' km/s · '+ps.load.toFixed(2)+' g felt · time ×'+Math.round(flight.appliedWarp||0)+' · '+fmtDur(ps.elapsed)+(flight.deltaV?(' · maneuver Δv '+(flight.deltaV.remainingMps/1000).toFixed(1)+' / '+(flight.deltaV.totalDeltaVMps/1000).toFixed(1)+' km/s'+(flight.deltaV.overdrawnMps>0?' · ⚠ overdrawn '+(flight.deltaV.overdrawnMps/1000).toFixed(1)+' km/s':'')):'');}
     document.getElementById('flHudBar').style.width=(flight.t*100)+'%';
    var lb=document.getElementById('flHudLand'), cfg=T.land?SURF[T.land.toLowerCase()]:null;
-   var canLand=flight.arrived&&cfg; lb.style.display=canLand?'':'none';
-   if(canLand)lb.textContent=cfg.kind==='deck'?'☁ Descend into '+T.land:'🌍 Land on '+T.land;
+   /* FIX3 item 16 — the flight HUD offers Land only for bodies with a real ground DEM. Gas giants (deck configs, no DEM) are orbit-only: the old 'Descend into Jupiter' button opened the orbit picker anyway, so it is gone rather than offered. */
+   var canLand=flight.arrived&&T.land&&canLandOn(T.land.toLowerCase()); lb.style.display=canLand?'':'none';
+   if(canLand)lb.textContent='🌍 Land on '+T.land;
   }}
  var pl=document.getElementById('flPanelLive');
  if(pl&&flight.physical&&flight.active){pl.textContent='Newtonian flight · elapsed '+fmtDur(flight.physical.elapsed)+' · modeled thrust load '+flight.physical.load.toFixed(2)+' g · range '+fmtKm(flight.range/1000);return;}
@@ -3230,7 +5247,7 @@ sidePanel.addEventListener('change',function(e){if(e.target.id==='flSpeed'&&flig
    atmosphere. The Falcon stands at full human scale on its pad in the
    WALKABLE Earth surface scene (see the Earth block of buildSurfaceGroup)
    — the same land you stroll in the Surface section, blue sky overhead,
-   trees and the lake around the pad. You stand on that ground and watch:
+   trees around the pad. You stand on that ground and watch:
    walk right up to the rocket before ignition, scroll or pinch to zoom in
    close, and during the flight the view tracks the vehicle (toggle
    Booster / Stage 2 + Dragon after separation) unless you drag to look
@@ -3376,6 +5393,12 @@ function lcCueTick(falconSnap,returnSnap){
  banner.hidden=false;
  var txt=document.getElementById('lcCueText');
  if(txt){var full=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'')+(cue.detail?' · '+cue.detail:'');txt.textContent=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'');txt.title=full;}
+ /* Fix3 — the cue detail is visible text now, not tooltip-only: on a
+    phone there is no hover, so the detail (the actionable part of the
+    cue) was unreachable. It wraps in full in #lcCueDetail; empty when
+    a cue carries no detail, and the CSS hides the empty block. */
+ var det=document.getElementById('lcCueDetail');
+ if(det)det.textContent=cue.detail||'';
  var btn=document.getElementById('lcCueAction');
  if(btn){btn.textContent=cue.actionLabel+(cue.windowOpen?'':' (not yet)');btn.disabled=!cue.actionEnabled;
   btn.onclick=function(){var r=st.cues.act(cue.id);if(!r.ok)lcSetMsg('Cue action not ready: '+r.reason);else banner.hidden=true;};}
@@ -3542,7 +5565,12 @@ function renderLaunchTelemetry(){
 function updateLaunch(dt){
  var L=lcSurf(); if(!L)return;
  if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
- if(new URLSearchParams(location.search).get('realearth')==='1'&&L.model&&!L.continuous)UniverseContinuousEarth.attach(THREE,L,surfCache.earth,surfScene).catch(e=>console.warn('Continuous Earth unavailable',e));
+ /* Package B, Phase 1 — the high-altitude sky needs the REAL Earth. Attach
+    the continuous spherical globe (NASA Blue Marble + measured relief, and
+    the physical atmosphere) for every launch, not only ?realearth=1.
+    Without it the horizon is the edge of the flat 680 m launch-site plane
+    and the sky is a local shader dome that never goes black. */
+ if(L.model&&!L.continuous)UniverseContinuousEarth.attach(THREE,L,surfCache.earth,surfScene).catch(e=>console.warn('Continuous Earth unavailable',e));
  var st=launchState;
  var thrust=0, thrust2=0, smokeAmt=0;
  if(st&&!st.done){
@@ -3676,7 +5704,7 @@ function updateLaunch(dt){
  var ft=st?st.t:0; /* flame flicker phase from the mission clock, not the wall clock: same snapshot, same flame */
  if(L.flame){L.flame.material.opacity=thrust*(0.75+0.25*Math.sin(ft*50));L.flame.scale.y=10+thrust*11+Math.sin(ft*70)*2}
  if(L.flame2)L.flame2.material.opacity=thrust2*0.85*(L.s2.visible?1:0);
- if(window.Lunx){var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}if(fluidReady)return;}
+ if(window.Lunx){var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
  var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=Math.min(1,Math.max(smokeAmt,!st||st.t<0?.25:0)*vapor);
  L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity*=Math.exp(-2*dt)});
 }
@@ -3771,7 +5799,7 @@ document.getElementById('lcCamEye').onclick=function(){if(window.UniverseLaunchC
   surfCamera.position.copy(target).add(offset);if(view==='orbit'&&L.continuous?.ready){surfCamera.position.copy(L.continuous.origin).add(new THREE.Vector3(0,400000,140000));target.copy(L.continuous.origin).add(new THREE.Vector3(100000,-50000,-100000));}surfCamera.lookAt(target);L.model.updateLighting?.(surfCamera,true);if(L.continuous?.ready)L.continuous.update(surfCamera);
   if(!night&&width>=1920){renderer.toneMappingExposure=1;}
   if(width>=1920&&window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);
-  if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;}
+  if(night){surfScene.background=new THREE.Color(0x071020);if(surfScene.fog)surfScene.fog.color.set(0x071020);surfScene.traverse(o=>{if(o.isDirectionalLight)o.intensity*=.08;else if(o.isHemisphereLight||o.isAmbientLight)o.intensity*=.25;});if(L.lunxSky)L.lunxSky.visible=false;/* FIX3 — the gradient dome goes night-dark too, or a QA night capture would show a day sky. */var _qd=surfCache.earth&&surfCache.earth.userData.sky?surfCache.earth.userData.sky.dome:null;if(_qd){_qd.material.uniforms.uNight.value=1;_qd.material.uniforms.uHalo.value=0;}}
   else if(L.lunxSky){L.lunxSky.position.copy(surfCamera.position);if(L.cinematicSky)L.lunxSky.visible=false;}
   renderer.render(surfScene,surfCamera);return {png:renderer.domElement.toDataURL('image/png'),info:renderer.info?.render,terrain:currentSurf?.realDem?.source||null,padBounds:new THREE.Box3().setFromObject(L.importedPad).min.toArray(),padHeight:L.importedPad.userData.height,padDeck:L.padDeckY,foundation:L.lunxRoot?.position.y,siteGrade:UniverseSiteGrade.report(L.siteGrade),foundations:L.foundationReport,landing:L.landingReport};
  };
@@ -3978,7 +6006,7 @@ if(qaMode){
 }
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.realDem?.source||null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,simDate:simMs,jumpHeight:jumpHeight,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?'webgpu':'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
  updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
 })();

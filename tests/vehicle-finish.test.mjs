@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import '../universe-vehicle-detail.js';
 const {classify,FINISH}=globalThis.UniverseVehicleDetail;
 const cases=[
@@ -67,17 +68,39 @@ for(let i=0;i<panel.indices.length;i+=3){
 console.log('Reference-inspired tile layer: six rings, 114 segments, valid bounds and downward winding');
 
 
-const {isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT}=globalThis.UniverseVehicleDetail;
+const {isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND}=globalThis.UniverseVehicleDetail;
 assert.ok(isStage1PaintSkin('Booster_skin_panel_01_V38_compact_topology'));
 assert.ok(isStage1PaintSkin('Booster_skin_panel_04_V38_compact_topology_1'));
 for(const name of ['Falcon_stage_one_primary_cable_tunnel_0','V39_cosmetic_flush_cover_259','Falcon_leg_0','Dragon_outer_surface','Merlin_bell'])assert.ok(!isStage1PaintSkin(name));
 assert.equal(LUNX_PAINT.black.length,6);assert.equal(LUNX_PAINT.gold.length,3);assert.equal(LUNX_PAINT.referenceGold,'#ffd500');
+// Single LUNX wordmark: stretched and raised (user direction 2026-12-09).
+// The 4-letter wordmark is stretched vertically (heightFraction .30) so it
+// takes more space than the old 6-letter SPACEX wordmark, and raised
+// (centre .38, rect lh .23-.53) so the gold X clears the 4 landing-leg
+// fairings (~lh .19). The angular width stays on the .21 basis, so the
+// halfAngle/clearance guards are unchanged.
+assert.equal(SPACEX_BAND.bottom,.18);assert.equal(SPACEX_BAND.top,.32);
 for(const cableAngle of [-Math.PI,-1,0,Math.PI/2,Math.PI]){
  const l=stage1LiveryLayout(1.85,45,cableAngle);
- assert.ok(l&&l.clearanceRadians>.25);assert.ok(l.logoHeight>9&&l.logoHeight<10);
+ assert.ok(l&&l.clearanceRadians>.25);assert.ok(l.logoHeight>13&&l.logoHeight<14);
  assert.ok(Math.abs(l.axis-cableAngle-l.offset)<1e-9);
- assert.ok(l.centerHeight-l.heightFraction/2>.40&&l.centerHeight+l.heightFraction/2<.70);
- assert.ok(l.gapClearanceMeters>.5);assert.ok(Math.abs(l.centerHeight-l.seamHeight)<.002);
+ assert.equal(l.heightFraction,.30);assert.equal(l.centerHeight,.38);
+ assert.ok(l.centerHeight-l.heightFraction/2>.22&&l.centerHeight+l.heightFraction/2<.56);
+ assert.ok(l.halfAngle>.89&&l.halfAngle<.92);
+ assert.ok(l.gapClearanceMeters>.5);
 }
 assert.equal(stage1LiveryLayout(0,45,0),null);
+// SPACEX cleaning must be gateless and wide: the SPACEX albedo is a medium
+// blue-grey, so a luminance gate only lightens it and leaves ghost letters
+// behind the LUNX wordmark (seen in the 4K proof). Both render paths must
+// clean lh 0.08-0.38 near the axis with no luminance factor.
+{
+ const src=readFileSync(new URL('../universe-vehicle-detail.js',import.meta.url),'utf8');
+ const tsl=src.match(/const spacex=([\s\S]*?);\n/)[1];
+ assert.ok(tsl.includes('smoothstep(.08,.10,h)')&&tsl.includes('smoothstep(.36,.38,h)'),'TSL SPACEX band must be lh 0.08-0.38');
+ assert.ok(!tsl.includes('smoothstep(.32,.52'),'TSL SPACEX cleaning must have no luminance gate');
+ const glsl=src.match(/float lsp=([^;]+);/)[1];
+ assert.ok(glsl.includes('smoothstep(0.08,0.10,lh)')&&glsl.includes('smoothstep(0.36,0.38,lh)'),'GLSL SPACEX band must be lh 0.08-0.38');
+ assert.ok(!glsl.includes('smoothstep(0.32,0.52'),'GLSL SPACEX cleaning must have no luminance gate');
+}
 console.log('LUNX reference shapes, skin-only targeting and cable clearance passed');

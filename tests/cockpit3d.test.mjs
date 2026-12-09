@@ -329,23 +329,28 @@ function jpegSize(buffer) {
   throw new Error('no SOF marker');
 }
 
-test('Falcon textures exist at the paths app.js loads, 1024x1024 JPEG', () => {
+test('Falcon textures exist at the paths app.js loads, real photo JPEG', () => {
+  // Real photo dimensions (US Space Force / NASA wraps): s1/s2 are
+  // 1024x1024, dragon is 512x512, trunk is 512x256. The embedded
+  // procedural set in universe-falcon-tex.js is 1024x1024 throughout
+  // and is only the fallback when a JPG is not in the repo.
   const expected = {
-    stage1: ['assets/tex/falcon_s1.jpg', 0.62],
-    stage2: ['assets/tex/falcon_s2.jpg', 0.5],
-    dragon: ['assets/tex/falcon_dragon.jpg', 0.45],
-    trunk: ['assets/tex/falcon_trunk.jpg', 0.6]
+    stage1: ['assets/tex/falcon_s1.jpg', 0.62, 1024, 1024],
+    stage2: ['assets/tex/falcon_s2.jpg', 0.5, 1024, 1024],
+    dragon: ['assets/tex/falcon_dragon.jpg', 0.45, 512, 512],
+    trunk: ['assets/tex/falcon_trunk.jpg', 0.6, 512, 256]
   };
-  for (const [part, [file, roughness]] of Object.entries(expected)) {
+  for (const [part, [file, roughness, w, h]] of Object.entries(expected)) {
     const entry = C3D.FALCON_TEXTURES[part];
     assert.equal(entry.file, file, part);
     assert.equal(entry.roughness, roughness, part);
     assert.equal(entry.metalness, 0.08, part);
     const url = new URL('../' + file, import.meta.url);
-    let buffer;
+    let buffer, fromDisk = true;
     try {
       buffer = readFileSync(url);
     } catch {
+      fromDisk = false;
       // Snapshot push is UTF-8 only: textures ship embedded as data
       // URIs in universe-falcon-tex.js when the JPG is not in repo.
       const texJs = readFileSync(new URL('../universe-falcon-tex.js', import.meta.url), 'utf8');
@@ -354,7 +359,8 @@ test('Falcon textures exist at the paths app.js loads, 1024x1024 JPEG', () => {
       assert.ok(m, part + ' embedded texture missing');
       buffer = Buffer.from(m[1], 'base64');
     }
-    assert.deepEqual(jpegSize(buffer), { width: 1024, height: 1024 }, part);
+    if (fromDisk) assert.deepEqual(jpegSize(buffer), { width: w, height: h }, part + ' real photo');
+    else assert.deepEqual(jpegSize(buffer), { width: 1024, height: 1024 }, part + ' embedded');
     assert.ok(buffer.length > 10000, part + ' suspiciously small');
   }
 });

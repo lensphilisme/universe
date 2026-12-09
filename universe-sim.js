@@ -728,6 +728,32 @@
     };
   }
 
+  /* ---------------- escape-craft state (Voyager / New Horizons) ----------------
+   * Heliocentric state of a craft on a near-radial escape trajectory,
+   * from the same documented reference data the observable scene flies:
+   * heliocentric distance at a reference epoch plus a constant radial
+   * rate (JPL/NASA mission pages). Direction is ecliptic longitude /
+   * latitude in the scene frame (x, z_ecl, -y_ecl) — the same axes
+   * keplerAU uses, so this agrees with the rendered position. Velocity
+   * is purely radial at the stated rate; the Sun's gravity is not
+   * modelled here (beyond 60 AU it changes the rate by <1% over a
+   * decade, and the reference rate is itself the measured mean). */
+  var AU_YR_MPS = AU / (365.25 * 86400); // 1 AU/yr in m/s (~4740.47)
+  function escapeCraftState(refAU, auPerYr, lonDeg, latDeg, refMs, ms) {
+    var lon = lonDeg * DEG, lat = latDeg * DEG;
+    var dir = [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
+    var years = (ms - refMs) / (365.25 * 86400000);
+    var au = refAU + auPerYr * years;
+    var speed = auPerYr * AU_YR_MPS;
+    return {
+      au: au,
+      position: vScale(dir, au * AU),
+      velocity: vScale(dir, speed),
+      speedMps: speed,
+      direction: dir
+    };
+  }
+
   /* ---------------- relativity ---------------- */
   function betaOf(speed) {
     var beta = Math.abs(speed) / C;
@@ -807,6 +833,7 @@
     cwRelativeMotion: cwRelativeMotion, cwDriftPerOrbit: cwDriftPerOrbit,
     lagrangeDistances: lagrangeDistances, gravityAssist: gravityAssist,
     launchWindow: launchWindow,
+    AU_YR_MPS: AU_YR_MPS, escapeCraftState: escapeCraftState,
     gamma: gamma, gammaFromBeta: gammaFromBeta,
     properTime: properTime, dilatedInterval: dilatedInterval,
     contractedLength: contractedLength,

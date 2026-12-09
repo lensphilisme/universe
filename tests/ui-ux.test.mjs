@@ -99,7 +99,7 @@ test('compaction: icon transport, green-dot status, compact speed labels', () =>
   assert.match(html, /id="revBtn"[^>]*aria-label="Reverse time"[^>]*>⏪<\/button>/);
   assert.match(html, /id="motionStatus"[^>]*aria-label="Running"[^>]*><span class="dot"><\/span><\/span>/);
   assert.doesNotMatch(html, />RUNNING</);
-  assert.match(html, /<option value="1" selected>1×<\/option>/);
+  assert.match(html, /<option value="86400" selected>1d\/s<\/option>/);   // remote 8f54492d: visible astronomical time — the observatory opens at 1 day/sec
   assert.match(app, /'d\/s'/);
   assert.doesNotMatch(app, /day'\+.*'\/sec'/);
   assert.match(css, /#pauseBtn,#revBtn,#labelsBtn,#resetBtn,#timeToggle,#goDate\{min-width:44px/);
@@ -224,17 +224,33 @@ test('package A: cue banner is a slim fixed edge strip, outside the launch HUD',
   assert.ok(hudStart > -1 && cockpitStart > -1 && bannerAt > -1);
   assert.ok(bannerAt > hudStart && bannerAt < cockpitStart);
   assert.ok(html.slice(hudStart, bannerAt).includes('</div>'), 'banner is outside the HUD div');
+  // Fix3 — the strip is a wrapping column card, never a one-line pill:
+  // the label wraps in full on its own row, the detail is a visible
+  // wrapped block, the action button sits on its own row below. No
+  // nowrap, no ellipsis anywhere on the cue text.
   assert.match(css, /#lcCueBanner\{position:fixed;top:calc\(var\(--topH,150px\) \+ 48px \+ env\(safe-area-inset-top\)\);right:/);
   assert.match(css, /#lcCueBanner\{[^}]*width:min\(480px,calc\(100vw - 24px\)\)/);
-  assert.match(css, /#lcCueBanner #lcCueText\{[^}]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
+  assert.match(css, /#lcCueBanner\{[^}]*flex-direction:column/);
+  assert.match(css, /#lcCueBanner #lcCueText\{[^}]*overflow-wrap:break-word/);
+  assert.match(css, /#lcCueBanner #lcCueDetail\{[^}]*overflow-wrap:break-word/);
+  assert.match(css, /#lcCueBanner #lcCueDetail:empty\{display:none\}/);
+  assert.match(css, /#lcCueBanner #lcCueAction\{align-self:flex-start\}/);
+  assert.doesNotMatch(css, /#lcCueBanner #lcCueText\{[^}]*white-space:nowrap/);
+  assert.doesNotMatch(css, /#lcCueBanner #lcCueText\{[^}]*text-overflow:ellipsis/);
+  assert.doesNotMatch(css, /#lcCueBanner\{[^}]*border-radius:999px/);
   assert.match(css, /body:not\(\.launching\) #lcCueBanner\{display:none\}/);
   assert.doesNotMatch(css, /#lcCueBanner\{[^}]*margin-top:6px/);
   // Rendering only: the engine still owns expiry, the tick hides the strip.
   assert.match(app, /if\(!cue\)\{banner\.hidden=true;return;\}/);
   assert.match(app, /dis\.onclick=function\(\)\{st\.cues\.dismiss\(cue\.id\);banner\.hidden=true;\}/);
-  // Strip shows label + time only (one short line); the full cue text,
-  // including the detail, is kept as a tooltip.
+  // Strip shows label + time on its row and the full detail as visible
+  // wrapped text (never tooltip-only); the full cue text, including the
+  // detail, is also kept as a tooltip.
   assert.match(app, /txt\.textContent=cue\.label\+\(cue\.secondsToWindow!=null\?' — '\+cue\.secondsToWindow\.toFixed\(1\)\+' s':''\);txt\.title=full;/);
+  assert.match(app, /getElementById\('lcCueDetail'\)/);
+  assert.match(app, /det\.textContent=cue\.detail\|\|'';/);
+  assert.match(html, /id="lcCueBanner"[^>]*><div class="lcCueHead"><span id="lcCueText"><\/span>/);
+  assert.match(html, /<div id="lcCueDetail"><\/div><button id="lcCueAction"/);
 });
 
 test('package A: launch bar is icon-only and fits a 390px phone with no scroll', () => {

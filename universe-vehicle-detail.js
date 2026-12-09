@@ -478,15 +478,36 @@ const LUNX_PAINT={
  bounds:{x:252,y:95,width:408,height:1154},gap:{top:601,bottom:743}
 };
 const isStage1PaintSkin=name=>/^Booster_skin_panel_\d+_V38_compact_topology(?:_\d+)?$/i.test(name);
+// Original SPACEX lettering band on the first stage, measured live from the
+// rendered booster (fix4-lunx-spacex-phone.png): the dark vertical SPACEX
+// text runs down the lower body on the LUNX axis meridian, spanning lh
+// 0.18-0.32. The paint system's cleaning covers this band so no SPACEX
+// text survives under or beside the wordmark.
+// User direction 2026-12-09 ("put LUNX where SPACEX was", then "stretch
+// the letters" and "raise it so the 4 land feet dont hide the x"): the
+// single LUNX wordmark started centred on this band, but is now stretched
+// vertically (heightFraction .30) and raised (centre .38, rect lh .23-.53)
+// so the gold X sits clear of the landing-leg fairings (~lh .19).
+// (An earlier estimate of 0.279-0.385 from a screen-space fit was too high
+// and left SPACEX visible below the wordmark; this band corrects it.)
+const SPACEX_BAND={bottom:.18,top:.32};
 function stage1LiveryLayout(radius,height,cableAngle,seam=.569){
- // Larger mark retains the source aspect ratio along the cylindrical arc.
- const heightFraction=.21,logoHeight=height*heightFraction,halfAngle=logoHeight*(LUNX_PAINT.bounds.width/LUNX_PAINT.bounds.height)/(2*radius);
+ // User direction 2026-12-09: stretch the letters so the 4-letter LUNX
+ // wordmark takes more space (it reads smaller than the old 6-letter
+ // SPACEX wordmark), and raise it so the gold X clears the 4 landing-leg
+ // fairings, which reach to ~lh .19 and partly hid the X. The stretch is
+ // vertical only: heightFraction grows to .30 while the angular width
+ // (halfAngle) stays on the .21 basis, so the artwork does not wrap
+ // further around the cylinder and the halfAngle/clearance guards are
+ // unchanged.
+ const heightFraction=.30,widthFraction=.21,logoHeight=height*heightFraction,halfAngle=height*widthFraction*(LUNX_PAINT.bounds.width/LUNX_PAINT.bounds.height)/(2*radius);
  if(!Number.isFinite(halfAngle)||radius<=0||height<=0||halfAngle>1.13)return null;
  const offset=1.37,axis=cableAngle+offset;
- // Align the exact middle of the reference's U/N gap to the measured band.
- const gapMid=(LUNX_PAINT.gap.top+LUNX_PAINT.gap.bottom)*.5;
- const gapV=1-(gapMid-LUNX_PAINT.bounds.y)/LUNX_PAINT.bounds.height;
- const centerHeight=seam-(gapV-.5)*heightFraction;
+ // Raised above the original SPACEX band: the wordmark rect is now
+ // lh .23-.53 (centre .38), so the gold X (bottom of the artwork) sits at
+ // lh ~.23, clear of the leg fairings. The seam is still measured and
+ // reported (seamHeight) but does not centre the mark.
+ const centerHeight=.38;
  return {logoHeight,heightFraction,halfAngle,offset,axis,centerHeight,seamHeight:seam,gapClearanceMeters:logoHeight*(LUNX_PAINT.gap.bottom-LUNX_PAINT.gap.top)/(2*LUNX_PAINT.bounds.height),clearanceRadians:Math.min(offset,Math.PI-offset)-halfAngle};
 }
 function stage1LiveryTexture(T){
@@ -509,8 +530,47 @@ function stage1LiveryTexture(T){
  const tex=new T.CanvasTexture(canvas);tex.name='LUNX uppercase split-stroke reference stage 1 paint';tex.colorSpace=T.SRGBColorSpace;
  tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;tex.anisotropy=8;return tex;
 }
+/* Real Falcon 9 photo skin for the V60 first stage — DISABLED (user
+   correction 2026-12-09): the V60 Falcon is built entirely in 3D and its
+   first-stage livery is the user's own LUNX paint (vertical black L-U-N-X
+   + gold X, remote 20a211b) — no photo wrap is needed. The photo file
+   (assets/tex/falcon_s1.jpg: sooty booster, grid-fin band, US flag) stays
+   on disk for reference only; with STAGE1_PHOTO_ENABLED=false the photo is
+   never loaded, lunxPhotoOn stays 0, and the LUNX paint renders. The photo
+   is sampled with the same cylindrical projection as the paint (full 360
+   deg, full height), so if it is ever re-enabled it wraps the skin
+   correctly regardless of the authored UVs. */
+const STAGE1_PHOTO='assets/tex/falcon_s1.jpg';
+const STAGE1_PHOTO_ENABLED=false; // photo overlay OFF — LUNX paint is the livery (user correction 2026-12-09)
+let stage1PhotoTex=null,stage1PhotoFailed=false,stage1PhotoLoading=false;
+const stage1PhotoTargets=[]; // {uniforms} (WebGL) or {photoTex,photoOn} (WebGPU) per skin material
+function loadStage1Photo(T){
+ if(!STAGE1_PHOTO_ENABLED)return; // overlay off: never load the photo, lunxPhotoOn stays 0
+ if(stage1PhotoTex||stage1PhotoFailed||stage1PhotoLoading||typeof document==='undefined'||!T.TextureLoader)return;
+ stage1PhotoLoading=true;
+ new T.TextureLoader().load(STAGE1_PHOTO,function(tex){
+  tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
+  tex.wrapS=T.ClampToEdgeWrapping;tex.wrapT=T.ClampToEdgeWrapping;
+  stage1PhotoTex=tex;stage1PhotoLoading=false;
+  for(const t of stage1PhotoTargets){
+   if(t.uniforms){t.uniforms.lunxPhoto.value=tex;t.uniforms.lunxPhotoOn.value=1;}
+   if(t.photoTex){t.photoTex.value=tex;t.photoOn.value=1;}
+  }
+ },undefined,function(){stage1PhotoFailed=true;stage1PhotoLoading=false;console.warn('V60 stage-1 photo skin failed to load ('+STAGE1_PHOTO+') — keeping LUNX paint');});
+}
+function stage1PhotoState(){return {url:STAGE1_PHOTO,enabled:STAGE1_PHOTO_ENABLED,loaded:!!stage1PhotoTex,pending:STAGE1_PHOTO_ENABLED&&!stage1PhotoTex&&!stage1PhotoFailed,failed:stage1PhotoFailed};}
+// Read-only diagnostic for live verification: the current lunxPhotoOn value
+// on every registered stage-1 skin material (0 = photo overlay off, LUNX
+// paint renders; 1 = photo wrap active). Empty until the skins compile.
+function stage1PhotoUniforms(){
+ return stage1PhotoTargets.map(function(t){
+  if(t.uniforms){return {kind:'webgl',lunxPhotoOn:t.uniforms.lunxPhotoOn?t.uniforms.lunxPhotoOn.value:null};}
+  if(t.photoOn){return {kind:'webgpu',lunxPhotoOn:t.photoOn.value};}
+  return {kind:'unknown',lunxPhotoOn:null};
+ });
+}
 function stage1Livery(T,booster){
- const skins=[],tunnels=[],bands=[],report={applied:0,source:'reference contours on original V60 skin',originalGeometryPreserved:true,cableTunnelPreserved:true};
+ const skins=[],tunnels=[],bands=[],report={applied:0,source:'reference contours on original V60 skin',originalGeometryPreserved:true,cableTunnelPreserved:true,stage1Photo:stage1PhotoState()};
  booster.updateWorldMatrix(true,true);const inv=booster.matrixWorld.clone().invert(),box=new T.Box3(),p=new T.Vector3();
  booster.traverse(o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;
@@ -547,6 +607,7 @@ function stage1Livery(T,booster){
  if(!layout||layout.clearanceRadians<.15)return {...report,reason:'Insufficient clear shell width'};
  const axis=new T.Vector2(Math.cos(layout.axis),Math.sin(layout.axis)),cable=new T.Vector2(Math.cos(cableAngle),Math.sin(cableAngle));
  const tangent=new T.Vector2(-axis.y,axis.x),origin=new T.Vector2(center.x,center.z);
+ loadStage1Photo(T);
  const tex=stage1LiveryTexture(T),S=root.UniverseGPU?.tsl;
  const native=!!root.UniverseGPU?.renderer;
  const basePaint=new T.Color(0xd4d4cf);
@@ -570,12 +631,29 @@ function stage1Livery(T,booster){
    const blue=S.smoothstep(.018,.11,rgb.b.sub(rgb.r)).mul(S.smoothstep(.008,.06,rgb.b.sub(rgb.g)));
    const oldBand=S.smoothstep(.055,.085,h).mul(S.float(1).sub(S.smoothstep(.34,.38,h)));
    const oldX=S.smoothstep(.055,.08,h).mul(S.float(1).sub(S.smoothstep(.18,.21,h))).mul(S.smoothstep(.56,.70,S.abs(S.dot(d,S.uniform(cable))))).mul(S.float(1).sub(S.smoothstep(.32,.52,S.dot(rgb,S.vec3(.2126,.7152,.0722)))));
-   const cleaned=S.mix(rgb,S.uniform(basePaint),S.max(blue.mul(oldBand),oldX).mul(outer));
+   // Original SPACEX lettering: dark text on the LUNX axis meridian in the
+   // lower body (SPACEX_BAND, lh 0.18-0.32). Cleaned to base white so the
+   // single LUNX wordmark — now centred on this band — is the only
+   // lettering. NO darkness gate: the SPACEX albedo is a medium
+   // blue-grey, so a luminance gate only lightens it and leaves faint
+   // ghost letters behind the LUNX wordmark (seen in the 4K proof).
+   // Cleaning everything in the band to white is safe — the band is
+   // white body plus SPACEX, and the LUNX artwork is drawn on top of
+   // the cleaned skin afterwards. The band is widened past the measured
+   // text (lh 0.08-0.38) so no SPACEX tip survives below the wordmark.
+   const spacex=S.smoothstep(.08,.10,h).mul(S.float(1).sub(S.smoothstep(.36,.38,h))).mul(S.smoothstep(.60,.75,S.dot(d,S.uniform(axis))));
+   const cleaned=S.mix(rgb,S.uniform(basePaint),S.max(S.max(blue.mul(oldBand),oldX),spacex).mul(outer));
    const facing=S.dot(d,S.uniform(axis)),delta=S.asin(S.clamp(S.dot(d,S.uniform(tangent)).mul(S.sign(facing)),-1,1));
    const u=S.float(.5).sub(delta.div(2*layout.halfAngle)),v=h.sub(layout.centerHeight).div(layout.heightFraction).add(.5);
    const mask=S.step(0,u).mul(S.step(u,1)).mul(S.step(0,v)).mul(S.step(v,1)).mul(outer);
    const art=S.texture(tex,S.vec2(S.clamp(u,0,1),S.clamp(v,0,1)));
-   node.colorNode=S.vec4(S.mix(cleaned,art.rgb,art.a.mul(mask)),1);node.userData={...m.userData};node.needsUpdate=true;o.material=node;
+   const photoTexUniform=S.uniform(stage1PhotoTex||tex),photoOnUniform=S.uniform(stage1PhotoTex?1:0);
+   stage1PhotoTargets.push({photoTex:photoTexUniform,photoOn:photoOnUniform});
+   const pAxisAng=S.atan2(S.uniform(axis).y,S.uniform(axis).x);
+   const pAng=S.atan2(d.y,d.x);
+   const pu=S.fract(pAxisAng.sub(pAng).div(6.283185307179586).add(.45));
+   const photoCol=S.texture(photoTexUniform,S.vec2(pu,h));
+   node.colorNode=S.vec4(S.mix(S.mix(cleaned,art.rgb,art.a.mul(mask)),photoCol.rgb,photoOnUniform.mul(outer)),1);node.userData={...m.userData};node.needsUpdate=true;o.material=node;
   }else{
    // The existing finish callback remains active, including fine
    // weathering and original normal/roughness maps.
@@ -586,18 +664,22 @@ function stage1Livery(T,booster){
      lunxMatrix:{value:matrix},lunxNormalMatrix:{value:nMatrix},lunxOrigin:{value:origin},
      lunxAxis:{value:axis},lunxTangent:{value:tangent},lunxCable:{value:cable},
      lunxY:{value:box.min.y},lunxHeight:{value:size.y},lunxRadius:{value:radius},
-     lunxHalf:{value:layout.halfAngle},lunxCenterH:{value:layout.centerHeight},lunxHeightFrac:{value:layout.heightFraction},lunxPaint:{value:basePaint},lunxArtwork:{value:tex}
+     lunxHalf:{value:layout.halfAngle},lunxCenterH:{value:layout.centerHeight},lunxHeightFrac:{value:layout.heightFraction},lunxPaint:{value:basePaint},lunxArtwork:{value:tex},
+     lunxPhoto:{value:stage1PhotoTex},lunxPhotoOn:{value:stage1PhotoTex?1:0}
     });
+    m.userData.lunxUniforms=shader.uniforms;stage1PhotoTargets.push({uniforms:shader.uniforms});
     shader.vertexShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform mat4 lunxMatrix;\nuniform mat3 lunxNormalMatrix;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlunxPosition=(lunxMatrix*vec4(position,1.0)).xyz;\nlunxNormal=lunxNormalMatrix*normal;');
-    shader.fragmentShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform vec2 lunxOrigin,lunxAxis,lunxTangent,lunxCable;\nuniform float lunxY,lunxHeight,lunxRadius,lunxHalf,lunxCenterH,lunxHeightFrac;\nuniform vec3 lunxPaint;\nuniform sampler2D lunxArtwork;\n'+shader.fragmentShader;
+    shader.fragmentShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform vec2 lunxOrigin,lunxAxis,lunxTangent,lunxCable;\nuniform float lunxY,lunxHeight,lunxRadius,lunxHalf,lunxCenterH,lunxHeightFrac;\nuniform vec3 lunxPaint;\nuniform sampler2D lunxArtwork;\nuniform sampler2D lunxPhoto;\nuniform float lunxPhotoOn;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+
      'vec2 lr=lunxPosition.xz-lunxOrigin; vec2 ld=lr/max(length(lr),0.0001); float lh=(lunxPosition.y-lunxY)/lunxHeight; float lo=smoothstep(0.2,0.65,dot(normalize(lunxNormal).xz,ld))*smoothstep(lunxRadius*0.86,lunxRadius*0.94,length(lr));'+
      'vec3 lc=diffuseColor.rgb; float lb=smoothstep(0.018,0.11,lc.b-lc.r)*smoothstep(0.008,0.06,lc.b-lc.g); float lband=smoothstep(0.055,0.085,lh)*(1.0-smoothstep(0.34,0.38,lh));'+
      'float lx=smoothstep(0.055,0.08,lh)*(1.0-smoothstep(0.18,0.21,lh))*smoothstep(0.56,0.70,abs(dot(ld,lunxCable)))*(1.0-smoothstep(0.32,0.52,dot(lc,vec3(0.2126,0.7152,0.0722))));'+
-     'diffuseColor.rgb=mix(lc,lunxPaint,max(lb*lband,lx)*lo); float lf=dot(ld,lunxAxis); float ldelta=asin(clamp(dot(ld,lunxTangent)*sign(lf),-1.0,1.0));'+
-     'vec2 luv=vec2(0.5-ldelta/(2.0*lunxHalf),(lh-lunxCenterH)/lunxHeightFrac+0.5); float lm=step(0.0,luv.x)*step(luv.x,1.0)*step(0.0,luv.y)*step(luv.y,1.0)*lo; vec4 la=texture2D(lunxArtwork,clamp(luv,0.0,1.0)); diffuseColor.rgb=mix(diffuseColor.rgb,la.rgb,la.a*lm);\n');
+     'float lsp=smoothstep(0.08,0.10,lh)*(1.0-smoothstep(0.36,0.38,lh))*smoothstep(0.60,0.75,dot(ld,lunxAxis));'+
+     'diffuseColor.rgb=mix(lc,lunxPaint,max(max(lb*lband,lx),lsp)*lo); float lf=dot(ld,lunxAxis); float ldelta=asin(clamp(dot(ld,lunxTangent)*sign(lf),-1.0,1.0));'+
+     'vec2 luv=vec2(0.5-ldelta/(2.0*lunxHalf),(lh-lunxCenterH)/lunxHeightFrac+0.5); float lm=step(0.0,luv.x)*step(luv.x,1.0)*step(0.0,luv.y)*step(luv.y,1.0)*lo; vec4 la=texture2D(lunxArtwork,clamp(luv,0.0,1.0)); diffuseColor.rgb=mix(diffuseColor.rgb,la.rgb,la.a*lm);'+
+     'vec2 lpuv=vec2(fract((atan(lunxAxis.y,lunxAxis.x)-atan(ld.y,ld.x))/6.283185307179586+0.45),lh); vec4 lp=texture2D(lunxPhoto,lpuv); diffuseColor.rgb=mix(diffuseColor.rgb,lp.rgb,lunxPhotoOn*lo);\n');
    };
-   m.customProgramCacheKey=()=>key()+'-lunx-stage1-uppercase-reference-2';m.needsUpdate=true;
+   m.customProgramCacheKey=()=>key()+'-lunx-stage1-photo-1';m.needsUpdate=true;
   }
   o.userData.lunxStage1Paint=true;report.applied++;
  }
@@ -684,5 +766,5 @@ function apply(T,booster,upper,stage2){
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
 
-root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT};
+root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
 })(typeof window!=='undefined'?window:globalThis);

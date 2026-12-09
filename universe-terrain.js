@@ -1,6 +1,6 @@
 (function(){'use strict';
 const cache=new Map();
-function load(id){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json').then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');return d;}).catch(()=>{window.UniverseLoadIssue&&UniverseLoadIssue('Terrain data','illustrative terrain in use');return null}));return cache.get(id);}
+function load(id,label,fallback){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json').then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');return d;}).catch(()=>{cache.delete(id);/* fix2 (2026-12-08): a failed fetch must not poison the session — without this delete the cached null made every later surface entry serve illustrative terrain with a banner that could never clear. The next entry retries the fetch; apply() clears the banner when the DEM lands. */window.UniverseLoadIssue&&UniverseLoadIssue(label||'Terrain data',fallback||'illustrative terrain in use');return null}));return cache.get(id);}
 function sample(d,x,z){const u=Math.max(0,Math.min(d.n-1,(x/d.span+.5)*(d.n-1))),v=Math.max(0,Math.min(d.n-1,(z/d.span+.5)*(d.n-1))),i=Math.min(d.n-2,Math.floor(u)),j=Math.min(d.n-2,Math.floor(v)),a=u-i,b=v-j,at=(x,y)=>d.heights[y*d.n+x];return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;}
 // Identical DEM sampling, normals and grade guard at all local tile edges.
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
@@ -54,26 +54,191 @@ async function backdrop(T,cfg,group){
  if(cfg.id!=='earth'||group.userData.earthBackdrop)return;
  const state={ready:false};group.userData.earthBackdrop=state;
  try{
-  const d=cfg.regionDem||await load('earth-region');if(!d||!d.albedo)throw Error('Regional data unavailable');cfg.regionDem=d;
+  const d=cfg.regionDem||await load('earth-region','Regional terrain','site terrain only');if(!d||!d.albedo)throw Error('Regional data unavailable');cfg.regionDem=d;
   const far=await texture(T,'assets/terrain/'+d.albedo),hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
   if(hd){state.near=makeRing(T,cfg,group,340,680,128,64,hd.map,hd.span,'HD measured near-site terrain');
     state.far=makeRing(T,cfg,group,680,d.span/2,256,64,far,d.span,'Measured Cape Canaveral region');}
   else state.far=makeRing(T,cfg,group,340,d.span/2,128,64,far,d.span,'Measured Cape Canaveral region');
-  state.ready=true;state.edgeSegments=128;state.sharedHeight=true;
+  state.ready=true;if(window.UniverseClearLoadIssue)window.UniverseClearLoadIssue('Regional terrain');state.edgeSegments=128;state.sharedHeight=true;
  }catch(e){state.error=e.message;console.warn('Measured regional backdrop:',e.message);}
+}
+// Recolour the ground from the SURVEYED heights (worlds with no real
+// albedo imagery): the vertex colours built at mesh time came from the
+// analytic fallback heights, so they no longer match the ground once
+// apply() re-sets the vertices to the DEM. The ramp is the world's own
+// low/mid/high ground colours, scaled across the DEM's real height range
+// on this mesh — never the fallback amplitude, which would saturate to
+// two flat tones on real relief of tens of metres.
+function recolorGround(T,cfg,ground){
+ const G=cfg.ground;if(!G)return;const p=ground.geometry.attributes.position;
+ let mn=Infinity,mx=-Infinity;for(let i=0;i<p.count;i++){const y=p.getY(i);if(y<mn)mn=y;if(y>mx)mx=y;}
+ if(!(mx>mn))return;
+ const cols=ground.geometry.attributes.color;if(!cols)return;
+ const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+ for(let i=0;i<p.count;i++){
+  const x=p.getX(i),z=p.getZ(i),t=Math.max(0,Math.min(1,(p.getY(i)-mn)/(mx-mn)));
+  const c=t<0.5?mix(G.low,G.mid,t*2):mix(G.mid,G.high,(t-0.5)*2);
+  const n01=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1,v=0.86+0.28*n01;
+  cols.setXYZ(i,c[0]*v,c[1]*v,c[2]*v);
+ }
+ cols.needsUpdate=true;ground.material.vertexColors=true;ground.material.needsUpdate=true;
+}
+// ---- Dynamic LOD: shared bands + surveyed-DEM tile shell ----
+// Bands (distance d from camera to body centre, in units of body radius R).
+// Package C owns the shared policy module (universe-lod.js); until it
+// lands, terrain implements the bands directly and delegates to it the
+// moment it exists — there is only ever ONE definition of these bands.
+//   d > 50R  LOD 0: no terrain displacement; globe only.
+//   10R < d <= 50R  LOD 1: coarse DEM mesh only.
+//   2R < d <= 10R   LOD 2: high-detail DEM tiles streaming in.
+//   d <= 2R  LOD 3: full detail — full tile density + HD site imagery.
+// LOD changes rendered detail only, never distances, positions or physics.
+const LOD_BANDS=[{band:0,maxDepth:-1},{band:1,maxDepth:0},{band:2,maxDepth:3},{band:3,maxDepth:6}];
+function lodBand(d,R){
+ if(typeof window!=='undefined'&&window.UniverseLod&&typeof window.UniverseLod.band==='function')return window.UniverseLod.band(d,R);
+ if(!(R>0)||!(d>=0))return 3;const r=d/R;
+ if(r>50)return 0;if(r>10)return 1;if(r>2)return 2;return 3;
+}
+const BODY_RADIUS_M={mercury:2439700,venus:6051800,earth:6371000,mars:3389500,moon:1737400,titan:2574700,enceladus:252100,mimas:198200,tethys:531100,dione:561400,rhea:763800,ceres:469700,pluto:1188300,europa:1560800,triton:1352600};
+// Local spherical DEM tile shell — the Earth quadtree pattern
+// (universe-earth-tiles.js: roots, parent replacement, skirts, finite
+// residency, screen-space-error refinement, prune), generalised to any
+// body and driven by THAT body's surveyed local DEM instead of Terrarium.
+// Same DEM source at every level, so detail increases smoothly as you
+// approach and a child never shows different terrain from its parent:
+// a parent stays visible until ALL four children are ready. Tiles load
+// only inside LOD 2/3 and are pruned (meshes disposed) when the camera
+// moves away, so far-away bodies cost almost nothing.
+function mountTiles(T,cfg,group){
+ const dem=cfg.realDem;if(!dem)throw Error('No surveyed DEM for '+cfg.id);
+ const R=BODY_RADIUS_M[cfg.id];if(!R)throw Error('No radius for '+cfg.id);
+ const lat0=(dem.latitude||0)*Math.PI/180,lon0=(dem.longitude||0)*Math.PI/180;
+ const east=[-Math.sin(lon0),Math.cos(lon0),0],up=[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],south=[Math.sin(lat0)*Math.cos(lon0),Math.sin(lat0)*Math.sin(lon0),-Math.cos(lat0)];
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const local=(lat,lon,h)=>{const p=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];return [(R+h)*dot(p,east),(R+h)*dot(p,up)-R,(R+h)*dot(p,south)];};
+ const toGeo=(x,z)=>{const gx=east[0]*x+up[0]*R+south[0]*z,gy=east[1]*x+up[1]*R+south[1]*z,gz=east[2]*x+up[2]*R+south[2]*z,l=Math.hypot(gx,gy,gz);return [Math.asin(gz/l),Math.atan2(gy,gx)];};
+ let demMin=Infinity,demMax=-Infinity,demSum=0;for(const h of dem.heights){if(h<demMin)demMin=h;if(h>demMax)demMax=h;demSum+=h;}
+ const demMean=demSum/dem.heights.length,span=dem.span,half=span/2,G=cfg.ground||{low:[0.5,0.5,0.5],mid:[0.6,0.6,0.6],high:[0.7,0.7,0.7]};
+ const demH=(x,z)=>{
+  let h=sample(dem,x,z);const dOut=Math.max(Math.abs(x),Math.abs(z))-half;
+  if(dOut>0){const q=smooth(dOut/20000);h=h*(1-q)+demMean*q;}
+  h+=dem.offset;
+  // Sink the shell below the HD ground mesh near the site (no z-fight:
+  // the dense mesh owns the centre, exactly as Earth keeps its coarse
+  // globe below the measured regional survey near the pad).
+  const r=Math.hypot(x,z);h-=60*(1-smooth((r-340)/1660));
+  return h;
+ };
+ const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+ const N=32,mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820,maxResident=mobile?96:180;
+ const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,side:T.DoubleSide});
+ const parent=new T.Group();parent.name='Surveyed DEM tile shell — '+cfg.id;group.add(parent);
+ const stats={resident:0,visible:0,level:0,band:3};let tick=0,last=0;
+ const nodes=new Map();
+ function make(x0,z0,x1,z1,depth){const id=depth+':'+x0+':'+z0,n={id,x0,z0,x1,z1,depth,mesh:null,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
+ function geom(n){
+  const pos=[],col=[],idx=[],spanX=n.x1-n.x0,spanZ=n.z1-n.z0;
+  function vertex(i,j,hOff){
+   const x=n.x0+spanX*i/N,z=n.z0+spanZ*j/N,g=toGeo(x,z),h=demH(x,z)+(hOff||0),p=local(g[0],g[1],h);
+   pos.push(p[0],p[1],p[2]);
+   const t=Math.max(0,Math.min(1,(h-(demMin+dem.offset))/(Math.max(1e-9,(demMax-demMin)))));
+   const c=t<0.5?mix(G.low,G.mid,t*2):mix(G.mid,G.high,(t-0.5)*2);
+   const n01=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1,v=0.86+0.28*n01;
+   col.push(c[0]*v,c[1]*v,c[2]*v);return pos.length/3-1;
+  }
+  for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)vertex(i,j);
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+N+1;idx.push(a,b,a+1,a+1,b,b+1);}
+  const edge=[];for(let i=0;i<N;i++)edge.push([i,0]);for(let j=0;j<N;j++)edge.push([N,j]);for(let i=N;i>0;i--)edge.push([i,N]);for(let j=N;j>0;j--)edge.push([0,j]);
+  const skirt=Math.max(20,spanX/N*0.04),start=pos.length/3;
+  edge.forEach(([i,j])=>vertex(i,j,-skirt));
+  for(let k=0;k<edge.length;k++){const [i,j]=edge[k],[ii,jj]=edge[(k+1)%edge.length],a=j*(N+1)+i,b=jj*(N+1)+ii,c=start+k,d=start+(k+1)%edge.length;idx.push(a,c,b,b,c,d);}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
+  const m=new T.Mesh(g,mat);m.name='DEM tile '+n.id;m.visible=false;parent.add(m);n.mesh=m;stats.resident++;return m;
+ }
+ const roots=[];for(let j=0;j<2;j++)for(let i=0;i<2;i++){const n=make(-half+i*half,-half+j*half,-half+(i+1)*half,-half+(j+1)*half,0);geom(n);roots.push(n);}
+ function children(n){return n.children||(n.children=[0,1,2,3].map(k=>{const mx=(n.x0+n.x1)/2,mz=(n.z0+n.z1)/2,qx=k%2,qz=(k>>1);return make(qx?mx:n.x0,qz?mz:n.z0,qx?n.x1:mx,qz?n.z1:mz,n.depth+1);}));}
+ function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
+ function dispose(n){for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();n.mesh.removeFromParent();n.mesh=null;stats.resident--;}nodes.delete(n.id);}
+ function prune(n){if(n.children&&tick-n.lastRefine>8){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
+ function build(n){if(n.mesh||stats.resident>=maxResident)return;geom(n);}
+ function visit(n,camPos,screenH,maxDepth){
+  if(!n.mesh)return;const cx=(n.x0+n.x1)/2,cz=(n.z0+n.z1)/2,spanX=n.x1-n.x0;
+  const dx=Math.max(0,Math.abs(camPos.x-cx)-spanX/2),dz=Math.max(0,Math.abs(camPos.z-cz)-spanX/2),dy=Math.max(0,camPos.y-demH(cx,cz));
+  const dist=Math.max(50,Math.hypot(dx,dy,dz)),error=spanX/N,refine=n.depth<maxDepth&&error*screenH/dist>10;
+  n.last=tick;
+  if(refine){n.lastRefine=tick;const cs=children(n);for(const c of cs)build(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of cs)visit(c,camPos,screenH,maxDepth);return;}}
+  for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.depth);
+ }
+ function update(camera){
+  /* FIX3 item 16 — the tile shell is the preset site's surveyed DEM; at a
+     chosen landing spot it is the wrong ground, so it stays hidden until
+     the preset site is restored (its parent is hidden too — belt and braces). */
+  if(cfg.customTerrain){for(const n of roots)hide(n);return;}
+  const now=typeof performance!=='undefined'?performance.now():Date.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=0;
+  const cx=0,cy=-R,cz=0,d=Math.hypot(camera.position.x-cx,camera.position.y-cy,camera.position.z-cz);
+  const band=lodBand(d,R);stats.band=band;
+  if(band===0){for(const n of roots)hide(n);for(const n of roots)prune(n);return;}
+  const maxDepth=LOD_BANDS[band].maxDepth,screenH=typeof innerHeight!=='undefined'?Math.min(900,innerHeight):844;
+  for(const n of roots)visit(n,camera.position,screenH,maxDepth);
+  for(const n of roots)prune(n);
+ }
+ roots.forEach(n=>{n.mesh.visible=true;});
+ return {update,stats,parent,roots};
 }
 async function apply(T,cfg,group,heightFn){
  if(cfg.kind==='deck')return;
+ // Read-only probe handle: the live surface group, so verification can
+ // read the ground mesh on worlds with no site tags (same pattern as
+ // UniverseLabelCull._tags/_cam). Set before the early return so it is
+ // current on every entry, including cached groups.
+ window.UniverseSurfGroup=group;
  const dem=await load(cfg.id);if(!dem||group.userData.demApplied)return;const ground=group.userData.groundMesh;if(!ground)return;
- // Keep launch structures grounded by preserving existing foundation datum.
- const oldBase=cfg.id==='earth'?(group.userData.launch?.groundDatum??heightFn(cfg,16,-34)):heightFn(cfg,0,0),datum=cfg.id==='earth'?sample(dem,16,-34):sample(dem,0,0);
- cfg.realDem={...dem,offset:oldBase-datum};group.userData.demApplied=true;
- if(cfg.id==='earth'){cfg.regionDem=await load('earth-region');const hd=await siteImagery(T,group);prepare(T,cfg,group,ground);if(hd)setMap(T,ground,hd.map,hd.span);}
- const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,cfg.id==='earth'?rawHeight(cfg,p.getX(i),p.getZ(i)):heightFn(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();window.UniverseSiteGrade?.applyMesh(T,group,ground,true);if(dem.albedo&&!group.userData.siteImagery){new T.TextureLoader().load('assets/terrain/'+dem.albedo,tex=>{tex.colorSpace=T.SRGBColorSpace;ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;});}
+ // Package A — the ground mesh is REAL SURVEYED TERRAIN for every world.
+ // The old procedural height function (heightFn) is never consulted for
+ // ground heights: not as the mesh, not as a fallback. It is accepted only
+ // so existing call sites keep working. Heights come from rawHeight(),
+ // i.e. the world's real DEM (cfg.realDem) at true scale. If a world's
+ // real DEM failed to load we already returned above — no terrain is
+ // silently substituted. The vertical datum is read off the ground mesh
+ // itself (nearest vertex to the anchor), so the surveyed ground sits at
+ // the same absolute height the scene was built around.
+ const ax=cfg.id==='earth'?16:0,az=cfg.id==='earth'?-34:0;
+ // Re-seat everything built on the old ground: record each prop/tag's
+ // height above the ground as built, then restore that offset over the
+ // surveyed heights once the vertices move. Without this, labels and
+ // models float or sink when the ground changes under them (on Mars the
+ // surveyed ground differs from the fallback by tens of metres). The
+ // offset is measured with the build-time height function at the prop's
+ // own (x,z) — that is the exact offset the scene was built with (e.g.
+ // 5.6 m for the Perseverance tag) — never a nearest-vertex guess, which
+ // drifts by metres on steep procedural ground. (heightFn is used ONLY
+ // to measure that built offset; ground heights still come from the DEM.)
+ // This MUST run before cfg.realDem is assigned below: the build-time
+ // function switches to the DEM the moment realDem exists, so measuring
+ // after would bake the procedural-vs-DEM difference into the offset and
+ // leave every tag at its old absolute height.
+ const seat=[];{const pp=ground.geometry.attributes.position;
+  const meshH=(x,z)=>{let b=Infinity,h=0;for(let i=0;i<pp.count;i++){const dx=pp.getX(i)-x,dz=pp.getZ(i)-z,d=dx*dx+dz*dz;if(d<b){b=d;h=pp.getY(i);}}return h;};
+  const builtH=typeof heightFn==='function'?((x,z)=>{try{return heightFn(cfg,x,z);}catch(e){return meshH(x,z);}}):meshH;
+  // groundSeated (app.js) lists EVERY ground-seated object — rovers,
+  // landers, tags, pad, tower, Falcon — including the per-world
+  // props added after syntheticProps was sliced; it already contains
+  // syntheticProps, so prefer it and fall back for older callers.
+  const seatSrc=group.userData.groundSeated||group.userData.syntheticProps||[];
+  for(const o of seatSrc)seat.push([o,o.position.y-builtH(o.position.x,o.position.z)]);}
+ const gp=ground.geometry.attributes.position;let oldBase=0,best=Infinity;
+ for(let i=0;i<gp.count;i++){const dx=gp.getX(i)-ax,dz=gp.getZ(i)-az,d=dx*dx+dz*dz;if(d<best){best=d;oldBase=gp.getY(i);}}
+ const datum=sample(dem,ax,az);
+ cfg.realDem={...dem,offset:oldBase-datum};group.userData.demApplied=true;if(window.UniverseClearLoadIssue)window.UniverseClearLoadIssue('Terrain data');
+ if(cfg.id==='earth'){cfg.regionDem=await load('earth-region','Regional terrain','site terrain only');const hd=await siteImagery(T,group);prepare(T,cfg,group,ground);if(hd)setMap(T,ground,hd.map,hd.span);}
+ const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,rawHeight(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();window.UniverseSiteGrade?.applyMesh(T,group,ground,true);for(const [o,off] of seat)o.position.y=rawHeight(cfg,o.position.x,o.position.z)+off;if(!dem.albedo&&!group.userData.siteImagery)recolorGround(T,cfg,ground);if(dem.albedo&&!group.userData.siteImagery){texture(T,'assets/terrain/'+dem.albedo).then(tex=>{if(group.userData.customTerrainApplied)return; /* FIX3 item 16 — the local albedo (Apollo 11 NAC / Jezero CTX) belongs to the preset site; a chosen spot keeps its height-tinted ground, never the wrong site's imagery. */if(cfg.id==='mars'){/* Mars ground visual pass (Phase 1): the 1024^2 crop is a 5 m/px CTX mosaic upsampled to 0.66 m/px, so at repeat 1 its real mottling lives at 20-130 m scales and a standing observer sees only a smooth gradient (flat brown, verified live). Repeat 16 brings the SAME real pixels to 1-8 m apparent scale so the surveyed mottling reads at ground level; offset 0.5 keeps the image centre (the true site) at the spawn point. No pixels altered, no procedural detail added. Moon keeps repeat 1: its NAC crop is 1 m/px native, so its real detail already reads. Guards keep the albedo applying even where the repeat API is absent. */if(T.RepeatWrapping!==undefined)tex.wrapS=tex.wrapT=T.RepeatWrapping;if(tex.repeat)tex.repeat.set(16,16);if(tex.offset)tex.offset.set(0.5,0.5);tex.anisotropy=16;}if(cfg.id==='titan'){/* Titan ground visual pass (fix3 item 14): the ground colour is the REAL Huygens DISR mosaic of the landing site (PIA07871, gnomonic from 800 m, ~1300 m across) — a 512x512 crop of its densest coverage: dark lakebed (mean grey 70), bright ice ridge, dark drainage channels. The crop spans ~435 m at the mosaic's ~0.85 m/px, so repeat 680/435 = 1.56 tiles the 680 m plane with the real pixels at ~true scale. Offset 0.90/0.45 puts the mosaic's feature-rich ground — the bright ice ridge and the dark drainage channels — in the view corridor from the spawn (the spawn itself stands on dark lakebed, pixel 67); offset 0.72/0.72 centred the crop instead and filled the whole view with the crop's uniform dark half (corridor std 19.7 vs 76.7). The published mosaic is gappy (31% of its area is black no-coverage wedges between DISR frames); the crop avoids them and no gap-filling was done — filling would invent data. Frame seams inside the crop are the mosaic's own frame boundaries. No pixels altered, no colour tint. */if(T.RepeatWrapping!==undefined)tex.wrapS=tex.wrapT=T.RepeatWrapping;if(tex.repeat)tex.repeat.set(1.56,1.56);if(tex.offset)tex.offset.set(0.90,0.45);tex.anisotropy=16;}ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;}).catch(e=>{console.warn('Real albedo unavailable for '+cfg.id,e.message);window.UniverseLoadIssue&&UniverseLoadIssue('Surface imagery','surveyed ground colour in use');});}
  // Remove fictional foliage, lake and clutter where the source contains no such geometry.
  for(const o of group.userData.syntheticProps||[])o.visible=false;
+ // Dynamic LOD shell: real regional terrain around the site, refining as
+ // the camera approaches (Earth keeps its own backdrop + regional tiles).
+ if(cfg.id!=='earth'){try{group.userData.terrainTiles=mountTiles(T,cfg,group);}catch(e){console.warn('Terrain LOD shell unavailable for '+cfg.id,e.message);}}
  if(window.UniverseRegionalTiles)UniverseRegionalTiles.attach(T,cfg,group);
  backdrop(T,cfg,group);
  if(cfg.id==='earth')window.UniverseRoadMaterials?.grass(T,group);
@@ -101,5 +266,5 @@ function auditEdges(T,group){
  return {pairs,localPairs,outerPairs,maxGapM:maxGap,maxNormalDelta:maxNormal};
 }
 
-window.UniverseTerrain={load,sample,apply,siteImagery,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges};
+window.UniverseTerrain={load,sample,apply,siteImagery,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS};
 })();

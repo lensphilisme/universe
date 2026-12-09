@@ -85,7 +85,7 @@
   
 </div>
 
-<div id="flightHud" role="status"><span class="pulse"></span><span id="flHudTxt">Flying</span><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div>
+<div id="flightHud" role="status"><div class="fl-row fl-row-top"><span class="pulse"></span><span id="flHudTxt">Flying</span></div><div class="fl-row fl-row-bot"><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div></div>
 
 <div id="surfHud">
   <div class="surf-head"><h3 id="surfTitle">Standing on Earth</h3><span id="surfGrav"></span><button id="surfToggle" type="button" aria-expanded="false">Details ▾</button></div>
@@ -120,6 +120,11 @@
       <button id="destLandMode" type="button">🌍 Land</button>
       <button id="destOrbitMode" type="button">🛰 Orbit</button>
     </div>
+    <label id="destLandWhere" style="display:none"><span>Land at</span>
+      <input id="destLat" type="number" step="any" placeholder="lat" aria-label="Landing latitude" style="width:64px">
+      <input id="destLon" type="number" step="any" placeholder="lon" aria-label="Landing longitude" style="width:64px">
+      <span class="sub">anywhere on this world — real terrain</span>
+    </label>
     <label id="destOrbitWrap"><span>Orbit distance</span>
       <input id="destOrbitRange" type="range" step="any" aria-label="Chosen orbit distance">
       <span class="orbit-num"><input id="destOrbitNum" type="number" step="any" aria-label="Chosen orbit distance in kilometres"> km</span>
@@ -157,8 +162,12 @@
   <p id="launchMsg"></p>
 </div>
 <!-- Package A — cue strip lives OUTSIDE #launchHud, docked at the top-right
-     edge, so it never covers the centre of the view or the rocket. -->
-<div id="lcCueBanner" hidden><span id="lcCueText"></span><button id="lcCueAction" type="button"></button><button id="lcCueDismiss" type="button" aria-label="Dismiss cue">✕</button></div>
+     edge, so it never covers the centre of the view or the rocket.
+     Fix3: a wrapping column card, not a one-line pill — the label wraps in
+     full on its own row, the cue detail (previously tooltip-only, so
+     unreachable on touch) is a visible wrapped block under it, and the
+     action button sits on its own row below. Nothing ellipsises. -->
+<div id="lcCueBanner" hidden><div class="lcCueHead"><span id="lcCueText"></span><button id="lcCueDismiss" type="button" aria-label="Dismiss cue">✕</button></div><div id="lcCueDetail"></div><button id="lcCueAction" type="button"></button></div>
 <section id="lcCockpit" hidden aria-label="Simulated Dragon cockpit telemetry">
 <div class="lcCpHead"><strong>LUNX / DRAGON</strong><small>SIMULATED FLIGHT DATA</small></div>
 <div class="lcCpClock"><span id="lcCockpitClock">T−00:10</span><span id="lcCockpitPhase">On the pad</span></div>
@@ -220,6 +229,7 @@
 <script src="universe-scale.js"></script>
 <script src="universe-physics.js"></script>
 <script src="universe-sim.js"></script>
+<script src="universe-lod.js"></script>
 <script src="universe-retarget.js"></script>
 <script src="universe-core.js"></script>
 <script src="universe-falcon.js"></script>

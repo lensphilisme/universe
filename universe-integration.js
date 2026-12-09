@@ -466,8 +466,7 @@
 
 /* Phase 3 integration: single-scene registry, tile streamer, fluid
    backend selection, 3D cockpit description, mission consequence
-   engine. All guarded — a missing module never breaks boot. */
-(function () {
+   engine. All guarded — a missing module never breaks boot. */(function () {
   'use strict';
   function boot3() {
     var p3 = { scene: null, stream: null, fluidBackend: null,
@@ -507,4 +506,86 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot3);
   } else { boot3(); }
+})();
+
+/* Package C — simulation presence live check: every object the
+   observable scene shows must also exist in the Newtonian simulation.
+   After boot, evaluate the presence table the app exposes
+   (window.UniverseSimPresence) and record the timestamped result on
+   the same object, so a live drive can read it without knowing app
+   internals. Guarded — a missing API never breaks boot. */
+(function () {
+  'use strict';
+  function check() {
+    var api = window.UniverseSimPresence;
+    if (!api || typeof api.table !== 'function') return null;
+    try {
+      var rows = api.table();
+      var missing = rows.filter(function (r) { return !r.inSimulation; });
+      var targets = typeof api.targets === 'function' ? api.targets() : [];
+      api.live = {
+        checkedAt: new Date().toISOString(),
+        total: rows.length,
+        inSimulation: rows.length - missing.length,
+        missing: missing.map(function (r) { return { id: r.id, name: r.name, kind: r.kind, note: r.note }; }),
+        flightTargets: targets
+      };
+      return api.live;
+    } catch (e) { return null; }
+  }
+  function boot() { setTimeout(check, 2000); }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else { boot(); }
+  window.UniverseSimPresenceCheck = check;
+})();
+
+/* Package C — dynamic LOD loop (Phase 1): evaluates the UniverseLOD
+   distance bands against the live camera and bodies (window.
+   UniverseLODSource, exposed by the app) and applies texture tiers —
+   far bodies hold their real 2K maps, near bodies stream their hires
+   maps, released on retreat. Runs every 250 ms; publishes the live
+   state on window.UniverseLODState for verification. Guarded — a
+   missing module or source never breaks boot. */
+(function () {
+  'use strict';
+  var ctl = null;
+  function tick() {
+    try {
+      var L = window.UniverseLOD, src = window.UniverseLODSource;
+      if (!L || !src || typeof src.bodies !== 'function') return;
+      if (!ctl) {
+        ctl = L.createController({
+          loadTexture: function (url, onLoad, onError) {
+            try {
+              if (typeof THREE === 'undefined' || !THREE.TextureLoader) {
+                if (onError) onError(new Error('no THREE'));
+                return;
+              }
+              var loader = new THREE.TextureLoader();
+              loader.load(url, function (t) {
+                try { if (t && THREE.SRGBColorSpace !== undefined) t.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
+                onLoad(t);
+              }, undefined, onError);
+            } catch (e) { if (onError) onError(e); }
+          },
+          fetchJson: function (url, onOk, onErr) {
+            try {
+              fetch(url).then(function (r) {
+                if (!r.ok) throw new Error(String(r.status));
+                return r.json();
+              }).then(onOk, onErr);
+            } catch (e) { if (onErr) onErr(e); }
+          }
+        });
+      }
+      ctl.update(src.bodies(), src.cameraPosition(), Date.now(), src.distanceOverride);
+      window.UniverseLODState = ctl.state();
+    } catch (e) { /* LOD is best-effort */ }
+  }
+  function boot() { tick(); setInterval(tick, 250); }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 1000); });
+  } else { setTimeout(boot, 1000); }
+  window.UniverseLODCheck = tick;
 })();
