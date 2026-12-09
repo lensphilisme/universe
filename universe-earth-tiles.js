@@ -99,5 +99,36 @@ async function localPatch(lat,lon,spanM=680,n=65){
  return {lat,lon,spanM,n,bodyId:'earth',radiusM:R,baseElevationM:base,heights,zoom:z,tileCount:keys.size,nominalMPerPixel:2*PI*R*Math.cos(lat0)/(256*2**z),
  sample(x,z){const u=Math.max(0,Math.min(n-1,(x/spanM+.5)*(n-1))),v=Math.max(0,Math.min(n-1,(z/spanM+.5)*(n-1))),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),s=u-i,t=v-j;return heights[j*n+i]*(1-s)*(1-t)+heights[j*n+i+1]*s*(1-t)+heights[(j+1)*n+i]*(1-s)*t+heights[(j+1)*n+i+1]*s*t;}};
 }
-const api={bounds,tileFor,pixels,mount,localPatch};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
+
+// Openly licensed 2016 Sentinel-2 mosaic, georeferenced in the same
+// local east/north tangent plane as the elevation patch.
+async function localImagery(lat,lon,spanM=680,n=128){
+ const lat0=lat*PI/180,lon0=lon*PI/180;
+ if(Math.abs(lat0)>MAX_LAT-.002)throw Error('Outside imagery coverage');
+ const zoom=14,N=2**zoom*256,keys=new Set(),refs=[];
+ function ref(x,y){x=((x%N)+N)%N;y=Math.max(0,Math.min(N-1,y));const key=Math.floor(x/256)+'/'+Math.floor(y/256);keys.add(key);return [key,((y%256)*256+x%256)*4];}
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const dx=((i+.5)/n-.5)*spanM,dz=((j+.5)/n-.5)*spanM,s=Math.hypot(dx,dz)/R,b=Math.atan2(dx,-dz);
+  const la=Math.asin(Math.max(-1,Math.min(1,Math.sin(lat0)*Math.cos(s)+Math.cos(lat0)*Math.sin(s)*Math.cos(b))));
+  const lo=lon0+Math.atan2(Math.sin(b)*Math.sin(s)*Math.cos(lat0),Math.cos(s)-Math.sin(lat0)*Math.sin(la));
+  const x=((lo+PI)%(2*PI)+2*PI)%(2*PI)/(2*PI)*N-.5,y=(1-Math.asinh(Math.tan(la))/PI)/2*N-.5;
+  const ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
+  refs.push({p:[ref(ix,iy),ref(ix+1,iy),ref(ix,iy+1),ref(ix+1,iy+1)],w:[(1-u)*(1-v),u*(1-v),(1-u)*v,u*v]});
+ }
+ if(keys.size>12)throw Error('Imagery tile budget exceeded');
+ const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),12000);
+ try{const list=[...keys];for(let i=0;i<list.length;i+=4)await Promise.all(list.slice(i,i+4).map(async key=>{
+   const [x,y]=key.split('/');const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+zoom+'/'+y+'/'+x+'.jpg';
+   const r=await fetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('EOX tile '+r.status);
+   const bitmap=await createImageBitmap(await r.blob());const c=document.createElement('canvas');c.width=c.height=256;
+   const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,256,256);bitmap.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
+  }));}finally{clearTimeout(timer);}
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=n;
+ const ctx=canvas.getContext('2d'),image=ctx.createImageData(n,n);let nonBlack=0;
+ for(let k=0;k<refs.length;k++){const {p,w}=refs[k];let sum=0;for(let c=0;c<3;c++){const val=Math.round(p.reduce((a,[key,index],i)=>a+tiles.get(key)[index+c]*w[i],0));image.data[k*4+c]=val;sum+=val;}image.data[k*4+3]=255;if(sum>10)nonBlack++;}
+ if(nonBlack<refs.length*.95)throw Error('Imagery has missing coverage');
+ ctx.putImageData(image,0,0);
+ return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
+}
+const api={bounds,tileFor,pixels,mount,localPatch,localImagery};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);
