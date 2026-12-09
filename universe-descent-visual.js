@@ -99,5 +99,54 @@ function makeLander(T){
   return {throttle,exhaustVisible:exhaust.visible,meshCount:group.children.length,geometry:'fictional realtime mesh; not a flight-qualified design',plume:'translucent visual proxy, not CFD'};}
  return {group,pose};
 }
-root.UniverseDescentVisual={dir,geo,surface,patchData,makeTerrain,makeRegisteredPhoto,makeLander};
+
+/* Fictional V61 landing module, in metres, fitted to the original V60
+   capsule section by LunxModel. Its foot plane is the point-mass contact
+   reference, not a structural center-of-mass or certified leg design. */
+function makeDragonXModule(T,radius){
+ if(!Number.isFinite(radius)||radius<1||radius>3)throw Error('Unexpected V60 capsule radius: '+radius);
+ const group=new T.Group();group.name='LUNX Dragon X V61 landing propulsion module';
+ const dark=new T.MeshStandardMaterial({color:0x202429,metalness:.55,roughness:.42}),metal=new T.MeshStandardMaterial({color:0x9fa8b0,metalness:.7,roughness:.31}),white=new T.MeshStandardMaterial({color:0xe1e3e5,metalness:.18,roughness:.42}),pink=new T.MeshStandardMaterial({color:0xb81875,metalness:.4,roughness:.35}),tps=new T.MeshStandardMaterial({color:0x352d2a,roughness:.87});
+ const baseY=2.65,R=radius*.96,legs=[],engines=[];
+ function mesh(g,m,x,y,z,parent=group){const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
+ function ring(r,y,m=metal,t=.035){const o=mesh(new T.TorusGeometry(r,t,8,64),m,0,y,0);o.rotation.x=Math.PI/2;return o;}
+ function link(r,m=metal){return mesh(new T.CylinderGeometry(r,r,1,12),m,0,0,0);}
+ function setLink(o,a,b){const d=b.clone().sub(a);o.position.copy(a).addScaledVector(d,.5);o.scale.y=d.length();o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());}
+ mesh(new T.CylinderGeometry(R,R*.78,1.65,64),white,0,1.79,0);
+ mesh(new T.CylinderGeometry(R*.78,R*.69,.38,64),dark,0,.78,0);
+ mesh(new T.CylinderGeometry(R*.69,R*.69,.15,64),tps,0,.53,0);
+ ring(R,2.61);ring(R*.94,2.33,pink,.055);ring(R*.82,1.05,dark,.06);
+ // Surface seam and fastener geometry follows the tapered service shell.
+ for(let i=0;i<24;i++){const a=i*Math.PI/12,c=Math.cos(a),z=Math.sin(a);
+  const rail=link(.012,dark);setLink(rail,new T.Vector3(R*.79*c,.99,R*.79*z),new T.Vector3(R*c,2.56,R*z));
+  for(const y of [1.07,2.54]){const r=y>2?R:R*.8;mesh(new T.SphereGeometry(.024,6,4),metal,r*c,y,r*z);}
+ }
+ for(let i=0;i<4;i++){
+  const a=i*Math.PI/2+Math.PI/4,c=Math.cos(a),z=Math.sin(a),at=(r,y)=>new T.Vector3(r*c,y,r*z);
+  const hinge=at(R*.91,1.92),upper=at(R*.96,2.35);
+  mesh(new T.SphereGeometry(.16,12,8),dark,hinge.x,hinge.y,hinge.z);
+  const main=link(.11,metal),sleeve=link(.16,dark),brace=link(.065,metal),joint=mesh(new T.SphereGeometry(.13,12,8),metal,0,0,0);
+  const pad=mesh(new T.CylinderGeometry(.28,.43,.16,24),dark,0,0,0);
+  const cap=mesh(new T.CylinderGeometry(.30,.30,.035,24),metal,0,0,0,pad);cap.position.y=.095;
+  legs.push({at,hinge,upper,main,sleeve,brace,joint,pad});
+  const b=a+Math.PI/4,ex=R*.66*Math.cos(b),ez=R*.66*Math.sin(b);
+  mesh(new T.CylinderGeometry(.21,.43,.57,32,1,true),dark,ex,.73,ez);
+  for(let j=0;j<4;j++){const ring=mesh(new T.TorusGeometry(.23+j*.055,.025,8,32),metal,ex,.94-j*.12,ez);ring.rotation.x=Math.PI/2;}
+  const plume=new T.Group();plume.name='Dragon X landing-engine plume '+(i+1);plume.position.set(ex,.44,ez);group.add(plume);
+  const slices=[];for(let j=0;j<12;j++){const f=j/12,rr=.16+.18*Math.sin(f*Math.PI)+.22*f,mat=new T.MeshBasicMaterial({color:j<3?0xffeed6:j<7?0xffa869:0xa4c4ff,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending});const o=new T.Mesh(new T.CylinderGeometry(rr,rr*.99,1/12,20,1,true),mat);o.position.y=-(j+.5)/12;plume.add(o);slices.push({mat,f});}
+  engines.push({plume,slices});
+ }
+ // Explicitly articulated telescoping legs; no baked change of flight state.
+ function pose(l,profile,stopped=false){
+  const f=clamp(l.legFraction||0,0,1),s=f*f*(3-2*f),throttle=stopped?0:clamp((l.thrustN||0)/profile.thrustN,0,1);
+  for(const leg of legs){
+   const foot=leg.at(R*.86+.35+(1.65+R*.14)*s,1.04-.96*s),knee=leg.hinge.clone().lerp(foot,.48);
+   setLink(leg.main,leg.hinge,foot);setLink(leg.sleeve,leg.hinge,knee);setLink(leg.brace,leg.upper,knee);leg.joint.position.copy(knee);leg.pad.position.copy(foot);
+  }
+  for(const e of engines){e.plume.visible=throttle>.001;e.plume.scale.set(l.id==='moon'?1.5:1,Math.max(.001,(l.id==='moon'?4:2.5)*Math.sqrt(throttle)),l.id==='moon'?1.5:1);for(const {mat,f} of e.slices)mat.opacity=throttle*.22*(1-f)**1.7;}
+  return {throttle,exhaustVisible:throttle>.001,legFraction:f,legCount:legs.length,engineCount:engines.length,footPlaneM:1.04-.96*s-.08,meshCount:group.children.length,geometry:'V61 fictional integrated landing module; engineering validation outstanding'};
+ }
+ return {group,baseY,radius:R,pose};
+}
+root.UniverseDescentVisual={dir,geo,surface,patchData,makeTerrain,makeRegisteredPhoto,makeLander,makeDragonXModule};
 })(typeof window==='undefined'?globalThis:window);
