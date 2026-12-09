@@ -1809,7 +1809,7 @@ function renderSide(){
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
   '<div class="setrow"><label>Flight model</label><select id="flightMode"><option value="physics" selected>Newtonian gravity / thrust</option><option value="cinematic">Cinematic / fictional</option></select></div>'+
  '<div class="setrow"><label>Time acceleration</label><select id="flightWarp"><option value="1">1× real time</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1k×</option><option value="100000">100k×</option></select><input type="number" id="flightWarpCustom" min="1" placeholder="Custom time ×" aria-label="Custom time acceleration"></div>'+
- '<div class="setrow"><label>Thrust acceleration</label><select id="flightThrust"><option value=".981">0.1 g</option><option value="9.80665" selected>1 g</option><option value="29.41995">3 g</option></select></div>'+
+ '<div class="setrow"><label>Thrust acceleration</label><select id="flightThrust"><option value="0">0 g thrust — free fall / coast</option><option value=".981">0.1 g</option><option value="9.80665" selected>1 g</option><option value="29.41995">3 g</option></select></div>'+
  '<div class="setrow"><label>Maximum cruise velocity</label><select id="flightCruise"><option value="10000">10 km/s</option><option value="30000" selected>30 km/s</option><option value="300000">300 km/s</option><option value="3000000">3k km/s</option></select></div>'+
  '<div class="setrow"><label>Fictional / cinematic voyage speed<small>Cinematic mode only: light-speed reference and illustrative time compression. Newtonian mode uses the separate thrust and time acceleration controls.</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
   '<div class="setrow"><label>Flight pace (cinematic)<small>Only used by the Cinematic speed</small></label><select id="flSpeed"><option value="12">Fast · ~12 s</option><option value="30" selected>Cinematic · ~30 s</option><option value="60">Slow burn · ~60 s</option></select></div>'+
@@ -5428,15 +5428,15 @@ function advancePhysical(dt){
  // Bound substep duration near objects; cap compute and report applied warp instead of silently teleporting.
  var budget=Math.min(dt*warp,3600),used=0,n=0;
  while(budget>1e-7&&n++<120){var date=flight.epoch+s.elapsed*1000,target=flightTarget(flight.targetKey,date);if(!target)break;
- var pts=Object.keys(P.bodies).map(function(id){return {p:physicalBody(id,date),mu:P.bodies[id][1],radius:P.bodies[id][0]}}).filter(function(x){return x.p});
+ var pts=Object.keys(P.bodies).map(function(id){return {id,p:physicalBody(id,date),mu:P.bodies[id][1],radius:P.bodies[id][0]}}).filter(function(x){return x.p});
  var near=Math.min.apply(null,pts.map(function(b){return Math.max(0,P.norm(P.sub(b.p,s.p))-b.radius)}));
  var step=Math.min(budget,near<2e7?.5:near<1e9?5:60,Math.max(.1,P.norm(P.sub(target.p,s.p))/Math.max(1000,P.norm(P.sub(s.v,target.v)))*.08));
  P.step(s,step,target,pts,limit,cruise);budget-=step;used+=step;
- if(pts.some(function(b){return P.norm(P.sub(s.p,b.p))<b.radius})){flight.collision=true;break;}
+ const impact=pts.find(b=>P.norm(P.sub(s.p,b.p))<b.radius);if(impact){flight.collision=true;flight.stopReason=UniverseObserver.body(impact.id)?.solid?'Surface impact — flight terminated':'Reference pressure/stellar boundary — deeper flight model unavailable';break;}
  if(s.arrived){flight.arrived=true;break;}
  }
  simMs=flight.epoch+s.elapsed*1000;var t=flightTarget(flight.targetKey,simMs);flight.range=P.norm(P.sub(t.p,s.p));flight.t=flight.arrived?1:Math.min(.999,Math.max(0,1-flight.range/Math.max(1,flight.initialRange)));flight.realSec=s.elapsed;flight.appliedWarp=dt>0?used/dt:0;
- if(flight.collision){flight.active=false;document.getElementById('flHudTxt').textContent='Collision — flight terminated';}
+ if(flight.collision){flight.active=false;document.getElementById('flHudTxt').textContent=flight.stopReason||'Collision — flight terminated';}
 }
 function displayPhysical(){
  var P=UniversePhysics,s=flight.physical;if(!s)return;var earth=physicalBody('earth',simMs),p=planetRecs.earth.tiltG.position,near=P.norm(P.sub(s.p,earth)),scale=20/P.AU;
