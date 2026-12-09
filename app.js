@@ -2361,7 +2361,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
  if(!(dt>0))dt=0; var rawDt=document.hidden?0:dt; if(dt>0.1)dt=0.1; frameDt=paused?0:dt;
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
- if(!paused){if(!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=Math.min(rawDt,2)*1000*speed*dirSign; visT+=dt;
+ if(!paused){if(!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=Math.min(rawDt,2)*1000*speed*dirSign; visT+=dt;
   if(!simTrueScaleActive()){stars.rotation.y+=dt*0.006; milkyBand.rotation.y+=dt*0.008;}   // fix3: the real sky is fixed — the procedural starfield/band must not sweep around the observer in the sim
   sunGlow.scale.setScalar(15+Math.sin(visT*1.4)*0.7);}
  updatePositions();
@@ -4060,7 +4060,7 @@ document.getElementById('surfExit').onclick=exitSurface;
    travel uses current calculated positions where the app has them, the
    target grows by true angular diameter, and bodies without ground data
    are orbited at a user-chosen distance instead of landed on. */
-var travelAnim=null, earthGlobalDem=null;
+var travelAnim=null, earthGlobalDem=null, physicalTransfer=null;
 var simLocationId='earth', simOrbit=null, destState={from:'earth',to:null,mode:'orbit',orbitKm:null};
 function surfaceGravity(id){
  var p=window.UniverseObserver?UniverseObserver.gravity(id,0):window.UniversePhysics?UniversePhysics.gravity(id,0):null;
@@ -4519,7 +4519,7 @@ function openDestinationPicker(from){
  updateDestinationFooter();
 }
 function enterOrbit(id,orbitKm,phaseDeg){
- var R=window.UniverseRealism,state=makeOrbitState(id,orbitKm);
+ physicalTransfer=null;var R=window.UniverseRealism,state=makeOrbitState(id,orbitKm);
  var prior=destinationView,pk=bodyPositionKm(id),axis=prior&&prior.id===id?new THREE.Vector3(...prior.offset):new THREE.Vector3(...pk).negate().normalize();
  if(axis.lengthSq()<.1)axis.set(1,.4,.2).normalize();
  if(!prior||prior.id!==id){var side=new THREE.Vector3().crossVectors(axis,new THREE.Vector3(0,1,0)).normalize();axis.addScaledVector(side,.55).add(new THREE.Vector3(0,.45,0)).normalize();}
@@ -4555,6 +4555,45 @@ function updateOrbitDistance(km){
  document.getElementById('orbitReadout').textContent=orbitReadoutText(simOrbit.id,state);
  setDestinationView(simOrbit.id,state.distanceKm,orbitDestinationDirection(simOrbit));
  document.getElementById('travelTxt').textContent='🛰 '+window.UniverseRealism.BODIES[simOrbit.id].name;
+}
+function startPhysicalTransfer(to,opts={}){
+ if(!simOrbit&&!physicalTransfer)return false;
+ const P=UniversePhysics,R=UniverseRealism,b=R.BODIES[to],source=simOrbit?.id||physicalTransfer?.to;
+ if(!b?.muKm3S2||!bodyPositionKm(to)||source===to)return false;
+ const epoch=simMs,old=physicalTransfer,fromCenter=physicalBody(source,epoch),destination=physicalBody(to,epoch);
+ const bodyVelocity=(id,ms)=>P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500));
+ let initial;
+ if(old)initial=P.start(old.state.p,old.state.v);
+ else{const eye=destinationView.observerKm.map(x=>x*1000),rel=P.sub(eye,fromCenter),mu=P.bodies[source]?.[1];if(!mu)return false;
+  const tangent=P.orbitVelocity(mu,rel,P.sub(destination,fromCenter));initial=P.start(eye,P.add(bodyVelocity(source,epoch),tangent));}
+ if(travelAnim)cancelAnimationFrame(travelAnim);
+ simOrbit=null;const desiredRange=makeOrbitState(to,opts.orbitKm||b.radiusKm+400).distanceKm*1000;
+ const direction=P.unit(P.sub(initial.p,destination));physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,coasting:false,arrived:false,appliedWarp:0,stop:null};
+ const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;window.__travelPlan=null;
+ let last=performance.now();
+ function step(now){
+  const f=physicalTransfer;if(!f)return;
+  const dt=Math.max(0,Math.min(.1,(now-last)/1000));last=now;
+  const state=f.state,requested=Math.abs(UniverseSpeed.simDt(dt)),limitRaw=document.getElementById('flightThrust')?.value,limit=limitRaw==null?P.G0:Number(limitRaw),cruise=Number(document.getElementById('flightCruise')?.value||30000);
+  let budget=Math.min(requested,3600),used=0,n=0;
+  while(!f.stop&&budget>1e-8&&n++<120){
+   const ms=f.epoch+state.elapsed*1000,center=physicalBody(f.to,ms),vel=bodyVelocity(f.to,ms);
+   const pts=Object.keys(P.bodies).map(id=>({id,p:physicalBody(id,ms),mu:P.bodies[id][1],radius:P.bodies[id][0]})).filter(x=>x.p);
+   const near=Math.min(...pts.map(x=>Math.max(0,P.norm(P.sub(x.p,state.p))-x.radius)));
+   const ds=Math.min(budget,near<2e7?.5:near<1e9?5:60);
+   const tangent=P.orbitVelocity(b.muKm3S2*1e9,P.mul(f.direction,f.desiredRange),P.sub(state.v,vel));
+   const target={p:P.add(center,P.mul(f.direction,f.desiredRange)),v:P.add(vel,tangent)};
+   if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
+   used+=ds;budget-=ds;
+   const impact=pts.find(x=>P.norm(P.sub(state.p,x.p))<x.radius);if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
+   if(state.arrived){f.arrived=true;f.coasting=true;}
+  }
+  simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
+  setDestinationView(f.to,range/1000,rel,state.p.map(x=>x/1000));const g=UniverseObserver.relative(f.to,state.p,center);
+  txt.textContent=f.stop||((f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · '+fmtKm(range/1000)+' · '+g.gravityMps2.toPrecision(3)+' m/s² · '+state.load.toFixed(2)+' g felt · time ×'+f.appliedWarp.toFixed(0));
+  travelAnim=requestAnimationFrame(step);
+ }
+ travelAnim=requestAnimationFrame(step);return true;
 }
 function startRealTravel(from,to,opts){
  opts=opts||{};
@@ -4627,6 +4666,7 @@ document.getElementById('destGo').onclick=function(){
  if(typeof flight!=='undefined'&&flight.active&&flight.physical&&!flight.arrived&&FLIGHT_TARGETS[destState.to]){
   if(retargetFlight(destState.to))return;
  }
+ if(startPhysicalTransfer(destState.to,{orbitKm:destState.orbitKm}))return;
  startRealTravel(destState.from,destState.to,{mode:destState.mode,orbitKm:destState.orbitKm,lat:destState.lat,lon:destState.lon});};
 document.getElementById('orbitDistRange').addEventListener('input',function(){
  var km=Math.pow(10,parseFloat(this.value));
@@ -4652,7 +4692,7 @@ document.getElementById('orbitLand').onclick=function(){
  enterAtmosphere(window.UniverseRealism.BODIES[id].name);
 };
 function leaveSimulationToObservable(){
- if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;simOrbit=null;destinationView=null;
+ physicalTransfer=null;if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;simOrbit=null;destinationView=null;
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
  closeDestinationPicker();
  /* FIX3 item 12 (unified) — leaving the sim for the observatory: borrowed
@@ -4663,7 +4703,7 @@ function leaveSimulationToObservable(){
 }
 document.getElementById('orbitObservable').onclick=leaveSimulationToObservable;
 document.getElementById('travelCancel').onclick=function(){
- if(simOrbit){leaveSimulationToObservable();return}
+ if(simOrbit||physicalTransfer){leaveSimulationToObservable();return}
  if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
 };
@@ -4671,7 +4711,7 @@ document.getElementById('surfObservable').onclick=leaveSimulationToObservable;
 window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
- enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,
+ enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,physicalTransferReport:()=>physicalTransfer?{target:physicalTransfer.to,positionM:physicalTransfer.state.p.slice(),velocityMps:physicalTransfer.state.v.slice(),elapsed:physicalTransfer.state.elapsed,coasting:physicalTransfer.coasting,stop:physicalTransfer.stop}:null,
  bodyPositionKm:bodyPositionKm,surfaceGravity:surfaceGravity,
  landAtCoordinates:function(id,lat,lon){return landAtPlace({id:'custom',lat,lon},id);}};
 /* FIX3 item 16 — FREE LANDING ANYWHERE (Earth, Moon, Mars).
