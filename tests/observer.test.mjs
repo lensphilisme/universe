@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import test from 'node:test';import assert from 'node:assert/strict';import '../universe-realism.js';import '../universe-physics.js';import '../universe-observer.js';
+import test from 'node:test';import assert from 'node:assert/strict';import '../universe-realism.js';import '../universe-physics.js';import '../universe-observer.js';import '../universe-descent-visual.js';
 const O=globalThis.UniverseObserver,P=globalThis.UniversePhysics;
 test('common body catalogue supplies SI gravity including small bodies',()=>{O.syncPhysics();for(const id of ['earth','moon','mars','phobos','ceres','titan','jupiter']){const b=O.body(id);assert.equal(P.bodies[id][0],b.meanRadiusM);assert.equal(P.bodies[id][1],b.mu);assert.ok(Math.abs(P.gravity(id,9000)-O.gravity(id,9000))<1e-10);}assert.ok(O.gravity('phobos',0)<.01);assert.ok(O.gravity('earth',0)>9.7);});
 test('gravity points toward body and obeys inverse square',()=>{const r=O.body('earth').meanRadiusM,a=O.relative('earth',[r,0,0],[0,0,0]),b=O.relative('earth',[2*r,0,0],[0,0,0]);assert.ok(a.acceleration[0]<0);assert.equal(a.gravityMps2/b.gravityMps2,4);assert.equal(b.meanAltitudeM,r);});
@@ -89,4 +89,34 @@ test('zero thrust preserves propellant and no Dragon parachute is created',()=>{
  assert.equal(P.beginPoweredLanding(st,'earth'),false);assert.equal(P.beginPoweredLanding(st,'moon'),true);const fuel=st.lander.fuelKg;
  for(let i=0;i<400;i++)P.poweredLandingStep(st,.25,[point],0);
  assert.equal(st.lander.fuelKg,fuel);assert.equal(st.lander.thrustN,0);assert.ok(Math.abs(P.norm(st.p)-r)<1);assert.equal(st.returnVehicle,undefined);
+});
+
+test('curved patch agrees with ellipsoid plus DEM and preserves dateline UV registration',()=>{
+ const V=globalThis.UniverseDescentVisual,R=globalThis.UniverseRealism,dem={width:361,height:181,heights:Array(361*181).fill(250)};
+ const patch=V.patchData('moon',dem,12,179.99,6000,17),center=V.surface('moon',dem,12,179.99),b=R.BODIES.moon,u=V.dir(12,179.99),eq=(b.equatorialRadiusKm||b.radiusKm)*1000,pol=(b.polarRadiusKm||b.radiusKm)*1000;
+ const radius=1/Math.sqrt((u[0]**2+u[2]**2)/eq**2+u[1]**2/pol**2);
+ assert.equal(patch.positions.length,17*17*3);assert.equal(patch.indices.length,16*16*6);
+ assert.ok(P.norm(P.sub(patch.center,center))<1e-6);
+ assert.ok(P.norm(patch.positions.slice((8*17+8)*3,(8*17+8)*3+3))<1e-6);
+ assert.ok(Math.abs(P.norm(center)-radius-250)<.01);
+ assert.ok(patch.positions.every(Number.isFinite)&&patch.uv.every(Number.isFinite));
+ assert.ok(Math.max(...patch.uv.filter((_,i)=>i%2===0))-Math.min(...patch.uv.filter((_,i)=>i%2===0))<.01);
+ assert.ok(V.geo(V.dir(12,179.99)).lon>179.9);
+ assert.equal(R.landingHazards(dem,0,0,'moon').obstacles,'unknown');
+ assert.equal(R.landingHazards(dem,0,0,'moon').footprintResolved,false);
+});
+test('terminal guidance approaches a local target without teleporting',()=>{
+ for(const id of ['moon','mars']){
+  const b=P.bodies[id],a=1000/b[0],point={id,p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0],targetDirection:[Math.cos(a),Math.sin(a),0]};
+  const st=P.start([b[0]+1000,0,0],[0,0,0]);P.beginPoweredLanding(st,id);st.lander.phase='descent';
+  for(let i=0;P.norm(st.p)>b[0]&&i<10000;i++)P.poweredLandingStep(st,.05,[point]);
+  const f=P.landingFrame(st,point);assert.ok(f.height<=0&&P.norm(f.relative)<2);assert.ok(P.landingTarget(f,point.targetDirection).distanceM<2);assert.ok(st.lander.fuelKg>0);
+ }
+});
+test('thermal damage persists after cooling and failure disables parachutes',()=>{
+ const b=P.bodies.earth,s=P.beginEarthReturn(P.start([b[0]+65000,0,0],[0,7600,0]),.2),r=s.returnVehicle;
+ for(let i=0;i<1000&&!r.failure;i++)P.returnThermal(r,1e6,7600,2,.1,i*.1);
+ assert.equal(r.failure,'thermal-breakup');assert.equal(r.shieldRemaining,0);assert.equal(r.phase,'breakup');const stain=r.stain;
+ P.returnThermal(r,0,0,0,20,200);assert.equal(r.stain,stain);assert.equal(r.shieldRemaining,0);
+ s.p=[b[0]+1000,0,0];s.v=[-50,0,0];P.controlled(s,.05,[{id:'earth',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]}]);assert.equal(r.phase,'breakup');
 });
