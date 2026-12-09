@@ -1,7 +1,7 @@
 name: Custom landing and mobile cue verification
 on:
   push:
-    paths: ['app.js','universe-realism.js','style.css','tests/browser-custom-landing.mjs','.github/workflows/custom-landing.yml']
+    paths: ['app.js','universe-realism.js','style.css','tests/browser-custom-landing.mjs','tests/free-landing.test.mjs','universe-earth-tiles.js','.github/workflows/custom-landing.yml']
   workflow_dispatch:
 permissions:
   contents: read

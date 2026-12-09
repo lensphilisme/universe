@@ -61,5 +61,43 @@ function mount(T,E,group,origin,texture,globalDEM){
  }
  roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent};
 }
-const api={bounds,tileFor,pixels,mount};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
+
+// Bounded, georeferenced near-site sampling for arbitrary Earth landings.
+// Same measured Terrarium elevation service used by the global quadtree.
+// Never substitute invented relief for a failed tile.
+async function localPatch(lat,lon,spanM=680,n=65){
+ const lat0=lat*PI/180,lon0=lon*PI/180;
+ if(Math.abs(lat0)>=MAX_LAT-0.001)throw Error('Outside Mercator terrain coverage');
+ const points=[];
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const dx=(i/(n-1)-.5)*spanM,dz=(j/(n-1)-.5)*spanM,s=Math.hypot(dx,dz)/R,b=Math.atan2(dx,-dz);
+  const la=Math.asin(Math.max(-1,Math.min(1,Math.sin(lat0)*Math.cos(s)+Math.cos(lat0)*Math.sin(s)*Math.cos(b))));
+  const lo=lon0+Math.atan2(Math.sin(b)*Math.sin(s)*Math.cos(lat0),Math.cos(s)-Math.sin(lat0)*Math.sin(la));
+  points.push([la,lo]);
+ }
+ let z=15,refs,keys;
+ function project(la,lo,z){const N=2**z*256;return [((lo+PI)%(2*PI)+2*PI)%(2*PI)/(2*PI)*N-.5,(1-Math.asinh(Math.tan(la))/PI)/2*N-.5];}
+ function pixelRef(x,y,z){const N=2**z*256;x=((x%N)+N)%N;y=Math.max(0,Math.min(N-1,y));return {key:z+'/'+Math.floor(x/256)+'/'+Math.floor(y/256),index:((y%256)*256+x%256)*4};}
+ for(;z>=10;z--){
+  keys=new Set();refs=points.map(([la,lo])=>{const [x,y]=project(la,lo,z),i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;const p=[pixelRef(i,j,z),pixelRef(i+1,j,z),pixelRef(i,j+1,z),pixelRef(i+1,j+1,z)];p.forEach(t=>keys.add(t.key));return {p,u,v};});
+  if(keys.size<=12)break;
+ }
+ if(z<10)throw Error('Local patch exceeds tile budget');
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9000),tiles=new Map();
+ try{
+  const list=[...keys];
+  for(let i=0;i<list.length;i+=4)await Promise.all(list.slice(i,i+4).map(async key=>{
+   const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+key+'.png';
+   const response=await fetch(url,{mode:'cors',signal:abort.signal});if(!response.ok)throw Error('Elevation tile '+response.status);
+   const bmp=await createImageBitmap(await response.blob());const c=document.createElement('canvas');c.width=c.height=256;
+   const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);bmp.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
+  }));
+ }finally{clearTimeout(timer);}
+ const abs=refs.map(({p,u,v})=>{const h=p.map(t=>{const d=tiles.get(t.key),i=t.index;return d[i]*256+d[i+1]+d[i+2]/256-32768;});return h[0]*(1-u)*(1-v)+h[1]*u*(1-v)+h[2]*(1-u)*v+h[3]*u*v;});
+ if(abs.some(h=>!Number.isFinite(h)||h< -12000||h>10000))throw Error('Invalid measured elevation');
+ const base=abs[Math.floor(n/2)*n+Math.floor(n/2)],heights=abs.map(h=>h-base);
+ return {lat,lon,spanM,n,bodyId:'earth',radiusM:R,baseElevationM:base,heights,zoom:z,tileCount:keys.size,nominalMPerPixel:2*PI*R*Math.cos(lat0)/(256*2**z),
+ sample(x,z){const u=Math.max(0,Math.min(n-1,(x/spanM+.5)*(n-1))),v=Math.max(0,Math.min(n-1,(z/spanM+.5)*(n-1))),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),s=u-i,t=v-j;return heights[j*n+i]*(1-s)*(1-t)+heights[j*n+i+1]*s*(1-t)+heights[(j+1)*n+i]*(1-s)*t+heights[(j+1)*n+i+1]*s*t;}};
+}
+const api={bounds,tileFor,pixels,mount,localPatch};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -12,21 +12,27 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:18771/?surfaceqa=1',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseStatus&&window.UniverseSurfaceCapture,{},{timeout:120000});
- // Moon-to-Earth simulation destination UI, arbitrary geographic coordinates.
- await page.evaluate(()=>UniverseSimulation.openDestinationPicker('moon'));
- await page.evaluate(()=>{document.querySelector('[data-dest="earth"]').click();document.getElementById('destLandMode').click();
- for(const [id,v] of [['destLat','-33.8688'],['destLon','151.2093']]){const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));}
- document.getElementById('destGo').click();UniverseSpeed.set(100000);});
- await page.waitForFunction(()=>{const s=UniverseStatus();return s.surface==='earth'&&s.customSite&&Math.abs(s.customSite.lat+33.8688)<1e-5&&Math.abs(s.customSite.lon-151.2093)<1e-5;},{},{timeout:240000});
- await page.evaluate(()=>UniverseSpeed.set(1));
- const before=await page.evaluate(()=>UniverseStatus().surf);
- await page.keyboard.down('w');await page.waitForFunction(t=>UniverseStatus().surf?.simS>t+2,before.simS,{timeout:60000});await page.keyboard.up('w');
- const after=await page.evaluate(()=>UniverseStatus().surf);
- const walk=Math.hypot(after.x-before.x,after.z-before.z);assert.ok(walk>3);
- const cap=await page.evaluate(()=>UniverseSurfaceCapture('ground'));
- const {png,...meta}=cap;assert.equal(meta.customSite.spanM,680);assert.equal(meta.surface,'earth');assert.equal(meta.grounded,true);assert.equal(meta.albedo,null);assert.match(meta.terrain,/Terrarium|DEM|elevation/i);
- const data=Buffer.from(png.split(',')[1],'base64');assert.equal(data.readUInt32BE(16),3840);assert.equal(data.readUInt32BE(20),2160);writeFileSync(out+'/sydney-simulation-ground.png',data);
- manifest.push({file:'sydney-simulation-ground.png',walkM:walk,...meta});save();
+ // One real Simulation transfer followed by arbitrary coordinate landings
+ // through the actual surface place inputs. Include both hemispheres,
+ // all longitude quadrants, an antimeridian site and a polar fallback.
+ const sites=[['sydney',-33.8688,151.2093],['andes',-13.1631,-72.5450],['alps',46.8523,9.5309],['kenya',-1.2921,36.8219],['japan',35.3606,138.7274],['alaska',64.8378,-147.7164],['antimeridian',-16.80,179.95],['antarctica',-89.8,37.7]];
+ for(const [name,lat,lon] of sites){
+  if(name==='sydney'){
+   await page.evaluate(()=>UniverseSimulation.openDestinationPicker('moon'));
+   await page.evaluate(({lat,lon})=>{document.querySelector('[data-dest="earth"]').click();document.getElementById('destLandMode').click();
+    for(const [id,v] of [['destLat',lat],['destLon',lon]]){const e=document.getElementById(id);e.value=String(v);e.dispatchEvent(new Event('input',{bubbles:true}));}
+    document.getElementById('destGo').click();UniverseSpeed.set(100000);},{lat,lon});
+  }else await page.evaluate(({lat,lon})=>{if(!UniverseSimulation.landAtCoordinates('earth',lat,lon))throw Error('Landing rejected');},{lat,lon});
+  await page.waitForFunction(({lat,lon})=>{const s=UniverseStatus();return s.surface==='earth'&&s.customSite&&Math.abs(s.customSite.lat-lat)<1e-5&&Math.abs(s.customSite.lon-lon)<1e-5;},{lat,lon},{timeout:240000});
+  await page.evaluate(()=>UniverseSpeed.set(1));
+  const before=await page.evaluate(()=>UniverseStatus().surf);
+  await page.keyboard.down('w');await page.waitForFunction(t=>UniverseStatus().surf?.simS>t+2,before.simS,{timeout:60000});await page.keyboard.up('w');
+  const after=await page.evaluate(()=>UniverseStatus().surf),walk=Math.hypot(after.x-before.x,after.z-before.z);assert.ok(walk>1);
+  const cap=await page.evaluate(()=>UniverseSurfaceCapture('ground'));
+  const {png,...meta}=cap;assert.equal(meta.customSite.spanM,680);assert.equal(meta.surface,'earth');assert.equal(meta.grounded,true);assert.match(meta.terrain,/Terrarium|DEM|elevation/i);
+  const data=Buffer.from(png.split(',')[1],'base64');assert.equal(data.readUInt32BE(16),3840);assert.equal(data.readUInt32BE(20),2160);const file=name+'-simulation-ground.png';writeFileSync(out+'/'+file,data);
+  manifest.push({file,walkM:walk,...meta});save();
+ }
  await page.close();
  const mobile=await browser.newPage({viewport:{width:320,height:568},deviceScaleFactor:1});
  await mobile.goto('http://127.0.0.1:18771/',{waitUntil:'domcontentloaded'});

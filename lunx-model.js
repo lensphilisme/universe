@@ -68,6 +68,10 @@ const MISSION_CLIPS=[
  'V45 Ground engineer tablet inspection'
 ];
 
+function landingExhaustEngine(name){
+ const match=String(name||'').match(/^V20_Merlin_(\d{2})_(?:EXHAUST_SCALE|Exhaust_Plume|Ignition_Core)(?:_\d+)?$|^V29_FX_Flame_(\d{2})(?:_\d+)?$/i);
+ return match?Number(match[1]||match[2]):null;
+}
 function eventTime(st,type){
  const events=(st&&st.mission&&st.mission.events)||(st&&st.snap&&st.snap.events)||[];
  const ev=events.find(e=>e&&e.type===type);
@@ -329,7 +333,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
  return stats;
 }
 
-window.LunxModel={clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={landingExhaustEngine,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -422,6 +426,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   * (via model.splashAt); hidden on reset. The mesh is created
   * lazily and only when the renderer exposes the geometry/material
   * classes, so a headless harness without them simply skips it. */
+ const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
+ let landingExhaustReport=null;
  let splashRing=null;
  function showSplash(x,y,z,speedMps){
   if(!T.RingGeometry||!T.MeshBasicMaterial||!T.Mesh||!T.DoubleSide)return false;
@@ -432,6 +438,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   splashRing.position.set(x,y,z);splashRing.scale.setScalar(splashRadius(speedMps));splashRing.visible=true;return true;
  }
  function update(st){
+  for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
    const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;
    previewStamp=now;mixer.update(dt);return;
@@ -440,6 +447,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const fractions=clipFractions(st);
   for(const name of MISSION_CLIPS)pose(name,fractions[name]);
   mixer.update(0);
+  const central=st?.sep&&st?.snap?.booster?.phase==='landingburn';
+  if(central)for(const q of exhaustNodes){if(q.engine!==1){q.prior=q.o.visible;q.o.visible=false;}}
+  landingExhaustReport={landingBurn:!!central,centerEngine:1,matchedNodes:exhaustNodes.length,outerNodesHidden:central?exhaustNodes.filter(q=>q.engine!==1&&!q.o.visible).length:0};
   /* Physics driver wins over any clip root motion (see header). */
   follow(booster,L.s1,b);follow(upper,L.s2,u);
   if(L.s1.userData.legs)L.s1.userData.legs.forEach(x=>x.visible=false);
@@ -464,7 +474,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,

@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
+const sandbox={window:{}};vm.createContext(sandbox);vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),sandbox);
+test('V60 engine identity is explicit and does not match hardware',()=>{const f=sandbox.window.LunxModel.landingExhaustEngine;for(let i=1;i<=9;i++){const n=String(i).padStart(2,'0');assert.equal(f('V20_Merlin_'+n+'_EXHAUST_SCALE'),i);assert.equal(f('V20_Merlin_'+n+'_Exhaust_Plume'),i);assert.equal(f('V20_Merlin_'+n+'_Ignition_Core'),i);assert.equal(f('V29_FX_Flame_'+n),i);assert.equal(f('V20_Merlin_'+n+'_GIMBAL'),null);}assert.equal(f('Merlin nozzle'),null);});
