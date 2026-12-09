@@ -4233,7 +4233,7 @@ var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderMode
 var destinationCloseTerrain=new Map();
 var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
 // Measured global relief in the same longitude/latitude UV frame as the global image.
-async function prepareDestinationRelief(id){if(!['earth','moon','mars'].includes(id))return null;if(destinationRelief.has(id))return destinationRelief.get(id);const promise=loadGlobalDem(id).then(d=>{if(!d)throw Error('Measured global terrain unavailable: '+id);const src=skyRealObj(id),b=UniverseRealism.BODIES[id],base=skyMeshGeoR(src,id),g=new THREE.SphereGeometry(base,720,360),p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++){const lat=(uv.getY(i)-.5)*180,lon=uv.getX(i)*360-180,h=UniverseRealism.sampleGlobalDem(d,lat,lon);if(!Number.isFinite(h))throw Error('Invalid surveyed height');const v=new THREE.Vector3().fromBufferAttribute(p,i).normalize(),eq=b.equatorialRadiusKm||b.radiusKm,pol=b.polarRadiusKm||b.radiusKm,r=1/Math.sqrt((v.x*v.x+v.z*v.z)/(eq*eq)+v.y*v.y/(pol*pol));v.multiplyScalar((r+h/1000)*base/b.radiusKm);p.setXYZ(i,v.x,v.y,v.z);}p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();return {geometry:g,source:d.source||id+' global surveyed DEM',width:d.width,height:d.height};}).catch(e=>{destinationRelief.delete(id);console.warn(e.message);return null});destinationRelief.set(id,promise);return promise;}
+async function prepareDestinationRelief(id){if(!['earth','moon','mars'].includes(id))return null;if(destinationRelief.has(id))return destinationRelief.get(id);const promise=loadGlobalDem(id).then(d=>{if(!d)throw Error('Measured global terrain unavailable: '+id);const src=skyRealObj(id),b=UniverseRealism.BODIES[id],base=skyMeshGeoR(src,id),g=new THREE.SphereGeometry(base,720,360),p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++){const lat=(uv.getY(i)-.5)*180,lon=uv.getX(i)*360-180,h=UniverseRealism.sampleGlobalDem(d,lat,lon);if(!Number.isFinite(h))throw Error('Invalid surveyed height');const v=new THREE.Vector3().fromBufferAttribute(p,i).normalize(),eq=b.equatorialRadiusKm||b.radiusKm,pol=b.polarRadiusKm||b.radiusKm,r=1/Math.sqrt((v.x*v.x+v.z*v.z)/(eq*eq)+v.y*v.y/(pol*pol));v.multiplyScalar((r+(id==='earth'?Math.max(0,h):h)/1000)*base/b.radiusKm);p.setXYZ(i,v.x,v.y,v.z);}p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();return {geometry:g,source:d.source||id+' global surveyed DEM',width:d.width,height:d.height};}).catch(e=>{destinationRelief.delete(id);console.warn(e.message);return null});destinationRelief.set(id,promise);return promise;}
 var destinationTerrainReady=new Map();
 function destinationObject(id){
  var cached=destinationMeshes.get(id);if(cached)return cached;
@@ -6468,14 +6468,18 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
  }
  camera.lookAt(c);camera.updateProjectionMatrix();
  if(window.UniverseCinematic)await UniverseCinematic.apply(T,renderer,surfScene,surfCache.earth,L);
- scene.environment=surfScene.environment;scene.environmentIntensity=part==='return'?.25:.32;
+ scene.environment=surfScene.environment;scene.environmentIntensity=part==='return'?.34:part==='capsule'||part==='dragon'?.58:.32;
  if(part==='return'&&returnState?.glow>.01&&returnState.failure!=='thermal-breakup'){const l=new T.PointLight(0xff6420,returnState.glow**2*22,Math.max(5,s.length()),2);l.position.copy(c).add(new T.Vector3(0,-s.y*.28,0));scene.add(l);}
- scene.add(new T.HemisphereLight(0xe4edf8,0x7c7165,.38));
+ scene.add(new T.HemisphereLight(0xe4edf8,0x7c7165,part==='capsule'||part==='dragon'?.52:.38));
  const oldShadow=renderer.shadowMap?.enabled,oldType=renderer.shadowMap?.type,oldExposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
  if(clipRange)renderer.localClippingEnabled=true;
  if(renderer.shadowMap){renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;}
  const radius=Math.max(.4,s.length()*.58),lights=[];
- for(const [x,y,z,i,shadow] of [[1,2,2,1.9,true],[-2,.7,-1,.85,true],[0,-2,1,part==='heatshield'?2.1:.60,false]]){
+ const lighting=[[1,2,2,1.9,true],[-2,.7,-1,.85,true],[0,-2,1,part==='heatshield'?2.1:.60,false]];
+ // Broad rear-side rim and gentle camera-side fill reveal the original
+ // black shell without changing its PBR base color or LUNX decal.
+ if(['capsule','dragon','return'].includes(part)){lighting.push([-.7,1.3,-2,1.25,false],[.4,.6,2,.42,false]);}
+ for(const [x,y,z,i,shadow] of lighting){
   const light=new T.DirectionalLight(x<0?0xe3edff:0xfff6e9,i);light.position.copy(c).add(new T.Vector3(x,y,z).normalize().multiplyScalar(radius*3));light.target.position.copy(c);scene.add(light,light.target);
   if(shadow&&renderer.shadowMap){light.castShadow=true;light.shadow.mapSize.set(options.motion?1024:2048,options.motion?1024:2048);Object.assign(light.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.01,far:radius*6});light.shadow.camera.updateProjectionMatrix();light.shadow.normalBias=radius*.0007;light.shadow.bias=-.00003;light.shadow.radius=4;}
   lights.push(light);
