@@ -39,14 +39,14 @@ function attach(T,group,origin){
  float mu=dot(d,sunDir),pr=3./(16.*3.14159265)*(1.+mu*mu),g=.76,pm=(1.-g*g)/(4.*3.14159265*pow(max(.001,1.+g*g-2.*g*mu),1.5));
  vec3 radiance=18.*(sumR*BR*pr+sumM*BM*pm);
  vec3 trans=exp(-(BR*viewOD.x+BE*viewOD.y));
- float alpha=outside>.5?clamp(1.-dot(trans,vec3(.2126,.7152,.0722)),.0001,1.):1.;
+ float alpha=clamp(1.-dot(trans,vec3(.2126,.7152,.0722)),.0001,1.);
  gl_FragColor=vec4(radiance/max(alpha,.02),alpha);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`;
- const mat=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,depthTest:true,side:T.BackSide,fog:false});
+ const mat=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,depthTest:false,side:T.BackSide,fog:false});
  const mesh=new T.Mesh(new T.SphereGeometry(Ra*1000,96,64),mat);mesh.position.copy(origin).add(new T.Vector3(0,-R*1000,0));uniforms.center.value.copy(mesh.position);mesh.frustumCulled=false;mesh.renderOrder=2;mesh.name='Numerically integrated spherical atmosphere';group.add(mesh);
- return {mesh,update(camera){uniforms.eyeKm.value.copy(camera.position).sub(mesh.position).multiplyScalar(.001);const outside=uniforms.eyeKm.value.length()>Ra;uniforms.outside.value=outside?1:0;const side=outside?T.FrontSide:T.BackSide;if(mat.side!==side){mat.side=side;mat.needsUpdate=true;}}};
+ return {mesh,setSun(direction){uniforms.sunDir.value.copy(direction).normalize();},update(camera){uniforms.eyeKm.value.copy(camera.position).sub(mesh.position).multiplyScalar(.001);const outside=uniforms.eyeKm.value.length()>Ra;uniforms.outside.value=outside?1:0;const side=outside?T.FrontSide:T.BackSide;if(mat.side!==side){mat.side=side;mat.needsUpdate=true;}}};
 }
 window.UniversePhysicalAtmosphere={attach};
 })();

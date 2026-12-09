@@ -4281,7 +4281,7 @@ function renderDestinationFrame(){
  if(!destinationStars&&realStars){
   destinationStars=makeSimulationSky();orientAppSky(destinationStars,new THREE.Vector3());destinationScene.add(destinationStars);
  }
- if(destinationStars){setSkyOpacity(destinationStars,SETTINGS.stars?1:0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity=0.035*(SETTINGS.stars?1:0);}
+ if(destinationStars){setSkyOpacity(destinationStars,SETTINGS.stars?1:0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity=0.003*(SETTINGS.stars?1:0);}
  destinationMeshes.forEach(r=>r.mesh.visible=false);
  const unit=100/view.rangeKm; // common floating-origin conversion for EVERY object; no independent distance compression
  var targetPoint=null,far=12000,near=Infinity;
@@ -4333,6 +4333,34 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDist
   const maskScene=new THREE.Scene();maskScene.background=new THREE.Color(0x000000);const maskMat=new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false});const maskMesh=new THREE.Mesh(g,maskMat);maskMesh.position.copy(r.mesh.position);maskMesh.quaternion.copy(r.mesh.quaternion);maskMesh.scale.copy(r.mesh.scale);maskScene.add(maskMesh);renderer.setPixelRatio(1);renderer.setSize(width,height,false);renderer.render(maskScene,destinationCamera);const mask=renderer.domElement.toDataURL('image/png');maskMat.dispose();
   return {...cap,mask,altitudeKm,physicalAxesKm:physicalAxes,referenceRadiusKm:b.radiusKm,renderUnitPerKm:unit,centerRangeKm:r.mesh.position.length()/unit,observationOnly:true,geometryType:g.type,shapeSource:measuredShapes.get(id)?.source||null};
  }finally{destinationView=old;renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
+};
+// QA flight-height observation: same continuous Earth, actual altitude in metres.
+// No orbit or spacecraft state is invented. Camera pitch remains fixed relative to local level.
+if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAltitudeCapture=async function(feet){
+ if(!surfaceActive||currentSurf?.id!=='earth'||!(feet>0))throw Error('Enter Earth surface first');
+ const g=surfCache.earth,sky=g.userData.sky;
+ const old={size:renderer.getSize(new THREE.Vector2()),dpr:renderer.getPixelRatio(),pos:surfCamera.position.clone(),quat:surfCamera.quaternion.clone(),near:surfCamera.near,far:surfCamera.far,fov:surfCamera.fov,aspect:surfCamera.aspect,mask:surfCamera.layers.mask,bg:surfScene.background.clone(),frozen:qaFrozen};
+ const holder=g.userData.altitudeObserver||(g.userData.altitudeObserver={padPos:new THREE.Vector3(0,1.7,0)});
+ const before=g.children.slice();
+ const state=await UniverseContinuousEarth.attach(THREE,holder,g,surfScene);
+ if(!state.ready||!state.atmosphere)throw Error('Actual Earth and physical atmosphere required');
+ if(!holder.flightObjects)holder.flightObjects=g.children.filter(o=>!before.includes(o));
+ const visible=g.children.map(o=>[o,o.visible]);qaFrozen=true;
+ try{
+  for(const o of g.children)if(!o.isLight&&!holder.flightObjects.includes(o))o.visible=false;
+  if(state.tiles?.parent)state.tiles.parent.visible=true;else state.globe.visible=true;
+  state.atmosphere.mesh.visible=true;
+  // The integrated atmosphere is driven by the same date-dependent local sun.
+  if(sky?.last?.sun){const q=sky.last.sun;state.atmosphere.setSun(dirYP(q.yaw,q.pitch));}
+  const h=feet*.3048,origin=state.origin,heading=0,pitch=-6*Math.PI/180;
+  renderer.setPixelRatio(1);renderer.setSize(1920,1080,false);
+  surfCamera.layers.set(0);surfCamera.near=10;surfCamera.far=40000000;surfCamera.fov=60;surfCamera.aspect=1920/1080;surfCamera.updateProjectionMatrix();
+  surfCamera.position.copy(origin).add(new THREE.Vector3(0,h,0));
+  surfCamera.lookAt(surfCamera.position.clone().add(new THREE.Vector3(Math.sin(heading)*Math.cos(pitch),Math.sin(pitch),-Math.cos(heading)*Math.cos(pitch))));
+  const measured=state.update(surfCamera);
+  renderer.render(surfScene,surfCamera);
+  return {png:renderer.domElement.toDataURL('image/png'),feet,altitudeM:measured,expectedAltitudeM:h,horizonDipDeg:Math.acos(UniverseContinuousEarth.R/(UniverseContinuousEarth.R+h))*180/Math.PI,horizonDistanceKm:Math.sqrt(h*(2*UniverseContinuousEarth.R+h))/1000,fov:60,pitchDeg:-6,latitude:28.6084,longitude:-80.6043,date:new Date(simMs).toISOString(),physicalAtmosphere:true,terrain:state.relief,tiles:state.tiles?.stats?{...state.tiles.stats}:null,texture:'NASA Blue Marble 8192 x 4096',clouds:state.clouds.visible};
+ }finally{for(const [o,v] of visible)o.visible=v;for(const o of holder.flightObjects)o.visible=false;surfCamera.position.copy(old.pos);surfCamera.quaternion.copy(old.quat);surfCamera.near=old.near;surfCamera.far=old.far;surfCamera.fov=old.fov;surfCamera.aspect=old.aspect;surfCamera.layers.mask=old.mask;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(old.dpr);renderer.setSize(old.size.x,old.size.y,false);surfScene.background.copy(old.bg);qaFrozen=old.frozen;}
 };
 function closeDestinationPicker(){document.getElementById('destPicker').hidden=true;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
 function updateDestinationFooter(){
