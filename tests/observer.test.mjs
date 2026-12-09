@@ -137,3 +137,27 @@ test('registered local surveys blend to global terrain without a boundary step',
 test('high lunar orbit retains useful propellant reserve after coast-first braking',()=>{
  const {st,f}=landTrial('moon',523000);assert.ok(st.lander.fuelKg>3000);assert.ok(f.height<=0&&Math.abs(f.vertical)<2&&f.horizontalSpeed<1);
 });
+
+test('target windows coast continuously and land near the rotating site in two-body model',()=>{
+ for(const [id,altitude] of [['moon',100000],['mars',400000]]){
+  const b=P.bodies[id],r=[b[0]+altitude,0,0],v=[0,0,-Math.sqrt(b[1]/r[0])],omega=[0,id==='moon'?2.66e-6:7.09e-5,0],target=[0,0,1];
+  const plan=P.planLandingWindow(id,r,v,omega,target);assert.equal(plan.status,'candidate window');assert.ok(plan.estimatedMissM<12000);
+  const st=P.start(r,v),point={id,p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0],omega};P.beginPoweredLanding(st,id);st.lander.phase='await-window';st.lander.departureWaitS=plan.waitS;const fuel=st.lander.fuelKg;
+  let n=0;while(P.norm(st.p)>b[0]&&n++<200000){
+   const f=P.landingFrame(st,point),waiting=st.lander.phase==='await-window'&&st.elapsed<plan.waitS;
+   point.targetDirection=P.rotateAxis(target,omega,P.norm(omega)*st.elapsed);
+   const dt=waiting?Math.min(2,plan.waitS-st.elapsed):f.height<1000?.05:.25;
+   P.poweredLandingStep(st,dt,[point]);if(waiting){assert.equal(st.lander.fuelKg,fuel);assert.equal(st.lander.thrustN,0);}
+  }
+  point.targetDirection=P.rotateAxis(target,omega,P.norm(omega)*st.elapsed);const f=P.landingFrame(st,point);
+  assert.ok(f.height<=0&&P.norm(f.relative)<2);assert.ok(P.landingTarget(f,point.targetDirection).distanceM<5);assert.ok(st.lander.fuelKg>1000);
+ }
+});
+test('reject unreachable orbital plane and a decaying Mars parking window',()=>{
+ for(const [id,alt,target] of [['moon',100000,[0,1,0]],['mars',100000,[0,0,1]]]){
+  const b=P.bodies[id],r=[b[0]+alt,0,0],v=[0,0,-Math.sqrt(b[1]/r[0])],omega=[0,id==='moon'?2.66e-6:7.09e-5,0];
+  assert.equal(P.planLandingWindow(id,r,v,omega,target).status,'outside terminal reach');
+ }
+ const b=P.bodies.mars,st=P.start([b[0]+39000,0,0],[0,0,100]),point={id:'mars',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]};
+ P.beginPoweredLanding(st,'mars');st.lander.phase='await-window';st.lander.departureWaitS=100;P.poweredLandingStep(st,.05,[point]);assert.ok(st.lander.windowAborted);assert.equal(st.lander.phase,'braking');
+});
