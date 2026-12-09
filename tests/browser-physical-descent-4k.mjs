@@ -1,0 +1,43 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const out='physical-descent-4k';mkdirSync(out,{recursive:true});
+const server=spawn('python3',['-m','http.server','18771','--bind','127.0.0.1'],{stdio:'ignore'});
+const manifest=[];let browser;
+const save=()=>writeFileSync(out+'/manifest.json',JSON.stringify(manifest,null,2));
+try{
+ for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:18771')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
+ browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+ for(const id of ['moon','mars']){
+  const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1,reducedMotion:'reduce'});
+  try{
+   page.on('pageerror',e=>console.error(id,e.message));
+   await page.goto('http://127.0.0.1:18771/?destinationqa=1',{waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>window.UniverseSimulation&&window.UniverseDestinationCapture&&window.UniverseStatus,{},{timeout:120000});
+   await page.evaluate(id=>{UniverseSpeed.set(1);UniverseSimulation.enterOrbit(id,UniverseRealism.BODIES[id].radiusKm+100,0);if(!UniverseSimulation.startPhysicalTransfer(id,{deorbit:true}))throw Error('Physical descent start rejected');UniversePhysicalAdvance(0);},id);
+   await page.waitForFunction(()=>UniverseSimulation.physicalTransferReport()?.demReady,{},{timeout:120000});
+   async function capture(label){
+    const {png,...meta}=await page.evaluate(()=>{const c=UniverseDestinationCapture(3840,2160);return {...c,report:UniverseSimulation.physicalTransferReport()};});
+    const bytes=Buffer.from(png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);
+    const file=id+'-'+label+'.png';writeFileSync(out+'/'+file,bytes);manifest.push({file,...meta});save();
+    console.log(id,label,JSON.stringify({altitudeM:meta.report.altitudeM,lander:meta.report.lander,terrain:meta.report.terrain,contact:meta.report.contact,visual:meta.report.visual}));
+    return meta.report;
+   }
+   await page.evaluate(()=>UniversePhysicalAdvance(.25));await capture('orbital-braking');
+   for(const [label,threshold] of [['regional',30000],['local',1000],['contact',0]]){
+    let report=await page.evaluate(()=>UniverseSimulation.physicalTransferReport());
+    for(let i=0;i<1500&&!report.stop&&(label==='contact'||report.altitudeM>threshold);i++){
+     report=await page.evaluate(({threshold,label})=>{let r;for(let j=0;j<5;j++){r=UniversePhysicalAdvance(3600);if(r.stop||(label!=='contact'&&r.altitudeM<=threshold))break;}return r;},{threshold,label});
+    }
+    report=await capture(label);
+    if(label==='regional')assert.ok(report.terrain.some(t=>t.spanM===120000),'Regional terrain not active');
+    if(label==='local')assert.ok(report.terrain.some(t=>t.spanM===6000),'Local terrain not active');
+    if(label==='contact'){assert.ok(report.contact?.lowSpeed,'No low-speed physical contact');assert.equal(report.visual?.exhaustVisible,false);assert.ok(report.lander.fuelKg>0,'Fuel exhausted');}
+   }
+  }catch(e){manifest.push({id,error:String(e)});save();console.error(id,e.stack||e.message);}
+  finally{await page.close();}
+ }
+ assert.ok(['moon','mars'].every(id=>manifest.some(x=>x.file===id+'-contact.png'&&x.report?.contact?.lowSpeed)),'Both physical touchdowns required');
+ assert.ok(!manifest.some(x=>x.error),'Render or descent validation failed');
+}finally{save();if(browser)await browser.close();server.kill();}
