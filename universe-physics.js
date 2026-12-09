@@ -80,7 +80,7 @@ function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height),g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
  if(l.phase==='await-window'){
-  if(s.elapsed+1e-8>=l.departureWaitS)l.phase='deorbit';else{l.thrustN=0;l.thrustVector=[0,0,0];controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;}
+  if(f.height<40000){l.phase='braking';l.windowAborted='parking altitude fell below 40 km; emergency descent';}else if(s.elapsed+1e-8>=l.departureWaitS)l.phase='deorbit';else{l.thrustN=0;l.thrustVector=[0,0,0];controlled(s,dt,points,cmd,l.massKg/p.cdA);return true;}
  }
  if(l.phase==='deorbit'){
   // Coast to a low approach before braking. The Moon needs a vacuum
