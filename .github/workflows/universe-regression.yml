@@ -2,6 +2,9 @@ name: Universe regression checks
 on:
   push:
   pull_request:
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -23,6 +26,7 @@ jobs:
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: timeout --kill-after=15s 5m node tests/browser-space-clock.mjs
+      - run: node tests/browser-physical-transfer.mjs
       - run: node tests/browser-launch.mjs
       - run: UNIVERSE_DEEP_QA=1 node tests/browser-launch.mjs
         timeout-minutes: 15

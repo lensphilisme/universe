@@ -92,8 +92,9 @@ test('moon globes and LOD low tier never use a procedural moonTex',()=>{
 test('bodies without real data render in uniform catalogue colour, not procedural',()=>{
  assert.match(app,/mat\.color\.set\(el\.color\|\|0x9ca3af\)/,'buildBody else-branch uses uniform colour');
  assert.ok(!app.includes("mat.map=procedural(el.id)"),'buildBody never paints a procedural dwarf');
- /* procedural() is called exactly once: the loadTex offline/error fallback. */
- assert.equal((app.match(/procedural\(/g)||[]).length,2,'procedural() survives only as definition + loadTex fallback');
+ /* No fabricated globe texture is allowed when measured imagery is unavailable. */
+ assert.equal((app.match(/procedural\(/g)||[]).length,1,'procedural generator is unused');
+ assert.match(app,/measured imagery unavailable for/);
 });
 
 test('sim renders planets and moons at their true LOCAL_K radius',()=>{

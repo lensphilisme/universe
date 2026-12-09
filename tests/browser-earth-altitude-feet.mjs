@@ -7,7 +7,7 @@ const manifest=[];
 try{
  for(let i=0;i<50;i++){try{if((await fetch('http://127.0.0.1:18778')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
- const page=await browser.newPage({viewport:{width:1280,height:720},reducedMotion:'reduce'});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({viewport:{width:1280,height:720},reducedMotion:'reduce'});const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Page error:',e.message);});
  await page.goto('http://127.0.0.1:18778/?altitudeqa=1&realearth=1',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseEarthAltitudeCapture&&window.UniverseStatus&&window.UniverseSimulation,{},{timeout:120000});
  await page.evaluate(()=>{UniverseSimulation.enterOrbit('earth',7000,0);document.getElementById('orbitLand').click();});

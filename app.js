@@ -4259,7 +4259,7 @@ function destinationObject(id){
 function setDestinationView(id,rangeKm,offset,observerKm){
  var b=window.UniverseRealism.BODIES[id];
  if(!b)return;
- var range=Math.max(rangeKm,b.radiusKm*1.001,1e-7);
+ var range=observerKm?Math.max(rangeKm,1e-7):Math.max(rangeKm,b.radiusKm*1.001,1e-7);
  var target=bodyPositionKm(id);
  if(!target)return;
  var dir=offset?new THREE.Vector3(...offset).normalize():new THREE.Vector3(...target).negate().normalize();
@@ -4269,7 +4269,7 @@ function setDestinationView(id,rangeKm,offset,observerKm){
 function orbitDestinationDirection(st){
  var axis=new THREE.Vector3(...st.initialOffset);
  // A rendezvous offset is not a fictitious orbit around a small probe.
- if(!st.rendezvous)axis.applyAxisAngle(new THREE.Vector3(0,1,0),st.angle);
+ if(!st.rendezvous)axis.applyAxisAngle(new THREE.Vector3(...(st.orbitNormal||[0,1,0])),st.angle);
  return axis.toArray();
 }
 function renderDestinationFrame(){
@@ -4523,7 +4523,8 @@ function enterOrbit(id,orbitKm,phaseDeg){
  var prior=destinationView,pk=bodyPositionKm(id),axis=prior&&prior.id===id?new THREE.Vector3(...prior.offset):new THREE.Vector3(...pk).negate().normalize();
  if(axis.lengthSq()<.1)axis.set(1,.4,.2).normalize();
  if(!prior||prior.id!==id){var side=new THREE.Vector3().crossVectors(axis,new THREE.Vector3(0,1,0)).normalize();axis.addScaledVector(side,.55).add(new THREE.Vector3(0,.45,0)).normalize();}
- simLocationId=id;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now(),initialOffset:axis.toArray(),rendezvous:state.rendezvous};
+ const orbitTangent=new THREE.Vector3(0,1,0).cross(axis);if(orbitTangent.lengthSq()<.001)orbitTangent.set(1,0,0).cross(axis);const orbitNormal=axis.clone().cross(orbitTangent).normalize();
+ simLocationId=id;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now(),initialOffset:axis.toArray(),orbitNormal:orbitNormal.toArray(),rendezvous:state.rendezvous};
  /* FIX3 item 12 (unified) — leaving the surface for the main scene: the
     borrowed globe meshes go back before the orbit view renders. */
  if(typeof skyReturnAll==='function')skyReturnAll();
@@ -4565,10 +4566,10 @@ function startPhysicalTransfer(to,opts={}){
  let initial;
  if(old)initial=P.start(old.state.p,old.state.v);
  else{const eye=destinationView.observerKm.map(x=>x*1000),rel=P.sub(eye,fromCenter),mu=P.bodies[source]?.[1];if(!mu)return false;
-  const tangent=P.orbitVelocity(mu,rel,P.sub(destination,fromCenter));initial=P.start(eye,P.add(bodyVelocity(source,epoch),tangent));}
+  const tangent=UniverseObserver.circular(mu,P.norm(rel),rel,simOrbit.orbitNormal||[0,1,0],0).v;initial=P.start(eye,P.add(bodyVelocity(source,epoch),tangent));}
  if(travelAnim)cancelAnimationFrame(travelAnim);
  simOrbit=null;const desiredRange=makeOrbitState(to,opts.orbitKm||b.radiusKm+400).distanceKm*1000;
- const direction=P.unit(P.sub(initial.p,destination));physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,coasting:false,arrived:false,appliedWarp:0,stop:null};
+ const direction=P.unit(P.sub(initial.p,destination)),targetAxis=new THREE.Vector3(...direction),targetTangent=new THREE.Vector3(0,1,0).cross(targetAxis);if(targetTangent.lengthSq()<.001)targetTangent.set(1,0,0).cross(targetAxis);const targetNormal=targetAxis.clone().cross(targetTangent).normalize().toArray();physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,targetNormal,coasting:false,arrived:false,appliedWarp:0,stop:null};
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;window.__travelPlan=null;
  let last=performance.now();
  function step(now){
@@ -4580,12 +4581,12 @@ function startPhysicalTransfer(to,opts={}){
    const ms=f.epoch+state.elapsed*1000,center=physicalBody(f.to,ms),vel=bodyVelocity(f.to,ms);
    const pts=Object.keys(P.bodies).map(id=>({id,p:physicalBody(id,ms),mu:P.bodies[id][1],radius:P.bodies[id][0]})).filter(x=>x.p);
    const near=Math.min(...pts.map(x=>Math.max(0,P.norm(P.sub(x.p,state.p))-x.radius)));
-   const ds=Math.min(budget,near<2e7?.5:near<1e9?5:60);
-   const tangent=P.orbitVelocity(b.muKm3S2*1e9,P.mul(f.direction,f.desiredRange),P.sub(state.v,vel));
-   const target={p:P.add(center,P.mul(f.direction,f.desiredRange)),v:P.add(vel,tangent)};
+   const ds=Math.min(budget,near<2e7?.5:near<1e9?5:60);const previous=state.p.slice();
+   const orbit=UniverseObserver.circular(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed);
+   const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
    if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
-   const impact=pts.find(x=>P.norm(P.sub(state.p,x.p))<x.radius);if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
+   const impact=pts.find(x=>{const delta=P.sub(state.p,previous),q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
    if(state.arrived){f.arrived=true;f.coasting=true;}
   }
   simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
