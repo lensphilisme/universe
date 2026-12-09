@@ -1,0 +1,13 @@
+{
+  "source": "NASA Scientific Visualization Studio, Ernie Wright, Deep Star Maps 2020",
+  "page": "https://svs.gsfc.nasa.gov/4851/",
+  "url": "https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/milkyway_2020_4k.exr",
+  "frame": "ICRF J2000",
+  "projection": "plate carree; RA 0 centered, increases left",
+  "width": 4096,
+  "height": 2048,
+  "brightForegroundExcluded": true,
+  "sourceSHA256": "2eb802d6e68d170b410f766c7fec07f7518619f6b6708fdc81e9302d93e74fdb",
+  "outputSHA256": "45156f516859dfea0da10363b1b6c3bb7189b105ae83db2e71f6a9d703e2c0f0",
+  "displayExposureWhite": 0.427978515625
+}
