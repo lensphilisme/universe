@@ -1,2 +1,4 @@
 import test from 'node:test';import assert from 'node:assert/strict';import T from '../universe-earth-tiles.js';
 test('global tile addresses and boundaries',()=>{let a=T.tileFor(28.6084*Math.PI/180,-80.6043*Math.PI/180,12),b=T.bounds(a.z,a.x,a.y);assert.ok(b.north>=28.6084*Math.PI/180&&b.south<=28.6084*Math.PI/180);assert.ok(b.west<=-80.6043*Math.PI/180&&b.east>=-80.6043*Math.PI/180);assert.equal(T.tileFor(0,Math.PI,2).x,0);assert.equal(T.pixels([128,0,0]),0);});
+
+test('EPSG:3031 projection has correct origin, standard parallel and longitude orientation',()=>{const p=T.antarcticXY(-Math.PI/2,0);assert.ok(Math.hypot(...p)<1e-6);const q=T.antarcticXY(-71*Math.PI/180,0);assert.ok(Math.abs(q[0])<1e-6);assert.ok(q[1]>2000000&&q[1]<2200000);const r=T.antarcticXY(-71*Math.PI/180,Math.PI/2);assert.ok(Math.abs(r[0]-q[1])<1e-6&&Math.abs(r[1])<1e-6);});

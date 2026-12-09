@@ -102,7 +102,39 @@ async function localPatch(lat,lon,spanM=680,n=65){
 
 // Openly licensed 2016 Sentinel-2 mosaic, georeferenced in the same
 // local east/north tangent plane as the elevation patch.
+// EPSG:3031, WGS84 ellipsoidal polar stereographic, standard parallel -71°.
+// Landsat LIMA (15 m), MODIS (250 m) below -82.5°. Use actual cached tiles,
+// not a Web Mercator ocean placeholder falsely labelled as satellite imagery.
+function antarcticXY(lat,lon){
+ const a=6378137,e=Math.sqrt(0.0066943799901413165),phi=-lat,standard=71*PI/180;
+ const t=p=>Math.tan(PI/4-p/2)/Math.pow((1-e*Math.sin(p))/(1+e*Math.sin(p)),e/2);
+ const m=Math.cos(standard)/Math.sqrt(1-e*e*Math.sin(standard)**2),rho=a*m*t(phi)/t(standard);
+ return [rho*Math.sin(lon),rho*Math.cos(lon)];
+}
+async function antarcticImagery(lat,lon,spanM=680,n=128){
+ const lat0=lat*PI/180,lon0=lon*PI/180,level=lat<-82.5?7:11,res=lat<-82.5?250:15,origin=30636100,keys=new Set(),refs=[];
+ function ref(x,y){const tx=Math.floor(x/256),ty=Math.floor(y/256),key=ty+'/'+tx;keys.add(key);return [key,((y-ty*256)*256+x-tx*256)*4];}
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const dx=((i+.5)/n-.5)*spanM,dz=((j+.5)/n-.5)*spanM,s=Math.hypot(dx,dz)/R,b=Math.atan2(dx,-dz);
+  const la=Math.asin(Math.max(-1,Math.min(1,Math.sin(lat0)*Math.cos(s)+Math.cos(lat0)*Math.sin(s)*Math.cos(b))));
+  const lo=lon0+Math.atan2(Math.sin(b)*Math.sin(s)*Math.cos(lat0),Math.cos(s)-Math.sin(lat0)*Math.sin(la));
+  const [px,py]=antarcticXY(la,lo),x=(px+origin)/res-.5,y=(origin-py)/res-.5,ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
+  refs.push({p:[ref(ix,iy),ref(ix+1,iy),ref(ix,iy+1),ref(ix+1,iy+1)],w:[(1-u)*(1-v),u*(1-v),(1-u)*v,u*v]});
+ }
+ if(keys.size>12)throw Error('Antarctic imagery tile budget exceeded');
+ const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
+ try{await Promise.all([...keys].map(async key=>{
+   const url='https://overlord.pgc.umn.edu/arcgis/rest/services/imagery/ant_pgc_composite_mosaic/MapServer/tile/'+level+'/'+key;
+   const r=await fetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('PGC tile '+r.status);
+   const bitmap=await createImageBitmap(await r.blob());const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,256,256);bitmap.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
+ }));}finally{clearTimeout(timer);}
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=n;const ctx=canvas.getContext('2d'),image=ctx.createImageData(n,n);let covered=0;
+ for(let k=0;k<refs.length;k++){const {p,w}=refs[k];for(let c=0;c<4;c++)image.data[k*4+c]=Math.round(p.reduce((a,[key,index],i)=>a+tiles.get(key)[index+c]*w[i],0));if(image.data[k*4+3]>250)covered++;}
+ const coverage=covered/refs.length;if(coverage<.95)throw Error('PGC imagery missing coverage');
+ ctx.putImageData(image,0,0);return {canvas,lat,lon,spanM,n,zoom:level,tileCount:keys.size,nativeResolutionM:res,nominalTileResolutionM:res,coverage,source:'PGC Antarctic Composite Mosaic: USGS / BAS / NASA Landsat LIMA and MODIS MOA',sourceUrl:'https://overlord.pgc.umn.edu/arcgis/rest/services/imagery/ant_pgc_composite_mosaic/MapServer'};
+}
 async function localImagery(lat,lon,spanM=680,n=128){
+ if(lat<=-60)return antarcticImagery(lat,lon,spanM,n);
  const lat0=lat*PI/180,lon0=lon*PI/180;
  if(Math.abs(lat0)>MAX_LAT-.002)throw Error('Outside imagery coverage');
  let zoom=14,N,keys,refs;
@@ -135,5 +167,5 @@ async function localImagery(lat,lon,spanM=680,n=128){
  ctx.putImageData(image,0,0);
  return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,nominalTileResolutionM:2*PI*R*Math.cos(lat0)/N,coverage:nonBlack/refs.length,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
 }
-const api={bounds,tileFor,pixels,mount,localPatch,localImagery};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
+const api={bounds,tileFor,pixels,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);
