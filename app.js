@@ -310,7 +310,7 @@ function focusDist(ud){var t=(ud&&ud.type)||'',n=(ud&&ud.name)||'';
  if(n.indexOf('Heliopause')===0)return 2950;
  if(n.indexOf('Edge of the observable')===0)return 7600;
  if(n==='Oort cloud')return 130;
- if(t==='Spacecraft')return 7; if(t.indexOf('Moon')===0)return 5;
+ if(t.indexOf('Asteroid')===0)return 3;if(t==='Spacecraft')return 7; if(t.indexOf('Moon')===0)return 5;
  if(t.indexOf('Deep space')===0)return 210; if(t.indexOf('Large-scale')===0)return 180;
  if(t.indexOf('Nearby star')===0)return 18; if(t.indexOf('Beyond the observable')===0)return 220;
  if(t.indexOf('Exoplanet')===0||t.indexOf('Star ·')===0)return 16;
@@ -553,6 +553,9 @@ var SRC_SS='<br>Source: position — <a href="https://github.com/cosinekitty/ast
 
 /* ================= SOLAR SYSTEM ================= */
 var solarGroup=new THREE.Group(); scene.add(solarGroup);
+// Measured radar models are observatory-only, not fabricated flight targets.
+var measuredAsteroidRecs=[];
+fetch('assets/shape/asteroids.json').then(r=>r.ok?r.json():[]).then(rows=>{if(!Array.isArray(rows))return;for(const d of rows){const p=d.positions,ix=d.indices,e=d.orbit;if(!Array.isArray(p)||!Array.isArray(ix)||p.length%3||ix.length%3||!p.every(Number.isFinite)||!ix.every(i=>Number.isInteger(i)&&i>=0&&i<p.length/3)||!e||!['a','e','I','L','lp','om','period'].every(k=>Number.isFinite(e[k]))||e.e<0||e.e>=1||e.period<=0)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals();g.computeBoundingSphere();const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x8f8982,roughness:.92,metalness:0}));mesh.scale.setScalar(.65);mesh.visible=!simTrueScaleActive();solarGroup.add(mesh);const ud={name:d.name,type:'Asteroid · measured shape',fact:'NASA JPL radar-derived shape, with unmeasured albedo represented by neutral gray. Position is propagated from dated JPL osculating elements (two-body approximation); display size exaggerated for inspection. Not a physical flight destination.',grid:[['Geometry',String(ix.length/3)+' measured-model triangles'],['Orbit epoch',String(e.epoch)+' JD TDB'],['Semimajor axis',e.a.toFixed(4)+' AU'],['Eccentricity',e.e.toFixed(5)],['Position','Approximate two-body orbit'],['Texture','No resolved albedo supplied']],src:'<a href="https://echo.jpl.nasa.gov/asteroids/shapes/shapes.html" target="_blank" rel="noopener">JPL radar shape models</a> · <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">JPL Small-Body Database</a>'};register(d.name,mesh,ud);measuredAsteroidRecs.push({mesh,el:e,name:d.name});}if(mode==='small')renderSide();}).catch(e=>console.warn('Measured asteroid catalog unavailable',e));
 var sunMat=new THREE.MeshBasicMaterial({color:0xffffff}); loadTex('sun',sunMat);
 var sun=new THREE.Mesh(new THREE.SphereGeometry(6,48,48),sunMat); solarGroup.add(sun);
 register('Sun',sun,{name:'Sun',type:'Star · G2V',fact:'The Sun holds 99.86% of all mass in the solar system. Its light takes 8 minutes 20 seconds to reach Earth — the scene’s point light sits at its centre, so every planet’s day/night terminator is geometrically real for the simulation date.',grid:[['Diameter','1.3927M km'],['Mass','1.989×10³⁰ kg'],['Surface temp','5,505 °C'],['Core temp','15M °C'],['Rotation','~27 days (equator)'],['Age','4.6 billion years'],['Planets','8 + 5 dwarf planets'],['Light to Earth','8 min 20 s']],src:'Source: <a href="https://science.nasa.gov/sun/" target="_blank" rel="noopener">NASA Sun facts</a>.'});
@@ -994,20 +997,20 @@ var exoRecs=[];
  /* ONE UNIVERSE: TRAPPIST-1 sits at its real place — 39.46 ly from the Sun in its
     real RA/Dec direction (RA 23h 06m, Dec −05° 02′, J2000) — not in a private diorama.
     Its own starlight (a point light at the star) lights its planets. */
- var trapLight=new THREE.PointLight(0xffd9d0,1200,0,1.55); trapHome.add(trapLight);
+ var trapLight=new THREE.PointLight(0xffc7a3,1200,0,1.55); trapHome.add(trapLight);
  var trapPlanets=new THREE.Group(); trapPlanets.visible=false; trapHome.add(trapPlanets); exoSysPlanets.trappist=trapPlanets;
  var star=new THREE.Mesh(new THREE.SphereGeometry(3,32,32),new THREE.MeshBasicMaterial({color:0xfb7185})); trapHome.add(star);
  var sg=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xfb7185,transparent:true,opacity:0.7,depthWrite:false,blending:THREE.AdditiveBlending})); sg.scale.setScalar(16); trapHome.add(sg);
  register('TRAPPIST-1',star,{name:'TRAPPIST-1',sysId:'trappist',type:'Star · ultra-cool red dwarf',fact:'A red dwarf only slightly larger than Jupiter, 39.5 light-years away in Aquarius, hosting seven Earth-sized planets — more than any other known system of its kind. Planet distances here are illustrative (log-spaced); periods and radii are the real NASA Exoplanet Archive values.',grid:[['Distance','39.5 ly'],['Direction','RA 23h 06m · Dec −05° 02′ (J2000) — the system sits at its real place in the one scene'],['Planets','7 confirmed'],['Spectral type','M8V'],['Discovered','2016–2017 (transit)']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'});
  TRAPPIST.forEach(function(tp,i){
   var d=8+i*5.2, r=0.55+tp[2]*0.55;
-  var m=new THREE.Mesh(new THREE.SphereGeometry(r,24,24),new THREE.MeshStandardMaterial({color:[0x93c5fd,0xfca5a5,0xd6d3d1,0x4ade80,0x7dd3fc,0xa5b4fc,0xe7e5e4][i],roughness:0.8}));
+  var m=new THREE.Mesh(new THREE.SphereGeometry(r,24,24),new THREE.MeshStandardMaterial({color:0x88817a,roughness:0.8}));
   var pts=[];for(var k=0;k<=90;k++){var a=k/90*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a)*d,0,Math.sin(a)*d))}
   trapPlanets.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x475569,transparent:true,opacity:0.6})));
   trapPlanets.add(m);
   var ex=EXO[1];
   var ud={name:'TRAPPIST-1 '+tp[0],type:'Exoplanet · TRAPPIST-1 system',sysId:'trappist',fact:tp[0]==='e'?ex.f:'One of seven Earth-sized worlds around TRAPPIST-1. Real period, radius and mass shown; its spacing in this view is illustrative so the whole system fits on screen.',grid:[['Host star','TRAPPIST-1'],['Distance from Earth','39.5 ly'],['Orbital period',tp[1]+' days'],['Radius',tp[2]+' R⊕'],['Mass',tp[3]],['Discovery','2017 · Transit'],['Habitable zone',(tp[0]==='d'||tp[0]==='e'||tp[0]==='f')?'Yes (conservative/optimistic)':'No']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'};
-  register('TRAPPIST-1 '+tp[0],m,ud); exoRecs.push({mesh:m,d:d,per:tp[1],phase:i*1.7});
+  ud.grid.push(['Atmospheric evidence',tp[0]==='b'||tp[0]==='c'?'No thick atmosphere detected; bare rock compatible':tp[0]==='d'||tp[0]==='e'?'Thick hydrogen atmosphere ruled out; other scenarios unresolved':'Unconstrained']);ud.grid.push(['Rendered appearance','Neutral illustrative albedo; no measured surface map or claimed atmosphere']);ud.src+=' <a href="https://science.nasa.gov/mission/webb/science-overview/science-explainers/what-is-webb-revealing-about-the-trappist-1-system/" target="_blank" rel="noopener">NASA Webb atmospheric constraints</a>.';register('TRAPPIST-1 '+tp[0],m,ud); exoRecs.push({mesh:m,d:d,per:tp[1],phase:i*1.7});
  });
  /* No separate Proxima diorama: the EXO_SYSTEMS builder below builds the full
     Proxima system (d, b, c) at Proxima's real position among the nearby stars —
@@ -1354,7 +1357,7 @@ EXO_SYSTEMS.forEach(function(sys){
     the Sun. The host star mesh is always in the scene; its planets (in a
     subgroup) appear when the system is visited. Its own light lights them. */
  var grp=new THREE.Group(); grp.position.copy(radecVec(sys.ra,sys.dec,uniLy(parseLy(sys.dist)))); exoGroup.add(grp); exoSysGroups[sys.id]=grp;
- var sysLight=new THREE.PointLight(0xffffff,1200,0,1.55); grp.add(sysLight);
+ var sysLight=new THREE.PointLight(sys.sp.includes('red dwarf')?0xffc7a3:sys.sp.includes('orange dwarf')?0xffe0bb:0xfff4e4,1200,0,1.55); grp.add(sysLight);
  var planetsG=new THREE.Group(); planetsG.visible=false; grp.add(planetsG); exoSysPlanets[sys.id]=planetsG;
  var scol=new THREE.Color(sys.col);
  var star=new THREE.Mesh(new THREE.SphereGeometry(sys.starR,28,28),new THREE.MeshBasicMaterial({color:scol})); grp.add(star);
@@ -1363,13 +1366,13 @@ EXO_SYSTEMS.forEach(function(sys){
  register(sys.host,star,hud); exoSysHosts[sys.id]=hud;
  sys.planets.forEach(function(pl,i){
   var d=7.5+i*5.4+Math.log10(pl.per+1)*2.2, rVis=0.45+Math.min(pl.radRe||2,4)*0.42;
-  var m=new THREE.Mesh(new THREE.SphereGeometry(rVis,24,24),new THREE.MeshStandardMaterial({color:i%3===0?0x7dd3fc:i%3===1?0x4ade80:0xfca5a5,roughness:0.85}));
+  var m=new THREE.Mesh(new THREE.SphereGeometry(rVis,24,24),new THREE.MeshStandardMaterial({color:pl.hz.includes('giant')||pl.hz.includes('Jupiter')?0xb8aa98:0x88817a,roughness:0.85}));
   var pts=[];for(var k=0;k<=90;k++){var a=k/90*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a)*d,0,Math.sin(a)*d))}
   planetsG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x475569,transparent:true,opacity:0.6})));
   planetsG.add(m);
   var perStr=pl.per<1000?pl.per+' days':(pl.per/365.25).toFixed(2)+' years ('+pl.per.toLocaleString('en-US')+' days)';
   var pud={name:pl.n,type:'Exoplanet · '+sys.host+' system',sysId:sys.id,fact:(pl.status?pl.status+'. ':'')+'A '+(pl.hz.indexOf('Yes')===0?'habitable-zone':'catalogued')+' world around '+sys.host+', '+sys.dist+' away. Values below are the NASA Exoplanet Archive figures'+(pl.mass.indexOf('minimum')>=0?' — “minimum” masses come from radial velocity, which measures mass × sin(inclination)':'')+'.',grid:[['Host star',sys.host],['Distance from Earth',sys.dist],['Orbital period',perStr],['Radius',pl.rad],['Mass',pl.mass],['Discovery',pl.yr+' · '+pl.method],['Habitable zone',pl.hz]].concat(pl.status?[['Status',pl.status]]:[]),src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>. Position in this system view is illustrative; orbital period is real and drives its motion here.'};
-  register(pl.n,m,pud); exoRecs.push({mesh:m,d:d,per:pl.per,phase:i*1.9+sys.id.length});
+  var giant=pl.hz.includes('giant')||pl.hz.includes('Jupiter');if(giant){var rim=addAtmoShell(m,rVis,0xd8c8b2,.15);rim.scale.setScalar(1.018/1.28);rim.name='Illustrative gas giant scattering limb; not a measured spectrum';}pud.grid.push(['Atmospheric evidence',pl.n==='HD 209458 b'?'Atmosphere detected; optical appearance not resolved':giant?'Gas giant atmosphere inferred; optical appearance not resolved':'Unconstrained; no atmosphere assumed in rendering']);pud.grid.push(['Rendering','Illustrative neutral albedo and host-star illumination; not measured surface imagery']);register(pl.n,m,pud); exoRecs.push({mesh:m,d:d,per:pl.per,phase:i*1.9+sys.id.length});
  });
 });
 exoSysHosts.trappist=REG['trappist-1'].ud;
@@ -1477,6 +1480,7 @@ window.UniverseTrueScaleDiag=function(){
 function updatePositions(){
  applyTrueScaleSim();   // fix3: sim gating runs every frame; observatory state is restored, not clobbered
  var d=simDays();
+ for(const a of measuredAsteroidRecs){a.mesh.visible=!simTrueScaleActive();a.mesh.position.copy(keplerPos(a.el,d));}
  Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id];var p=keplerPos(rec.el,d);rec.tiltG.position.copy(p);
   /* fix3 catalogue audit (2026-12-09, parent direction — overrides the
      fix3 true-angular-size "navigation scale" call): in the sim EVERY
@@ -1841,7 +1845,7 @@ function renderSide(){
   var h='';Object.keys(byP).forEach(function(pid){var pn=planetRecs[pid].el.name;h+='<div class="grp">'+pn+'</div>'+byP[pid].map(function(m){return itemBtn(m.n,'⌀ '+compactNum(m.d)+' km · '+Math.abs(m.per)+'d · '+compactNum(m.dist)+' km')}).join('')});
   sideHTML('🌙 Moons — real satellite systems','27 major moons with real diameters, periods and distances — moons stay near their parent in the Observatory, with illustrative orbit sizes. In Simulation, travel uses actual kilometre distances and physical time. Tap any moon to fly to it.',h);return}
  if(mode==='small'){sideHTML('☄ Asteroids & Comets','Small bodies with real orbital elements. The belt between Mars and Jupiter holds millions of rocks; Ceres is its largest resident.',
-  itemBtn('Ceres','Dwarf planet · a 2.767 AU · period 4.6 yr')+itemBtn("Halley's Comet",'1P/Halley · period 75.3 yr · next perihelion 2061')+itemBtn('Pluto','Kuiper Belt dwarf planet · a 39.5 AU')+itemBtn('Eris','Scattered disc · a 67.8 AU · most massive dwarf planet')+'<p class="sub">Also in scene: main asteroid belt (2.2–3.2 AU) and Kuiper Belt (35–48 AU) particle fields.</p>');return}
+  measuredAsteroidRecs.map(a=>itemBtn(a.name,'JPL radar shape · approximate dated orbit')).join('')+itemBtn('Ceres','Dwarf planet · a 2.767 AU · period 4.6 yr')+itemBtn("Halley's Comet",'1P/Halley · period 75.3 yr · next perihelion 2061')+itemBtn('Pluto','Kuiper Belt dwarf planet · a 39.5 AU')+itemBtn('Eris','Scattered disc · a 67.8 AU · most massive dwarf planet')+'<p class="sub">Also in scene: main asteroid belt (2.2–3.2 AU) and Kuiper Belt (35–48 AU) particle fields.</p>');return}
  if(mode==='exo'){var sysBtn=function(id,name,small){return '<button class="item" data-sys="'+id+'"><b>🚀 Visit '+name+'</b><small>'+small+'</small></button>'};
   sideHTML('🪐 Exoplanets — Phase 4: visit real systems','<b>'+(EXO_SYSTEMS.length+1)+' systems you can fly to</b>, built from the NASA Exoplanet Archive: host star, confirmed planets, real orbital periods, radii and masses. Each system sits in the one universe at its host star’s real distance and RA/Dec direction from the Sun; spacing inside a system is illustrative (log-spaced); every number is the archive value. Tau Ceti’s planets are unconfirmed CANDIDATES and are labelled as such.',
   '<div class="grp">Visit a system (3D)</div>'+
@@ -2053,7 +2057,7 @@ document.querySelectorAll('.mode-btn').forEach(function(b){b.onclick=function(){
    grouped by kind, full keyboard navigation (↑ ↓ Enter Esc), / to focus ===== */
 var searchInput=document.getElementById('searchInput'), searchRes=document.getElementById('searchRes'), searchBar=document.getElementById('searchBar');
 var searchItems=[], searchActive=-1;
-function searchGroup(ud){var t=ud.type;if(t.indexOf('Interstellar')===0)return 'Interstellar';if(t.indexOf('Moon')===0)return 'Moons';if(t==='Spacecraft'||t.indexOf('Spacecraft')===0)return 'Spacecraft';if(t.indexOf('Nearby star')===0)return 'Nearby stars';if(t.indexOf('Large-scale')===0)return 'Cosmic web';if(t.indexOf('Exoplanet')===0||t.indexOf('Star')===0)return 'Stars & exoplanets';if(t.indexOf('Deep space')===0)return 'Deep space';if(t.indexOf('Comet')===0)return 'Small bodies';return 'Sun, planets & dwarfs'}
+function searchGroup(ud){var t=ud.type;if(t.indexOf('Interstellar')===0)return 'Interstellar';if(t.indexOf('Moon')===0)return 'Moons';if(t==='Spacecraft'||t.indexOf('Spacecraft')===0)return 'Spacecraft';if(t.indexOf('Nearby star')===0)return 'Nearby stars';if(t.indexOf('Large-scale')===0)return 'Cosmic web';if(t.indexOf('Exoplanet')===0||t.indexOf('Star')===0)return 'Stars & exoplanets';if(t.indexOf('Deep space')===0)return 'Deep space';if(t.indexOf('Comet')===0||t.indexOf('Asteroid')===0)return 'Small bodies';return 'Sun, planets & dwarfs'}
 function closeSearch(){searchRes.classList.remove('show');searchInput.setAttribute('aria-expanded','false');searchItems=[];searchActive=-1}
 function gotoSearchResult(it){
  closeSearch(); searchInput.value=''; searchBar.classList.remove('hasq'); searchInput.blur();
