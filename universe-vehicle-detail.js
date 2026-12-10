@@ -687,10 +687,11 @@ function stage1Livery(T,booster){
  return {...report,renderer:native?'webgpu':'webgl',shells:skins.length,cableMeshes:tunnels.length,radius,layout,skinCenter:center.toArray(),skinMinY:box.min.y,skinHeight:size.y,measuredSeamMeshes:seamCandidates.length,faces:2,originalAlbedoRetainedOutsideMarkings:true};
 }
 
-function apply(T,booster,upper,stage2){
- if(typeof document==='undefined'||!T.DataTexture||!T.Box3||!booster)return null;
- const full=!!(upper&&stage2);
- const prior=full?(legacyCabin(T,booster,upper,stage2)||{}):{},section=full?dragonSection(T,upper):null;
+function apply(T,booster,upper,stage2,options={}){
+ const dragonOnly=options.dragonOnly===true;
+ if(typeof document==='undefined'||!T.DataTexture||!T.Box3||(!booster&&!dragonOnly)||dragonOnly&&!upper)return null;
+ const full=!!(upper&&(stage2||dragonOnly));
+ const prior=full&&!dragonOnly?(legacyCabin(T,booster,upper,stage2)||{}):{},section=full?dragonSection(T,upper):null;
  const report={paint:0,metal:0,cabin:prior.cabin||0,details:0,assemblies:{},preservedAlbedo:0,authoredNormal:0,materialMaps:0,inventory:[],dragonSection:section?{y:section.y,source:section.source,bounds:[section.bounds.min.toArray(),section.bounds.max.toArray()],samples:section.samples}:null};
  const textures={},candidates=[],collarMat=new T.MeshStandardMaterial({color:0x747e81,metalness:.67,roughness:.52});
  const seen=new Set();
@@ -752,12 +753,11 @@ function apply(T,booster,upper,stage2){
   if(preset[2]>.3)report.metal++;else report.paint++;
   if(kind==='pipe'&&/^(?!.*(?:bend|elbow|flex|hose|cable)).*(?:pipe|tube|feedline)/i.test(o.name))candidates.push({o,stats});
  }
- booster.traverse(o=>visit(o,'stage1',booster));
- report.stage1Livery=stage1Livery(T,booster);
+ if(!dragonOnly){booster.traverse(o=>visit(o,'stage1',booster));report.stage1Livery=stage1Livery(T,booster);}
  if(full){
- stage2.traverse(o=>visit(o,'stage2',stage2));
- upper.traverse(o=>visit(o,'dragon',upper));
- report.trunkTiles=trunkTiles(T,section);
+ if(!dragonOnly)stage2.traverse(o=>visit(o,'stage2',stage2));
+ upper.traverse(o=>{if(dragonOnly&&stage2){for(let p=o;p&&p!==upper;p=p.parent)if(p===stage2)return;}visit(o,'dragon',upper);});
+ report.trunkTiles=dragonOnly?{created:0}:trunkTiles(T,section);
  if(report.trunkTiles.created){report.assemblies.trunk={meshes:report.trunkTiles.panels,classes:{solar:report.trunkTiles.panels},details:report.trunkTiles.created};report.details+=report.trunkTiles.created;report.paint+=report.trunkTiles.panels;}
  report.heatshield=visualShield(T,section,textures.ablator||(textures.ablator=textureSet(T,'ablator')));
  if(report.heatshield.created){const a=report.assemblies.dragon||(report.assemblies.dragon={meshes:0,classes:{},details:0});a.meshes++;a.details++;a.classes.ablator=(a.classes.ablator||0)+1;report.paint++;report.details++;report.materialMaps++;}
