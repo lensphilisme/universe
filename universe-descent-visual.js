@@ -10,6 +10,19 @@ function surface(id,dem,lat,lon){
  if(!Number.isFinite(raw))return null;
  const h=id==='earth'?Math.max(0,raw):raw;return u.map(v=>v*(r+h));
 }
+// Sample each foot in the same body-fixed datum as the contact solver.
+ // The stroke estimate is kinematic, not a load-bearing suspension solver.
+function footTerrain(id,dem,contact,feet,strokeM=.22){
+ const length=Math.hypot(...contact);if(!(length>0)||!dem||!feet?.length)return null;
+ const up=contact.map(x=>x/length),dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0),heights=[];
+ for(const off of feet){
+  const p=contact.map((x,i)=>x+off[i]),r=Math.hypot(...p),g=geo(p.map(x=>x/r)),ground=surface(id,dem,g.lat,g.lon);
+  if(!ground)return null;
+  heights.push(dot(ground.map((x,i)=>x-p[i]),up));
+ }
+ const strokes=heights.map(h=>clamp(h,-strokeM,strokeM));
+ return {heightsM:heights,strokesM:strokes,strokeLimitM:strokeM,withinStroke:heights.every(h=>Math.abs(h)<=strokeM),method:'kinematic foot contact sampled from available DEM; obstacle clearance and load dynamics unverified'};
+}
 function patchData(id,dem,lat,lon,span=100000,n=65){
  const b=root.UniverseRealism.BODIES[id],center=surface(id,dem,lat,lon);if(!center)return null;
  const radius=b.radiusKm*1000,a=lat*rad,o=lon*rad,positions=[],uv=[],indices=[];
@@ -153,12 +166,13 @@ function makeDragonXModule(T,radius){
  // Explicitly articulated telescoping legs; no baked change of flight state.
  function pose(l,profile,stopped=false){
   const f=clamp(l.legFraction||0,0,1),s=f*f*(3-2*f),throttle=stopped?0:clamp((l.thrustN||0)/profile.thrustN,0,1);
-  for(const leg of legs){
-   const foot=leg.at(R*.86+.35+(1.65+R*.14)*s,1.04-.96*s),knee=leg.hinge.clone().lerp(foot,.48);
+  for(const [i,leg] of legs.entries()){
+   const stroke=stopped&&f>.999?clamp(l.suspension?.strokesM?.[i]||0,-.22,.22):0;
+   const foot=leg.at(R*.86+.35+(1.65+R*.14)*s,1.04-.96*s+stroke),knee=leg.hinge.clone().lerp(foot,.48);
    setLink(leg.main,leg.hinge,foot);setLink(leg.sleeve,leg.hinge,knee);setLink(leg.brace,leg.upper,knee);leg.joint.position.copy(knee);leg.pad.position.copy(foot);const lower=knee.clone().lerp(foot,.62);setLink(leg.lock,leg.upper.clone().lerp(leg.hinge,.35),lower);leg.pin.position.copy(lower);
   }
   for(const e of engines){e.plume.visible=throttle>.001;e.plume.scale.set(l.id==='moon'?1.5:1,Math.max(.001,(l.id==='moon'?4:2.5)*Math.sqrt(throttle)),l.id==='moon'?1.5:1);for(const {mat,f} of e.slices)mat.opacity=throttle*.22*(1-f)**1.7;}
-  return {throttle,exhaustVisible:throttle>.001,legFraction:f,legCount:legs.length,engineCount:engines.length,footPlaneM:1.04-.96*s-.08,meshCount:group.children.length,geometry:'V61 fictional integrated landing module; engineering validation outstanding'};
+  return {throttle,exhaustVisible:throttle>.001,legFraction:f,legCount:legs.length,engineCount:engines.length,footPlaneM:1.04-.96*s-.08,suspension:l.suspension||null,meshCount:group.children.length,geometry:'V61 fictional integrated landing module; engineering validation outstanding'};
  }
  function makeLegClip(){
   const nodes=legs.flatMap(l=>[l.main,l.sleeve,l.brace,l.joint,l.pad,l.lock,l.pin]),times=[],frames=nodes.map(()=>({p:[],q:[],s:[]}));
@@ -172,7 +186,7 @@ function makeDragonXModule(T,radius){
   pose({id:'moon',legFraction:0,thrustN:0},profile,true);
   return new T.AnimationClip('V61_Dragon_X_Landing_Leg_Deployment',8,tracks);
  }
- return {group,baseY,radius:R,pose,makeLegClip};
+ return {group,baseY,radius:R,pose,makeLegClip,footOffsets:()=>legs.map(l=>l.at(R+2,0))};
 }
-root.UniverseDescentVisual={dir,geo,surface,patchData,makeTerrain,makeRegisteredPhoto,makeLander,makeDragonXModule};
+root.UniverseDescentVisual={dir,geo,surface,footTerrain,patchData,makeTerrain,makeRegisteredPhoto,makeLander,makeDragonXModule};
 })(typeof window==='undefined'?globalThis:window);
