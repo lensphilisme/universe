@@ -411,7 +411,9 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
   return {variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction};
  }
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
- group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport};
+ // Keep the actual authored camera under the original animated capsule hierarchy.
+ const cabinCamera=upper.getObjectByName('V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
+ group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null};
 };
 
 // V61 is an independent runtime configuration of the verified V60 asset.
