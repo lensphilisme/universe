@@ -1,0 +1,34 @@
+name: Stage high-resolution measured planetary assets
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/stage-measured-worlds.yml'
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        product: [enceladus-image, enceladus-dem, europa-image, ganymede-image, callisto-image, mercury-dem, mercury-image, ceres-image, ceres-dem, vesta-image, vesta-dem, moon-dem, mars-dem]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools/stage-measured-world.py
+            assets/terrain/measured-world-catalog.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy rasterio
+      - run: python tools/stage-measured-world.py "${{ matrix.product }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measured-${{ matrix.product }}
+          path: measured-worlds/
+          if-no-files-found: error
