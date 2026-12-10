@@ -62,7 +62,7 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  if(rv?.phase==='capsule'&&air.id==='earth'&&air.speed>500){const dir=liftDirection(air,rv.bankRad),fade=Math.min(1,(air.speed-500)/1000),angle=dragonReturn.liftToDrag*fade*Math.log(1/scale);if(norm(dir)>.5)relative=add(mul(relative,Math.cos(angle)),mul(dir,norm(relative)*Math.sin(angle)));}
  const out=add(air.wind,relative);aeroImpulse=add(aeroImpulse,sub(out,v));return out;}
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
- s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat*Math.sqrt(.8/1.8):0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,heat,s.air?.speed||0,s.load,dt,s.elapsed);}s.arrived=false;return s;
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat*Math.sqrt(.8/1.8):0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,heat,s.air?.speed||0,s.load,dt,s.elapsed);}updateDragonXThermal(s,dt);s.arrived=false;return s;
 }
 
 // Fictional generic powered lander; not Dragon. Parameters are simulator
@@ -96,10 +96,37 @@ function beginPlaneChange(s,body,normal,postWaitS=0){
  if(l.fuelKg-minimumFuel<1000)return false;
  Object.assign(l,{phase:'plane-change',planeNormal:n,planeRadiusM:norm(r),postPlaneWaitS:postWaitS,planeStartedAt:s.elapsed,planeAngleDeg:angle*180/Math.PI,idealPlaneDeltaVMps:dv,planeStartFuelKg:l.fuelKg});return true;
 }
+// Fictional simulation interlocks, not real qualification limits.
+// Reuse the original Dragon one-node thermal proxy, with independent damage.
+function dragonXThermalState(condition=1){
+ const c=Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1));
+ return {condition:c,shieldRemaining:c,temperatureK:290,peakTemperatureK:290,damage:0,stain:0,glow:0,heatLoadJm2:0,peakHeatWm2:0,peakG:0,failure:null,failedAt:null,phase:'protected',portFraction:0,entryLock:false,engineInhibited:true};
+}
+function dragonXInterlock(l,air,dt,request){
+ const t=l.tps||(l.tps=dragonXThermalState()),heat=(air?.heat||0)*Math.sqrt(.8/1.8),q=air?.q||0;
+ if(heat>35000||q>8000)t.entryLock=true;else if(heat<25000&&q<6000)t.entryLock=false;
+ const open=request&&!t.entryLock&&!t.failure;
+ t.portFraction=Math.max(0,Math.min(1,t.portFraction+(open?dt/2:-dt/2)));
+ t.engineInhibited=!open||t.portFraction<1-1e-8;
+ t.phase=t.failure?'breakup':t.entryLock?'entry protected':open?(t.engineInhibited?'opening engine ports':'engine ports open'):(t.portFraction>0?'closing engine ports':'protected');
+ if(t.entryLock){l.legsCommanded=false;l.legFraction=Math.max(0,(l.legFraction||0)-dt/8);}
+ return t;
+}
+function updateDragonXThermal(s,dt){
+ const l=s.lander;if(l?.vehicle!=='dragon-x'||!l.tps)return;
+ const t=l.tps,air=s.air,heat=(air?.heat||0)*Math.sqrt(.8/1.8);
+ t.heatLoadJm2+=heat*dt;t.peakHeatWm2=Math.max(t.peakHeatWm2,heat);t.peakG=Math.max(t.peakG,s.load);
+ returnThermal(t,heat*(1+2*t.portFraction*(t.entryLock?1:0)),air?.speed||0,s.load,dt,s.elapsed);
+}
 function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height);
- if(l.vehicle==='dragon-x'){if(h<=1500&&f.vertical<0&&['braking','descent','terminal'].includes(l.phase))l.legsCommanded=true;if(l.legsCommanded)l.legFraction=Math.min(1,(l.legFraction||0)+dt/8);}
+ if(l.vehicle==='dragon-x'){const air=atmosphericFlow(s.p,s.v,points,l.massKg/p.cdA),request=!['await-window','coast','fuel exhausted'].includes(l.phase)&&limit>0&&l.fuelKg>0;
+  const t=dragonXInterlock(l,air,dt,request);
+  if(!t.entryLock&&!t.failure&&h<=1500&&f.vertical<0&&['braking','descent','terminal'].includes(l.phase))l.legsCommanded=true;
+  if(l.legsCommanded&&!t.entryLock&&!t.failure)l.legFraction=Math.min(1,(l.legFraction||0)+dt/8);
+  if(t.failure||request&&t.engineInhibited){l.thrustN=0;l.thrustVector=[0,0,0];controlled(s,dt,points,[0,0,0],l.massKg/p.cdA);return true;}
+ }
  const g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
  if(l.phase==='plane-change'){
   const result=planeChangeCommand(s,body,l,effectiveMax);l.planeErrorRad=result.err;l.planeOffsetM=result.off;
@@ -113,13 +140,13 @@ function poweredLandingStep(s,dt,points,limit=G0){
  if(l.phase==='plane-change'){}else if(l.phase==='deorbit'){
   // Coast to a low approach before braking. The Moon needs a vacuum
   // approach clearance, while Mars also benefits from atmospheric drag.
-  if(l.burnRemaining===null&&f.height<=40000&&f.vertical<=0){l.phase='braking';l.burnRemaining=0;return poweredLandingStep(s,dt,points,limit);}
+  if(l.burnRemaining===null&&f.height<=(l.vehicle==='dragon-x'&&l.id==='mars'?80000:40000)&&f.vertical<=0){l.phase='braking';l.burnRemaining=0;return poweredLandingStep(s,dt,points,limit);}
   if(l.burnRemaining===null)l.burnRemaining=retrogradeDeltaV(body.mu,f.radius,(body.surfaceRadius||body.referenceRadius||body.radius)+(l.id==='moon'?10000:20000))||0;
   const burn=Math.min(effectiveMax,l.burnRemaining/dt);
   cmd=mul(unit(sub(s.v,body.v||[0,0,0])),-burn);l.burnRemaining=Math.max(0,l.burnRemaining-burn*dt);
   if(l.burnRemaining<=1e-7)l.phase='coast';
  }else if(l.phase==='coast'){
-  if(f.height<40000&&f.vertical<0)l.phase='braking';
+  if(f.height<(l.vehicle==='dragon-x'&&l.id==='mars'?80000:40000)&&f.vertical<0)l.phase='braking';
  }else if(effectiveMax>0){
   const inertial=sub(s.v,body.v||[0,0,0]),tan=sub(inertial,mul(f.up,dot(inertial,f.up))),support=g-dot(tan,tan)/f.radius,braking=Math.max(.2,effectiveMax-g);
   if(l.phase==='braking'&&f.horizontalSpeed<80)l.phase='descent';if(l.phase==='descent'&&h<150)l.phase='terminal';
@@ -129,7 +156,7 @@ function poweredLandingStep(s,dt,points,limit=G0){
   l.targetStatus=target?(local?'terminal guidance':'outside terminal guidance range'):'untargeted';
   // Preserve altitude until a reachable local target has been approached.
   const hold=local&&h<Math.max(30,Math.min(3000,target.distanceM*.3))&&target.distanceM>12;
-  const desired=hold?Math.max(0,Math.min(40,(Math.max(30,Math.min(3000,target.distanceM*.3))-h)*.1)):l.phase==='braking'?-Math.min(100,Math.max(0,(h-20000)/100)):-Math.max(.6,Math.min(500,Math.sqrt(2*braking*h)*.8,Math.max(.6,h*.4)));
+  const desired=hold?Math.max(0,Math.min(40,(Math.max(30,Math.min(3000,target.distanceM*.3))-h)*.1)):l.phase==='braking'?-Math.min(l.vehicle==='dragon-x'&&l.id==='mars'?100:100,Math.max(0,(h-20000)/100)):-Math.max(.6,Math.min(500,Math.sqrt(2*braking*h)*.8,Math.max(.6,h*.4)));
   const radial=Math.max(-effectiveMax,Math.min(effectiveMax,support+(desired-f.vertical)/Math.max(.7,dt*4)));
   const horizontalCap=Math.sqrt(Math.max(0,effectiveMax**2-radial**2));
   const wanted=local?mul(target.direction,Math.min(80,target.distanceM*.15,Math.sqrt(Math.max(0,target.distanceM)*Math.max(.1,horizontalCap)))):[0,0,0];
@@ -244,5 +271,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
