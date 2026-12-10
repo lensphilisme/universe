@@ -9,10 +9,17 @@ on:
       - 'lunx-model.js'
       - 'universe-vehicle-detail.js'
       - 'universe-return-visual.js'
+      - 'universe-cinematic.js'
+      - 'universe-cabin-hero.js'
+      - 'assets/models/lunx-dragon-v60/**'
+      - 'tests/dragon-lighting.test.mjs'
       - 'assets/models/falcon-v60-runtime/**'
       - 'tests/dragon-identity.test.mjs'
       - 'tests/browser-clean-dragon-lunar-4k.mjs'
       - '.github/workflows/clean-dragon-lunar-4k.yml'
+concurrency:
+  group: clean-dragon-render-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: write
@@ -25,10 +32,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/dragon-identity.test.mjs
+      - run: node --test tests/dragon-identity.test.mjs tests/dragon-lighting.test.mjs
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - run: timeout --kill-after=15s 12m node tests/browser-clean-dragon-lunar-4k.mjs
+      - run: UNIVERSE_DRAGON_MULTI_QA=1 timeout --kill-after=15s 15m node tests/browser-clean-dragon-lunar-4k.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: original-lunx-dragon-moon-100km-4k
