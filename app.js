@@ -4230,6 +4230,7 @@ function makeOrbitState(id,km){
 // from the target range. No CSS planet disc or navigation-size enlargement.
 var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
 var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderModel=null,destinationDragonX=null,destinationDragonXLoad=null;
+async function prepareCleanDragon(progress){if(destinationReturnModel)return destinationReturnModel;if(!destinationReturnLoad)destinationReturnLoad=LunxModel.loadPhysicalReturn(THREE,'falcon-v60-mobile',progress).then(m=>{destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);return destinationReturnLoad;}
 async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=LunxModel.loadDragonX(THREE,'falcon-v60-mobile',progress).then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
 var destinationCloseTerrain=new Map(),destinationPhotoLoads=new Map();
 var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
@@ -4407,10 +4408,12 @@ function renderDestinationFrame(){
   destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
  }
  // Clean capsule orbital chase: no powered descent or landing module state.
- if(simOrbit?.cleanDragonChase&&destinationReturnModel&&!physicalTransfer){
+ if(destinationReturnModel&&((simOrbit?.cleanDragonChase&&!physicalTransfer)||(transfer?.chase&&!transfer.state.lander&&!transfer.state.returnVehicle))){
   const group=destinationReturnModel.group,up=new THREE.Vector3(...view.offset);
-  const nose=new THREE.Vector3().crossVectors(new THREE.Vector3(...simOrbit.orbitNormal),up).normalize();
-  const side=new THREE.Vector3().crossVectors(nose,up).normalize();
+  const normal=new THREE.Vector3(...(simOrbit?.orbitNormal||transfer?.targetNormal||[0,1,0]));
+  const nose=simOrbit?normal.clone().cross(up):new THREE.Vector3(...UniversePhysics.sub(transfer.state.v,UniversePhysics.sub(physicalBody(view.id,simMs+500),physicalBody(view.id,simMs-500))));
+  if(nose.lengthSq()<1e-10)nose.copy(normal.cross(up));if(nose.lengthSq()<1e-10)nose.set(1,0,0);nose.normalize();
+  const side=new THREE.Vector3().crossVectors(nose,up);if(side.lengthSq()<1e-8)side.crossVectors(nose,new THREE.Vector3(0,1,0));if(side.lengthSq()<1e-8)side.crossVectors(nose,new THREE.Vector3(1,0,0));side.normalize();
   const neutral=UniversePhysics.start([0,0,0],[0,0,0]);UniversePhysics.beginEarthReturn(neutral);
   destinationReturnModel.pose(neutral);group.visible=true;group.position.set(0,0,0);group.scale.setScalar(unit/1000);
   group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);
@@ -4431,7 +4434,8 @@ function renderDestinationFrame(){
  // the camera near plane. A separate near-depth pass preserves distant
  // color/horizon but stops coarse globe triangles from occluding local
  // terrain or landing feet. All passes share the exact same camera pose.
- const partition=!!(renderer.isWebGLRenderer&&(closePatches.length||simOrbit?.cleanDragonChase)&&foreground.size);
+ const capsuleVisible=!!destinationReturnModel?.group.visible;
+ const partition=!!(renderer.isWebGLRenderer&&(closePatches.length||capsuleVisible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)&&foreground.size);
  if(tf?.visualReport)tf.visualReport.depthPartition=partition?'near-ground depth pass':'single scene pass';
  try{
   if(destinationSun.castShadow&&renderer.shadowMap)renderer.shadowMap.enabled=true;
@@ -4443,11 +4447,12 @@ function renderDestinationFrame(){
    const select=pred=>{for(const [o,v] of saved)o.visible=v&&(lights(o)||pred(o));};
    try{
     select(o=>!foreground.has(o)&&!atmosphereObjects.has(o));
+    destinationCamera.near=Math.max(nearPlane,Math.min(near,5));destinationCamera.updateProjectionMatrix();
     renderer.autoClear=true;renderer.render(destinationScene,destinationCamera);
     // Only clear depth: retain the already rendered sky and global relief.
     renderer.autoClear=false;destinationScene.background=null;renderer.clearDepth();
     select(o=>foreground.has(o));
-    destinationCamera.far=Math.min(farPlane,200*unit);destinationCamera.near=Math.max(nearPlane,.15*unit/1000);
+    destinationCamera.far=Math.min(farPlane,(closePatches.length?200:.30)*unit);destinationCamera.near=Math.max(.15*unit/1000,Math.min(nearPlane,.5*unit/1000));
     // Near-field scene is evaluated in metres, not sub-millimetre scene
     // units. Keep the same angular projection and camera pose. Normalize
     // the light and shadow frustum with the same uniform change of units.
@@ -4457,7 +4462,7 @@ function renderDestinationFrame(){
     try{
      for(const {o} of savedForeground){o.position.multiplyScalar(metreScale);o.scale.multiplyScalar(metreScale);o.updateMatrixWorld(true);}
      destinationCamera.position.multiplyScalar(metreScale);destinationCamera.near*=metreScale;destinationCamera.far*=metreScale;destinationCamera.updateProjectionMatrix();
-     destinationSun.position.multiplyScalar(metreScale);destinationSun.intensity=1.35;
+     destinationSun.position.multiplyScalar(metreScale);if(closePatches.length)destinationSun.intensity=1.35;
      if(destinationSun.castShadow){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
      renderer.render(destinationScene,destinationCamera);
     }finally{
@@ -4476,7 +4481,7 @@ function renderDestinationFrame(){
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseCleanDragonOrbitCapture=async function(){
  enterOrbit('moon',UniverseRealism.BODIES.moon.radiusKm+100,0);
  const orbit=simOrbit;
- if(!destinationReturnModel)destinationReturnModel=await LunxModel.loadPhysicalReturn(THREE,'falcon-v60-mobile');
+ await prepareCleanDragon();
  if(simOrbit!==orbit)throw Error('Orbit changed during capsule load');
  orbit.cleanDragonChase=true;
  const capture=UniverseDestinationCapture(3840,2160);
@@ -4700,6 +4705,7 @@ function enterOrbit(id,orbitKm,phaseDeg){
  document.getElementById('orbitLand').hidden=!canLandOn(id);const powered=['moon','mars'].includes(id),deorbitButton=document.getElementById('physicalDeorbit');deorbitButton.textContent=powered?'Powered descent':'Physical deorbit';
  let fields=document.getElementById('physicalSiteFields');
  if(!fields){fields=document.createElement('div');fields.id='physicalSiteFields';fields.style.cssText='display:flex;gap:.3rem;flex-wrap:wrap;align-items:center';const label=document.createElement('span');label.textContent='Descent vehicle · optional coordinates';fields.append(label);const sel=document.createElement('select');sel.id='physicalVehicle';sel.setAttribute('aria-label','Powered descent vehicle');for(const [value,name] of [['dragon','Original LUNX Crew Dragon'],['generic','Separate generic test lander'],['dragon-x','Dragon X landing kit (inactive)']]){const o=document.createElement('option');o.value=value;o.textContent=name;o.disabled=value==='dragon-x';sel.append(o);}sel.value='dragon';fields.append(sel);for(const [key,min,max] of [['Lat',-90,90],['Lon',-180,180]]){const el=document.createElement('input');el.type='number';el.min=min;el.max=max;el.step='any';el.placeholder=key+'°';el.id='physicalSite'+key;el.setAttribute('aria-label','Landing target '+key);el.style.width='76px';fields.append(el);}const plane=document.createElement('input');plane.type='number';plane.min=-30;plane.max=30;plane.step='any';plane.placeholder='Plane ±°';plane.id='physicalPlaneDeg';plane.setAttribute('aria-label','Optional signed orbital plane correction in degrees before untargeted descent');plane.style.width='90px';fields.append(plane);const exp=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.id='physicalExperimental';exp.append(check,document.createTextNode('Experimental descent (allow failed fuel preview)'));fields.append(exp);deorbitButton.parentElement.insertBefore(fields,deorbitButton);}
+ let orbitChase=document.getElementById('orbitCleanDragonChase');if(!orbitChase){orbitChase=document.createElement('button');orbitChase.id='orbitCleanDragonChase';orbitChase.type='button';deorbitButton.parentElement.insertBefore(orbitChase,deorbitButton);}orbitChase.textContent='Show original Dragon';orbitChase.hidden=false;orbitChase.disabled=false;orbitChase.onclick=async()=>{const orbit=simOrbit;if(!orbit)return;if(orbit.cleanDragonChase){orbit.cleanDragonChase=false;orbitChase.textContent='Show original Dragon';return;}orbitChase.disabled=true;orbitChase.textContent='Loading Dragon…';try{await prepareCleanDragon(p=>{if(simOrbit===orbit&&p.total)orbitChase.textContent='Loading '+Math.round(100*p.done/p.total)+'%';});if(simOrbit===orbit){orbit.cleanDragonChase=true;orbitChase.textContent='Return to observer';}}catch(e){if(simOrbit===orbit)orbitChase.textContent='Retry Dragon';console.warn(e);}finally{if(simOrbit===orbit)orbitChase.disabled=false;}};
  fields.style.display=powered||id==='earth'?'flex':'none';const vehicleSel=document.getElementById('physicalVehicle');if(vehicleSel){const generic=vehicleSel.querySelector('option[value="generic"]');if(generic)generic.textContent=id==='earth'?'Original clean Dragon':'Generic test lander';}document.getElementById('physicalDeorbit').hidden=state.rendezvous||!UniverseObserver.body(id)?.solid||state.distanceKm<=R.BODIES[id].radiusKm+20;
  syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),state);
  setDestinationView(id,state.distanceKm,orbitDestinationDirection(simOrbit));
@@ -4783,15 +4789,14 @@ function startPhysicalTransfer(to,opts={}){
  bankCtl.style.display=initial.returnVehicle?'flex':'none';document.getElementById('physicalBank').value='0';
  let chaseBtn=document.getElementById('physicalChase');
  if(!chaseBtn){chaseBtn=document.createElement('button');chaseBtn.id='physicalChase';chaseBtn.type='button';viewCtl.append(chaseBtn);}
- chaseBtn.hidden=!initial.returnVehicle&&!initial.lander;chaseBtn.disabled=false;physicalTransfer.chase=!!initial.lander||!!initial.returnVehicle?.kitAttached;chaseBtn.textContent=initial.lander?'Return to observer':'Show original Dragon';
+ chaseBtn.hidden=false;chaseBtn.disabled=false;physicalTransfer.chase=!!initial.lander||!!initial.returnVehicle?.kitAttached;chaseBtn.textContent=initial.lander?'Return to observer':'Show original Dragon';
  chaseBtn.onclick=async()=>{
-  const f=physicalTransfer;if(f?.state.lander){f.chase=!f.chase;chaseBtn.textContent=f.chase?'Return to observer':f.state.lander.vehicle==='dragon-x'?'Show Dragon X':'Show generic lander';return;}if(!f?.state.returnVehicle)return;
+  const f=physicalTransfer;if(f?.state.lander){f.chase=!f.chase;chaseBtn.textContent=f.chase?'Return to observer':f.state.lander.vehicle==='dragon-x'?'Show Dragon X':'Show generic lander';return;}if(!f)return;
   if(f.chase){f.chase=false;chaseBtn.textContent='Show original Dragon';return;}
-  if(f.state.returnVehicle.kitDryKg&&destinationDragonX||destinationReturnModel){f.chase=true;chaseBtn.textContent='Return to observer';return;}
+  if(f.state.returnVehicle?.kitDryKg?destinationDragonX:destinationReturnModel){f.chase=true;chaseBtn.textContent='Return to observer';return;}
   chaseBtn.disabled=true;chaseBtn.textContent='Loading V60…';
   try{
-   if(!destinationReturnLoad)destinationReturnLoad=LunxModel.loadPhysicalReturn(THREE,'falcon-v60-mobile',p=>{if(physicalTransfer===f&&p.total)chaseBtn.textContent='V60 '+Math.round(100*p.done/p.total)+'%';}).then(m=>{destinationReturnModel=m;return m;}).finally(()=>{destinationReturnLoad=null;});
-   await destinationReturnLoad;
+   await prepareCleanDragon(p=>{if(physicalTransfer===f&&p.total)chaseBtn.textContent='V60 '+Math.round(100*p.done/p.total)+'%';});
    if(physicalTransfer===f){f.chase=true;chaseBtn.textContent='Return to observer';}
   }catch(e){if(physicalTransfer===f){chaseBtn.textContent='Retry original Dragon';console.warn('Original orbital return model unavailable:',e.message);}}
   finally{if(physicalTransfer===f)chaseBtn.disabled=false;}
