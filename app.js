@@ -4599,7 +4599,7 @@ function renderDestinationFrame(){
  }finally{if(renderer.shadowMap)renderer.shadowMap.enabled=previousShadow;}
  return true;
 }
-if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseCleanDragonOrbitCapture=async function(id='moon',altitudeKm=100){
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseCleanDragonOrbitCapture=async function(id='moon',altitudeKm=100,width=3840,height=2160){
  if(!['earth','moon','mars'].includes(id)||!Number.isFinite(altitudeKm)||altitudeKm<50)throw Error('Invalid Dragon proof orbit');
  const radius=UniverseRealism.BODIES[id].radiusKm;
  if(!simOrbit||simOrbit.id!==id||Math.abs(simOrbit.orbitKm-radius-altitudeKm)>.001)enterOrbit(id,radius+altitudeKm,0);
@@ -4611,7 +4611,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  await prepareDestinationDetail(id,radius+altitudeKm);
  const terrain=await prepareDestinationRelief(id);if(terrain)destinationTerrainReady.set(id,terrain);
  if(simOrbit!==orbit)throw Error('Orbit changed during terrain load');
- const capture=UniverseDestinationCapture(3840,2160);
+ const capture=UniverseDestinationCapture(width,height);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
  return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',atmosphereComposition:'distant atmosphere before near spacecraft',renderPasses:[...(destinationView.renderPasses||[])],rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,authoredPaintPanels:destinationReturnModel.finishReport?.authoredDragonPaint||0,linerDepthBias:destinationReturnModel.finishReport?.linerDepthBias||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
 };
