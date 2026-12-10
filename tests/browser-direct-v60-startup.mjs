@@ -12,7 +12,7 @@ try{
  page.on('pageerror',e=>report.errors.push(e.message));
  page.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
  const streaming=process.env.V60_PARTITION_QA==='1';
- await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1':'?v60stream=0'),{waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1'),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus,{},{timeout:120000});
  await page.route('**/assets/models/launchpad/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
  await page.click('#entryPickSimulation');
@@ -25,6 +25,7 @@ try{
  assert.equal(report.failed.entry,'simulation');assert.equal(report.failed.atmo,false);
  assert.equal(report.failed.ignitionDisabled,true);assert.equal(report.failed.status.model,false);assert.equal(report.failed.substituteMeshes,0);
  await page.screenshot({path:out+'/original-load-failure.png'});
+ await page.evaluate(()=>UniverseFreezeStartupQA());
  await page.unroute('**/assets/models/launchpad/manifest.json');
  await page.click('#launchAssetRetry');
  await page.waitForFunction(()=>{const s=UniverseStatus();return s.launch&&s.model&&s.pad&&!s.assetLoading&&!s.assetError&&document.getElementById('launchAssetGate')?.dataset.state==='ready';},{},{timeout:600000});
@@ -45,7 +46,14 @@ try{
   assert.ok(report.requests.includes('falcon-v60/manifest.json'));
  }
  assert.ok(!report.requests.some(p=>/^falcon-v60-(runtime|mobile|compressed)\//.test(p)));
- await page.screenshot({path:out+'/direct-original-v60-780p.png',timeout:120000});
+ // Render once through the real app camera instead of racing continuous
+ // software-rendered frames during Playwright's compositor screenshot.
+ const frame=await page.evaluate(()=>UniverseStartupFrameQA());
+ assert.ok(frame.png.startsWith('data:image/png;base64,'));
+ assert.ok(frame.width>0&&frame.height>0);
+ const png=Buffer.from(frame.png.split(',')[1],'base64');assert.ok(png.length>10000,'Native frame is not blank');
+ writeFileSync(out+'/direct-original-v60-780p.png',png);
+ report.nativeFrame={width:frame.width,height:frame.height,renderPerformance:frame.status.renderPerformance,bytes:png.length};
  if(streaming){report.streamedClips=report.ready.animations;for(const name of ['V26_Crew_access_arm_retract','V26_First_stage_separation','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Parachute_compartment_and_deployment'])assert.ok(report.streamedClips.includes(name),name);}
  if(streaming&&process.env.V60_CACHE_QA==='1'){
   report.liveAssemblyReload=await page.evaluate(()=>UniverseSurfGroup.userData.launch.model.qaStreamCycle());
