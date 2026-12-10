@@ -1,0 +1,18 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const out='clean-dragon-lunar-4k';mkdirSync(out,{recursive:true});
+const server=spawn('python3',['-m','http.server','18773','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
+try{
+ for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:18773')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
+ browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+ const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
+ page.on('pageerror',e=>console.error(e.message));
+ await page.goto('http://127.0.0.1:18773/?destinationqa=1',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.UniverseCleanDragonOrbitCapture&&window.UniverseSimulation&&window.UniverseStatus,{},{timeout:120000});
+ const {png,...meta}=await page.evaluate(async()=>{UniverseSpeed.set(1);return await UniverseCleanDragonOrbitCapture();});
+ assert.equal(meta.id,'moon');assert.equal(meta.landingKit,false);assert.ok(Math.abs(meta.altitudeKm-100)<.001);assert.ok(meta.texture.width>0);
+ const bytes=Buffer.from(png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);
+ writeFileSync(out+'/LUNX-Crew-Dragon-Moon-100km-4K.png',bytes);writeFileSync(out+'/manifest.json',JSON.stringify(meta,null,2));
+}finally{if(browser)await browser.close();server.kill();}
