@@ -75,7 +75,7 @@ async function readParts(kind,onProgress){
  async function getPart(p){
   if(!/^part-\d{3}\.bin$/.test(p.path)||!Number.isSafeInteger(p.size)||p.size<=0||!/^([a-f0-9]{64})$/.test(p.sha256))throw Error('Invalid part manifest');
   const key=new URL('assets/models/.verified/'+p.sha256,new URL('.',location.href)).href;
-  if(store)try{const hit=await store.match(key);if(hit){try{const b=await verify(await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return new Blob([b]);}catch(e){await store.delete(key);}}}catch(e){console.warn('Asset cache read',e.message);}
+  if(store)try{const hit=await store.match(key);if(hit){try{const blob=await hit.blob();await verify(await blob.arrayBuffer(),p);cachedBytes+=blob.size;return blob;}catch(e){await store.delete(key);}}}catch(e){console.warn('Asset cache read',e.message);}
   // IndexedDB is a second durable backend only when CacheStorage misses.
   // Do not duplicate all asset bytes in both storage systems.
   if(globalThis.crypto?.subtle){
@@ -217,6 +217,9 @@ async function loadPartitioned(T,onProgress){
     onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total:171538768,part:loaded.length,parts:3,assembly:id});
    });
    loaded.push(part);
+   // Yield to the browser after each independent decode; do not stack large
+   // temporary ArrayBuffers or monopolize the startup event loop.
+   await new Promise(resolve=>setTimeout(resolve,0));
    for(const i of part.owned){if(owners.has(i))throw Error('Duplicate V60 node ownership');owners.set(i,part.objects.get(i));}
   }
   if(owners.size!==7014)throw Error('Incomplete active-scene node ownership '+owners.size);
@@ -313,7 +316,7 @@ function showProgress(info){
  bar.style.display='block';
  if(info.stage==='download'){const pct=info.total?Math.floor(info.done/info.total*100):0;
   fill.style.width=pct+'%';
-  label.textContent='Loading LUNX V60 ('+info.kind+') — '+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB · part '+info.part+'/'+info.parts+' · '+pct+'% — original asset only';}
+  label.textContent=(info.done>0&&info.cachedBytes===info.done?'Reading saved original assets':'Preparing original assets')+' — '+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MiB · '+pct+'% · '+((info.cachedBytes||0)/1048576).toFixed(1)+' MiB cached';}
  else if(info.stage==='parse'){fill.style.width='100%';label.textContent='LUNX V60 downloaded ('+info.kind+') — parsing model…';}
  else if(info.stage==='done'){fill.style.width='100%';label.textContent='LUNX V60 loaded ('+info.kind+') — original verified';setTimeout(()=>{bar.style.display='none';},4000);}
  else if(info.stage==='error'){label.textContent='LUNX V60 load failed ('+info.kind+'): '+info.message;}
@@ -358,6 +361,7 @@ async function auto(T,L,parent,onReady){
    status.textContent='Loading original LUNX V60 ('+variant+')…';
    const progress=info=>{showProgress(info);const cached=info.cachedBytes||0;launchGate('loading',(cached===info.done&&cached>0?'Reading locally saved original V60 — ':'Preparing original V60 — ')+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB'+(cached?' · '+(cached/1048576).toFixed(1)+' MB from cache':'')+(info.assembly?' · '+info.assembly:''));};
    if(stream){
+    if(previous?.phase==='decode'&&previous.mode==='partitioned'&&memoryConstrainedDevice()&&!params.has('launchqa'))L.recoveringStartup=true;
     startupJournal({phase:'decode',mode:'partitioned'});
     const g=await loadPartitioned(T,progress);
     await window.loadLunxAsset(T,L,parent,{size:g.size,parsedGLTF:g});
