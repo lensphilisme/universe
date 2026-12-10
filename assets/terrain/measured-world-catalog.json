@@ -1,0 +1,473 @@
+{
+  "schema": 1,
+  "policy": {
+    "sourceResolution": "Native grid spacing is not guaranteed effective resolution or accuracy. Render output may be downsampled, never advertised as higher measured detail.",
+    "unknown": "No invented geographic features, no repeated orbital images as ground detail, no solid landings on giant planets.",
+    "registration": "Review positive-east longitude, latitude type, reference radius, elevation datum, units and no-data before installing.",
+    "status": "Candidate products, not installed assets."
+  },
+  "bodies": [
+    {
+      "id": "earth",
+      "source": "NASA GIBS / Landsat / Copernicus / USGS",
+      "surface": "solid",
+      "target": "global optical imagery and DEM; registered local high resolution"
+    },
+    {
+      "id": "moon",
+      "source": "LRO LOLA / LROC WAC and NAC",
+      "surface": "solid",
+      "target": "global DEM and imagery plus stereo site surveys"
+    },
+    {
+      "id": "mercury",
+      "source": "MESSENGER MDIS / MLA",
+      "surface": "solid",
+      "target": "global mosaic and elevation"
+    },
+    {
+      "id": "venus",
+      "source": "Magellan SAR / altimetry",
+      "surface": "solid",
+      "target": "radar surface map and DEM; optical appearance not measured globally"
+    },
+    {
+      "id": "mars",
+      "source": "MRO CTX / HiRISE / MOLA / Mars Express HRSC",
+      "surface": "solid",
+      "target": "global relief and imagery, local stereo patches"
+    },
+    {
+      "id": "jupiter",
+      "source": "Voyager / Cassini / Juno / Hubble",
+      "surface": "atmosphere-only",
+      "target": "observed cloud-top imagery, atmospheric dynamics; no solid DEM"
+    },
+    {
+      "id": "saturn",
+      "source": "Voyager / Cassini / Juno / Hubble",
+      "surface": "atmosphere-only",
+      "target": "observed cloud-top imagery, atmospheric dynamics; no solid DEM"
+    },
+    {
+      "id": "uranus",
+      "source": "Voyager / Cassini / Juno / Hubble",
+      "surface": "atmosphere-only",
+      "target": "observed cloud-top imagery, atmospheric dynamics; no solid DEM"
+    },
+    {
+      "id": "neptune",
+      "source": "Voyager / Cassini / Juno / Hubble",
+      "surface": "atmosphere-only",
+      "target": "observed cloud-top imagery, atmospheric dynamics; no solid DEM"
+    },
+    {
+      "id": "phobos",
+      "source": "Mars Express HRSC / Viking / NASA PDS small-body shape models",
+      "surface": "irregular",
+      "target": "measured shape mesh and registered imagery"
+    },
+    {
+      "id": "deimos",
+      "source": "Mars Express HRSC / Viking / NASA PDS small-body shape models",
+      "surface": "irregular",
+      "target": "measured shape mesh and registered imagery"
+    },
+    {
+      "id": "io",
+      "source": "Galileo / Voyager / Juno / USGS",
+      "surface": "solid-or-irregular",
+      "target": "best available controlled imagery, topography or measured shape"
+    },
+    {
+      "id": "europa",
+      "source": "Galileo / Voyager / Juno / USGS",
+      "surface": "solid-or-irregular",
+      "target": "best available controlled imagery, topography or measured shape"
+    },
+    {
+      "id": "ganymede",
+      "source": "Galileo / Voyager / Juno / USGS",
+      "surface": "solid-or-irregular",
+      "target": "best available controlled imagery, topography or measured shape"
+    },
+    {
+      "id": "callisto",
+      "source": "Galileo / Voyager / Juno / USGS",
+      "surface": "solid-or-irregular",
+      "target": "best available controlled imagery, topography or measured shape"
+    },
+    {
+      "id": "amalthea",
+      "source": "Galileo / Voyager / Juno / USGS",
+      "surface": "solid-or-irregular",
+      "target": "best available controlled imagery, topography or measured shape"
+    },
+    {
+      "id": "mimas",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "enceladus",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "tethys",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "dione",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "rhea",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "titan",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "iapetus",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "hyperion",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "phoebe",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "janus",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "epimetheus",
+      "source": "Cassini ISS / RADAR / Huygens / Voyager",
+      "surface": "solid-or-irregular",
+      "target": "controlled mosaics and available elevation/shape; Titan radar distinguished from visible imagery"
+    },
+    {
+      "id": "miranda",
+      "source": "Voyager 2 / USGS",
+      "surface": "solid",
+      "target": "observed mosaics and shape where available; preserve unseen coverage"
+    },
+    {
+      "id": "ariel",
+      "source": "Voyager 2 / USGS",
+      "surface": "solid",
+      "target": "observed mosaics and shape where available; preserve unseen coverage"
+    },
+    {
+      "id": "umbriel",
+      "source": "Voyager 2 / USGS",
+      "surface": "solid",
+      "target": "observed mosaics and shape where available; preserve unseen coverage"
+    },
+    {
+      "id": "titania",
+      "source": "Voyager 2 / USGS",
+      "surface": "solid",
+      "target": "observed mosaics and shape where available; preserve unseen coverage"
+    },
+    {
+      "id": "oberon",
+      "source": "Voyager 2 / USGS",
+      "surface": "solid",
+      "target": "observed mosaics and shape where available; preserve unseen coverage"
+    },
+    {
+      "id": "proteus",
+      "source": "Voyager 2 / NASA PDS",
+      "surface": "solid-or-irregular",
+      "target": "measured imaging and shape where available; incomplete coverage"
+    },
+    {
+      "id": "triton",
+      "source": "Voyager 2 / NASA PDS",
+      "surface": "solid-or-irregular",
+      "target": "measured imaging and shape where available; incomplete coverage"
+    },
+    {
+      "id": "nereid",
+      "source": "Voyager 2 / NASA PDS",
+      "surface": "solid-or-irregular",
+      "target": "measured imaging and shape where available; incomplete coverage"
+    },
+    {
+      "id": "pluto",
+      "source": "New Horizons LORRI / MVIC",
+      "surface": "solid",
+      "target": "registered encounter hemisphere mosaics and stereo relief; far-side gaps"
+    },
+    {
+      "id": "charon",
+      "source": "New Horizons LORRI / MVIC",
+      "surface": "solid",
+      "target": "registered encounter hemisphere mosaics and stereo relief; far-side gaps"
+    },
+    {
+      "id": "ceres",
+      "source": "Dawn FC / PDS / DLR",
+      "surface": "solid-or-irregular",
+      "target": "global mosaics and measured DEM"
+    },
+    {
+      "id": "vesta",
+      "source": "Dawn FC / PDS / DLR",
+      "surface": "solid-or-irregular",
+      "target": "global mosaics and measured DEM"
+    },
+    {
+      "id": "bennu",
+      "source": "OSIRIS-REx / Hayabusa2 / NEAR / Hayabusa",
+      "surface": "irregular",
+      "target": "native mission shape meshes and registered albedo"
+    },
+    {
+      "id": "ryugu",
+      "source": "OSIRIS-REx / Hayabusa2 / NEAR / Hayabusa",
+      "surface": "irregular",
+      "target": "native mission shape meshes and registered albedo"
+    },
+    {
+      "id": "eros",
+      "source": "OSIRIS-REx / Hayabusa2 / NEAR / Hayabusa",
+      "surface": "irregular",
+      "target": "native mission shape meshes and registered albedo"
+    },
+    {
+      "id": "itokawa",
+      "source": "OSIRIS-REx / Hayabusa2 / NEAR / Hayabusa",
+      "surface": "irregular",
+      "target": "native mission shape meshes and registered albedo"
+    },
+    {
+      "id": "kleopatra",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "toutatis",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "psyche",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "ida",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "gaspra",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "mathilde",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "lutetia",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "steins",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "didymos",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "dimorphos",
+      "source": "JPL radar / PDS optical shape archives / Rosetta / DART",
+      "surface": "irregular",
+      "target": "measured shape; imagery only where observed"
+    },
+    {
+      "id": "haumea",
+      "source": "occultations / telescopic photometry",
+      "surface": "unresolved",
+      "target": "measured size/shape constraints; no fabricated surface map"
+    },
+    {
+      "id": "makemake",
+      "source": "occultations / telescopic photometry",
+      "surface": "unresolved",
+      "target": "measured size/shape constraints; no fabricated surface map"
+    },
+    {
+      "id": "eris",
+      "source": "occultations / telescopic photometry",
+      "surface": "unresolved",
+      "target": "measured size/shape constraints; no fabricated surface map"
+    },
+    {
+      "id": "halley",
+      "source": "Giotto / Vega",
+      "surface": "irregular",
+      "target": "observed nucleus shape and imagery where available"
+    }
+  ],
+  "products": [
+    {
+      "id": "mercury-image",
+      "body": "mercury",
+      "kind": "image",
+      "gridM": 166,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Mercury_MESSENGER_MDIS_Basemap_BDR_Mosaic_Global_166m.tif",
+      "source": "MESSENGER MDIS BDR",
+      "coverage": "global"
+    },
+    {
+      "id": "mercury-dem",
+      "body": "mercury",
+      "kind": "dem",
+      "gridM": 665,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif",
+      "source": "MESSENGER USGS DEM v2",
+      "coverage": "global"
+    },
+    {
+      "id": "moon-dem",
+      "body": "moon",
+      "kind": "dem",
+      "gridM": 118,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Lunar_LRO_WAC_GLD100_DTM_79S79N_100m_v1.1.tif",
+      "source": "LROC WAC GLD100",
+      "coverage": "79S–79N; polar data separate"
+    },
+    {
+      "id": "mars-dem",
+      "body": "mars",
+      "kind": "dem",
+      "gridM": 200,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Mars/HRSC_MOLA_Blend/Mars_HRSC_MOLA_BlendDEM_Global_200mp_v2.tif",
+      "source": "MOLA/HRSC blended DEM v2",
+      "coverage": "global"
+    },
+    {
+      "id": "europa-image",
+      "body": "europa",
+      "kind": "image",
+      "gridM": 500,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif",
+      "source": "Voyager/Galileo SSI",
+      "coverage": "global mosaic; variable input detail"
+    },
+    {
+      "id": "ganymede-image",
+      "body": "ganymede",
+      "kind": "image",
+      "gridM": 1000,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Ganymede_Voyager_GalileoSSI_global_mosaic_1km.tif",
+      "source": "Voyager/Galileo SSI",
+      "coverage": "global mosaic; variable input detail"
+    },
+    {
+      "id": "callisto-image",
+      "body": "callisto",
+      "kind": "image",
+      "gridM": 1000,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Callisto_Voyager_GalileoSSI_global_mosaic_1km.tif",
+      "source": "Voyager/Galileo SSI",
+      "coverage": "global mosaic; variable input detail"
+    },
+    {
+      "id": "enceladus-image",
+      "body": "enceladus",
+      "kind": "image",
+      "gridM": 100,
+      "url": "https://asc-astropedia.s3.us-west-2.amazonaws.com/Enceladus/Cassini/Enceladus_Cassini_mosaic_global_100m_schenk2024.tif",
+      "source": "Cassini ISS Schenk 2024",
+      "coverage": "global mosaic; variable input detail"
+    },
+    {
+      "id": "enceladus-dem",
+      "body": "enceladus",
+      "kind": "dem",
+      "gridM": 200,
+      "url": "https://asc-astropedia.s3.us-west-2.amazonaws.com/Enceladus/Cassini/Enceladus_Cassini_DEM_global_200m_schenk2024.tif",
+      "source": "Cassini Schenk/McKinnon 2024",
+      "coverage": "global; effective horizontal posts about 400 m",
+      "verticalToM": 1000
+    },
+    {
+      "id": "ceres-image",
+      "body": "ceres",
+      "kind": "image",
+      "gridM": 400,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Ceres_Dawn_FC_DLR_global_20ppd_Oct2015.tif",
+      "source": "Dawn FC DLR",
+      "coverage": "global; 35 m LAMO archive also available"
+    },
+    {
+      "id": "ceres-dem",
+      "body": "ceres",
+      "kind": "dem",
+      "gridM": 137,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Ceres_Dawn_FC_HAMO_DTM_DLR_Global_60ppd_Oct2016.tif",
+      "source": "Dawn FC2 HAMO DTM",
+      "coverage": "global"
+    },
+    {
+      "id": "vesta-image",
+      "body": "vesta",
+      "kind": "image",
+      "gridM": 60,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Vesta_Dawn_FC_HAMO_Mosaic_Global_74ppd.tif",
+      "source": "Dawn FC HAMO",
+      "coverage": "near global; IAU Claudia Double Prime"
+    },
+    {
+      "id": "vesta-dem",
+      "body": "vesta",
+      "kind": "dem",
+      "gridM": 93,
+      "url": "https://planetarymaps.usgs.gov/mosaic/Vesta_Dawn_HAMO_DTM_DLR_Global_48ppd.tif",
+      "source": "Dawn FC HAMO DTM",
+      "coverage": "global; datum requires review"
+    }
+  ]
+}
