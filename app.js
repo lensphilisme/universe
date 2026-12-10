@@ -2414,7 +2414,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
   if(following)controls.minDistance=(following===shipGroup)?(approachViewOn?0.005:3):Math.max(0.35,visRadius(following)*1.06); /* fix3 item 15: in the approach view the camera sits ~0.06 units from the target's centre — the 3-unit floor would shove it out and the body would shrink back to a dot */
   else controls.minDistance=2.5;
   controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
- renderedFrames++;uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
+ renderedFrames++;if(!qaMode)sampleDeviceBenchmark(performance.now());uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err)}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
    A fresnel rim of air around every world that has one — the thing you dive
@@ -6890,6 +6890,38 @@ if(qaMode){
 }
 if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!L?.model||L.assetVariant!=='falcon-v60')throw Error('Original V60 master required');qaFrozen=true;if(window.UniverseCinematic)await UniverseCinematic.apply(THREE,renderer,surfScene,surfCache.earth,L);return UniverseCabinHero.capture(THREE,renderer,surfScene,L,view);};
 // Read-only simulation snapshot for regression checks and diagnostics.
+ // Actual on-device foreground render-loop benchmark. No simulated FPS,
+ // user-agent spoofing or desktop emulation represented as iPhone results.
+ var deviceBenchmark=null,lastDeviceBenchmark=null;
+ function benchmarkContext(){return {surface:currentSurf?.id||null,launch:launchActive,phase:launchState?.snap?.phase|| (launchActive?'pad':'other'),camera:window.UniverseLaunchCam?.mode?.()||null,asset:lcSurf()?.assetVariant||null};}
+ function sampleDeviceBenchmark(now){
+  const b=deviceBenchmark;if(!b)return;
+  if(document.hidden||lcSurf()?.assetLoading){b.cancel('Keep the simulator visible and finish loading first.');return;}
+  if(b.last!==null){const dt=now-b.last;if(dt>0)b.intervals.push(dt);}
+  b.last=now;
+  if(now-b.start>=b.duration)b.finish(now);
+ }
+ window.UniverseMeasureFPS=function(seconds=15){
+  if(qaMode||document.hidden||!launchActive||!lcSurf()?.model||lcSurf()?.assetLoading)return Promise.reject(Error('Open the original V60 simulation before benchmarking.'));
+  if(deviceBenchmark)return Promise.reject(Error('Benchmark already running'));
+  const duration=Math.max(5,Math.min(60,Number(seconds)||15))*1000;
+  return new Promise((resolve,reject)=>{
+   const b={start:performance.now(),last:null,intervals:[],duration,initial:benchmarkContext(),cancel(message){deviceBenchmark=null;reject(Error(message));},finish(now){
+    deviceBenchmark=null;const t=b.intervals.slice().sort((a,c)=>a-c),total=t.reduce((a,c)=>a+c,0);
+    if(!t.length||!total){reject(Error('No rendered frames'));return;}
+    const end=benchmarkContext(),percentile=p=>t[Math.min(t.length-1,Math.ceil(t.length*p)-1)];
+    lastDeviceBenchmark={fps:t.length*1000/total,medianFrameMs:percentile(.5),p95FrameMs:percentile(.95),p99FrameMs:percentile(.99),frames:t.length,elapsedMs:now-b.start,initial:b.initial,end,device:{userAgent:navigator.userAgent,platform:navigator.platform,screen:[screen.width,screen.height],devicePixelRatio:devicePixelRatio},renderer:renderer.isWebGPURenderer?'webgpu':'webgl',resolution:[renderer.domElement.width,renderer.domElement.height],asset:lcSurf()?.assetVariant||null,renderBudget:lcSurf()?.model?.renderBudget?.()||null,note:'Measured foreground render-loop completion rate; not GPU-only frame time.'};
+    resolve(lastDeviceBenchmark);
+   }};
+   deviceBenchmark=b;
+  });
+ };
+ function installDeviceBenchmarkUI(){
+  const btn=document.getElementById('lcBenchmark'),status=document.getElementById('lcBenchmarkStatus'),copy=document.getElementById('lcBenchmarkCopy');if(!btn||!status||!copy)return;
+  btn.onclick=async()=>{btn.disabled=true;copy.hidden=true;status.textContent='Measuring 15 seconds of actual rendering…';try{const m=await window.UniverseMeasureFPS(15);status.textContent=m.fps.toFixed(1)+' FPS · p95 '+m.p95FrameMs.toFixed(1)+' ms · '+m.renderer+' · '+m.resolution.join('×');copy.hidden=false;}catch(e){status.textContent=e.message;}finally{btn.disabled=false;}};
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(lastDeviceBenchmark,null,2));status.textContent+=' · report copied';}catch(e){status.textContent+=' · clipboard unavailable';}};
+ }
+ installDeviceBenchmarkUI();
  window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,drawCalls:renderer.info?.render?.calls??null,triangles:renderer.info?.render?.triangles??null,geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
  updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
