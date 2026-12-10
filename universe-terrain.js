@@ -176,10 +176,11 @@ function mountTiles(T,cfg,group){
  const nodes=new Map();
  function make(x0,z0,x1,z1,depth){const id=depth+':'+x0+':'+z0,n={id,x0,z0,x1,z1,depth,mesh:null,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
  function geom(n){
-  const pos=[],col=[],idx=[],spanX=n.x1-n.x0,spanZ=n.z1-n.z0;
+  const pos=[],col=[],uv=[],idx=[],spanX=n.x1-n.x0,spanZ=n.z1-n.z0;
   function vertex(i,j,hOff){
    const x=n.x0+spanX*i/N,z=n.z0+spanZ*j/N,g=toGeo(x,z),h=demH(x,z)+(hOff||0),p=local(g[0],g[1],h);
    pos.push(p[0],p[1],p[2]);
+   const q=window.UniverseRealism?.surfaceGeo(cfg.id,dem.latitude,dem.longitude,x,z);uv.push(q?.u??(g[1]/(2*Math.PI)+.5),q?.v??(g[0]/Math.PI+.5));
    const t=Math.max(0,Math.min(1,(h-(demMin+dem.offset))/(Math.max(1e-9,(demMax-demMin)))));
    const c=t<0.5?mix(G.low,G.mid,t*2):mix(G.mid,G.high,(t-0.5)*2);
    const n01=Math.abs(Math.sin(x*12.9898+z*78.233)*43758.5453)%1,v=0.86+0.28*n01;
@@ -191,7 +192,7 @@ function mountTiles(T,cfg,group){
   const skirt=Math.max(20,spanX/N*0.04),start=pos.length/3;
   edge.forEach(([i,j])=>vertex(i,j,-skirt));
   for(let k=0;k<edge.length;k++){const [i,j]=edge[k],[ii,jj]=edge[(k+1)%edge.length],a=j*(N+1)+i,b=jj*(N+1)+ii,c=start+k,d=start+(k+1)%edge.length;idx.push(a,c,b,b,c,d);}
-  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
   const m=new T.Mesh(g,mat);m.name='DEM tile '+n.id;m.visible=false;parent.add(m);n.mesh=m;stats.resident++;return m;
  }
  const roots=[];for(let j=0;j<2;j++)for(let i=0;i<2;i++){const n=make(-half+i*half,-half+j*half,-half+(i+1)*half,-half+(j+1)*half,0);geom(n);roots.push(n);}
@@ -222,7 +223,15 @@ function mountTiles(T,cfg,group){
   for(const n of roots)prune(n);
  }
  roots.forEach(n=>{n.mesh.visible=true;});
- return {update,stats,parent,roots};
+ let atlasSource=null;
+ function setAtlas(map){
+  if(!map?.image?.width||map===atlasSource)return false;
+  if(mat.map)mat.map.dispose();
+  atlasSource=map;mat.map=map.clone();mat.map.wrapS=T.RepeatWrapping;mat.map.wrapT=T.ClampToEdgeWrapping;mat.map.anisotropy=8;mat.map.needsUpdate=true;
+  mat.vertexColors=false;mat.color.set(0xffffff);mat.needsUpdate=true;
+  stats.imagery='shared orbital atlas';stats.atlasWidth=map.image.width;return true;
+ }
+ return {update,stats,parent,roots,setAtlas};
 }
 async function apply(T,cfg,group,heightFn){
  if(cfg.kind==='deck')return false;
