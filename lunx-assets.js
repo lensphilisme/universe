@@ -13,12 +13,35 @@ async function assetResponse(url,attempt,consume){
  try{const r=await fetch(url,{cache:attempt?'reload':'no-store',signal:c.signal});if(!r.ok)throw Error(url+' HTTP '+r.status);return await consume(r);}
  finally{clearTimeout(timer);}
 }
+const assetMetrics={};
 async function readParts(kind,onProgress){
  const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
  if(kind===DRAGON_SOURCE.isolated&&!validateDragonExtractManifest(m,false))throw Error('Standalone Dragon master provenance invalid');
  if(kind===DRAGON_SOURCE.master&&(m.sha256!==DRAGON_SOURCE.masterSHA256||m.bytes!==348943524))throw Error('V60 master identity mismatch');
- const parts=[];let size=0;if(onProgress)onProgress({kind,stage:'download',done:0,total:m.bytes,parts:m.parts.length,part:0});
- for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}));parts.push(b);size+=b.byteLength;if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:parts.length});}
+ // Cache only verified immutable chunks, keyed by the complete SHA-256.
+ // Retrying or reopening never requires downloading already verified parts.
+ const parts=new Array(m.parts.length);let size=0,complete=0,cachedBytes=0,next=0;
+ const cacheKey='lunx-original-chunks-v1';
+ let store=null;try{if(globalThis.caches&&globalThis.crypto?.subtle)store=await caches.open(cacheKey);}catch(e){console.warn('Asset cache unavailable',e.message);}
+ const started=performance.now();
+ function progress(){if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:complete,cachedBytes,elapsedMs:performance.now()-started});}
+ async function verify(b,p){if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}
+ async function getPart(p){
+  if(!/^part-\d{3}\.bin$/.test(p.path)||!Number.isSafeInteger(p.size)||p.size<=0||!/^([a-f0-9]{64})$/.test(p.sha256))throw Error('Invalid part manifest');
+  const key=new URL('assets/models/.verified/'+p.sha256,location.href).href;
+  if(store)try{const hit=await store.match(key);if(hit){try{const b=await verify(await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return b;}catch(e){await store.delete(key);}}}catch(e){console.warn('Asset cache read',e.message);}
+  const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>verify(await r.arrayBuffer(),p)));
+  if(store)try{await store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}}));}catch(e){console.warn('Asset cache write',e.message);}
+  return b;
+ }
+ progress();
+ // Two in-flight chunks on mobile, three on desktop. Keep byte ordering
+ // independent of completion order. Do not duplicate a request on retry.
+ const mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820;
+ async function worker(){while(next<m.parts.length){const i=next++;const b=await getPart(m.parts[i]);parts[i]=b;size+=b.byteLength;complete++;progress();}}
+ await Promise.all(Array.from({length:Math.min(m.parts.length,mobile?2:3)},worker));
+ assetMetrics[kind]={bytes:size,cachedBytes,downloadMs:performance.now()-started,parts:complete,workers:mobile?2:3};
+
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
 // Production spacecraft identity: geometry-preserving master/runtime only.
@@ -155,7 +178,7 @@ async function auto(T,L,parent,onReady){
    showProgress({kind:variant,stage:'parse'});launchGate('loading','Preparing original V60 geometry and materials…');
    await window.loadLunxAsset(T,L,parent,blob);
    if(!L.model||!L.lunxRoot)throw Error('Original V60 assembly missing');
-   L.assetVariant=variant;showProgress({kind:variant,stage:'done'});
+   L.assetVariant=variant;L.assetDownloadMetrics=assetMetrics[variant];showProgress({kind:variant,stage:'done'});
   }
   status.textContent='Original LUNX V60 loaded · original launchpad';
   window.UniverseClearLoadIssue?.('V60 model');
@@ -172,5 +195,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={readParts,load,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={readParts,load,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
