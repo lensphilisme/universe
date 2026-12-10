@@ -265,6 +265,9 @@ function createColdResourceManager(scope,eligible){
 // geometry from streamed packages is eligible. Object identities, bounds,
 // authored poses, textures, material refinements and physics remain live.
 function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>source.assembly!=='upper',imageEligible=new Set()){
+ // Serialize whole-package decodes: returning to the pad must not parse the
+ // booster, upper stack and tower concurrently on a memory-limited device.
+ let restoreTail=Promise.resolve();
  const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,cacheBytesRead:0,failures:0};
  function imageUses(o,fn){
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
@@ -290,14 +293,14 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   for(const [source,entry] of coldImages)if(!wantedImages.has(source))bucket(entry.address.assembly).images.set(entry.address.key,source);
   for(const [id,{geometries,images}] of restores){
    if(pending.has(id)||(retryAfter.get(id)||0)>Date.now())continue;
-   const p=Promise.resolve().then(()=>reload(id,geometries,images)).then(result=>{
+   const p=restoreTail.then(()=>reload(id,geometries,images)).then(result=>{
     for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
     for(const source of images.values())if(!source.data)throw Error('Missing restored image');
     for(const g of geometries.values()){cold.delete(g);stats.restored++;}
     for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);stats.imagesRestored++;}
     stats.cacheBytesRead+=result?.cachedBytes||0;retryAfter.delete(id);
    }).catch(e=>{retryAfter.set(id,Date.now()+3000);stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
-   pending.set(id,p);
+   pending.set(id,p);restoreTail=p.catch(()=>{});
   }
   if(allowEviction)for(const g of wanted){
    const source=g.userData?.v60StreamSource;
@@ -725,7 +728,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
  function restoreVisibility(){for(const [o,v] of visibilitySaved)o.visible=v;visibilitySaved.clear();}
  let renderBudget={registered:renderAssemblies.length,culled:0,visible:renderAssemblies.length,policy:'full-resolution; subpixel and far-plane culling only'};
  const center=new T.Vector3(),scale=new T.Vector3();
- const coldManager=createColdResourceManager(parent,originalResources);
+ // Include imported pad GPU allocations and any site instancing buffers.
+ // Only source-addressable original V60 buffers qualify for CPU eviction.
+ const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
+ root.traverse(o=>collectResources(o,gpuResources));
+ L.importedPad?.traverse(o=>collectResources(o,gpuResources));
+ const coldManager=createColdResourceManager(parent,gpuResources);
  // The propulsion stage is a distinct authored subtree. Never infer it
  // from altitude, material names or the capsule's visual bounds.
  const stage2Nodes=new Set(),stage2Only=new Set(),stage2Shared=new Set();
@@ -755,7 +763,13 @@ window.loadLunxAsset=async function(T,L,parent,file){
   });
   for(const source of stage2Images)if(stage2ProtectedImages.has(source)||protectedData.has(source.data))stage2Images.delete(source);
  }
- const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images),stage2Policy,stage2Images):null;
+ // Tower and booster images can also leave CPU memory when their entire
+ // owning assembly is cold. Shared sources/decoded data remain protected
+ // by the live scope scan. Upper-stage images still require the stricter
+ // propulsion-only policy, so Dragon, heatshield and parachutes stay intact.
+ const streamImages=new Set(stage2Images);
+ for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource&&['site','booster'].includes(s.v60StreamSource.assembly))streamImages.add(s);}
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images),stage2Policy,streamImages):null;
  const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});

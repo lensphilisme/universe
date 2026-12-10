@@ -90,12 +90,12 @@ async function readParts(kind,onProgress){
   return b;
  }
  progress();
- // Two in-flight chunks on mobile, three on desktop. Keep byte ordering
+ // One verified chunk at a time on memory-constrained devices, up to three elsewhere. Keep byte ordering
  // independent of completion order. Do not duplicate a request on retry.
  const mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820;
  let firstError=null;
  async function worker(){while(!firstError&&next<m.parts.length){const i=next++;try{const b=await getPart(m.parts[i]);parts[i]=b;size+=b.size;complete++;progress();}catch(e){firstError=firstError||e;}}}
- const workers=memoryConstrainedDevice()&&m.bytes>100*1024*1024?1:mobile?2:3;
+ const workers=memoryConstrainedDevice()?1:mobile?2:3;
  await Promise.all(Array.from({length:Math.min(m.parts.length,workers)},worker));if(firstError)throw firstError;
  assetMetrics[kind]={bytes:size,cachedBytes,networkBytes,persistedBytes,downloadMs:performance.now()-started,parts:complete,workers};
 

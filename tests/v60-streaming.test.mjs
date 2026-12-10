@@ -6,10 +6,10 @@ import {createHash,webcrypto} from 'node:crypto';
 const code=readFileSync(new URL('../lunx-assets.js',import.meta.url),'utf8');
 const payloads=[Buffer.from('original first chunk'),Buffer.from('original second chunk'),Buffer.from('original third chunk')];
 const manifest={version:1,bytes:payloads.reduce((n,b)=>n+b.length,0),parts:payloads.map((b,i)=>({path:'part-'+String(i).padStart(3,'0')+'.bin',size:b.length,sha256:createHash('sha256').update(b).digest('hex')}))};
-function setup(cached=new Map()){
+function setup(cached=new Map(),navigatorOverride=undefined){
  const requests=[],state={active:0,peak:0};
  const window={};
- const ctx=vm.createContext({window,console,performance,crypto:webcrypto,URL,Response,Blob,AbortController,setTimeout,clearTimeout,location:{href:'https://example.test/'},screen:{width:390,height:844},caches:{open:async()=>({match:async k=>cached.get(k)?.clone(),put:async(k,v)=>cached.set(k,v.clone()),delete:async k=>cached.delete(k)})},fetch:async url=>{
+ const ctx=vm.createContext({window,console,performance,crypto:webcrypto,URL,Response,Blob,AbortController,setTimeout,clearTimeout,navigator:navigatorOverride,location:{href:'https://example.test/'},screen:{width:390,height:844},caches:{open:async()=>({match:async k=>cached.get(k)?.clone(),put:async(k,v)=>cached.set(k,v.clone()),delete:async k=>cached.delete(k)})},fetch:async url=>{
  if(url.endsWith('manifest.json'))return new Response(JSON.stringify(manifest));
  const idx=manifest.parts.findIndex(p=>url.endsWith(p.path));assert.ok(idx>=0);
  requests.push(idx);state.active++;state.peak=Math.max(state.peak,state.active);
@@ -142,4 +142,33 @@ test('retired upper-stage decoded images are evicted without touching Dragon sha
  assert.equal(m.isCold(dragon),false);assert.equal(await m.restoreAll(),true);
  assert.equal(engineMap.needsUpdate,true);assert.equal(m.report().coldImages,0);
  assert.equal(capsule.data,protectedImage);assert.equal(shared.data,sharedImage);
+});
+
+test('iPhone downloads one verified chunk at a time and reuses durable chunks after refresh',async()=>{
+ const ua={userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X)'};
+ const first=setup(new Map(),ua);
+ await first.api.readParts('launchpad');
+ assert.equal(first.state.peak,1);
+ assert.equal(first.api.assetMetrics.launchpad.workers,1);
+ const refreshed=setup(first.cached,ua);
+ const b=await refreshed.api.readParts('launchpad');
+ assert.deepEqual(Buffer.from(await b.arrayBuffer()),Buffer.concat(payloads));
+ assert.equal(refreshed.requests.length,0);
+});
+test('returning site and booster restores one package at a time and retains shared decoded textures',async()=>{
+ const window={};vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),vm.createContext({window,console}));
+ const source=(assembly,key)=>({data:{width:32,height:16},v60StreamSource:{assembly,key}});
+ const site=source('site','tower'),booster=source('booster','engine'),shared=source('site','shared'),dragon=source('upper','cabin');
+ const tex=source=>({isTexture:true,source,dispose(){}});
+ const node=(material,children=[])=>({material,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const tower=node({map:tex(site),normalMap:tex(shared)}),stage=node({map:tex(booster)}),capsule=node({map:tex(dragon),normalMap:tex(shared)}),scope=node(null,[tower,stage,capsule]);
+ const sharedData=shared.data,dragonData=dragon.data;let active=0,peak=0;const calls=[];
+ const m=window.LunxModel.createGeometryResidency(scope,new Set(),async(id,geometries,images)=>{
+  active++;peak=Math.max(peak,active);calls.push(id);
+  await Promise.resolve();for(const s of images.values())s.data={width:32,height:16};active--;
+  return {cachedBytes:100};
+ },()=>false,new Set([site,booster,shared]));
+ m.scan([tower,stage]);assert.equal(m.report().coldImages,2);assert.equal(shared.data,sharedData);assert.equal(dragon.data,dragonData);
+ assert.equal(await m.restoreAll(),true);assert.equal(peak,1);assert.deepEqual(calls.sort(),['booster','site']);assert.equal(m.report().coldImages,0);
+ assert.equal(shared.data,sharedData);assert.equal(dragon.data,dragonData);
 });

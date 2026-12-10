@@ -60,11 +60,13 @@ try{
   report.liveAssemblyReload=await page.evaluate(()=>UniverseSurfGroup.userData.launch.model.qaStreamCycle());
   assert.ok(report.liveAssemblyReload.evicted.coldGeometries>0);
   assert.equal(report.liveAssemblyReload.restored.coldGeometries,0);
+  assert.equal(report.liveAssemblyReload.restored.coldImages,0);
   assert.ok(report.liveAssemblyReload.verifiedGeometrySamples>0);
   assert.ok(report.liveAssemblyReload.restored.cacheBytesRead>0);
   report.upperStageReload=await page.evaluate(()=>UniverseSurfGroup.userData.launch.model.qaStreamCycle('upper'));
   assert.ok(report.upperStageReload.evicted.evicted>report.upperStageReload.before.evicted);
   assert.equal(report.upperStageReload.restored.coldGeometries,0);
+  assert.equal(report.upperStageReload.restored.coldImages,0);
   assert.ok(report.upperStageReload.protectedGeometryCount>0);
   assert.ok(report.upperStageReload.verifiedGeometrySamples>0);
   assert.ok(report.upperStageReload.restored.cacheBytesRead>report.upperStageReload.before.cacheBytesRead);
