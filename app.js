@@ -4481,7 +4481,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  orbit.cleanDragonChase=true;
  const capture=UniverseDestinationCapture(3840,2160);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
- return {...capture,vehicle:'Original LUNX Crew Dragon V60',landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
+ return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
 };
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
