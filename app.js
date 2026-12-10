@@ -4479,6 +4479,7 @@ function renderDestinationFrame(){
   else{
    const saved=destinationScene.children.map(o=>[o,o.visible]),background=destinationScene.background,autoClear=renderer.autoClear,farPlane=destinationCamera.far,nearPlane=destinationCamera.near;
    const atmosphereObjects=new Set([...destinationAtmospheres.values()].map(a=>a.mesh));
+   const atmosphereWasVisible=!!activeAtmosphere?.mesh.visible;
    const lights=o=>o.isLight||o===destinationSun.target;
    const select=pred=>{for(const [o,v] of saved)o.visible=v&&(lights(o)||pred(o));};
    try{
@@ -4489,7 +4490,7 @@ function renderDestinationFrame(){
     // spacecraft. Otherwise its sky/horizon overlay cuts across the capsule
     // regardless of depth, including in vacuum hundreds of km above Earth.
     renderer.autoClear=false;destinationScene.background=null;
-    if(activeAtmosphere?.mesh.visible){
+    if(atmosphereWasVisible){
      select(o=>atmosphereObjects.has(o));renderer.render(destinationScene,destinationCamera);trace.push('distant-atmosphere');
     }
     // Retain completed planetary color, reset only depth for metre-scale craft.
