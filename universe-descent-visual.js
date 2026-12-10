@@ -177,7 +177,9 @@ function makeDragonXModule(T,radius){
   // Two independently animated sliding covers occupy the four real
   // apertures in the outer TPS. They retract behind its face when open.
   for(const sign of [-1,1]){
-   const door=mesh(new T.CircleGeometry(portR+.008,48,sign>0?-Math.PI/2:Math.PI/2,Math.PI),tps,ex,.315,ez);
+   const half=new T.Shape(),start=sign>0?-Math.PI/2:Math.PI/2;
+   half.moveTo(0,0);half.absarc(0,0,portR+.008,start,start+Math.PI,false);half.lineTo(0,0);
+   const door=mesh(new T.ExtrudeGeometry(half,{depth:.025,bevelEnabled:false,curveSegments:32}),tps,ex,.315,ez);
    door.rotation.x=-Math.PI/2;door.rotation.z=-b;door.name='V61 engine port '+(i+1)+' cover '+(sign>0?'A':'B');
    portDoors.push({door,ex,ez,dx:Math.cos(b)*sign,dz:Math.sin(b)*sign});
   }
