@@ -1,0 +1,40 @@
+import {chromium} from 'playwright';
+import {spawn} from 'node:child_process';
+import {mkdirSync,writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const out='direct-v60-startup-proof';mkdirSync(out,{recursive:true});
+const server=spawn('python3',['-m','http.server','18766','--bind','127.0.0.1'],{stdio:'ignore'});
+let browser;const report={errors:[],requests:[]};
+try{
+ for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:18766')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
+ browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+ const page=await browser.newPage({viewport:{width:1386,height:780},deviceScaleFactor:1,reducedMotion:'reduce'});
+ page.on('pageerror',e=>report.errors.push(e.message));
+ page.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
+ await page.goto('http://127.0.0.1:18766/',{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus,{},{timeout:120000});
+ await page.route('**/assets/models/launchpad/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
+ await page.click('#entryPickSimulation');
+ await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='error',{},{timeout:180000});
+ report.failed=await page.evaluate(()=>{
+  const L=UniverseSurfGroup.userData.launch;let substituteMeshes=0;
+  for(const g of [L.falcon,L.legacyTower,...L.legacyPad,...L.legacyLanding])g.traverse(o=>{if(o.isMesh&&!o.userData?.isFlame)substituteMeshes++;});
+  return {status:UniverseStatus(),entry:UniverseEntry.chosen,atmo:document.getElementById('atmoEntry').classList.contains('show'),ignitionDisabled:document.getElementById('lcIgnite').disabled,substituteMeshes};
+ });
+ assert.equal(report.failed.entry,'simulation');assert.equal(report.failed.atmo,false);
+ assert.equal(report.failed.ignitionDisabled,true);assert.equal(report.failed.status.model,false);assert.equal(report.failed.substituteMeshes,0);
+ await page.screenshot({path:out+'/original-load-failure.png'});
+ await page.unroute('**/assets/models/launchpad/manifest.json');
+ await page.click('#launchAssetRetry');
+ await page.waitForFunction(()=>{const s=UniverseStatus();return s.launch&&s.model&&s.pad&&!s.assetLoading&&!s.assetError&&document.getElementById('launchAssetGate')?.dataset.state==='ready';},{},{timeout:600000});
+ report.ready=await page.evaluate(()=>{const L=UniverseSurfGroup.userData.launch;return {status:UniverseStatus(),gate:document.getElementById('launchAssetGate').dataset.state,atmo:document.getElementById('atmoEntry').classList.contains('show'),visible:L.lunxRoot.visible,ignitionDisabled:document.getElementById('lcIgnite').disabled,animations:L.model.clips};});
+ assert.equal(report.ready.status.assetVariant,'falcon-v60');
+ assert.equal(report.ready.status.surface,'earth');
+ assert.equal(report.ready.visible,true);assert.equal(report.ready.atmo,false);assert.equal(report.ready.ignitionDisabled,false);
+ assert.ok(report.ready.status.originalAssembly.towerMeshes>0);
+ assert.ok(report.ready.animations.length>=42);
+ assert.ok(report.requests.includes('falcon-v60/manifest.json'));
+ assert.ok(!report.requests.some(p=>/^falcon-v60-(runtime|mobile|compressed)\//.test(p)));
+ await page.screenshot({path:out+'/direct-original-v60-780p.png',timeout:120000});
+ assert.deepEqual(report.errors,[]);
+}catch(e){report.error=e.stack;throw e;}finally{writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));if(browser)await browser.close();server.kill();}
