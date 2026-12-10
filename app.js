@@ -4230,7 +4230,7 @@ function makeOrbitState(id,km){
 // from the target range. No CSS planet disc or navigation-size enlargement.
 var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
 var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderModel=null,destinationDragonX=null,destinationDragonXLoad=null;
-async function prepareCleanDragon(progress){if(destinationReturnModel)return destinationReturnModel;if(!destinationReturnLoad)destinationReturnLoad=LunxModel.loadPhysicalReturn(THREE,'falcon-v60-runtime',progress).then(m=>{destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);return destinationReturnLoad;}
+async function prepareCleanDragon(progress){if(destinationReturnModel)return destinationReturnModel;if(!destinationReturnLoad)destinationReturnLoad=LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.canonical,progress).then(m=>{destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);return destinationReturnLoad;}
 async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=LunxModel.loadDragonX(THREE,'falcon-v60-mobile',progress).then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
 var destinationCloseTerrain=new Map(),destinationPhotoLoads=new Map();
 var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
