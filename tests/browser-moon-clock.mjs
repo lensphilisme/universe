@@ -19,7 +19,9 @@ try{
  await page.waitForFunction(()=>{const g=window.UniverseSurfGroup?.userData;return g?.demApplied&&g.imageryStatus?.state==='ready'&&g.surfaceAlbedo?.pixels>0&&g.terrainTiles?.stats?.imagery==='shared orbital atlas';},{},{timeout:120000});
  const terrainReport=await page.evaluate(()=>{const g=UniverseSurfGroup.userData,m=g.groundMesh;return {photo:g.surfaceAlbedo,imagery:g.imageryStatus,lod:g.terrainTiles.stats,micro:m.userData.microDetail,normalChannel:m.material.normalMap?.channel,uv1:!!m.geometry.attributes.uv1,dem:g.surfaceConfig.realDem.source};});
  writeFileSync(out+'/terrain-registration.json',JSON.stringify(terrainReport,null,2));
- assert.equal(terrainReport.photo.nativeResolutionM,1);
+ const hdRequired=process.env.REQUIRE_LUNAR_HD==='1';
+ if(hdRequired||terrainReport.photo.detailElevationM){assert.equal(terrainReport.photo.nativeResolutionM,.5);assert.equal(terrainReport.photo.detailElevationM,2);}
+ else assert.equal(terrainReport.photo.nativeResolutionM,1);
  assert.equal(terrainReport.photo.span,680);
  assert.match(terrainReport.photo.source,/LRO NAC/);
  assert.equal(terrainReport.micro.texelM,.005);
