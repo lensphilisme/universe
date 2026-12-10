@@ -5164,7 +5164,23 @@ document.getElementById('travelCancel').onclick=function(){
 document.getElementById('surfObservable').onclick=leaveSimulationToObservable;
 // Keep the physical catalogue synchronized before entering any flight.
 UniverseObserver.syncPhysics();
-window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,
+// One observation record for the cockpit, exterior camera and physics HUD.
+// Orbital preview is explicitly analytical circular free fall; integrated
+// transfers use the actual state and calculated non-gravitational load.
+function physicalObserverState(){
+ const P=UniversePhysics,id=physicalTransfer?.to||simOrbit?.id;if(!id)return null;
+ const b=UniverseObserver.body(id),center=physicalBody(id,simMs);if(!b||!center)return null;
+ const centerV=P.sub(physicalBody(id,simMs+500),physicalBody(id,simMs-500));
+ let p,v,load,kind;
+ if(physicalTransfer){const st=physicalTransfer.state;p=st.p;v=st.v;load=Number.isFinite(st.load)?st.load:null;kind='integrated';}
+ else if(simOrbit&&!simOrbit.rendezvous&&b.mu){const rel=P.mul(orbitDestinationDirection(simOrbit),simOrbit.orbitKm*1000),orbit=UniverseObserver.circular(b.mu,P.norm(rel),rel,simOrbit.orbitNormal,0);p=P.add(center,rel);v=P.add(centerV,orbit.v);load=0;kind='analytical circular orbit';}
+ else return null;
+ const rel=P.sub(p,center),relativeV=P.sub(v,centerV),range=P.norm(rel),orientation=canonicalBodyOrientation(id,simMs);
+ const local=new THREE.Vector3(...rel);if(orientation)local.applyQuaternion(orientation.invert());
+ const refRadius=UniverseObserver.radialRadius(id,local.toArray()),geo=UniverseObserver.geographic(local.toArray()),air=physicalTransfer?.state.air;
+ return {id,kind,epochMs:simMs,positionM:p.slice(),velocityMps:v.slice(),bodyRelativeVelocityMps:relativeV,relativeSpeedMps:P.norm(relativeV),verticalSpeedMps:P.dot(relativeV,P.unit(rel)),referenceAltitudeM:range-refRadius,gravityMps2:b.mu?b.mu/(range*range):null,feltG:load,geo,airDensity:air?.rho??null,dynamicPressurePa:air?.q??null,camera:physicalTransfer?.cabinView||simOrbit?.cabinView?'cabin':'external',heatShieldFraction:physicalTransfer?.state.returnVehicle?.shieldRemaining??null};
+}
+window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,observerState:physicalObserverState,
  worldState:function(id,ms=simMs){const b=UniverseObserver.body(id),p=physicalBody(id,ms);if(!b||!p)return null;return {id,epochMs:ms,positionM:p,velocityMps:physicalBody(id,ms+500).map((v,i)=>v-physicalBody(id,ms-500)[i]),radiusM:b.meanRadiusM,axesM:b.axesM,mu:b.mu,orientation:canonicalBodyOrientation(id,ms)?.toArray()||null,positionSource:positionSource(id),terrain:GLOBAL_DEM_FILE[id]?'assets/terrain/'+GLOBAL_DEM_FILE[id]+'.json':null};},
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
