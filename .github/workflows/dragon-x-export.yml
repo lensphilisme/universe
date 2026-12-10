@@ -1,0 +1,28 @@
+name: Dragon X V61 standalone GLB export
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'lunx-model.js'
+      - 'universe-descent-visual.js'
+      - 'tests/browser-dragon-x-export.mjs'
+      - '.github/workflows/dragon-x-export.yml'
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: timeout --kill-after=15s 18m node tests/browser-dragon-x-export.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lunx-dragon-x-v61-glb
+          path: dragon-x-export/
+          if-no-files-found: warn
