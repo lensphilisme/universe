@@ -15,7 +15,7 @@ async function assetResponse(url,attempt,consume){
 }
 const assetMetrics={};
 async function readParts(kind,onProgress){
- const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
+ const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!m.parts.length||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
  if(kind===DRAGON_SOURCE.isolated&&!validateDragonExtractManifest(m,false))throw Error('Standalone Dragon master provenance invalid');
  if(kind===DRAGON_SOURCE.master&&(m.sha256!==DRAGON_SOURCE.masterSHA256||m.bytes!==348943524))throw Error('V60 master identity mismatch');
  // Cache only verified immutable chunks, keyed by the complete SHA-256.
@@ -38,8 +38,9 @@ async function readParts(kind,onProgress){
  // Two in-flight chunks on mobile, three on desktop. Keep byte ordering
  // independent of completion order. Do not duplicate a request on retry.
  const mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820;
- async function worker(){while(next<m.parts.length){const i=next++;const b=await getPart(m.parts[i]);parts[i]=b;size+=b.byteLength;complete++;progress();}}
- await Promise.all(Array.from({length:Math.min(m.parts.length,mobile?2:3)},worker));
+ let firstError=null;
+ async function worker(){while(!firstError&&next<m.parts.length){const i=next++;try{const b=await getPart(m.parts[i]);parts[i]=b;size+=b.byteLength;complete++;progress();}catch(e){firstError=firstError||e;}}}
+ await Promise.all(Array.from({length:Math.min(m.parts.length,mobile?2:3)},worker));if(firstError)throw firstError;
  assetMetrics[kind]={bytes:size,cachedBytes,downloadMs:performance.now()-started,parts:complete,workers:mobile?2:3};
 
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
