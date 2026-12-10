@@ -392,6 +392,8 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  group.updateMatrixWorld(true);
  const finishReport=window.UniverseVehicleDetail?.apply(T,null,upper,stage2,{dragonOnly:true});
  if(!finishReport?.assemblies?.dragon?.meshes)throw Error('Original Dragon exterior finish unavailable');
+ // Apply the same authored cabin/window refinement used by the launch loader.
+ const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;
  const visual=window.UniverseReturnVisual?.attach(T,upper);if(!visual)throw Error('Original capsule section unavailable');
  const mixer=new T.AnimationMixer(model),action=mixer.clipAction(clip);action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play();action.paused=true;
  const initial=model.position.clone(),center=new T.Vector3();
@@ -409,7 +411,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
   return {variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction};
  }
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
- group.visible=false;return {group,pose,variant,finishReport};
+ group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport};
 };
 
 // V61 is an independent runtime configuration of the verified V60 asset.
