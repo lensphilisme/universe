@@ -1,22 +1,22 @@
 {
   "version": 1,
-  "bytes": 94464796,
-  "sha256": "3dbf5300b84750b25419524af111706a687c54f1bbcec6ca84d10f6a2019d16e",
+  "bytes": 107075968,
+  "sha256": "66d1c83aee0e538e7eb24ec9abe414738acce1e519404de23bdb1144f61c9ea9",
   "parts": [
     {
       "path": "part-000.bin",
       "size": 41943040,
-      "sha256": "ae7f1f373b26d2f80639d0aa31f0e1a543bff1583d2fd3b9962632acd9741f73"
+      "sha256": "62ab44b7d8b9f9a48dd5c779c4d4f6feaa9e3e36d57290afb9d6aaa01cfc0d35"
     },
     {
       "path": "part-001.bin",
       "size": 41943040,
-      "sha256": "7017fe71749014ea88ebef7b8b63adf44a6c49769eff4dab2002455a8503108c"
+      "sha256": "7eea8c62050b480755a8c6ed7c5623547987b602bfe682de13559bbabe32dd1e"
     },
     {
       "path": "part-002.bin",
-      "size": 10578716,
-      "sha256": "fe447468b882ee25f2d6441c7cb765ba3174f824fc97e1f02f857a89f3045cf4"
+      "size": 23189888,
+      "sha256": "a72a94b852acab493e8781e908e2771cde48e461dc541133ca06a464b06513d2"
     }
   ],
   "animations": [
