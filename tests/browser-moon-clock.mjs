@@ -19,8 +19,15 @@ try{
  await page.waitForFunction(()=>document.body.classList.contains('sim-clock-context'));
  assert.equal(await page.locator('.controls').isVisible(),false);
  assert.equal(await page.locator('#launchHudBubble').isVisible(),true);
+ for(const id of ['#surfHud','#surfBar','#surfPlaces','#surfSights','#surfaceHudControls'])assert.equal(await page.locator(id).isVisible(),false,'Collapsed landed view: '+id);
+ await page.screenshot({path:out+'/moon-clean-collapsed.png'});
  await page.evaluate(()=>document.getElementById('launchHudBubble').click());
  assert.equal(await page.locator('.controls').isVisible(),true);
+ for(const id of ['#surfHud','#surfBar','#surfWhere','#walkBtn','#jumpBtn','#surfExit'])assert.equal(await page.locator(id).isVisible(),true,'Open HUD preserves '+id);
+ assert.equal(await page.locator('#surfSights').isVisible(),false);
+ for(const b of await page.locator('#surfPlaces button[title^="Travel to "]').all())assert.equal(await b.isVisible(),false);
+ assert.equal(await page.locator('#surfPlaces input[aria-label="Latitude"]').isVisible(),true);
+ await page.screenshot({path:out+'/moon-clean-open.png'});
  await page.selectOption('#speedSel','2592000');
  assert.equal(await page.evaluate(()=>UniverseStatus().clock.speed),2592000);
  const before=await page.evaluate(()=>UniverseSurfSky.report());
@@ -54,6 +61,8 @@ try{
  assert.equal(await page.locator('#speedSel').inputValue(),'86400');
  await page.evaluate(()=>document.getElementById('launchHudBubble').click());
  await page.screenshot({path:out+'/moon-surface.png'});
+ // Check a different body's generic landed control policy, not a Moon-only selector.
+ for(const id of ['#surfHud','#surfBar','#surfSights'])assert.equal(await page.locator(id).isVisible(),false);
  // Orbit uses the same clock and retains the mission selection.
  await page.evaluate(()=>UniverseSimulation.enterOrbit('moon',2137.4,0));
  await page.waitForFunction(()=>UniverseStatus().orbit?.id==='moon');
