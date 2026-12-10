@@ -1,0 +1,31 @@
+name: Dragon X live controls native 4K
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app.js'
+      - 'lunx-model.js'
+      - 'universe-physics.js'
+      - 'universe-descent-visual.js'
+      - 'tests/browser-dragon-x-interactive.mjs'
+      - '.github/workflows/dragon-x-interactive.yml'
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/observer.test.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: timeout --kill-after=15s 12m node tests/browser-dragon-x-interactive.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dragon-x-live-controls-native-4k
+          path: dragon-x-interactive-4k/
+          if-no-files-found: warn
