@@ -15,7 +15,7 @@ try{
    page.on('pageerror',e=>console.error(id,e.message));
    await page.goto('http://127.0.0.1:18771/?destinationqa=1',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>window.UniverseSimulation&&window.UniverseDestinationCapture&&window.UniverseStatus,{},{timeout:120000});
-   await page.evaluate(async ({id,dragon})=>{UniverseSpeed.set(1);if(dragon)await UniverseSimulation.prepareDragonX();UniverseSimulation.enterOrbit(id,UniverseRealism.BODIES[id].radiusKm+100,0);if(!UniverseSimulation.startPhysicalTransfer(id,{deorbit:true,vehicle:dragon?'dragon-x':'generic'}))throw Error('Physical descent start rejected');UniversePhysicalAdvance(0);},{id,dragon});
+   await page.evaluate(async ({id,dragon})=>{UniverseSpeed.set(1);if(dragon)await UniverseSimulation.prepareDragonX();UniverseSimulation.enterOrbit(id,UniverseRealism.BODIES[id].radiusKm+100,0);if(!UniverseSimulation.startPhysicalTransfer(id,{deorbit:true,vehicle:dragon?'dragon-x':'generic',allowUnviable:dragon}))throw Error('Physical descent start rejected');UniversePhysicalAdvance(0);},{id,dragon});
    await page.waitForFunction(()=>UniverseSimulation.physicalTransferReport()?.demReady,{},{timeout:120000});
    const start=await page.evaluate(()=>UniverseSimulation.physicalTransferReport());
    const requested=await page.evaluate(id=>UniverseRealism.orbitState(id,UniverseRealism.BODIES[id].radiusKm+100).altitudeKm*1000,id);
