@@ -176,7 +176,7 @@ test('finite plane correction consumes propellant then permits physical landing'
 
 test('Dragon X legs deploy only during low-altitude descending flight and latch',()=>{
  const b=P.bodies.moon,point={id:'moon',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]},st=P.start([b[0]+1800,0,0],[-2,0,0]);
- P.beginPoweredLanding(st,'moon');Object.assign(st.lander,{vehicle:'dragon-x',phase:'descent',legFraction:0});
+ P.beginPoweredLanding(st,'moon','dragon-x');Object.assign(st.lander,{phase:'descent',legFraction:0});
  P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,0);
  st.p=[b[0]+1400,0,0];st.v=[-2,0,0];P.poweredLandingStep(st,.05,[point]);assert.ok(st.lander.legsCommanded);assert.ok(Math.abs(st.lander.legFraction-.05/8)<1e-12);
  for(let i=0;i<160;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,1);
@@ -199,21 +199,43 @@ test('Dragon X protects engine openings and retracts legs during thermal lock',(
  P.dragonXInterlock(l,{heat:1e6,q:30000},2,true);assert.equal(l.tps.portFraction,0);
  P.dragonXInterlock(l,null,2,true);assert.equal(l.tps.entryLock,false);assert.equal(l.tps.portFraction,1);
 });
-test('protected Dragon X lunar and Martian landing trials preserve fuel and thermal state',()=>{
+test('actual Dragon X kit mass exposes lunar reserve and Mars fuel deficit',()=>{
  for(const [id,alt] of [['moon',100000],['mars',100000],['mars',400000]]){
-  const b=P.bodies[id],R=b[0]+alt,point={id,p:[0,0,0],v:[0,0,0],omega:[0,id==='moon'?2.66e-6:7.09e-5,0],mu:b[1],radius:b[0]},st=P.start([R,0,0],[0,0,-Math.sqrt(b[1]/R)]);
-  P.beginPoweredLanding(st,id);Object.assign(st.lander,{vehicle:'dragon-x',legFraction:0,tps:P.dragonXThermalState()});
-  let n=0;while(P.norm(st.p)>b[0]&&n++<180000&&!st.lander.tps.failure){
-   const f=P.landingFrame(st,point),air=P.atmosphericFlow(st.p,st.v,[point]),dt=f.height<1000||air?.rho>1e-8?.05:.25;
-   P.poweredLandingStep(st,dt,[point]);if(st.lander.tps.engineInhibited)assert.equal(st.lander.thrustN,0);
-  }
-  const f=P.landingFrame(st,point);assert.ok(f.height<=0&&P.norm(f.relative)<2);assert.ok(st.lander.fuelKg>1000);assert.equal(st.lander.legFraction,1);assert.ok(st.lander.tps.shieldRemaining>.8);
-  assert.equal(st.returnVehicle,undefined);if(id==='mars')assert.ok(st.lander.tps.heatLoadJm2>0);else assert.equal(st.lander.tps.heatLoadJm2,0);
+  const b=P.bodies[id],R=b[0]+alt,omega=[0,id==='moon'?2.66e-6:7.09e-5,0],st=P.start([R,0,0],[0,0,-Math.sqrt(b[1]/R)]);
+  P.beginPoweredLanding(st,id,'dragon-x');assert.equal(st.lander.dryKg,11700);assert.equal(st.lander.massKg,11700+st.lander.fuelKg);
+  const preview=P.previewDragonXLanding(id,st.p,st.v,omega);assert.equal(preview.ok,id==='moon');
+  if(id==='moon'){assert.ok(preview.fuelKg>0&&preview.fuelKg<1000);}else assert.equal(preview.fuelKg,0);
  }
 });
 test('Dragon X hot entry inhibits actual thrust and preserves independent thermal damage',()=>{
  const b=P.bodies.mars,point={id:'mars',p:[0,0,0],v:[0,0,0],omega:[0,0,0],mu:b[1],radius:b[0]},st=P.start([b[0]+18000,0,0],[-200,0,3100]);
- P.beginPoweredLanding(st,'mars');Object.assign(st.lander,{vehicle:'dragon-x',phase:'braking',legFraction:0,tps:P.dragonXThermalState(.05)});
+ P.beginPoweredLanding(st,'mars','dragon-x');Object.assign(st.lander,{phase:'braking',legFraction:0,tps:P.dragonXThermalState(.05)});
  const fuel=st.lander.fuelKg;for(let i=0;i<100;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.tps.entryLock,true);assert.equal(st.lander.thrustN,0);assert.equal(st.lander.fuelKg,fuel);assert.ok(st.lander.tps.damage>0);
  const t=st.lander.tps;for(let i=0;i<1000&&!t.failure;i++)P.returnThermal(t,1e6,7600,2,.1,i*.1);assert.equal(t.failure,'thermal-breakup');assert.equal(t.shieldRemaining,0);assert.equal(st.returnVehicle,undefined);
+});
+
+test('manual Dragon X actuator commands drive real leg position and engine thrust',()=>{
+ const b=P.bodies.moon,point={id:'moon',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0]},st=P.start([b[0]+2000,0,0],[-2,0,0]);
+ P.beginPoweredLanding(st,'moon','dragon-x');st.lander.phase='descent';assert.equal(P.commandDragonX(st,'legs-deploy'),true);assert.equal(st.lander.legFraction,0);
+ for(let i=0;i<160;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,1);
+ P.commandDragonX(st,'legs-retract');P.commandDragonX(st,'engines-disarm');const fuel=st.lander.fuelKg;
+ for(let i=0;i<160;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,0);assert.equal(st.lander.thrustN,0);assert.equal(st.lander.fuelKg,fuel);
+ P.commandDragonX(st,'ports-close');for(let i=0;i<40;i++)P.poweredLandingStep(st,.05,[point]);assert.ok(st.lander.tps.portFraction<1e-8);
+});
+test('kit jettison preserves trajectory and original shield; parachute commands require atmosphere',()=>{
+ const b=P.bodies.earth,st=P.beginDragonXReturn(P.start([b[0]+400000,0,0],[0,7600,0]),500);
+ assert.equal(st.returnVehicle.massKg,12200);assert.equal(P.commandDragonReturn(st,'drogue'),false);
+ const p=st.p.slice(),v=st.v.slice();st.returnVehicle.kitThermal.damage=.1;
+ assert.equal(P.commandDragonReturn(st,'jettison-kit'),true);assert.equal(st.returnVehicle.massKg,9500);assert.equal(st.returnVehicle.separatedKit.massKg,2700);assert.equal(st.returnVehicle.shieldRemaining,1);
+ assert.deepEqual(st.p,p);assert.deepEqual(st.v,v);assert.equal(P.commandDragonReturn(st,'jettison-kit'),false);
+ const r=st.returnVehicle;P.commandDragonReturn(st,'chutes-manual');
+ st.air={id:'earth',h:5000,speed:150,q:1000,relative:[-150,0,0],up:[1,0,0]};
+ P.returnAerodynamics(st,st.air,1);assert.equal(r.phase,'capsule');assert.equal(P.commandDragonReturn(st,'drogue'),true);P.returnAerodynamics(st,st.air,5);assert.equal(r.phase,'drogue');
+ st.air={...st.air,h:1800,speed:70,q:500,relative:[-70,0,0]};assert.equal(P.commandDragonReturn(st,'main'),true);P.returnAerodynamics(st,st.air,12);assert.equal(r.phase,'main');
+});
+test('attached Dragon X completes numerical Earth recovery with mass-dependent drag',()=>{
+ const b=P.bodies.earth,R=b[0]+400000,point={id:'earth',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0],omega:[0,0,0]},st=P.beginDragonXReturn(P.start([R,0,0],[0,Math.sqrt(b[1]/R),0]),0);
+ let rem=P.retrogradeDeltaV(b[1],R,b[0]-10000),n=0;
+ while(P.norm(st.p)>b[0]&&n++<100000&&!st.returnVehicle.failure){const air=P.atmosphericFlow(st.p,st.v,[point]),dt=air?.rho>1e-8?.05:.5,thrust=Math.min(P.G0,rem/dt);P.controlled(st,dt,[point],P.mul(P.unit(st.v),-thrust));rem-=thrust*dt;}
+ assert.equal(st.returnVehicle.phase,'main');assert.equal(st.returnVehicle.massKg,11700);assert.ok(P.norm(st.p)<=b[0]);assert.ok(P.norm(st.v)>8.2&&P.norm(st.v)<12);assert.ok(st.returnVehicle.shieldRemaining>0);
 });
