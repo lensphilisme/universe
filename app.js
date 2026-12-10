@@ -804,71 +804,7 @@ var MODEL_NOTES={
  lucy:'Model: Lucy’s small bus flanked by its two huge circular solar arrays. Enlarged & stylised.'};
 function buildCraftModel(cr){
  var g=new THREE.Group(), id=cr.id;
- if(id==='iss'){
-  part(g,new THREE.BoxGeometry(3.8,0.09,0.09),MAT_SILVER,0,0,0);
-  [-1.55,-0.52,0.52,1.55].forEach(function(px){panel(g,0.92,1.55,MAT_PANELGOLD,px,0,0.0);});
-  part(g,new THREE.CylinderGeometry(0.17,0.17,1.0,14),MAT_WHITE,0,0,0,Math.PI/2);
-  part(g,new THREE.CylinderGeometry(0.15,0.15,0.85,14),MAT_WHITE,-0.1,0,0,0,0,Math.PI/2);
-  part(g,new THREE.SphereGeometry(0.19,14,14),MAT_SILVER,0.35,0,0.1);
-  part(g,new THREE.BoxGeometry(0.7,1.05,0.02),MAT_WHITE,0,0,0.62); part(g,new THREE.BoxGeometry(0.7,1.05,0.02),MAT_WHITE,0,0,-0.62);
-  part(g,new THREE.CylinderGeometry(0.03,0.03,0.8,6),MAT_SILVER,0.5,0.3,-0.3,0.7,0,0.8);
- } else if(id==='hubble'){
-  part(g,new THREE.CylinderGeometry(0.27,0.27,1.35,20),MAT_SILVER,0,0,0,0,0,Math.PI/2);
-  part(g,new THREE.CylinderGeometry(0.285,0.285,0.1,20),MAT_BLACK,0.7,0,0,0,0,Math.PI/2);
-  part(g,new THREE.CylinderGeometry(0.2,0.27,0.25,20),MAT_GOLDFOIL,-0.78,0,0,0,0,Math.PI/2);
-  panel(g,0.55,1.15,MAT_PANELGOLD,0,0.85,0); panel(g,0.55,1.15,MAT_PANELGOLD,0,-0.85,0);
-  dish(g,0.2,MAT_WHITE,-0.3,0.35,0.3,0.9); part(g,new THREE.CylinderGeometry(0.02,0.02,0.5,6),MAT_SILVER,-0.3,0.2,0.15,0.5);
- } else if(id==='jwst'){
-  var mir=new THREE.Group(); mir.position.set(0,0.42,0.1); mir.rotation.x=-0.5; g.add(mir);
-  [[0,0],[0.34,0],[ -0.34,0],[0.17,0.3],[-0.17,0.3],[0.17,-0.3],[-0.17,-0.3]].forEach(function(hx){part(mir,new THREE.CylinderGeometry(0.17,0.17,0.05,6),MAT_GOLD,hx[0],hx[1],0)});
-  part(g,new THREE.BoxGeometry(0.4,0.3,0.4),MAT_DARK,0,0.05,0);
-  var sh=part(g,new THREE.PlaneGeometry(2.3,1.5),new THREE.MeshStandardMaterial({color:0xd7dde6,metalness:0.7,roughness:0.35,side:THREE.DoubleSide}),0,-0.42,0,Math.PI/2.25,0,Math.PI/4); sh.scale.set(1,0.72,1);
-  dish(g,0.16,MAT_WHITE,0.3,-0.05,0.35,0.8);
- } else if(id==='voyager1'||id==='voyager2'){
-  dish(g,0.85,MAT_WHITE,0,0.32,0);
-  part(g,new THREE.CylinderGeometry(0.24,0.24,0.3,10),MAT_GOLDFOIL,0,-0.12,0);
-  part(g,new THREE.CylinderGeometry(0.035,0.035,1.15,6),MAT_DARK,-0.55,-0.5,0,0,0,0.85);
-  part(g,new THREE.CylinderGeometry(0.09,0.09,0.34,8),MAT_DARK,-0.95,-0.85,0);
-  part(g,new THREE.CylinderGeometry(0.015,0.015,1.9,5),MAT_SILVER,0.8,-0.55,0,0,0,-0.95);
-  part(g,new THREE.BoxGeometry(0.3,0.12,0.2),MAT_SILVER,0.25,-0.1,0.25);
- } else if(id==='newhorizons'){
-  dish(g,0.62,MAT_WHITE,0,0.3,0);
-  part(g,new THREE.CylinderGeometry(0.34,0.34,0.24,3),MAT_GOLD,0,-0.08,0);
-  part(g,new THREE.CylinderGeometry(0.08,0.1,0.4,8),MAT_DARK,-0.3,-0.3,0,0,0,0.7);
- } else if(id==='parker'){
-  part(g,new THREE.CylinderGeometry(0.52,0.52,0.09,24),MAT_WHITE,0,0,0.42);
-  part(g,new THREE.CylinderGeometry(0.2,0.26,0.55,10),MAT_GOLDFOIL,0,0,0);
-  panel(g,0.85,0.3,MAT_PANEL,0.62,-0.15,-0.1,0.5); panel(g,0.85,0.3,MAT_PANEL,-0.62,-0.15,-0.1,-0.5);
-  part(g,new THREE.CylinderGeometry(0.03,0.03,0.5,6),MAT_SILVER,0,0.4,-0.2,0.4);
- } else if(id==='juno'){
-  part(g,new THREE.CylinderGeometry(0.36,0.36,0.32,6),MAT_SILVER,0,0,0);
-  part(g,new THREE.CylinderGeometry(0.12,0.12,0.2,10),MAT_GOLD,0,0.25,0);
-  for(var a3=0;a3<3;a3++){var pg=new THREE.Group();pg.rotation.y=a3*Math.PI*2/3;g.add(pg);panel(pg,1.35,0.52,MAT_PANEL,1.05,0,0)}
-  dish(g,0.2,MAT_WHITE,0,0.1,0.4,1.1);
- } else if(id==='mro'){
-  part(g,new THREE.BoxGeometry(0.45,0.4,0.45),MAT_GOLDFOIL,0,0,0);
-  dish(g,0.55,MAT_WHITE,0,0.45,0);
-  panel(g,1.15,0.5,MAT_PANEL,0.95,0,0); panel(g,1.15,0.5,MAT_PANEL,-0.95,0,0);
- } else if(id==='maven'){
-  part(g,new THREE.BoxGeometry(0.42,0.38,0.42),MAT_SILVER,0,0,0);
-  dish(g,0.3,MAT_WHITE,0,0.38,0,0.3);
-  panel(g,1.0,0.42,MAT_PANEL,0.85,0.22,0,0.55); panel(g,1.0,0.42,MAT_PANEL,-0.85,0.22,0,-0.55);
- } else if(id==='odyssey'){
-  part(g,new THREE.BoxGeometry(0.4,0.36,0.4),MAT_GOLDFOIL,0,0,0);
-  dish(g,0.42,MAT_WHITE,0,0.4,0);
-  part(g,new THREE.CylinderGeometry(0.52,0.52,0.03,20),MAT_PANEL,-0.85,-0.1,0,0,0,Math.PI/2);
-  part(g,new THREE.CylinderGeometry(0.025,0.025,0.6,6),MAT_SILVER,-0.5,-0.05,0,0,0,Math.PI/2);
- } else if(id==='clipper'){
-  part(g,new THREE.BoxGeometry(0.5,0.55,0.5),MAT_GOLDFOIL,0,0,0);
-  dish(g,0.5,MAT_WHITE,0,0.5,0);
-  panel(g,1.7,0.6,MAT_PANEL,1.3,0,0); panel(g,1.7,0.6,MAT_PANEL,-1.3,0,0);
-  part(g,new THREE.CylinderGeometry(0.04,0.04,0.7,6),MAT_SILVER,0.3,-0.5,0.3,0.6);
- } else if(id==='lucy'){
-  part(g,new THREE.BoxGeometry(0.36,0.42,0.36),MAT_SILVER,0,0,0);
-  part(g,new THREE.CylinderGeometry(0.78,0.78,0.035,26),MAT_PANEL,1.05,0,0,0,0,Math.PI/2);
-  part(g,new THREE.CylinderGeometry(0.78,0.78,0.035,26),MAT_PANEL,-1.05,0,0,0,0,Math.PI/2);
-  dish(g,0.24,MAT_WHITE,0,0.38,0,0.4);
- } else if(id==='perseverance'||id==='curiosity'){
+ if(id==='perseverance'||id==='curiosity'){
   var bodyM=id==='perseverance'?MAT_WHITE:MAT_GOLDFOIL;
   part(g,new THREE.BoxGeometry(0.62,0.3,0.45),bodyM,0,0.22,0);
   part(g,new THREE.BoxGeometry(0.4,0.1,0.3),MAT_DARK,0,0.42,0);
@@ -878,10 +814,6 @@ function buildCraftModel(cr){
   part(g,new THREE.CylinderGeometry(0.03,0.03,0.55,6),MAT_SILVER,0.3,0.3,0.3,0.9,0,-0.5);
   if(id==='curiosity')part(g,new THREE.BoxGeometry(0.34,0.3,0.08),MAT_DARK,0,0.35,-0.3,0.35);
   else part(g,new THREE.CylinderGeometry(0.05,0.05,0.3,8),MAT_GOLD,0.2,0.5,-0.2,0,0,0.6);
- } else {
-  part(g,new THREE.BoxGeometry(0.42,0.4,0.42),stdM(cr.color,0.6,0.45),0,0,0);
-  dish(g,0.4,MAT_WHITE,0,0.42,0);
-  panel(g,1.05,0.45,MAT_PANEL,0.85,0,0); panel(g,1.05,0.45,MAT_PANEL,-0.85,0,0);
  }
  /* locator reticle — a flat ring, normal blending, NO glow: visible at system range, unobtrusive up close */
  /* fix3 — record the model's built max dimension (ring/hit not yet added) so
@@ -899,7 +831,10 @@ function buildCraftModel(cr){
 }
 function craftMarker(cr){return buildCraftModel(cr)}
 CRAFT.forEach(function(cr){
- var mk=craftMarker(cr); craftGroup.add(mk);
+ var dataOnly=cr.kind!=='mars';
+ // Non-rover craft retain an invisible computational anchor for navigation, never a model.
+ var mk=dataOnly?new THREE.Group():craftMarker(cr);
+ if(dataOnly){mk.visible=false;mk.userData.dataOnly=true;}else craftGroup.add(mk);
  /* Models are built ~4 units wide; at system scale that made them swallow their
     planet. Scaled down here, and every orbit radius below is computed as
     planet radius + model reach + clearance, so a craft can NEVER touch its planet. */
@@ -916,13 +851,14 @@ CRAFT.forEach(function(cr){
   cr._p1=keplerPos(planetRecs.jupiter.el,ad);
   if(cr.target==='jupiterL4')cr._p1=cr._p1.clone().applyAxisAngle(new THREE.Vector3(0,1,0),Math.PI/3);
   var cgeo=new THREE.BufferGeometry().setFromPoints([cr._p0,cr._p0.clone().lerp(cr._p1,0.5).add(new THREE.Vector3(0,cr._p0.distanceTo(cr._p1)*0.14,0)),cr._p1]);
-  craftGroup.add(new THREE.Line(cgeo,new THREE.LineBasicMaterial({color:cr.color,transparent:true,opacity:0.3})));
+  if(!dataOnly)craftGroup.add(new THREE.Line(cgeo,new THREE.LineBasicMaterial({color:cr.color,transparent:true,opacity:0.3})));
  }
  var ud={name:cr.name,type:'Spacecraft',fact:cr.f,grid:[['Launched',cr.launch],['Status',cr.status]].concat(extra).concat([['Feed',(cr.id==='iss'||cr.id==='hubble')?'SGP4 — satellite.js propagation of CelesTrak TLEs':'CALCULATED — not live telemetry']]),src:'Source: '+cr.src+'. '+(cr.id==='iss'||cr.id==='hubble'?'Position is SGP4-propagated from CelesTrak two-line elements for the simulation date (TLE epoch near the present day; accuracy fades as the clock travels far from it).':'Position is propagated from documented reference data for the simulation date. This page has no live telemetry feed and never labels a calculation as one.'),craft:cr};
+ if(dataOnly){ud.type='Spacecraft · position data';ud.grid=ud.grid.filter(function(row){return row[0]!=='3D model'});ud.grid.push(['3D model','Not displayed — calculated position retained']);}else{
  hit.userData=ud; ud.obj=hit;
  REG[cr.name.toLowerCase()]={obj:hit,ud:ud}; pickables.push(hit);
- var el=document.createElement('div');el.className='label';el.textContent=cr.name;labelsEl.appendChild(el);labelItems.push({obj:mk,el:el,name:cr.name,ud:ud,craft:true});
- craftRecs[cr.id]={cr:cr,grp:mk,core:hit,ud:ud};
+ var el=document.createElement('div');el.className='label';el.textContent=cr.name;labelsEl.appendChild(el);labelItems.push({obj:mk,el:el,name:cr.name,ud:ud,craft:true});}
+ craftRecs[cr.id]={cr:cr,grp:mk,core:hit,ud:ud,dataOnly:dataOnly};
  /* Orbiters use compact local display spacing (based on their real
     orbit radius in km), floored only by the no-collision rule — the
     enlarged model must clear its planet. The radius is computed ONCE here
@@ -934,7 +870,7 @@ CRAFT.forEach(function(cr){
  if(cr.kind==='marsorbit')cr._orbR=craftOrbitR(cr,planetRecs.mars.el.vr,0.65);
  /* visible orbit ring for planet orbiters — drawn in the parent's own frame, at the
     exact radius updatePositions() flies, so the clearance gap is there to see */
- if(cr.kind==='earth'||cr.kind==='marsorbit'){
+ if(!dataOnly&&(cr.kind==='earth'||cr.kind==='marsorbit')){
   var host=cr.kind==='earth'?planetRecs.earth:planetRecs.mars;
   var orr=cr._orbR;
   var osq=cr.kind==='earth'?0.42:0.85, opts=[];
@@ -942,7 +878,7 @@ CRAFT.forEach(function(cr){
   var ol=new THREE.Line(new THREE.BufferGeometry().setFromPoints(opts),new THREE.LineBasicMaterial({color:cr.color,transparent:true,opacity:0.4}));
   host.tiltG.add(ol); orbitLines.push(ol);
  }
- if(cr.kind==='escape'){
+ if(!dataOnly&&cr.kind==='escape'){
   var dirv=new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R));
   var p0=dirv.clone().multiplyScalar(dispDist(5)); var p1=dirv.clone().multiplyScalar(dispDist(cr.refAU));
   var line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([p0,p1]),new THREE.LineBasicMaterial({color:cr.color,transparent:true,opacity:0.35})); craftGroup.add(line);
@@ -1566,6 +1502,7 @@ function updatePositions(){
   else if(cr.kind==='cruise'){var f=(simMs-Date.parse(cr.launchDate))/(Date.parse(cr.arrivalDate)-Date.parse(cr.launchDate));f=Math.max(0,Math.min(1,f));
    R.grp.position.copy(cr._p0).lerp(cr._p1,f);R.grp.position.y+=Math.sin(f*Math.PI)*cr._p0.distanceTo(cr._p1)*0.14;}
   else if(cr.kind==='escape'){var au=craftAU(cr,d);var dirv=dirvOf(cr,simMs);R.grp.position.copy(dirv.multiplyScalar(dispDist(Math.max(au,1))));}
+  if(R.dataOnly){R.grp.visible=false;return;}
   /* fix3 — TRUE ANGULAR SIZE: in the simulation a craft shows only at its
      true angular size from the camera (or not at all when sub-pixel); its
      locator reticle never shows in the sim. Outside the sim the observatory
@@ -1766,6 +1703,7 @@ document.getElementById('flyBtn').onclick=function(){if(!selected||!selected.obj
 document.getElementById('closeInfo').onclick=function(){infoPanel.classList.remove('show')};
 document.getElementById('infoTgl').onclick=function(){var mn=infoPanel.classList.toggle('min');sheetMinState[infoPanel.id]=mn;this.textContent=mn?'Show ▾':'Hide ▴';this.setAttribute('aria-expanded',mn?'false':'true')};
 var CATALOG={};EXO.forEach(function(x){if(!REG[x.n.toLowerCase()])CATALOG[x.n.toLowerCase()]={name:x.n,type:'Exoplanet · catalogue entry',fact:x.f+' (Catalogue entry — this system is not modelled in 3D in this view.)',grid:[['Host star',x.host],['Distance from Earth',x.dist],['Orbital period',x.per],['Radius',x.rad],['Discovered',x.yr+' · '+x.method],['Habitable zone',x.hz]],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'}});
+CRAFT.forEach(function(cr){var r=craftRecs[cr.id];if(r&&r.dataOnly)CATALOG[cr.name.toLowerCase()]=r.ud;});
 CRAFT_CATALOG.forEach(function(x){CATALOG[x.name.toLowerCase()]={name:x.name,type:'Spacecraft · catalogue entry',fact:x.f,grid:[['Launched',x.launch],['Status',x.status],['Position status','Catalogue entry — no position invented']],src:'Source: '+x.src+' (NASA mission pages).'}});
 CATALOG['local group — you are here']={name:'Local Group — you are here',type:'Large-scale structure · galaxy group',fact:'Our galactic neighbourhood: the Milky Way, Andromeda, Triangulum and ~80 known dwarf galaxies across ~10 million light-years. There is no marker ball for it in the scene, because the scene is INSIDE it — the Sun at the centre of everything here is a Local Group member, and Andromeda and Triangulum float in this same universe at their real log distances (see Deep Space).',grid:[['Members','Milky Way · Andromeda · Triangulum · ~80 dwarfs'],['Span','~10 million ly'],['Parent structure','Virgo Supercluster → Laniakea'],['Position','You are inside it — no outside view exists']],src:'Source: <a href="https://science.nasa.gov/galaxy/" target="_blank" rel="noopener">NASA — galaxies & large-scale structure</a>.'};
 function focusByName(name){var r=REG[name.toLowerCase()];if(r){if(r.ud.view&&mode!==r.ud.view)setMode(r.ud.view);if(r.ud.sysId)showExoSystem(r.ud.sysId,false);inspectObject(r.ud,focusDist(r.ud));return true}
@@ -1817,7 +1755,7 @@ function renderSide(){
   '<button class="item" data-abort="1"><b>■ Abort flight</b><small>End the current flight and stay where you are</small></button>'+
   '<div class="grp">Destinations — tap to launch</div>'+
   flyBtn2('moon','The Moon','384,400 km · the classic first flight · land when you arrive')+
-  flyBtn2('iss','Rendezvous — the ISS','408 km up · chase the station around Earth')+
+  flyBtn2('iss','Rendezvous — the ISS','408 km up · rendezvous with the calculated orbital position (model unavailable)')+
   flyBtn2('venus','Venus','The closest planet — then descend into its clouds')+
   flyBtn2('mars','Mars','The red planet · land when you arrive')+
   flyBtn2('jupiter','Jupiter','The giant · descend into its cloud decks')+
@@ -1842,7 +1780,7 @@ function renderSide(){
   '<div class="grp">What to watch for</div>'+
   '<p class="sub">T+~72 s: Max-Q, the peak aerodynamic pressure. T+~2:35 (real time): MECO — watch the booster separate, flip end-over-end and light three engines for the boostback burn while the second stage lights its single vacuum Merlin and flies on. The booster then falls back, relights for entry, and lands on its legs with a final single-engine burn. Telemetry (altitude, velocity, downrange, fuel) is integrated from the real flight profile, .</p>');return}
  if(mode==='spacecraft'){var grp=function(title,kinds){var items=CRAFT.filter(function(cr){return kinds.indexOf(cr.kind)>=0});if(!items.length)return '';return '<div class="grp">'+title+'</div>'+items.map(function(cr){return itemBtn(cr.name,cr.launch+' · '+cr.status,cr.kind==='cruise'?'ILLUSTRATIVE':'CALC')}).join('')};
-  sideHTML('🛰 Spacecraft Explorer','<b>'+CRAFT.length+' missions, each with its own 3D model</b> — no two alike: check them one by one and fly in close. Models are stylised and enlarged (a real probe is metres across); each panel describes its model. The ISS and Hubble are propagated by <b>SGP4 from real CelesTrak TLEs</b> (satellite.js; refreshed live when the network allows, bundled seed otherwise); the remaining craft are <b>calculated</b> from documented NASA/JPL reference data for the simulation date — never labelled live telemetry. <b>Proportional placement:</b> every orbiter flies its real orbit radius on the same proportional km rate as the moons (ISS 6,779 km, Hubble 6,906 km, Webb a full 1.5M km out at L2), lifted only by the no-collision floor its enlarged model needs, with the flown path drawn as a ring — nothing touches or crosses its planet. Real altitudes and live-computed distances are in the <b>Telemetry panel</b>. Cruise craft (Clipper, Lucy) interpolate between real endpoint positions and are labelled ILLUSTRATIVE.',
+  sideHTML('🛰 Spacecraft — position data','<b>'+CRAFT.length+' missions with calculated positions.</b> Orbiting and cruise spacecraft are data-only until their accurate 3D assets are available. ISS and Hubble use CelesTrak SGP4 propagation when TLEs are available; other positions use documented reference data. Mars surface rovers remain visible. Cruise paths are illustrative, not live telemetry.',
   grp('Earth orbit & L2',['earth','l2'])+grp('At Mars — rovers & orbiters',['mars','marsorbit'])+grp('At Jupiter & the Sun',['jupiter','sunorbit'])+grp('Cruise — between worlds',['cruise'])+grp('Interstellar — escaping the Sun',['escape'])+
   '<div class="grp">Catalogue — no invented position</div>'+CRAFT_CATALOG.map(function(x){return itemBtn(x.name,x.launch+' · '+x.status,'CAT')}).join(''));return}
  if(mode==='moons'){var byP={};MOONS.forEach(function(m){(byP[m.p]=byP[m.p]||[]).push(m)});
@@ -2031,7 +1969,7 @@ function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))render
  /* Distances visibility is owned by the right-side bubble (body.dist-open). */
  document.getElementById('modeBadge').firstChild.textContent=(m==='solar'?'◉ OBSERVATORY':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
  var L={solar:'<b>Observable Solar System</b><br>Sun · 8 planets · 5 dwarf planets · 27 major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters use compact illustrative spacing in this Observatory. Enter Simulation for physical distances, apparent size, gravity and travel time. Real distances stream in the telemetry panel.',
- spacecraft:'<b>Spacecraft</b><br>Every mission is its own recognisable 3D model — the ISS with its truss and solar wings, Voyager’s big dish, Webb’s gold mirror, Juno’s three panel arms, the Mars rovers — each riding on its calculated position. Tap one and fly in close to inspect it.',
+ spacecraft:'<b>Spacecraft</b><br>Calculated mission positions and data; satellite models are not rendered. Mars surface rovers remain visible. Tap a mission to inspect its data.',
  deploy:'<b>Deploy</b><br>Static multi-file site — GitHub Pages or Vercel, no backend.',
  moons:'<b>Moons</b><br>Every major moon orbits its real parent with its real period. Pick from the list or tap a moon in the scene.',
  small:'<b>Asteroids & Comets</b><br>Belt at 2.2–3.2 AU, Kuiper Belt at 35–48 AU, Halley on its true 75-year ellipse.',
@@ -3962,7 +3900,7 @@ function buildSolidBodies(){
  solidBodies=[{obj:sun,r:6,name:'Sun'}];
  Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id]; solidBodies.push({obj:rec.mesh,r:rec.el.vr,name:rec.el.name})});
  moonRecs.forEach(function(mr){solidBodies.push({obj:mr.mesh,r:visRadius(mr.mesh),name:mr.mn.n})});
- Object.keys(craftRecs).forEach(function(id){solidBodies.push({obj:craftRecs[id].grp,r:0.65,name:craftRecs[id].cr.name})});
+ // Only actual celestial bodies contribute collision spheres; data-only spacecraft and surface rovers do not.
  solidBodies.push({obj:halleyMesh,r:0.42,name:"Halley's Comet"});
 }
 function enforceBodyCollisions(prevPos){
@@ -4270,7 +4208,7 @@ function prepareDestinationDetail(id,rangeKm){
 }
 function destinationObject(id){
  var cached=destinationMeshes.get(id);if(cached)return cached;
- var cr=craftRecs[id],src=cr?cr.grp:skyRealObj(id);
+ var cr=craftRecs[id];if(cr&&cr.dataOnly)return null;var src=cr?cr.grp:skyRealObj(id);
  if(!src)return null;
  // Copy only drawable geometry, retaining shared real textures/materials.
  // Avoid Object3D.clone's circular registry userData; no locator sprites.
@@ -5507,7 +5445,7 @@ window.UniverseLODSource={
    out.push(entry);
   });
   Object.keys(craftRecs).forEach(function(id){
-   var R=craftRecs[id];
+   var R=craftRecs[id];if(R.dataOnly)return;
    out.push({id:id,name:R.cr.name,kind:'spacecraft',radius:2,hero:false,
     object:R.grp,material:null,position:posOf(R.grp)});
   });
