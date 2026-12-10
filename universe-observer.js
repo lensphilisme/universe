@@ -10,5 +10,21 @@ function relative(id,p,center){const offset=p.map((x,i)=>x-center[i]),range=Math
 function syncPhysics(){const P=root.UniversePhysics,R=root.UniverseRealism;if(!P||!R)return;for(const id of Object.keys(R.BODIES)){const b=body(id);if(!b?.mu)continue;const old=P.bodies[id]||[0,0,0,0];P.bodies[id]=[b.meanRadiusM,b.mu,old[2]||0,old[3]||0];}}
 // Circular orbit position and velocity share the same plane and epoch.
 function circular(mu,r,axis,normal,t){const norm=v=>Math.hypot(...v),unit=v=>v.map(x=>x/norm(v)),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],u=unit(axis),v=unit(cross(normal,u)),w=Math.sqrt(mu/r**3),c=Math.cos(w*t),s=Math.sin(w*t);return {p:u.map((x,i)=>r*(x*c+v[i]*s)),v:u.map((x,i)=>r*w*(-x*s+v[i]*c))};}
-const api={body,radialRadius,gravity,relative,syncPhysics,circular};root.UniverseObserver=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
+// The inertial coordinate system remains SI double precision. Only the
+// camera-relative projection changes units, and it is invertible.
+function worldFrame(originM,unitsPerM=1){
+ if(!Array.isArray(originM)||originM.length!==3||!originM.every(Number.isFinite)||!(unitsPerM>0)||!Number.isFinite(unitsPerM))throw Error('Invalid physical camera frame');
+ const origin=originM.slice();
+ return {originM:origin,unitsPerM,project:p=>p.map((v,i)=>(v-origin[i])*unitsPerM),unproject:p=>p.map((v,i)=>v/unitsPerM+origin[i]),length:m=>m*unitsPerM};
+}
+function geographic(direction){
+ const n=Math.hypot(...direction);if(!n)return null;
+ const [x,y,z]=direction.map(v=>v/n);
+ return {lat:Math.asin(Math.max(-1,Math.min(1,y)))*180/Math.PI,lon:((Math.atan2(-z,x)*180/Math.PI+540)%360)-180};
+}
+function bodyFixedDirection(lat,lon){
+ const a=lat*Math.PI/180,b=lon*Math.PI/180,c=Math.cos(a);
+ return [Math.cos(b)*c,Math.sin(a),-Math.sin(b)*c];
+}
+const api={body,radialRadius,gravity,relative,syncPhysics,circular,worldFrame,geographic,bodyFixedDirection};root.UniverseObserver=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window==='undefined'?globalThis:window);
