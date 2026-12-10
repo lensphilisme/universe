@@ -15,13 +15,21 @@ async function assetResponse(url,attempt,consume){
 }
 async function readParts(kind,onProgress){
  const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
+ if(kind===DRAGON_SOURCE.isolated&&!validateDragonExtractManifest(m,false))throw Error('Standalone Dragon master provenance invalid');
  const parts=[];let size=0;if(onProgress)onProgress({kind,stage:'download',done:0,total:m.bytes,parts:m.parts.length,part:0});
  for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}));parts.push(b);size+=b.byteLength;if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:parts.length});}
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
 // Production spacecraft identity: geometry-preserving master/runtime only.
 // The old lossy derivative is available solely to explicit developer QA.
-const DRAGON_SOURCE=Object.freeze({canonical:'falcon-v60-runtime',master:'falcon-v60',experimentalLandingKit:false});
+const DRAGON_SOURCE=Object.freeze({canonical:'falcon-v60-runtime',master:'falcon-v60',isolated:'lunx-dragon-v60',masterSHA256:'46bfa74f65fecb80efd3ec90ede4f8d4b71f4d74826b0cf8d7329e74483213bc',experimentalLandingKit:false});
+function validateDragonExtractManifest(m,requireRuntime=true){
+ return !!(m&&m.version===1&&m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.geometryPolicy==='master-buffer-identical'&&Number.isSafeInteger(m.bytes)&&m.bytes>20&&m.bytes<348943524&&Number.isSafeInteger(m.exactBufferViews)&&m.exactBufferViews>0&&Array.isArray(m.parts)&&m.parts.length>0&&['V26_Dragon_hatch_open_close','V26_Dragon_nose_cone_open','V26_Parachute_compartment_and_deployment'].every(c=>m.animations?.includes(c))&&(!requireRuntime||m.runtimeValidated===true));
+}
+async function approvedDragonExtract(candidate=false){
+ try{const m=await assetResponse(base+DRAGON_SOURCE.isolated+'/manifest.json',0,r=>r.json());return validateDragonExtractManifest(m,!candidate);}
+ catch(e){return false;}
+}
 function vehicleAssetOrder(forced='',diagnostic=false){
  const canonical=DRAGON_SOURCE.canonical,master=DRAGON_SOURCE.master;
  const explicit=forced==='master'?master:forced==='runtime'?canonical:diagnostic&&forced==='mobile'?'falcon-v60-mobile':diagnostic&&forced==='compressed'?'falcon-v60-compressed':canonical;
@@ -139,5 +147,5 @@ async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)ret
  }
  if(!loaded){L.assetsAttempted=false;status.textContent='V60 load failed: '+(lastErr?lastErr.message:lastErr)+' — legacy hidden; re-enter launch to retry';window.UniverseLoadIssue?.('V60 model','asset retry available');}else window.UniverseClearLoadIssue?.('V60 model');
  }finally{L.assetLoading=false;button.disabled=!L.model;if(L.model&&onReady)onReady();}}
-window.LunxAssets={readParts,load,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder};
+window.LunxAssets={readParts,load,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,validateDragonExtractManifest,approvedDragonExtract};
 })();
