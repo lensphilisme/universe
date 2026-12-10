@@ -57,8 +57,8 @@ function makeTerrain(T,data,sourceMaterial){
 
 async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
  const survey=dem?.localSurvey;if(!survey||!['moon','mars'].includes(id)||!survey.albedo)return null;
- let image=survey.albedo,source=survey.albedoSource||image,nativeMPerPixel=id==='moon'?1:5,span=680;
- if(id==='mars')try{const response=await fetch('assets/terrain/mars-hirise-site.json');if(response.ok){const m=await response.json();if(m.siteLatitude===survey.latitude&&m.siteLongitude===survey.longitude&&m.span===680&&m.nativeMPerPixel<=.3){image=m.image;source=m.source;nativeMPerPixel=m.nativeMPerPixel;}}}catch(e){console.warn('HiRISE descent imagery unavailable',e.message);}
+ const spec=await root.UniverseTerrain.localPhotoSpec(id,survey);if(!spec)return null;
+ const {image,source,nativeMPerPixel,span}=spec;
  const data=patchData(id,dem,survey.latitude,survey.longitude,span,65);if(!data)return null;
  for(let j=0;j<data.n;j++)for(let i=0;i<data.n;i++){const k=(j*data.n+i)*2;data.uv[k]=i/(data.n-1);data.uv[k+1]=1-j/(data.n-1);}
  const patch=makeTerrain(T,data,sourceMaterial),m=patch.mesh.material;
