@@ -18,7 +18,7 @@ try{
  await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='error',{},{timeout:180000});
  report.failed=await page.evaluate(()=>{
   const L=UniverseSurfGroup.userData.launch;let substituteMeshes=0;
-  for(const g of [L.falcon,L.legacyTower,...L.legacyPad,...L.legacyLanding])g.traverse(o=>{if(o.isMesh&&!o.userData?.isFlame)substituteMeshes++;});
+  for(const g of [L.falcon,L.legacyTower,...L.legacyPad,...L.legacyLanding])g.traverse(o=>{if(o.isMesh){let p=o,exhaust=false;while(p){if(p===L.flame||p===L.flame2){exhaust=true;break;}p=p.parent;}if(!exhaust)substituteMeshes++;}});
   return {status:UniverseStatus(),entry:UniverseEntry.chosen,atmo:document.getElementById('atmoEntry').classList.contains('show'),ignitionDisabled:document.getElementById('lcIgnite').disabled,substituteMeshes};
  });
  assert.equal(report.failed.entry,'simulation');assert.equal(report.failed.atmo,false);
