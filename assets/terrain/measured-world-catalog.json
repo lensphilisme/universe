@@ -348,6 +348,30 @@
       "source": "Giotto / Vega",
       "surface": "irregular",
       "target": "observed nucleus shape and imagery where available"
+    },
+    {
+      "id": "thebe",
+      "source": "PDS Stooke optical shape archive",
+      "surface": "irregular",
+      "target": "measured shape where available"
+    },
+    {
+      "id": "larissa",
+      "source": "PDS Stooke optical shape archive",
+      "surface": "irregular",
+      "target": "measured shape where available"
+    },
+    {
+      "id": "prometheus",
+      "source": "PDS Stooke optical shape archive",
+      "surface": "irregular",
+      "target": "measured shape where available"
+    },
+    {
+      "id": "pandora",
+      "source": "PDS Stooke optical shape archive",
+      "surface": "irregular",
+      "target": "measured shape where available"
     }
   ],
   "products": [
@@ -468,6 +492,78 @@
       "url": "https://planetarymaps.usgs.gov/mosaic/Vesta_Dawn_HAMO_DTM_DLR_Global_48ppd.tif",
       "source": "Dawn FC HAMO DTM",
       "coverage": "global; datum requires review"
+    },
+    {
+      "id": "bennu-image",
+      "body": "bennu",
+      "kind": "image",
+      "gridM": 0.0625,
+      "url": "https://svs.gsfc.nasa.gov/vis/a000000/a005000/a005069/Bennu_global_ShapeV20_GndControl_ROLOphase_ALBEDO_8bit_v6.tif",
+      "source": "OSIRIS-REx OCAMS normal albedo v6; NASA SVS 5069",
+      "coverage": "global mosaic; polar gaps require separate measured PAN mosaic"
+    }
+  ],
+  "shapeProducts": [
+    {
+      "body": "bennu",
+      "source": "OSIRIS-REx OLA v20 PTM",
+      "url": "https://svs.gsfc.nasa.gov/vis/a000000/a005000/a005069/g_00880mm_alt_ptm_0000n00000_v020.glb",
+      "archive": "https://svs.gsfc.nasa.gov/5069",
+      "kind": "glb",
+      "trianglesApprox": 3400000
+    },
+    {
+      "body": "eros",
+      "archive": "https://sbn.psi.edu/pds/resource/doi/erosshape_1.0.html",
+      "source": "Gaskell NEAR MSI"
+    },
+    {
+      "body": "ryugu",
+      "archive": "https://sbn.psi.edu/pds/archive/missions.html",
+      "source": "Hayabusa2 mission archive"
+    },
+    {
+      "bodies": [
+        "ida",
+        "gaspra",
+        "mathilde",
+        "vesta",
+        "phobos",
+        "deimos",
+        "hyperion",
+        "janus",
+        "epimetheus"
+      ],
+      "archive": "https://sbn.psi.edu/pds/resource/oshape.html",
+      "source": "PDS small body optical shape models"
+    },
+    {
+      "bodies": [
+        "amalthea",
+        "proteus",
+        "halley",
+        "ida",
+        "mathilde",
+        "gaspra",
+        "janus",
+        "epimetheus",
+        "thebe",
+        "larissa",
+        "prometheus",
+        "pandora"
+      ],
+      "archive": "https://sbn.psi.edu/pds/resource/stkshape.html",
+      "source": "Stooke optical shape models"
+    },
+    {
+      "bodies": [
+        "kleopatra",
+        "toutatis",
+        "itokawa",
+        "psyche"
+      ],
+      "archive": "https://echo.jpl.nasa.gov/asteroids/shapes/shapes.html",
+      "source": "JPL radar shapes; compare to mission-derived shapes where available"
     }
   ]
 }
