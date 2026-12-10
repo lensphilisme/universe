@@ -8,19 +8,42 @@ async function retryAsset(fn,attempts=3){
  }
  throw last;
 }
-async function assetResponse(url,attempt,consume){
+async function assetResponse(url,attempt,consume,immutable=false){
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),60000);
- try{const r=await fetch(url,{cache:attempt?'reload':'no-store',signal:c.signal});if(!r.ok)throw Error(url+' HTTP '+r.status);return await consume(r);}
+ try{const r=await fetch(url,{cache:attempt?'reload':immutable?'force-cache':'no-cache',signal:c.signal});if(!r.ok)throw Error(url+' HTTP '+r.status);return await consume(r);}
  finally{clearTimeout(timer);}
 }
 const assetMetrics={},assetManifests={};
+let persistentStorageRequest=null,chunkDB=null;
+function requestPersistence(){
+ if(!persistentStorageRequest)persistentStorageRequest=(async()=>{
+  try{const st=globalThis.navigator?.storage;if(!st)return {persistent:false};const persistent=await st.persisted?.()||await st.persist?.()||false;const estimate=await st.estimate?.();return {persistent,quota:estimate?.quota??null,usage:estimate?.usage??null};}
+  catch{return {persistent:false};}
+ })();
+ return persistentStorageRequest;
+}
+function openChunkDB(){
+ if(!globalThis.indexedDB)return Promise.resolve(null);
+ if(!chunkDB)chunkDB=new Promise(resolve=>{
+  const q=indexedDB.open('lunx-verified-assets-v1',1);
+  q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains('chunks'))q.result.createObjectStore('chunks');};
+  q.onsuccess=()=>resolve(q.result);q.onerror=q.onblocked=()=>resolve(null);
+ }).catch(()=>null);
+ return chunkDB;
+}
+async function chunkDBOp(mode,action){
+ const db=await openChunkDB();if(!db)return null;
+ return new Promise(resolve=>{try{const t=db.transaction('chunks',mode),q=action(t.objectStore('chunks'));t.oncomplete=()=>resolve(mode==='readonly'?q.result??null:true);t.onerror=t.onabort=()=>resolve(null);}catch{resolve(null);}});
+}
+async function cacheStorageStatus(){const st=globalThis.navigator?.storage;try{return {persistent:!!(await st?.persisted?.()),...(await st?.estimate?.()||{})};}catch{return {persistent:false};}}
+
 const V60_PARTITIONS=Object.freeze({
  site:{kind:'lunx-site-v60',sha:'136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b',bytes:24202780,owned:1072},
  booster:{kind:'lunx-booster-v60',sha:'1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf',bytes:68965716,owned:4554},
  upper:{kind:'lunx-upper-v60',sha:'947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78',bytes:78370272,owned:1388}
 });
 function validatePartitionManifest(m,id){
- const p=V60_PARTITIONS[id],o=m?.ownership;
+ const p=V60_PARTITIONS[id],o=m?.ownership;if(!m)return false;
  return !!(p&&m.version===1&&m.assembly===id&&m.bytes===p.bytes&&m.sha256===p.sha&&m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.geometryPolicy==='master-buffer-identical'&&o?.originalNodes?.length===p.owned&&Array.isArray(o.ancestorOnlyNodes)&&new Set([...o.originalNodes,...o.ancestorOnlyNodes]).size===m.nodes&&m.exactBufferViews>0&&Array.isArray(m.animations));
 }
 
@@ -33,7 +56,7 @@ async function readParts(kind,onProgress){
  const partition=Object.keys(V60_PARTITIONS).find(id=>V60_PARTITIONS[id].kind===kind);
  if(partition&&!validatePartitionManifest(m,partition))throw Error('Original V60 assembly identity mismatch: '+partition);
  assetManifests[kind]=m;
- const parts=new Array(m.parts.length);let size=0,complete=0,cachedBytes=0,next=0;
+ const parts=new Array(m.parts.length);let size=0,complete=0,cachedBytes=0,next=0,persistedBytes=0,networkBytes=0;
  const cacheKey='lunx-original-chunks-v1';
  let store=null;try{if(globalThis.caches&&globalThis.crypto?.subtle)store=await caches.open(cacheKey);}catch(e){console.warn('Asset cache unavailable',e.message);}
  const started=performance.now();
@@ -41,10 +64,19 @@ async function readParts(kind,onProgress){
  async function verify(b,p){if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}
  async function getPart(p){
   if(!/^part-\d{3}\.bin$/.test(p.path)||!Number.isSafeInteger(p.size)||p.size<=0||!/^([a-f0-9]{64})$/.test(p.sha256))throw Error('Invalid part manifest');
-  const key=new URL('assets/models/.verified/'+p.sha256,location.href).href;
+  const key=new URL('assets/models/.verified/'+p.sha256,new URL('.',location.href)).href;
   if(store)try{const hit=await store.match(key);if(hit){try{const b=await verify(await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return b;}catch(e){await store.delete(key);}}}catch(e){console.warn('Asset cache read',e.message);}
-  const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>verify(await r.arrayBuffer(),p)));
-  if(store)try{await store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}}));}catch(e){console.warn('Asset cache write',e.message);}
+  // IndexedDB is a second durable backend only when CacheStorage misses.
+  // Do not duplicate all asset bytes in both storage systems.
+  if(globalThis.crypto?.subtle){
+   const hit=await chunkDBOp('readonly',os=>os.get(p.sha256));
+   if(hit)try{const b=await verify(hit instanceof ArrayBuffer?hit:await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return b;}catch{await chunkDBOp('readwrite',os=>os.delete(p.sha256));}
+  }
+  const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>verify(await r.arrayBuffer(),p),true));networkBytes+=b.byteLength;
+  let saved=false;
+  if(store)try{await store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}}));saved=true;}catch(e){console.warn('Asset cache write',e.message);}
+  if(!saved&&globalThis.crypto?.subtle)saved=!!(await chunkDBOp('readwrite',os=>os.put(new Blob([b]),p.sha256)));
+  if(saved)persistedBytes+=b.byteLength;
   return b;
  }
  progress();
@@ -54,7 +86,7 @@ async function readParts(kind,onProgress){
  let firstError=null;
  async function worker(){while(!firstError&&next<m.parts.length){const i=next++;try{const b=await getPart(m.parts[i]);parts[i]=b;size+=b.byteLength;complete++;progress();}catch(e){firstError=firstError||e;}}}
  await Promise.all(Array.from({length:Math.min(m.parts.length,mobile?2:3)},worker));if(firstError)throw firstError;
- assetMetrics[kind]={bytes:size,cachedBytes,downloadMs:performance.now()-started,parts:complete,workers:mobile?2:3};
+ assetMetrics[kind]={bytes:size,cachedBytes,networkBytes,persistedBytes,downloadMs:performance.now()-started,parts:complete,workers:mobile?2:3};
 
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
@@ -284,5 +316,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={readParts,load,loadAssembly,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
