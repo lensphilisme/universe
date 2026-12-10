@@ -24,7 +24,7 @@ try{
   const {png,...meta}=await page.evaluate(({id,altitude,width,height})=>UniverseCleanDragonOrbitCapture(id,altitude,width,height),{id,altitude,width,height});
   assert.equal(meta.id,id);if(gpu)assert.equal(meta.rendererBackend,'webgpu','WebGPU QA must not silently fall back to WebGL');if(isolated)assert.equal(meta.assetVariant,'lunx-dragon-v60','Extraction QA must use the dedicated asset, not a fallback');else assert.ok(['falcon-v60-runtime','lunx-dragon-v60'].includes(meta.assetVariant),'Do not accept lossy geometry');
   if(source===null)source=meta.assetVariant;assert.equal(meta.assetVariant,source,'Vehicle asset changed across planetary orbits');
-  assert.ok(meta.geometryPolicy?.includes('source-identical'));assert.equal(meta.landingKit,false);assert.ok(meta.exteriorFinish?.meshes>0);assert.ok(meta.preservedAlbedo>0);assert.ok(meta.authoredPaintPanels>0,'Original LUNX paint finish missing');assert.ok(meta.linerDepthBias>0,'Section liner depth separation missing');assert.equal(meta.cabinGlazing?.closedPaneFrontSide,2,'Original two optical panes must be rendered without duplicate backfaces');assert.ok(Math.abs(meta.altitudeKm-altitude)<.001);assert.ok(meta.texture.width>0);
+  assert.ok(meta.geometryPolicy?.includes('source-identical'));assert.equal(meta.landingKit,false);assert.ok(meta.exteriorFinish?.meshes>0);assert.ok(meta.preservedAlbedo>0);assert.ok(meta.authoredPaintPanels>0,'Original LUNX paint finish missing');assert.ok(meta.linerDepthBias>0,'Section liner depth separation missing');assert.equal(meta.cabinGlazing?.closedPaneFrontSide,2,'Original two optical panes must be rendered without duplicate backfaces');assert.equal(meta.cabinGlazing.framebufferBlendPanes,2);assert.ok(meta.cabinGlazing.minOpticalThroughput>=.90);assert.ok(Math.abs(meta.altitudeKm-altitude)<.001);assert.ok(meta.texture.width>0);
   assert.deepEqual(meta.renderPasses,id==='moon'?['distant-world','clear-depth','near-vehicle']:['distant-world','distant-atmosphere','clear-depth','near-vehicle'],'Atmosphere must never render over nearby spacecraft');
   assert.ok(meta.texture.width>=(phone?4096:8192),'Measured orbital imagery must be ready before proof');
   const bytes=Buffer.from(png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),width);assert.equal(bytes.readUInt32BE(20),height);
@@ -46,7 +46,20 @@ try{
    assert.equal(after.feltG,0);
    const b=Buffer.from(cabinPNG.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),width);assert.equal(b.readUInt32BE(20),height);
    writeFileSync(out+'/LUNX-Crew-Dragon-'+name+'-cabin-'+resolution+'.png',b);
-   writeFileSync(out+'/cabin-'+id+'.json',JSON.stringify({before,after,render:cabinMeta},null,2));
+   const optical=await page.evaluate(async ({width,height})=>{
+    const proof=UniverseDragonWindowProof(width,height);
+    async function pixels(src){const img=new Image();img.src=src;await img.decode();const c=document.createElement('canvas');c.width=width;c.height=height;const g=c.getContext('2d');g.drawImage(img,0,0);return g;}
+    const [a,b]=await Promise.all([pixels(proof.visible),pixels(proof.open)]);
+    return proof.points.map(p=>{
+     if(p.x<5||p.y<5||p.x>width-5||p.y>height-5)return {...p,error:'pane not in view'};
+     const x=Math.round(p.x)-3,y=Math.round(p.y)-3,A=a.getImageData(x,y,7,7).data,B=b.getImageData(x,y,7,7).data;
+     let delta=0,peak=0,openMean=0;
+     for(let i=0;i<A.length;i+=4){for(let k=0;k<3;k++){const d=Math.abs(A[i+k]-B[i+k]);delta+=d;peak=Math.max(peak,d);openMean+=B[i+k];}}
+     return {...p,meanDifference:delta/(49*3),peakDifference:peak,openMean:openMean/(49*3)};
+    });
+   },{width,height});
+   writeFileSync(out+'/cabin-'+id+'.json',JSON.stringify({before,after,render:cabinMeta,optical},null,2));
+   for(const p of optical){assert.ok(!p.error,JSON.stringify(p));assert.deepEqual(p.obstacles,[],'Opaque geometry blocks the actual window: '+p.name);assert.ok(p.meanDifference<30,'Glazing obscures the actual world: '+JSON.stringify(p));}
   }
  }
 }finally{if(browser)await browser.close();server.kill();}
