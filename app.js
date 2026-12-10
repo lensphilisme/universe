@@ -2438,8 +2438,8 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
   /* dive right down to a followed world's surface: the zoom floor hugs the
      body (1.06× its radius) so you can skim the atmosphere glow and clouds */
   if(following)controls.minDistance=(following===shipGroup)?(approachViewOn?0.005:3):Math.max(0.35,visRadius(following)*1.06); /* fix3 item 15: in the approach view the camera sits ~0.06 units from the target's centre — the 3-unit floor would shove it out and the body would shrink back to a dot */
-  else controls.minDistance=unfollowedMinDistance();
-  controls.update(); checkAtmosphereDive(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
+  else controls.minDistance=2.5;
+  controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  renderedFrames++;uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err)}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -3719,7 +3719,6 @@ if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceC
    cut, never a teleport. Set in the Surface panel or in the bar while
    standing on the surface; both controls stay in sync. */
 var descSpeed=1;
-var diveLockUntil=0, lastDiveExit=0;   // zoom-dive suppression: while a descent is running, and for a few seconds after leaving a surface, so the trip down never re-triggers itself
 function tripMul(){return (SETTINGS.flight>0?SETTINGS.flight:1)/descSpeed}
 function showAtmoEntry(cfg,done){
  if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'down',descSpeed,done))return;
@@ -3748,7 +3747,7 @@ function enterAtmosphere(name,opts){
  var key=_id, cfg=SURF[key]; if(!cfg||(window.UniverseTransit&&UniverseTransit.active()))return;
  pendingCustomSite=(opts&&opts.lat!=null&&opts.lon!=null&&isFinite(opts.lat)&&isFinite(opts.lon)&&hasGlobalDem(key))?{lat:Math.max(-90,Math.min(90,opts.lat)),lon:((opts.lon+540)%360)-180,name:opts.name||(opts.lat.toFixed(2)+'°, '+opts.lon.toFixed(2)+'°')}:null;
  lastSurfKey=key; surfReturnMode=(mode==='surface'||mode==='launch')?'solar':mode; document.body.classList.add('entering');
- diveLockUntil=performance.now()+25000;
+
  infoPanel.classList.remove('show'); sidePanel.classList.remove('show');
  var reg=REG[key];
  if(reg&&reg.obj&&!surfaceActive){following=null; syncFollowHud(); var r=visRadius(reg.obj); flyToObject(reg.obj,Math.max(r*1.18,r+0.35),false,tripMul(),true)}
@@ -3883,7 +3882,7 @@ function exitSurface(){
     borrowed meshes go back before the transit starts (the planet you are
     leaving must be there to fly away from). */
  skyReturnAll();
- if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;diveLockUntil=0;lastDiveExit=performance.now();document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud));}}))return;
+ if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud));}}))return;
  var ov=document.getElementById('atmoEntry'), list=document.getElementById('atmoLayers');
  document.getElementById('atmoTitle').textContent='Leaving '+cfg.name+' — climbing back to orbit';
  var layers=cfg.layers.slice().reverse();
@@ -3903,7 +3902,7 @@ function exitSurface(){
    setTimeout(function(){ov.classList.remove('show'); veilEl.classList.remove('on');
     /* FIX3 item 12 (unified) — meshes back before the main scene resumes. */
     skyReturnAll();
-    surfaceActive=false; currentSurf=null; exitingSurface=false; diveLockUntil=0; lastDiveExit=performance.now();
+    surfaceActive=false; currentSurf=null; exitingSurface=false; 
     document.body.classList.remove('surfacing'); document.body.classList.remove('surf-open'); controls.enabled=true; restoreSurfMode();
     if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud))}
    },reducedMotion?60:300)}
@@ -3932,59 +3931,6 @@ function exitSurface(){
    Zooming close never auto-lands: descent starts only from the Surface
    list or the Land button, and the collision floor (2) still applies. */
 var diveTmp=new THREE.Vector3();
-/* Unfollowed zoom-dive floor (fix, 2026-12-08): OrbitControls clamps the
-   camera-to-target distance at minDistance, so with the fixed 2.5 floor
-   the camera could never reach the dive trigger of a small world (Moon
-   1.105, Mars 1.495, Earth 2.015) unless it was following it first —
-   the wheel zoom pinned at 2.5 units (Moon distanceR 2.94) and the dive
-   never fired. Let the floor hug the dive trigger of a landable world
-   the camera is already approaching (inside 8× its trigger): 0.85×
-   trigger, never below 0.35, never above the old 2.5. The dive itself
-   fires at 1.30× radius — before the camera could reach the lowered
-   floor — and the collision floor (1.04× radius) still applies
-   underneath. Far from every landable world the old 2.5 floor stands,
-   so ordinary wide zooming is untouched. Dive triggers unchanged. */
-function unfollowedMinDistance(){
- if(!solidBodies)buildSolidBodies();
- var best=2.5,bestRatio=Infinity;
- for(var i=0;i<solidBodies.length;i++){
-  var b=solidBodies[i];
-  /* FIX3 item 16 — the dive floor follows only bodies with a real ground
-     DEM; a body without one keeps the old 2.5 floor and never dives. */
-  if(!canLandOn(b.name.toLowerCase()))continue;
-  b.obj.getWorldPosition(diveTmp);
-  var trig=Math.max(b.r*1.30,0.40);
-  var d=camera.position.distanceTo(diveTmp),ratio=d/trig;
-  /* Floor follows the body the camera is nearest to IN TRIGGER UNITS
-     (same criterion checkAtmosphereDive uses to pick its target) — taking
-     the min floor over every body in range let a tiny moon (trig 0.40,
-     floor 0.35) drag the floor down while zooming into a big planet, so
-     the camera plunged deep inside the planet instead of stopping just
-     under its trigger. */
-  if(d<trig*8&&ratio<bestRatio){bestRatio=ratio;best=Math.max(0.35,trig*0.85);}
- }
- return best;
-}
-function checkAtmosphereDive(){
- /* Observable view only — see the dual-behaviour note above. In the real
-    simulation (orbiting: simOrbit set; travelling: travelAnim running)
-    zooming never auto-dives. */
- if(simOrbit||travelAnim)return;
- if(surfaceActive||camAnim||exitingSurface||(window.UniverseTransit&&UniverseTransit.active()))return;
- var now=performance.now();
- if(now<diveLockUntil||now-lastDiveExit<4000)return;
- if(typeof flight!=='undefined'&&flight.active)return;
- if(typeof voyage!=='undefined'&&voyage.active)return;
- if(typeof launchActive!=='undefined'&&launchActive)return;
- if(following&&typeof shipGroup!=='undefined'&&following===shipGroup)return;
- if(!solidBodies)buildSolidBodies();
- var best=null,bestRatio=1;
- for(var i=0;i<solidBodies.length;i++){var b=solidBodies[i],cfg=canLandOn(b.name.toLowerCase())?SURF[b.name.toLowerCase()]:null; if(!cfg)continue;
-  b.obj.getWorldPosition(diveTmp);
-  var trig=Math.max(b.r*1.30,0.40), ratio=camera.position.distanceTo(diveTmp)/trig;
-  if(ratio<bestRatio){bestRatio=ratio;best=cfg}}
- if(best)enterAtmosphere(best.name);
-}
 var solidBodies=null;
 function buildSolidBodies(){
  solidBodies=[{obj:sun,r:6,name:'Sun'}];
