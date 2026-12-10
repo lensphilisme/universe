@@ -543,6 +543,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
  const gltf=await window.LunxAssets.load(file,T);
  const root=gltf.scene;const booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
+ let towerMeshes=0,vehicleMeshes=0;root.traverse(o=>{if(o.isMesh){vehicleMeshes++;let p=o;while(p){if(/tower|strongback|crew.?access/i.test(p.name)){towerMeshes++;break;}p=p.parent;}}});
+ if(!towerMeshes||!vehicleMeshes||!gltf.animations?.length)throw Error('Original tower, vehicle or animation assembly missing');
+ L.lunxRoot=root;root.visible=false;L.originalAssembly={towerMeshes,vehicleMeshes,clips:gltf.animations.length};
  // Verified V60 local bounds: booster bottom 4.008 m; tower foundation y≈0, platform bottom -0.24 m.
  const baseY=L.padDeckY ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);parent.updateMatrixWorld(true);
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
@@ -551,7 +554,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
  // Water's transmission causes extra whole-scene render passes on WebGL.
  // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
- const tier=typeof location!=='undefined'?new URLSearchParams(location.search).get('v60'):null;const mobile=tier==='mobile'||(tier!=='master'&&typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820);
+ const tier=typeof location!=='undefined'?new URLSearchParams(location.search):null;const mobile=tier?.get('launchqa')==='1'&&tier?.get('v60')==='mobile';
  if(mobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
  const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
@@ -582,9 +585,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   upper:alignFlame(T,L.s2,L.flame2,upper,s2BaseY,3.4)
  };
  /* Legacy geometry: hidden + GPU-released only now that the V60 has
-  * loaded and validated, so a failed load keeps the legacy fallback
-  * fully intact and the two are never co-visible. The legacy landing
-  * disc is released only when the V60 landing zone replaced it. */
+  * loaded and validated. The old arrays contain transform anchors only;
+  * no substitute rocket, tower, or landing mesh is created. */
  const legacyRoots=[
   ...L.s1.children.filter(o=>o!==L.flame),
   ...L.s2.children.filter(o=>o!==L.flame2),
@@ -655,5 +657,5 @@ window.loadLunxAsset=async function(T,L,parent,file){
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
   reset(){previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();update(null);}
  };
- L.model.reset();
+ L.model.reset();root.visible=true;
 };})();
