@@ -1449,6 +1449,7 @@ function applyTrueScaleSim(){
  if(shipGroup&&shipGroup.userData.ring)shipGroup.userData.ring.visible=!sim;
  Object.keys(planetRecs).forEach(function(id){var m=planetRecs[id].mesh; if(!m)return;
   m.children.forEach(function(ch){if(!ch.userData.atmoShell)return;
+   ch.visible=sim;
    if(sim){ch.scale.setScalar(1.04/1.28); ch.material.uniforms.a.value=(ch.userData.baseA||0.8)*0.4;}
    else{ch.scale.setScalar(1); ch.material.uniforms.a.value=ch.userData.baseA||0.8;}
   });});
@@ -2055,6 +2056,24 @@ function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))render
  if(m==='launch'){enterLaunchPad()} else if(typeof launchActive!=='undefined'&&launchActive){exitLaunch()}
 }
 document.querySelectorAll('.mode-btn').forEach(function(b){b.onclick=function(){setMode(b.dataset.mode)}});
+/* Recovery: explicit startup choice, bypassed only by existing capture QA URLs. */
+var UniverseEntry={chosen:null,choose:function(kind){}};
+(function(){
+ var picker=document.getElementById('entryPicker'); if(!picker)return;
+ var params=new URLSearchParams(location.search);
+ if(['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'].some(function(k){return params.has(k)})){picker.remove();return;}
+ function choose(kind){
+  if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
+  UniverseEntry.chosen=kind;
+  picker.style.display='none';
+  if(kind==='simulation'){lcAutoLaunch=false; setMode('launch');}
+ }
+ UniverseEntry.choose=choose;
+ document.getElementById('entryPickObservation').addEventListener('click',function(){choose('observation')});
+ document.getElementById('entryPickSimulation').addEventListener('click',function(){choose('simulation')});
+})();
+window.UniverseEntry=UniverseEntry;
+
 
 /* ===== Phase 5: global search — every registered object + catalogue entries,
    grouped by kind, full keyboard navigation (↑ ↓ Enter Esc), / to focus ===== */
