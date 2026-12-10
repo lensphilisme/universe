@@ -162,7 +162,7 @@ async function auto(T,L,parent,onReady){
   L.assetError=null;
  }catch(e){
   L.assetError=e.message||String(e);L.assetsAttempted=false;
-  if(L.lunxRoot&&!L.model){L.lunxRoot.removeFromParent();L.lunxRoot=null;}
+  if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.originalAssembly=null;
   status.textContent='Original launch asset failed: '+L.assetError;
   launchGate('error',status.textContent+' — no substitute geometry is available.');
   window.UniverseLoadIssue?.('V60 model','original asset required; retry available');
