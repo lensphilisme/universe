@@ -62,7 +62,13 @@ function commandDragonReturn(s,action){
  }
  if(action==='jettison-kit'){
   if(!r.kitAttached||r.phase!=='capsule'||(s.air?.q||0)>100||(s.air?.heat||0)>1000)return false;
-  r.separatedKit={massKg:r.kitDryKg+r.kitFuelKg,thermal:{...r.kitThermal},positionM:s.p.slice(),velocityMps:s.v.slice(),elapsed:s.elapsed};
+  // Simulator separation impulse: 0.5 m/s relative, opposite the local
+  // radial direction (or velocity fallback outside a body frame).
+  const debrisMass=r.kitDryKg+r.kitFuelKg,capsuleMass=dragonReturn.massKg,total=debrisMass+capsuleMass;
+  const axis=norm(s.air?.up||[])>.5?unit(s.air.up):norm(s.v)>1e-8?unit(s.v):[1,0,0];
+  const relative=mul(axis,-.5),initialV=s.v.slice();
+  r.separatedKit={massKg:debrisMass,thermal:{...r.kitThermal},positionM:s.p.slice(),velocityMps:add(initialV,mul(relative,capsuleMass/total)),elapsed:s.elapsed,ageS:0,phase:'free-flight'};
+  s.v=sub(initialV,mul(relative,debrisMass/total));
   r.kitAttached=false;r.massKg=dragonReturn.massKg;r.kitFuelKg=0;
   // The exposed capsule starts with its own undamaged condition, not the
   // discarded module's heat load. No position or velocity reset.
@@ -85,7 +91,25 @@ function returnThermal(r,heat,speed,g,dt,elapsed){
  if(r.shieldRemaining<=0&&!r.failure){r.failure='thermal-breakup';r.failedAt=elapsed;r.phase='breakup';}
 }
 function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule'||!Number.isFinite(degrees))return false;r.bankCommandRad=Math.max(-90,Math.min(90,degrees))*Math.PI/180;return true;}
+// Independent discarded-kit trajectory. No thrust or artificial following.
+// CdA is an illustrative proxy; impact uses spherical reference surfaces.
+function advanceSeparatedKit(s,dt,points){
+ const k=s.returnVehicle?.separatedKit;if(!k||k.phase!=='free-flight'||!(dt>0))return;
+ let remaining=dt,offset=0;
+ while(remaining>1e-9){
+  const h=Math.min(remaining,1),at=t=>points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,t)):b.p}));
+  const p0=at(offset),p1=at(offset+h),beta=k.massKg/12;
+  let v=add(k.velocityMps,mul(field(k.positionM,p0),h/2));
+  const drag=(p,v,pts)=>{const air=atmosphericFlow(p,v,pts,beta);return air?add(air.wind,mul(air.relative,1/(1+air.rho*air.speed*h/(4*beta)))):v;};
+  v=drag(k.positionM,v,p0);k.positionM=add(k.positionM,mul(v,h));v=drag(k.positionM,v,p1);
+  k.velocityMps=add(v,mul(field(k.positionM,p1),h/2));k.ageS+=h;
+  const hit=p1.find(b=>b.radius>0&&norm(sub(k.positionM,b.p))<=b.radius);
+  if(hit){k.phase='impact';k.impactBody=hit.id||null;k.impactSpeedMps=norm(sub(k.velocityMps,hit.v||[0,0,0]));break;}
+  offset+=h;remaining-=h;
+ }
+}
 function controlled(s,dt,points,thrust=[0,0,0],beta=350){
+ advanceSeparatedKit(s,dt,points);
  const aero=returnAerodynamics(s,atmosphericFlow(s.p,s.v,points,beta),dt);if(aero)beta=aero.beta;
  const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let aeroImpulse=[0,0,0];const rv=s.returnVehicle;if(rv?.phase==='capsule'){const delta=rv.bankCommandRad-rv.bankRad,cap=dt*dragonReturn.maxBankRateRadS;rv.bankRad+=Math.max(-cap,Math.min(cap,delta));}
  function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));let relative=mul(air.relative,scale);
@@ -319,7 +343,7 @@ function orbitVelocity(mu,rVec,refVel){
  return mul(unit(alt),vCirc);
 }
 // Unpowered free flight uses velocity Verlet. In free fall the accelerometer reads zero even as gravity changes trajectory.
-function coast(s,dt,points){if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))return controlled(s,dt,points);const old=s.p,a=field(s.p,points);s.p=add(s.p,add(mul(s.v,dt),mul(a,.5*dt*dt)));const advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p})),a1=field(s.p,advanced);s.v=add(s.v,mul(add(a,a1),.5*dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=0;s.arrived=false;return s;}
+function coast(s,dt,points){if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))return controlled(s,dt,points);advanceSeparatedKit(s,dt,points);const old=s.p,a=field(s.p,points);s.p=add(s.p,add(mul(s.v,dt),mul(a,.5*dt*dt)));const advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p})),a1=field(s.p,advanced);s.v=add(s.v,mul(add(a,a1),.5*dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=0;s.arrived=false;return s;}
 function step(s,dt,target,points,limit,cruise){
  if(limit===0)return coast(s,dt,points);
  const d=sub(target.p,s.p),r=norm(d),rel=sub(s.v,target.v),n=unit(d),g=field(s.p,points),gT=field(target.p,points);
@@ -334,7 +358,7 @@ function step(s,dt,target,points,limit,cruise){
  // (Moon, planets) gT is small, so this behaves like the old full
  // cancellation there.
  const cmd=sub(mul(err,1/Math.max(2,dt*4)),sub(g,gT)),thrust=mul(cmd,Math.min(1,limit/Math.max(1e-20,norm(cmd))));
- if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))controlled(s,dt,points,thrust);else{const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}
+ if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))controlled(s,dt,points,thrust);else{advanceSeparatedKit(s,dt,points);const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}
  // Arrival is judged on the true relative state: propagate the target by
  // its velocity over dt. The target is frozen during the substep, so
  // comparing the ship's new position against the frozen target mixed
