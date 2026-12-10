@@ -3558,7 +3558,7 @@ function updateLaunchAltSky(L,st){
  if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
 }
 /* Debug / verification API for the real sky (read-only state + aiming). */
-window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.customImagery||surfCache[id]?.userData?.surfaceAlbedo||null,imageryStatus:surfCache[id]?.userData?.imageryStatus||null,terrainLOD:surfCache[id]?.userData?.terrainTiles?.stats||null,materialDetail:surfCache[id]?.userData?.groundMesh?.userData?.microDetail||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
+window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.customImagery||surfCache[id]?.userData?.surfaceAlbedo||surfCache[id]?.userData?.presetAtlasReport||null,imageryStatus:surfCache[id]?.userData?.imageryStatus||null,terrainLOD:surfCache[id]?.userData?.terrainTiles?.stats||null,materialDetail:surfCache[id]?.userData?.groundMesh?.userData?.microDetail||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
 window.UniverseSurfSky={
  SITE:(function(){var c={};Object.keys(SURF_SITE).forEach(function(k){c[k]=Object.freeze({lat:SURF_SITE[k].lat,lon:SURF_SITE[k].lon,note:SURF_SITE[k].note})});return Object.freeze(c)})(), /* read-only snapshot of the real landing sites, for inspection only — assigning to it cannot move a site or change a sky; the product reads the frozen SURF_SITE table, never this copy */
  land:function(n){ /* debug-only entry that enters a surface through the same enterAtmosphere() the panel buttons call. FIX3 item 16: it no longer forces landable=true — a body with no real ground DEM cannot be landed on through the debug entry either; enterAtmosphere() routes it to the orbit picker instead. */
@@ -3939,6 +3939,7 @@ function updateSurface(dt){
  surfCache[currentSurf.id]?.userData.regionalTiles?.update?.(surfCamera);
  const terrainLOD=surfCache[currentSurf.id]?.userData.terrainTiles;
  terrainLOD?.setAtlas?.(skyRealObj(currentSurf.id)?.material?.map);
+ syncRegisteredSurfaceAtlas(currentSurf);
  surfCache[currentSurf.id]?.userData.terrainTiles?.update?.(surfCamera);
  surfSimS+=dt; /* fix3 item 15 — accumulated surface sim-time, so a live drive can measure walk speed and jump hang time in sim-seconds: wall time is frame-rate dependent under SwiftShader (dt is clamped to 0.1 s/frame), so a 5 s wall walk is only ~0.5 sim-seconds there */
  var k=Math.min(1,dt*4+0.001); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
@@ -5177,6 +5178,27 @@ function _hideForCustom(o){if(!o||o.userData._visBeforeCustom!==undefined)return
 function _showAfterCustom(o){if(!o)return;if(o.userData._visBeforeCustom!==undefined)o.visible=o.userData._visBeforeCustom;delete o.userData._visBeforeCustom;}
 // Surface LOD samples the same registered planetary atlas as orbit,
 // until higher-resolution measured imagery for this exact site is ready.
+// Only explicitly registered, measured atlas entries replace the
+// preset ground colour. Never override a local photograph or custom site.
+var registeredSurfaceAtlasManifest=null,registeredSurfaceAtlasPending=false,registeredSurfaceAtlasRetry=0;
+function syncRegisteredSurfaceAtlas(cfg){
+ const group=surfCache[cfg.id],u=group?.userData,mesh=u?.groundMesh,atlas=skyRealObj(cfg.id)?.material?.map;
+ if(!u?.demApplied||cfg.customTerrain||u.customTerrainApplied||u.surfaceAlbedo||u.referenceImagery||!mesh||!atlas?.image?.width)return;
+ if(!registeredSurfaceAtlasManifest){
+  if(!registeredSurfaceAtlasPending&&performance.now()>registeredSurfaceAtlasRetry){registeredSurfaceAtlasPending=true;fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('Atlas manifest unavailable');return r.json()}).then(m=>registeredSurfaceAtlasManifest=m).catch(()=>registeredSurfaceAtlasRetry=performance.now()+30000).finally(()=>registeredSurfaceAtlasPending=false);}
+  return;
+ }
+ const entry=registeredSurfaceAtlasManifest[cfg.id];
+ if(!entry?.registeredMeasured||!entry.source||entry.registration!=='IAU east-positive planetocentric equirectangular -180..180, north first')return;
+ if(u.presetAtlasSource===atlas)return;
+ const pos=mesh.geometry.attributes.position,uv=new THREE.BufferAttribute(new Float32Array(pos.count*2),2);
+ for(let i=0;i<pos.count;i++){const q=UniverseRealism.surfaceGeo(cfg.id,cfg.realDem.latitude,cfg.realDem.longitude,pos.getX(i),pos.getZ(i));if(!q)return;uv.setXY(i,q.u,q.v);}
+ const tex=atlas.clone();tex.wrapS=THREE.RepeatWrapping;tex.wrapT=THREE.ClampToEdgeWrapping;tex.anisotropy=8;tex.needsUpdate=true;
+ u.presetAtlasTexture?.dispose();u.presetAtlasTexture=tex;u.presetAtlasSource=atlas;
+ mesh.geometry.setAttribute('uv',uv);mesh.material.map=tex;mesh.material.vertexColors=false;mesh.material.color.set(0xffffff);mesh.material.needsUpdate=true;
+ u.imageryStatus={state:'ready',registered:true,source:entry.source,pixels:atlas.image.width};
+ u.presetAtlasReport={source:entry.source,nativeGridM:entry.nativeGridM,width:atlas.image.width,height:atlas.image.height,coverage:'registered global image; local detail limited by source'};
+}
 function applySharedGroundAtlas(cfg,p,grp,gm){
  const atlas=skyRealObj(cfg.id)?.material?.map;
  if(!atlas?.image?.width)return false;
