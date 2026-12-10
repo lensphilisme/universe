@@ -4300,8 +4300,18 @@ function canonicalBodyOrientation(id,ms=simMs){
  const d=(ms-J2000)/86400000,rec=planetRecs[id],mr=moonRecs.find(x=>x.mn.n.toLowerCase()===id);
  if(id==='sun')return new THREE.Quaternion().setFromEuler(new THREE.Euler(0,d*.09,0));
  if(!rec&&!mr)return null;
+ // Reuse the existing surface astronomical basis for registered bodies.
+ // Sphere UV longitude zero is +X, north +Y, east -Z.
+ const basis=(id==='earth'||SURF_SPIN[id])?surfBasis(id,ms):null;
+ if(basis){const app=v=>new THREE.Vector3(v[0],-v[1]*SEPS+v[2]*CEPS,-v[1]*CEPS-v[2]*SEPS);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(app(basis.X),app(basis.Z),app(basis.Y).negate()));}
  const theta=rec?d*24/rec.el.rotH*Math.PI*2:d*(id==='moon'?Math.PI*2/27.3217:.5);
  return new THREE.Quaternion().setFromEuler(new THREE.Euler(0,theta,(rec?.el.tilt||0)*D2R));
+}
+function canonicalBodyOmega(id,ms){
+ const q0=canonicalBodyOrientation(id,ms-500),q1=canonicalBodyOrientation(id,ms+500);if(!q0||!q1)return [0,0,0];
+ const delta=q1.multiply(q0.invert());if(delta.w<0){delta.x*=-1;delta.y*=-1;delta.z*=-1;delta.w*=-1;}
+ const len=Math.hypot(delta.x,delta.y,delta.z);return len<1e-15?[0,0,0]:[delta.x,delta.y,delta.z].map(x=>2*Math.atan2(len,delta.w)*x/len);
 }
 function setDestinationView(id,rangeKm,offset,observerKm){
  var b=window.UniverseRealism.BODIES[id];
@@ -4831,7 +4841,7 @@ function startPhysicalTransfer(to,opts={}){
  let landingPlan=null,targetSite=null,planeNormal=null,fuelPreview=null;
  if(opts.deorbit&&opts.vehicle==='dragon-x'&&P.landerProfiles[to]){
   const rel=P.sub(initial.p,fromCenter),v=P.sub(initial.v,bodyVelocity(to,epoch)),rotH=planetRecs[to]?.el.rotH||(to==='moon'?655.72:24.6229);
-  fuelPreview=P.previewDragonXLanding(to,rel,v,[0,2*Math.PI/(rotH*3600),0],Number(document.getElementById('flightThrust')?.value??P.G0));
+  fuelPreview=P.previewDragonXLanding(to,rel,v,canonicalBodyOmega(to,epoch),Number(document.getElementById('flightThrust')?.value??P.G0));
   if(!fuelPreview?.ok&&!opts.allowUnviable){window.UniverseEphemeris?.release();document.getElementById('orbitReadout').textContent='Dragon X fuel preview predicts an unsuccessful landing with the heavier kit. Choose a different vehicle or explicitly enable experimental descent.';return false;}
  }
  if(opts.deorbit&&P.landerProfiles[to]&&Number.isFinite(opts.planeDeg)&&Math.abs(opts.planeDeg)>.001){
@@ -4844,7 +4854,7 @@ function startPhysicalTransfer(to,opts={}){
  if(opts.deorbit&&P.landerProfiles[to]&&Number.isFinite(opts.lat)&&Number.isFinite(opts.lon)){
   targetSite={lat:Math.max(-90,Math.min(90,opts.lat)),lon:((opts.lon+540)%360)-180};
   const dir=new THREE.Vector3(...UniverseObserver.bodyFixedDirection(targetSite.lat,targetSite.lon)).applyQuaternion(bodyOrientation(to,epoch)).toArray();
-  const rotH=planetRecs[to]?.el.rotH||(to==='moon'?27.3217*24:24.6229),omega=[0,2*Math.PI/(rotH*3600),0];
+  const omega=canonicalBodyOmega(to,epoch);
   const lim=Number(document.getElementById('flightThrust')?.value??P.G0);
   landingPlan=P.planLandingWindow(to,P.sub(initial.p,fromCenter),P.sub(initial.v,bodyVelocity(to,epoch)),omega,dir,lim,opts.vehicle==='dragon-x'?'dragon-x':'generic');
   if(landingPlan.status!=='candidate window'){
@@ -4905,7 +4915,7 @@ function startPhysicalTransfer(to,opts={}){
   point.v=bodyVelocity(f.to,ms);
   const el=planetRecs[f.to]?.el,rotH=el?.rotH||(f.to==='moon'?655.72:24.6229);
   // Euler XYZ with fixed Z tilt and time-varying Y rotation has a Y-axis inertial spin.
-  point.omega=[0,2*Math.PI/(rotH*3600),0];
+  point.omega=canonicalBodyOmega(f.to,ms);
   point.surfaceRadius=clearance(f,p,center,ms).radiusM;
   if(f.targetSite){point.targetDirection=new THREE.Vector3(...UniverseObserver.bodyFixedDirection(f.targetSite.lat,f.targetSite.lon)).applyQuaternion(bodyOrientation(f.to,ms)).toArray();}
   return point;
@@ -5871,7 +5881,7 @@ function physicalStart(key){
  return true;
 }
 // Shared environmental forces for actual spacecraft and transfer observer.
-function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);const el=planetRecs[id]?.el,rotH=el?.rotH||(id==='titan'?382.68:id==='pluto'?153.2928:null);if(rotH)point.omega=[0,2*Math.PI/(rotH*3600),0];const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p)),orientation=canonicalBodyOrientation(id,ms);if(orientation)dir.applyQuaternion(orientation.invert());point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
+function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);const el=planetRecs[id]?.el,rotH=el?.rotH||(id==='titan'?382.68:id==='pluto'?153.2928:null);if(rotH)point.omega=canonicalBodyOmega(id,ms);const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p)),orientation=canonicalBodyOrientation(id,ms);if(orientation)dir.applyQuaternion(orientation.invert());point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
 function advancePhysical(dt){
  var P=UniversePhysics,s=flight.physical;if(!s||!flight.active||flight.arrived||paused)return;
  var warp=Math.max(1,Number(document.getElementById('flightWarpCustom')?.value)||Number(document.getElementById('flightWarp')?.value||1)),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
