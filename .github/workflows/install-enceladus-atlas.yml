@@ -1,0 +1,53 @@
+name: Install registered Enceladus Cassini atlas
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/install-enceladus-atlas.yml'
+permissions:
+  contents: write
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy rasterio Pillow
+      - name: Convert official raster after hash and registration checks
+        run: |
+          curl --fail --location --retry 2 --max-time 600 -o /tmp/enceladus.tif 'https://asc-astropedia.s3.us-west-2.amazonaws.com/Enceladus/Cassini/Enceladus_Cassini_mosaic_global_100m_schenk2024.tif'
+          python tools/register-enceladus-atlas.py /tmp/enceladus.tif enceladus-atlas
+          cp enceladus-atlas/enceladus-8192.jpg assets/tex/hires/enceladus.jpg
+          cp enceladus-atlas/enceladus-2048.jpg assets/tex/enceladus_2k.jpg
+          cp enceladus-atlas/enceladus-8192-coverage.png assets/tex/hires/enceladus-coverage.png
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('assets/tex/hires/manifest.json')
+          m=json.loads(p.read_text())
+          r=json.loads(pathlib.Path('enceladus-atlas/manifest.json').read_text())
+          m['enceladus']={'file':'enceladus.jpg','width':8192,'height':4096,'source':r['source'],'sourceUrl':r['sourceUrl'],'registeredMeasured':True,'registration':r['registration'],'nativeGridM':100,'nativeDimensions':r['nativeDimensions'],'coverageMask':'enceladus-coverage.png','sourceSHA256':r['sha256']}
+          p.write_text(json.dumps(m,indent=2)+'\n')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/*.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registered-enceladus-atlas
+          path: enceladus-atlas/
+      - name: Publish registered imagery only
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/tex/hires/enceladus.jpg assets/tex/enceladus_2k.jpg assets/tex/hires/enceladus-coverage.png assets/tex/hires/manifest.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Install registered Cassini Enceladus 2024 imagery atlas'
+          git pull --rebase origin main
+          git push origin HEAD:main
