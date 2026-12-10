@@ -146,13 +146,13 @@ async function loadAssembly(T,id,onProgress){
  return {id,scene:gltf.scene,objects,owned,manifest,clips,bytes:blob.size};
 }
 async function loadPartitioned(T,onProgress){
- const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={};
+ const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={};
  try{
   // Site first, then one stage at a time: no simultaneous 349 MB GLB parse.
   for(const id of ['site','booster','upper']){
    const part=await loadAssembly(T,id,info=>{
-    progress[id]=info.done;
-    onProgress?.({kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total:171538768,part:loaded.length,parts:3,assembly:id});
+    progress[id]=info.done;cached[id]=info.cachedBytes||0;
+    onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total:171538768,part:loaded.length,parts:3,assembly:id});
    });
    loaded.push(part);
    for(const i of part.owned){if(owners.has(i))throw Error('Duplicate V60 node ownership');owners.set(i,part.objects.get(i));}
@@ -286,7 +286,7 @@ async function auto(T,L,parent,onReady){
   const variant=launchAssetVariant(new URLSearchParams(location.search));
   if(!L.model){
    status.textContent='Loading original LUNX V60 ('+variant+')…';
-   const progress=info=>{showProgress(info);launchGate('loading','Loading original Falcon V60 and tower — '+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB'+(info.assembly?' · '+info.assembly:''));};
+   const progress=info=>{showProgress(info);const cached=info.cachedBytes||0;launchGate('loading',(cached===info.done&&cached>0?'Reading locally saved original V60 — ':'Preparing original V60 — ')+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB'+(cached?' · '+(cached/1048576).toFixed(1)+' MB from cache':'')+(info.assembly?' · '+info.assembly:''));};
    const stream=variant===DRAGON_SOURCE.master&&await usePartitionedLaunch(new URLSearchParams(location.search));
    if(stream){
     const g=await loadPartitioned(T,progress);
@@ -301,7 +301,8 @@ async function auto(T,L,parent,onReady){
    if(!L.model||!L.lunxRoot)throw Error('Original V60 assembly missing');
    L.assetVariant=variant;showProgress({kind:variant,stage:'done'});
   }
-  status.textContent='Original LUNX V60 loaded · original launchpad';
+  L.assetStorage=await cacheStorageStatus();
+  status.textContent='Original LUNX V60 loaded · original launchpad'+(L.assetDownloadMetrics?.cachedBytes===L.assetDownloadMetrics?.bytes?' · local cache':'');
   window.UniverseClearLoadIssue?.('V60 model');
   L.assetError=null;
  }catch(e){
