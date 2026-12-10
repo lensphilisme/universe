@@ -4178,16 +4178,12 @@ async function prepareCleanDragon(progress){
  if(destinationReturnModel)return destinationReturnModel;
  if(!destinationReturnLoad)destinationReturnLoad=(async()=>{
   const params=new URLSearchParams(location.search),candidate=params.has('destinationqa')&&params.get('dragonqa')==='extract';
-  const approved=await LunxAssets.approvedDragonExtract(candidate);
-  if(approved){
-   try{return await LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);}
-   catch(e){if(candidate)throw e;console.warn('Validated Dragon extraction unavailable; using intact V60 runtime',e);}
-  }else if(candidate)throw Error('Original Dragon extraction manifest missing or invalid');
-  return LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.canonical,progress);
+  if(!await LunxAssets.approvedDragonExtract(candidate))throw Error('Verified original Dragon assembly unavailable');
+  return LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);
  })().then(m=>{window.UniverseCinematic?.tuneVehicleSampling(renderer,m.group);destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);
  return destinationReturnLoad;
 }
-async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=LunxModel.loadDragonX(THREE,'falcon-v60-mobile',progress).then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
+async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=(async()=>{if(!await LunxAssets.approvedDragonExtract())throw Error('Verified original Dragon assembly unavailable');return LunxModel.loadDragonX(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);})().then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
 var destinationCloseTerrain=new Map(),destinationPhotoLoads=new Map();
 var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
 // Measured global relief in the same longitude/latitude UV frame as the global image.
