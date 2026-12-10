@@ -1,0 +1,32 @@
+name: Direct original Falcon V60 startup QA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/direct-v60-startup.yml'
+      - 'tests/browser-direct-v60-startup.mjs'
+      - 'lunx-assets.js'
+      - 'lunx-model.js'
+      - 'app.js'
+permissions:
+  contents: read
+concurrency:
+  group: direct-v60-startup-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-direct-v60-startup.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: direct-original-v60-startup-proof
+          path: direct-v60-startup-proof/
