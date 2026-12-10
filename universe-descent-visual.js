@@ -137,12 +137,12 @@ function makeDragonXModule(T,radius){
  function ring(r,y,m=metal,t=.035){const o=mesh(new T.TorusGeometry(r,t,8,64),m,0,y,0);o.rotation.x=Math.PI/2;return o;}
  function link(r,m=metal){return mesh(new T.CylinderGeometry(r,r,1,12),m,0,0,0);}
  function setLink(o,a,b){const d=b.clone().sub(a);o.position.copy(a).addScaledVector(d,.5);o.scale.y=d.length();o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());}
- mesh(new T.CylinderGeometry(R,R*.78,1.65,64),white,0,1.79,0);
+ mesh(new T.CylinderGeometry(R*.72,R*.78,1.65,64),white,0,1.79,0);
  mesh(new T.CylinderGeometry(R*.78,R*.69,.38,64),dark,0,.78,0);
  // The original capsule heat shield remains above this module. A new
  // independent external TPS protects the propulsion assembly. This is a
  // conceptual visual envelope, not a qualified thermal structure.
- const shieldR=R*.86+.35+.60,shieldShape=new T.Shape();
+ const shieldR=radius*.995,shieldShape=new T.Shape();
  shieldShape.absarc(0,0,shieldR,0,Math.PI*2,false);
  const portR=.47;
  for(let i=0;i<4;i++){const b=(i+1)*Math.PI/2,ex=R*.66*Math.cos(b),ez=R*.66*Math.sin(b),hole=new T.Path();hole.absarc(ex,-ez,portR,0,Math.PI*2,true);shieldShape.holes.push(hole);}
@@ -164,13 +164,25 @@ function makeDragonXModule(T,radius){
   const a=i*Math.PI/2+Math.PI/4,c=Math.cos(a),z=Math.sin(a),at=(r,y)=>new T.Vector3(r*c,y,r*z);
   const hinge=at(R*.91,1.92),upper=at(R*.96,2.35);
   mesh(new T.SphereGeometry(.16,12,8),dark,hinge.x,hinge.y,hinge.z);
-  const main=link(.145,metal),sleeve=link(.205,dark),brace=link(.092,metal),joint=mesh(new T.SphereGeometry(.17,16,12),metal,0,0,0);
-  const pad=mesh(new T.CylinderGeometry(.34,.55,.16,32),dark,0,0,0);
+  const main=link(.12,metal),sleeve=link(.16,dark),brace=link(.075,metal),joint=mesh(new T.SphereGeometry(.13,16,12),metal,0,0,0);
+  const pad=mesh(new T.CylinderGeometry(.27,.40,.16,32),dark,0,0,0);
   const cap=mesh(new T.CylinderGeometry(.30,.30,.035,24),metal,0,0,0,pad);cap.position.y=.095;
   const lock=link(.064,pink),pin=mesh(new T.SphereGeometry(.105,12,8),dark,0,0,0);
   legs.push({at,hinge,upper,main,sleeve,brace,joint,pad,lock,pin});
-  const bay=new T.Group();bay.name='V61 leg thermal fairing '+(i+1);bay.position.copy(at(shieldR-.16,1.42));group.add(bay);
-  const cover=mesh(new T.BoxGeometry(.73,1.19,.10),tps,0,0,0,bay);cover.rotation.y=Math.PI/2-a;bayCovers.push({bay,a,base:bay.position.clone()});
+  // Curved, tapered petals are the outer body panels when stowed.
+  // When extended, each panel follows the existing telescoping strut.
+  // A continuous sculpted panel replaces the visible spider-leg silhouette.
+  const bay=new T.Group();bay.name='V61 flush landing petal '+(i+1);group.add(bay);
+  const pos=[],idx=[],segments=16,rings=12;
+  for(let j=0;j<=rings;j++){const u=j/rings,w=.56+.10*Math.sin(Math.PI*u)-.18*u;
+   for(let k=0;k<=segments;k++){const v=k/segments*2-1;pos.push(w*v,u-.5,.12*(1-v*v));}
+  }
+  for(let j=0;j<rings;j++)for(let k=0;k<segments;k++){const a0=j*(segments+1)+k,b0=a0+1,c0=a0+segments+1,d0=c0+1;idx.push(a0,b0,c0,b0,d0,c0);}
+  const panelGeo=new T.BufferGeometry();panelGeo.setAttribute('position',new T.Float32BufferAttribute(pos,3));panelGeo.setIndex(idx);panelGeo.computeVertexNormals();
+  const panelMat=white.clone();panelMat.side=T.DoubleSide;const cover=mesh(panelGeo,panelMat,0,0,0,bay);cover.name='V61 tapered ceramic landing petal';bayCovers.push({bay,a,leg:legs.at(-1)});
+  // The intervening fixed panels complete the rounded lower skirt.
+  const segment=mesh(new T.CylinderGeometry(R,R*.88,1.52,16,1,true,a+.37,.83),white,0,1.77,0);segment.name='V61 fixed smooth service skirt';
+
   const b=a+Math.PI/4,ex=R*.66*Math.cos(b),ez=R*.66*Math.sin(b);
   mesh(new T.CylinderGeometry(.21,.43,.57,32,1,true),dark,ex,.73,ez);
   for(let j=0;j<4;j++){const ring=mesh(new T.TorusGeometry(.23+j*.055,.025,8,32),metal,ex,.94-j*.12,ez);ring.rotation.x=Math.PI/2;}
@@ -191,12 +203,14 @@ function makeDragonXModule(T,radius){
  function pose(l,profile,stopped=false){
   const f=clamp(l.legFraction||0,0,1),s=f*f*(3-2*f),port=clamp(l.tps?.portFraction??1,0,1),portEase=port*port*(3-2*port),throttle=stopped||l.tps?.engineInhibited?0:clamp((l.thrustN||0)/profile.thrustN,0,1);
   for(const p of portDoors){p.door.position.set(p.ex+p.dx*(portR+.035)*portEase,.315+.13*portEase,p.ez+p.dz*(portR+.035)*portEase);}
-  for(const p of bayCovers){p.bay.position.copy(p.base);p.bay.position.x+=Math.cos(p.a)*.40*s;p.bay.position.z+=Math.sin(p.a)*.40*s;p.bay.position.y+=.72*s;}
+  
   const scorch=clamp(l.tps?.stain||0,0,1);tps.color.set(0x352d2a).lerp(new T.Color(0x1b1918),scorch);tps.emissive.setRGB(.22,.035,.005).multiplyScalar((l.tps?.glow||0)**2);
   for(const [i,leg] of legs.entries()){
    const stroke=stopped&&f>.999?clamp(l.suspension?.strokesM?.[i]||0,-.22,.22):0;
-   const foot=leg.at(R*.86+.35+(1.65+R*.14)*s,1.04-.96*s+stroke),knee=leg.hinge.clone().lerp(foot,.48);
+   const foot=leg.at(R*.66+(R+2-R*.66)*s,1.04-.96*s+stroke),knee=leg.hinge.clone().lerp(foot,.48);
    setLink(leg.main,leg.hinge,foot);setLink(leg.sleeve,leg.hinge,knee);setLink(leg.brace,leg.upper,knee);leg.joint.position.copy(knee);leg.pad.position.copy(foot);const lower=knee.clone().lerp(foot,.62);setLink(leg.lock,leg.upper.clone().lerp(leg.hinge,.35),lower);leg.pin.position.copy(lower);
+   const p=bayCovers[i],stowedTop=leg.at(R*.985,2.53),stowedBottom=leg.at(R*.91,.99),panelTop=stowedTop.lerp(leg.hinge,s),panelBottom=stowedBottom.lerp(foot,s),axis=panelTop.clone().sub(panelBottom),y=axis.clone().normalize(),x=new T.Vector3(Math.sin(p.a),0,-Math.cos(p.a)),z=x.clone().cross(y).normalize();
+   p.bay.position.copy(panelTop).add(panelBottom).multiplyScalar(.5);p.bay.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));p.bay.scale.set(1,axis.length(),1);
   }
   for(const e of engines){e.plume.visible=throttle>.001;e.plume.scale.set(l.id==='moon'?1.5:1,Math.max(.001,(l.id==='moon'?4:2.5)*Math.sqrt(throttle)),l.id==='moon'?1.5:1);for(const {mat,f} of e.slices)mat.opacity=throttle*.22*(1-f)**1.7;}
   return {throttle,exhaustVisible:throttle>.001,legFraction:f,legCount:legs.length,engineCount:engines.length,heatShield:'external V61 TPS plus retained original capsule shield',shieldPortFraction:port,shieldPortCount:4,shieldRemaining:l.tps?.shieldRemaining??1,entryLock:!!l.tps?.entryLock,engineInhibited:!!l.tps?.engineInhibited,footPlaneM:1.04-.96*s-.08,suspension:l.suspension||null,meshCount:group.children.length,geometry:'V61 fictional integrated landing module; engineering validation outstanding'};
