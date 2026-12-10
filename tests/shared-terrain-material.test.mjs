@@ -27,3 +27,20 @@ test('terrain completion waits for the actual local image and the LOD uses share
  assert.match(terrain,/mesh\.geometry\.setAttribute\('uv1',uv\)/);
  assert.match(terrain,/tex\.channel=1/);
 });
+
+test('nested measured elevation is consistent between ground and physical descent and never extends beyond coverage',()=>{
+ const ctx=vm.createContext({window:{},console});
+ vm.runInContext(terrain,ctx);
+ vm.runInContext(read('universe-realism.js'),ctx);
+ const T=ctx.window.UniverseTerrain,R=ctx.window.UniverseRealism;
+ const d={latitude:.674,longitude:23.473,span:120000,n:2,heights:[100,100,100,100],source:'test regional',nativeSpacingM:1900,radiusM:1737400,detailSurvey:{span:680,n:2,heights:[110,110,110,110],source:'test nested',nativeSpacingM:2}};
+ assert.equal(T.sample(d,0,0),110);
+ assert.equal(T.sample(d,340,0),100);
+ assert.equal(T.sample(d,500,0),100);
+ for(const x of [0,150,290,315,339,341,500]){
+  const g=R.surfaceGeo('moon',d.latitude,d.longitude,x,0);
+  const q=R.localSurveyCoverage({localSurvey:d},g.lat,g.lon);
+  assert.ok(Math.abs(q.heightM-T.sample(d,x,0))<1e-5);
+  assert.equal(q.nativeSpacingM,x<=289?2:1900);
+ }
+});
