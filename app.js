@@ -4406,6 +4406,18 @@ function renderDestinationFrame(){
   destinationCamera.position.copy(side).multiplyScalar(distance*unit/1000).addScaledVector(up,distance*.4*unit/1000).addScaledVector(nose,distance*.25*unit/1000);
   destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
  }
+ // Clean capsule orbital chase: no powered descent or landing module state.
+ if(simOrbit?.cleanDragonChase&&destinationReturnModel&&!physicalTransfer){
+  const group=destinationReturnModel.group,up=new THREE.Vector3(...view.offset);
+  const nose=new THREE.Vector3().crossVectors(new THREE.Vector3(...simOrbit.orbitNormal),up).normalize();
+  const side=new THREE.Vector3().crossVectors(nose,up).normalize();
+  const neutral=UniversePhysics.start([0,0,0],[0,0,0]);UniversePhysics.beginEarthReturn(neutral);
+  destinationReturnModel.pose(neutral);group.visible=true;group.position.set(0,0,0);group.scale.setScalar(unit/1000);
+  group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);
+  if(group.parent!==destinationScene)destinationScene.add(group);
+  destinationCamera.position.copy(side).multiplyScalar(10*unit/1000).addScaledVector(up,4.5*unit/1000).addScaledVector(nose,5*unit/1000);
+  destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
+ }
  if(tf?.contact&&!tf.chase&&tf.contact.lowSpeed){destinationCamera.position.addScaledVector(new THREE.Vector3(...view.offset),1.7*unit/1000);destinationCamera.near=Math.max(1e-9,.1*unit/1000);}
  // Update with the final chase camera rather than the previous frame's eye.
  const activeAtmosphere=destinationAtmospheres.get(view.id);if(activeAtmosphere?.mesh.visible)activeAtmosphere.update(destinationCamera,unit);
@@ -4419,7 +4431,7 @@ function renderDestinationFrame(){
  // the camera near plane. A separate near-depth pass preserves distant
  // color/horizon but stops coarse globe triangles from occluding local
  // terrain or landing feet. All passes share the exact same camera pose.
- const partition=!!(renderer.isWebGLRenderer&&closePatches.length&&foreground.size);
+ const partition=!!(renderer.isWebGLRenderer&&(closePatches.length||simOrbit?.cleanDragonChase)&&foreground.size);
  if(tf?.visualReport)tf.visualReport.depthPartition=partition?'near-ground depth pass':'single scene pass';
  try{
   if(destinationSun.castShadow&&renderer.shadowMap)renderer.shadowMap.enabled=true;
@@ -4461,6 +4473,16 @@ function renderDestinationFrame(){
  }finally{if(renderer.shadowMap)renderer.shadowMap.enabled=previousShadow;}
  return true;
 }
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseCleanDragonOrbitCapture=async function(){
+ enterOrbit('moon',UniverseRealism.BODIES.moon.radiusKm+100,0);
+ const orbit=simOrbit;
+ if(!destinationReturnModel)destinationReturnModel=await LunxModel.loadPhysicalReturn(THREE,'falcon-v60-mobile');
+ if(simOrbit!==orbit)throw Error('Orbit changed during capsule load');
+ orbit.cleanDragonChase=true;
+ const capture=UniverseDestinationCapture(3840,2160);
+ if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
+ return {...capture,vehicle:'Original LUNX Crew Dragon V60',landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
+};
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
  var size=renderer.getSize(new THREE.Vector2()),dpr=renderer.getPixelRatio();
