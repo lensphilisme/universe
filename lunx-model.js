@@ -718,6 +718,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    for(const g of stage2Shared)stage2Only.delete(g);
   }
  }
+ // Protect the capsule against any later resource reassignment as well.
  const stage2Policy=(g,source)=>source.assembly!=='upper'||stage2Only.has(g);
  const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets)=>LunxAssets.reloadAssemblyGeometry(T,id,targets),stage2Policy):null;
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
@@ -844,25 +845,30 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
  if(geometryResidency&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('v60stream')==='1'){
-  L.model.qaStreamCycle=async()=>{
-   const candidates=new Set();booster.traverse(o=>{const g=o.geometry;if(g?.userData?.v60StreamSource?.assembly==='booster'&&originalResources.geometries.has(g)&&g.attributes.position)candidates.add(g);});
+  L.model.qaStreamCycle=async(assembly='booster')=>{
+   const target=assembly==='upper'?stage2Visual:booster;
+   if(!target||assembly==='upper'&&!stage2Only.size)throw Error('Unverified independent '+assembly+' geometry');
+   const candidates=new Set(),protectedGeometries=new Map();
+   target.traverse(o=>{const g=o.geometry;if(g?.userData?.v60StreamSource?.assembly===assembly&&originalResources.geometries.has(g)&&g.attributes.position&&stage2Policy(g,g.userData.v60StreamSource))candidates.add(g);});
+   if(assembly==='upper')upper.traverse(o=>{if(o.geometry?.attributes?.position&&!stage2Nodes.has(o))protectedGeometries.set(o.geometry,o.geometry.attributes.position);});
    async function digest(g){
     const parts=Object.entries(g.attributes).sort(([a],[b])=>a.localeCompare(b));if(g.index)parts.push(['index',g.index]);
     const out=[];for(const [key,a] of parts){const buf=a.array;const hash=await crypto.subtle.digest('SHA-256',new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength));out.push([key,a.itemSize,a.normalized,Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')]);}return JSON.stringify(out);
    }
    const before=geometryResidency.report(),fingerprints=new Map();
-   // A small representative sample; the cold scan itself evicts the
-   // full eligible booster geometry set.
    for(const g of [...candidates].slice(0,8))fingerprints.set(g,await digest(g));
-   const prior=booster.visible;booster.visible=false;streamLoading(true);
+   if(!fingerprints.size)throw Error('No eligible original geometry for '+assembly);
+   const prior=target.visible;qaResidencyHold=true;target.visible=false;streamLoading(true);
    try{
-    geometryResidency.scan([booster]);
-    const evicted=geometryResidency.report();
-    if(evicted.coldGeometries<=0||evicted.evicted<=before.evicted)throw Error('No real booster geometry evicted');
-    if(!await geometryResidency.restoreAll())throw Error('Original booster restoration incomplete');
+    coldManager.update([target]);geometryResidency.scan([target]);
+    const evicted=geometryResidency.report(),gpuEvicted=coldManager.report();
+    if(evicted.coldGeometries<=0||evicted.evicted<=before.evicted)throw Error('No real '+assembly+' geometry evicted');
+    for(const [g,p] of protectedGeometries)if(g.attributes.position!==p)throw Error('Active Dragon geometry changed during upper-stage unloading');
+    if(!await geometryResidency.restoreAll())throw Error('Original '+assembly+' restoration incomplete');
     for(const [g,hash] of fingerprints)if(await digest(g)!==hash)throw Error('Restored source bytes changed');
-    return {before,evicted,restored:geometryResidency.report(),verifiedGeometrySamples:fingerprints.size};
-   }finally{booster.visible=prior;streamLoading(false);}
+    for(const [g,p] of protectedGeometries)if(g.attributes.position!==p)throw Error('Active Dragon geometry changed during restoration');
+    return {assembly,before,evicted,gpuEvicted,restored:geometryResidency.report(),protectedGeometryCount:protectedGeometries.size,verifiedGeometrySamples:fingerprints.size};
+   }finally{coldManager.update([]);target.visible=prior;qaResidencyHold=false;streamLoading(false);}
   };
  }
  L.model.reset();root.visible=true;
