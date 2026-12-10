@@ -68,7 +68,48 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
 // Fictional generic powered lander; not Dragon. Parameters are simulator
 // assumptions, not a validated vehicle design. Terminal site guidance is local only.
 const landerProfiles=Object.freeze({moon:Object.freeze({wetKg:20000,dryKg:6000,ispS:350,thrustN:220000,cdA:12}),mars:Object.freeze({wetKg:30000,dryKg:6500,ispS:380,thrustN:420000,cdA:20})});
-function beginPoweredLanding(s,id){if(!landerProfiles[id])return false;const p=landerProfiles[id];s.lander={id,phase:'deorbit',burnRemaining:null,massKg:p.wetKg,fuelKg:p.wetKg-p.dryKg,thrustN:0,deltaV:0};return true;}
+// Simulator mass allocation, not measured spacecraft specifications.
+// The original capsule return mass is kept; the kit is additive.
+const dragonKitMass=Object.freeze({capsuleKg:9500,legsKg:420,enginesKg:620,structureKg:690,tpsKg:470});
+const dragonKitDryKg=dragonKitMass.legsKg+dragonKitMass.enginesKg+dragonKitMass.structureKg+dragonKitMass.tpsKg;
+function landingProfile(id,vehicle='generic'){
+ const p=landerProfiles[id];if(!p)return null;
+ if(vehicle!=='dragon-x')return p;
+ const dryKg=dragonKitMass.capsuleKg+dragonKitDryKg;
+ return {...p,dryKg,wetKg:dryKg+(p.wetKg-p.dryKg),massBreakdown:dragonKitMass};
+}
+function beginPoweredLanding(s,id,vehicle='generic'){
+ const p=landingProfile(id,vehicle);if(!p)return false;
+ s.lander={id,vehicle,phase:'deorbit',burnRemaining:null,massKg:p.wetKg,fuelKg:p.wetKg-p.dryKg,dryKg:p.dryKg,thrustN:0,deltaV:0};
+ if(vehicle==='dragon-x')Object.assign(s.lander,{legFraction:0,tps:dragonXThermalState(),kitAttached:true,massBreakdown:dragonKitMass,autoLegs:true,autoPorts:true,engineArmed:true});
+ return true;
+}
+function commandDragonX(s,action){
+ const l=s.lander;
+ if(l?.vehicle!=='dragon-x'||l.tps?.failure||l.kitAttached===false)return false;
+ if(action==='legs-auto'){l.autoLegs=true;return true;}
+ if(action==='ports-auto'){l.autoPorts=true;return true;}
+ if(action==='engines-arm'||action==='engines-disarm'){l.engineArmed=action==='engines-arm';return true;}
+ if(action==='legs-deploy'||action==='legs-retract'){
+  if(action==='legs-deploy'&&l.tps?.entryLock)return false;
+  l.autoLegs=false;l.legsCommanded=action==='legs-deploy';return true;
+ }
+ if(action==='ports-open'||action==='ports-close'){
+  if(action==='ports-open'&&l.tps?.entryLock)return false;
+  l.autoPorts=false;l.portsCommanded=action==='ports-open';return true;
+ }
+ return false;
+}
+function previewDragonXLanding(id,r,v,omega,limit=G0){
+ const b=bodies[id];if(!b||!landingProfile(id,'dragon-x'))return null;
+ const point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},st=start(r,v);beginPoweredLanding(st,id,'dragon-x');
+ let n=0;while(norm(st.p)>b[0]&&n++<180000&&!st.lander.tps.failure&&st.lander.fuelKg>0){
+  const f=landingFrame(st,point),air=atmosphericFlow(st.p,st.v,[point]);
+  poweredLandingStep(st,f.height<1000||air?.rho>1e-8?.05:.25,[point],limit);
+ }
+ const f=landingFrame(st,point),ok=f.height<=0&&norm(f.relative)<2&&st.lander.legFraction>=.999;
+ return {ok,fuelKg:st.lander.fuelKg,contactSpeedMps:norm(f.relative),heightM:f.height,phase:st.lander.phase,model:'two-body fuel feasibility preview, terrain unverified'};
+}
 function landingFrame(s,body){const r=sub(s.p,body.p),up=unit(r),surfaceV=add(body.v||[0,0,0],cross(body.omega||[0,0,0],r)),relative=sub(s.v,surfaceV),vertical=dot(relative,up),horizontal=sub(relative,mul(up,vertical));return {up,relative,vertical,horizontal,horizontalSpeed:norm(horizontal),height:norm(r)-(body.surfaceRadius||body.referenceRadius||body.radius),radius:norm(r),surfaceV};}
 // Target is expressed in the same inertial basis as the body. The
 // caller updates it from geographic coordinates and rotation every step.
@@ -90,7 +131,7 @@ function planeChangeCommand(s,body,l,limit){
 }
 function beginPlaneChange(s,body,normal,postWaitS=0){
  const l=s.lander;if(!l||!normal?.every(Number.isFinite)||norm(normal)<.5||!Number.isFinite(postWaitS)||postWaitS<0)return false;
- const r=sub(s.p,body.p),v=sub(s.v,body.v||[0,0,0]),n=unit(normal),current=unit(cross(r,v)),angle=Math.acos(Math.max(-1,Math.min(1,dot(current,n)))),p=landerProfiles[l.id];
+ const r=sub(s.p,body.p),v=sub(s.v,body.v||[0,0,0]),n=unit(normal),current=unit(cross(r,v)),angle=Math.acos(Math.max(-1,Math.min(1,dot(current,n)))),p=landingProfile(l.id,l.vehicle);
  if(angle>Math.PI/6||Math.abs(dot(unit(r),n))>.001||norm(current)<.5||!p)return false;
  const dv=2*norm(v)*Math.sin(angle/2),minimumFuel=l.massKg*(1-Math.exp(-dv/(p.ispS*G0)));
  if(l.fuelKg-minimumFuel<1000)return false;
@@ -105,9 +146,9 @@ function dragonXThermalState(condition=1){
 function dragonXInterlock(l,air,dt,request){
  const t=l.tps||(l.tps=dragonXThermalState()),heat=(air?.heat||0)*Math.sqrt(.8/1.8),q=air?.q||0;
  if(heat>35000||q>8000)t.entryLock=true;else if(heat<25000&&q<6000)t.entryLock=false;
- const open=request&&!t.entryLock&&!t.failure;
+ const open=(l.autoPorts===false?!!l.portsCommanded:request)&&!t.entryLock&&!t.failure;
  t.portFraction=Math.max(0,Math.min(1,t.portFraction+(open?dt/2:-dt/2)));
- t.engineInhibited=!open||t.portFraction<1-1e-8;
+ t.engineInhibited=!open||l.engineArmed===false||t.portFraction<1-1e-8;
  t.phase=t.failure?'breakup':t.entryLock?'entry protected':open?(t.engineInhibited?'opening engine ports':'engine ports open'):(t.portFraction>0?'closing engine ports':'protected');
  if(t.entryLock){l.legsCommanded=false;l.legFraction=Math.max(0,(l.legFraction||0)-dt/8);}
  return t;
@@ -119,12 +160,12 @@ function updateDragonXThermal(s,dt){
  returnThermal(t,heat*(1+2*t.portFraction*(t.entryLock?1:0)),air?.speed||0,s.load,dt,s.elapsed);
 }
 function poweredLandingStep(s,dt,points,limit=G0){
- const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
+ const l=s.lander,p=landingProfile(l?.id,l?.vehicle),body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height);
  if(l.vehicle==='dragon-x'){if(l.phase==='deorbit'&&l.burnRemaining===null&&f.height<=(l.id==='mars'?80000:40000)&&f.vertical<=0){l.phase='braking';l.burnRemaining=0;}const air=atmosphericFlow(s.p,s.v,points,l.massKg/p.cdA),request=!['await-window','coast','fuel exhausted'].includes(l.phase)&&limit>0&&l.fuelKg>0;
   const t=dragonXInterlock(l,air,dt,request);
-  if(!t.entryLock&&!t.failure&&h<=1500&&f.vertical<0&&['braking','descent','terminal'].includes(l.phase))l.legsCommanded=true;
-  if(l.legsCommanded&&!t.entryLock&&!t.failure)l.legFraction=Math.min(1,(l.legFraction||0)+dt/8);
+  if(l.autoLegs!==false&&!t.entryLock&&!t.failure&&h<=1500&&f.vertical<0&&['braking','descent','terminal'].includes(l.phase))l.legsCommanded=true;
+  if(!t.entryLock&&!t.failure)l.legFraction=Math.max(0,Math.min(1,(l.legFraction||0)+(l.legsCommanded?1:-1)*dt/8));
   if(t.failure||request&&t.engineInhibited){l.thrustN=0;l.thrustVector=[0,0,0];controlled(s,dt,points,[0,0,0],l.massKg/p.cdA);return true;}
  }
  const g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
@@ -174,7 +215,7 @@ function rotateAxis(v,axis,angle){
 }
 function predictPoweredFootprint(id,r,v,omega,limit=G0,vehicle='generic'){
  const b=bodies[id];if(!landerProfiles[id]||!b||!(limit>0))return null;
- const point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},st=start(r,v);beginPoweredLanding(st,id);if(vehicle==='dragon-x'){st.lander.vehicle=vehicle;st.lander.legFraction=0;st.lander.tps=dragonXThermalState();}
+ const point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},st=start(r,v);beginPoweredLanding(st,id,vehicle);if(vehicle==='dragon-x'){st.lander.vehicle=vehicle;st.lander.legFraction=0;st.lander.tps=dragonXThermalState();}
  // Match the live control step for braking; accelerate only unpowered coast.
  for(let i=0;i<30000&&st.elapsed<30000;i++){
   const f=landingFrame(st,point);
@@ -202,7 +243,7 @@ function planLandingWindow(id,r,v,omega,target,limit=G0,vehicle='generic'){
   t=Math.max(0,Math.min(horizon,t));
   // Integrate the waiting orbit as well: Mars drag can invalidate a
   // mathematically convenient window long before the planned burn.
-  const parked=start(r,v),point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},p=landerProfiles[id];
+  const parked=start(r,v),point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},p=landingProfile(id,vehicle);
   while(parked.elapsed<t-1e-8){
    const f=landingFrame(parked,point);if(f.height<40000)return null;
    controlled(parked,Math.min(2,t-parked.elapsed),[point],[0,0,0],p.wetKg/p.cdA);
@@ -271,5 +312,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,beginPoweredLanding,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
