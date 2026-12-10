@@ -1,6 +1,11 @@
-name: Original LUNX Dragon lunar orbit 4K
+name: Original LUNX Dragon native flight QA
 on:
   workflow_dispatch:
+    inputs:
+      full_4k:
+        description: 'Final 4K visual proof (routine tests use 780p)'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -38,14 +43,18 @@ jobs:
       - run: node --test tests/dragon-identity.test.mjs tests/dragon-lighting.test.mjs
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - run: UNIVERSE_DRAGON_MULTI_QA=1 UNIVERSE_DRAGON_CABIN_QA=1 timeout --kill-after=15s 15m node tests/browser-clean-dragon-lunar-4k.mjs
+      - name: Native flight and cabin captures
+        env:
+          UNIVERSE_DRAGON_CAPTURE_4K: ${{ inputs.full_4k && '1' || '0' }}
+        run: UNIVERSE_DRAGON_MULTI_QA=1 UNIVERSE_DRAGON_CABIN_QA=1 timeout --kill-after=15s 15m node tests/browser-clean-dragon-lunar-4k.mjs
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: original-lunx-dragon-moon-100km-4k
+          name: ${{ inputs.full_4k && 'original-lunx-dragon-moon-100km-4k' || 'original-lunx-dragon-flight-780p' }}
           path: clean-dragon-lunar-4k/
           if-no-files-found: error
       - name: Remove outdated Dragon-only render artifacts after validated replacement
-        if: success()
+        if: success() && inputs.full_4k
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
