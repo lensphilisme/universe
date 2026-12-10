@@ -19,6 +19,14 @@ async function readParts(kind,onProgress){
  for(const p of m.parts){if(!/^part-\d{3}\.bin$/.test(p.path))throw Error('Invalid part path');const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const b=await r.arrayBuffer();if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}));parts.push(b);size+=b.byteLength;if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:parts.length});}
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
+// Production spacecraft identity: geometry-preserving master/runtime only.
+// The old lossy derivative is available solely to explicit developer QA.
+const DRAGON_SOURCE=Object.freeze({canonical:'falcon-v60-runtime',master:'falcon-v60',experimentalLandingKit:false});
+function vehicleAssetOrder(forced='',diagnostic=false){
+ const canonical=DRAGON_SOURCE.canonical,master=DRAGON_SOURCE.master;
+ const explicit=forced==='master'?master:forced==='runtime'?canonical:diagnostic&&forced==='mobile'?'falcon-v60-mobile':diagnostic&&forced==='compressed'?'falcon-v60-compressed':canonical;
+ return [...new Set([explicit,canonical,master])];
+}
 let activeRenderer=null;
 function setRenderer(r){activeRenderer=r;}
 async function loader(){
@@ -109,19 +117,13 @@ function hideLegacyNow(L){
 }
 async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)return;L.assetsAttempted=true;L.assetLoading=true;const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');button.disabled=true;
  try{try{status.textContent='Loading launchpad…';await pad(T,L,parent,await readParts('launchpad'));status.textContent='Launchpad loaded';}catch(e){status.textContent='Pad not published — original terrain retained';console.warn(e);}
- /* Master V60 is 349 MB / 10,211 nodes: phones and low-memory
-    devices get the lighter runtime variant (same hierarchy, clips
-    and rigging, compressed textures); desktops get the master.
-    ?v60=master|runtime forces a variant. */
- const forced=new URLSearchParams(location.search).get('v60');
- const smallScreen=Math.min(screen.width,screen.height)<=820;
- const lowMem=navigator.deviceMemory&&navigator.deviceMemory<=4;
- const kind=forced==='master'?'falcon-v60':forced==='runtime'?'falcon-v60-runtime':forced==='mobile'||(!forced&&(smallScreen||lowMem))?'falcon-v60-mobile':forced==='compressed'?'falcon-v60-compressed':'falcon-v60';
+ const params=new URLSearchParams(location.search);
+ const order=vehicleAssetOrder(params.get('v60'),params.get('launchqa')==='1');
  /* Legacy must never be co-visible with (or mistaken for) the V60:
     hide it the moment V60 loading starts; progress bar shows the
     real download instead. */
  hideLegacyNow(L);
- const order=[kind,...['falcon-v60-mobile','falcon-v60-compressed','falcon-v60-runtime','falcon-v60'].filter(k=>k!==kind)];
+
  let lastErr=null,loaded=false;
  for(const variant of order){
   try{status.textContent='Loading LUNX V60 ('+variant+')…';
@@ -137,5 +139,5 @@ async function auto(T,L,parent,onReady){if(L.assetLoading||L.assetsAttempted)ret
  }
  if(!loaded){L.assetsAttempted=false;status.textContent='V60 load failed: '+(lastErr?lastErr.message:lastErr)+' — legacy hidden; re-enter launch to retry';window.UniverseLoadIssue?.('V60 model','asset retry available');}else window.UniverseClearLoadIssue?.('V60 model');
  }finally{L.assetLoading=false;button.disabled=!L.model;if(L.model&&onReady)onReady();}}
-window.LunxAssets={readParts,load,pad,auto,source,setRenderer};
+window.LunxAssets={readParts,load,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder};
 })();
