@@ -378,7 +378,9 @@ function alignLandingZone(T,L,lz){
 // On-demand orbital chase view. Keep the authored V60 hierarchy so
 // AnimationMixer track targets resolve exactly as in the launch scene.
 // No substitute geometry, no separate trajectory or animation clock.
-window.LunxModel.loadPhysicalReturn=async function(T,variant='falcon-v60-mobile',progress){
+window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.DRAGON_SOURCE.canonical,progress){
+ const policy=window.LunxAssets.DRAGON_SOURCE;
+ if(variant!==policy.canonical&&variant!==policy.master)throw Error('Clean Crew Dragon requires the original geometry-preserving V60 source');
  const file=await window.LunxAssets.readParts(variant,progress),gltf=await window.LunxAssets.load(file,T);
  const model=gltf.scene,upper=named(model,'V26_Upper_stack_visual_ROOT');
  const clip=gltf.animations.find(c=>c.name==='V26_Parachute_compartment_and_deployment');
@@ -406,6 +408,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant='falcon-v60-mobile'
   visual.body.localToWorld(center.copy(visual.capsuleCenter));group.worldToLocal(center);model.position.sub(center);group.updateWorldMatrix(true,true);
   return {variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction};
  }
+ group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
  group.visible=false;return {group,pose,variant,finishReport};
 };
 
