@@ -88,13 +88,6 @@
 
 <div id="flightHud" role="status"><div class="fl-row fl-row-top"><span class="pulse"></span><span id="flHudTxt">Flying</span></div><div class="fl-row fl-row-bot"><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div></div>
 
-<div id="surfHud">
-  <div class="surf-head"><h3 id="surfTitle">Standing on Earth</h3><span id="surfGrav"></span><button id="surfToggle" type="button" aria-expanded="false">Details ▾</button></div>
-  <p id="surfSub"></p><small id="surfDataSource" style="color:#94a3b8">Terrain source</small>
-  <div id="surfFacts"></div>
-  <ul id="surfDists"></ul>
-  
-</div>
 <div id="travelOv" hidden>
   <div id="travelDisc"><div id="travelShade"></div></div>
   <div id="travelTxt" role="status"></div>
@@ -136,14 +129,6 @@
     <button id="destGo" type="button" disabled>→ Go</button>
   </div>
 </section>
-<div id="surfBar">
-  <div id="surfSights"></div><div id="surfPlaces"></div>
-  <button id="surfWhere" type="button">🧭 Where to go</button>
-  <button id="surfObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
-  <button id="walkBtn" type="button" aria-label="Hold to walk" title="Hold to walk">🚶</button><button id="jumpBtn" type="button" aria-label="Jump (J)" title="Jump (J)">↑</button>
-  <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Gentle</option><option value="1" selected>Standard</option><option value="2">Brisk</option><option value="4">Fast</option></select>
-  <button id="surfExit" type="button" aria-label="Back to orbit" title="Back to orbit">🚀</button>
-</div>
 <section id="transitHud" hidden aria-live="off"><div id="transitMetrics"></div><div id="transitPhysics"></div></section><div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
 
 <button id="launchHudBubble" type="button" aria-label="Flight data — show HUD" title="Flight data" aria-expanded="false">🎛️</button>
@@ -224,6 +209,23 @@
     <button id="goDate" aria-label="Go to date" title="Go to date">→</button>
     <button id="nowBtn">Now</button>
   </div>
+  <section id="surfaceHudControls" aria-label="Surface controls">
+<div id="surfHud">
+  <div class="surf-head"><h3 id="surfTitle">Standing on Earth</h3><span id="surfGrav"></span><button id="surfToggle" type="button" aria-expanded="false">Details ▾</button></div>
+  <p id="surfSub"></p><small id="surfDataSource" style="color:#94a3b8">Terrain source</small>
+  <div id="surfFacts"></div>
+  <ul id="surfDists"></ul>
+  
+</div>
+<div id="surfBar">
+  <div id="surfSights" hidden inert aria-hidden="true"></div><div id="surfPlaces"></div>
+  <button id="surfWhere" type="button">🧭 Where to go</button>
+  <button id="surfObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
+  <button id="walkBtn" type="button" aria-label="Hold to walk" title="Hold to walk">🚶</button><button id="jumpBtn" type="button" aria-label="Jump (J)" title="Jump (J)">↑</button>
+  <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Gentle</option><option value="1" selected>Standard</option><option value="2">Brisk</option><option value="4">Fast</option></select>
+  <button id="surfExit" type="button" aria-label="Back to orbit" title="Back to orbit">🚀</button>
+</div>
+  </section>
 </div>
 
 <script src="lib/three.min.js"></script>
