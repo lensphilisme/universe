@@ -182,3 +182,11 @@ test('Dragon X legs deploy only during low-altitude descending flight and latch'
  for(let i=0;i<160;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,1);
  const generic=P.start([b[0]+1000,0,0],[-2,0,0]);P.beginPoweredLanding(generic,'moon');generic.lander.phase='descent';P.poweredLandingStep(generic,.05,[point]);assert.equal(generic.lander.legsCommanded,undefined);
 });
+
+test('Dragon X independent foot strokes follow measured datum and flag excess travel',()=>{
+ const R=globalThis.UniverseRealism,V=globalThis.UniverseDescentVisual,b=R.BODIES.moon,r=b.radiusKm*1000;
+ const d={width:361,height:181,heights:Array(361*181).fill(100),localSurvey:{n:3,span:20,latitude:0,longitude:0,radiusM:r,heights:[99,100,101,99,100,101,99,100,101],nativeSpacingM:10,source:'synthetic sloped survey'}};
+ const c=V.surface('moon',d,0,0),feet=[[0,3,3],[0,3,-3],[0,-3,3],[0,-3,-3]],f=V.footTerrain('moon',d,c,feet);
+ assert.ok(f&&f.strokesM.length===4);assert.ok(!f.withinStroke);assert.ok(f.strokesM.every(x=>Math.abs(x)<=.22));assert.ok(f.strokesM.some(x=>x>0)&&f.strokesM.some(x=>x<0));
+ const flat=V.footTerrain('moon',{...d,localSurvey:null},c,feet);assert.ok(flat.withinStroke&&flat.strokesM.every(x=>Math.abs(x)<.001));
+});
