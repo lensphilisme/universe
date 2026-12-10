@@ -804,5 +804,29 @@ window.loadLunxAsset=async function(T,L,parent,file){
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
   reset(){if(geometryResidency?.report().coldGeometries)geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
+ // Explicit native QA only: verify actual source package restoration
+ // with the same live geometry object and exact attribute bytes.
+ if(geometryResidency&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('v60stream')==='1'){
+  L.model.qaStreamCycle=async()=>{
+   const candidates=new Set();booster.traverse(o=>{const g=o.geometry;if(g?.userData?.v60StreamSource?.assembly==='booster'&&originalResources.geometries.has(g)&&g.attributes.position)candidates.add(g);});
+   async function digest(g){
+    const parts=Object.entries(g.attributes).sort(([a],[b])=>a.localeCompare(b));if(g.index)parts.push(['index',g.index]);
+    const out=[];for(const [key,a] of parts){const buf=a.array;const hash=await crypto.subtle.digest('SHA-256',new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength));out.push([key,a.itemSize,a.normalized,Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')]);}return JSON.stringify(out);
+   }
+   const before=geometryResidency.report(),fingerprints=new Map();
+   // A small representative sample; the cold scan itself evicts the
+   // full eligible booster geometry set.
+   for(const g of [...candidates].slice(0,8))fingerprints.set(g,await digest(g));
+   const prior=booster.visible;booster.visible=false;streamLoading(true);
+   try{
+    geometryResidency.scan([booster]);
+    const evicted=geometryResidency.report();
+    if(evicted.coldGeometries<=0||evicted.evicted<=before.evicted)throw Error('No real booster geometry evicted');
+    if(!await geometryResidency.restoreAll())throw Error('Original booster restoration incomplete');
+    for(const [g,hash] of fingerprints)if(await digest(g)!==hash)throw Error('Restored source bytes changed');
+    return {before,evicted,restored:geometryResidency.report(),verifiedGeometrySamples:fingerprints.size};
+   }finally{booster.visible=prior;streamLoading(false);}
+  };
+ }
  L.model.reset();root.visible=true;
 };})();
