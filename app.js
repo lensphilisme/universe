@@ -4330,7 +4330,7 @@ function renderDestinationFrame(){
     }
     const anchor=new THREE.Vector3(...patch.data.center).applyQuaternion(q);
     anchor.sub(new THREE.Vector3(...view.offset).multiplyScalar(view.rangeKm*1000));
-    patch.mesh.position.copy(anchor).multiplyScalar(unit/1000);patch.mesh.quaternion.copy(q);patch.mesh.scale.setScalar(unit/1000);patch.mesh.visible=true;patch.mesh.renderOrder=spec.key==='footprint'?3:spec.key==='local'?2:1;patch.mesh.material.polygonOffsetFactor=-patch.mesh.renderOrder;patch.mesh.material.polygonOffsetUnits=-patch.mesh.renderOrder;
+    patch.syncMaterial(view.id);patch.mesh.position.copy(anchor).multiplyScalar(unit/1000);patch.mesh.quaternion.copy(q);patch.mesh.scale.setScalar(unit/1000);patch.mesh.visible=true;patch.mesh.renderOrder=spec.key==='footprint'?3:spec.key==='local'?2:1;patch.mesh.material.polygonOffsetFactor=-patch.mesh.renderOrder;patch.mesh.material.polygonOffsetUnits=-patch.mesh.renderOrder;
    }
    // Registered high-resolution photo only where the measured crop belongs.
    const coverage=UniverseRealism.localSurveyCoverage(tf.contactDem,geo.lat,geo.lon),photoKey='photo-'+view.id;
@@ -4375,7 +4375,7 @@ function renderDestinationFrame(){
   group.visible=true;group.position.set(0,0,0);group.scale.setScalar(unit/1000);group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);
   transfer.visualReport=M.pose(l,UniversePhysics.landerProfiles[l.id],!!transfer.stop);
   const h=(view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm))*1000,close=h<100;
-  destinationCamera.position.copy(side).multiplyScalar((close?11:16)*unit/1000).addScaledVector(up,(close?5.5:8)*unit/1000);
+  const dx=l.vehicle==='dragon-x';destinationCamera.position.copy(side).multiplyScalar((dx?(close?15:20):(close?11:16))*unit/1000).addScaledVector(up,(dx?(close?7:9):(close?5.5:8))*unit/1000);
   // Sun-directed real mesh shadows near the surface. Do not cast a
   // daylight shadow when the Sun is below the local horizon.
   const shadow=close&&h>-2&&sdir.dot(up)>.035&&!!renderer.shadowMap;
@@ -4386,7 +4386,7 @@ function renderDestinationFrame(){
    destinationSun.shadow.mapSize.set(1024,1024);destinationSun.shadow.normalBias=.025*k;destinationSun.shadow.bias=-.0001;destinationSun.shadow.radius=2;destinationSun.shadow.needsUpdate=true;
   }
   destinationSun.castShadow=shadow;
-  destinationCamera.up.copy(up);destinationCamera.lookAt(new THREE.Vector3().copy(nose).multiplyScalar(2*unit/1000));destinationCamera.near=Math.max(1e-9,.15*unit/1000);
+  destinationCamera.up.copy(up);destinationCamera.lookAt(new THREE.Vector3().copy(nose).multiplyScalar((l.vehicle==='dragon-x'?3.6:2)*unit/1000));destinationCamera.near=Math.max(1e-9,.15*unit/1000);
  }
  if(transfer?.chase&&transfer.state.returnVehicle&&destinationReturnModel&&view.id==='earth'){
   const M=destinationReturnModel,P=UniversePhysics,st=transfer.state,group=M.group,up=new THREE.Vector3(...view.offset);
