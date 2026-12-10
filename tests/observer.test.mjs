@@ -190,3 +190,30 @@ test('Dragon X independent foot strokes follow measured datum and flag excess tr
  assert.ok(f&&f.strokesM.length===4);assert.ok(!f.withinStroke);assert.ok(f.strokesM.every(x=>Math.abs(x)<=.22));assert.ok(f.strokesM.some(x=>x>0)&&f.strokesM.some(x=>x<0));
  const flat=V.footTerrain('moon',{...d,localSurvey:null},c,feet);assert.ok(flat.withinStroke&&flat.strokesM.every(x=>Math.abs(x)<.001));
 });
+
+test('Dragon X protects engine openings and retracts legs during thermal lock',()=>{
+ const l={vehicle:'dragon-x',legFraction:1,legsCommanded:true,tps:P.dragonXThermalState()};
+ P.dragonXInterlock(l,null,1,true);assert.equal(l.tps.portFraction,.5);assert.equal(l.tps.engineInhibited,true);
+ P.dragonXInterlock(l,null,1,true);assert.equal(l.tps.portFraction,1);assert.equal(l.tps.engineInhibited,false);
+ P.dragonXInterlock(l,{heat:1e6,q:30000},.5,true);assert.equal(l.tps.entryLock,true);assert.equal(l.tps.engineInhibited,true);assert.ok(l.legFraction<1);
+ P.dragonXInterlock(l,{heat:1e6,q:30000},2,true);assert.equal(l.tps.portFraction,0);
+ P.dragonXInterlock(l,null,2,true);assert.equal(l.tps.entryLock,false);assert.equal(l.tps.portFraction,1);
+});
+test('protected Dragon X lunar and Martian landing trials preserve fuel and thermal state',()=>{
+ for(const [id,alt] of [['moon',100000],['mars',100000],['mars',400000]]){
+  const b=P.bodies[id],R=b[0]+alt,point={id,p:[0,0,0],v:[0,0,0],omega:[0,id==='moon'?2.66e-6:7.09e-5,0],mu:b[1],radius:b[0]},st=P.start([R,0,0],[0,0,-Math.sqrt(b[1]/R)]);
+  P.beginPoweredLanding(st,id);Object.assign(st.lander,{vehicle:'dragon-x',legFraction:0,tps:P.dragonXThermalState()});
+  let n=0;while(P.norm(st.p)>b[0]&&n++<180000&&!st.lander.tps.failure){
+   const f=P.landingFrame(st,point),air=P.atmosphericFlow(st.p,st.v,[point]),dt=f.height<1000||air?.rho>1e-8?.05:.25;
+   P.poweredLandingStep(st,dt,[point]);if(st.lander.tps.engineInhibited)assert.equal(st.lander.thrustN,0);
+  }
+  const f=P.landingFrame(st,point);assert.ok(f.height<=0&&P.norm(f.relative)<2);assert.ok(st.lander.fuelKg>1000);assert.equal(st.lander.legFraction,1);assert.ok(st.lander.tps.shieldRemaining>.8);
+  assert.equal(st.returnVehicle,undefined);if(id==='mars')assert.ok(st.lander.tps.heatLoadJm2>0);else assert.equal(st.lander.tps.heatLoadJm2,0);
+ }
+});
+test('Dragon X hot entry inhibits actual thrust and preserves independent thermal damage',()=>{
+ const b=P.bodies.mars,point={id:'mars',p:[0,0,0],v:[0,0,0],omega:[0,0,0],mu:b[1],radius:b[0]},st=P.start([b[0]+18000,0,0],[-200,0,3100]);
+ P.beginPoweredLanding(st,'mars');Object.assign(st.lander,{vehicle:'dragon-x',phase:'braking',legFraction:0,tps:P.dragonXThermalState(.05)});
+ const fuel=st.lander.fuelKg;for(let i=0;i<100;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.tps.entryLock,true);assert.equal(st.lander.thrustN,0);assert.equal(st.lander.fuelKg,fuel);assert.ok(st.lander.tps.damage>0);
+ const t=st.lander.tps;for(let i=0;i<1000&&!t.failure;i++)P.returnThermal(t,1e6,7600,2,.1,i*.1);assert.equal(t.failure,'thermal-breakup');assert.equal(t.shieldRemaining,0);assert.equal(st.returnVehicle,undefined);
+});
