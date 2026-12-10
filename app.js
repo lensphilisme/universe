@@ -4240,7 +4240,7 @@ async function prepareCleanDragon(progress){
    catch(e){if(candidate)throw e;console.warn('Validated Dragon extraction unavailable; using intact V60 runtime',e);}
   }else if(candidate)throw Error('Original Dragon extraction manifest missing or invalid');
   return LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.canonical,progress);
- })().then(m=>{destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);
+ })().then(m=>{window.UniverseCinematic?.tuneVehicleSampling(renderer,m.group);destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);
  return destinationReturnLoad;
 }
 async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=LunxModel.loadDragonX(THREE,'falcon-v60-mobile',progress).then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
@@ -4447,7 +4447,7 @@ function renderDestinationFrame(){
  // color/horizon but stops coarse globe triangles from occluding local
  // terrain or landing feet. All passes share the exact same camera pose.
  const capsuleVisible=!!destinationReturnModel?.group.visible;
- const partition=!!(renderer.isWebGLRenderer&&(closePatches.length||capsuleVisible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)&&foreground.size);
+ const partition=!!(typeof renderer.clearDepth==='function'&&(closePatches.length||capsuleVisible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)&&foreground.size);
  if(tf?.visualReport)tf.visualReport.depthPartition=partition?'near-ground depth pass':'single scene pass';
  try{
   if(destinationSun.castShadow&&renderer.shadowMap)renderer.shadowMap.enabled=true;
@@ -4468,19 +4468,31 @@ function renderDestinationFrame(){
     // Near-field scene is evaluated in metres, not sub-millimetre scene
     // units. Keep the same angular projection and camera pose. Normalize
     // the light and shadow frustum with the same uniform change of units.
-    const metreScale=1000/unit,camPos=destinationCamera.position.clone(),sunPos=destinationSun.position.clone(),sunIntensity=destinationSun.intensity,shadowCam=destinationSun.shadow.camera;
-    const shadowBounds=Object.fromEntries(['left','right','top','bottom','near','far'].map(k=>[k,shadowCam[k]])),normalBias=destinationSun.shadow.normalBias;
+    const metreScale=1000/unit,camPos=destinationCamera.position.clone(),sunPos=destinationSun.position.clone(),sunIntensity=destinationSun.intensity,shadowCam=destinationSun.shadow?.camera;
+    const shadowBounds=shadowCam?Object.fromEntries(['left','right','top','bottom','near','far'].map(k=>[k,shadowCam[k]])):null,normalBias=destinationSun.shadow?.normalBias;
+    const oldEnvironment=destinationScene.environment,oldEnvironmentIntensity=destinationScene.environmentIntensity;
     const savedForeground=[...foreground].map(o=>({o,p:o.position.clone(),s:o.scale.clone()}));
     try{
      for(const {o} of savedForeground){o.position.multiplyScalar(metreScale);o.scale.multiplyScalar(metreScale);o.updateMatrixWorld(true);}
      destinationCamera.position.multiplyScalar(metreScale);destinationCamera.near*=metreScale;destinationCamera.far*=metreScale;destinationCamera.updateProjectionMatrix();
      destinationSun.position.multiplyScalar(metreScale);if(closePatches.length)destinationSun.intensity=1.35;
-     if(destinationSun.castShadow){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
+     if(capsuleVisible){
+      const sunDistanceAU=Math.hypot(...targetKm)/149597870.7;
+      const solar=Math.min(8,1/Math.max(.01,sunDistanceAU*sunDistanceAU));
+      const reflected=window.UniverseCinematic?.orbitalEnvironment(THREE,renderer,view.id,targetPoint.clone().normalize().toArray(),sdir.toArray(),targetBody.radiusKm/view.rangeKm,solar);
+      destinationScene.environment=reflected||null;destinationScene.environmentIntensity=1;
+      // Near-field direct lighting is independent of planet display scaling.
+      const behind=sdir.dot(new THREE.Vector3(...view.offset))<0;
+      const radiusRatio=Math.min(1,targetBody.radiusKm/view.rangeKm),eclipse=behind&&Math.sqrt(Math.max(0,1-Math.pow(sdir.dot(new THREE.Vector3(...view.offset)),2)))<radiusRatio;
+      destinationSun.intensity=eclipse?0:2.65*solar;
+     }
+     if(destinationSun.castShadow&&shadowCam){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
      renderer.render(destinationScene,destinationCamera);
     }finally{
      for(const {o,p,s} of savedForeground){o.position.copy(p);o.scale.copy(s);o.updateMatrixWorld(true);}
      destinationCamera.position.copy(camPos);destinationSun.position.copy(sunPos);destinationSun.intensity=sunIntensity;
-     if(destinationSun.castShadow){Object.assign(shadowCam,shadowBounds);shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias=normalBias;}
+     destinationScene.environment=oldEnvironment;destinationScene.environmentIntensity=oldEnvironmentIntensity;
+     if(destinationSun.castShadow&&shadowCam){Object.assign(shadowCam,shadowBounds);shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias=normalBias;}
     }
     // The existing integrated sky/haze blends over the completed view.
     select(o=>atmosphereObjects.has(o));destinationCamera.far=farPlane;destinationCamera.near=nearPlane;destinationCamera.updateProjectionMatrix();
@@ -4498,7 +4510,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  orbit.cleanDragonChase=true;
  const capture=UniverseDestinationCapture(3840,2160);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
- return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
+ return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
 };
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
