@@ -430,7 +430,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   const apply=original=>{if(!original?.isMeshStandardMaterial)return original;const m=original.clone();
    m.metalness=0;m.metalnessMap=null;m.roughness=isGlass?.24:.72;m.roughnessMap=null;m.envMapIntensity=isGlass?.24:.18;
    if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=isGlass?.25:.18;
-   if(!isGlass&&m.normalMap)m.normalScale?.setScalar(.25);
+   if(!isGlass){m.transparent=false;m.opacity=1;m.alphaTest=0;m.alphaMap=null;m.depthWrite=true;if('transmission'in m)m.transmission=0;if(m.normalMap)m.normalScale?.setScalar(.25);}
    m.needsUpdate=true;refinished++;return m;
   };
   o.material=Array.isArray(o.material)?o.material.map(apply):apply(o.material);
@@ -440,8 +440,8 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
   const matrix=inv.clone().multiply(o.matrixWorld),b=o.geometry.boundingBox.clone().applyMatrix4(matrix);
   const shield=/heat.?shield|ablator|pica/i.test(o.name);if(shield&&o.visible)originalShieldMeshes++;
-  if(!shield&&(b.max.y<y-.025||/parachute|solar|trunk/i.test(o.name))){o.visible=false;hidden++;return;}
-  if(!shield&&b.min.y<y-.02&&b.max.y>y+.02&&!Array.isArray(o.material)&&!o.isSkinnedMesh){
+  if(!shield&&!/parachute/i.test(o.name)&&(b.max.y<y-.025||/solar|trunk/i.test(o.name))){o.visible=false;hidden++;return;}
+  if(!shield&&!/parachute/i.test(o.name)&&b.min.y<y-.02&&b.max.y>y+.02&&!Array.isArray(o.material)&&!o.isSkinnedMesh){
    const c=window.UniverseReturnVisual.clipVisualGeometry(T,o.geometry,matrix,y-.008);
    if(c){if(c.hidden){o.visible=false;hidden++;return;}if(c.geometry!==o.geometry){o.geometry=c.geometry;clipped++;}}
   }
@@ -452,16 +452,25 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   let n=o,names=[];while(n&&n!==upper){names.push(n.name);n=n.parent;}const path=names.join('/');
   if(/DragonCabin_Interior/i.test(path)){cabin++;return;}
   if(keep.has(o))return;
-  if(/trunk|crew_adapter_join|V13_visual_junction_trim|parachute|solar/i.test(path)){o.visible=false;hidden++;}
+  if(/trunk|crew_adapter_join|V13_visual_junction_trim|solar/i.test(path)){o.visible=false;hidden++;}
  });
  if(!exterior||!cabin)throw Error('Original V60 exterior or cabin geometry unavailable');
  model.position.add(new T.Vector3(-base.x,module.baseY-base.y,-base.z));group.add(module.group);group.updateMatrixWorld(true);
- const clips=gltf.animations.filter(c=>/V26_Dragon_(?:nose_cone_open|hatch_open_close)/.test(c.name));
+ const clips=gltf.animations.filter(c=>/V26_Dragon_(?:nose_cone_open|hatch_open_close)|V26_Parachute_compartment_and_deployment/.test(c.name));
  const mixer=new T.AnimationMixer(model),actions=new Map();
  for(const c of clips){const a=mixer.clipAction(c);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.time=0;actions.set(c.name,a);}mixer.update(0);
  function pose(l,profile,stopped=false){
-  const report=module.pose(l,profile,stopped);
+  module.group.visible=true;const report=module.pose(l,profile,stopped);
   return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,capsuleShield,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
+ }
+ function returnPose(state){
+  const r=state.returnVehicle,snap=physicalReturnSnapshot(state);if(!r||!snap)return null;
+  module.group.visible=!!r.kitAttached;
+  const action=actions.get('V26_Parachute_compartment_and_deployment');
+  const fraction=clipFractions({returnSnap:snap})['V26_Parachute_compartment_and_deployment'];
+  if(action){action.time=fraction*action.getClip().duration;mixer.update(0);}
+  const report=module.pose({id:'earth',legFraction:0,thrustN:0,tps:r.kitThermal||{portFraction:0,engineInhibited:true}},{thrustN:1},true);
+  return {...report,vehicle:r.kitAttached?'LUNX Dragon X V61 attached recovery':'LUNX Dragon clean capsule',kitAttached:!!r.kitAttached,clipFraction:fraction,drogueFraction:snap.drogueFraction,mainFraction:snap.mainFraction,massKg:r.massKg,shieldRemaining:r.shieldRemaining};
  }
  async function exportGLB(){
   // glTF export writes the actual geometry, textures and supported TRS
@@ -500,7 +509,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   }
   finally{for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
  }
- group.visible=false;return {group,pose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],exportGLB};
+ group.visible=false;return {group,pose,returnPose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],exportGLB};
 };
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
