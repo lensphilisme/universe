@@ -388,6 +388,8 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant='falcon-v60-mobile'
  for(let n=upper;n&&n!==model;n=n.parent)for(const sibling of n.parent.children)if(sibling!==n)sibling.visible=false;
  const stage2=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));if(stage2)stage2.visible=false;
  group.updateMatrixWorld(true);
+ const finishReport=window.UniverseVehicleDetail?.apply(T,null,upper,stage2,{dragonOnly:true});
+ if(!finishReport?.assemblies?.dragon?.meshes)throw Error('Original Dragon exterior finish unavailable');
  const visual=window.UniverseReturnVisual?.attach(T,upper);if(!visual)throw Error('Original capsule section unavailable');
  const mixer=new T.AnimationMixer(model),action=mixer.clipAction(clip);action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play();action.paused=true;
  const initial=model.position.clone(),center=new T.Vector3();
@@ -398,7 +400,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant='falcon-v60-mobile'
   visual.body.localToWorld(center.copy(visual.capsuleCenter));group.worldToLocal(center);model.position.sub(center);group.updateWorldMatrix(true,true);
   return {variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction};
  }
- group.visible=false;return {group,pose,variant};
+ group.visible=false;return {group,pose,variant,finishReport};
 };
 
 // V61 is an independent runtime configuration of the verified V60 asset.
