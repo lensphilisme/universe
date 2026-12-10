@@ -70,7 +70,7 @@ async function readParts(kind,onProgress){
  const cacheKey='lunx-original-chunks-v1';
  let store=null;try{if(globalThis.caches&&globalThis.crypto?.subtle)store=await caches.open(cacheKey);}catch(e){console.warn('Asset cache unavailable',e.message);}
  const started=performance.now();
- function progress(){if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:complete,cachedBytes,elapsedMs:performance.now()-started});}
+ function progress(){if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:complete,cachedBytes,networkBytes,elapsedMs:performance.now()-started});}
  async function verify(b,p){if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}
  async function getPart(p){
   if(!/^part-\d{3}\.bin$/.test(p.path)||!Number.isSafeInteger(p.size)||p.size<=0||!/^([a-f0-9]{64})$/.test(p.sha256))throw Error('Invalid part manifest');
@@ -80,7 +80,7 @@ async function readParts(kind,onProgress){
   // Do not duplicate all asset bytes in both storage systems.
   if(globalThis.crypto?.subtle){
    const hit=await chunkDBOp('readonly',os=>os.get(p.sha256));
-   if(hit)try{const b=await verify(hit instanceof ArrayBuffer?hit:await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return b;}catch{await chunkDBOp('readwrite',os=>os.delete(p.sha256));}
+   if(hit)try{const blob=hit instanceof Blob?hit:new Blob([hit]);await verify(await blob.arrayBuffer(),p);cachedBytes+=blob.size;return blob;}catch{await chunkDBOp('readwrite',os=>os.delete(p.sha256));}
   }
   const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));networkBytes+=b.size;
   let saved=false;
@@ -132,6 +132,7 @@ async function loader(){
 async function loadAssembly(T,id,onProgress){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
  const blob=await readParts(p.kind,onProgress);
+ onProgress?.({kind:p.kind,stage:'parse',assembly:id});
  const gltf=await load(blob,T),manifest=assetManifests[p.kind];
  const ids=[...manifest.ownership.originalNodes,...manifest.ownership.ancestorOnlyNodes].sort((a,b)=>a-b);
  const owned=new Set(manifest.ownership.originalNodes),objects=new Map();
@@ -208,20 +209,23 @@ async function loadAssembly(T,id,onProgress){
   }
  }
 async function loadPartitioned(T,onProgress){
- const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={};
+ const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={},network={},started=performance.now();
  try{
   // Site first, then one stage at a time: no simultaneous 349 MB GLB parse.
   for(const id of ['site','booster','upper']){
    const part=await loadAssembly(T,id,info=>{
-    progress[id]=info.done;cached[id]=info.cachedBytes||0;
-    onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total:171538768,part:loaded.length,parts:3,assembly:id});
+    if(info.stage==='parse'){onProgress?.({stage:'parse',assembly:id,completed:loaded.length,steps:3});return;}
+    progress[id]=info.done;cached[id]=info.cachedBytes||0;network[id]=info.networkBytes||0;
+    onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),networkBytes:Object.values(network).reduce((a,b)=>a+b,0),elapsedMs:performance.now()-started,kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total:171538768,part:loaded.length,parts:3,assembly:id});
    });
    loaded.push(part);
+   onProgress?.({stage:'assembly-ready',assembly:id,completed:loaded.length,steps:3});
    // Yield to the browser after each independent decode; do not stack large
    // temporary ArrayBuffers or monopolize the startup event loop.
    await new Promise(resolve=>setTimeout(resolve,0));
    for(const i of part.owned){if(owners.has(i))throw Error('Duplicate V60 node ownership');owners.set(i,part.objects.get(i));}
   }
+  onProgress?.({stage:'assemble',completed:3,steps:3});
   if(owners.size!==7014)throw Error('Incomplete active-scene node ownership '+owners.size);
   // Reassemble original hierarchy with its canonical shared ancestors.
   // Local authored transforms are unchanged (add, not attach).
@@ -331,6 +335,7 @@ function hideLegacyNow(L){
 // for the separate flight asset tests.
 function launchAssetVariant(params){return params.get('launchqa')==='1'&&params.get('v60')==='mobile'?'falcon-v60-mobile':params.get('launchqa')==='1'&&params.get('v60')==='runtime'?'falcon-v60-runtime':params.get('launchqa')==='1'&&params.get('v60')==='compressed'?'falcon-v60-compressed':DRAGON_SOURCE.master;}
 function launchGate(state,message){
+ if(window.UniverseLaunchGate){window.UniverseLaunchGate(state,message);return;}
  const el=document.getElementById('launchAssetGate');if(!el)return;
  el.dataset.state=state;el.style.display=state==='ready'?'none':'flex';
  document.getElementById('launchAssetGateText').textContent=message||'';
@@ -354,30 +359,45 @@ async function auto(T,L,parent,onReady){
   startupJournal({phase:'pad',mode:stream?'partitioned':'master'});
   if(!L.importedPad){
    status.textContent='Loading original launchpad…';launchGate('loading',status.textContent);
-   await pad(T,L,parent,await readParts('launchpad'));
+   const padBlob=await readParts('launchpad',info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'}));
+   window.UniverseLaunchProgress?.({label:'Preparing launchpad',detail:'Decoding original geometry and materials'});
+   await pad(T,L,parent,padBlob);
    if(!L.importedPad)throw Error('Original launchpad missing');
   }
   if(!L.model){
    status.textContent='Loading original LUNX V60 ('+variant+')…';
-   const progress=info=>{showProgress(info);const cached=info.cachedBytes||0;launchGate('loading',(cached===info.done&&cached>0?'Reading locally saved original V60 — ':'Preparing original V60 — ')+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB'+(cached?' · '+(cached/1048576).toFixed(1)+' MB from cache':'')+(info.assembly?' · '+info.assembly:''));};
+   const names={site:'Tower and launch complex',booster:'First stage',upper:'Upper stage and Crew Dragon'};
+   const progress=info=>{
+    const name=names[info.assembly]||'Original Falcon V60';
+    if(info.stage==='download'){
+     showProgress(info);
+     window.UniverseLaunchProgress?.({...info,label:name+' · verified bytes'});
+     launchGate('loading',info.cachedBytes===info.done&&info.done>0?'Reading verified assets saved on this device.':'Checking local files and retrieving missing assets.');
+    }else{
+     const label=info.stage==='parse'?'Decoding '+name:info.stage==='assembly-ready'?name+' ready':'Assembling original flight vehicle';
+     window.UniverseLaunchProgress?.({label,completed:info.completed,steps:info.steps,detail:'Preserving original geometry, textures and animations.'});
+     launchGate('loading',label+'.');
+    }
+   };
    if(stream){
     if(previous?.phase==='decode'&&previous.mode==='partitioned'&&memoryConstrainedDevice()&&!params.has('launchqa'))L.recoveringStartup=true;
     startupJournal({phase:'decode',mode:'partitioned'});
     const g=await loadPartitioned(T,progress);
+    window.UniverseLaunchProgress?.({label:'Preparing flight systems',detail:'Binding original materials, animations and physics.'});
     await window.loadLunxAsset(T,L,parent,{size:g.size,parsedGLTF:g});
     L.assetMode='partitioned';L.assetAssemblies=g.assemblyReport;L.assetDownloadMetrics={bytes:g.size,cachedBytes:g.assemblyReport.reduce((n,p)=>n+(assetMetrics[V60_PARTITIONS[p.id].kind]?.cachedBytes||0),0),parts:3};
    }else{
     startupJournal({phase:'download',mode:'master'});
     const blob=await readParts(variant,progress);
     startupJournal({phase:'decode',mode:'master'});
-    showProgress({kind:variant,stage:'parse'});launchGate('loading','Preparing original V60 geometry and materials…');
+    showProgress({kind:variant,stage:'parse'});launchGate('loading','Decoding the original spacecraft.');window.UniverseLaunchProgress?.({label:'Decoding original master',detail:'Building geometry and material resources; duration depends on device.'});
     await window.loadLunxAsset(T,L,parent,blob);
     L.assetMode='master';L.assetDownloadMetrics=assetMetrics[variant];
    }
    if(!L.model||!L.lunxRoot)throw Error('Original V60 assembly missing');
    L.assetVariant=variant;showProgress({kind:variant,stage:'done'});
   }
-  startupJournal(null);
+  window.UniverseLaunchProgress?.({label:'Final readiness checks',detail:'Validating original vehicle and launchpad.'});
   L.assetStorage=await cacheStorageStatus();
   status.textContent='Original LUNX V60 loaded · original launchpad'+(L.assetDownloadMetrics?.cachedBytes===L.assetDownloadMetrics?.bytes?' · local cache':'');
   window.UniverseClearLoadIssue?.('V60 model');
