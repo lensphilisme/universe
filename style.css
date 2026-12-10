@@ -575,3 +575,23 @@ body.surfacing #loadIssue{top:calc(8px + env(safe-area-inset-top));bottom:auto;l
 #entryPicker button:hover,#entryPicker button:focus-visible{border-color:#4ade80;background:#14243f}
 #entryPicker button b{display:block;font-size:17px;margin-bottom:2px}
 #entryPicker button small{color:#94a3b8}
+
+/* Simulation uses the actual observatory clock DOM, never a duplicate clock.
+   The existing telemetry bubble is available in all physical contexts. */
+body.sim-clock-context #launchHudBubble{display:flex;z-index:83}
+body.sim-clock-context:not(.launch-hud-open) .controls{display:none!important}
+body.sim-clock-context.launch-hud-open .controls{
+ display:block!important;position:fixed;z-index:82;top:calc(62px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));left:auto;bottom:auto;transform:none;
+ width:min(310px,calc(100vw - 24px - env(safe-area-inset-right) - env(safe-area-inset-left)));max-height:36dvh;overflow:auto;padding:7px 9px;border-radius:12px;
+}
+body.sim-clock-context .controls .row{flex-wrap:wrap;justify-content:flex-start;overflow:visible;gap:5px}
+body.sim-clock-context .controls .row>*{min-width:0;max-width:100%}
+body.sim-clock-context .controls .row.jumps{display:none}
+body.sim-clock-context .controls.expanded .row.jumps{display:flex}
+body.sim-clock-context .controls #labelsBtn,body.sim-clock-context .controls #resetBtn{display:none}
+body.sim-clock-context .controls #speedCustom{display:block;width:68px}
+body.sim-clock-context .controls #simClock{flex-basis:100%;font-size:12px}
+body.sim-clock-context .controls button:disabled,body.sim-clock-context .controls input:disabled{opacity:.45}
+body.sim-clock-context .controls input[type=datetime-local]{max-width:100%}
+body.sim-clock-context #entryPicker:not([hidden])~#launchHudBubble{ /* entry picker remains above existing controls */ }
+@media(max-width:700px){body.sim-clock-context.launch-hud-open .controls{max-height:30dvh}}
