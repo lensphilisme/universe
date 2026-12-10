@@ -52,7 +52,7 @@ const T = {
   TextureLoader, SRGBColorSpace: 'srgb',
 };
 
-function loadTerrain() {
+function loadTerrain({ lunarHD = false } = {}) {
   const sandbox = {
     console, setTimeout, clearTimeout,
     screen: { width: 390, height: 844 },
@@ -62,6 +62,7 @@ function loadTerrain() {
     document: { getElementById: () => null, body: { classList: { contains: () => false } } },
     fetch: async (url) => {
       const id = String(url).split('/').pop().replace('.json', '');
+      if (id === 'moon-site-hd' && !lunarHD) return {ok:false};
       const data = readFileSync(new URL('../assets/terrain/' + id + '.json', import.meta.url), 'utf8');
       return { ok: true, json: async () => JSON.parse(data) };
     },
@@ -156,7 +157,7 @@ test('apply() writes REAL DEM heights for Mars (never the procedural function)',
   assert.equal(group.userData.terrainTiles.stats.resident, 4, 'four root tiles');
 });
 
-test('apply() for the Moon writes real LOLA heights + NAC albedo', async () => {
+test('apply() for the Moon without a local HD survey writes real LOLA heights + NAC albedo', async () => {
   const { UT } = loadTerrain();
   const coords = [[0, 0], [100, -50], [-200, 150]];
   const ground = mockGroundMesh(coords, () => 1.5);
@@ -321,4 +322,17 @@ test('no procedural height path remains in the ground code', () => {
   assert.match(appSrc, /groundSeated=g\.children\.slice\(syntheticStart\)\.filter/);
   // apply() stashes the live group for probes on tag-less worlds.
   assert.match(terrainSrc, /window\.UniverseSurfGroup=group/);
+});
+
+test('installed lunar HD survey is selected and preserves the coarse survey outside its footprint', async () => {
+  const { UT } = loadTerrain({lunarHD:true});
+  const dem=await UT.load('moon');
+  assert.ok(dem);
+  let installed=false;try{readFileSync(new URL('../assets/terrain/moon-site-hd.json',import.meta.url));installed=true;}catch{}
+  if(!installed){assert.equal(dem.detailSurvey,undefined);return;}
+  assert.equal(dem.detailSurvey.n,341);
+  assert.equal(dem.detailSurvey.nativeSpacingM,2);
+  assert.equal(UT.sample(dem,0,0),dem.detailSurvey.heights[170*341+170]);
+  assert.ok(Math.abs(UT.sample(dem,500,0)-sampleDem(moonDem,500,0))<1e-8);
+  assert.equal((await UT.localPhotoSpec('moon',dem)).nativeMPerPixel,.5);
 });
