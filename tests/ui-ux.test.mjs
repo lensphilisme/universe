@@ -139,15 +139,14 @@ test('round 2: loading shell, deploy truth, stale duplicate stub', () => {
   assert.doesNotMatch(css, /scalebar/);
 });
 
-test('round 2: follow only explicit, zoom auto-lands only in observable view', () => {
+test('round 2: follow and landing are explicit in every mode', () => {
   assert.match(app, /function inspectObject/);
   assert.match(app, /following&&following!==ud\.obj\)following=null/);
-  // MERGE — dual behaviour: auto-dive exists but is guarded to the observable
-  // view; in the real simulation (simOrbit set or a real voyage running) zooming
-  // never auto-lands and descent starts only from the Surface list / Land button.
-  assert.match(app, /function checkAtmosphereDive\(\)/);
-  assert.match(app, /if\(simOrbit\|\|travelAnim\)return;/);
-  assert.match(app, /Zooming close never auto-lands/);
+  assert.doesNotMatch(app, /checkAtmosphereDive\(/);
+  assert.doesNotMatch(app, /unfollowedMinDistance/);
+  assert.match(app, /else controls\.minDistance=2\.5;/);
+  assert.match(app, /function enterAtmosphere\(name,opts\)/);
+  assert.match(app, /function enforceBodyCollisions\(/);
 });
 
 test('round 2: search ranking beyond substring', () => {
