@@ -233,6 +233,34 @@ function disposeLegacy(parent,roots){
  return stats;
 }
 
+// Release GPU allocations, not the authored CPU buffers or decoded images.
+// A resource shared with ANY node outside the cold assemblies is protected.
+function createColdResourceManager(scope,eligible){
+ const released=new Set();
+ const counts={geometries:0,textures:0,restored:0,retainedShared:0};
+ function update(roots){
+  const cold=new Set();for(const root of roots)root.traverse(o=>cold.add(o));
+  const owned={geometries:new Set(),materials:new Set(),textures:new Set()};
+  const used={geometries:new Set(),materials:new Set(),textures:new Set()};
+  scope.traverse(o=>collectResources(o,cold.has(o)?owned:used));
+  for(const resource of [...released]){
+   if(used.geometries.has(resource)||used.textures.has(resource)||(!owned.geometries.has(resource)&&!owned.textures.has(resource))){
+    // Renderer recreates GPU buffers/textures on next draw using intact data.
+    if(resource.isTexture)resource.needsUpdate=true;
+    released.delete(resource);counts.restored++;
+   }
+  }
+  counts.retainedShared=0;
+  for(const kind of ['geometries','textures'])for(const resource of owned[kind]){
+   if(!eligible[kind].has(resource)||!resource.dispose||released.has(resource))continue;
+   if(used[kind].has(resource)){counts.retainedShared++;continue;}
+   if(kind==='textures'&&(resource.isRenderTargetTexture||resource.isVideoTexture||resource.isCanvasTexture||resource.isDepthTexture))continue;
+   resource.dispose();released.add(resource);counts[kind]++;
+  }
+  return {...counts,residentReleased:released.size};
+ }
+ return {update,report:()=>({...counts,residentReleased:released.size})};
+}
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
 /* Align a flame sprite (child of a legacy stage group) under the V60
@@ -348,7 +376,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
  return stats;
 }
 
-window.LunxModel={createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -550,6 +578,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const root=gltf.scene;const booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
  let towerMeshes=0,vehicleMeshes=0;root.traverse(o=>{if(o.isMesh){vehicleMeshes++;let p=o;while(p){if(/tower|strongback|crew.?access/i.test(p.name)){towerMeshes++;break;}p=p.parent;}}});
  if(!towerMeshes||!vehicleMeshes||!gltf.animations?.length)throw Error('Original tower, vehicle or animation assembly missing');
+ const originalResources={geometries:new Set(),materials:new Set(),textures:new Set()};root.traverse(o=>collectResources(o,originalResources));
  L.lunxRoot=root;root.visible=false;L.originalAssembly={towerMeshes,vehicleMeshes,clips:gltf.animations.length};
  // Verified V60 local bounds: booster bottom 4.008 m; tower foundation y≈0, platform bottom -0.24 m.
  const baseY=L.padDeckY ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);parent.updateMatrixWorld(true);
@@ -626,12 +655,21 @@ window.loadLunxAsset=async function(T,L,parent,file){
  function restoreVisibility(){for(const [o,v] of visibilitySaved)o.visible=v;visibilitySaved.clear();}
  let renderBudget={registered:renderAssemblies.length,culled:0,visible:renderAssemblies.length,policy:'full-resolution; subpixel and far-plane culling only'};
  const center=new T.Vector3(),scale=new T.Vector3();
+ const coldManager=createColdResourceManager(parent,originalResources);
+ let lastColdScan=0;
+ function coldScan(now,force=false){
+  if(!force&&now-lastColdScan<2000)return;
+  lastColdScan=now;
+  const roots=renderAssemblies.filter(a=>a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
+  coldManager.update(roots);
+ }
+
  function applyRenderBudget(cam,st){
   restoreVisibility();
-  if(!cam||!st||previewAction){renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}coldManager.update([]);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
-  let culled=0;
+  let culled=0;const now=performance.now();let returning=false;
   for(const a of renderAssemblies){
    const o=a.o;if(!o.visible)continue;
    // Whole spacecraft remain protected until physically separated.
@@ -642,9 +680,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
    const pixels=2*radius*focal/Math.max(near,1);
    const hide=near>(cam.far||Infinity)*1.5||pixels<(a.culled?1.25:.5);
+   if(hide){if(a.coldSince===undefined)a.coldSince=now;}else{if(a.culled)returning=true;a.coldSince=undefined;}
    a.culled=hide;
    if(hide){visibilitySaved.set(o,o.visible);o.visible=false;culled++;}
   }
+  coldScan(now,returning);
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
@@ -687,7 +727,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
  }
  function preview(name){
-  restoreVisibility();
+  restoreVisibility();coldManager.update([]);
   mixer.stopAllAction();poseCache.reset();previewAction=null;previewStamp=0;
   if(!name){update(null);return false;}
   const clip=gltf.animations.find(c=>c.name===name);
@@ -698,12 +738,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,gpuRelease:coldManager.report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
-  reset(){previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  reset(){coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  L.model.reset();root.visible=true;
 };})();
