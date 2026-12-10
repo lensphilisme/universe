@@ -380,7 +380,7 @@ function alignLandingZone(T,L,lz){
 // No substitute geometry, no separate trajectory or animation clock.
 window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.DRAGON_SOURCE.canonical,progress){
  const policy=window.LunxAssets.DRAGON_SOURCE;
- if(variant!==policy.canonical&&variant!==policy.master)throw Error('Clean Crew Dragon requires the original geometry-preserving V60 source');
+ if(variant!==policy.canonical&&variant!==policy.master&&variant!==policy.isolated)throw Error('Clean Crew Dragon requires the original geometry-preserving V60 source');
  const file=await window.LunxAssets.readParts(variant,progress),gltf=await window.LunxAssets.load(file,T);
  const model=gltf.scene,upper=named(model,'V26_Upper_stack_visual_ROOT');
  const clip=gltf.animations.find(c=>c.name==='V26_Parachute_compartment_and_deployment');
