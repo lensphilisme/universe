@@ -29,7 +29,7 @@ function frame(renderer,dt){
  const radial=new v.T.Vector3(Math.sin(angle),.28,Math.cos(angle)).normalize();v.camera.position.copy(radial).multiplyScalar(v.R+h);v.camera.up.copy(radial);
  const tang=new v.T.Vector3(1,0,0).cross(radial).normalize();v.camera.lookAt(v.camera.position.clone().addScaledVector(tang,1).addScaledVector(radial,-(.12+.45*Math.min(1,h/50))));
  v.camera.aspect=innerWidth/innerHeight;v.camera.updateProjectionMatrix();
- const read=document.getElementById('transitMetrics'),heat=document.getElementById('transitHeat');read.textContent=v.cfg.name+' · '+h.toFixed(h<10?2:1)+' km altitude · local gravity '+(P.gravity(v.cfg.id,h*1000)/P.G0).toFixed(2)+' g';
+ const read=document.getElementById('transitMetrics'),heat=document.getElementById('transitHeat');read.textContent=v.cfg.name+'\n'+h.toFixed(h<10?2:1)+' km altitude\nlocal gravity '+(P.gravity(v.cfg.id,h*1000)/P.G0).toFixed(2)+' g';
  document.getElementById('transitPhysics').textContent=v.entry?'Illustrative entry dynamics: '+(v.s.v/1000).toFixed(2)+' km/s · '+m.load.toFixed(2)+' g drag · '+(m.heat/1000).toFixed(0)+' kW/m² estimated heating':'Illustrative powered ascent · altitude and curvature to scale';
  heat.style.opacity=String(v.entry?Math.min(.6,m.heat/2e6):0);
  renderer.render(v.scene,v.camera);

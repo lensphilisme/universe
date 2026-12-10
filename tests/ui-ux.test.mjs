@@ -118,6 +118,7 @@ const lunxLaunch = read('lunx-launch.js');
 const ephemeris = read('universe-ephemeris.js');
 const terrain = read('universe-terrain.js');
 const universeHtml = read('universe.html');
+const transit = read('universe-transit.js');
 
 test('round 2: short date, k speed, no repeated speed after date', () => {
   assert.match(html, /<option value="1000">1k×<\/option><option value="10000">10k×<\/option>/);
@@ -255,7 +256,7 @@ test('package A: cue banner is a slim fixed edge strip, outside the launch HUD',
 
 test('package A: launch bar is icon-only and fits a 390px phone with no scroll', () => {
   assert.match(html, /id="lcIgnite"[^>]*class="icon-btn"[^>]*aria-label="Ignition[^>]*>🔥<\/button>/);
-  assert.match(html, /id="lcDragonReturn"[^>]*class="icon-btn"[^>]*aria-label="Dragon return"[^>]*>🐉<\/button>/);
+  assert.match(html, /id="lcDragonReturn"[^>]*class="icon-btn"[^>]*aria-label="Return"[^>]*>🐉<\/button>/);
   assert.match(html, /id="lcSound"[^>]*class="icon-btn"[^>]*aria-label="Sound on"[^>]*>🔊<\/button>/);
   assert.match(html, /id="lcSkip"[^>]*class="icon-btn"[^>]*aria-label="Next event"[^>]*>⏭<\/button>/);
   assert.match(html, /id="lcDetails"[^>]*class="icon-btn"[^>]*aria-label="Telemetry"[^>]*>📊 ▾<\/button>/);
@@ -277,11 +278,84 @@ test('package A: launch bar is icon-only and fits a 390px phone with no scroll',
   assert.match(html, /id="lcStageBtn">Stage now<\/button>/);
 });
 
-test('package A: launch status line follows the live phase, never stale ground text', () => {
-  assert.match(html, /<h3 id="lcTitle">🚀 Falcon 9 — LC-39A · On the pad<\/h3>/);
+test('package A: flight action shows once, for 2 s, then disappears — no title mirror, no stage name', () => {
+  // No vehicle/stage name in the flight HUD: the mirrored title is gone.
+  assert.doesNotMatch(html, /id="lcTitle"/);
+  assert.doesNotMatch(html, /Falcon 9 — LC-39A/);
+  assert.doesNotMatch(html, /<dt>S1<\/dt>/);
+  assert.doesNotMatch(html, /<dt>S2<\/dt>/);
+  assert.doesNotMatch(html, /STAGE 2 FUEL/);
+  assert.doesNotMatch(html, /LUNX \/ DRAGON/);
+  assert.doesNotMatch(html, /Payload — Dragon/);
+  assert.doesNotMatch(html, /Stage-1 reserve/);
   assert.doesNotMatch(html, /standing on Earth land/);
-  assert.match(app, /function lcSetPhase\(t\)\{var e=document\.getElementById\('lcPhase'\); if\(e\)e\.textContent=t; var h=document\.getElementById\('lcTitle'\); if\(h\)h\.textContent='🚀 Falcon 9 — LC-39A · '\+t\}/);
+  // lcSetPhase shows the action once and hides it after 2000 ms; it
+  // never writes a second copy anywhere, and it records the action on
+  // the shared telemetry so a live drive can identify it after it clears.
+  assert.match(app, /var lcPhaseTimer=null;/);
+  assert.match(app, /function lcSetPhase\(t\)\{var e=document\.getElementById\('lcPhase'\); if\(!e\)return;/);
+  assert.match(app, /launchTelemetry\.lastAction=t;launchTelemetry\.lastActionAt=Date\.now\(\);/);
+  assert.match(app, /setTimeout\(function\(\)\{e\.textContent=''; e\.hidden=true; lcPhaseTimer=null;\},2000\);/);
+  assert.doesNotMatch(app, /getElementById\('lcTitle'\)/);
   assert.match(app, /lcSetPhase\('On the pad'\)/);
+  // The per-tick call sites only re-show an action when it changes, so
+  // a 2 s popup is not re-armed every frame.
+  assert.match(app, /if\(st\.countShown!==_cc\)\{st\.countShown=_cc; lcSetPhase\(_cc\);\}/);
+  assert.match(app, /if\(st\.returnPhaseShown!==rs\.phase\)\{st\.returnPhaseShown=rs\.phase; lcSetPhase\('Return — '\+rs\.phase\);\}/);
+});
+
+test('flight HUDs are transparent and stack their data vertically', () => {
+  // No panel behind the data anywhere in a flight HUD: no background,
+  // no border, no backdrop blur, no shadow — so no background can hide
+  // the exhaust. Text stays legible over the scene via text-shadow.
+  assert.match(css, /#launchHud\{[^}]*background:transparent;[^}]*border:0;[^}]*text-shadow:/);
+  assert.doesNotMatch(css, /#launchHud\{[^}]*background:var\(--panel\)/);
+  assert.doesNotMatch(css, /#launchHud\{[^}]*backdrop-filter:blur/);
+  assert.match(css, /#lcCockpit\{[^}]*background:transparent;[^}]*border:0;[^}]*box-shadow:none;/);
+  assert.match(css, /#transitHud\{[^}]*border:0;background:transparent;/);
+  assert.match(css, /#lcCueBanner\{[^}]*background:transparent;[^}]*border:0;/);
+  assert.match(css, /\.atmo-card\{background:transparent;[^}]*border:0;/);
+  assert.match(css, /#followHud\{[^}]*background:transparent;[^}]*border:0;/);
+  assert.match(css, /#flightHud\{[^}]*background:transparent;[^}]*border:0;/);
+  // Data stacks vertically in every flight HUD: one item per row.
+  assert.match(css, /#launchTel\{display:grid;grid-template-columns:1fr;/);
+  assert.match(css, /#launchHud \.lmini\{display:flex;flex-direction:column;/);
+  assert.match(css, /#lcCockpit \.lcCpMetrics\{display:grid;grid-template-columns:1fr;/);
+  assert.match(css, /#lcCockpit \.lcCpHead,#lcCockpit \.lcCpClock\{display:flex;flex-direction:column;/);
+  assert.match(css, /#transitMetrics\{white-space:pre-line\}/);
+  assert.match(transit, /read\.textContent=v\.cfg\.name\+'\\n'/);
+});
+
+test('flight HUD collapses to one small bubble; the bubble opens it, nothing hides the flame', () => {
+  // Default state is collapsed: only a 44px bubble in the top-right
+  // corner shows, so the screen — and the flame below the booster —
+  // stays clear. Tapping the bubble opens the HUD (telemetry +
+  // controls); tapping it again collapses it back to the bubble.
+  // Applies to every flight HUD, every stage, every mission.
+  assert.match(html, /<button id="launchHudBubble" type="button" aria-label="Flight data — show HUD" title="Flight data" aria-expanded="false">🎛️<\/button>/);
+  assert.match(css, /#launchHudBubble\{position:fixed;top:calc\(12px \+ env\(safe-area-inset-top\)\);right:calc\(12px \+ env\(safe-area-inset-right\)\);[^}]*width:44px;height:44px;[^}]*border-radius:50%/);
+  assert.match(css, /body\.launching #launchHudBubble\{display:flex\}/);
+  assert.match(css, /body\.launching:not\(\.launch-hud-open\) #launchHud,body\.launching:not\(\.launch-hud-open\) #launchBtns\{display:none!important\}/);
+  // The HUD never gets a background, even where backdrop-filter is
+  // unsupported: #launchHud is deliberately excluded from the fallback.
+  assert.doesNotMatch(css, /@supports not \(\(backdrop-filter[^}]*#launchHud/);
+  // The bubble toggles the open class and syncs its label; entering or
+  // leaving a launch resets it to collapsed (bubble only).
+  assert.match(app, /function lcHudBubbleSync\(\)\{var b=document\.getElementById\('launchHudBubble'\); if\(!b\)return;/);
+  assert.match(app, /document\.getElementById\('launchHudBubble'\)\.onclick=function\(\)\{document\.body\.classList\.toggle\('launch-hud-open'\); lcHudBubbleSync\(\);\};/);
+  assert.match(app, /document\.body\.classList\.remove\('launch-hud-open'\); lcHudBubbleSync\(\);/);
+});
+
+test('the TLE fallback banner never crosses the booster during a launch', () => {
+  // The brown "Live Hubble TLE — bundled seed in use" banner crossed
+  // the rocket body in all 5 videotex frames: on phone widths it
+  // docks at top:calc(var(--topH) + 8px), mid-screen, exactly where
+  // the chase camera puts the booster. While launching it is hidden
+  // outright — the issue is still recorded (window.__loadIssues +
+  // console.warn) and the banner returns after the flight.
+  assert.match(css, /body\.launching[^{]*#loadIssue\{display:none!important\}/);
+  assert.match(app, /document\.body\.classList\.add\('launching'\)/);
+  assert.match(app, /document\.body\.classList\.remove\('launching'\)/);
 });
 
 test('package A: UniverseStatus exposes the Falcon flight; flight stays the interplanetary voyage', () => {

@@ -56,7 +56,14 @@
   var DEFAULTS = {
     'top': { yaw: 0, pitch: 1.35, dist: 170, fov: 60 },
     'bottom': { yaw: 0, pitch: -1.35, dist: 130, fov: 60 },
-    'chase': { yaw: 3.5, pitch: 0.18, dist: 70, fov: 60 },
+    /* Chase frames the whole vehicle PLUS the live exhaust: at 300 m
+       the 70 m stack (top ~70 m above the track point) and the ~75 m
+       full-thrust plume (tip ~105 m below the track point) both fit
+       inside the 60° vertical field with margin, so the liftoff plume
+       is visible end to end and the booster renders whole — at the old
+       210 m the stack top was cut off at the top of the frame (v2 GPU
+       wide shot), and at the older 70 m the plume ran past the bottom. */
+    'chase': { yaw: 3.5, pitch: 0.18, dist: 300, fov: 60 },
     'orbit': { yaw: 0.7, pitch: 0.42, dist: 320, fov: 60 },
     'cabin': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'screens': { yaw: 0, pitch: 0, dist: 0, fov: 55 },
@@ -146,6 +153,19 @@
       v.fov = clamp(v.fov / scale, FOV_LIMITS[0], FOV_LIMITS[1]);
     } else return false;
     return true;
+  }
+
+  /* Set the current orbit view's distance exactly (clamped to its
+     limits): the drive uses it for exact close-up (95 m) and wide
+     (300 m) framing instead of relative pinch ratios that drift when
+     the default changes. Returns the new distance, or false when the
+     current view is not an orbit view. */
+  function setDist(d) {
+    var v = state.views[state.mode];
+    if (!v || !isOrbit(state.mode) || !(d > 0)) return false;
+    var lim = DIST_LIMITS[state.mode];
+    v.dist = clamp(d, lim[0], lim[1]);
+    return v.dist;
   }
 
   /* Spherical offset of the camera from its target: yaw around the
@@ -427,7 +447,7 @@
     DEFAULTS: DEFAULTS, DIST_LIMITS: DIST_LIMITS, FOV_LIMITS: FOV_LIMITS,
     clamp: clamp, next: next, mode: mode, set: set, cycle: cycle,
     reset: reset, cockpitPanelOn: cockpitPanelOn,
-    drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch,
+    drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch, setDist: setDist,
     orbitOffset: orbitOffset, cabinAnchors: cabinAnchors,
     apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect
   };

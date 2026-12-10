@@ -28,6 +28,43 @@ test('the cycle is exactly the user-specified order, starting at ground', () => 
   assert.equal(Cam.next('nope'), 'ground');
 });
 
+test('chase default distance frames the whole stack plus the full-thrust plume', () => {
+  // 300 m at 60° vertical fov, pitch 0.18: the 70 m stack top (~70 m
+  // above the track point) AND the ~75 m liftoff plume (tip ~105 m
+  // below the track point) both fit, so the plume is visible end to
+  // end and the booster renders whole — at the old 210 m the stack top
+  // was cut off at the top of the frame (v2 GPU wide shot), and at the
+  // older 70 m the plume ran past the bottom of the frame. The camera
+  // looks at the track point tilted down by pitch, so the top edge sits
+  // fov/2 - pitch above horizontal and the bottom edge fov/2 + pitch
+  // below it.
+  assert.equal(Cam.DEFAULTS.chase.dist, 300);
+  assert.equal(Cam.DEFAULTS.chase.fov, 60);
+  const d = Cam.DEFAULTS.chase;
+  const horiz = d.dist * Math.cos(d.pitch);
+  const topEdge = (d.fov / 2) * Math.PI / 180 - d.pitch;
+  const bottomEdge = (d.fov / 2) * Math.PI / 180 + d.pitch;
+  const topAngle = Math.atan(70 / horiz);
+  const tipAngle = Math.atan(105 / horiz);
+  assert.ok(topAngle < topEdge, `stack top angle ${topAngle} must fit inside top edge ${topEdge}`);
+  assert.ok(tipAngle < bottomEdge, `plume tip angle ${tipAngle} must fit inside bottom edge ${bottomEdge}`);
+  Cam.reset();
+});
+
+test('setDist sets the current orbit view distance exactly, clamped to its limits', () => {
+  Cam.reset();
+  assert.equal(Cam.setDist(95), false); // ground is not an orbit view
+  Cam.set('chase');
+  assert.equal(Cam.setDist(95), 95);
+  assert.equal(Cam.debug().dist, 95);
+  assert.equal(Cam.setDist(300), 300);
+  assert.equal(Cam.setDist(5), 15); // clamped to the chase minimum
+  assert.equal(Cam.setDist(9999), 400); // clamped to the chase maximum
+  assert.equal(Cam.setDist(0), false);
+  assert.equal(Cam.setDist(-10), false);
+  Cam.reset();
+});
+
 test('cycle() walks every view and wraps back to ground', () => {
   Cam.reset();
   const seen = [];
@@ -72,7 +109,7 @@ test('wheel and pinch zoom: distance outside, field of view inside, both clamped
   Cam.reset();
   Cam.set('chase');
   Cam.zoomWheel(-100);
-  near(Cam.debug().dist, 70 * Math.exp(-0.1), 1e-6, 'wheel up zooms in');
+  near(Cam.debug().dist, Cam.DEFAULTS.chase.dist * Math.exp(-0.1), 1e-6, 'wheel up zooms in');
   Cam.zoomWheel(100000);
   assert.equal(Cam.debug().dist, 400, 'orbit distance clamps high');
   Cam.zoomPinch(1000);
@@ -156,10 +193,10 @@ test('apply() chase follows trackPos and zoom changes the distance', () => {
   const cam = makeCam(), L = makeL();
   const st = { trackPos: new T.Vector3(0, 300, 0), t: 120 };
   Cam.apply(T, L, cam, st);
-  near(cam.position.distanceTo(st.trackPos), 70, 1e-6, 'chase distance');
+  near(cam.position.distanceTo(st.trackPos), Cam.DEFAULTS.chase.dist, 1e-6, 'chase distance');
   Cam.zoomWheel(-693);
   Cam.apply(T, L, cam, st);
-  near(cam.position.distanceTo(st.trackPos), 35, 0.6, 'wheel zoom halves the distance');
+  near(cam.position.distanceTo(st.trackPos), Cam.DEFAULTS.chase.dist / 2, 0.6, 'wheel zoom halves the distance');
   Cam.reset();
 });
 

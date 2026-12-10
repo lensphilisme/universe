@@ -69,7 +69,7 @@ button{min-height:38px;cursor:pointer}
 .info figcaption b{color:var(--accent2)}
 .pill.rep{color:#f0abfc;border-color:rgba(240,171,252,.4)}
 /* ===== Phase 5: follow HUD, cinematic veil, FPS, settings ===== */
-#followHud{position:fixed;left:50%;transform:translateX(-50%);bottom:132px;z-index:9;display:none;align-items:center;gap:8px;background:rgba(69,26,3,.92);border:1px solid var(--gold);color:#fef3c7;border-radius:999px;padding:7px 8px 7px 14px;font-size:12.5px;font-weight:600;max-width:calc(100vw - 20px);backdrop-filter:blur(10px)}
+#followHud{position:fixed;left:50%;transform:translateX(-50%);bottom:132px;z-index:9;display:none;flex-direction:column;align-items:flex-start;gap:8px;background:transparent;border:0;color:#fef3c7;border-radius:0;padding:7px 8px 7px 14px;font-size:12.5px;font-weight:600;max-width:calc(100vw - 20px);text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 #followHud.show{display:flex}
 #followHud .pulse{width:8px;height:8px;border-radius:50%;background:var(--gold);animation:pulseDot 1.2s ease-in-out infinite;flex:none}
 #followHud button{background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;min-height:32px}
@@ -155,10 +155,10 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
 /* ===== Surface mode, atmosphere entry & spacecraft flight ===== */
 #scene{touch-action:none}
 body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
-#flightHud{position:fixed;left:50%;transform:translateX(-50%);bottom:186px;z-index:9;display:none;align-items:center;gap:9px;background:rgba(8,20,40,.94);border:1px solid var(--accent);color:#e0f2fe;border-radius:999px;padding:7px 8px 7px 14px;font-size:12.5px;font-weight:600;max-width:calc(100vw - 20px);backdrop-filter:blur(10px)}
+#flightHud{position:fixed;left:50%;transform:translateX(-50%);bottom:186px;z-index:9;display:none;flex-direction:column;align-items:flex-start;gap:9px;background:transparent;border:0;color:#e0f2fe;border-radius:0;padding:7px 8px 7px 14px;font-size:12.5px;font-weight:600;max-width:calc(100vw - 20px);text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 #flightHud.show{display:flex}
 #flightHud .pulse{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulseDot 1.2s ease-in-out infinite;flex:none}
-#flightHud .flbar{width:110px;height:6px;background:rgba(255,255,255,.15);border-radius:99px;overflow:hidden;flex:none}
+#flightHud .flbar{width:110px;height:6px;background:transparent;border-radius:99px;overflow:hidden;flex:none}
 #flightHud #flHudBar{height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .3s linear}
 #flightHud button{background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;min-height:32px}
 #flightHud button.stop{background:var(--gold);color:#451a03;border-color:var(--gold)}
@@ -208,12 +208,12 @@ body.surfacing #surfBar{display:flex}
 #walkBtn:active{background:var(--accent);color:#082f49}
 #surfExit{background:var(--gold);color:#451a03;border:1px solid var(--gold)}
 body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfacing .side,body.surfacing .info,body.surfacing #telemetry,body.surfacing .legend,body.surfacing .hint,body.surfacing #followHud,body.surfacing #flightHud,body.surfacing #labels,body.surfacing #eclipseBanner,body.surfacing #fpsBadge{display:none!important}
-#atmoEntry{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(2,6,23,.25),rgba(2,6,23,.88))}
+#atmoEntry{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:transparent}
 #atmoEntry.show{display:flex}
-.atmo-card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px 22px;width:min(430px,calc(100vw - 32px));backdrop-filter:blur(14px)}
+.atmo-card{background:transparent;border:0;border-radius:0;padding:20px 22px;width:min(430px,calc(100vw - 32px));text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 .atmo-card h3{font-family:Orbitron,sans-serif;margin:0 0 12px;font-size:16px}
 .atmo-layer{padding:7px 10px;border-left:3px solid rgba(255,255,255,.14);color:var(--muted);font-size:13px;line-height:1.45;opacity:.45;transition:all .3s}
-.atmo-layer.on{opacity:1;color:#fff;border-left-color:var(--accent);background:rgba(56,189,248,.10)}
+.atmo-layer.on{opacity:1;color:#fff;border-left-color:var(--accent)}
 .atmo-layer.done{opacity:.8;color:#bae6fd;border-left-color:rgba(56,189,248,.4)}
 @media(max-width:700px){#surfHud{max-height:46dvh;padding:11px 13px}#surfHud h3{font-size:15px}#surfHud p{font-size:12px}#surfHud .surfHint{display:none}#surfDists{font-size:11.5px}}
 /* ===== This pass: surface HUD never blocks the view on phones =====
@@ -235,14 +235,14 @@ body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfa
  #surfSights .chip{flex:none;min-height:38px}
 }
 /* ===== Falcon 9 launch theatre ===== */
-#launchHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(350px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:13px 15px;backdrop-filter:blur(14px);display:none;max-height:52dvh;overflow-y:auto}
+#launchHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(350px,calc(100vw - 24px));background:transparent;border:0;border-radius:0;padding:13px 15px;display:none;max-height:52dvh;overflow-y:auto;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 body.launching #launchHud{display:block}
 #launchHud h3{font-family:Orbitron,sans-serif;margin:0 0 3px;font-size:16px}
 #launchHud .lphase{color:var(--accent2);font-weight:800;font-size:13px;margin:2px 0 6px}
-#launchTel{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin:8px 0}
+#launchTel{display:grid;grid-template-columns:1fr;gap:5px 12px;margin:8px 0}
 #launchTel dt{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.07em}
 #launchTel dd{margin:1px 0 0;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
-#launchBarWrap{height:7px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden;margin:8px 0 4px}
+#launchBarWrap{height:7px;background:transparent;border-radius:99px;overflow:hidden;margin:8px 0 4px}
 #launchBar{height:100%;width:0;background:var(--accent);border-radius:99px}
 #launchMsg{color:#dbeafe;font-size:12px;line-height:1.5;margin:4px 0 0;min-height:18px}
 /* Package A — cue banner: a slim fixed strip docked at the top-right
@@ -259,7 +259,7 @@ body.launching #launchHud{display:block}
    nowrap, no ellipsis, no clipped text at any width. It sits
    48px below --topH so it never overlaps the #loadIssue banner, which
    docks at --topH + 8px (e.g. the "bundled seed in use" TLE fallback). */
-#lcCueBanner{position:fixed;top:calc(var(--topH,150px) + 48px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:31;width:min(480px,calc(100vw - 24px));display:flex;flex-direction:column;gap:6px;align-items:stretch;background:#451a03;border:1px solid #f59e0b;color:#fde68a;font-size:12px;line-height:1.4;border-radius:14px;padding:8px 10px 8px 12px;animation:lcCuePulse 1s ease-in-out infinite}
+#lcCueBanner{position:fixed;top:calc(var(--topH,150px) + 48px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:31;width:min(480px,calc(100vw - 24px));display:flex;flex-direction:column;gap:6px;align-items:stretch;background:transparent;border:0;color:#fde68a;font-size:12px;line-height:1.4;border-radius:0;padding:8px 10px 8px 12px;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7);animation:lcCuePulse 1s ease-in-out infinite}
 body:not(.launching) #lcCueBanner{display:none}
 #lcCueBanner[hidden]{display:none}
 #lcCueBanner .lcCueHead{display:flex;gap:8px;align-items:flex-start}
@@ -273,6 +273,15 @@ body:not(.launching) #lcCueBanner{display:none}
 @keyframes lcCuePulse{0%,100%{border-color:#f59e0b}50%{border-color:#fde68a;box-shadow:0 0 12px #f59e0b88}}
 #launchBtns{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;display:none;gap:7px;flex-wrap:wrap;justify-content:center;width:min(760px,calc(100vw - 16px))}
 body.launching #launchBtns{display:flex}
+/* Flight HUD bubble: by default the launch HUD is collapsed to one small
+   bubble in the top-right corner, so the screen — and the flame below
+   the booster — stay clear. Tapping the bubble opens the HUD (telemetry
+   + controls); tapping it again collapses it back to the bubble. Applies
+   to every flight HUD, every stage, every mission. The bubble is 44px
+   in a corner, far from the centred flame. */
+#launchHudBubble{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:32;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;background:rgba(8,12,28,.85);color:#fff;border:1px solid var(--line);font-size:20px;display:none;align-items:center;justify-content:center;cursor:pointer}
+body.launching #launchHudBubble{display:flex}
+body.launching:not(.launch-hud-open) #launchHud,body.launching:not(.launch-hud-open) #launchBtns{display:none!important}
 #launchBtns button{min-height:44px;border-radius:999px;padding:9px 15px;font-weight:700;font-size:13px;background:#0f172a;color:#fff;border:1px solid var(--line)}
 #launchBtns #lcExit{background:var(--gold);color:#451a03;border-color:var(--gold)}
 /* Package A — icon-only launch bar: every button is a 44px square with
@@ -282,7 +291,7 @@ body.launching #launchBtns{display:flex}
 #launchBtns summary.icon-btn{width:44px;padding:9px 0;font-size:16px;justify-content:center}
 #lcIgnite.flying{box-shadow:0 0 0 2px #fff,0 0 14px #38bdf8;animation:lcIgniteFly 1.2s ease-in-out infinite}
 @keyframes lcIgniteFly{0%,100%{box-shadow:0 0 0 2px #fff,0 0 6px #38bdf8}50%{box-shadow:0 0 0 2px #fff,0 0 18px #38bdf8}}
-body.launching .top,body.launching .topstack,body.launching .controls,body.launching .side,body.launching .info,body.launching #telemetry,body.launching .legend,body.launching .hint,body.launching #followHud,body.launching #flightHud,body.launching #labels,body.launching #eclipseBanner,body.launching #fpsBadge{display:none!important}
+body.launching .top,body.launching .topstack,body.launching .controls,body.launching .side,body.launching .info,body.launching #telemetry,body.launching .legend,body.launching .hint,body.launching #followHud,body.launching #flightHud,body.launching #labels,body.launching #eclipseBanner,body.launching #fpsBadge,body.launching #loadIssue{display:none!important}
 body.launching #surfHud,body.launching #surfBar{display:none!important}
 @media(max-width:700px){
  #launchHud{top:auto;bottom:calc(118px + env(safe-area-inset-bottom));left:8px;right:8px;width:auto;max-height:30dvh;padding:9px 12px}
@@ -304,12 +313,12 @@ body.launching #surfHud,body.launching #surfBar{display:none!important}
 #infoTgl{position:absolute;top:10px;right:10px;z-index:3}
 #launchHud{width:min(320px,calc(100vw - 24px));padding:10px 13px;max-height:46dvh}
 #launchHud h3{font-size:14px}
-#launchHud .lmini{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:#e0f2fe;margin-top:2px}
+#launchHud .lmini{display:flex;flex-direction:column;gap:2px;flex-wrap:nowrap;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;color:#e0f2fe;margin-top:2px}
 #launchHud .lmini span{white-space:nowrap}
 #launchTel,#launchMsg{display:none}
 body.launch-open #launchTel{display:grid}
 body.launch-open #launchMsg{display:block}
-#atmoEntry{background:radial-gradient(ellipse at center,rgba(2,6,23,.08),rgba(2,6,23,.42));align-items:flex-end;justify-content:flex-start;padding:14px}
+#atmoEntry{background:transparent;align-items:flex-end;justify-content:flex-start;padding:14px}
 .atmo-card{width:min(320px,calc(100vw - 28px));padding:12px 14px;border-radius:14px}
 .atmo-card h3{font-size:14px;margin:0 0 8px}
 .atmo-layer{padding:4px 8px;font-size:12px}
@@ -325,9 +334,9 @@ body.launch-open #launchMsg{display:block}
 
 #launchBtns select,#lcFx summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px}#lcFx{position:relative}#lcFx summary{cursor:pointer;display:flex;align-items:center}#lcFx .lcFxGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px;width:min(280px,75vw);box-shadow:0 8px 28px #0008}#lcFx label{display:flex;flex-direction:column;gap:4px;color:#cbd5e1;font-size:11px}#lcFx .lcAsset,#lcFx small{grid-column:1/-1}#lcAsset{max-width:100%;font-size:11px}#lcFx small{color:#94a3b8;font-size:11px}
 
-#lcCockpit[hidden]{display:none}body:not(.launching) #lcCockpit{display:none}#lcCockpit{position:fixed;bottom:calc(145px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(420px,calc(100vw - 26px));z-index:28;background:#07111ded;border:1px solid #52748c;border-radius:14px;padding:12px 16px;color:#e2e8f0;font:12px ui-monospace,monospace;box-shadow:0 12px 30px #0006;pointer-events:none}#lcCockpit .lcCpHead,#lcCockpit .lcCpClock{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}#lcCockpit small{font-size:10px;color:#93b1c9}#lcCockpit .lcCpMetrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#lcCockpit .lcCpMetrics div{display:flex;flex-direction:column;gap:5px;border-top:1px solid #426075;padding-top:8px}#lcCockpit .lcCpMetrics b{font-size:14px;color:#f8fafc}@media(max-width:600px){#lcFx .lcFxGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(160px + env(safe-area-inset-bottom));max-height:48vh;overflow:auto}#lcCockpit{bottom:calc(180px + env(safe-area-inset-bottom));padding:9px 10px}}@media(max-height:500px){#lcCockpit{top:8px;bottom:auto;left:auto;right:8px;transform:none;width:min(310px,45vw)}#lcFx .lcFxGrid{max-height:52vh;bottom:48px}}
+#lcCockpit[hidden]{display:none}body:not(.launching) #lcCockpit{display:none}#lcCockpit{position:fixed;bottom:calc(145px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(420px,calc(100vw - 26px));z-index:28;background:transparent;border:0;border-radius:0;padding:12px 16px;color:#e2e8f0;font:12px ui-monospace,monospace;box-shadow:none;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}#lcCockpit .lcCpHead,#lcCockpit .lcCpClock{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-bottom:8px}#lcCockpit small{font-size:10px;color:#93b1c9}#lcCockpit .lcCpMetrics{display:grid;grid-template-columns:1fr;gap:6px}#lcCockpit .lcCpMetrics div{display:flex;flex-direction:column;gap:5px;border-top:1px solid #426075;padding-top:8px}#lcCockpit .lcCpMetrics b{font-size:14px;color:#f8fafc}@media(max-width:600px){#lcFx .lcFxGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(160px + env(safe-area-inset-bottom));max-height:48vh;overflow:auto}#lcCockpit{bottom:calc(180px + env(safe-area-inset-bottom));padding:9px 10px}}@media(max-height:500px){#lcCockpit{top:8px;bottom:auto;left:auto;right:8px;transform:none;width:min(310px,45vw)}#lcFx .lcFxGrid{max-height:52vh;bottom:48px}}
 
-#transitHeat{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;box-shadow:inset 0 0 110px 28px #ff572b;background:radial-gradient(ellipse at center,transparent 50%,#f5792444 100%)}#transitHud[hidden]{display:none}#transitHud{position:fixed;z-index:31;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 24px));padding:12px 15px;border:1px solid #7dd3fc66;background:#07111deb;color:#e2e8f0;border-radius:12px;font:13px Inter,sans-serif;line-height:1.45;pointer-events:none}#transitHud strong{display:block;color:#7dd3fc;font-size:14px;margin-bottom:5px}#transitHud small{color:#94a3b8;font-size:11px}
+#transitHeat{position:fixed;inset:0;z-index:9;pointer-events:none;opacity:0;box-shadow:inset 0 0 110px 28px #ff572b;background:radial-gradient(ellipse at center,transparent 50%,#f5792444 100%)}#transitHud[hidden]{display:none}#transitHud{position:fixed;z-index:31;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 24px));padding:12px 15px;border:0;background:transparent;color:#e2e8f0;border-radius:0;font:13px Inter,sans-serif;line-height:1.45;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}#transitHud strong{display:block;color:#7dd3fc;font-size:14px;margin-bottom:5px}#transitHud small{color:#94a3b8;font-size:11px}#transitMetrics{white-space:pre-line}
 
 /* ===== UI/UX pass: nothing hides the view =====
    Compact chrome at every size: one-line brand, single scrolling rows for
@@ -430,7 +439,10 @@ body.launch-cockpit-cam #launchHud{display:none!important}
    at once, showing the same live telemetry. */
 body.launch-cam-screens #lcCockpit{top:calc(12px + env(safe-area-inset-top));bottom:auto}
 
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.controls,.side,.info,#telemetry,.legend,#launchHud,#surfHud{background:rgba(2,6,23,.94)}}
+/* #launchHud is deliberately excluded from the no-backdrop-filter
+   fallback below: the flight HUD never gets a background, so no
+   background can hide the exhaust. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.controls,.side,.info,#telemetry,.legend,#surfHud{background:rgba(2,6,23,.94)}}
 .legendTgl{min-height:44px;min-width:44px}
 
 #err{right:auto;width:fit-content;max-width:min(520px,calc(100vw - 24px));padding:8px 10px}

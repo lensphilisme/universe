@@ -1,0 +1,1168 @@
+/*
+ * universe-flame.js — Falcon 9 engine fire / exhaust plume.
+ *
+ * Classic script, no dependencies beyond THREE (browser) — the pure
+ * profile math needs nothing at all. In the browser it attaches
+ * window.UniverseFlame; in Node it sets module.exports (same pattern as
+ * universe-falcon.js), so the node suite can import it.
+ *
+ * WHY THIS EXISTS (user verdict, 2026-12-09): the old flame was ONE flat
+ * billboard sprite (5 m wide, ~21 m long) hung behind the engine bells.
+ * Seen from the ground the bells split it into separate vertical streaks
+ * — the "four-plume X/starburst" the user saw at ignition and on the
+ * landing burn — and at 21 m it was ~0.3 rocket lengths, a small sample,
+ * not a Falcon 9 exhaust. The user is the final judge; the old audit's
+ * "state-driven flame" claim did not survive that.
+ *
+ * WHAT THIS DOES INSTEAD: a real 3D plume, one single column, built from
+ * turbulent shader cones (bright white-yellow core, orange outer plume,
+ * Mach-diamond bands, flickering ragged tip) plus a base glow. Every
+ * dimension is a continuous function of the LIVE thrust state from the
+ * physics engine — throttle, engine count and altitude — via the pure
+ * flameProfile() below. Full thrust on 9 Merlins gives a ~105 m
+ * luminous trail with a ~50 m bright core (longer than the 70 m
+ * rocket); the landing burn on 1 centre engine gives a single narrow
+ * ~46 m column with a ~41 m core; engines off gives no flame at all.
+ * All sizes are anchored on the real-reference brief
+ * (~/workspace/universe-gpu/falcon-fire-reference.md): bright core
+ * 40-70 m at full thrust, 30-46 m visible plume on 1 engine, Mach
+ * diamonds 4.7 m apart.
+ *
+ * 2026-12-09 REAL-FIRE REBUILD, v4: v3 proved the diamonds (banding
+ * now legible) but thinned the column into a wispy blowtorch — the
+ * alpha mottle and dark brightness floor starved the plume's body.
+ * v4 keeps the strong displacement and aligned knots and restores the
+ * body: shallow alpha mottle, higher brightness floor, sheath back
+ * up. A full-thrust plume must be FAT and opaque at the nozzle,
+ * ragged only toward the tip.
+ *   - the VERTEX shader displaces the cone wall radially (fbm noise,
+ *     amplitude growing toward the tip, scaled by live throttle) and
+ *     bends/sways the whole column toward the tip — the outline moves;
+ *   - the FRAGMENT shader runs 3-octave fbm flowing DOWN the plume at
+ *     a speed set by live throttle, with SHARP Mach-diamond knots
+ *     (narrow bright peaks, dark gaps between them) strongest in the
+ *     core, a white-hot nozzle zone, and a ragged tip torn by noise;
+ *   - a third, wider, slower, more transparent SHEATH cone wraps the
+ *     plume as its billowing outer envelope;
+ *   - length/width wobble is now ±10-15% at full thrust, two
+ *     incommensurate modes, so the flame never repeats a canned loop.
+ * Nothing here is scripted to mission time: every parameter is a
+ * continuous function of the live thrust state (throttle, engines,
+ * altitude) and the mission clock only phases the noise.
+ *
+ * 2026-12-09 REAL-REFERENCE REBUILD, v5 (brief
+ * ~/workspace/universe-gpu/falcon-fire-reference.md): v2.1 proved the
+ * flame visible, but it is still a straight smooth orange column —
+ * the bright core was only ~25 m (target 40-70 m), the landing burn
+ * ~25 m total (target 30-46 m visible), and the diamonds were soft
+ * bands. v5 re-anchors every number on the reference:
+ *   - BRIGHT CORE is now the primary length: 40-70 m at full thrust
+ *     on 9 engines (50 m), 30-46 m on 1 engine (41 m), lengthening
+ *     as the air thins; the TOTAL luminous trail is the core times a
+ *     tail factor (~2.1x on 9 engines, ~1.1x on 1) — ~105 m at
+ *     liftoff, ~46 m on the landing burn;
+ *   - WIDTH is now the tip DIAMETER: ~10 m at full thrust (4-6 m at
+ *     the nozzles, 10-15 m at the end of the bright core), ~3.3 m on
+ *     1 engine (2-4 m target); the cone scales are radius = diameter
+ *     / 2, so the geometry radii changed to match;
+ *   - MACH DIAMONDS are counted from the measured 4.7 m spacing:
+ *     knots = round(coreLength / 4.7) = 11 at full thrust, 9 on one
+ *     engine; the outer plume gets round(length / 4.7) = 22 so its
+ *     spacing is also 4.7 m; the shader peaks are sharpened (pow 9)
+ *     and flicker/shift with the flow — crisp white-yellow nodes,
+ *     dark gas between them;
+ *   - TORN EDGES are stronger: turbulence amplitude 0.80 at full
+ *     thrust (was 0.57), bigger vertex displacement, stronger
+ *     standing shock wave, deeper fragment mottle — the silhouette
+ *     itself must read ragged at close-up distance;
+ *   - OCTAWEB RING: at ignition of a 9-engine burn, 8 bright nodes
+ *     in a ring at the nozzle plane, fading over the first 1.5 s
+ *     before the exhausts merge into one column (observed in the
+ *     SpaceX slow-mo reference, V1). Ignition is detected from the
+ *     visible transition, so it stays driven by live thrust, not
+ *     scripted to mission time.
+ * The one number v5 does NOT change: the plume stays a function of
+ * live thrust / engines / altitude only.
+ *
+ * 2026-12-09 SHAPE REBUILD, v7 (user verdict: the video-texture
+ * round proved the SURFACE better but the SILHOUETTE still a
+ * straight column, the smoke still flat olive discs, the pad not
+ * engulfed, and the landing-burn bright core back to ~10 m): a
+ * different skin on the same cone cannot fix the shape, so v7 works
+ * the GEOMETRY and the SMOKE, not another texture:
+ *   - TORN SILHOUETTE: the vertex lobes are much stronger (third
+ *     lobe scale, bigger amplitudes, wider radius clamp) and two
+ *     TONGUE cones — offset side lobes with their own seeds that
+ *     wander laterally with the flicker — break the symmetric tube,
+ *     plus a noise-driven SILHOUETTE TEAR in the fragment shader
+ *     that cuts the rim in and out so the outline reads as torn gas;
+ *   - BRIGHT CORE AT PARTIAL THROTTLE: the video brightness floor
+ *     is 0.6 (was 0.4) and the fragment brightness floors are raised
+ *     (0.62, was 0.45), so the valleys between the Mach-diamond
+ *     knots stay bright and a ~0.55-throttle landing burn still
+ *     reads as a continuous 30-46 m bright core, not a string of
+ *     bright beads. The knot PEAKS are unchanged, so the diamonds
+ *     stay crisp.
+ * The smoke rebuild (cauliflower texture, denser puffs, non-round
+ * puffs) lives in universe-smoke-water.js; the TLE banner fix lives
+ * in style.css (hidden while launching).
+ *
+ * Real Falcon 9 reference numbers used (published figures):
+ *   - height 70 m, diameter 3.7 m; Merlin 1D 845 kN sea level each,
+ *     9 engines = 7.6 MN; MVac 981 kN, 1 engine on stage 2.
+ *   - Liftoff plume: the 9 exhausts merge within metres into one column
+ *     ~4-5 m wide at the base, bright flame roughly one rocket length,
+ *     with Mach diamonds and a huge smoke cloud at the pad.
+ *   - Landing burn: 1 centre engine only (the solver burns 1 engine;
+ *     boostback/entry burn 3). Single narrow plume.
+ *   - Vacuum: the plume expands — wider, more transparent (MVac).
+ */
+
+(function () {
+'use strict';
+
+function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+
+/* ------------------------------------------------------------------ *
+ * Pure plume profile — no THREE, no DOM, fully testable in Node.
+ *
+ * Input:  { throttle: 0..1 (live, from the mission solver),
+ *           engines:  number of engines burning (9 / 3 / 1),
+ *           altitudeM: altitude above sea level in metres }
+ * Output: dimensions in metres + render parameters. At throttle 0 the
+ *         plume is invisible (visible:false, all sizes 0).
+ * ------------------------------------------------------------------ */
+function flameProfile(input) {
+  var inp = input || {};
+  var throttle = clamp01(Number(inp.throttle) || 0);
+  var engines = Math.max(0, Math.floor(Number(inp.engines) || 0));
+  var altitudeM = Math.max(0, Number(inp.altitudeM) || 0);
+  if (throttle <= 0.02 || engines <= 0) {
+    return {
+      visible: false, throttle: throttle, engines: engines, altitudeM: altitudeM,
+      lengthM: 0, widthM: 0, coreLengthM: 0, coreWidthM: 0,
+      opacity: 0, coreOpacity: 0, glowOpacity: 0, glowScaleM: 0,
+      flickerHz: 0, machDiamonds: 0, diamondSpacingM: 0, outerDiamonds: 0,
+      lightFactor: 0,
+      turbulenceAmp: 0, billow: 0, flowSpeed: 0, sheathOpacity: 0,
+      // Base spread: no thrust, no exhaust on the deck.
+      baseSpreadM: 0, baseSpreadFactor: 0, baseSpreadOpacity: 0
+    };
+  }
+  // BRIGHT CORE is the primary length (reference brief §2): 40-70 m at
+  // full thrust on 9 engines, 30-46 m on 1 engine. It scales weakly
+  // with engine count — one Merlin still makes a ~41 m core — grows
+  // with throttle, and lengthens as the air thins (ambient pressure
+  // falls, the underexpanded exhaust expands more).
+  var e = Math.sqrt(engines / 9);
+  var stretch = 1 + 0.60 * (1 - Math.exp(-altitudeM / 40000));
+  var coreLengthM = (26 + 24 * throttle) * (0.72 + 0.28 * e) * stretch;
+  // TOTAL luminous trail = bright core + fading orange tail. The tail
+  // is long on 9 merged engines (~2.1x the core, ~105 m at liftoff)
+  // and short on 1 engine (~1.1x, ~46 m on the landing burn — the
+  // whole visible landing plume is 30-46 m, so the tail barely
+  // extends past the core there). It also lengthens with altitude.
+  var tailFactor = (1.0 + 1.1 * (engines / 9)) * (1 + 0.30 * (1 - Math.exp(-altitudeM / 40000)));
+  var lengthM = coreLengthM * tailFactor;
+  // WIDTH is the plume DIAMETER at the tip of the outer cone: ~10 m at
+  // full thrust on 9 engines (4-6 m at the nozzles, widening to
+  // 10-15 m at the end of the bright core), ~3.3 m on 1 engine
+  // (2-4 m target). It scales with sqrt of engine count, grows with
+  // throttle, and widens a lot as the air thins (vacuum plume).
+  var widthM = 10 * e * (0.55 + 0.45 * throttle) *
+    (1 + 1.1 * (1 - Math.exp(-altitudeM / 30000)));
+  // Mach diamonds counted from the MEASURED 4.7 m spacing (NASA
+  // MSFC-2022-PLUME-07 via frameandfocal): knots = coreLength / 4.7,
+  // so 11 at full thrust, 9 on one engine — inside the 8-12 range the
+  // brief gives for the bright core. The outer plume is longer, so it
+  // gets its own count at the same spacing (22 at liftoff) instead of
+  // sharing the core count, which would have stretched its spacing.
+  var machDiamonds = throttle < 0.15 ? 0 :
+    Math.max(0, Math.min(12, Math.round(coreLengthM / 4.7)));
+  var outerDiamonds = throttle < 0.15 ? 0 :
+    Math.max(0, Math.min(26, Math.round(lengthM / 4.7)));
+  // BASE SPREAD (defect 7 — the base does not spread): where the
+  // exhaust hits the deck the flame does NOT go straight down — it
+  // widens and spreads outward along the ground. The spread is
+  // strongest at ignition / low altitude and dies once the rocket
+  // has climbed clear (about 80 m, same cutoff as the deluge).
+  // baseSpreadFactor (0..1) drives the flare in the vertex shader;
+  // baseSpreadM is the radius of the flat spreading sheet at the
+  // deck; baseSpreadOpacity is that sheet's brightness. All three
+  // are continuous functions of live thrust and altitude.
+  var padFactor = Math.exp(-altitudeM / 80);
+  var baseSpreadFactor = throttle * e * padFactor;
+  var baseSpreadM = (8 + 17 * throttle * e) * padFactor;
+  var baseSpreadOpacity = (0.35 + 0.55 * throttle) * padFactor;
+  return {
+    visible: true, throttle: throttle, engines: engines, altitudeM: altitudeM,
+    lengthM: lengthM,
+    widthM: widthM,
+    coreLengthM: coreLengthM,
+    coreWidthM: 0.78 * widthM,
+    opacity: 0.30 + 0.65 * throttle,
+    coreOpacity: 0.55 + 0.45 * throttle,
+    glowOpacity: 0.25 + 0.55 * throttle,
+    glowScaleM: widthM * 3.0,
+    flickerHz: 7 + 15 * throttle,
+    /* Mach diamonds count BRIGHT KNOTS (peaks of the shock-cell wave):
+     * the shader runs sin(axial * D * 2PI), which peaks exactly D
+     * times, so D is the knot count. Full thrust gives 11 knots at
+     * 4.7 m spacing down the 50 m bright core — the real Merlin
+     * spacing, measured, not the old soft-band guess. */
+    machDiamonds: machDiamonds,
+    diamondSpacingM: machDiamonds > 0 ? coreLengthM / machDiamonds : 0,
+    outerDiamonds: outerDiamonds,
+    lightFactor: throttle * (0.35 + 0.65 * engines / 9),
+    /* Real-fire shape parameters — all continuous in live throttle:
+     * turbulenceAmp: fractional radial displacement of the cone wall
+     *   (0.18 throttled, 0.80 at full thrust — the silhouette itself
+     *   goes ragged, worst at the tip; v5 raised it from 0.57 because
+     *   the user still saw a straight smooth column);
+     * billow: sideways sway of the column toward the tip, as a
+     *   fraction of plume width; flowSpeed: how fast turbulent
+     *   structure streams down the plume; sheathOpacity: the
+     *   billowing outer envelope's brightness. */
+    turbulenceAmp: 0.18 + 0.62 * throttle,
+    billow: 0.06 + 0.30 * throttle,
+    flowSpeed: 1.2 + 5.0 * throttle,
+    sheathOpacity: 0.08 + 0.20 * throttle,
+    baseSpreadM: baseSpreadM,
+    baseSpreadFactor: baseSpreadFactor,
+    baseSpreadOpacity: baseSpreadOpacity
+  };
+}
+
+/* How many engines the booster burns in each solver phase. The solver
+ * itself burns 3 on boostback/entry and 1 on the landing burn; the
+ * unpowered phases burn none, so the plume is off there by throttle. */
+function enginesForBoosterPhase(phase) {
+  if (phase === 'landingburn') return 1;
+  if (phase === 'boostback' || phase === 'entryburn') return 3;
+  if (phase === 'attached') return 9;
+  return 0;
+}
+
+/* The GLB plume asset (assets/flame-plume.glb, built by
+ * tools/build-flame-plume-glb.mjs to the BlendSwap "Thrusters and
+ * Engine Flames" spec — conical meshes with a displace modifier and
+ * alpha flame texturing — because the BlendSwap .blend itself is
+ * login-gated). The 3 meshes match the sim's shader cones, unit
+ * height, centred at the origin, uv.y = 1 at the nozzle (top), so the
+ * GLB geometry drops into the plume without change. */
+function plumeGLBSpec() {
+  return {
+    url: 'assets/flame-plume.glb',
+    meshes: [
+      { name: 'flame plume outer', radiusTop: 0.45, radiusBottom: 1.0, radialSegments: 32, heightSegments: 24 },
+      { name: 'flame plume core', radiusTop: 0.42, radiusBottom: 1.0, radialSegments: 24, heightSegments: 16 },
+      { name: 'flame plume sheath', radiusTop: 0.50, radiusBottom: 1.15, radialSegments: 24, heightSegments: 16 }
+    ],
+    texture: { width: 256, height: 512, alpha: true, diamondSpacingM: 4.7, knots: 11 },
+    unitHeight: 1, uvNozzle: 1, uvTip: 0
+  };
+}
+
+/* Video-texture playback parameters, scaled by LIVE throttle. The video
+ * is the SKIN — thrust still decides the plume's length, width and
+ * brightness. At full thrust the video plays fast and bright; throttled,
+ * slow and dim. The mix is how strongly the video surface shows over
+ * the procedural shader. */
+function videoTextureParams(profile) {
+  var throttle = clamp01(profile && profile.throttle != null ? Number(profile.throttle) : 0);
+  return {
+    playbackRate: 0.5 + 1.0 * throttle,
+    // v7: the brightness floor is 0.6, not 0.4 — the videotex run
+    // caught the landing burn at ~0.55 throttle with the real-fire
+    // surface dimmed to 0.73 and the bright core read as a ~10 m
+    // stub. The video is only the surface; it must never dim the
+    // plume into a stub at partial throttle.
+    brightness: 0.6 + 0.4 * throttle,
+    mix: 0.85
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * THREE plume. One group, hung from the stage base (its origin sits at
+ * the nozzle plane minus the drop the aligner applied). Children:
+ *   outer  — turbulent orange cone (the visible plume body)
+ *   core   — shorter, brighter white-yellow cone (the Mach core)
+ *   sheath — wider, slower, more transparent cone (billowing envelope)
+ *   glow   — soft additive sprite at the nozzle (the fireball light)
+ * The cones are unit-height cylinders scaled by the profile, so the
+ * same geometry serves a 75 m liftoff plume and a 23 m landing plume.
+ * The vertex shader displaces the wall and sways the column; the
+ * fragment shader streams fbm turbulence down the plume and draws
+ * sharp Mach-diamond knots. Both are driven by live-thrust uniforms.
+ * ------------------------------------------------------------------ */
+
+/* Shared GLSL noise (GLSL ES 1.0): value noise + 3-octave fbm. The
+ * vertex shader samples it on (cos,sin) of the angle around the cone
+ * so there is no seam where the angle wraps from +PI to -PI. */
+var NOISE_GLSL = [
+  'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+  'float noise(vec2 p){',
+  '  vec2 i = floor(p), f = fract(p);',
+  '  f = f * f * (3.0 - 2.0 * f);',
+  '  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),',
+  '             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);',
+  '}',
+  'float fbm(vec2 p){',
+  '  float v = 0.0, a = 0.5;',
+  '  for (int i = 0; i < 3; i++) { v += a * noise(p); p *= 2.13; a *= 0.5; }',
+  '  return v;',
+  '}'
+].join('\n');
+
+var VERT = [
+  'varying vec2 vUv;',
+  'varying vec3 vNormal;',
+  'varying vec3 vView;',
+  'uniform float uTime;',
+  'uniform float uFlicker;',
+  'uniform float uTurb;',
+  'uniform float uBillow;',
+  'uniform float uSpread;',
+  'uniform float uSeed;',
+  NOISE_GLSL,
+  'void main(){',
+  '  vUv = uv;',
+  '  float axial = uv.y;', // 1 at the nozzle, 0 at the tip
+  '  float tipness = 1.0 - axial;',
+  '  float ang = atan(position.x, position.z);',
+  '  vec2 circ = vec2(cos(ang), sin(ang));',
+  // Radial turbulence: two fbm scales streaming down the plume, plus
+  // a standing bulge/pinch wave (shock cells). Amplitude grows toward
+  // the tip — the nozzle end stays tight, the tail tears apart. The
+  // fbm values cluster near 0.5, so the multipliers are large: the
+  // wall must move by ~±40% of the radius to read as ragged fire at
+  // close-up distance, not a ±4 px wobble on a straight cone. v5
+  // raised both multipliers (3.0/1.8 -> 3.8/2.6) and the standing
+  // wave (0.28 -> 0.38) because the user still saw a straight smooth
+  // column at the old amplitudes.
+  // v6 (user verdict 2026-12-09: "the fire is not real" — the frame
+  // showed a clean straight uniform tube with smooth parallel edges):
+  // fine fbm alone cannot tear a silhouette — it only wobbles it.
+  // A torn fire silhouette needs BIG LOW-FREQUENCY LOBES: a few large
+  // bulges around the circumference and along the length, so the
+  // outline bulges and pinches by tens of percent and the sides are
+  // never parallel. lobe (2 around, ~1.5 along) and lobe2 (3 around,
+  // ~2.5 along) stream down the plume with the flow, growing toward
+  // the tip; bulge makes the column's width vary along its length
+  // (fat and thin sections), not a straight linear taper. The radius
+  // is clamped so the wall can never invert through the axis.
+  '  float n1 = fbm(circ * 1.6 + vec2(axial * 2.5 - uTime * uFlicker * 0.06, uSeed - uTime * uFlicker * 0.10));',
+  '  float n2 = fbm(circ * 3.4 + vec2(axial * 6.0 - uTime * uFlicker * 0.16, uSeed * 2.7 + uTime * uFlicker * 0.11));',
+  '  float disp = (n1 - 0.5) * 4.2 + (n2 - 0.5) * 3.0;',
+  '  float lobe = sin(ang * 2.0 + uSeed * 1.7 + uTime * uFlicker * 0.22)',
+  '             * sin(axial * 3.0 - uTime * uFlicker * 0.30 + uSeed * 2.3);',
+  '  float lobe2 = sin(ang * 3.0 - uTime * uFlicker * 0.17 + uSeed * 4.1)',
+  '              * sin(axial * 5.0 + uTime * uFlicker * 0.24);',
+  // v7 (user verdict 2026-12-09: the video-texture round proved the
+  // surface better but the SILHOUETTE still a straight column — the
+  // geometry lobes were too weak to read at 95 m): a third lobe
+  // scale (4 around, ~3.5 along) and much stronger lobe/bulge
+  // amplitudes, so the outline bulges and pinches by tens of
+  // percent and the sides are never parallel. The radius clamp is
+  // widened to match — the wall must be allowed to swing far
+  // enough to read as torn fire, not a ±4 px wobble.
+  '  float lobe3 = sin(ang * 4.0 + uTime * uFlicker * 0.13 + uSeed * 6.3)',
+  '              * sin(axial * 7.0 - uTime * uFlicker * 0.19 + uSeed * 1.1);',
+  '  float bulge = sin(axial * 4.0 - uTime * uFlicker * 0.28 + uSeed * 0.9);',
+  '  float r = 1.0 + uTurb * (',
+  '    disp * (0.25 + 0.75 * tipness)',
+  '    + lobe * 0.85 * (0.25 + 0.75 * tipness)',
+  '    + lobe2 * 0.55 * (0.25 + 0.75 * tipness)',
+  '    + lobe3 * 0.35 * (0.25 + 0.75 * tipness)',
+  '    + bulge * 0.40 * (0.2 + 0.8 * tipness)',
+  '  );',
+  '  r *= 1.0 + 0.38 * sin(axial * 9.0 - uTime * uFlicker * 0.35 + uSeed) * (0.3 + 0.7 * tipness);',
+  // BASE SPREAD (defect 7): where the exhaust hits the deck the flame
+  // flares outward along the ground instead of continuing straight
+  // down. uSpread is 1 when the exhaust impinges on the deck (low
+  // altitude, high thrust) and 0 once the rocket has climbed clear.
+  // The flare is strongest at the tip (axial near 0) — the bottom of
+  // the plume balloons outward into a flat spreading sheet, so the
+  // base reads as spreading from a side view, not a neat narrow
+  // column. A flat disc alone would be edge-on and invisible from
+  // the chase camera; the flare is what makes the spread visible.
+  '  r *= 1.0 + uSpread * 1.0 * (1.0 - smoothstep(0.0, 0.35, axial));',
+  '  r = clamp(r, 0.15, 3.4);',
+  '  vec3 p = position;',
+  '  p.x *= r; p.z *= r;',
+  // Sway/bend: the whole column leans and wanders toward the tip.
+  '  float sway = uBillow * tipness * tipness;',
+  '  p.x += sway * sin(uTime * uFlicker * 0.5 + 1.7 + uSeed);',
+  '  p.z += sway * 0.6 * cos(uTime * uFlicker * 0.42 + uSeed);',
+  '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+  '  vNormal = normalMatrix * normal;',
+  '  vView = -mv.xyz;',
+  '  gl_Position = projectionMatrix * mv;',
+  '}'
+].join('\n');
+
+var FRAG = [
+  'precision highp float;',
+  'varying vec2 vUv;',
+  'varying vec3 vNormal;',
+  'varying vec3 vView;',
+  'uniform float uTime;',
+  'uniform float uThrottle;',
+  'uniform float uOpacity;',
+  'uniform float uFlicker;',
+  'uniform float uDiamonds;',
+  'uniform float uFlow;',
+  'uniform float uDiamondStrength;',
+  'uniform float uFadeStart;',
+  'uniform float uSeed;',
+  'uniform sampler2D uVideoTex;',
+  'uniform float uVideoMix;',
+  'uniform float uVideoScroll;',
+  'uniform float uVideoBright;',
+  'uniform float uVideoRepeat;',
+  'uniform vec3 uColorHot;',
+  'uniform vec3 uColorBase;',
+  'uniform vec3 uColorTip;',
+  NOISE_GLSL,
+  'void main(){',
+  '  float axial = vUv.y;', // 1 at the nozzle, 0 at the tip
+  '  float tipness = 1.0 - axial;',
+  // Turbulence streaming DOWN the plume (exhaust flows nozzle -> tip):
+  // two fbm octaves scrolling at the live-thrust flow speed.
+  '  vec2 fp = vec2(vUv.x * 5.0 + uSeed, vUv.y * 7.0 - uTime * uFlow * 0.55);',
+  '  float turb = fbm(fp);',
+  '  float turb2 = fbm(fp * 2.3 + vec2(uSeed * 3.1, uTime * uFlow * 0.22));',
+  // VOLUMETRIC MOTTLE (defect 3 — the flame looked FLAT / 2D, a
+  // glowing shape pasted on the scene): a third, LARGE-SCALE fbm
+  // makes big bright tongues and dark smoke pockets across the
+  // width, so the plume has depth — bright gas in front, dark gas
+  // behind — instead of one uniform brightness across the column.
+  // The mottle is graded by tipness: shallow at the nozzle (the
+  // v4 lesson — a full-thrust plume is FAT and opaque at the nozzle,
+  // never wispy) and deep toward the tip, where the tail tears
+  // apart into ragged gas.
+  '  float tBig = fbm(vec2(vUv.x * 2.0 + uSeed * 1.3, vUv.y * 2.5 - uTime * uFlow * 0.18));',
+  '  float t = 0.42 * turb + 0.28 * turb2 + 0.30 * tBig;',
+  // Ragged tip: the flame does not end in a smooth cone — noise tears
+  // the end into tongues, and the tear moves with the flow.
+  '  float tip = smoothstep(0.0, 0.30, axial + (t - 0.5) * 0.8);',
+  // Axial falloff (defect 8 — the landing-burn bright core READ as
+  // ~1/4 of the booster, ~10 m, against a 30-46 m target): the old
+  // pow(axial, 1.5) fade dimmed the lower two-thirds of the core to
+  // near-invisible, so the bright part was only the top ~1/3 of the
+  // 40 m core. The core now stays bright through most of its length
+  // and only fades near the tip — uFadeStart is the axial value
+  // where full brightness is reached (small = bright further down).
+  // The core gets 0.12 (bright through ~90% of its 40 m), the outer
+  // plume 0.35 (bright through ~65%, fading into a thin trail), the
+  // sheath 0.45. The tip tear above still cuts the end into
+  // tongues, so the plume ends ragged, not in a flat cutoff.
+  '  float fade = pow(smoothstep(0.0, uFadeStart, axial), 0.7);',
+  // Mach diamonds: SHARP bright knots, dark gaps between them — the
+  // shock cells of a supersonic jet. uDiamonds counts KNOTS, and the
+  // shader wave sin(axial * D * 2PI) peaks exactly D times, so D is
+  // the knot count. Narrow pow peaks (pow 9, v5 — was 5, still read
+  // as soft bands) so the knots read as distinct bright nodes with
+  // dim gas between them, strongest in the upper-mid plume where the
+  // real knots sit, fading toward the white-hot nozzle zone and the
+  // tip. The knot phase drifts with the live flow speed, so the
+  // nodes flicker and shift slightly, as real diamonds do. The knot
+  // phase deliberately carries NO per-layer seed: outer, core and
+  // sheath knots sit at the same heights, so the layers reinforce
+  // one banding pattern instead of washing each other out (the v2
+  // fault).
+  '  float knot = 0.0;',
+  '  if (uDiamonds > 0.5) {',
+  '    float ph = axial * uDiamonds * 6.28318;',
+  '    knot = pow(0.5 + 0.5 * sin(ph - uTime * (1.5 + uFlow * 0.35)), 9.0);',
+  '    knot *= smoothstep(0.30, 0.55, axial) * (1.0 - smoothstep(0.82, 0.98, axial));',
+  '    knot *= uDiamondStrength;',
+  '  }',
+  // Brightness: turbulent pockets (dark smoke-filled gaps between
+  // bright tongues), lifted by the diamond knots and dimmed between
+  // them — the banding must survive even where the plume is bright.
+  // The floor stays high: a full-thrust plume is a FAT opaque column
+  // near the nozzle, ragged and transparent only toward the tip — v3
+  // thinned the whole column into a wispy blowtorch by letting the
+  // valleys go too dark. v5 lifts the knot contrast (0.45 + 1.15x)
+  // so the crisp nodes are the brightest points in the plume.
+  // v7: the floors are raised again (0.62 + 0.78x / 0.62 + 0.98x) —
+  // the videotex landing burn read as a ~10 m stub because the
+  // valleys between the knots went dark at partial throttle and the
+  // bright core broke into isolated nodes. The peaks are unchanged
+  // (1.40 / 1.60), so the diamonds stay crisp; the valleys now stay
+  // bright enough that the core reads as a continuous 30-46 m
+  // column, not a string of bright beads.
+  '  float bright = fade * tip * (0.62 + 0.78 * t) * (0.62 + 0.98 * knot);',
+  '  float rim = abs(dot(normalize(vNormal), normalize(vView)));',
+  '  float edge = pow(max(rim, 0.0), 0.55);',
+  // Colour (defect 4 — flat orange with a white core): the gradient
+  // is now white-yellow at the nozzle, a yellow band mid-plume,
+  // orange, then deep orange-red at the tip, with MOTTLED colour —
+  // bright tongues read hotter (whiter) and dark pockets read cooler
+  // (deep red, smoky), so the plume looks like gas, not a painted
+  // tube. The white-hot zone is wider than before (axial > 0.70,
+  // was 0.88) so the nozzle end reads as a white-hot core, not a
+  // thin white cap.
+  '  vec3 col = mix(uColorTip, uColorBase, pow(axial, 0.7));',
+  '  col = mix(col, vec3(1.0, 0.72, 0.12), smoothstep(0.35, 0.60, axial) * (1.0 - smoothstep(0.72, 0.92, axial)) * 0.55);',
+  '  col = mix(col, vec3(1.0, 0.98, 0.86), smoothstep(0.70, 0.92, axial) * 0.9);',
+  '  col = mix(col, uColorHot, knot * 0.75 * step(0.30, axial));',
+  '  col = mix(col * vec3(0.55, 0.22, 0.10), col, 0.30 + 0.70 * t);',
+  '  col *= mix(0.55, 0.35, tipness) + mix(0.60, 0.95, tipness) * t;',
+  // VIDEO TEXTURE SLOT (merged fire, 2026-12-09; real-fire video
+  // 2026-12-09: Mixkit 52292 loop, real fire on pure black): an
+  // animated real-fire texture mapped onto the plume surface. The
+  // video is the SKIN — thrust still decides the plume's length,
+  // width and brightness. The texture scrolls slowly with the flow
+  // so even a static image still moves, and it repeats twice around
+  // the circumference (uVideoRepeat) so the flame band faces the
+  // camera from any view instead of striping one side only. The
+  // video's bright base sits at the bottom of the frame and the
+  // texture is uploaded flipY=false, so the base lands at the nozzle
+  // (uv.y=1) — the same orientation the GLB texture already uses.
+  // Black/transparent pixels contribute nothing
+  // (luminance-weighted), so a fire-on-black clip blends cleanly.
+  // uVideoBright (live throttle, via updatePlume) scales the video
+  // surface brightness. uVideoMix = 0 leaves the procedural shader
+  // untouched.
+  '  if (uVideoMix > 0.001) {',
+  '    vec2 vidUv = vec2(fract(vUv.x * uVideoRepeat), fract(vUv.y + uTime * uFlow * uVideoScroll * 0.02));',
+  '    vec4 vid = texture2D(uVideoTex, vidUv);',
+  '    float vidLum = dot(vid.rgb, vec3(0.299, 0.587, 0.114));',
+  '    col = mix(col, vid.rgb * uVideoBright, uVideoMix * clamp(vidLum * 1.6, 0.0, 1.0));',
+  '  }',
+  '  float alpha = clamp(bright * edge, 0.0, 1.0) * uOpacity;',
+  // SILHOUETTE TEAR (v7): geometry alone cannot tear the outline —
+  // the rim falloff smooths it back into a soft tube, and the
+  // vertex lobes were too weak to read at 95 m. Near the silhouette
+  // (rim small) the alpha flickers with a noise field that streams
+  // down the plume, so the edge reads as torn gas: tongues stick
+  // out where the noise is high, the outline cuts in where it is
+  // low. The tear is strongest toward the tip, where the tail
+  // breaks apart, and weakest at the nozzle, which stays a fat
+  // opaque column. It applies to the video surface too — the skin
+  // tears with the shape.
+  '  float tear = fbm(vec2(vUv.x * 6.0 + uSeed * 3.7, vUv.y * 9.0 - uTime * uFlow * 0.25));',
+  '  alpha *= mix(1.0, 0.30 + 0.70 * tear, smoothstep(0.55, 0.15, rim) * (0.35 + 0.65 * tipness));',
+  // Ragged silhouette in the fragment too: turbulent gas is mottled
+  // even where the geometry is smooth, so the edge flickers in and out
+  // and the plume reads as torn gas, not a solid cone. v6 deepens
+  // the mottle toward the tip (0.30 floor) while the nozzle end
+  // keeps the v4 floor (0.55) so it never goes wispy.
+  '  alpha *= mix(0.55, 0.30, tipness) + mix(0.60, 0.85, tipness) * t;',
+  '  if (alpha < 0.004) discard;',
+  '  gl_FragColor = vec4(col, alpha);',
+  '}'
+].join('\n');
+
+var glowTexCache = null;
+function glowTexture(T) {
+  if (typeof document === 'undefined' || !T || !T.CanvasTexture) return null;
+  if (glowTexCache) return glowTexCache;
+  var c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  var g = c.getContext('2d');
+  var grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,220,150,0.85)');
+  grad.addColorStop(0.6, 'rgba(255,140,40,0.35)');
+  grad.addColorStop(1, 'rgba(255,120,20,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  glowTexCache = new T.CanvasTexture(c);
+  return glowTexCache;
+}
+
+/* fadeStart is the axial value where the fragment fade reaches full
+ * brightness (small = bright further down the plume): the core gets
+ * 0.12 so its ~40 m bright core READS as ~40 m, the outer plume
+ * 0.35, the sheath 0.45. uSpread (0..1) is the base-spread flare,
+ * set live by updatePlume from the profile. */
+function plumeMaterial(T, hot, base, tip, diamondStrength, seed, fadeStart) {
+  // Default video texture: a 1x1 white texel, so the uVideoTex sampler
+  // is always bound (an unbound sampler is undefined behaviour on some
+  // drivers). The uVideoMix guard means it is never sampled until a
+  // real video/GLB texture is set. Guarded for Node tests (fakeTHREE
+  // has no DataTexture).
+  var whiteTex = null;
+  if (T.DataTexture) {
+    try {
+      whiteTex = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      whiteTex.needsUpdate = true;
+    } catch (e) { whiteTex = null; }
+  }
+  return new T.ShaderMaterial({
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    uniforms: {
+      uTime: { value: 0 },
+      uThrottle: { value: 0 },
+      uOpacity: { value: 0 },
+      uFlicker: { value: 7 },
+      uDiamonds: { value: 0 },
+      uFlow: { value: 1 },
+      uDiamondStrength: { value: diamondStrength == null ? 0.5 : diamondStrength },
+      uFadeStart: { value: fadeStart == null ? 0.35 : fadeStart },
+      uSpread: { value: 0 },
+      uSeed: { value: seed == null ? 0 : seed },
+      uTurb: { value: 0 },
+      uBillow: { value: 0 },
+      uVideoTex: { value: whiteTex },
+      uVideoMix: { value: 0 },
+      uVideoScroll: { value: 1.0 },
+      uVideoBright: { value: 1.0 },
+      uVideoRepeat: { value: 2.0 },
+      uColorHot: { value: new T.Color(hot) },
+      uColorBase: { value: new T.Color(base) },
+      uColorTip: { value: new T.Color(tip) }
+    },
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide,
+    fog: false
+  });
+}
+
+function createPlume(T, opts) {
+  var o = opts || {};
+  var drop = Number.isFinite(o.drop) ? o.drop : 4;
+  var group = new T.Group();
+  group.name = 'flame plume';
+  group.userData.isFlamePlume = true;
+  group.userData.drop = drop;
+  // Width is now the tip DIAMETER (profile.widthM): the cone scales
+  // are radius = diameter / 2, so the geometry radii are fractions
+  // of the tip diameter — 0.45 at the nozzle (4-6 m wide at the
+  // nozzles on a 10 m tip), 1.0 at the tip.
+  var outer = new T.Mesh(
+    new T.CylinderGeometry(0.45, 1.0, 1, 32, 24, true),
+    plumeMaterial(T, 0xffc040, 0xff7300, 0xbf1500, 0.8, 0, 0.35));
+  outer.name = 'flame plume outer';
+  outer.frustumCulled = false;
+  // Core: shorter, brighter white-yellow Mach core — strongest diamonds.
+  // fadeStart 0.12: the core stays bright through ~90% of its length,
+  // so the landing-burn bright core READS as its 30-46 m, not ~10 m.
+  var core = new T.Mesh(
+    new T.CylinderGeometry(0.42, 1.0, 1, 24, 16, true),
+    plumeMaterial(T, 0xfffbe0, 0xffd95a, 0xff8000, 1.0, 7.3, 0.12));
+  core.name = 'flame plume core';
+  core.frustumCulled = false;
+  // Sheath: wider, slower, more transparent billowing envelope around
+  // the plume — the turbulent outer gas that makes the column look
+  // like fire instead of a solid cone. No diamonds of its own.
+  var sheath = new T.Mesh(
+    new T.CylinderGeometry(0.50, 1.15, 1, 24, 16, true),
+    plumeMaterial(T, 0xffb060, 0xe85d00, 0x8f1a00, 0.0, 3.1, 0.45));
+  sheath.name = 'flame plume sheath';
+  sheath.frustumCulled = false;
+  // Tongue cones (v7 — the silhouette is still a straight column):
+  // two extra plume layers, offset sideways from the axis with
+  // different seeds, lengths and widths, so the composite outline
+  // reads as lobes and tongues instead of one set of parallel
+  // lines. They share the plume material (same video texture, same
+  // Mach-diamond count and phase, so the banding reinforces instead
+  // of washing out) and wander laterally with the flicker in
+  // updatePlume, so the silhouette never settles into a symmetric
+  // tube. Their radii are smaller than the outer cone's, so they
+  // read as side lobes, not a second column.
+  var tongueA = new T.Mesh(
+    new T.CylinderGeometry(0.50, 1.0, 1, 24, 16, true),
+    plumeMaterial(T, 0xffc040, 0xff7300, 0xbf1500, 0.8, 11.7, 0.35));
+  tongueA.name = 'flame plume tongue A';
+  tongueA.frustumCulled = false;
+  var tongueB = new T.Mesh(
+    new T.CylinderGeometry(0.50, 1.0, 1, 24, 16, true),
+    plumeMaterial(T, 0xffb060, 0xe85d00, 0x8f1a00, 0.8, 5.9, 0.45));
+  tongueB.name = 'flame plume tongue B';
+  tongueB.frustumCulled = false;
+  // Base glow: soft fireball light at the nozzle.
+  var glow = new T.Sprite(new T.SpriteMaterial({
+    map: glowTexture(T), color: 0xffc46b, transparent: true, opacity: 0,
+    depthWrite: false, blending: T.AdditiveBlending
+  }));
+  glow.name = 'flame plume glow';
+  // Octaweb ring: the 9 Merlins show as 8 bright nodes in a ring at
+  // the nozzle plane in the first instant at ignition (SpaceX slow-mo
+  // reference, V1), before the exhausts merge into one column. 8
+  // additive glow sprites on the octaweb radius (~1.35 m for the
+  // 3.7 m stage); updatePlume shows them only for the first 1.5 s
+  // of a 9-engine burn, fading as the column forms. A 1-engine
+  // landing burn has no ring.
+  var ring = new T.Group();
+  ring.name = 'flame plume octaweb ring';
+  ring.visible = false;
+  var ringNodes = [];
+  var ringTex = glowTexture(T);
+  for (var ri = 0; ri < 8; ri++) {
+    var node = new T.Sprite(new T.SpriteMaterial({
+      map: ringTex, color: 0xfff2c0, transparent: true, opacity: 0,
+      depthWrite: false, blending: T.AdditiveBlending
+    }));
+    node.name = 'flame plume octaweb node';
+    node.frustumCulled = false;
+    var ra = (ri / 8) * Math.PI * 2;
+    node.position.set(Math.cos(ra) * 1.35, 0, Math.sin(ra) * 1.35);
+    node.scale.set(2.4, 2.4, 1);
+    ring.add(node);
+    ringNodes.push(node);
+  }
+  group.add(outer);
+  group.add(core);
+  group.add(sheath);
+  group.add(tongueA);
+  group.add(tongueB);
+  group.add(glow);
+  group.add(ring);
+  // Base spread disc: the flat sheet of flame spreading outward along
+  // the deck where the exhaust hits it (defect 7). A flat disc alone
+  // would be edge-on and invisible from the chase camera — the vertex
+  // flare does the spreading in the side view; this disc is the
+  // bright spreading sheet at the deck itself, visible from above
+  // and at an angle, and it is what the pad/plan cameras see. It is
+  // positioned live by updatePlume just above the deck (local y =
+  // drop - altitudeM - 0.2) and scaled to the profile's
+  // baseSpreadM, so it tracks the ground under the rocket as it
+  // climbs and fades with the pad factor.
+  var spread = new T.Mesh(
+    new T.CircleGeometry(1, 32),
+    new T.MeshBasicMaterial({ map: glowTexture(T), transparent: true,
+      opacity: 0, depthWrite: false, blending: T.AdditiveBlending,
+      side: T.DoubleSide }));
+  spread.name = 'flame plume base spread';
+  spread.rotation.x = -Math.PI / 2;
+  spread.frustumCulled = false;
+  spread.visible = false;
+  group.add(spread);
+  group.userData.outer = outer;
+  group.userData.core = core;
+  group.userData.sheath = sheath;
+  group.userData.tongueA = tongueA;
+  group.userData.tongueB = tongueB;
+  group.userData.glow = glow;
+  group.userData.spread = spread;
+  group.userData.ring = ring;
+  group.userData.ringNodes = ringNodes;
+  group.userData.prevVisible = false;
+  group.userData.ignitionT = 0;
+  group.visible = false;
+  return group;
+}
+
+function setUniforms(mesh, vals) {
+  var u = mesh && mesh.material && mesh.material.uniforms;
+  if (!u) return;
+  for (var k in vals) if (u[k]) u[k].value = vals[k];
+}
+
+/* Apply a live profile to a plume group. `time` is the mission clock
+ * (st.t) so the flicker is deterministic per snapshot. Returns the
+ * applied dimensions, or {visible:false} when the engines are off. */
+function updatePlume(plume, profile, time) {
+  if (!plume || !plume.userData || !plume.userData.isFlamePlume) return null;
+  var drop = plume.userData.drop || 0;
+  var t = Number(time) || 0;
+  if (!profile || !profile.visible) {
+    plume.visible = false;
+    plume.userData.prevVisible = false;
+    if (plume.userData.ring) plume.userData.ring.visible = false;
+    if (plume.userData.spread) plume.userData.spread.visible = false;
+    // Engines off: pause the video skin too — it resumes on ignition.
+    var vel0 = plume.userData.videoEl;
+    if (vel0 && !vel0.paused) { try { vel0.pause(); } catch (e) {} }
+    return { visible: false, lengthM: 0, widthM: 0 };
+  }
+  // Ignition detection: the first visible frame after being off starts
+  // the clock for the octaweb ring. Driven by the live visible
+  // transition, not scripted to mission time.
+  if (!plume.userData.prevVisible) plume.userData.ignitionT = t;
+  plume.userData.prevVisible = true;
+  // Turbulent length/width wobble: two incommensurate flicker modes, so
+  // the flame never repeats a canned loop. Amplitude grows with live
+  // throttle — a full-thrust plume surges ±10% in length, a throttled
+  // one barely trembles.
+  var wob = 0.4 + 0.6 * profile.throttle;
+  var f1 = Math.sin(t * profile.flickerHz * 2 * Math.PI * 0.9);
+  var f2 = Math.sin(t * profile.flickerHz * 2 * Math.PI * 1.7 + 1.3);
+  var len = profile.lengthM * (1 + (0.09 * f1 + 0.05 * f2) * wob);
+  var wid = profile.widthM * (1 + 0.06 * f1 * wob);
+  var coreLen = profile.coreLengthM * (1 + 0.09 * f1 * wob);
+  var coreWid = profile.coreWidthM * (1 + 0.06 * f2 * wob);
+  var sheathLen = len * 1.15;
+  var sheathWid = wid * 1.6;
+  var outer = plume.userData.outer;
+  var core = plume.userData.core;
+  var sheath = plume.userData.sheath;
+  var glow = plume.userData.glow;
+  var turb = profile.turbulenceAmp == null ? 0 : profile.turbulenceAmp;
+  var billow = profile.billow == null ? 0 : profile.billow;
+  var flow = profile.flowSpeed == null ? 1 : profile.flowSpeed;
+  // Base spread (defect 7): 0..1, live thrust x deck proximity.
+  var spreadFactor = profile.baseSpreadFactor == null ? 0 : profile.baseSpreadFactor;
+  var spreadM = profile.baseSpreadM == null ? 0 : profile.baseSpreadM;
+  var spreadOpacity = profile.baseSpreadOpacity == null ? 0 : profile.baseSpreadOpacity;
+  // Real-fire video skin: playback rate and brightness follow LIVE
+  // throttle (videoTextureParams). The video is only the surface —
+  // the plume's length/width/brightness stay on the profile above.
+  // A paused video resumes here so ignition always restarts the skin.
+  var vel = plume.userData.videoEl;
+  if (vel) {
+    var vp = videoTextureParams(profile);
+    if (Math.abs(vel.playbackRate - vp.playbackRate) > 0.01) {
+      try { vel.playbackRate = vp.playbackRate; } catch (e) {}
+    }
+    if (vel.paused) { var pp = vel.play(); if (pp && pp.catch) pp.catch(function () {}); }
+    var vb = vp.brightness;
+    [outer, core, sheath, plume.userData.tongueA, plume.userData.tongueB].forEach(function (m) {
+      var u = m && m.material && m.material.uniforms;
+      if (u && u.uVideoBright) u.uVideoBright.value = vb;
+    });
+  }
+  if (outer) {
+    /* widthM is the tip DIAMETER: the cone scale is the radius. */
+    outer.scale.set(wid / 2, len, wid / 2);
+    outer.position.y = drop - len / 2;
+    setUniforms(outer, { uTime: t, uThrottle: profile.throttle,
+      uOpacity: profile.opacity, uFlicker: profile.flickerHz,
+      /* The outer plume is ~105 m long, so it gets its own knot count
+       * at the same 4.7 m spacing (22 knots), not the core count —
+       * sharing the core count would stretch its spacing to ~10 m. */
+      uDiamonds: profile.outerDiamonds != null ? profile.outerDiamonds : profile.machDiamonds,
+      uFlow: flow,
+      uTurb: turb, uBillow: billow, uSpread: spreadFactor });
+  }
+  if (core) {
+    core.scale.set(coreWid / 2, coreLen, coreWid / 2);
+    core.position.y = drop - coreLen / 2;
+    setUniforms(core, { uTime: t, uThrottle: profile.throttle,
+      uOpacity: profile.coreOpacity, uFlicker: profile.flickerHz,
+      /* The core gets the FULL knot count over its own length: 11
+       * knots over the 50 m core = 4.7 m spacing, the measured
+       * Merlin spacing. (v4 halved the count, which doubled the
+       * spacing to ~9 m.) */
+      uDiamonds: profile.machDiamonds, uFlow: flow * 1.4,
+      uTurb: turb * 0.55, uBillow: billow * 0.5, uSpread: spreadFactor * 0.4 });
+  }
+  if (sheath) {
+    sheath.scale.set(sheathWid / 2, sheathLen, sheathWid / 2);
+    sheath.position.y = drop - sheathLen / 2;
+    setUniforms(sheath, { uTime: t, uThrottle: profile.throttle,
+      uOpacity: profile.sheathOpacity, uFlicker: profile.flickerHz,
+      uDiamonds: 0, uFlow: flow * 0.6,
+      uTurb: turb * 2.0, uBillow: billow * 1.4, uSpread: spreadFactor });
+  }
+  /* Tongue cones (v7): side lobes that break the symmetric tube.
+   * Each tongue is shorter and narrower than the outer cone and
+   * wanders laterally with the flicker, on opposite sides, so the
+   * composite outline bulges on one side and cuts in on the other
+   * and never reads as one set of parallel lines. They carry the
+   * same Mach-diamond count and phase as the outer plume, so the
+   * banding reinforces instead of washing out. */
+  var tongueA = plume.userData.tongueA;
+  var tongueB = plume.userData.tongueB;
+  var tongueDiamonds = profile.outerDiamonds != null ? profile.outerDiamonds : profile.machDiamonds;
+  if (tongueA) {
+    var tA = 0.85 * len * (1 + 0.08 * Math.sin(t * profile.flickerHz * 2 * Math.PI * 1.3 + 2.1) * wob);
+    var wA = wid * 0.62;
+    tongueA.scale.set(wA / 2, tA, wA / 2);
+    tongueA.position.set(wid * 0.38 * Math.sin(t * profile.flickerHz * 0.9 + 0.7),
+      drop - tA / 2, wid * 0.30 * Math.cos(t * profile.flickerHz * 0.7 + 2.9));
+    setUniforms(tongueA, { uTime: t, uThrottle: profile.throttle,
+      uOpacity: profile.opacity * 0.9, uFlicker: profile.flickerHz,
+      uDiamonds: tongueDiamonds, uFlow: flow * 1.1,
+      uTurb: turb * 1.3, uBillow: billow, uSpread: spreadFactor });
+  }
+  if (tongueB) {
+    var tB = 0.95 * len * (1 + 0.08 * Math.sin(t * profile.flickerHz * 2 * Math.PI * 1.1 + 4.4) * wob);
+    var wB = wid * 0.55;
+    tongueB.scale.set(wB / 2, tB, wB / 2);
+    tongueB.position.set(-wid * 0.42 * Math.sin(t * profile.flickerHz * 0.8 + 1.2),
+      drop - tB / 2, -wid * 0.32 * Math.cos(t * profile.flickerHz * 0.6 + 1.2));
+    setUniforms(tongueB, { uTime: t, uThrottle: profile.throttle,
+      uOpacity: profile.opacity * 0.85, uFlicker: profile.flickerHz,
+      uDiamonds: tongueDiamonds, uFlow: flow * 0.9,
+      uTurb: turb * 1.3, uBillow: billow, uSpread: spreadFactor });
+  }
+  if (glow) {
+    glow.scale.set(profile.glowScaleM, profile.glowScaleM, 1);
+    glow.position.y = drop * 0.4;
+    if (glow.material) glow.material.opacity = profile.glowOpacity;
+  }
+  /* Base spread disc: a flat sheet of flame spreading outward along
+   * the deck where the exhaust hits it. It sits just above the deck
+   * in the plume group's local frame (local y = drop - altitudeM -
+   * 0.2): the group origin sits `drop` metres below the nozzle
+   * plane and the rocket base sits 1.7 m (pad) / 0.35 m (LZ) above
+   * the ground, so the deck is at local y = drop-1.7-altitudeM (pad)
+   * or drop-0.35-altitudeM (LZ) — drop-altitudeM-0.2 is 1.5 m above
+   * the pad deck and 0.15 m above the LZ deck, so the disc is never
+   * buried under the terrain. It tracks the ground under the rocket
+   * as it climbs, and fades with the pad factor — gone once the
+   * rocket is ~80 m up. The vertex flare (uSpread) does the
+   * spreading in the side view; this disc is the bright sheet at
+   * the deck itself. */
+  var spread = plume.userData.spread;
+  if (spread) {
+    var spreadOn = spreadOpacity > 0.02 && spreadM > 0.5;
+    spread.visible = spreadOn;
+    spread.scale.set(Math.max(0.1, spreadM * (1 + 0.08 * f1 * wob)),
+      Math.max(0.1, spreadM * (1 + 0.08 * f1 * wob)), 1);
+    spread.position.y = drop - profile.altitudeM - 0.2;
+    if (spread.material) spread.material.opacity = spreadOpacity * (0.85 + 0.15 * f1);
+  }
+  /* Octaweb ring: 8 bright nodes at the nozzle plane for the first
+   * 1.5 s of a 9-engine burn, fading as the exhausts merge. The ring
+   * sits at y = drop, the cone top (nozzle plane). A 1-engine burn
+   * never shows it. */
+  var ring = plume.userData.ring;
+  var ringAge = t - (plume.userData.ignitionT || 0);
+  var ringOn = profile.engines >= 9 && ringAge >= 0 && ringAge < 1.5;
+  if (ring) {
+    ring.visible = ringOn;
+    ring.position.y = drop;
+    var ringNodes = plume.userData.ringNodes || [];
+    for (var ni = 0; ni < ringNodes.length; ni++) {
+      if (ringNodes[ni].material) {
+        ringNodes[ni].material.opacity = ringOn ?
+          (1 - ringAge / 1.5) * profile.coreOpacity : 0;
+      }
+    }
+  }
+  plume.visible = true;
+  return { visible: true, lengthM: len, widthM: wid,
+    coreLengthM: coreLen, coreWidthM: coreWid,
+    sheathLengthM: sheathLen, sheathWidthM: sheathWid,
+    opacity: profile.opacity,
+    machDiamonds: profile.machDiamonds,
+    diamondSpacingM: profile.diamondSpacingM || 0,
+    baseSpreadM: spreadM, baseSpreadOpacity: spreadOpacity,
+    ringVisible: ringOn };
+}
+
+/* Engines off (reset / cutoff): hide the plume, or zero a legacy sprite. */
+function plumeCold(plume, engines) {
+  if (!plume) return;
+  if (plume.userData && plume.userData.isFlamePlume) {
+    updatePlume(plume, flameProfile({ throttle: 0, engines: engines || 9, altitudeM: 0 }), 0);
+  } else if (plume.material) {
+    plume.material.opacity = 0;
+  }
+}
+
+/* Set the video texture on a plume group's shader materials (outer,
+ * core, sheath). `texture` is any THREE.Texture — a VideoTexture, a
+ * CanvasTexture fed by a PNG sequence, or the GLB plume's own alpha
+ * flame texture. `mix` (0..1) is how strongly the video surface shows
+ * over the procedural shader. Returns true when at least one material
+ * took the texture. The plume's length/width/brightness stay driven
+ * by live thrust via updatePlume — the video is only the skin. */
+function setPlumeVideoTexture(plume, texture, mix) {
+  if (!plume || !plume.userData || !plume.userData.isFlamePlume) return false;
+  var m = (mix == null ? 0.85 : Math.max(0, Math.min(1, Number(mix) || 0)));
+  var parts = [plume.userData.outer, plume.userData.core, plume.userData.sheath,
+    plume.userData.tongueA, plume.userData.tongueB];
+  var any = false;
+  for (var i = 0; i < parts.length; i++) {
+    var u = parts[i] && parts[i].material && parts[i].material.uniforms;
+    if (!u) continue;
+    if (texture && u.uVideoTex) u.uVideoTex.value = texture;
+    if (u.uVideoMix) u.uVideoMix.value = m;
+    any = true;
+  }
+  plume.userData.videoTexture = texture || null;
+  plume.userData.videoMix = m;
+  return any;
+}
+
+/* Load the GLB plume geometry (browser only). Returns a Promise of
+ * {outer, core, sheath, texture} — the three cone geometries plus the
+ * GLB's embedded alpha flame texture — or null when it cannot load
+ * (no browser, no GLTFLoader, fetch failure). The CylinderGeometry
+ * fallback stays in place on failure, so the flame still works. */
+function loadPlumeGLB(url) {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  var u = url || plumeGLBSpec().url;
+  return import('three/addons/loaders/GLTFLoader.js').then(function (mod) {
+    var Loader = mod.GLTFLoader || (mod.default && mod.default.GLTFLoader);
+    if (!Loader) return null;
+    var loader = new Loader();
+    return loader.loadAsync(u).then(function (gltf) {
+      var geos = { outer: null, core: null, sheath: null, texture: null };
+      var scene = gltf && gltf.scene;
+      if (!scene) return null;
+      scene.traverse(function (o) {
+        if (!o || !o.geometry) return;
+        var n = String(o.name || '').toLowerCase();
+        if (n.indexOf('outer') >= 0) geos.outer = o.geometry;
+        else if (n.indexOf('core') >= 0) geos.core = o.geometry;
+        else if (n.indexOf('sheath') >= 0) geos.sheath = o.geometry;
+        if (!geos.texture && o.material && o.material.map) geos.texture = o.material.map;
+      });
+      if (!geos.outer || !geos.core || !geos.sheath) return null;
+      return geos;
+    });
+  }).catch(function () { return null; });
+}
+
+/* Attach the GLB plume geometry to a plume group: swap the cone
+ * geometries for the GLB ones and use the GLB's own alpha flame texture
+ * as the video-slot surface until the real-fire video arrives (the
+ * video then replaces it via setPlumeVideoTexture / attachPlumeVideo).
+ * Never rejects; on failure the CylinderGeometry fallback stays and
+ * userData.glbLoaded is false. Tracks progress on
+ * window.UniverseFlameGlb {loaded, failed} for the drive to wait on. */
+function attachPlumeGLB(plume, url) {
+  if (!plume || !plume.userData || !plume.userData.isFlamePlume) return Promise.resolve(false);
+  plume.userData.glbLoaded = false;
+  plume.userData.glbSource = 'fallback';
+  if (typeof window !== 'undefined') {
+    if (!window.UniverseFlameGlb) window.UniverseFlameGlb = { loaded: 0, failed: 0 };
+  }
+  function done(ok) {
+    if (typeof window !== 'undefined' && window.UniverseFlameGlb) {
+      if (ok) window.UniverseFlameGlb.loaded++; else window.UniverseFlameGlb.failed++;
+    }
+    return ok;
+  }
+  return loadPlumeGLB(url).then(function (geos) {
+    if (!geos) return done(false);
+    var map = { outer: plume.userData.outer, core: plume.userData.core, sheath: plume.userData.sheath };
+    var ok = true;
+    ['outer', 'core', 'sheath'].forEach(function (k) {
+      var mesh = map[k];
+      if (mesh && geos[k]) {
+        if (mesh.geometry && mesh.geometry.dispose) { try { mesh.geometry.dispose(); } catch (e) {} }
+        mesh.geometry = geos[k];
+      } else ok = false;
+    });
+    if (!ok) return done(false);
+    plume.userData.glbLoaded = true;
+    plume.userData.glbSource = 'glb';
+    // The GLB's own alpha flame texture is the surface until the real
+    // video arrives. Mix 0.7: the texture adds surface detail while
+    // the procedural shader keeps the turbulence and Mach diamonds.
+    // Do not clobber the real video once it is attached: the video
+    // is the surface; the GLB texture is only the interim skin.
+    if (geos.texture && !plume.userData.videoTexture) setPlumeVideoTexture(plume, geos.texture, 0.7);
+    return done(true);
+  }).catch(function () { return done(false); });
+}
+
+/* Load the real-fire video as a THREE.VideoTexture (browser only).
+ * `urls` is tried in order — mp4 first, webm fallback (some Chromium
+ * builds cannot decode H.264). The video loops, muted, playsInline;
+ * playback rate and brightness are driven live by updatePlume via
+ * videoTextureParams(). flipY=false so the video's bright base
+ * (bottom of frame) lands at the nozzle (uv.y=1) — the same
+ * orientation the GLB texture already uses. The texture colour is
+ * sampled raw (no sRGB decode): the procedural palette is authored
+ * in the same space, so the video and shader colours mix directly.
+ * A stalled load falls through to the next URL after 20 s instead
+ * of hanging the attach. Returns a Promise of
+ * {texture, video, src} or null. */
+function loadPlumeVideo(T, urls) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return Promise.resolve(null);
+  var list = [].concat(urls || []).filter(function (u) { return !!u; });
+  if (!list.length || !T || !T.VideoTexture) return Promise.resolve(null);
+  function tryOne(i) {
+    if (i >= list.length) return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      var video = document.createElement('video');
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.setAttribute('crossorigin', 'anonymous');
+      var settled = false;
+      function done(v) { if (!settled) { settled = true; resolve(v); } }
+      function onCan() {
+        video.removeEventListener('canplay', onCan);
+        var tex = null;
+        try {
+          tex = new T.VideoTexture(video);
+          tex.flipY = false;
+          tex.minFilter = T.LinearFilter || tex.minFilter;
+          tex.magFilter = T.LinearFilter || tex.magFilter;
+          tex.wrapS = T.RepeatWrapping || tex.wrapS;
+          tex.wrapT = T.RepeatWrapping || tex.wrapT;
+        } catch (e) { tex = null; }
+        if (!tex) return done(null);
+        var p = video.play();
+        if (p && p.catch) p.catch(function () {});
+        done({ texture: tex, video: video, src: list[i] });
+      }
+      function onErr() {
+        video.removeEventListener('error', onErr);
+        done(null);
+      }
+      video.addEventListener('canplay', onCan);
+      video.addEventListener('error', onErr);
+      video.src = list[i];
+      video.load();
+      setTimeout(function () {
+        if (!settled) { try { video.src = ''; video.load(); } catch (e) {} done(null); }
+      }, 20000);
+    }).then(function (r) { return r || tryOne(i + 1); });
+  }
+  return tryOne(0);
+}
+
+/* Attach the real-fire video to a plume group: load it, apply it to
+ * the video slot (mix 0.85 from videoTextureParams at full thrust),
+ * and store the element on userData so updatePlume can drive its
+ * playback rate and brightness from live throttle. Replaces the
+ * GLB's own texture — the video is the surface once it arrives.
+ * Never rejects; on failure the previous surface stays. Tracks
+ * progress on window.UniverseFlameVideo {loaded, failed, src,
+ * videos:[{el, src}]} for the drive to wait on. */
+function attachPlumeVideo(plume, T, urls) {
+  if (!plume || !plume.userData || !plume.userData.isFlamePlume) return Promise.resolve(false);
+  if (typeof window !== 'undefined') {
+    if (!window.UniverseFlameVideo) window.UniverseFlameVideo = { loaded: 0, failed: 0, src: null, videos: [] };
+  }
+  function done(ok, src) {
+    if (typeof window !== 'undefined' && window.UniverseFlameVideo) {
+      if (ok) { window.UniverseFlameVideo.loaded++; window.UniverseFlameVideo.src = src || null; }
+      else window.UniverseFlameVideo.failed++;
+    }
+    return ok;
+  }
+  return loadPlumeVideo(T, urls).then(function (r) {
+    if (!r) return done(false);
+    var mix = videoTextureParams({ throttle: 1 }).mix;
+    if (!setPlumeVideoTexture(plume, r.texture, mix)) return done(false);
+    plume.userData.videoEl = r.video;
+    plume.userData.videoTex = r.texture;
+    plume.userData.videoSrc = r.src;
+    if (typeof window !== 'undefined' && window.UniverseFlameVideo) {
+      window.UniverseFlameVideo.videos.push({ el: r.video, src: r.src });
+    }
+    return done(true, r.src);
+  }).catch(function () { return done(false); });
+}
+
+var api = {
+  flameProfile: flameProfile,
+  enginesForBoosterPhase: enginesForBoosterPhase,
+  plumeGLBSpec: plumeGLBSpec,
+  videoTextureParams: videoTextureParams,
+  createPlume: createPlume,
+  updatePlume: updatePlume,
+  plumeCold: plumeCold,
+  setPlumeVideoTexture: setPlumeVideoTexture,
+  loadPlumeGLB: loadPlumeGLB,
+  attachPlumeGLB: attachPlumeGLB,
+  loadPlumeVideo: loadPlumeVideo,
+  attachPlumeVideo: attachPlumeVideo,
+  /* Exported so the node suite can pin the shader structure (torn
+   * silhouette lobes, volumetric mottle, per-layer fade start) —
+   * the realism targets live in the shaders, not only in the
+   * profile numbers. */
+  vertexShader: VERT,
+  fragmentShader: FRAG
+};
+
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+if (typeof window !== 'undefined') window.UniverseFlame = api;
+})();

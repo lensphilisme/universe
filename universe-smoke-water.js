@@ -1,0 +1,684 @@
+/*
+ * universe-smoke-water.js — launch-pad smoke cloud + deluge water.
+ *
+ * Classic script, no dependencies beyond THREE (browser) — the pure
+ * profile math needs nothing at all. In the browser it attaches
+ * window.UniverseSmokeWater; in Node it sets module.exports (same
+ * pattern as universe-flame.js), so the node suite can import it.
+ *
+ * WHY THIS EXISTS (user direction, 2026-12-09): smoke already existed
+ * but was NOT linked to the simulation, and there was no deluge water
+ * at all — only pure-math steam estimates (universe-fluid.js
+ * delugeSteamRate, universe-env.js steamDelugeEstimate) with no visual.
+ *
+ * WHAT THE OLD SMOKE DID (app.js, legacy 24 sprites): a ring of
+ * sprites whose radius grew at a fixed 9 m/s whenever smokeAmt > 0.03
+ * and whose scale was 5 + r*1.1 — so the cloud topped out at ~30 m
+ * radius and ~38 m puffs, its size never knew the thrust or the fire,
+ * and it was hidden entirely (opacity forced to 0) whenever the
+ * WebGPU/CPU fluid volume reported ready. A 70 m rocket makes a smoke
+ * cloud far bigger than 30 m: at a real Falcon 9 liftoff the cloud
+ * billows ~100 m across the pad within seconds.
+ *
+ * WHAT THIS DOES INSTEAD, same contract as the flame: every dimension
+ * is a continuous function of the LIVE thrust state — throttle, engine
+ * count, altitude — plus the live flame profile (length/width), via
+ * the pure smokeProfile()/waterProfile() below. Nothing is scripted
+ * to mission time; the mission clock only phases the billow.
+ *   - SMOKE: a 48-puff cloud. Full thrust on 9 Merlins: ~100 m
+ *     radius, ~50 m high, ~34 m puffs, dense (all puffs lit). The
+ *     landing burn on 1 engine: ~38 m radius, ~18 m high, thin.
+ *     Engines off: no smoke. The cloud's eased state rises fast
+ *     (tau ~1.5 sim-s) and falls slowly (tau ~15-25 sim-s), so it
+ *     grows as the thrust/fire grow and keeps billowing after
+ *     liftoff, fading as the rocket leaves the pad.
+ *   - WATER (pad deluge): a ring of arcing spray jets + a spreading
+ *     pool on the deck. Full thrust: jets ~30 m high arcing ~42 m
+ *     out, pool ~26 m across. Active only while the exhaust still
+ *     impinges on the deck (rocket within ~80 m of the pad); the pool
+ *     lingers and drains after liftoff. No water without thrust.
+ *
+ * 2026-12-09 REAL-REFERENCE REBUILD, v2 (brief
+ * ~/workspace/universe-gpu/falcon-fire-reference.md): v1 proved the
+ * cloud visible at the right order of magnitude, but it froze at
+ * liftoff size and faded in ~18 s — the real cloud keeps growing to
+ * 200-400 m across by T+30 s and lingers for minutes. v2:
+ *   - GROWTH WITH AGE: the cloud now tracks its own age (sim
+ *     seconds since ignition, accumulated by the updater) and keeps
+ *     growing after liftoff — +2.8 m radius/s, capped at +110 m, and
+ *     +1.6 m height/s, capped at +45 m — so at T+30 s it is
+ *     ~196 m radius (~390 m across) and ~99 m high, the brief's
+ *     scaled Titan IV / Shuttle range. The fall is now slow on
+ *     purpose (radius tau 150 s, opacity tau 90 s): the cloud
+ *     lingers and drifts for minutes, it does not vanish in 18 s.
+ *   - DARK PUFF AT IGNITION: a brief kerosene-rich black puff —
+ *     the inner puffs tint toward near-black with a factor that
+ *     decays over ~2 s from ignition, then the white steam takes
+ *     over.
+ *   - ORANGE-PINK GLOW near the flame: puffs close to the pad and
+ *     low in the cloud tint toward flame-lit orange-pink while the
+ *     exhaust is still on the deck.
+ *   - LANDING-ZONE DUST: the LZ cloud is now a separate dust mode
+ *     (opts.dust / smokeProfile dust:true) — small (≤20 m radius),
+ *     low, brownish-grey tones, small puffs, no growth, no dark
+ *     puff — not the big white liftoff cloud.
+ *   - Puffs stay 20-40 m cauliflower puffs at full thrust (~34 m).
+ *
+ * 2026-12-09 SHAPE REBUILD, v7 (user verdict: the video-texture
+ * round proved the flame surface better but the smoke still flat
+ * olive discs and the pad not engulfed): the puffs used the app's
+ * soft dot — a smooth radial gradient — so every puff read as a
+ * flat round disc and the terrain showed through the
+ * semi-transparent sprite and tinted it olive/khaki. v7 gives the
+ * puffs a CAULIFLOWER texture (overlapping lumpy blobs), raises
+ * the opacity floor to 1.00 at full thrust, makes each puff
+ * NON-ROUND (per-puff aspect 0.75-1.25), and raises the liftoff
+ * cloud to 64 puffs (app.js) so the pad is a solid white mass, not
+ * a field of discs. The dust cloud keeps the dot fallback in Node
+ * and its small brownish-grey behaviour.
+ * The deluge is unchanged: its jets (~30 m) and 80 m cutoff already
+ * match the brief (spray columns T-2 to T+5, dying as the rocket
+ * clears ~80 m).
+ *
+ * Real Falcon 9 / LC-39A reference numbers used (published figures):
+ *   - Deluge water flow is of order 1,000+ kg/s at ignition; boiling
+ *     1 kg of water from 20 C takes ~2.59 MJ (same enthalpy model as
+ *     universe-fluid.js delugeSteamRate), so the steam rate reported
+ *     here is the same energy balance, not a new invention.
+ *   - Liftoff smoke/steam cloud: hundreds of metres across within
+ *     ~10 s in real footage; the ~100 m radius here is the dense
+ *     core at the pad, not the full drifted cloud.
+ */
+
+(function () {
+'use strict';
+
+function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+function num(v, d) { var n = Number(v); return Number.isFinite(n) ? n : d; }
+
+/* Growth with age (reference brief §3): after ignition the ground
+ * cloud keeps expanding and rising long after the rocket leaves —
+ * it does not freeze at liftoff size. +2.8 m radius/s and +1.6 m
+ * height/s, capped so the cloud tops out at ~+110 m radius and
+ * ~+45 m height: ~196 m radius (~390 m across) and ~99 m high at
+ * T+30 s, inside the brief's 200-400 m across / 50-100 m high range
+ * scaled from Titan IV and Shuttle measurements. Pure, so the node
+ * suite can pin it; updateSmokeCloud applies the same growth from
+ * its own accumulated age. */
+function cloudGrowthM(ageS) {
+  var age = Math.max(0, Number(ageS) || 0);
+  return { radius: Math.min(110, age * 2.8), height: Math.min(45, age * 1.6) };
+}
+
+/* Dark puff at ignition (reference brief §3): a brief black
+ * kerosene-rich puff before the white steam dominates — "a flash of
+ * orange light, a cloud of steam and black smoke". Factor 1 at
+ * ignition, ~0.1 by 2 s, ~0.04 by 3 s. */
+function darkFactorForAge(ageS) {
+  return Math.exp(-Math.max(0, Number(ageS) || 0) / 0.9);
+}
+
+/* Channel-wise hex lerp, pure: blend `base` toward `overlay` by t
+ * (0 = base, 1 = overlay). Used to tint smoke puffs dark at
+ * ignition and orange-pink near the flame. */
+function blendHex(base, overlay, t) {
+  var k = Math.max(0, Math.min(1, Number(t) || 0));
+  var r = Math.round(((base >> 16) & 255) + (((overlay >> 16) & 255) - ((base >> 16) & 255)) * k);
+  var g = Math.round(((base >> 8) & 255) + (((overlay >> 8) & 255) - ((base >> 8) & 255)) * k);
+  var b = Math.round((base & 255) + ((overlay & 255) - (base & 255)) * k);
+  return ((r << 16) | (g << 8) | b) >>> 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * Pure smoke profile — no THREE, no DOM, fully testable in Node.
+ *
+ * Input:  { throttle: 0..1 (live, from the mission solver),
+ *           engines:  number of engines burning (9 / 3 / 1),
+ *           altitudeM: altitude above the pad in metres,
+ *           flameLengthM, flameWidthM: live flame profile (0 if none),
+ *           vapor: the lcVapor setting (0 off, 0.6 low, 1.5 high, 3 extreme),
+ *           ageS: seconds since ignition (0 = just lit; drives the
+ *             growth-with-age and the dark ignition puff),
+ *           dust: true for the landing-zone dust cloud (small,
+ *             brownish-grey, no growth) }
+ * Output: dimensions in metres + render parameters. At throttle 0 the
+ *         cloud is invisible (visible:false, all sizes 0).
+ * ------------------------------------------------------------------ */
+function smokeProfile(input) {
+  var inp = input || {};
+  var throttle = clamp01(num(inp.throttle, 0));
+  var engines = Math.max(0, Math.floor(num(inp.engines, 0)));
+  var altitudeM = Math.max(0, num(inp.altitudeM, 0));
+  var flameLengthM = Math.max(0, num(inp.flameLengthM, 0));
+  var flameWidthM = Math.max(0, num(inp.flameWidthM, 0));
+  var vapor = num(inp.vapor, 1.5);
+  var ageS = Math.max(0, num(inp.ageS, 0));
+  var dust = !!inp.dust;
+  var off = {
+    visible: false, throttle: throttle, engines: engines, altitudeM: altitudeM,
+    drive: 0, radiusM: 0, heightM: 0, puffScaleM: 0, opacity: 0,
+    density: 0, expansionMps: 0, billow: 0, dust: dust,
+    growthM: 0, darkFactor: 0, glowFactor: 0
+  };
+  if (throttle <= 0.02 || engines <= 0 || !(vapor > 0)) return off;
+  // Live thrust fraction: 9 engines at full throttle drive the cloud;
+  // 1 engine at part throttle barely stirs it.
+  var drive = throttle * Math.sqrt(engines / 9);
+  // Exhaust-ground coupling: the plume only feeds the cloud while it
+  // still hits the pad. The cloud itself keeps its footprint after
+  // liftoff (radius/height have no altitude factor); only its
+  // brightness fades with altitude, and the updater's slow fall eases
+  // the whole state down as the rocket leaves.
+  var ground = Math.exp(-altitudeM / 600);
+  var vaporFactor = Math.min(1, 0.25 + 0.5 * vapor);
+  if (dust) {
+    // LANDING-ZONE DUST (reference brief §3): the landing burn kicks
+    // up a dust/debris cloud at the pad — brownish-grey, low,
+    // spreading outward, MUCH smaller than the liftoff ground cloud.
+    // No growth with age, no dark ignition puff, almost no glow.
+    return {
+      visible: true, throttle: throttle, engines: engines, altitudeM: altitudeM,
+      drive: drive, dust: true,
+      radiusM: 8 + 12 * drive,
+      heightM: 3 + 7 * drive,
+      puffScaleM: 6 + 8 * drive,
+      opacity: (0.15 + 0.30 * drive) * vaporFactor * (0.3 + 0.7 * ground),
+      density: 0.30 + 0.50 * drive,
+      expansionMps: 3 + 8 * drive,
+      billow: 0.10 + 0.30 * drive,
+      growthM: 0, darkFactor: 0, glowFactor: 0.10 * drive * ground
+    };
+  }
+  var growth = cloudGrowthM(ageS);
+  return {
+    visible: true, throttle: throttle, engines: engines, altitudeM: altitudeM,
+    drive: drive, dust: false,
+    // Bigger with thrust AND with the fire: the cloud is fed by the
+    // plume, so a longer/wider flame makes a bigger cloud — and it
+    // keeps growing with age after liftoff (see cloudGrowthM).
+    radiusM: 20 + 55 * drive + 0.35 * flameLengthM * drive + growth.radius,
+    heightM: 9 + 26 * drive + 0.18 * flameLengthM * drive + growth.height,
+    // v6 (user verdict 2026-12-09: the pad is NOT engulfed — the
+    // cloud was a thin pale haze the pad and trench showed through):
+    // the puffs are bigger (38 m at full thrust, still inside the
+    // 20-40 m cauliflower range) and the cloud is much denser
+    // (opacity 0.90 at full thrust, was 0.67) so it reads as a dense
+    // billowing cloud, not a haze. The updater's occlusion (depth
+    // write + render order, below) does the rest of the wrapping.
+    puffScaleM: 15 + 22 * drive + 0.12 * flameWidthM,
+    // v7: the opacity floor is 0.45 (was 0.35), so full thrust is
+    // 1.00 — the cloud must be a solid white mass that hides the
+    // pad, not a veil the terrain shows through (the terrain
+    // showing through is what tinted the old cloud olive/khaki).
+    opacity: (0.45 + 0.55 * drive) * vaporFactor * (0.3 + 0.7 * ground),
+    // Density is the fraction of puffs lit: a throttled engine makes a
+    // thin cloud, full thrust lights every puff.
+    density: 0.35 + 0.65 * drive,
+    expansionMps: 5 + 22 * drive,
+    billow: 0.1 + 0.5 * drive,
+    growthM: growth.radius,
+    // Dark at ignition, fading over ~2 s; orange-pink glow near the
+    // flame while the exhaust is still on the deck.
+    darkFactor: darkFactorForAge(ageS),
+    glowFactor: drive * ground
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Pure deluge-water profile — same input shape as smokeProfile.
+ *
+ * The deluge only exists while the exhaust impinges on the deck:
+ * padFactor falls to 0 once the rocket is ~80 m above the pad. The
+ * pool target keeps a fraction of its size past that point and fades
+ * with altitude, so it lingers and drains after liftoff instead of
+ * vanishing in one frame; the updater's slow fall does the rest.
+ * steamKgS is the delugeSteamRate energy balance (boiling 1 kg from
+ * 20 C takes 2.59 MJ; heat to the water is a fraction of the exhaust
+ * kinetic power, 0.5*mdot*ve^2, with mdot ~ thrust/ve).
+ * ------------------------------------------------------------------ */
+function waterProfile(input) {
+  var inp = input || {};
+  var throttle = clamp01(num(inp.throttle, 0));
+  var engines = Math.max(0, Math.floor(num(inp.engines, 0)));
+  var altitudeM = Math.max(0, num(inp.altitudeM, 0));
+  var flameLengthM = Math.max(0, num(inp.flameLengthM, 0));
+  var off = {
+    visible: false, throttle: throttle, engines: engines, altitudeM: altitudeM,
+    drive: 0, padFactor: 0, jetHeightM: 0, jetRadiusM: 0, jetOpacity: 0,
+    jetSpeed: 0, poolRadiusM: 0, poolOpacity: 0, steamKgS: 0, waterFlowKgS: 0
+  };
+  if (throttle <= 0.02 || engines <= 0) return off;
+  var drive = throttle * Math.sqrt(engines / 9);
+  var pad = clamp01(1 - altitudeM / 80);
+  if (pad <= 0) return off;
+  // Exhaust kinetic power ~ 0.5 * mdot * ve^2, mdot ~ thrust/ve:
+  // 9 Merlins at full thrust ~ 7.6 MN, ve ~ 2800 m/s sea level.
+  var thrustN = drive * 7.6e6;
+  var ve = 2800;
+  var exhaustPowerW = 0.5 * (thrustN / ve) * ve * ve;
+  var heatToWaterW = 0.1 * exhaustPowerW;
+  var steamKgS = heatToWaterW / 2.59e6;
+  var waterFlowKgS = 1600 * drive;
+  steamKgS = Math.min(waterFlowKgS, steamKgS);
+  var drain = Math.exp(-altitudeM / 1500);
+  return {
+    visible: true, throttle: throttle, engines: engines, altitudeM: altitudeM,
+    drive: drive, padFactor: pad,
+    jetHeightM: (6 + 24 * drive) * pad,
+    jetRadiusM: (10 + 32 * drive) * pad,
+    jetOpacity: (0.40 + 0.45 * drive) * pad,
+    jetSpeed: 0.5 + 1.6 * drive,
+    poolRadiusM: (11 + 15 * drive) * (0.45 + 0.55 * pad) * (0.4 + 0.6 * drain),
+    poolOpacity: (0.25 + 0.45 * drive) * (0.35 + 0.65 * pad) * (0.4 + 0.6 * drain),
+    steamKgS: steamKgS * pad,
+    waterFlowKgS: waterFlowKgS
+  };
+}
+
+/* Eased approach: fast toward a growing target, slow toward a shrinking
+ * one, in SIM seconds (the mission clock) — under SwiftShader a frame
+ * is 0.1 s of wall time but up to 100 sim-seconds, so wall dt would
+ * never converge the cloud inside a short liftoff window. */
+function easeToward(current, target, simDt, tauRise, tauFall) {
+  if (!(simDt > 0)) return current;
+  var tau = target > current ? tauRise : tauFall;
+  var k = 1 - Math.exp(-simDt / tau);
+  return current + (target - current) * k;
+}
+
+function zeroSmokeState() {
+  return { radius: 0, height: 0, puff: 0, opacity: 0, density: 0, expansion: 0, billow: 0, ageS: 0 };
+}
+function zeroWaterState() {
+  return { jetHeight: 0, jetRadius: 0, jetOpacity: 0, jetSpeed: 0, poolRadius: 0, poolOpacity: 0 };
+}
+
+/* Streak texture for the spray jets: a vertical bar, opaque in the
+ * middle and fading to the sides and at both ends — falling water
+ * reads as a streak, not a ball. The soft dot the smoke uses would
+ * make a jet indistinguishable from a smoke puff in a still. Cached
+ * like the flame's glow texture; falls back to the dot texture where
+ * there is no document (Node tests). */
+var streakTexCache = null;
+function streakTexture(T) {
+  if (typeof document === 'undefined' || !T || !T.CanvasTexture) return null;
+  if (streakTexCache) return streakTexCache;
+  var c = document.createElement('canvas');
+  c.width = 64; c.height = 128;
+  var g = c.getContext('2d');
+  var img = g.createImageData(64, 128);
+  for (var y = 0; y < 128; y++) {
+    // Rounded ends: opaque mid-bar, fading to nothing top and bottom.
+    var v = Math.pow(Math.sin(Math.PI * (y + 0.5) / 128), 0.7);
+    for (var x = 0; x < 64; x++) {
+      // Hard-ish core with soft sides: a jet has an edge, a puff does not.
+      var u = Math.abs(x - 31.5) / 31.5;
+      var a = Math.max(0, 1 - u * u) * v;
+      var i = (y * 64 + x) * 4;
+      img.data[i] = 255; img.data[i + 1] = 255; img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(255 * a);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  streakTexCache = new T.CanvasTexture(c);
+  return streakTexCache;
+}
+
+/* Cauliflower texture for the smoke puffs (v7 — the pad is NOT
+ * engulfed and the cloud reads as flat olive discs): the old puffs
+ * used the app's soft dot, a smooth radial gradient, so every puff
+ * read as a flat round disc and the green/brown terrain showed
+ * through the semi-transparent sprite and tinted it olive. This
+ * texture is a lumpy cloud: a soft round base falloff (no hard
+ * square edge) plus ~11 overlapping blobs with bright cores and
+ * grey-blue shaded edges, so each puff reads as a cauliflower
+ * lobe, not a disc. Deterministic pseudo-random, so the texture is
+ * stable across loads. Cached like the streak texture; falls back
+ * to the dot texture where there is no document (Node tests). */
+var cauliflowerTexCache = null;
+function cauliflowerTexture(T) {
+  if (typeof document === 'undefined' || !T || !T.CanvasTexture) return null;
+  if (cauliflowerTexCache) return cauliflowerTexCache;
+  var c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  var g = c.getContext('2d');
+  var s = 1234567;
+  function rnd() { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }
+  var base = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  base.addColorStop(0, 'rgba(255,255,255,0.55)');
+  base.addColorStop(0.7, 'rgba(255,255,255,0.28)');
+  base.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = base;
+  g.fillRect(0, 0, 256, 256);
+  for (var i = 0; i < 11; i++) {
+    var a = rnd() * Math.PI * 2;
+    var r = rnd() * 62;
+    var bx = 128 + Math.cos(a) * r, by = 128 + Math.sin(a) * r;
+    var br = 34 + rnd() * 42;
+    var grad = g.createRadialGradient(bx, by, 0, bx, by, br);
+    grad.addColorStop(0, 'rgba(255,255,255,0.85)');
+    grad.addColorStop(0.55, 'rgba(238,242,246,0.55)');
+    grad.addColorStop(0.85, 'rgba(210,218,226,0.28)');
+    grad.addColorStop(1, 'rgba(210,218,226,0)');
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(bx, by, br, 0, Math.PI * 2); g.fill();
+  }
+  cauliflowerTexCache = new T.CanvasTexture(c);
+  return cauliflowerTexCache;
+}
+
+/* ------------------------------------------------------------------ *
+ * THREE smoke cloud. A group of sprite puffs around the pad, each with
+ * a seeded angle / radius fraction / size / height / threshold so the
+ * cloud is a billowing disc, not a ring: inner puffs sit low and small,
+ * outer puffs ride high and large. `dotTex` is the app's soft-dot
+ * sprite texture. The group is positioned at the pad (or LZ) by the
+ * updater, from the live origin each frame, so an imported pad deck
+ * that re-seats the site carries the cloud with it.
+ * ------------------------------------------------------------------ */
+function createSmokeCloud(T, dotTex, opts) {
+  var o = opts || {};
+  var count = Math.max(8, Math.floor(num(o.count, 48)));
+  var dust = !!o.dust;
+  var group = new T.Group();
+  group.name = dust ? 'smoke cloud dust' : 'smoke cloud';
+  group.userData.isSmokeCloud = true;
+  group.userData.dust = dust;
+  group.userData.puffs = [];
+  group.userData.state = zeroSmokeState();
+  // v7: the puffs use the cauliflower texture (lumpy cloud lobes),
+  // not the app's soft dot (a smooth disc) — the dot is what made
+  // the cloud read as flat olive discs with terrain showing
+  // through. Falls back to dotTex where there is no document.
+  var puffTex = cauliflowerTexture(T) || dotTex;
+  group.userData.puffTexture = puffTex;
+  // White steam / grey exhaust vapour for the liftoff cloud; brownish-
+  // grey dust for the landing-zone cloud (reference brief §3).
+  var tones = dust ? [0x8a7a68, 0x9c8a76, 0x6f6255] : [0xdde3e8, 0xc9d2da, 0xe8edf2];
+  for (var i = 0; i < count; i++) {
+    var seed = (i * 2654435761) % 2147483648 / 2147483648; // deterministic
+    var seed2 = ((i + 13) * 40503) % 1000 / 1000;
+    var tone = tones[i % tones.length];
+    var mat = new T.SpriteMaterial({
+      map: puffTex, color: tone,
+      transparent: true, opacity: 0,
+      // v6 (defect 5 — the flame was NOT wrapped in the ground cloud):
+      // the old puffs had depthWrite:false and the additive flame
+      // rendered over them, so the flame shone through any smoke and
+      // stayed fully visible and clean. The puffs now WRITE DEPTH
+      // (alphaTest discards the wispy quad edge so no card shows) and
+      // render AFTER the flame (renderOrder 2, the flame cones are
+      // 0), so smoke in front of the flame blends over it and hides
+      // it — the lower flame is half-wrapped in cloud at T+7, as the
+      // reference shows, instead of shining through a thin haze.
+      depthWrite: true, alphaTest: 0.12
+    });
+    // Keep the colour as a real Color object (not a bare hex) so the
+    // updater can tint puffs dark at ignition / orange-pink near the
+    // flame with setHex. THREE already converts the hex; the fake
+    // THREE in the node suite does not, so force it here.
+    mat.color = new T.Color(tone);
+    var s = new T.Sprite(mat);
+    s.name = dust ? 'smoke cloud dust puff' : 'smoke cloud puff';
+    s.frustumCulled = false;
+    // Render after the flame (renderOrder 0) so the cloud blends
+    // over the flame and wraps it; see the material comment above.
+    s.renderOrder = 2;
+    s.userData = {
+      a: seed * Math.PI * 2,
+      // v6: uniform by radius, not area-weighted — more puffs near
+      // the centre, where the flame is, so the cloud wraps the lower
+      // flame instead of leaving a clear hole around it.
+      f: 0.08 + 0.92 * seed2,
+      size: 0.7 + 0.7 * seed2,
+      h: 0.15 + 0.85 * seed,
+      threshold: seed2, // lit when profile density exceeds this
+      spin: (seed - 0.5) * 0.25,
+      phase: seed * Math.PI * 2,
+      // v7: non-round aspect (0.75-1.25) so the puffs are elliptical
+      // lumps, not perfect circles — a round sprite always reads as
+      // a disc, however lumpy its texture is.
+      asp: 0.75 + 0.5 * seed2,
+      baseHex: tone // un-tinted colour; the updater blends from this
+    };
+    group.add(s);
+    group.userData.puffs.push(s);
+  }
+  group.visible = false;
+  return group;
+}
+
+/* Apply a live profile to a smoke cloud. `time` is the mission clock
+ * (st.t) so the billow is deterministic per snapshot; `simDt` is the
+ * mission seconds that passed this frame. Returns the eased state.
+ *
+ * AGE AND LINGER (v2): the cloud tracks its own age in sim-seconds
+ * since ignition and keeps GROWING with it (cloudGrowthM) even after
+ * the profile target stops rising — the real cloud keeps expanding
+ * and rising for minutes after the rocket leaves. The fall taus are
+ * slow on purpose (radius 150 s, opacity 90 s): the cloud lingers
+ * and drifts, it does not vanish 18 s after liftoff. Age resets
+ * only once the cloud has fully decayed (or smokeCold is called),
+ * so a fresh launch starts from zero. Dust clouds never grow. */
+function updateSmokeCloud(cloud, profile, time, simDt, origin) {
+  if (!cloud || !cloud.userData || !cloud.userData.isSmokeCloud) return null;
+  var st = cloud.userData.state;
+  var t = num(time, 0);
+  var dt = Math.max(0, num(simDt, 0));
+  if (origin) cloud.position.set(origin.x, origin.y, origin.z);
+  var p = profile || smokeProfile({ throttle: 0, engines: 0 });
+  var wasAlive = st.opacity > 0.01 || st.radius > 1;
+  if (p.visible || wasAlive) st.ageS += dt; else st.ageS = 0;
+  var growth = p.dust ? { radius: 0, height: 0 } : cloudGrowthM(st.ageS);
+  // While thrust feeds the cloud it grows with age; once the profile
+  // is off, the whole cloud eases down slowly (radius tau 150 s) so
+  // it lingers at near-full size for minutes while fading — and
+  // eventually decays to nothing, which is what lets ageS reset for
+  // the next launch. (Easing toward the growth cap while off would
+  // pin the radius at ~110 m forever and the dark ignition puff
+  // would never show again.)
+  var radiusTarget = p.visible ? p.radiusM + growth.radius : 0;
+  var heightTarget = p.visible ? p.heightM + growth.height : 0;
+  var puffTarget = p.visible ? p.puffScaleM : 0;
+  st.radius = easeToward(st.radius, radiusTarget, dt, 1.5, 150);
+  st.height = easeToward(st.height, heightTarget, dt, 1.5, 150);
+  st.puff = easeToward(st.puff, puffTarget, dt, 1.5, 150);
+  st.opacity = easeToward(st.opacity, p.opacity, dt, 0.8, 90);
+  st.density = easeToward(st.density, p.density, dt, 1.0, 90);
+  st.expansion = easeToward(st.expansion, p.expansionMps, dt, 1.0, 60);
+  st.billow = easeToward(st.billow, p.billow, dt, 1.0, 60);
+  var puffs = cloud.userData.puffs;
+  var alive = st.opacity > 0.01 && st.radius > 1;
+  cloud.visible = alive;
+  // Tint: brief dark puff at ignition (inner puffs, first ~2 s),
+  // orange-pink glow near the flame while the exhaust is on the
+  // deck (inner, low puffs). Dust clouds get neither.
+  var dark = p.dust ? 0 : darkFactorForAge(st.ageS);
+  var glowF = p.dust ? 0 : (p.glowFactor || 0);
+  for (var i = 0; i < puffs.length; i++) {
+    var s = puffs[i];
+    var u = s.userData;
+    if (!alive || u.threshold > st.density) { s.material.opacity = 0; continue; }
+    // Billow: the disc breathes — each puff's radius pulses with the
+    // live expansion speed, phased per puff so the edge never moves
+    // as one ring.
+    var pulse = 1 + st.billow * 0.14 * Math.sin(t * (0.4 + st.expansion * 0.03) + u.phase);
+    var r = u.f * st.radius * pulse;
+    var ang = u.a + u.spin * t * 0.1;
+    // v6: inner puffs ride HIGHER (0.70 floor, was 0.55) so the cloud
+    // wraps the lower flame instead of sitting flat under it, and
+    // are BIGGER (0.85 floor, was 0.60) so the centre is dense.
+    s.position.set(Math.cos(ang) * r, 1.2 + u.h * st.height * (0.70 + 0.30 * u.f) +
+      Math.sin(t * 0.9 + u.phase) * 0.8 * st.billow, Math.sin(ang) * r);
+    // v7: non-round scale (per-puff aspect) so the puffs are
+    // elliptical lumps, not perfect circles; and a denser per-puff
+    // floor (0.72, was 0.60) with a smaller inner falloff (0.08,
+    // was 0.15) so the centre stays opaque and the pad is engulfed,
+    // not veiled.
+    var pw = Math.max(0.1, st.puff * u.size * (0.85 + 0.5 * u.f) *
+      (0.9 + 0.2 * Math.sin(t * 0.7 + u.phase)));
+    s.scale.set(pw, Math.max(0.1, pw * u.asp), 1);
+    s.material.opacity = st.opacity * (0.72 + 0.28 * u.size) * (1 - 0.08 * u.f);
+    if (s.material.color && typeof s.material.color.setHex === 'function') {
+      var hex = u.baseHex;
+      if (dark > 0.01) hex = blendHex(hex, 0x241c17, dark * (1 - u.f) * 0.85);
+      if (glowF > 0.01) hex = blendHex(hex, 0xff9a70, glowF * (1 - u.f) * (1 - u.h) * 0.5);
+      s.material.color.setHex(hex);
+    }
+  }
+  return { visible: alive, radiusM: st.radius, heightM: st.height,
+    puffScaleM: st.puff, opacity: st.opacity, density: st.density,
+    ageS: st.ageS, growthM: growth.radius };
+}
+
+/* Engines off (reset / cutoff): hide the cloud, zero its eased state. */
+function smokeCold(cloud) {
+  if (!cloud || !cloud.userData || !cloud.userData.isSmokeCloud) return;
+  cloud.userData.state = zeroSmokeState();
+  cloud.visible = false;
+  var puffs = cloud.userData.puffs || [];
+  for (var i = 0; i < puffs.length; i++) puffs[i].material.opacity = 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * THREE deluge. A ring of arcing spray jets around the mount + a
+ * spreading pool disc on the deck. Each jet cycles: it bursts from
+ * the ring, arcs outward and up, and falls — phased per jet so the
+ * spray never pulses as one ring. The pool is a flat disc (+ a
+ * brighter rim ring) that grows with thrust and drains after liftoff.
+ * ------------------------------------------------------------------ */
+function createDeluge(T, dotTex, opts) {
+  var o = opts || {};
+  var jets = Math.max(6, Math.floor(num(o.jets, 20)));
+  var group = new T.Group();
+  group.name = 'deluge water';
+  group.userData.isDeluge = true;
+  group.userData.jets = [];
+  group.userData.state = zeroWaterState();
+  var jetTex = streakTexture(T) || dotTex;
+  group.userData.jetTexture = jetTex;
+  for (var i = 0; i < jets; i++) {
+    var seed = (i * 2654435761) % 2147483648 / 2147483648;
+    var seed2 = ((i + 7) * 40503) % 1000 / 1000;
+    var mat = new T.SpriteMaterial({
+      map: jetTex, color: 0xa8d8ff,
+      transparent: true, opacity: 0, depthWrite: false
+    });
+    var s = new T.Sprite(mat);
+    s.name = 'deluge water jet';
+    s.frustumCulled = false;
+    s.userData = {
+      a: (i / jets) * Math.PI * 2,
+      ring: 9 + 6 * seed, // spray ring radius around the mount
+      size: 0.7 + 0.6 * seed2,
+      phase: seed * Math.PI * 2
+    };
+    group.add(s);
+    group.userData.jets.push(s);
+  }
+  var poolMat = new T.MeshBasicMaterial({
+    color: 0x8fb8d8, transparent: true, opacity: 0, depthWrite: false
+  });
+  var pool = new T.Mesh(new T.CircleGeometry(1, 40), poolMat);
+  pool.name = 'deluge water pool';
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.y = 0.55;
+  pool.frustumCulled = false;
+  group.add(pool);
+  var rimMat = new T.MeshBasicMaterial({
+    color: 0xd6ecff, transparent: true, opacity: 0, depthWrite: false
+  });
+  var rim = new T.Mesh(new T.RingGeometry(0.82, 1.0, 40), rimMat);
+  rim.name = 'deluge water pool rim';
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.y = 0.56;
+  rim.frustumCulled = false;
+  group.add(rim);
+  group.userData.pool = pool;
+  group.userData.rim = rim;
+  group.visible = false;
+  return group;
+}
+
+/* Apply a live profile to the deluge. Same clock convention as the
+ * smoke updater: `time` is the mission clock, `simDt` the mission
+ * seconds this frame. Returns the eased state. */
+function updateDeluge(deluge, profile, time, simDt, origin) {
+  if (!deluge || !deluge.userData || !deluge.userData.isDeluge) return null;
+  var st = deluge.userData.state;
+  var t = num(time, 0);
+  var dt = Math.max(0, num(simDt, 0));
+  if (origin) deluge.position.set(origin.x, origin.y, origin.z);
+  var p = profile || waterProfile({ throttle: 0, engines: 0 });
+  // Jets die fast once the rocket leaves the deck; the pool drains
+  // slowly, like real standing water.
+  st.jetHeight = easeToward(st.jetHeight, p.jetHeightM, dt, 0.8, 3);
+  st.jetRadius = easeToward(st.jetRadius, p.jetRadiusM, dt, 0.8, 3);
+  st.jetOpacity = easeToward(st.jetOpacity, p.jetOpacity, dt, 0.8, 3);
+  st.jetSpeed = easeToward(st.jetSpeed, p.jetSpeed, dt, 0.8, 3);
+  st.poolRadius = easeToward(st.poolRadius, p.poolRadiusM, dt, 1.5, 25);
+  st.poolOpacity = easeToward(st.poolOpacity, p.poolOpacity, dt, 1.5, 25);
+  var jets = deluge.userData.jets;
+  var jetsAlive = st.jetHeight > 1.5 && st.jetOpacity > 0.02;
+  for (var i = 0; i < jets.length; i++) {
+    var s = jets[i];
+    var u = s.userData;
+    if (!jetsAlive) { s.material.opacity = 0; continue; }
+    // One arc per jet per cycle: burst out from the ring, rise, fall.
+    var cyc = (t * st.jetSpeed * 0.35 + u.phase / (Math.PI * 2)) % 1;
+    var r = u.ring + cyc * st.jetRadius;
+    var h = 0.6 + st.jetHeight * Math.sin(cyc * Math.PI) * (0.7 + 0.3 * u.size);
+    s.position.set(Math.cos(u.a) * r, h, Math.sin(u.a) * r);
+    /* Spray reads as falling water, not smoke: the sprite is a
+     * vertical streak (tall, narrow), blue-white, brightest just
+     * after the burst and fading as it falls. A round soft blob
+     * would be indistinguishable from a smoke puff in a still. */
+    var w = Math.max(0.1, (3 + cyc * st.jetRadius * 0.28) * u.size);
+    s.scale.set(w, w * 1.8, 1);
+    s.material.opacity = st.jetOpacity * (1 - 0.55 * cyc);
+  }
+  var pool = deluge.userData.pool;
+  var rim = deluge.userData.rim;
+  var poolAlive = st.poolRadius > 1.5 && st.poolOpacity > 0.02;
+  if (pool) {
+    pool.scale.set(Math.max(0.1, st.poolRadius), Math.max(0.1, st.poolRadius), 1);
+    pool.material.opacity = poolAlive ? st.poolOpacity : 0;
+  }
+  if (rim) {
+    rim.scale.set(Math.max(0.1, st.poolRadius * 0.98), Math.max(0.1, st.poolRadius * 0.98), 1);
+    rim.material.opacity = poolAlive ? st.poolOpacity * 0.7 : 0;
+  }
+  deluge.visible = jetsAlive || poolAlive;
+  return { visible: deluge.visible, jetHeightM: st.jetHeight,
+    jetRadiusM: st.jetRadius, jetOpacity: st.jetOpacity,
+    poolRadiusM: st.poolRadius, poolOpacity: st.poolOpacity,
+    steamKgS: p.steamKgS, waterFlowKgS: p.waterFlowKgS };
+}
+
+function delugeCold(deluge) {
+  if (!deluge || !deluge.userData || !deluge.userData.isDeluge) return;
+  deluge.userData.state = zeroWaterState();
+  deluge.visible = false;
+  var jets = deluge.userData.jets || [];
+  for (var i = 0; i < jets.length; i++) jets[i].material.opacity = 0;
+  if (deluge.userData.pool) deluge.userData.pool.material.opacity = 0;
+  if (deluge.userData.rim) deluge.userData.rim.material.opacity = 0;
+}
+
+var api = {
+  smokeProfile: smokeProfile,
+  waterProfile: waterProfile,
+  cloudGrowthM: cloudGrowthM,
+  darkFactorForAge: darkFactorForAge,
+  blendHex: blendHex,
+  createSmokeCloud: createSmokeCloud,
+  updateSmokeCloud: updateSmokeCloud,
+  smokeCold: smokeCold,
+  createDeluge: createDeluge,
+  updateDeluge: updateDeluge,
+  delugeCold: delugeCold
+};
+
+if (typeof module !== 'undefined' && module.exports) module.exports = api;
+if (typeof window !== 'undefined') window.UniverseSmokeWater = api;
+})();
