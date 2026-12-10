@@ -687,6 +687,18 @@ function stage1Livery(T,booster){
  return {...report,renderer:native?'webgpu':'webgl',shells:skins.length,cableMeshes:tunnels.length,radius,layout,skinCenter:center.toArray(),skinMinY:box.min.y,skinHeight:size.y,measuredSeamMeshes:seamCandidates.length,faces:2,originalAlbedoRetainedOutsideMarkings:true};
 }
 
+// Shared optical finish, independent of camera or flight mode.
+// Retain all authored tint, alpha, transmission, thickness and map data.
+// Dielectric Fresnel is evaluated by the renderer, not painted onto glass.
+function dragonGlassFinish(m){
+ m.metalness=0;m.metalnessMap=null;
+ m.roughness=Math.max(.08,Math.min(.20,Number.isFinite(m.roughness)?m.roughness:.12));
+ m.envMapIntensity=.75;
+ if('ior'in m)m.ior=Math.max(1.40,Math.min(1.60,Number.isFinite(m.ior)?m.ior:1.46));
+ if('clearcoat'in m)m.clearcoat=0;
+ if('specularIntensity'in m)m.specularIntensity=1;
+ return m;
+}
 function apply(T,booster,upper,stage2,options={}){
  const dragonOnly=options.dragonOnly===true;
  if(typeof document==='undefined'||!T.DataTexture||!T.Box3||(!booster&&!dragonOnly)||dragonOnly&&!upper)return null;
@@ -707,9 +719,8 @@ function apply(T,booster,upper,stage2,options={}){
   const stats=report.assemblies[region]||(report.assemblies[region]={meshes:0,classes:{},details:0});
   const preset=FINISH[kind],m=original.clone();o.geometry.computeBoundingBox();
   if(kind==='glass'){
-   // Keep original exterior pane transparency and authored tint.
-   m.metalness=0;m.roughness=Math.max(.18,Math.min(.30,original.roughness));m.envMapIntensity=.28;
-   if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.24;
+   if(part==='dragon')dragonGlassFinish(m);
+   else{m.metalness=0;m.roughness=Math.max(.18,Math.min(.30,original.roughness));m.envMapIntensity=.28;if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.24;}
   }else{
    const authored=!!m.map;if(authored)report.preservedAlbedo++;else m.color.lerp(new T.Color(preset[0]),.36);
    if(o.geometry.attributes.uv){
@@ -771,5 +782,5 @@ function ensureCapsuleShield(T,section){
  if(section?.root?.getObjectByName('V60_visual_heatshield_surface'))return {created:false,existing:true};
  return visualShield(T,section,textureSet(T,'ablator'));
 }
-root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
+root.UniverseVehicleDetail={apply,dragonGlassFinish,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
 })(typeof window!=='undefined'?window:globalThis);
