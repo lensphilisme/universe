@@ -42,3 +42,17 @@ test('production launch always requests the full master',()=>{
  const {api}=setup();
  for(const v of ['','mobile','runtime','compressed','master'])assert.equal(api.launchAssetVariant(new URLSearchParams('v60='+v)),'falcon-v60');
 });
+
+test('unchanged exact clip fractions skip evaluation without losing small movements or reset poses',()=>{
+ const window={};
+ const ctx=vm.createContext({window,console});
+ vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),ctx);
+ const c=window.LunxModel.createPoseCache();
+ assert.equal(c.changed('tower',0),true);
+ assert.equal(c.changed('tower',0),false);
+ assert.equal(c.changed('tower',1e-9),true);
+ assert.equal(c.changed('tower',1e-9),false);
+ assert.equal(c.changed('booster',1e-9),true);
+ c.reset();
+ assert.equal(c.changed('tower',1e-9),true);
+});
