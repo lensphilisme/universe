@@ -574,12 +574,12 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
 };
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
- const gltf=await window.LunxAssets.load(file,T);
+ const gltf=file.parsedGLTF||await window.LunxAssets.load(file,T);
  const root=gltf.scene;const booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
  let towerMeshes=0,vehicleMeshes=0;root.traverse(o=>{if(o.isMesh){vehicleMeshes++;let p=o;while(p){if(/tower|strongback|crew.?access/i.test(p.name)){towerMeshes++;break;}p=p.parent;}}});
  if(!towerMeshes||!vehicleMeshes||!gltf.animations?.length)throw Error('Original tower, vehicle or animation assembly missing');
  const originalResources={geometries:new Set(),materials:new Set(),textures:new Set()};root.traverse(o=>collectResources(o,originalResources));
- L.lunxRoot=root;root.visible=false;L.originalAssembly={towerMeshes,vehicleMeshes,clips:gltf.animations.length};
+ L.lunxRoot=root;root.visible=false;L.originalAssembly={towerMeshes,vehicleMeshes,clips:gltf.animations.length,partitioned:!!gltf.partitioned,ownedNodes:gltf.ownerCount||null};
  // Verified V60 local bounds: booster bottom 4.008 m; tower foundation y≈0, platform bottom -0.24 m.
  const baseY=L.padDeckY ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);parent.updateMatrixWorld(true);
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
