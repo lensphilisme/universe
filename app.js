@@ -4428,8 +4428,24 @@ function renderDestinationFrame(){
     // Only clear depth: retain the already rendered sky and global relief.
     renderer.autoClear=false;destinationScene.background=null;renderer.clearDepth();
     select(o=>foreground.has(o));
-    destinationCamera.far=Math.min(farPlane,200*unit);destinationCamera.near=Math.max(nearPlane,.15*unit/1000);destinationCamera.updateProjectionMatrix();
-    renderer.render(destinationScene,destinationCamera);
+    destinationCamera.far=Math.min(farPlane,200*unit);destinationCamera.near=Math.max(nearPlane,.15*unit/1000);
+    // Near-field scene is evaluated in metres, not sub-millimetre scene
+    // units. Keep the same angular projection and camera pose. Normalize
+    // the light and shadow frustum with the same uniform change of units.
+    const metreScale=1000/unit,camPos=destinationCamera.position.clone(),sunPos=destinationSun.position.clone(),sunIntensity=destinationSun.intensity,shadowCam=destinationSun.shadow.camera;
+    const shadowBounds=Object.fromEntries(['left','right','top','bottom','near','far'].map(k=>[k,shadowCam[k]])),normalBias=destinationSun.shadow.normalBias;
+    const savedForeground=[...foreground].map(o=>({o,p:o.position.clone(),s:o.scale.clone()}));
+    try{
+     for(const {o} of savedForeground){o.position.multiplyScalar(metreScale);o.scale.multiplyScalar(metreScale);o.updateMatrixWorld(true);}
+     destinationCamera.position.multiplyScalar(metreScale);destinationCamera.near*=metreScale;destinationCamera.far*=metreScale;destinationCamera.updateProjectionMatrix();
+     destinationSun.position.multiplyScalar(metreScale);destinationSun.intensity=1.35;
+     if(destinationSun.castShadow){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
+     renderer.render(destinationScene,destinationCamera);
+    }finally{
+     for(const {o,p,s} of savedForeground){o.position.copy(p);o.scale.copy(s);o.updateMatrixWorld(true);}
+     destinationCamera.position.copy(camPos);destinationSun.position.copy(sunPos);destinationSun.intensity=sunIntensity;
+     if(destinationSun.castShadow){Object.assign(shadowCam,shadowBounds);shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias=normalBias;}
+    }
     // The existing integrated sky/haze blends over the completed view.
     select(o=>atmosphereObjects.has(o));destinationCamera.far=farPlane;destinationCamera.near=nearPlane;destinationCamera.updateProjectionMatrix();
     if(activeAtmosphere?.mesh.visible)renderer.render(destinationScene,destinationCamera);
