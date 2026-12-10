@@ -690,6 +690,16 @@ function stage1Livery(T,booster){
 // Shared optical finish, independent of camera or flight mode.
 // Retain all authored tint, alpha, transmission, thickness and map data.
 // Dielectric Fresnel is evaluated by the renderer, not painted onto glass.
+function authoredDragonPaint(name){return /V44\s+(?:LunX painted front shell|wraparound satin gradient)/i.test(name||'');}
+function dragonPaintFinish(m){
+ // Preserve authored color, maps and gradient. A satin dielectric surface
+ // uses bounded authored normal detail instead of generated panel noise.
+ m.metalness=0;m.metalnessMap=null;m.roughness=.62;m.roughnessMap=null;m.envMapIntensity=.45;
+ if(m.normalMap)m.normalScale?.setScalar(.12);
+ if('clearcoat'in m)m.clearcoat=.12;if('clearcoatRoughness'in m)m.clearcoatRoughness=.36;
+ if('specularIntensity'in m)m.specularIntensity=.8;
+ return m;
+}
 function dragonGlassFinish(m){
  m.metalness=0;m.metalnessMap=null;
  m.roughness=Math.max(.08,Math.min(.20,Number.isFinite(m.roughness)?m.roughness:.12));
@@ -713,12 +723,20 @@ function apply(T,booster,upper,stage2,options={}){
   let p=o,names=[];while(p){names.push(p.name);if(p===root)break;p=p.parent;}const path=names.join(' / ');
   if(/DragonCabin_Interior|Astronaut/i.test(path))return;
   const region=part==='dragon'&&/trunk/i.test(path)?'trunk':part==='stage1'&&/merlin|engine|octaweb/i.test(path)?'merlin':part==='stage2'&&/merlin|engine|nozzle|bell/i.test(path)?'vacuum':part;
+  // Inner sectional liners must not compete with the visible paint shell
+  // at shared boundaries. Offset only their depth; keep inspection geometry.
+  if(part==='dragon'&&/section inner lining/i.test(original.name||'')){
+   const m=original.clone();m.polygonOffset=true;m.polygonOffsetFactor=1;m.polygonOffsetUnits=2;m.needsUpdate=true;o.material=m;report.linerDepthBias=(report.linerDepthBias||0)+1;return;
+  }
   const kind=classify(o.name,original.name||'',path,part);
   if(report.inventory.length<6000)report.inventory.push({name:o.name,path,region,kind,material:original.name||''});
   if(!kind||original.transparent&&kind!=='glass'||original.transmission>0&&kind!=='glass')return;
   const stats=report.assemblies[region]||(report.assemblies[region]={meshes:0,classes:{},details:0});
   const preset=FINISH[kind],m=original.clone();o.geometry.computeBoundingBox();
-  if(kind==='glass'){
+  if(part==='dragon'&&authoredDragonPaint(original.name)){
+   dragonPaintFinish(m);if(m.map)report.preservedAlbedo++;if(m.normalMap)report.authoredNormal++;
+   report.authoredDragonPaint=(report.authoredDragonPaint||0)+1;
+  }else if(kind==='glass'){
    if(part==='dragon')dragonGlassFinish(m);
    else{m.metalness=0;m.roughness=Math.max(.18,Math.min(.30,original.roughness));m.envMapIntensity=.28;if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=.24;}
   }else{
@@ -782,5 +800,5 @@ function ensureCapsuleShield(T,section){
  if(section?.root?.getObjectByName('V60_visual_heatshield_surface'))return {created:false,existing:true};
  return visualShield(T,section,textureSet(T,'ablator'));
 }
-root.UniverseVehicleDetail={apply,dragonGlassFinish,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
+root.UniverseVehicleDetail={apply,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
 })(typeof window!=='undefined'?window:globalThis);
