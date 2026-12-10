@@ -4370,7 +4370,8 @@ function renderDestinationFrame(){
   if(!M)throw Error('Selected descent vehicle has not loaded');
   const group=M.group;if(group.parent!==destinationScene)destinationScene.add(group);
   const thrust=new THREE.Vector3(...(l.thrustVector||[0,0,0]));
-  const nose=(!transfer.stop&&thrust.lengthSq()>.0001)?thrust.normalize():up.clone(),side=new THREE.Vector3().crossVectors(nose,up);
+  const protectedEntry=l.vehicle==='dragon-x'&&!transfer.stop&&l.tps?.entryLock&&st.air?.relative&&st.air.speed>1;
+  const nose=protectedEntry?new THREE.Vector3(...st.air.relative).negate().normalize():(!transfer.stop&&thrust.lengthSq()>.0001)?thrust.normalize():up.clone(),side=new THREE.Vector3().crossVectors(nose,up);
   if(side.lengthSq()<1e-6)side.crossVectors(up,new THREE.Vector3(0,1,0));if(side.lengthSq()<1e-6)side.crossVectors(up,new THREE.Vector3(1,0,0));side.normalize();
   group.visible=true;group.position.set(0,0,0);group.scale.setScalar(unit/1000);group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);
   if(l.vehicle==='dragon-x'&&transfer.contact?.lowSpeed&&transfer.contactDem&&view.bodyQuaternion){
@@ -4379,7 +4380,7 @@ function renderDestinationFrame(){
    l.suspension=terrainApi.footTerrain(view.id,transfer.contactDem,contact.toArray(),feet);
    if(l.suspension)l.suspension.footprintResolved=!!transfer.contact.hazards?.footprintResolved;
   }
-  transfer.visualReport=M.pose(l,UniversePhysics.landerProfiles[l.id],!!transfer.stop);
+  transfer.visualReport=M.pose(l,UniversePhysics.landerProfiles[l.id],!!transfer.stop);transfer.visualReport.shieldFirstEntry=!!protectedEntry;
   const h=(view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm))*1000,close=h<100;
   const dx=l.vehicle==='dragon-x';destinationCamera.position.copy(side).multiplyScalar((dx?(close?15:20):(close?11:16))*unit/1000).addScaledVector(up,(dx?(close?7:9):(close?5.5:8))*unit/1000);
   // Sun-directed real mesh shadows near the surface. Do not cast a
@@ -4728,7 +4729,7 @@ function startPhysicalTransfer(to,opts={}){
   const phi=(targetSite.lon+180)*D2R,lat=targetSite.lat*D2R,dir=new THREE.Vector3(-Math.cos(phi)*Math.cos(lat),Math.sin(lat),Math.sin(phi)*Math.cos(lat)).applyQuaternion(bodyOrientation(to,epoch)).toArray();
   const rotH=planetRecs[to]?.el.rotH||(to==='moon'?27.3217*24:24.6229),omega=[0,2*Math.PI/(rotH*3600),0];
   const lim=Number(document.getElementById('flightThrust')?.value??P.G0);
-  landingPlan=P.planLandingWindow(to,P.sub(initial.p,fromCenter),P.sub(initial.v,bodyVelocity(to,epoch)),omega,dir,lim);
+  landingPlan=P.planLandingWindow(to,P.sub(initial.p,fromCenter),P.sub(initial.v,bodyVelocity(to,epoch)),omega,dir,lim,opts.vehicle==='dragon-x'?'dragon-x':'generic');
   if(landingPlan.status!=='candidate window'){
    window.UniverseEphemeris?.release();
    const miss=Number.isFinite(landingPlan.estimatedMissM)?' · estimated miss '+fmtKm(landingPlan.estimatedMissM/1000):'';
@@ -4740,7 +4741,7 @@ function startPhysicalTransfer(to,opts={}){
  const departureRange=simOrbit?.orbitKm*1000||0;simOrbit=null;const desiredRange=makeOrbitState(to,opts.orbitKm||b.radiusKm+400).distanceKm*1000;
  const deorbit=opts.deorbit?{remaining:P.retrogradeDeltaV(b.muKm3S2*1e9,departureRange,b.radiusKm*1000-10000),burned:0}:null;
  if(deorbit&&to==='earth')P.beginEarthReturn(initial,opts.shieldCondition??1);
- if(deorbit&&P.landerProfiles[to]){P.beginPoweredLanding(initial,to);initial.lander.vehicle=opts.vehicle==='dragon-x'?'dragon-x':'generic';initial.lander.legFraction=0;deorbit.remaining=0;if(landingPlan){initial.lander.departureWaitS=landingPlan.waitS;if(landingPlan.waitS>0)initial.lander.phase='await-window';}else if(planeNormal){P.beginPlaneChange(initial,{p:fromCenter,v:bodyVelocity(to,epoch)},planeNormal);}}
+ if(deorbit&&P.landerProfiles[to]){P.beginPoweredLanding(initial,to);initial.lander.vehicle=opts.vehicle==='dragon-x'?'dragon-x':'generic';initial.lander.legFraction=0;if(initial.lander.vehicle==='dragon-x')initial.lander.tps=P.dragonXThermalState(opts.shieldCondition??1);deorbit.remaining=0;if(landingPlan){initial.lander.departureWaitS=landingPlan.waitS;if(landingPlan.waitS>0)initial.lander.phase='await-window';}else if(planeNormal){P.beginPlaneChange(initial,{p:fromCenter,v:bodyVelocity(to,epoch)},planeNormal);}}
  const direction=P.unit(P.sub(initial.p,destination)),targetAxis=new THREE.Vector3(...direction),targetTangent=new THREE.Vector3(0,1,0).cross(targetAxis);if(targetTangent.lengthSq()<.001)targetTangent.set(1,0,0).cross(targetAxis);const targetNormal=targetAxis.clone().cross(targetTangent).normalize().toArray();physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,targetNormal,ephemeris,landingPlan,targetSite,departureAltitudeM:P.norm(P.sub(initial.p,fromCenter))-(P.bodies[source]?.[0]||0),coasting:false,arrived:false,appliedWarp:0,stop:null,deorbit,look:opts.deorbit?'horizon':'target'};
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=false;document.getElementById('physicalLook').textContent=opts.deorbit?'Look at target':'Look at horizon';window.__travelPlan=null;
  const viewCtl=document.getElementById('physicalViewCtl');
@@ -4819,13 +4820,14 @@ function startPhysicalTransfer(to,opts={}){
      const contactMs=f.epoch+state.elapsed*1000,contactCenter=physicalBody(f.to,contactMs),c=clearance(f,state.p,contactCenter,contactMs),ep=physicalGravityPoints(contactMs,state.p),air=P.atmosphericFlow(state.p,state.v,ep,state.air?.beta||350);
      const landFrame=state.lander?P.landingFrame(state,landingBody(f,ep,contactMs,state.p,contactCenter)):null;
      const speed=landFrame?P.norm(landFrame.relative):air?.speed??P.norm(P.sub(state.v,vel)),vertical=landFrame?landFrame.vertical:air?P.dot(air.relative,air.up):null;
-     const low=state.lander?speed<=2&&Math.abs(vertical)<=2&&landFrame.horizontalSpeed<=1&&(state.lander.vehicle!=='dragon-x'||state.lander.legFraction>=.999):state.returnVehicle?.phase==='main'&&speed<=12;
+     const low=state.lander?speed<=2&&Math.abs(vertical)<=2&&landFrame.horizontalSpeed<=1&&(state.lander.vehicle!=='dragon-x'||(state.lander.legFraction>=.999&&!state.lander.tps?.failure)):state.returnVehicle?.phase==='main'&&speed<=12;
      f.contact={...c,speedMps:speed,verticalMps:vertical,phase:state.lander?.phase||state.returnVehicle?.phase,lowSpeed:low,waterOrLandUnverified:f.to==='earth',localTerrainUnverified:true,hazards:UniverseRealism.landingHazards(f.contactDem,c.lat,c.lon,f.to),target:f.targetSite||null,targetErrorM:landFrame&&f.targetSite?P.landingTarget(landFrame,landingBody(f,ep,contactMs,state.p,contactCenter).targetDirection).distanceM:null};
      f.contact.targetReached=f.targetSite?low&&Number.isFinite(f.contact.targetErrorM)&&f.contact.targetErrorM<=10:null;
      f.stop=(low?'Low-speed surface contact':'Surface impact')+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':c.localSurveyWeight===1?'registered local survey':'global / blended DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · '+(f.contact.targetReached?'within 10 m of target':'target not reached')+' · miss '+Math.round(f.contact.targetErrorM)+' m':'');break;
     }
    }
    const impact=pts.find(x=>{if(f.deorbit&&(f.to==='earth'||state.lander)&&x.id===f.to)return false;const delta=P.sub(state.p,previous),q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
+   if(state.lander?.tps?.failure){f.stop='Dragon X thermal protection failed · spacecraft lost';break;}
    if(state.returnVehicle?.failure==='thermal-breakup'&&state.elapsed-state.returnVehicle.failedAt>=8){f.stop='Thermal breakup · spacecraft lost';break;}
    if(state.arrived){f.arrived=true;f.coasting=true;}
   }
@@ -4835,7 +4837,7 @@ function startPhysicalTransfer(to,opts={}){
   const air=state.air,rv=state.returnVehicle,lander=state.lander;
   bankCtl.style.display=rv?.phase==='capsule'&&!f.stop?'flex':'none';
   if(rv)document.getElementById('physicalBankReadout').textContent=(rv.bankRad*180/Math.PI).toFixed(0)+'° actual';
-  txt.textContent=f.stop||((f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near '):f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · altitude ref '+fmtKm(Math.max(0,g.meanAltitudeM/1000))+' · '+g.gravityMps2.toPrecision(3)+' m/s² gravity · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(rv?' · '+rv.phase+' · peak '+rv.peakG.toFixed(2)+' g'+(air?.id==='earth'?' · heat '+(air.heat*Math.sqrt(.8/1.8)/1000).toFixed(1)+' kW/m² · shield '+Math.round(rv.shieldRemaining*100)+'% · '+Math.round(rv.temperatureK)+' K proxy':''):'')+(lander?' · '+(lander.vehicle==='dragon-x'?'Dragon X V61 · legs '+Math.round((lander.legFraction||0)*100)+'%':'generic lander')+' '+lander.phase+' · fuel '+Math.round(lander.fuelKg)+' kg · thrust '+(lander.thrustN/1000).toFixed(1)+' kN'+(lander.windowAborted?' · '+lander.windowAborted:'')+(lander.phase==='plane-change'?' · remaining plane error '+((lander.planeErrorRad||0)/D2R).toFixed(2)+'°':lander.phase==='await-window'?' · departure in '+Math.ceil(Math.max(0,lander.departureWaitS-state.elapsed))+' s · preview miss '+fmtKm(f.landingPlan.estimatedMissM/1000):lander.targetErrorM!=null?' · target '+fmtKm(lander.targetErrorM/1000)+' · '+lander.targetStatus:''):'')+' · time ×'+f.appliedWarp.toFixed(0));
+  txt.textContent=f.stop||((f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near '):f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · altitude ref '+fmtKm(Math.max(0,g.meanAltitudeM/1000))+' · '+g.gravityMps2.toPrecision(3)+' m/s² gravity · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(rv?' · '+rv.phase+' · peak '+rv.peakG.toFixed(2)+' g'+(air?.id==='earth'?' · heat '+(air.heat*Math.sqrt(.8/1.8)/1000).toFixed(1)+' kW/m² · shield '+Math.round(rv.shieldRemaining*100)+'% · '+Math.round(rv.temperatureK)+' K proxy':''):'')+(lander?' · '+(lander.vehicle==='dragon-x'?'Dragon X V61 · legs '+Math.round((lander.legFraction||0)*100)+'% · '+(lander.tps?.phase||'protected')+' · TPS '+Math.round((lander.tps?.shieldRemaining??1)*100)+'%':'generic lander')+' '+lander.phase+' · fuel '+Math.round(lander.fuelKg)+' kg · thrust '+(lander.thrustN/1000).toFixed(1)+' kN'+(lander.windowAborted?' · '+lander.windowAborted:'')+(lander.phase==='plane-change'?' · remaining plane error '+((lander.planeErrorRad||0)/D2R).toFixed(2)+'°':lander.phase==='await-window'?' · departure in '+Math.ceil(Math.max(0,lander.departureWaitS-state.elapsed))+' s · preview miss '+fmtKm(f.landingPlan.estimatedMissM/1000):lander.targetErrorM!=null?' · target '+fmtKm(lander.targetErrorM/1000)+' · '+lander.targetStatus:''):'')+' · time ×'+f.appliedWarp.toFixed(0));
   if(qaBudget===undefined)travelAnim=requestAnimationFrame(step);
  }
  if(new URLSearchParams(location.search).has('destinationqa'))window.UniversePhysicalAdvance=function(seconds){
