@@ -56,3 +56,19 @@ test('unchanged exact clip fractions skip evaluation without losing small moveme
  c.reset();
  assert.equal(c.changed('tower',1e-9),true);
 });
+
+test('cold GPU resources are released once, shared allocations retained and returning textures restored',()=>{
+ const window={};const ctx=vm.createContext({window,console});
+ vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),ctx);
+ const resource=(tex=false)=>({isTexture:tex,disposals:0,dispose(){this.disposals++;}});
+ const g=resource(),shared=resource(),t=resource(true),external=resource(true);
+ const node=(geometry,material,children=[])=>({geometry,material,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const cold=node(g,{map:t,envMap:external},[node(shared,null)]);
+ const warm=node(shared,null),scope=node(null,null,[cold,warm]);
+ const mgr=window.LunxModel.createColdResourceManager(scope,{geometries:new Set([g,shared]),textures:new Set([t])});
+ assert.equal(mgr.update([cold]).residentReleased,2);
+ assert.equal(g.disposals,1);assert.equal(t.disposals,1);assert.equal(shared.disposals,0);assert.equal(external.disposals,0);
+ mgr.update([cold]);assert.equal(g.disposals,1);
+ assert.equal(mgr.update([]).residentReleased,0);assert.equal(t.needsUpdate,true);
+ mgr.update([cold]);assert.equal(g.disposals,2);
+});
