@@ -13,13 +13,26 @@ async function assetResponse(url,attempt,consume){
  try{const r=await fetch(url,{cache:attempt?'reload':'no-store',signal:c.signal});if(!r.ok)throw Error(url+' HTTP '+r.status);return await consume(r);}
  finally{clearTimeout(timer);}
 }
-const assetMetrics={};
+const assetMetrics={},assetManifests={};
+const V60_PARTITIONS=Object.freeze({
+ site:{kind:'lunx-site-v60',sha:'136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b',bytes:24202780,owned:1072},
+ booster:{kind:'lunx-booster-v60',sha:'1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf',bytes:68965716,owned:4554},
+ upper:{kind:'lunx-upper-v60',sha:'947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78',bytes:78370272,owned:1388}
+});
+function validatePartitionManifest(m,id){
+ const p=V60_PARTITIONS[id],o=m?.ownership;
+ return !!(p&&m.version===1&&m.assembly===id&&m.bytes===p.bytes&&m.sha256===p.sha&&m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.geometryPolicy==='master-buffer-identical'&&o?.originalNodes?.length===p.owned&&Array.isArray(o.ancestorOnlyNodes)&&new Set([...o.originalNodes,...o.ancestorOnlyNodes]).size===m.nodes&&m.exactBufferViews>0&&Array.isArray(m.animations));
+}
+
 async function readParts(kind,onProgress){
  const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!m.parts.length||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
  if(kind===DRAGON_SOURCE.isolated&&!validateDragonExtractManifest(m,false))throw Error('Standalone Dragon master provenance invalid');
  if(kind===DRAGON_SOURCE.master&&(m.sha256!==DRAGON_SOURCE.masterSHA256||m.bytes!==348943524))throw Error('V60 master identity mismatch');
  // Cache only verified immutable chunks, keyed by the complete SHA-256.
  // Retrying or reopening never requires downloading already verified parts.
+ const partition=Object.keys(V60_PARTITIONS).find(id=>V60_PARTITIONS[id].kind===kind);
+ if(partition&&!validatePartitionManifest(m,partition))throw Error('Original V60 assembly identity mismatch: '+partition);
+ assetManifests[kind]=m;
  const parts=new Array(m.parts.length);let size=0,complete=0,cachedBytes=0,next=0;
  const cacheKey='lunx-original-chunks-v1';
  let store=null;try{if(globalThis.caches&&globalThis.crypto?.subtle)store=await caches.open(cacheKey);}catch(e){console.warn('Asset cache unavailable',e.message);}
@@ -71,6 +84,74 @@ async function loader(){
  try{if(activeRenderer.isWebGPURenderer&&k.detectSupportAsync)await k.detectSupportAsync(activeRenderer);else k.detectSupport(activeRenderer);l.setKTX2Loader(k);}catch(e){k.dispose();console.warn('KTX2 unsupported',e);}
  }
  return l;
+}
+// Load a single original package, independently of the other assemblies.
+async function loadAssembly(T,id,onProgress){
+ const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
+ const blob=await readParts(p.kind,onProgress);
+ const gltf=await load(blob,T),manifest=assetManifests[p.kind];
+ const ids=[...manifest.ownership.originalNodes,...manifest.ownership.ancestorOnlyNodes].sort((a,b)=>a-b);
+ const owned=new Set(manifest.ownership.originalNodes),objects=new Map();
+ for(let i=0;i<ids.length;i++){
+  const node=await gltf.parser.getDependency('node',i);
+  if(!node)throw Error('Missing assembly node '+ids[i]);objects.set(ids[i],node);
+ }
+ // Resolve channels BEFORE reparenting and use exact object identity rather
+ // than potentially duplicated exporter names across independent packages.
+ const reverse=new Map([...objects].map(([id,node])=>[node,id]));
+ const clips=gltf.animations.map(clip=>{
+  const tracks=[];
+  for(const t of clip.tracks){
+   const binding=T.PropertyBinding.parseTrackName(t.name),node=T.PropertyBinding.findNode(gltf.scene,binding.nodeName);
+   if(!node||!reverse.has(node))throw Error('Unresolved V60 channel '+t.name);
+   if(!owned.has(reverse.get(node)))continue; // owner package drives shared ancestor
+   const suffix=t.name.slice(binding.nodeName.length);
+   if(!suffix.startsWith('.'))throw Error('Unsupported V60 channel '+t.name);
+   const copy=t.clone();copy.name=node.uuid+suffix;tracks.push(copy);
+  }
+  return {name:clip.name,duration:clip.duration,tracks};
+ });
+ return {id,scene:gltf.scene,objects,owned,manifest,clips,bytes:blob.size};
+}
+async function loadPartitioned(T,onProgress){
+ const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={};
+ try{
+  // Site first, then one stage at a time: no simultaneous 349 MB GLB parse.
+  for(const id of ['site','booster','upper']){
+   const part=await loadAssembly(T,id,info=>{
+    progress[id]=info.done;
+    onProgress?.({kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total:171538768,part:loaded.length,parts:3,assembly:id});
+   });
+   loaded.push(part);
+   for(const i of part.owned){if(owners.has(i))throw Error('Duplicate V60 node ownership');owners.set(i,part.objects.get(i));}
+  }
+  if(owners.size!==7014)throw Error('Incomplete active-scene node ownership '+owners.size);
+  // Reassemble original hierarchy with its canonical shared ancestors.
+  // Local authored transforms are unchanged (add, not attach).
+  const site=loaded[0];root.name='Original V60 streamed scene';
+  for(const child of [...site.scene.children])root.add(child);
+  for(const part of loaded.slice(1)){
+   const reverse=new Map([...part.objects].map(([id,node])=>[node,id]));
+   for(const i of part.owned){
+    const node=part.objects.get(i),pid=reverse.get(node.parent);
+    if(pid===undefined){if(node.parent===part.scene)root.add(node);else throw Error('Missing original parent for '+i);}
+    else if(!part.owned.has(pid)){const p=owners.get(pid);if(!p)throw Error('Missing shared ancestor '+pid);p.add(node);}
+   }
+  }
+  for(const part of loaded)for(const clip of part.clips){
+   if(!clips.has(clip.name))clips.set(clip.name,{duration:0,tracks:[]});
+   const out=clips.get(clip.name);out.duration=Math.max(out.duration,clip.duration);out.tracks.push(...clip.tracks);
+  }
+  const animations=[...clips].filter(([,c])=>c.tracks.length).map(([name,c])=>new T.AnimationClip(name,c.duration,c.tracks));
+  if(animations.length!==41)throw Error('Active launch clip inventory mismatch '+animations.length);
+  root.updateMatrixWorld(true);
+  return {scene:root,animations,partitioned:true,size:171538768,assemblyReport:loaded.map(p=>({id:p.id,bytes:p.bytes,nodes:p.owned.size,clips:p.clips.length,sha256:p.manifest.sha256})),ownerCount:owners.size};
+ }catch(e){root.removeFromParent();throw e;}
+}
+async function usePartitionedLaunch(params){
+ if(params.get('v60stream')==='1')return true;
+ if(params.get('v60stream')==='0'||params.has('launchqa')||params.has('v60'))return false;
+ try{const r=await fetch(base+'v60-streaming-approved.json',{cache:'no-store'});if(!r.ok)return false;const m=await r.json();return m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.runtimeValidated===true&&m.packages?.every(p=>V60_PARTITIONS[p.id]?.sha===p.sha256)&&m.packages.length===3;}catch{return false;}
 }
 /* The GLTFLoader build (three r180) creates math objects (Matrix4,
    Sphere, ...) whose prototypes lack methods the newer renderer build
@@ -173,20 +254,27 @@ async function auto(T,L,parent,onReady){
   const variant=launchAssetVariant(new URLSearchParams(location.search));
   if(!L.model){
    status.textContent='Loading original LUNX V60 ('+variant+')…';
-   const blob=await readParts(variant,info=>{
-    showProgress(info);launchGate('loading','Loading original Falcon V60 and tower — '+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB');
-   });
-   showProgress({kind:variant,stage:'parse'});launchGate('loading','Preparing original V60 geometry and materials…');
-   await window.loadLunxAsset(T,L,parent,blob);
+   const progress=info=>{showProgress(info);launchGate('loading','Loading original Falcon V60 and tower — '+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB'+(info.assembly?' · '+info.assembly:''));};
+   const stream=variant===DRAGON_SOURCE.master&&await usePartitionedLaunch(new URLSearchParams(location.search));
+   if(stream){
+    const g=await loadPartitioned(T,progress);
+    await window.loadLunxAsset(T,L,parent,{size:g.size,parsedGLTF:g});
+    L.assetMode='partitioned';L.assetAssemblies=g.assemblyReport;L.assetDownloadMetrics={bytes:g.size,cachedBytes:g.assemblyReport.reduce((n,p)=>n+(assetMetrics[V60_PARTITIONS[p.id].kind]?.cachedBytes||0),0),parts:3};
+   }else{
+    const blob=await readParts(variant,progress);
+    showProgress({kind:variant,stage:'parse'});launchGate('loading','Preparing original V60 geometry and materials…');
+    await window.loadLunxAsset(T,L,parent,blob);
+    L.assetMode='master';L.assetDownloadMetrics=assetMetrics[variant];
+   }
    if(!L.model||!L.lunxRoot)throw Error('Original V60 assembly missing');
-   L.assetVariant=variant;L.assetDownloadMetrics=assetMetrics[variant];showProgress({kind:variant,stage:'done'});
+   L.assetVariant=variant;showProgress({kind:variant,stage:'done'});
   }
   status.textContent='Original LUNX V60 loaded · original launchpad';
   window.UniverseClearLoadIssue?.('V60 model');
   L.assetError=null;
  }catch(e){
   L.assetError=e.message||String(e);L.assetsAttempted=false;
-  if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.originalAssembly=null;
+  if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
   status.textContent='Original launch asset failed: '+L.assetError;
   launchGate('error',status.textContent+' — no substitute geometry is available.');
   window.UniverseLoadIssue?.('V60 model','original asset required; retry available');
@@ -196,5 +284,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={readParts,load,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={readParts,load,loadAssembly,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
