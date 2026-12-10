@@ -165,10 +165,11 @@ def main():
             name=f"part-{len(parts):03d}.bin"
             (destination/name).write_bytes(data)
             parts.append(dict(path=name,size=len(data),sha256=hashlib.sha256(data).hexdigest()))
+    assert OUT.stat().st_size < len(raw), "Isolated asset must be smaller than master"
     report=dict(version=1,bytes=OUT.stat().st_size,sha256=hashlib.sha256(OUT.read_bytes()).hexdigest(),parts=parts,
         sourceSHA256=manifest["sha256"],sourceBytes=len(raw),exactBufferViews=len(out["bufferViews"]),
         geometryPolicy="master-buffer-identical",nodes=len(out["nodes"]),meshes=len(out["meshes"]),
         animations=[a["name"] for a in out.get("animations",[])])
-    (destination/"manifest.json").write_text(json.dumps(report,indent=2)+"\\n")
+    (destination/"manifest.json").write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report),flush=True)
 if __name__=="__main__":main()
