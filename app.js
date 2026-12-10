@@ -4230,7 +4230,7 @@ function makeOrbitState(id,km){
 // from the target range. No CSS planet disc or navigation-size enlargement.
 var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
 var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderModel=null,destinationDragonX=null,destinationDragonXLoad=null;
-async function prepareCleanDragon(progress){if(destinationReturnModel)return destinationReturnModel;if(!destinationReturnLoad)destinationReturnLoad=LunxModel.loadPhysicalReturn(THREE,'falcon-v60-mobile',progress).then(m=>{destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);return destinationReturnLoad;}
+async function prepareCleanDragon(progress){if(destinationReturnModel)return destinationReturnModel;if(!destinationReturnLoad)destinationReturnLoad=LunxModel.loadPhysicalReturn(THREE,'falcon-v60-runtime',progress).then(m=>{destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);return destinationReturnLoad;}
 async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=LunxModel.loadDragonX(THREE,'falcon-v60-mobile',progress).then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
 var destinationCloseTerrain=new Map(),destinationPhotoLoads=new Map();
 var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
@@ -4486,7 +4486,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  orbit.cleanDragonChase=true;
  const capture=UniverseDestinationCapture(3840,2160);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
- return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
+ return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
 };
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
