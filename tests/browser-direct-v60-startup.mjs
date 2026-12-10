@@ -11,7 +11,8 @@ try{
  const page=await browser.newPage({viewport:{width:1386,height:780},deviceScaleFactor:1,reducedMotion:'reduce'});
  page.on('pageerror',e=>report.errors.push(e.message));
  page.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
- await page.goto('http://127.0.0.1:18766/',{waitUntil:'domcontentloaded'});
+ const streaming=process.env.V60_PARTITION_QA==='1';
+ await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1':'?v60stream=0'),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus,{},{timeout:120000});
  await page.route('**/assets/models/launchpad/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
  await page.click('#entryPickSimulation');
@@ -32,9 +33,19 @@ try{
  assert.equal(report.ready.status.surface,'earth');
  assert.equal(report.ready.visible,true);assert.equal(report.ready.atmo,false);assert.equal(report.ready.ignitionDisabled,false);
  assert.ok(report.ready.status.originalAssembly.towerMeshes>0);
- assert.ok(report.ready.animations.length>=42);
- assert.ok(report.requests.includes('falcon-v60/manifest.json'));
+ if(streaming){
+  assert.equal(report.ready.status.assetMode,'partitioned');
+  assert.equal(report.ready.status.originalAssembly.ownedNodes,7014);
+  assert.equal(report.ready.animations.length,41);
+  for(const id of ['site','booster','upper'])assert.ok(report.requests.includes('lunx-'+id+'-v60/manifest.json'));
+  assert.ok(!report.requests.some(p=>p.startsWith('falcon-v60/')));
+ }else{
+  assert.equal(report.ready.status.assetMode,'master');
+  assert.ok(report.ready.animations.length>=42);
+  assert.ok(report.requests.includes('falcon-v60/manifest.json'));
+ }
  assert.ok(!report.requests.some(p=>/^falcon-v60-(runtime|mobile|compressed)\//.test(p)));
  await page.screenshot({path:out+'/direct-original-v60-780p.png',timeout:120000});
+ if(streaming){report.streamedClips=report.ready.animations;for(const name of ['V26_Crew_access_arm_retract','V26_First_stage_separation','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Parachute_compartment_and_deployment'])assert.ok(report.streamedClips.includes(name),name);}
  assert.deepEqual(report.errors,[]);
 }catch(e){report.error=e.stack;throw e;}finally{writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));if(browser)await browser.close();server.kill();}
