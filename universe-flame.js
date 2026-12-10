@@ -763,7 +763,7 @@ function updatePlume(plume, profile, time) {
   if (!plume || !plume.userData || !plume.userData.isFlamePlume) return null;
   var drop = plume.userData.drop || 0;
   var t = Number(time) || 0;
-  if (!profile || !profile.visible) {
+  if (plume.userData.glbFailed || plume.userData.glbSource === 'pending' || !profile || !profile.visible) {
     plume.visible = false;
     plume.userData.prevVisible = false;
     if (plume.userData.ring) plume.userData.ring.visible = false;
@@ -979,7 +979,7 @@ function setPlumeVideoTexture(plume, texture, mix) {
  * {outer, core, sheath, texture} — the three cone geometries plus the
  * GLB's embedded alpha flame texture — or null when it cannot load
  * (no browser, no GLTFLoader, fetch failure). The CylinderGeometry
- * fallback stays in place on failure, so the flame still works. */
+ * initialization geometry is never displayed if the asset load fails. */
 function loadPlumeGLB(url) {
   if (typeof window === 'undefined') return Promise.resolve(null);
   var u = url || plumeGLBSpec().url;
@@ -1006,16 +1006,16 @@ function loadPlumeGLB(url) {
 }
 
 /* Attach the GLB plume geometry to a plume group: swap the cone
- * geometries for the GLB ones and use the GLB's own alpha flame texture
- * as the video-slot surface until the real-fire video arrives (the
- * video then replaces it via setPlumeVideoTexture / attachPlumeVideo).
- * Never rejects; on failure the CylinderGeometry fallback stays and
- * userData.glbLoaded is false. Tracks progress on
+ * geometries for the GLB ones. Video is the sole texture, with the live
+ * shader driving the plume. On failure the plume remains hidden.
+ * Never rejects. Tracks progress on
  * window.UniverseFlameGlb {loaded, failed} for the drive to wait on. */
 function attachPlumeGLB(plume, url) {
   if (!plume || !plume.userData || !plume.userData.isFlamePlume) return Promise.resolve(false);
   plume.userData.glbLoaded = false;
-  plume.userData.glbSource = 'fallback';
+  plume.userData.glbFailed = false;
+  plume.userData.glbSource = 'pending';
+  plume.visible = false;
   if (typeof window !== 'undefined') {
     if (!window.UniverseFlameGlb) window.UniverseFlameGlb = { loaded: 0, failed: 0 };
   }
@@ -1025,8 +1025,16 @@ function attachPlumeGLB(plume, url) {
     }
     return ok;
   }
+  function fail() {
+    plume.userData.glbLoaded = false;
+    plume.userData.glbFailed = true;
+    plume.userData.glbSource = 'none';
+    plume.visible = false;
+    if (typeof window !== 'undefined' && window.UniverseLoadIssue) window.UniverseLoadIssue('Plume geometry', 'GLB unavailable — no substitute plume rendered');
+    return done(false);
+  }
   return loadPlumeGLB(url).then(function (geos) {
-    if (!geos) return done(false);
+    if (!geos) return fail();
     var map = { outer: plume.userData.outer, core: plume.userData.core, sheath: plume.userData.sheath };
     var ok = true;
     ['outer', 'core', 'sheath'].forEach(function (k) {
@@ -1036,17 +1044,14 @@ function attachPlumeGLB(plume, url) {
         mesh.geometry = geos[k];
       } else ok = false;
     });
-    if (!ok) return done(false);
+    if (!ok) return fail();
     plume.userData.glbLoaded = true;
+    plume.userData.glbFailed = false;
     plume.userData.glbSource = 'glb';
-    // The GLB's own alpha flame texture is the surface until the real
-    // video arrives. Mix 0.7: the texture adds surface detail while
-    // the procedural shader keeps the turbulence and Mach diamonds.
-    // Do not clobber the real video once it is attached: the video
-    // is the surface; the GLB texture is only the interim skin.
-    if (geos.texture && !plume.userData.videoTexture) setPlumeVideoTexture(plume, geos.texture, 0.7);
+    // Real video is the only texture; shader-only until it is available.
+    if (typeof window !== 'undefined' && window.UniverseClearLoadIssue) window.UniverseClearLoadIssue('Plume geometry');
     return done(true);
-  }).catch(function () { return done(false); });
+  }).catch(function () { return fail(); });
 }
 
 /* Load the real-fire video as a THREE.VideoTexture (browser only).
@@ -1129,7 +1134,11 @@ function attachPlumeVideo(plume, T, urls) {
     return ok;
   }
   return loadPlumeVideo(T, urls).then(function (r) {
-    if (!r) return done(false);
+    if (!r) {
+      if (typeof window !== 'undefined' && window.UniverseLoadIssue) window.UniverseLoadIssue('Real-fire video', 'shader surface only — video failed to load');
+      return done(false);
+    }
+    if (typeof window !== 'undefined' && window.UniverseClearLoadIssue) window.UniverseClearLoadIssue('Real-fire video');
     var mix = videoTextureParams({ throttle: 1 }).mix;
     if (!setPlumeVideoTexture(plume, r.texture, mix)) return done(false);
     plume.userData.videoEl = r.video;
