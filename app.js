@@ -2001,7 +2001,7 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
   picker.style.display='none';
-  if(kind==='simulation'){lcAutoLaunch=false; setMode('launch');}
+  if(kind==='simulation'){lcAutoLaunch=false; launchDirectEntry=true; setLaunchAssetGate('loading','Preparing the original LUNX V60 launch complex…');setMode('launch');}
  }
  UniverseEntry.choose=choose;
  document.getElementById('entryPickObservation').addEventListener('click',function(){choose('observation')});
@@ -3094,18 +3094,10 @@ function buildSurfaceGroup(cfg){
      on Earth, inside the atmosphere, watched from the ground — never on
      the orbital globe among the other planets. Walk right up to it. */
   var padY=surfHeight(cfg,EARTH_PAD.x,EARTH_PAD.z), lzY=surfHeight(cfg,EARTH_LZ.x,EARTH_LZ.z);
-  var concM=new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:0.95});
-  var padDisc=new THREE.Mesh(new THREE.CylinderGeometry(12,13,0.5,36),concM); padDisc.position.set(EARTH_PAD.x,padY+0.1,EARTH_PAD.z); g.add(padDisc);
-  var mount2=new THREE.Mesh(new THREE.BoxGeometry(7,1.6,7),MAT_DARK); mount2.position.set(EARTH_PAD.x,padY+0.9,EARTH_PAD.z); g.add(mount2);
-  var tw2=new THREE.Group(); tw2.position.set(EARTH_PAD.x-6.5,padY+0.3,EARTH_PAD.z-2); g.add(tw2);   // fixed service structure + crew arm
-  lcPart(tw2,new THREE.BoxGeometry(2.6,56,2.6),MAT_TOWER,0,28,0);
-  for(var t2i=0;t2i<6;t2i++)lcPart(tw2,new THREE.BoxGeometry(5.4,0.9,5.4),MAT_TOWER,0,5+t2i*10,0);
-  lcPart(tw2,new THREE.BoxGeometry(6.4,1.8,3),MAT_WHITE,3.4,52,2);
-  [[13,-6],[-12,9],[2,-14]].forEach(function(mp){var mst2=new THREE.Group(); mst2.position.set(EARTH_PAD.x+mp[0],padY,EARTH_PAD.z+mp[1]); g.add(mst2);
-   lcPart(mst2,new THREE.CylinderGeometry(0.18,0.4,80,6),MAT_WHITE,0,40,0)});          // lightning masts — taller than the rocket, as at the real Cape
-  var lzDisc=new THREE.Mesh(new THREE.CylinderGeometry(9.5,10.5,0.5,32),new THREE.MeshStandardMaterial({color:0x3c4148,roughness:0.95})); lzDisc.position.set(EARTH_LZ.x,lzY+0.1,EARTH_LZ.z); g.add(lzDisc);
-  var lzRing=new THREE.Mesh(new THREE.TorusGeometry(6.8,0.35,8,40),new THREE.MeshStandardMaterial({color:0xf59e0b,roughness:0.6})); lzRing.rotation.x=Math.PI/2; lzRing.position.set(EARTH_LZ.x,lzY+0.42,EARTH_LZ.z); g.add(lzRing);
-  var falcon=buildFalcon();                                                              // metres: ~68.6 of the real 70 m
+  // Transform anchors only. The original imported GLBs own ALL visible
+  // vehicle, tower, mount and landing-zone geometry from the first frame.
+  var padDisc=new THREE.Group(),mount2=new THREE.Group(),tw2=new THREE.Group(),lzDisc=new THREE.Group(),lzRing=new THREE.Group();
+  var falcon=buildFalcon();
   var padPos=new THREE.Vector3(EARTH_PAD.x,padY+1.7,EARTH_PAD.z);                      // rocket base sits on the mount, on the land
   falcon.position.copy(padPos); falcon.rotation.y=0.6; g.add(falcon);
   var fS1=falcon.userData.s1, fS2=falcon.userData.s2;
@@ -3793,7 +3785,7 @@ function activateSurface(cfg){
  }
  document.getElementById('jumpBtn').disabled=cfg.kind==='deck'||!surfaceGravity(cfg.id);var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent='';
  if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight).then(function(ok){
-  if(ok===false){if(surfaceActive&&currentSurf===cfg){lcPending=false;lcAutoLaunch=false;reportLoadIssue('Terrain data','surface unavailable — real terrain failed to load for '+cfg.name);exitSurface();}return;}
+  if(ok===false){if(surfaceActive&&currentSurf===cfg){if(lcPending&&!qaMode)setLaunchAssetGate('error','Measured launch-site terrain unavailable.');lcPending=false;lcAutoLaunch=false;reportLoadIssue('Terrain data','surface unavailable — real terrain failed to load for '+cfg.name);exitSurface();}return;}
   /* FIX3 item 16 — a spot chosen in the destination picker (or carried
      over from a previous visit) is applied only AFTER the preset terrain
      pass, which would otherwise overwrite the chosen ground with the
@@ -6114,35 +6106,17 @@ sidePanel.addEventListener('change',function(e){if(e.target.id==='flSpeed'&&flig
    strips were wrapped front/back (mirrored) to skin the cylinders.
    Sound is synthesised live with WebAudio — no audio files. */
 var launchActive=false, launchState=null, lcAudio=null, lcSoundOn=true;
-var lcPending=false, lcAutoLaunch=false, lcUserLookT=0, lcTrackS2=false;
+var lcPending=false, lcAutoLaunch=false, lcUserLookT=0, lcTrackS2=false,launchDirectEntry=false;
+function setLaunchAssetGate(state,message){
+ var el=document.getElementById('launchAssetGate');if(!el){el=document.createElement('section');el.id='launchAssetGate';el.setAttribute('role','status');el.style.cssText='position:fixed;inset:0;z-index:210;background:#080d19;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#e2e8f0';el.innerHTML='<div style="max-width:440px"><h2>LUNX · V60</h2><p id="launchAssetGateText"></p><button id="launchAssetRetry" type="button" hidden>Retry original assets</button><button id="launchAssetBack" type="button" hidden>Observatory</button></div>';document.body.appendChild(el);document.getElementById('launchAssetRetry').onclick=function(){if(launchActive){setLaunchAssetGate("loading","Retrying original V60…");beginLaunchAtPad();}else{launchDirectEntry=true;enterLaunchPad();}};document.getElementById('launchAssetBack').onclick=function(){setLaunchAssetGate('ready');lcPending=false;launchDirectEntry=false;if(launchActive)exitLaunch();if(surfaceActive)exitSurface();setMode('solar');};}
+ el.style.display=state==='ready'?'none':'flex';el.dataset.state=state;document.getElementById('launchAssetGateText').textContent=message||'';for(const id of ['launchAssetRetry','launchAssetBack'])document.getElementById(id).hidden=state!=='error';
+}
 var LC_M_PER_KM=6;   // surface-scene metres per profile kilometre: MECO at 65 km is ~390 m overhead — high in the sky, still in sight
-function falconMat(file,rough){var m=new THREE.MeshStandardMaterial({roughness:rough,metalness:0.08});
- loader.load((window.UniverseFalconTex&&UniverseFalconTex[file])||('assets/tex/'+file),function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;m.map=t;m.needsUpdate=true},undefined,function(){m.color.set(0xf1f5f9)});return m}
-var MAT_F9S1=falconMat('falcon_s1.jpg',0.62), MAT_F9S2=falconMat('falcon_s2.jpg',0.5), MAT_F9DRAGON=falconMat('falcon_dragon.jpg',0.45), MAT_F9TRUNK=falconMat('falcon_trunk.jpg',0.6);
-var MAT_TOWER=stdM(0x9aa3ad,0.7,0.5), MAT_GRID=stdM(0x3a3f45,0.7,0.5), MAT_F9CAP=stdM(0xeef1f4,0.25,0.5);
-function lcPart(parent,geo,mat,x,y,z,rx,ry,rz){var m=new THREE.Mesh(geo,mat);m.position.set(x||0,y||0,z||0);if(rx)m.rotation.x=rx;if(ry)m.rotation.y=ry;if(rz)m.rotation.z=rz;parent.add(m);return m}
 function buildFalcon(){
- var g=new THREE.Group();
- var s1=new THREE.Group(); g.add(s1);
- lcPart(s1,new THREE.CylinderGeometry(1.85,1.85,44.5,28),MAT_F9S1,0,22.25,0);              // booster + black interstage, real photo skin (soot, panel lines, raceway, frost)
- for(var i=0;i<9;i++){var a=(i%3-1)*0.95,b=(Math.floor(i/3)-1)*0.95;                       // 9 Merlins, octaweb
-  lcPart(s1,new THREE.CylinderGeometry(0.16,0.44,1.3,10),MAT_DARK,a,-0.5,b)}
- for(var f=0;f<4;f++){var fa=f*Math.PI/2+Math.PI/4;                                          // titanium grid fins, at the photo's fin band
-  lcPart(s1,new THREE.BoxGeometry(0.1,1.6,1.15),MAT_GRID,Math.cos(fa)*1.84,35.3,Math.sin(fa)*1.84,0,-fa,0)}
- var legs=[];
- for(var l=0;l<4;l++){var la2=l*Math.PI/2+Math.PI/4;var leg=new THREE.Group();
-  var strut=lcPart(leg,new THREE.CylinderGeometry(0.14,0.14,7.5,6),MAT_DARK,0,-3.2,0); strut.rotation.z=0.62;
-  var foot=lcPart(leg,new THREE.BoxGeometry(2.6,0.3,0.7),MAT_DARK,2.2,-6.4,0);
-  leg.position.set(Math.cos(la2)*1.7,7.5,Math.sin(la2)*1.7); leg.rotation.y=-la2+Math.PI/2; leg.visible=false; s1.add(leg); legs.push(leg)}
- s1.userData.legs=legs;
- var s2=new THREE.Group(); s2.position.y=44.5; g.add(s2);
- lcPart(s2,new THREE.CylinderGeometry(0.2,1.08,2.0,14),MAT_DARK,0,-0.9,0);                 // Merlin Vacuum bell (hidden in the interstage until separation)
- lcPart(s2,new THREE.CylinderGeometry(1.85,1.85,13.8,28),MAT_F9S2,0,6.9,0);                 // Stage 2 — NASA worm & meatball photo skin
- lcPart(s2,new THREE.CylinderGeometry(1.85,1.85,3.7,28),MAT_F9TRUNK,0,15.65,0);             // trunk — real solar-cell skin
- var cap=lcPart(s2,new THREE.CylinderGeometry(1.04,1.85,4.9,28),MAT_F9DRAGON,0,19.95,0);   // Crew Dragon — real capsule photo skin
- lcPart(s2,new THREE.CylinderGeometry(0.3,1.04,1.25,20),MAT_F9CAP,0,23.0,0);               // nose cone
- lcPart(s2,new THREE.CylinderGeometry(0.3,0.3,0.55,12),MAT_F9CAP,0,23.9,0);                // docking nose
- g.userData.s1=s1; g.userData.s2=s2; return g;
+ // Invisible physics transform hierarchy, not a substitute Falcon mesh.
+ var g=new THREE.Group(),s1=new THREE.Group(),s2=new THREE.Group();
+ g.name='V60 flight transform anchors';s1.name='Booster transform';s2.name='Upper stack transform';s2.position.y=44.5;
+ s1.userData.legs=[];g.add(s1,s2);g.userData.s1=s1;g.userData.s2=s2;return g;
 }
 /* the launch complex lives in the cached Earth surface group */
 function lcSurf(){var g=surfCache.earth; return (g&&g.userData.launch)?g.userData.launch:null}
@@ -6304,6 +6278,7 @@ function startLaunch(){
  var assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
  if(!launchActive){enterLaunchPad(); if(!launchActive){lcAutoLaunch=true; return}}
  assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
+ if(!assetL?.model||!assetL?.importedPad||assetL.assetError){lcSetMsg('Ignition blocked: original Falcon V60 and launchpad are required.');return;}
  if(new URLSearchParams(location.search).get('realearth')==='1'&&!assetL?.continuous?.ready){lcSetMsg('Global Earth terrain still initializing; ignition is held.');return;}
  resetSurfaceFalcon();                    // a fresh rocket on the pad for every flight
  lcAudioStart();
@@ -6331,6 +6306,7 @@ function enterLaunchPad(){
  if(typeof abortFlight==='function')abortFlight();
  if(typeof abortVoyage==='function')abortVoyage();
  following=null; syncFollowHud(); camAnim=null;
+ if(launchDirectEntry){launchDirectEntry=false;lcPending=true;const cfg=SURF.earth;setLaunchAssetGate('loading','Loading measured launch-site terrain…');UniverseTerrain.load('earth').then(d=>{if(!d)throw Error('Measured Earth terrain unavailable');lastSurfKey='earth';surfReturnMode='solar';activateSurface(cfg);}).catch(e=>{lcPending=false;setLaunchAssetGate('error',e.message);});return;}
  if(surfaceActive&&currentSurf&&currentSurf.id==='earth'){if(surfCache.earth?.userData.demApplied)beginLaunchAtPad();else lcPending=true;return}
  if(surfaceActive){lcPending=true;enterAtmosphere('Earth');return}
  lcPending=true; enterAtmosphere('Earth');
@@ -6340,7 +6316,8 @@ function beginLaunchAtPad(){
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync(); controls.enabled=false;
  if(window.UniverseLaunchCam)window.UniverseLaunchCam.attach(renderer.domElement);
- if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
+ if(!qaMode&&!L.model)setLaunchAssetGate('loading','Loading original full-resolution Falcon V60 and launchpad…');
+ if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(!qaMode)setLaunchAssetGate('ready');if(launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
  if(!qaMode&&L.assetsAttempted&&!L.assetLoading)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));
  if(surfScene.fog)surfScene.fog.far=6000;          // a clear launch day: the rocket stays in sight high into the blue
  resetSurfaceFalcon();
@@ -6353,7 +6330,7 @@ function beginLaunchAtPad(){
  }
  surfYawT=Math.atan2(-(L.padPos.x-surfPos.x),-(L.padPos.z-surfPos.z)); surfPitchT=0.14;
  lcUserLookT=0;
- if(!launchState)lcSetMsg('Standing fuelled on the pad — on Earth land, under the blue sky, inside the atmosphere. Drag to look around, scroll or pinch to zoom in close. Hit IGNITION when ready.');
+ if(!launchState&&L.model)lcSetMsg('Standing fuelled on the pad — on Earth land, under the blue sky, inside the atmosphere. Drag to look around, scroll or pinch to zoom in close. Hit IGNITION when ready.');
  if(lcAutoLaunch&&!L.assetLoading){lcAutoLaunch=false; startLaunch()}
 }
 function exitLaunch(){
@@ -6422,7 +6399,7 @@ function renderLaunchTelemetry(){
 // Bound the requested warp during powered flight; never change the fixed physics step.
 function launchClockStep(dt){return Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));}
 function updateLaunch(dt){
- var L=lcSurf(); if(!L)return;
+ var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;
  if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
  /* Package B, Phase 1 — the high-altitude sky needs the REAL Earth. Attach
     the continuous spherical globe (NASA Blue Marble + measured relief, and
@@ -6612,8 +6589,8 @@ function syncImportedFoundation(L){const old=L.padDeckY??L.importedPad.position.
 document.getElementById('lcPadScale').oninput=function(){var L=lcSurf();if(L&&L.importedPad&&!launchState){L.importedPad.scale.setScalar(L.importedPad.userData.baseScale*Number(this.value)/75);syncImportedFoundation(L);}};
 document.getElementById('lcPadOffset').oninput=function(){var L=lcSurf();if(L&&L.importedPad&&!launchState){L.importedPad.position.y=L.importedPad.userData.baseY+Number(this.value);syncImportedFoundation(L);}};
 document.getElementById('lcClip').onchange=function(){var L=lcSurf();if(L&&L.model&&!launchState)L.model.preview(this.value);};
-document.getElementById('lcPadAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
-document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
+document.getElementById('lcPadAsset').onchange=async function(){if(!qaMode){this.value='';return;}var L=lcSurf(),file=this.files[0],s=document.getElementById('lcAssetStatus');if(!L||!file||launchState||L.assetLoading)return;try{await LunxAssets.pad(THREE,L,surfCache.earth,file);s.textContent='Local launchpad loaded';}catch(e){s.textContent='Pad import failed: '+e.message;}finally{this.value='';}};
+document.getElementById('lcAsset').onchange=async function(){if(!qaMode){this.value='';return;}var L=lcSurf(),file=this.files[0],status=document.getElementById('lcAssetStatus');if(!L||!file||launchState){status.textContent='Load before ignition';return;}status.textContent='Loading…';var ignite=document.getElementById('lcIgnite');ignite.disabled=true;try{await window.loadLunxAsset(THREE,L,surfCache.earth,file);status.textContent='LUNX asset loaded';}catch(e){status.textContent='Model load failed: '+e.message;}finally{this.value='';ignite.disabled=false;}};
 /* Package 2, item 4a — warn-and-allow (Rule 1). The old gate refused
    unless the orbit was stable AND the V60 was loaded. Now a return
    starts from any flown state: a sub-orbital orbit or a missing model
@@ -6623,7 +6600,7 @@ document.getElementById('lcAsset').onchange=async function(){var L=lcSurf(),file
    return loop only runs after mission end). */
 document.getElementById('lcDragonReturn').onclick=function(){const st=launchState;if(!st||!st.done){lcSetMsg('Still flying — the return starts when the mission ends.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission)return;try{st.returnMission=UniverseDragonReturn.create(st.snap,{profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value});for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. Simulation only.');}catch(e){lcSetMsg(e.message);}};
 document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
-document.getElementById('lcIgnite').onclick=function(){startLaunch(); this.textContent='🔥'; this.classList.add('flying'); this.setAttribute('aria-label','Flying — tap to restart'); this.title='Flying — tap to restart'};
+document.getElementById('lcIgnite').onclick=function(){startLaunch();if(!launchState)return; this.textContent='🔥'; this.classList.add('flying'); this.setAttribute('aria-label','Flying — tap to restart'); this.title='Flying — tap to restart'};
 /* Flight control panel (Package 1): autopilot/manual switch, throttle,
    pitch, staging, abort, and live target/vehicle edits. All of them
    forward to mission.command(); the mission clamps and warns, never
