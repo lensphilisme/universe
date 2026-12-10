@@ -6,8 +6,8 @@ import {createHash,webcrypto} from 'node:crypto';
 const code=readFileSync(new URL('../lunx-assets.js',import.meta.url),'utf8');
 const payloads=[Buffer.from('original first chunk'),Buffer.from('original second chunk'),Buffer.from('original third chunk')];
 const manifest={version:1,bytes:payloads.reduce((n,b)=>n+b.length,0),parts:payloads.map((b,i)=>({path:'part-'+String(i).padStart(3,'0')+'.bin',size:b.length,sha256:createHash('sha256').update(b).digest('hex')}))};
-function setup(){
- const cached=new Map(),requests=[],state={active:0,peak:0};
+function setup(cached=new Map()){
+ const requests=[],state={active:0,peak:0};
  const window={};
  const ctx=vm.createContext({window,console,performance,crypto:webcrypto,URL,Response,Blob,AbortController,setTimeout,clearTimeout,location:{href:'https://example.test/'},screen:{width:390,height:844},caches:{open:async()=>({match:async k=>cached.get(k)?.clone(),put:async(k,v)=>cached.set(k,v.clone()),delete:async k=>cached.delete(k)})},fetch:async url=>{
  if(url.endsWith('manifest.json'))return new Response(JSON.stringify(manifest));
@@ -71,4 +71,35 @@ test('cold GPU resources are released once, shared allocations retained and retu
  mgr.update([cold]);assert.equal(g.disposals,1);
  assert.equal(mgr.update([]).residentReleased,0);assert.equal(t.needsUpdate,true);
  mgr.update([cold]);assert.equal(g.disposals,2);
+});
+
+test('verified cache survives a completely new page script instance',async()=>{
+ const first=setup();
+ await first.api.readParts('launchpad');
+ const refreshed=setup(first.cached);
+ const blob=await refreshed.api.readParts('launchpad');
+ assert.deepEqual(Buffer.from(await blob.arrayBuffer()),Buffer.concat(payloads));
+ assert.equal(refreshed.requests.length,0);
+ assert.equal(refreshed.api.assetMetrics.launchpad.cachedBytes,manifest.bytes);
+ assert.equal(refreshed.api.assetMetrics.launchpad.networkBytes,0);
+});
+test('cold CPU geometry releases buffers and restores exact original payload without changing object identity',async()=>{
+ const window={};vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),vm.createContext({window,console}));
+ const source=new Float32Array([0,1,2,3,4,5]);
+ const g={attributes:{position:{array:source.slice()}},index:{array:new Uint16Array([0,1])},userData:{v60StreamSource:{assembly:'booster',key:'original'}},boundingBox:{},boundingSphere:{radius:5},dispose(){}};
+ const shared={...g,userData:{v60StreamSource:{assembly:'site',key:'shared'}},attributes:{position:{array:source.slice()}}};
+ const node=(geometry,children=[])=>({geometry,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const cold=node(g,[node(shared)]),scope=node(null,[cold,node(shared)]);
+ let loads=0;
+ const m=window.LunxModel.createGeometryResidency(scope,new Set([g,shared]),async(id,targets)=>{
+  assert.equal(id,'booster');assert.equal(targets.size,1);assert.equal(targets.get('original'),g);loads++;
+  g.attributes={position:{array:source.slice()}};g.index={array:new Uint16Array([0,1])};
+  return {cachedBytes:123};
+ });
+ m.scan([cold]);assert.equal(g.attributes.position,undefined);assert.ok(shared.attributes.position);
+ assert.equal(m.isCold(cold),true);assert.equal(m.report().bytesReleased,28);
+ m.scan([cold]);assert.equal(m.report().evicted,1);assert.equal(loads,0);
+ assert.equal(await m.restoreAll(),true);assert.equal(loads,1);
+ assert.deepEqual(g.attributes.position.array,source);assert.equal(m.report().cacheBytesRead,123);
+ assert.equal(m.isCold(cold),false);
 });
