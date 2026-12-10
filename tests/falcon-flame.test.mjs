@@ -502,15 +502,17 @@ test('setPlumeVideoTexture: sets the video slot on the plume materials', () => {
   assert.equal(plume.userData.outer.material.uniforms.uVideoMix.value, 0, 'mix 0 turns the slot off');
 });
 
-test('loadPlumeGLB / attachPlumeGLB: resolve to fallback in Node (no browser)', async () => {
+test('loadPlumeGLB / attachPlumeGLB: hide missing geometry in Node (no browser)', async () => {
   assert.equal(await loadPlumeGLB('assets/flame-plume.glb'), null,
     'no window in Node, so the GLB loader returns null instead of throwing');
   const plume = createPlume(fakeTHREE, { drop: 4 });
   assert.equal(await attachPlumeGLB(plume, 'assets/flame-plume.glb'), false,
-    'attach resolves false in Node and leaves the fallback geometry in place');
-  assert.equal(plume.userData.glbLoaded, false, 'flagged as fallback');
-  assert.equal(plume.userData.glbSource, 'fallback');
-  assert.equal(plume.userData.outer.geometry.isCylinder, true, 'fallback cone geometry is untouched');
+    'attach resolves false in Node and refuses substitute geometry');
+  assert.equal(plume.userData.glbLoaded, false);
+  assert.equal(plume.userData.glbFailed, true);
+  assert.equal(plume.userData.glbSource, 'none');
+  assert.equal(plume.visible, false);
+  assert.equal(updatePlume(plume, flameProfile({throttle:1, engines:9, altitudeM:0}), 1).visible,false,'ignition cannot expose substitute geometry');
   assert.equal(await attachPlumeGLB(new Obj('not a plume')), false, 'a non-plume is refused');
 });
 
