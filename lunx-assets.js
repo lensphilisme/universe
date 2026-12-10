@@ -131,6 +131,22 @@ async function loadAssembly(T,id,onProgress){
  // Resolve channels BEFORE reparenting and use exact object identity rather
  // than potentially duplicated exporter names across independent packages.
  const reverse=new Map([...objects].map(([id,node])=>[node,id]));
+ // Stable original-node / primitive paths, independent of runtime UUIDs.
+ // Only ordinary, non-morph, non-interleaved geometry is eligible for
+ // CPU payload streaming; keep all unsupported geometry intact.
+ const geometrySources=new Map();
+ for(const originalId of owned){
+  const node=objects.get(originalId);
+  function mark(o,path){
+   if(o!==node&&reverse.has(o))return;
+   const g=o.geometry;
+   if(g&&o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!Object.keys(g.morphAttributes||{}).length&&Object.values(g.attributes).every(a=>!a.isInterleavedBufferAttribute&&a.array)&&!g.userData.v60StreamSource){
+    const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key};geometrySources.set(key,g);
+   }
+   o.children.forEach((c,i)=>mark(c,path+'.'+i));
+  }
+  mark(node,'root');
+ }
  const clips=gltf.animations.map(clip=>{
   const tracks=[];
   for(const t of clip.tracks){
@@ -143,8 +159,28 @@ async function loadAssembly(T,id,onProgress){
   }
   return {name:clip.name,duration:clip.duration,tracks};
  });
- return {id,scene:gltf.scene,objects,owned,manifest,clips,bytes:blob.size};
+ return {id,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,bytes:blob.size};
 }
+// Restore original attribute buffers from just one verified cached package.
+ // Temporary parsed resources are discarded; live mesh identities, material
+ // refinements, animation state and world transforms are never replaced.
+ async function reloadAssemblyGeometry(T,id,targets){
+  const part=await loadAssembly(T,id);
+  const prepared=[];
+  try{
+   for(const [key,dest] of targets){
+    const src=part.geometrySources.get(key);if(!src?.attributes?.position)throw Error('Original geometry unavailable '+id+':'+key);
+    prepared.push({dest,src});
+   }
+   for(const {dest,src} of prepared){dest.attributes=src.attributes;dest.index=src.index;dest.morphAttributes=src.morphAttributes;}
+   return {restored:prepared.length,cachedBytes:assetMetrics[V60_PARTITIONS[id].kind]?.cachedBytes||0};
+  }finally{
+   const gs=new Set(),ms=new Set(),ts=new Set();
+   part.scene.traverse(o=>{if(o.geometry)gs.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v);}});
+   for(const g of gs)g.dispose?.();for(const m of ms)m.dispose?.();for(const t of ts)t.dispose?.();
+   part.scene.clear();
+  }
+ }
 async function loadPartitioned(T,onProgress){
  const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={};
  try{
@@ -317,5 +353,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
