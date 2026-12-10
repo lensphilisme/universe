@@ -30,3 +30,13 @@ test('every gravitational body uses a common radius and GM in runtime physics',(
   assert.ok(Math.abs(P.gravity(id,100000)-O.gravity(id,100000))<1e-12);
  }
 });
+
+test('same geodesic registers terrain and global atlas, including antimeridian',()=>{
+ const q=R.surfaceGeo('moon',.674,23.473,0,0);
+ assert.ok(Math.abs(q.lat-.674)<1e-10);assert.ok(Math.abs(q.lon-23.473)<1e-10);
+ assert.ok(Math.abs(q.u-(23.473+180)/360)<1e-12);
+ const east=R.surfaceGeo('moon',0,179.999,200,0);
+ assert.ok(east.u>1&&east.u<1.001,'UV must remain continuous across longitude seam');
+ const north=R.surfaceGeo('mars',0,0,0,-1000);
+ assert.ok(north.lat>0&&north.v>.5);
+});
