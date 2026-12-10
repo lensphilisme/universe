@@ -4249,6 +4249,27 @@ var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationReli
 // Measured global relief in the same longitude/latitude UV frame as the global image.
 async function prepareDestinationRelief(id){if(!['earth','moon','mars'].includes(id))return null;if(destinationRelief.has(id))return destinationRelief.get(id);const promise=loadGlobalDem(id).then(d=>{if(!d)throw Error('Measured global terrain unavailable: '+id);const src=skyRealObj(id),b=UniverseRealism.BODIES[id],base=skyMeshGeoR(src,id),g=new THREE.SphereGeometry(base,720,360),p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++){const lat=(uv.getY(i)-.5)*180,lon=uv.getX(i)*360-180,h=UniverseRealism.sampleGlobalDem(d,lat,lon);if(!Number.isFinite(h))throw Error('Invalid surveyed height');const v=new THREE.Vector3().fromBufferAttribute(p,i).normalize(),eq=b.equatorialRadiusKm||b.radiusKm,pol=b.polarRadiusKm||b.radiusKm,r=1/Math.sqrt((v.x*v.x+v.z*v.z)/(eq*eq)+v.y*v.y/(pol*pol));v.multiplyScalar((r+(id==='earth'?Math.max(0,h):h)/1000)*base/b.radiusKm);p.setXYZ(i,v.x,v.y,v.z);}p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();return {geometry:g,source:d.source||id+' global surveyed DEM',width:d.width,height:d.height};}).catch(e=>{destinationRelief.delete(id);console.warn(e.message);return null});destinationRelief.set(id,promise);return promise;}
 var destinationTerrainReady=new Map();
+// The orbital camera has its own range, unlike the catalogue camera. Load
+// the real high-res target imagery against that range, not catalogue LOD.
+let destinationDetail=null,destinationDetailManifest=null;
+function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.src.material;d.material?.dispose();d.texture?.dispose();}
+function prepareDestinationDetail(id,rangeKm){
+ const b=UniverseRealism.BODIES[id],rec=destinationMeshes.get(id);if(!b||!rec?.mesh.isMesh||Array.isArray(rec.src.material)||!rec.src.material?.map||rangeKm-b.radiusKm>2500)return Promise.resolve(false);
+ if(destinationDetail?.id===id)return destinationDetail.promise;
+ releaseDestinationDetail();const d={id,rec,texture:null,material:null,promise:null};destinationDetail=d;
+ d.promise=(async()=>{
+  try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
+   const manifest=await destinationDetailManifest,item=manifest[id];if(!item)return false;
+   const max=renderer.capabilities?.maxTextureSize||8192,phone=Math.min(screen.width,screen.height)<=820,limit=Math.min(max,phone?4096:8192);
+   if(rec.src.material.map.image?.width>=Math.min(limit,item.width))return true;
+   let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
+   if(destinationDetail!==d){tex.dispose();return false;}
+   if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
+   tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
+   d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.needsUpdate=true;rec.mesh.material=d.material;return true;
+  }catch(e){console.warn('Orbital high resolution texture unavailable',e.message);return false;}
+ })();return d.promise;
+}
 function destinationObject(id){
  var cached=destinationMeshes.get(id);if(cached)return cached;
  var cr=craftRecs[id],src=cr?cr.grp:skyRealObj(id);
@@ -4326,6 +4347,8 @@ function renderDestinationFrame(){
   if(id===view.id)targetPoint=r.mesh.position.clone();
  }
  if(!targetPoint)return false;
+ if(destinationDetail&& (destinationDetail.id!==view.id||view.rangeKm-UniverseRealism.BODIES[view.id].radiusKm>2500))releaseDestinationDetail();
+ if(['earth','moon','mars'].includes(view.id))prepareDestinationDetail(view.id,view.rangeKm);
  // Curved eye-relative near-ground meshes use the same DEM and ellipsoid
  // as physical contact, retaining the original planetary horizon.
  const tf=physicalTransfer,terrainApi=window.UniverseDescentVisual,targetMesh=destinationMeshes.get(view.id);
@@ -4510,6 +4533,10 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  await prepareCleanDragon();
  if(simOrbit!==orbit)throw Error('Orbit changed during capsule load');
  orbit.cleanDragonChase=true;
+ renderDestinationFrame();
+ await prepareDestinationDetail(id,radius+altitudeKm);
+ const terrain=await prepareDestinationRelief(id);if(terrain)destinationTerrainReady.set(id,terrain);
+ if(simOrbit!==orbit)throw Error('Orbit changed during terrain load');
  const capture=UniverseDestinationCapture(3840,2160);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
  return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
@@ -4522,7 +4549,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDest
   renderer.setPixelRatio(1);renderer.setSize(width,height,false);if(!renderDestinationFrame())throw Error('Missing actual target mesh');
   var captureId=destinationView.id,r=destinationMeshes.get(captureId),meshes=0,triangles=0,ring=false;
   r.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
-  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r.src.material?.map?.image?.width||0,height:r.src.material?.map?.image?.height||0,source:r.src.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
+  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r.mesh.material?.map?.image?.width||0,height:r.mesh.material?.map?.image?.height||0,source:r.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
 // Controlled observation snapshot: arbitrary range is NOT represented as a stable orbit.
