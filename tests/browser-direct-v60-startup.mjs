@@ -47,6 +47,13 @@ try{
  assert.ok(!report.requests.some(p=>/^falcon-v60-(runtime|mobile|compressed)\//.test(p)));
  await page.screenshot({path:out+'/direct-original-v60-780p.png',timeout:120000});
  if(streaming){report.streamedClips=report.ready.animations;for(const name of ['V26_Crew_access_arm_retract','V26_First_stage_separation','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Parachute_compartment_and_deployment'])assert.ok(report.streamedClips.includes(name),name);}
+ if(streaming&&process.env.V60_CACHE_QA==='1'){
+  report.liveAssemblyReload=await page.evaluate(()=>UniverseSurfGroup.userData.launch.model.qaStreamCycle());
+  assert.ok(report.liveAssemblyReload.evicted.coldGeometries>0);
+  assert.equal(report.liveAssemblyReload.restored.coldGeometries,0);
+  assert.ok(report.liveAssemblyReload.verifiedGeometrySamples>0);
+  assert.ok(report.liveAssemblyReload.restored.cacheBytesRead>0);
+ }
  if(process.env.V60_CACHE_QA==='1'){
   const kinds=['launchpad',...(streaming?['lunx-site-v60','lunx-booster-v60','lunx-upper-v60']:['falcon-v60'])];
   const start=report.requests.length;
