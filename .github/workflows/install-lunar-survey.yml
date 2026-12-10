@@ -30,7 +30,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/*.test.mjs
+      - name: Validate both coarse fallback and installed high-resolution lunar survey
+        run: node --test tests/*.test.mjs
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: node tests/browser-moon-clock.mjs
