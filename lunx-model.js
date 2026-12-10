@@ -264,23 +264,37 @@ function createColdResourceManager(scope,eligible){
 // CPU geometry residency: only immutable, source-addressable, ordinary
 // geometry from streamed packages is eligible. Object identities, bounds,
 // authored poses, textures, material refinements and physics remain live.
-function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>source.assembly!=='upper'){
- const cold=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,cacheBytesRead:0,failures:0};
+function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>source.assembly!=='upper',imageEligible=new Set()){
+ const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,cacheBytesRead:0,failures:0};
+ function imageUses(o,fn){
+  const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+  for(const m of materials){for(const v of Object.values(m))if(v?.isTexture&&v.source)fn(v.source,v);
+   for(const u of Object.values(m.uniforms||{}))if(u?.value?.isTexture&&u.value.source)fn(u.value.source,u.value);}
+ }
  function scan(roots,allowEviction=true){
   const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
-  const wanted=new Set(),used=new Set();
-  scope.traverse(o=>{if(o.geometry)(coldNodes.has(o)?wanted:used).add(o.geometry);});
-  // A single shared live geometry must never be removed.
+  const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set();
+  scope.traverse(o=>{
+   const isCold=coldNodes.has(o);
+   if(o.geometry)(isCold?wanted:used).add(o.geometry);
+   if(imageEligible.size)imageUses(o,(source,texture)=>{
+    if(isCold){if(!wantedImages.has(source))wantedImages.set(source,new Set());wantedImages.get(source).add(texture);}
+    else{usedImages.add(source);if(source.data)usedData.add(source.data);}
+   });
+  });
   for(const g of used)wanted.delete(g);
+  for(const source of wantedImages.keys())if(usedImages.has(source)||usedData.has(source.data))wantedImages.delete(source);
   const restores=new Map();
-  for(const [g,entry] of cold)if(!wanted.has(g)){
-   if(!restores.has(entry.assembly))restores.set(entry.assembly,new Map());
-   restores.get(entry.assembly).set(entry.key,g);
-  }
-  for(const [id,targets] of restores){
+  const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map()});return restores.get(id);};
+  for(const [g,entry] of cold)if(!wanted.has(g))bucket(entry.assembly).geometries.set(entry.key,g);
+  for(const [source,entry] of coldImages)if(!wantedImages.has(source))bucket(entry.address.assembly).images.set(entry.address.key,source);
+  for(const [id,{geometries,images}] of restores){
    if(pending.has(id)||(retryAfter.get(id)||0)>Date.now())continue;
-   const p=Promise.resolve().then(()=>reload(id,targets)).then(result=>{
-    for(const g of targets.values()){if(!g.attributes.position)throw Error('Missing restored position');cold.delete(g);stats.restored++;}
+   const p=Promise.resolve().then(()=>reload(id,geometries,images)).then(result=>{
+    for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
+    for(const source of images.values())if(!source.data)throw Error('Missing restored image');
+    for(const g of geometries.values()){cold.delete(g);stats.restored++;}
+    for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);stats.imagesRestored++;}
     stats.cacheBytesRead+=result?.cachedBytes||0;retryAfter.delete(id);
    }).catch(e=>{retryAfter.set(id,Date.now()+3000);stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
    pending.set(id,p);
@@ -290,16 +304,24 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
    if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||!g.attributes?.position||!allowSource(g,source))continue;
    if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
    if(!g.boundingBox||!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))continue;
-   // Keep bounds and mesh hierarchy, discard only exact reloadable buffers.
    const arrays=new Set([...Object.values(g.attributes).map(a=>a.array),g.index?.array].filter(Boolean));
    const bytes=[...arrays].reduce((n,a)=>n+a.byteLength,0);
    g.dispose();g.attributes={};g.index=null;
    cold.set(g,source);stats.evicted++;stats.bytesReleased+=bytes;
   }
+  if(allowEviction)for(const [source,textures] of wantedImages){
+   const address=source.v60StreamSource,data=source.data;
+   if(!imageEligible.has(source)||!address||coldImages.has(source)||pending.has(address.assembly)||!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))continue;
+   // Do not close an ImageBitmap: another source may reference the same image.
+   // Dropping this exclusive source's decoded reference makes it collectable.
+   for(const t of textures)t.dispose?.();
+   source.data=null;coldImages.set(source,{address,textures});stats.imagesEvicted++;
+   stats.imageBytesEstimateReleased+=data.width*data.height*4;
+  }
  }
- function isCold(root){if(!cold.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;});return found;}
- async function restoreAll(){retryAfter.clear();for(let n=0;n<3&&cold.size;n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0;}
- return {scan,isCold,restoreAll,report:()=>({...stats,coldGeometries:cold.size,loading:[...pending.keys()]})};
+ function isCold(root){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source))found=true;});});return found;}
+ async function restoreAll(){retryAfter.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
+ return {scan,isCold,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,loading:[...pending.keys()]})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
@@ -720,9 +742,23 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  // Protect the capsule against any later resource reassignment as well.
  const stage2Policy=(g,source)=>source.assembly!=='upper'||stage2Only.has(g);
- const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets)=>LunxAssets.reloadAssemblyGeometry(T,id,targets),stage2Policy):null;
+ const stage2Images=new Set(),stage2ProtectedImages=new Set(),protectedData=new Set();
+ if(stage2Only.size){
+  parent.traverse(o=>{
+   const res={geometries:new Set(),materials:new Set(),textures:new Set()};collectResources(o,res);
+   for(const t of res.textures){
+    const source=t.source;
+    if(!source)continue;
+    if(stage2Nodes.has(o)){if(source.v60StreamSource?.assembly==='upper')stage2Images.add(source);}
+    else{stage2ProtectedImages.add(source);if(source.data)protectedData.add(source.data);}
+   }
+  });
+  for(const source of stage2Images)if(stage2ProtectedImages.has(source)||protectedData.has(source.data))stage2Images.delete(source);
+ }
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images),stage2Policy,stage2Images):null;
+ const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
- const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
+ const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
  let lastColdScan=0,streamGate=false;
  function streamLoading(active){
   if(streamGate===active)return;streamGate=active;
@@ -750,7 +786,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(geometryResidency?.report().coldGeometries&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;
@@ -823,7 +859,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
  }
  function preview(name){
-  if(geometryResidency?.report().coldGeometries){streamLoading(true);geometryResidency.restoreAll().then(ok=>{streamLoading(false);if(ok)preview(name);});return false;}
+  if(hasColdPayload()){streamLoading(true);geometryResidency.restoreAll().then(ok=>{streamLoading(false);if(ok)preview(name);});return false;}
   restoreVisibility();coldManager.update([]);
   mixer.stopAllAction();poseCache.reset();previewAction=null;previewStamp=0;
   if(!name){update(null);return false;}
@@ -840,7 +876,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
-  reset(){stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(geometryResidency?.report().coldGeometries)geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  reset(){stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
@@ -867,7 +903,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     if(!await geometryResidency.restoreAll())throw Error('Original '+assembly+' restoration incomplete');
     for(const [g,hash] of fingerprints)if(await digest(g)!==hash)throw Error('Restored source bytes changed');
     for(const [g,p] of protectedGeometries)if(g.attributes.position!==p)throw Error('Active Dragon geometry changed during restoration');
-    return {assembly,before,evicted,gpuEvicted,restored:geometryResidency.report(),protectedGeometryCount:protectedGeometries.size,verifiedGeometrySamples:fingerprints.size};
+    return {assembly,before,evicted,gpuEvicted,restored:geometryResidency.report(),protectedGeometryCount:protectedGeometries.size,stage2ImagesEligible:stage2Images.size,verifiedGeometrySamples:fingerprints.size};
    }finally{coldManager.update([]);target.visible=prior;qaResidencyHold=false;streamLoading(false);}
   };
  }
