@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import '../universe-vehicle-detail.js';
+const sandbox={window:{},console};
+vm.createContext(sandbox);
+vm.runInContext(readFileSync(new URL('../universe-cinematic.js',import.meta.url),'utf8'),sandbox);
+const radiance=sandbox.window.UniverseCinematic.planetRadiance;
+const dir=[0,0,1],albedo=[.12,.1,.08];
+test('planet reflection follows illuminated solid angle and inverse-square solar scale',()=>{
+ const lit=Array.from(radiance(dir,[0,0,-1],.5,dir,albedo,1));
+ assert.deepEqual(lit,albedo);
+ assert.deepEqual(Array.from(radiance(dir,[0,0,1],.5,dir,albedo,1)),[0,0,0]);
+ assert.deepEqual(Array.from(radiance(dir,[0,0,-1],.5,[1,0,0],albedo,1)),[0,0,0]);
+ assert.deepEqual(Array.from(radiance(dir,[0,0,-1],.5,dir,albedo,.25)),albedo.map(x=>x*.25));
+});
+test('shared dielectric glass preserves authored optical data',()=>{
+ const map={},normalMap={},color={},m={map,normalMap,color,transparent:true,opacity:.72,transmission:.82,thickness:.042,ior:1.46,roughness:.12,metalness:.8,metalnessMap:{},specularIntensity:.24,clearcoat:.3};
+ globalThis.UniverseVehicleDetail.dragonGlassFinish(m);
+ assert.equal(m.map,map);assert.equal(m.normalMap,normalMap);assert.equal(m.color,color);
+ assert.equal(m.transparent,true);assert.equal(m.opacity,.72);assert.equal(m.transmission,.82);assert.equal(m.thickness,.042);assert.equal(m.ior,1.46);
+ assert.equal(m.metalness,0);assert.equal(m.metalnessMap,null);assert.equal(m.specularIntensity,1);assert.equal(m.roughness,.12);
+});
