@@ -595,3 +595,21 @@ body.sim-clock-context .controls button:disabled,body.sim-clock-context .control
 body.sim-clock-context .controls input[type=datetime-local]{max-width:100%}
 body.sim-clock-context #entryPicker:not([hidden])~#launchHudBubble{ /* entry picker remains above existing controls */ }
 @media(max-width:700px){body.sim-clock-context.launch-hud-open .controls{max-height:30dvh}}
+
+
+/* A landed view is a clean camera, on every world. Navigation and
+   telemetry use the existing clock bubble; celestial sight chips and
+   redundant body-travel shortcuts never appear. Destination picker,
+   geographic landing presets, movement and return remain available. */
+#surfaceHudControls{display:none}
+#surfSights,#surfSights[hidden],#surfPlaces button[title^="Travel to "]{display:none!important}
+body.surfacing:not(.launching).launch-hud-open #surfaceHudControls{display:flex;flex-direction:column;gap:8px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+body.surfacing:not(.launching).launch-hud-open .controls{max-height:min(68dvh,calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));overflow-y:auto;overscroll-behavior:contain}
+body.surfacing:not(.launching) #surfHud,
+body.surfacing:not(.launching) #surfBar{position:static;inset:auto;transform:none;width:100%;max-width:100%;box-sizing:border-box;max-height:none;margin:0;overflow:visible}
+body.surfacing:not(.launching) #surfHud{padding:8px;background:transparent;border:0;backdrop-filter:none}
+body.surfacing:not(.launching) #surfBar{gap:6px;justify-content:flex-start}
+body.surfacing:not(.launching) #surfPlaces{flex-basis:100%;justify-content:flex-start;gap:5px;overflow:visible}
+body.surfacing:not(.launching) #surfHud #surfToggle{flex:none}
+body.surfacing:not(.launching):not(.launch-hud-open) #surfHud,
+body.surfacing:not(.launching):not(.launch-hud-open) #surfBar{display:none!important}
