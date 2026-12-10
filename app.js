@@ -4339,12 +4339,13 @@ function renderDestinationFrame(){
  if(destinationDragonX)destinationDragonX.group.visible=false;
  destinationCloseTerrain.forEach(x=>x.mesh.visible=false);
  const unit=100/view.rangeKm; // common floating-origin conversion for EVERY object; no independent distance compression
+ const worldFrame=UniverseObserver.worldFrame(origin.map(v=>v*1000),unit/1000);
  var targetPoint=null,far=12000,near=Infinity;
  const unique=[...new Set(ids)];
  for(const id of unique){
   var b=UniverseRealism.BODIES[id],pm=physicalBody(id,simMs),p=pm?.map(v=>v/1000);if(!p||!b)continue;
-  var offset=p.map((v,i)=>v-origin[i]),range=Math.hypot(...offset);
-  if(id===view.id){offset=view.offset.map(v=>-v*view.rangeKm);range=view.rangeKm;}
+  const projected=worldFrame.project(pm);
+  var offset=projected.map(v=>v/unit),range=Math.hypot(...offset);
   if(id!==view.id&&range<=b.radiusKm)continue;
   // Objects below the pixel sampling limit may be culled, never enlarged.
   const diameter=b.radiusKm*2,angle=diameter/range;
@@ -4352,7 +4353,7 @@ function renderDestinationFrame(){
   var r=destinationObject(id);if(!r)continue;
   if(r.src.isMesh){const near=range-(b.equatorialRadiusKm||b.radiusKm)<2500;if(near&&['earth','moon','mars'].includes(id)&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:r.src.geometry;}
   var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.05));
-  r.mesh.position.set(...offset.map(v=>v*scale));r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,simMs)||r.src.quaternion);
+  r.mesh.position.set(...projected);r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,simMs)||r.src.quaternion);
   r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
   if(id===view.id)targetPoint=r.mesh.position.clone();
  }
@@ -4842,7 +4843,7 @@ function startPhysicalTransfer(to,opts={}){
  }
  if(opts.deorbit&&P.landerProfiles[to]&&Number.isFinite(opts.lat)&&Number.isFinite(opts.lon)){
   targetSite={lat:Math.max(-90,Math.min(90,opts.lat)),lon:((opts.lon+540)%360)-180};
-  const phi=(targetSite.lon+180)*D2R,lat=targetSite.lat*D2R,dir=new THREE.Vector3(-Math.cos(phi)*Math.cos(lat),Math.sin(lat),Math.sin(phi)*Math.cos(lat)).applyQuaternion(bodyOrientation(to,epoch)).toArray();
+  const dir=new THREE.Vector3(...UniverseObserver.bodyFixedDirection(targetSite.lat,targetSite.lon)).applyQuaternion(bodyOrientation(to,epoch)).toArray();
   const rotH=planetRecs[to]?.el.rotH||(to==='moon'?27.3217*24:24.6229),omega=[0,2*Math.PI/(rotH*3600),0];
   const lim=Number(document.getElementById('flightThrust')?.value??P.G0);
   landingPlan=P.planLandingWindow(to,P.sub(initial.p,fromCenter),P.sub(initial.v,bodyVelocity(to,epoch)),omega,dir,lim,opts.vehicle==='dragon-x'?'dragon-x':'generic');
@@ -4893,7 +4894,7 @@ function startPhysicalTransfer(to,opts={}){
   const rel=P.sub(p,center),local=new THREE.Vector3(...rel).applyQuaternion(bodyOrientation(f.to,ms).invert());
   const dir=local.normalize(),eq=(b.equatorialRadiusKm||b.radiusKm)*1000,pol=(b.polarRadiusKm||b.radiusKm)*1000;
   const radius=1/Math.sqrt((dir.x*dir.x+dir.z*dir.z)/(eq*eq)+dir.y*dir.y/(pol*pol));
-  let lat=Math.asin(Math.max(-1,Math.min(1,dir.y)))*180/Math.PI,lon=((Math.atan2(dir.z,-dir.x)*180/Math.PI+360)%360)-180;
+  const {lat,lon}=UniverseObserver.geographic(dir.toArray());
   const h=f.contactDem?UniverseRealism.sampleGlobalDem(f.contactDem,lat,lon):NaN;
   const terrainM=Number.isFinite(h)?(f.to==='earth'?Math.max(0,h):h):null;
   const survey=UniverseRealism.localSurveyCoverage(f.contactDem,lat,lon);
@@ -4906,7 +4907,7 @@ function startPhysicalTransfer(to,opts={}){
   // Euler XYZ with fixed Z tilt and time-varying Y rotation has a Y-axis inertial spin.
   point.omega=[0,2*Math.PI/(rotH*3600),0];
   point.surfaceRadius=clearance(f,p,center,ms).radiusM;
-  if(f.targetSite){const lat=f.targetSite.lat*D2R,phi=(f.targetSite.lon+180)*D2R;point.targetDirection=new THREE.Vector3(-Math.cos(phi)*Math.cos(lat),Math.sin(lat),Math.sin(phi)*Math.cos(lat)).applyQuaternion(bodyOrientation(f.to,ms)).toArray();}
+  if(f.targetSite){point.targetDirection=new THREE.Vector3(...UniverseObserver.bodyFixedDirection(f.targetSite.lat,f.targetSite.lon)).applyQuaternion(bodyOrientation(f.to,ms)).toArray();}
   return point;
  }
  let last=performance.now();
@@ -5101,7 +5102,10 @@ document.getElementById('travelCancel').onclick=function(){
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
 };
 document.getElementById('surfObservable').onclick=leaveSimulationToObservable;
+// Keep the physical catalogue synchronized before entering any flight.
+UniverseObserver.syncPhysics();
 window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,
+ worldState:function(id,ms=simMs){const b=UniverseObserver.body(id),p=physicalBody(id,ms);if(!b||!p)return null;return {id,epochMs:ms,positionM:p,velocityMps:physicalBody(id,ms+500).map((v,i)=>v-physicalBody(id,ms-500)[i]),radiusM:b.meanRadiusM,axesM:b.axesM,mu:b.mu,orientation:canonicalBodyOrientation(id,ms)?.toArray()||null,positionSource:positionSource(id),terrain:GLOBAL_DEM_FILE[id]?'assets/terrain/'+GLOBAL_DEM_FILE[id]+'.json':null};},
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
  enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,prepareDragonX:prepareDragonX,physicalTransferReport:()=>physicalTransfer?{target:physicalTransfer.to,positionM:physicalTransfer.state.p.slice(),velocityMps:physicalTransfer.state.v.slice(),elapsed:physicalTransfer.state.elapsed,coasting:physicalTransfer.coasting,stop:physicalTransfer.stop,deorbit:physicalTransfer.deorbit,air:physicalTransfer.state.air||null,returnVehicle:physicalTransfer.state.returnVehicle||null,ephemeris:physicalTransfer.ephemeris||null,landingPlan:physicalTransfer.landingPlan||null,fuelPreview:physicalTransfer.fuelPreview||null,departureAltitudeM:physicalTransfer.departureAltitudeM,contact:physicalTransfer.contact||null,lander:physicalTransfer.state.lander||null,vehicle:physicalTransfer.state.lander?(physicalTransfer.state.lander.vehicle==='dragon-x'?'LUNX Dragon X V61 (original V60 capsule with fictional landing module)':'generic powered lander (fictional; separate from Crew Dragon)'):physicalTransfer.state.returnVehicle?(physicalTransfer.state.returnVehicle.kitAttached?'Dragon X attached parachute return':'original LUNX Crew Dragon V60 return'):'physical observer',altitudeM:destinationView?(destinationView.rangeKm-(destinationView.surfaceRadiusKm||UniverseRealism.BODIES[physicalTransfer.to].radiusKm))*1000:null,demReady:!!physicalTransfer.contactDem,visual:physicalTransfer.visualReport||null,terrain:[...destinationCloseTerrain.values()].filter(x=>x.mesh.visible).map(x=>({spanM:x.data.span,vertices:x.data.n**2,lat:x.data.lat,lon:x.data.lon})),chase:!!physicalTransfer.chase}:null,
