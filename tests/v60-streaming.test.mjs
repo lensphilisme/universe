@@ -103,3 +103,21 @@ test('cold CPU geometry releases buffers and restores exact original payload wit
  assert.deepEqual(g.attributes.position.array,source);assert.equal(m.report().cacheBytesRead,123);
  assert.equal(m.isCold(cold),false);
 });
+
+test('upper propulsion stage unloads without releasing capsule or shared buffers',async()=>{
+ const window={};vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),vm.createContext({window,console}));
+ const geometry=key=>({attributes:{position:{array:new Float32Array([1,2,3])}},index:null,userData:{v60StreamSource:{assembly:'upper',key}},boundingBox:{},boundingSphere:{radius:2},dispose(){}});
+ const stage=geometry('stage'),capsule=geometry('capsule'),shared=geometry('shared');
+ const node=(geometry,children=[])=>({geometry,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const stageRoot=node(null,[node(stage),node(shared)]),dragon=node(null,[node(capsule),node(shared)]),scope=node(null,[stageRoot,dragon]);
+ const pos=capsule.attributes.position,sharedPos=shared.attributes.position;
+ let loads=0;
+ const m=window.LunxModel.createGeometryResidency(scope,new Set([stage,capsule,shared]),async(id,targets)=>{
+  assert.equal(id,'upper');assert.equal(targets.size,1);assert.equal(targets.get('stage'),stage);loads++;
+  stage.attributes={position:{array:new Float32Array([1,2,3])}};return {cachedBytes:100};
+ },g=>g===stage);
+ m.scan([stageRoot]);assert.equal(m.isCold(stageRoot),true);assert.equal(m.isCold(dragon),false);
+ assert.equal(capsule.attributes.position,pos);assert.equal(shared.attributes.position,sharedPos);
+ m.scan([scope]);assert.equal(capsule.attributes.position,pos);assert.equal(shared.attributes.position,sharedPos);
+ assert.equal(await m.restoreAll(),true);assert.equal(loads,1);assert.deepEqual([...stage.attributes.position.array],[1,2,3]);assert.equal(capsule.attributes.position,pos);
+});
