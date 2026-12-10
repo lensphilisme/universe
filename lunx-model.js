@@ -436,19 +436,8 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
  const module=window.UniverseDescentVisual.makeDragonXModule(T,radius);
  const capsuleShield=window.UniverseVehicleDetail.ensureCapsuleShield(T,section);group.updateMatrixWorld(true);
  const keep=new Set();let clipped=0,hidden=0,cabin=0,exterior=0,refinished=0,originalShieldMeshes=0;
- const finishMaterial=(o)=>{
-  const path=o.name;const kind=window.UniverseVehicleDetail.classify(path,o.material?.name||'',path,'dragon');
-  const isShell=/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface/i.test(path)||kind==='ceramic';
-  const isGlass=kind==='glass'||/window.*(?:pane|lens)|glazing/i.test(path);
-  if(!isShell&&!isGlass)return;
-  const apply=original=>{if(!original?.isMeshStandardMaterial)return original;const m=original.clone();
-   m.metalness=0;m.metalnessMap=null;m.roughness=isGlass?.24:.72;m.roughnessMap=null;m.envMapIntensity=isGlass?.24:.18;
-   if('clearcoat'in m)m.clearcoat=0;if('specularIntensity'in m)m.specularIntensity=isGlass?.25:.18;
-   if(!isGlass){m.transparent=false;m.opacity=1;m.alphaTest=0;m.alphaMap=null;m.depthWrite=true;if('transmission'in m)m.transmission=0;if(m.normalMap)m.normalScale?.setScalar(.25);}
-   m.needsUpdate=true;refinished++;return m;
-  };
-  o.material=Array.isArray(o.material)?o.material.map(apply):apply(o.material);
- };
+ // Preserve authored V60 exterior paint, logos, glass and all PBR maps.
+ // The dormant landing kit must not alter original capsule materials.
  body.traverse(o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;keep.add(o);
   if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
@@ -459,7 +448,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
    const c=window.UniverseReturnVisual.clipVisualGeometry(T,o.geometry,matrix,y-.008);
    if(c){if(c.hidden){o.visible=false;hidden++;return;}if(c.geometry!==o.geometry){o.geometry=c.geometry;clipped++;}}
   }
-  if(o.visible){exterior++;finishMaterial(o);o.castShadow=true;o.receiveShadow=true;}
+  if(o.visible){exterior++;o.castShadow=true;o.receiveShadow=true;}
  });
  upper.traverse(o=>{
   if(!o.isMesh)return;
