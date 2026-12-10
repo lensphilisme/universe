@@ -15,7 +15,17 @@ try{
  // Keep the primary exporter exception visible instead of letting a
  // rejected pending download mask the error during browser shutdown.
  const file=out+'/LUNX-Dragon-X-V61-mobile.glb';
- const result=await page.evaluate(async()=>{try{const m=await UniverseSimulation.prepareDragonX();console.log('V61 capsule loaded');const glb=await m.exportGLB();window.__dragonXExport=new Uint8Array(glb);return {bytes:glb.byteLength};}catch(e){return {error:e.stack||String(e)};}});
+ const result=await page.evaluate(async()=>{try{const m=await UniverseSimulation.prepareDragonX();console.log('V61 capsule loaded');
+ const petals=[];m.module.group.traverse(o=>{if(o.name==='V61 tapered ceramic landing petal')petals.push(o);});
+ if(petals.length!==4)throw Error('Expected four landing petals');
+ for(const o of petals){
+  const g=o.geometry,p=g.attributes.position,idx=g.index?.array;
+  if(!idx||p.count!==2*17*25)throw Error('Incorrect refined petal topology');
+  const edges=new Map();for(let i=0;i<idx.length;i+=3){for(let j=0;j<3;j++){const a=idx[i+j],b=idx[i+(j+1)%3],key=Math.min(a,b)+':'+Math.max(a,b),rec=edges.get(key)||[0,0];rec[0]++;rec[1]+=a<b?1:-1;edges.set(key,rec);}}
+  if([...edges.values()].some(([n,orientation])=>n!==2||orientation!==0))throw Error('Petal shell is not closed and consistently wound');
+  if(!p.array.every(Number.isFinite))throw Error('Nonfinite petal geometry');
+ }
+ const glb=await m.exportGLB();window.__dragonXExport=new Uint8Array(glb);return {bytes:glb.byteLength};}catch(e){return {error:e.stack||String(e)};}});
  if(result.error){writeFileSync(out+'/export-error.json',JSON.stringify(result,null,2));throw Error(result.error);}
  console.log('V61 exporter produced bytes',result.bytes);
  const {appendFileSync}=await import('node:fs');writeFileSync(file,Buffer.alloc(0));
