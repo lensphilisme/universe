@@ -357,6 +357,15 @@
     }
     if (status && !status.flight) captured.ship = null;
     if (launchActive && fillLaunch(state)) return state;
+    var observer=window.UniverseSimulation?.observerState?.();
+    if(observer){
+      state.phase=observer.id+' · '+observer.kind;
+      state.velocityMps=observer.relativeSpeedMps;
+      state.bodyGravityMps2=observer.gravityMps2;
+      state.gForce=observer.feltG;
+      // Do not infer spacecraft attitude from velocity or confuse gravity with felt load.
+      return state;
+    }
     if (flightActive && fillFlight(state, status)) return state;
     if (status && status.surface && window.UniversePhysics &&
         typeof UniversePhysics.gravity === 'function') {
