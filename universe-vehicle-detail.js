@@ -766,5 +766,10 @@ function apply(T,booster,upper,stage2){
  console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
 }
 
-root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
+// Shared cosmetic capsule TPS, usable without modifying the booster.
+function ensureCapsuleShield(T,section){
+ if(section?.root?.getObjectByName('V60_visual_heatshield_surface'))return {created:false,existing:true};
+ return visualShield(T,section,textureSet(T,'ablator'));
+}
+root.UniverseVehicleDetail={apply,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
 })(typeof window!=='undefined'?window:globalThis);
