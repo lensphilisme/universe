@@ -18,15 +18,16 @@ function atmosphericFlow(p,v,points,beta=350){let best=null;for(const b of point
 const dragonReturn=Object.freeze({massKg:9500,capsuleCdA:13,drogueCdA:45,mainCdA:2300,liftToDrag:.25,maxBankRateRadS:Math.PI/12});
 function returnAerodynamics(s,air,dt){
  const r=s.returnVehicle;if(!r||r.type!=='dragon-earth')return null;
- if(!air||air.id!=='earth')return {beta:dragonReturn.massKg/dragonReturn.capsuleCdA,phase:r.phase};
- if(r.failure)return {beta:dragonReturn.massKg/dragonReturn.capsuleCdA,phase:r.phase};
+ const mass=r.massKg||dragonReturn.massKg,baseArea=r.kitAttached?20:dragonReturn.capsuleCdA;
+ if(!air||air.id!=='earth')return {beta:mass/baseArea,phase:r.phase};
+ if(r.failure)return {beta:mass/baseArea,phase:r.phase};
  const down=dot(air.relative,air.up||[0,0,0])<0;
- if(r.phase==='capsule'&&down&&air.h<=5500&&air.speed<=180&&air.q<=12000){r.phase='drogue';r.phaseTime=0;}
- if(r.phase==='drogue'&&down&&r.phaseTime>=5&&air.h<=2000&&air.speed<=80&&air.q<=3500){r.phase='main';r.phaseTime=0;}
+ if(r.phase==='capsule'&&r.chutesArmed!==false&&(r.autoChutes!==false||r.drogueRequested)&&down&&air.h<=5500&&air.speed<=180&&air.q<=12000){r.phase='drogue';r.phaseTime=0;}
+ if(r.phase==='drogue'&&r.chutesArmed!==false&&(r.autoChutes!==false||r.mainRequested)&&down&&r.phaseTime>=5&&air.h<=2000&&air.speed<=80&&air.q<=3500){r.phase='main';r.phaseTime=0;}
  r.phaseTime+=dt;
  const smooth=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
- const area=r.phase==='main'?dragonReturn.drogueCdA+(dragonReturn.mainCdA-dragonReturn.drogueCdA)*smooth(r.phaseTime/12):r.phase==='drogue'?dragonReturn.capsuleCdA+(dragonReturn.drogueCdA-dragonReturn.capsuleCdA)*smooth(r.phaseTime/5):dragonReturn.capsuleCdA;
- r.cdA=area;return {beta:dragonReturn.massKg/area,phase:r.phase};
+ const area=r.phase==='main'?dragonReturn.drogueCdA+(dragonReturn.mainCdA-dragonReturn.drogueCdA)*smooth(r.phaseTime/12):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*smooth(r.phaseTime/5):baseArea;
+ r.cdA=area;return {beta:mass/area,phase:r.phase};
 }
 // The bank angle rotates the lift vector around the relative wind. A
 // lift-up default reduces peak load; signed bank commands allow crossrange.
@@ -38,6 +39,38 @@ function liftDirection(air,bank){
 }
 function beginEarthReturn(s,condition=1){s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA,bankRad:0,bankCommandRad:0,peakG:0,heatLoadJm2:0,peakHeatWm2:0,condition:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),shieldRemaining:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),temperatureK:290,peakTemperatureK:290,damage:0,stain:0,glow:0,failure:null,failedAt:null};return s;}
 
+// Separate user-configurable Earth recovery state. The original capsule
+// thermal budget remains untouched until the module is actually released.
+function beginDragonXReturn(s,fuelKg=0,condition=1){
+ beginEarthReturn(s,condition);const r=s.returnVehicle;
+ r.kitAttached=true;r.kitFuelKg=Math.max(0,Number.isFinite(fuelKg)?fuelKg:0);
+ r.kitDryKg=dragonKitDryKg;r.massKg=dragonReturn.massKg+r.kitDryKg+r.kitFuelKg;
+ r.capsuleCondition=r.condition;r.autoChutes=true;r.chutesArmed=true;
+ r.kitThermal=dragonXThermalState(condition);return s;
+}
+function commandDragonReturn(s,action){
+ const r=s.returnVehicle;if(!r||r.failure)return false;
+ if(action==='chutes-auto'){r.autoChutes=true;r.chutesArmed=true;return true;}
+ if(action==='chutes-manual'){r.autoChutes=false;r.drogueRequested=false;r.mainRequested=false;return true;}
+ if(action==='chutes-arm'){r.chutesArmed=true;return true;}
+ if(action==='chutes-disarm'){if(r.phase!=='capsule')return false;r.chutesArmed=false;return true;}
+ if(action==='drogue'||action==='main'){
+  const air=s.air;if(!r.chutesArmed||!air||air.id!=='earth'||dot(air.relative,air.up)>=0)return false;
+  if(action==='drogue'&&(r.phase!=='capsule'||air.h>5500||air.speed>180||air.q>12000))return false;
+  if(action==='main'&&(r.phase!=='drogue'||r.phaseTime<5||air.h>2000||air.speed>80||air.q>3500))return false;
+  r.autoChutes=false;r[action==='drogue'?'drogueRequested':'mainRequested']=true;return true;
+ }
+ if(action==='jettison-kit'){
+  if(!r.kitAttached||r.phase!=='capsule'||(s.air?.q||0)>100||(s.air?.heat||0)>1000)return false;
+  r.separatedKit={massKg:r.kitDryKg+r.kitFuelKg,thermal:{...r.kitThermal},positionM:s.p.slice(),velocityMps:s.v.slice(),elapsed:s.elapsed};
+  r.kitAttached=false;r.massKg=dragonReturn.massKg;r.kitFuelKg=0;
+  // The exposed capsule starts with its own undamaged condition, not the
+  // discarded module's heat load. No position or velocity reset.
+  const pristine=dragonXThermalState(r.capsuleCondition);for(const k of ['condition','shieldRemaining','temperatureK','peakTemperatureK','damage','stain','glow','heatLoadJm2','peakHeatWm2','failure','failedAt'])r[k]=pristine[k];
+  r.cdA=dragonReturn.capsuleCdA;return true;
+ }
+ return false;
+}
 function returnThermal(r,heat,speed,g,dt,elapsed){
  const clamp=x=>Math.max(0,Math.min(1,x)),temp=r.temperatureK;
  // One-node radiation/conduction and persistent scorch proxy as in launch return.
@@ -62,7 +95,7 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  if(rv?.phase==='capsule'&&air.id==='earth'&&air.speed>500){const dir=liftDirection(air,rv.bankRad),fade=Math.min(1,(air.speed-500)/1000),angle=dragonReturn.liftToDrag*fade*Math.log(1/scale);if(norm(dir)>.5)relative=add(mul(relative,Math.cos(angle)),mul(dir,norm(relative)*Math.sin(angle)));}
  const out=add(air.wind,relative);aeroImpulse=add(aeroImpulse,sub(out,v));return out;}
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
- s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat*Math.sqrt(.8/1.8):0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,heat,s.air?.speed||0,s.load,dt,s.elapsed);}updateDragonXThermal(s,dt);s.arrived=false;return s;
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat*Math.sqrt(.8/1.8):0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,heat,s.air?.speed||0,s.load,dt,s.elapsed);if(rv.kitAttached){for(const k of ['condition','shieldRemaining','temperatureK','peakTemperatureK','damage','stain','glow','heatLoadJm2','peakHeatWm2','peakG','failure','failedAt'])rv.kitThermal[k]=rv[k];}}updateDragonXThermal(s,dt);s.arrived=false;return s;
 }
 
 // Fictional generic powered lander; not Dragon. Parameters are simulator
@@ -312,5 +345,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
