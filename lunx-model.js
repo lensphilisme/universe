@@ -480,8 +480,18 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   group.visible=true;group.position.set(0,0,0);group.quaternion.identity();group.scale.setScalar(1);
   const legClip=module.makeLegClip(),shieldClip=module.makeShieldClip();group.updateMatrixWorld(true);
   let decodeRenderer=null,decodeGeometry=null,decodeMaterial=null,decodeScene=null,decodeCamera=null;
-  const decoded=new Map();
+  const decoded=new Map(),dataMaps=new Map(),restoredMaps=[];
   try{
+   // GLTFExporter merges roughness and metalness with a 2D canvas.
+   // The rim-derived original shield uses authored Uint8 DataTextures;
+   // convert those exact pixels for export, then restore live materials.
+   group.traverse(o=>{if(!o.isMesh)return;for(const m of (Array.isArray(o.material)?o.material:[o.material])){
+    if(!m)continue;for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','alphaMap']){
+     const t=m[key],im=t?.image;if(!t?.isDataTexture||!im?.data||!(im.data instanceof Uint8Array||im.data instanceof Uint8ClampedArray)||im.data.length!==im.width*im.height*4)continue;
+     let c=dataMaps.get(t);if(!c){const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(im.data),im.width,im.height),0,0);c=new T.CanvasTexture(cv);c.name=t.name;c.colorSpace=t.colorSpace;c.flipY=t.flipY;c.wrapS=t.wrapS;c.wrapT=t.wrapT;c.minFilter=t.minFilter;c.magFilter=t.magFilter;c.offset.copy(t.offset);c.repeat.copy(t.repeat);c.rotation=t.rotation;c.center.copy(t.center);c.channel=t.channel;c.userData={...t.userData,mimeType:'image/png'};dataMaps.set(t,c);}
+     restoredMaps.push({m,key,t});m[key]=c;
+    }
+   }});
    const exporter=new GLTFExporter();
    // The V60 mobile asset uses GPU-compressed KTX2 textures. Decode their
    // real pixels into portable PNG images instead of dropping texture maps.
@@ -507,7 +517,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
    }
    return await exporter.parseAsync(group,{binary:true,onlyVisible:true,trs:true,animations:[...clips,legClip,shieldClip],maxTextureSize:2048});
   }
-  finally{for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
+  finally{for(const {m,key,t} of restoredMaps)m[key]=t;for(const t of dataMaps.values())t.dispose();for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
  }
  group.visible=false;return {group,pose,returnPose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],exportGLB};
 };
