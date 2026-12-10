@@ -1,0 +1,35 @@
+name: Verify source-identical V60 assembly partition
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/extract-v60-assembly.py'
+      - '.github/workflows/v60-assembly-partition.yml'
+permissions:
+  contents: read
+jobs:
+  partition:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            assets/models/falcon-v60/
+            tools/extract-v60-assembly.py
+          sparse-checkout-cone-mode: false
+      - run: |
+          for a in booster upper site; do python tools/extract-v60-assembly.py "$a"; done
+          python - <<'PY'
+          import json,pathlib
+          rows=[json.loads(p.read_text()) for p in pathlib.Path('staged-v60-assemblies').glob('*/manifest.json')]
+          assert len(rows)==3
+          owners=[set(r['ownership']['originalNodes']) for r in rows]
+          assert sum(map(len,owners))==len(set.union(*owners))
+          print(json.dumps([{k:v for k,v in r.items() if k not in ('ownership','parts')} for r in rows],indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-v60-independent-assemblies
+          path: staged-v60-assemblies/
+          if-no-files-found: error
