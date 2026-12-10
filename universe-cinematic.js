@@ -5,7 +5,7 @@ async function apply(T,renderer,scene,group,L){
  if(L.cinematicReady)return;L.cinematicReady=true;
  const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);
  const roots=[L.lunxRoot,L.importedPad,L.siteGrade?.realism?.layer].filter(Boolean);
- for(const r of roots)r.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m)continue;for(const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap'])if(m[k]){m[k].anisotropy=anis;m[k].needsUpdate=true;}if(m.isMeshStandardMaterial||m.isMeshPhysicalMaterial){m.envMapIntensity=.85;m.needsUpdate=true;}}});
+ for(const r of roots)r.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m)continue;for(const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap'])if(m[k]){m[k].anisotropy=anis;m[k].needsUpdate=true;}if(m.isMeshStandardMaterial||m.isMeshPhysicalMaterial){if(!o.userData.v60Finish)m.envMapIntensity=.85;m.needsUpdate=true;}}});
  try{
   const {RGBELoader}=await import('three/addons/loaders/RGBELoader.js');
   const hdr=await new RGBELoader().loadAsync('assets/lighting/launch-day.hdr');
@@ -69,5 +69,45 @@ function endLive(renderer,scene,L){
  if(renderer.shadowMap)renderer.shadowMap.enabled=st.old.shadows;
  if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.castShadow=st.cast;if(st.added)st.sun.target.removeFromParent();}
 }
-window.UniverseCinematic={apply,live,endLive};
+// A low-resolution, linear-radiance approximation of the actual target
+// body's illuminated disk. No launch-site HDR or camera-fixed studio lights
+// in space. Angular size and terminator follow the simulation state.
+function planetRadiance(dir,sun,radiusRatio,ray,albedo,solar){
+ const cos=dir[0]*ray[0]+dir[1]*ray[1]+dir[2]*ray[2];
+ const disc=cos*cos-1+radiusRatio*radiusRatio;
+ if(cos<=0||disc<=0)return [0,0,0];
+ const t=cos-Math.sqrt(disc);
+ const n=ray.map((v,i)=>(v*t-dir[i])/radiusRatio);
+ const lambert=Math.max(0,n.reduce((v,x,i)=>v+x*sun[i],0));
+ return albedo.map(x=>Math.min(1,Math.max(0,x*lambert*solar)));
+}
+const orbitalCache=new WeakMap();
+function orbitalEnvironment(T,renderer,id,dir,sun,radiusRatio,solar){
+ const colors={earth:[.23,.29,.37],moon:[.12,.115,.105],mars:[.22,.115,.065],mercury:[.12,.11,.10],venus:[.65,.60,.48],jupiter:[.45,.38,.30],saturn:[.46,.41,.31],uranus:[.34,.49,.52],neptune:[.24,.35,.55]};
+ const albedo=colors[id];if(!albedo||!(radiusRatio>0))return null;
+ radiusRatio=Math.min(.999999,radiusRatio);solar=Math.min(8,Math.max(0,solar));
+ const old=orbitalCache.get(renderer),dot=(a,b)=>a.reduce((v,x,i)=>v+x*b[i],0);
+ if(old&&old.id===id&&dot(dir,old.dir)>.999&&dot(sun,old.sun)>.999&&Math.abs(radiusRatio-old.radiusRatio)<.008&&Math.abs(solar-old.solar)<.02)return old.texture;
+ const w=128,h=64,data=new Uint8Array(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const phi=((x+.5)/w-.5)*2*Math.PI,theta=(y+.5)/h*Math.PI,ray=[Math.sin(theta)*Math.cos(phi),-Math.cos(theta),Math.sin(theta)*Math.sin(phi)];
+  const rgb=planetRadiance(dir,sun,radiusRatio,ray,albedo,solar),i=(y*w+x)*4;
+  for(let k=0;k<3;k++)data[i+k]=Math.round(255*rgb[k]);data[i+3]=255;
+ }
+ const source=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);
+ source.mapping=T.EquirectangularReflectionMapping;source.colorSpace=T.LinearSRGBColorSpace;source.minFilter=T.LinearFilter;source.magFilter=T.LinearFilter;source.needsUpdate=true;
+ let target=null;
+ try{
+  if(!renderer.isWebGPURenderer){const pmrem=new T.PMREMGenerator(renderer);try{target=pmrem.fromEquirectangular(source);}finally{pmrem.dispose();}}
+ }catch(e){source.dispose();console.warn('Planet reflection fallback:',e.message);return old?.texture||null;}
+ const texture=target?.texture||source;
+ if(old){old.target?.dispose();old.source.dispose();}
+ orbitalCache.set(renderer,{id,dir:[...dir],sun:[...sun],radiusRatio,solar,texture,source,target});
+ return texture;
+}
+function tuneVehicleSampling(renderer,root){
+ const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8),seen=new Set();
+ root?.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||seen.has(m))continue;seen.add(m);for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','transmissionMap','thicknessMap'])if(m[key]){m[key].anisotropy=anis;m[key].needsUpdate=true;}}});
+}
+window.UniverseCinematic={apply,live,endLive,orbitalEnvironment,planetRadiance,tuneVehicleSampling};
 })();
