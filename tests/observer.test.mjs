@@ -222,12 +222,17 @@ test('manual Dragon X actuator commands drive real leg position and engine thrus
  for(let i=0;i<160;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,0);assert.equal(st.lander.thrustN,0);assert.equal(st.lander.fuelKg,fuel);
  P.commandDragonX(st,'ports-close');for(let i=0;i<40;i++)P.poweredLandingStep(st,.05,[point]);assert.ok(st.lander.tps.portFraction<1e-8);
 });
-test('kit jettison preserves trajectory and original shield; parachute commands require atmosphere',()=>{
+test('kit jettison preserves position, momentum and original shield; parachute commands require atmosphere',()=>{
  const b=P.bodies.earth,st=P.beginDragonXReturn(P.start([b[0]+400000,0,0],[0,7600,0]),500);
  assert.equal(st.returnVehicle.massKg,12200);assert.equal(P.commandDragonReturn(st,'drogue'),false);
  const p=st.p.slice(),v=st.v.slice();st.returnVehicle.kitThermal.damage=.1;
  assert.equal(P.commandDragonReturn(st,'jettison-kit'),true);assert.equal(st.returnVehicle.massKg,9500);assert.equal(st.returnVehicle.separatedKit.massKg,2700);assert.equal(st.returnVehicle.shieldRemaining,1);
- assert.deepEqual(st.p,p);assert.deepEqual(st.v,v);assert.equal(P.commandDragonReturn(st,'jettison-kit'),false);
+ assert.deepEqual(st.p,p);
+ const debris=st.returnVehicle.separatedKit,capsuleMass=st.returnVehicle.massKg,total=capsuleMass+debris.massKg;
+ const momentum=st.v.map((x,i)=>x*capsuleMass+debris.velocityMps[i]*debris.massKg);
+ for(let i=0;i<3;i++)assert.ok(Math.abs(momentum[i]-v[i]*total)<1e-6,'Separation conserves momentum');
+ assert.ok(Math.abs(Math.hypot(...st.v.map((x,i)=>x-debris.velocityMps[i]))-.5)<1e-8,'Authored relative separation impulse');
+ assert.equal(P.commandDragonReturn(st,'jettison-kit'),false);
  const r=st.returnVehicle;P.commandDragonReturn(st,'chutes-manual');
  st.air={id:'earth',h:5000,speed:150,q:1000,relative:[-150,0,0],up:[1,0,0]};
  P.returnAerodynamics(st,st.air,1);assert.equal(r.phase,'capsule');assert.equal(P.commandDragonReturn(st,'drogue'),true);P.returnAerodynamics(st,st.air,5);assert.equal(r.phase,'drogue');
