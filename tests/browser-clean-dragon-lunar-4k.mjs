@@ -6,11 +6,12 @@ const out='clean-dragon-lunar-4k';mkdirSync(out,{recursive:true});
 const server=spawn('python3',['-m','http.server','18773','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
 try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:18773')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
- browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
- const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
+ const gpu=process.env.UNIVERSE_DRAGON_WEBGPU_QA==='1',phone=process.env.UNIVERSE_DRAGON_PHONE_QA==='1';
+ browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage',...(gpu?['--enable-unsafe-webgpu','--enable-features=Vulkan','--use-vulkan=swiftshader']:[])]});
+ const page=await browser.newPage({viewport:phone?{width:390,height:844}:{width:1280,height:720},screen:phone?{width:390,height:844}:{width:1920,height:1080},deviceScaleFactor:1,isMobile:phone,hasTouch:phone});
  page.on('pageerror',e=>console.error(e.message));
  const isolated=process.env.UNIVERSE_DRAGON_EXTRACT_QA==='1';
- await page.goto('http://127.0.0.1:18773/?destinationqa=1'+(isolated?'&dragonqa=extract':''),{waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:18773/?destinationqa=1'+(isolated?'&dragonqa=extract':'')+(gpu?'&renderer=webgpu':'&renderer=webgl'),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseCleanDragonOrbitCapture&&window.UniverseSimulation&&window.UniverseStatus,{},{timeout:120000});
  const multi=process.env.UNIVERSE_DRAGON_MULTI_QA==='1',bodies=multi?[['moon',100],['earth',400],['mars',250]]:[['moon',100]];
  let source=null;const captures=[];
@@ -19,7 +20,7 @@ try{
   await page.locator('#orbitCleanDragonChase').click();
   await page.waitForFunction(()=>document.getElementById('orbitCleanDragonChase')?.textContent==='Return to observer',{},{timeout:180000});
   const {png,...meta}=await page.evaluate(({id,altitude})=>UniverseCleanDragonOrbitCapture(id,altitude),{id,altitude});
-  assert.equal(meta.id,id);if(isolated)assert.equal(meta.assetVariant,'lunx-dragon-v60','Extraction QA must use the dedicated asset, not a fallback');else assert.ok(['falcon-v60-runtime','lunx-dragon-v60'].includes(meta.assetVariant),'Do not accept lossy geometry');
+  assert.equal(meta.id,id);if(gpu)assert.equal(meta.rendererBackend,'webgpu','WebGPU QA must not silently fall back to WebGL');if(isolated)assert.equal(meta.assetVariant,'lunx-dragon-v60','Extraction QA must use the dedicated asset, not a fallback');else assert.ok(['falcon-v60-runtime','lunx-dragon-v60'].includes(meta.assetVariant),'Do not accept lossy geometry');
   if(source===null)source=meta.assetVariant;assert.equal(meta.assetVariant,source,'Vehicle asset changed across planetary orbits');
   assert.ok(meta.geometryPolicy?.includes('source-identical'));assert.equal(meta.landingKit,false);assert.ok(meta.exteriorFinish?.meshes>0);assert.ok(meta.preservedAlbedo>0);assert.ok(Math.abs(meta.altitudeKm-altitude)<.001);assert.ok(meta.texture.width>0);
   const bytes=Buffer.from(png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);
