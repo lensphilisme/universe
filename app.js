@@ -4626,6 +4626,28 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDest
   return {png:renderer.domElement.toDataURL('image/png'),id:captureId,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r.mesh.material?.map?.image?.width||0,height:r.mesh.material?.map?.image?.height||0,source:r.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
+// Optical QA: compare the actual live pane against the same camera with
+// ONLY glazing hidden. Never hide the hull or modify the physical world.
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDragonWindowProof=function(width=1386,height=780){
+ if(!destinationReturnModel||!(simOrbit?.cabinView||physicalTransfer?.cabinView))throw Error('Cabin view required');
+ const panes=[];destinationReturnModel.group.traverse(o=>{if(o.isMesh&&o.userData.spacecraftGlazing)panes.push(o);});
+ if(panes.length!==2)throw Error('Expected two original optical panes');
+ const visible=UniverseDestinationCapture(width,height),points=[];
+ destinationCamera.updateMatrixWorld(true);
+ for(const o of panes){o.geometry.computeBoundingBox();o.updateWorldMatrix(true,false);
+  const world=o.localToWorld(o.geometry.boundingBox.getCenter(new THREE.Vector3())),p=world.clone().project(destinationCamera);
+  const ray=new THREE.Raycaster(destinationCamera.position.clone(),world.clone().sub(destinationCamera.position).normalize(),0,20*destinationReturnModel.group.scale.x);
+  const obstacles=ray.intersectObject(destinationReturnModel.group,true).filter(h=>{
+   let n=h.object;while(n){if(!n.visible)return false;n=n.parent;}
+   const m=h.object.material;return !h.object.userData.spacecraftGlazing&&!Array.isArray(m)&&m&&!m.transparent&&m.opacity!==0;
+  }).map(h=>h.object.name);
+  points.push({name:o.name,x:(p.x*.5+.5)*width,y:(.5-p.y*.5)*height,obstacles});
+ }
+ const saved=panes.map(o=>o.visible);let open;
+ try{for(const o of panes)o.visible=false;open=UniverseDestinationCapture(width,height);}
+ finally{panes.forEach((o,i)=>o.visible=saved[i]);renderDestinationFrame();}
+ return {visible:visible.png,open:open.png,points,width,height};
+};
 // Controlled observation snapshot: arbitrary range is NOT represented as a stable orbit.
 // Uses the live orbit/travel renderer, actual object geometry, and its fixed perspective camera.
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDistanceCapture=function(altitudeKm,width=1920,height=1080){
