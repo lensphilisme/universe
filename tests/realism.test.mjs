@@ -155,7 +155,8 @@ test('sky fixes: Saturn true ring span, true Sun disc, Venus star gate, Titan/Pl
     Land button all read that gate, and the destination picker badges
     LAND vs ORBIT from it. */
  assert.match(app,/function canLandOn\(id\)\{var _id=String\(id\|\|''\)\.toLowerCase\(\);var b=window\.UniverseRealism&&UniverseRealism\.BODIES\[_id\];return !!\(b&&b\.landable&&SURF\[_id\]&&hasRealTerrain\(_id\)\);\}/);
- assert.match(app,/cfg=canLandOn\(b\.name\.toLowerCase\(\)\)\?SURF\[b\.name\.toLowerCase\(\)\]:null/);
+ assert.doesNotMatch(app,/function checkAtmosphereDive\(/);
+ assert.match(app,/if\(!canLandOn\(_id\)\)/);
  assert.match(app,/lb\.style\.display=canLandOn\(_lid\)\?'':'none'/);
  assert.match(app,/var badge=canLandOn\(b\.id\)\?'LAND':'ORBIT';/);
  assert.match(app,/europa:\{name:'Europa'/);
