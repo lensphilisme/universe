@@ -44,7 +44,7 @@ def extract(doc, binary):
         if i in path[:-1]:
             # Ancestor transforms are kept, but not their unrelated geometry.
             for key in ("mesh","skin","camera","extensions","weights"):n.pop(key,None)
-        assert "camera" not in n, "Unexpected embedded Dragon camera"
+        # Keep authored cockpit camera definitions and their node transforms.
         out["nodes"].append(n)
     caches={}
     payload=bytearray()
@@ -89,6 +89,8 @@ def extract(doc, binary):
         elif kind=="images":
             assert "bufferView" in obj and "uri" not in obj
             obj["bufferView"]=ref("bufferViews",obj["bufferView"])
+        elif kind=="cameras":
+            assert obj.get("type") in ("perspective","orthographic")
         elif kind=="skins":
             assert all(j in index for j in obj["joints"]),"Dragon skin references external joint"
             obj["joints"]=[index[j] for j in obj["joints"]]
@@ -99,6 +101,7 @@ def extract(doc, binary):
     for n in out["nodes"]:
         if "mesh" in n:n["mesh"]=ref("meshes",n["mesh"])
         if "skin" in n:n["skin"]=ref("skins",n["skin"])
+        if "camera" in n:n["camera"]=ref("cameras",n["camera"])
         if n.get("extensions",{}).get("KHR_lights_punctual"):
             out.setdefault("extensions",{})["KHR_lights_punctual"]=copy.deepcopy(doc["extensions"]["KHR_lights_punctual"])
     # Remap animation channels and only the samplers they actually use.
