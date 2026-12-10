@@ -414,5 +414,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
