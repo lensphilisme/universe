@@ -462,7 +462,17 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   const report=module.pose(l,profile,stopped);
   return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
  }
- group.visible=false;return {group,pose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()]};
+ async function exportGLB(){
+  // glTF export writes the actual geometry, textures and supported TRS
+  // animations. Runtime exhaust, physics and custom shaders are not baked.
+  const {GLTFExporter}=await import('./lib/three-r180/examples/jsm/exporters/GLTFExporter.js');
+  const saved={visible:group.visible,position:group.position.clone(),quaternion:group.quaternion.clone(),scale:group.scale.clone()};
+  group.visible=true;group.position.set(0,0,0);group.quaternion.identity();group.scale.setScalar(1);
+  const legClip=module.makeLegClip();group.updateMatrixWorld(true);
+  try{return await new GLTFExporter().parseAsync(group,{binary:true,onlyVisible:true,trs:true,animations:[...clips,legClip],maxTextureSize:2048});}
+  finally{group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
+ }
+ group.visible=false;return {group,pose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],exportGLB};
 };
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
