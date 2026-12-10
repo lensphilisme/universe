@@ -264,7 +264,7 @@ function createColdResourceManager(scope,eligible){
 // CPU geometry residency: only immutable, source-addressable, ordinary
 // geometry from streamed packages is eligible. Object identities, bounds,
 // authored poses, textures, material refinements and physics remain live.
-function createGeometryResidency(scope,eligible,reload){
+function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>source.assembly!=='upper'){
  const cold=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,cacheBytesRead:0,failures:0};
  function scan(roots,allowEviction=true){
   const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
@@ -287,7 +287,7 @@ function createGeometryResidency(scope,eligible,reload){
   }
   if(allowEviction)for(const g of wanted){
    const source=g.userData?.v60StreamSource;
-   if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||!g.attributes?.position||source.assembly==='upper')continue;
+   if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||!g.attributes?.position||!allowSource(g,source))continue;
    if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
    if(!g.boundingBox||!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))continue;
    // Keep bounds and mesh hierarchy, discard only exact reloadable buffers.
@@ -704,7 +704,24 @@ window.loadLunxAsset=async function(T,L,parent,file){
  let renderBudget={registered:renderAssemblies.length,culled:0,visible:renderAssemblies.length,policy:'full-resolution; subpixel and far-plane culling only'};
  const center=new T.Vector3(),scale=new T.Vector3();
  const coldManager=createColdResourceManager(parent,originalResources);
- const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets)=>LunxAssets.reloadAssemblyGeometry(T,id,targets)):null;
+ // The propulsion stage is a distinct authored subtree. Never infer it
+ // from altitude, material names or the capsule's visual bounds.
+ const stage2Nodes=new Set(),stage2Only=new Set(),stage2Shared=new Set();
+ if(stage2Visual&&stage2Visual!==upper){
+  stage2Visual.traverse(o=>stage2Nodes.add(o));
+  const overlapsCapsule=returnVisual?.body&&stage2Nodes.has(returnVisual.body);
+  let containsCapsule=false;
+  if(returnVisual?.body)returnVisual.body.traverse(o=>{if(o===stage2Visual)containsCapsule=true;});
+  if(!overlapsCapsule&&!containsCapsule){
+   stage2Visual.traverse(o=>{if(o.geometry)stage2Only.add(o.geometry);});
+   parent.traverse(o=>{if(!stage2Nodes.has(o)&&o.geometry&&stage2Only.has(o.geometry))stage2Shared.add(o.geometry);});
+   for(const g of stage2Shared)stage2Only.delete(g);
+  }
+ }
+ const stage2Policy=(g,source)=>source.assembly!=='upper'||stage2Only.has(g);
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets)=>LunxAssets.reloadAssemblyGeometry(T,id,targets),stage2Policy):null;
+ let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
+ const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
  let lastColdScan=0,streamGate=false;
  function streamLoading(active){
   if(streamGate===active)return;streamGate=active;
@@ -719,12 +736,20 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(!force&&now-lastColdScan<2000)return;
   lastColdScan=now;
   const roots=renderAssemblies.filter(a=>a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
+  stage2Cold=!!(stage2Visual&&stage2WasRetired&&stage2RetiredAt!==null&&now-stage2RetiredAt>=12000&&stage2Only.size);
+  if(stage2Cold)roots.push(stage2Visual);
   coldManager.update(roots);geometryResidency?.scan(roots);
  }
 
  function applyRenderBudget(cam,st){
+  if(qaResidencyHold)return;
   restoreVisibility();
-  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(geometryResidency?.report().coldGeometries&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  // returnSnap is the physics-driven capsule-only return state already
+  // used by update() to hide the separated second stage.
+  const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
+  const retirementChanged=retired!==stage2WasRetired;
+  if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
+  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(geometryResidency?.report().coldGeometries&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;
@@ -741,8 +766,19 @@ window.loadLunxAsset=async function(T,L,parent,file){
    a.culled=hide;
    if(hide){visibilitySaved.set(o,o.visible);o.visible=false;culled++;}
   }
-  coldScan(now,returning);
-  let waiting=false;for(const a of renderAssemblies)if(!a.culled&&geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);
+  coldScan(now,returning||retirementChanged);
+  let waiting=false;
+  // A cold retired stage must not hide the still-active capsule. Only
+  // block its own display if it is actually required again.
+  for(const a of renderAssemblies)if(!a.culled&&geometryResidency?.isCold(a.o)){
+   if(a.kind==='upper'&&retired)continue;
+   visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;
+  }
+  if(!retired&&stage2Visual&&geometryResidency?.isCold(stage2Visual)){
+   if(!visibilitySaved.has(stage2Visual))visibilitySaved.set(stage2Visual,stage2Visual.visible);
+   stage2Visual.visible=false;waiting=true;
+  }
+  streamLoading(waiting);
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
@@ -757,6 +793,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   splashRing.position.set(x,y,z);splashRing.scale.setScalar(splashRadius(speedMps));splashRing.visible=true;return true;
  }
  function update(st){
+  if(qaResidencyHold)return;
   restoreVisibility();
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
@@ -797,12 +834,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,gpuRelease:coldManager.report(),geometryStreaming:geometryResidency?.report()||null}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,gpuRelease:coldManager.report(),geometryStreaming:geometryResidency?.report()||null,upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
-  reset(){if(geometryResidency?.report().coldGeometries)geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  reset(){stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(geometryResidency?.report().coldGeometries)geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
