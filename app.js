@@ -4293,11 +4293,21 @@ function destinationObject(id){
  var rec={mesh,src,ratio,id,craft:!!cr};
  destinationScene.add(mesh);destinationMeshes.set(id,rec);return rec;
 }
+// One body-fixed orientation for terrain coordinates, surface observers,
+// planetary imagery and spacecraft flight. Current spin model is approximate;
+// do not present it as an IAU/SPICE orientation kernel.
+function canonicalBodyOrientation(id,ms=simMs){
+ const d=(ms-J2000)/86400000,rec=planetRecs[id],mr=moonRecs.find(x=>x.mn.n.toLowerCase()===id);
+ if(id==='sun')return new THREE.Quaternion().setFromEuler(new THREE.Euler(0,d*.09,0));
+ if(!rec&&!mr)return null;
+ const theta=rec?d*24/rec.el.rotH*Math.PI*2:d*(id==='moon'?Math.PI*2/27.3217:.5);
+ return new THREE.Quaternion().setFromEuler(new THREE.Euler(0,theta,(rec?.el.tilt||0)*D2R));
+}
 function setDestinationView(id,rangeKm,offset,observerKm){
  var b=window.UniverseRealism.BODIES[id];
  if(!b)return;
  var range=observerKm?Math.max(rangeKm,1e-7):Math.max(rangeKm,b.radiusKm*1.001,1e-7);
- var target=bodyPositionKm(id);
+ var target=physicalBody(id,simMs)?.map(v=>v/1000);
  if(!target)return;
  var dir=offset?new THREE.Vector3(...offset).normalize():new THREE.Vector3(...target).negate().normalize();
  if(dir.lengthSq()<.1)dir.set(1,.35,.3).normalize();
@@ -4318,7 +4328,7 @@ function renderDestinationFrame(){
   // A small exposure floor for the existing stylized metallic craft models.
   destinationScene.add(new THREE.AmbientLight(0xffffff,.12));
  }
- var view=destinationView,origin=view.observerKm,ids=[view.id,'sun','earth','moon','mercury','venus','mars','jupiter','saturn','uranus','neptune'];
+ var view=destinationView,origin=view.observerKm,ids=[view.id,...Object.keys(UniverseRealism.BODIES)];
  if(!destinationStars&&realStars){
   destinationStars=makeSimulationSky();orientAppSky(destinationStars,new THREE.Vector3());destinationScene.add(destinationStars);
  }
@@ -4332,7 +4342,7 @@ function renderDestinationFrame(){
  var targetPoint=null,far=12000,near=Infinity;
  const unique=[...new Set(ids)];
  for(const id of unique){
-  var b=UniverseRealism.BODIES[id],p=bodyPositionKm(id);if(!p||!b)continue;
+  var b=UniverseRealism.BODIES[id],pm=physicalBody(id,simMs),p=pm?.map(v=>v/1000);if(!p||!b)continue;
   var offset=p.map((v,i)=>v-origin[i]),range=Math.hypot(...offset);
   if(id===view.id){offset=view.offset.map(v=>-v*view.rangeKm);range=view.rangeKm;}
   if(id!==view.id&&range<=b.radiusKm)continue;
@@ -4342,7 +4352,7 @@ function renderDestinationFrame(){
   var r=destinationObject(id);if(!r)continue;
   if(r.src.isMesh){const near=range-(b.equatorialRadiusKm||b.radiusKm)<2500;if(near&&['earth','moon','mars'].includes(id)&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:r.src.geometry;}
   var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.05));
-  r.mesh.position.set(...offset.map(v=>v*scale));r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:r.src.quaternion);
+  r.mesh.position.set(...offset.map(v=>v*scale));r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,simMs)||r.src.quaternion);
   r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
   if(id===view.id)targetPoint=r.mesh.position.clone();
  }
@@ -4878,10 +4888,7 @@ function startPhysicalTransfer(to,opts={}){
  const descent=physicalTransfer;
  // The preflight plan supplies the target only if a viable window exists.
  if(deorbit&&(to==='earth'||initial.lander))loadGlobalDem(to).then(d=>{if(physicalTransfer===descent)descent.contactDem=d;});
- function bodyOrientation(id,ms){
-  const d=(ms-J2000)/86400000,rec=planetRecs[id],theta=rec?d*24/rec.el.rotH*Math.PI*2:d*(id==='moon'?Math.PI*2/27.3217:.5);
-  return new THREE.Quaternion().setFromEuler(new THREE.Euler(0,theta,(rec?.el.tilt||0)*D2R));
- }
+ function bodyOrientation(id,ms){return canonicalBodyOrientation(id,ms)||new THREE.Quaternion();}
  function clearance(f,p,center,ms=simMs){
   const rel=P.sub(p,center),local=new THREE.Vector3(...rel).applyQuaternion(bodyOrientation(f.to,ms).invert());
   const dir=local.normalize(),eq=(b.equatorialRadiusKm||b.radiusKm)*1000,pol=(b.polarRadiusKm||b.radiusKm)*1000;
@@ -5807,10 +5814,10 @@ var shipA=new THREE.Vector3(), shipB=new THREE.Vector3(), shipC=new THREE.Vector
 var C_KM_S=299792.458, LY_KM=9.4607e12;
 // Physical coordinates are independent of the enlarged observatory drawing.
 function physicalBody(id,ms){
- var d=(ms-J2000)/86400000,p=planetRecs[id];if(id==='sun')return [0,0,0];
- if(p)return keplerAU(p.el,d).multiplyScalar(UniversePhysics.AU).toArray();
- var lunar=moonRecs.find(x=>x.mn.n.toLowerCase()===id);
- if(lunar){var moonKm=bodyPositionKm(id,ms);return moonKm?moonKm.map(v=>v*1000):null;}
+ // One ephemeris position provider for both rendering and dynamics. SI
+ // conversion takes place exactly once at the physics boundary.
+ var canonicalKm=bodyPositionKm(id,ms);if(!canonicalKm)return null;
+ if(!craftRecs[id])return canonicalKm.map(v=>v*1000);
  /* Spacecraft — the SAME calculated positions the observable scene flies
     (bodyPositionKm: SGP4 TLEs for ISS/Hubble, Keplerian/L2/cruise/
     escape reference data for the rest), km -> m. This replaces the old
@@ -5820,7 +5827,7 @@ function physicalBody(id,ms){
     rover must stop at the surface, not inside the planet. */
  var cr=craftRecs[id]&&craftRecs[id].cr;
  if(cr){
-  var km=bodyPositionKm(id,ms);if(!km)return null;
+  var km=canonicalKm;
   if(cr.kind==='mars'){
    var off=cr.off||[0.9,0.85,0.5],ol=Math.hypot(off[0],off[1],off[2])||1;
    var rr=UniversePhysics.bodies.mars[0]+2000;
@@ -5860,7 +5867,7 @@ function physicalStart(key){
  return true;
 }
 // Shared environmental forces for actual spacecraft and transfer observer.
-function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);const el=planetRecs[id]?.el,rotH=el?.rotH||(id==='titan'?382.68:id==='pluto'?153.2928:null);if(rotH){const axis=new THREE.Vector3(0,1,0).applyAxisAngle(new THREE.Vector3(0,0,1),(el?.tilt||0)*D2R);point.omega=axis.multiplyScalar(2*Math.PI/(rotH*3600)).toArray();}const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p));if(el)dir.applyAxisAngle(new THREE.Vector3(0,0,1),-(el.tilt||0)*D2R);point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
+function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);const el=planetRecs[id]?.el,rotH=el?.rotH||(id==='titan'?382.68:id==='pluto'?153.2928:null);if(rotH)point.omega=[0,2*Math.PI/(rotH*3600),0];const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p)),orientation=canonicalBodyOrientation(id,ms);if(orientation)dir.applyQuaternion(orientation.invert());point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
 function advancePhysical(dt){
  var P=UniversePhysics,s=flight.physical;if(!s||!flight.active||flight.arrived||paused)return;
  var warp=Math.max(1,Number(document.getElementById('flightWarpCustom')?.value)||Number(document.getElementById('flightWarp')?.value||1)),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
