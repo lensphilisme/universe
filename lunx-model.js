@@ -291,7 +291,7 @@ function alignFlame(T,stage,flame,visualRoot,baseY,drop){
 /* Batch only rigid, opaque, unanimated leaf meshes that share a geometry,
  * material and an independently moving ancestor. Original nodes remain in
  * place for clip binding. No decimation or animation changes. */
-function batchRigid(T,root,clips,protectedNodes=[]){
+function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
  const stats={batches:0,instances:0,savedDraws:0};
  if(!T.InstancedMesh||!T.PropertyBinding||!T.Matrix4||typeof root.updateWorldMatrix!=='function')return stats;
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]);
@@ -305,7 +305,7 @@ function batchRigid(T,root,clips,protectedNodes=[]){
  root.updateWorldMatrix(true,true);
  const sets=new Map();
  root.traverse(o=>{
-  if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!o.geometry||!o.material||Array.isArray(o.material)||o.material.transparent||o.material.transmission>0||o.morphTargetInfluences||o.material.alphaTest>0||o.geometry.groups?.length>1)return;
+  if(!allow(o)||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!o.geometry||!o.material||Array.isArray(o.material)||o.material.transparent||o.material.transmission>0||o.morphTargetInfluences||o.material.alphaTest>0||o.geometry.groups?.length>1)return;
   let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}
   if(!p||!p.visible)return;
   const matrix=new T.Matrix4().copy(p.matrixWorld);
@@ -590,7 +590,15 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search):null;const mobile=tier?.get('launchqa')==='1'&&tier?.get('v60')==='mobile';
  if(mobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
- const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
+ const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};// Instance only identical opaque source geometry/material in the fixed
+ // site, never the booster, capsule, articulated objects or inspection meshes.
+ const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
+ if(production&&typeof T.InstancedMesh==='function'){
+  const siteStatic=o=>{let p=o;while(p&&p!==root){if(p===booster||p===upper||p===lz||/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section/i.test(p.name))return false;p=p.parent;}return p===root;};
+  const inst=batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic);
+  batchStats.batches+=inst.batches;batchStats.instances+=inst.instances;batchStats.savedDraws+=inst.savedDraws;
+ }
+ const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never
   * duplicating a name if a previous load attempt got this far. */
@@ -666,15 +674,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
 
  function applyRenderBudget(cam,st){
   restoreVisibility();
-  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}coldManager.update([]);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;
   for(const a of renderAssemblies){
-   const o=a.o;if(!o.visible)continue;
+   const o=a.o;
    // Whole spacecraft remain protected until physically separated.
-   if(a.kind!=='site'&&a.kind!=='pad'&&!st.sep)continue;
-   if(a.kind==='upper'&&st.returnSnap)continue;
+   if(!o.visible||(a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&st.returnSnap)){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;continue;}
    o.localToWorld(center.copy(a.local));o.getWorldScale(scale);
    const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
