@@ -5227,6 +5227,22 @@ function loadGlobalDem(id){
 }
 function _hideForCustom(o){if(!o||o.userData._visBeforeCustom!==undefined)return;o.userData._visBeforeCustom=o.visible;o.visible=false;}
 function _showAfterCustom(o){if(!o)return;if(o.userData._visBeforeCustom!==undefined)o.visible=o.userData._visBeforeCustom;delete o.userData._visBeforeCustom;}
+// Surface LOD samples the same registered planetary atlas as orbit,
+// until higher-resolution measured imagery for this exact site is ready.
+function applySharedGroundAtlas(cfg,p,grp,gm){
+ const atlas=skyRealObj(cfg.id)?.material?.map;
+ if(!atlas?.image?.width)return false;
+ const pos=gm.geometry.attributes.position,uv=new THREE.BufferAttribute(new Float32Array(pos.count*2),2);
+ for(let i=0;i<pos.count;i++){
+  const q=UniverseRealism.surfaceGeo(cfg.id,p.lat,p.lon,pos.getX(i),pos.getZ(i));
+  if(!q)return false;uv.setXY(i,q.u,q.v);
+ }
+ const tex=atlas.clone();tex.wrapS=THREE.RepeatWrapping;tex.wrapT=THREE.ClampToEdgeWrapping;tex.needsUpdate=true;
+ gm.geometry.setAttribute('uv',uv);gm.material.map=tex;gm.material.color.set(0xffffff);gm.material.vertexColors=false;gm.material.needsUpdate=true;
+ grp.userData.customImageryTexture=tex;
+ grp.userData.customImagery={source:'Registered global planetary atlas (same source as orbit)',sourceUrl:atlas.image.src||null,width:atlas.image.width,height:atlas.image.height,nativeResolutionM:2*Math.PI*UniverseRealism.BODIES[cfg.id].radiusKm*1000/atlas.image.width,coverage:'global atlas; fine local detail unresolved'};
+ return true;
+}
 function applyCustomLanding(cfg,p,dem){
  var R=window.UniverseRealism;
  var patch=(dem&&dem.__patch)?dem.__patch:R.localPatch(dem,p.lat,p.lon,680,65,cfg.id);if(!patch)return false;
@@ -5239,7 +5255,7 @@ function applyCustomLanding(cfg,p,dem){
      restored ground at ±340 m — caught live in the restore probe.) */
   var _ys=new Float32Array(pos.count);
   for(var _yi=0;_yi<pos.count;_yi++)_ys[_yi]=pos.getY(_yi);
-  grp.userData.presetGround={y:_ys,color:cols?Float32Array.from(cols.array):null,map:gm.material.map||null,uv:gm.geometry.attributes.uv?.clone()||null};
+  grp.userData.presetGround={y:_ys,color:cols?Float32Array.from(cols.array):null,map:gm.material.map||null,materialColor:gm.material.color.clone(),uv:gm.geometry.attributes.uv?.clone()||null};
  }
  var G=cfg.ground;
  for(var i=0;i<pos.count;i++){var x=pos.getX(i),z=pos.getZ(i);
@@ -5254,7 +5270,8 @@ function applyCustomLanding(cfg,p,dem){
  gm.geometry.computeVertexNormals();gm.geometry.computeBoundingSphere();
  if(grp.userData.customImageryTexture){grp.userData.customImageryTexture.dispose();delete grp.userData.customImageryTexture;}
  delete grp.userData.customImagery;
- gm.material.map=null;gm.material.vertexColors=true;gm.material.needsUpdate=true;
+ gm.material.map=null;gm.material.vertexColors=false;gm.material.color.set(0x858585);gm.material.needsUpdate=true;
+ applySharedGroundAtlas(cfg,p,grp,gm);
  gm.visible=true; /* the LC-39A 3D-tile pass hides the ground mesh when its tiles are ready — the chosen ground is this mesh, so it stays visible */
  grp.userData.customTerrainApplied=true;
  cfg.customTerrain={patch:patch,lat:p.lat,lon:p.lon,name:p.name,source:dem.source,spacingDegrees:dem.spacingDegrees,baseElevationM:patch.baseElevationM};
@@ -5286,7 +5303,7 @@ function applyCustomLanding(cfg,p,dem){
   UniverseEarthTiles.localImagery(p.lat,p.lon,680).then(im=>{
    if(cfg.customTerrain!==selected||!surfaceActive||currentSurf!==cfg)return;
    const tex=new THREE.CanvasTexture(im.canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;tex.generateMipmaps=true;
-   UniverseTerrain.setMap(THREE,gm,tex,im.spanM);grp.userData.customImageryTexture=tex;
+   grp.userData.customImageryTexture?.dispose();UniverseTerrain.setMap(THREE,gm,tex,im.spanM);grp.userData.customImageryTexture=tex;
    grp.userData.customImagery={source:im.source,sourceUrl:im.sourceUrl,span:im.spanM,nativeResolutionM:im.nativeResolutionM,width:im.n,height:im.n,tileCount:im.tileCount};
    if(src){src.append(' · ');const link=document.createElement('a');link.href=im.sourceUrl;link.target='_blank';link.rel='noopener';link.textContent=im.source;src.append(link);}
   }).catch(err=>{if(cfg.customTerrain===selected)console.warn('Real Earth imagery unavailable at selected location:',err.message);});
@@ -5313,7 +5330,7 @@ function restorePresetSite(id){
   grp.userData.groundMesh.geometry.computeVertexNormals();grp.userData.groundMesh.geometry.computeBoundingSphere();
   if(grp.userData.customImageryTexture){grp.userData.customImageryTexture.dispose();delete grp.userData.customImageryTexture;}delete grp.userData.customImagery;
   if(pg.uv)grp.userData.groundMesh.geometry.setAttribute('uv',pg.uv.clone());
-  grp.userData.groundMesh.material.map=pg.map;grp.userData.groundMesh.material.vertexColors=!pg.map;grp.userData.groundMesh.material.needsUpdate=true;}
+  grp.userData.groundMesh.material.map=pg.map;if(pg.materialColor)grp.userData.groundMesh.material.color.copy(pg.materialColor);grp.userData.groundMesh.material.vertexColors=!pg.map;grp.userData.groundMesh.material.needsUpdate=true;}
  delete cfg.customTerrain;delete SURF_CUSTOM_SITE[id];grp.userData.customTerrainApplied=false;
  (grp.userData.groundSeated||[]).forEach(_showAfterCustom);
  (grp.userData.siteTags||[]).forEach(function(o){_showAfterCustom(o);o.userData._tagOff=false});
