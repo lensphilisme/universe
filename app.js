@@ -1873,7 +1873,10 @@ var fpsBadgeEl=document.getElementById('fpsBadge');
 /* The Resolution select is authoritative: a preset sets its starting value,
    but no preset silently overrides it afterwards. Only Auto's temporary
    frame-rate step-down caps it further, and the panel says so. */
-function effectivePixelCap(){var cap=SETTINGS.pixelCap;if(perfState.degraded)cap=Math.min(cap,1.2);return cap}
+function effectivePixelCap(){var cap=SETTINGS.pixelCap;if(perfState.degraded)cap=Math.min(cap,1.2);
+ // Drawing-buffer resolution is independent of source model fidelity.
+ if(launchActive&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1||navigator.deviceMemory>0&&navigator.deviceMemory<=4)&&SETTINGS.quality!=='cinematic')cap=Math.min(cap,1);
+ return cap}
 function applySettings(){
  var q=SETTINGS.quality;
  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,effectivePixelCap()));
@@ -2325,7 +2328,11 @@ var lastT=performance.now(), visT=0, uiTick=0, renderedFrames=0;
 // tiny physics/controls step. No catch-up jump when returning from a hidden tab.
 document.addEventListener('visibilitychange',function(){lastT=performance.now();});
 var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
-function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
+function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;
+ // The opaque startup screen owns the display while original assets
+ // decode. Do not render an invisible expensive scene behind it.
+ if(launchActive&&lcSurf()?.assetLoading){lastT=now??performance.now();return;}
+ try{
  var prevCamPos=camera.position.clone();
  if(now===undefined)now=performance.now();
  var dt=(now-lastT)/1000; lastT=now;
@@ -6312,6 +6319,7 @@ function beginLaunchAtPad(){
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync(); controls.enabled=false;
  if(window.UniverseLaunchCam)window.UniverseLaunchCam.attach(renderer.domElement);
+ if(!qaMode)applySettings();
  if(!qaMode&&!L.model)setLaunchAssetGate('loading','Loading original full-resolution Falcon V60 and launchpad…');
  if(!window.LunxAssets){setLaunchAssetGate('error','Original V60 asset loader unavailable.');return;}
  if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&!qaMode)setLaunchAssetGate('ready');if(launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
@@ -6922,6 +6930,18 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
   copy.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(lastDeviceBenchmark,null,2));status.textContent+=' · report copied';}catch(e){status.textContent+=' · clipboard unavailable';}};
  }
  installDeviceBenchmarkUI();
+ // Dedicated native startup QA captures exactly one frame after loading.
+ // This is not a substitute scene or a separate camera.
+ if(new URLSearchParams(location.search).get('startupqa')==='1'){
+  window.UniverseFreezeStartupQA=function(){qaFrozen=true;};
+  window.UniverseStartupFrameQA=async function(){
+   if(!launchActive||!lcSurf()?.model||lcSurf().assetLoading)throw Error('Original launch scene not ready');
+   qaFrozen=true;updateSurface(0);updateLaunch(0);updateSiteTags();
+   renderSurfaceFrame();
+   if(renderer.isWebGPURenderer&&renderer.backend?.device?.queue)await renderer.backend.device.queue.onSubmittedWorkDone();
+   return {png:renderer.domElement.toDataURL('image/png'),status:UniverseStatus(),width:renderer.domElement.width,height:renderer.domElement.height};
+  };
+ }
  window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,drawCalls:renderer.info?.render?.calls??null,triangles:renderer.info?.render?.triangles??null,geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
  updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
