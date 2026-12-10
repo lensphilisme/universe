@@ -3558,7 +3558,7 @@ function updateLaunchAltSky(L,st){
  if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
 }
 /* Debug / verification API for the real sky (read-only state + aiming). */
-window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.customImagery||surfCache[id]?.userData?.surfaceAlbedo||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
+window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.customImagery||surfCache[id]?.userData?.surfaceAlbedo||null,imageryStatus:surfCache[id]?.userData?.imageryStatus||null,terrainLOD:surfCache[id]?.userData?.terrainTiles?.stats||null,materialDetail:surfCache[id]?.userData?.groundMesh?.userData?.microDetail||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
 window.UniverseSurfSky={
  SITE:(function(){var c={};Object.keys(SURF_SITE).forEach(function(k){c[k]=Object.freeze({lat:SURF_SITE[k].lat,lon:SURF_SITE[k].lon,note:SURF_SITE[k].note})});return Object.freeze(c)})(), /* read-only snapshot of the real landing sites, for inspection only — assigning to it cannot move a site or change a sky; the product reads the frozen SURF_SITE table, never this copy */
  land:function(n){ /* debug-only entry that enters a surface through the same enterAtmosphere() the panel buttons call. FIX3 item 16: it no longer forces landable=true — a body with no real ground DEM cannot be landed on through the debug entry either; enterAtmosphere() routes it to the orbit picker instead. */
@@ -3649,6 +3649,8 @@ if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceC
  var cfg=currentSurf,g=surfCache[cfg.id],ground=g.userData.groundMesh,sky=g.userData.sky;
  if(!g.userData.demApplied||!cfg.realDem)throw Error('Measured terrain not ready');
  var old={yaw:surfYaw,pitch:surfPitch,yawT:surfYawT,pitchT:surfPitchT,dpr:renderer.getPixelRatio(),size:renderer.getSize(new THREE.Vector2()),aspect:surfCamera.aspect,fov:surfCamera.fov};
+ if(!g.userData.demApplied)throw Error('Measured terrain and imagery initialization not complete');
+ if(g.userData.imageryStatus?.state==='loading')throw Error('Surface imagery still loading');
  var hidden=(g.userData.siteTags||[]).map(o=>[o,o.visible]);
  try{
   for(const [o] of hidden)o.visible=false;
@@ -3935,7 +3937,9 @@ function enforceBodyCollisions(prevPos){
 function updateSurface(dt){
  if(!currentSurf)return;
  surfCache[currentSurf.id]?.userData.regionalTiles?.update?.(surfCamera);
- surfCache[currentSurf.id]?.userData.terrainTiles?.update?.(surfCamera);
+ const terrainLOD=surfCache[currentSurf.id]?.userData.terrainTiles;
+ terrainLOD?.setAtlas?.(skyRealObj(currentSurf.id)?.material?.map);
+ terrainLOD?.update?.(surfCamera);
  surfSimS+=dt; /* fix3 item 15 — accumulated surface sim-time, so a live drive can measure walk speed and jump hang time in sim-seconds: wall time is frame-rate dependent under SwiftShader (dt is clamped to 0.1 s/frame), so a 5 s wall walk is only ~0.5 sim-seconds there */
  var k=Math.min(1,dt*4+0.001); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
  var gNum=surfaceGravity(currentSurf.id)||9.80665;
