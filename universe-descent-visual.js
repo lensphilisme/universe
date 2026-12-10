@@ -157,7 +157,19 @@ function makeDragonXModule(T,radius){
   for(const e of engines){e.plume.visible=throttle>.001;e.plume.scale.set(l.id==='moon'?1.5:1,Math.max(.001,(l.id==='moon'?4:2.5)*Math.sqrt(throttle)),l.id==='moon'?1.5:1);for(const {mat,f} of e.slices)mat.opacity=throttle*.22*(1-f)**1.7;}
   return {throttle,exhaustVisible:throttle>.001,legFraction:f,legCount:legs.length,engineCount:engines.length,footPlaneM:1.04-.96*s-.08,meshCount:group.children.length,geometry:'V61 fictional integrated landing module; engineering validation outstanding'};
  }
- return {group,baseY,radius:R,pose};
+ function makeLegClip(){
+  const nodes=legs.flatMap(l=>[l.main,l.sleeve,l.brace,l.joint,l.pad,l.lock,l.pin]),times=[],frames=nodes.map(()=>({p:[],q:[],s:[]}));
+  const profile={thrustN:1};
+  for(let i=0;i<=16;i++){
+   times.push(i*.5);pose({id:'moon',legFraction:i/16,thrustN:0},profile,true);
+   nodes.forEach((o,j)=>{const f=frames[j];f.p.push(...o.position.toArray());f.q.push(...o.quaternion.toArray());f.s.push(...o.scale.toArray());});
+  }
+  const tracks=[];
+  nodes.forEach((o,j)=>{o.name='V61_Articulated_Leg_'+Math.floor(j/7+1)+'_Link_'+j%7;const f=frames[j];tracks.push(new T.VectorKeyframeTrack(o.uuid+'.position',times,f.p),new T.QuaternionKeyframeTrack(o.uuid+'.quaternion',times,f.q),new T.VectorKeyframeTrack(o.uuid+'.scale',times,f.s));});
+  pose({id:'moon',legFraction:0,thrustN:0},profile,true);
+  return new T.AnimationClip('V61_Dragon_X_Landing_Leg_Deployment',8,tracks);
+ }
+ return {group,baseY,radius:R,pose,makeLegClip};
 }
 root.UniverseDescentVisual={dir,geo,surface,patchData,makeTerrain,makeRegisteredPhoto,makeLander,makeDragonXModule};
 })(typeof window==='undefined'?globalThis:window);
