@@ -1,0 +1,89 @@
+name: Native Falcon launch T+8 proof
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/falcon-launch-t8-proof.yml'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Capture original V60 live launch
+        shell: bash
+        run: |
+          mkdir -p launch-t8-proof
+          cat > .launch-t8-proof.mjs <<'EOF'
+          import {chromium} from 'playwright';
+          import {spawn} from 'node:child_process';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const server=spawn('python3',['-m','http.server','18765','--bind','127.0.0.1'],{stdio:'ignore'});
+          const out='launch-t8-proof/';
+          let browser;
+          const manifest={commit:process.env.GITHUB_SHA,errors:[],captures:[]};
+          try {
+            for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:18765')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
+            browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+            const page=await browser.newPage({viewport:{width:1386,height:780},deviceScaleFactor:1});
+            page.on('pageerror',e=>manifest.errors.push(e.message));
+            page.on('console',m=>{if(m.type()==='error')manifest.errors.push(m.text());});
+            const original=readFileSync('app.js','utf8');
+            const needle='if(launchActive)updateLaunch(dt); updateSiteTags();';
+            assert.ok(original.includes(needle),'Live launch frame hook changed');
+            const patched=original.replace(needle,`if(launchActive){
+              if(window.__proofRun&&launchState){UniverseSpeed.simDt=d=>d;updateLaunch(.1);
+                if(launchState.snap?.t>=8-1e-8){qaFrozen=true;window.__proofAt=launchState.snap;}}
+              else updateLaunch(dt);
+            } updateSiteTags();`);
+            const hook='if(qaMode)window.UniverseLaunchCapture=';
+            assert.ok(patched.includes(hook));
+            const app=patched.replace(hook,`if(qaMode)window.__proofCapture=function(view){
+              if(!qaFrozen||!window.__proofAt)throw Error('Flight is not frozen at T+8');
+              const L=lcSurf(),p=L.padPos.clone(),r=L.falcon.position.clone();
+              const target=p.clone().lerp(r,.55);target.y+=28;
+              const offset=new THREE.Vector3(210,75,210);
+              if(view==='chase'){target.copy(r);target.y+=28;offset.set(135,30,135);}
+              if(view==='deluge'){target.copy(p);target.y+=10;offset.set(85,27,85);}
+              surfCamera.position.copy(target).add(offset);surfCamera.fov=55;surfCamera.near=.3;
+              surfCamera.aspect=1386/780;surfCamera.updateProjectionMatrix();surfCamera.lookAt(target);
+              renderer.setPixelRatio(1);renderer.setSize(1386,780);
+              L.model.updateLighting?.(surfCamera,true);L.continuous?.update(surfCamera);
+              renderSurfaceFrame();
+              return {png:renderer.domElement.toDataURL('image/png'),telemetry:window.__proofAt,status:UniverseStatus(),effects:{smoke:!!L.smokeCloud,deluge:!!L.deluge,flame:!!L.flame,flameVisible:L.flame?.visible??null},camera:surfCamera.position.toArray()};
+            };
+            `+hook);
+            await page.route('**/app.js*',route=>route.fulfill({status:200,contentType:'application/javascript',body:app}));
+            await page.goto('http://127.0.0.1:18765/?launchqa=1&v60=master&renderer=webgl',{waitUntil:'domcontentloaded'});
+            await page.waitForFunction(()=>window.UniverseStatus&&window.__proofCapture,{},{timeout:120000});
+            await page.evaluate(()=>document.querySelector('[data-mode="launch"]').click());
+            await page.waitForFunction(()=>{const s=UniverseStatus();return s.launch&&!s.assetLoading&&s.model&&s.pad&&s.continuousEarth;},{},{timeout:240000});
+            assert.equal(await page.evaluate(()=>UniverseStatus().assetVariant),'falcon-v60');
+            await page.evaluate(()=>{window.__proofRun=true;document.getElementById('lcIgnite').click();});
+            await page.waitForFunction(()=>window.__proofAt,{},{timeout:360000});
+            for(const view of ['wide','chase','deluge']){
+              const {png,...meta}=await page.evaluate(v=>window.__proofCapture(v),view);
+              assert.ok(Math.abs(meta.telemetry.t-8)<1e-6,'Unexpected physics time');
+              const b=Buffer.from(png.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),1386);assert.equal(b.readUInt32BE(20),780);assert.ok(b.length>10000);
+              writeFileSync(out+'falcon-t8-'+view+'.png',b);
+              manifest.captures.push({view,...meta});
+            }
+          } catch(e){manifest.error=e.stack;throw e;} finally {
+            writeFileSync(out+'manifest.json',JSON.stringify(manifest,null,2));
+            if(browser)await browser.close();server.kill();
+          }
+          EOF
+          node .launch-t8-proof.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: falcon-launch-t8-native-780p
+          path: launch-t8-proof/
