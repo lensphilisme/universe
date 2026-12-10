@@ -198,7 +198,7 @@ function poweredLandingStep(s,dt,points,limit=G0){
  if(l.vehicle==='dragon-x'){if(l.phase==='deorbit'&&l.burnRemaining===null&&f.height<=(l.id==='mars'?80000:40000)&&f.vertical<=0){l.phase='braking';l.burnRemaining=0;}const air=atmosphericFlow(s.p,s.v,points,l.massKg/p.cdA),request=!['await-window','coast','fuel exhausted'].includes(l.phase)&&limit>0&&l.fuelKg>0;
   const t=dragonXInterlock(l,air,dt,request);
   if(l.autoLegs!==false&&!t.entryLock&&!t.failure&&h<=1500&&f.vertical<0&&['braking','descent','terminal'].includes(l.phase))l.legsCommanded=true;
-  if(!t.entryLock&&!t.failure)l.legFraction=Math.max(0,Math.min(1,(l.legFraction||0)+(l.legsCommanded?1:-1)*dt/8));
+  if(!t.entryLock&&!t.failure){const fraction=Math.max(0,Math.min(1,(l.legFraction||0)+(l.legsCommanded?1:-1)*dt/8));l.legFraction=fraction<1e-10?0:fraction>1-1e-10?1:fraction;}
   if(t.failure||request&&t.engineInhibited){l.thrustN=0;l.thrustVector=[0,0,0];controlled(s,dt,points,[0,0,0],l.massKg/p.cdA);return true;}
  }
  const g=body.mu/(f.radius*f.radius),effectiveMax=Math.max(0,Math.min(limit,p.thrustN/l.massKg,l.fuelKg*p.ispS*G0/(dt*l.massKg)));let cmd=[0,0,0];
