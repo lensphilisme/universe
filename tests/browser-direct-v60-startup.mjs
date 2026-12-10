@@ -47,5 +47,16 @@ try{
  assert.ok(!report.requests.some(p=>/^falcon-v60-(runtime|mobile|compressed)\//.test(p)));
  await page.screenshot({path:out+'/direct-original-v60-780p.png',timeout:120000});
  if(streaming){report.streamedClips=report.ready.animations;for(const name of ['V26_Crew_access_arm_retract','V26_First_stage_separation','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Parachute_compartment_and_deployment'])assert.ok(report.streamedClips.includes(name),name);}
+ if(process.env.V60_CACHE_QA==='1'){
+  const kinds=['launchpad',...(streaming?['lunx-site-v60','lunx-booster-v60','lunx-upper-v60']:['falcon-v60'])];
+  const start=report.requests.length;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>!!window.LunxAssets?.readParts,{},{timeout:120000});
+  report.refreshCache=await page.evaluate(async kinds=>{
+   const out={};for(const kind of kinds){const blob=await LunxAssets.readParts(kind);out[kind]={size:blob.size,...LunxAssets.assetMetrics[kind]};}return out;
+  },kinds);
+  for(const kind of kinds){const m=report.refreshCache[kind];assert.equal(m.cachedBytes,m.size,kind+' retained across refresh');assert.equal(m.networkBytes,0,kind+' no binary redownload');}
+  assert.ok(!report.requests.slice(start).some(p=>/^.*\/part-\d+\.bin$/.test(p)),'no binary requests after refresh');
+ }
  assert.deepEqual(report.errors,[]);
 }catch(e){report.error=e.stack;throw e;}finally{writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));if(browser)await browser.close();server.kill();}
