@@ -2004,7 +2004,7 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
   picker.style.display='none';
-  if(kind==='simulation'){window.LunxAssets?.requestPersistence?.();lcAutoLaunch=false; launchDirectEntry=true; setLaunchAssetGate('loading','Preparing the original LUNX V60 launch complex…');setMode('launch');}
+  if(kind==='simulation'){window.LunxAssets?.requestPersistence?.();lcAutoLaunch=false; launchDirectEntry=true; setLaunchAssetGate('loading','Starting the launch systems.');setMode('launch');}
  }
  UniverseEntry.choose=choose;
  document.getElementById('entryPickObservation').addEventListener('click',function(){choose('observation')});
@@ -6110,10 +6110,42 @@ sidePanel.addEventListener('change',function(e){if(e.target.id==='flSpeed'&&flig
    Sound is synthesised live with WebAudio — no audio files. */
 var launchActive=false, launchState=null, lcAudio=null, lcSoundOn=true;
 var lcPending=false, lcAutoLaunch=false, lcUserLookT=0, lcTrackS2=false,launchDirectEntry=false;
-function setLaunchAssetGate(state,message){
- var el=document.getElementById('launchAssetGate');if(!el){el=document.createElement('section');el.id='launchAssetGate';el.setAttribute('role','status');el.style.cssText='position:fixed;inset:0;z-index:210;background:#080d19;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#e2e8f0';el.innerHTML='<div style="max-width:440px"><h2>LUNX · V60</h2><p id="launchAssetGateText"></p><button id="launchAssetRetry" type="button" hidden>Retry original assets</button><button id="launchAssetBack" type="button" hidden>Observatory</button></div>';document.body.appendChild(el);document.getElementById('launchAssetRetry').onclick=function(){if(launchActive){setLaunchAssetGate("loading","Retrying original V60…");beginLaunchAtPad();}else{launchDirectEntry=true;enterLaunchPad();}};document.getElementById('launchAssetBack').onclick=function(){setLaunchAssetGate('ready');lcPending=false;launchDirectEntry=false;if(launchActive)exitLaunch();if(surfaceActive)exitSurface();setMode('solar');};}
- el.style.display=state==='ready'?'none':'flex';el.dataset.state=state;document.getElementById('launchAssetGateText').textContent=message||'';for(const id of ['launchAssetRetry','launchAssetBack'])document.getElementById(id).hidden=state!=='error';
+var launchGateStart=0,launchGateTimer=null,launchGateData=null;
+function launchDuration(seconds){if(!Number.isFinite(seconds))return '—';seconds=Math.max(0,Math.ceil(seconds));return seconds>=60?Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s':seconds+'s';}
+function paintLaunchProgress(){
+ const el=document.getElementById('launchAssetGate');if(!el)return;
+ const p=launchGateData||{},get=id=>document.getElementById(id),bar=get('launchProgressBar'),valid=Number.isFinite(p.total)&&p.total>0&&Number.isFinite(p.done),pct=valid?Math.min(100,Math.floor(p.done/p.total*100)):null;
+ get('launchProgressPhase').textContent=p.label||'Checking launch requirements';
+ get('launchProgressCount').textContent=valid?pct+'%':p.completed!==undefined?p.completed+' / '+p.steps+' assemblies':'In progress';
+ if(valid){bar.max=p.total;bar.value=Math.max(0,Math.min(p.done,p.total));}else if(p.steps&&p.completed!==undefined){bar.max=p.steps;bar.value=p.completed;}else bar.removeAttribute('value');
+ const mib=n=>(n/1048576).toFixed(1)+' MiB';
+ get('launchProgressBytes').textContent=valid?mib(p.done)+' / '+mib(p.total)+' verified':p.detail||'Waiting for measured progress';
+ get('launchProgressCache').textContent=valid?mib(p.cachedBytes||0)+' local cache · '+mib(p.networkBytes||0)+' fetched':'';
+ const rate=p.networkBytes>0&&p.elapsedMs>0?p.networkBytes/(p.elapsedMs/1000):0;
+ get('launchProgressETA').textContent=valid&&p.done<p.total&&rate>0?'Transfer estimate: '+launchDuration((p.total-p.done)/rate)+' if remaining bytes need fetching · '+(rate/1048576).toFixed(1)+' MiB/s':valid&&pct===100?'Transfer complete — preparing model next':valid?'Transfer estimate: measuring or reading cache':'Time remaining: not yet measurable';
+ get('launchProgressElapsed').textContent='Elapsed '+launchDuration((performance.now()-launchGateStart)/1000);
 }
+window.UniverseLaunchProgress=function(data){launchGateData=data;paintLaunchProgress();};
+function setLaunchAssetGate(state,message){
+ var el=document.getElementById('launchAssetGate');
+ if(!el){
+  el=document.createElement('section');el.id='launchAssetGate';el.setAttribute('role','status');
+  el.style.cssText='position:fixed;inset:0;z-index:210;background:#090b10;display:flex;align-items:center;justify-content:center;padding:24px;color:#f4f5f7;font-family:system-ui,sans-serif';
+  el.innerHTML='<div style="width:min(100%,420px);margin:auto"><div style="font-size:11px;letter-spacing:.22em;color:#ed89ba;font-weight:700">UNIVERSE / FLIGHT SYSTEM</div><h2 style="font-size:28px;line-height:1.12;margin:16px 0 10px;font-weight:650">Preparing for launch</h2><p id="launchAssetGateText" style="font-size:14px;color:#aeb5c3;line-height:1.55;overflow-wrap:anywhere"></p><div id="launchProgressPanel" style="margin:26px 0 18px;border-top:1px solid #30343f;padding-top:20px"><div style="display:flex;justify-content:space-between;gap:12px;font-size:13px;align-items:center"><span id="launchProgressPhase"></span><strong id="launchProgressCount" style="font-variant-numeric:tabular-nums;text-align:right"></strong></div><progress id="launchProgressBar" aria-label="Verified asset preparation progress" style="width:100%;height:10px;accent-color:#eb65a5;margin:13px 0"></progress><div id="launchProgressBytes" style="font-size:13px;color:#ddd;font-variant-numeric:tabular-nums"></div><div id="launchProgressCache" style="font-size:12px;color:#aeb5c3;margin-top:6px"></div><div id="launchProgressETA" style="font-size:12px;color:#aeb5c3;margin-top:14px;line-height:1.5"></div><div id="launchProgressElapsed" style="font-size:12px;color:#aeb5c3;margin-top:5px"></div></div><p style="font-size:12px;line-height:1.5;color:#858d9c">Original Falcon and tower. No substitute models.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button id="launchAssetRetry" type="button" hidden>Retry</button><button id="launchAssetBack" type="button" hidden>Return to observatory</button></div></div>';
+  document.body.appendChild(el);
+  document.getElementById('launchAssetRetry').onclick=function(){launchGateStart=0;launchGateData=null;if(launchActive){setLaunchAssetGate('loading','Retrying original assets.');beginLaunchAtPad();}else{launchDirectEntry=true;enterLaunchPad();}};
+  document.getElementById('launchAssetBack').onclick=function(){setLaunchAssetGate('ready');lcPending=false;launchDirectEntry=false;if(launchActive)exitLaunch();if(surfaceActive)exitSurface();setMode('solar');};
+ }
+ if(state==='loading'&&!launchGateStart){launchGateStart=performance.now();launchGateData=null;}
+ el.style.display=state==='ready'?'none':'flex';el.dataset.state=state;
+ document.getElementById('launchAssetGateText').textContent=message||'';
+ document.getElementById('launchProgressPanel').hidden=state==='error';
+ for(const id of ['launchAssetRetry','launchAssetBack'])document.getElementById(id).hidden=state!=='error';
+ if(state==='ready'||state==='error'){if(launchGateTimer)clearInterval(launchGateTimer);launchGateTimer=null;if(state==='ready'){launchGateStart=0;launchGateData=null;}}
+ else{paintLaunchProgress();if(!launchGateTimer)launchGateTimer=setInterval(paintLaunchProgress,1000);}
+}
+window.UniverseLaunchGate=setLaunchAssetGate;
+
 var LC_M_PER_KM=6;   // surface-scene metres per profile kilometre: MECO at 65 km is ~390 m overhead — high in the sky, still in sight
 function buildFalcon(){
  // Invisible physics transform hierarchy, not a substitute Falcon mesh.
@@ -6309,7 +6341,7 @@ function enterLaunchPad(){
  if(typeof abortFlight==='function')abortFlight();
  if(typeof abortVoyage==='function')abortVoyage();
  following=null; syncFollowHud(); camAnim=null;
- if(launchDirectEntry){launchDirectEntry=false;lcPending=true;const cfg=SURF.earth;setLaunchAssetGate('loading','Loading measured launch-site terrain…');UniverseTerrain.load('earth').then(d=>{if(!d)throw Error('Measured Earth terrain unavailable');lastSurfKey='earth';surfReturnMode='solar';activateSurface(cfg);}).catch(e=>{lcPending=false;setLaunchAssetGate('error',e.message);});return;}
+ if(launchDirectEntry){launchDirectEntry=false;lcPending=true;const cfg=SURF.earth;setLaunchAssetGate('loading','Loading measured terrain for the launch site.');UniverseTerrain.load('earth').then(d=>{if(!d)throw Error('Measured Earth terrain unavailable');lastSurfKey='earth';surfReturnMode='solar';activateSurface(cfg);}).catch(e=>{lcPending=false;setLaunchAssetGate('error',e.message);});return;}
  if(surfaceActive&&currentSurf&&currentSurf.id==='earth'){if(surfCache.earth?.userData.demApplied)beginLaunchAtPad();else lcPending=true;return}
  if(surfaceActive){lcPending=true;enterAtmosphere('Earth');return}
  lcPending=true; enterAtmosphere('Earth');
@@ -6320,7 +6352,7 @@ function beginLaunchAtPad(){
  launchActive=true; document.body.classList.add('launching'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync(); controls.enabled=false;
  if(window.UniverseLaunchCam)window.UniverseLaunchCam.attach(renderer.domElement);
  if(!qaMode)applySettings();
- if(!qaMode&&!L.model)setLaunchAssetGate('loading','Loading original full-resolution Falcon V60 and launchpad…');
+ if(!qaMode&&!L.model)setLaunchAssetGate('loading','Checking saved launch assets.');
  if(!window.LunxAssets){setLaunchAssetGate('error','Original V60 asset loader unavailable.');return;}
  if(window.LunxAssets)LunxAssets.auto(THREE,L,surfCache.earth,function(){if(launchActive&&!qaMode)setLaunchAssetGate('ready');if(launchActive&&!qaMode)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));if(launchActive&&lcAutoLaunch){lcAutoLaunch=false;startLaunch();}});
  if(!qaMode&&L.assetsAttempted&&!L.assetLoading)window.UniverseCinematic?.live(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Live site lighting',e.message));
