@@ -24,15 +24,18 @@ function patchData(id,dem,lat,lon,span=100000,n=65){
 }
 function makeTerrain(T,data,sourceMaterial){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));g.setIndex(data.indices);g.computeVertexNormals();g.computeBoundingSphere();
- const m=sourceMaterial.clone();m.side=T.DoubleSide;m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-2;
+ // Local regolith is diffuse, not the globe's specular/normal-map shader.
+ // Retain the actual measured global albedo; avoid a glossy or emissive
+ // cloned globe material at metre-scale magnification.
+ const m=new T.MeshLambertMaterial({color:0xffffff,side:T.FrontSide,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
  let sourceMap=null;
  function syncMaterial(id){
   const incoming=sourceMaterial.map;
   if(incoming!==sourceMap){if(m.map&&m.map!==sourceMaterial.map&&m.map!==sourceMap)m.map.dispose();sourceMap=incoming;m.map=incoming?incoming.clone():null;if(m.map){m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}m.needsUpdate=true;}
   // A patch may be created before asynchronous planetary texture loading.
   // Never freeze the temporary white source material into the local mesh.
-  if(m.color){if(m.map)m.color.copy(sourceMaterial.color).multiplyScalar(.78);else m.color.set(id==='mars'?0x8d6550:0x777674);}
-  if('metalness'in m){m.metalness=0;m.roughness=.96;}m.envMapIntensity=0;
+  if(m.color){if(m.map)m.color.copy(sourceMaterial.color).multiplyScalar(.38);else m.color.set(id==='mars'?0x8d6550:0x777674).multiplyScalar(.6);}
+  m.emissive.set(0x000000);
  }
  m.map=null;syncMaterial('moon');
  const mesh=new T.Mesh(g,m);mesh.name='Measured curved near-ground patch';mesh.frustumCulled=false;mesh.receiveShadow=true;
@@ -49,7 +52,7 @@ async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
  try{
   const tex=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad));
   tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
-  if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.map=tex;m.color?.set(0xffffff);m.vertexColors=false;
+  if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.map=tex;m.color?.setScalar(.38);m.vertexColors=false;
   // Feather only the edge of the registered photographic crop. No texture
   // repetition or invented survey features outside the observed footprint.
   const n=64,mask=new Uint8Array(n*n*4);for(let y=0;y<n;y++)for(let x=0;x<n;x++){const edge=Math.min(x,y,n-1-x,n-1-y)/(n-1),a=Math.round(255*clamp(edge/.09,0,1)),k=(y*n+x)*4;mask[k]=mask[k+1]=mask[k+2]=a;mask[k+3]=255;}
