@@ -134,7 +134,7 @@ async function loadAssembly(T,id,onProgress){
  // Stable original-node / primitive paths, independent of runtime UUIDs.
  // Only ordinary, non-morph, non-interleaved geometry is eligible for
  // CPU payload streaming; keep all unsupported geometry intact.
- const geometrySources=new Map();
+ const geometrySources=new Map(),imageSources=new Map();
  for(const originalId of owned){
   const node=objects.get(originalId);
   function mark(o,path){
@@ -142,6 +142,15 @@ async function loadAssembly(T,id,onProgress){
    const g=o.geometry;
    if(g&&o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!Object.keys(g.morphAttributes||{}).length&&Object.values(g.attributes).every(a=>!a.isInterleavedBufferAttribute&&a.array)&&!g.userData.v60StreamSource){
     const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key};geometrySources.set(key,g);
+   }
+   if(o.isMesh){
+    const materials=Array.isArray(o.material)?o.material:[o.material];
+    materials.forEach((m,i)=>{if(!m)return;for(const [slot,tex] of Object.entries(m)){
+     const src=tex?.isTexture?tex.source:null;
+     if(!src?.data||src.v60StreamSource||tex.isRenderTargetTexture||tex.isDataTexture||tex.isCompressedTexture||tex.isVideoTexture||tex.isCanvasTexture||tex.isDepthTexture||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
+     const key=originalId+':'+path+':'+i+':'+slot;
+     src.v60StreamSource={assembly:id,key};imageSources.set(key,src);
+    }});
    }
    o.children.forEach((c,i)=>mark(c,path+'.'+i));
   }
@@ -159,21 +168,27 @@ async function loadAssembly(T,id,onProgress){
   }
   return {name:clip.name,duration:clip.duration,tracks};
  });
- return {id,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,bytes:blob.size};
+ return {id,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,bytes:blob.size};
 }
 // Restore original attribute buffers from just one verified cached package.
  // Temporary parsed resources are discarded; live mesh identities, material
  // refinements, animation state and world transforms are never replaced.
- async function reloadAssemblyGeometry(T,id,targets){
+ async function reloadAssemblyGeometry(T,id,targets,images=new Map()){
   const part=await loadAssembly(T,id);
-  const prepared=[];
+  const prepared=[],preparedImages=[];
   try{
    for(const [key,dest] of targets){
     const src=part.geometrySources.get(key);if(!src?.attributes?.position)throw Error('Original geometry unavailable '+id+':'+key);
     prepared.push({dest,src});
    }
+   for(const [key,dest] of images){
+    const src=part.imageSources.get(key);
+    if(!src?.data)throw Error('Original image unavailable '+id+':'+key);
+    preparedImages.push({dest,src});
+   }
    for(const {dest,src} of prepared){dest.attributes=src.attributes;dest.index=src.index;dest.morphAttributes=src.morphAttributes;}
-   return {restored:prepared.length,cachedBytes:assetMetrics[V60_PARTITIONS[id].kind]?.cachedBytes||0};
+   for(const {dest,src} of preparedImages){dest.data=src.data;dest.needsUpdate=true;}
+   return {restored:prepared.length,imagesRestored:preparedImages.length,cachedBytes:assetMetrics[V60_PARTITIONS[id].kind]?.cachedBytes||0};
   }finally{
    const gs=new Set(),ms=new Set(),ts=new Set();
    part.scene.traverse(o=>{if(o.geometry)gs.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v);}});
