@@ -4484,8 +4484,15 @@ function renderDestinationFrame(){
     select(o=>!foreground.has(o)&&!atmosphereObjects.has(o));
     destinationCamera.near=Math.max(nearPlane,Math.min(near,5));destinationCamera.updateProjectionMatrix();
     renderer.autoClear=true;renderer.render(destinationScene,destinationCamera);
-    // Only clear depth: retain the already rendered sky and global relief.
-    renderer.autoClear=false;destinationScene.background=null;renderer.clearDepth();
+    // Finish the distant planetary atmosphere BEFORE rendering the near
+    // spacecraft. Otherwise its sky/horizon overlay cuts across the capsule
+    // regardless of depth, including in vacuum hundreds of km above Earth.
+    renderer.autoClear=false;destinationScene.background=null;
+    if(activeAtmosphere?.mesh.visible){
+     select(o=>atmosphereObjects.has(o));renderer.render(destinationScene,destinationCamera);
+    }
+    // Retain completed planetary color, reset only depth for metre-scale craft.
+    renderer.clearDepth();
     select(o=>foreground.has(o));
     destinationCamera.far=Math.min(farPlane,(closePatches.length?200:.30)*unit);destinationCamera.near=Math.max(.15*unit/1000,Math.min(nearPlane,.5*unit/1000));
     // Near-field scene is evaluated in metres, not sub-millimetre scene
@@ -4517,9 +4524,8 @@ function renderDestinationFrame(){
      destinationScene.environment=oldEnvironment;destinationScene.environmentIntensity=oldEnvironmentIntensity;
      if(destinationSun.castShadow&&shadowCam){Object.assign(shadowCam,shadowBounds);shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias=normalBias;}
     }
-    // The existing integrated sky/haze blends over the completed view.
-    select(o=>atmosphereObjects.has(o));destinationCamera.far=farPlane;destinationCamera.near=nearPlane;destinationCamera.updateProjectionMatrix();
-    if(activeAtmosphere?.mesh.visible)renderer.render(destinationScene,destinationCamera);
+    // Never draw the distant atmosphere over the metre-scale foreground.
+    // Local entry heating/plasma remains attached to the actual vehicle.
    }finally{for(const [o,v] of saved)o.visible=v;destinationScene.background=background;renderer.autoClear=autoClear;destinationCamera.far=farPlane;destinationCamera.near=nearPlane;destinationCamera.updateProjectionMatrix();}
   }
  }finally{if(renderer.shadowMap)renderer.shadowMap.enabled=previousShadow;}
@@ -4539,7 +4545,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  if(simOrbit!==orbit)throw Error('Orbit changed during terrain load');
  const capture=UniverseDestinationCapture(3840,2160);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
- return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
+ return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',atmosphereComposition:'distant atmosphere before near spacecraft',rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
 };
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
