@@ -121,3 +121,25 @@ test('upper propulsion stage unloads without releasing capsule or shared buffers
  m.scan([scope]);assert.equal(capsule.attributes.position,pos);assert.equal(shared.attributes.position,sharedPos);
  assert.equal(await m.restoreAll(),true);assert.equal(loads,1);assert.deepEqual([...stage.attributes.position.array],[1,2,3]);assert.equal(capsule.attributes.position,pos);
 });
+
+test('retired upper-stage decoded images are evicted without touching Dragon shared images',async()=>{
+ const window={};vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),vm.createContext({window,console}));
+ const image=key=>({data:{width:16,height:8},v60StreamSource:{assembly:'upper',key}});
+ const unique=image('engine'),shared=image('shared'),capsule=image('cabin');
+ const sharedData=image('alias');sharedData.data=shared.data;
+ const tex=source=>({isTexture:true,source,disposals:0,dispose(){this.disposals++;}});
+ const engineMap=tex(unique),stageShared=tex(shared),alias=tex(sharedData),dragonMap=tex(capsule),dragonShared=tex(shared);
+ const node=(material,children=[])=>({material,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const stage=node({map:engineMap,normalMap:stageShared,roughnessMap:alias}),dragon=node({map:dragonMap,normalMap:dragonShared}),scope=node(null,[stage,dragon]);
+ const protectedImage=capsule.data,sharedImage=shared.data;
+ const m=window.LunxModel.createGeometryResidency(scope,new Set(),async(id,geometries,images)=>{
+  assert.equal(id,'upper');assert.equal(geometries.size,0);assert.equal(images.size,1);
+  assert.equal(images.get('engine'),unique);unique.data={width:16,height:8};return {cachedBytes:100};
+ },()=>false,new Set([unique,shared,sharedData]));
+ m.scan([stage]);assert.equal(unique.data,null);assert.equal(engineMap.disposals,1);
+ assert.equal(capsule.data,protectedImage);assert.equal(shared.data,sharedImage);assert.equal(sharedData.data,sharedImage);
+ assert.equal(m.report().coldImages,1);assert.equal(m.report().imageBytesEstimateReleased,512);
+ assert.equal(m.isCold(dragon),false);assert.equal(await m.restoreAll(),true);
+ assert.equal(engineMap.needsUpdate,true);assert.equal(m.report().coldImages,0);
+ assert.equal(capsule.data,protectedImage);assert.equal(shared.data,sharedImage);
+});
