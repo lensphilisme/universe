@@ -1947,7 +1947,7 @@ function syncSpeedPair(selId,customId,target){
   sel.value=match.value}
 }
 sidePanel.addEventListener('change',function(e){
- if(e.target.id==='flightWarp'||e.target.id==='flightWarpCustom')syncSpeedPair('flightWarp','flightWarpCustom',e.target);
+ if(e.target.id==='flightWarp'||e.target.id==='flightWarpCustom'){syncSpeedPair('flightWarp','flightWarpCustom',e.target);setSpeed(Number(e.target.value));}
  if(e.target.id==='voySpeed'||e.target.id==='voySpeedCustom')syncSpeedPair('voySpeed','voySpeedCustom',e.target);
  if(e.target.id==='dSpeed'){descSpeed=parseFloat(e.target.value)||1;var hd=document.getElementById('dSpeedHud');if(hd)hd.value=e.target.value}
  if(e.target.id==='setFlight'){SETTINGS.flight=parseFloat(e.target.value);saveSettings()}
@@ -2098,12 +2098,25 @@ pauseBtn.onclick=function(){paused=!paused;syncMotionUI();syncClockUI()};
 document.getElementById('revBtn').onclick=function(){dirSign*=-1;var rb=document.getElementById('revBtn');rb.textContent=dirSign<0?'⏩':'⏪';rb.setAttribute('aria-label',dirSign<0?'Forward time':'Reverse time');rb.title=rb.getAttribute('aria-label');syncMotionUI();syncClockUI()};
 var speedSel=document.getElementById('speedSel');
 function currentClockProfile(){return (surfaceActive||launchActive||mode==='surface'||mode==='launch'||mode==='flight'||simOrbit||travelAnim||flight?.active||voyage?.active)?'mission':'overview'}
-function syncClockProfile(){var profile=currentClockProfile();if(profile!==clockProfile){clockProfile=profile;setSpeed(clockSpeeds[profile],true);}}
+function syncClockProfile(){var profile=currentClockProfile();if(profile!==clockProfile){clockProfile=profile;setSpeed(clockSpeeds[profile],true);}
+ var physical=profile==='mission'||UniverseEntry.chosen==='simulation';
+ var body=document.body,changed=body.classList.contains('sim-clock-context')!==physical;
+ body.classList.toggle('sim-clock-context',physical);
+ if(changed){body.classList.remove('launch-hud-open');lcHudBubbleSync();}
+ // An active integrated flight cannot rewind or jump epochs without restoring its state.
+ var locked=!!(physicalTransfer||(flight?.active&&flight.physical&&!flight.arrived)||(launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done))));
+ if(locked&&dirSign<0){dirSign=1;syncMotionUI();syncClockUI();}
+ document.getElementById('revBtn').disabled=locked;
+ for(const e of document.querySelectorAll('.controls [data-jump],#datePick,#goDate,#nowBtn'))e.disabled=locked;
+}
 function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return false;if(!automatic){clockProfile=currentClockProfile();clockSpeeds[clockProfile]=v;}speed=v;
  var match=null;for(var i=0;i<speedSel.options.length;i++){if(parseFloat(speedSel.options[i].value)===v){match=speedSel.options[i];break}}
  if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+'*'}
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
- speedSel.value=match.value;syncMotionUI();syncClockUI();
+ speedSel.value=match.value;
+ var legacy=document.getElementById('flightWarp'),custom=document.getElementById('flightWarpCustom');
+ if(legacy&&custom){custom.value=String(v);syncSpeedPair('flightWarp','flightWarpCustom',custom);}
+ syncMotionUI();syncClockUI();
  document.dispatchEvent(new CustomEvent('universe-speed',{detail:{speed:speed,label:speedLabel()}}));return true}
 window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel,simDt:function(dt){return paused?0:dt*speed*dirSign}};
 speedSel.onchange=function(){document.getElementById('speedCustom').value='';setSpeed(parseFloat(speedSel.value))};
@@ -2315,7 +2328,10 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;try{
  if(!(dt>0))dt=0; var rawDt=document.hidden?0:dt; if(dt>0.1)dt=0.1; frameDt=paused?0:dt;
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
- if(!paused){if(!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived))simMs+=Math.min(rawDt,2)*1000*speed*dirSign; visT+=dt;
+ if(!paused){if(!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived)){
+  var poweredLaunch=launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done));
+  simMs+=(poweredLaunch?launchClockStep(dt):Math.min(rawDt,2)*speed*dirSign)*1000;
+ } visT+=dt;
   if(!simTrueScaleActive()){stars.rotation.y+=dt*0.006; milkyBand.rotation.y+=dt*0.008;}   // fix3: the real sky is fixed — the procedural starfield/band must not sweep around the observer in the sim
   sunGlow.scale.setScalar(15+Math.sin(visT*1.4)*0.7);}
  updatePositions();
@@ -4757,7 +4773,7 @@ function enterOrbit(id,orbitKm,phaseDeg){
  if(axis.lengthSq()<.1)axis.set(1,.4,.2).normalize();
  if(!prior||prior.id!==id){var side=new THREE.Vector3().crossVectors(axis,new THREE.Vector3(0,1,0)).normalize();axis.addScaledVector(side,.55).add(new THREE.Vector3(0,.45,0)).normalize();}
  const orbitTangent=new THREE.Vector3(0,1,0).cross(axis);if(orbitTangent.lengthSq()<.001)orbitTangent.set(1,0,0).cross(axis);const orbitNormal=axis.clone().cross(orbitTangent).normalize();
- simLocationId=id;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now(),initialOffset:axis.toArray(),orbitNormal:orbitNormal.toArray(),rendezvous:state.rendezvous};
+ simLocationId=id;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now(),lastEpoch:simMs,initialOffset:axis.toArray(),orbitNormal:orbitNormal.toArray(),rendezvous:state.rendezvous};
  /* FIX3 item 12 (unified) — leaving the surface for the main scene: the
     borrowed globe meshes go back before the orbit view renders. */
  if(typeof skyReturnAll==='function')skyReturnAll();
@@ -4781,7 +4797,8 @@ function enterOrbit(id,orbitKm,phaseDeg){
   if(!simOrbit||simOrbit.id!==id)return;
   var dt=Math.min(0.1,(now-simOrbit.last)/1000);simOrbit.last=now;
   var st=makeOrbitState(id,simOrbit.orbitKm);
-  simOrbit.angle+=window.UniverseSpeed.simDt(dt)*(st.periodSec?2*Math.PI/st.periodSec:0);
+  var elapsed=(simMs-(simOrbit.lastEpoch??simMs))/1000;simOrbit.lastEpoch=simMs;
+  simOrbit.angle=(simOrbit.angle+elapsed*(st.periodSec?2*Math.PI/st.periodSec:0))%(2*Math.PI);
   setDestinationView(id,st.distanceKm,orbitDestinationDirection(simOrbit));
   travelAnim=requestAnimationFrame(tick);
  };
@@ -5890,9 +5907,9 @@ function physicalStart(key){
 function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);const el=planetRecs[id]?.el,rotH=el?.rotH||(id==='titan'?382.68:id==='pluto'?153.2928:null);if(rotH)point.omega=canonicalBodyOmega(id,ms);const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p)),orientation=canonicalBodyOrientation(id,ms);if(orientation)dir.applyQuaternion(orientation.invert());point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
 function advancePhysical(dt){
  var P=UniversePhysics,s=flight.physical;if(!s||!flight.active||flight.arrived||paused)return;
- var warp=Math.max(1,Number(document.getElementById('flightWarpCustom')?.value)||Number(document.getElementById('flightWarp')?.value||1)),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
+ var warp=UniverseSpeed.get(),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
  // Bound substep duration near objects; cap compute and report applied warp instead of silently teleporting.
- var budget=Math.min(dt*warp,3600),used=0,n=0;
+ var budget=Math.min(Math.max(0,UniverseSpeed.simDt(dt)),3600),used=0,n=0;
  while(budget>1e-7&&n++<120){var date=flight.epoch+s.elapsed*1000,target=flightTarget(flight.targetKey,date);if(!target)break;
  var pts=physicalGravityPoints(date,s.p);
  var near=Math.min.apply(null,pts.map(function(b){return Math.max(0,P.norm(P.sub(b.p,s.p))-b.radius)}));
@@ -6372,6 +6389,8 @@ function renderLaunchTelemetry(){
  var map={lcClock:launchTelemetry.clock,lcClockM:launchTelemetry.clock,lcAlt:launchTelemetry.alt,lcAltM:launchTelemetry.alt,lcVel:launchTelemetry.vel,lcVelM:launchTelemetry.vel,lcDown:launchTelemetry.down,lcFuel1:launchTelemetry.fuel1,lcFuel2:launchTelemetry.fuel2,lcDvRem:launchTelemetry.dvRem,lcDvBudget:launchTelemetry.dvBudget};
  Object.keys(map).forEach(function(id){var e=document.getElementById(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
 }
+// Bound the requested warp during powered flight; never change the fixed physics step.
+function launchClockStep(dt){return Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L)return;
  if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
@@ -6405,14 +6424,15 @@ function updateLaunch(dt){
    var _eng=lcMissionsEngine();if(_eng)_eng.reset();
    st.missionsLastT=null;st.missionsEventQueue=[];
    st.evSeen=0;st.acc=0}
-  st.t+=window.UniverseSpeed.simDt(dt);
+  var launchStep=launchClockStep(dt),previousClock=st.t;
+  st.t+=launchStep;
   var t=st.t;
   var setT=function(id,v){var k={lcClock:'clock',lcAlt:'alt',lcVel:'vel',lcDown:'down',lcFuel1:'fuel1',lcFuel2:'fuel2',lcDvRem:'dvRem',lcDvBudget:'dvBudget'}[id];if(k)launchTelemetry[k]=v};
   var clk=t<0?('T−00:'+String(Math.ceil(-t)).padStart(2,'0')):('T+'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'));
   setT('lcClock',clk);
   if(t<0){var _cc='T−'+Math.ceil(-t)+' s — terminal count'; if(st.countShown!==_cc){st.countShown=_cc; lcSetPhase(_cc);}}
   else if(st.mission){
-   st.acc=Math.min(600,st.acc+Math.max(0,window.UniverseSpeed.simDt(dt)));
+   st.acc=Math.min(600,st.acc+Math.max(0,st.t-Math.max(0,previousClock)));
    var snap=st.snap||st.mission.snapshot();
    while(st.acc>=0.1&&!st.mission.done){snap=st.mission.step(0.1);st.acc-=0.1;lcMissionsStep(snap,null);}
    st.snap=snap;
@@ -6486,9 +6506,9 @@ function updateLaunch(dt){
   } else if(st&&st.done){thrust=0;lcAudioSet(0);
  if(st.returnMission){
   const value=id=>document.getElementById(id)?.value;
-  const rate=Number(value('lcReturnRate'))||1;
+  const rate=UniverseSpeed.get();
   st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode')});
-  st.returnAcc=(st.returnAcc||0)+dt*rate;let budget=300;
+  st.returnAcc=(st.returnAcc||0)+launchClockStep(dt);let budget=300;
   while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;lcMissionsStep(null,st.returnSnap);}
   const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);
   // Local heat-shield-first attitude from relative motion; the visual root
@@ -6544,7 +6564,7 @@ function updateLaunch(dt){
     pad cloud and the deluge follow the stack only while attached;
     after separation the booster drives the LZ cloud instead. */
  if(window.UniverseSmokeWater){
-  var simStep=window.UniverseSpeed?window.UniverseSpeed.simDt(dt):dt;
+  var simStep=window.UniverseSpeed?launchClockStep(dt):dt;
   var vapor=Number(document.getElementById('lcVapor').value);
   var padThrust=(st&&st.sep)?0:thrust;
   if(L.smokeCloud)UniverseSmokeWater.updateSmokeCloud(L.smokeCloud,UniverseSmokeWater.smokeProfile({throttle:padThrust,engines:st&&st.sep?0:9,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor}),ft,simStep,L.padPos);
@@ -6633,8 +6653,9 @@ document.getElementById('lcCamEye').onclick=function(){if(window.UniverseLaunchC
    bubble opens the HUD (telemetry + controls); tapping it again
    collapses it back to the bubble. Every flight HUD, every stage,
    every mission. */
-function lcHudBubbleSync(){var b=document.getElementById('launchHudBubble'); if(!b)return; var open=document.body.classList.contains('launch-hud-open'); b.textContent=open?'✕':'🎛️'; b.setAttribute('aria-expanded',open?'true':'false'); b.setAttribute('aria-label',open?'Flight data — hide HUD':'Flight data — show HUD'); b.title=open?'Hide flight data':'Flight data';}
+function lcHudBubbleSync(){var b=document.getElementById('launchHudBubble'); if(!b)return; var open=document.body.classList.contains('launch-hud-open'); b.textContent=open?'✕':'🎛️'; b.setAttribute('aria-expanded',open?'true':'false'); b.setAttribute('aria-label',open?'Flight data — hide HUD':'Flight data — show HUD'); b.title=open?'Hide telemetry and time controls':'Telemetry and time controls';}
 document.getElementById('launchHudBubble').onclick=function(){document.body.classList.toggle('launch-hud-open'); lcHudBubbleSync();};
+document.getElementById('lcReturnRate').addEventListener('change',function(){setSpeed(Number(this.value));});
 
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
  if(qaMode)window.UniverseTerrainEdgeQA=()=>UniverseTerrain.auditEdges(THREE,surfCache.earth);
