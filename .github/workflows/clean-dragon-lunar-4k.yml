@@ -1,0 +1,45 @@
+name: Original LUNX Dragon lunar orbit 4K
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tests/browser-clean-dragon-lunar-4k.mjs'
+      - '.github/workflows/clean-dragon-lunar-4k.yml'
+permissions:
+  contents: read
+  actions: write
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: timeout --kill-after=15s 12m node tests/browser-clean-dragon-lunar-4k.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-lunx-dragon-moon-100km-4k
+          path: clean-dragon-lunar-4k/
+          if-no-files-found: error
+      - name: Remove outdated Dragon-only render artifacts after validated replacement
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cutoff=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at)
+          for name in lunx-dragon-x-native-4k vehicle-4k-capsule vehicle-4k-dragon dragon-return-native-4k original-lunx-dragon-moon-100km-4k; do
+            gh api --paginate "repos/$REPO/actions/artifacts?name=$name&per_page=100" | jq -r --arg name "$name" --arg cutoff "$cutoff" '.artifacts[] | select(.name == $name and .created_at < $cutoff and .expired == false) | .id'
+          done > /tmp/outdated-dragon-artifacts.txt
+          while IFS= read -r id; do
+            test -n "$id" || continue
+            gh api --method DELETE "repos/$REPO/actions/artifacts/$id"
+            echo "Deleted outdated Dragon render artifact $id"
+          done < /tmp/outdated-dragon-artifacts.txt
