@@ -602,6 +602,45 @@ window.loadLunxAsset=async function(T,L,parent,file){
   * (via model.splashAt); hidden on reset. The mesh is created
   * lazily and only when the renderer exposes the geometry/material
   * classes, so a headless harness without them simply skips it. */
+ // Conservative assembly-level visibility. The physics transforms and
+ // authored animation state remain live, even while an assembly is not
+ // submitted for drawing. Only subpixel or clipped assemblies are culled.
+ const renderAssemblies=[],visibilitySaved=new Map();
+ function registerAssembly(o,kind){
+  if(!o)return;
+  const box=new T.Box3().setFromObject(o),sphere=box.getBoundingSphere(new T.Sphere());
+  if(!Number.isFinite(sphere.radius)||sphere.radius<=0)return;
+  const local=o.worldToLocal(sphere.center.clone()),scale=o.getWorldScale(new T.Vector3());
+  const radius=sphere.radius/Math.max(scale.x,scale.y,scale.z,1e-8);
+  renderAssemblies.push({o,kind,local,radius,culled:false});
+ }
+ function collectSite(o){if(o===booster||o===upper)return;let containsVehicle=false;o.traverse(n=>{if(n===booster||n===upper)containsVehicle=true;});if(containsVehicle){for(const c of o.children)collectSite(c);}else registerAssembly(o,'site');}
+ for(const c of root.children)collectSite(c);
+ registerAssembly(booster,'booster');registerAssembly(upper,'upper');registerAssembly(L.importedPad,'pad');
+ function restoreVisibility(){for(const [o,v] of visibilitySaved)o.visible=v;visibilitySaved.clear();}
+ let renderBudget={registered:renderAssemblies.length,culled:0,visible:renderAssemblies.length,policy:'full-resolution; subpixel and far-plane culling only'};
+ const center=new T.Vector3(),scale=new T.Vector3();
+ function applyRenderBudget(cam,st){
+  restoreVisibility();
+  if(!cam||!st||previewAction){renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
+  const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
+  let culled=0;
+  for(const a of renderAssemblies){
+   const o=a.o;if(!o.visible)continue;
+   // Whole spacecraft remain protected until physically separated.
+   if(a.kind!=='site'&&a.kind!=='pad'&&!st.sep)continue;
+   if(a.kind==='upper'&&st.returnSnap)continue;
+   o.localToWorld(center.copy(a.local));o.getWorldScale(scale);
+   const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
+   const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
+   const pixels=2*radius*focal/Math.max(near,1);
+   const hide=near>(cam.far||Infinity)*1.5||pixels<(a.culled?1.25:.5);
+   a.culled=hide;
+   if(hide){visibilitySaved.set(o,o.visible);o.visible=false;culled++;}
+  }
+  renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
+ }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
  let landingExhaustReport=null;
  let splashRing=null;
@@ -614,6 +653,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   splashRing.position.set(x,y,z);splashRing.scale.setScalar(splashRadius(speedMps));splashRing.visible=true;return true;
  }
  function update(st){
+  restoreVisibility();
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
    const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;
@@ -640,6 +680,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
  }
  function preview(name){
+  restoreVisibility();
   mixer.stopAllAction();previewAction=null;previewStamp=0;
   if(!name){update(null);return false;}
   const clip=gltf.animations.find(c=>c.name===name);
@@ -650,7 +691,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
