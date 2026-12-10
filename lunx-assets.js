@@ -15,6 +15,16 @@ async function assetResponse(url,attempt,consume,immutable=false){
 }
 const assetMetrics={},assetManifests={};
 let persistentStorageRequest=null,chunkDB=null;
+const startupKey='lunx-v60-startup-v2';
+function startupJournal(value){
+ try{if(value===undefined){return JSON.parse(sessionStorage.getItem(startupKey)||'null');}
+  if(value===null)sessionStorage.removeItem(startupKey);else sessionStorage.setItem(startupKey,JSON.stringify({...value,at:Date.now()}));
+ }catch{}return null;
+}
+function memoryConstrainedDevice(){
+ return typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(navigator.deviceMemory>0&&navigator.deviceMemory<=4));
+}
+
 function requestPersistence(){
  if(!persistentStorageRequest)persistentStorageRequest=(async()=>{
   try{const st=globalThis.navigator?.storage;if(!st)return {persistent:false};const persistent=await st.persisted?.()||await st.persist?.()||false;const estimate=await st.estimate?.();return {persistent,quota:estimate?.quota??null,usage:estimate?.usage??null};}
@@ -65,18 +75,18 @@ async function readParts(kind,onProgress){
  async function getPart(p){
   if(!/^part-\d{3}\.bin$/.test(p.path)||!Number.isSafeInteger(p.size)||p.size<=0||!/^([a-f0-9]{64})$/.test(p.sha256))throw Error('Invalid part manifest');
   const key=new URL('assets/models/.verified/'+p.sha256,new URL('.',location.href)).href;
-  if(store)try{const hit=await store.match(key);if(hit){try{const b=await verify(await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return b;}catch(e){await store.delete(key);}}}catch(e){console.warn('Asset cache read',e.message);}
+  if(store)try{const hit=await store.match(key);if(hit){try{const b=await verify(await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return new Blob([b]);}catch(e){await store.delete(key);}}}catch(e){console.warn('Asset cache read',e.message);}
   // IndexedDB is a second durable backend only when CacheStorage misses.
   // Do not duplicate all asset bytes in both storage systems.
   if(globalThis.crypto?.subtle){
    const hit=await chunkDBOp('readonly',os=>os.get(p.sha256));
    if(hit)try{const b=await verify(hit instanceof ArrayBuffer?hit:await hit.arrayBuffer(),p);cachedBytes+=b.byteLength;return b;}catch{await chunkDBOp('readwrite',os=>os.delete(p.sha256));}
   }
-  const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>verify(await r.arrayBuffer(),p),true));networkBytes+=b.byteLength;
+  const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));networkBytes+=b.size;
   let saved=false;
   if(store)try{await store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}}));saved=true;}catch(e){console.warn('Asset cache write',e.message);}
-  if(!saved&&globalThis.crypto?.subtle)saved=!!(await chunkDBOp('readwrite',os=>os.put(new Blob([b]),p.sha256)));
-  if(saved)persistedBytes+=b.byteLength;
+  if(!saved&&globalThis.crypto?.subtle)saved=!!(await chunkDBOp('readwrite',os=>os.put(b,p.sha256)));
+  if(saved)persistedBytes+=b.size;
   return b;
  }
  progress();
@@ -84,9 +94,10 @@ async function readParts(kind,onProgress){
  // independent of completion order. Do not duplicate a request on retry.
  const mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<=820;
  let firstError=null;
- async function worker(){while(!firstError&&next<m.parts.length){const i=next++;try{const b=await getPart(m.parts[i]);parts[i]=b;size+=b.byteLength;complete++;progress();}catch(e){firstError=firstError||e;}}}
- await Promise.all(Array.from({length:Math.min(m.parts.length,mobile?2:3)},worker));if(firstError)throw firstError;
- assetMetrics[kind]={bytes:size,cachedBytes,networkBytes,persistedBytes,downloadMs:performance.now()-started,parts:complete,workers:mobile?2:3};
+ async function worker(){while(!firstError&&next<m.parts.length){const i=next++;try{const b=await getPart(m.parts[i]);parts[i]=b;size+=b.size;complete++;progress();}catch(e){firstError=firstError||e;}}}
+ const workers=memoryConstrainedDevice()&&m.bytes>100*1024*1024?1:mobile?2:3;
+ await Promise.all(Array.from({length:Math.min(m.parts.length,workers)},worker));if(firstError)throw firstError;
+ assetMetrics[kind]={bytes:size,cachedBytes,networkBytes,persistedBytes,downloadMs:performance.now()-started,parts:complete,workers};
 
  if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
 }
@@ -329,22 +340,32 @@ async function auto(T,L,parent,onReady){
  const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');button.disabled=true;
  hideLegacyNow(L);
  try{
+  const params=new URLSearchParams(location.search),variant=launchAssetVariant(params);
+  const stream=variant===DRAGON_SOURCE.master&&await usePartitionedLaunch(params);
+  const previous=startupJournal();
+  // A phone must not repeatedly decode a monolithic 349 MB GLB after a
+  // browser process restart. Never silently fall back from approved parts.
+  if(!L.model&&!stream&&memoryConstrainedDevice()&&!params.has('launchqa')){
+   throw Error(previous?.phase==='decode'?'Previous full V60 decode was interrupted. Independent original V60 packages are required on this device.':'Independent original V60 packages are not yet available on this deployment; full-master decoding is disabled on this device to prevent browser reloads.');
+  }
+  startupJournal({phase:'pad',mode:stream?'partitioned':'master'});
   if(!L.importedPad){
    status.textContent='Loading original launchpad…';launchGate('loading',status.textContent);
    await pad(T,L,parent,await readParts('launchpad'));
    if(!L.importedPad)throw Error('Original launchpad missing');
   }
-  const variant=launchAssetVariant(new URLSearchParams(location.search));
   if(!L.model){
    status.textContent='Loading original LUNX V60 ('+variant+')…';
    const progress=info=>{showProgress(info);const cached=info.cachedBytes||0;launchGate('loading',(cached===info.done&&cached>0?'Reading locally saved original V60 — ':'Preparing original V60 — ')+(info.done/1048576).toFixed(1)+' / '+(info.total/1048576).toFixed(1)+' MB'+(cached?' · '+(cached/1048576).toFixed(1)+' MB from cache':'')+(info.assembly?' · '+info.assembly:''));};
-   const stream=variant===DRAGON_SOURCE.master&&await usePartitionedLaunch(new URLSearchParams(location.search));
    if(stream){
+    startupJournal({phase:'decode',mode:'partitioned'});
     const g=await loadPartitioned(T,progress);
     await window.loadLunxAsset(T,L,parent,{size:g.size,parsedGLTF:g});
     L.assetMode='partitioned';L.assetAssemblies=g.assemblyReport;L.assetDownloadMetrics={bytes:g.size,cachedBytes:g.assemblyReport.reduce((n,p)=>n+(assetMetrics[V60_PARTITIONS[p.id].kind]?.cachedBytes||0),0),parts:3};
    }else{
+    startupJournal({phase:'download',mode:'master'});
     const blob=await readParts(variant,progress);
+    startupJournal({phase:'decode',mode:'master'});
     showProgress({kind:variant,stage:'parse'});launchGate('loading','Preparing original V60 geometry and materials…');
     await window.loadLunxAsset(T,L,parent,blob);
     L.assetMode='master';L.assetDownloadMetrics=assetMetrics[variant];
@@ -352,12 +373,13 @@ async function auto(T,L,parent,onReady){
    if(!L.model||!L.lunxRoot)throw Error('Original V60 assembly missing');
    L.assetVariant=variant;showProgress({kind:variant,stage:'done'});
   }
+  startupJournal(null);
   L.assetStorage=await cacheStorageStatus();
   status.textContent='Original LUNX V60 loaded · original launchpad'+(L.assetDownloadMetrics?.cachedBytes===L.assetDownloadMetrics?.bytes?' · local cache':'');
   window.UniverseClearLoadIssue?.('V60 model');
   L.assetError=null;
  }catch(e){
-  L.assetError=e.message||String(e);L.assetsAttempted=false;
+  L.assetError=e.message||String(e);L.assetsAttempted=false;startupJournal(null);
   if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
   status.textContent='Original launch asset failed: '+L.assetError;
   launchGate('error',status.textContent+' — no substitute geometry is available.');
