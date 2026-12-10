@@ -424,7 +424,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
 // V61 is an independent runtime configuration of the verified V60 asset.
 // Retain capsule exterior, cabin, articulated hatch and nose cone hierarchy;
 // detach the trunk/stages in this loaded copy only.
-window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progress){
+window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_SOURCE.isolated,progress){
  const file=await window.LunxAssets.readParts(variant,progress),gltf=await window.LunxAssets.load(file,T);
  const model=gltf.scene,upper=named(model,'V26_Upper_stack_visual_ROOT');
  if(!upper)throw Error('Original V60 upper assembly missing');
