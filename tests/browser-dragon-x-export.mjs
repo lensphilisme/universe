@@ -28,6 +28,7 @@ try{
  const json=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12))),animations=(json.animations||[]).map(a=>({name:a.name,channels:a.channels.length}));
  const names=json.nodes.map(n=>n.name||'');assert.ok(names.some(n=>n.includes('V61_Articulated_Leg_')));assert.ok(names.some(n=>n.includes('DragonCabin_Interior')));assert.ok(names.some(n=>n.includes('Falcon9Crew_DragonExterior')));
  assert.ok(animations.some(a=>a.name==='V61_Dragon_X_Landing_Leg_Deployment'&&a.channels>=84));
+ assert.ok(animations.some(a=>a.name==='V61_Heat_Shield_Engine_Port_Opening'&&a.channels===8));assert.ok(names.some(n=>n.includes('V61 external propulsion-module thermal shield')));assert.ok(names.some(n=>n.includes('V60_visual_heatshield_surface')));
  for(const name of ['V26_Dragon_hatch_open_close','V26_Dragon_nose_cone_open'])assert.ok(animations.some(a=>a.name===name&&a.channels>0),name+' missing');
  assert.ok(!names.includes('V26_Booster_visual_ROOT'));assert.ok(json.meshes.length>100);
  writeFileSync(out+'/manifest.json',JSON.stringify({bytes:b.length,nodes:json.nodes.length,meshes:json.meshes.length,materials:json.materials?.length||0,images:json.images?.length||0,animations,source:'falcon-v60-mobile plus new V61 landing hardware; runtime shaders and physics not serialized'},null,2));
