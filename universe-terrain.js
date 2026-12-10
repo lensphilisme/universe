@@ -30,7 +30,7 @@ const texture=async(T,path)=>{const t=await new Promise((ok,bad)=>new T.TextureL
 const photoSpecs=new Map();
 function localPhotoSpec(id,dem){
  if(!dem?.albedo||!['moon','mars'].includes(id))return Promise.resolve(null);
- const key=[id,dem.latitude,dem.longitude,dem.albedo].join(':');
+ const key=[id,dem.latitude,dem.longitude,dem.albedo,dem.detailSurvey?.albedo||''].join(':');
  if(!photoSpecs.has(key))photoSpecs.set(key,(async()=>{
   let image=dem.albedo,source=dem.albedoSource||image,nativeMPerPixel=id==='moon'?1:5,span=680;
   if(id==='moon'&&dem.detailSurvey){const q=dem.detailSurvey;image=q.albedo;source=q.albedoSource;nativeMPerPixel=q.nativeMPerPixel;span=q.albedoSpanM;}
@@ -300,7 +300,7 @@ async function apply(T,cfg,group,heightFn){
  const datum=sample(dem,ax,az);
  cfg.realDem={...dem,offset:oldBase-datum};
  if(cfg.id==='earth'){cfg.regionDem=await load('earth-region','Regional terrain','site terrain only');const hd=await siteImagery(T,group);prepare(T,cfg,group,ground);if(hd)setMap(T,ground,hd.map,hd.span);}
- if(dem.detailSurvey){const old=ground.geometry;const geo=new T.PlaneGeometry(680,680,340,340);geo.rotateX(-Math.PI/2);ground.geometry=geo;old.dispose();}
+ if(dem.detailSurvey){const old=ground.geometry;const geo=new T.PlaneGeometry(680,680,340,340);geo.rotateX(-Math.PI/2);geo.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(geo.attributes.position.count*3).fill(.5),3));ground.geometry=geo;old.dispose();}
  const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,rawHeight(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();window.UniverseSiteGrade?.applyMesh(T,group,ground,true);for(const [o,off] of seat)o.position.y=rawHeight(cfg,o.position.x,o.position.z)+off;if(!dem.albedo&&!group.userData.siteImagery)recolorGround(T,cfg,ground);if(dem.albedo&&!group.userData.siteImagery){
   group.userData.imageryStatus={state:'loading',source:dem.albedoSource||dem.albedo};
   try{
@@ -313,7 +313,7 @@ async function apply(T,cfg,group,heightFn){
     if(group.userData.customTerrainApplied){tex.dispose();}
     else{
      tex.anisotropy=16;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
-     if(spec){setMap(T,ground,tex,spec.span);group.userData.surfaceAlbedo={source:spec.source,span:spec.span,pixels:tex.image.width,nativeResolutionM:spec.nativeMPerPixel,latitude:spec.latitude,longitude:spec.longitude};}
+     if(spec){setMap(T,ground,tex,spec.span);group.userData.surfaceAlbedo={source:spec.source,span:spec.span,pixels:tex.image.width,nativeResolutionM:spec.nativeMPerPixel,detailElevationM:dem.detailSurvey?.nativeSpacingM||null,latitude:spec.latitude,longitude:spec.longitude};}
      else{ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;}
      group.userData.imageryStatus={state:'ready',registered:!!spec,source:spec?.source||dem.albedoSource||dem.albedo,pixels:tex.image.width};
     }
