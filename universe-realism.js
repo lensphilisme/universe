@@ -287,6 +287,16 @@ function sampleGlobalDem(dem,lat,lon){
  const survey=localSurveyCoverage(dem,lat,lon);
  return survey?global+(survey.heightM-global)*survey.weight:global;
 }
+// Shared geodesic registration for local relief AND global imagery.
+// Keep longitude unwrapped near the site so a patch straddling the
+// antimeridian does not interpolate across the entire planet.
+function surfaceGeo(bodyId,lat,lon,x,z){
+ const radiusM=BODIES[bodyId]?.radiusKm*1000;if(!(radiusM>0))return null;
+ const a=lat*Math.PI/180,b=lon*Math.PI/180,sigma=Math.hypot(x,z)/radiusM,bearing=Math.atan2(x,-z);
+ const qlat=Math.asin(Math.max(-1,Math.min(1,Math.sin(a)*Math.cos(sigma)+Math.cos(a)*Math.sin(sigma)*Math.cos(bearing))));
+ const qlon=b+Math.atan2(Math.sin(bearing)*Math.sin(sigma)*Math.cos(a),Math.cos(sigma)-Math.sin(a)*Math.sin(qlat));
+ return {lat:qlat*180/Math.PI,lon:qlon*180/Math.PI,u:qlon/(2*Math.PI)+.5,v:qlat/Math.PI+.5};
+}
 function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
  n=n||33;spanM=spanM||4000;
  const base=sampleGlobalDem(dem,lat,lon);if(base==null)return null;
@@ -295,11 +305,8 @@ function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
  const heights=new Array(n*n);
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const dx=(i/(n-1)-0.5)*spanM,dz=(j/(n-1)-0.5)*spanM;
-  // Direct spherical geodesic from the landing point, in local metres.
-  const distance=Math.hypot(dx,dz),bearing=Math.atan2(dx,-dz),sigma=distance/radiusM;
-  const qlat=Math.asin(Math.max(-1,Math.min(1,Math.sin(lat0)*Math.cos(sigma)+Math.cos(lat0)*Math.sin(sigma)*Math.cos(bearing))));
-  const qlon=lon0+Math.atan2(Math.sin(bearing)*Math.sin(sigma)*Math.cos(lat0),Math.cos(sigma)-Math.sin(lat0)*Math.sin(qlat));
-  heights[j*n+i]=sampleGlobalDem(dem,qlat*180/Math.PI,qlon*180/Math.PI)-base;
+  const q=surfaceGeo(bodyId,lat,lon,dx,dz);
+  heights[j*n+i]=sampleGlobalDem(dem,q.lat,q.lon)-base;
  }
  return{lat:lat,lon:lon,spanM:spanM,n:n,bodyId,radiusM,baseElevationM:base,heights:heights,
   sample:function(x,z){
@@ -330,7 +337,7 @@ const api={BODIES:BODIES,PLACES:PLACES,AU_KM:AU_KM,destinations:destinations,
  phaseAngleDeg:phaseAngleDeg,illuminatedFraction:illuminatedFraction,
  gravityAt:gravityAt,orbitBounds:orbitBounds,orbitState:orbitState,travelPlan:travelPlan,
  clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,jumpAirtime:jumpAirtime,
- resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,landingHazards:landingHazards,
+ resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,landingHazards:landingHazards,
  MODES:{OBSERVABLE:'observable',SIMULATION:'simulation'}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.UniverseRealism=api;
