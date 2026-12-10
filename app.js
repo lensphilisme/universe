@@ -2004,7 +2004,16 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
   picker.style.display='none';
-  if(kind==='simulation'){window.LunxAssets?.requestPersistence?.();lcAutoLaunch=false; launchDirectEntry=true; setLaunchAssetGate('loading','Starting the launch systems.');setMode('launch');}
+  if(kind==='simulation'){
+   lcAutoLaunch=false;launchDirectEntry=true;
+   setLaunchAssetGate('loading','Checking this device and preparing your simulation.');
+   window.UniverseLaunchProgress({label:'Starting simulator',detail:'Checking saved assets and launch requirements.'});
+   // Paint the real loading panel before synchronous surface/renderer setup.
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    try{window.LunxAssets?.requestPersistence?.();setMode('launch');}
+    catch(e){lcPending=false;setLaunchAssetGate('error',e.message||String(e));}
+   }));
+  }
  }
  UniverseEntry.choose=choose;
  document.getElementById('entryPickObservation').addEventListener('click',function(){choose('observation')});
