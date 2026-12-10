@@ -1,0 +1,21 @@
+{
+  "sourceSHA256": "46bfa74f65fecb80efd3ec90ede4f8d4b71f4d74826b0cf8d7329e74483213bc",
+  "packages": [
+    {
+      "id": "booster",
+      "sha256": "1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf",
+      "bytes": 68965716
+    },
+    {
+      "id": "upper",
+      "sha256": "947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78",
+      "bytes": 78370272
+    },
+    {
+      "id": "site",
+      "sha256": "136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b",
+      "bytes": 24202780
+    }
+  ],
+  "runtimeValidated": true
+}
