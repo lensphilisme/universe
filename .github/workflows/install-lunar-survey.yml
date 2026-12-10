@@ -1,0 +1,51 @@
+name: Install verified Apollo 11 survey and test native surface
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/install-lunar-survey.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: apollo11-measured-terrain
+          run-id: 48515921623
+          github-token: ${{ github.token }}
+          path: verified-lunar-survey
+      - name: Validate exact imported assets
+        run: |
+          cd verified-lunar-survey
+          echo 'c700880e934f6b04fd50621f497f94ad750bd895072aa1f494d583b2c02403bb  moon-apollo11-orthophoto-50cm.jpg' | sha256sum -c -
+          echo 'cd239d1e5256456a9154b2bbfc3ab6f9abccecb3ec511342fed263886efada94  moon-site-hd.json' | sha256sum -c -
+          cp moon-apollo11-orthophoto-50cm.jpg moon-site-hd.json ../assets/terrain/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/*.test.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-moon-clock.mjs
+        env:
+          REQUIRE_LUNAR_HD: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: measured-lunar-surface-native-proof
+          path: moon-clock-proof/
+      - name: Publish verified assets only, without overwriting other updates
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/terrain/moon-site-hd.json assets/terrain/moon-apollo11-orthophoto-50cm.jpg
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Install verified Apollo 11 measured 2 m DTM and 50 cm orthophoto'
+          git push origin HEAD:main
