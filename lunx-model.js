@@ -261,6 +261,46 @@ function createColdResourceManager(scope,eligible){
  }
  return {update,report:()=>({...counts,residentReleased:released.size})};
 }
+// CPU geometry residency: only immutable, source-addressable, ordinary
+// geometry from streamed packages is eligible. Object identities, bounds,
+// authored poses, textures, material refinements and physics remain live.
+function createGeometryResidency(scope,eligible,reload){
+ const cold=new Map(),pending=new Map(),stats={evicted:0,restored:0,bytesReleased:0,cacheBytesRead:0,failures:0};
+ function scan(roots,allowEviction=true){
+  const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
+  const wanted=new Set(),used=new Set();
+  scope.traverse(o=>{if(o.geometry)(coldNodes.has(o)?wanted:used).add(o.geometry);});
+  // A single shared live geometry must never be removed.
+  for(const g of used)wanted.delete(g);
+  const restores=new Map();
+  for(const [g,entry] of cold)if(!wanted.has(g)){
+   if(!restores.has(entry.assembly))restores.set(entry.assembly,new Map());
+   restores.get(entry.assembly).set(entry.key,g);
+  }
+  for(const [id,targets] of restores){
+   if(pending.has(id))continue;
+   const p=Promise.resolve().then(()=>reload(id,targets)).then(result=>{
+    for(const g of targets.values()){if(!g.attributes.position)throw Error('Missing restored position');cold.delete(g);stats.restored++;}
+    stats.cacheBytesRead+=result?.cachedBytes||0;
+   }).catch(e=>{stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
+   pending.set(id,p);
+  }
+  if(allowEviction)for(const g of wanted){
+   const source=g.userData?.v60StreamSource;
+   if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||!g.attributes?.position||source.assembly==='upper')continue;
+   if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
+   if(!g.boundingBox||!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))continue;
+   // Keep bounds and mesh hierarchy, discard only exact reloadable buffers.
+   const arrays=new Set([...Object.values(g.attributes).map(a=>a.array),g.index?.array].filter(Boolean));
+   const bytes=[...arrays].reduce((n,a)=>n+a.byteLength,0);
+   g.dispose();g.attributes={};g.index=null;
+   cold.set(g,source);stats.evicted++;stats.bytesReleased+=bytes;
+  }
+ }
+ function isCold(root){let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;});return found;}
+ async function restoreAll(){for(let n=0;n<3&&cold.size;n++){scan([],false);await Promise.all([...pending.values()]);}return cold.size===0;}
+ return {scan,isCold,restoreAll,report:()=>({...stats,coldGeometries:cold.size,loading:[...pending.keys()]})};
+}
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
 /* Align a flame sprite (child of a legacy stage group) under the V60
@@ -376,7 +416,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
  return stats;
 }
 
-window.LunxModel={createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -664,17 +704,27 @@ window.loadLunxAsset=async function(T,L,parent,file){
  let renderBudget={registered:renderAssemblies.length,culled:0,visible:renderAssemblies.length,policy:'full-resolution; subpixel and far-plane culling only'};
  const center=new T.Vector3(),scale=new T.Vector3();
  const coldManager=createColdResourceManager(parent,originalResources);
- let lastColdScan=0;
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets)=>LunxAssets.reloadAssemblyGeometry(T,id,targets)):null;
+ let lastColdScan=0,streamGate=false;
+ function streamLoading(active){
+  if(streamGate===active)return;streamGate=active;
+  L.streamLoading=active;
+  const gate=document.getElementById('launchAssetGate'),label=document.getElementById('launchAssetGateText');
+  if(!gate||!label)return;
+  if(active&&gate.dataset.state==='ready'){gate.dataset.state='streaming';gate.style.display='flex';label.textContent='Restoring original V60 assembly from local cache…';}
+  else if(!active&&gate.dataset.state==='streaming'){gate.dataset.state='ready';gate.style.display='none';}
+ }
+
  function coldScan(now,force=false){
   if(!force&&now-lastColdScan<2000)return;
   lastColdScan=now;
   const roots=renderAssemblies.filter(a=>a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
-  coldManager.update(roots);
+  coldManager.update(roots);geometryResidency?.scan(roots);
  }
 
  function applyRenderBudget(cam,st){
   restoreVisibility();
-  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(geometryResidency?.report().coldGeometries)geometryResidency.scan([],false);let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;
@@ -692,6 +742,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    if(hide){visibilitySaved.set(o,o.visible);o.visible=false;culled++;}
   }
   coldScan(now,returning);
+  let waiting=false;for(const a of renderAssemblies)if(!a.culled&&geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
@@ -734,6 +785,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
  }
  function preview(name){
+  if(geometryResidency?.report().coldGeometries){streamLoading(true);geometryResidency.restoreAll().then(ok=>{streamLoading(false);if(ok)preview(name);});return false;}
   restoreVisibility();coldManager.update([]);
   mixer.stopAllAction();poseCache.reset();previewAction=null;previewStamp=0;
   if(!name){update(null);return false;}
@@ -745,12 +797,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,gpuRelease:coldManager.report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,gpuRelease:coldManager.report(),geometryStreaming:geometryResidency?.report()||null}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
-  reset(){coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  reset(){if(geometryResidency?.report().coldGeometries)geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  L.model.reset();root.visible=true;
 };})();
