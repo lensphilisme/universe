@@ -420,7 +420,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
  const diameter=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z),scale=new T.Vector3().setFromMatrixScale(frame);
  const radius=diameter*Math.min(scale.x,scale.z)*.5;
  const module=window.UniverseDescentVisual.makeDragonXModule(T,radius);
- const keep=new Set();let clipped=0,hidden=0,cabin=0,exterior=0,refinished=0;
+ const keep=new Set();let clipped=0,hidden=0,cabin=0,exterior=0,refinished=0,originalShieldMeshes=0;
  const finishMaterial=(o)=>{
   const path=o.name;const kind=window.UniverseVehicleDetail.classify(path,o.material?.name||'',path,'dragon');
   const isShell=/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface/i.test(path)||kind==='ceramic';
@@ -438,7 +438,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   if(!o.isMesh||!o.geometry?.attributes?.position)return;keep.add(o);
   if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
   const matrix=inv.clone().multiply(o.matrixWorld),b=o.geometry.boundingBox.clone().applyMatrix4(matrix);
-  const shield=/heat.?shield|ablator|pica/i.test(o.name);
+  const shield=/heat.?shield|ablator|pica/i.test(o.name);if(shield&&o.visible)originalShieldMeshes++;
   if(!shield&&(b.max.y<y-.025||/parachute|solar|trunk/i.test(o.name))){o.visible=false;hidden++;return;}
   if(!shield&&b.min.y<y-.02&&b.max.y>y+.02&&!Array.isArray(o.material)&&!o.isSkinnedMesh){
    const c=window.UniverseReturnVisual.clipVisualGeometry(T,o.geometry,matrix,y-.008);
@@ -460,7 +460,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
  for(const c of clips){const a=mixer.clipAction(c);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.time=0;actions.set(c.name,a);}mixer.update(0);
  function pose(l,profile,stopped=false){
   const report=module.pose(l,profile,stopped);
-  return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
+  return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
  }
  async function exportGLB(){
   // glTF export writes the actual geometry, textures and supported TRS
@@ -468,7 +468,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   const {GLTFExporter}=await import('./lib/three-r180/examples/jsm/exporters/GLTFExporter.js');
   const saved={visible:group.visible,position:group.position.clone(),quaternion:group.quaternion.clone(),scale:group.scale.clone()};
   group.visible=true;group.position.set(0,0,0);group.quaternion.identity();group.scale.setScalar(1);
-  const legClip=module.makeLegClip();group.updateMatrixWorld(true);
+  const legClip=module.makeLegClip(),shieldClip=module.makeShieldClip();group.updateMatrixWorld(true);
   let decodeRenderer=null,decodeGeometry=null,decodeMaterial=null,decodeScene=null,decodeCamera=null;
   const decoded=new Map();
   try{
@@ -495,7 +495,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
      decoded.set(texture,result);return result;
     }});
    }
-   return await exporter.parseAsync(group,{binary:true,onlyVisible:true,trs:true,animations:[...clips,legClip],maxTextureSize:2048});
+   return await exporter.parseAsync(group,{binary:true,onlyVisible:true,trs:true,animations:[...clips,legClip,shieldClip],maxTextureSize:2048});
   }
   finally{for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
  }
