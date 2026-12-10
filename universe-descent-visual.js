@@ -25,9 +25,18 @@ function patchData(id,dem,lat,lon,span=100000,n=65){
 function makeTerrain(T,data,sourceMaterial){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));g.setIndex(data.indices);g.computeVertexNormals();g.computeBoundingSphere();
  const m=sourceMaterial.clone();m.side=T.DoubleSide;m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-2;
- if(m.map){m.map=m.map.clone();m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}
+ let sourceMap=null;
+ function syncMaterial(id){
+  const incoming=sourceMaterial.map;
+  if(incoming!==sourceMap){if(m.map&&m.map!==sourceMaterial.map&&m.map!==sourceMap)m.map.dispose();sourceMap=incoming;m.map=incoming?incoming.clone():null;if(m.map){m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}m.needsUpdate=true;}
+  // A patch may be created before asynchronous planetary texture loading.
+  // Never freeze the temporary white source material into the local mesh.
+  if(m.color){if(m.map)m.color.copy(sourceMaterial.color).multiplyScalar(.78);else m.color.set(id==='mars'?0x8d6550:0x777674);}
+  if('metalness'in m){m.metalness=0;m.roughness=.96;}m.envMapIntensity=0;
+ }
+ m.map=null;syncMaterial('moon');
  const mesh=new T.Mesh(g,m);mesh.name='Measured curved near-ground patch';mesh.frustumCulled=false;mesh.receiveShadow=true;
- return {mesh,data,dispose(){g.dispose();if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.dispose();mesh.removeFromParent();}};
+ return {mesh,data,syncMaterial,dispose(){g.dispose();if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.dispose();mesh.removeFromParent();}};
 }
 
 async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
@@ -116,6 +125,7 @@ function makeDragonXModule(T,radius){
  mesh(new T.CylinderGeometry(R*.78,R*.69,.38,64),dark,0,.78,0);
  mesh(new T.CylinderGeometry(R*.69,R*.69,.15,64),tps,0,.53,0);
  ring(R,2.61);ring(R*.94,2.33,pink,.055);ring(R*.82,1.05,dark,.06);
+ mesh(new T.CylinderGeometry(radius*.998,R, .18,64),dark,0,2.60,0);ring(radius*.986,2.65,metal,.042);
  // Surface seam and fastener geometry follows the tapered service shell.
  for(let i=0;i<24;i++){const a=i*Math.PI/12,c=Math.cos(a),z=Math.sin(a);
   const rail=link(.012,dark);setLink(rail,new T.Vector3(R*.79*c,.99,R*.79*z),new T.Vector3(R*c,2.56,R*z));
@@ -125,10 +135,11 @@ function makeDragonXModule(T,radius){
   const a=i*Math.PI/2+Math.PI/4,c=Math.cos(a),z=Math.sin(a),at=(r,y)=>new T.Vector3(r*c,y,r*z);
   const hinge=at(R*.91,1.92),upper=at(R*.96,2.35);
   mesh(new T.SphereGeometry(.16,12,8),dark,hinge.x,hinge.y,hinge.z);
-  const main=link(.11,metal),sleeve=link(.16,dark),brace=link(.065,metal),joint=mesh(new T.SphereGeometry(.13,12,8),metal,0,0,0);
-  const pad=mesh(new T.CylinderGeometry(.28,.43,.16,24),dark,0,0,0);
+  const main=link(.145,metal),sleeve=link(.205,dark),brace=link(.092,metal),joint=mesh(new T.SphereGeometry(.17,16,12),metal,0,0,0);
+  const pad=mesh(new T.CylinderGeometry(.34,.55,.16,32),dark,0,0,0);
   const cap=mesh(new T.CylinderGeometry(.30,.30,.035,24),metal,0,0,0,pad);cap.position.y=.095;
-  legs.push({at,hinge,upper,main,sleeve,brace,joint,pad});
+  const lock=link(.064,pink),pin=mesh(new T.SphereGeometry(.105,12,8),dark,0,0,0);
+  legs.push({at,hinge,upper,main,sleeve,brace,joint,pad,lock,pin});
   const b=a+Math.PI/4,ex=R*.66*Math.cos(b),ez=R*.66*Math.sin(b);
   mesh(new T.CylinderGeometry(.21,.43,.57,32,1,true),dark,ex,.73,ez);
   for(let j=0;j<4;j++){const ring=mesh(new T.TorusGeometry(.23+j*.055,.025,8,32),metal,ex,.94-j*.12,ez);ring.rotation.x=Math.PI/2;}
@@ -141,7 +152,7 @@ function makeDragonXModule(T,radius){
   const f=clamp(l.legFraction||0,0,1),s=f*f*(3-2*f),throttle=stopped?0:clamp((l.thrustN||0)/profile.thrustN,0,1);
   for(const leg of legs){
    const foot=leg.at(R*.86+.35+(1.65+R*.14)*s,1.04-.96*s),knee=leg.hinge.clone().lerp(foot,.48);
-   setLink(leg.main,leg.hinge,foot);setLink(leg.sleeve,leg.hinge,knee);setLink(leg.brace,leg.upper,knee);leg.joint.position.copy(knee);leg.pad.position.copy(foot);
+   setLink(leg.main,leg.hinge,foot);setLink(leg.sleeve,leg.hinge,knee);setLink(leg.brace,leg.upper,knee);leg.joint.position.copy(knee);leg.pad.position.copy(foot);const lower=knee.clone().lerp(foot,.62);setLink(leg.lock,leg.upper.clone().lerp(leg.hinge,.35),lower);leg.pin.position.copy(lower);
   }
   for(const e of engines){e.plume.visible=throttle>.001;e.plume.scale.set(l.id==='moon'?1.5:1,Math.max(.001,(l.id==='moon'?4:2.5)*Math.sqrt(throttle)),l.id==='moon'?1.5:1);for(const {mat,f} of e.slices)mat.opacity=throttle*.22*(1-f)**1.7;}
   return {throttle,exhaustVisible:throttle>.001,legFraction:f,legCount:legs.length,engineCount:engines.length,footPlaneM:1.04-.96*s-.08,meshCount:group.children.length,geometry:'V61 fictional integrated landing module; engineering validation outstanding'};
