@@ -130,8 +130,11 @@ def extract(doc, binary):
         assert binary[x:x+n]==payload[y:y+n]
     assert len(out["nodes"])<len(nodes)
     names=[n.get("name","") for n in out["nodes"]+out["meshes"]]
+    # GLTFLoader normalizes node names; compare exporter spelling without
+    # punctuation or spaces, but retain exact authored names in the output.
+    canonical=lambda n:"".join(c for c in n.lower() if c.isalnum())
     for required in ("Falcon9Crew_DragonExterior","DragonCabin_Interior"):
-        assert any(required in n for n in names), required+" missing"
+        assert any(canonical(required) in canonical(n) for n in names), (required+" missing", [n for n in names if "dragon" in n.lower()][:100])
     clips={a.get("name") for a in out.get("animations",[])}
     for required in ("V26_Dragon_hatch_open_close","V26_Dragon_nose_cone_open","V26_Parachute_compartment_and_deployment"):
         assert required in clips, required+" missing"
