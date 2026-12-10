@@ -274,7 +274,16 @@ function localSurveyCoverage(dem,lat,lon){
  if(edge>1)return null;
  const f=Math.max(0,Math.min(1,(1-edge)/.15)),weight=f*f*(3-2*f),u=(x/q.span+.5)*(q.n-1),v=(z/q.span+.5)*(q.n-1),i=Math.max(0,Math.min(q.n-2,Math.floor(u))),j=Math.max(0,Math.min(q.n-2,Math.floor(v))),dx=u-i,dz=v-j,H=q.heights;
  const h=H[j*q.n+i]*(1-dx)*(1-dz)+H[j*q.n+i+1]*dx*(1-dz)+H[(j+1)*q.n+i]*(1-dx)*dz+H[(j+1)*q.n+i+1]*dx*dz;
- return Number.isFinite(h)?{heightM:h,weight,source:q.source,nativeSpacingM:q.nativeSpacingM??null,x,z,spanM:q.span}:null;
+ if(!Number.isFinite(h))return null;
+ const detail=q.detailSurvey,edgeHD=detail?Math.max(Math.abs(x),Math.abs(z))/(detail.span*.5):Infinity;
+ if(detail&&edgeHD<1&&detail.heights?.length===detail.n*detail.n){
+  const u=(x/detail.span+.5)*(detail.n-1),v=(z/detail.span+.5)*(detail.n-1);
+  const i=Math.max(0,Math.min(detail.n-2,Math.floor(u))),j=Math.max(0,Math.min(detail.n-2,Math.floor(v))),a=u-i,b=v-j,H=detail.heights,N=detail.n;
+  const dh=H[j*N+i]*(1-a)*(1-b)+H[j*N+i+1]*a*(1-b)+H[(j+1)*N+i]*(1-a)*b+H[(j+1)*N+i+1]*a*b;
+  const f=Math.max(0,Math.min(1,(1-edgeHD)/.15)),w=f*f*(3-2*f);
+  if(Number.isFinite(dh))return {heightM:h+(dh-h)*w,weight,source:w===1?detail.source:q.source,nativeSpacingM:w===1?detail.nativeSpacingM:q.nativeSpacingM??null,x,z,spanM:w===1?detail.span:q.span,detailWeight:w};
+ }
+ return {heightM:h,weight,source:q.source,nativeSpacingM:q.nativeSpacingM??null,x,z,spanM:q.span};
 }
 function sampleGlobalDem(dem,lat,lon){
  if(!dem||!dem.heights)return null;
