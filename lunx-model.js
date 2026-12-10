@@ -469,8 +469,35 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
   const saved={visible:group.visible,position:group.position.clone(),quaternion:group.quaternion.clone(),scale:group.scale.clone()};
   group.visible=true;group.position.set(0,0,0);group.quaternion.identity();group.scale.setScalar(1);
   const legClip=module.makeLegClip();group.updateMatrixWorld(true);
-  try{return await new GLTFExporter().parseAsync(group,{binary:true,onlyVisible:true,trs:true,animations:[...clips,legClip],maxTextureSize:2048});}
-  finally{group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
+  let decodeRenderer=null,decodeGeometry=null,decodeMaterial=null,decodeScene=null,decodeCamera=null;
+  const decoded=new Map();
+  try{
+   const exporter=new GLTFExporter();
+   // The V60 mobile asset uses GPU-compressed KTX2 textures. Decode their
+   // real pixels into portable PNG images instead of dropping texture maps.
+   // A separate WebGL context avoids changing the simulation renderer.
+   if(window.UniverseGPU){
+    const utils=await import('./lib/three-r180/examples/jsm/utils/WebGPUTextureUtils.js');exporter.setTextureUtils(utils);
+   }else{
+    exporter.setTextureUtils({decompress(texture,maxTextureSize=2048){
+     if(decoded.has(texture))return decoded.get(texture);
+     if(!decodeRenderer){
+      decodeRenderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});
+      decodeRenderer.setPixelRatio(1);decodeRenderer.toneMapping=T.NoToneMapping;
+      decodeGeometry=new T.PlaneGeometry(2,2);
+      decodeMaterial=new T.ShaderMaterial({uniforms:{blitTexture:{value:null},encodeSRGB:{value:0}},vertexShader:'varying vec2 uvDecode;void main(){uvDecode=uv;gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:'uniform sampler2D blitTexture;uniform float encodeSRGB;varying vec2 uvDecode;void main(){vec4 c=texture2D(blitTexture,uvDecode);gl_FragColor=encodeSRGB>0.5?sRGBTransferOETF(c):c;}',depthTest:false,depthWrite:false,toneMapped:false});
+      decodeScene=new T.Scene();const quad=new T.Mesh(decodeGeometry,decodeMaterial);quad.frustumCulled=false;decodeScene.add(quad);decodeCamera=new T.Camera();
+     }
+     const w=Math.min(texture.image.width,maxTextureSize),h=Math.min(texture.image.height,maxTextureSize);
+     decodeRenderer.setSize(w,h,false);decodeMaterial.uniforms.blitTexture.value=texture;decodeMaterial.uniforms.encodeSRGB.value=texture.colorSpace===T.SRGBColorSpace?1:0;decodeRenderer.clear();decodeRenderer.render(decodeScene,decodeCamera);
+     const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(decodeRenderer.domElement,0,0,w,h);
+     const result=new T.CanvasTexture(canvas);result.name=texture.name;result.colorSpace=texture.colorSpace;result.wrapS=texture.wrapS;result.wrapT=texture.wrapT;result.minFilter=texture.minFilter;result.magFilter=texture.magFilter;result.userData={...texture.userData,mimeType:'image/png'};
+     decoded.set(texture,result);return result;
+    }});
+   }
+   return await exporter.parseAsync(group,{binary:true,onlyVisible:true,trs:true,animations:[...clips,legClip],maxTextureSize:2048});
+  }
+  finally{for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
  }
  group.visible=false;return {group,pose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],exportGLB};
 };
