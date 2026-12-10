@@ -420,6 +420,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
  const diameter=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z),scale=new T.Vector3().setFromMatrixScale(frame);
  const radius=diameter*Math.min(scale.x,scale.z)*.5;
  const module=window.UniverseDescentVisual.makeDragonXModule(T,radius);
+ const capsuleShield=window.UniverseVehicleDetail.ensureCapsuleShield(T,section);group.updateMatrixWorld(true);
  const keep=new Set();let clipped=0,hidden=0,cabin=0,exterior=0,refinished=0,originalShieldMeshes=0;
  const finishMaterial=(o)=>{
   const path=o.name;const kind=window.UniverseVehicleDetail.classify(path,o.material?.name||'',path,'dragon');
@@ -460,7 +461,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
  for(const c of clips){const a=mixer.clipAction(c);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.time=0;actions.set(c.name,a);}mixer.update(0);
  function pose(l,profile,stopped=false){
   const report=module.pose(l,profile,stopped);
-  return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
+  return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,capsuleShield,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
  }
  async function exportGLB(){
   // glTF export writes the actual geometry, textures and supported TRS
