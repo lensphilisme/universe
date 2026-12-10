@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'tools/extract-dragon.py'
+      - 'tests/extract-dragon-test.py'
       - '.github/workflows/extract-dragon.yml'
       - 'assets/models/falcon-v60/**'
 permissions:
@@ -18,6 +19,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Test camera, texture and animation reference preservation
+        run: python3 tests/extract-dragon-test.py
       - name: Extract original geometry and texture bytes
         run: python3 tools/extract-dragon.py
       - name: Check packed asset manifest
