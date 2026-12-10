@@ -1,0 +1,34 @@
+name: Import measured Apollo 11 terrain
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/import-lunar-survey.yml'
+      - 'tools/import-lunar-survey.py'
+permissions:
+  contents: read
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/import-lunar-survey.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy rasterio pyproj Pillow
+      - name: Retrieve official lunar stereo elevation and orthophoto
+        run: |
+          mkdir -p /tmp/lunar
+          curl --fail --location --retry 2 --connect-timeout 30 --max-time 420 -o /tmp/lunar/dtm.tif 'https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/DATA/SDP/NAC_DTM/APOLLO11/NAC_DTM_APOLLO11.TIF'
+          curl --fail --location --retry 2 --connect-timeout 30 --max-time 420 -o /tmp/lunar/photo.tif 'https://pds.lroc.im-ldi.com/data/LRO-L-LROC-5-RDR-V1.0/LROLRC_2001/EXTRAS/BROWSE/NAC_DTM/APOLLO11/NAC_DTM_APOLLO11_M150368601_50CM.TIF'
+          sha256sum /tmp/lunar/*.tif
+      - run: python tools/import-lunar-survey.py /tmp/lunar/dtm.tif /tmp/lunar/photo.tif lunar-survey
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apollo11-measured-terrain
+          path: lunar-survey/
+          if-no-files-found: error
