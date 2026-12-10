@@ -4370,7 +4370,7 @@ function renderDestinationFrame(){
  // The daylight eye is not dark adapted; faint stars must not shine through dense air.
  if(destinationStars){const altitude=Math.max(0,view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm)),sunAltitude=sdir.dot(new THREE.Vector3(...view.offset)),day=profile&&sunAltitude>-.08?Math.exp(-altitude/profile.hr):0;setSkyOpacity(destinationStars,SETTINGS.stars?Math.max(0,1-day*8):0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity*=.008;}
  var size=renderer.getSize(new THREE.Vector2());
- destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.near=Math.max(.000001,Math.min(near,5));destinationCamera.far=far;destinationCamera.position.set(0,0,0);
+ destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.fov=60;destinationCamera.near=Math.max(.000001,Math.min(near,5));destinationCamera.far=far;destinationCamera.position.set(0,0,0);
  destinationCamera.up.set(0,1,0);if(Math.abs(targetPoint.clone().normalize().y)>.98)destinationCamera.up.set(0,0,1);
  if(view.horizonDirection){destinationCamera.up.set(...view.offset);destinationCamera.lookAt(new THREE.Vector3(...view.horizonDirection));destinationCamera.near=Math.max(.000001,10*unit/1000);}else destinationCamera.lookAt(targetPoint);
  // The optional chase camera uses the existing physical spacecraft origin.
@@ -4430,7 +4430,7 @@ function renderDestinationFrame(){
   destinationReturnModel.pose(neutral);group.visible=true;group.position.set(0,0,0);group.scale.setScalar(unit/1000);
   group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);
   if(group.parent!==destinationScene)destinationScene.add(group);
-  destinationCamera.position.copy(side).multiplyScalar(10*unit/1000).addScaledVector(up,4.5*unit/1000).addScaledVector(nose,5*unit/1000);
+  destinationCamera.fov=43;destinationCamera.position.copy(side).multiplyScalar(7.2*unit/1000).addScaledVector(up,2.8*unit/1000).addScaledVector(nose,3.5*unit/1000);
   destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
  }
  if(tf?.contact&&!tf.chase&&tf.contact.lowSpeed){destinationCamera.position.addScaledVector(new THREE.Vector3(...view.offset),1.7*unit/1000);destinationCamera.near=Math.max(1e-9,.1*unit/1000);}
@@ -4502,15 +4502,17 @@ function renderDestinationFrame(){
  }finally{if(renderer.shadowMap)renderer.shadowMap.enabled=previousShadow;}
  return true;
 }
-if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseCleanDragonOrbitCapture=async function(){
- enterOrbit('moon',UniverseRealism.BODIES.moon.radiusKm+100,0);
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseCleanDragonOrbitCapture=async function(id='moon',altitudeKm=100){
+ if(!['earth','moon','mars'].includes(id)||!Number.isFinite(altitudeKm)||altitudeKm<50)throw Error('Invalid Dragon proof orbit');
+ const radius=UniverseRealism.BODIES[id].radiusKm;
+ if(!simOrbit||simOrbit.id!==id||Math.abs(simOrbit.orbitKm-radius-altitudeKm)>.001)enterOrbit(id,radius+altitudeKm,0);
  const orbit=simOrbit;
  await prepareCleanDragon();
  if(simOrbit!==orbit)throw Error('Orbit changed during capsule load');
  orbit.cleanDragonChase=true;
  const capture=UniverseDestinationCapture(3840,2160);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
- return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,landingKit:false,altitudeKm:capture.rangeKm-UniverseRealism.BODIES.moon.radiusKm};
+ return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
 };
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
