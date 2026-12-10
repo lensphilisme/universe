@@ -418,7 +418,21 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
  const base=new T.Vector3(center.x,y,center.z).applyMatrix4(frame),axis=new T.Vector3(0,1,0).transformDirection(frame);
  if(axis.y<.98)throw Error('V60 capsule not upright');
  const diameter=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z),scale=new T.Vector3().setFromMatrixScale(frame);
- const radius=diameter*Math.min(scale.x,scale.z)*.5;
+ // Fit the interface to the painted pressure-shell exterior, not the
+ // overall bounding box (which includes protruding vehicle hardware).
+ const envelopeRadius=diameter*Math.min(scale.x,scale.z)*.5,shellRadii=[],point=new T.Vector3();
+ body.traverse(o=>{
+  if(!o.isMesh||!/Dragon_outer_surface_A_panel/i.test(o.name)||!o.geometry?.attributes?.position)return;
+  const pos=o.geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+   point.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+   const h=point.y-base.y;
+   if(h>=-.12&&h<=.95)shellRadii.push(Math.hypot(point.x-base.x,point.z-base.z));
+  }
+ });
+ shellRadii.sort((a,b)=>a-b);
+ const sampledRadius=shellRadii.length>=24?shellRadii[Math.floor((shellRadii.length-1)*.97)]:null;
+ const radius=sampledRadius!==null&&sampledRadius>=1&&sampledRadius<=envelopeRadius?sampledRadius:envelopeRadius;
  const module=window.UniverseDescentVisual.makeDragonXModule(T,radius);
  const capsuleShield=window.UniverseVehicleDetail.ensureCapsuleShield(T,section);group.updateMatrixWorld(true);
  const keep=new Set();let clipped=0,hidden=0,cabin=0,exterior=0,refinished=0,originalShieldMeshes=0;
@@ -461,7 +475,7 @@ window.LunxModel.loadDragonX=async function(T,variant='falcon-v60-mobile',progre
  for(const c of clips){const a=mixer.clipAction(c);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.time=0;actions.set(c.name,a);}mixer.update(0);
  function pose(l,profile,stopped=false){
   module.group.visible=true;const report=module.pose(l,profile,stopped);
-  return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,capsuleShield,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
+  return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,capsuleShield,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,originalEnvelopeRadiusM:envelopeRadius,interfaceShellSamples:shellRadii.length,interfaceShellRadiusM:sampledRadius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
  }
  function returnPose(state){
   const r=state.returnVehicle,snap=physicalReturnSnapshot(state);if(!r||!snap)return null;
