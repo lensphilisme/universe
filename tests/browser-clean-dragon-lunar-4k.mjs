@@ -30,5 +30,20 @@ try{
   writeFileSync(out+'/LUNX-Crew-Dragon-'+name+'-'+altitude+'km-4K.png',bytes);
   if(id==='moon')writeFileSync(out+'/manifest.json',JSON.stringify(meta,null,2));
   captures.push(meta);writeFileSync(out+'/flight-consistency.json',JSON.stringify(captures,null,2));
+  if(process.env.UNIVERSE_DRAGON_CABIN_QA==='1'){
+   const before=await page.evaluate(()=>UniverseSimulation.observerState());
+   assert.equal(before.id,id);assert.equal(before.feltG,0);assert.ok(before.gravityMps2>0);
+   await page.locator('#orbitDragonCabin').click();
+   await page.waitForFunction(()=>document.getElementById('orbitDragonCabin')?.textContent==='Outside Crew Dragon',{},{timeout:180000});
+   const {png:cabinPNG,...cabinMeta}=await page.evaluate(()=>UniverseDestinationCapture(3840,2160));
+   const after=await page.evaluate(()=>UniverseSimulation.observerState());
+   assert.equal(after.camera,'cabin');assert.equal(after.id,id);assert.equal(after.kind,before.kind);
+   assert.ok(Math.abs(after.referenceAltitudeM-before.referenceAltitudeM)<2000);
+   assert.ok(Math.abs(after.relativeSpeedMps-before.relativeSpeedMps)<.001);
+   assert.equal(after.feltG,0);
+   const b=Buffer.from(cabinPNG.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),3840);assert.equal(b.readUInt32BE(20),2160);
+   writeFileSync(out+'/LUNX-Crew-Dragon-'+name+'-cabin-4K.png',b);
+   writeFileSync(out+'/cabin-'+id+'.json',JSON.stringify({before,after,render:cabinMeta},null,2));
+  }
  }
 }finally{if(browser)await browser.close();server.kill();}
