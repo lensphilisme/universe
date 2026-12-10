@@ -1,0 +1,44 @@
+name: Crew Dragon device and renderer parity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app.js'
+      - 'lunx-assets.js'
+      - 'lunx-model.js'
+      - 'universe-vehicle-detail.js'
+      - 'universe-cinematic.js'
+      - 'universe-cabin-hero.js'
+      - 'tests/browser-clean-dragon-lunar-4k.mjs'
+      - '.github/workflows/dragon-device-parity.yml'
+permissions:
+  contents: read
+concurrency:
+  group: dragon-device-parity-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [phone-webgl, desktop-webgpu]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Capture native simulator proof using required backend
+        env:
+          UNIVERSE_DRAGON_PHONE_QA: ${{ matrix.mode == 'phone-webgl' && '1' || '0' }}
+          UNIVERSE_DRAGON_WEBGPU_QA: ${{ matrix.mode == 'desktop-webgpu' && '1' || '0' }}
+        run: timeout --kill-after=15s 12m node tests/browser-clean-dragon-lunar-4k.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-dragon-parity-${{ matrix.mode }}
+          path: clean-dragon-lunar-4k/
+          if-no-files-found: error
