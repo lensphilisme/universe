@@ -3939,7 +3939,7 @@ function updateSurface(dt){
  surfCache[currentSurf.id]?.userData.regionalTiles?.update?.(surfCamera);
  const terrainLOD=surfCache[currentSurf.id]?.userData.terrainTiles;
  terrainLOD?.setAtlas?.(skyRealObj(currentSurf.id)?.material?.map);
- terrainLOD?.update?.(surfCamera);
+ surfCache[currentSurf.id]?.userData.terrainTiles?.update?.(surfCamera);
  surfSimS+=dt; /* fix3 item 15 — accumulated surface sim-time, so a live drive can measure walk speed and jump hang time in sim-seconds: wall time is frame-rate dependent under SwiftShader (dt is clamped to 0.1 s/frame), so a 5 s wall walk is only ~0.5 sim-seconds there */
  var k=Math.min(1,dt*4+0.001); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
  var gNum=surfaceGravity(currentSurf.id)||9.80665;
