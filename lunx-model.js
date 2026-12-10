@@ -68,6 +68,11 @@ const MISSION_CLIPS=[
  'V45 Ground engineer tablet inspection'
 ];
 
+// Exact change detection: no rounding, time quantization or dropped physics.
+function createPoseCache(){
+ const last=new Map();
+ return {changed(name,fraction){if(last.has(name)&&Object.is(last.get(name),fraction))return false;last.set(name,fraction);return true;},reset(){last.clear();}};
+}
 function landingExhaustEngine(name){
  const match=String(name||'').match(/^V20_Merlin_(\d{2})_(?:EXHAUST_SCALE|Exhaust_Plume|Ignition_Core)(?:_\d+)?$|^V29_FX_Flame_(\d{2})(?:_\d+)?$/i);
  return match?Number(match[1]||match[2]):null;
@@ -343,7 +348,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
  return stats;
 }
 
-window.LunxModel={landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -575,7 +580,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  const offset=(stage,obj)=>stage.matrixWorld.clone().invert().multiply(obj.matrixWorld),b=offset(L.s1,booster),u=offset(L.s2,upper),tmp=new T.Matrix4();
  function follow(o,s,off){s.updateWorldMatrix(true,false);o.parent.updateWorldMatrix(true,false);tmp.copy(o.parent.matrixWorld).invert().multiply(s.matrixWorld).multiply(off);tmp.decompose(o.position,o.quaternion,o.scale);o.updateMatrixWorld(true);}
- function pose(name,f){const a=actions[name];if(a){a.enabled=true;a.play();a.paused=true;a.time=clamp01(f)*a.getClip().duration;}}
+ const poseCache=createPoseCache();let mixerEvaluations=0,mixerSkipped=0;
+ function pose(name,f){const a=actions[name];if(!a||!poseCache.changed(name,clamp01(f)))return false;a.enabled=true;a.play();a.paused=true;a.time=clamp01(f)*a.getClip().duration;return true;}
  /* Flame sprites to the V60 stage bases (see header for exhaust
   * lights / smoke, which lunx-launch.js owns). */
  L.s2.updateWorldMatrix(true,false);
@@ -661,8 +667,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
   if(!st&&splashRing)splashRing.visible=false;
   const fractions=clipFractions(st);
-  for(const name of MISSION_CLIPS)pose(name,fractions[name]);
-  mixer.update(0);
+  let poseChanged=false;
+  for(const name of MISSION_CLIPS)if(pose(name,fractions[name]))poseChanged=true;
+  if(poseChanged){mixer.update(0);mixerEvaluations++;}else mixerSkipped++;
   const central=st?.sep&&st?.snap?.booster?.phase==='landingburn';
   if(central)for(const q of exhaustNodes){if(q.engine!==1){q.prior=q.o.visible;q.o.visible=false;}}
   landingExhaustReport={landingBurn:!!central,centerEngine:1,matchedNodes:exhaustNodes.length,outerNodesHidden:central?exhaustNodes.filter(q=>q.engine!==1&&!q.o.visible).length:0};
@@ -681,7 +688,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function preview(name){
   restoreVisibility();
-  mixer.stopAllAction();previewAction=null;previewStamp=0;
+  mixer.stopAllAction();poseCache.reset();previewAction=null;previewStamp=0;
   if(!name){update(null);return false;}
   const clip=gltf.animations.find(c=>c.name===name);
   if(!clip){update(null);return false;}
@@ -691,12 +698,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
-  reset(){previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();update(null);}
+  reset(){previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  L.model.reset();root.visible=true;
 };})();
