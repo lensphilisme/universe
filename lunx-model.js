@@ -265,7 +265,7 @@ function createColdResourceManager(scope,eligible){
 // geometry from streamed packages is eligible. Object identities, bounds,
 // authored poses, textures, material refinements and physics remain live.
 function createGeometryResidency(scope,eligible,reload){
- const cold=new Map(),pending=new Map(),stats={evicted:0,restored:0,bytesReleased:0,cacheBytesRead:0,failures:0};
+ const cold=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,cacheBytesRead:0,failures:0};
  function scan(roots,allowEviction=true){
   const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
   const wanted=new Set(),used=new Set();
@@ -278,11 +278,11 @@ function createGeometryResidency(scope,eligible,reload){
    restores.get(entry.assembly).set(entry.key,g);
   }
   for(const [id,targets] of restores){
-   if(pending.has(id))continue;
+   if(pending.has(id)||(retryAfter.get(id)||0)>Date.now())continue;
    const p=Promise.resolve().then(()=>reload(id,targets)).then(result=>{
     for(const g of targets.values()){if(!g.attributes.position)throw Error('Missing restored position');cold.delete(g);stats.restored++;}
-    stats.cacheBytesRead+=result?.cachedBytes||0;
-   }).catch(e=>{stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
+    stats.cacheBytesRead+=result?.cachedBytes||0;retryAfter.delete(id);
+   }).catch(e=>{retryAfter.set(id,Date.now()+3000);stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
    pending.set(id,p);
   }
   if(allowEviction)for(const g of wanted){
@@ -297,8 +297,8 @@ function createGeometryResidency(scope,eligible,reload){
    cold.set(g,source);stats.evicted++;stats.bytesReleased+=bytes;
   }
  }
- function isCold(root){let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;});return found;}
- async function restoreAll(){for(let n=0;n<3&&cold.size;n++){scan([],false);await Promise.all([...pending.values()]);}return cold.size===0;}
+ function isCold(root){if(!cold.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;});return found;}
+ async function restoreAll(){retryAfter.clear();for(let n=0;n<3&&cold.size;n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0;}
  return {scan,isCold,restoreAll,report:()=>({...stats,coldGeometries:cold.size,loading:[...pending.keys()]})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
@@ -724,7 +724,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
 
  function applyRenderBudget(cam,st){
   restoreVisibility();
-  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(geometryResidency?.report().coldGeometries)geometryResidency.scan([],false);let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  if(!cam||!st||previewAction){for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(geometryResidency?.report().coldGeometries&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;
