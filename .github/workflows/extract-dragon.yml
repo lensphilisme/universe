@@ -1,0 +1,54 @@
+name: Original V60 Crew Dragon asset extraction
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/extract-dragon.py'
+      - '.github/workflows/extract-dragon.yml'
+      - 'assets/models/falcon-v60/**'
+permissions:
+  contents: write
+concurrency:
+  group: original-dragon-extraction
+  cancel-in-progress: false
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract original geometry and texture bytes
+        run: python3 tools/extract-dragon.py
+      - name: Check packed asset manifest
+        run: |
+          python3 - <<'PY'
+          import pathlib,json,hashlib
+          p=pathlib.Path('assets/models/lunx-dragon-v60')
+          m=json.loads((p/'manifest.json').read_text())
+          master=json.loads(pathlib.Path('assets/models/falcon-v60/manifest.json').read_text())
+          assert m['sourceSHA256']==master['sha256']
+          assert m['geometryPolicy']=='master-buffer-identical'
+          h=hashlib.sha256()
+          for part in m['parts']:
+              b=(p/part['path']).read_bytes()
+              assert len(b)==part['size'] and hashlib.sha256(b).hexdigest()==part['sha256']
+              h.update(b)
+          assert h.hexdigest()==m['sha256']
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-lunx-dragon-v60-master-extract
+          path: |
+            /tmp/lunx-dragon-v60.glb
+            assets/models/lunx-dragon-v60/manifest.json
+          if-no-files-found: error
+      - name: Publish source-identical Dragon asset
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/models/lunx-dragon-v60
+          git diff --cached --quiet && exit 0
+          git commit -m 'Publish original V60 Crew Dragon master extraction'
+          git pull --rebase origin main
+          git push origin HEAD:main
