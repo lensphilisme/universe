@@ -28,7 +28,7 @@ try{
  await page.evaluate(()=>UniverseFreezeStartupQA());
  await page.unroute('**/assets/models/launchpad/manifest.json');
  await page.click('#launchAssetRetry');
- await page.waitForFunction(()=>{const s=UniverseStatus();return s.launch&&s.model&&s.pad&&!s.assetLoading&&!s.assetError&&document.getElementById('launchAssetGate')?.dataset.state==='ready';},{},{timeout:600000});
+ await page.waitForFunction(()=>{const s=UniverseStatus();return s.launch&&s.model&&s.pad&&!s.assetLoading&&!s.assetError&&document.getElementById('launchAssetGate')?.dataset.state==='loading';},{},{timeout:600000});
  report.ready=await page.evaluate(()=>{const L=UniverseSurfGroup.userData.launch;return {status:UniverseStatus(),gate:document.getElementById('launchAssetGate').dataset.state,atmo:document.getElementById('atmoEntry').classList.contains('show'),visible:L.lunxRoot.visible,ignitionDisabled:document.getElementById('lcIgnite').disabled,animations:L.model.clips};});
  assert.equal(report.ready.status.assetVariant,'falcon-v60');
  assert.equal(report.ready.status.surface,'earth');
@@ -54,6 +54,7 @@ try{
  const png=Buffer.from(frame.png.split(',')[1],'base64');assert.ok(png.length>10000,'Native frame is not blank');
  writeFileSync(out+'/direct-original-v60-780p.png',png);
  report.nativeFrame={width:frame.width,height:frame.height,renderPerformance:frame.status.renderPerformance,bytes:png.length};
+ await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='ready',{},{timeout:120000});
  if(streaming){report.streamedClips=report.ready.animations;for(const name of ['V26_Crew_access_arm_retract','V26_First_stage_separation','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Parachute_compartment_and_deployment'])assert.ok(report.streamedClips.includes(name),name);}
  if(streaming&&process.env.V60_CACHE_QA==='1'){
   report.liveAssemblyReload=await page.evaluate(()=>UniverseSurfGroup.userData.launch.model.qaStreamCycle());
