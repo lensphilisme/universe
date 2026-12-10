@@ -1,0 +1,111 @@
+name: Install and validate independent original V60 runtime
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/install-v60-streaming.yml'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: install-v60-streaming
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: original-v60-independent-assemblies
+          run-id: 48523937481
+          github-token: ${{ github.token }}
+          path: staged-v60-assemblies
+      - name: Verify extracted identities, ownership and active animation coverage
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib,struct
+          base=pathlib.Path('assets/models')
+          master=base/'falcon-v60'
+          manifest=json.loads((master/'manifest.json').read_text())
+          source=manifest['sha256']
+          assert source=='46bfa74f65fecb80efd3ec90ede4f8d4b71f4d74826b0cf8d7329e74483213bc'
+          def read(directory):
+              m=json.loads((directory/'manifest.json').read_text())
+              raw=bytearray()
+              for p in m['parts']:
+                  b=(directory/p['path']).read_bytes()
+                  assert len(b)==p['size'] and hashlib.sha256(b).hexdigest()==p['sha256']
+                  raw.extend(b)
+              assert len(raw)==m['bytes'] and hashlib.sha256(raw).hexdigest()==m['sha256']
+              n,t=struct.unpack_from('<II',raw,12);assert t==0x4e4f534a
+              return m,json.loads(raw[20:20+n])
+          _,doc=read(master)
+          active=set()
+          def visit(i):
+              assert i not in active
+              active.add(i)
+              for j in doc['nodes'][i].get('children',[]):visit(j)
+          for i in doc['scenes'][doc.get('scene',0)]['nodes']:visit(i)
+          expected={'booster':'1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf','upper':'947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78','site':'136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b'}
+          seen=set();channels=set();packages=[]
+          for id,sha in expected.items():
+              folder=pathlib.Path('staged-v60-assemblies')/('lunx-'+id+'-v60')
+              m,d=read(folder)
+              assert m['sha256']==sha and m['sourceSHA256']==source and m['geometryPolicy']=='master-buffer-identical'
+              owned=set(m['ownership']['originalNodes']);anc=set(m['ownership']['ancestorOnlyNodes']);order=sorted(owned|anc)
+              assert not seen&owned;seen|=owned
+              for k,i in enumerate(order):
+                  n,orig=d['nodes'][k],doc['nodes'][i]
+                  for key in ('name','matrix','translation','rotation','scale'):
+                      assert n.get(key)==orig.get(key),(id,i,key)
+                  if i in owned:
+                      assert ('mesh' in n)==('mesh' in orig)
+                      assert ('skin' in n)==('skin' in orig)
+                      assert ('camera' in n)==('camera' in orig)
+              for a in d.get('animations',[]):
+                  for ch in a['channels']:
+                      i=order[ch['target']['node']]
+                      if i in owned:channels.add((a['name'],i,ch['target']['path']))
+              packages.append({'id':id,'sha256':sha,'bytes':m['bytes']})
+          want={(a['name'],ch['target']['node'],ch['target']['path']) for a in doc.get('animations',[]) for ch in a['channels'] if ch['target'].get('node') in active}
+          assert seen==active and channels==want,(len(seen),len(active),len(channels),len(want))
+          assert len(active)==7014
+          print('Verified',len(active),'original nodes,',len(channels),'owned animation channels,',len(set(a[0] for a in channels)),'active clips')
+          pathlib.Path('v60-streaming-candidate.json').write_text(json.dumps({'sourceSHA256':source,'packages':packages,'runtimeValidated':False},indent=2))
+          PY
+          for a in site booster upper; do
+            mkdir -p "assets/models/lunx-$a-v60"
+            cp "staged-v60-assemblies/lunx-$a-v60/"* "assets/models/lunx-$a-v60/"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/v60-streaming.test.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Native production startup with separate full-resolution assemblies
+        run: node tests/browser-direct-v60-startup.mjs
+        env:
+          V60_PARTITION_QA: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v60-streaming-native-proof
+          path: direct-v60-startup-proof/
+      - name: Activate only after native validation succeeds
+        run: |
+          python - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('v60-streaming-candidate.json');m=json.loads(p.read_text());m['runtimeValidated']=True
+          pathlib.Path('assets/models/v60-streaming-approved.json').write_text(json.dumps(m,indent=2)+'\n')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/models/lunx-site-v60 assets/models/lunx-booster-v60 assets/models/lunx-upper-v60 assets/models/v60-streaming-approved.json
+          git commit -m 'Activate verified source-identical independent V60 runtime'
+          git pull --rebase origin main
+          git push origin HEAD:main
