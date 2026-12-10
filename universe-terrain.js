@@ -1,6 +1,6 @@
 (function(){'use strict';
 const cache=new Map();
-function load(id,label,fallback){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json').then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');return d;}).catch(()=>{cache.delete(id);/* fix2 (2026-12-08): a failed fetch must not poison the session — without this delete the cached null made every later surface entry serve illustrative terrain with a banner that could never clear. The next entry retries the fetch; apply() clears the banner when the DEM lands. */window.UniverseLoadIssue&&UniverseLoadIssue(label||'Terrain data',fallback||'illustrative terrain in use');return null}));return cache.get(id);}
+function load(id,label,fallback){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json').then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');return d;}).catch(()=>{cache.delete(id);/* fix2 (2026-12-08): a failed fetch must not poison the session — without this delete the cached null made every later surface entry serve illustrative terrain with a banner that could never clear. The next entry retries the fetch; apply() clears the banner when the DEM lands. */window.UniverseLoadIssue&&UniverseLoadIssue(label||'Terrain data',fallback||'surface unavailable — real terrain failed to load');return null}));return cache.get(id);}
 function sample(d,x,z){const u=Math.max(0,Math.min(d.n-1,(x/d.span+.5)*(d.n-1))),v=Math.max(0,Math.min(d.n-1,(z/d.span+.5)*(d.n-1))),i=Math.min(d.n-2,Math.floor(u)),j=Math.min(d.n-2,Math.floor(v)),a=u-i,b=v-j,at=(x,y)=>d.heights[y*d.n+x];return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;}
 // Identical DEM sampling, normals and grade guard at all local tile edges.
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
@@ -188,13 +188,13 @@ function mountTiles(T,cfg,group){
  return {update,stats,parent,roots};
 }
 async function apply(T,cfg,group,heightFn){
- if(cfg.kind==='deck')return;
+ if(cfg.kind==='deck')return false;
  // Read-only probe handle: the live surface group, so verification can
  // read the ground mesh on worlds with no site tags (same pattern as
  // UniverseLabelCull._tags/_cam). Set before the early return so it is
  // current on every entry, including cached groups.
  window.UniverseSurfGroup=group;
- const dem=await load(cfg.id);if(!dem||group.userData.demApplied)return;const ground=group.userData.groundMesh;if(!ground)return;
+ const dem=await load(cfg.id);if(!dem)return false;if(group.userData.demApplied)return true;const ground=group.userData.groundMesh;if(!ground)return false;
  // Package A — the ground mesh is REAL SURVEYED TERRAIN for every world.
  // The old procedural height function (heightFn) is never consulted for
  // ground heights: not as the mesh, not as a fallback. It is accepted only
@@ -231,7 +231,7 @@ async function apply(T,cfg,group,heightFn){
  const gp=ground.geometry.attributes.position;let oldBase=0,best=Infinity;
  for(let i=0;i<gp.count;i++){const dx=gp.getX(i)-ax,dz=gp.getZ(i)-az,d=dx*dx+dz*dz;if(d<best){best=d;oldBase=gp.getY(i);}}
  const datum=sample(dem,ax,az);
- cfg.realDem={...dem,offset:oldBase-datum};group.userData.demApplied=true;if(window.UniverseClearLoadIssue)window.UniverseClearLoadIssue('Terrain data');
+ cfg.realDem={...dem,offset:oldBase-datum};
  if(cfg.id==='earth'){cfg.regionDem=await load('earth-region','Regional terrain','site terrain only');const hd=await siteImagery(T,group);prepare(T,cfg,group,ground);if(hd)setMap(T,ground,hd.map,hd.span);}
  const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,rawHeight(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();window.UniverseSiteGrade?.applyMesh(T,group,ground,true);for(const [o,off] of seat)o.position.y=rawHeight(cfg,o.position.x,o.position.z)+off;if(!dem.albedo&&!group.userData.siteImagery)recolorGround(T,cfg,ground);if(dem.albedo&&!group.userData.siteImagery){(async()=>{
  let image=dem.albedo,source=dem.albedoSource||image,span=680;
@@ -253,6 +253,7 @@ async function apply(T,cfg,group,heightFn){
  backdrop(T,cfg,group);
  if(cfg.id==='earth')window.UniverseRoadMaterials?.grass(T,group);
  const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing')&&window.UniverseStatus?.().surface===cfg.id)name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
+ group.userData.demApplied=true;if(window.UniverseClearLoadIssue)window.UniverseClearLoadIssue('Terrain data');return true;
 }
 // Compare real transformed vertices on every shared tile/ring boundary.
 // Only invoked by the explicit QA capture hook (not in the render loop).
