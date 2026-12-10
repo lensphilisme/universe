@@ -16,7 +16,7 @@ concurrency:
 jobs:
   extract:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Test camera, texture and animation reference preservation
@@ -39,12 +39,31 @@ jobs:
               h.update(b)
           assert h.hexdigest()==m['sha256']
           PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Verify candidate in the native live orbital renderer
+        run: UNIVERSE_DRAGON_EXTRACT_QA=1 timeout --kill-after=15s 12m node tests/browser-clean-dragon-lunar-4k.mjs
+      - name: Record successful runtime validation
+        run: |
+          python3 - <<'PY'
+          import json,pathlib
+          p=pathlib.Path('assets/models/lunx-dragon-v60/manifest.json')
+          m=json.loads(p.read_text())
+          proof=json.loads(pathlib.Path('clean-dragon-lunar-4k/manifest.json').read_text())
+          assert proof['assetVariant']=='lunx-dragon-v60' and proof['landingKit'] is False
+          m['runtimeValidated']=True
+          p.write_text(json.dumps(m,indent=2)+'\n')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: original-lunx-dragon-v60-master-extract
           path: |
             /tmp/lunx-dragon-v60.glb
             assets/models/lunx-dragon-v60/manifest.json
+            clean-dragon-lunar-4k/
           if-no-files-found: error
       - name: Publish source-identical Dragon asset
         run: |
