@@ -1260,10 +1260,7 @@ var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
  for(var j=0;j<ISM_N;j++){var bx=(Math.random()-0.5)*5600,by=(Math.random()-0.5)*2400,bz=(Math.random()-0.5)*5600;ismBase.set([bx,by,bz],j*3);ismPhase[j]=Math.random()*1400}
  var ig=new THREE.BufferGeometry(); ig.setAttribute('position',new THREE.BufferAttribute(ismBase.slice(),3));
  ismPts=new THREE.Points(ig,new THREE.PointsMaterial({size:5,map:dotTex,color:0x93c5fd,transparent:true,opacity:0.5,depthWrite:false})); solarGroup.add(ismPts);
- /* The two Voyagers are NOT rebuilt here — the very same 3D models from the
-    Spacecraft fleet already fly in this group at their calculated dispDist
-    positions (~3,254 / ~2,766 units at their 2025 reference distances, climbing yearly), outside the heliopause shell (~2,400 units).
-    One universe, one Voyager 1. */
+ /* Voyager trajectories remain available as data-only navigation anchors. */
  /* the nearest star, in its real direction, at the unified log-scale distance —
     the same point where the Nearby Stars Proxima and its exoplanet system sit */
  var pp=radecVec(14.495,-62.68,uniLy(4.2465));
@@ -3092,24 +3089,18 @@ function buildSurfaceGroup(cfg){
   var padPos=new THREE.Vector3(EARTH_PAD.x,padY+1.7,EARTH_PAD.z);                      // rocket base sits on the mount, on the land
   falcon.position.copy(padPos); falcon.rotation.y=0.6; g.add(falcon);
   var fS1=falcon.userData.s1, fS2=falcon.userData.s2;
-  /* Thrust-dynamic 3D plume (universe-flame.js): one single column, not a
-     flat sprite behind the bells. Falls back to the old sprite only if
-     the flame script failed to load. */
-  var flame1=window.UniverseFlame?UniverseFlame.createPlume(THREE,{drop:4,stage:'s1'}):new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xffb347,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
-  flame1.position.y=-4; if(!flame1.userData.isFlamePlume)flame1.scale.set(5,16,1); fS1.add(flame1);
-  var flame2=window.UniverseFlame?UniverseFlame.createPlume(THREE,{drop:3.4,stage:'s2'}):new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xffd9a0,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
-  flame2.position.y=-3.4; if(!flame2.userData.isFlamePlume)flame2.scale.set(3.4,10,1); fS2.add(flame2);
-  /* Merged fire (2026-12-09): swap the plume cones for the GLB geometry
-     (assets/flame-plume.glb — BlendSwap-equivalent conical plumes) and
-     use the GLB's alpha flame texture as the video-slot surface until
-     the real-fire video arrives. Async, fire-and-forget; the
-     CylinderGeometry fallback stays if the GLB fails. */
-  if(window.UniverseFlame&&UniverseFlame.attachPlumeGLB){UniverseFlame.attachPlumeGLB(flame1,'assets/flame-plume.glb').then(function(){if(UniverseFlame.attachPlumeVideo)UniverseFlame.attachPlumeVideo(flame1,THREE,['assets/fire-video.mp4','assets/fire-video.webm']);});UniverseFlame.attachPlumeGLB(flame2,'assets/flame-plume.glb').then(function(){if(UniverseFlame.attachPlumeVideo)UniverseFlame.attachPlumeVideo(flame2,THREE,['assets/fire-video.mp4','assets/fire-video.webm']);});}
-  /* Real-fire video skin (Mixkit 52292 loop, 2026-12-09): chained after
-     the GLB attach above, so the video replaces the GLB's own texture,
-     never the reverse. mp4 first, webm fallback (some Chromium builds
-     cannot decode H.264). Playback rate and brightness follow live
-     throttle via videoTextureParams() in updatePlume. */
+  /* Real geometry + real-video skin. Missing modules keep an empty anchor,
+     never a sprite. The existing stage/model alignment still uses the anchors. */
+  function makeExhaust(drop,stage,parent){
+   var flame=window.UniverseFlame?UniverseFlame.createPlume(THREE,{drop:drop,stage:stage}):new THREE.Group();
+   flame.position.y=-drop;parent.add(flame);
+   if(!window.UniverseFlame||!UniverseFlame.attachPlumeGLB){flame.visible=false;reportLoadIssue('Plume geometry','exhaust module unavailable — no substitute plume');return flame;}
+   UniverseFlame.attachPlumeGLB(flame,'assets/flame-plume.glb').then(function(ok){
+    if(ok&&UniverseFlame.attachPlumeVideo)return UniverseFlame.attachPlumeVideo(flame,THREE,['assets/fire-video.mp4','assets/fire-video.webm']);
+   });
+   return flame;
+  }
+  var flame1=makeExhaust(4,'s1',fS1),flame2=makeExhaust(3.4,'s2',fS2);
   var smokeArr=[];
   var lunxSky=window.Lunx?Lunx.buildSky(THREE,g,sd):null;
   var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);g.add(exhaust,exhaust2);
@@ -6117,7 +6108,7 @@ function resetSurfaceFalcon(){
  L.s2.position.set(0,44.5,0); L.s2.quaternion.identity(); L.s2.visible=true;
  L.falcon.position.copy(L.padPos); L.falcon.quaternion.setFromAxisAngle(YAXIS,L.faceYaw);
  L.s1.userData.legs.forEach(function(lg){lg.visible=false});
- if(window.UniverseFlame){UniverseFlame.plumeCold(L.flame,9);UniverseFlame.plumeCold(L.flame2,1);}else{L.flame.material.opacity=0;L.flame2.material.opacity=0;}
+ if(window.UniverseFlame){UniverseFlame.plumeCold(L.flame,9);UniverseFlame.plumeCold(L.flame2,1);}else{L.flame.visible=false;L.flame2.visible=false;}
  if(window.UniverseSmokeWater){UniverseSmokeWater.smokeCold(L.smokeCloud);UniverseSmokeWater.smokeCold(L.smokeCloudLZ);UniverseSmokeWater.delugeCold(L.deluge);}
  L.smoke.forEach(function(s){s.material.opacity=0; s.userData.r=4});
  if(window.Lunx)Lunx.reset(L);
@@ -6537,11 +6528,11 @@ function updateLaunch(dt){
  var flameProf2=window.UniverseFlame?UniverseFlame.flameProfile({throttle:thrust2,engines:1,altitudeM:s2Alt}):{visible:false,lengthM:0,widthM:0};
  if(L.flame){
   if(L.flame.userData.isFlamePlume&&window.UniverseFlame)UniverseFlame.updatePlume(L.flame,flameProf1,ft);
-  else{var centralBurn=st?.sep&&st?.snap?.booster?.phase==='landingburn'&&L.model?.landingExhaustReport?.()?.matchedNodes>0;L.flame.material.opacity=centralBurn?0:thrust*(0.75+0.25*Math.sin(ft*50));L.flame.scale.y=10+thrust*11+Math.sin(ft*70)*2;}
+  else L.flame.visible=false;
  }
  if(L.flame2){
   if(L.flame2.userData.isFlamePlume&&window.UniverseFlame)UniverseFlame.updatePlume(L.flame2,flameProf2,ft);
-  else L.flame2.material.opacity=thrust2*0.85*(L.s2.visible?1:0);
+  else L.flame2.visible=false;
  }
  /* Thrust-linked smoke + deluge (universe-smoke-water.js): driven by
     the LIVE thrust, engine count, altitude and the live flame profile
