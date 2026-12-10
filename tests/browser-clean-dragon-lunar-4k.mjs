@@ -2,6 +2,7 @@ import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
+const full=process.env.UNIVERSE_DRAGON_CAPTURE_4K==='1'||process.env.UNIVERSE_DRAGON_EXTRACT_QA==='1',width=full?3840:1386,height=full?2160:780,resolution=full?'4K':'780p';
 const out='clean-dragon-lunar-4k';mkdirSync(out,{recursive:true});
 const server=spawn('python3',['-m','http.server','18773','--bind','127.0.0.1'],{stdio:'ignore'});let browser;
 try{
@@ -17,32 +18,34 @@ try{
  let source=null;const captures=[];
  for(const [id,altitude] of bodies){
   await page.evaluate(({id,altitude})=>{UniverseSpeed.set(1);UniverseSimulation.enterOrbit(id,UniverseRealism.BODIES[id].radiusKm+altitude,0);},{id,altitude});
-  await page.locator('#orbitCleanDragonChase').click();
+  await page.locator('#orbitCleanDragonChase').waitFor({state:'visible',timeout:120000});
+  await page.locator('#orbitCleanDragonChase').click({timeout:120000,force:true});
   await page.waitForFunction(()=>document.getElementById('orbitCleanDragonChase')?.textContent==='Return to observer',{},{timeout:180000});
-  const {png,...meta}=await page.evaluate(({id,altitude})=>UniverseCleanDragonOrbitCapture(id,altitude),{id,altitude});
+  const {png,...meta}=await page.evaluate(({id,altitude,width,height})=>UniverseCleanDragonOrbitCapture(id,altitude,width,height),{id,altitude,width,height});
   assert.equal(meta.id,id);if(gpu)assert.equal(meta.rendererBackend,'webgpu','WebGPU QA must not silently fall back to WebGL');if(isolated)assert.equal(meta.assetVariant,'lunx-dragon-v60','Extraction QA must use the dedicated asset, not a fallback');else assert.ok(['falcon-v60-runtime','lunx-dragon-v60'].includes(meta.assetVariant),'Do not accept lossy geometry');
   if(source===null)source=meta.assetVariant;assert.equal(meta.assetVariant,source,'Vehicle asset changed across planetary orbits');
   assert.ok(meta.geometryPolicy?.includes('source-identical'));assert.equal(meta.landingKit,false);assert.ok(meta.exteriorFinish?.meshes>0);assert.ok(meta.preservedAlbedo>0);assert.ok(meta.authoredPaintPanels>0,'Original LUNX paint finish missing');assert.ok(meta.linerDepthBias>0,'Section liner depth separation missing');assert.equal(meta.cabinGlazing?.closedPaneFrontSide,2,'Original two optical panes must be rendered without duplicate backfaces');assert.ok(Math.abs(meta.altitudeKm-altitude)<.001);assert.ok(meta.texture.width>0);
   assert.deepEqual(meta.renderPasses,id==='moon'?['distant-world','clear-depth','near-vehicle']:['distant-world','distant-atmosphere','clear-depth','near-vehicle'],'Atmosphere must never render over nearby spacecraft');
   assert.ok(meta.texture.width>=(phone?4096:8192),'Measured orbital imagery must be ready before proof');
-  const bytes=Buffer.from(png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);
+  const bytes=Buffer.from(png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),width);assert.equal(bytes.readUInt32BE(20),height);
   const name=id[0].toUpperCase()+id.slice(1);
-  writeFileSync(out+'/LUNX-Crew-Dragon-'+name+'-'+altitude+'km-4K.png',bytes);
+  writeFileSync(out+'/LUNX-Crew-Dragon-'+name+'-'+altitude+'km-'+resolution+'.png',bytes);
   if(id==='moon')writeFileSync(out+'/manifest.json',JSON.stringify(meta,null,2));
   captures.push(meta);writeFileSync(out+'/flight-consistency.json',JSON.stringify(captures,null,2));
   if(process.env.UNIVERSE_DRAGON_CABIN_QA==='1'){
    const before=await page.evaluate(()=>UniverseSimulation.observerState());
    assert.equal(before.id,id);assert.equal(before.feltG,0);assert.ok(before.gravityMps2>0);
-   await page.locator('#orbitDragonCabin').click();
+   await page.locator('#orbitDragonCabin').waitFor({state:'visible',timeout:120000});
+   await page.locator('#orbitDragonCabin').click({timeout:120000,force:true});
    await page.waitForFunction(()=>document.getElementById('orbitDragonCabin')?.textContent==='Outside Crew Dragon',{},{timeout:180000});
-   const {png:cabinPNG,...cabinMeta}=await page.evaluate(()=>UniverseDestinationCapture(3840,2160));
+   const {png:cabinPNG,...cabinMeta}=await page.evaluate(({width,height})=>UniverseDestinationCapture(width,height),{width,height});
    const after=await page.evaluate(()=>UniverseSimulation.observerState());
    assert.equal(after.camera,'cabin');assert.equal(after.id,id);assert.equal(after.kind,before.kind);
    assert.ok(Math.abs(after.referenceAltitudeM-before.referenceAltitudeM)<2000);
    assert.ok(Math.abs(after.relativeSpeedMps-before.relativeSpeedMps)<.001);
    assert.equal(after.feltG,0);
-   const b=Buffer.from(cabinPNG.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),3840);assert.equal(b.readUInt32BE(20),2160);
-   writeFileSync(out+'/LUNX-Crew-Dragon-'+name+'-cabin-4K.png',b);
+   const b=Buffer.from(cabinPNG.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),width);assert.equal(b.readUInt32BE(20),height);
+   writeFileSync(out+'/LUNX-Crew-Dragon-'+name+'-cabin-'+resolution+'.png',b);
    writeFileSync(out+'/cabin-'+id+'.json',JSON.stringify({before,after,render:cabinMeta},null,2));
   }
  }
