@@ -4373,6 +4373,12 @@ function renderDestinationFrame(){
   const nose=(!transfer.stop&&thrust.lengthSq()>.0001)?thrust.normalize():up.clone(),side=new THREE.Vector3().crossVectors(nose,up);
   if(side.lengthSq()<1e-6)side.crossVectors(up,new THREE.Vector3(0,1,0));if(side.lengthSq()<1e-6)side.crossVectors(up,new THREE.Vector3(1,0,0));side.normalize();
   group.visible=true;group.position.set(0,0,0);group.scale.setScalar(unit/1000);group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);
+  if(l.vehicle==='dragon-x'&&transfer.contact?.lowSpeed&&transfer.contactDem&&view.bodyQuaternion){
+   const inverse=view.bodyQuaternion.clone().invert(),contact=new THREE.Vector3(...view.offset).multiplyScalar(view.rangeKm*1000).applyQuaternion(inverse);
+   const feet=M.module.footOffsets().map(p=>p.applyQuaternion(group.quaternion).applyQuaternion(inverse).toArray());
+   l.suspension=terrainApi.footTerrain(view.id,transfer.contactDem,contact.toArray(),feet);
+   if(l.suspension)l.suspension.footprintResolved=!!transfer.contact.hazards?.footprintResolved;
+  }
   transfer.visualReport=M.pose(l,UniversePhysics.landerProfiles[l.id],!!transfer.stop);
   const h=(view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm))*1000,close=h<100;
   const dx=l.vehicle==='dragon-x';destinationCamera.position.copy(side).multiplyScalar((dx?(close?15:20):(close?11:16))*unit/1000).addScaledVector(up,(dx?(close?7:9):(close?5.5:8))*unit/1000);
