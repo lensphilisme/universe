@@ -153,12 +153,12 @@ function makeDragonXModule(T,radius){
  // shelter the folded leg assemblies. Clearance is still to be audited.
  mesh(new T.CylinderGeometry(R*.83,shieldR,.43,64,1,true),tps,0,.65,0).name='V61 thermal rim';
 
- ring(R,2.61);ring(R*.94,2.33,pink,.055);ring(R*.82,1.05,dark,.06);
- mesh(new T.CylinderGeometry(radius*.998,R, .18,64),dark,0,2.60,0);ring(radius*.986,2.65,metal,.042);
+ ring(R*.98,2.61,white,.018);ring(R*.925,1.05,dark,.018);
+ mesh(new T.CylinderGeometry(radius*.998,R, .18,64),dark,0,2.60,0);ring(radius*.986,2.65,dark,.018);
  // Surface seam and fastener geometry follows the tapered service shell.
  for(let i=0;i<24;i++){const a=i*Math.PI/12,c=Math.cos(a),z=Math.sin(a);
-  const rail=link(.012,dark);setLink(rail,new T.Vector3(R*.79*c,.99,R*.79*z),new T.Vector3(R*c,2.56,R*z));
-  for(const y of [1.07,2.54]){const r=y>2?R:R*.8;mesh(new T.SphereGeometry(.024,6,4),metal,r*c,y,r*z);}
+  const rail=link(.012,dark);setLink(rail,new T.Vector3(R*.77*c,.99,R*.77*z),new T.Vector3(R*.90*c,2.56,R*.90*z));
+  for(const y of [1.07,2.54]){const r=y>2?R*.92:R*.78;mesh(new T.SphereGeometry(.016,8,6),metal,r*c,y,r*z);}
  }
  for(let i=0;i<4;i++){
   const a=i*Math.PI/2+Math.PI/4,c=Math.cos(a),z=Math.sin(a),at=(r,y)=>new T.Vector3(r*c,y,r*z);
@@ -173,15 +173,23 @@ function makeDragonXModule(T,radius){
   // When extended, each panel follows the existing telescoping strut.
   // A continuous sculpted panel replaces the visible spider-leg silhouette.
   const bay=new T.Group();bay.name='V61 flush landing petal '+(i+1);group.add(bay);
-  const pos=[],idx=[],segments=16,rings=12;
-  for(let j=0;j<=rings;j++){const u=j/rings,w=.56+.10*Math.sin(Math.PI*u)-.18*u;
-   for(let k=0;k<=segments;k++){const v=k/segments*2-1;pos.push(w*v,u-.5,.12*(1-v*v));}
+  const pos=[],idx=[],segments=24,rings=16,stride=segments+1,layer=(rings+1)*stride;
+  // Closed, curved shell: the outer arc follows the same taper as the
+  // stationary fairings, instead of floating as a flat sheet over them.
+  // Coordinates are in the moving panel basis; the radial axis points out.
+  for(let side=0;side<2;side++)for(let j=0;j<=rings;j++){
+   const u=j/rings,rad=R*(.91+.075*u),thickness=side*.034;
+   for(let k=0;k<=segments;k++){const theta=(k/segments*2-1)*.36;
+    pos.push((rad-thickness)*Math.sin(theta),u-.5,(rad-thickness)*Math.cos(theta)-rad+.018);}
   }
-  for(let j=0;j<rings;j++)for(let k=0;k<segments;k++){const a0=j*(segments+1)+k,b0=a0+1,c0=a0+segments+1,d0=c0+1;idx.push(a0,b0,c0,b0,d0,c0);}
+  for(let j=0;j<rings;j++)for(let k=0;k<segments;k++){const a0=j*stride+k,b0=a0+1,c0=a0+stride,d0=c0+1;idx.push(a0,b0,c0,b0,d0,c0,a0+layer,c0+layer,b0+layer,b0+layer,c0+layer,d0+layer);}
+  const rim=(a,b)=>idx.push(a,a+layer,b,b,a+layer,b+layer);
+  for(let k=0;k<segments;k++){rim(k,k+1);rim(rings*stride+k+1,rings*stride+k);}
+  for(let j=0;j<rings;j++){rim((j+1)*stride,j*stride);rim(j*stride+segments,(j+1)*stride+segments);}
   const panelGeo=new T.BufferGeometry();panelGeo.setAttribute('position',new T.Float32BufferAttribute(pos,3));panelGeo.setIndex(idx);panelGeo.computeVertexNormals();
-  const panelMat=white.clone();panelMat.side=T.DoubleSide;const cover=mesh(panelGeo,panelMat,0,0,0,bay);cover.name='V61 tapered ceramic landing petal';bayCovers.push({bay,a,leg:legs.at(-1)});
+  const panelMat=white.clone();panelMat.side=T.FrontSide;const cover=mesh(panelGeo,panelMat,0,0,0,bay);cover.name='V61 tapered ceramic landing petal';bayCovers.push({bay,a,leg:legs.at(-1)});
   // The intervening fixed panels complete the rounded lower skirt.
-  const segment=mesh(new T.CylinderGeometry(R,R*.88,1.52,16,1,true,a+.37,.83),white,0,1.77,0);segment.name='V61 fixed smooth service skirt';
+  const segment=mesh(new T.CylinderGeometry(R*.985,R*.91,1.54,32,1,true,a+.37,Math.PI/2-.74),white,0,1.76,0);segment.name='V61 fixed smooth service skirt';
 
   const b=a+Math.PI/4,ex=R*.66*Math.cos(b),ez=R*.66*Math.sin(b);
   mesh(new T.CylinderGeometry(.21,.43,.57,32,1,true),dark,ex,.73,ez);
