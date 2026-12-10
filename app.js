@@ -4470,11 +4470,12 @@ function renderDestinationFrame(){
  // color/horizon but stops coarse globe triangles from occluding local
  // terrain or landing feet. All passes share the exact same camera pose.
  const capsuleVisible=!!destinationReturnModel?.group.visible;
+ const trace=destinationView.renderPasses=[];
  const partition=!!(typeof renderer.clearDepth==='function'&&(closePatches.length||capsuleVisible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)&&foreground.size);
  if(tf?.visualReport)tf.visualReport.depthPartition=partition?'near-ground depth pass':'single scene pass';
  try{
   if(destinationSun.castShadow&&renderer.shadowMap)renderer.shadowMap.enabled=true;
-  if(!partition){renderer.render(destinationScene,destinationCamera);}
+  if(!partition){renderer.render(destinationScene,destinationCamera);trace.push('single-scene');}
   else{
    const saved=destinationScene.children.map(o=>[o,o.visible]),background=destinationScene.background,autoClear=renderer.autoClear,farPlane=destinationCamera.far,nearPlane=destinationCamera.near;
    const atmosphereObjects=new Set([...destinationAtmospheres.values()].map(a=>a.mesh));
@@ -4483,16 +4484,16 @@ function renderDestinationFrame(){
    try{
     select(o=>!foreground.has(o)&&!atmosphereObjects.has(o));
     destinationCamera.near=Math.max(nearPlane,Math.min(near,5));destinationCamera.updateProjectionMatrix();
-    renderer.autoClear=true;renderer.render(destinationScene,destinationCamera);
+    renderer.autoClear=true;renderer.render(destinationScene,destinationCamera);trace.push('distant-world');
     // Finish the distant planetary atmosphere BEFORE rendering the near
     // spacecraft. Otherwise its sky/horizon overlay cuts across the capsule
     // regardless of depth, including in vacuum hundreds of km above Earth.
     renderer.autoClear=false;destinationScene.background=null;
     if(activeAtmosphere?.mesh.visible){
-     select(o=>atmosphereObjects.has(o));renderer.render(destinationScene,destinationCamera);
+     select(o=>atmosphereObjects.has(o));renderer.render(destinationScene,destinationCamera);trace.push('distant-atmosphere');
     }
     // Retain completed planetary color, reset only depth for metre-scale craft.
-    renderer.clearDepth();
+    renderer.clearDepth();trace.push('clear-depth');
     select(o=>foreground.has(o));
     destinationCamera.far=Math.min(farPlane,(closePatches.length?200:.30)*unit);destinationCamera.near=Math.max(.15*unit/1000,Math.min(nearPlane,.5*unit/1000));
     // Near-field scene is evaluated in metres, not sub-millimetre scene
@@ -4517,7 +4518,7 @@ function renderDestinationFrame(){
       destinationSun.intensity=eclipse?0:2.65*solar;
      }
      if(destinationSun.castShadow&&shadowCam){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
-     renderer.render(destinationScene,destinationCamera);
+     renderer.render(destinationScene,destinationCamera);trace.push('near-vehicle');
     }finally{
      for(const {o,p,s} of savedForeground){o.position.copy(p);o.scale.copy(s);o.updateMatrixWorld(true);}
      destinationCamera.position.copy(camPos);destinationSun.position.copy(sunPos);destinationSun.intensity=sunIntensity;
@@ -4545,7 +4546,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  if(simOrbit!==orbit)throw Error('Orbit changed during terrain load');
  const capture=UniverseDestinationCapture(3840,2160);
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
- return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',atmosphereComposition:'distant atmosphere before near spacecraft',rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
+ return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',atmosphereComposition:'distant atmosphere before near spacecraft',renderPasses:[...(destinationView.renderPasses||[])],rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
 };
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
