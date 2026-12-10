@@ -1,7 +1,27 @@
 (function(){'use strict';
 const cache=new Map();
-function load(id,label,fallback){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json').then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');return d;}).catch(()=>{cache.delete(id);/* fix2 (2026-12-08): a failed fetch must not poison the session — without this delete the cached null made every later surface entry serve illustrative terrain with a banner that could never clear. The next entry retries the fetch; apply() clears the banner when the DEM lands. */window.UniverseLoadIssue&&UniverseLoadIssue(label||'Terrain data',fallback||'surface unavailable — real terrain failed to load');return null}));return cache.get(id);}
-function sample(d,x,z){const u=Math.max(0,Math.min(d.n-1,(x/d.span+.5)*(d.n-1))),v=Math.max(0,Math.min(d.n-1,(z/d.span+.5)*(d.n-1))),i=Math.min(d.n-2,Math.floor(u)),j=Math.min(d.n-2,Math.floor(v)),a=u-i,b=v-j,at=(x,y)=>d.heights[y*d.n+x];return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;}
+function load(id,label,fallback){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json').then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');return id==='moon'?loadLunarDetail(d).then(q=>q?{...d,detailSurvey:q}:d):d;}).catch(()=>{cache.delete(id);/* fix2 (2026-12-08): a failed fetch must not poison the session — without this delete the cached null made every later surface entry serve illustrative terrain with a banner that could never clear. The next entry retries the fetch; apply() clears the banner when the DEM lands. */window.UniverseLoadIssue&&UniverseLoadIssue(label||'Terrain data',fallback||'surface unavailable — real terrain failed to load');return null}));return cache.get(id);}
+function sampleGrid(d,x,z){const u=Math.max(0,Math.min(d.n-1,(x/d.span+.5)*(d.n-1))),v=Math.max(0,Math.min(d.n-1,(z/d.span+.5)*(d.n-1))),i=Math.min(d.n-2,Math.floor(u)),j=Math.min(d.n-2,Math.floor(v)),a=u-i,b=v-j,at=(x,y)=>d.heights[y*d.n+x];return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;}
+// Optional, verified nested surveys retain the broad parent DEM outside
+// their footprint. Both surface geometry and descent contact share this
+// sampling policy. A local survey is never extrapolated beyond coverage.
+function sample(d,x,z){
+ const coarse=sampleGrid(d,x,z),q=d.detailSurvey;
+ if(!q)return coarse;
+ const edge=Math.max(Math.abs(x),Math.abs(z))/(q.span*.5);
+ if(edge>=1)return coarse;
+ const f=Math.max(0,Math.min(1,(1-edge)/.15)),w=f*f*(3-2*f);
+ return coarse+(sampleGrid(q,x,z)-coarse)*w;
+}
+let lunarDetailPromise=null;
+function loadLunarDetail(parent){
+ if(!lunarDetailPromise)lunarDetailPromise=fetch('assets/terrain/moon-site-hd.json').then(r=>r.ok?r.json():null).then(q=>{
+  if(!q)return null;
+  if(q.id!=='moon'||q.latitude!==parent.latitude||q.longitude!==parent.longitude||q.span!==680||q.n!==341||q.nativeSpacingM!==2||q.nativeMPerPixel!==.5||q.albedoSpanM!==680||q.albedo!=='moon-apollo11-orthophoto-50cm.jpg'||!q.sourceUrl||!q.albedoSourceUrl||q.heights?.length!==q.n*q.n||!q.heights.every(h=>Number.isFinite(h)&&Math.abs(h)<20000))throw Error('Invalid measured lunar survey registration');
+  return q;
+ }).catch(e=>{console.warn('High resolution lunar survey unavailable',e.message);return null;});
+ return lunarDetailPromise;
+}
 // Identical DEM sampling, normals and grade guard at all local tile edges.
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
@@ -13,6 +33,7 @@ function localPhotoSpec(id,dem){
  const key=[id,dem.latitude,dem.longitude,dem.albedo].join(':');
  if(!photoSpecs.has(key))photoSpecs.set(key,(async()=>{
   let image=dem.albedo,source=dem.albedoSource||image,nativeMPerPixel=id==='moon'?1:5,span=680;
+  if(id==='moon'&&dem.detailSurvey){const q=dem.detailSurvey;image=q.albedo;source=q.albedoSource;nativeMPerPixel=q.nativeMPerPixel;span=q.albedoSpanM;}
   if(id==='mars')try{const response=await fetch('assets/terrain/mars-hirise-site.json');if(response.ok){const m=await response.json();if(m.siteLatitude===dem.latitude&&m.siteLongitude===dem.longitude&&m.span===680&&m.nativeMPerPixel<=.3){image=m.image;source=m.source;nativeMPerPixel=m.nativeMPerPixel;span=m.span;}}}catch(e){console.warn('HiRISE manifest unavailable; registered CTX retained');}
   return Object.freeze({id,image,source,nativeMPerPixel,span,latitude:dem.latitude,longitude:dem.longitude});
  })());
@@ -279,6 +300,7 @@ async function apply(T,cfg,group,heightFn){
  const datum=sample(dem,ax,az);
  cfg.realDem={...dem,offset:oldBase-datum};
  if(cfg.id==='earth'){cfg.regionDem=await load('earth-region','Regional terrain','site terrain only');const hd=await siteImagery(T,group);prepare(T,cfg,group,ground);if(hd)setMap(T,ground,hd.map,hd.span);}
+ if(dem.detailSurvey){const old=ground.geometry;const geo=new T.PlaneGeometry(680,680,340,340);geo.rotateX(-Math.PI/2);ground.geometry=geo;old.dispose();}
  const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,rawHeight(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();window.UniverseSiteGrade?.applyMesh(T,group,ground,true);for(const [o,off] of seat)o.position.y=rawHeight(cfg,o.position.x,o.position.z)+off;if(!dem.albedo&&!group.userData.siteImagery)recolorGround(T,cfg,ground);if(dem.albedo&&!group.userData.siteImagery){
   group.userData.imageryStatus={state:'loading',source:dem.albedoSource||dem.albedo};
   try{
