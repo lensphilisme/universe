@@ -2097,9 +2097,9 @@ function syncMotionUI(){
 pauseBtn.onclick=function(){paused=!paused;syncMotionUI();syncClockUI()};
 document.getElementById('revBtn').onclick=function(){dirSign*=-1;var rb=document.getElementById('revBtn');rb.textContent=dirSign<0?'⏩':'⏪';rb.setAttribute('aria-label',dirSign<0?'Forward time':'Reverse time');rb.title=rb.getAttribute('aria-label');syncMotionUI();syncClockUI()};
 var speedSel=document.getElementById('speedSel');
-function currentClockProfile(){return (surfaceActive||launchActive||mode==='surface'||mode==='launch'||mode==='flight'||simOrbit||travelAnim||flight?.active||voyage?.active)?'mission':'overview'}
+function currentClockProfile(){return (surfaceActive||launchActive||mode==='surface'||mode==='launch'||mode==='flight'||simOrbit||physicalTransfer||travelAnim||flight?.active||voyage?.active)?'mission':'overview'}
 function syncClockProfile(){var profile=currentClockProfile();if(profile!==clockProfile){clockProfile=profile;setSpeed(clockSpeeds[profile],true);}
- var physical=profile==='mission'||UniverseEntry.chosen==='simulation';
+ var physical=profile==='mission';
  var body=document.body,changed=body.classList.contains('sim-clock-context')!==physical;
  body.classList.toggle('sim-clock-context',physical);
  if(changed){body.classList.remove('launch-hud-open');lcHudBubbleSync();}
@@ -2116,6 +2116,10 @@ function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return fals
  speedSel.value=match.value;
  var legacy=document.getElementById('flightWarp'),custom=document.getElementById('flightWarpCustom');
  if(legacy&&custom){custom.value=String(v);syncSpeedPair('flightWarp','flightWarpCustom',custom);}
+ var returnRate=document.getElementById('lcReturnRate');
+ if(returnRate){var option=Array.from(returnRate.options).find(o=>Number(o.value)===v);
+  if(!option){option=returnRate.querySelector('option[data-custom]');if(!option){option=document.createElement('option');option.dataset.custom='1';returnRate.append(option);}option.value=String(v);option.textContent=speedLabel();}
+  returnRate.value=String(v);}
  syncMotionUI();syncClockUI();
  document.dispatchEvent(new CustomEvent('universe-speed',{detail:{speed:speed,label:speedLabel()}}));return true}
 window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel,simDt:function(dt){return paused?0:dt*speed*dirSign}};
@@ -4914,7 +4918,7 @@ function startPhysicalTransfer(to,opts={}){
  function step(now,qaBudget){
   const f=physicalTransfer;if(!f||f!==descent)return;
   const dt=Math.max(0,Math.min(.1,(now-last)/1000));last=now;
-  const state=f.state,requested=Math.abs(UniverseSpeed.simDt(dt)),limitRaw=document.getElementById('flightThrust')?.value,limit=limitRaw==null?P.G0:Number(limitRaw),cruise=Number(document.getElementById('flightCruise')?.value||30000);
+  const state=f.state,requested=Math.max(0,UniverseSpeed.simDt(dt)),limitRaw=document.getElementById('flightThrust')?.value,limit=limitRaw==null?P.G0:Number(limitRaw),cruise=Number(document.getElementById('flightCruise')?.value||30000);
   let budget=Math.min(qaBudget===undefined?requested:qaBudget,3600),used=0,n=0;
   while(!f.stop&&budget>1e-8&&n++<120){
    const ms=f.epoch+state.elapsed*1000,center=physicalBody(f.to,ms),vel=bodyVelocity(f.to,ms);
@@ -5907,7 +5911,7 @@ function physicalStart(key){
 function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);const el=planetRecs[id]?.el,rotH=el?.rotH||(id==='titan'?382.68:id==='pluto'?153.2928:null);if(rotH)point.omega=canonicalBodyOmega(id,ms);const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p)),orientation=canonicalBodyOrientation(id,ms);if(orientation)dir.applyQuaternion(orientation.invert());point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
 function advancePhysical(dt){
  var P=UniversePhysics,s=flight.physical;if(!s||!flight.active||flight.arrived||paused)return;
- var warp=UniverseSpeed.get(),limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
+ var limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
  // Bound substep duration near objects; cap compute and report applied warp instead of silently teleporting.
  var budget=Math.min(Math.max(0,UniverseSpeed.simDt(dt)),3600),used=0,n=0;
  while(budget>1e-7&&n++<120){var date=flight.epoch+s.elapsed*1000,target=flightTarget(flight.targetKey,date);if(!target)break;
