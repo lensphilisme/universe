@@ -41,3 +41,12 @@ test('powered launch uses bounded forward time without changing the fixed integr
  assert.match(app,/surfSkyCompute\(cfg,ms\)/);
  assert.match(app,/var sky=g\.userData\.sky,ms=simMs/);
 });
+
+test('every landed body uses the existing HUD bubble; sky sight labels never render',()=>{
+ assert.match(html,/<div class="controls">[\s\S]*?<section id="surfaceHudControls"[^>]*>[\s\S]*?<div id="surfHud">[\s\S]*?<div id="surfBar">/);
+ assert.match(html,/<div id="surfSights" hidden inert aria-hidden="true"><\/div>/);
+ assert.match(css,/#surfSights,#surfSights\[hidden\],#surfPlaces button\[title\^="Travel to "\]\{display:none!important\}/);
+ assert.match(css,/body\.surfacing:not\(\.launching\)\.launch-hud-open #surfaceHudControls\{display:flex/);
+ assert.match(css,/body\.surfacing:not\(\.launching\):not\(\.launch-hud-open\) #surfBar\{display:none!important\}/);
+ for(const id of ['surfWhere','walkBtn','jumpBtn','surfExit','surfToggle','surfPlaces'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+});
