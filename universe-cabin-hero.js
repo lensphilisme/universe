@@ -295,7 +295,7 @@ function screenTexture(T,index){
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
- const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1,normalAdjustedPanes:0,normalAdjustedVertices:0,closedPaneFrontSide:0},surfaceMaps:{},linerPalette:{},design:{theme:'Aurora / warm ivory, eucalyptus and midnight teal',panelFinishes:0,patternedInserts:0,seatTones:{},accentStitch:0}};const textures={},cache=new Map(),anchors=[];
+ const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1,normalAdjustedPanes:0,normalAdjustedVertices:0,closedPaneFrontSide:0,framebufferBlendPanes:0,minOpticalThroughput:1},surfaceMaps:{},linerPalette:{},design:{theme:'Aurora / warm ivory, eucalyptus and midnight teal',panelFinishes:0,patternedInserts:0,seatTones:{},accentStitch:0}};const textures={},cache=new Map(),anchors=[];
  cabin.traverse(o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
@@ -376,22 +376,23 @@ function apply(T,upper){
     }
    }
    if(k==='windowGlass'){
-    // Explicit physical glazing for the original curved pane, retaining UVs.
-    // Render the inside-facing optical surface as a low-reflectance
-    // coated dielectric, not a polished metallic or clear-coated surface.
-    // The original glazing/frame geometry remains unchanged. Thin effective
-    // optical path avoids distorting nearby frame geometry through the pane.
-    // The V60 master has closed optical panes: two actual surface hits
-    // approximately 12 mm apart. Rendering both faces of each surface
-    // produces duplicate screen-space refraction and a milky appearance.
-    // FrontSide still renders either side of the closed pane as viewed
-    // from the cabin or outside, without the redundant backfaces.
-    n=new T.MeshPhysicalMaterial({name:m.name+' low-reflectance cabin glazing',color:m.color.clone(),map:m.map,normalMap:m.normalMap,roughness:.14,metalness:0,transmission:.97,thickness:.012,ior:1.46,attenuationColor:0xdbe8ed,attenuationDistance:1.2,clearcoat:0,specularIntensity:.055,specularColor:0xffffff,envMapIntensity:.45,side:T.FrontSide});
-    n.depthWrite=true;
+    // The distant world is already in the framebuffer when the metre-scale
+    // cabin is drawn. Three's screen-space transmission creates a separate
+    // opaque-scene texture that does NOT contain that distant world.
+    // Blend a restrained dielectric reflection over the actual framebuffer
+    // instead. This preserves visibility and depth in WebGL/WebGPU, including
+    // split-scale orbit, entry, launch and standalone cabin inspection.
+    // Closed panes use front faces only; the original vertices are retained.
+    n=new T.MeshPhysicalMaterial({name:m.name+' clear shared spacecraft glazing',
+     color:0xa9c2d0,metalness:0,roughness:.085,ior:1.46,
+     transmission:0,transparent:true,opacity:.075,depthTest:true,depthWrite:false,
+     clearcoat:0,specularIntensity:.055,specularColor:0xffffff,
+     envMapIntensity:.45,side:T.FrontSide});
+    n.userData.spacecraftGlazing=true;
    }
    n.needsUpdate=true;cache.set(key,n);
   }
-  o.material=n;if(textureReady&&n.map&&n.normalMap&&n.roughnessMap)report.surfaceMaps[k]=(report.surfaceMaps[k]||0)+1;if(k==='windowGlass'){report.glazing.count++;if(n.side===T.FrontSide)report.glazing.closedPaneFrontSide++;report.glazing.maxSpecular=Math.max(report.glazing.maxSpecular,n.specularIntensity);report.glazing.maxClearcoat=Math.max(report.glazing.maxClearcoat,n.clearcoat);report.glazing.minTransmission=Math.min(report.glazing.minTransmission,n.transmission);}if(k==='fabric'){const v=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;report.upholstery.count++;report.upholstery.minLuminance=Math.min(report.upholstery.minLuminance,v);report.upholstery.maxLuminance=Math.max(report.upholstery.maxLuminance,v);}o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
+  o.material=n;if(textureReady&&n.map&&n.normalMap&&n.roughnessMap)report.surfaceMaps[k]=(report.surfaceMaps[k]||0)+1;if(k==='windowGlass'){report.glazing.count++;o.userData.spacecraftGlazing=true;if(n.transparent&&!n.depthWrite&&n.depthTest&&n.transmission===0)report.glazing.framebufferBlendPanes++;report.glazing.minOpticalThroughput=Math.min(report.glazing.minOpticalThroughput,1-n.opacity);if(n.side===T.FrontSide)report.glazing.closedPaneFrontSide++;report.glazing.maxSpecular=Math.max(report.glazing.maxSpecular,n.specularIntensity);report.glazing.maxClearcoat=Math.max(report.glazing.maxClearcoat,n.clearcoat);report.glazing.minTransmission=Math.min(report.glazing.minTransmission,n.transmission);}if(k==='fabric'){const v=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;report.upholstery.count++;report.upholstery.minLuminance=Math.min(report.upholstery.minLuminance,v);report.upholstery.maxLuminance=Math.max(report.upholstery.maxLuminance,v);}o.castShadow=!['displayGlass','windowGlass'].includes(k);o.receiveShadow=!['displayGlass','windowGlass'].includes(k);report.classes[k]=(report.classes[k]||0)+1;
   if(/floor_rail|rear_composite_insert/i.test(o.name))anchors.push(o);
  });
  // Decorative capped fasteners on existing rail/insert surfaces, using their
