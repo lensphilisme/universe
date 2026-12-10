@@ -121,7 +121,7 @@ function updateDragonXThermal(s,dt){
 function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landerProfiles[l?.id],body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height);
- if(l.vehicle==='dragon-x'){const air=atmosphericFlow(s.p,s.v,points,l.massKg/p.cdA),request=!['await-window','coast','fuel exhausted'].includes(l.phase)&&limit>0&&l.fuelKg>0;
+ if(l.vehicle==='dragon-x'){if(l.phase==='deorbit'&&l.burnRemaining===null&&f.height<=(l.id==='mars'?80000:40000)&&f.vertical<=0){l.phase='braking';l.burnRemaining=0;}const air=atmosphericFlow(s.p,s.v,points,l.massKg/p.cdA),request=!['await-window','coast','fuel exhausted'].includes(l.phase)&&limit>0&&l.fuelKg>0;
   const t=dragonXInterlock(l,air,dt,request);
   if(!t.entryLock&&!t.failure&&h<=1500&&f.vertical<0&&['braking','descent','terminal'].includes(l.phase))l.legsCommanded=true;
   if(l.legsCommanded&&!t.entryLock&&!t.failure)l.legFraction=Math.min(1,(l.legFraction||0)+dt/8);
@@ -172,13 +172,13 @@ function rotateAxis(v,axis,angle){
  const u=unit(axis);if(norm(u)<.5)return v.slice();
  return add(add(mul(v,Math.cos(angle)),mul(cross(u,v),Math.sin(angle))),mul(u,dot(u,v)*(1-Math.cos(angle))));
 }
-function predictPoweredFootprint(id,r,v,omega,limit=G0){
+function predictPoweredFootprint(id,r,v,omega,limit=G0,vehicle='generic'){
  const b=bodies[id];if(!landerProfiles[id]||!b||!(limit>0))return null;
- const point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},st=start(r,v);beginPoweredLanding(st,id);
+ const point={id,p:[0,0,0],v:[0,0,0],omega,mu:b[1],radius:b[0]},st=start(r,v);beginPoweredLanding(st,id);if(vehicle==='dragon-x'){st.lander.vehicle=vehicle;st.lander.legFraction=0;st.lander.tps=dragonXThermalState();}
  // Match the live control step for braking; accelerate only unpowered coast.
  for(let i=0;i<30000&&st.elapsed<30000;i++){
   const f=landingFrame(st,point);
-  if(f.height<=0||st.lander.fuelKg<=0)return null;
+  if(f.height<=0||st.lander.fuelKg<=0||st.lander.tps?.failure)return null;
   if((st.lander.phase==='descent'||st.lander.phase==='terminal')&&f.height<3000){
    return {direction:f.up,elapsed:st.elapsed,fuelKg:st.lander.fuelKg,altitudeM:f.height};
   }
@@ -187,10 +187,10 @@ function predictPoweredFootprint(id,r,v,omega,limit=G0){
  }
  return null;
 }
-function planLandingWindow(id,r,v,omega,target,limit=G0){
+function planLandingWindow(id,r,v,omega,target,limit=G0,vehicle='generic'){
  const b=bodies[id],radius=norm(r),speed=norm(v),normal=unit(cross(r,v)),rate=Math.sqrt((b?.[1]||0)/radius**3),period=2*Math.PI/rate,spin=norm(omega);
  if(!b||!landerProfiles[id]||!(radius>b[0]+40000&&rate>0)||norm(normal)<.5||norm(target)<.5||Math.abs(dot(unit(r),unit(v)))>.02||Math.abs(speed-radius*rate)>radius*rate*.025)return {status:'requires near-circular parking orbit'};
- const base=predictPoweredFootprint(id,r,v,omega,limit);if(!base)return {status:'no viable predicted descent'};
+ const base=predictPoweredFootprint(id,r,v,omega,limit,vehicle);if(!base)return {status:'no viable predicted descent'};
  const targetAt=t=>rotateAxis(unit(target),omega,spin*t);
  // Predicted footprint rotates with the initial orbit phase; this cheap
  // search is refined by integrating the actual candidate departure state.
@@ -208,7 +208,7 @@ function planLandingWindow(id,r,v,omega,target,limit=G0){
    controlled(parked,Math.min(2,t-parked.elapsed),[point],[0,0,0],p.wetKg/p.cdA);
   }
   if(landingFrame(parked,point).height<40000)return null;
-  const pred=predictPoweredFootprint(id,parked.p,parked.v,omega,limit);if(!pred)return null;
+  const pred=predictPoweredFootprint(id,parked.p,parked.v,omega,limit,vehicle);if(!pred)return null;
   const error=Math.acos(Math.max(-1,Math.min(1,dot(pred.direction,targetAt(t+pred.elapsed)))))*b[0];
   return {waitS:t,estimatedMissM:error,predictedTerminalAltitudeM:pred.altitudeM,predictedTerminalFuelKg:pred.fuelKg,estimatedApproachS:pred.elapsed};
  };
