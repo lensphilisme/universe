@@ -1,0 +1,38 @@
+name: Shared simulation clock and Moon surface QA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'app.js'
+      - 'index.html'
+      - 'style.css'
+      - 'tests/simulation-clock.test.mjs'
+      - 'tests/browser-moon-clock.mjs'
+      - '.github/workflows/simulation-clock.yml'
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/*.test.mjs
+  moon-surface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-moon-clock.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moon-shared-clock-proof
+          path: moon-clock-proof/
