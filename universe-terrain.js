@@ -6,6 +6,43 @@ function sample(d,x,z){const u=Math.max(0,Math.min(d.n-1,(x/d.span+.5)*(d.n-1)))
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
 const texture=async(T,path)=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;};
+// One registered photographic footprint for orbit/descent and landed views.
+const photoSpecs=new Map();
+function localPhotoSpec(id,dem){
+ if(!dem?.albedo||!['moon','mars'].includes(id))return Promise.resolve(null);
+ const key=[id,dem.latitude,dem.longitude,dem.albedo].join(':');
+ if(!photoSpecs.has(key))photoSpecs.set(key,(async()=>{
+  let image=dem.albedo,source=dem.albedoSource||image,nativeMPerPixel=id==='moon'?1:5,span=680;
+  if(id==='mars')try{const response=await fetch('assets/terrain/mars-hirise-site.json');if(response.ok){const m=await response.json();if(m.siteLatitude===dem.latitude&&m.siteLongitude===dem.longitude&&m.span===680&&m.nativeMPerPixel<=.3){image=m.image;source=m.source;nativeMPerPixel=m.nativeMPerPixel;span=m.span;}}}catch(e){console.warn('HiRISE manifest unavailable; registered CTX retained');}
+  return Object.freeze({id,image,source,nativeMPerPixel,span,latitude:dem.latitude,longitude:dem.longitude});
+ })());
+ return photoSpecs.get(key);
+}
+// Sub-pixel material approximation only: never alters DEM elevations,
+// contact, geographic albedo or invents identifiable rocks/craters.
+const microMaps=new WeakMap();
+function applyMicroDetail(T,id,mesh,span){
+ const strength={moon:.24,mars:.20,mercury:.22,ceres:.18,pluto:.14,europa:.12,enceladus:.12,mimas:.18,tethys:.18,dione:.18,rhea:.18,triton:.12}[id];
+ if(!strength||!mesh?.geometry||!mesh.material?.isMeshStandardMaterial)return false;
+ let maps=microMaps.get(T);if(!maps){maps=new Map();microMaps.set(T,maps);}
+ let tex=maps.get(id);
+ if(!tex){
+  const n=256,buf=new Uint8Array(n*n*4);
+  const hash=(x,y)=>{let v=Math.imul(x+17,374761393)^Math.imul(y+31,668265263);v=Math.imul(v^(v>>>13),1274126177);return ((v^(v>>>16))>>>0)/4294967295;};
+  const h=(x,y)=>{x=(x+n)%n;y=(y+n)%n;return hash(x,y)*.55+hash(Math.floor(x/4),Math.floor(y/4))*.3+hash(Math.floor(x/16),Math.floor(y/16))*.15;};
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(h(x+1,y)-h(x-1,y))*.65,dy=(h(x,y+1)-h(x,y-1))*.65,l=Math.hypot(dx,dy,1),k=(y*n+x)*4;buf[k]=Math.round(127.5*(1-dx/l));buf[k+1]=Math.round(127.5*(1-dy/l));buf[k+2]=Math.round(127.5*(1+1/l));buf[k+3]=255;}
+  tex=new T.DataTexture(buf,n,n,T.RGBAFormat);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.anisotropy=8;tex.channel=1;tex.needsUpdate=true;maps.set(id,tex);
+ }
+ const p=mesh.geometry.attributes.position,uv=new T.Float32BufferAttribute(new Float32Array(p.count*2),2);
+ // 1.28 m material period = 5 mm texel spacing. Independent UVs leave
+ // geographic image registration untouched. Mipmaps suppress distant grain.
+ const period=1.28;
+ if(Number.isFinite(span)){const n=Math.round(Math.sqrt(p.count));if(n*n!==p.count)return false;for(let j=0;j<n;j++)for(let i=0;i<n;i++)uv.setXY(j*n+i,(i/(n-1)-.5)*span/period,(.5-j/(n-1))*span/period);}
+ else for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/period,-p.getZ(i)/period);
+ mesh.geometry.setAttribute('uv1',uv);mesh.material.normalMap=tex;mesh.material.normalScale.set(strength,strength);mesh.material.needsUpdate=true;
+ mesh.userData.microDetail={kind:'illustrative material micro-normal only',texelM:.005,periodM:period,strength};
+ return true;
+}
 async function siteImagery(T,group){
  if(group.userData.siteImageryPromise)return group.userData.siteImageryPromise;
  return group.userData.siteImageryPromise=(async()=>{
@@ -233,17 +270,27 @@ async function apply(T,cfg,group,heightFn){
  const datum=sample(dem,ax,az);
  cfg.realDem={...dem,offset:oldBase-datum};
  if(cfg.id==='earth'){cfg.regionDem=await load('earth-region','Regional terrain','site terrain only');const hd=await siteImagery(T,group);prepare(T,cfg,group,ground);if(hd)setMap(T,ground,hd.map,hd.span);}
- const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,rawHeight(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();window.UniverseSiteGrade?.applyMesh(T,group,ground,true);for(const [o,off] of seat)o.position.y=rawHeight(cfg,o.position.x,o.position.z)+off;if(!dem.albedo&&!group.userData.siteImagery)recolorGround(T,cfg,ground);if(dem.albedo&&!group.userData.siteImagery){(async()=>{
- let image=dem.albedo,source=dem.albedoSource||image,span=680;
- if(cfg.id==='mars'){try{const response=await fetch('assets/terrain/mars-hirise-site.json');if(response.ok){const m=await response.json();if(m.siteLatitude===dem.latitude&&m.siteLongitude===dem.longitude&&m.span===680&&m.nativeMPerPixel<=.3){image=m.image;source=m.source;span=m.span;}}}catch(e){console.warn('HiRISE manifest unavailable; existing CTX crop retained');}}
- const tex=await texture(T,'assets/terrain/'+image);return {tex,source,span};
- })().then(({tex,source,span})=>{if(group.userData.customTerrainApplied)return; /* FIX3 item 16 — the local albedo (Apollo 11 NAC / Jezero CTX) belongs to the preset site; a chosen spot keeps its height-tinted ground, never the wrong site's imagery. */if(cfg.id==='mars'){setMap(T,ground,tex,span);tex.anisotropy=16;group.userData.surfaceAlbedo={source,span,pixels:tex.image.width};}if(cfg.id==='titan'){
- // The source DISR crop is a genuine photograph, but its projection and
- // 435 m coverage are not registered to the terrain grid. Do not tile it
- // or claim it is a surveyed albedo. Keep the image for the source panel.
- group.userData.referenceImagery={source,reason:'DISR crop not georeferenced to the loaded DEM; reference only'};
- tex.dispose();return;
- }ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;}).catch(e=>{console.warn('Real albedo unavailable for '+cfg.id,e.message);window.UniverseLoadIssue&&UniverseLoadIssue('Surface imagery','surveyed ground colour in use');});}
+ const p=ground.geometry.attributes.position;for(let i=0;i<p.count;i++)p.setY(i,rawHeight(cfg,p.getX(i),p.getZ(i)));p.needsUpdate=true;ground.geometry.computeVertexNormals();ground.geometry.computeBoundingSphere();window.UniverseSiteGrade?.applyMesh(T,group,ground,true);for(const [o,off] of seat)o.position.y=rawHeight(cfg,o.position.x,o.position.z)+off;if(!dem.albedo&&!group.userData.siteImagery)recolorGround(T,cfg,ground);if(dem.albedo&&!group.userData.siteImagery){
+  group.userData.imageryStatus={state:'loading',source:dem.albedoSource||dem.albedo};
+  try{
+   const spec=await localPhotoSpec(cfg.id,dem);
+   if(cfg.id==='titan'){
+    group.userData.referenceImagery={source:dem.albedoSource||dem.albedo,reason:'DISR crop not georeferenced to the loaded DEM; reference only'};
+    group.userData.imageryStatus={state:'reference-only',source:dem.albedoSource||dem.albedo};
+   }else{
+    const tex=await texture(T,'assets/terrain/'+(spec?.image||dem.albedo));
+    if(group.userData.customTerrainApplied){tex.dispose();}
+    else{
+     tex.anisotropy=16;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
+     if(spec){setMap(T,ground,tex,spec.span);group.userData.surfaceAlbedo={source:spec.source,span:spec.span,pixels:tex.image.width,nativeResolutionM:spec.nativeMPerPixel,latitude:spec.latitude,longitude:spec.longitude};}
+     else{ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;}
+     group.userData.imageryStatus={state:'ready',registered:!!spec,source:spec?.source||dem.albedoSource||dem.albedo,pixels:tex.image.width};
+    }
+   }
+  }catch(e){group.userData.imageryStatus={state:'unavailable',source:dem.albedoSource||dem.albedo,error:e.message};recolorGround(T,cfg,ground);console.warn('Real albedo unavailable for '+cfg.id,e.message);window.UniverseLoadIssue&&UniverseLoadIssue('Surface imagery','surveyed ground colour in use');}
+ }else group.userData.imageryStatus={state:group.userData.siteImagery?'ready':'no-local-photo'};
+ applyMicroDetail(T,cfg.id,ground);
+
  // Remove fictional foliage, lake and clutter where the source contains no such geometry.
  for(const o of group.userData.syntheticProps||[])o.visible=false;
  // Dynamic LOD shell: real regional terrain around the site, refining as
@@ -277,5 +324,5 @@ function auditEdges(T,group){
  return {pairs,localPairs,outerPairs,maxGapM:maxGap,maxNormalDelta:maxNormal};
 }
 
-window.UniverseTerrain={load,sample,apply,siteImagery,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS};
+window.UniverseTerrain={load,sample,apply,siteImagery,localPhotoSpec,applyMicroDetail,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS};
 })();
