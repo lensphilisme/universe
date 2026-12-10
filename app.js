@@ -2489,11 +2489,9 @@ function visRadius(o){if(!o)return 3;var g=o.geometry;if(g&&g.parameters&&typeof
    hold station in their cloud tops; there is no ground, and the HUD says so. */
 function vhash(x,z){var s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.floor(s)}
 function vnoise(x,z){var xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;var u=xf*xf*(3-2*xf),v=zf*zf*(3-2*zf);return vhash(xi,zi)*(1-u)*(1-v)+vhash(xi+1,zi)*u*(1-v)+vhash(xi,zi+1)*(1-u)*v+vhash(xi+1,zi+1)*u*v}
-function fbm(x,z){return vnoise(x,z)*0.55+vnoise(x*2.13+7.3,z*2.13+2.9)*0.28+vnoise(x*4.31+3.1,z*4.31+8.7)*0.17}
 function mix3(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]}
 function dirYP(yaw,pitch){return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))}
-function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain)return UniverseTerrain.rawHeight(cfg,x,z);var d=Math.sqrt(x*x+z*z);var flat=Math.min(1,Math.max(0,(d-7)/30));var h=(fbm(x*cfg.ground.freq+(cfg.seed||0),z*cfg.ground.freq)-0.5)*2*cfg.ground.amp;
- return h*flat}
+function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain)return UniverseTerrain.rawHeight(cfg,x,z);/* Unmeasured initialization plane only; never accepted as surveyed terrain. */ return 0}
 function surfHeight(cfg,x,z){
  /* FIX3 item 16 — a chosen landing spot stands on ITS OWN real terrain:
     the global-DEM patch landAtPlace() wrote into the ground mesh. The
@@ -3753,7 +3751,7 @@ function showAtmoEntry(cfg,done){
   else{clearInterval(iv); veilEl.classList.add('on'); setTimeout(function(){ov.classList.remove('show'); done(); veilEl.classList.remove('on')},reducedMotion?60:320)}
  },stepMs);
 }
-var surfReturnMode='solar';
+var surfReturnMode='solar',terrainEntryPending=false;
 function enterAtmosphere(name,opts){
  /* FIX3 item 16 — ORBIT ONLY where there is no real ground DEM: a body
     without one never enters a surface here; the destination picker opens
@@ -3763,7 +3761,14 @@ function enterAtmosphere(name,opts){
     spot's real global-DEM ground is never overwritten by the preset DEM. */
  var _id=String(name).toLowerCase();
  if(!canLandOn(_id)){openDestinationPicker(simLocationId||'earth');destState.to=_id;destState.mode='orbit';updateDestinationFooter();return}
- var key=_id, cfg=SURF[key]; if(!cfg||(window.UniverseTransit&&UniverseTransit.active()))return;
+ var key=_id, cfg=SURF[key]; if(!cfg||terrainEntryPending||(window.UniverseTransit&&UniverseTransit.active()))return;
+ function unavailable(){terrainEntryPending=false;lcPending=false;lcAutoLaunch=false;pendingCustomSite=null;reportLoadIssue('Terrain data','surface unavailable — real terrain failed to load for '+cfg.name);openDestinationPicker(simLocationId||'earth');destState.to=_id;destState.mode='orbit';updateDestinationFooter();}
+ if(!window.UniverseTerrain||!UniverseTerrain.load){unavailable();return;}
+ terrainEntryPending=true;
+ UniverseTerrain.load(cfg.id).then(function(dem){terrainEntryPending=false;if(!dem){unavailable();return;}beginAtmosphereEntry(cfg,opts);}).catch(unavailable);
+}
+function beginAtmosphereEntry(cfg,opts){
+ var key=cfg.id;
  pendingCustomSite=(opts&&opts.lat!=null&&opts.lon!=null&&isFinite(opts.lat)&&isFinite(opts.lon)&&hasGlobalDem(key))?{lat:Math.max(-90,Math.min(90,opts.lat)),lon:((opts.lon+540)%360)-180,name:opts.name||(opts.lat.toFixed(2)+'°, '+opts.lon.toFixed(2)+'°')}:null;
  lastSurfKey=key; surfReturnMode=(mode==='surface'||mode==='launch')?'solar':mode; document.body.classList.add('entering');
 
@@ -3836,14 +3841,16 @@ function activateSurface(cfg){
   });
  }
  document.getElementById('jumpBtn').disabled=cfg.kind==='deck'||!surfaceGravity(cfg.id);var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent='';
- if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight).then(function(){
+ if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id],surfHeight).then(function(ok){
+  if(ok===false){if(surfaceActive&&currentSurf===cfg){lcPending=false;lcAutoLaunch=false;reportLoadIssue('Terrain data','surface unavailable — real terrain failed to load for '+cfg.name);exitSurface();}return;}
   /* FIX3 item 16 — a spot chosen in the destination picker (or carried
      over from a previous visit) is applied only AFTER the preset terrain
      pass, which would otherwise overwrite the chosen ground with the
      preset site's DEM. */
   if(pendingCustomSite&&surfaceActive&&currentSurf===cfg){var _pc=pendingCustomSite;pendingCustomSite=null;landAtPlace({id:'custom',name:_pc.name,lat:_pc.lat,lon:_pc.lon},cfg.id);}
   else if(cfg.customTerrain&&!surfCache[cfg.id].userData.customTerrainApplied)reapplyCustomLanding(cfg);
- }).catch(e=>console.warn('Measured terrain apply failed',e));
+  if(surfaceActive&&currentSurf===cfg&&lcPending&&cfg.id==='earth'){lcPending=false;beginLaunchAtPad();}
+ }).catch(e=>{console.warn('Measured terrain apply failed',e);if(surfaceActive&&currentSurf===cfg){lcPending=false;lcAutoLaunch=false;reportLoadIssue('Terrain data','surface unavailable — real terrain failed to load for '+cfg.name);exitSurface();}});
  surfScene.background=new THREE.Color(cfg.sky); surfScene.fog=new THREE.Fog(cfg.fog,20,cfg.fogFar);
  document.body.classList.remove('entering'); document.body.classList.add('surfacing');
  surfPos.set(cfg.startX||0,0,cfg.startZ||0); /* FIX3 item 14: stand at the world's site when SURF sets startX/startZ (Titan: 50 m from the Huygens probe, facing it); origin otherwise. Custom landings (item 16) still reposition afterwards. */surfSimS=0;jumpHeight=0;jumpVelocity=0;surfGrounded=true;surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
@@ -3859,7 +3866,7 @@ function activateSurface(cfg){
  if(window.UniverseRealism)buildRealismBar(cfg);
  surfFov=74; surfCamera.fov=74; surfCamera.updateProjectionMatrix();
  updateSurface(0);
- if(typeof lcPending!=='undefined'&&lcPending&&cfg.id==='earth'){lcPending=false; beginLaunchAtPad()}
+
 }
 /* Leaving a world is a flight, not a cut: the camera climbs, the atmosphere
    layers pass in reverse with a live altitude readout, the sky blackens —
@@ -6348,8 +6355,8 @@ function enterLaunchPad(){
  if(typeof abortFlight==='function')abortFlight();
  if(typeof abortVoyage==='function')abortVoyage();
  following=null; syncFollowHud(); camAnim=null;
- if(surfaceActive&&currentSurf&&currentSurf.id==='earth'){beginLaunchAtPad(); return}
- if(surfaceActive){activateSurface(SURF.earth); beginLaunchAtPad(); return}
+ if(surfaceActive&&currentSurf&&currentSurf.id==='earth'){if(surfCache.earth?.userData.demApplied)beginLaunchAtPad();else lcPending=true;return}
+ if(surfaceActive){lcPending=true;enterAtmosphere('Earth');return}
  lcPending=true; enterAtmosphere('Earth');
 }
 function beginLaunchAtPad(){
