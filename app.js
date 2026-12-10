@@ -4502,6 +4502,8 @@ function renderDestinationFrame(){
     const metreScale=1000/unit,camPos=destinationCamera.position.clone(),sunPos=destinationSun.position.clone(),sunIntensity=destinationSun.intensity,shadowCam=destinationSun.shadow?.camera;
     const shadowBounds=shadowCam?Object.fromEntries(['left','right','top','bottom','near','far'].map(k=>[k,shadowCam[k]])):null,normalBias=destinationSun.shadow?.normalBias;
     const oldEnvironment=destinationScene.environment,oldEnvironmentIntensity=destinationScene.environmentIntensity;
+    const oldCastShadow=destinationSun.castShadow,oldShadowBias=destinationSun.shadow?.bias,oldSunTarget=destinationSun.target.position.clone();
+    let metreShadow=false;
     const savedForeground=[...foreground].map(o=>({o,p:o.position.clone(),s:o.scale.clone()}));
     try{
      for(const {o} of savedForeground){o.position.multiplyScalar(metreScale);o.scale.multiplyScalar(metreScale);o.updateMatrixWorld(true);}
@@ -4516,14 +4518,23 @@ function renderDestinationFrame(){
       const behind=sdir.dot(new THREE.Vector3(...view.offset))<0;
       const radiusRatio=Math.min(1,targetBody.radiusKm/view.rangeKm),eclipse=behind&&Math.sqrt(Math.max(0,1-Math.pow(sdir.dot(new THREE.Vector3(...view.offset)),2)))<radiusRatio;
       destinationSun.intensity=eclipse?0:2.65*solar;
+      // Bounded, sun-aligned self-shadowing resolves actual hatch, rim and
+      // window recess geometry without imposing studio lighting in space.
+      if(!eclipse&&!closePatches.length&&shadowCam&&renderer.shadowMap){
+       metreShadow=true;renderer.shadowMap.enabled=true;destinationSun.castShadow=true;
+       destinationSun.position.copy(sdir).multiplyScalar(30);destinationSun.target.position.set(0,0,0);
+       Object.assign(shadowCam,{left:-6,right:6,top:6,bottom:-6,near:.1,far:65});shadowCam.updateProjectionMatrix();
+       destinationSun.shadow.normalBias=.004;destinationSun.shadow.bias=-.000025;destinationSun.shadow.needsUpdate=true;
+      }
      }
-     if(destinationSun.castShadow&&shadowCam){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
+     if(destinationSun.castShadow&&shadowCam&&!metreShadow){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
      renderer.render(destinationScene,destinationCamera);trace.push('near-vehicle');
     }finally{
      for(const {o,p,s} of savedForeground){o.position.copy(p);o.scale.copy(s);o.updateMatrixWorld(true);}
      destinationCamera.position.copy(camPos);destinationSun.position.copy(sunPos);destinationSun.intensity=sunIntensity;
      destinationScene.environment=oldEnvironment;destinationScene.environmentIntensity=oldEnvironmentIntensity;
-     if(destinationSun.castShadow&&shadowCam){Object.assign(shadowCam,shadowBounds);shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias=normalBias;}
+     if((destinationSun.castShadow||metreShadow)&&shadowCam){Object.assign(shadowCam,shadowBounds);shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias=normalBias;destinationSun.shadow.bias=oldShadowBias;}
+     destinationSun.castShadow=oldCastShadow;destinationSun.target.position.copy(oldSunTarget);
     }
     // Never draw the distant atmosphere over the metre-scale foreground.
     // Local entry heating/plasma remains attached to the actual vehicle.
