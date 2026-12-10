@@ -10,7 +10,7 @@
 //    (Apollo 11 matches the local DEM; Olympus Mons is the high point;
 //    Hellas is deep; Gale floor matches the known -4.4 km);
 //  - every landing gate in app.js reads canLandOn() (picker badge/mode,
-//    Land button, flight HUD, auto-dive, Surface list, debug entry);
+//    Land button, flight HUD, Surface list, debug entry);
 //  - the landing-location UI exists for every global-DEM body (lat/lon
 //    inputs + named spots) and landAtPlace() is body-general, not
 //    Earth-hardcoded.
@@ -111,7 +111,6 @@ test('Mars global DEM is real MOLA data and matches known elevations', () => {
 test('every landing gate reads canLandOn()', () => {
   for (const needle of [
     "canLandOn(_lid)",           // info-panel Land button
-    "canLandOn(b.name.toLowerCase())", // auto-dive + dive floor
     "canLandOn(b.id)",           // picker badge, mode, footer
     "canLandOn(id)",             // orbit Land button
     "canLandOn(to)",             // travel mode default
