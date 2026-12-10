@@ -393,9 +393,15 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant='falcon-v60-mobile'
  const visual=window.UniverseReturnVisual?.attach(T,upper);if(!visual)throw Error('Original capsule section unavailable');
  const mixer=new T.AnimationMixer(model),action=mixer.clipAction(clip);action.setLoop(T.LoopOnce,1);action.clampWhenFinished=true;action.play();action.paused=true;
  const initial=model.position.clone(),center=new T.Vector3();
+ let poseKey=null;
  function pose(state){
   const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
-  const fraction=clipFractions({returnSnap:snapshot})[clip.name];action.time=fraction*clip.duration;mixer.update(0);
+  const fraction=clipFractions({returnSnap:snapshot})[clip.name],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
+  // The same cold capsule geometry is reused across all vacuum frames.
+  // Do not repeatedly evaluate thermal shaders, clips and transforms.
+  if(clean&&poseKey==='cold')return {variant,clip:clip.name,clipFraction:0,drogueFraction:0,mainFraction:0};
+  poseKey=clean?'cold':null;
+  action.time=fraction*clip.duration;mixer.update(0);
   model.position.copy(initial);group.updateWorldMatrix(true,true);visual.set(snapshot);
   visual.body.localToWorld(center.copy(visual.capsuleCenter));group.worldToLocal(center);model.position.sub(center);group.updateWorldMatrix(true,true);
   return {variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction};
