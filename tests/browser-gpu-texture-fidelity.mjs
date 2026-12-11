@@ -12,12 +12,13 @@ function unpack(path){
  return {j,image(i){const im=j.images[i],v=j.bufferViews[im.bufferView];assert.equal(v.buffer,0);return {body:b.subarray(start+(v.byteOffset||0),start+(v.byteOffset||0)+v.byteLength),mime:im.mimeType};}};
 }
 const a=unpack(original),b=unpack(candidate),pairs=[];
-assert.equal(a.j.textures.length,b.j.textures.length);
-for(let i=0;i<b.j.textures.length;i++){
- const tex=b.j.textures[i],source=tex.extensions?.KHR_texture_basisu?.source;
- if(source===undefined)continue;
- const orig=a.j.textures[i].source;assert.ok(Number.isInteger(orig));
- pairs.push({i,a:a.image(orig),b:b.image(source)});
+// The structural verifier pairs image resources, not glTF sampler+image
+// texture references, which may be deduplicated by the encoder.
+assert.equal(a.j.images.length,b.j.images.length);
+for(let i=0;i<b.j.images.length;i++){
+ if(b.j.images[i].mimeType!=='image/ktx2')continue;
+ assert.ok(['image/png','image/jpeg','image/webp'].includes(a.j.images[i].mimeType));
+ pairs.push({i,a:a.image(i),b:b.image(i)});
 }
 mkdirSync(out,{recursive:true});
 const server=spawn('python3',['-m','http.server','18776','--bind','127.0.0.1'],{stdio:'ignore'});

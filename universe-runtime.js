@@ -10,7 +10,7 @@ const presets=Object.freeze([
 function controller(mobile=false){
  let tier=mobile?1:2,slow=0,fast=0,last=0;
  return {sample(fps,now,auto=true){if(!auto){slow=fast=0;tier=2;return presets[tier];}if(!Number.isFinite(fps)||fps<=0)return presets[tier];const dt=last?Math.max(0,Math.min(1,(now-last)/1000)):0;last=now;
- if(fps<26){slow+=dt;fast=0;if(slow>=2&&tier>0){tier--;slow=0;}}
+ if(fps<26){slow+=dt;fast=0;if((slow>=2||fps<8)&&tier>0){tier--;slow=0;}}
  else if(fps>45){fast+=dt;slow=0;if(fast>=8&&tier<(mobile?1:2)){tier++;fast=0;}}
  else{slow=fast=0;}return presets[tier];},get(){return presets[tier];}};
 }
@@ -94,7 +94,7 @@ function createResolutionGovernor(){
   if(!auto){tier=3;slow=fast=0;last=null;return scales[tier];}
   const dt=last===null?0:Math.max(0,Math.min(1,(now-last)/1000));last=now;
   if(!Number.isFinite(fps)||fps<=0)return scales[tier];
-  if(fps<25){slow+=dt;fast=0;if(slow>=2.5&&tier>0){tier--;slow=0;}}
+  if(fps<25){slow+=dt;fast=0;if((slow>=2.5||fps<8)&&tier>0){tier--;slow=0;}}
   else if(fps>48){fast+=dt;slow=0;if(fast>=10&&tier<3){tier++;fast=0;}}
   else{slow=fast=0;}
   return scales[tier];
