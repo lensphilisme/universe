@@ -1,0 +1,62 @@
+name: Import archived Earth cloud atlas
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/import-earth-cloud-atlas.yml'
+permissions:
+  contents: write
+concurrency:
+  group: earth-cloud-atlas-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install Pillow==11.3.0
+      - name: Acquire and verify satellite-derived snapshot
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import urllib.request, hashlib, json, datetime, io
+          from PIL import Image
+          out=Path('assets/tex/hires')
+          manifest=out/'earth-clouds.json'
+          if manifest.exists() and (out/'earth-clouds-8k.jpg').exists() and (out/'earth-clouds-4k.jpg').exists():
+              print('Fixed archive already exists; no weather or asset replacement.')
+              raise SystemExit(0)
+          url='https://clouds.matteason.co.uk/images/8192x4096/clouds.jpg'
+          req=urllib.request.Request(url,headers={'User-Agent':'LUNX-Universe asset importer/1.0'})
+          with urllib.request.urlopen(req,timeout=60) as resp:
+              raw=resp.read(30*1024*1024+1)
+              modified=resp.headers.get('Last-Modified')
+          assert len(raw)<30*1024*1024
+          im=Image.open(io.BytesIO(raw))
+          assert im.format=='JPEG' and im.size==(8192,4096), (im.format,im.size)
+          im.load()
+          gray=im.convert('L')
+          assert gray.getextrema()[1]-gray.getextrema()[0]>100
+          # Preserve the original image and derive only the constrained-device version.
+          (out/'earth-clouds-8k.jpg').write_bytes(raw)
+          gray.resize((4096,2048),Image.Resampling.LANCZOS).save(out/'earth-clouds-4k.jpg',quality=92,optimize=True)
+          items={}
+          for w in (8192,4096):
+              name='earth-clouds-'+('8k' if w==8192 else '4k')+'.jpg'
+              data=(out/name).read_bytes()
+              items[str(w)]={'file':name,'width':w,'height':w//2,'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)}
+          manifest.write_text(json.dumps({'source':url,'project':'https://github.com/matteason/live-cloud-maps','attribution':'Contains modified EUMETSAT data; processed by Live Cloud Maps (Matt Eason)','retrievedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'httpLastModified':modified,'weatherPolicy':'Fixed archived representative satellite-derived cloud snapshot, not simulation-date weather. Polar coverage is mirrored by source provider; occasional missing regions possible.','images':items},indent=2)+'\n')
+          PY
+      - name: Commit only validated cloud assets
+        run: |
+          git add assets/tex/hires/earth-clouds-8k.jpg assets/tex/hires/earth-clouds-4k.jpg assets/tex/hires/earth-clouds.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Archive verified 8K satellite-derived Earth cloud map and 4K mobile derivative"
+          git pull --rebase origin main
+          git push origin HEAD:main
