@@ -297,8 +297,8 @@ function displayIndex(o,cabin){
 }
 function launchData(st){
  const s=st?.snap,r=st?.returnSnap,active=r||s,detached=s?.phase==='dragon-coast'||!!s?.spentUpper;
- return {source:r?'INTEGRATED RETURN':s?'INTEGRATED ASCENT':'PAD / STANDBY',phase:r?.phase||s?.phase||'on pad',elapsed:r?.t??s?.t??st?.t,epoch:null,
-  destination:st?.missionDestination||'earth',altitudeM:active?.altitude,speedMps:r?.speedInertial??s?.speed,verticalMps:r?.radialSpeed??s?.vr,pitchDeg:r?null:s?.pitchDeg,
+ return {source:r?'INTEGRATED RETURN':s?'INTEGRATED ASCENT':'PAD / STANDBY',phase:r?.phase||s?.phase||'on pad',elapsed:r?(s?.t||0)+r.t:s?.t??st?.t,epoch:null,
+  destination:st?.missionDestination||'earth',altitudeM:active?.altitude,speedMps:r?.speedInertial??s?.speed,speedLabel:'INERTIAL SPEED',verticalMps:r?.radialSpeed??s?.vr,pitchDeg:r?null:s?.pitchDeg,
   apoapsisM:r?null:s?.orbit?.apoapsisAltitude,periapsisM:r?null:s?.orbit?.periapsisAltitude,
   boosterKg:s?.propellant?.stage1Kg,upperKg:detached||r?null:s?.propellant?.stage2Kg,dragonFuelKg:null,deltaVMps:r?null:s?.deltaV?.remainingMps,
   massKg:r?null:s?.massKg,throttle:r?null:s?.throttle,thrustN:null,loadG:r?.g,pressurePa:active?.q,shield:r?.shieldRemaining,heatWm2:r?.heatWm2,chutes:r?.chuteStatus,
@@ -311,7 +311,7 @@ function orbitalData(obs,transfer,orbit){
  const dry=p?.dryKg??l?.dryKg,isp=p?.ispS??landProfile?.ispS;
  const dv=finite(fuel)&&finite(dry)&&dry>0&&finite(isp)?isp*9.80665*Math.log1p(fuel/dry):null;
  return {source:obs?.kind==='integrated'?'INTEGRATED FLIGHT':'ANALYTICAL ORBIT',phase:transfer?.stop||l?.phase||r?.phase||(transfer?.coasting?'coasting':transfer?'transfer':'orbit'),
-  elapsed:s?.elapsed,epoch:obs?.epochMs,destination:transfer?.to||orbit?.id||obs?.id,altitudeM:obs?.referenceAltitudeM,speedMps:obs?.relativeSpeedMps,verticalMps:obs?.verticalSpeedMps,
+  elapsed:s?((s.missionElapsedOffset||0)+s.elapsed):null,epoch:obs?.epochMs,destination:transfer?.to||orbit?.id||obs?.id,altitudeM:obs?.referenceAltitudeM,speedMps:obs?.relativeSpeedMps,speedLabel:'BODY-RELATIVE SPEED',verticalMps:obs?.verticalSpeedMps,
   pitchDeg:null,apoapsisM:obs?.apoapsisM,periapsisM:obs?.periapsisM,boosterKg:null,upperKg:null,dragonFuelKg:fuel,deltaVMps:dv,
   massKg:p?p.dryKg+p.fuelKg:l?.massKg??r?.massKg,throttle:p&&finite(p.actualThrustN)&&p.thrustN>0?p.actualThrustN/p.thrustN:null,thrustN:p?.actualThrustN??l?.thrustN,loadG:obs?.feltG,
   pressurePa:obs?.dynamicPressurePa,shield:r?.shieldRemaining??l?.tps?.shieldRemaining,heatWm2:s?.air?.heat,chutes:r?.phase==='drogue'||r?.phase==='main'?r.phase:null,
@@ -320,7 +320,7 @@ function orbitalData(obs,transfer,orbit){
 function pages(d={}){
  return [
   {title:'PROPULSION / VEHICLE',rows:[['VEHICLE MASS',value(d.massKg,0,' kg')],['THROTTLE',pct(d.throttle)],['BOOSTER PROP. / SEPARATE',value(d.boosterKg,0,' kg')],['UPPER STAGE PROP.',d.detached?'DETACHED':value(d.upperKg,0,' kg')],['DRAGON / LANDER PROP.',value(d.dragonFuelKg,1,' kg')],['REMAINING Δv',speed(d.deltaVMps)]],footer:'THRUST  '+value(d.thrustN,0,' N')+'     LOAD  '+value(d.loadG,2,' g')},
-  {title:'FLIGHT / NAVIGATION',rows:[['REFERENCE ALTITUDE',km(d.altitudeM)],['BODY-RELATIVE / INERTIAL SPEED',speed(d.speedMps)],['VERTICAL SPEED',speed(d.verticalMps)],['PITCH',value(d.pitchDeg,1,'°')],['APOAPSIS ALTITUDE',km(d.apoapsisM)],['PERIAPSIS ALTITUDE',km(d.periapsisM)]],footer:'TARGET  '+String(d.destination||'—').toUpperCase()},
+  {title:'FLIGHT / NAVIGATION',rows:[['REFERENCE ALTITUDE',km(d.altitudeM)],[d.speedLabel||'SPEED',speed(d.speedMps)],['VERTICAL SPEED',speed(d.verticalMps)],['PITCH',value(d.pitchDeg,1,'°')],['APOAPSIS ALTITUDE',km(d.apoapsisM)],['PERIAPSIS ALTITUDE',km(d.periapsisM)]],footer:'TARGET  '+String(d.destination||'—').toUpperCase()},
   {title:'MISSION / SYSTEMS',rows:[['MISSION PHASE',String(d.phase||'—').toUpperCase()],['GUIDANCE',String(d.guidance||'—').toUpperCase()],['DYNAMIC PRESSURE',value(finite(d.pressurePa)?d.pressurePa/1000:null,2,' kPa')],['HEAT FLUX (MODEL)',value(finite(d.heatWm2)?d.heatWm2/1000:null,1,' kW/m²')],['SHIELD REMAINING',pct(d.shield)],['PARACHUTES',String(d.chutes||'—').toUpperCase()]],footer:d.warning?'CAUTION  '+d.warning:'LIFE SUPPORT / POWER: NO MODEL DATA'}
  ];
 }
