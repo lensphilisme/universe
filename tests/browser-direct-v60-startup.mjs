@@ -31,7 +31,7 @@ try{
  assert.equal(report.failed.ignitionDisabled,true);assert.equal(report.failed.status.model,false);assert.equal(report.failed.substituteMeshes,0);
  await page.screenshot({path:out+'/original-load-failure.png'});
  await page.evaluate(()=>UniverseFreezeStartupQA());
- await page.unroute('**/assets/models/launchpad/manifest.json');
+ await page.unroute('**/assets/models/'+(gpu?'launchpad-gpu-candidate':'launchpad')+'/manifest.json');
  await page.click('#launchAssetRetry');
  await page.waitForFunction(()=>{const s=UniverseStatus();return s.launch&&s.model&&s.pad&&!s.assetLoading&&!s.assetError&&document.getElementById('launchAssetGate')?.dataset.state==='loading';},{},{timeout:600000});
  report.ready=await page.evaluate(()=>{const L=UniverseSurfGroup.userData.launch;return {status:UniverseStatus(),gate:document.getElementById('launchAssetGate').dataset.state,atmo:document.getElementById('atmoEntry').classList.contains('show'),visible:L.lunxRoot.visible,ignitionDisabled:document.getElementById('lcIgnite').disabled,animations:L.model.clips};});
