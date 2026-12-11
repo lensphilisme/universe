@@ -37,3 +37,19 @@ test('shared active sources and distinct sources sharing mip buffers stay reside
  active.clear();active.add(mesh(other));
  controller.scan([cold]);assert.equal(controller.report().compressedEvicted,0);assert.equal(t.mipmaps.length,1);assert.equal(other.mipmaps.length,1);
 });
+
+test('failed assembly disposal releases shared resources once across partially reparented roots',()=>{
+ const root=new T.Group(),part=new T.Group(),parent=new T.Group();
+ parent.add(root,part);
+ const t=texture(),g=new T.BoxGeometry(),m=new T.MeshBasicMaterial({map:t});
+ root.add(new T.Mesh(g,m));part.add(new T.Mesh(g,m));
+ const counts={g:0,m:0,t:0};
+ g.addEventListener('dispose',()=>counts.g++);
+ m.addEventListener('dispose',()=>counts.m++);
+ t.addEventListener('dispose',()=>counts.t++);
+ const result=A.disposeAssetScenes([root,part,root]);
+ assert.equal(result.geometries,1);assert.equal(result.materials,1);assert.equal(result.textures,1);
+ assert.deepEqual(counts,{g:1,m:1,t:1});
+ assert.equal(parent.children.length,0);
+ assert.equal(root.children.length,0);assert.equal(part.children.length,0);
+});
