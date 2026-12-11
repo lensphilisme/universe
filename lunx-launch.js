@@ -78,18 +78,56 @@ class Volume{
  constructor(T,parent,pos,n,extent){this.T=T;this.n=n;this.extent=extent;this.origin=pos.clone().add(new T.Vector3(-extent/2,-2,-extent/2));this.data=new Uint8Array(n**3);this.epoch=0;this.acc=0;this.time=0;this.ready=false;this.busy=false;this.dead=false;this.failed=false;
  const tex=this.tex=new T.Data3DTexture(this.data,n,n,n);tex.format=T.RedFormat;tex.minFilter=tex.magFilter=T.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;
  this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0},samples:{value:56}}});
- this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{console.warn('LUNX WebGPU unavailable; trying CPU volume',e);this.initCPU();});}
+ this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{console.warn('LUNX WebGPU unavailable; trying CPU volume',e);this.release();this.initCPU();});}
  async init(){const d=this.d=await device();if(this.dead)return;const mod=d.createShaderModule({code:wgsl});const info=await mod.getCompilationInfo();if(info.messages.some(x=>x.type==='error'))throw Error(info.messages.map(x=>x.message).join('; '));if(this.dead)return;this.pipe=await d.createComputePipelineAsync({layout:'auto',compute:{module:mod,entryPoint:'step'}});if(this.dead)return;
  const U=GPUBufferUsage,size=this.n**3*32;this.buf=[0,1].map(()=>d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC|U.COPY_DST}));this.read=d.createBuffer({size,usage:U.COPY_DST|U.MAP_READ});this.params=d.createBuffer({size:64,usage:U.UNIFORM|U.COPY_DST});this.groups=[0,1].map(i=>d.createBindGroup({layout:this.pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buf[i]}},{binding:1,resource:{buffer:this.buf[1-i]}},{binding:2,resource:{buffer:this.params}}]}));this.i=0;this.projection=await createProjection(d,this.n,this.params,this.buf);if(this.dead){this.release();return;}this.ready=true;d.lost.then(()=>{this.ready=false;this.failed=true;this.mesh.visible=false;});}
- initCPU(){if(this.dead)return false;if(!window.UniverseFluid?.createFluidSolver){this.failed=true;return false;}try{this.n=Math.min(16,this.n);this.data=new Uint8Array(this.n**3);this.tex.image={data:this.data,width:this.n,height:this.n,depth:this.n};this.tex.needsUpdate=true;this.cpu=UniverseFluid.createFluidSolver({nx:this.n,ny:this.n,nz:this.n,cellSize:this.extent/this.n,boundary:'open',jacobiIterations:16,buoyancy:1.3,smokeWeight:.1,confinement:.4,densityDissipation:.12,temperatureDissipation:.22});this.failed=false;this.ready=true;return true;}catch(e){this.failed=true;this.ready=false;console.warn('CPU volume unavailable',e);return false;}}
- runCPU(dt,pos,thrust,vent,amount,wind){const c=pos.clone().sub(this.origin),sources=[];const h=this.extent/this.n;if(thrust>0)sources.push({center:[c.x,c.y+1,c.z],radius:Math.max(10,h*1.8),densityRate:18*thrust*amount,temperatureRate:5*thrust*amount,velocity:[wind,4,1],strength:4});if(vent>0)for(const [x,z] of [[1,0],[-1,0],[0,1],[0,-1]])sources.push({center:[c.x+x*18,c.y+3,c.z+z*18],radius:Math.max(15,h*1.5),densityRate:18*vent*amount,temperatureRate:1.4*vent*amount,velocity:[wind+x*26,5,z*26],strength:4});this.cpu.step(Math.min(dt,.1),{sources,jacobiIterations:16});let max=0;for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,this.cpu.density[i]/3)));this.data[i]=q;max=Math.max(max,q);}this.tex.needsUpdate=true;this.mesh.visible=max>2;}
- release(){if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();this.buf=null;this.read=null;this.params=null;this.groups=null;this.cpu=null;}
- reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.tex.needsUpdate=true;this.mesh.visible=false;if(this.cpu){this.cpu.reset();return;}if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
- dispose(){this.dead=true;this.epoch++;this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mat.dispose();this.tex.dispose();if(!this.busy)this.release();}
+ initCPU(forceLocal=false){
+  if(this.dead)return false;
+  if(!window.UniverseFluid?.createFluidSolver){this.failed=true;return false;}
+  this.n=Math.min(16,this.n);this.data=new Uint8Array(this.n**3);this.tex.image={data:this.data,width:this.n,height:this.n,depth:this.n};this.tex.needsUpdate=true;
+  this.cpuOptions={nx:this.n,ny:this.n,nz:this.n,cellSize:this.extent/this.n,boundary:'open',jacobiIterations:16,buoyancy:1.3,smokeWeight:.1,confinement:.4,densityDissipation:.12,temperatureDissipation:.22};
+  if(!forceLocal&&typeof Worker==='function'){
+   try{
+    const worker=this.cpuWorker=new Worker(new URL('universe-fluid-worker.js',location.href));
+    this.ready=false;this.failed=false;this.cpuJob=0;
+    const fail=()=>{if(this.dead||this.cpuWorker!==worker)return;clearTimeout(this.cpuTimer);worker.terminate();this.cpuWorker=null;this.busy=false;this.initCPU(true);};
+    this.failCPUWorker=fail;
+    worker.onerror=fail;
+    worker.onmessage=({data:m})=>{
+     if(this.dead||this.cpuWorker!==worker)return;
+     if(m.error){fail();return;}
+     if(m.type==='ready'){clearTimeout(this.cpuTimer);this.ready=true;return;}
+     if(m.epoch!==this.epoch||m.id!==this.cpuJob)return;
+     clearTimeout(this.cpuTimer);this.busy=false;
+     if(!(m.density instanceof ArrayBuffer)||m.density.byteLength!==this.data.length){fail();return;}
+     this.data.set(new Uint8Array(m.density));this.tex.needsUpdate=true;this.mesh.visible=m.max>2;
+    };
+    this.cpuTimer=setTimeout(fail,10000);worker.postMessage({type:'init',options:this.cpuOptions});return true;
+   }catch(e){this.cpuWorker?.terminate();this.cpuWorker=null;clearTimeout(this.cpuTimer);}
+  }
+  try{this.cpu=UniverseFluid.createFluidSolver(this.cpuOptions);this.failed=false;this.ready=true;return true;}catch(e){this.failed=true;this.ready=false;console.warn('CPU volume unavailable',e);return false;}
+ }
+ runCPU(dt,pos,thrust,vent,amount,wind){
+  const c=pos.clone().sub(this.origin),sources=[],h=this.extent/this.n;
+  if(thrust>0)sources.push({center:[c.x,c.y+1,c.z],radius:Math.max(10,h*1.8),densityRate:18*thrust*amount,temperatureRate:5*thrust*amount,velocity:[wind,4,1],strength:4});
+  if(vent>0)for(const [x,z] of [[1,0],[-1,0],[0,1],[0,-1]])sources.push({center:[c.x+x*18,c.y+3,c.z+z*18],radius:Math.max(15,h*1.5),densityRate:18*vent*amount,temperatureRate:1.4*vent*amount,velocity:[wind+x*26,5,z*26],strength:4});
+  if(this.cpuWorker){
+   this.busy=true;this.cpuTimer=setTimeout(this.failCPUWorker,10000);
+   try{this.cpuWorker.postMessage({type:'step',id:++this.cpuJob,epoch:this.epoch,dt,sources});}catch(e){this.failCPUWorker();}
+   return;
+  }
+  // Last-resort synchronous path is capped to one visual step.
+  this.cpu.step(Math.min(dt,.1),{sources,jacobiIterations:16});let max=0;
+  for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,this.cpu.density[i]/3)));this.data[i]=q;max=Math.max(max,q);}
+  this.tex.needsUpdate=true;this.mesh.visible=max>2;
+ }
+ release(){clearTimeout(this.cpuTimer);this.cpuWorker?.terminate();this.cpuWorker=null;if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();this.buf=null;this.read=null;this.params=null;this.groups=null;this.cpu=null;}
+ reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.tex.needsUpdate=true;this.mesh.visible=false;if(this.cpuWorker){clearTimeout(this.cpuTimer);this.busy=false;this.cpuWorker.postMessage({type:'reset',epoch:this.epoch});if(!this.ready)this.cpuTimer=setTimeout(this.failCPUWorker,10000);return;}if(this.cpu){this.cpu.reset();return;}if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
+ dispose(){this.dead=true;this.epoch++;this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mat.dispose();this.tex.dispose();if(this.cpuWorker||!this.busy)this.release();}
  async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.n<=24?16:24);e.copyBufferToBuffer(this.buf[this.i],0,this.read,0,this.n**3*32);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Float32Array(this.read.getMappedRange());if(!this.dead&&epoch===this.epoch){let max=0;for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,x[i*8+4]/3)));this.data[i]=q;max=Math.max(q,max);}this.tex.needsUpdate=true;this.mesh.visible=max>2;}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
  update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;cam.getWorldPosition(eye);this.mesh.updateMatrixWorld(true);this.mesh.worldToLocal(eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
  const quality=!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;this.mat.uniforms.samples.value=quality?.smokeSteps||56;
- if(!this.busy&&this.acc>=Math.max(this.cpu ? .12 : .08,quality?.fluidInterval||0)&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;if(this.cpu){try{this.runCPU(step,pos,thrust,vent,amount,wind);return true;}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('CPU volume failed',e);return false;}}const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
+ if(!this.busy&&this.acc>=Math.max((this.cpu||this.cpuWorker) ? .12 : .08,quality?.fluidInterval||0)&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;if(this.cpu||this.cpuWorker){try{this.runCPU(step,pos,thrust,vent,amount,wind);return true;}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('CPU volume failed',e);return false;}}const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
 }
 /* Approximate analytic Rayleigh/Mie sky with advected multiscale procedural clouds. */
 function buildSky(T,parent,sun){
@@ -129,7 +167,7 @@ function update(T,L,parent,dt,st,thrust,thrust2,cam){const v=id=>Number(document
   return f[id]?f[id].update(dt,pos,thrust,vent,amount,wind,cam):!active;
  }
  const r1=pageDomain('pad',L.padPos,pad.exhaust,pad.steam),r2=pageDomain('land',L.lzPos,land.exhaust,0),domains=[f.pad,f.land].filter(Boolean);
- document.getElementById('lcGpu').textContent=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';
+ document.getElementById('lcGpu').textContent=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpuWorker)?'Worker CPU projected volume':domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';
  if(r1&&r2)L.smoke.forEach(s=>s.material.opacity=0);return r1&&r2;}
 function reset(L){if(window.UniverseLaunchCam)window.UniverseLaunchCam.reset();if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}if(L.exhaust)L.exhaust.intensity=0;if(L.exhaust2)L.exhaust2.intensity=0;if(L.model)L.model.reset();}
 window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,groundEmission};

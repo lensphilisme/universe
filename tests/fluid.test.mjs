@@ -481,3 +481,14 @@ test('context-loss machine: retries exhaust to failed, timeout, reset', () => {
   assert.deepEqual(F.CONTEXT_LOSS_TRANSITIONS.rebuilding,
     ['restored', 'lost', 'failed']);
 });
+
+// Exercise the real classic worker protocol without a browser/GPU.
+test('fluid worker packs density, ignores old epochs and resets all fields',async()=>{
+ const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const messages=[];
+ const c=vm.createContext({console,self:{postMessage(m){messages.push(m);}}});c.importScripts=()=>vm.runInContext(readFileSync(new URL('../universe-fluid.js',import.meta.url),'utf8'),c);
+ vm.runInContext(readFileSync(new URL('../universe-fluid-worker.js',import.meta.url),'utf8'),c);
+ const send=data=>c.self.onmessage({data});send({type:'init',options:{nx:8,ny:8,nz:8,cellSize:2,boundary:'open'}});assert.equal(messages.at(-1).type,'ready');
+ send({type:'step',id:1,epoch:0,dt:.1,sources:[{center:[8,8,8],radius:5,densityRate:18}]});assert.ok(messages.at(-1).max>0);assert.equal(messages.at(-1).density.byteLength,512);
+ send({type:'reset',epoch:1});const n=messages.length;send({type:'step',id:2,epoch:0,dt:.1,sources:[]});assert.equal(messages.length,n);
+ send({type:'step',id:3,epoch:1,dt:.1,sources:[]});assert.equal(messages.at(-1).max,0);assert.equal(messages.at(-1).epoch,1);
+});

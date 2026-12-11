@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - lunx-launch.js
+      - universe-fluid-worker.js
+      - universe-fluid.js
       - tests/browser-fluid.mjs
       - .github/workflows/fluid-gpu.yml
   workflow_dispatch:
