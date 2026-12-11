@@ -365,7 +365,21 @@ function step(s,dt,target,points,limit,cruise){
  // stalled ~1 km from the ISS instead of arriving. Far from the target
  // (Moon, planets) gT is small, so this behaves like the old full
  // cancellation there.
- const cmd=sub(mul(err,1/Math.max(2,dt*4)),sub(g,gT)),thrust=mul(cmd,Math.min(1,limit/Math.max(1e-20,norm(cmd))));
+ const cmd=sub(mul(err,1/Math.max(2,dt*4)),sub(g,gT));
+ // Launch-linked spacecraft have an explicit finite propulsion budget.
+ // Legacy free-flight laboratory states deliberately remain unchanged.
+ const prop=s.propulsion;let cap=limit;
+ if(prop){
+  const mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*G0;
+  cap=Math.min(cap,prop.thrustN/mass,ve*Math.log(mass/prop.dryKg)/dt);
+  cap=Math.max(0,cap);
+ }
+ const thrust=mul(cmd,Math.min(1,cap/Math.max(1e-20,norm(cmd))));
+ if(prop){
+  const dv=norm(thrust)*dt,mass=prop.dryKg+prop.fuelKg;
+  prop.fuelKg=Math.max(0,prop.fuelKg-mass*(-Math.expm1(-dv/(prop.ispS*G0))));
+  prop.usedDeltaVMps=(prop.usedDeltaVMps||0)+dv;
+ }
  if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))controlled(s,dt,points,thrust);else{advanceSeparatedKit(s,dt,points);const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}
  // Arrival is judged on the true relative state: propagate the target by
  // its velocity over dt. The target is frozen during the substep, so
