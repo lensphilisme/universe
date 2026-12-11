@@ -1,13 +1,8 @@
 name: V60 compressed runtime
 on:
-  push:
-    paths:
-      - '.github/workflows/v60-compression.yml'
-      - 'tools/compress-v60.py'
-      - 'tools/encode-v60.mjs'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: v60-compression
   cancel-in-progress: false
@@ -18,7 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -36,12 +30,8 @@ jobs:
           npx gltf-transform uastc /tmp/input.glb /tmp/ktx.glb --level 2
           node tools/encode-v60.mjs /tmp/ktx.glb /tmp/compressed.glb
           python3 tools/compress-v60.py pack /tmp/input.glb /tmp/compressed.glb
-      - name: Publish verified derivative
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add assets/models/falcon-v60-compressed
-          git diff --cached --quiet && exit 0
-          git commit -m 'Publish validated V60 meshopt and KTX2 derivative'
-          git pull --rebase origin main
-          git push origin HEAD:main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v60-master-diagnostic-candidate
+          path: assets/models/falcon-v60-compressed/
+          compression-level: 0

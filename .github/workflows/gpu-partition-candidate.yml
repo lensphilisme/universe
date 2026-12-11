@@ -7,6 +7,7 @@ on:
       - 'tools/assemble-gpu-candidate.py'
       - 'tools/verify-gpu-candidate.mjs'
       - 'tools/encode-v60.mjs'
+      - 'tests/browser-gpu-texture-fidelity.mjs'
 permissions:
   contents: read
 jobs:
@@ -28,7 +29,8 @@ jobs:
           node-version: 22
       - name: Install pinned toolchain
         run: |
-          npm install --no-save @gltf-transform/cli@4.2.1
+          npm install --no-save @gltf-transform/cli@4.2.1 playwright@1.51.1
+          npx playwright install --with-deps chromium
           curl -fL --retry 3 https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.0/KTX-Software-4.4.0-Linux-x86_64.deb -o /tmp/ktx.deb
           sudo apt-get install -y /tmp/ktx.deb
       - name: Build and verify this assembly only
@@ -40,7 +42,10 @@ jobs:
           node tools/encode-v60.mjs /tmp/textures.glb /tmp/candidate.glb /tmp/original.glb hybrid
           node tools/verify-gpu-candidate.mjs /tmp/original.glb /tmp/candidate.glb gpu-candidate/report.json hybrid
           cp /tmp/candidate.glb gpu-candidate/
+      - name: Actual browser texture fidelity gate
+        run: node tests/browser-gpu-texture-fidelity.mjs /tmp/original.glb /tmp/candidate.glb gpu-candidate
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: gpu-hybrid-candidate-${{ matrix.assembly }}
           path: gpu-candidate/
