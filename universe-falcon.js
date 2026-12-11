@@ -329,8 +329,12 @@
     var rt = R_EARTH + snap.target.altitudeM;
     var r = R_EARTH + Math.max(0, snap.altitude || 0);
     var v = typeof snap.speed === 'number' ? snap.speed : 0;
+    // The launch insertion requirement ends when the payload separates.
+    // An optional circularization maneuver is a new mission, not a
+    // remaining Falcon burn. Never reuse discarded upper-stage fuel.
+    if (snap.phase === 'dragon-coast' || snap.spentUpper) return 0;
     var required;
-    if ((snap.phase === 'orbit' || snap.phase === 'dragon-coast') &&
+    if (snap.phase === 'orbit' &&
         snap.orbit && snap.orbit.periapsisAltitude > 0) {
       required = Sim.hohmannTransfer(MU, r, rt).totalDeltaV;
     } else {
@@ -1361,6 +1365,7 @@
           cfg.extraForce = Sim.vScale(b.frame.east, aGrid * bMass);
         }
       }
+      var beforeContact={pos:booster.pos.slice(),vel:booster.vel.slice()};
       booster.propellantKg = Math.max(0, booster.propellantKg - cfg.mdot * dt);
       integrate(booster, dt, cfg);
       // Booster pitch is the actual attitude now, read from the quaternion.
@@ -1425,14 +1430,27 @@
 
       // Touchdown vs terrain altitude 0.
       if (altitudeOf(booster.pos) <= 0 && boosterPhase !== 'attached') {
+        // Resolve surface crossing inside the final integrator interval.
+        // The endpoint may already be below ground; evaluating that
+        // endpoint overstates impact and misses the actual contact time.
+        var impactLo=0,impactHi=dt,impactState;
+        for(var j=0;j<20;j++){
+          var tau=(impactLo+impactHi)/2;
+          var sample={pos:beforeContact.pos.slice(),vel:beforeContact.vel.slice()};
+          integrate(sample,tau,cfg);
+          if(altitudeOf(sample.pos)>0)impactLo=tau;else{impactHi=tau;impactState=sample;}
+        }
+        var contactDt=impactHi;
+        if(impactState){booster.pos=impactState.pos;booster.vel=impactState.vel;}
+        booster.propellantKg+=cfg.mdot*(dt-contactDt);
         var bt = derived(booster.pos, booster.vel);
         var vTouch = bt.vRel; // ground-relative velocity
         var speedTouch = Sim.vNorm(vTouch);
         booster.touchdownVelocity = vTouch.slice();
         booster.touchdownSpeed = speedTouch;
         booster.touchdownDownrangeErrorM =
-          wrapPi(siteAngleAt(t + dt, opts.landingSiteDownrangeM) - bt.angle) * R_EARTH;
-        var sitePos = sitePositionAt(t + dt, opts.landingSiteDownrangeM);
+          wrapPi(siteAngleAt(t + contactDt, opts.landingSiteDownrangeM) - bt.angle) * R_EARTH;
+        var sitePos = sitePositionAt(t + contactDt, opts.landingSiteDownrangeM);
         booster.touchdownMissM = Sim.vNorm(Sim.vSub(booster.pos, sitePos));
         // Position is judged by the 3D miss distance from the site
         // (downrange error plus any out-of-plane drift from a yawed
@@ -1461,14 +1479,20 @@
         booster.pos = Sim.vScale(rHat, R_EARTH);
         var airVel = airRelativeVelocity(booster.pos, [0, 0, 0]);
         booster.vel = [-airVel[0], -airVel[1], 0];
+        booster.actualThrustN=0;booster.massFlowKgS=0;
         events.push({
-          type: 'touchdown', t: t + dt, altitude: 0,
+          type: 'touchdown', t: t + contactDt, altitude: 0,
           velocity: Sim.vNorm(booster.vel),
           touchdownSpeed: speedTouch, success: success,
           downrangeErrorM: booster.touchdownDownrangeErrorM,
           missDistanceM: booster.touchdownMissM,
           failureReason: boosterFailureReason
         });
+        // Complete the unused fraction on the rotating surface so all
+        // subsequent snapshots retain a common physical epoch.
+        var aa=Math.atan2(booster.pos[1],booster.pos[0])+OMEGA*(dt-contactDt);
+        booster.pos=[R_EARTH*Math.cos(aa),R_EARTH*Math.sin(aa),0];
+        booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
       }
     }
 
