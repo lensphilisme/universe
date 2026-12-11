@@ -360,6 +360,52 @@ function updateTelemetry(upper,data,now=performance.now()){
 }
 function telemetryReport(upper){const cabin=upper?.getObjectByName(cabinName);return cabin&&liveBanks.get(cabin)?.report||null;}
 
+// Cabin-only light budget. The same original interior gets this finish
+// in launch, orbit and reentry. No global exposure or exterior material edits.
+const CABIN_LIGHTING=Object.freeze({diffuseScale:.78,maxDiffuseLuminance:.55,environmentScale:.58,nonLampEmission:.06,screenLinearGain:.72,pointCandela:3,spotCandela:4,areaIntensity:1.25,directionalIntensity:.35,ambientIntensity:.22});
+function balanceCabinLighting(T,cabin){
+ const policy=CABIN_LIGHTING,report={materials:0,screenMaterials:0,lights:0,lightBudgetBefore:0,lightBudgetAfter:0,emissionReduced:0,maxDiffuseLuminance:0,policy:{...policy}};
+ const materials=new Map(),lights=[];
+ cabin.traverse(o=>{
+  if(o.isLight){lights.push(o);return;}
+  if(!o.isMesh||!o.material||o.userData.spacecraftGlazing)return;
+  const name=o.name||'';
+  const adapt=m=>{
+   if(!m||m.userData?.spacecraftGlazing)return m;
+   const screen=m.name?.includes('matte simulator display');
+   const lamp=/luminaire|light[_ -]?(?:panel|strip|diffuser)|led[_ -]?strip|lamp/i.test(name);
+   const key=m.uuid+':'+(screen?'screen':lamp?'lamp':'surface');
+   if(materials.has(key))return materials.get(key);
+   const n=m.clone();
+   if(screen){n.color.multiplyScalar(policy.screenLinearGain);report.screenMaterials++;}
+   else if(n.isMeshStandardMaterial||n.isMeshPhysicalMaterial){
+    if(n.color&&!lamp){
+     const y=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;
+     const factor=Math.min(policy.diffuseScale,y>0?policy.maxDiffuseLuminance/y:1);
+     n.color.multiplyScalar(factor);
+     report.maxDiffuseLuminance=Math.max(report.maxDiffuseLuminance,.2126*n.color.r+.7152*n.color.g+.0722*n.color.b);
+    }
+    if(Number.isFinite(n.envMapIntensity))n.envMapIntensity*=policy.environmentScale;
+    if(n.emissive&&Number.isFinite(n.emissiveIntensity)){
+     const peak=Math.max(n.emissive.r,n.emissive.g,n.emissive.b);
+     const ceiling=lamp?.65:policy.nonLampEmission;
+     if(peak*n.emissiveIntensity>ceiling){n.emissiveIntensity=ceiling/peak;report.emissionReduced++;}
+    }
+   }else if(n.isMeshBasicMaterial&&!lamp&&n.color){n.color.multiplyScalar(.84);}
+   n.needsUpdate=true;materials.set(key,n);report.materials++;return n;
+  };
+  o.material=Array.isArray(o.material)?o.material.map(adapt):adapt(o.material);
+ });
+ // Preserve the original light positions, colors, visibility and animations.
+ // Cap authored brightness by light type; no additional fake light sources.
+ for(const light of lights){
+  const before=light.intensity;if(!Number.isFinite(before))continue;
+  const ceiling=light.isPointLight?policy.pointCandela:light.isSpotLight?policy.spotCandela:light.isRectAreaLight?policy.areaIntensity:light.isDirectionalLight?policy.directionalIntensity:policy.ambientIntensity;
+  light.intensity=Math.min(before*.55,ceiling);
+  report.lights++;report.lightBudgetBefore+=before;report.lightBudgetAfter+=light.intensity;
+ }
+ return report;
+}
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
@@ -486,6 +532,7 @@ function apply(T,upper){
  bank.report.ids=[...bank.screens.keys()].sort((a,b)=>a-b);bank.report.bound=bank.screens.size;bank.report.meshes=[...bank.screens.values()].flatMap(e=>e.names);
  report.liveDisplays={bound:bank.report.bound,ids:bank.report.ids,meshes:bank.report.meshes,complete:bank.report.bound===3};
  if(bank.report.bound!==3)console.warn('Original cockpit display binding incomplete',report.liveDisplays);
+ report.lighting=balanceCabinLighting(T,cabin);
  cabin.userData.heroReport=report;console.log('Cabin hero refinement',JSON.stringify(report));return report;
 }
 // Dedicated console shot: keep all seat and wall geometry present. Render
@@ -845,5 +892,5 @@ function applyDirectCamera(T,upper,cam,mode){
  cam.fov=p.fov;
  return {mode,baseFov:p.fov,target,visible:p.visible,total:p.total,meshes:p.meshes,localEye:p.eye.toArray(),localTarget:p.target.toArray(),normal:p.normal.toArray()};
 }
-root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera};
+root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera,balanceCabinLighting,CABIN_LIGHTING};
 })(typeof window!=='undefined'?window:globalThis);
