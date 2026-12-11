@@ -95,5 +95,35 @@ try{
   report.relaunch.elapsedMs=performance.now()-relaunchStarted;
   report.relaunch.frame={width:secondFrame.width,height:secondFrame.height,bytes:secondPNG.length,renderPerformance:secondFrame.status.renderPerformance};
  }
+ if(process.env.V60_BATCH_QA==='1'){
+  // Same camera, frozen simulation, production draw path; repeat the
+  // baseline to detect environmental/shadow changes unrelated to batching.
+  const captures=[];
+  for(const [name,enabled] of [['baseline',false],['batched',true],['baseline-repeat',false]]){
+   const capture=await page.evaluate(async enabled=>{
+    const url=new URL(location.href);url.searchParams.set('vehiclebatch',enabled?'1':'0');history.replaceState(history.state,'',url);
+    const frame=await UniverseStartupFrameQA();
+    return {...frame,batch:UniverseSurfGroup.userData.launch.vehicleBatch?.report()||null};
+   },enabled);
+   writeFileSync(out+'/'+name+'-780p.png',Buffer.from(capture.png.split(',')[1],'base64'));
+   captures.push(capture);
+  }
+  const [a,b,c]=captures;
+  assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.equal(a.width,c.width);assert.equal(a.height,c.height);
+  const parity=await page.evaluate(async images=>{
+   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+   async function decode(src){const im=await createImageBitmap(await (await fetch(src)).blob());canvas.width=im.width;canvas.height=im.height;ctx.drawImage(im,0,0);im.close();return ctx.getImageData(0,0,canvas.width,canvas.height).data;}
+   const [a,b,c]=await Promise.all(images.map(decode));
+   function diff(x,y){let squared=0,large=0;for(let i=0;i<x.length;i++){if(i%4===3)continue;const d=Math.abs(x[i]-y[i]);squared+=d*d;if(d>16)large++;}const n=x.length*3/4;return {rmse:Math.sqrt(squared/n),largeErrorFraction:large/n};}
+   return {batched:diff(a,b),baselineRepeat:diff(a,c)};
+  },captures.map(x=>x.png));
+  const stats=captures.map((f,i)=>({mode:['baseline','batched','baseline-repeat'][i],surface:f.status.surfaceRender,batch:f.batch,width:f.width,height:f.height}));
+  report.batchComparison={stats,parity,note:'Frozen native WebGL frame comparison; CPU submission timing, not a GPU FPS benchmark.'};
+  writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));
+  assert.ok(b.batch?.active>0,'No active spacecraft draw batches in measured frame');
+  const repeat=parity.baselineRepeat,batched=parity.batched;
+  assert.ok(repeat.rmse<=2&&repeat.largeErrorFraction<=.005,'Baseline frame is not stable enough for visual comparison');
+  assert.ok(batched.rmse<=Math.max(2,repeat.rmse+.5)&&batched.largeErrorFraction<=Math.max(.005,repeat.largeErrorFraction+.002),'Instanced visual parity failed');
+ }
  assert.deepEqual(report.errors,[]);
 }catch(e){report.error=e.stack;throw e;}finally{writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));if(browser)await browser.close();server.kill();}
