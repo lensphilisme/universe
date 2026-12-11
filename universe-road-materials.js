@@ -327,6 +327,32 @@ function tuft(T,d,seed){
  }
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.setIndex(idx);g.computeVertexNormals();return g;
 }
+// Preserve every authored instance; use stable, geographically bounded
+// draw ranges rather than drawing every blade across the entire launch site.
+function grassFraction(projectedPixels,quality){
+ if(quality==='high')return 1;
+ if(!Number.isFinite(projectedPixels))return 1;
+ if(projectedPixels<.55)return 0;
+ if(projectedPixels<1.5)return .125;
+ if(projectedPixels<3)return .25;
+ if(projectedPixels<6)return .5;
+ return 1;
+}
+function updateGrassLOD(L,camera,viewportH,quality){
+ const st=L?.siteGrade?.realism,tiles=st?.grassTiles;
+ if(!tiles||!camera)return null;
+ const focal=Math.max(1,viewportH)/(2*Math.tan((camera.fov||60)*Math.PI/360));
+ const report={total:0,submitted:0,tiles:tiles.length,active:0};
+ for(const tile of tiles){
+  const p=camera.position,b=tile.bounds;
+  const d=Math.max(1,Math.hypot(Math.max(b.minX-p.x,0,p.x-b.maxX),Math.max(b.minY-p.y,0,p.y-b.maxY),Math.max(b.minZ-p.z,0,p.z-b.maxZ)));
+  const px=tile.maxSize*focal/d,desired=grassFraction(px,quality);
+  const fraction=desired;
+  tile.lastPx=px;tile.fraction=fraction;
+  tile.mesh.count=Math.min(tile.count,Math.ceil(tile.count*fraction));report.total+=tile.count;report.submitted+=tile.mesh.count;if(tile.mesh.count)report.active++;
+ }
+ st.report.grassLOD=report;return report;
+}
 function grass(T,group){
  const s=group.userData.siteGrade,st=s?.realism,cfg=group.userData.surfaceConfig,hd=group.userData.siteImagery,G=window.UniverseSiteGrade;
  if(!st||st.grassReady||!cfg?.realDem||!hd?.map?.image||!window.UniverseTerrain)return;
@@ -348,10 +374,22 @@ function grass(T,group){
   const i=dry||density<.46?(r()<.72?2:3):(r()<.56?0:r()<.75?1:3);
   const tone=.75+r()*.24;items[i].push({p:new T.Vector3(x,y-.009,z),q:new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),r()*Math.PI*2),s:new T.Vector3(scale*(.75+r()*.3),scale,scale),c:new T.Color().setRGB(tone*(.96+r()*.06),tone,tone*(.87+r()*.12))});count++;
  }
- for(let i=0;i<species.length;i++){const d=species[i],m=batch(T,st.layer,d.name,tuft(T,d,912+i),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.96,metalness:0}),items[i]);if(m){m.castShadow=false;m.userData.noSiteShadow=true;}st.report.grassSpecies[d.name]=items[i].length;}
+ st.grassTiles=[];
+ for(let i=0;i<species.length;i++){
+  const d=species[i],geometry=tuft(T,d,912+i),material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.96,metalness:0}),cells=new Map();
+  for(const v of items[i]){const key=Math.floor(v.p.x/64)+':'+Math.floor(v.p.z/64);if(!cells.has(key))cells.set(key,[]);cells.get(key).push(v);}
+  for(const [key,list] of cells){
+   const mesh=batch(T,st.layer,d.name+' cell '+key,geometry,material,list);if(!mesh)continue;
+   mesh.castShadow=false;mesh.userData.noSiteShadow=true;
+   const bounds={minX:Infinity,minY:Infinity,minZ:Infinity,maxX:-Infinity,maxY:-Infinity,maxZ:-Infinity};let maxSize=0;
+   for(const v of list){const s=Math.max(v.s.x,v.s.y,v.s.z);maxSize=Math.max(maxSize,s*(d.height[1]+d.lean+.2));for(const k of ['X','Y','Z']){const p=v.p[k.toLowerCase()];bounds['min'+k]=Math.min(bounds['min'+k],p-s);bounds['max'+k]=Math.max(bounds['max'+k],p+s);}}
+   st.grassTiles.push({mesh,bounds,maxSize,count:list.length,fraction:1,lastPx:Infinity});
+  }
+  st.report.grassSpecies[d.name]=items[i].length;
+ }
  st.report.maskViolations=items.flat().filter(v=>G.vegetationExcluded(s,v.p.x,v.p.z,.50*Math.max(v.s.x,v.s.z))).length;
  st.grassReady=true;st.report.grassReady=true;st.report.grassClumps=count;console.log('Launch site grass clumps',JSON.stringify(st.report));
 }
 
-window.UniverseRoadMaterials={apply,enhance,grass};
+window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD};
 })();

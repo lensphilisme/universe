@@ -39,7 +39,14 @@ jobs:
           python3 tools/assemble-gpu-candidate.py "$ASSEMBLY" /tmp/original.glb
           node --check tools/verify-gpu-candidate.mjs
           npx gltf-transform uastc /tmp/original.glb /tmp/textures.glb --level 2
-          node tools/encode-v60.mjs /tmp/textures.glb /tmp/candidate.glb /tmp/original.glb hybrid
+          # Four images rejected by the actual WebGL texture comparison.
+          # Retain their original bytes, never lower the visual threshold.
+          case "$ASSEMBLY" in
+            lunx-booster-v60) preserve=6,10 ;;
+            lunx-upper-v60) preserve=25,32 ;;
+            *) preserve="" ;;
+          esac
+          node tools/encode-v60.mjs /tmp/textures.glb /tmp/candidate.glb /tmp/original.glb hybrid "$preserve"
           node tools/verify-gpu-candidate.mjs /tmp/original.glb /tmp/candidate.glb gpu-candidate/report.json hybrid
           cp /tmp/candidate.glb gpu-candidate/
       - name: Actual browser texture fidelity gate

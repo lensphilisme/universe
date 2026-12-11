@@ -8,6 +8,8 @@ const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'
 const doc=await io.read(process.argv[2]);
 const original=process.argv[4];
 const profile=process.argv[5]||'full';
+const preserve=new Set((process.argv[6]||'').split(',').filter(Boolean).map(Number));
+assert.ok([...preserve].every(i=>Number.isInteger(i)&&i>=0),'invalid texture preserve list');
 assert.ok(['full','hybrid'].includes(profile),'unknown compression profile');
 // Preserve incompatible (e.g. non-multiple-of-four) source images instead
 // of accepting the automatic resize made by the texture encoder.
@@ -23,7 +25,7 @@ if(original){
   // Favor unchanged network size for the hybrid build. Allow up to 15%
   // expansion per texture, but at most 512 KiB extra for any one image.
   const inflated=profile==='hybrid'&&(after>before*1.15||after-before>512*1024);
-  if(resized||inflated){dst[i].setImage(src[i].getImage()).setMimeType(src[i].getMimeType());console.log('Preserved original image',i,resized?'dimensions':'transport budget',before,after,a,b);}
+  if(resized||inflated||preserve.has(i)){dst[i].setImage(src[i].getImage()).setMimeType(src[i].getMimeType());console.log('Preserved original image',i,resized?'dimensions':preserve.has(i)?'visual fidelity':'transport budget',before,after,a,b);}
  }
 }
 // Do not call the meshopt() transform: its quantization creates child nodes

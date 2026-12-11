@@ -430,7 +430,7 @@ function createSmokeCloud(T, dotTex, opts) {
       // v6: uniform by radius, not area-weighted — more puffs near
       // the centre, where the flame is, so the cloud wraps the lower
       // flame instead of leaving a clear hole around it.
-      f: 0.04 + 0.96 * Math.sqrt(((i + .5) * .61803398875)%1),
+      f: i===0?0.04:0.04 + 0.96 * Math.sqrt(((i + .5) * .61803398875)%1),
       size: 0.7 + 0.7 * seed2,
       h: 0.15 + 0.85 * seed,
       threshold: seed2, // lit when profile density exceeds this

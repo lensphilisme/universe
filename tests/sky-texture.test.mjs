@@ -105,8 +105,8 @@ test('borrowed globes have independent illumination in a depth-preserving render
   assert.match(app, /_sky\.sunLight\.layers\.set\(0\);/);
   assert.match(app, /globeSun\.layers\.set\(1\)/);
   assert.match(app, /renderer\.autoClear=false;surfScene\.background=null;/);
-  assert.match(app, /surfCamera\.layers\.set\(1\);renderer\.render\(surfScene,surfCamera\);/);
-  assert.match(app, /surfCamera\.layers\.set\(0\);renderer\.render\(surfScene,surfCamera\);/);
+  assert.match(app, /surfCamera\.layers\.set\(1\);draw\('celestial'\);/);
+  assert.match(app, /surfCamera\.layers\.set\(0\);draw\('surface'\);/);
 });
 
 test('Pluto/Charon are wired as sky targets from each other', () => {
