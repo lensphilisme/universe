@@ -21,4 +21,26 @@ const o=H.orbitalData(obs,t,null);assert.equal(o.elapsed,525);assert.equal(o.dra
 const b=H.pages(o);assert.equal(b[0].rows[4][1],'1,000.0 kg');assert.equal(b[1].rows[1][0],'BODY-RELATIVE SPEED');assert.equal(b[1].rows[4][1],'240.00 km');assert.match(b[0].footer,/800 N/);
 const zero=H.orbitalData(obs,{...t,state:{...t.state,propulsion:{...prop,fuelKg:0,actualThrustN:0}}},null);assert.equal(zero.deltaVMps,0);assert.equal(zero.thrustN,0);
 const r=H.launchData({snap,returnSnap:{t:30,phase:'entry',altitude:80000,speedInertial:7200,shieldRemaining:.8,heatWm2:200000,g:2.5,chuteStatus:'armed'}});assert.equal(r.elapsed,130);assert.equal(H.pages(r)[2].rows[4][1],'80%');
-console.log('Three live pages, display IDs, ascent, separation, orbital propulsion, fuel exhaustion and return passed.');
+// Exercise the actual mission integrator, not only sample telemetry.
+vm.runInContext(readFileSync('universe-sim.js','utf8'),ctx);
+vm.runInContext(readFileSync('universe-falcon.js','utf8'),ctx);
+const mission=ctx.UniverseFalcon.createMission();
+let prev=mission.snapshot(),next=prev,powered=0;
+assert.equal(prev.actualThrustN,0);
+for(let i=0;i<180;i++){
+ next=mission.step(.1);
+ assert.ok(Number.isFinite(next.feltG)&&next.feltG>=0);
+ const used=prev.propellant.stage1Kg-next.propellant.stage1Kg;
+ if(next.phase==='ascent-s1'&&prev.phase==='ascent-s1'){
+  assert.ok(Math.abs(used-next.massFlowKgS*.1)<1e-6);
+  assert.ok(next.actualThrustN>0);
+  const live=H.launchData({snap:next});
+  assert.equal(live.thrustN,next.actualThrustN);
+  assert.equal(live.massFlowKgS,next.massFlowKgS);
+  assert.equal(live.loadG,next.feltG);
+  powered++;
+ }
+ prev=next;
+}
+assert.ok(powered>100);
+console.log('Three live pages, display IDs, integrated ascent forces and fuel flow, separation, orbital propulsion, fuel exhaustion and return passed.');
