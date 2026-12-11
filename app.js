@@ -4686,6 +4686,22 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDest
   return {png:renderer.domElement.toDataURL('image/png'),id:captureId,dataOnly,rangeKm:destinationView.rangeKm,actualRangeKm:Math.hypot(...physicalBody(captureId,simMs).map((v,i)=>v/1000-destinationView.observerKm[i])),meshCount:meshes,triangles,ring,renderPasses:[...(destinationView.renderPasses||[])],localTerrainPatches:[...destinationCloseTerrain.values()].filter(p=>p.mesh.visible).length,fov:destinationCamera.fov,texture:{width:r?.mesh.material?.map?.image?.width||0,height:r?.mesh.material?.map?.image?.height||0,source:r?.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
+// Native cabin diagnostics: identify the real mesh/material behind
+// the brightest ceiling and wall pixels. Inspection never changes geometry.
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseCabinSurfaceAudit=function(){
+ if(!destinationReturnModel||!(simOrbit?.cabinView||physicalTransfer?.cabinView))throw Error('Cabin view required');
+ const model=destinationReturnModel.group;model.updateMatrixWorld(true);destinationCamera.updateMatrixWorld(true);
+ const ray=new THREE.Raycaster(),samples=[[-.72,.88],[-.5,.72],[0,.94],[0,.88],[.5,.72],[.72,.88],[-.8,.2],[.8,.2]];
+ const visible=o=>{for(let n=o;n;n=n.parent)if(!n.visible)return false;return true;};
+ return samples.map(([x,y])=>{
+  ray.setFromCamera(new THREE.Vector2(x,y),destinationCamera);
+  const hit=ray.intersectObject(model,true).find(h=>visible(h.object)&&h.object.material&&!h.object.userData.spacecraftGlazing);
+  if(!hit)return {x,y,hit:null};
+  const o=hit.object,m=Array.isArray(o.material)?o.material[hit.face?.materialIndex||0]:o.material;
+  const path=[];for(let n=o;n&&n!==model;n=n.parent)path.unshift(n.name);
+  return {x,y,hit:o.name,path:path.join('/'),material:m?.name,type:m?.type,color:m?.color?.toArray(),emissive:m?.emissive?.toArray(),emissiveIntensity:m?.emissiveIntensity,environmentIntensity:m?.envMapIntensity,roughness:m?.roughness,toneMapped:m?.toneMapped};
+ });
+};
 // Optical QA: compare the actual live pane against the same camera with
 // ONLY glazing hidden. Never hide the hull or modify the physical world.
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDragonWindowProof=function(width=1386,height=780){
