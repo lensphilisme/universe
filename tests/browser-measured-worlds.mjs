@@ -20,19 +20,21 @@ try{
  assert.equal(shapes.length,4);assert.ok(shapes.every(s=>s.triangles>100&&s.position.every(Number.isFinite)&&s.visible));results.push({shapes});
  for(const id of ['earth','moon','mars']){
   await page.evaluate(id=>{UniverseSimulation.enterOrbit(id,100,0);document.getElementById('orbitLand').click();},id);
-  await page.waitForFunction(id=>UniverseStatus().surface===id&&UniverseSurfGroup?.userData.demApplied&&UniverseSurfSky.report().sun,id,{timeout:120000});
+  await page.waitForFunction(id=>UniverseStatus().surface===id&&UniverseSurfSky.readiness().demApplied&&UniverseSurfSky.report().sun,id,{timeout:120000});
   await page.evaluate(()=>UniverseSpeed.set(1));
-  const window=await page.evaluate(()=>UniverseSurfSky.solarWindow(25,65));assert.ok(window);
-  await page.evaluate(ms=>{const d=document.getElementById('datePick');d.value=new Date(ms).toISOString().slice(0,16);document.getElementById('goDate').click();},window.ms);
-  await page.waitForFunction(ms=>Math.abs(UniverseSurfSky.report().simMs-ms)<120000&&UniverseSurfSky.report().sun.altDeg>24,window.ms,{timeout:45000});
+  const solarWindow=await page.evaluate(()=>UniverseSurfSky.solarWindow(25,65));assert.ok(solarWindow);
+  await page.evaluate(ms=>{const d=document.getElementById('datePick');d.value=new Date(ms).toISOString().slice(0,16);document.getElementById('goDate').click();},solarWindow.ms);
+  await page.waitForFunction(ms=>Math.abs(UniverseSurfSky.report().simMs-ms)<120000&&UniverseSurfSky.report().sun.altDeg>24,solarWindow.ms,{timeout:45000});
   assert.ok(await page.evaluate(()=>UniverseSurfSky.aim('zenith').ok));
   await page.waitForFunction(()=>UniverseSurfSky.debugSky().camFwd[1]>.97,{},{timeout:30000});
   assert.equal(await page.evaluate(()=>UniverseStatus().renderer),backend,'Graphics device lost before capture');
   const png=await page.locator('#scene canvas').first().screenshot({path:out+'/'+id+'-zenith.png',timeout:60000});
   const rgb=await page.evaluate(async png=>{const im=new Image();im.src='data:image/png;base64,'+png;await im.decode();const c=document.createElement('canvas');c.width=64;c.height=36;const x=c.getContext('2d');x.drawImage(im,0,0,64,36);const p=x.getImageData(12,8,40,20).data;const s=[0,0,0];for(let i=0;i<p.length;i+=4)for(let k=0;k<3;k++)s[k]+=p[i+k];return s.map(n=>n/(p.length/4));},png.toString('base64'));
+  const skyReport=await page.evaluate(()=>({sky:UniverseSurfSky.report(),readiness:UniverseSurfSky.readiness(),camera:UniverseSurfSky.debugSky(),renderer:UniverseStatus().renderer}));
+  results.push({id,rgb,...skyReport});writeFileSync(out+'/manifest.json',JSON.stringify(results,null,2));
   const [r,g,b]=rgb;if(id==='earth')assert.ok(b>r*1.15&&b>30,'Earth zenith '+rgb);if(id==='mars')assert.ok(r>b*1.15&&r>30,'Mars zenith '+rgb);if(id==='moon')assert.ok(Math.max(r,g,b)<30,'Moon zenith '+rgb);
   assert.equal(await page.evaluate(()=>UniverseStatus().renderer),backend);
-  results.push({id,rgb,sky:await page.evaluate(()=>UniverseSurfSky.report())});writeFileSync(out+'/manifest.json',JSON.stringify(results,null,2));
+
  }
  assert.deepEqual(errors,[]);console.log(backend,JSON.stringify(results));
 }finally{if(browser)await browser.close();server.kill();}
