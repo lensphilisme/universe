@@ -6451,6 +6451,8 @@ function lcContinueDragon(st){
  if(!startPhysicalTransfer(target,{launchHandoff:handoff,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
  exitLaunch();skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');simLocationId='earth';
  const chase=document.getElementById('physicalChase');if(chase&&!physicalTransfer.chase)chase.click();
+ if(target!==requested&&requested!=='manual')document.getElementById('physicalLaunchPropulsion').title='Requested '+requested+'; retained Earth orbit because no maneuver fuel was declared.';
+
  return true;
 }
 function startLaunch(){
@@ -6890,6 +6892,8 @@ lcBind('lcAbortBtn','onclick',function(){
  }else lcSetMsg('Abort commanded — thrust cut. The vehicle falls ballistically.');
 });
 lcBind('lcThrottleAuto','onclick',function(){lcFlightCmd({throttleOverride:null});var th=document.getElementById('lcThrottle');if(th)th.value=100;lcSetMsg('Throttle override cleared — autopilot throttle restored.');});
+lcBind('lcContinueDragon','onclick',function(){lcContinueDragon(launchState);});
+lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}});
 lcBind('lcTargetAlt','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetAltitudeM:v*1000});});
 /* Package 2, item 9 — the pre-flight preview refreshes whenever a
    Return Lab choice changes (reference orbit until a flight exists). */
