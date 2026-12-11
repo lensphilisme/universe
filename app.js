@@ -7122,6 +7122,22 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
     history.replaceState(history.state,'',originalURL);surfCamera.position.copy(pos);surfCamera.quaternion.copy(rot);surfCamera.fov=fov;surfCamera.layers.mask=mask;surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
    }
   };
+  // Cross-package native visual comparison. Fixed simulation time comes
+  // from the QA browser; no substitute model, camera scene or lighting.
+  window.UniverseAssetParityFrameQA=function(view='wide'){
+   const L=lcSurf();if(!launchActive||!L?.model||L.assetLoading||renderer.isWebGPURenderer)throw Error('Assembled WebGL launch scene required');
+   qaFrozen=true;updateSurface(0);updateLaunch(0);updateSiteTags();
+   const pos=surfCamera.position.clone(),rot=surfCamera.quaternion.clone(),fov=surfCamera.fov;
+   const views={wide:[32,95,45,100],engine:[3,14,6,18],dragon:[63,16,7,22]};
+   if(!Object.hasOwn(views,view))throw Error('Invalid parity view');
+   const [height,x,y,z]=views[view],target=L.padPos.clone().add(new THREE.Vector3(0,height,0));
+   try{
+    surfCamera.position.copy(target).add(new THREE.Vector3(x,y,z));surfCamera.lookAt(target);surfCamera.fov=52;surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
+    L.model.updateLighting?.(surfCamera,true);
+    renderSurfaceFrame(true);renderSurfaceFrame(true);
+    return {png:renderer.domElement.toDataURL('image/png'),width:renderer.domElement.width,height:renderer.domElement.height,view,date:new Date(simMs).toISOString(),camera:surfCamera.position.toArray(),orientation:surfCamera.quaternion.toArray(),mode:L.assetMode,render:lastSurfaceRenderStats};
+   }finally{surfCamera.position.copy(pos);surfCamera.quaternion.copy(rot);surfCamera.fov=fov;surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);}
+  };
   window.UniverseStartupFrameQA=async function(){
    if(!launchActive||!lcSurf()?.model||lcSurf().assetLoading)throw Error('Original launch scene not ready');
    qaFrozen=true;updateSurface(0);updateLaunch(0);updateSiteTags();
