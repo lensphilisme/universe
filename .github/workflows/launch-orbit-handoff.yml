@@ -1,0 +1,30 @@
+name: Launch to orbit continuity
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app.js
+      - index.html
+      - universe-physics.js
+      - tests/launch-orbit-handoff.mjs
+      - .github/workflows/launch-orbit-handoff.yml
+permissions:
+  contents: read
+jobs:
+  continuity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app.js
+            /universe-physics.js
+            /lib/three.min.js
+            /tests/launch-orbit-handoff.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check app.js && node --check universe-physics.js && node tests/launch-orbit-handoff.mjs
