@@ -69,7 +69,7 @@
     'dragon': { yaw: 0.7, pitch: 0.18, dist: 24, fov: 60 },
     'cabin': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'screens': { yaw: 0, pitch: 0, dist: 0, fov: 55 },
-    'window-fwd': { yaw: 0, pitch: 0.1, dist: 0, fov: 70 },
+    'window-fwd': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'window-side': { yaw: 0, pitch: 0, dist: 0, fov: 70 }
   };
   var DIST_LIMITS = { top: [40, 600], bottom: [30, 500], chase: [15, 400], orbit: [60, 1200], booster: [12, 2000], dragon: [7, 1000] };
@@ -96,6 +96,8 @@
   function set(m) {
     if (VIEWS.indexOf(m) < 0) m = 'ground';
     state.mode = m;
+    state.directReport=null;
+    if(isCabin(m)){state.views[m].yaw=0;state.views[m].pitch=0;}
     pointers={};pinchLast=0;
     setBodyClass();
     return m;
@@ -115,7 +117,7 @@
   }
   /* The instrument screens are the #lcCockpit panel: visible only in
      the screens view, never in the other cabin views. */
-  function cockpitPanelOn() { return state.mode === 'screens'; }
+  function cockpitPanelOn() { return false; }
 
   /* Drag in screen pixels: orbit views swing the camera around the
      vehicle; cabin views turn the head. Both are live every frame. */
@@ -315,23 +317,20 @@
     body.getWorldPosition(target);
     body.getWorldQuaternion(q);
     var eye = new T.Vector3(), look = new T.Vector3();
+    const hero=typeof window!=='undefined'?window.UniverseCabinHero:globalThis.UniverseCabinHero;
+    const direct=m!=='cabin'&&hero?.applyDirectCamera(T,L.lunxRoot,cam,m);
+    if(direct){
+      cam.rotateY(v.yaw);cam.rotateX(v.pitch);
+      setCamFov(cam,clamp(direct.baseFov*v.fov/DEFAULTS[m].fov,24,100),.025);
+      state.lastPos=cam.position.clone();state.lastTarget=direct.target.clone();state.directReport={...direct,target:direct.target.toArray()};return true;
+    }
+    // Never substitute an external view and label it a window view.
+    state.directReport=null;
     var a = cabinAnchors(T, L);
     if (a) {
       if (m === 'cabin') { eye.copy(a.middle); look.copy(a.console); }
       else if (m === 'screens') { eye.copy(a.middle).lerp(a.console, 0.35); look.copy(a.console); }
-      else if (m === 'window-fwd') {
-        /* Eye just outside the capsule skin, looking out the nose
-           window: the cabin is ~3 m across, so 0.9 m from the centre
-           leaves the camera inside, staring at the inner wall. */
-        var skin = Math.max(a.size.x, a.size.z) / 2 + 0.25;
-        eye.copy(a.middle).addScaledVector(a.forward, skin);
-        eye.y += 0.3;
-        look.copy(eye).addScaledVector(a.forward, 10);
-      } else { /* window-side */
-        var skinS = Math.max(a.size.x, a.size.z) / 2 + 0.25;
-        eye.copy(a.middle).addScaledVector(a.lateral, skinS);
-        look.copy(eye).addScaledVector(a.lateral, 10);
-      }
+      else {eye.copy(a.middle);look.copy(a.console);}
       cam.position.copy(eye);
       cam.up.set(0, 1, 0);
       cam.lookAt(look);
@@ -410,6 +409,7 @@
       dist: v ? v.dist : null, fov: v ? v.fov : null,
       anchors: !!state.anchors,
       anchorInfo: state.anchorInfo || null,
+      direct:state.directReport||null,
       lastPos: state.lastPos ? state.lastPos.toArray() : null,
       lastTarget: state.lastTarget ? state.lastTarget.toArray() : null
     };
