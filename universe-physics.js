@@ -164,8 +164,8 @@ function previewDragonXLanding(id,r,v,omega,limit=G0){
   const f=landingFrame(st,point),air=atmosphericFlow(st.p,st.v,[point]);
   poweredLandingStep(st,f.height<1000||air?.rho>1e-8?.05:.25,[point],limit);
  }
- const f=landingFrame(st,point),ok=f.height<=0&&norm(f.relative)<2&&st.lander.legFraction>=.999;
- return {ok,fuelKg:st.lander.fuelKg,contactSpeedMps:norm(f.relative),heightM:f.height,phase:st.lander.phase,model:'two-body fuel feasibility preview, terrain unverified'};
+ const f=landingFrame(st,point),lowSpeed=f.height<=0&&norm(f.relative)<2&&st.lander.legFraction>=.999&&!st.lander.tps.failure,ok=lowSpeed&&st.lander.fuelKg>1000;
+ return {ok,lowSpeed,reserveRequiredKg:1000,fuelKg:st.lander.fuelKg,contactSpeedMps:norm(f.relative),heightM:f.height,phase:st.lander.phase,model:'two-body fuel feasibility preview, terrain unverified'};
 }
 function landingFrame(s,body){const r=sub(s.p,body.p),up=unit(r),surfaceV=add(body.v||[0,0,0],cross(body.omega||[0,0,0],r)),relative=sub(s.v,surfaceV),vertical=dot(relative,up),horizontal=sub(relative,mul(up,vertical));return {up,relative,vertical,horizontal,horizontalSpeed:norm(horizontal),height:norm(r)-(body.surfaceRadius||body.referenceRadius||body.radius),radius:norm(r),surfaceV};}
 // Target is expressed in the same inertial basis as the body. The
@@ -216,6 +216,14 @@ function updateDragonXThermal(s,dt){
  t.heatLoadJm2+=heat*dt;t.peakHeatWm2=Math.max(t.peakHeatWm2,heat);t.peakG=Math.max(t.peakG,s.load);
  returnThermal(t,heat*(1+2*t.portFraction*(t.entryLock?1:0)),air?.speed||0,s.load,dt,s.elapsed);
 }
+// Couple the radial descent to horizontal braking time-to-go. Holding
+// 20 km until horizontal velocity is zero wastes fuel against gravity.
+// Keep an explicit terminal margin for legs, thrust interlocks and flare.
+// The existing acceleration, fuel, thermal and contact constraints remain.
+function dragonXBrakingVertical(height,horizontalSpeed,maxAccel,netBraking){
+ const timeToGo=.65*horizontalSpeed/Math.max(1,maxAccel)+16;
+ return -Math.min(400,.65*Math.sqrt(2*Math.max(.2,netBraking)*Math.max(0,height)),Math.max(0,height)/timeToGo);
+}
 function poweredLandingStep(s,dt,points,limit=G0){
  const l=s.lander,p=landingProfile(l?.id,l?.vehicle),body=points.find(b=>b.id===l?.id);if(!p||!body||!(dt>0))return false;
  const f=landingFrame(s,body),h=Math.max(0,f.height);
@@ -254,7 +262,7 @@ function poweredLandingStep(s,dt,points,limit=G0){
   l.targetStatus=target?(local?'terminal guidance':'outside terminal guidance range'):'untargeted';
   // Preserve altitude until a reachable local target has been approached.
   const hold=local&&h<Math.max(30,Math.min(3000,target.distanceM*.3))&&target.distanceM>12;
-  const desired=hold?Math.max(0,Math.min(40,(Math.max(30,Math.min(3000,target.distanceM*.3))-h)*.1)):l.phase==='braking'?-Math.min(l.vehicle==='dragon-x'&&l.id==='mars'?100:100,Math.max(0,(h-20000)/100)):-Math.max(.6,Math.min(500,Math.sqrt(2*braking*h)*.8,Math.max(.6,h*.4)));
+  const desired=hold?Math.max(0,Math.min(40,(Math.max(30,Math.min(3000,target.distanceM*.3))-h)*.1)):l.phase==='braking'?(l.vehicle==='dragon-x'?dragonXBrakingVertical(h,f.horizontalSpeed,effectiveMax,braking):-Math.min(100,Math.max(0,(h-20000)/100))):-Math.max(.6,Math.min(500,Math.sqrt(2*braking*h)*.8,Math.max(.6,h*.4)));
   const radial=Math.max(-effectiveMax,Math.min(effectiveMax,support+(desired-f.vertical)/Math.max(.7,dt*4)));
   const horizontalCap=Math.sqrt(Math.max(0,effectiveMax**2-radial**2));
   const wanted=local?mul(target.direction,Math.min(80,target.distanceM*.15,Math.sqrt(Math.max(0,target.distanceM)*Math.max(.1,horizontalCap)))):[0,0,0];
@@ -369,5 +377,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity};
 })(typeof window==='undefined'?globalThis:window);
