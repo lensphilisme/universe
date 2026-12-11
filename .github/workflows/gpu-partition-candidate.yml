@@ -1,0 +1,48 @@
+name: Original assembly GPU compression candidates
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/gpu-partition-candidate.yml'
+      - 'tools/assemble-gpu-candidate.py'
+      - 'tools/verify-gpu-candidate.mjs'
+      - 'tools/encode-v60.mjs'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        assembly: [launchpad, lunx-site-v60, lunx-booster-v60, lunx-upper-v60, lunx-dragon-v60]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      ASSEMBLY: ${{ matrix.assembly }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pinned toolchain
+        run: |
+          npm install --no-save @gltf-transform/cli@4.2.1
+          curl -fL --retry 3 https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.0/KTX-Software-4.4.0-Linux-x86_64.deb -o /tmp/ktx.deb
+          sudo apt-get install -y /tmp/ktx.deb
+      - name: Build and verify this assembly only
+        run: |
+          mkdir -p gpu-candidate
+          python3 tools/assemble-gpu-candidate.py "$ASSEMBLY" /tmp/original.glb
+          node --check tools/verify-gpu-candidate.mjs
+          npx gltf-transform uastc /tmp/original.glb /tmp/textures.glb --level 2
+          node tools/encode-v60.mjs /tmp/textures.glb /tmp/candidate.glb
+          node tools/verify-gpu-candidate.mjs /tmp/original.glb /tmp/candidate.glb gpu-candidate/report.json
+          cp /tmp/candidate.glb gpu-candidate/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpu-candidate-${{ matrix.assembly }}
+          path: gpu-candidate/
+          compression-level: 0
+          if-no-files-found: error
