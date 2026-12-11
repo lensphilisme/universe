@@ -374,26 +374,27 @@ function balanceCabinLighting(T,cabin){
    if(!m||m.userData?.spacecraftGlazing)return m;
    const screen=m.name?.includes('matte simulator display');
    const lamp=/luminaire|light[_ -]?(?:panel|strip|diffuser)|led[_ -]?strip|lamp/i.test(name+' '+(m.name||''));
-   const ceiling=/ceiling|roof|overhead|docking[_ -]?(?:ring|collar|hatch)|upper[_ -]?cabin[_ -]?liner/i.test(name+' '+(m.name||''));
+   const ceiling=/ceiling|roof|overhead|docking[_ -]?(?:compartment[_ -]?)?(?:ring|collar|hatch)|upper[_ -]?cabin[_ -]?liner/i.test(name+' '+(m.name||''));
    const key=m.uuid+':'+(screen?'screen':lamp?'lamp':ceiling?'ceiling':'surface');
    if(materials.has(key))return materials.get(key);
    const n=m.clone();
    if(screen){n.color.multiplyScalar(policy.screenLinearGain);report.screenMaterials++;}
    else if(n.isMeshStandardMaterial||n.isMeshPhysicalMaterial){
-    if(n.color&&!lamp){
+    if(n.color){
      const y=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;
-     const factor=Math.min(policy.diffuseScale,y>0?(ceiling?.24:policy.maxDiffuseLuminance)/y:1);
+     const limit=lamp?.26:ceiling?.16:policy.maxDiffuseLuminance;
+     const factor=Math.min(policy.diffuseScale,y>0?limit/y:1);
      n.color.multiplyScalar(factor);
      report.maxDiffuseLuminance=Math.max(report.maxDiffuseLuminance,.2126*n.color.r+.7152*n.color.g+.0722*n.color.b);
     }
     if(Number.isFinite(n.envMapIntensity))n.envMapIntensity*=policy.environmentScale;
     if(n.emissive&&Number.isFinite(n.emissiveIntensity)){
      const peak=Math.max(n.emissive.r,n.emissive.g,n.emissive.b);
-     const emissionCap=lamp?.16:policy.nonLampEmission;
+     const emissionCap=lamp?.085:policy.nonLampEmission;
      if(peak*n.emissiveIntensity>emissionCap){n.emissiveIntensity=emissionCap/peak;report.emissionReduced++;}
     }
    }else if(n.isMeshBasicMaterial&&n.color){n.color.multiplyScalar(lamp?.35:ceiling?.45:.68);}
-   if(!screen&&ceiling){if('roughness'in n)n.roughness=Math.max(n.roughness,.68);if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=Math.min(n.specularIntensity,.15);}
+   if(!screen&&(ceiling||lamp)){if('roughness'in n)n.roughness=Math.max(n.roughness,.82);if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=Math.min(n.specularIntensity,.10);if(Number.isFinite(n.envMapIntensity))n.envMapIntensity*=.5;}
    n.needsUpdate=true;materials.set(key,n);report.materials++;return n;
   };
   o.material=Array.isArray(o.material)?o.material.map(adapt):adapt(o.material);
