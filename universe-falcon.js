@@ -370,6 +370,7 @@
     var aborted = false;
 
     var main = {
+      actualThrustN:0, massFlowKgS:0, feltG:1, forceSource:'pad support',
       pos: sitePositionAt(0, 0),
       vel: [0, OMEGA * R_EARTH, 0],
       pitch: Math.PI / 2,           // thrust axis above local horizontal
@@ -616,9 +617,9 @@
      * substage; mass decreases linearly at mdot. */
     function integrate(veh, dt, cfg) {
       var mass0 = cfg.mass;
-      function accel(pos, vel, tau) {
+      function nonGravityAccel(pos, vel, tau) {
         var mass = Math.max(cfg.dryMassFloor, mass0 - cfg.mdot * tau);
-        var a = Sim.gravityAccel(pos, MU);
+        var a = [0,0,0];
         if (cfg.thrustN > 0) {
           a = Sim.vAdd(a, Sim.vScale(cfg.thrustDir, cfg.thrustN / mass));
         }
@@ -637,6 +638,7 @@
         }
         return a;
       }
+      function accel(pos,vel,tau){return Sim.vAdd(Sim.gravityAccel(pos,MU),nonGravityAccel(pos,vel,tau));}
       function deriv(state, tau) {
         return state.vel.concat(accel(state.pos, state.vel, tau));
       }
@@ -655,6 +657,9 @@
       });
       veh.pos = out.slice(0, 3);
       veh.vel = out.slice(3, 6);
+      veh.actualThrustN=cfg.thrustN;veh.massFlowKgS=cfg.mdot;
+      veh.feltG=Sim.vNorm(nonGravityAccel(veh.pos,veh.vel,dt))/G0;
+      veh.forceSource='integrated thrust and aerodynamic force';
     }
 
     // Build a thrust config, clamping the burn so propellant (above any
@@ -771,7 +776,10 @@
         var thrustN = eng.thrustN * main.throttle * opts.thrustScale;
         var weightN = mass * Sim.gravityAtAltitude(EARTH, 0);
         var mdotPad = Sim.propellantFlowRate(thrustN, eng.ispS);
-        s1Prop = Math.max(0, s1Prop - mdotPad * dt);
+        const actualMdotPad=Math.min(mdotPad,s1Prop/dt);
+        s1Prop = Math.max(0, s1Prop - actualMdotPad * dt);
+        main.massFlowKgS=actualMdotPad;main.actualThrustN=actualMdotPad*eng.ispS*G0;
+        main.feltG=Sim.gravityAtAltitude(EARTH,0)/G0;main.forceSource='pad support';
         main.pos = sitePositionAt(t + dt, 0);
         main.vel = [0, 0, 0];
         var siteVel = airRelativeVelocity(main.pos, [0, 0, 0]);
@@ -782,7 +790,7 @@
           emit('liftoff', main.pos, main.vel, { thrustN: thrustN, weightN: weightN });
         } else if (t > 12 && burnEnabled) {
           phase = 'aborted'; boosterPhase = 'aborted'; aborted = true; done = true;
-          main.throttle = 0;
+          main.throttle = 0;main.actualThrustN=0;main.massFlowKgS=0;
         }
         booster.pos = main.pos.slice(); booster.vel = main.vel.slice();
         return snapshot();
@@ -1477,6 +1485,7 @@
         downrangeM: wrapPi(d.angle - OMEGA * t) * R_EARTH,
         pitchRad: main.pitch, pitchDeg: main.pitch / DEG,
         throttle: main.throttle,
+        actualThrustN:main.actualThrustN,massFlowKgS:main.massFlowKgS,feltG:main.feltG,forceSource:main.forceSource,
         q: dynamicPressure(main.pos, main.vel),
         dynamicPressure: dynamicPressure(main.pos, main.vel),
         massKg: mainMass(),
