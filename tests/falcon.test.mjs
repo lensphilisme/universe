@@ -222,3 +222,30 @@ test('live contact exposes individual diagnostic leg loads',()=>{
  assert.equal(td.contact.footLoads.dynamicSurvivalVerified,false);
  assert.equal(td.contact.footLoads.legs.length,4);
 });
+
+test('contact session advances on fixed substeps and exposes actual local pose',()=>{
+ const state={position:[6371000,0,0],quaternion:[0,0,0,1],relativeVelocity:[-1,.5,0],angularVelocityRadS:[0,0,0],massKg:30000};
+ const a=Falcon.createFootContact(state),b=Falcon.createFootContact(state);
+ assert.equal(a.pose().elapsedS,0);assert.equal(a.done,false);
+ assert.ok(a.pose().baseOffsetENU.every(x=>x===0));
+ a.advance(.1);b.advance(.03);b.advance(.07);
+ assert.deepEqual(a.pose(),b.pose());
+ assert.ok(Math.hypot(...a.pose().baseOffsetENU)>0);
+ assert.equal(a.report().status,'integrating-contact');
+ const old=a.report();a.advance(1.9);
+ assert.equal(a.done,true);assert.equal(old.elapsedS,.1);
+ assert.deepEqual(a.report(),Falcon.simulateFootLoads(state));
+});
+test('mission advances post-contact pose without altering first contact reference',()=>{
+ const m=createMission();let initial=null,last=null,observed=false;
+ for(let i=0;i<20000&&!m.done;i++){
+  const s=m.step(.1),p=s.booster.contactMotion;
+  if(!p)continue;
+  if(!initial)initial=s.booster.contact.positionM.slice();
+  assert.deepEqual(s.booster.contact.positionM,initial);
+  if(last&&p.elapsedS>last.elapsedS&&Math.hypot(...p.baseOffsetENU)>0)observed=true;
+  last=p;
+ }
+ assert.ok(observed);
+ assert.ok(last&&!last.active);
+});

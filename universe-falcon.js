@@ -386,10 +386,10 @@
       individualLegContactVerified:false,dynamicSurvivalVerified:false};
   }
 
-  // Short local 6DOF contact experiment initialized from live touchdown.
-  // Diagnostic only: the original GLB feet, stroke and mass distribution
-  // are not measured, and this does not replace the post-contact flight state.
-  function simulateFootLoads(state,model) {
+  // Local 6DOF contact solver advanced by the mission clock after touchdown.
+  // The original GLB feet, stroke and mass distribution are provisional;
+  // keep the first-contact trajectory reference separate from the local pose.
+  function createFootContact(state,model) {
     model=model||{};
     function positive(x,fallback){return Number.isFinite(x)&&x>0?x:fallback;}
     var radius=positive(model.footRadiusM,9),com=positive(model.comHeightM,20);
@@ -406,8 +406,17 @@
     var stats=feet.map(function(_,i){return {leg:i+1,firstContactS:null,peakCompressionM:0,peakNormalLoadN:0,peakFrictionN:0,strokeExceeded:false};});
     var initialGaps=feet.map(function(f){return Math.max(0,Sim.vDot(Sim.vAdd(body.position,Sim.quatRotate(q,f)),normal));});
     var dt=.002,duration=2,maxTilt=0,maxLoad=0,everContact=false,maxActive=0,stopReason=null;
-    var step=0;
-    for(;step<duration/dt;step++){
+    var step=0,acc=0;
+    var frame=localFrame(state.position);
+    function enu(v){return [Sim.vDot(v,frame.east),Sim.vDot(v,frame.north),Sim.vDot(v,frame.up)];}
+    function base(){return Sim.vSub(body.position,Sim.quatRotate(body.quaternion,[com,0,0]));}
+    var initialBase=base();
+    function finished(){return !!stopReason||step>=duration/dt;}
+    function advance(seconds){
+      if(!(seconds>0)||finished())return;
+      acc+=seconds;
+      while(acc+1e-10>=dt&&!finished()){
+      acc=Math.max(0,acc-dt);
       var force=[0,0,0],torque=[0,0,0],active=0,omega=Sim.quatRotate(body.quaternion,body.angularVelocity);
       feet.forEach(function(foot,i){
         var r=Sim.quatRotate(body.quaternion,foot),point=Sim.vAdd(body.position,r);
@@ -434,14 +443,28 @@
       if(stats.some(function(x){return x.strokeExceeded;})){stopReason='assumed-stroke-exceeded';break;}
       if(tilt>=60){stopReason='large-tilt-model-limit';break;}
       Sim.stepRigidBody(body,dt,{gravityAccel:gravity,forceWorld:force,torqueBody:Sim.quatRotate(Sim.quatConjugate(body.quaternion),torque)});
+      step++;
       if(!body.position.concat(body.velocity,body.quaternion,body.angularVelocity).every(Number.isFinite)){stopReason='numerical-limit';break;}
+      }
     }
-    return {status:stopReason||(everContact?'modeled-loads-unverified':'no-foot-load-in-window'),elapsedS:step*dt,
-      initialFootGapsM:initialGaps,legs:stats,maxSimultaneousLoadedFeet:maxActive,peakCombinedNormalLoadN:maxLoad,
+    function report(){return {status:stopReason||(!finished()?'integrating-contact':everContact?'modeled-loads-unverified':'no-foot-load-in-window'),elapsedS:step*dt,
+      initialFootGapsM:initialGaps.slice(),legs:stats.map(function(x){return Object.assign({},x);}),maxSimultaneousLoadedFeet:maxActive,peakCombinedNormalLoadN:maxLoad,
       peakTiltDeg:maxTilt,finalSpeedMps:Sim.vNorm(body.velocity),finalAngularRateDegS:Sim.vNorm(body.angularVelocity)/DEG,
       assumedSurfaceSlopeDeg:Math.acos(clamp(Sim.vDot(normal,up),-1,1))/DEG,
       assumedSpringNPerM:k,assumedDampingNsPerM:c,assumedStrokeM:stroke,assumedFrictionCoefficient:mu,
-      diagnosticOnly:true,individualGeometryVerified:false,dynamicSurvivalVerified:false};
+      diagnosticOnly:true,individualGeometryVerified:false,dynamicSurvivalVerified:false};}
+    function pose(){
+      if(stopReason==='numerical-limit')return null;
+      return {elapsedS:step*dt,active:!finished(),baseOffsetENU:enu(Sim.vSub(base(),initialBase)),
+        axisENU:enu(Sim.quatRotate(body.quaternion,[1,0,0])),
+        relativeVelocityENU:enu(body.velocity),angularRateDegS:Sim.vNorm(body.angularVelocity)/DEG,
+        status:report().status,provisional:true};
+    }
+    return {advance:advance,report:report,pose:pose,get done(){return finished();}};
+  }
+  function simulateFootLoads(state,model){
+    var session=createFootContact(state,model);
+    session.advance(2);return session.report();
   }
 
   /* ---------------- mission ---------------- */
@@ -490,6 +513,7 @@
     var events = [];
     var phase = 'prelaunch';        // main vehicle phase
     var boosterPhase = 'attached';  // booster phase
+    var contactSession=null,contactNormalSource=null;
     var done = false;
     var aborted = false;
 
@@ -1083,7 +1107,7 @@
 
       if ((dragonSeparated || phase === 'aborted') &&
           (boosterPhase === 'landed' || boosterPhase === 'crashed' ||
-           boosterPhase === 'aborted')) {
+           boosterPhase === 'aborted') && (!contactSession||contactSession.done)) {
         done = true;
       }
       if (t >= opts.maxTime) done = true;
@@ -1296,6 +1320,10 @@
     // Keep all three contact coordinates fixed in the rotating Earth frame.
     // In particular, a crossrange impact must not teleport to the equator.
     function advanceGroundedBooster(dt) {
+      if(contactSession&&!contactSession.done){
+        contactSession.advance(dt);
+        booster.contact=Object.assign({},booster.contact,{footLoads:Object.assign(contactSession.report(),{surfaceNormalSource:contactNormalSource})});
+      }
       var x=booster.pos[0],y=booster.pos[1],z=booster.pos[2];
       var c=Math.cos(OMEGA*dt),s=Math.sin(OMEGA*dt);
       booster.pos=[c*x-s*y,s*x+c*y,z];
@@ -1612,10 +1640,11 @@
         var localNormal=coarseNormal(booster.pos,t+contactDt);
         // Avoid a costly diagnostic on high-speed destructive impacts.
         if(speedTouch<15&&stability.tiltDeg<60){
-          booster.contact.footLoads=simulateFootLoads({position:booster.pos,quaternion:boosterAtt.quaternion,
+          contactSession=createFootContact({position:booster.pos,quaternion:boosterAtt.quaternion,
             relativeVelocity:vTouch,angularVelocityRadS:boosterAtt.angularVelocity,
             massKg:VEHICLE.stage1.dryMassKg+booster.propellantKg,surfaceNormal:localNormal},opts.touchdownModel);
-          booster.contact.footLoads.surfaceNormalSource=localNormal?'coarse DEM gradient':'assumed radial plane';
+          contactNormalSource=localNormal?'coarse DEM gradient':'assumed radial plane';
+          booster.contact.footLoads=Object.assign(contactSession.report(),{surfaceNormalSource:contactNormalSource});
         }else booster.contact.footLoads={status:'outside-diagnostic-envelope',diagnosticOnly:true,dynamicSurvivalVerified:false};
         var kinematicSuccess = boosterPhase !== 'uncontrolled' && speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
         var success = kinematicSuccess && stability.status!=='outside-assumed-support';
@@ -1726,6 +1755,7 @@
           missDistanceM: booster.touchdownMissM != null ? booster.touchdownMissM : null,
           failureReason: boosterFailureReason,
           contact:booster.contact||null,
+          contactMotion:contactSession?contactSession.pose():null,
           landingSiteDownrangeM: opts.landingSiteDownrangeM,
           landingSiteRadiusM: opts.landingSiteRadiusM,
           attitude: {
@@ -1939,6 +1969,7 @@
     boosterLandingReserveKg: boosterLandingReserveKg,
     dynamicPressure: dynamicPressure,
     assessTouchdown: assessTouchdown,
-    simulateFootLoads: simulateFootLoads
+    simulateFootLoads: simulateFootLoads,
+    createFootContact: createFootContact
   };
 });

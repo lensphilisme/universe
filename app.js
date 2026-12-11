@@ -6744,6 +6744,17 @@ function lcSeparatedStagePose(L,st,snap,b){
  var bp=window.LunxModel&&LunxModel.boosterPitchAngle?LunxModel.boosterPitchAngle(b.phase,b.pitchRad):Math.PI/2-(Number.isFinite(b.pitchRad)?b.pitchRad:Math.PI/2);
  if(b.phase==='landed')bp=0;
  L.s1.quaternion.setFromAxisAngle(L.axis,bp+(L.continuous?.ready&&b.phase!=='landed'?b.downrangeM/UniverseContinuousEarth.R:0));
+ // Drive the provisional post-contact position and axis from the local
+ // rigid-body solver. Keep the trajectory's first-contact reference fixed.
+ const contact=b.contactMotion;
+ if(contact&&contact.baseOffsetENU&&contact.axisENU){
+  const angle=L.continuous?.ready?b.downrangeM/UniverseContinuousEarth.R:0;
+  const east=L.dirH.clone().applyAxisAngle(L.axis,angle),up=YAXIS.clone().applyAxisAngle(L.axis,angle);
+  const map=v=>east.clone().multiplyScalar(v[0]).addScaledVector(L.axis,v[1]).addScaledVector(up,v[2]);
+  L.s1.position.add(map(contact.baseOffsetENU));
+  const axis=map(contact.axisENU);
+  if(axis.lengthSq()>1e-8)L.s1.quaternion.setFromUnitVectors(YAXIS,axis.normalize());
+ }
 }
 var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%',dvRem:'—',dvBudget:'—'};
 window.UniverseLaunchTelemetry=launchTelemetry;
@@ -6822,6 +6833,11 @@ function updateLaunch(dt){
     if(ev.type==='touchdown'){L.s1.userData.legs.forEach(function(lg){lg.visible=true});lcSetPhase(ev.success?(ev.contact?.targeted===false?'Booster low-speed contact — safety unverified':'Booster on-target contact — safety unverified'):'Booster touchdown — outside limits');lcSetMsg((ev.contact?.targeted===false?'Untargeted contact':'Landing error '+Math.abs(ev.downrangeErrorM).toFixed(2)+' m')+' · touchdown '+ev.touchdownSpeed.toFixed(2)+' m/s · '+(ev.contact?.terrainElevationM!=null?'coarse elevation '+Math.round(ev.contact.terrainElevationM)+' m':'reference sphere')+' · surface type and safety unverified'+(ev.contact?.stability?' · tilt '+ev.contact.stability.tiltDeg.toFixed(1)+'° · lateral '+ev.contact.stability.lateralSpeedMps.toFixed(1)+' m/s · '+ev.contact.stability.status:'')+(ev.contact?.footLoads?.legs?' · modeled peak leg load '+Math.round(Math.max(...ev.contact.footLoads.legs.map(x=>x.peakNormalLoadN))/1000)+' kN · '+ev.contact.footLoads.status:''));}
    }
    var b=snap.booster;
+   if(b.contactMotion&&b.contact?.footLoads?.legs&&(b.contactMotion.active||!st.contactMotionReported)){
+    const load=b.contact.footLoads,peak=Math.max(...load.legs.map(x=>x.peakNormalLoadN));
+    lcSetMsg('Post-contact model '+load.elapsedS.toFixed(2)+' s · peak leg load '+Math.round(peak/1000)+' kN · '+load.status+' · survival unverified');
+    if(!b.contactMotion.active)st.contactMotionReported=true;
+   }
    thrust=st.sep?Math.max(0,Math.min(1,b.throttle||0)):Math.max(0,Math.min(1,snap.throttle||0));
    thrust2=st.sep?Math.max(0,Math.min(1,snap.throttle||0)):0;
    smokeAmt=Math.max(thrust,thrust2)*Math.max(0,0.8-snap.altitude/60000);
