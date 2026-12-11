@@ -591,7 +591,7 @@ function buildBody(el,isDwarf){
      sky where it is black. Real night lights ride the surface material as
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
-  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.SRGBColorSpace;cloudMat.alphaMap=t;cloudMat.needsUpdate=true},undefined,function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds)clouds.visible=false;});
+  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);cloudMat.alphaMap=t;cloudMat.needsUpdate=true},undefined,function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds)clouds.visible=false;});
   var cloudGeo=new THREE.SphereGeometry(el.vr,128,96);cloudGeo.scale((6378.137+12)/6371,(6356.752+12)/6371,(6378.137+12)/6371);var clouds=new THREE.Mesh(cloudGeo,cloudMat);mesh.add(clouds);rec.clouds=clouds;
   loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
  if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
@@ -4283,19 +4283,19 @@ let destinationDetail=null,destinationDetailManifest=null;
 function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.src.material;d.material?.dispose();d.texture?.dispose();}
 function prepareDestinationDetail(id,rangeKm){
  const b=UniverseRealism.BODIES[id],rec=destinationMeshes.get(id);if(!b||!rec?.mesh.isMesh||Array.isArray(rec.src.material)||!rec.src.material?.map||rangeKm-b.radiusKm>2500)return Promise.resolve(false);
- if(destinationDetail?.id===id)return destinationDetail.promise;
+ if(destinationDetail?.id===id){if(!destinationDetail.retryAt||performance.now()<destinationDetail.retryAt)return destinationDetail.promise;releaseDestinationDetail();}
  releaseDestinationDetail();const d={id,rec,texture:null,material:null,promise:null};destinationDetail=d;
  d.promise=(async()=>{
   try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
-   const manifest=await destinationDetailManifest,item=manifest[id];if(!item)return false;
+   const manifest=await destinationDetailManifest,item=manifest[id];if(!item){d.retryAt=performance.now()+30000;return false;}
    const max=renderer.capabilities?.maxTextureSize||8192,phone=!!window.UniverseRuntime?.report()?.mobile||/iPhone|iPad|Android/i.test(navigator.userAgent),limit=Math.min(max,phone?4096:8192);
-   if(rec.src.material.map.image?.width>=Math.min(limit,item.width))return true;
+   if(rec.src.material.map.image?.width>=Math.min(limit,item.width)){const map=rec.src.material.map;map.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);map.needsUpdate=true;return true;}
    let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
    if(destinationDetail!==d){tex.dispose();return false;}
    if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
    const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap.flipY;tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
    d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.needsUpdate=true;rec.mesh.material=d.material;return true;
-  }catch(e){console.warn('Orbital high resolution texture unavailable',e.message);return false;}
+  }catch(e){d.retryAt=performance.now()+15000;console.warn('Orbital high resolution texture unavailable',e.message);return false;}
  })();return d.promise;
 }
 function destinationObject(id){
