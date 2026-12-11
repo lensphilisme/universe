@@ -19,3 +19,6 @@ Cabin, engine internals and site meshes hidden continuously for eight seconds jo
 
 ## Phase 6: independent Dragon return solver
 The existing Dragon entry integrator now shares the flight worker transport in production, retaining its original 0.2-second timestep, thermal and parachute states and live bank/deployment controls. Ascent and return retain separate snapshots, fixed integration steps and explicit QA paths. Exact trajectory/heat parity tests run in CI. Physical iPhone testing remains necessary.
+
+## Phase 7: lossless transport candidates
+Optional gzip transport metadata allows exact original chunks to be downloaded in compressed form, inflated with bounded output using the browser's native DecompressionStream, checked against the existing SHA-256 and cached under the original content key. Unsupported or invalid compressed data falls back to the original chunk. The build workflow verifies every original and decompressed byte and emits candidates only when smaller. It does not publish or activate them automatically: actual transfer reduction and browser verification are required. This improves transport size, not decoded GPU memory. The full-resolution source and original production manifests remain untouched.

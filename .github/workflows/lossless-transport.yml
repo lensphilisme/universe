@@ -1,0 +1,26 @@
+name: Exact original asset lossless transport candidate
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/lossless-transport.yml'
+      - 'tools/lossless-transport.py'
+      - 'tests/lossless-transport.test.mjs'
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/lossless-transport.test.mjs
+      - run: python3 tools/lossless-transport.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-original-lossless-transport
+          path: lossless-transport-candidate/
+          compression-level: 0

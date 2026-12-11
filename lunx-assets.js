@@ -57,6 +57,20 @@ function validatePartitionManifest(m,id){
  return !!(p&&m.version===1&&m.assembly===id&&m.bytes===p.bytes&&m.sha256===p.sha&&m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.geometryPolicy==='master-buffer-identical'&&o?.originalNodes?.length===p.owned&&Array.isArray(o.ancestorOnlyNodes)&&new Set([...o.originalNodes,...o.ancestorOnlyNodes]).size===m.nodes&&m.exactBufferViews>0&&Array.isArray(m.animations));
 }
 
+function transportEntry(p){
+ const t=p.transport;
+ if(!t||t.encoding!=='gzip'||t.path!==p.path+'.gz'||!Number.isSafeInteger(t.size)||t.size<=0||t.size>=p.size||typeof DecompressionStream!=='function')return null;
+ return t;
+}
+async function readGzipPart(response,p){
+ const t=transportEntry(p);if(!t)throw Error('Unsupported lossless transport');
+ const compressed=await response.blob();
+ if(compressed.size!==t.size)throw Error('Invalid compressed size');
+ const reader=compressed.stream().pipeThrough(new DecompressionStream('gzip')).getReader(),parts=[];let size=0;
+ try{while(true){const next=await reader.read();if(next.done)break;size+=next.value.byteLength;if(size>p.size)throw Error('Inflated chunk exceeds verified length');parts.push(next.value);}}catch(e){await reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}
+ if(size!==p.size)throw Error('Inflated chunk length mismatch');
+ return new Blob(parts,{type:'application/octet-stream'});
+}
 async function readParts(kind,onProgress){
  const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!m.parts.length||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
  if(kind===DRAGON_SOURCE.isolated&&!validateDragonExtractManifest(m,false))throw Error('Standalone Dragon master provenance invalid');
@@ -82,7 +96,14 @@ async function readParts(kind,onProgress){
    const hit=await chunkDBOp('readonly',os=>os.get(p.sha256));
    if(hit)try{const blob=hit instanceof Blob?hit:new Blob([hit]);await verify(await blob.arrayBuffer(),p);cachedBytes+=blob.size;return blob;}catch{await chunkDBOp('readwrite',os=>os.delete(p.sha256));}
   }
-  const b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));networkBytes+=b.size;
+  let b=null,wireBytes=0;
+  const transport=transportEntry(p);
+  if(transport&&globalThis.crypto?.subtle){try{
+   b=await assetResponse(dir+transport.path,0,async r=>{const blob=await readGzipPart(r,p);await verify(await blob.arrayBuffer(),p);return blob;},true);
+   wireBytes=transport.size;
+  }catch(e){console.warn('Lossless transport fallback',p.path,e.message);}}
+  if(!b){b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));wireBytes=b.size;}
+  networkBytes+=wireBytes;
   let saved=false;
   if(store)try{await store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}}));saved=true;}catch(e){console.warn('Asset cache write',e.message);}
   if(!saved&&globalThis.crypto?.subtle)saved=!!(await chunkDBOp('readwrite',os=>os.put(b,p.sha256)));
@@ -414,5 +435,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
