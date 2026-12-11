@@ -42,6 +42,14 @@ assert.ok(ring.material.color.r<=.160000000001,'Measured bright docking ring mus
 assert.ok(diffuser.material.color.r<=.260000000001,'Lamp diffuser must not retain unbounded diffuse reflectance');
 assert.ok(diffuser.material.emissiveIntensity<=.085,'Lamp surface should not glow excessively');
 assert.ok(ring.material.envMapIntensity<=.24);
+const liner={name:'V34_liner_2_06',isMesh:true,material:material('liner','V48 warm ivory ceramic'),userData:{}};
+liner.material.metalness=.6;liner.material.metalnessMap={id:'legacy'};
+H.balanceCabinLighting(null,{traverse(fn){fn(liner);}});
+assert.ok(liner.material.color.r<=.300000000001,'Bright ivory side-wall must use independent luminance ceiling');
+assert.equal(liner.material.metalness,0);
+assert.equal(liner.material.metalnessMap,null);
+assert.ok(liner.material.roughness>=.82||liner.material.roughness===undefined);
+
 
 // Exercise the actual mission integrator, not only sample telemetry.
 vm.runInContext(readFileSync('universe-sim.js','utf8'),ctx);
