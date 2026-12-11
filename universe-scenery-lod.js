@@ -111,7 +111,8 @@ function createVehicle(T,model,mobile=false){
  function valid(e){const a=snapshot(e.g);return a.length===e.revision.length&&a.every((v,i)=>v.a===e.revision[i].a&&v.array===e.revision[i].array&&v.version===e.revision[i].version);}
  function restore(){for(const r of swapped)if(r.o.geometry===r.e.view)r.o.geometry=r.e.g;swapped.length=0;}
  function drop(e){
-  restore();if(pending?.e===e){worker?.terminate();worker=null;pending=null;}
+  for(let i=swapped.length-1;i>=0;i--){const r=swapped[i];if(r.e===e){if(r.o.geometry===e.view)r.o.geometry=e.g;swapped.splice(i,1);}}
+  if(pending?.e===e){worker?.terminate();worker=null;pending=null;}
   e.g.removeEventListener('dispose',e.onDispose);
   if(e.view)e.view.dispose();
   bytes-=e.bytes;entries.delete(e.g);e.view=null;e.revision=[];e.state='retired';
@@ -160,6 +161,7 @@ function createVehicle(T,model,mobile=false){
    if(!visible||!o.layers.test(camera.layers)){r.wasReduced=false;continue;}
    if(!g.boundingSphere)g.computeBoundingSphere();
    const b=g.boundingSphere,m=o.matrixWorld.elements;
+   if(!b||!Number.isFinite(b.radius)||b.radius<=0)continue;
    // Frobenius norm is an upper bound even for nonorthogonal transforms.
    const scale=Math.hypot(m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]),radius=b.radius*scale;
    center.copy(b.center).applyMatrix4(o.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
