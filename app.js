@@ -3610,6 +3610,7 @@ function updateLaunchAltSky(L,st){
 /* Debug / verification API for the real sky (read-only state + aiming). */
 window.UniverseBodyData=function(){return Object.keys(UniverseRealism.BODIES).map(id=>{const m=planetRecs[id]?.mesh||moonRecs.find(x=>x.mn.n.toLowerCase()===id)?.mesh;const cfg=SURF[id];return {id,texture:TEX[id]||null,textureLoaded:!!m?.material?.map,shape:measuredShapes.get(id)||null,terrainAvailable:canLandOn(id),terrainLoaded:!!cfg?.realDem,terrainSource:cfg?.realDem?.source||null,terrainResolution:cfg?.realDem?.resolution||null,localImagery:surfCache[id]?.userData?.customImagery||surfCache[id]?.userData?.surfaceAlbedo||surfCache[id]?.userData?.presetAtlasReport||null,imageryStatus:surfCache[id]?.userData?.imageryStatus||null,terrainLOD:surfCache[id]?.userData?.terrainTiles?.stats||null,materialDetail:surfCache[id]?.userData?.groundMesh?.userData?.microDetail||null,gravity:surfaceGravity(id),position:positionSource(id)};});};
 window.UniverseSurfSky={
+ readiness:function(){const cfg=currentSurf,g=cfg&&surfCache[cfg.id],u=g?.userData;return {surface:cfg?.id||null,demApplied:!!u?.demApplied,albedoReady:!!u?.groundMesh?.material?.map?.image};},
  SITE:(function(){var c={};Object.keys(SURF_SITE).forEach(function(k){c[k]=Object.freeze({lat:SURF_SITE[k].lat,lon:SURF_SITE[k].lon,note:SURF_SITE[k].note})});return Object.freeze(c)})(), /* read-only snapshot of the real landing sites, for inspection only — assigning to it cannot move a site or change a sky; the product reads the frozen SURF_SITE table, never this copy */
  land:function(n){ /* debug-only entry that enters a surface through the same enterAtmosphere() the panel buttons call. FIX3 item 16: it no longer forces landable=true — a body with no real ground DEM cannot be landed on through the debug entry either; enterAtmosphere() routes it to the orbit picker instead. */
   enterAtmosphere(n);return canLandOn(String(n).toLowerCase());},
@@ -4353,7 +4354,13 @@ function renderDestinationFrame(){
   // Objects below the pixel sampling limit may be culled, never enlarged.
   const diameter=b.radiusKm*2,angle=diameter/range;
   if(id!==view.id&&angle<.00013)continue;
-  var r=destinationObject(id);if(!r)continue;
+  var r=destinationObject(id);
+  if(!r){
+   // Data-only satellites retain their propagated position and camera
+   // target. Do not fabricate a mesh or a locator disc.
+   if(id===view.id&&craftRecs[id]?.dataOnly){targetPoint=new THREE.Vector3(...projected);near=Math.min(near,Math.max(.000001,range*unit*.00001));far=Math.max(far,range*unit*2);}
+   continue;
+  }
   if(r.src.isMesh){const near=range-(b.equatorialRadiusKm||b.radiusKm)<2500;if(near&&['earth','moon','mars'].includes(id)&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:r.src.geometry;}
   var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.05));
   r.mesh.position.set(...projected);r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,simMs)||r.src.quaternion);
@@ -4588,9 +4595,10 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDest
  try{
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<320||height<180||width>3840||height>2160)throw Error('Invalid capture dimensions');
   renderer.setPixelRatio(1);renderer.setSize(width,height,false);if(!renderDestinationFrame())throw Error('Missing actual target mesh');
-  var captureId=destinationView.id,r=destinationMeshes.get(captureId),meshes=0,triangles=0,ring=false;
-  r.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
-  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,rangeKm:destinationView.rangeKm,meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r.mesh.material?.map?.image?.width||0,height:r.mesh.material?.map?.image?.height||0,source:r.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
+  var captureId=destinationView.id,r=destinationMeshes.get(captureId),dataOnly=!!craftRecs[captureId]?.dataOnly,meshes=0,triangles=0,ring=false;
+  if(!r&&!dataOnly)throw Error('Missing actual target mesh');
+  r?.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
+  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,dataOnly,rangeKm:destinationView.rangeKm,actualRangeKm:Math.hypot(...physicalBody(captureId,simMs).map((v,i)=>v/1000-destinationView.observerKm[i])),meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r?.mesh.material?.map?.image?.width||0,height:r?.mesh.material?.map?.image?.height||0,source:r?.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
 // Optical QA: compare the actual live pane against the same camera with
@@ -6022,7 +6030,10 @@ function startFlight(key){
   flight.compressed=flight.realSec/flight.dur;
   flight.speedNote=' at '+(frac>=1?'light speed':frac+' c')+' · honest time '+fmtDur(flight.realSec)+(flight.compressed>1.05?' · shown ×'+Math.round(flight.compressed)+' compressed':' · shown in real time');
  }
- if(document.getElementById('flightMode')?.value!=='cinematic'&&window.UniversePhysics)physicalStart(key);
+ if(document.getElementById('flightMode')?.value!=='cinematic'&&window.UniversePhysics){
+  const requestedWarp=Number(document.getElementById('flightWarpCustom')?.value||document.getElementById('flightWarp')?.value||1);
+  if(physicalStart(key)&&Number.isFinite(requestedWarp)&&requestedWarp>=1&&requestedWarp<=1e9)setSpeed(requestedWarp);
+ }
  shipGroup.visible=true; followDist=6.5; flyToObject(shipGroup,6.5,true); syncFollowHud(); updateFlightUI();
 }
 function fmtDur(s){if(s<90)return s.toFixed(s<10?1:0)+' s'; if(s<5400)return Math.round(s/60)+' min'; if(s<129600)return (s/3600).toFixed(1)+' h'; if(s<31557600)return Math.round(s/86400)+' days'; return (s/31557600).toFixed(1)+' years'}
