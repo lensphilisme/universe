@@ -155,6 +155,7 @@ function flameProfile(input) {
   // with throttle, and lengthens as the air thins (ambient pressure
   // falls, the underexpanded exhaust expands more).
   var e = Math.sqrt(engines / 9);
+  var power = throttle * engines / 9;
   var stretch = 1 + 0.60 * (1 - Math.exp(-altitudeM / 40000));
   var coreLengthM = (26 + 24 * throttle) * (0.72 + 0.28 * e) * stretch;
   // TOTAL luminous trail = bright core + fading orange tail. The tail
@@ -199,8 +200,11 @@ function flameProfile(input) {
     lengthM: lengthM,
     widthM: widthM,
     coreLengthM: coreLengthM,
-    coreWidthM: 0.78 * widthM,
-    opacity: 0.30 + 0.65 * throttle,
+    coreWidthM: 0.88 * widthM,
+    density: (0.35 + 1.9 * Math.pow(throttle, 1.3)) * (0.75 + 0.25 * e) * (0.45 + 0.55 * Math.exp(-altitudeM / 45000)),
+    radiantPower: 0.45 + 1.5 * Math.pow(throttle, 1.4),
+    relativeThrust: power,
+    opacity: 0.30 + 0.68 * throttle,
     coreOpacity: 0.55 + 0.45 * throttle,
     glowOpacity: 0.25 + 0.55 * throttle,
     glowScaleM: widthM * 3.0,
@@ -226,7 +230,7 @@ function flameProfile(input) {
     turbulenceAmp: 0.18 + 0.62 * throttle,
     billow: 0.06 + 0.30 * throttle,
     flowSpeed: 1.2 + 5.0 * throttle,
-    sheathOpacity: 0.08 + 0.20 * throttle,
+    sheathOpacity: 0.08 + 0.38 * throttle,
     baseSpreadM: baseSpreadM,
     baseSpreadFactor: baseSpreadFactor,
     baseSpreadOpacity: baseSpreadOpacity
@@ -409,9 +413,12 @@ var FRAG = [
   'uniform float uTime;',
   'uniform float uThrottle;',
   'uniform float uOpacity;',
+  'uniform float uDensity;',
+  'uniform float uRadiant;',
   'uniform float uFlicker;',
   'uniform float uDiamonds;',
   'uniform float uFlow;',
+  'uniform float uAdvect;',
   'uniform float uDiamondStrength;',
   'uniform float uFadeStart;',
   'uniform float uSeed;',
@@ -429,9 +436,9 @@ var FRAG = [
   '  float tipness = 1.0 - axial;',
   // Turbulence streaming DOWN the plume (exhaust flows nozzle -> tip):
   // two fbm octaves scrolling at the live-thrust flow speed.
-  '  vec2 fp = vec2(vUv.x * 5.0 + uSeed, vUv.y * 7.0 - uTime * uFlow * 0.55);',
+  '  vec2 fp = vec2(vUv.x * 5.0 + uSeed, vUv.y * 7.0 - uAdvect * 0.55);',
   '  float turb = fbm(fp);',
-  '  float turb2 = fbm(fp * 2.3 + vec2(uSeed * 3.1, uTime * uFlow * 0.22));',
+  '  float turb2 = fbm(fp * 2.3 + vec2(uSeed * 3.1, uAdvect * 0.22));',
   // VOLUMETRIC MOTTLE (defect 3 — the flame looked FLAT / 2D, a
   // glowing shape pasted on the scene): a third, LARGE-SCALE fbm
   // makes big bright tongues and dark smoke pockets across the
@@ -441,7 +448,7 @@ var FRAG = [
   // v4 lesson — a full-thrust plume is FAT and opaque at the nozzle,
   // never wispy) and deep toward the tip, where the tail tears
   // apart into ragged gas.
-  '  float tBig = fbm(vec2(vUv.x * 2.0 + uSeed * 1.3, vUv.y * 2.5 - uTime * uFlow * 0.18));',
+  '  float tBig = fbm(vec2(vUv.x * 2.0 + uSeed * 1.3, vUv.y * 2.5 - uAdvect * 0.18));',
   '  float t = 0.42 * turb + 0.28 * turb2 + 0.30 * tBig;',
   // Ragged tip: the flame does not end in a smooth cone — noise tears
   // the end into tongues, and the tear moves with the flow.
@@ -532,7 +539,9 @@ var FRAG = [
   '    float vidLum = dot(vid.rgb, vec3(0.299, 0.587, 0.114));',
   '    col = mix(col, vid.rgb * uVideoBright, uVideoMix * clamp(vidLum * 1.6, 0.0, 1.0));',
   '  }',
-  '  float alpha = clamp(bright * edge, 0.0, 1.0) * uOpacity;',
+  '  float opticalDepth = uDensity * fade * tip * (0.55 + 0.9 * t) * (0.18 + 1.8 * edge);',
+  '  float alpha = (1.0 - exp(-opticalDepth)) * uOpacity;',
+  '  col *= uRadiant * (0.85 + 0.30 * knot);',
   // SILHOUETTE TEAR (v7): geometry alone cannot tear the outline —
   // the rim falloff smooths it back into a soft tube, and the
   // vertex lobes were too weak to read at 95 m. Near the silhouette
@@ -599,9 +608,12 @@ function plumeMaterial(T, hot, base, tip, diamondStrength, seed, fadeStart) {
       uTime: { value: 0 },
       uThrottle: { value: 0 },
       uOpacity: { value: 0 },
+      uDensity: { value: 1 },
+      uRadiant: { value: 1 },
       uFlicker: { value: 7 },
       uDiamonds: { value: 0 },
       uFlow: { value: 1 },
+      uAdvect: { value: 0 },
       uDiamondStrength: { value: diamondStrength == null ? 0.5 : diamondStrength },
       uFadeStart: { value: fadeStart == null ? 0.35 : fadeStart },
       uSpread: { value: 0 },
@@ -790,7 +802,7 @@ function updatePlume(plume, profile, time) {
   var coreLen = profile.coreLengthM * (1 + 0.09 * f1 * wob);
   var coreWid = profile.coreWidthM * (1 + 0.06 * f2 * wob);
   var sheathLen = len * 1.15;
-  var sheathWid = wid * 1.6;
+  var sheathWid = wid * (1.6 + 0.35 * profile.throttle);
   var outer = plume.userData.outer;
   var core = plume.userData.core;
   var sheath = plume.userData.sheath;
@@ -798,6 +810,13 @@ function updatePlume(plume, profile, time) {
   var turb = profile.turbulenceAmp == null ? 0 : profile.turbulenceAmp;
   var billow = profile.billow == null ? 0 : profile.billow;
   var flow = profile.flowSpeed == null ? 1 : profile.flowSpeed;
+  // Integrate flow phase instead of multiplying absolute time by changing throttle.
+  var last = plume.userData.flowTime;
+  if(last == null || t < last) plume.userData.flowPhase = t * flow;
+  else plume.userData.flowPhase += (t-last)*flow;
+  plume.userData.flowTime = t;
+  var advect = plume.userData.flowPhase;
+  [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB].forEach(function(m){if(m)setUniforms(m,{uDensity:profile.density||1,uRadiant:profile.radiantPower||1,uAdvect:advect});});
   // Base spread (defect 7): 0..1, live thrust x deck proximity.
   var spreadFactor = profile.baseSpreadFactor == null ? 0 : profile.baseSpreadFactor;
   var spreadM = profile.baseSpreadM == null ? 0 : profile.baseSpreadM;
