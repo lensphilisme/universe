@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/gpu-candidate-runtime.yml'
+      - 'lunx-assets.js'
+      - 'tests/browser-direct-v60-startup.mjs'
 permissions:
   contents: read
   actions: read
@@ -45,7 +47,7 @@ jobs:
           node --check tests/browser-direct-v60-startup.mjs
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - name: Decode verified compressed original assemblies and relaunch from cache
+      - name: Decode, evict, restore and relaunch verified compressed assemblies
         env:
           V60_PARTITION_QA: '1'
           V60_CACHE_QA: '1'
