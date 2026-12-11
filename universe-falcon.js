@@ -1151,9 +1151,14 @@
         if (guidanceMode === 'manual') {
           targetPitch = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
         }
-        desiredPitch = slewPitch(boosterDesiredPitch, targetPitch, 8, dt);
+        // Keep the inherited separation attitude until the independent
+        // reference points have diverged enough for the interstage/nozzle.
+        // This works for manual or automatic staging at any mission time.
+        var separationGapM = Sim.vNorm(Sim.vSub(main.pos, booster.pos));
+        var clearForFlip = boosterPhase !== 'flip' || separationGapM >= 12;
+        desiredPitch = clearForFlip ? slewPitch(boosterDesiredPitch, targetPitch, 8, dt) : boosterDesiredPitch;
         var aligned = Math.abs(wrapPi(targetPitch - booster.pitch)) < 20 * DEG;
-        if (boosterPhase === 'flip' && aligned && t - sepTime > 4) {
+        if (boosterPhase === 'flip' && clearForFlip && aligned && t - sepTime > 4) {
           boosterPhase = 'boostback';
           if (!boostbackIgnited) {
             boostbackIgnited = true;
