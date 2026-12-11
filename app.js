@@ -6751,9 +6751,19 @@ function lcSeparatedStagePose(L,st,snap,b){
   const angle=L.continuous?.ready?b.downrangeM/UniverseContinuousEarth.R:0;
   const east=L.dirH.clone().applyAxisAngle(L.axis,angle),up=YAXIS.clone().applyAxisAngle(L.axis,angle);
   const map=v=>east.clone().multiplyScalar(v[0]).addScaledVector(L.axis,v[1]).addScaledVector(up,v[2]);
-  L.s1.position.add(map(contact.baseOffsetENU));
-  const axis=map(contact.axisENU);
-  if(axis.lengthSq()>1e-8)L.s1.quaternion.setFromUnitVectors(YAXIS,axis.normalize());
+  const physical=b.physicalState;
+  if(physical){
+   const ref=physical.referencePositionM,spin=Math.atan2(ref[1],ref[0]),rr=Math.hypot(...ref),xy=Math.hypot(ref[0],ref[1]);
+   const radial=new THREE.Vector3(...ref).multiplyScalar(1/rr),eastI=new THREE.Vector3(-Math.sin(spin),Math.cos(spin),0),northI=radial.clone().cross(eastI).normalize();
+   const delta=new THREE.Vector3(...physical.offsetM);
+   L.s1.position.add(map([delta.dot(eastI),delta.dot(northI),delta.dot(radial)]));
+  }else L.s1.position.add(map(contact.baseOffsetENU));
+  // The original model has +Y longitudinal axis. Preserve the solver's
+  // full roll as well as pitch/yaw using a proper right-handed basis.
+  const axis=map(contact.axisENU),side=map(contact.bodyYENU),third=map(contact.bodyZENU);
+  if(axis.lengthSq()>1e-8&&side.lengthSq()>1e-8&&third.lengthSq()>1e-8){
+   L.s1.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side.clone().negate().normalize(),axis.normalize(),third.normalize()));
+  }
  }
 }
 var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%',dvRem:'—',dvBudget:'—'};
@@ -6851,8 +6861,8 @@ function updateLaunch(dt){
     st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position);st.trackPos.y+=lcTrackS2?12:20;
    }
    var focus=(st.sep&&!lcTrackS2)?b:snap;
-   setT('lcAlt',(Math.max(0,focus.altitude)/1000).toFixed(1)+' km');
-   setT('lcVel',compactNum(Math.round(focus.speedRel*3.6))+' km/h');
+   setT('lcAlt',(Math.max(0,focus.physicalState?.altitudeM??focus.altitude)/1000).toFixed(1)+' km');
+   setT('lcVel',compactNum(Math.round((focus.physicalState?.speedRelativeMps??focus.speedRel)*3.6))+' km/h');
    setT('lcDown',compactNum(Math.round(focus.downrangeM/1000))+' km');
    setT('lcFuel1',Math.round((b.propellantFraction!=null?b.propellantFraction:snap.propellant.stage1Fraction)*100)+'%');
    setT('lcFuel2',Math.round(snap.propellant.stage2Fraction*100)+'%');

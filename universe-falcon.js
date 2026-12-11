@@ -411,6 +411,7 @@
     function enu(v){return [Sim.vDot(v,frame.east),Sim.vDot(v,frame.north),Sim.vDot(v,frame.up)];}
     function base(){return Sim.vSub(body.position,Sim.quatRotate(body.quaternion,[com,0,0]));}
     var initialBase=base();
+    var initialPosition=state.position.slice();
     function finished(){return !!stopReason||step>=duration/dt;}
     function advance(seconds){
       if(!(seconds>0)||finished())return;
@@ -455,12 +456,32 @@
       diagnosticOnly:true,individualGeometryVerified:false,dynamicSurvivalVerified:false};}
     function pose(){
       if(stopReason==='numerical-limit')return null;
+      var axis=Sim.quatRotate(body.quaternion,[1,0,0]);
+      var omega=Sim.quatRotate(body.quaternion,body.angularVelocity);
+      var baseVelocity=Sim.vSub(body.velocity,Sim.vCross(omega,Sim.vScale(axis,com)));
       return {elapsedS:step*dt,active:!finished(),baseOffsetENU:enu(Sim.vSub(base(),initialBase)),
-        axisENU:enu(Sim.quatRotate(body.quaternion,[1,0,0])),
-        relativeVelocityENU:enu(body.velocity),angularRateDegS:Sim.vNorm(body.angularVelocity)/DEG,
+        axisENU:enu(axis),bodyYENU:enu(Sim.quatRotate(body.quaternion,[0,1,0])),bodyZENU:enu(Sim.quatRotate(body.quaternion,[0,0,1])),
+        relativeVelocityENU:enu(baseVelocity),comVelocityENU:enu(body.velocity),angularRateDegS:Sim.vNorm(body.angularVelocity)/DEG,
         status:report().status,provisional:true};
     }
-    return {advance:advance,report:report,pose:pose,get done(){return finished();}};
+    function worldState(seconds,referencePosition){
+      var local=pose();if(!local)return null;
+      var spin=OMEGA*seconds,cs=Math.cos(spin),sn=Math.sin(spin);
+      function rotate(v){return [cs*v[0]-sn*v[1],sn*v[0]+cs*v[1],v[2]];}
+      var offset=rotate(Sim.vSub(base(),initialBase));
+      var reference=referencePosition||rotate(initialPosition);
+      var p=Sim.vAdd(reference,offset);
+      // When the bounded contact model stops, the stored motion remains a
+      // terminal sample; its velocity is not extrapolated past that window.
+      var relative=rotate(Sim.vSub(body.velocity,Sim.vCross(Sim.quatRotate(body.quaternion,body.angularVelocity),Sim.quatRotate(body.quaternion,[com,0,0]))));
+      var q=Sim.quatNormalize(Sim.quatMultiply(Sim.quatFromAxisAngle([0,0,1],spin),body.quaternion));
+      var velocity=Sim.vAdd(relative,[-OMEGA*p[1],OMEGA*p[0],0]);
+      return {positionM:p,velocityMps:velocity,relativeVelocityMps:relative,quaternion:q,
+        angularVelocityBodyRadS:body.angularVelocity.slice(),referencePositionM:reference.slice(),offsetM:offset,
+        altitudeM:altitudeOf(p),speedRelativeMps:Sim.vNorm(relative),sampleElapsedS:local.elapsedS,
+        active:local.active,terminalSample:!local.active,provisional:true};
+    }
+    return {advance:advance,report:report,pose:pose,worldState:worldState,get done(){return finished();}};
   }
   function simulateFootLoads(state,model){
     var session=createFootContact(state,model);
@@ -513,7 +534,7 @@
     var events = [];
     var phase = 'prelaunch';        // main vehicle phase
     var boosterPhase = 'attached';  // booster phase
-    var contactSession=null,contactNormalSource=null;
+    var contactSession=null,contactNormalSource=null,contactEpoch=null;
     var done = false;
     var aborted = false;
 
@@ -1643,6 +1664,7 @@
           contactSession=createFootContact({position:booster.pos,quaternion:boosterAtt.quaternion,
             relativeVelocity:vTouch,angularVelocityRadS:boosterAtt.angularVelocity,
             massKg:VEHICLE.stage1.dryMassKg+booster.propellantKg,surfaceNormal:localNormal},opts.touchdownModel);
+          contactEpoch=t+contactDt;
           contactNormalSource=localNormal?'coarse DEM gradient':'assumed radial plane';
           booster.contact.footLoads=Object.assign(contactSession.report(),{surfaceNormalSource:contactNormalSource});
         }else booster.contact.footLoads={status:'outside-diagnostic-envelope',diagnosticOnly:true,dynamicSurvivalVerified:false};
@@ -1755,7 +1777,10 @@
           missDistanceM: booster.touchdownMissM != null ? booster.touchdownMissM : null,
           failureReason: boosterFailureReason,
           contact:booster.contact||null,
+          // Legacy position/velocity denote the rotating first-contact reference.
+          // physicalState is the live modeled base state, not an additional offset.
           contactMotion:contactSession?contactSession.pose():null,
+          physicalState:contactSession?contactSession.worldState(Math.max(0,t-contactEpoch),booster.pos):null,
           landingSiteDownrangeM: opts.landingSiteDownrangeM,
           landingSiteRadiusM: opts.landingSiteRadiusM,
           attitude: {

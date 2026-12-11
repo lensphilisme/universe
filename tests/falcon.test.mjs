@@ -249,3 +249,28 @@ test('mission advances post-contact pose without altering first contact referenc
  assert.ok(observed);
  assert.ok(last&&!last.active);
 });
+
+test('contact world state transports full attitude and base velocity into the rotating frame',()=>{
+ const s={position:[6371000,0,0],quaternion:[0,0,0,1],relativeVelocity:[-1,0,0],angularVelocityRadS:[0,0,.1],massKg:30000};
+ const a=Falcon.createFootContact(s),p=a.pose(),w=a.worldState(0);
+ assert.deepEqual(w.positionM,s.position);
+ assert.ok(Math.abs(p.relativeVelocityENU[0]+2)<1e-10);
+ assert.equal(p.comVelocityENU[0],0);
+ const quarter=Math.PI/2/7.2921159e-5,r=a.worldState(quarter);
+ assert.ok(Math.abs(r.positionM[0])<1e-6);
+ assert.ok(Math.abs(r.positionM[1]-6371000)<1e-6);
+ assert.ok(Math.abs(r.relativeVelocityMps[0]-2)<1e-8);
+ assert.ok(Math.abs(Math.hypot(...r.quaternion)-1)<1e-12);
+});
+test('live contact reports world-state displacement exactly once relative to reference',()=>{
+ const m=createMission();let moving=null;
+ for(let i=0;i<20000&&!m.done;i++){
+  const s=m.step(.1),w=s.booster.physicalState;
+  if(!w||!w.active||Math.hypot(...w.offsetM)<.001)continue;
+  assert.deepEqual(w.referencePositionM,s.booster.position);
+  for(let k=0;k<3;k++)assert.ok(Math.abs(w.positionM[k]-w.referencePositionM[k]-w.offsetM[k])<1e-8);
+  assert.ok(Math.abs(Math.hypot(...w.relativeVelocityMps)-w.speedRelativeMps)<1e-10);
+  moving=w;break;
+ }
+ assert.ok(moving);
+});
