@@ -190,10 +190,10 @@ function mountTiles(T,cfg,group){
   return h;
  };
  const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
- const N=32,mobile=typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820,maxResident=mobile?96:180;
+ const N=32,mobile=window.UniverseRuntime?.report().mobile??(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820),maxResident=mobile?96:180,maxBuildPerUpdate=mobile?8:16;
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,side:T.DoubleSide});
  const parent=new T.Group();parent.name='Surveyed DEM tile shell — '+cfg.id;group.add(parent);
- const stats={resident:0,visible:0,level:0,band:3};let tick=0,last=0;
+ const stats={resident:0,visible:0,level:0,band:3,builtThisUpdate:0,maxBuildPerUpdate};let tick=0,last=0;
  const nodes=new Map();
  function make(x0,z0,x1,z1,depth){const id=depth+':'+x0+':'+z0,n={id,x0,z0,x1,z1,depth,mesh:null,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
  function geom(n){
@@ -221,13 +221,14 @@ function mountTiles(T,cfg,group){
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
  function dispose(n){for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();n.mesh.removeFromParent();n.mesh=null;stats.resident--;}nodes.delete(n.id);}
  function prune(n){if(n.children&&tick-n.lastRefine>8){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
- function build(n){if(n.mesh||stats.resident>=maxResident)return;geom(n);}
- function visit(n,camPos,screenH,maxDepth){
+ function build(n){if(n.mesh||stats.resident>=maxResident||stats.builtThisUpdate>=maxBuildPerUpdate)return;geom(n);stats.builtThisUpdate++;}
+ function distance(n,p){return Math.hypot(Math.max(0,n.x0-p.x,p.x-n.x1),Math.max(0,n.z0-p.z,p.z-n.z1));}
+ function visit(n,camPos,screenH,maxDepth,frustum){
   if(!n.mesh)return;const cx=(n.x0+n.x1)/2,cz=(n.z0+n.z1)/2,spanX=n.x1-n.x0;
   const dx=Math.max(0,Math.abs(camPos.x-cx)-spanX/2),dz=Math.max(0,Math.abs(camPos.z-cz)-spanX/2),dy=Math.max(0,camPos.y-demH(cx,cz));
-  const dist=Math.max(50,Math.hypot(dx,dy,dz)),error=spanX/N,refine=n.depth<maxDepth&&error*screenH/dist>10;
+  const dist=Math.max(50,Math.hypot(dx,dy,dz)),error=spanX/N,refine=(!frustum||frustum.intersectsObject(n.mesh))&&n.depth<maxDepth&&error*screenH/dist>10;
   n.last=tick;
-  if(refine){n.lastRefine=tick;const cs=children(n);for(const c of cs)build(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of cs)visit(c,camPos,screenH,maxDepth);return;}}
+  if(refine){n.lastRefine=tick;const cs=children(n).slice().sort((a,b)=>distance(a,camPos)-distance(b,camPos));for(const c of cs)build(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of cs)visit(c,camPos,screenH,maxDepth,frustum);return;}}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.depth);
  }
  function update(camera){
@@ -235,13 +236,16 @@ function mountTiles(T,cfg,group){
      chosen landing spot it is the wrong ground, so it stays hidden until
      the preset site is restored (its parent is hidden too — belt and braces). */
   if(cfg.customTerrain){for(const n of roots)hide(n);return;}
-  const now=typeof performance!=='undefined'?performance.now():Date.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=0;
+  const now=typeof performance!=='undefined'?performance.now():Date.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=0;stats.builtThisUpdate=0;
   const cx=0,cy=-R,cz=0,d=Math.hypot(camera.position.x-cx,camera.position.y-cy,camera.position.z-cz);
   const band=lodBand(d,R);stats.band=band;
   if(band===0){for(const n of roots)hide(n);for(const n of roots)prune(n);return;}
   const maxDepth=LOD_BANDS[band].maxDepth,screenH=typeof innerHeight!=='undefined'?Math.min(900,innerHeight):844;
-  for(const n of roots)visit(n,camera.position,screenH,maxDepth);
+  let frustum=null;
+  if(T.Frustum&&T.Matrix4&&camera.projectionMatrix&&camera.matrixWorldInverse){camera.updateMatrixWorld?.();parent.updateWorldMatrix?.(true,true);frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem);}
+  // Reclaim expired children first; process nearest roots before the rest.
   for(const n of roots)prune(n);
+  for(const n of roots.slice().sort((a,b)=>distance(a,camera.position)-distance(b,camera.position)))visit(n,camera.position,screenH,maxDepth,frustum);
  }
  roots.forEach(n=>{n.mesh.visible=true;});
  let atlasSource=null;

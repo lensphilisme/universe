@@ -120,6 +120,7 @@
     function localSphere(o) {
       var g = o.geometry;
       if (!g || !g.attributes || !g.attributes.position) return null;
+      if(o.isInstancedMesh){if(!o.boundingSphere)try{o.computeBoundingSphere?.();}catch(e){return null;}return o.boundingSphere||null;}
       if (!g.boundingSphere) {
         try { if (g.computeBoundingSphere) g.computeBoundingSphere(); } catch (e) { return null; }
       }

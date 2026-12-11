@@ -32,6 +32,7 @@ class Obj{
  updateMatrixWorld(){}
  updateWorldMatrix(){}
  worldToLocal(v){return v;} /* identity: alignment asserted in world coords */
+ getWorldScale(v){return v.set(1,1,1);}
 }
 function disposable(extra={}){return{disposed:0,dispose(){this.disposed++;},...extra};}
 function mesh(name,material){const o=new Obj(name);o.isMesh=true;o.geometry=disposable();o.material=material;return o;}
@@ -42,11 +43,12 @@ function fakeAction(clip){
   getClip(){return clip;}};
 }
 const fakeTHREE={
- LoopOnce:1,LoopRepeat:2,Vector3:Vec,Matrix4:Mat,
+ LoopOnce:1,LoopRepeat:2,Vector3:Vec,Matrix4:Mat,Sphere:class{constructor(){this.center=new Vec();this.radius=1;}},
  Box3:class{
   setFromObject(obj){this.min={y:0};this.max={y:70};
    this.center=obj.userData.boxCenter||{x:0,z:0};return this;}
   getCenter(v){v.set(this.center.x,0,this.center.z);return v;}
+  getBoundingSphere(s){s.center.set(this.center.x,35,this.center.z);s.radius=35;return s;}
  },
  AnimationMixer:class{
   constructor(root){this.root=root;this.stopped=0;}
