@@ -1,0 +1,60 @@
+name: GPU candidate assembled runtime acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/gpu-candidate-runtime.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: gpu-candidate-runtime
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mobile: ['0', '1']
+    env:
+      STAGING_RUN: '48748856637'
+      STAGING_COMMIT: '45c9b5f2a5b9d1cbe54089f3f57f9dbd5dca62b5'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify staged artifact provenance
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN" > /tmp/staging-run.json
+          python3 -c 'import json,os; d=json.load(open("/tmp/staging-run.json")); assert d["conclusion"]=="success" and d["head_sha"]==os.environ["STAGING_COMMIT"] and d["workflow_id"]==449560525'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: staged-gpu-*
+          run-id: ${{ env.STAGING_RUN }}
+          github-token: ${{ github.token }}
+          path: assets/models
+          merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check lunx-assets.js
+          node --check app.js
+          node --check tests/browser-direct-v60-startup.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Decode verified compressed original assemblies and relaunch from cache
+        env:
+          V60_PARTITION_QA: '1'
+          V60_CACHE_QA: '1'
+          V60_GPU_QA: '1'
+          V60_LOD_MOBILE: ${{ matrix.mobile }}
+        run: timeout --kill-after=30s 35m node tests/browser-direct-v60-startup.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-candidate-runtime-mobile-${{ matrix.mobile }}
+          path: direct-v60-startup-proof/
+          if-no-files-found: warn
