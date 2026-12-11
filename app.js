@@ -4922,7 +4922,7 @@ function startPhysicalTransfer(to,opts={}){
  if(!simOrbit&&!physicalTransfer&&!opts.launchHandoff)return false;
  const P=UniversePhysics,R=UniverseRealism,b=R.BODIES[to],source=opts.launchHandoff?'earth':simOrbit?.id||physicalTransfer?.to;
  if(!b?.muKm3S2||!bodyPositionKm(to)||(source===to&&!opts.deorbit&&!opts.launchHandoff))return false;
- if(physicalTransfer?.state.propulsion&&(opts.deorbit||physicalTransfer.stop))return false;
+ if(physicalTransfer?.state.propulsion&&(opts.deorbit||physicalTransfer.stop||physicalTransfer.state.propulsion.fuelKg<=1e-8))return false;
  if(opts.deorbit&&(!simOrbit||!UniverseObserver.body(to)?.solid||simOrbit.rendezvous))return false;
  if(opts.deorbit&&opts.vehicle==='dragon'&&to!=='earth')return false;
  if(opts.vehicle==='dragon-x'&&(!opts.deorbit||(!P.landerProfiles[to]&&to!=='earth')||!destinationDragonX))return false;
@@ -5153,7 +5153,7 @@ document.getElementById('destGo').onclick=function(){
  }
  if(physicalTransfer?.state.propulsion){
   if(destState.mode==='land'){document.getElementById('destOrbitReadout').textContent='Landing requires a separately validated vehicle and descent budget. Select orbit.';return;}
-  if(!startPhysicalTransfer(destState.to,{orbitKm:destState.orbitKm})){document.getElementById('destOrbitReadout').textContent='Destination change unavailable in current flight state.';return;}
+  if(!startPhysicalTransfer(destState.to,{orbitKm:destState.orbitKm})){document.getElementById('destOrbitReadout').textContent=physicalTransfer.state.propulsion.fuelKg<=1e-8?'No declared maneuver fuel remains; current trajectory preserved.':'Destination change unavailable in current flight state.';return;}
   closeDestinationPicker();return;
  }
  if(startPhysicalTransfer(destState.to,{orbitKm:destState.orbitKm}))return;
