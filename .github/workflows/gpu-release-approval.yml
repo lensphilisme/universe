@@ -1,0 +1,56 @@
+name: GPU production release approval
+on:
+  workflow_dispatch:
+    inputs:
+      acceptance_run:
+        description: Successful GPU candidate assembled runtime acceptance run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  approve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.acceptance_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/approve-gpu-release.py
+      - name: Require successful main-branch acceptance
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > /tmp/run.json
+          python3 -c 'import json; d=json.load(open("/tmp/run.json")); assert d["workflow_id"]==449570826 and d["conclusion"]=="success" and d["head_branch"]=="main"; print("ACCEPTANCE_COMMIT="+d["head_sha"])' >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpu-candidate-runtime-mobile-0
+          run-id: ${{ inputs.acceptance_run }}
+          github-token: ${{ github.token }}
+          path: evidence/0
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpu-candidate-runtime-mobile-1
+          run-id: ${{ inputs.acceptance_run }}
+          github-token: ${{ github.token }}
+          path: evidence/1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: staged-gpu-*
+          run-id: '48748856637'
+          github-token: ${{ github.token }}
+          path: release/assets/models
+          merge-multiple: true
+      - name: Verify all release gates
+        run: python3 tools/approve-gpu-release.py release/assets/models evidence "$RUN_ID" "$ACCEPTANCE_COMMIT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: approved-gpu-release
+          path: release/
+          compression-level: 0
+          if-no-files-found: error
