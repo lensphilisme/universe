@@ -118,5 +118,30 @@ try{
   assert.ok(repeat.rmse<=2&&repeat.largeErrorFraction<=.005,'Baseline frame is not stable enough for visual comparison');
   assert.ok(batched.rmse<=Math.max(2,repeat.rmse+.5)&&batched.largeErrorFraction<=Math.max(.005,repeat.largeErrorFraction+.002),'Instanced visual parity failed');
  }
+ if(process.env.V60_LOD_QA==='1'){
+  const proof=await page.evaluate(()=>UniverseVehicleLODComparisonQA());
+  const captures=proof.captures;
+  for(const [i,name] of ['lod-original','lod-optimized','lod-original-repeat'].entries())writeFileSync(out+'/'+name+'-780p.png',Buffer.from(captures[i].png.split(',')[1],'base64'));
+  const [a,b,c]=captures;
+  const parity=await page.evaluate(async images=>{
+   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+   async function decode(src){const im=await createImageBitmap(await (await fetch(src)).blob());canvas.width=im.width;canvas.height=im.height;ctx.drawImage(im,0,0);im.close();return ctx.getImageData(0,0,canvas.width,canvas.height).data;}
+   const [a,b,c]=await Promise.all(images.map(decode));
+   function diff(x,y){let squared=0,large=0;for(let i=0;i<x.length;i++){if(i%4===3)continue;const d=Math.abs(x[i]-y[i]);squared+=d*d;if(d>16)large++;}const n=x.length*3/4;return {rmse:Math.sqrt(squared/n),largeErrorFraction:large/n};}
+   return {optimized:diff(a,b),baselineRepeat:diff(a,c)};
+  },captures.map(x=>x.png));
+  const stats=captures.map((f,i)=>({mode:['original','optimized','original-repeat'][i],surface:f.status.surfaceRender,lod:f.lod,width:f.width,height:f.height}));
+  const baseline=a.status.surfaceRender?.triangles,optimized=b.status.surfaceRender?.triangles;
+  report.vehicleLODComparison={stats,parity,warmup:proof.warmup,originalsRestored:proof.originalsRestored,savedRenderedTriangles:baseline-optimized,note:'Native production WebGL A/B/A; renderer triangle counts, not GPU FPS.'};
+  writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));
+  console.log('Native vehicle LOD comparison',JSON.stringify(report.vehicleLODComparison));
+  assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.equal(a.width,c.width);assert.equal(a.height,c.height);
+  assert.equal(proof.originalsRestored,true,'Every original mesh geometry must be restored');
+  assert.ok(b.lod?.active>0&&b.lod.savedTriangles>0,'No active reduced vehicle geometry');
+  assert.ok(b.lod.bytes<=b.lod.maxBytes,'Derived index budget exceeded');
+  assert.ok(Number.isFinite(baseline)&&Number.isFinite(optimized)&&optimized<baseline,'Renderer must submit fewer triangles');
+  assert.ok(parity.baselineRepeat.rmse<=2&&parity.baselineRepeat.largeErrorFraction<=.005,'Original baseline unstable');
+  assert.ok(parity.optimized.rmse<=Math.max(2,parity.baselineRepeat.rmse+.5)&&parity.optimized.largeErrorFraction<=Math.max(.005,parity.baselineRepeat.largeErrorFraction+.002),'Reduced geometry visual parity failed');
+ }
  assert.deepEqual(report.errors,[]);
 }catch(e){report.error=e.stack;throw e;}finally{writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));if(browser)await browser.close();server.kill();}
