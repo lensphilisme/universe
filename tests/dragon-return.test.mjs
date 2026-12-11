@@ -203,3 +203,29 @@ test('intact open-water descent advances live capsule position after contact',()
  assert.notDeepEqual(last.position,first.position);
  assert.equal(last.waterMotion.survivalVerified,false);
 });
+
+test('provisional flotation equilibrium conserves displaced mass and reports stability separately',()=>{
+ const a=D.flotationEquilibrium(10000),b=D.flotationEquilibrium(12500);
+ assert.ok(Math.abs(a.displacedVolumeM3*1025-10000)<1e-7);
+ assert.ok(b.equilibriumDraftM>a.equilibriumDraftM&&b.freeboardM<a.freeboardM);
+ assert.ok(Math.abs(a.metacentricHeightM-(a.buoyancyCenterAboveBaseM+a.metacentricRadiusM-a.assumedComAboveBaseM))<1e-12);
+ const low=D.flotationEquilibrium(10000,{comAboveBaseM:.1}),high=D.flotationEquilibrium(10000,{comAboveBaseM:3});
+ assert.ok(low.metacentricHeightM>0&&high.metacentricHeightM<0);
+ assert.equal(a.stabilityVerified,false);
+ const overload=D.flotationEquilibrium(100000);
+ assert.equal(overload.status,'no-positive-freeboard-equilibrium');
+ assert.equal(overload.equilibriumDraftM,null);
+});
+test('live flotation can continue beyond the short diagnostic without asserting survival',()=>{
+ const m=D.createWaterEntry(2,10000,{durationS:30});
+ m.advance(5);
+ assert.equal(m.done,false);
+ assert.equal(m.report().elapsedS,5);
+ m.advance(25);
+ const r=m.report();
+ assert.equal(m.done,true);assert.ok(r.elapsedS>5&&r.elapsedS<=30);
+ assert.ok(r.flotation.equilibriumDraftM>0);
+ assert.ok(['vertical-equilibrium-model','bounded-window','full-immersion-model-limit'].includes(r.status));
+ assert.equal(r.survivalVerified,false);
+ assert.ok(Number.isFinite(r.currentSpecificForceG));
+});
