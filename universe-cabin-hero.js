@@ -750,5 +750,100 @@ async function capture(T,renderer,source,L,view){
  }finally{for(const x of windowOverrides){x.m.material=x.original;x.material.dispose();}probePMREM?.dispose();probeTarget?.dispose();renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
  return {png,overheadMask,windowMask,projection:camera.isOrthographicCamera?'orthographic':'perspective',part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,pilotYaw,reflectionProbe,lightingSamples:samples.length,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
-root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex};
+// Shared geometry-relative inspection cameras, used by launch AND orbit.
+// Derive the viewing plane from the broad triangles of the original mesh.
+// Cache poses in capsule-local coordinates, never in the moving world frame.
+const directCameraCache=new WeakMap();
+function directCamera(T,upper,mode,aspect=16/9){
+ if(!upper||!['screens','window-fwd','window-side'].includes(mode))return null;
+ const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;
+ const aspectKey=Math.round(Math.max(.2,aspect)*100)/100;
+ let cache=directCameraCache.get(cabin);if(!cache){cache=new Map();directCameraCache.set(cabin,cache);}
+ const key=mode+':'+aspectKey;if(cache.has(key))return cache.get(key);
+ cabin.updateWorldMatrix(true,true);
+ const inverse=cabin.matrixWorld.clone().invert(),localUp=new T.Vector3(0,1,0);
+ const box=new T.Box3(),surfaces=[],opaque=[];
+ cabin.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position)return;
+  let n=o;while(n&&n!==cabin){if(!n.visible)return;n=n.parent;}
+  const matrix=inverse.clone().multiply(o.matrixWorld),p=o.geometry.attributes.position;
+  const name=o.name||'',kind=classification(name,o.material?.name||'');
+  const screen=kind==='displayGlass'&&displayIndex(o,cabin);
+  const pane=kind==='windowGlass'||o.userData.spacecraftGlazing;
+  if(!screen&&!pane){
+   if(!Array.isArray(o.material)&&o.material&&!o.material.transparent&&o.material.opacity!==0){
+    const proxy=new T.Mesh(o.geometry,o.material);proxy.matrixAutoUpdate=false;proxy.matrixWorld.copy(matrix);opaque.push(proxy);
+   }
+   return;
+  }
+  const bounds=new T.Box3(),points=[],v=new T.Vector3();
+  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(matrix);bounds.expandByPoint(v);points.push(v.clone());}
+  const idx=o.geometry.index,count=idx?idx.count:p.count,normal=new T.Vector3(),a=new T.Vector3(),b=new T.Vector3();
+  // Opposite faces cancel in a closed pane. Align each triangle normal
+  // to the largest triangle before averaging the dominant plane.
+  let largest=0,reference=new T.Vector3();const faces=[];
+  for(let i=0;i+2<count;i+=3){
+   const x=points[idx?idx.getX(i):i],y=points[idx?idx.getX(i+1):i+1],z=points[idx?idx.getX(i+2):i+2];
+   if(!x||!y||!z)continue;const cross=a.copy(y).sub(x).cross(b.copy(z).sub(x)).clone(),area=cross.length();if(area<1e-12)continue;
+   if(area>largest){largest=area;reference.copy(cross).normalize();}faces.push(cross);
+  }
+  for(const cross of faces){const dot=cross.dot(reference);if(Math.abs(dot)>cross.length()*.65)normal.addScaledVector(cross,dot<0?-1:1);}
+  if(normal.lengthSq()<1e-20)return;normal.normalize();
+  const center=bounds.getCenter(new T.Vector3());surfaces.push({name,screen,pane,center,normal,points});box.union(bounds);
+ });
+ const cabinCenter=new T.Vector3();
+ const seat=cabin.getObjectByName('Four_independent_seat_assemblies');
+ if(seat){seat.updateWorldMatrix(true,true);new T.Box3().setFromObject(seat).getCenter(cabinCenter).applyMatrix4(inverse);}
+ else{const liner=cabin.getObjectByName('Segmented_curved_cabin_liner')||cabin;new T.Box3().setFromObject(liner).getCenter(cabinCenter).applyMatrix4(inverse);}
+ const screens=surfaces.filter(s=>s.screen).sort((a,b)=>a.screen-b.screen),panes=surfaces.filter(s=>s.pane).sort((a,b)=>a.name.localeCompare(b.name));
+ const chosen=mode==='screens'?screens:panes.length?[panes[mode==='window-side'?1:0]].filter(Boolean):[];
+ if(!chosen.length||mode==='screens'&&new Set(chosen.map(s=>s.screen)).size!==3)return null;
+ const center=chosen.reduce((v,s)=>v.add(s.center),new T.Vector3()).multiplyScalar(1/chosen.length),toward=cabinCenter.clone().sub(center),normal=new T.Vector3();
+ for(const s of chosen){const n=s.normal.clone();if(n.dot(toward)<0)n.negate();normal.add(n);}
+ if(normal.lengthSq()<1e-12)return null;normal.normalize();
+ const up=localUp.clone().addScaledVector(normal,-localUp.dot(normal));if(up.lengthSq()<1e-8)up.set(0,0,1).addScaledVector(normal,-normal.z);up.normalize();
+ const right=new T.Vector3().crossVectors(up,normal).normalize();
+ let halfW=0,halfH=0,depth=0;
+ for(const s of chosen)for(const p of s.points){const d=p.clone().sub(center);halfW=Math.max(halfW,Math.abs(d.dot(right)));halfH=Math.max(halfH,Math.abs(d.dot(up)));depth=Math.max(depth,Math.abs(d.dot(normal)));}
+ const extent=Math.max(halfH,halfW/aspectKey),fit=extent/Math.tan(70*Math.PI/360)+depth;
+ const ray=new T.Raycaster(),dir=new T.Vector3();
+ function blocked(eye,point,extra=0){
+  dir.copy(point).sub(eye);const distance=dir.length();if(distance<1e-8)return true;
+  ray.set(eye,dir.normalize());ray.near=.004;ray.far=Math.max(.004,distance-.008+extra);
+  return ray.intersectObjects(opaque,false).some(h=>h.distance<ray.far);
+ }
+ let pose=null;
+ if(mode==='screens'){
+  // Stay on the display normal; never slide to an oblique side angle.
+  const candidates=[1.15,1,0.85,0.72,0.6,1.35,1.55].map(k=>Math.max(.10,fit*k));
+  let best=null;
+  for(const distance of candidates){
+   const eye=center.clone().addScaledVector(normal,distance),fov=2*Math.atan(extent*1.12/Math.max(.01,distance-depth))*180/Math.PI;
+   const visible=chosen.filter(s=>!blocked(eye,s.center)).length,score=visible*100-(fov>100?50:0)-Math.abs(fov-65)*.03;
+   if(!best||score>best.score)best={eye,fov:Math.max(24,Math.min(100,fov)),visible,score};
+  }
+  if(best)pose={eye:best.eye,target:center,up,fov:best.fov,visible:best.visible,total:chosen.length,normal};
+ }else{
+  // Eye remains INSIDE the pane and looks along its outward normal.
+  // Try only straight-line positions; never move outside the capsule.
+  const d=Math.max(.08,Math.min(.65,fit*.68));let best=null;
+  for(const distance of [d,d*.75,d*.5,d*1.25]){
+   const eye=center.clone().addScaledVector(normal,distance),clear=!blocked(eye,center);
+   if(!best||clear&&!best.clear)best={eye,clear};if(clear)break;
+  }
+  if(best)pose={eye:best.eye,target:center.clone().addScaledVector(normal,-Math.max(.2,d)),up,fov:65,visible:best.clear?1:0,total:1,normal};
+ }
+ if(pose){pose.cabin=cabin;pose.meshes=chosen.map(s=>s.name);pose.mode=mode;cache.set(key,pose);}
+ return pose;
+}
+function applyDirectCamera(T,upper,cam,mode){
+ const p=directCamera(T,upper,mode,cam.aspect);if(!p)return null;
+ p.cabin.updateWorldMatrix(true,false);
+ cam.position.copy(p.cabin.localToWorld(p.eye.clone()));
+ const target=p.cabin.localToWorld(p.target.clone());
+ cam.up.copy(p.up).transformDirection(p.cabin.matrixWorld);cam.lookAt(target);
+ cam.fov=p.fov;
+ return {mode,baseFov:p.fov,target,visible:p.visible,total:p.total,meshes:p.meshes,localEye:p.eye.toArray(),localTarget:p.target.toArray(),normal:p.normal.toArray()};
+}
+root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera};
 })(typeof window!=='undefined'?window:globalThis);
