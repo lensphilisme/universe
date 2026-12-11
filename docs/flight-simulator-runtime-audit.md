@@ -1,0 +1,9 @@
+# Flight simulator architecture audit — phase 1
+Reviewed FlightGear scenery tile manager and cache (https://github.com/FlightGear/flightgear/tree/next/src/Scenery), fixed-rate FDM timing (https://wiki.flightgear.org/The_FlightGear_Main_Loop), and OpenSkyFlight (https://github.com/jeanjerome/OpenSkyFlight). FlightGear C++/GPL code is not copied into this project; the new JavaScript implements general architecture patterns independently. OpenSkyFlight's MIT implementation uses tiled elevation/imagery and adaptive LOD. FlightGear is not a wholly separate multithreaded physics/render loop.
+## Findings and implementation
+- V60 already has verified persistent chunk storage, serialized package decode, Meshopt and KTX2 integration. Current startup still retains all three original packages and 7014 nodes. Mobile KTX2 concurrency now capped at one. Full demand-driven startup and texture repack remain outstanding.
+- Global Earth quadtree already has parent fallback, geographic refinement and resident limits. Add bounded persistent CacheStorage for public DEM, imagery and bundled regional tile requests; terrain PNG pixel extraction offloads to an optional worker, with a main-thread fallback.
+- Shared hysteretic frame-rate quality budget controls flame samples, smoke ray samples, fluid dispatch cadence, deluge sprite density and terrain request concurrency. Full-quality capture unaffected.
+- Fixed physics integration remains 0.1 s, with requested launch warp capped before both clock and solver advance. This limits work per frame without dropping integration steps. It is NOT independent worker-driven physics; separating the flight solver requires a command/snapshot bridge and deterministic event parity tests.
+- Moon/Mars/other bodies need their own verified geographic tile pyramids. No invented data or claims of full global high-resolution coverage.
+- Benchmarks and physical iPhone memory/FPS measurements are required before claiming stability.

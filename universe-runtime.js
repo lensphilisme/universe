@@ -1,0 +1,57 @@
+/* Universe runtime budget, independently implemented from public paging
+ * and fixed-step architecture principles. No FlightGear GPL code copied. */
+(function(root){'use strict';
+const MiB=1024*1024;
+const presets=Object.freeze([
+ Object.freeze({name:'low',fireSteps:12,nozzleSteps:7,smokeSteps:20,fluidInterval:.20,waterStride:3,tileConcurrency:1,physicsSteps:24}),
+ Object.freeze({name:'balanced',fireSteps:18,nozzleSteps:10,smokeSteps:36,fluidInterval:.12,waterStride:2,tileConcurrency:2,physicsSteps:48}),
+ Object.freeze({name:'high',fireSteps:28,nozzleSteps:14,smokeSteps:56,fluidInterval:.08,waterStride:1,tileConcurrency:4,physicsSteps:120})
+]);
+function controller(mobile=false){
+ let tier=mobile?1:2,slow=0,fast=0,last=0;
+ return {sample(fps,now,auto=true){if(!auto){slow=fast=0;tier=2;return presets[tier];}if(!Number.isFinite(fps)||fps<=0)return presets[tier];const dt=last?Math.max(0,Math.min(1,(now-last)/1000)):0;last=now;
+ if(fps<26){slow+=dt;fast=0;if(slow>=2&&tier>0){tier--;slow=0;}}
+ else if(fps>45){fast+=dt;slow=0;if(fast>=8&&tier<(mobile?1:2)){tier++;fast=0;}}
+ else{slow=fast=0;}return presets[tier];},get(){return presets[tier];}};
+}
+// Cap requested warp BEFORE both clock and solver consume it. Never skip
+// a physics step or modify the fixed integration interval to gain FPS.
+function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
+const mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const budget=controller(mobile);
+const metrics={hits:0,misses:0,networkBytes:0,cacheWrites:0,cacheErrors:0,workerDecoded:0,mainDecoded:0};
+const cacheName='universe-public-terrain-v1',maxEntry=2*MiB,maxEntries=mobile?48:96;
+let writeTail=Promise.resolve();
+function eligible(url){try{const u=new URL(url,root.location?.href||'https://example.invalid/');return (u.protocol==='https:'&&((u.hostname==='s3.amazonaws.com'&&u.pathname.startsWith('/elevation-tiles-prod/terrarium/'))||(u.hostname==='tiles.maps.eox.at'&&u.pathname.includes('/s2cloudless_3857/'))||(u.hostname==='overlord.pgc.umn.edu'&&u.pathname.includes('/MapServer/tile/'))))||(u.origin===root.location?.origin&&/\/assets\/terrain-tiles\//.test(u.pathname));}catch{return false;}}
+async function terrainFetch(url,init={}){
+ if(!eligible(url)||typeof caches==='undefined')return fetch(url,init);
+ const key=new URL(url,root.location.href).href;let cache;
+ if(init.signal?.aborted)throw new DOMException('Aborted','AbortError');
+ try{cache=await caches.open(cacheName);const hit=await cache.match(key);if(hit){if(init.signal?.aborted)throw new DOMException('Aborted','AbortError');metrics.hits++;return hit;}}catch(e){if(init.signal?.aborted)throw e;metrics.cacheErrors++;}
+ metrics.misses++;const response=await fetch(url,init);
+ if(!response.ok||!cache)return response;
+ // Cache only bounded public, readable responses; do not cache opaque/error pages.
+ const length=Number(response.headers.get('content-length'));
+ if(length>maxEntry)return response;
+ const copy=response.clone();
+ writeTail=writeTail.catch(()=>{}).then(async()=>{try{
+  const blob=await copy.blob();if(!blob.size||blob.size>maxEntry)return;
+  metrics.networkBytes+=blob.size;
+  const keys=await cache.keys();while(keys.length>=maxEntries)await cache.delete(keys.shift());
+  await cache.put(key,new Response(blob,{headers:{'Content-Type':response.headers.get('content-type')||blob.type||'application/octet-stream'}}));metrics.cacheWrites++;
+ }catch{metrics.cacheErrors++;}});
+ return response;
+}
+let worker=null,seq=0,pending=new Map();
+function stopWorker(){if(worker)worker.terminate();worker=null;for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Terrain worker unavailable'));}pending.clear();}
+function workerPixels(blob){
+ if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined')return Promise.reject(Error('Worker decode unavailable'));
+ if(!worker){worker=new Worker(new URL('universe-terrain-worker.js',root.location.href));worker.onmessage=e=>{const p=pending.get(e.data.id);if(!p)return;pending.delete(e.data.id);clearTimeout(p.timer);if(e.data.error)p.reject(Error(e.data.error));else p.resolve(new Uint8ClampedArray(e.data.pixels));};worker.onerror=stopWorker;}
+ return new Promise((resolve,reject)=>{const id=++seq,timer=setTimeout(stopWorker,10000);pending.set(id,{resolve,reject,timer});worker.postMessage({id,blob});});
+}
+async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.workerDecoded++;return p;}catch{
+ const bmp=await createImageBitmap(blob);try{const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);metrics.mainDecoded++;return ctx.getImageData(0,0,256,256).data;}finally{bmp.close();}
+}}
+const api={controller,boundedStep,eligible,terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry},mobile})};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
+})(typeof window==='undefined'?globalThis:window);

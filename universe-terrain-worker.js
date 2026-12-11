@@ -1,0 +1,2 @@
+/* Decode compressed, measured DEM image tiles without blocking render. */
+self.onmessage=async ({data:{id,blob}})=>{let bmp;try{bmp=await createImageBitmap(blob);const c=new OffscreenCanvas(256,256),ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);const pixels=ctx.getImageData(0,0,256,256).data.buffer;self.postMessage({id,pixels},[pixels]);}catch(e){self.postMessage({id,error:String(e.message||e)});}finally{bmp?.close();}};

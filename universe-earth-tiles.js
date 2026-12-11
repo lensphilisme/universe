@@ -4,6 +4,8 @@
  * Mercator polar caps remain at datum; no false high-resolution imagery. */
 (function(root){'use strict';
 const PI=Math.PI,MAX_LAT=Math.atan(Math.sinh(PI)),R=6371000;
+const terrainFetch=(url,init)=>root.UniverseRuntime?root.UniverseRuntime.terrainFetch(url,init):fetch(url,init);
+async function decodePixels(blob){if(root.UniverseRuntime)return root.UniverseRuntime.decodePixels(blob);const bmp=await createImageBitmap(blob),c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);bmp.close();return ctx.getImageData(0,0,256,256).data;}
 const latAt=(y,n)=>Math.atan(Math.sinh(PI*(1-2*y/n)));
 function bounds(z,x,y){const n=2**z;return {west:x/n*2*PI-PI,east:(x+1)/n*2*PI-PI,north:latAt(y,n),south:latAt(y+1,n)};}
 function tileFor(lat,lon,z){const n=2**z;lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;lat=Math.max(-MAX_LAT,Math.min(MAX_LAT,lat));return {z,x:Math.min(n-1,Math.floor((lon+PI)/(2*PI)*n)),y:Math.max(0,Math.min(n-1,Math.floor((1-Math.asinh(Math.tan(lat))/PI)*n/2)))};}
@@ -37,11 +39,11 @@ function mount(T,E,group,origin,texture,globalDEM){
  for(let y=0;y<4;y++)for(let x=0;x<4;x++){const n=make(2,x,y);geom(n,null);roots.push(n);}
  for(const [y,north,south] of [[-1,PI/2,MAX_LAT],[-2,-MAX_LAT,-PI/2]]){const n=make(-1,0,y,{west:-PI,east:PI,north,south});geom(n,null);roots.push(n);}
  async function fetchDEM(n){
-  const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+n.z+'/'+n.x+'/'+n.y+'.png',r=await fetch(url,{mode:'cors'});if(!r.ok)throw Error('DEM '+r.status);const bmp=await createImageBitmap(await r.blob()),canvas=document.createElement('canvas');canvas.width=canvas.height=256;const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(bmp,0,0,256,256);bmp.close();const a=c.getImageData(0,0,256,256).data;
+  const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+n.z+'/'+n.x+'/'+n.y+'.png',r=await terrainFetch(url,{mode:'cors',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('DEM '+r.status);const a=await decodePixels(await r.blob());
   return (x,y)=>{const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,at=(i,j)=>{const k=(Math.min(255,j)*256+Math.min(255,i))*4;return a[k]*256+a[k+1]+a[k+2]/256-32768;};return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;};
  }
- async function fetchImagery(n){if(n.z<3||n.z>13)return null;const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+n.z+'/'+n.y+'/'+n.x+'.jpg';const r=await fetch(url,{mode:'cors',signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error('EOX '+r.status);const bitmap=await createImageBitmap(await r.blob(),{imageOrientation:'flipY'});const t=new T.Texture(bitmap);t.colorSpace=T.SRGBColorSpace;t.flipY=false;t.anisotropy=8;t.needsUpdate=true;return t;}
- function load(n){if(n.mesh||n.loading||Date.now()-n.failedAt<60000||stats.loading>=4||stats.resident+stats.loading>=maxResident)return;
+ async function fetchImagery(n){if(n.z<3||n.z>13)return null;const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+n.z+'/'+n.y+'/'+n.x+'.jpg';const r=await terrainFetch(url,{mode:'cors',signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error('EOX '+r.status);const bitmap=await createImageBitmap(await r.blob(),{imageOrientation:'flipY'});const t=new T.Texture(bitmap);t.colorSpace=T.SRGBColorSpace;t.flipY=false;t.anisotropy=8;t.needsUpdate=true;return t;}
+ function load(n){if(n.mesh||n.loading||Date.now()-n.failedAt<60000||stats.loading>=(root.UniverseRuntime?.quality().tileConcurrency||4)||stats.resident+stats.loading>=maxResident)return;
   n.loading=true;stats.loading++;Promise.all([fetchDEM(n),fetchImagery(n).catch(()=>{stats.imageryFailures++;return null;})]).then(([d,image])=>{if(!nodes.has(n.id)){image?.dispose();image?.image?.close?.();return;}geom(n,d,image);stats.loaded++;if(image)stats.imageryLoaded++;}).catch(()=>{n.failedAt=Date.now();stats.failures++;}).finally(()=>{n.loading=false;stats.loading--;});}
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
@@ -90,7 +92,7 @@ async function localPatch(lat,lon,spanM=680,n=65){
   const list=[...keys];
   for(let i=0;i<list.length;i+=4)await Promise.all(list.slice(i,i+4).map(async key=>{
    const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+key+'.png';
-   const response=await fetch(url,{mode:'cors',signal:abort.signal});if(!response.ok)throw Error('Elevation tile '+response.status);
+   const response=await terrainFetch(url,{mode:'cors',signal:abort.signal});if(!response.ok)throw Error('Elevation tile '+response.status);
    const bmp=await createImageBitmap(await response.blob());const c=document.createElement('canvas');c.width=c.height=256;
    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);bmp.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
   }));
@@ -127,7 +129,7 @@ async function antarcticImagery(lat,lon,spanM=680,n=128){
  const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
  try{await Promise.all([...keys].map(async key=>{
    const url='https://overlord.pgc.umn.edu/arcgis/rest/services/imagery/ant_pgc_composite_mosaic/MapServer/tile/'+level+'/'+key;
-   const r=await fetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('PGC tile '+r.status);
+   const r=await terrainFetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('PGC tile '+r.status);
    const bitmap=await createImageBitmap(await r.blob());const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,256,256);bitmap.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
  }));}finally{clearTimeout(timer);}
  const canvas=document.createElement('canvas');canvas.width=canvas.height=n;const ctx=canvas.getContext('2d'),image=ctx.createImageData(n,n);let covered=0;
@@ -158,7 +160,7 @@ async function localImagery(lat,lon,spanM=680,n=128){
  const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),12000);
  try{const list=[...keys];for(let i=0;i<list.length;i+=4)await Promise.all(list.slice(i,i+4).map(async key=>{
    const [x,y]=key.split('/');const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+zoom+'/'+y+'/'+x+'.jpg';
-   const r=await fetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('EOX tile '+r.status);
+   const r=await terrainFetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('EOX tile '+r.status);
    const bitmap=await createImageBitmap(await r.blob());const c=document.createElement('canvas');c.width=c.height=256;
    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,256,256);bitmap.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
   }));}finally{clearTimeout(timer);}

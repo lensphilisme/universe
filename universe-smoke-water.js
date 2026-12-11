@@ -623,7 +623,10 @@ function updateDeluge(deluge, profile, time, simDt, origin) {
   for (var i = 0; i < jets.length; i++) {
     var s = jets[i];
     var u = s.userData;
-    if (!jetsAlive) { s.material.opacity = 0; continue; }
+    var quality=typeof window!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;
+    var stride=quality?.waterStride||1;
+    s.visible=jetsAlive&&i%stride===0;
+    if (!s.visible) { s.material.opacity = 0; continue; }
     // One arc per jet per cycle: burst out from the ring, rise, fall.
     var cyc = (t * st.jetSpeed * 0.35 + u.phase / (Math.PI * 2)) % 1;
     var r = u.ring + cyc * st.jetRadius;

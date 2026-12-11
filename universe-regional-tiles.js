@@ -13,9 +13,9 @@ async function attach(T,cfg,group){
  const rootGroup=new T.Group();rootGroup.name='Measured LC-39A 3D Tiles';rootGroup.position.y=cfg.realDem.offset;group.add(rootGroup);
  state.root=doc.root;const hd=await UniverseTerrain.siteImagery(T,group);const leaves=[];function collect(t){if(t.children)t.children.forEach(collect);else leaves.push(t);}collect(doc.root);const all=[];function flatten(t){all.push(t);(t.children||[]).forEach(flatten);}flatten(doc.root);
  function load(tile){
-  if(tile.loading||tile.object||tile.failed||state.loading>=4)return;
+  if(tile.loading||tile.object||tile.failed||state.loading>=(window.UniverseRuntime?.quality().tileConcurrency||4))return;
   tile.loading=true;state.loading++;
-  fetch(base+tile.content.uri).then(r=>{if(!r.ok)throw Error('Tile fetch failed');return r.blob();}).then(b=>window.LunxAssets.load(b,T)).then(g=>{
+  (window.UniverseRuntime?UniverseRuntime.terrainFetch(base+tile.content.uri):fetch(base+tile.content.uri)).then(r=>{if(!r.ok)throw Error('Tile fetch failed');return r.blob();}).then(b=>window.LunxAssets.load(b,T)).then(g=>{
    tile.object=g.scene;
    tile.object.visible=false;rootGroup.add(tile.object);tile.object.updateMatrixWorld(true);tile.object.traverse(o=>{if(o.isMesh){UniverseTerrain.prepare(T,cfg,group,o,true);if(hd)UniverseTerrain.setMap(T,o,hd.map,hd.span);}});state.ready++;
   }).catch(e=>{tile.failed=true;state.error=e.message;}).finally(()=>{tile.loading=false;state.loading--;});

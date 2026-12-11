@@ -123,7 +123,7 @@ async function loader(){
  const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');
  const l=new GLTFLoader();l.setMeshoptDecoder(MeshoptDecoder);
  if(activeRenderer){const {KTX2Loader}=await import('three/addons/loaders/KTX2Loader.js');
- const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(2);
+ const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(memoryConstrainedDevice()?1:2);
  try{if(activeRenderer.isWebGPURenderer&&k.detectSupportAsync)await k.detectSupportAsync(activeRenderer);else k.detectSupport(activeRenderer);l.setKTX2Loader(k);}catch(e){k.dispose();console.warn('KTX2 unsupported',e);}
  }
  return l;

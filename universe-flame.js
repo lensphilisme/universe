@@ -842,7 +842,8 @@ function createExhaustVolume(T,nozzle,geometry){
   var inside=Math.abs(eye.x)<.5&&Math.abs(eye.y)<.5&&Math.abs(eye.z)<.5;
   var side=inside?T.BackSide:T.FrontSide;if(material.side!==side){material.side=side;material.needsUpdate=true;}
   var mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4);
-  material.uniforms.uSteps.value=nozzle?(mobile?8:14):(mobile?16:28);
+  var quality=typeof window!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;
+  material.uniforms.uSteps.value=quality?(nozzle?quality.nozzleSteps:quality.fireSteps):(nozzle?(mobile?8:14):(mobile?16:28));
  };
  return mesh;
 }
