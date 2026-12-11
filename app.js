@@ -4392,15 +4392,15 @@ function renderDestinationFrame(){
  const tf=physicalTransfer,terrainApi=window.UniverseDescentVisual,targetMesh=destinationMeshes.get(view.id);
  if(tf?.contactDem&&tf.to===view.id&&terrainApi&&targetMesh?.src.material&&!Array.isArray(targetMesh.src.material)){
   const R=UniverseRealism.BODIES[view.id],alt=(view.rangeKm-(view.surfaceRadiusKm||R.radiusKm))*1000;
-  if(alt<35000){
+  if(alt<8000){
    const q=targetMesh.mesh.quaternion,localDir=new THREE.Vector3(...view.offset).applyQuaternion(q.clone().invert()).normalize(),geo=terrainApi.geo(localDir.toArray());
-   for(const spec of [{key:'regional',span:120000,threshold:35000,n:65,shift:12000},{key:'local',span:6000,threshold:1600,n:65,shift:650},{key:'footprint',span:180,threshold:90,n:33,shift:30}]){
+   for(const spec of [{key:'regional',span:120000,threshold:8000,n:65,shift:12000},{key:'local',span:6000,threshold:1600,n:65,shift:650},{key:'footprint',span:180,threshold:90,n:33,shift:30}]){
     if(alt>=spec.threshold)continue;
     let patch=destinationCloseTerrain.get(spec.key);const center=terrainApi.surface(view.id,tf.contactDem,geo.lat,geo.lon);if(!center)continue;
     if(!patch||patch.id!==view.id||patch.dem!==tf.contactDem||Math.hypot(...center.map((v,i)=>v-patch.data.center[i]))>spec.shift){
      patch?.dispose();const data=terrainApi.patchData(view.id,tf.contactDem,geo.lat,geo.lon,spec.span,spec.n);
      if(!data){destinationCloseTerrain.delete(spec.key);continue;}
-     patch=terrainApi.makeTerrain(THREE,data,targetMesh.src.material);patch.id=view.id;patch.dem=tf.contactDem;destinationCloseTerrain.set(spec.key,patch);destinationScene.add(patch.mesh);
+     patch=terrainApi.makeTerrain(THREE,data,targetMesh.mesh.material);patch.id=view.id;patch.dem=tf.contactDem;destinationCloseTerrain.set(spec.key,patch);destinationScene.add(patch.mesh);
     }
     const anchor=new THREE.Vector3(...patch.data.center).applyQuaternion(q);
     anchor.sub(new THREE.Vector3(...view.offset).multiplyScalar(view.rangeKm*1000));
@@ -4536,7 +4536,7 @@ function renderDestinationFrame(){
     // spacecraft. Otherwise its sky/horizon overlay cuts across the capsule
     // regardless of depth, including in vacuum hundreds of km above Earth.
     renderer.autoClear=false;destinationScene.background=null;
-    if(atmosphereWasVisible){
+    if(atmosphereWasVisible&&!closePatches.length){
      select(o=>atmosphereObjects.has(o));renderer.render(destinationScene,destinationCamera);trace.push('distant-atmosphere');
     }
     // Retain completed planetary color, reset only depth for metre-scale craft.
@@ -4575,6 +4575,18 @@ function renderDestinationFrame(){
       }
      }
      if(destinationSun.castShadow&&shadowCam&&!metreShadow){for(const k of Object.keys(shadowBounds))shadowCam[k]*=metreScale;shadowCam.updateProjectionMatrix();destinationSun.shadow.normalBias*=metreScale;destinationSun.shadow.needsUpdate=true;}
+     if(closePatches.length&&atmosphereWasVisible){
+      // Draw measured terrain before the haze, but keep the terrain depth
+      // in the metre-scale buffer for actual vehicle/ground occlusion.
+      const patchSet=new Set(closePatches.map(p=>p.mesh));
+      const metreNear=destinationCamera.near,metreFar=destinationCamera.far;
+      select(o=>patchSet.has(o));renderer.render(destinationScene,destinationCamera);trace.push('near-terrain');
+      try{
+       destinationCamera.position.copy(camPos);destinationCamera.near=Math.max(nearPlane,Math.min(near,5));destinationCamera.far=farPlane;destinationCamera.updateProjectionMatrix();
+       select(o=>atmosphereObjects.has(o));activeAtmosphere.update(destinationCamera,unit);renderer.render(destinationScene,destinationCamera);trace.push('distant-atmosphere-after-terrain');
+      }finally{destinationCamera.position.copy(camPos).multiplyScalar(metreScale);destinationCamera.near=metreNear;destinationCamera.far=metreFar;destinationCamera.updateProjectionMatrix();}
+      select(o=>foreground.has(o)&&!patchSet.has(o));
+     }
      renderer.render(destinationScene,destinationCamera);trace.push('near-vehicle');
     }finally{
      for(const {o,p,s} of savedForeground){o.position.copy(p);o.scale.copy(s);o.updateMatrixWorld(true);}
