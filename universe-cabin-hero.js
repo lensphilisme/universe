@@ -300,8 +300,8 @@ function launchData(st){
  return {source:r?'INTEGRATED RETURN':s?'INTEGRATED ASCENT':'PAD / STANDBY',phase:r?.phase||s?.phase||'on pad',elapsed:r?(s?.t||0)+r.t:s?.t??st?.t,epoch:null,
   destination:st?.missionDestination||'earth',altitudeM:active?.altitude,speedMps:r?.speedInertial??s?.speed,speedLabel:'INERTIAL SPEED',verticalMps:r?.radialSpeed??s?.vr,pitchDeg:r?null:s?.pitchDeg,
   apoapsisM:r?null:s?.orbit?.apoapsisAltitude,periapsisM:r?null:s?.orbit?.periapsisAltitude,
-  boosterKg:s?.propellant?.stage1Kg,upperKg:detached||r?null:s?.propellant?.stage2Kg,dragonFuelKg:null,deltaVMps:r||detached?null:s?.deltaV?.remainingMps,
-  massKg:r?null:s?.massKg,throttle:r?null:s?.throttle,thrustN:r?null:s?.actualThrustN,massFlowKgS:r?null:s?.massFlowKgS,loadG:r?.g??s?.feltG,pressurePa:active?.q,shield:r?.shieldRemaining,heatWm2:r?.heatWm2,chutes:r?.chuteStatus,
+  boosterKg:s?.propellant?.stage1Kg,upperKg:detached||r?null:s?.propellant?.stage2Kg,dragonFuelKg:r?.propulsion?.fuelKg??null,deltaVMps:r?(r.propulsion?.dryKg>0?r.propulsion.ispS*9.80665*Math.log1p(r.propulsion.fuelKg/r.propulsion.dryKg):null):detached?null:s?.deltaV?.remainingMps,
+  massKg:r?.massKg??s?.massKg,throttle:r?(r.propulsion?.thrustN>0?r.propulsion.actualThrustN/r.propulsion.thrustN:null):s?.throttle,thrustN:r?r.propulsion?.actualThrustN:s?.actualThrustN,massFlowKgS:r?r.propulsion?.massFlowKgS:s?.massFlowKgS,loadG:r?.g??s?.feltG,pressurePa:active?.q,shield:r?.shieldRemaining,heatWm2:r?.heatWm2,chutes:r?.chuteStatus,
   guidance:r?'return':s?.guidance,warning:r?.failure||(s?.aborted?'MISSION ABORTED':s?.warnings?.[0])||null,boosterPhase:s?.booster?.phase,detached};
 }
 function orbitalData(obs,transfer,orbit){
