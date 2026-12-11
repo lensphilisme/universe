@@ -48,8 +48,13 @@ test('separately exported byte-identical geometry batches without replacing sour
   assert.equal(new Set(meshes.map(o=>o.geometry)).size,5);
   const p=meshes[1].geometry.attributes.position;p.setX(0,p.getX(0)+.25);p.needsUpdate=true;
   batch.prepare(camera,true);assert.equal(batch.report().instances,4);assert.equal(meshes[1].visible,true);batch.restore();
-  const g=meshes[0].geometry;g.attributes.position.needsUpdate=true;
+  // Exact cache restoration can replace the attribute/array identities.
+  const g=meshes[0].geometry;g.setAttribute('position',g.attributes.position.clone());
+  meshes[2].geometry.setAttribute('position',meshes[2].geometry.attributes.position.clone());
+  batch.prepare(camera,true);assert.equal(batch.report().instances,4);batch.restore();
+  g.attributes.position.setX(0,g.attributes.position.getX(0)+.5);g.attributes.position.needsUpdate=true;
   batch.prepare(camera,true);assert.equal(batch.report().active,0);assert.ok(meshes.every(o=>o.visible));
+  assert.equal(batch.report().rejected.changed,4);
  }finally{batch.dispose();}
 });
 test('sample collisions cannot merge different vertex, UV or index bytes',()=>{
