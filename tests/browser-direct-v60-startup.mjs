@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {chromium,devices} from 'playwright';
 import {spawn} from 'node:child_process';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
@@ -8,7 +8,11 @@ let browser;const report={errors:[],requests:[]};
 try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:18766')).ok)break;}catch{}await new Promise(r=>setTimeout(r,200));}
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
- const page=await browser.newPage({viewport:{width:1386,height:780},deviceScaleFactor:1,reducedMotion:'reduce'});
+ const mobileLOD=process.env.V60_LOD_MOBILE==='1';
+ const {defaultBrowserType,...phone}=devices['iPhone 13'];
+ const page=await browser.newPage(mobileLOD?{...phone,viewport:{width:844,height:390},screen:{width:844,height:390},reducedMotion:'reduce'}:{viewport:{width:1386,height:780},deviceScaleFactor:1,reducedMotion:'reduce'});
+ if(mobileLOD)await page.addInitScript(()=>{Object.defineProperty(navigator,'deviceMemory',{get:()=>4,configurable:true});});
+ report.deviceProfile=mobileLOD?'iPhone 13 landscape emulation / Chromium SwiftShader':'desktop Chromium SwiftShader';
  page.on('pageerror',e=>report.errors.push(e.message));
  page.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
  const streaming=process.env.V60_PARTITION_QA==='1';
@@ -139,6 +143,7 @@ try{
   assert.equal(proof.originalsRestored,true,'Every original mesh geometry must be restored');
   assert.ok(b.lod?.active>0&&b.lod.savedTriangles>0,'No active reduced vehicle geometry');
   assert.ok(b.lod.bytes<=b.lod.maxBytes,'Derived index budget exceeded');
+  if(mobileLOD)assert.equal(b.lod.maxBytes,4*1024*1024,'Constrained device must use mobile index budget');
   assert.ok(Number.isFinite(baseline)&&Number.isFinite(optimized)&&optimized<baseline,'Renderer must submit fewer triangles');
   assert.ok(parity.baselineRepeat.rmse<=2&&parity.baselineRepeat.largeErrorFraction<=.005,'Original baseline unstable');
   assert.ok(parity.optimized.rmse<=Math.max(2,parity.baselineRepeat.rmse+.5)&&parity.optimized.largeErrorFraction<=Math.max(.005,parity.baselineRepeat.largeErrorFraction+.002),'Reduced geometry visual parity failed');
