@@ -8,6 +8,7 @@ on:
       - 'universe-scenery-lod.js'
       - 'universe-scenery-lod-worker.mjs'
       - 'tests/vehicle-lod.test.mjs'
+      - 'tests/browser-direct-v60-startup.mjs'
 permissions:
   contents: read
 concurrency:
@@ -17,6 +18,10 @@ jobs:
   native:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mobile: ['0', '1']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,10 +39,11 @@ jobs:
         env:
           V60_PARTITION_QA: '1'
           V60_LOD_QA: '1'
+          V60_LOD_MOBILE: ${{ matrix.mobile }}
         run: timeout --kill-after=30s 22m node tests/browser-direct-v60-startup.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: booster-lod-native-proof
+          name: booster-lod-native-proof-mobile-${{ matrix.mobile }}
           path: direct-v60-startup-proof/
           if-no-files-found: warn
