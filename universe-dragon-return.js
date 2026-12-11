@@ -16,7 +16,9 @@ const profiles={shallow:65000,nominal:25000,steep:-90000};
 function create(initial,opts={}){
  if(!initial?.position||!initial?.velocity||initial.position.length!==3||initial.velocity.length!==3||![...initial.position,...initial.velocity].every(Number.isFinite))throw Error('Invalid orbital state');
  let p=initial.position.slice(),v=initial.velocity.slice(),t=0,phase='deorbit',mainAt=null,drogueAt=null,done=false,events=[],entryAt=null,failure=null,failedAt=null;
- const r=norm(p),up=scale(p,1/r),radial=dot(v,up),tangent=add(v,scale(up,-radial)),vt=norm(tangent);
+ const r=norm(p),epoch=initial.t??0;
+ if(!Number.isFinite(r)||r<R-1e-6||!Number.isFinite(epoch))throw Error('Invalid orbital state: below reference surface or invalid epoch');
+ const up=scale(p,1/r),radial=dot(v,up),tangent=add(v,scale(up,-radial)),vt=norm(tangent);
  if(!Number.isFinite(r+vt))throw Error('Invalid orbital state');
  // Warn-and-allow (Rule 1): a sub-orbital state is not refused. The
  // deorbit burn is sized from whatever orbit the state describes (or
@@ -48,7 +50,7 @@ function create(initial,opts={}){
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*.14):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/mass()/G};}
- function snapshot(){const m=metrics();return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
+ function snapshot(){const m=metrics();return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -72,8 +74,20 @@ function create(initial,opts={}){
   if(typeof next.burnEnabled==='boolean')burnEnabled=next.burnEnabled;
   return snapshot();
  }
+ function finishContact(){
+  p=scale(p,R/norm(p));done=true;
+  const speed=relative(p,v).speed;
+  phase=mainAt!==null&&!failure&&speed<15?'sea-level-contact':'impact';
+  // Positive modulo is required for negative angles after multiple Earth rotations.
+  const degrees=(Math.atan2(p[1],p[0])-W*(t+epoch))*180/Math.PI;
+  const longitude=(((degrees+180)%360)+360)%360-180;
+  contact={positionM:p.slice(),velocityMps:v.slice(),referenceLatitudeDeg:Math.asin(clamp(p[2]/R,-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
+  actualThrustN=0;massFlowKgS=0;emit(phase);
+ }
  function step(dt=.1){
   if(done)return snapshot();if(!(dt>0&&dt<=.5))throw Error('Return step must be 0–0.5 s');
+  // An initial surface state is contact now, not after a synthetic free-fall step.
+  if(norm(p)<=R){finishContact();return snapshot();}
   const m0=metrics(),descending=dot(p,v)<0;
   // Finite roll response; signed bank changes crossrange, not just vertical lift.
   if(drogueAt===null&&!failure)bank+=clamp(bankCommand-bank,-15*dt,15*dt);
@@ -104,8 +118,9 @@ function create(initial,opts={}){
   const aNow=Math.atan2(p[1],p[0]);angle+=Math.atan2(Math.sin(aNow-lastAngle),Math.cos(aNow-lastAngle));lastAngle=aNow;
   thermal(m0,metrics(),dt);
   if(failure==='thermal-breakup'&&t-failedAt>=8){done=true;phase='breakup';}
-  if(!done&&norm(p)<=R){p=scale(p,R/norm(p));done=true;phase=mainAt!==null&&!failure&&relative(p,v).speed<15?'sea-level-contact':'impact';const longitude=((Math.atan2(p[1],p[0])-W*(t+(initial.t||0)))*180/Math.PI+540)%360-180;contact={positionM:p.slice(),velocityMps:v.slice(),referenceLatitudeDeg:Math.asin(clamp(p[2]/R,-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:relative(p,v).speed,waterOrLandUnverified:true,target:null};emit(phase);}
+  if(!done&&norm(p)<=R)finishContact();
   if(!done&&t>18000){done=true;phase='timeout';emit(phase);}
+  if(done){actualThrustN=0;massFlowKgS=0;}
   return snapshot();
  }
  return {step,snapshot,controls,get done(){return done;}};

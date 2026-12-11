@@ -59,3 +59,32 @@ test('opposite signed bank commands generate opposite physical crossrange',()=>{
  assert.ok(Math.abs(left.contact.positionM[2]-right.contact.positionM[2])>50000);
  assert.ok(Math.abs(left.contact.referenceLatitudeDeg+right.contact.referenceLatitudeDeg)<1e-6);
 });
+
+test('initial reference-surface contact records the original state at t=0',()=>{
+ const v=[-20,100,0],m=D.create({position:[D.R,0,0],velocity:v});
+ const s=m.step(.5);
+ assert.equal(s.phase,'impact');assert.equal(s.t,0);assert.equal(s.done,true);
+ assert.deepEqual(s.contact.velocityMps,v);assert.deepEqual(s.contact.positionM,[D.R,0,0]);
+ assert.equal(s.contact.target,null);assert.equal(s.contact.waterOrLandUnverified,true);
+ assert.equal(s.propulsion.actualThrustN,0);assert.equal(s.propulsion.massFlowKgS,0);
+ assert.equal(s.events.at(-1).t,0);
+ assert.deepEqual(m.step(.5),s);
+});
+test('reference longitude is normalized for multiple positive and negative Earth rotations',()=>{
+ const period=2*Math.PI/7.292115e-5;
+ for(const rotations of [-100.25,-2.25,2.25,100.25]){
+  const m=D.create({position:[D.R,0,0],velocity:[0,0,0],t:rotations*period});
+  const lon=m.step(.5).contact.referenceLongitudeDeg;
+  assert.ok(lon>=-180&&lon<180);
+  assert.ok(Math.abs(lon+(rotations>0?90:-90))<1e-8);
+ }
+});
+test('malformed underground or non-finite epoch states are rejected, snapshots isolated',()=>{
+ assert.throws(()=>D.create({position:[0,0,0],velocity:[0,0,0]}));
+ assert.throws(()=>D.create({position:[D.R-10,0,0],velocity:[0,0,0]}));
+ assert.throws(()=>D.create({...initial,t:Infinity}));
+ const m=D.create({position:[D.R,0,0],velocity:[0,0,0]});
+ const s=m.step(.5);s.contact.positionM[0]=0;s.events.at(-1).type='tampered';
+ assert.equal(m.snapshot().contact.positionM[0],D.R);
+ assert.equal(m.snapshot().events.at(-1).type,'impact');
+});
