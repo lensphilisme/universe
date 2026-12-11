@@ -47,8 +47,8 @@
   /* The cycle, in the order the user specified. Ground is the start
      state (standing on the pad); the first tap goes to top, and after
      the side window the cycle returns to ground. */
-  var VIEWS = ['ground', 'top', 'bottom', 'chase', 'orbit', 'cabin', 'screens', 'window-fwd', 'window-side'];
-  var ORBIT_VIEWS = ['top', 'bottom', 'chase', 'orbit'];
+  var VIEWS = ['ground', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side'];
+  var ORBIT_VIEWS = ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon'];
   var CABIN_VIEWS = ['cabin', 'screens', 'window-fwd', 'window-side'];
   /* yaw/pitch in radians, dist in scene metres, fov in degrees.
      Top/bottom pitch stays off the exact vertical so lookAt never
@@ -65,12 +65,14 @@
        wide shot), and at the older 70 m the plume ran past the bottom. */
     'chase': { yaw: 3.5, pitch: 0.18, dist: 300, fov: 60 },
     'orbit': { yaw: 0.7, pitch: 0.42, dist: 320, fov: 60 },
+    'booster': { yaw: 0.7, pitch: 0.18, dist: 125, fov: 60 },
+    'dragon': { yaw: 0.7, pitch: 0.18, dist: 24, fov: 60 },
     'cabin': { yaw: 0, pitch: 0, dist: 0, fov: 70 },
     'screens': { yaw: 0, pitch: 0, dist: 0, fov: 55 },
     'window-fwd': { yaw: 0, pitch: 0.1, dist: 0, fov: 70 },
     'window-side': { yaw: 0, pitch: 0, dist: 0, fov: 70 }
   };
-  var DIST_LIMITS = { top: [40, 600], bottom: [30, 500], chase: [15, 400], orbit: [60, 1200] };
+  var DIST_LIMITS = { top: [40, 600], bottom: [30, 500], chase: [15, 400], orbit: [60, 1200], booster: [12, 2000], dragon: [7, 1000] };
   var FOV_LIMITS = [24, 100];
   var ORBIT_PITCH_LIMIT = 1.53, CABIN_PITCH_LIMIT = 1.2;
 
@@ -94,6 +96,7 @@
   function set(m) {
     if (VIEWS.indexOf(m) < 0) m = 'ground';
     state.mode = m;
+    pointers={};pinchLast=0;
     setBodyClass();
     return m;
   }
@@ -284,10 +287,18 @@
       var tracked = (st && st.trackPos) ? st.trackPos : (L.falcon ? L.falcon.position : null);
       if (!tracked) return false;
       target.copy(tracked);
+      if(m==='booster'&&L.s1){
+        L.s1.getWorldQuaternion(q);L.s1.getWorldPosition(target);
+        target.add(tmp.set(0,22.25,0).applyQuaternion(q));
+      }else if(m==='dragon'&&L.s2){
+        var body=L.model?.returnVisual?.body;
+        if(body&&L.model.returnVisual.capsuleCenter)body.localToWorld(target.copy(L.model.returnVisual.capsuleCenter));
+        else{L.s2.getWorldQuaternion(q);L.s2.getWorldPosition(target);target.add(tmp.set(0,20.3,0).applyQuaternion(q));}
+      }
       var off = orbitOffset(v.yaw, v.pitch, v.dist);
       cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
       /* A bottom view on the pad must not sink under the ground. */
-      if (m === 'bottom' && L.padPos) {
+      if (L.padPos && (!st?.snap || st.snap.altitude<200)) {
         var minY = L.padPos.y + 2;
         if (cam.position.y < minY) cam.position.y = minY;
       }
@@ -356,6 +367,7 @@
     canvas.addEventListener('pointerdown', function (e) {
       if (!isActive()) return;
       pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      try{canvas.setPointerCapture?.(e.pointerId);}catch{}
       var ids = Object.keys(pointers);
       if (ids.length === 2) {
         var a = pointers[ids[0]], b = pointers[ids[1]];
@@ -382,6 +394,7 @@
     }
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('lostpointercapture', endPointer);
     canvas.addEventListener('wheel', function (e) {
       if (!isActive()) return;
       e.preventDefault();
