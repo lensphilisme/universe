@@ -17,6 +17,9 @@ try{
  page.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
  const streaming=process.env.V60_PARTITION_QA==='1';
  const gpu=process.env.V60_GPU_QA==='1';assert.ok(!gpu||streaming,'GPU candidate QA requires partitions');
+ const gpuParity=gpu&&process.env.V60_GPU_PARITY==='1';
+ if(gpuParity)await page.clock.setFixedTime(new Date('2026-06-21T16:00:00Z'));
+
  await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1')+(gpu?'&v60gpu=1&vehiclelod=0':''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus,{},{timeout:120000});
  await page.route('**/assets/models/'+(gpu?'launchpad-gpu-candidate':'launchpad')+'/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
@@ -120,6 +123,51 @@ try{
   await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='ready',{},{timeout:120000});
   report.relaunch.elapsedMs=performance.now()-relaunchStarted;
   report.relaunch.frame={width:secondFrame.width,height:secondFrame.height,bytes:secondPNG.length,renderPerformance:secondFrame.status.renderPerformance};
+ }
+ if(gpuParity){
+  // Freeze identical physical time and camera poses across independent
+  // original/derivative scene loads. A second original load is a control.
+  const views=['wide','engine','dragon'],captures={};
+  async function captureSet(label){
+   const frames={};
+   for(const view of views){
+    const f=await page.evaluate(v=>UniverseAssetParityFrameQA(v),view);
+    const {png,...metadata}=f;
+    writeFileSync(out+'/'+label+'-'+view+'.png',Buffer.from(png.split(',')[1],'base64'));
+    frames[view]={...metadata,png};
+   }
+   captures[label]=frames;
+  }
+  await captureSet('gpu');
+  for(const label of ['original','original-repeat']){
+   await page.goto('http://127.0.0.1:18766/?v60stream=1&startupqa=1&vehiclelod=0&vehiclebatch=0',{waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus&&window.UniverseFreezeStartupQA,{},{timeout:120000});
+   await page.evaluate(()=>UniverseFreezeStartupQA());
+   await page.click('#entryPickSimulation');
+   await page.waitForFunction(()=>{const s=UniverseStatus();return !!s.assetError||(s.launch&&s.model&&s.pad&&!s.assetLoading);},{},{timeout:600000});
+   const s=await page.evaluate(()=>UniverseStatus());assert.equal(s.assetError,null);assert.equal(s.assetMode,'partitioned');
+   await page.evaluate(()=>UniverseStartupFrameQA());
+   await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='ready',{},{timeout:120000});
+   await captureSet(label);
+  }
+  report.gpuVisualParity={views:{},method:'Original / compressed production WebGL, fixed time and camera; repeat original load control'};
+  for(const view of views){
+   const a=captures.original[view],b=captures.gpu[view],c=captures['original-repeat'][view];
+   for(const f of [b,c]){assert.equal(f.width,a.width);assert.equal(f.height,a.height);assert.equal(f.date,a.date);assert.deepEqual(f.camera,a.camera);assert.deepEqual(f.orientation,a.orientation);}
+   const parity=await page.evaluate(async images=>{
+    async function decode(src){const im=await createImageBitmap(await (await fetch(src)).blob());const canvas=document.createElement('canvas');canvas.width=im.width;canvas.height=im.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,0);im.close();return ctx.getImageData(0,0,canvas.width,canvas.height).data;}
+    const [a,b,c]=await Promise.all(images.map(decode));
+    function diff(x,y){let squared=0,large=0;for(let i=0;i<x.length;i++){if(i%4===3)continue;const d=Math.abs(x[i]-y[i]);squared+=d*d;if(d>16)large++;}const n=x.length*3/4,rmse=Math.sqrt(squared/n);return {rmse,psnr:rmse?20*Math.log10(255/rmse):99,largeErrorFraction:large/n};}
+    return {compressed:diff(a,b),baselineRepeat:diff(a,c)};
+   },[a.png,b.png,c.png]);
+   report.gpuVisualParity.views[view]={parity,dimensions:[a.width,a.height],date:a.date,camera:a.camera};
+  }
+  writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));
+  console.log('Assembled GPU native visual parity',JSON.stringify(report.gpuVisualParity));
+  for(const [view,{parity}] of Object.entries(report.gpuVisualParity.views)){
+   assert.ok(parity.baselineRepeat.rmse<=2&&parity.baselineRepeat.largeErrorFraction<=.005,view+' original control unstable');
+   assert.ok(parity.compressed.rmse<=Math.max(2,parity.baselineRepeat.rmse+.5)&&parity.compressed.largeErrorFraction<=Math.max(.005,parity.baselineRepeat.largeErrorFraction+.002),view+' compressed visual parity failed');
+  }
  }
  if(process.env.V60_BATCH_QA==='1'){
   // Same camera, frozen simulation, production draw path; repeat the
