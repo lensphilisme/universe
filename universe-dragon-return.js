@@ -65,13 +65,15 @@ function create(initial,opts={}){
  let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle;
  const rhoAt=h=>density(h)*densityScale;
  const surface=opts.surface||null;
+ const datum=Number.isFinite(surface?.referenceElevationM)?surface.referenceElevationM:0;
  function ground(pos,at){
   const geo=projectedGeography(pos,epoch+at,surface?.frame);
   const elevationM=terrainAt(surface?.dem,geo);
-  return {geo,elevationM,clearanceM:norm(pos)-R-(elevationM??0),source:elevationM===null?null:(surface.dem.source||'provided elevation grid')};
+  const heightM=elevationM===null?0:elevationM-datum;
+  return {geo,elevationM,heightM,clearanceM:norm(pos)-R-heightM,source:elevationM===null?null:(surface.dem.source||'provided elevation grid')};
  }
  function relative(p,v){const air=[-W*p[1],W*p[0],0],vr=add(v,scale(air,-1));return {vr,speed:norm(vr)};}
- function emit(type){events.push({type,t,altitude:norm(p)-R,speed:relative(p,v).speed});}
+ function emit(type){events.push({type,t,altitude:norm(p)-R,clearanceM:Math.max(0,ground(p,t).clearanceM),speed:relative(p,v).speed});}
  function area(at){if(failure==='thermal-breakup')return 14;if(chuteFailed)return 14;if(mainAt!==null)return 135+2165*clamp((at-mainAt)/8);if(drogueAt!==null)return 14+121*clamp((at-drogueAt)/3);return 14;}
  function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed}=relative(p,v),d=.5*rhoAt(h)*area(at)*speed*speed/mass(),flow=unit(vr),gravity=scale(p,-MU/rr**3),drag=scale(flow,-d);
   const liftDir=unit(add(unit(p),scale(flow,-dot(unit(p),flow))));
@@ -79,7 +81,7 @@ function create(initial,opts={}){
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*.14):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/mass()/G};}
- function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
+ function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -105,20 +107,20 @@ function create(initial,opts={}){
  }
  function finishContact(){
   const site=ground(p,t);
-  p=scale(p,(R+(site.elevationM??0))/norm(p));done=true;
+  p=scale(p,(R+site.heightM)/norm(p));done=true;
   const speed=relative(p,v).speed;
   phase=mainAt!==null&&!failure&&speed<15?(site.elevationM>0?'terrain-contact':'sea-level-contact'):'impact';
   // Positive modulo is required for negative angles after multiple Earth rotations.
   const degrees=(Math.atan2(p[1],p[0])-W*(t+epoch))*180/Math.PI;
   const longitude=(((degrees+180)%360)+360)%360-180;
-  contact={positionM:p.slice(),velocityMps:v.slice(),referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
+  contact={positionM:p.slice(),velocityMps:v.slice(),referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,referenceElevationM:datum,contactAltitudeM:site.heightM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
   actualThrustN=0;massFlowKgS=0;emit(phase);
  }
  function step(dt=.1){
   if(done)return snapshot();if(!(dt>0&&dt<=.5))throw Error('Return step must be 0–0.5 s');
   // An initial surface state is contact now, not after a synthetic free-fall step.
   if(ground(p,t).clearanceM<=0){finishContact();return snapshot();}
-  const m0=metrics(),descending=dot(p,v)<0;
+  const m0=metrics(),descending=dot(p,v)<0,clearance=ground(p,t).clearanceM;
   // Finite roll response; signed bank changes crossrange, not just vertical lift.
   if(drogueAt===null&&!failure)bank+=clamp(bankCommand-bank,-15*dt,15*dt);
   // Finite mass-limited retrograde acceleration, sampled from live motion.
@@ -130,12 +132,12 @@ function create(initial,opts={}){
   const acceleration=(p,v,at)=>add(accel(p,v,at),burnAccel);
   if(entryAt===null&&m0.h<=120000&&descending){phase='entry';entryAt=t;emit('entry');}
   if(failure!=='thermal-breakup'&&!chuteFailed&&descending){
-   if(commandChute){commandChute=false;if(drogueAt===null){if(m0.h<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(m0.h<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}else failChute();}}
+   if(commandChute){commandChute=false;if(drogueAt===null){if(clearance<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(clearance<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}else failChute();}}
    if(chuteMode==='auto'){
-    if(drogueAt===null&&m0.h<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
-    if(drogueAt!==null&&mainAt===null&&m0.h<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}
+    if(drogueAt===null&&clearance<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
+    if(drogueAt!==null&&mainAt===null&&clearance<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}
    }
-   if(mainAt===null&&ground(p,t).clearanceM<150)failChute();
+   if(mainAt===null&&clearance<150)failChute();
   }else commandChute=false;
   const k1p=v,k1v=acceleration(p,v,t),k2p=add(v,scale(k1v,dt/2)),k2v=acceleration(add(p,scale(k1p,dt/2)),k2p,t+dt/2),k3p=add(v,scale(k2v,dt/2)),k3v=acceleration(add(p,scale(k2p,dt/2)),k3p,t+dt/2),k4p=add(v,scale(k3v,dt)),k4v=acceleration(add(p,scale(k3p,dt)),k4p,t+dt);
   const sum=(a,b,c,d)=>a.map((x,i)=>(x+2*b[i]+2*c[i]+d[i])*dt/6);

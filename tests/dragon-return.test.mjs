@@ -132,3 +132,22 @@ test('constant elevation remains exact under fractional bilinear sampling',()=>{
  const dem={width:2,height:2,heights:[400,400,400,400]};
  assert.equal(D.terrainAt(dem,{latitudeDeg:28.6084,longitudeDeg:-80.6043}),400);
 });
+
+test('Dragon chute gate follows terrain clearance while atmospheric altitude remains separate',()=>{
+ const surface={frame:{latitudeDeg:0,longitudeDeg:0},dem:{width:2,height:2,heights:[3000,3000,3000,3000]}};
+ const initial={position:[D.R+6500,0,0],velocity:[-80,7.292115e-5*(D.R+6500),0]};
+ const high=D.create(initial,{surface}),sea=D.create(initial);
+ const a=high.step(.1),b=sea.step(.1);
+ assert.equal(a.chuteStatus,'drogue');assert.equal(b.chuteStatus,'armed');
+ const event=a.events.find(x=>x.type==='drogue');
+ assert.equal(event.altitude,6500);assert.equal(event.clearanceM,3500);
+ assert.ok(a.altitude>6000&&a.clearanceM<3500);
+});
+test('Dragon shares launch elevation datum without changing terrain metadata',()=>{
+ const surface={frame:{latitudeDeg:0,longitudeDeg:0},referenceElevationM:400,dem:{width:2,height:2,heights:[1000,1000,1000,1000]}};
+ const m=D.create({position:[D.R+610,0,0],velocity:[-100,7.292115e-5*(D.R+610),0]},{surface});
+ const s=m.step(.5);
+ assert.equal(s.done,true);assert.equal(s.contact.terrainElevationM,1000);
+ assert.equal(s.contact.referenceElevationM,400);assert.equal(s.contact.contactAltitudeM,600);
+ assert.ok(Math.abs(s.altitude-600)<1e-5);
+});
