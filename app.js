@@ -247,7 +247,7 @@ var DESTS=[
  {n:'Andromeda Galaxy',go:'Andromeda Galaxy (M31)',f:'A trillion stars, 2.5 million light-years away — and coming closer.'}];
 
 /* ================= SIMULATION CLOCK (single source of truth) ================= */
-var simMs=Date.now();           // simulation time, ms since Unix epoch
+var simMs=new URLSearchParams(location.search).get('startupqa')==='1'&&new URLSearchParams(location.search).get('assetparity')==='1'?Date.parse('2026-06-21T16:00:00Z'):Date.now();           // simulation time, ms since Unix epoch
 var loadSimMs=simMs;            // sim time at page load — for the elapsed-motion counter
 /* Default speed is 1 day/sec (86,400×). At 1× real time a planet moves a fraction of a
    degree per minute, so Play and Pause looked identical — that was the "freeze".
@@ -2333,7 +2333,7 @@ var launchFrameGate=window.UniverseRuntime?.createGPUFrameGate();
 window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();});
 window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;lastT=performance.now();frameRequest=requestAnimationFrame(animate);}});
 function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame(animate);if(qaFrozen||document.hidden)return;
- const paced=!qaMode&&launchActive&&SETTINGS.quality==='auto'&&window.UniverseRuntime?.report().mobile&&!renderer.isWebGPURenderer;
+ const paced=!qaMode&&launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;
  if(!paced)launchFrameGate?.reset();
  else if(launchFrameGate&&!launchFrameGate.ready(renderer.getContext?.()))return;
  // The opaque startup screen owns the display while original assets
@@ -2587,7 +2587,7 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   const stamp=performance.now();const L=launchActive?lcSurf():null;
   const batching=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&new URLSearchParams(location.search).get('vehiclebatch')!=='0'&&!document.getElementById('lcClip')?.value;
   if(batching&&!L.vehicleBatch&&window.UniverseVehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot);}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
-  const vehicleLOD=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(!frozenComparison||allowExperimentalLOD)&&!document.getElementById('lcClip')?.value&&(new URLSearchParams(location.search).get('vehiclelod')==='1'||(!frozenComparison&&L.assetMode==='partitioned'&&new URLSearchParams(location.search).get('vehiclelod')!=='0'))&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance');
+  const vehicleLOD=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(!frozenComparison||allowExperimentalLOD)&&!document.getElementById('lcClip')?.value&&(new URLSearchParams(location.search).get('vehiclelod')==='1'||(!frozenComparison&&['partitioned','partitioned-gpu-candidate'].includes(L.assetMode)&&new URLSearchParams(location.search).get('vehiclelod')!=='0'))&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance');
   if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
   try{
    if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
