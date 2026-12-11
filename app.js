@@ -4919,16 +4919,18 @@ function updateOrbitDistance(km){
  document.getElementById('travelTxt').textContent='🛰 '+window.UniverseRealism.BODIES[simOrbit.id].name;
 }
 function startPhysicalTransfer(to,opts={}){
- if(!simOrbit&&!physicalTransfer)return false;
- const P=UniversePhysics,R=UniverseRealism,b=R.BODIES[to],source=simOrbit?.id||physicalTransfer?.to;
- if(!b?.muKm3S2||!bodyPositionKm(to)||(source===to&&!opts.deorbit))return false;
+ if(!simOrbit&&!physicalTransfer&&!opts.launchHandoff)return false;
+ const P=UniversePhysics,R=UniverseRealism,b=R.BODIES[to],source=opts.launchHandoff?'earth':simOrbit?.id||physicalTransfer?.to;
+ if(!b?.muKm3S2||!bodyPositionKm(to)||(source===to&&!opts.deorbit&&!opts.launchHandoff))return false;
+ if(physicalTransfer?.state.propulsion&&(opts.deorbit||physicalTransfer.stop))return false;
  if(opts.deorbit&&(!simOrbit||!UniverseObserver.body(to)?.solid||simOrbit.rendezvous))return false;
  if(opts.deorbit&&opts.vehicle==='dragon'&&to!=='earth')return false;
  if(opts.vehicle==='dragon-x'&&(!opts.deorbit||(!P.landerProfiles[to]&&to!=='earth')||!destinationDragonX))return false;
  const epoch=simMs,old=physicalTransfer,ephemeris=window.UniverseEphemeris?.pin(),fromCenter=physicalBody(source,epoch),destination=physicalBody(to,epoch);
  const bodyVelocity=(id,ms)=>P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500));
  let initial;
- if(old)initial=P.start(old.state.p,old.state.v);
+ if(opts.launchHandoff){const h=opts.launchHandoff;initial=P.start(h.p,h.v);initial.propulsion={...h.propulsion};}
+ else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;if(old.state.propulsion)initial.propulsion={...old.state.propulsion};}
  else{const rel=P.mul(orbitDestinationDirection(simOrbit),simOrbit.orbitKm*1000),eye=P.add(fromCenter,rel),mu=P.bodies[source]?.[1];if(!mu){window.UniverseEphemeris?.release();return false;}
   const tangent=UniverseObserver.circular(mu,P.norm(rel),rel,simOrbit.orbitNormal||[0,1,0],0).v;initial=P.start(eye,P.add(bodyVelocity(source,epoch),tangent));}
  // A requested geographic site gets an actual departure-window preview
@@ -4964,9 +4966,13 @@ function startPhysicalTransfer(to,opts={}){
  const deorbit=opts.deorbit?{remaining:P.retrogradeDeltaV(b.muKm3S2*1e9,departureRange,b.radiusKm*1000-10000),burned:0}:null;
  if(deorbit&&to==='earth'){if(opts.vehicle==='dragon-x')P.beginDragonXReturn(initial,opts.kitFuelKg??0,opts.shieldCondition??1);else P.beginEarthReturn(initial,opts.shieldCondition??1);}
  if(deorbit&&P.landerProfiles[to]){P.beginPoweredLanding(initial,to,opts.vehicle==='dragon-x'?'dragon-x':'generic');initial.lander.legFraction=0;if(initial.lander.vehicle==='dragon-x')initial.lander.tps=P.dragonXThermalState(opts.shieldCondition??1);deorbit.remaining=0;if(landingPlan){initial.lander.departureWaitS=landingPlan.waitS;if(landingPlan.waitS>0)initial.lander.phase='await-window';}else if(planeNormal){P.beginPlaneChange(initial,{p:fromCenter,v:bodyVelocity(to,epoch)},planeNormal);}}
- const direction=P.unit(P.sub(initial.p,destination)),targetAxis=new THREE.Vector3(...direction),targetTangent=new THREE.Vector3(0,1,0).cross(targetAxis);if(targetTangent.lengthSq()<.001)targetTangent.set(1,0,0).cross(targetAxis);const targetNormal=targetAxis.clone().cross(targetTangent).normalize().toArray();physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,targetNormal,ephemeris,landingPlan,targetSite,fuelPreview,departureAltitudeM:P.norm(P.sub(initial.p,fromCenter))-(P.bodies[source]?.[0]||0),coasting:false,arrived:false,appliedWarp:0,stop:null,deorbit,look:opts.deorbit?'horizon':'target'};
+ const direction=P.unit(P.sub(initial.p,destination)),targetAxis=new THREE.Vector3(...direction),targetTangent=new THREE.Vector3(0,1,0).cross(targetAxis);if(targetTangent.lengthSq()<.001)targetTangent.set(1,0,0).cross(targetAxis);const targetNormal=targetAxis.clone().cross(targetTangent).normalize().toArray();physicalTransfer={to,from:source,epoch,state:initial,desiredRange,direction,targetNormal,ephemeris,landingPlan,targetSite,fuelPreview,departureAltitudeM:P.norm(P.sub(initial.p,fromCenter))-(P.bodies[source]?.[0]||0),coasting:!!opts.parking,parking:!!opts.parking,arrived:false,appliedWarp:0,stop:null,deorbit,look:opts.deorbit||opts.parking?'horizon':'target'};
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=false;document.getElementById('physicalLook').textContent=opts.deorbit?'Look at target':'Look at horizon';window.__travelPlan=null;
  const viewCtl=document.getElementById('physicalViewCtl');
+ let retarget=document.getElementById('physicalRetargetLaunch');if(!retarget){retarget=document.createElement('button');retarget.id='physicalRetargetLaunch';retarget.type='button';retarget.textContent='Change destination';viewCtl.append(retarget);}
+ retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openDestinationPicker(physicalTransfer.to);};
+ let propStatus=document.getElementById('physicalLaunchPropulsion');if(!propStatus){propStatus=document.createElement('span');propStatus.id='physicalLaunchPropulsion';viewCtl.append(propStatus);}
+ propStatus.hidden=!initial.propulsion;
  let kitCtl=document.getElementById('dragonKitControls');if(!kitCtl){kitCtl=document.createElement('div');kitCtl.id='dragonKitControls';kitCtl.style.cssText='display:flex;flex-wrap:wrap;gap:.3rem;max-width:min(85vw,620px)';viewCtl.append(kitCtl);}
  kitCtl.replaceChildren();const isKit=initial.lander?.vehicle==='dragon-x'||!!initial.returnVehicle;kitCtl.style.display=isKit?'flex':'none';
  if(isKit){const status=document.createElement('span');status.id='dragonKitCommandStatus';status.style.flexBasis='100%';status.textContent='Live vehicle controls';kitCtl.append(status);const actions=initial.lander?[['legs-deploy','Deploy legs'],['legs-retract','Retract legs'],['legs-auto','Auto legs'],['ports-open','Open TPS ports'],['ports-close','Close TPS ports'],['ports-auto','Auto ports'],['engines-arm','Arm engines'],['engines-disarm','Disarm engines']]:[['chutes-auto','Auto chutes'],['chutes-manual','Manual chutes'],['chutes-arm','Arm chutes'],['chutes-disarm','Disarm chutes'],['drogue','Deploy drogues'],['main','Deploy mains'],...(initial.returnVehicle.kitAttached?[['jettison-kit','Jettison landing kit']]:[])];
@@ -5054,7 +5060,9 @@ function startPhysicalTransfer(to,opts={}){
    if(state.lander?.tps?.failure){f.stop='Dragon X thermal protection failed · spacecraft lost';break;}
    if(state.returnVehicle?.failure==='thermal-breakup'&&state.elapsed-state.returnVehicle.failedAt>=8){f.stop='Thermal breakup · spacecraft lost';break;}
    if(state.arrived){f.arrived=true;f.coasting=true;}
+   if(state.propulsion&&state.propulsion.fuelKg<=1e-8)f.coasting=true;
   }
+  if(state.propulsion){const p=state.propulsion;propStatus.textContent=(f.parking?'Earth parking coast · ':'')+'Declared maneuver fuel '+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · provisional propulsion model');}
   simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
   setDestinationView(f.to,range/1000,rel,state.p.map(x=>x/1000));if(f.deorbit&&(f.to==='earth'||state.lander)){destinationView.surfaceRadiusKm=clearance(f,state.p,center).radiusM/1000;destinationView.bodyQuaternion=bodyOrientation(f.to,simMs);}const g=UniverseObserver.relative(f.to,state.p,center);
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),v=new THREE.Vector3(...P.sub(state.v,bodyVelocity(f.to,simMs))).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
@@ -5142,6 +5150,11 @@ document.getElementById('destGo').onclick=function(){
  // instead of cinematic travel.
  if(typeof flight!=='undefined'&&flight.active&&flight.physical&&!flight.arrived&&FLIGHT_TARGETS[destState.to]){
   if(retargetFlight(destState.to))return;
+ }
+ if(physicalTransfer?.state.propulsion){
+  if(destState.mode==='land'){document.getElementById('destOrbitReadout').textContent='Landing requires a separately validated vehicle and descent budget. Select orbit.';return;}
+  if(!startPhysicalTransfer(destState.to,{orbitKm:destState.orbitKm})){document.getElementById('destOrbitReadout').textContent='Destination change unavailable in current flight state.';return;}
+  closeDestinationPicker();return;
  }
  if(startPhysicalTransfer(destState.to,{orbitKm:destState.orbitKm}))return;
  startRealTravel(destState.from,destState.to,{mode:destState.mode,orbitKm:destState.orbitKm,lat:destState.lat,lon:destState.lon});};
@@ -6413,6 +6426,33 @@ function lcAudioStart(){
 function lcAudioSet(level,freq){if(lcAudio&&lcSoundOn){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(level,t,0.12); lcAudio.filter.frequency.setTargetAtTime(freq||420,t,0.2)}}
 function lcAudioStop(){if(lcAudio){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(0,t,0.15)}}
 function lcThump(){if(!lcAudio||!lcSoundOn)return; var ctx=lcAudio.ctx,o=ctx.createOscillator(),gn=ctx.createGain(); o.type='sine'; o.frequency.setValueAtTime(90,ctx.currentTime); o.frequency.exponentialRampToValueAtTime(34,ctx.currentTime+0.35); gn.gain.setValueAtTime(0.5,ctx.currentTime); gn.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.4); o.connect(gn); gn.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.45)}
+// Map the planar launch solver's inertial coordinates into the existing
+// canonical world basis at ignition. This preserves both vector norms,
+// radial/tangential velocity and orbital energy; launch latitude and east
+// set the plane. It is not yet a full geographic 3D ascent solution.
+function lcContinueDragon(st){
+ const snap=st?.snap,P=window.UniversePhysics;
+ if(!st?.done||snap?.phase!=='dragon-coast'||snap.aborted||!(snap.orbit?.periapsisAltitude>140000)||!P){lcSetMsg('A successful Dragon separation in a stable orbit is required.');return false;}
+ const epoch=simMs,ignition=Number.isFinite(st.launchEpoch)?st.launchEpoch:epoch-snap.t*1000;
+ const q=canonicalBodyOrientation('earth',ignition);
+ if(!q)return false;
+ const lat=28.6084*D2R,lon=-80.6043*D2R;
+ const up=new THREE.Vector3(Math.cos(lat)*Math.cos(lon),Math.sin(lat),-Math.cos(lat)*Math.sin(lon)).applyQuaternion(q);
+ const east=new THREE.Vector3(-Math.sin(lon),0,-Math.cos(lon)).applyQuaternion(q);
+ const north=up.clone().cross(east).normalize();
+ const map=v=>up.clone().multiplyScalar(v[0]).addScaledVector(east,v[1]).addScaledVector(north,v[2]).toArray();
+ const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
+ const fuel=Math.max(0,Math.min(st.declaredDragonFuel||0,(snap.dragonMassKg||12519)-1));
+ const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),propulsion:{dryKg:(snap.dragonMassKg||12519)-fuel,fuelKg:fuel,ispS:300,thrustN:4000,usedDeltaVMps:0}};
+ const requested=st.missionDestination||'earth';
+ // With no declared propellant, retain parking orbit instead of claiming
+ // an unpowered interplanetary departure. No Falcon fuel is inherited.
+ const target=requested==='manual'||fuel<=0?'earth':requested;
+ if(!startPhysicalTransfer(target,{launchHandoff:handoff,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
+ exitLaunch();skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');simLocationId='earth';
+ const chase=document.getElementById('physicalChase');if(chase&&!physicalTransfer.chase)chase.click();
+ return true;
+}
 function startLaunch(){
  var assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
  if(!launchActive){enterLaunchPad(); if(!launchActive){lcAutoLaunch=true; return}}
@@ -6424,6 +6464,9 @@ function startLaunch(){
  launchState={t:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0};
  /* Package 2, item 3 — a fresh cue engine per flight. The "do it"
     inputs call the real commands; nothing here renders prompts. */
+ launchState.missionDestination=lcVal('lcMissionDestination')||'earth';
+ launchState.declaredDragonFuel=Math.max(0,lcNumInput('lcDragonFuel',0));
+ launchState.launchEpoch=null;
  launchState.cues=window.UniverseCues?UniverseCues.createCueEngine({
   stage:function(){lcFlightCmd({stage:true});lcSetMsg('Manual staging commanded — MECO now.');},
   watchBooster:function(){lcTrackS2=false;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');},
@@ -6469,6 +6512,8 @@ function finishLaunchFirstFrame(L){
 }
 function beginLaunchAtPad(){
  var L=lcSurf(); if(!L)return;
+ const destinationSelect=document.getElementById('lcMissionDestination');
+ if(destinationSelect&&window.UniverseRealism){for(const [id,body] of Object.entries(UniverseRealism.BODIES)){if(!body.muKm3S2||!bodyPositionKm(id)||destinationSelect.querySelector('option[value="'+id+'"]'))continue;const option=document.createElement('option');option.value=id;option.textContent=body.name+' orbit';destinationSelect.append(option);}}
  lastSurfKey='earth';
  launchActive=true; document.body.classList.add('launching'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync(); controls.enabled=false;
  if(window.UniverseLaunchCam)window.UniverseLaunchCam.attach(renderer.domElement);
@@ -6634,6 +6679,7 @@ function updateLaunch(dt){
   setT('lcClock',clk);
   if(t<0){var _cc='T−'+Math.ceil(-t)+' s — terminal count'; if(st.countShown!==_cc){st.countShown=_cc; lcSetPhase(_cc);}}
   else if(st.mission){
+   if(st.launchEpoch===null)st.launchEpoch=simMs-Math.max(0,st.t)*1000;
    st.acc=Math.min(600,st.acc+Math.max(0,st.t-Math.max(0,previousClock)));
    var snap=st.snap||st.mission.snapshot();
    if(st.mission.advance){
@@ -6692,7 +6738,12 @@ function updateLaunch(dt){
     setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');
     /* Package 2, item 9 — the return preview refreshes from the real
        orbit the moment the mission ends. */
-    if(!st.previewShown){st.previewShown=true;lcReturnPreview();}}
+    if(!st.previewShown){st.previewShown=true;lcReturnPreview();}
+    if(snap.phase==='dragon-coast'&&!snap.aborted&&st.missionDestination!=='manual'&&!qaMode){
+     // Finish the recovery solver first; then transfer the actual orbital
+     // state, never a freshly invented circular orbit.
+     queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});
+    }}
   }
   lcAudioSet(thrust>0||thrust2>0?0.14+0.3*Math.max(thrust,thrust2):0,thrust>0?380+thrust*160:300);
   if(t>-2&&performance.now()-lcUserLookT>2600&&st.trackPos){
