@@ -8,7 +8,7 @@ self.onmessage=({data:m})=>{
   if(m.type==='init'){
    const o=m.options;
    if(!o||!Number.isInteger(o.nx)||o.nx<4||o.nx>16||o.nx!==o.ny||o.nx!==o.nz)throw Error('Invalid worker fluid grid');
-   solver=UniverseFluid.createFluidSolver(o);epoch=0;self.postMessage({type:'ready'});return;
+   solver=UniverseFluid.createFluidSolver(o);epoch=m.epoch??0;self.postMessage({type:'ready'});return;
   }
   if(!solver)throw Error('Fluid worker not initialized');
   if(m.type==='reset'){solver.reset();epoch=m.epoch;return;}

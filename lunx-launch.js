@@ -50,15 +50,32 @@ fn subtract(@builtin(global_invocation_id) id:vec3u){
  for(var k=0;k<3;k++){let e=axis(k);if(c[k]<n-1){v[k]-=pressureIn[index(c+e,n)]-pressureIn[i];}else{v[k]=0.;}}
  cells[i].v=v;
 }`;
-async function createProjection(d,n,params,cells){
- const mod=d.createShaderModule({code:projectionWGSL}),info=await mod.getCompilationInfo();
+// Share compiled pipelines per GPU device, never simulation buffers.
+const projectionPipelines=new WeakMap(),stepPipelines=new WeakMap(),packingPipelines=new WeakMap();
+function cachedPipeline(cache,d,build){
+ if(!cache.has(d)){
+  const p=Promise.resolve().then(build).catch(e=>{cache.delete(d);throw e;});cache.set(d,p);
+ }
+ return cache.get(d);
+}
+async function checkedModule(d,code){
+ const mod=d.createShaderModule({code}),info=await mod.getCompilationInfo();
  if(info.messages.some(x=>x.type==='error'))throw Error(info.messages.map(x=>x.message).join('; '));
- const U=GPUBufferUsage,sz=n**3*4;
- const pressure=[0,1].map(()=>d.createBuffer({size:sz,usage:U.STORAGE|U.COPY_DST}));
- const div=d.createBuffer({size:sz,usage:U.STORAGE|U.COPY_SRC});
+ return mod;
+}
+function stepPipeline(d){return cachedPipeline(stepPipelines,d,async()=>d.createComputePipelineAsync({layout:'auto',compute:{module:await checkedModule(d,wgsl),entryPoint:'step'}}));}
+function projectionPipeline(d){return cachedPipeline(projectionPipelines,d,async()=>{
+ const mod=await checkedModule(d,projectionWGSL);
  const layout=d.createBindGroupLayout({entries:[0,1,2,3].map(binding=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:'storage'}})).concat([{binding:4,visibility:GPUShaderStage.COMPUTE,buffer:{type:'uniform'}}])});
  const pl=d.createPipelineLayout({bindGroupLayouts:[layout]});
  const pipes=await Promise.all(['divergence','jacobi','subtract'].map(entryPoint=>d.createComputePipelineAsync({layout:pl,compute:{module:mod,entryPoint}})));
+ return {layout,pipes};
+});}
+async function createProjection(d,n,params,cells){
+ const {layout,pipes}=await projectionPipeline(d);
+ const U=GPUBufferUsage,sz=n**3*4;
+ const pressure=[0,1].map(()=>d.createBuffer({size:sz,usage:U.STORAGE|U.COPY_DST}));
+ const div=d.createBuffer({size:sz,usage:U.STORAGE|U.COPY_SRC});
  const groups=cells.map(cell=>[0,1].map(i=>d.createBindGroup({layout,entries:[cell,pressure[i],pressure[1-i],div,params].map((buffer,binding)=>({binding,resource:{buffer}}))})));
  return {pressure,div,pipes,groups,encode(e,cell,iterations=24){
   for(const b of pressure)e.clearBuffer(b);
@@ -68,6 +85,30 @@ async function createProjection(d,n,params,cells){
  },dispose(){pressure.forEach(b=>b.destroy());div.destroy();}};
 }
 
+// The full precision velocity, heat, and density stay on the GPU. Pack
+// four UNORM8 density values per word for the existing R8 volume texture.
+const densityPackWGSL=`
+struct Cell {v:vec4f,q:vec4f,}
+@group(0) @binding(0) var<storage,read> cells:array<Cell>;
+@group(0) @binding(1) var<storage,read_write> packed:array<u32>;
+@group(0) @binding(2) var<uniform> params:array<vec4f,4>;
+@compute @workgroup_size(64)
+fn pack(@builtin(global_invocation_id) id:vec3u){
+ let n=u32(params[0].x);let count=n*n*n;let start=id.x*4u;
+ if(start>=count){return;}
+ var word=0u;
+ for(var k=0u;k<4u;k++){
+  if(start+k<count){let q=u32(floor(clamp(cells[start+k].q.x/3.,0.,1.)*255.+.5));word|=q<<(k*8u);}
+ }
+ packed[id.x]=word;
+}`;
+async function createDensityPacker(d,n,params,cells){
+ const pipe=await cachedPipeline(packingPipelines,d,async()=>d.createComputePipelineAsync({layout:'auto',compute:{module:await checkedModule(d,densityPackWGSL),entryPoint:'pack'}}));
+ const size=Math.ceil(n**3/4)*4,U=GPUBufferUsage;
+ const buffer=d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC});
+ const groups=cells.map(cell=>d.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[cell,buffer,params].map((b,binding)=>({binding,resource:{buffer:b}}))}));
+ return {size,buffer,pipe,encode(e,cell){const pass=e.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,groups[cell]);pass.dispatchWorkgroups(Math.ceil(n**3/256));pass.end();},dispose(){buffer.destroy();}};
+}
 const vertex='out vec3 p;void main(){p=position+vec3(.5);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
 const fragment=`precision highp float;precision highp sampler3D;uniform sampler3D vol;uniform vec3 eye;uniform vec3 glow;uniform float power;uniform float samples;in vec3 p;out vec4 color;
 void main(){vec3 r=normalize(p-eye);vec3 inv=1./mix(r,vec3(.00001),lessThan(abs(r),vec3(.00001)));vec3 a=-eye*inv,b=(vec3(1.)-eye)*inv,l=min(a,b),h=max(a,b);float t=max(0.,max(l.x,max(l.y,l.z))),end=min(h.x,min(h.y,h.z));if(end<=t)discard;float ds=(end-t)/max(1.,samples);vec4 acc=vec4(0.);
@@ -79,8 +120,18 @@ class Volume{
  const tex=this.tex=new T.Data3DTexture(this.data,n,n,n);tex.format=T.RedFormat;tex.minFilter=tex.magFilter=T.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;
  this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0},samples:{value:56}}});
  this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{console.warn('LUNX WebGPU unavailable; trying CPU volume',e);this.release();this.initCPU();});}
- async init(){const d=this.d=await device();if(this.dead)return;const mod=d.createShaderModule({code:wgsl});const info=await mod.getCompilationInfo();if(info.messages.some(x=>x.type==='error'))throw Error(info.messages.map(x=>x.message).join('; '));if(this.dead)return;this.pipe=await d.createComputePipelineAsync({layout:'auto',compute:{module:mod,entryPoint:'step'}});if(this.dead)return;
- const U=GPUBufferUsage,size=this.n**3*32;this.buf=[0,1].map(()=>d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC|U.COPY_DST}));this.read=d.createBuffer({size,usage:U.COPY_DST|U.MAP_READ});this.params=d.createBuffer({size:64,usage:U.UNIFORM|U.COPY_DST});this.groups=[0,1].map(i=>d.createBindGroup({layout:this.pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buf[i]}},{binding:1,resource:{buffer:this.buf[1-i]}},{binding:2,resource:{buffer:this.params}}]}));this.i=0;this.projection=await createProjection(d,this.n,this.params,this.buf);if(this.dead){this.release();return;}this.ready=true;d.lost.then(()=>{this.ready=false;this.failed=true;this.mesh.visible=false;});}
+ async init(){
+  const d=this.d=await device();if(this.dead)return;
+  this.pipe=await stepPipeline(d);if(this.dead)return;
+  const U=GPUBufferUsage,size=this.n**3*32;this.buf=[0,1].map(()=>d.createBuffer({size,usage:U.STORAGE|U.COPY_SRC|U.COPY_DST}));
+  this.params=d.createBuffer({size:64,usage:U.UNIFORM|U.COPY_DST});
+  this.groups=[0,1].map(i=>d.createBindGroup({layout:this.pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buf[i]}},{binding:1,resource:{buffer:this.buf[1-i]}},{binding:2,resource:{buffer:this.params}}]}));this.i=0;
+  this.projection=await createProjection(d,this.n,this.params,this.buf);if(this.dead){this.release();return;}
+  this.packer=await createDensityPacker(d,this.n,this.params,this.buf);if(this.dead){this.release();return;}
+  this.read=d.createBuffer({size:this.packer.size,usage:U.COPY_DST|U.MAP_READ});
+  this.readbackBytes=0;this.readbackSteps=0;this.ready=true;
+  d.lost.then(()=>{if(this.dead)return;this.ready=false;this.failed=true;this.mesh.visible=false;});
+ }
  initCPU(forceLocal=false){
   if(this.dead)return false;
   if(!window.UniverseFluid?.createFluidSolver){this.failed=true;return false;}
@@ -102,7 +153,7 @@ class Volume{
      if(!(m.density instanceof ArrayBuffer)||m.density.byteLength!==this.data.length){fail();return;}
      this.data.set(new Uint8Array(m.density));this.tex.needsUpdate=true;this.mesh.visible=m.max>2;
     };
-    this.cpuTimer=setTimeout(fail,10000);worker.postMessage({type:'init',options:this.cpuOptions});return true;
+    this.cpuTimer=setTimeout(fail,10000);worker.postMessage({type:'init',options:this.cpuOptions,epoch:this.epoch});return true;
    }catch(e){this.cpuWorker?.terminate();this.cpuWorker=null;clearTimeout(this.cpuTimer);}
   }
   try{this.cpu=UniverseFluid.createFluidSolver(this.cpuOptions);this.failed=false;this.ready=true;return true;}catch(e){this.failed=true;this.ready=false;console.warn('CPU volume unavailable',e);return false;}
@@ -121,10 +172,10 @@ class Volume{
   for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,this.cpu.density[i]/3)));this.data[i]=q;max=Math.max(max,q);}
   this.tex.needsUpdate=true;this.mesh.visible=max>2;
  }
- release(){clearTimeout(this.cpuTimer);this.cpuWorker?.terminate();this.cpuWorker=null;if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();this.buf=null;this.read=null;this.params=null;this.groups=null;this.cpu=null;}
+ release(){clearTimeout(this.cpuTimer);this.cpuWorker?.terminate();this.cpuWorker=null;if(this.packer){this.packer.dispose();this.packer=null;}if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();this.buf=null;this.read=null;this.params=null;this.groups=null;this.cpu=null;}
  reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.tex.needsUpdate=true;this.mesh.visible=false;if(this.cpuWorker){clearTimeout(this.cpuTimer);this.busy=false;this.cpuWorker.postMessage({type:'reset',epoch:this.epoch});if(!this.ready)this.cpuTimer=setTimeout(this.failCPUWorker,10000);return;}if(this.cpu){this.cpu.reset();return;}if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
  dispose(){this.dead=true;this.epoch++;this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mat.dispose();this.tex.dispose();if(this.cpuWorker||!this.busy)this.release();}
- async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.n<=24?16:24);e.copyBufferToBuffer(this.buf[this.i],0,this.read,0,this.n**3*32);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Float32Array(this.read.getMappedRange());if(!this.dead&&epoch===this.epoch){let max=0;for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,x[i*8+4]/3)));this.data[i]=q;max=Math.max(q,max);}this.tex.needsUpdate=true;this.mesh.visible=max>2;}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
+ async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.n<=24?16:24);this.packer.encode(e,this.i);e.copyBufferToBuffer(this.packer.buffer,0,this.read,0,this.packer.size);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Uint8Array(this.read.getMappedRange(),0,this.data.length);if(!this.dead&&epoch===this.epoch){this.readbackBytes+=this.packer.size;this.readbackSteps++;this.data.set(x);let max=0;for(let i=0;i<x.length;i++)max=Math.max(x[i],max);this.tex.needsUpdate=true;this.mesh.visible=max>2;}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
  update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;cam.getWorldPosition(eye);this.mesh.updateMatrixWorld(true);this.mesh.worldToLocal(eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
  const quality=!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;this.mat.uniforms.samples.value=quality?.smokeSteps||56;
  if(!this.busy&&this.acc>=Math.max((this.cpu||this.cpuWorker) ? .12 : .08,quality?.fluidInterval||0)&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;if(this.cpu||this.cpuWorker){try{this.runCPU(step,pos,thrust,vent,amount,wind);return true;}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('CPU volume failed',e);return false;}}const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
@@ -170,5 +221,5 @@ function update(T,L,parent,dt,st,thrust,thrust2,cam){const v=id=>Number(document
  document.getElementById('lcGpu').textContent=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpuWorker)?'Worker CPU projected volume':domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';
  if(r1&&r2)L.smoke.forEach(s=>s.material.opacity=0);return r1&&r2;}
 function reset(L){if(window.UniverseLaunchCam)window.UniverseLaunchCam.reset();if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}if(L.exhaust)L.exhaust.intensity=0;if(L.exhaust2)L.exhaust2.intensity=0;if(L.model)L.model.reset();}
-window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,groundEmission};
+window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission};
 })();
