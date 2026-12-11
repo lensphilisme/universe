@@ -364,6 +364,28 @@
   /* ---------------- mission ---------------- */
   function createMission(options) {
     var opts = Object.assign({}, DEFAULTS, options || {});
+    // Use the same geographic grid sampler as the Dragon solver; resolve
+    // lazily because browsers load the Falcon script before Dragon.
+    var surface=opts.surface||null;
+    var geoApi=surface?(typeof module!=='undefined'&&module.exports?require('./universe-dragon-return.js'):globalThis.UniverseDragonReturn):null;
+    var geoFrame=surface&&surface.frame?Object.assign({},surface.frame,{rotationRateRadS:OMEGA}):null;
+    function sampleTerrain(pos,at){
+      var geo=geoApi&&geoApi.projectedGeography(pos,at,geoFrame);
+      var elevation=geoApi?geoApi.terrainAt(surface.dem,geo):null;
+      return {geo:geo||null,elevationM:elevation};
+    }
+    var origin=sampleTerrain([R_EARTH,0,0],0);
+    var datum=Number.isFinite(surface?.referenceElevationM)?surface.referenceElevationM:(origin.elevationM??0);
+    function ground(pos,at){
+      var sample=sampleTerrain(pos,at);
+      sample.heightM=sample.elevationM===null?0:sample.elevationM-datum;
+      sample.clearanceM=altitudeOf(pos)-sample.heightM;
+      return sample;
+    }
+    function targetGroundPosition(at,downrange){
+      var p=sitePositionAt(at,downrange);
+      return Sim.vScale(p,(R_EARTH+ground(p,at).heightM)/R_EARTH);
+    }
     var targetRadius = R_EARTH + opts.targetAltitudeM;
     var vCircTarget = Sim.circularVelocity(MU, targetRadius);
     var targetEnergy = -MU / (2 * targetRadius);
@@ -1151,7 +1173,8 @@
       var lastSafe = null, timeToIgnite = null;
       for (var i = 0; i < 150; i++) {
         var alt = altitudeOf(pos);
-        if (alt <= 0) break;
+        var clearance=ground(pos,t+i).clearanceM;
+        if (clearance <= 0) break;
         var vRel = airRelativeVelocity(pos, vel);
         var speed = Sim.vNorm(vRel);
         var rho = Sim.airDensity(EARTH, Math.max(0, alt));
@@ -1163,7 +1186,7 @@
           Sim.gravityAtAltitude(EARTH, Math.max(0, alt)) +
           0.45 * aDrag * Math.max(0, -vr / Math.max(1, speed)));
         var stopDist = (vr * vr) / (2 * brake) * 0.98 + 20;
-        if (stopDist <= alt) { lastSafe = alt; timeToIgnite = i; }
+        if (stopDist <= clearance) { lastSafe = alt; timeToIgnite = i; }
         else break; // past the last safe altitude
         var veh = { pos: pos, vel: vel };
         integrate(veh, 1, thrustConfig([1, 0, 0], 0, 300, 0, 1, mass, mass, 1.5));
@@ -1185,6 +1208,7 @@
 
     function stepBooster(dt) {
       var b = derived(booster.pos, booster.vel);
+      var clearance=ground(booster.pos,t).clearanceM;
       var bMass = VEHICLE.stage1.dryMassKg + booster.propellantKg;
       booster.q = dynamicPressure(booster.pos, booster.vel);
       // Landing-site geometry in the rotating frame.
@@ -1193,7 +1217,7 @@
       var arcError = targeted?wrapPi(siteAngle - b.angle) * R_EARTH:0; // No target: arrest lateral velocity, not position.
       var gLocal = Sim.gravityAtAltitude(EARTH, Math.max(0, b.altitude));
       var tFall = (b.vrRel + Math.sqrt(Math.max(0,
-        b.vrRel * b.vrRel + 2 * gLocal * Math.max(0, b.altitude)))) / gLocal;
+        b.vrRel * b.vrRel + 2 * gLocal * Math.max(0, clearance)))) / gLocal;
       var vtDesRel = clamp(1.05 * arcError / Math.max(30, tFall), -650, 650);
 
       var cfg = null;
@@ -1318,13 +1342,13 @@
           /* Powered-descent guidance: desired velocity profile
            * vrDes(h) = -sqrt(2 a_brake h) (zero at the ground), plus
            * horizontal PD toward the site; thrust vector = m(aDes - g). */
-          var vrDes = -Math.sqrt(2 * profileBrake * Math.max(0, b.altitude - 2)) - 2;
+          var vrDes = -Math.sqrt(2 * profileBrake * Math.max(0, clearance - 2)) - 2;
           // Horizontal target stays active low (fade only below 30 m):
           // killing horizontal velocity matters, but so does the last
           // position error — the old 50 m fade left the booster drifting
           // at touchdown on retargeted sites.
           var vtDes = clamp(arcError * 0.25, -45, 45) *
-            clamp(b.altitude / 30, 0.2, 1);
+            clamp(clearance / 30, 0.2, 1);
           // Feedforward brakeAccel tracks the suicide-burn profile;
           // PD term corrects profile error.
           var aDesUp = clamp(profileBrake + 1.1 * (vrDes - b.vrRel),
@@ -1458,8 +1482,8 @@
         }
       }
 
-      // Touchdown vs terrain altitude 0.
-      if (altitudeOf(booster.pos) <= 0 && boosterPhase !== 'attached') {
+      // Resolve contact against the same elevation used for burn prediction.
+      if (ground(booster.pos,t+dt).clearanceM <= 0 && boosterPhase !== 'attached') {
         // Resolve surface crossing inside the final integrator interval.
         // The endpoint may already be below ground; evaluating that
         // endpoint overstates impact and misses the actual contact time.
@@ -1468,20 +1492,21 @@
           var tau=(impactLo+impactHi)/2;
           var sample={pos:beforeContact.pos.slice(),vel:beforeContact.vel.slice()};
           integrate(sample,tau,cfg);
-          if(altitudeOf(sample.pos)>0)impactLo=tau;else{impactHi=tau;impactState=sample;}
+          if(ground(sample.pos,t+tau).clearanceM>0)impactLo=tau;else{impactHi=tau;impactState=sample;}
         }
         var contactDt=impactHi;
         if(impactState){booster.pos=impactState.pos;booster.vel=impactState.vel;}
         booster.propellantKg+=cfg.mdot*(dt-contactDt);
+        var site=ground(booster.pos,t+contactDt);
         var bt = derived(booster.pos, booster.vel);
         var vTouch = bt.vRel; // ground-relative velocity
         var speedTouch = Sim.vNorm(vTouch);
         booster.touchdownVelocity = vTouch.slice();
         booster.touchdownSpeed = speedTouch;
         booster.touchdownDownrangeErrorM = targeted?wrapPi(siteAngleAt(t + contactDt, opts.landingSiteDownrangeM) - bt.angle) * R_EARTH:null;
-        var sitePos = targeted?sitePositionAt(t + contactDt, opts.landingSiteDownrangeM):null;
+        var sitePos = targeted?targetGroundPosition(t + contactDt, opts.landingSiteDownrangeM):null;
         booster.touchdownMissM = sitePos?Sim.vNorm(Sim.vSub(booster.pos, sitePos)):null;
-        booster.contact={positionM:booster.pos.slice(),velocityMps:booster.vel.slice(),downrangeM:wrapPi(bt.angle-OMEGA*(t+contactDt))*R_EARTH,targeted:targeted,terrainUnverified:true};
+        booster.contact={positionM:booster.pos.slice(),velocityMps:booster.vel.slice(),downrangeM:wrapPi(bt.angle-OMEGA*(t+contactDt))*R_EARTH,targeted:targeted,terrainUnverified:true,projectedGeography:site.geo,terrainElevationM:site.elevationM,terrainSource:site.elevationM===null?null:surface.dem.source||'provided elevation grid',referenceElevationM:datum,contactAltitudeM:site.heightM,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation'};
         // Position is judged by the 3D miss distance from the site
         // (downrange error plus any out-of-plane drift from a yawed
         // attitude); in-plane it equals the downrange error.
@@ -1509,12 +1534,12 @@
         booster.throttle = 0;
         // Rest on the surface, co-rotating.
         var rHat = Sim.vUnit(booster.pos);
-        booster.pos = Sim.vScale(rHat, R_EARTH);
+        booster.pos = Sim.vScale(rHat, R_EARTH+site.heightM);
         var airVel = airRelativeVelocity(booster.pos, [0, 0, 0]);
         booster.vel = [-airVel[0], -airVel[1], 0];
         booster.actualThrustN=0;booster.massFlowKgS=0;
         events.push({
-          type: 'touchdown', t: t + contactDt, altitude: 0,
+          type: 'touchdown', t: t + contactDt, altitude: site.heightM,
           velocity: Sim.vNorm(booster.vel),
           touchdownSpeed: speedTouch, success: success,
           downrangeErrorM: booster.touchdownDownrangeErrorM,
@@ -1576,7 +1601,7 @@
         booster: {
           phase: boosterPhase,
           position: booster.pos.slice(), velocity: booster.vel.slice(),
-          altitude: b.altitude, speed: Sim.vNorm(booster.vel),
+          altitude: b.altitude, clearanceM:Math.max(0,ground(booster.pos,t).clearanceM), speed: Sim.vNorm(booster.vel),
           speedRel: b.speedRel, vrRel: b.vrRel, vtRel: b.vtRel,
           downrangeM: wrapPi(b.angle - OMEGA * t) * R_EARTH,
           pitchRad: booster.pitch, pitchDeg: booster.pitch / DEG,

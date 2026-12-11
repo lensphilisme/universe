@@ -136,3 +136,29 @@ test('step-wise API snapshot carries renderer state', () => {
 });
 
 test('relocated landing target is hit without a rendered snap and remains Earth-fixed',()=>{for(const dt of [.1,.05]){const target=Math.hypot(78-16,128+34),r=runMission({dt,landingSiteDownrangeM:target,landingSiteRadiusM:8});const e=byType(r.events,'touchdown');assert.ok(e.success,JSON.stringify(e));assert.ok(Math.abs(e.downrangeErrorM)<8);assert.ok(e.touchdownSpeed<5);assert.ok(Math.abs(r.boosterState.downrangeM-(target-e.downrangeErrorM))<.01);console.log('Relocated LZ',JSON.stringify({dt,target,error:e.downrangeErrorM,speed:e.touchdownSpeed,finalDownrange:r.boosterState.downrangeM}));}});
+
+test('booster landing burn and contact use the same elevated surface',()=>{
+ const surface={frame:{latitudeDeg:0,longitudeDeg:0},referenceElevationM:0,dem:{width:2,height:2,heights:[100,100,100,100],source:'synthetic elevation fixture'}};
+ const r=runMission({surface});
+ const td=byType(r.events,'touchdown');
+ assert.ok(td&&td.contact,JSON.stringify(r.boosterState));
+ assert.equal(td.contact.terrainElevationM,100);
+ assert.equal(td.contact.contactAltitudeM,100);
+ assert.equal(td.altitude,100);
+ assert.equal(td.contact.terrainCollisionMode,'coarse-geographic-elevation');
+ assert.equal(td.contact.surfaceVerified,false);
+ assert.ok(Math.abs(r.boosterState.altitude-100)<1e-4);
+ assert.ok(r.boosterState.clearanceM<1e-4);
+ assert.ok(td.touchdownSpeed<5,JSON.stringify(td));
+});
+test('booster uses launch-origin elevation as the default datum',()=>{
+ const surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:{width:2,height:2,heights:[400,400,400,400],source:'synthetic datum fixture'}};
+ const r=runMission({surface});
+ const td=byType(r.events,'touchdown');
+ assert.ok(td&&td.success);
+ assert.equal(td.contact.referenceElevationM,400);
+ assert.equal(td.contact.terrainElevationM,400);
+ assert.equal(td.contact.contactAltitudeM,0);
+ assert.ok(Math.abs(r.boosterState.altitude)<1e-4);
+ assert.ok(Math.abs(td.contact.projectedGeography.latitudeDeg-28.6084)<.001);
+});

@@ -14,20 +14,21 @@ function density(h){const km=Math.max(0,h/1000);for(let i=1;i<layers.length;i++)
 function heatIndicator(rho,speed){return 1.83e-4*Math.sqrt(Math.max(0,rho)/1.8)*Math.max(0,speed)**3;}
 const profiles={shallow:65000,nominal:25000,steep:-90000};
 const wrapDeg=d=>((d+180)%360+360)%360-180;
-// Project launch-frame inertial vectors into a geographic sphere anchored at
-// ignition. This matches the launch handoff basis (up/east/north), but the
-// original equatorial dynamics remain approximate at non-equatorial sites.
+// Rotate within the solver's launch frame first, then anchor its fixed
+// coordinates to geographic up/east/north. A co-rotating pad stays fixed.
+// This is a projection of the simplified dynamics, not a true ECI solution.
 function projectedGeography(p,seconds,frame){
  if(!frame||!Number.isFinite(frame.latitudeDeg)||Math.abs(frame.latitudeDeg)>90||!Number.isFinite(frame.longitudeDeg))return null;
  const lat=frame.latitudeDeg*Math.PI/180,lon=frame.longitudeDeg*Math.PI/180;
  const c=Math.cos(lat),s=Math.sin(lat),cl=Math.cos(lon),sl=Math.sin(lon);
- const x=p[0]*c*cl-p[1]*sl-p[2]*s*cl,y=p[0]*c*sl+p[1]*cl-p[2]*s*sl,z=p[0]*s+p[2]*c;
- return {latitudeDeg:Math.atan2(z,Math.hypot(x,y))*180/Math.PI,longitudeDeg:wrapDeg((Math.atan2(y,x)-W*seconds)*180/Math.PI)};
+ const spin=(frame.rotationRateRadS??W)*seconds,cs=Math.cos(spin),ss=Math.sin(spin),u=cs*p[0]+ss*p[1],e=-ss*p[0]+cs*p[1];
+ const x=u*c*cl-e*sl-p[2]*s*cl,y=u*c*sl+e*cl-p[2]*s*sl,z=u*s+p[2]*c;
+ return {latitudeDeg:Math.atan2(z,Math.hypot(x,y))*180/Math.PI,longitudeDeg:wrapDeg(Math.atan2(y,x)*180/Math.PI)};
 }
 function terrainAt(dem,geo){
  if(!geo||!dem||!Array.isArray(dem.heights)||!Number.isInteger(dem.width)||!Number.isInteger(dem.height)||dem.width<2||dem.height<2||dem.heights.length!==dem.width*dem.height)return null;
  if(Math.abs(geo.latitudeDeg)>(dem.missingPolarCoverageBeyondDegrees??90))return null;
- const w=dem.width,h=dem.height,u=(geo.longitudeDeg+180)/360*(w-1),v=(90-geo.latitudeDeg)/180*(h-1);
+ const w=dem.width,h=dem.height,periodic=Math.abs(w*dem.spacingDegrees-360)<1e-8,u=(wrapDeg(geo.longitudeDeg)+180)/360*(periodic?w:w-1),v=(90-geo.latitudeDeg)/180*(h-1);
  const i=Math.floor(u),j=Math.min(h-2,Math.floor(v)),a=u-i,b=v-j;
  const values=[dem.heights[j*w+i],dem.heights[j*w+(i+1)%w],dem.heights[(j+1)*w+i],dem.heights[(j+1)*w+(i+1)%w]];
  if(!values.every(Number.isFinite))return null;

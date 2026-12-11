@@ -95,8 +95,11 @@ test('launch-anchored geography uses the physical Earth rotation, not launch-pla
  assert.ok(Math.abs(a.latitudeDeg-frame.latitudeDeg)<1e-9);
  assert.ok(Math.abs(a.longitudeDeg-frame.longitudeDeg)<1e-9);
  const b=D.projectedGeography(p,Math.PI/2/7.292115e-5,frame);
- assert.ok(Math.abs(b.latitudeDeg-a.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(b.latitudeDeg)<1e-9);
  assert.ok(Math.abs(b.longitudeDeg-(a.longitudeDeg-90))<1e-9);
+ const fixed=D.projectedGeography([0,D.R,0],Math.PI/2/7.292115e-5,frame);
+ assert.ok(Math.abs(fixed.latitudeDeg-a.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(fixed.longitudeDeg-a.longitudeDeg)<1e-9);
  const q=D.projectedGeography([0,D.R,0],0,frame);
  assert.ok(Math.abs(q.latitudeDeg)<1e-9);
  assert.ok(Math.abs(q.longitudeDeg-(frame.longitudeDeg+90))<1e-9);
@@ -116,4 +119,11 @@ test('missing polar coverage does not masquerade as surveyed sea level',()=>{
  assert.equal(D.terrainAt(dem,{latitudeDeg:89,longitudeDeg:0}),null);
  assert.equal(D.terrainAt(dem,{latitudeDeg:0,longitudeDeg:0}),0);
  assert.equal(D.terrainAt({...dem,heights:[0,NaN,0,0]},{latitudeDeg:0,longitudeDeg:0}),null);
+});
+
+test('periodic Earth grid uses the registered half-degree columns and wraps the seam',()=>{
+ const dem={width:4,height:2,spacingDegrees:90,heights:[0,100,200,300,0,100,200,300]};
+ assert.equal(D.terrainAt(dem,{latitudeDeg:0,longitudeDeg:0}),200);
+ assert.equal(D.terrainAt(dem,{latitudeDeg:0,longitudeDeg:135}),150);
+ assert.equal(D.terrainAt(dem,{latitudeDeg:0,longitudeDeg:180}),0);
 });
