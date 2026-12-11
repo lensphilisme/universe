@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/v60-cached-relaunch.yml'
       - 'tests/browser-direct-v60-startup.mjs'
+      - 'universe-vehicle-batch.js'
+      - 'tests/vehicle-batch.test.mjs'
   workflow_dispatch:
 permissions:
   contents: read
