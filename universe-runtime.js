@@ -114,6 +114,19 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
   Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>metrics.compiled++,()=>metrics.failed++).finally(()=>metrics.active=false);
  },report:()=>({...metrics})};
 }
-const api={createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+// Presentation-only interpolation of a bounded set of scalar pose fields.
+// Never feeds an interpolated state back into physics, telemetry or events.
+function createPoseSmoother(){
+ let source=null,target=null,elapsed=0,duration=0,stamp=null;
+ function current(){if(!target)return null;const a=duration>0?Math.min(1,elapsed/duration):1;return target.map((v,i)=>source[i]+(v-source[i])*a);}
+ return {sample(next,simulationTime,wallDt,rate=1,discontinuity=false){
+  if(!Array.isArray(next)||!next.every(Number.isFinite)||!Number.isFinite(simulationTime))return null;
+  const changed=stamp!==simulationTime;
+  if(!target||discontinuity||rate>4||simulationTime<stamp||simulationTime-stamp>.5||next.length!==target.length){source=next.slice();target=next.slice();duration=elapsed=0;stamp=simulationTime;return current();}
+  if(changed){source=current();target=next.slice();duration=Math.min(.2,Math.max(.016,(simulationTime-stamp)/Math.max(.1,rate)));elapsed=0;stamp=simulationTime;}
+  elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
+ },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
+}
+const api={createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

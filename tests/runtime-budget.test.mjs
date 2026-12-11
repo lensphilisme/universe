@@ -42,3 +42,14 @@ test('live vehicle batching follows original transforms and restores authored vi
  const api=window.UniverseVehicleBatch.create({Matrix4:Matrix,InstancedMesh},scene,model),cam={layers:layers(),updateMatrixWorld(){}};
  items[3].visible=false;items[1].matrixWorld.elements[12]=42;api.prepare(cam,true);assert.equal(api.report().savedDraws,2);assert.equal(proxy.count,3);assert.equal(proxy.matrices[1][12],42);assert.equal(items[0].visible,false);api.restore();assert.equal(items[0].visible,true);assert.equal(items[3].visible,false);assert.equal(proxy.parent,null);api.dispose();assert.equal(proxy.disposed,true);
 });
+
+test('pose interpolation is bounded between solver samples and skips discontinuities',()=>{
+ const m=R.createPoseSmoother(),a=[0,2,-1],b=[1,4,1];
+ assert.deepEqual(m.sample(a,0,0),a);
+ const halfway=m.sample(b,.2,.1);
+ assert.deepEqual(halfway,[.5,3,0]);
+ assert.deepEqual(m.sample(b,.2,.1),b);
+ assert.deepEqual(m.sample([8,9,10],3,.01),[8,9,10]);
+ assert.deepEqual(m.sample([3,2,1],3.2,.01,20),[3,2,1]);
+ assert.deepEqual(b,[1,4,1]);
+});

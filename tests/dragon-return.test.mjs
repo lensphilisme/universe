@@ -229,3 +229,21 @@ test('live flotation can continue beyond the short diagnostic without asserting 
  assert.equal(r.survivalVerified,false);
  assert.ok(Number.isFinite(r.currentSpecificForceG));
 });
+
+test('small-angle rotational flotation responds to signed hydrostatic restoring torque',()=>{
+ const m=D.createWaterEntry(1,10000,{comAboveBaseM:.1,initialTiltEastRad:.08,initialTiltNorthRad:-.04,durationS:30});
+ m.advance(4);const a=m.report().rotation;
+ assert.ok(a.restoringStiffnessNmPerRad>0);
+ assert.ok(Math.hypot(a.tiltEastRad,a.tiltNorthRad)<Math.hypot(.08,.04));
+ assert.equal(a.validated,false);
+ const unstable=D.createWaterEntry(1,10000,{comAboveBaseM:3,initialTiltEastRad:.08,durationS:30});
+ unstable.advance(3);const b=unstable.report().rotation;
+ assert.ok(b.restoringStiffnessNmPerRad<0);
+ assert.ok(b.peakTiltRad>.08);
+});
+test('large-angle flotation is flagged without inventing a capsize trajectory',()=>{
+ const m=D.createWaterEntry(1,10000,{initialTiltEastRad:.5});
+ m.advance(.2);
+ assert.equal(m.report().rotation.status,'outside-small-angle-envelope');
+ assert.equal(m.report().rotation.validated,false);
+});

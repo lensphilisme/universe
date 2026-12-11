@@ -75,6 +75,16 @@ function createWaterEntry(speedDown,massKg,model={}){
  const rho=1025,radius=1.85,area=Math.PI*radius**2,height=3.7,topRadius=.75,cd=1.1,dt=.002;
  const horizontal=Number.isFinite(model.horizontalSpeedMps)?clamp(model.horizontalSpeedMps,0,15):0;
  const equilibrium=flotationEquilibrium(massKg,model);
+ // Two small-angle rotational degrees of freedom about the local tangent
+ // axes. Constant-cost hydrostatic restoring torque and viscous damping;
+ // this is not a 6DOF slamming or large-angle capsize model.
+ const tilt=[Number.isFinite(model.initialTiltEastRad)?model.initialTiltEastRad:0,Number.isFinite(model.initialTiltNorthRad)?model.initialTiltNorthRad:0];
+ const omega=[Number.isFinite(model.initialTiltEastRateRadS)?model.initialTiltEastRateRadS:0,Number.isFinite(model.initialTiltNorthRateRadS)?model.initialTiltNorthRateRadS:0];
+ const inertia=massKg*(3*radius*radius+height*height)/12;
+ const gm=equilibrium.metacentricHeightM,stiffness=gm===null?0:massKg*G*gm;
+ const damping=.7*2*Math.sqrt(Math.abs(stiffness)*inertia);
+ let rotationStatus=gm===null?'no-equilibrium-model':Math.hypot(...tilt)>.35?'outside-small-angle-envelope':'integrating-small-angle';
+ let maxTilt=Math.hypot(...tilt);
  const live=Number.isFinite(model.durationS)&&model.durationS>5;
  const maxSteps=Math.round(clamp(live?model.durationS:5,5,60)/dt);
  let depth=0,v=speedDown,u=horizontal,distance=0,peakDepth=0,peakForce=0,peakG=0,currentG=0,steps=0,acc=0,settledSteps=0,status='integrating-water-entry';
@@ -91,6 +101,14 @@ function createWaterEntry(speedDown,massKg,model={}){
    v+=(G-force/massKg)*dt;depth+=v*dt;
    u=Math.max(0,u-sideDrag/massKg*dt);distance+=u*dt;steps++;
    peakDepth=Math.max(peakDepth,depth);
+   if(rotationStatus==='integrating-small-angle'&&depth>0){
+    for(let k=0;k<2;k++){
+     omega[k]+=(-stiffness*tilt[k]-damping*omega[k])*clamp(depth/.15)/inertia*dt;
+     tilt[k]+=omega[k]*dt;
+    }
+    maxTilt=Math.max(maxTilt,Math.hypot(...tilt));
+    if(Math.hypot(...tilt)>.35)rotationStatus='outside-small-angle-envelope';
+   }
    if(depth>=height)status='full-immersion-model-limit';
    else {
     const draft=equilibrium.equilibriumDraftM;
@@ -106,7 +124,7 @@ function createWaterEntry(speedDown,massKg,model={}){
  function report(){return {status,elapsedS:steps*dt,initialVerticalSpeedMps:speedDown,initialHorizontalSpeedMps:horizontal,
   peakImmersionM:peakDepth,peakWaterForceN:peakForce,peakSpecificForceG:peakG,currentSpecificForceG:currentG,finalImmersionM:depth,finalVerticalSpeedMps:v,
   horizontalDisplacementM:distance,finalHorizontalSpeedMps:u,assumedDensityKgM3:rho,assumedBaseRadiusM:radius,assumedHeightM:height,
-  assumedDragCoefficient:cd,flotation:{...equilibrium},verticalSettlingSeconds:steps*dt,diagnosticOnly:true,hydrodynamicsValidated:false,survivalVerified:false};}
+  assumedDragCoefficient:cd,flotation:{...equilibrium},rotation:{status:rotationStatus,tiltEastRad:tilt[0],tiltNorthRad:tilt[1],tiltEastRateRadS:omega[0],tiltNorthRateRadS:omega[1],peakTiltRad:maxTilt,assumedInertiaKgM2:inertia,restoringStiffnessNmPerRad:stiffness,validated:false},verticalSettlingSeconds:steps*dt,diagnosticOnly:true,hydrodynamicsValidated:false,survivalVerified:false};}
  return {advance,report,get done(){return status!=='integrating-water-entry';}};
 }
 function waterEntry(speedDown,massKg,model={}){
@@ -157,7 +175,7 @@ function create(initial,opts={}){
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*.14):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;if(waterSession)return {h,speed,vr,rho,q:0,heat:0,g:waterSession.report().currentSpecificForceG};return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/mass()/G};}
- function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
+ function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -201,7 +219,10 @@ function create(initial,opts={}){
   // Only intact parachute-assisted contacts enter the live water phase.
   // Impact diagnostics do not imply an intact, floating pressure vessel.
   if(candidate&&mainAt!==null&&!failure&&radial<=0){
-   waterSession=createWaterEntry(-radial,mass(),{horizontalSpeedMps:horizontal,durationS:30});
+   const up=unit(p),east=unit(cross([0,0,1],up)),north=unit(cross(up,east)),axis=unit(scale(relative(p,v).vr,-1));
+   const forward=Math.max(1e-9,dot(axis,up));
+   // Same base-first orientation proxy used by the descent renderer.
+   waterSession=createWaterEntry(-radial,mass(),{horizontalSpeedMps:horizontal,durationS:30,initialTiltEastRad:Math.atan2(dot(axis,east),forward),initialTiltNorthRad:Math.atan2(dot(axis,north),forward)});
    waterStartT=t;waterDirection=unit(add(relative(p,v).vr,scale(unit(p),-radial)));waterTerminalPhase=phase;
    contact.waterEntry=waterSession.report();done=false;phase='water-entry';
   }

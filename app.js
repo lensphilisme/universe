@@ -6913,16 +6913,23 @@ function updateLaunch(dt){
    if(!m.busy&&!m.done){const n=m.skipping?120:Math.min(120,Math.floor((st.returnAcc+1e-9)/.2));if(n>0){const sent=m.advance(n);if(!skipping&&!m.skipping)st.returnAcc=Math.max(0,st.returnAcc-sent*.2);}}
    m.drain(next=>{const last=st.returnSnap.t;st.returnSnap=next;if(skipping)simMs+=Math.max(0,next.t-last)*1000;lcMissionsStep(null,next);});
   }else while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;lcMissionsStep(null,st.returnSnap);}
-  const rs=st.returnSnap;L.s2.visible=true;lcScenePos(L,rs.altitude,rs.downrangeM,L.s2.position);
-  if(rs.waterMotion){const vertical=L.continuous?.ready?YAXIS.clone().applyAxisAngle(L.axis,rs.downrangeM/UniverseContinuousEarth.R):YAXIS;const height=rs.contact.contactAltitudeM-rs.waterMotion.finalImmersionM;L.s2.position.addScaledVector(vertical,height-rs.altitude);}
+  const rs=st.returnSnap;L.s2.visible=true;
+  let visualDown=rs.downrangeM,visualCross=rs.position?.[2]||0,visualAlt=rs.altitude,visualImmersion=rs.waterMotion?.finalImmersionM||0,visualTiltE=rs.waterMotion?.rotation?.tiltEastRad||0,visualTiltN=rs.waterMotion?.rotation?.tiltNorthRad||0;
+  if(rs.waterMotion&&!qaMode&&window.UniverseRuntime?.createPoseSmoother){
+   st.waterPoseSmoother??=UniverseRuntime.createPoseSmoother();
+   const values=st.waterPoseSmoother.sample([visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN],rs.t,paused?0:dt,rate,!!st.returnWorkerSkip);
+   if(values)[visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN]=values;
+  }
+  lcScenePos(L,visualAlt,visualDown,L.s2.position);
+  if(rs.waterMotion){const vertical=L.continuous?.ready?YAXIS.clone().applyAxisAngle(L.axis,visualDown/UniverseContinuousEarth.R):YAXIS;const height=rs.contact.contactAltitudeM-visualImmersion;L.s2.position.addScaledVector(vertical,height-visualAlt);}
   // The solver's z coordinate is perpendicular to its launch plane.
   // Map actual lateral displacement into the same scene scale as downrange.
-  const crossrange=rs.position?.[2]||0;if(L.axis)L.s2.position.addScaledVector(L.axis,L.continuous?.ready?crossrange:900*Math.tanh(crossrange/300000));
+  const crossrange=visualCross;if(L.axis)L.s2.position.addScaledVector(L.axis,L.continuous?.ready?crossrange:900*Math.tanh(crossrange/300000));
   // Local heat-shield-first attitude from relative motion; the visual root
   // is recentered on the capsule in the model adapter.
   const lateral=rs.velocity?.[2]||0,horizontal=Math.sqrt(Math.max(0,rs.speedRel**2-rs.radialSpeed**2-lateral**2)),nose=L.dirH.clone().multiplyScalar(-horizontal).addScaledVector(YAXIS,-rs.radialSpeed);if(L.axis)nose.addScaledVector(L.axis,-lateral);
-  if(rs.waterMotion||nose.lengthSq()<1)nose.copy(YAXIS);nose.normalize();
-  if(L.continuous?.ready)nose.applyAxisAngle(L.axis,rs.downrangeM/UniverseContinuousEarth.R);
+  if(rs.waterMotion){nose.copy(YAXIS).addScaledVector(L.dirH,Math.tan(Math.max(-.35,Math.min(.35,visualTiltE)))).addScaledVector(L.axis,Math.tan(Math.max(-.35,Math.min(.35,visualTiltN))));}else if(nose.lengthSq()<1)nose.copy(YAXIS);nose.normalize();
+  if(L.continuous?.ready)nose.applyAxisAngle(L.axis,visualDown/UniverseContinuousEarth.R);
   L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(YAXIS,(rs.waterMotion?0:rs.bank)*Math.PI/180));st.trackPos.copy(L.s2.position);
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');
