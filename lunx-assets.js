@@ -77,6 +77,18 @@ const V60_PARTITIONS=Object.freeze({
  booster:{kind:'lunx-booster-v60',sha:'1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf',bytes:68965716,owned:4554},
  upper:{kind:'lunx-upper-v60',sha:'947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78',bytes:78370272,owned:1388}
 });
+// Pinned diagnostic candidates from successful compression run 48734138556.
+const GPU_CANDIDATES=Object.freeze({
+ 'launchpad':{source:'64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022',sha:'66b81e76e1858a7fa36e46e1c2f0b0120baf506b9c8938735b8d252196061f05',bytes:41373032,sourceBytes:49223152},
+ 'lunx-site-v60':{source:V60_PARTITIONS.site.sha,sha:'c931fe1cc74055aa521b8fb2b075459638865756f28cc5487827fe1be4d27004',bytes:18800284,sourceBytes:24202780},
+ 'lunx-booster-v60':{source:V60_PARTITIONS.booster.sha,sha:'a5cd9aadaacc3d81e6bf1c490e2f9ef88b349aedb3185bb017edbb99dbde11f4',bytes:60954400,sourceBytes:68965716},
+ 'lunx-upper-v60':{source:V60_PARTITIONS.upper.sha,sha:'ddb79162e21f07ba09b522e1ec69db9a206b6967983e19153fda7a96379a6c32',bytes:63198772,sourceBytes:78370272},
+ 'lunx-dragon-v60':{source:'087aabd43786a77942d9a3b6366123180f6d8a390abc313d7cb87a0e2cf34d29',sha:'0cefe32595b5e3ce5314285f2bb83191b52490a8fcccd3ee5b10109d82176dbb',bytes:33799268,sourceBytes:53493624}
+});
+function validateGPUCandidate(m,kind){
+ const original=kind.replace(/-gpu-candidate$/,''),p=GPU_CANDIDATES[original];
+ return !!(p&&kind===original+'-gpu-candidate'&&m?.version===1&&m.sourceKind===original&&m.sourceSHA256===p.source&&m.sourceBytes===p.sourceBytes&&m.sha256===p.sha&&m.bytes===p.bytes&&m.evidenceRunId==='48734138556'&&m.approvedForRuntime===false&&m.extensions?.includes('EXT_meshopt_compression')&&m.extensions?.includes('KHR_texture_basisu')&&Number.isSafeInteger(m.textureEvidenceCount)&&m.textureEvidenceCount>0);
+}
 function validatePartitionManifest(m,id){
  const p=V60_PARTITIONS[id],o=m?.ownership;if(!m)return false;
  return !!(p&&m.version===1&&m.assembly===id&&m.bytes===p.bytes&&m.sha256===p.sha&&m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.geometryPolicy==='master-buffer-identical'&&o?.originalNodes?.length===p.owned&&Array.isArray(o.ancestorOnlyNodes)&&new Set([...o.originalNodes,...o.ancestorOnlyNodes]).size===m.nodes&&m.exactBufferViews>0&&Array.isArray(m.animations));
@@ -98,6 +110,8 @@ async function readGzipPart(response,p){
 }
 async function readParts(kind,onProgress){
  const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!m.parts.length||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
+ const gpuCandidate=kind.endsWith('-gpu-candidate');
+ if(gpuCandidate&&(!globalThis.crypto?.subtle||!validateGPUCandidate(m,kind)))throw Error('Unverified GPU candidate '+kind);
  if(kind===DRAGON_SOURCE.isolated&&!validateDragonExtractManifest(m,false))throw Error('Standalone Dragon master provenance invalid');
  if(kind===DRAGON_SOURCE.master&&(m.sha256!==DRAGON_SOURCE.masterSHA256||m.bytes!==348943524))throw Error('V60 master identity mismatch');
  // Cache only verified immutable chunks, keyed by the complete SHA-256.
@@ -149,7 +163,9 @@ async function readParts(kind,onProgress){
  await Promise.all(Array.from({length:Math.min(m.parts.length,workers)},worker));if(firstError)throw firstError;
  assetMetrics[kind]={bytes:size,cachedBytes,networkBytes,persistedBytes,downloadMs:performance.now()-started,parts:complete,workers};
 
- if(size!==m.bytes)throw Error('Asset length mismatch');return new Blob(parts,{type:'model/gltf-binary'});
+ if(size!==m.bytes)throw Error('Asset length mismatch');const blob=new Blob(parts,{type:'model/gltf-binary'});
+ if(gpuCandidate){const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');if(digest!==m.sha256)throw Error('GPU candidate full SHA-256 mismatch');}
+ return blob;
 }
 // Production spacecraft identity: geometry-preserving master/runtime only.
 // The old lossy derivative is available solely to explicit developer QA.
@@ -282,11 +298,16 @@ async function restoreDirect(T,blob,targets,images){
  }catch(e){for(const im of imageCache.values())im.close?.();throw e;}
 }
 // Load a single original package, independently of the other assemblies.
-async function loadAssembly(T,id,onProgress){
+async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
- const blob=await readParts(p.kind,onProgress);
- onProgress?.({kind:p.kind,stage:'parse',assembly:id});
- const gltf=await load(blob,T),manifest=assetManifests[p.kind];
+ const kind=gpuCandidate?p.kind+'-gpu-candidate':p.kind;
+ // Use canonical original ownership metadata, never candidate-supplied IDs.
+ const original=gpuCandidate?await retryAsset(i=>assetResponse(base+p.kind+'/manifest.json',i,r=>r.json())):null;
+ if(gpuCandidate&&!validatePartitionManifest(original,id))throw Error('Original ownership metadata invalid');
+ const blob=await readParts(kind,onProgress);
+ onProgress?.({kind,stage:'parse',assembly:id});
+ const gltf=await load(blob,T),manifest=original||assetManifests[kind];
+ if(gpuCandidate&&gltf.parser.json.nodes.length!==manifest.nodes)throw Error('GPU candidate node inventory mismatch');
  const ids=[...manifest.ownership.originalNodes,...manifest.ownership.ancestorOnlyNodes].sort((a,b)=>a-b);
  const owned=new Set(manifest.ownership.originalNodes),objects=new Map();
  for(let i=0;i<ids.length;i++){
@@ -300,7 +321,9 @@ async function loadAssembly(T,id,onProgress){
  // Only ordinary, non-morph, non-interleaved geometry is eligible for
  // CPU payload streaming; keep all unsupported geometry intact.
  const geometrySources=new Map(),imageSources=new Map();
- for(const originalId of owned){
+ // Compressed buffer offsets are not original byte-range addresses. Until
+ // derivative-specific restore validation passes, never page these resources.
+ for(const originalId of gpuCandidate?[]:owned){
   const node=objects.get(originalId);
   function mark(o,path){
    if(o!==node&&reverse.has(o))return;
@@ -333,7 +356,7 @@ async function loadAssembly(T,id,onProgress){
   }
   return {name:clip.name,duration:clip.duration,tracks};
  });
- return {id,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,bytes:blob.size};
+ return {id,kind,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,bytes:blob.size,loadedSHA256:assetManifests[kind].sha256};
 }
 // Restore original attribute buffers from just one verified cached package.
  // Temporary parsed resources are discarded; live mesh identities, material
@@ -378,7 +401,8 @@ async function loadAssembly(T,id,onProgress){
    part.scene.clear();
   }
  }
-async function loadPartitioned(T,onProgress){
+async function loadPartitioned(T,onProgress,gpuCandidate=false){
+ const total=gpuCandidate?['site','booster','upper'].reduce((n,id)=>n+GPU_CANDIDATES[V60_PARTITIONS[id].kind].bytes,0):171538768;
  const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={},network={},started=performance.now();
  try{
   // Site first, then one stage at a time: no simultaneous 349 MB GLB parse.
@@ -386,8 +410,8 @@ async function loadPartitioned(T,onProgress){
    const part=await loadAssembly(T,id,info=>{
     if(info.stage==='parse'){onProgress?.({stage:'parse',assembly:id,completed:loaded.length,steps:3});return;}
     progress[id]=info.done;cached[id]=info.cachedBytes||0;network[id]=info.networkBytes||0;
-    onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),networkBytes:Object.values(network).reduce((a,b)=>a+b,0),elapsedMs:performance.now()-started,kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total:171538768,part:loaded.length,parts:3,assembly:id});
-   });
+    onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),networkBytes:Object.values(network).reduce((a,b)=>a+b,0),elapsedMs:performance.now()-started,kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total,part:loaded.length,parts:3,assembly:id});
+   },gpuCandidate);
    loaded.push(part);
    onProgress?.({stage:'assembly-ready',assembly:id,completed:loaded.length,steps:3});
    // Yield to the browser after each independent decode; do not stack large
@@ -416,7 +440,7 @@ async function loadPartitioned(T,onProgress){
   const animations=[...clips].filter(([,c])=>c.tracks.length).map(([name,c])=>new T.AnimationClip(name,c.duration,c.tracks));
   if(animations.length!==41)throw Error('Active launch clip inventory mismatch '+animations.length);
   root.updateMatrixWorld(true);
-  return {scene:root,animations,partitioned:true,size:171538768,assemblyReport:loaded.map(p=>({id:p.id,bytes:p.bytes,nodes:p.owned.size,clips:p.clips.length,sha256:p.manifest.sha256})),ownerCount:owners.size};
+  return {scene:root,animations,partitioned:true,size:total,assemblyReport:loaded.map(p=>({id:p.id,kind:p.kind,bytes:p.bytes,nodes:p.owned.size,clips:p.clips.length,sha256:p.manifest.sha256,loadedSHA256:p.loadedSHA256})),ownerCount:owners.size};
  }catch(e){root.removeFromParent();throw e;}
 }
 async function usePartitionedLaunch(params){
@@ -526,6 +550,7 @@ async function auto(T,L,parent,onReady){
  try{
   const params=new URLSearchParams(location.search),variant=launchAssetVariant(params);
   const stream=variant===DRAGON_SOURCE.master&&await usePartitionedLaunch(params);
+  const gpuCandidate=stream&&params.get('startupqa')==='1'&&params.get('v60gpu')==='1';
   const previous=startupJournal();
   // A phone must not repeatedly decode a monolithic 349 MB GLB after a
   // browser process restart. Never silently fall back from approved parts.
@@ -535,7 +560,7 @@ async function auto(T,L,parent,onReady){
   startupJournal({phase:'pad',mode:stream?'partitioned':'master'});
   if(!L.importedPad){
    status.textContent='Loading original launchpad…';launchGate('loading',status.textContent);
-   const padBlob=await readParts('launchpad',info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'}));
+   const padBlob=await readParts(gpuCandidate?'launchpad-gpu-candidate':'launchpad',info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'}));
    window.UniverseLaunchProgress?.({label:'Preparing launchpad',detail:'Decoding original geometry and materials'});
    await pad(T,L,parent,padBlob);
    if(!L.importedPad)throw Error('Original launchpad missing');
@@ -558,10 +583,10 @@ async function auto(T,L,parent,onReady){
    if(stream){
     if(previous?.phase==='decode'&&previous.mode==='partitioned'&&memoryConstrainedDevice()&&!params.has('launchqa'))L.recoveringStartup=true;
     startupJournal({phase:'decode',mode:'partitioned'});
-    const g=await loadPartitioned(T,progress);
+    const g=await loadPartitioned(T,progress,gpuCandidate);
     window.UniverseLaunchProgress?.({label:'Preparing flight systems',detail:'Binding original materials, animations and physics.'});
     await window.loadLunxAsset(T,L,parent,{size:g.size,parsedGLTF:g});
-    L.assetMode='partitioned';L.assetAssemblies=g.assemblyReport;L.assetDownloadMetrics={bytes:g.size,cachedBytes:g.assemblyReport.reduce((n,p)=>n+(assetMetrics[V60_PARTITIONS[p.id].kind]?.cachedBytes||0),0),parts:3};
+    L.assetMode=gpuCandidate?'partitioned-gpu-candidate':'partitioned';L.assetAssemblies=g.assemblyReport;L.assetDownloadMetrics={bytes:g.size,cachedBytes:g.assemblyReport.reduce((n,p)=>n+(assetMetrics[p.kind]?.cachedBytes||0),0),parts:3};
    }else{
     startupJournal({phase:'download',mode:'master'});
     const blob=await readParts(variant,progress);
@@ -590,5 +615,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
