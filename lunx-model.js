@@ -403,8 +403,8 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
  * cell. Never collapse animated bones, morphs, visibility or transforms.
  * All original nodes stay in place for animation binding; only opaque
  * draw geometry is batched. */
-async function mergeRigid(T,root,clips,protectedNodes=[]){
- const stats={batches:0,instances:0,savedDraws:0};
+async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity){
+ const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0};
  if(!T.PropertyBinding||!T.Matrix4||!T.Mesh||!T.BufferGeometry)return stats;
  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]),targets=new Set();
@@ -415,7 +415,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
  const sets=new Map();
  root.traverse(o=>{
   const g=o.geometry,m=o.material;
-  if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!g||!m||Array.isArray(m)||m.transparent||m.transmission>0||m.alphaTest>0||o.morphTargetInfluences||Object.keys(g.morphAttributes||{}).length||g.groups?.length>1)return;
+  if(!allow(o)||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!g||!m||Array.isArray(m)||m.transparent||m.transmission>0||m.alphaTest>0||o.morphTargetInfluences||Object.keys(g.morphAttributes||{}).length||g.groups?.length>1)return;
   if(!g.attributes.position||g.attributes.position.count>60000||Object.values(g.attributes).some(a=>a.isInterleavedBufferAttribute))return;
   let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}if(!p||!p.visible)return;
   const matrix=new T.Matrix4().copy(p.matrixWorld);if(Math.abs(matrix.determinant())<1e-12)return;
@@ -426,10 +426,14 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
   const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell].join(':');
   if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
  });
- for(const {p,items} of sets.values()){
+ // Highest draw savings first, so the limited memory budget is useful.
+ const ordered=[...sets.values()].sort((a,b)=>b.items.length-a.items.length);
+ for(const {p,items} of ordered){
   for(let i=0;i<items.length;){
    let end=i,n=0;while(end<items.length&&n+items[end].o.geometry.attributes.position.count<=120000){n+=items[end++].o.geometry.attributes.position.count;}if(end===i)end++;
    const group=items.slice(i,end);i=end;if(group.length<3)continue;
+   const bytes=group.reduce((sum,{o})=>sum+Object.values(o.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(o.geometry.index?.count||0)*4,0);
+   if(stats.mergedBytes+bytes>maxBytes)continue;
    let g,mesh;const copies=[];
    try{
     for(const {o,matrix} of group){const copy=o.geometry.clone();copy.applyMatrix4(matrix);copies.push(copy);}
@@ -437,7 +441,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[]){
     const box=new T.Box3().setFromBufferAttribute(g.attributes.position);g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());
     const o=group[0].o;mesh=new T.Mesh(g,o.material);mesh.name='V60 spatial rigid batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;mesh.frustumCulled=true;
     p.add(mesh);group.forEach(({o})=>{o.visible=false;});
-    stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;
+    stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;stats.mergedBytes+=bytes;
    }catch(e){if(mesh)mesh.removeFromParent();if(g)g.dispose();console.warn('V60 merge skipped',e);}finally{copies.forEach(c=>c.dispose());}
   }
  }
@@ -666,6 +670,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const siteStatic=o=>{let p=o;while(p&&p!==root){if(p===booster||p===upper||p===lz||/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section/i.test(p.name))return false;p=p.parent;}return p===root;};
   const inst=batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic);
   batchStats.batches+=inst.batches;batchStats.instances+=inst.instances;batchStats.savedDraws+=inst.savedDraws;
+  // Bounded merging for distinct static site meshes with identical material
+  // and attribute layouts. The original nodes stay for identity/inspection;
+  // never batch the vehicle or its articulated hardware.
+  if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?8*1024*1024:24*1024*1024);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
  }
  const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
