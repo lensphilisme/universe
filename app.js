@@ -3695,6 +3695,23 @@ window.UniverseSurfSky={
 
 /* Explicit, read-only render proof of the live ground simulation. No new
    scene, no overlays, no manufactured date or changed ephemeris. */
+// Unoccluded native proof for both renderer backends; identical production
+// surface render passes, no DOM overlays or separate synthetic sky scene.
+if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceZenithQA=async function(){
+ const cfg=currentSurf;if(!surfaceActive||!cfg||launchActive||!UniverseSurfSky.readiness().demApplied)throw Error('Measured surface not ready');
+ const oldFrozen=qaFrozen,oldYaw=surfYaw,oldPitch=surfPitch,oldYawT=surfYawT,oldPitchT=surfPitchT;
+ qaFrozen=true;
+ try{
+  if(!UniverseSurfSky.aim('zenith').ok)throw Error('Zenith camera unavailable');
+  surfYaw=surfYawT;surfPitch=surfPitchT;
+  updateSurface(0);surfSkyCompute(cfg,simMs);updateSurfSky(cfg);
+  renderSurfaceFrame(true);
+  if(renderer.isWebGPURenderer&&renderer.backend?.device?.queue)await renderer.backend.device.queue.onSubmittedWorkDone();
+  const backend=UniverseStatus().renderer;
+  if(backend==='webgpu-lost')throw Error('Native WebGPU device lost');
+  return {png:renderer.domElement.toDataURL('image/png'),renderer:backend,surface:cfg.id,sky:UniverseSurfSky.report(),dimensions:[renderer.domElement.width,renderer.domElement.height]};
+ }finally{surfYaw=oldYaw;surfPitch=oldPitch;surfYawT=oldYawT;surfPitchT=oldPitchT;updateSurface(0);qaFrozen=oldFrozen;}
+};
 if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceCapture=function(view='ground'){
  if(!surfaceActive||!currentSurf||launchActive)throw Error('Land through Simulation before capturing');
  var cfg=currentSurf,g=surfCache[cfg.id],ground=g.userData.groundMesh,sky=g.userData.sky;
