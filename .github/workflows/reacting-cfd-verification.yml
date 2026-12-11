@@ -32,6 +32,9 @@ jobs:
           curl --fail --location --retry 3 https://github.com/su2code/SU2/releases/download/v8.3.0/SU2-v8.3.0-linux64.zip -o "$RUNNER_TEMP/su2.zip"
           echo "7fabe31817f42eb2b96ffe540d0693b7087b31fcc0547033e2a6db3a64360424  $RUNNER_TEMP/su2.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/su2.zip" -d "$RUNNER_TEMP/su2"
+          # Official Linux release wraps its executable distribution in linux64.zip.
+          test -f "$RUNNER_TEMP/su2/linux64.zip"
+          unzip -q "$RUNNER_TEMP/su2/linux64.zip" -d "$RUNNER_TEMP/su2/bin-dist"
           unzip -l "$RUNNER_TEMP/su2.zip" | grep -E "SU2_CFD|/bin/" || true
           exe=$(find -L "$RUNNER_TEMP/su2" \( -type f -o -type l \) \( -name SU2_CFD -o -name SU2_CFD.exe \) -print -quit)
           test -n "$exe" || { echo "SU2_CFD executable missing"; find "$RUNNER_TEMP/su2" -maxdepth 3 -ls; exit 1; }
