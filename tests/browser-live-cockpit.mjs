@@ -46,7 +46,8 @@ try{
     return {mean:values.reduce((a,b)=>a+b,0)/values.length,p90:values[Math.floor(.9*values.length)],brightFraction:values.filter(v=>v>235).length/values.length};
    });
   },png);
-  proof.push({altitude,...r,render:meta,lighting,detail});
+  const surfaces=await page.evaluate(()=>UniverseCabinSurfaceAudit());
+  proof.push({altitude,...r,render:meta,lighting,detail,surfaces});
   writeFileSync(out+'/manifest.json',JSON.stringify(proof,null,2));
   if(altitude===400){
    // Keep capturing the remaining native views even when lighting fails; fail the run at the end.
