@@ -89,6 +89,20 @@ function validateGPUCandidate(m,kind){
  const original=kind.replace(/-gpu-candidate$/,''),p=GPU_CANDIDATES[original];
  return !!(p&&kind===original+'-gpu-candidate'&&m?.version===1&&m.sourceKind===original&&m.sourceSHA256===p.source&&m.sourceBytes===p.sourceBytes&&m.sha256===p.sha&&m.bytes===p.bytes&&m.evidenceRunId==='48734138556'&&m.approvedForRuntime===false&&m.extensions?.includes('EXT_meshopt_compression')&&m.extensions?.includes('KHR_texture_basisu')&&Number.isSafeInteger(m.textureEvidenceCount)&&m.textureEvidenceCount>0);
 }
+const GPU_RELEASE_KINDS=['launchpad','lunx-site-v60','lunx-booster-v60','lunx-upper-v60'];
+function validateGPURelease(m){
+ if(!m||m.version!==1||m.runtimeValidated!==true||m.sourceSHA256!==DRAGON_SOURCE.masterSHA256||!/^\d+$/.test(m.acceptanceRunId||'')||!/^([a-f0-9]{40})$/.test(m.acceptanceCommit||'')||!Array.isArray(m.profiles)||!m.profiles.includes('desktop-webgl')||!m.profiles.includes('mobile-emulated-webgl')||!Array.isArray(m.packages)||m.packages.length!==GPU_RELEASE_KINDS.length)return false;
+ const byKind=new Map(m.packages.map(p=>[p?.kind,p]));
+ return GPU_RELEASE_KINDS.every(k=>{const p=byKind.get(k+'-gpu-candidate'),v=GPU_CANDIDATES[k];return p?.sha256===v.sha&&p.bytes===v.bytes&&p.sourceSHA256===v.source;});
+}
+async function approvedGPURelease(params,previous){
+ // Diagnostic mode deliberately bypasses this deployment gate. Ordinary
+ // users need actual package approval and a GPU-native WebGL format.
+ if(params.get('v60gpu')==='0'||params.has('launchqa')||params.has('startupqa')||previous?.mode==='partitioned-gpu-candidate'||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
+ const extensions=activeRenderer.extensions;
+ if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return false;
+ try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});return r.ok&&validateGPURelease(await r.json());}catch{return false;}
+}
 function validatePartitionManifest(m,id){
  const p=V60_PARTITIONS[id],o=m?.ownership;if(!m)return false;
  return !!(p&&m.version===1&&m.assembly===id&&m.bytes===p.bytes&&m.sha256===p.sha&&m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.geometryPolicy==='master-buffer-identical'&&o?.originalNodes?.length===p.owned&&Array.isArray(o.ancestorOnlyNodes)&&new Set([...o.originalNodes,...o.ancestorOnlyNodes]).size===m.nodes&&m.exactBufferViews>0&&Array.isArray(m.animations));
@@ -513,7 +527,7 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
 });return obj;}
 async function load(blob,T){const l=await loader(),url=URL.createObjectURL(blob);try{const g=await l.loadAsync(url);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
 async function pad(T,L,parent,blob){
- const gltf=await load(blob,T),obj=gltf.scene;obj.updateMatrixWorld(true);
+ const gltf=blob?.parsedGLTF||await load(blob,T),obj=gltf.scene;obj.updateMatrixWorld(true);
  const apron=obj.getObjectByName('pad_apron'),anchor=apron||obj;
  const box=new T.Box3().setFromObject(anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
  if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad apron bounds');
@@ -586,19 +600,28 @@ async function auto(T,L,parent,onReady){
  try{
   const params=new URLSearchParams(location.search),variant=launchAssetVariant(params);
   const stream=variant===DRAGON_SOURCE.master&&await usePartitionedLaunch(params);
-  const gpuCandidate=stream&&params.get('startupqa')==='1'&&params.get('v60gpu')==='1';
-  const previous=startupJournal();
+  const previous=startupJournal(),diagnosticGPU=stream&&params.get('startupqa')==='1'&&params.get('v60gpu')==='1';
+  const productionGPU=stream&&!diagnosticGPU&&await approvedGPURelease(params,previous);
+  let gpuCandidate=diagnosticGPU||productionGPU;
+  L.gpuFallback=null;
+  const journalMode=()=>gpuCandidate?'partitioned-gpu-candidate':stream?'partitioned':'master';
   // A phone must not repeatedly decode a monolithic 349 MB GLB after a
   // browser process restart. Never silently fall back from approved parts.
   if(!L.model&&!stream&&memoryConstrainedDevice()&&!params.has('launchqa')){
    throw Error(previous?.phase==='decode'?'Previous full V60 decode was interrupted. Independent original V60 packages are required on this device.':'Independent original V60 packages are not yet available on this deployment; full-master decoding is disabled on this device to prevent browser reloads.');
   }
-  startupJournal({phase:'pad',mode:stream?'partitioned':'master'});
+  startupJournal({phase:'pad',mode:journalMode()});
   if(!L.importedPad){
    status.textContent='Loading original launchpad…';launchGate('loading',status.textContent);
-   const padBlob=await readParts(gpuCandidate?'launchpad-gpu-candidate':'launchpad',info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'}));
+   const progress=info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'});
+   let padKind=gpuCandidate?'launchpad-gpu-candidate':'launchpad',padBlob;
+   if(productionGPU){
+    try{padBlob={parsedGLTF:await load(await readParts(padKind,progress),T)};}
+    catch(e){L.gpuFallback='launchpad: '+e.message;gpuCandidate=false;padKind='launchpad';startupJournal({phase:'pad',mode:journalMode()});}
+   }
+   if(!padBlob)padBlob=await readParts(padKind,progress);
    window.UniverseLaunchProgress?.({label:'Preparing launchpad',detail:'Decoding original geometry and materials'});
-   await pad(T,L,parent,padBlob);
+   await pad(T,L,parent,padBlob);L.padAssetKind=padKind;
    if(!L.importedPad)throw Error('Original launchpad missing');
   }
   if(!L.model){
@@ -618,8 +641,15 @@ async function auto(T,L,parent,onReady){
    };
    if(stream){
     if(previous?.phase==='decode'&&previous.mode==='partitioned'&&memoryConstrainedDevice()&&!params.has('launchqa'))L.recoveringStartup=true;
-    startupJournal({phase:'decode',mode:'partitioned'});
-    const g=await loadPartitioned(T,progress,gpuCandidate);
+    startupJournal({phase:'decode',mode:journalMode()});
+    let g;
+    try{g=await loadPartitioned(T,progress,gpuCandidate);}
+    catch(e){
+     if(!productionGPU||!gpuCandidate)throw e;
+     L.gpuFallback='spacecraft: '+e.message;gpuCandidate=false;
+     startupJournal({phase:'decode',mode:journalMode()});
+     g=await loadPartitioned(T,progress,false);
+    }
     window.UniverseLaunchProgress?.({label:'Preparing flight systems',detail:'Binding original materials, animations and physics.'});
     await window.loadLunxAsset(T,L,parent,{size:g.size,parsedGLTF:g});
     L.assetMode=gpuCandidate?'partitioned-gpu-candidate':'partitioned';L.assetAssemblies=g.assemblyReport;L.assetDownloadMetrics={bytes:g.size,cachedBytes:g.assemblyReport.reduce((n,p)=>n+(assetMetrics[p.kind]?.cachedBytes||0),0),parts:3};
@@ -640,7 +670,8 @@ async function auto(T,L,parent,onReady){
   window.UniverseClearLoadIssue?.('V60 model');
   L.assetError=null;
  }catch(e){
-  L.assetError=e.message||String(e);L.assetsAttempted=false;startupJournal(null);
+  L.assetError=e.message||String(e);L.assetsAttempted=false;
+  if(startupJournal()?.mode!=='partitioned-gpu-candidate')startupJournal(null);
   L.vehicleBatch?.dispose();L.vehicleBatch=null;L.model?.disposeSceneryLOD?.();if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
   status.textContent='Original launch asset failed: '+L.assetError;
   launchGate('error',status.textContent+' — no substitute geometry is available.');
@@ -651,5 +682,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
