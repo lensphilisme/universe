@@ -32,9 +32,32 @@ test('original booster geometry is restored after every reduced draw and evicted
   const indices=worker.input.index.slice(0,3000);
   worker.onmessage({data:{id:worker.input.id,indices,error:.001}});
   controller.prepare(cam,780,'auto',1500);assert.notEqual(o.geometry,g);assert.equal(o.geometry.attributes.position,g.attributes.position);
-  assert.ok(controller.report().savedTriangles>0);controller.restore();assert.equal(o.geometry,g);
+  assert.ok(controller.report().savedTriangles>0);assert.equal(o.geometry.index.array.BYTES_PER_ELEMENT,2);assert.equal(controller.report().bytes,indices.length*2);controller.restore();assert.equal(o.geometry,g);
   cam.position.z=-90;controller.prepare(cam,780,'auto',2000);assert.equal(o.geometry,g);
   cam.position.z=0;controller.prepare(cam,780,'cinematic',2500);assert.equal(o.geometry,g);
   g.dispose();assert.equal(controller.report().bytes,0);
+ }finally{controller.dispose();}
+});
+
+test('shared visible geometry gets priority over a larger isolated mesh',()=>{
+ const root=new T.Group(),booster=new T.Group(),cam=new T.PerspectiveCamera(52,1,.1,1000);
+ booster.name='V26_Booster_visual_ROOT';root.add(booster);
+ const shared=new T.SphereGeometry(1,32,32),large=new T.SphereGeometry(1,64,32);
+ shared.clearGroups();large.clearGroups();
+ const material=new T.MeshStandardMaterial();
+ for(const g of [large,shared,shared,shared]){
+  const o=new T.Mesh(g,material);o.position.z=-100;booster.add(o);
+ }
+ const controller=api.createVehicle(T,root,true);
+ try{
+  controller.prepare(cam,780,'auto',1000);
+  assert.equal(worker.input.index.length,shared.index.count);
+  assert.equal(controller.report().queuedCandidates,2);
+  const bad=worker.input.index.slice(0,3000);bad[0]=shared.attributes.position.count;
+  worker.onmessage({data:{id:worker.input.id,indices:bad,error:.001}});
+  assert.equal(controller.report().generated,0);
+  assert.equal(controller.report().bytes,0);
+  controller.prepare(cam,780,'auto',1500);
+  assert.equal(worker.input.index.length,large.index.count);
  }finally{controller.dispose();}
 });
