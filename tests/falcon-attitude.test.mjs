@@ -160,7 +160,7 @@ test('touchdown event carries a reason string for crashes', () => {
 });
 
 test('off-plane booster impact remains at the integrated crossrange after contact',()=>{
- const f=fly({},[{t:460,cmd:{guidance:'manual',yawDeg:60}}]);
+ const f=fly({},[{t:460,cmd:{guidance:'manual',pitchDeg:0,yawDeg:60}}]);
  const td=byType(f.mission.events,'touchdown');
  assert.ok(td&&td.contact,'off-plane run must produce contact');
  const p=td.contact.positionM,final=f.snap.booster.position;
@@ -179,4 +179,20 @@ test('untargeted booster contact never claims terrain verification',()=>{
  assert.equal(td.contact.surfaceVerified,false);
  assert.equal(td.missDistanceM,null);
  assert.equal(td.contact.outcome,td.success?'low-speed-contact-unverified':'impact');
+});
+
+test('signed manual yaw produces signed crossrange motion during powered descent',()=>{
+ function sample(sign){
+  const m=createMission({});
+  let s=m.snapshot(),commanded=false;
+  for(let i=0;i<20000&&!m.done;i++){
+   if(!commanded&&s.booster.phase==='entryburn'){
+    m.command({guidance:'manual',pitchDeg:0,yawDeg:sign*20});commanded=true;
+   }
+   s=m.step(.1);
+   if(commanded&&Math.abs(s.booster.velocity[2])>.5)return s.booster.velocity[2];
+  }
+  assert.fail('no measurable crossrange velocity for yaw '+sign);
+ }
+ assert.ok(sample(1)>0);assert.ok(sample(-1)<0);
 });

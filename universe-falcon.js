@@ -213,7 +213,9 @@
   // horizontal (direction of Earth rotation / downrange).
   function localFrame(pos) {
     var up = Sim.vUnit(pos);
-    return { up: up, east: [-up[1], up[0], 0] };
+    var horizontal=Math.hypot(up[0],up[1]);
+    var east=horizontal>1e-12?[-up[1]/horizontal,up[0]/horizontal,0]:[0,1,0];
+    return { up: up, east: east, north: Sim.vUnit(Sim.vCross(up,east)) };
   }
   function altitudeOf(pos) { return Sim.vNorm(pos) - R_EARTH; }
   function siteAngleAt(t, downrangeM) { return OMEGA * t + downrangeM / R_EARTH; }
@@ -442,12 +444,16 @@
         Sim.vUnit(Sim.vCross([1, 0, 0], dir)), Math.acos(c));
     }
     function desiredBoosterQuat(desiredPitch, frame, yawDeg, rollDeg) {
-      var q = quatFromThrustDir(dirOfPitch(desiredPitch, frame));
+      var dir=Sim.vUnit(dirOfPitch(desiredPitch, frame));
+      var q = quatFromThrustDir(dir);
       if (rollDeg) {
         q = Sim.quatMultiply(q, Sim.quatFromAxisAngle([1, 0, 0], rollDeg * DEG));
       }
       if (yawDeg) {
-        q = Sim.quatMultiply(Sim.quatFromAxisAngle([0, 0, 1], yawDeg * DEG), q);
+        // Rotate toward local north, perpendicular to the radial/east plane.
+        // The old global-Z axis only changed in-plane pitch on equatorial flights.
+        var yawAxis=Sim.vUnit(Sim.vCross(dir,frame.north));
+        q = Sim.quatMultiply(Sim.quatFromAxisAngle(yawAxis, yawDeg * DEG), q);
       }
       return Sim.quatNormalize(q);
     }
