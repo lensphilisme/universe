@@ -43,6 +43,8 @@ async function attach(T,L,group,scene){
  const cg=new T.BufferGeometry();cg.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));cg.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));cg.setIndex(cidx);cg.computeVertexNormals();
  const clouds=new T.Mesh(cg,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
+ // Share the same archived high-resolution map with orbital cameras.
+ root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;}});
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin,{fastLookup:!qa})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
  state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?'8K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
