@@ -32,6 +32,19 @@ try{
  await page.evaluate(()=>{UniverseSimulation.enterOrbit('earth',UniverseRealism.BODIES.earth.radiusKm+400,0);if(!UniverseSimulation.startPhysicalTransfer('earth',{deorbit:true,vehicle:'dragon-x',kitFuelKg:500}))throw Error('Earth start rejected');UniversePhysicalAdvance(0);});
  const attached=await capture('earth-kit-attached');assert.equal(attached.returnVehicle.massKg,12200);assert.equal(attached.visual.kitAttached,true);
  await click('chutes-manual');await click('drogue');assert.equal((await report()).returnVehicle.phase,'capsule');
- await click('jettison-kit');const detached=await capture('earth-main-shield-exposed');assert.equal(detached.returnVehicle.massKg,9500);assert.equal(detached.returnVehicle.separatedKit.massKg,2700);assert.equal(detached.visual.kitAttached,false);assert.deepEqual(detached.positionM,attached.positionM);assert.deepEqual(detached.velocityMps,attached.velocityMps);
+ const beforeSeparation=await report();
+ await click('jettison-kit');const detached=await capture('earth-main-shield-exposed');assert.equal(detached.returnVehicle.massKg,9500);assert.equal(detached.returnVehicle.separatedKit.massKg,2700);assert.equal(detached.visual.kitAttached,false);assert.deepEqual(detached.positionM,beforeSeparation.positionM);
+ const debris=detached.returnVehicle.separatedKit;
+ assert.deepEqual(debris.positionM,beforeSeparation.positionM);
+ // The production separation command applies an equal-and-opposite
+ // impulse, not identical capsule velocity. Verify momentum conservation.
+ const total=detached.returnVehicle.massKg+debris.massKg;
+ assert.equal(total,beforeSeparation.returnVehicle.massKg);
+ const com=detached.velocityMps.map((v,i)=>(v*detached.returnVehicle.massKg+debris.velocityMps[i]*debris.massKg)/total);
+ const error=Math.hypot(...com.map((v,i)=>v-beforeSeparation.velocityMps[i]));
+ const relative=Math.hypot(...detached.velocityMps.map((v,i)=>v-debris.velocityMps[i]));
+ assert.ok(error<1e-7,'Separation center-of-mass velocity changed: '+error);
+ assert.ok(Math.abs(relative-.5)<1e-7,'Configured separation relative speed not preserved: '+relative);
+ manifest.push({separation:{centerOfMassVelocityErrorMps:error,relativeSpeedMps:relative,totalMassKg:total}});
  manifest.push({result:'live controls and separation passed'});save();
 }finally{save();if(browser)await browser.close();server.kill();}
