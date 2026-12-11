@@ -1,0 +1,43 @@
+name: Booster LOD native acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vehicle-lod-native.yml'
+      - 'universe-scenery-lod.js'
+      - 'universe-scenery-lod-worker.mjs'
+      - 'tests/vehicle-lod.test.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: booster-lod-native
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check app.js
+          node --check universe-scenery-lod.js
+          node --check universe-scenery-lod-worker.mjs
+          node --check tests/browser-direct-v60-startup.mjs
+          node --test tests/vehicle-lod.test.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - name: Compare original and reduced native booster frames
+        env:
+          V60_PARTITION_QA: '1'
+          V60_LOD_QA: '1'
+        run: timeout --kill-after=30s 22m node tests/browser-direct-v60-startup.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: booster-lod-native-proof
+          path: direct-v60-startup-proof/
+          if-no-files-found: warn
