@@ -20,7 +20,7 @@ try{
  const gpuParity=gpu&&process.env.V60_GPU_PARITY==='1';
  if(gpuParity)await page.clock.setFixedTime(new Date('2026-06-21T16:00:00Z'));
 
- await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1')+(gpu?'&v60gpu=1&vehiclelod=0':''),{waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1')+(gpu?'&v60gpu=1&vehiclelod=0&vehiclebatch=0':''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus,{},{timeout:120000});
  await page.route('**/assets/models/'+(gpu?'launchpad-gpu-candidate':'launchpad')+'/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
  await page.click('#entryPickSimulation');
