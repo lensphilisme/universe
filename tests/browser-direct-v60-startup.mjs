@@ -97,6 +97,11 @@ try{
     assert.equal(proof.restored.failures,proof.before.failures,'Compressed restoration must not fall back or retry');
    }
    assert.ok(!report.requests.slice(restoreStart).some(p=>/part-\d+\.bin(?:\.gz)?(?:\?|$)/.test(p)),'Compressed in-flight restoration must reuse cached bytes');
+   const mipProofs=[report.liveAssemblyReload,report.upperStageReload];
+   assert.ok(mipProofs.some(p=>p.verifiedCompressedTextures>0),'No actual compressed mip payload was evicted and verified');
+   const finalMip=mipProofs.at(-1).restored;
+   assert.ok(finalMip.compressedBytesReleased>0);
+   assert.equal(finalMip.compressedEvicted,finalMip.compressedRestored,'All cold compressed mip sources must be restored');
    console.log('Compressed assembly restoration',JSON.stringify({booster:report.liveAssemblyReload,upper:report.upperStageReload}));
   }
  }
