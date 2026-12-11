@@ -492,3 +492,5 @@ test('fluid worker packs density, ignores old epochs and resets all fields',asyn
  send({type:'reset',epoch:1});const n=messages.length;send({type:'step',id:2,epoch:0,dt:.1,sources:[]});assert.equal(messages.length,n);
  send({type:'step',id:3,epoch:1,dt:.1,sources:[]});assert.equal(messages.at(-1).max,0);assert.equal(messages.at(-1).epoch,1);
 });
+
+test('density bounds include faint nonzero voxels and interpolation support',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../lunx-launch.js',import.meta.url),'utf8'),{window});const bounds=window.Lunx.densityBounds,n=16,field=new Uint8Array(n**3);assert.equal(bounds(field,n).occupied,0);field[8+n*(7+n*6)]=255;field[10+n*(7+n*6)]=1;const b=bounds(field,n);assert.equal(b.occupied,2);assert.equal(b.peak,255);assert.equal(b.min.join(','),[6/16,5/16,4/16].join(','));assert.equal(b.max.join(','),[13/16,10/16,9/16].join(','));assert.ok(b.fraction<.1);field.fill(1);assert.equal(bounds(field,n).fraction,1);});

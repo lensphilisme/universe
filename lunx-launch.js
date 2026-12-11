@@ -110,15 +110,29 @@ async function createDensityPacker(d,n,params,cells){
  return {size,buffer,pipe,encode(e,cell){const pass=e.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,groups[cell]);pass.dispatchWorkgroups(Math.ceil(n**3/256));pass.end();},dispose(){buffer.destroy();}};
 }
 const vertex='out vec3 p;void main(){p=position+vec3(.5);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
-const fragment=`precision highp float;precision highp sampler3D;uniform sampler3D vol;uniform vec3 eye;uniform vec3 glow;uniform float power;uniform float samples;in vec3 p;out vec4 color;
-void main(){vec3 r=normalize(p-eye);vec3 inv=1./mix(r,vec3(.00001),lessThan(abs(r),vec3(.00001)));vec3 a=-eye*inv,b=(vec3(1.)-eye)*inv,l=min(a,b),h=max(a,b);float t=max(0.,max(l.x,max(l.y,l.z))),end=min(h.x,min(h.y,h.z));if(end<=t)discard;float ds=(end-t)/max(1.,samples);vec4 acc=vec4(0.);
-for(int i=0;i<56;i++){if(float(i)>=samples)break;vec3 x=eye+r*(t+(float(i)+.5)*ds);float d=texture(vol,x).r;float s=texture(vol,clamp(x+vec3(.02,.045,.01),0.,1.)).r;float lit=clamp(.78+(d-s)*2.,.32,1.);vec3 rgb=mix(vec3(.68,.73,.8)*lit,vec3(1.,.57,.22),clamp(power*exp(-dot(x-glow,x-glow)*170.),0.,.8));float edge=smoothstep(0.,.045,min(min(x.x,1.-x.x),min(x.z,1.-x.z)))*smoothstep(0.,.06,1.-x.y);float alpha=1.-exp(-d*edge*ds*40.);acc.rgb+=(1.-acc.a)*alpha*rgb;acc.a+=(1.-acc.a)*alpha;if(acc.a>.985)break;}if(acc.a<.005)discard;color=vec4(acc.rgb/max(acc.a,.00001),acc.a);}`;
+// A conservative support box around every nonzero density byte. Expand
+// by two voxels so trilinear filtering cannot clip faint cloud edges.
+function densityBounds(data,n){
+ if(!Number.isInteger(n)||n<1||data.length!==n**3)throw Error('Invalid density grid');
+ const lo=[n,n,n],hi=[-1,-1,-1];let max=0,occupied=0;
+ for(let i=0;i<data.length;i++){const q=data[i];if(!q)continue;max=Math.max(max,q);occupied++;
+  const x=i%n,y=Math.floor(i/n)%n,z=Math.floor(i/(n*n));
+  if(x<lo[0])lo[0]=x;if(y<lo[1])lo[1]=y;if(z<lo[2])lo[2]=z;
+  if(x>hi[0])hi[0]=x;if(y>hi[1])hi[1]=y;if(z>hi[2])hi[2]=z;
+ }
+ if(!occupied)return {min:[0,0,0],max:[1,1,1],peak:0,occupied:0,fraction:0};
+ const min=lo.map(v=>Math.max(0,(v-2)/n)),end=hi.map(v=>Math.min(1,(v+3)/n));
+ return {min,max:end,peak:max,occupied,fraction:end.reduce((v,x,i)=>v*(x-min[i]),1)};
+}
+const fragment=`precision highp float;precision highp sampler3D;uniform sampler3D vol;uniform vec3 eye;uniform vec3 glow;uniform float power;uniform float samples;uniform vec3 densityMin;uniform vec3 densityMax;uniform float adaptiveSteps;in vec3 p;out vec4 color;
+void main(){vec3 r=normalize(p-eye);vec3 safeR=mix(r,mix(vec3(-.00001),vec3(.00001),greaterThanEqual(r,vec3(0.))),lessThan(abs(r),vec3(.00001)));vec3 inv=1./safeR;vec3 a=(densityMin-eye)*inv,b=(densityMax-eye)*inv,l=min(a,b),h=max(a,b);float t=max(0.,max(l.x,max(l.y,l.z))),end=min(h.x,min(h.y,h.z));if(end<=t)discard;float count=mix(samples,clamp(ceil(samples*(end-t)),min(8.,samples),samples),adaptiveSteps);float ds=(end-t)/max(1.,count);vec4 acc=vec4(0.);
+for(int i=0;i<56;i++){if(float(i)>=count)break;vec3 x=eye+r*(t+(float(i)+.5)*ds);float d=texture(vol,x).r;if(d<=0.)continue;float s=texture(vol,clamp(x+vec3(.02,.045,.01),0.,1.)).r;float lit=clamp(.78+(d-s)*2.,.32,1.);vec3 rgb=mix(vec3(.68,.73,.8)*lit,vec3(1.,.57,.22),clamp(power*exp(-dot(x-glow,x-glow)*170.),0.,.8));float edge=smoothstep(0.,.045,min(min(x.x,1.-x.x),min(x.z,1.-x.z)))*smoothstep(0.,.06,1.-x.y);float alpha=1.-exp(-d*edge*ds*40.);acc.rgb+=(1.-acc.a)*alpha*rgb;acc.a+=(1.-acc.a)*alpha;if(acc.a>.985)break;}if(acc.a<.005)discard;color=vec4(acc.rgb/max(acc.a,.00001),acc.a);}`;
 let devicePromise;
 function device(){return devicePromise||(devicePromise=(async()=>{if(!navigator.gpu)throw Error('WebGPU unavailable');const a=await navigator.gpu.requestAdapter();if(!a)throw Error('No GPU adapter');return a.requestDevice();})());}
 class Volume{
  constructor(T,parent,pos,n,extent){this.T=T;this.n=n;this.extent=extent;this.origin=pos.clone().add(new T.Vector3(-extent/2,-2,-extent/2));this.data=new Uint8Array(n**3);this.epoch=0;this.acc=0;this.time=0;this.ready=false;this.busy=false;this.dead=false;this.failed=false;
  const tex=this.tex=new T.Data3DTexture(this.data,n,n,n);tex.format=T.RedFormat;tex.minFilter=tex.magFilter=T.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;
- this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0},samples:{value:56}}});
+ this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0},samples:{value:56},densityMin:{value:new T.Vector3(0,0,0)},densityMax:{value:new T.Vector3(1,1,1)},adaptiveSteps:{value:0}}});
  this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{console.warn('LUNX WebGPU unavailable; trying CPU volume',e);this.release();this.initCPU();});}
  async init(){
   const d=this.d=await device();if(this.dead)return;
@@ -151,7 +165,7 @@ class Volume{
      if(m.epoch!==this.epoch||m.id!==this.cpuJob)return;
      clearTimeout(this.cpuTimer);this.busy=false;
      if(!(m.density instanceof ArrayBuffer)||m.density.byteLength!==this.data.length){fail();return;}
-     this.data.set(new Uint8Array(m.density));this.tex.needsUpdate=true;this.mesh.visible=m.max>2;
+     this.data.set(new Uint8Array(m.density));this.publishDensity();
     };
     this.cpuTimer=setTimeout(fail,10000);worker.postMessage({type:'init',options:this.cpuOptions,epoch:this.epoch});return true;
    }catch(e){this.cpuWorker?.terminate();this.cpuWorker=null;clearTimeout(this.cpuTimer);}
@@ -170,14 +184,15 @@ class Volume{
   // Last-resort synchronous path is capped to one visual step.
   this.cpu.step(Math.min(dt,.1),{sources,jacobiIterations:16});let max=0;
   for(let i=0;i<this.data.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,this.cpu.density[i]/3)));this.data[i]=q;max=Math.max(max,q);}
-  this.tex.needsUpdate=true;this.mesh.visible=max>2;
+  this.publishDensity();
  }
+ publishDensity(){const b=densityBounds(this.data,this.n);this.densitySupport=b;this.mat.uniforms.densityMin.value.set(...b.min);this.mat.uniforms.densityMax.value.set(...b.max);this.tex.needsUpdate=true;this.mesh.visible=b.peak>2;}
  release(){clearTimeout(this.cpuTimer);this.cpuWorker?.terminate();this.cpuWorker=null;if(this.packer){this.packer.dispose();this.packer=null;}if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();this.buf=null;this.read=null;this.params=null;this.groups=null;this.cpu=null;}
- reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.tex.needsUpdate=true;this.mesh.visible=false;if(this.cpuWorker){clearTimeout(this.cpuTimer);this.busy=false;this.cpuWorker.postMessage({type:'reset',epoch:this.epoch});if(!this.ready)this.cpuTimer=setTimeout(this.failCPUWorker,10000);return;}if(this.cpu){this.cpu.reset();return;}if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
+ reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.publishDensity();if(this.cpuWorker){clearTimeout(this.cpuTimer);this.busy=false;this.cpuWorker.postMessage({type:'reset',epoch:this.epoch});if(!this.ready)this.cpuTimer=setTimeout(this.failCPUWorker,10000);return;}if(this.cpu){this.cpu.reset();return;}if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
  dispose(){this.dead=true;this.epoch++;this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mat.dispose();this.tex.dispose();if(this.cpuWorker||!this.busy)this.release();}
- async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.n<=24?16:24);this.packer.encode(e,this.i);e.copyBufferToBuffer(this.packer.buffer,0,this.read,0,this.packer.size);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Uint8Array(this.read.getMappedRange(),0,this.data.length);if(!this.dead&&epoch===this.epoch){this.readbackBytes+=this.packer.size;this.readbackSteps++;this.data.set(x);let max=0;for(let i=0;i<x.length;i++)max=Math.max(x[i],max);this.tex.needsUpdate=true;this.mesh.visible=max>2;}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
+ async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.n<=24?16:24);this.packer.encode(e,this.i);e.copyBufferToBuffer(this.packer.buffer,0,this.read,0,this.packer.size);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Uint8Array(this.read.getMappedRange(),0,this.data.length);if(!this.dead&&epoch===this.epoch){this.readbackBytes+=this.packer.size;this.readbackSteps++;this.data.set(x);this.publishDensity();}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
  update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;cam.getWorldPosition(eye);this.mesh.updateMatrixWorld(true);this.mesh.worldToLocal(eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
- const quality=!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;this.mat.uniforms.samples.value=quality?.smokeSteps||56;
+ const quality=!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;this.mat.uniforms.samples.value=quality?.smokeSteps||56;this.mat.uniforms.adaptiveSteps.value=quality&&quality.name!=='high'?1:0;
  if(!this.busy&&this.acc>=Math.max((this.cpu||this.cpuWorker) ? .12 : .08,quality?.fluidInterval||0)&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;if(this.cpu||this.cpuWorker){try{this.runCPU(step,pos,thrust,vent,amount,wind);return true;}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('CPU volume failed',e);return false;}}const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
 }
 /* Approximate analytic Rayleigh/Mie sky with advected multiscale procedural clouds. */
@@ -221,5 +236,5 @@ function update(T,L,parent,dt,st,thrust,thrust2,cam){const v=id=>Number(document
  document.getElementById('lcGpu').textContent=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpuWorker)?'Worker CPU projected volume':domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';
  if(r1&&r2)L.smoke.forEach(s=>s.material.opacity=0);return r1&&r2;}
 function reset(L){if(window.UniverseLaunchCam)window.UniverseLaunchCam.reset();if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}if(L.exhaust)L.exhaust.intensity=0;if(L.exhaust2)L.exhaust2.intensity=0;if(L.model)L.model.reset();}
-window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission};
+window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds};
 })();
