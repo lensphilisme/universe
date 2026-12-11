@@ -149,7 +149,7 @@ void main(){
   // heat shield. The actual capsule remains the separately depth-tested mesh.
   float bodyR=mix(.94,.25,smoothstep(.08,1.,y));
   if(y>.015&&y<.98&&rad<bodyR)break;
-  float cap=sqrt(max(0.,1.-pow(clamp((y-.12)/.48,-1.,0.),2.)));
+  float axial=clamp((y-.12)/.48,-1.,0.);float cap=sqrt(max(0.,1.-axial*axial));
   float shockR=mix(1.29,.36,smoothstep(.20,2.70,y))*cap;
   float flow=gasNoise(p*vec3(5.,3.,5.)-vec3(0.,clock*2.3,0.));
   float detail=gasNoise(p*vec3(11.,6.,11.)-vec3(0.,clock*4.2,0.));
