@@ -45,7 +45,7 @@ async function live(T,renderer,scene,group,L){
  if(small)return;
  const sun=group.children.find(o=>o.isDirectionalLight);
  if(renderer.shadowMap&&sun){
-  st.sun=sun;st.position=sun.position.clone();st.target=sun.target.position.clone();st.cast=sun.castShadow;st.added=!sun.target.parent;
+  st.sun=sun;st.position=sun.position.clone();st.target=sun.target.position.clone();st.cast=sun.castShadow;st.added=!sun.target.parent;st.shadowAuto=sun.shadow.autoUpdate;st.shadowCadence=window.UniverseRuntime?.createShadowCadence?.();sun.shadow.needsUpdate=true;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
   sun.castShadow=true;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.35);if(st.added)group.add(sun.target);
   sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-140,right:140,top:140,bottom:-140,near:1,far:450});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00009;sun.shadow.normalBias=.035;sun.shadow.radius=2;
@@ -63,11 +63,23 @@ async function live(T,renderer,scene,group,L){
   scene.environment=L.liveSiteEnv.texture;scene.environmentIntensity=.42;
  }catch(e){console.warn('Live site reflection fallback',e.message);}
 }
+function updateLiveShadows(renderer,L,now,auto,moving){
+ const st=L?.liveSiteLighting,shadow=st?.sun?.shadow;
+ if(!shadow||!st.shadowCadence||renderer.isWebGPURenderer||!renderer.shadowMap?.enabled)return;
+ // The light direction changes with the real sky. Refresh immediately
+ // on a meaningful change, then use the cadence for animated casters.
+ const p=st.sun.position,target=st.sun.target.position;
+ const delta=st.lastShadowLight?Math.hypot(p.x-st.lastShadowLight[0],p.y-st.lastShadowLight[1],p.z-st.lastShadowLight[2],target.x-st.lastShadowLight[3],target.y-st.lastShadowLight[4],target.z-st.lastShadowLight[5]):Infinity;
+ const tier=window.UniverseRuntime?.quality()?.name||'balanced';
+ const due=st.shadowCadence.sample(now,{auto,moving,tier,invalidate:delta>.1||!shadow.map});
+ shadow.autoUpdate=!auto;
+ if(due){shadow.needsUpdate=true;st.lastShadowLight=[p.x,p.y,p.z,target.x,target.y,target.z];}
+}
 function endLive(renderer,scene,L){
  const st=L?.liveSiteLighting;if(!st)return;L.liveSiteLighting=null;
  scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;renderer.toneMappingExposure=st.old.exposure;
  if(renderer.shadowMap)renderer.shadowMap.enabled=st.old.shadows;
- if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.castShadow=st.cast;if(st.added)st.sun.target.removeFromParent();}
+ if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.castShadow=st.cast;if(st.sun.shadow){st.sun.shadow.autoUpdate=st.shadowAuto;st.sun.shadow.needsUpdate=true;}if(st.added)st.sun.target.removeFromParent();}
 }
 // A low-resolution, linear-radiance approximation of the actual target
 // body's illuminated disk. No launch-site HDR or camera-fixed studio lights
@@ -109,5 +121,5 @@ function tuneVehicleSampling(renderer,root){
  const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8),seen=new Set();
  root?.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||seen.has(m))continue;seen.add(m);for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','transmissionMap','thicknessMap'])if(m[key]){m[key].anisotropy=anis;m[key].needsUpdate=true;}}});
 }
-window.UniverseCinematic={apply,live,endLive,orbitalEnvironment,planetRadiance,tuneVehicleSampling};
+window.UniverseCinematic={apply,live,updateLiveShadows,endLive,orbitalEnvironment,planetRadiance,tuneVehicleSampling};
 })();

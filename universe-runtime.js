@@ -77,6 +77,17 @@ function createGPUFrameGate(){
 }
 // Warm only selected future effect shaders, one at a time. Browser/driver
 // owns program binaries; no unsupported persistent shader binary API.
+// A light-local shadow refresh budget. Full quality stays unrestricted.
+function createShadowCadence(){
+ let last=-Infinity,mode=null,requests=0,reuses=0;
+ return {sample(now,{auto=true,moving=false,tier='balanced',invalidate=false}={}){
+  const key=auto?moving?'moving:'+tier:'idle':'full';
+  const interval=!auto?0:!moving?250:tier==='low'?100:tier==='balanced'?66:33;
+  const due=invalidate||key!==mode||now<last||now-last>=interval;
+  mode=key;if(due){last=now;requests++;}else reuses++;
+  return due;
+ },report:()=>({requests,reuses,mode})};
+}
 function createResolutionGovernor(){
  const scales=[.65,.75,.85,1];let tier=3,slow=0,fast=0,last=null;
  return {sample(fps,now,auto=true){
@@ -103,6 +114,6 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
   Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>metrics.compiled++,()=>metrics.failed++).finally(()=>metrics.active=false);
  },report:()=>({...metrics})};
 }
-const api={createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);
