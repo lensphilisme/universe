@@ -153,7 +153,7 @@
         o: o, kind: kind, range: range || 0,
         center: s.center.clone ? s.center.clone() : { x: s.center.x, y: s.center.y, z: s.center.z },
         radius: s.radius, static: !!isStatic, world: null,
-        baseVisible: o.visible !== false, hidden: false
+        baseVisible: o.visible !== false, hidden: false, coldSince:null
       };
       if (isStatic) {
         try {
@@ -388,7 +388,7 @@
           var px = pixelsFor(worldRadius(rec), dd, focal);
           hide = rec.hidden ? px < DETAIL_SHOW_PX : px < DETAIL_HIDE_PX;
         }
-        if (hide) hidden[rec.kind]++;
+        if (hide) {hidden[rec.kind]++;if(rec.coldSince===null)rec.coldSince=nowMs;}else rec.coldSince=null;
         setHidden(rec, hide);
       }
       lastReport = {
@@ -398,10 +398,10 @@
       return lastReport;
     }
 
-    function restore() {
+    function restore(preserveHistory) {
       saved.forEach(function (v, o) { try { o.visible = v; } catch (e) { /* gone */ } });
       saved.clear();
-      for (var i = 0; i < records.length; i++) records[i].hidden = false;
+      if(!preserveHistory)for (var i = 0; i < records.length; i++){records[i].hidden=false;records[i].coldSince=null;}
     }
 
     function report() {
@@ -411,6 +411,7 @@
 
     return {
       classify: classify, update: update, restore: restore, report: report,
+      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')).map(r=>r.o);},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,

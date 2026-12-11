@@ -654,7 +654,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // Water's transmission causes extra whole-scene render passes on WebGL.
  // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search):null;const mobile=tier?.get('launchqa')==='1'&&tier?.get('v60')==='mobile';
- if(mobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
+ const productionMobile=!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().mobile);
+ if(mobile||productionMobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
  const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};// Instance only identical opaque source geometry/material in the fixed
  // site, never the booster, capsule, articulated objects or inspection meshes.
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
@@ -755,7 +756,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    sceneLod.update(cam,view,L.padPos||null,typeof innerHeight==='number'?innerHeight:780);
   }catch(e){if(!sceneLodLastError)sceneLodLastError=String(e&&e.message||e).slice(0,300);}
  }
- function sceneLodRestore(){try{if(sceneLod)sceneLod.restore();}catch(e){}}
+ function sceneLodRestore(preserveHistory=false){try{if(sceneLod)sceneLod.restore(preserveHistory);}catch(e){}}
  function sceneLodReport(){try{var r=sceneLod?sceneLod.report():null;return r?Object.assign({},r,{calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod}):{calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod};}catch(e){return {calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod};}}
  const center=new T.Vector3(),scale=new T.Vector3();
  // Include imported pad GPU allocations and any site instancing buffers.
@@ -764,6 +765,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  root.traverse(o=>collectResources(o,gpuResources));
  L.importedPad?.traverse(o=>collectResources(o,gpuResources));
  const coldManager=createColdResourceManager(parent,gpuResources);
+ const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
+ let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it
  // from altitude, material names or the capsule's visual bounds.
  const stage2Nodes=new Set(),stage2Only=new Set(),stage2Shared=new Set();
@@ -819,18 +822,22 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const roots=renderAssemblies.filter(a=>a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
   stage2Cold=!!(stage2Visual&&stage2WasRetired&&stage2RetiredAt!==null&&now-stage2RetiredAt>=12000&&stage2Only.size);
   if(stage2Cold)roots.push(stage2Visual);
-  coldManager.update(roots);geometryResidency?.scan(roots);
+  const details=productionPaging&&!previewAction?(sceneLod?.coldRoots?.(now,8000)||[]):[];
+  detailColdRoots=details.length;
+  // GPU-only fine-grained paging is safe for animated interior meshes;
+  // CPU eviction remains limited to validated source-addressable assemblies.
+  coldManager.update([...roots,...details]);geometryResidency?.scan(roots);
  }
 
  function applyRenderBudget(cam,st){
   if(qaResidencyHold)return;
-  restoreVisibility();sceneLodRestore();
+  restoreVisibility();sceneLodRestore(true);
   // returnSnap is the physics-driven capsule-only return state already
   // used by update() to hide the separated second stage.
   const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);return;}
+  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;
@@ -847,6 +854,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    a.culled=hide;
    if(hide){visibilitySaved.set(o,o.visible);o.visible=false;culled++;}
   }
+  sceneLodUpdate(cam);
   coldScan(now,returning||retirementChanged);
   let waiting=false;
   // A cold retired stage must not hide the still-active capsule. Only
@@ -860,7 +868,6 @@ window.loadLunxAsset=async function(T,L,parent,file){
    stage2Visual.visible=false;waiting=true;
   }
   streamLoading(waiting);
-  sceneLodUpdate(cam);
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
@@ -876,7 +883,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function update(st){
   if(qaResidencyHold)return;
-  restoreVisibility();sceneLodRestore();
+  restoreVisibility();sceneLodRestore(true);
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
    const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;
@@ -914,10 +921,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
   previewAction=mixer.clipAction(clip);previewAction.reset();previewAction.paused=false;previewAction.enabled=true;previewAction.setLoop(T.LoopRepeat,Infinity);previewAction.clampWhenFinished=false;previewAction.play();
   return true;
  }
- const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
+ const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),gpuRelease:coldManager.report(),geometryStreaming:geometryResidency?.report()||null,upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
