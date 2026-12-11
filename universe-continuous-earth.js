@@ -43,9 +43,9 @@ async function attach(T,L,group,scene){
  const cg=new T.BufferGeometry();cg.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));cg.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));cg.setIndex(cidx);cg.computeVertexNormals();
  const clouds=new T.Mesh(cg,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
- try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin)||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
+ try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin,{fastLookup:!qa})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
- state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?'8K':'2K',atlasPending:state.atlas.pending});
+ state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?'8K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
  state.update=(camera)=>{const p=camera.position.clone().sub(origin);const h=Math.max(0,altitude(p.toArray()));const mix=1-Math.exp(-h/14500);
  if(state.atmosphere){scene.background.setRGB(.002,.003,.008);state.atmosphere.update(camera);}else scene.background.setRGB(.42*(1-mix)+.003*mix,.65*(1-mix)+.005*mix,.9*(1-mix)+.012*mix);
  if(scene.fog){scene.fog.near=1000+h*.5;scene.fog.far=60000+h*20;const a=group.userData.sky?.sunAlt??30,day=Math.max(0,Math.min(1,(a+6)/16));scene.fog.color.setRGB(.42*day*(1-mix)+.003,.58*day*(1-mix)+.004,.76*day*(1-mix)+.008);}

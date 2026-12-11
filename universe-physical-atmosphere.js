@@ -15,11 +15,35 @@ const profiles={
  neptune:{top:500,hr:19.7,hm:20,br:[.002,.005,.012],bm:[.002,.011,.018],be:[.04,.014,.012],g:.65,source:'approximate methane-bearing cloud-top profile'},
  pluto:{top:500,hr:50,hm:50,br:[.000001,.000003,.000008],bm:[.00002,.00006,.00015],be:[.00004,.00008,.00017],g:.7,source:'illustrative tenuous haze'}
 };
+// Spherical optical depth depends on altitude and zenith cosine only.
+// Reference quadrature retained, with dense samples near the horizon.
+function lightOpticalDepth(R,p,h,mu){
+ const r=R+h,top=R+p.top,horizon=-Math.sqrt(Math.max(0,1-(R/r)**2));
+ if(mu<horizon-1e-10)return [1e6,1e6];
+ const b=r*mu,end=Math.max(0,-b+Math.sqrt(Math.max(0,b*b-(r-top)*(r+top))));
+ let rayleigh=0,mie=0;
+ for(let i=0;i<12;i++){const x=(i/12)**2*end,y=((i+1)/12)**2*end,d=(x+y)*.5,alt=Math.max(0,Math.sqrt(r*r+2*b*d+d*d)-R);rayleigh+=Math.exp(-alt/p.hr)*(y-x);mie+=Math.exp(-alt/p.hm)*(y-x);}
+ return [rayleigh,mie];
+}
+function opticalDepthTable(R,p,width=256,height=192){
+ const data=new Float32Array(width*height*4);
+ for(let y=0;y<height;y++){const h=p.top*(y/(height-1))**2,horizon=-Math.sqrt(Math.max(0,1-(R/(R+h))**2));
+  for(let x=0;x<width;x++){const mu=horizon+(1-horizon)*(x/(width-1))**2,d=lightOpticalDepth(R,p,h,mu),i=(y*width+x)*4;data[i]=d[0];data[i+1]=d[1];data[i+3]=1;}
+ }
+ return {data,width,height};
+}
+function sampleOpticalDepth(t,R,p,h,mu){
+ const horizon=-Math.sqrt(Math.max(0,1-(R/(R+h))**2));if(mu<horizon-1e-10)return [1e6,1e6];
+ const x=Math.sqrt(Math.max(0,Math.min(1,(mu-horizon)/(1-horizon))))*(t.width-1),y=Math.sqrt(Math.max(0,Math.min(1,h/p.top)))*(t.height-1),i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j;
+ const at=(u,v,k)=>t.data[(Math.min(t.height-1,v)*t.width+Math.min(t.width-1,u))*4+k];
+ return [0,1].map(k=>(1-b)*((1-a)*at(i,j,k)+a*at(i+1,j,k))+b*((1-a)*at(i,j+1,k)+a*at(i+1,j+1,k)));
+}
 function attach(T,group,origin,options={}){
  if(root.UniverseGPU)return null;
  const id=options.id||'earth',p=profiles[id];if(!p)return null;
  const R=options.radiusKm||6371,Ra=R+p.top,k=options.unitsPerKm||1000;
- const uniforms={eyeKm:{value:new T.Vector3()},sunDir:{value:new T.Vector3(-.45,.7,.5).normalize()},center:{value:new T.Vector3()},radius:{value:R},top:{value:Ra},toKm:{value:1/k},hr:{value:p.hr},hm:{value:p.hm},br:{value:new T.Vector3(...p.br)},bm:{value:new T.Vector3(...p.bm)},be:{value:new T.Vector3(...p.be)},asym:{value:p.g},solar:{value:1}};
+ let opticalTexture=null,lookupRadius=null,attemptedRadius=null;const lookupEnabled=!!options.fastLookup&&!!T.DataTexture&&!!T.FloatType;
+ const uniforms={eyeKm:{value:new T.Vector3()},sunDir:{value:new T.Vector3(-.45,.7,.5).normalize()},center:{value:new T.Vector3()},radius:{value:R},top:{value:Ra},toKm:{value:1/k},hr:{value:p.hr},hm:{value:p.hm},br:{value:new T.Vector3(...p.br)},bm:{value:new T.Vector3(...p.bm)},be:{value:new T.Vector3(...p.be)},asym:{value:p.g},solar:{value:1},opticalDepth:{value:null},lookupSize:{value:new T.Vector2(256,192)},useLookup:{value:0},viewSamples:{value:32}};
  const vertex=`
  varying vec3 w;
  #include <common>
@@ -31,12 +55,21 @@ function attach(T,group,origin,options={}){
  precision highp float;
  varying vec3 w;
  uniform vec3 eyeKm,sunDir,center,br,bm,be;
- uniform float radius,top,toKm,hr,hm,asym,solar;
+ uniform float radius,top,toKm,hr,hm,asym,solar,useLookup,viewSamples;
+ uniform sampler2D opticalDepth;uniform vec2 lookupSize;
  #include <common>
  #include <logdepthbuf_pars_fragment>
  vec2 hit(vec3 p,vec3 d,float r){float b=dot(p,d),c=(length(p)-r)*(length(p)+r),h=b*b-c;if(h<0.)return vec2(1e20,-1e20);h=sqrt(h);return vec2(-b-h,-b+h);}
  vec2 density(vec3 p){float h=max(0.,length(p)-radius);return vec2(exp(-h/hr),exp(-h/hm));}
- vec2 lightDepth(vec3 p,vec3 d){vec2 h=hit(p,d,top),g=hit(p,d,radius);if(g.x>.001&&g.x<h.y)return vec2(1e6);float end=max(0.,h.y);vec2 od=vec2(0.);for(int i=0;i<12;i++){float a=float(i)/12.,b=float(i+1)/12.;float x=a*a*end,y=b*b*end;od+=density(p+d*((x+y)*.5))*(y-x);}return od;}
+ vec2 lightDepth(vec3 p,vec3 d){vec2 h=hit(p,d,top),g=hit(p,d,radius);if(g.x>.001&&g.x<h.y)return vec2(1e6);
+ if(useLookup>.5){
+  float r=length(p),alt=max(0.,r-radius),horizon=-sqrt(max(0.,1.-radius*radius/(r*r))),mu=dot(p/r,d);
+  vec2 q=sqrt(clamp(vec2((mu-horizon)/(1.-horizon),alt/(top-radius)),0.,1.))*(lookupSize-1.);
+  vec2 i=floor(q),f=fract(q),j=min(i+1.,lookupSize-1.);
+  vec2 a=texture2D(opticalDepth,(i+.5)/lookupSize).rg,b=texture2D(opticalDepth,(vec2(j.x,i.y)+.5)/lookupSize).rg,c=texture2D(opticalDepth,(vec2(i.x,j.y)+.5)/lookupSize).rg,d0=texture2D(opticalDepth,(j+.5)/lookupSize).rg;
+  return mix(mix(a,b,f.x),mix(c,d0,f.x),f.y);
+ }
+ float end=max(0.,h.y);vec2 od=vec2(0.);for(int i=0;i<12;i++){float a=float(i)/12.,b=float(i+1)/12.;float x=a*a*end,y=b*b*end;od+=density(p+d*((x+y)*.5))*(y-x);}return od;}
  void main(){
  #include <logdepthbuf_fragment>
  vec3 d=normalize((w-center)*toKm-eyeKm);
@@ -44,7 +77,7 @@ function attach(T,group,origin,options={}){
  vec2 ground=hit(eyeKm,d,radius);bool groundRay=ground.x>a&&ground.x<b;if(groundRay)b=ground.x;
  if(b<=a)discard;
  vec2 viewOD=vec2(0.);vec3 sumR=vec3(0.),sumM=vec3(0.);
- for(int i=0;i<32;i++){float u=float(i)/32.,v=float(i+1)/32.;float x=mix(a,b,u),y=mix(a,b,v);float ds=y-x;vec3 p=eyeKm+d*((x+y)*.5);vec2 den=density(p),mid=viewOD+den*ds*.5,light=lightDepth(p,sunDir);vec3 tr=exp(-(br*(mid.x+light.x)+be*(mid.y+light.y)));sumR+=tr*den.x*ds;sumM+=tr*den.y*ds;viewOD+=den*ds;}
+ for(int i=0;i<32;i++){if(float(i)>=viewSamples)break;float u=float(i)/viewSamples,v=float(i+1)/viewSamples;float x=mix(a,b,u),y=mix(a,b,v);float ds=y-x;vec3 p=eyeKm+d*((x+y)*.5);vec2 den=density(p),mid=viewOD+den*ds*.5,light=lightDepth(p,sunDir);vec3 tr=exp(-(br*(mid.x+light.x)+be*(mid.y+light.y)));sumR+=tr*den.x*ds;sumM+=tr*den.y*ds;viewOD+=den*ds;}
  float mu=dot(d,sunDir),pr=3./(16.*3.14159265)*(1.+mu*mu),g=asym,pm=(1.-g*g)/(4.*3.14159265*pow(max(.001,1.+g*g-2.*g*mu),1.5));
  vec3 radiance=solar*8.0*(sumR*br*pr+sumM*bm*pm);
  vec3 trans=exp(-(br*viewOD.x+be*viewOD.y));
@@ -59,7 +92,15 @@ function attach(T,group,origin,options={}){
  const mat=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,depthTest:false,side:T.BackSide,fog:false});
  const mesh=new T.Mesh(new T.SphereGeometry(Ra*k,128,96),mat);mesh.position.copy(origin);if(!options.centered)mesh.position.y-=R*k;
  uniforms.center.value.copy(mesh.position);mesh.frustumCulled=false;mesh.renderOrder=8;mesh.name=id+' integrated atmosphere';group.add(mesh);
- return {mesh,profile:p,setRadius(radiusKm){if(Number.isFinite(radiusKm)&&radiusKm>0){uniforms.radius.value=radiusKm;uniforms.top.value=radiusKm+p.top;}},update(camera,unitsPerKm=k){mesh.scale.setScalar(unitsPerKm/k*uniforms.top.value/Ra);uniforms.toKm.value=1/unitsPerKm;mesh.getWorldPosition(uniforms.center.value);uniforms.eyeKm.value.copy(camera.position).sub(uniforms.center.value).multiplyScalar(1/unitsPerKm);const side=uniforms.eyeKm.value.length()>uniforms.top.value?T.FrontSide:T.BackSide;if(mat.side!==side){mat.side=side;mat.needsUpdate=true;}},setSun(direction,relativeIrradiance=1){uniforms.sunDir.value.copy(direction).normalize();uniforms.solar.value=relativeIrradiance;}};
+ function updateLookup(){
+  const quality=lookupEnabled?root.UniverseRuntime?.quality()?.name:null,fast=quality==='low'||quality==='balanced';
+  if(fast&&attemptedRadius!==uniforms.radius.value){attemptedRadius=uniforms.radius.value;
+   try{const table=opticalDepthTable(attemptedRadius,p),tex=new T.DataTexture(table.data,table.width,table.height,T.RGBAFormat,T.FloatType);tex.minFilter=tex.magFilter=T.NearestFilter;tex.generateMipmaps=false;tex.needsUpdate=true;opticalTexture?.dispose();opticalTexture=tex;lookupRadius=attemptedRadius;uniforms.opticalDepth.value=tex;uniforms.lookupSize.value.set(table.width,table.height);}catch(e){console.warn('Atmosphere lookup unavailable',e.message);}
+  }
+  uniforms.useLookup.value=fast&&opticalTexture&&lookupRadius===uniforms.radius.value?1:0;
+  uniforms.viewSamples.value=uniforms.useLookup.value?(quality==='low'?16:24):32;
+ }
+ return {mesh,profile:p,report:()=>({lookup:!!uniforms.useLookup.value,viewSamples:uniforms.viewSamples.value,referenceLightSamples:12}),setRadius(radiusKm){if(Number.isFinite(radiusKm)&&radiusKm>0){uniforms.radius.value=radiusKm;uniforms.top.value=radiusKm+p.top;}},update(camera,unitsPerKm=k){updateLookup();mesh.scale.setScalar(unitsPerKm/k*uniforms.top.value/Ra);uniforms.toKm.value=1/unitsPerKm;mesh.getWorldPosition(uniforms.center.value);uniforms.eyeKm.value.copy(camera.position).sub(uniforms.center.value).multiplyScalar(1/unitsPerKm);const side=uniforms.eyeKm.value.length()>uniforms.top.value?T.FrontSide:T.BackSide;if(mat.side!==side){mat.side=side;mat.needsUpdate=true;}},setSun(direction,relativeIrradiance=1){uniforms.sunDir.value.copy(direction).normalize();uniforms.solar.value=relativeIrradiance;}};
 }
-const api={attach,profiles};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniversePhysicalAtmosphere=api;
+const api={attach,profiles,lightOpticalDepth,opticalDepthTable,sampleOpticalDepth};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniversePhysicalAtmosphere=api;
 })(typeof window==='undefined'?globalThis:window);
