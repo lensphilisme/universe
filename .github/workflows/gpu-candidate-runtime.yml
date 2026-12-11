@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/gpu-candidate-runtime.yml'
       - 'lunx-assets.js'
+      - 'app.js'
+      - 'lunx-model.js'
       - 'tests/browser-direct-v60-startup.mjs'
 permissions:
   contents: read
