@@ -159,13 +159,18 @@ function createVehicle(T,model,mobile=false){
   restore();active=savedTriangles=0;
   if(disposed||!camera?.isPerspectiveCamera||!['auto','performance'].includes(quality))return;
   if(pending&&now-pending.at>10000){pending.e.state='skip';pending=null;worker?.terminate();worker=null;failed++;unavailable=true;}
-  model.updateWorldMatrix(true,true);camera.updateMatrixWorld(true);
+  if(!booster||!records.length){queuedCandidates=0;return;}
+  for(let p=booster;p;p=p.parent)if(!p.visible){queuedCandidates=0;return;}
+  // Only the booster subtree participates in vehicle LOD. Do not update
+  // the thousands of unrelated tower, second-stage and cabin nodes here.
+  booster.updateWorldMatrix(true,true);camera.updateMatrixWorld(true);
   const focal=h*Math.abs(camera.projectionMatrix.elements[5])/2;
+  const frameEntries=new Map();
   const candidates=new Map();let next=null,best=0;
   for(const r of records){
-   const o=r.o,g=o.geometry;if(!vehicleEligible(o)){r.wasReduced=false;continue;}
+   const o=r.o,g=o.geometry;
    let visible=true;for(let p=o;p;p=p.parent)if(!p.visible){visible=false;break;}
-   if(!visible||!o.layers.test(camera.layers)){r.wasReduced=false;continue;}
+   if(!visible||!o.layers.test(camera.layers)||!vehicleEligible(o)){r.wasReduced=false;continue;}
    if(!g.boundingSphere)g.computeBoundingSphere();
    const b=g.boundingSphere,m=o.matrixWorld.elements;
    if(!b||!Number.isFinite(b.radius)||b.radius<=0)continue;
@@ -174,7 +179,8 @@ function createVehicle(T,model,mobile=false){
    center.copy(b.center).applyMatrix4(o.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
    const distance=-center.z-radius;
    if(distance<=0||!vehicleReduced(0,2*radius*focal/distance,distance,quality,r.wasReduced)){r.wasReduced=false;continue;}
-   const e=entry(g),span=2*radius*focal/distance,error=e.error*scale*focal/distance;
+   let e=frameEntries.get(g);if(!e){e=entry(g);frameEntries.set(g,e);}
+   const span=2*radius*focal/distance,error=e.error*scale*focal/distance;
    if(e.state==='ready'&&vehicleReduced(error,span,distance,quality,r.wasReduced)){
     r.e=e;r.wasReduced=true;swapped.push(r);o.geometry=e.view;active++;savedTriangles+=(g.index.count-e.view.index.count)/3;
    }else{r.wasReduced=false;if(e.state==='new')candidates.set(e,(candidates.get(e)||0)+g.index.count);}
