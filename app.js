@@ -7105,7 +7105,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
     const started=performance.now();let prep;
     do{
      try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,'auto');prep=L.vehicleLOD.report();}finally{L.vehicleLOD.restore();}
-     if(prep.unavailable||(!prep.pending&&prep.active>0&&prep.savedTriangles>=100000))break;
+     if(prep.unavailable||(!prep.pending&&(prep.queuedCandidates===0||prep.bytes>=prep.maxBytes)))break;
      await new Promise(resolve=>setTimeout(resolve,150));
     }while(performance.now()-started<30000);
     const warmup={...prep,elapsedMs:performance.now()-started};
