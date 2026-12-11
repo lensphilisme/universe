@@ -98,16 +98,8 @@ try{
  if(process.env.V60_BATCH_QA==='1'){
   // Same camera, frozen simulation, production draw path; repeat the
   // baseline to detect environmental/shadow changes unrelated to batching.
-  const captures=[];
-  for(const [name,enabled] of [['baseline',false],['batched',true],['baseline-repeat',false]]){
-   const capture=await page.evaluate(async enabled=>{
-    const url=new URL(location.href);url.searchParams.set('vehiclebatch',enabled?'1':'0');history.replaceState(history.state,'',url);
-    const frame=await UniverseStartupFrameQA();
-    return {...frame,batch:UniverseSurfGroup.userData.launch.vehicleBatch?.report()||null};
-   },enabled);
-   writeFileSync(out+'/'+name+'-780p.png',Buffer.from(capture.png.split(',')[1],'base64'));
-   captures.push(capture);
-  }
+  const captures=await page.evaluate(()=>UniverseVehicleBatchComparisonQA());
+  for(const [i,name] of ['baseline','batched','baseline-repeat'].entries())writeFileSync(out+'/'+name+'-780p.png',Buffer.from(captures[i].png.split(',')[1],'base64'));
   const [a,b,c]=captures;
   assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.equal(a.width,c.width);assert.equal(a.height,c.height);
   const parity=await page.evaluate(async images=>{
@@ -120,6 +112,7 @@ try{
   const stats=captures.map((f,i)=>({mode:['baseline','batched','baseline-repeat'][i],surface:f.status.surfaceRender,batch:f.batch,width:f.width,height:f.height}));
   report.batchComparison={stats,parity,note:'Frozen native WebGL frame comparison; CPU submission timing, not a GPU FPS benchmark.'};
   writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));
+  console.log('Frozen native vehicle batch comparison',JSON.stringify(report.batchComparison));
   assert.ok(b.batch?.active>0,'No active spacecraft draw batches in measured frame');
   const repeat=parity.baselineRepeat,batched=parity.batched;
   assert.ok(repeat.rmse<=2&&repeat.largeErrorFraction<=.005,'Baseline frame is not stable enough for visual comparison');
