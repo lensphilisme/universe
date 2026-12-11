@@ -1,0 +1,24 @@
+{
+  "source": "https://clouds.matteason.co.uk/images/8192x4096/clouds.jpg",
+  "project": "https://github.com/matteason/live-cloud-maps",
+  "attribution": "Contains modified EUMETSAT data; processed by Live Cloud Maps (Matt Eason)",
+  "retrievedAt": "2026-12-11T19:27:37.735421+00:00",
+  "httpLastModified": null,
+  "weatherPolicy": "Fixed archived representative satellite-derived cloud snapshot, not simulation-date weather. Polar coverage is mirrored by source provider; occasional missing regions possible.",
+  "images": {
+    "8192": {
+      "file": "earth-clouds-8k.jpg",
+      "width": 8192,
+      "height": 4096,
+      "sha256": "f3ede0c9f1ae4f0d3ccfe9979be471401ad7a256b17d7e965c6490ab0644a0e0",
+      "bytes": 5179633
+    },
+    "4096": {
+      "file": "earth-clouds-4k.jpg",
+      "width": 4096,
+      "height": 2048,
+      "sha256": "3d0fa128ce9b9029dc220a84efe54381966ead2a7827e2cad078bddfbe911f5e",
+      "bytes": 2215339
+    }
+  }
+}
