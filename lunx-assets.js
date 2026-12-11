@@ -320,7 +320,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  // Stable original-node / primitive paths, independent of runtime UUIDs.
  // Only ordinary, non-morph, non-interleaved geometry is eligible for
  // CPU payload streaming; keep all unsupported geometry intact.
- const geometrySources=new Map(),imageSources=new Map();
+ const geometrySources=new Map(),imageSources=new Map(),compressedSources=new Map();
  // Keep derivative identity attached to every pageable resource. Compressed
  // offsets cannot be used with the original verified range reader.
  for(const originalId of owned){
@@ -335,9 +335,14 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
     const materials=Array.isArray(o.material)?o.material:[o.material];
     materials.forEach((m,i)=>{if(!m)return;for(const [slot,tex] of Object.entries(m)){
      const src=tex?.isTexture?tex.source:null;
-     if(!src?.data||src.v60StreamSource||tex.isRenderTargetTexture||tex.isDataTexture||tex.isCompressedTexture||tex.isVideoTexture||tex.isCanvasTexture||tex.isDepthTexture||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
+     if(!src?.data||src.v60StreamSource||tex.isRenderTargetTexture||tex.isDataTexture||tex.isVideoTexture||tex.isCanvasTexture||tex.isDepthTexture||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
      const key=originalId+':'+path+':'+i+':'+slot;
-     src.v60StreamSource={assembly:id,key,kind,direct:gpuCandidate?null:directImage(gltf.parser,tex,src)};imageSources.set(key,src);
+     if(tex.isCompressedTexture){
+      const layout=gpuCandidate?compressedTextureLayout(tex):null;if(!layout)continue;
+      src.v60StreamSource={assembly:id,key,kind,direct:null,compressed:true,layout};compressedSources.set(key,tex);
+     }else{
+      src.v60StreamSource={assembly:id,key,kind,direct:gpuCandidate?null:directImage(gltf.parser,tex,src)};imageSources.set(key,src);
+     }
     }});
    }
    o.children.forEach((c,i)=>mark(c,path+'.'+i));
@@ -356,19 +361,26 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
   }
   return {name:clip.name,duration:clip.duration,tracks};
  });
- return {id,kind,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,bytes:blob.size,loadedSHA256:assetManifests[kind].sha256};
+ return {id,kind,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,compressedSources,bytes:blob.size,loadedSHA256:assetManifests[kind].sha256};
 }
 // Restore original attribute buffers from just one verified cached package.
  // Temporary parsed resources are discarded; live mesh identities, material
  // refinements, animation state and world transforms are never replaced.
- async function reloadAssemblyGeometry(T,id,targets,images=new Map()){
+// Metadata only: never retain a reference to evicted mip payloads.
+function compressedTextureLayout(t){
+ if(!t?.isCompressedTexture||t.isCompressedArrayTexture||t.isCompressedCubeTexture||t.isCubeTexture||t.isDataArrayTexture||t.isData3DTexture||!Number.isFinite(t.image?.width)||!Number.isFinite(t.image?.height)||!t.mipmaps?.length)return null;
+ const levels=[];
+ for(const m of t.mipmaps){if(!ArrayBuffer.isView(m.data)||!m.data.byteLength||!Number.isFinite(m.width)||!Number.isFinite(m.height))return null;levels.push([m.width,m.height,m.data.byteLength,m.data.constructor.name]);}
+ return JSON.stringify([t.format,t.type,t.image.width,t.image.height,levels]);
+}
+ async function reloadAssemblyGeometry(T,id,targets,images=new Map(),compressed=new Map()){
   const originalKind=V60_PARTITIONS[id]?.kind;if(!originalKind)throw Error('Unknown restore assembly');
-  const kinds=new Set([...targets.values()].map(g=>g.userData?.v60StreamSource?.kind||originalKind).concat([...images.values()].map(s=>s.v60StreamSource?.kind||originalKind)));
+  const kinds=new Set([...targets.values()].map(g=>g.userData?.v60StreamSource?.kind||originalKind).concat([...images.values()].map(s=>s.v60StreamSource?.kind||originalKind),[...compressed.values()].map(e=>e.source.v60StreamSource?.kind||originalKind)));
   if(kinds.size>1)throw Error('Mixed asset representations in restore');
   const kind=kinds.values().next().value||originalKind;
   if(kind!==originalKind&&kind!==originalKind+'-gpu-candidate')throw Error('Invalid restore representation');
   const gpuCandidate=kind!==originalKind;
-  const selective=!gpuCandidate&&!!T.BufferAttribute&&[...targets.values()].every(g=>g.userData?.v60StreamSource?.direct)&&[...images.values()].every(s=>s.v60StreamSource?.direct)&&(!images.size||typeof createImageBitmap==='function');
+  const selective=!gpuCandidate&&!compressed.size&&!!T.BufferAttribute&&[...targets.values()].every(g=>g.userData?.v60StreamSource?.direct)&&[...images.values()].every(s=>s.v60StreamSource?.direct)&&(!images.size||typeof createImageBitmap==='function');
   if(selective&&(targets.size||images.size)){
    try{
     let reader;
@@ -385,7 +397,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
    }catch(e){console.warn('Selective original restore fallback',id,e.message);}
   }
   const part=await loadAssembly(T,id,undefined,gpuCandidate);
-  const prepared=[],preparedImages=[];
+  const prepared=[],preparedImages=[],preparedCompressed=[];
   try{
    for(const [key,dest] of targets){
     const src=part.geometrySources.get(key);if(!src?.attributes?.position)throw Error('Original geometry unavailable '+id+':'+key);
@@ -396,9 +408,14 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
     if(!src?.data)throw Error('Original image unavailable '+id+':'+key);
     preparedImages.push({dest,src});
    }
+   for(const [key,entry] of compressed){
+    const tex=part.compressedSources.get(key);if(!tex||compressedTextureLayout(tex)!==entry.source.v60StreamSource.layout)throw Error('Compressed mip layout mismatch '+id+':'+key);
+    preparedCompressed.push({entry,tex});
+   }
    for(const {dest,src} of prepared){dest.attributes=src.attributes;dest.index=src.index;dest.morphAttributes=src.morphAttributes;}
    for(const {dest,src} of preparedImages){dest.data=src.data;dest.needsUpdate=true;}
-   return {restored:prepared.length,imagesRestored:preparedImages.length,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
+   for(const {entry,tex} of preparedCompressed){entry.source.data=tex.source.data;for(const t of entry.textures){t.mipmaps=tex.mipmaps;t.needsUpdate=true;}entry.source.needsUpdate=true;}
+   return {restored:prepared.length,imagesRestored:preparedImages.length,compressedRestored:preparedCompressed.length,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
   }finally{
    const gs=new Set(),ms=new Set(),ts=new Set();
    part.scene.traverse(o=>{if(o.geometry)gs.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v);}});
@@ -620,5 +637,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
