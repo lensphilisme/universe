@@ -73,14 +73,27 @@ try{
  }
  if(process.env.V60_CACHE_QA==='1'){
   const kinds=['launchpad',...(streaming?['lunx-site-v60','lunx-booster-v60','lunx-upper-v60']:['falcon-v60'])];
-  const start=report.requests.length;
+  const start=report.requests.length,relaunchStarted=performance.now();
+  // A cache-only read is insufficient: exercise the real entry, parser,
+  // assembly and first-frame readiness after a fresh page navigation.
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>!!window.LunxAssets?.readParts,{},{timeout:120000});
-  report.refreshCache=await page.evaluate(async kinds=>{
-   const out={};for(const kind of kinds){const blob=await LunxAssets.readParts(kind);out[kind]={size:blob.size,...LunxAssets.assetMetrics[kind]};}return out;
-  },kinds);
-  for(const kind of kinds){const m=report.refreshCache[kind];assert.equal(m.cachedBytes,m.size,kind+' retained across refresh');assert.equal(m.networkBytes,0,kind+' no binary redownload');}
-  assert.ok(!report.requests.slice(start).some(p=>/^.*\/part-\d+\.bin$/.test(p)),'no binary requests after refresh');
+  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus&&window.UniverseFreezeStartupQA,{},{timeout:120000});
+  await page.evaluate(()=>UniverseFreezeStartupQA());
+  await page.click('#entryPickSimulation');
+  await page.waitForFunction(()=>{const s=UniverseStatus();return !!s.assetError||(s.launch&&s.model&&s.pad&&!s.assetLoading);},{},{timeout:600000});
+  report.relaunch=await page.evaluate(kinds=>({status:UniverseStatus(),cache:Object.fromEntries(kinds.map(k=>[k,LunxAssets.assetMetrics[k]]))}),kinds);
+  assert.equal(report.relaunch.status.assetError,null);
+  assert.equal(report.relaunch.status.assetMode,report.ready.status.assetMode);
+  assert.equal(report.relaunch.status.clips,report.ready.animations.length);
+  for(const kind of kinds){const m=report.relaunch.cache[kind];assert.ok(m&&m.bytes>0,kind+' loaded on relaunch');assert.equal(m.cachedBytes,m.bytes,kind+' retained across refresh');assert.equal(m.networkBytes,0,kind+' no binary redownload');}
+  assert.ok(!report.requests.slice(start).some(p=>/\\/part-\\d+\\.bin(?:\\.gz)?(?:\\?|$)/.test(p)),'no binary requests after refresh');
+  const secondFrame=await page.evaluate(()=>UniverseStartupFrameQA());
+  const secondPNG=Buffer.from(secondFrame.png.split(',')[1],'base64');
+  assert.ok(secondPNG.length>10000,'Cached launch frame is not blank');
+  writeFileSync(out+'/cached-relaunch-780p.png',secondPNG);
+  await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='ready',{},{timeout:120000});
+  report.relaunch.elapsedMs=performance.now()-relaunchStarted;
+  report.relaunch.frame={width:secondFrame.width,height:secondFrame.height,bytes:secondPNG.length,renderPerformance:secondFrame.status.renderPerformance};
  }
  assert.deepEqual(report.errors,[]);
 }catch(e){report.error=e.stack;throw e;}finally{writeFileSync(out+'/manifest.json',JSON.stringify(report,null,2));if(browser)await browser.close();server.kill();}
