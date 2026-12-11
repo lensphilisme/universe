@@ -16,6 +16,11 @@ try{
  await page.locator('#orbitDragonCabin').waitFor({state:'visible',timeout:120000});
  await page.locator('#orbitDragonCabin').click({force:true,timeout:120000});
  await page.waitForFunction(()=>document.getElementById('orbitDragonCabin')?.textContent==='Outside Crew Dragon',{},{timeout:180000});
+ const cloudAtlas=await page.evaluate(async()=>{await UniverseCloudAtlas.prepare();return UniverseCloudAtlas.report();});
+ // Fail honestly if the installed archive is not the actual bound cloud map.
+ assert.equal(cloudAtlas.actualWidth,8192,'Desktop proof requires archived 8K clouds');
+ assert.equal(cloudAtlas.destinationWidth,8192,'Destination scene must share the actual 8K cloud texture');
+ assert.equal(cloudAtlas.destinationVisible,true,'Original cloud layer must be visible');
  const proof=[];
  const full4k=process.env.UNIVERSE_CABIN_4K==='1';
  for(const altitude of [400,650]){
@@ -26,6 +31,7 @@ try{
   assert.equal(detail.id,'earth');assert.ok(detail.width>=8192,'Desktop cockpit proof requires the original 8K Earth atlas');
   const {png,...meta}=await page.evaluate(()=>UniverseDestinationCapture(1386,780));
   assert.ok(meta.texture.width>=8192,'Capture must use the loaded 8K map');
+  assert.equal(meta.cloudAtlas.destinationWidth,8192,'Capture must use actual 8K cloud layer');
   const r=await page.evaluate(()=>({display:UniverseSimulation.cockpitDisplays(),observer:UniverseSimulation.observerState()}));
   assert.deepEqual(r.display.ids,[1,2,3]);assert.ok(r.display.meshes.length>=3);assert.ok(r.display.updates>0);
   assert.equal(r.display.lastData.source,'ANALYTICAL ORBIT');assert.ok(Math.abs(r.display.lastData.speedMps-r.observer.relativeSpeedMps)<1);
