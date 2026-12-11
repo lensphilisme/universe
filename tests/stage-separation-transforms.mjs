@@ -39,4 +39,16 @@ for(const continuous of [false,true])for(const altitude of [100,70000])for(const
   previous=axial;
  }
 }
-console.log('12 release configurations and 240 subsequent drift samples passed.');
+vm.runInContext(readFileSync('universe-sim.js','utf8'),context);
+vm.runInContext(readFileSync('universe-falcon.js','utf8'),context);
+const F=context.UniverseFalcon;
+for(const masses of [[109089,85600],[12519,3900],[12519,20000],[20000,100000]])for(const speed of [.5,2.5]){
+ const v=[7310,-125,430],axis=[.6,.8,0],m1=masses[0],m2=masses[1];
+ const r=F.separationVelocities(v,axis,m1,m2,speed);
+ const p0=v.map(x=>x*(m1+m2)),p1=r.forward.map((x,i)=>x*m1+r.aft[i]*m2);
+ assert.ok(Math.hypot(...p0.map((x,i)=>x-p1[i]))<1e-5,'Separation cannot generate net momentum');
+ assert.ok(Math.abs(Math.hypot(...r.forward.map((x,i)=>x-r.aft[i]))-speed)<1e-10);
+}
+const snapshot={phase:'dragon-coast',dragonMassKg:12519,propellant:{stage1Kg:0,stage2Kg:900},booster:{phase:'landed'}};
+assert.equal(F.deltaVFromSnapshot(snapshot).remainingMps,0,'Discarded stage fuel is not accessible to Dragon');
+console.log('12 release configurations, 240 subsequent drift samples, eight momentum cases and detached-fuel isolation passed.');
