@@ -34,6 +34,7 @@ try{
   assert.equal(result.state,'ready',result.message);assert.equal(result.status.assetMode,'partitioned');assert.equal(result.status.originalAssembly.ownedNodes,7014);assert.equal(result.status.clips,41);assert.equal(result.contextLost,false);
   assert.ok(!report.requests.some(r=>r.run===run&&r.path.startsWith('falcon-v60/')),'production must not fetch master');
   if(run==='cached'){assert.ok(!report.requests.some(r=>r.run===run&&/part-\d+\.bin$/.test(r.path)),'warm start must not redownload binary chunks');for(const kind of ['launchpad','lunx-site-v60','lunx-booster-v60','lunx-upper-v60']){assert.equal(result.metrics[kind].networkBytes,0,kind);assert.equal(result.metrics[kind].cachedBytes,result.metrics[kind].bytes,kind);}}
+  const idle=await page.evaluate(()=>{const s=UniverseStatus();return s.resourceResidency;});report.passes.at(-1).idle=idle;save();
   const frame=result.status.clock.renderedFrames;
   await page.waitForFunction(frame=>UniverseStatus().clock.renderedFrames>=frame+5,frame,{timeout:180000});
   const benchmark=await page.evaluate(()=>UniverseMeasureFPS(5));report.passes.at(-1).benchmark=benchmark;save();

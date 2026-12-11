@@ -518,7 +518,7 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
     var pw = Math.max(0.1, st.puff * u.size * (0.85 + 0.5 * u.f) *
       (0.9 + 0.2 * Math.sin(t * 0.7 + u.phase)));
     s.scale.set(pw, Math.max(0.1, pw * u.asp), 1);
-    s.material.opacity = st.opacity * (0.48 + 0.22 * u.size) * (1 - 0.18 * u.f);
+    s.material.opacity = Math.min(1, st.opacity * (0.73 + 0.22 * u.size) * (1 - 0.08 * u.f));
     if (s.material.color && typeof s.material.color.setHex === 'function') {
       var hex = u.baseHex;
       if (dark > 0.01) hex = blendHex(hex, 0x241c17, dark * (1 - u.f) * 0.85);

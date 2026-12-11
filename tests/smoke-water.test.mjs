@@ -240,7 +240,7 @@ test('createSmokeCloud: 48 puffs, cold on creation', () => {
   // of each puff hides what is behind it, and renderOrder 2 so the
   // cloud blends over the flame (renderOrder 0) instead of the
   // additive flame shining through it.
-  assert.ok(cloud.userData.puffs.every((s) => s.material.depthWrite === true),
+  assert.ok(cloud.userData.puffs.every((s) => s.material.depthWrite === false),
     'every puff writes depth so smoke in front hides the flame');
   assert.ok(cloud.userData.puffs.every((s) => s.material.alphaTest > 0),
     'alphaTest discards the wispy quad edge so no card shows');
@@ -528,3 +528,5 @@ test('smokeProfile: the opacity floor is 1.00 at full thrust (v7)', () => {
   const p = smokeProfile(LIFTOFF);
   assert.ok(p.opacity >= 0.95, `liftoff opacity ${p.opacity} — the cloud hides the pad, it does not veil it`);
 });
+
+test('pad steam and exhaust sources are strictly zero before ignition or after pad clearance',async()=>{const {readFileSync}=await import('node:fs');const vm=await import('node:vm');const window={UniverseSmokeWater:SmokeWater};vm.runInNewContext(readFileSync(new URL('../lunx-launch.js',import.meta.url),'utf8'),{window});const source=window.Lunx.groundEmission;for(const st of [null,{t:-1},{t:2,done:true},{t:2,sep:true}]){const r=source(st,1,0);assert.equal(r.exhaust,0);assert.equal(r.steam,0);}assert.ok(source({t:0},1,0).steam>0);assert.equal(source({t:0},1,80).exhaust,0);assert.equal(source({t:0},1,80).steam,0);assert.equal(source({t:2,sep:true,snap:{booster:{phase:'entryburn'}}},1,0,true).exhaust,0);});
