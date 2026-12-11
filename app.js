@@ -6539,14 +6539,18 @@ function lcScenePos(L,altM,downM,out){
  out.y=L.padPos.y+Math.max(0,altM)/1000*LC_M_PER_KM;
  return out;
 }
-function lcBoosterPosition(L,b,out){
+function lcBoosterPosition(L,b,out,separationGapM=Infinity){
  const target=Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z),alt=Math.max(0,b.altitude),d=b.downrangeM-target;
  lcScenePos(L,alt,b.downrangeM,out);
  // Preserve true local metres on final approach; smoothly transition from
  // the compressed long-range visualization. No touchdown teleport.
  const q=Math.max(0,Math.min(1,Math.max(alt/2000,Math.abs(d)/2500))),w=q*q*(3-2*q);
  const local=L.lzPos.clone().addScaledVector(L.dirH,d);local.y+=alt;
- return out.lerp(local,1-w);
+ // If staged manually close to the ground, don't switch reference
+ // frames at the release event. Enable the landing blend progressively
+ // only as the two bodies clear one another.
+ const g=Math.max(0,Math.min(1,separationGapM/120)),release=g*g*(3-2*g);
+ return out.lerp(local,(1-w)*release);
 }
 var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%',dvRem:'—',dvBudget:'—'};
 window.UniverseLaunchTelemetry=launchTelemetry;
@@ -6632,7 +6636,8 @@ function updateLaunch(dt){
    }else{
     lcScenePos(L,snap.altitude,snap.downrangeM,L.s2.position);
     L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
-    lcBoosterPosition(L,b,L.s1.position);
+    const separationGapM=Math.hypot(...snap.position.map((v,i)=>v-b.position[i]));
+    lcBoosterPosition(L,b,L.s1.position,separationGapM);
     // Preserve the upper anchor measured before detachment. The shared
     // integration reference is at the booster base, so applying the raw
     // upper trajectory alone teleports its nozzle into the first stage.
