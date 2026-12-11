@@ -2575,8 +2575,8 @@ var SKY_MESH_D=5000;
    three depth-preserving passes. No synthetic planet or full-phase map.
    Ground terrain naturally occludes any limb below the local horizon. */
 var lastSurfaceRenderStats=null;
-function renderSurfaceFrame(){
- if(launchActive&&!qaMode){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||document.getElementById('lcClip')?.value));}
+function renderSurfaceFrame(frozenComparison=false){
+ if(launchActive&&!qaMode&&!frozenComparison){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||document.getElementById('lcClip')?.value));}
  var sky=currentSurf&&surfCache[currentSurf.id]?.userData.sky;
  const launchAtmosphere=launchActive&&lcSurf()?.continuous?.atmosphere;
  const info=renderer.info,measure=launchActive&&!qaMode&&!renderer.isWebGPURenderer&&info?.render;
@@ -7058,6 +7058,29 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
  // This is not a substitute scene or a separate camera.
  if(new URLSearchParams(location.search).get('startupqa')==='1'){
   window.UniverseFreezeStartupQA=function(){qaFrozen=true;};
+  // Render the same production scene three times, in a single synchronous
+  // task, with no physics, LOD, camera or live lighting updates between images.
+  window.UniverseVehicleBatchComparisonQA=function(){
+   const L=lcSurf();if(!launchActive||!L?.model||L.assetLoading||renderer.isWebGPURenderer)throw Error('Original WebGL launch scene required');
+   qaFrozen=true;updateSurface(0);updateLaunch(0);updateSiteTags();
+   const url=new URL(location.href),originalURL=url.href;
+   const pos=surfCamera.position.clone(),rot=surfCamera.quaternion.clone(),fov=surfCamera.fov;
+   const target=L.padPos.clone().add(new THREE.Vector3(0,32,0));
+   try{
+    surfCamera.position.copy(target).add(new THREE.Vector3(95,45,100));surfCamera.lookAt(target);surfCamera.fov=52;surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
+    L.model.updateLighting?.(surfCamera,true);
+    url.searchParams.set('vehiclebatch','0');history.replaceState(history.state,'',url);renderSurfaceFrame(true);
+    const captures=[];
+    for(const enabled of [false,true,false]){
+     url.searchParams.set('vehiclebatch',enabled?'1':'0');history.replaceState(history.state,'',url);
+     renderSurfaceFrame(true);
+     captures.push({png:renderer.domElement.toDataURL('image/png'),status:UniverseStatus(),width:renderer.domElement.width,height:renderer.domElement.height,batch:enabled?L.vehicleBatch?.report()||null:null});
+    }
+    return captures;
+   }finally{
+    history.replaceState(history.state,'',originalURL);surfCamera.position.copy(pos);surfCamera.quaternion.copy(rot);surfCamera.fov=fov;surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
+   }
+  };
   window.UniverseStartupFrameQA=async function(){
    if(!launchActive||!lcSurf()?.model||lcSurf().assetLoading)throw Error('Original launch scene not ready');
    qaFrozen=true;updateSurface(0);updateLaunch(0);updateSiteTags();
