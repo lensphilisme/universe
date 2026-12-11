@@ -300,8 +300,8 @@ function launchData(st){
  return {source:r?'INTEGRATED RETURN':s?'INTEGRATED ASCENT':'PAD / STANDBY',phase:r?.phase||s?.phase||'on pad',elapsed:r?(s?.t||0)+r.t:s?.t??st?.t,epoch:null,
   destination:st?.missionDestination||'earth',altitudeM:active?.altitude,speedMps:r?.speedInertial??s?.speed,speedLabel:'INERTIAL SPEED',verticalMps:r?.radialSpeed??s?.vr,pitchDeg:r?null:s?.pitchDeg,
   apoapsisM:r?null:s?.orbit?.apoapsisAltitude,periapsisM:r?null:s?.orbit?.periapsisAltitude,
-  boosterKg:s?.propellant?.stage1Kg,upperKg:detached||r?null:s?.propellant?.stage2Kg,dragonFuelKg:null,deltaVMps:r?null:s?.deltaV?.remainingMps,
-  massKg:r?null:s?.massKg,throttle:r?null:s?.throttle,thrustN:null,loadG:r?.g,pressurePa:active?.q,shield:r?.shieldRemaining,heatWm2:r?.heatWm2,chutes:r?.chuteStatus,
+  boosterKg:s?.propellant?.stage1Kg,upperKg:detached||r?null:s?.propellant?.stage2Kg,dragonFuelKg:null,deltaVMps:r||detached?null:s?.deltaV?.remainingMps,
+  massKg:r?null:s?.massKg,throttle:r?null:s?.throttle,thrustN:r?null:s?.actualThrustN,massFlowKgS:r?null:s?.massFlowKgS,loadG:r?.g??s?.feltG,pressurePa:active?.q,shield:r?.shieldRemaining,heatWm2:r?.heatWm2,chutes:r?.chuteStatus,
   guidance:r?'return':s?.guidance,warning:r?.failure||(s?.aborted?'MISSION ABORTED':s?.warnings?.[0])||null,boosterPhase:s?.booster?.phase,detached};
 }
 function orbitalData(obs,transfer,orbit){
@@ -313,13 +313,13 @@ function orbitalData(obs,transfer,orbit){
  return {source:obs?.kind==='integrated'?'INTEGRATED FLIGHT':'ANALYTICAL ORBIT',phase:transfer?.stop||l?.phase||r?.phase||(transfer?.coasting?'coasting':transfer?'transfer':'orbit'),
   elapsed:s?((s.missionElapsedOffset||0)+s.elapsed):null,epoch:obs?.epochMs,destination:transfer?.to||orbit?.id||obs?.id,altitudeM:obs?.referenceAltitudeM,speedMps:obs?.relativeSpeedMps,speedLabel:'BODY-RELATIVE SPEED',verticalMps:obs?.verticalSpeedMps,
   pitchDeg:null,apoapsisM:obs?.apoapsisM,periapsisM:obs?.periapsisM,boosterKg:null,upperKg:null,dragonFuelKg:fuel,deltaVMps:dv,
-  massKg:p?p.dryKg+p.fuelKg:l?.massKg??r?.massKg,throttle:p&&finite(p.actualThrustN)&&p.thrustN>0?p.actualThrustN/p.thrustN:null,thrustN:p?.actualThrustN??l?.thrustN,loadG:obs?.feltG,
+  massKg:p?p.dryKg+p.fuelKg:l?.massKg??r?.massKg,throttle:p&&finite(p.actualThrustN)&&p.thrustN>0?p.actualThrustN/p.thrustN:null,thrustN:p?.actualThrustN??l?.thrustN,massFlowKgS:p?.massFlowKgS,loadG:obs?.feltG,
   pressurePa:obs?.dynamicPressurePa,shield:r?.shieldRemaining??l?.tps?.shieldRemaining,heatWm2:s?.air?.heat,chutes:r?.phase==='drogue'||r?.phase==='main'?r.phase:null,
   guidance:transfer?.parking?'parking coast':transfer?.coasting?'coast':transfer?'transfer':'orbit preview',warning:transfer?.stop||transfer?.departureWarning||r?.failure||null,detached:true};
 }
 function pages(d={}){
  return [
-  {title:'PROPULSION / VEHICLE',rows:[['VEHICLE MASS',value(d.massKg,0,' kg')],['THROTTLE',pct(d.throttle)],['BOOSTER PROP. / SEPARATE',value(d.boosterKg,0,' kg')],['UPPER STAGE PROP.',d.detached?'DETACHED':value(d.upperKg,0,' kg')],['DRAGON / LANDER PROP.',value(d.dragonFuelKg,1,' kg')],['REMAINING Δv',speed(d.deltaVMps)]],footer:'THRUST  '+value(d.thrustN,0,' N')+'     LOAD  '+value(d.loadG,2,' g')},
+  {title:'PROPULSION / VEHICLE',rows:[['VEHICLE MASS',value(d.massKg,0,' kg')],['THROTTLE',pct(d.throttle)],['BOOSTER PROP. / SEPARATE',value(d.boosterKg,0,' kg')],['UPPER STAGE PROP.',d.detached?'DETACHED':value(d.upperKg,0,' kg')],['DRAGON / LANDER PROP.',value(d.dragonFuelKg,1,' kg')],['REMAINING Δv',speed(d.deltaVMps)]],footer:'THRUST '+value(d.thrustN,0,' N')+'   FLOW '+value(d.massFlowKgS,2,' kg/s')+'   LOAD '+value(d.loadG,2,' g')},
   {title:'FLIGHT / NAVIGATION',rows:[['REFERENCE ALTITUDE',km(d.altitudeM)],[d.speedLabel||'SPEED',speed(d.speedMps)],['VERTICAL SPEED',speed(d.verticalMps)],['PITCH',value(d.pitchDeg,1,'°')],['APOAPSIS ALTITUDE',km(d.apoapsisM)],['PERIAPSIS ALTITUDE',km(d.periapsisM)]],footer:'TARGET  '+String(d.destination||'—').toUpperCase()},
   {title:'MISSION / SYSTEMS',rows:[['MISSION PHASE',String(d.phase||'—').toUpperCase()],['GUIDANCE',String(d.guidance||'—').toUpperCase()],['DYNAMIC PRESSURE',value(finite(d.pressurePa)?d.pressurePa/1000:null,2,' kPa')],['HEAT FLUX (MODEL)',value(finite(d.heatWm2)?d.heatWm2/1000:null,1,' kW/m²')],['SHIELD REMAINING',pct(d.shield)],['PARACHUTES',String(d.chutes||'—').toUpperCase()]],footer:d.warning?'CAUTION  '+d.warning:'LIFE SUPPORT / POWER: NO MODEL DATA'}
  ];
@@ -344,6 +344,9 @@ function screenTexture(T,index,source){
  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;
  const texture=new T.CanvasTexture(canvas);texture.name='LUNX live cockpit display '+index;texture.colorSpace=T.SRGBColorSpace;texture.flipY=source?.flipY??true;
  texture.minFilter=T.LinearFilter;texture.magFilter=T.LinearFilter;texture.generateMipmaps=false;texture.anisotropy=1;
+ // Preserve the authored texture orientation and UV channel. Original geometry remains untouched.
+ if(source){texture.channel=source.channel||0;texture.wrapS=source.wrapS;texture.wrapT=source.wrapT;texture.offset.copy(source.offset);texture.repeat.copy(source.repeat);texture.center.copy(source.center);texture.rotation=source.rotation;texture.matrixAutoUpdate=source.matrixAutoUpdate;if(!source.matrixAutoUpdate)texture.matrix.copy(source.matrix);}
+
  const entry={index,canvas,ctx:canvas.getContext('2d'),texture,names:[]};drawScreen(entry,pages()[index-1],{});return entry;
 }
 function updateTelemetry(upper,data,now=performance.now()){
