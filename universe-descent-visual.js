@@ -42,12 +42,14 @@ function makeTerrain(T,data,sourceMaterial){
  // cloned globe material at metre-scale magnification.
  const m=new T.MeshLambertMaterial({color:0xffffff,side:T.FrontSide,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
  let sourceMap=null;
- function syncMaterial(id){
-  const incoming=sourceMaterial.map;
-  if(incoming!==sourceMap){if(m.map&&m.map!==sourceMaterial.map&&m.map!==sourceMap)m.map.dispose();sourceMap=incoming;m.map=incoming?incoming.clone():null;if(m.map){m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}m.needsUpdate=true;}
-  // A patch may be created before asynchronous planetary texture loading.
-  // Never freeze the temporary white source material into the local mesh.
-  if(m.color){if(m.map)m.color.copy(sourceMaterial.color).multiplyScalar(.38);else m.color.set(id==='mars'?0x8d6550:0x777674).multiplyScalar(.6);}
+ function syncMaterial(id,currentMaterial=sourceMaterial){
+  // The destination material can be replaced when the native atlas arrives.
+  // Keep the original UV convention and refresh already-resident patches.
+  const incoming=currentMaterial.map;
+  if(incoming!==sourceMap){if(m.map&&m.map!==sourceMap)m.map.dispose();sourceMap=incoming;m.map=incoming?incoming.clone():null;if(m.map){m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}m.needsUpdate=true;}
+  // Earth imagery already includes natural albedo; avoid an extra 62%
+  // attenuation unique to the local patch. Keep other bodies unchanged.
+  if(m.color){if(m.map)m.color.copy(currentMaterial.color).multiplyScalar(id==='earth'?1:.38);else m.color.set(id==='mars'?0x8d6550:0x777674).multiplyScalar(.6);}
   m.emissive.set(0x000000);
  }
  m.map=null;syncMaterial('moon');
