@@ -362,7 +362,7 @@ function telemetryReport(upper){const cabin=upper?.getObjectByName(cabinName);re
 
 // Cabin-only light budget. The same original interior gets this finish
 // in launch, orbit and reentry. No global exposure or exterior material edits.
-const CABIN_LIGHTING=Object.freeze({diffuseScale:.78,maxDiffuseLuminance:.55,environmentScale:.58,nonLampEmission:.06,screenLinearGain:.72,pointCandela:3,spotCandela:4,areaIntensity:1.25,directionalIntensity:.35,ambientIntensity:.22});
+const CABIN_LIGHTING=Object.freeze({diffuseScale:.68,maxDiffuseLuminance:.43,environmentScale:.48,nonLampEmission:.035,screenLinearGain:.72,pointCandela:3,spotCandela:4,areaIntensity:1.25,directionalIntensity:.35,ambientIntensity:.22});
 function balanceCabinLighting(T,cabin){
  const policy=CABIN_LIGHTING,report={materials:0,screenMaterials:0,lights:0,lightTypes:{},emissionReduced:0,maxDiffuseLuminance:0,policy:{...policy}};
  const materials=new Map(),lights=[];
@@ -388,10 +388,10 @@ function balanceCabinLighting(T,cabin){
     if(Number.isFinite(n.envMapIntensity))n.envMapIntensity*=policy.environmentScale;
     if(n.emissive&&Number.isFinite(n.emissiveIntensity)){
      const peak=Math.max(n.emissive.r,n.emissive.g,n.emissive.b);
-     const ceiling=lamp?.65:policy.nonLampEmission;
+     const ceiling=lamp?.28:policy.nonLampEmission;
      if(peak*n.emissiveIntensity>ceiling){n.emissiveIntensity=ceiling/peak;report.emissionReduced++;}
     }
-   }else if(n.isMeshBasicMaterial&&!lamp&&n.color){n.color.multiplyScalar(.84);}
+   }else if(n.isMeshBasicMaterial&&n.color){n.color.multiplyScalar(lamp?.55:.68);}
    n.needsUpdate=true;materials.set(key,n);report.materials++;return n;
   };
   o.material=Array.isArray(o.material)?o.material.map(adapt):adapt(o.material);
@@ -628,14 +628,20 @@ async function capture(T,renderer,source,L,view){
   const b=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);if(b.isEmpty()||!Number.isFinite(b.min.x+b.max.y+b.max.z))return;
   all.push({o,b,name});B.union(b);
  });
- const seats=by(/Four_independent_seat_assemblies/),consoleBox=by(/Flight_display_console/),seat1=by(/\/ Seat_01 \/ /),cushion=by(/Seat_1_Seat_cushion/),head=by(/Seat_1_Headrest/);
- if(seats.isEmpty()||consoleBox.isEmpty()||seat1.isEmpty()||cushion.isEmpty()||head.isEmpty())throw Error('Original cabin anchors incomplete');
+ const seatPath=/\bSeat_0?1(?:\s*\/|$)/i;
+ const seats=by(/Four_independent_seat_assemblies/i),consoleBox=by(/Flight_display_console/i),seat1=by(seatPath);
+ // Blender/GLTFLoader may suffix names on imported partitions. Match the
+ // actual seat hierarchy rather than one spelling of its leaf mesh names.
+ const cushion=by(/Seat_0?1_Seat_cushion/i),head=by(/Seat_0?1_Headrest/i);
+ for(const a of all){if(!seatPath.test(a.name))continue;if(/seat_cushion|back_padding|thigh_support/i.test(a.o.name))cushion.union(a.b);if(/headrest/i.test(a.o.name))head.union(a.b);}
+ const missing=Object.entries({seats,consoleBox,seat1,cushion,head}).filter(([,b])=>b.isEmpty()).map(([name])=>name);
+ if(missing.length)throw Error('Original cabin anchors incomplete: '+missing.join(', ')+'; observed names: '+all.filter(a=>/seat|console/i.test(a.name)).slice(0,12).map(a=>a.name).join('; '));
  const C=B.getCenter(new T.Vector3()),S=B.getSize(new T.Vector3()),F=consoleBox.getCenter(new T.Vector3()),A=seats.getCenter(new T.Vector3()),P=seat1.getCenter(new T.Vector3()),H=head.getCenter(new T.Vector3());
  const up=new T.Vector3(0,1,0),front=F.clone().sub(A);front.y=0;if(front.length()<.05)front.set(0,0,1);front.normalize();const right=new T.Vector3().crossVectors(front,up).normalize();
  const cut=view==='overhead'||view==='beauty'||view==='seats';
  // An explicit furniture-only cutaway removes backing sectors as well as
  // the segmented liner, roof trim and docking ring that hid earlier views.
- const chosen=view==='seats'?all.filter(a=>/\/ Seat_01 \/ /.test(a.name)):cut?all.filter(a=>/Four_independent_seat_assemblies|Flight_display_console|Cabin_deck|Foot_restraint/.test(a.name)):all;
+ const chosen=view==='seats'?all.filter(a=>seatPath.test(a.name)):cut?all.filter(a=>/Four_independent_seat_assemblies|Flight_display_console|Cabin_deck|Foot_restraint/.test(a.name)):all;
  // An isolated single-seat inspection is intentionally a cutaway, not an
  // inside-cabin view. No foreground console or neighboring seat can obscure it.
  const visibleBounds=new T.Box3(),clones=[];
