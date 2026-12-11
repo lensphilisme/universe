@@ -591,7 +591,7 @@ function buildBody(el,isDwarf){
      sky where it is black. Real night lights ride the surface material as
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
-  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);cloudMat.alphaMap=t;cloudMat.needsUpdate=true},undefined,function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds)clouds.visible=false;});
+  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);if(!cloudMat.alphaMap||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else t.dispose();},undefined,function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;});
   var cloudGeo=new THREE.SphereGeometry(el.vr,128,96);cloudGeo.scale((6378.137+12)/6371,(6356.752+12)/6371,(6378.137+12)/6371);var clouds=new THREE.Mesh(cloudGeo,cloudMat);mesh.add(clouds);rec.clouds=clouds;
   loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
  if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
@@ -4294,13 +4294,15 @@ function prepareEarthCloudAtlas(){
    const tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
    if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
    tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
-   const mat=planetRecs.earth?.clouds?.material;if(mat){mat.alphaMap=tex;mat.needsUpdate=true;}
+   const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;}
+   // Existing destination clones share the material but have their own visibility.
+   const rec=destinationMeshes.get('earth');if(rec){rec.mesh.traverse(o=>{if(o.isMesh&&o.material===mat)o.visible=true;});}
    cloudAtlasState={status:'archived satellite-derived',width:item.width,height:item.height,source:meta.attribution,retrievedAt:meta.retrievedAt,httpLastModified:meta.httpLastModified,weatherPolicy:meta.weatherPolicy};
    return tex;
   }catch(e){cloudAtlasRetryAt=performance.now()+60000;cloudAtlasPromise=null;cloudAtlasState={...cloudAtlasState,status:'base 2K; high-resolution archive unavailable'};return null;}
  })();return cloudAtlasPromise;
 }
-window.UniverseCloudAtlas={prepare:prepareEarthCloudAtlas,report:()=>({...cloudAtlasState})};
+window.UniverseCloudAtlas={prepare:prepareEarthCloudAtlas,report:()=>{const mat=planetRecs.earth?.clouds?.material,rec=destinationMeshes.get('earth');let destinationWidth=0,destinationVisible=false;if(rec)rec.mesh.traverse(o=>{if(o.isMesh&&o.material===mat){destinationWidth=o.material.alphaMap?.image?.width||0;destinationVisible=o.visible;}});return {...cloudAtlasState,actualWidth:mat?.alphaMap?.image?.width||0,destinationWidth,destinationVisible};}};
 let destinationDetail=null,destinationDetailManifest=null;
 function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.src.material;d.material?.dispose();d.texture?.dispose();}
 function prepareDestinationDetail(id,rangeKm){
