@@ -46,3 +46,13 @@ test('corrupt cache is removed and replaced with verified data',async()=>{
 test('malformed manifest fails before any binary request',async()=>{
  const f=await cacheFixture({malformed:true});await assert.rejects(f.context().readParts('test'),/Invalid part manifest|Asset length mismatch/);assert.equal(f.counts().network,0);
 });
+
+test('GPU production release requires both device profiles and every pinned package',()=>{
+ const sandbox={window:{},console,performance,URL,location:{href:'https://example.test/'},crypto:webcrypto,setTimeout,clearTimeout};
+ vm.createContext(sandbox);vm.runInContext(readFileSync(new URL('../lunx-assets.js',import.meta.url),'utf8'),sandbox);
+ const A=sandbox.window.LunxAssets;
+ const kinds=['launchpad','lunx-site-v60','lunx-booster-v60','lunx-upper-v60'];
+ const marker={version:1,runtimeValidated:true,sourceSHA256:A.DRAGON_SOURCE.masterSHA256,acceptanceRunId:'123',acceptanceCommit:'a'.repeat(40),profiles:['desktop-webgl','mobile-emulated-webgl'],packages:kinds.map(k=>({kind:k+'-gpu-candidate',sha256:A.GPU_CANDIDATES[k].sha,bytes:A.GPU_CANDIDATES[k].bytes,sourceSHA256:A.GPU_CANDIDATES[k].source}))};
+ assert.equal(A.validateGPURelease(marker),true);
+ for(const bad of [{...marker,runtimeValidated:false},{...marker,profiles:['desktop-webgl']},{...marker,packages:marker.packages.slice(1)},{...marker,packages:[marker.packages[0],...marker.packages.slice(1).map(p=>({...p,sha256:'0'.repeat(64)}))]},{...marker,acceptanceRunId:'missing'}])assert.equal(A.validateGPURelease(bad),false);
+});
