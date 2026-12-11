@@ -68,7 +68,7 @@ function create(T,scene,model){
    // intentionally not frustum-filtered when shadows are enabled.
    mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;mesh.matrix.identity();
    mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
-   groups.push({items,mesh,revisions:new Map(items.map(o=>[o,revision(o.geometry)])),sourceRevision:revision(o.geometry)});capacity+=items.length;
+   groups.push({items,mesh,sourceRevision:revision(o.geometry),pairs:new Map()});capacity+=items.length;
   }
   stats.groups=groups.length;stats.eligible=capacity;
  }
@@ -78,7 +78,7 @@ function create(T,scene,model){
   prepared=false;
  }
  function prepare(camera,shadows){
-  restore();stats.active=stats.instances=stats.savedDraws=0;
+  restore();stats.active=stats.instances=stats.savedDraws=0;stats.rejected={hidden:0,layer:0,material:0,unavailable:0,changed:0,ineligible:0,flags:0,frustum:0,transform:0,shear:0,smallGroup:0};
   if(!camera)return;
   prepared=true;
   try{
@@ -88,23 +88,39 @@ function create(T,scene,model){
    camera.updateMatrixWorld();
    inverse.copy(scene.matrixWorld).invert();
    const frustum=!shadows?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
-   for(const {items,mesh,revisions,sourceRevision} of groups){
-    const sourceValid=sourceRevision!==null&&revision(mesh.geometry)===sourceRevision;
+   for(const group of groups){
+    const {items,mesh,pairs}=group;
+    const sourceRevision=revision(mesh.geometry);
+    if(group.sourceRevision!==sourceRevision){group.sourceRevision=sourceRevision;pairs.clear();}
+    const reject=stats.rejected;
     let count=0;const used=[];
     for(const o of items){
-     if(!visible(o)||!o.layers.test(camera.layers)||(o.geometry!==mesh.geometry&&(!sourceValid||revisions.get(o)===null||revision(o.geometry)!==revisions.get(o)))||o.material!==mesh.material||!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!candidate(o))continue;
-     if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask)continue;
-     if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o))continue;
+     if(!visible(o)){reject.hidden++;continue;}
+     if(!o.layers.test(camera.layers)){reject.layer++;continue;}
+     if(o.material!==mesh.material){reject.material++;continue;}
+     if(!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!mesh.geometry.attributes.position?.array||mesh.geometry.index&&!mesh.geometry.index.array){reject.unavailable++;continue;}
+     if(!candidate(o)){reject.ineligible++;continue;}
+     if(o.geometry!==mesh.geometry){
+      const current=revision(o.geometry);
+      if(!sourceRevision||!current){reject.changed++;continue;}
+      // Recheck actual bytes once per changed buffer revision. Restored
+      // cache arrays have new identities even when their content is exact.
+      let proof=pairs.get(o);
+      if(!proof||proof.revision!==current){proof={revision:current,equal:exactGeometry(mesh.geometry,o.geometry)};pairs.set(o,proof);}
+      if(!proof.equal){reject.changed++;continue;}
+     }
+     if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask){reject.flags++;continue;}
+     if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o)){reject.frustum++;continue;}
      matrix.copy(inverse).multiply(o.matrixWorld);
-     if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))continue;
+     if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite)){reject.transform++;continue;}
      // Three's instanced normal transform assumes orthogonal basis vectors.
      // Nested nonuniform scales and rotations can introduce shear, which
      // requires the original mesh's inverse-transpose normal matrix.
      const e=matrix.elements,x=Math.hypot(e[0],e[1],e[2]),y=Math.hypot(e[4],e[5],e[6]),z=Math.hypot(e[8],e[9],e[10]);
-     if(!(x>0&&y>0&&z>0)||Math.abs(e[0]*e[4]+e[1]*e[5]+e[2]*e[6])>1e-6*x*y||Math.abs(e[0]*e[8]+e[1]*e[9]+e[2]*e[10])>1e-6*x*z||Math.abs(e[4]*e[8]+e[5]*e[9]+e[6]*e[10])>1e-6*y*z)continue;
+     if(!(x>0&&y>0&&z>0)||Math.abs(e[0]*e[4]+e[1]*e[5]+e[2]*e[6])>1e-6*x*y||Math.abs(e[0]*e[8]+e[1]*e[9]+e[2]*e[10])>1e-6*x*z||Math.abs(e[4]*e[8]+e[5]*e[9]+e[6]*e[10])>1e-6*y*z){reject.shear++;continue;}
      mesh.setMatrixAt(count++,matrix);used.push(o);
     }
-    if(count<3)continue;
+    if(count<3){reject.smallGroup+=count;continue;}
     mesh.count=count;mesh.instanceMatrix.needsUpdate=true;
     scene.add(mesh);mesh.updateWorldMatrix(true,false);
     for(const o of used){o.visible=false;hidden.push(o);}
