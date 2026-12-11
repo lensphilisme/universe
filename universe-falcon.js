@@ -345,6 +345,16 @@
     return required;
   }
 
+  // Two bodies share one pre-release velocity. Their relative speed
+  // is prescribed by the mechanism model; momentum is conserved.
+  function separationVelocities(v,axis,forwardMass,aftMass,relativeSpeed){
+    if(!(forwardMass>0&&aftMass>0&&relativeSpeed>=0))throw Error('Invalid separation mass or speed');
+    var total=forwardMass+aftMass,dir=Sim.vUnit(axis);
+    return {forward:Sim.vAdd(v,Sim.vScale(dir,relativeSpeed*aftMass/total)),
+      aft:Sim.vAdd(v,Sim.vScale(dir,-relativeSpeed*forwardMass/total)),
+      inherited:v.slice(),forwardMass:forwardMass,aftMass:aftMass,relativeSpeed:relativeSpeed};
+  }
+
   /* ---------------- mission ---------------- */
   function createMission(options) {
     var opts = Object.assign({}, DEFAULTS, options || {});
@@ -374,7 +384,7 @@
     };
     var s1Prop = VEHICLE.stage1.propellantKg;
     var s2Prop = VEHICLE.stage2.propellantKg;
-    var dragonSeparated = false;
+    var dragonSeparated = false, spentUpper = null;
     var secoTime = null, sepTime = null, mecoTime = null;
     var boostbackIgnited = false, entryIgnited = false, landingIgnited = false;
     var maxQ = { q: 0, t: 0, altitude: 0, velocity: 0 };
@@ -562,7 +572,7 @@
     }
 
     function mainMass() {
-      var m = opts.dragonMassKg + VEHICLE.stage2.dryMassKg + s2Prop;
+      var m = opts.dragonMassKg + (dragonSeparated ? 0 : VEHICLE.stage2.dryMassKg + s2Prop);
       if (boosterPhase === 'attached') m += VEHICLE.stage1.dryMassKg + s1Prop;
       return m;
     }
@@ -674,11 +684,17 @@
         emit('meco', main.pos, main.vel, { propellantKg: s1Prop });
       }
       if (phase === 'sep-coast' && t - mecoTime >= opts.sepCoastS) {
-        // Stage separation impulse along the thrust axis.
+        // Internal separation impulse: equal and opposite momentum.
+        // 2.5 m/s is the existing assumed relative release speed, not
+        // a measured Falcon pneumatic-separation qualification value.
         var axis = dirOfPitch(main.pitch, d.frame);
-        main.vel = Sim.vAdd(main.vel, Sim.vScale(axis, 1.5));
-        booster.pos = main.pos.slice();
-        booster.vel = Sim.vAdd(main.vel, Sim.vScale(axis, -2.5));
+        var inheritedV=main.vel.slice();
+        var upperMass=opts.dragonMassKg+VEHICLE.stage2.dryMassKg+s2Prop;
+        var lowerMass=VEHICLE.stage1.dryMassKg+s1Prop;
+        var release=separationVelocities(inheritedV,axis,upperMass,lowerMass,2.5);
+        main.vel=release.forward;
+        booster.pos=main.pos.slice();
+        booster.vel=release.aft;
         booster.pitch = main.pitch;
         booster.propellantKg = s1Prop;
         boosterBody = Sim.createRigidBody({
@@ -692,7 +708,7 @@
         prevDesiredQuat = null; prevDesiredOmega = [0, 0, 0];
         boosterPhase = 'flip';
         sepTime = t; phase = 'ses-coast';
-        emit('sep', main.pos, main.vel, {});
+        emit('sep', main.pos, main.vel, { separation: release });
         d = derived(main.pos, main.vel); mass = mainMass();
       }
       if (phase === 'ses-coast' && t - sepTime >= opts.sepCoastS + opts.sesDelayS) {
@@ -723,8 +739,13 @@
         if (el2.periapsisAltitude > 140000) { // stable orbit: above atmosphere
           dragonSeparated = true; phase = 'dragon-coast';
           var axis2 = dirOfPitch(main.pitch, d.frame);
-          main.vel = Sim.vAdd(main.vel, Sim.vScale(axis2, 0.5));
+          var discardedMass=VEHICLE.stage2.dryMassKg+s2Prop;
+          var dragonRelease=separationVelocities(main.vel,axis2,opts.dragonMassKg,discardedMass,0.5);
+          main.vel=dragonRelease.forward;
+          spentUpper={pos:main.pos.slice(),vel:dragonRelease.aft.slice(),mass:discardedMass,propellantKg:s2Prop};
+          mass=mainMass();
           emit('dragonsep', main.pos, main.vel, {
+            separation:dragonRelease,
             apoapsisAltitude: el2.apoapsisAltitude,
             periapsisAltitude: el2.periapsisAltitude
           });
@@ -858,6 +879,7 @@
           mass, mass, 0.3);
       }
       integrate(main, dt, cfg);
+      if(spentUpper)integrate(spentUpper,dt,thrustConfig([0,0,0],0,300,0,dt,spentUpper.mass,spentUpper.mass,.3));
 
       /* Uncontrolled return to terrain: a stack that never reaches orbit
        * (manual burn cut short, a retarget the propellant cannot afford,
@@ -1473,6 +1495,7 @@
         },
         stage1ReserveKg: opts.stage1ReserveKg,
         dragonMassKg: opts.dragonMassKg,
+        spentUpper:spentUpper?{position:spentUpper.pos.slice(),velocity:spentUpper.vel.slice(),massKg:spentUpper.mass,propellantKg:spentUpper.propellantKg}:null,
         propellant: {
           stage1Kg: boosterPhase === 'attached' ? s1Prop : booster.propellantKg,
           stage2Kg: s2Prop,
@@ -1704,6 +1727,7 @@
     VEHICLE: VEHICLE,
     DEFAULTS: DEFAULTS,
     createMission: createMission,
+    separationVelocities: separationVelocities,
     runMission: runMission,
     pitchProgrammeDeg: pitchProgrammeDeg,
     throttleBucket: throttleBucket,
