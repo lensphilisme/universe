@@ -6552,6 +6552,38 @@ function lcBoosterPosition(L,b,out,separationGapM=Infinity){
  const g=Math.max(0,Math.min(1,separationGapM/120)),release=g*g*(3-2*g);
  return out.lerp(local,(1-w)*release);
 }
+function lcSeparatedStagePose(L,st,snap,b){
+ lcScenePos(L,snap.altitude,snap.downrangeM,L.s2.position);
+ L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
+ const separationGapM=Math.hypot(...snap.position.map((v,i)=>v-b.position[i]));
+ lcBoosterPosition(L,b,L.s1.position,separationGapM);
+ // Preserve the upper anchor measured before detachment. The shared
+ // integration reference is at the booster base, so applying the raw
+ // upper trajectory alone teleports its nozzle into the first stage.
+ L.s2.position.add((st.upperAnchor||new THREE.Vector3(0,44.5,0)).clone().applyQuaternion(L.s2.quaternion));
+ if(!L.continuous?.ready){
+  // The legacy overview compresses trajectory kilometres but not the
+  // original metre-scale rocket. Retain near-field relative motion and
+  // smoothly bound the correction as the independently flown stages diverge.
+  const physicalDelta=L.dirH.clone().multiplyScalar(snap.downrangeM-b.downrangeM);
+  physicalDelta.y=snap.altitude-b.altitude;
+  const gap=physicalDelta.length();
+  if(gap>1e-6){
+   const mappedUpper=lcScenePos(L,snap.altitude,snap.downrangeM,new THREE.Vector3());
+   const mappedBooster=lcScenePos(L,b.altitude,b.downrangeM,new THREE.Vector3());
+   const mappedGap=mappedUpper.distanceTo(mappedBooster);
+   const correction=Math.max(0,80*Math.tanh(gap/80)-mappedGap)*Math.exp(-mappedGap/80);
+   L.s2.position.addScaledVector(physicalDelta,correction/gap);
+  }
+ }
+ L.s2.visible=!!L.continuous?.ready||L.s2.position.distanceTo(surfCamera.position)<=4200;
+ /* Booster pitch from physics — upright when landed, tipped over
+    when crashed (LunxModel.boosterPitchAngle, a pure function of
+    the live booster phase and pitch). */
+ var bp=window.LunxModel&&LunxModel.boosterPitchAngle?LunxModel.boosterPitchAngle(b.phase,b.pitchRad):Math.PI/2-(Number.isFinite(b.pitchRad)?b.pitchRad:Math.PI/2);
+ if(b.phase==='landed')bp=0;
+ L.s1.quaternion.setFromAxisAngle(L.axis,bp+(L.continuous?.ready&&b.phase!=='landed'?b.downrangeM/UniverseContinuousEarth.R:0));
+}
 var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%',dvRem:'—',dvBudget:'—'};
 window.UniverseLaunchTelemetry=launchTelemetry;
 function renderLaunchTelemetry(){
@@ -6634,36 +6666,7 @@ function updateLaunch(dt){
     L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
     st.trackPos.copy(L.falcon.position);st.trackPos.y+=30;
    }else{
-    lcScenePos(L,snap.altitude,snap.downrangeM,L.s2.position);
-    L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
-    const separationGapM=Math.hypot(...snap.position.map((v,i)=>v-b.position[i]));
-    lcBoosterPosition(L,b,L.s1.position,separationGapM);
-    // Preserve the upper anchor measured before detachment. The shared
-    // integration reference is at the booster base, so applying the raw
-    // upper trajectory alone teleports its nozzle into the first stage.
-    L.s2.position.add((st.upperAnchor||new THREE.Vector3(0,44.5,0)).clone().applyQuaternion(L.s2.quaternion));
-    if(!L.continuous?.ready){
-     // The legacy overview compresses trajectory kilometres but not the
-     // original metre-scale rocket. Retain near-field relative motion and
-     // smoothly bound the correction as the independently flown stages diverge.
-     const physicalDelta=L.dirH.clone().multiplyScalar(snap.downrangeM-b.downrangeM);
-     physicalDelta.y=snap.altitude-b.altitude;
-     const gap=physicalDelta.length();
-     if(gap>1e-6){
-      const mappedUpper=lcScenePos(L,snap.altitude,snap.downrangeM,new THREE.Vector3());
-      const mappedBooster=lcScenePos(L,b.altitude,b.downrangeM,new THREE.Vector3());
-      const mappedGap=mappedUpper.distanceTo(mappedBooster);
-      const correction=Math.max(0,80*Math.tanh(gap/80)-mappedGap)*Math.exp(-mappedGap/80);
-      L.s2.position.addScaledVector(physicalDelta,correction/gap);
-     }
-    }
-    L.s2.visible=!!L.continuous?.ready||L.s2.position.distanceTo(surfCamera.position)<=4200;
-    /* Booster pitch from physics — upright when landed, tipped over
-       when crashed (LunxModel.boosterPitchAngle, a pure function of
-       the live booster phase and pitch). */
-    var bp=window.LunxModel&&LunxModel.boosterPitchAngle?LunxModel.boosterPitchAngle(b.phase,b.pitchRad):Math.PI/2-(b.pitchRad||Math.PI/2);
-    if(b.phase==='landed')bp=0;
-    L.s1.quaternion.setFromAxisAngle(L.axis,bp+(L.continuous?.ready&&b.phase!=='landed'?b.downrangeM/UniverseContinuousEarth.R:0));
+    lcSeparatedStagePose(L,st,snap,b);
     if(b.altitude<3000)L.s1.userData.legs.forEach(function(lg){lg.visible=true});
     st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position);st.trackPos.y+=lcTrackS2?12:20;
    }
