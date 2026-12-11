@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'app.js'
+      - 'style.css'
+      - 'index.html'
       - 'lunx-model.js'
       - 'universe-physics.js'
       - 'universe-descent-visual.js'
