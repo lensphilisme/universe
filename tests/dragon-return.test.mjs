@@ -177,3 +177,29 @@ test('live contact uses surface candidates without imposing a destination or ver
  const changed=m.snapshot();changed.contact.waterEntry.peakWaterForceN=0;
  assert.ok(m.snapshot().contact.waterEntry.peakWaterForceN>0);
 });
+
+test('water entry advances in deterministic fixed substeps with horizontal resistance',()=>{
+ const a=D.createWaterEntry(5,10000,{horizontalSpeedMps:3}),b=D.createWaterEntry(5,10000,{horizontalSpeedMps:3});
+ a.advance(.2);b.advance(.07);b.advance(.13);
+ assert.deepEqual(a.report(),b.report());
+ assert.ok(a.report().finalImmersionM>0);
+ assert.ok(a.report().horizontalDisplacementM>0);
+ assert.ok(a.report().finalHorizontalSpeedMps<3);
+ a.advance(5);assert.equal(a.done,true);
+ assert.deepEqual(a.report(),D.waterEntry(5,10000,{horizontalSpeedMps:3}));
+});
+test('intact open-water descent advances live capsule position after contact',()=>{
+ const surface={frame:{latitudeDeg:0,longitudeDeg:-140},dem:{width:2,height:2,heights:[0,0,0,0]}};
+ const r=D.R+1500,m=D.create({position:[r,0,0],velocity:[-15,7.292115e-5*r+2,0]},{surface});
+ let first=null,last=null;
+ for(let i=0;i<20000&&!m.done;i++){
+  const s=m.step(.2);if(s.waterMotion){if(!first)first=s;last=s;}
+ }
+ assert.ok(first&&last,JSON.stringify(m.snapshot().events));
+ assert.equal(first.phase,'water-entry');assert.equal(first.done,false);
+ assert.equal(last.done,true);assert.equal(last.phase,'sea-level-contact');
+ assert.deepEqual(last.contact.positionM,first.contact.positionM);
+ assert.ok(last.waterMotion.elapsedS>0&&last.waterMotion.peakImmersionM>0);
+ assert.notDeepEqual(last.position,first.position);
+ assert.equal(last.waterMotion.survivalVerified,false);
+});
