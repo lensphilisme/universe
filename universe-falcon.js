@@ -914,7 +914,24 @@
       /* ----- booster ----- */
       if (boosterPhase !== 'attached' && boosterPhase !== 'landed' &&
           boosterPhase !== 'crashed' && boosterPhase !== 'aborted') {
-        stepBooster(dt);
+        // Entry and terminal guidance contain engine cutoff, reserve and
+        // ignition transitions. Bound the physical control interval to
+        // 50 ms independently of the caller's outer integration step.
+        // Preserve the common clock and advance the grounded remainder
+        // without further engine burns if contact occurs mid-step.
+        if(boosterPhase==='entryburn'||boosterPhase==='descent'||boosterPhase==='landingburn'){
+          var outerT=t,substeps=Math.max(1,Math.ceil(dt/.05-1e-9)),h=dt/substeps;
+          try{
+            for(var k=0;k<substeps;k++){
+              t=outerT+k*h;
+              if(boosterPhase==='landed'||boosterPhase==='crashed'){
+                var aa=Math.atan2(booster.pos[1],booster.pos[0])+OMEGA*h;
+                booster.pos=[R_EARTH*Math.cos(aa),R_EARTH*Math.sin(aa),0];
+                booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
+              }else stepBooster(h);
+            }
+          }finally{t=outerT;}
+        }else stepBooster(dt);
       } else if (boosterPhase === 'attached') {
         booster.pos = main.pos.slice(); booster.vel = main.vel.slice();
         booster.pitch = main.pitch; booster.throttle = main.throttle;
