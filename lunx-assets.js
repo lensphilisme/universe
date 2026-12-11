@@ -298,6 +298,21 @@ async function restoreDirect(T,blob,targets,images){
  }catch(e){for(const im of imageCache.values())im.close?.();throw e;}
 }
 // Load a single original package, independently of the other assemblies.
+// A failed parse/assembly must not leave decoded GPU resources alive on
+// retry. Deduplicate across all partially reparented scene roots.
+function disposeAssetScenes(roots){
+ const nodes=new Set(),gs=new Set(),ms=new Set(),ts=new Set();
+ for(const root of roots)root?.traverse(o=>{
+  if(nodes.has(o))return;nodes.add(o);
+  if(o.geometry)gs.add(o.geometry);
+  for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
+   ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v);
+  }
+ });
+ for(const resources of [gs,ms,ts])for(const item of resources)try{item.dispose?.();}catch(e){console.warn('Asset resource cleanup',e.message);}
+ for(const root of new Set(roots))if(root){root.removeFromParent?.();root.clear?.();}
+ return {geometries:gs.size,materials:ms.size,textures:ts.size};
+}
 async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
  const kind=gpuCandidate?p.kind+'-gpu-candidate':p.kind;
@@ -307,6 +322,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  const blob=await readParts(kind,onProgress);
  onProgress?.({kind,stage:'parse',assembly:id});
  const gltf=await load(blob,T),manifest=original||assetManifests[kind];
+ try{
  if(gpuCandidate&&gltf.parser.json.nodes.length!==manifest.nodes)throw Error('GPU candidate node inventory mismatch');
  const ids=[...manifest.ownership.originalNodes,...manifest.ownership.ancestorOnlyNodes].sort((a,b)=>a-b);
  const owned=new Set(manifest.ownership.originalNodes),objects=new Map();
@@ -362,6 +378,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
   return {name:clip.name,duration:clip.duration,tracks};
  });
  return {id,kind,scene:gltf.scene,objects,owned,manifest,clips,geometrySources,imageSources,compressedSources,bytes:blob.size,loadedSHA256:assetManifests[kind].sha256};
+ }catch(e){disposeAssetScenes([gltf.scene]);throw e;}
 }
 // Restore original attribute buffers from just one verified cached package.
  // Temporary parsed resources are discarded; live mesh identities, material
@@ -417,10 +434,7 @@ function compressedTextureLayout(t){
    for(const {entry,tex} of preparedCompressed){entry.source.data=tex.source.data;for(const t of entry.textures){t.mipmaps=tex.mipmaps;t.needsUpdate=true;}entry.source.needsUpdate=true;}
    return {restored:prepared.length,imagesRestored:preparedImages.length,compressedRestored:preparedCompressed.length,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
   }finally{
-   const gs=new Set(),ms=new Set(),ts=new Set();
-   part.scene.traverse(o=>{if(o.geometry)gs.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v);}});
-   for(const g of gs)g.dispose?.();for(const m of ms)m.dispose?.();for(const t of ts)t.dispose?.();
-   part.scene.clear();
+   disposeAssetScenes([part.scene]);
   }
  }
 async function loadPartitioned(T,onProgress,gpuCandidate=false){
@@ -463,7 +477,7 @@ async function loadPartitioned(T,onProgress,gpuCandidate=false){
   if(animations.length!==41)throw Error('Active launch clip inventory mismatch '+animations.length);
   root.updateMatrixWorld(true);
   return {scene:root,animations,partitioned:true,size:total,assemblyReport:loaded.map(p=>({id:p.id,kind:p.kind,bytes:p.bytes,nodes:p.owned.size,clips:p.clips.length,sha256:p.manifest.sha256,loadedSHA256:p.loadedSHA256})),ownerCount:owners.size};
- }catch(e){root.removeFromParent();throw e;}
+ }catch(e){disposeAssetScenes([root,...loaded.map(p=>p.scene)]);throw e;}
 }
 async function usePartitionedLaunch(params){
  if(params.get('v60stream')==='1')return true;
@@ -637,5 +651,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
