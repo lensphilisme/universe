@@ -305,6 +305,43 @@ test('apply() original cabin and direct cameras track the capsule and never subs
   Cam.reset();
 });
 
+test('actual mesh-relative screen and window poses survive vehicle rotation', () => {
+  const root=new T.Group(),cabin=new T.Group();
+  cabin.name='Falcon9Crew_DragonCabin_Interior_V4';root.add(cabin);
+  const mat=new T.MeshStandardMaterial({side:T.DoubleSide});
+  const add=(name,geometry,x,y,z)=>{const m=new T.Mesh(geometry,mat);m.name=name;m.position.set(x,y,z);cabin.add(m);return m;};
+  const seats=new T.Group();seats.name='Four_independent_seat_assemblies';cabin.add(seats);
+  const seat=new T.Mesh(new T.BoxGeometry(.6,.35,.4),mat);seat.position.set(0,-.4,-.8);seats.add(seat);
+  for(let i=1;i<=3;i++)add('Display_0'+i+'_glass',new T.PlaneGeometry(.44,.3),(.48*(i-2)),.15,.65);
+  add('Window_01_glass',new T.PlaneGeometry(.36,.4),-.6,.45,.95);
+  const side=add('Window_02_glass',new T.PlaneGeometry(.36,.4),.9,.45,0);side.rotation.y=Math.PI/2;
+  const H=globalThis.UniverseCabinHero,cam=new T.PerspectiveCamera(60,16/9,.025,100);
+  for(const mode of ['screens','window-fwd','window-side']){
+    const before=H.applyDirectCamera(T,root,cam,mode);
+    assert.ok(before,mode);assert.equal(before.visible,before.total);
+    const eye=cam.position.clone(),target=before.target.clone();
+    root.position.set(12,50,-30);root.rotation.set(.3,-.9,.5);root.updateMatrixWorld(true);
+    const after=H.applyDirectCamera(T,root,cam,mode);
+    assert.ok(cam.position.distanceTo(root.localToWorld(eye.clone()))<1e-8);
+    assert.ok(after.target.distanceTo(root.localToWorld(target.clone()))<1e-8);
+    const direction=new T.Vector3().fromArray(after.localTarget).sub(new T.Vector3().fromArray(after.localEye)).normalize();
+    assert.ok(direction.dot(new T.Vector3().fromArray(after.normal))<-.9999);
+    root.position.set(0,0,0);root.rotation.set(0,0,0);root.updateMatrixWorld(true);
+  }
+});
+test('cabin AO derives contact shading from actual nearby triangles without changing original positions',()=>{
+  const H=globalThis.UniverseCabinHero,cabin=new T.Group(),mat=new T.MeshStandardMaterial({side:T.DoubleSide});
+  const floorGeometry=new T.PlaneGeometry(1,1,12,12);
+  const floor=new T.Mesh(floorGeometry,mat);floor.name='contoured_deck';floor.rotation.x=-Math.PI/2;cabin.add(floor);
+  const blocker=new T.Mesh(new T.BoxGeometry(.55,.1,.55),mat);blocker.name='seat_frame';blocker.position.y=.12;cabin.add(blocker);
+  const positions=Array.from(floorGeometry.attributes.position.array),report=H.bakeCabinOcclusion(T,cabin);
+  assert.ok(report.receivers>=1&&report.minVisibility<.99,JSON.stringify(report));
+  assert.ok(report.rays<=720*8&&report.bytes<=8*1024*1024);
+  assert.equal(floor.geometry.attributes.uv3.count,floorGeometry.attributes.position.count);
+  assert.equal(floor.material.aoMap.channel,3);
+  assert.deepEqual(Array.from(floor.geometry.attributes.position.array),positions);
+  assert.equal(floorGeometry.attributes.uv3,undefined);assert.equal(mat.aoMap,null);
+});
 test('inspect() reports live visibility and positions after a cabin apply()', () => {
   Cam.reset();
   assert.equal(Cam.inspect(), null, 'no apply yet: nothing to inspect');
