@@ -692,6 +692,13 @@ window.loadLunxAsset=async function(T,L,parent,file){
   booster:alignFlame(T,L.s1,L.flame,booster,L.padPos.y,4),
   upper:alignFlame(T,L.s2,L.flame2,upper,s2BaseY,3.4)
  };
+ // Locate authored ignition-core markers once; retain nominal positions
+ // when the source pivots cannot be validated.
+ if(flameAligned.booster&&window.UniverseFlame?.setNozzleAnchors&&L.flame?.worldToLocal){
+  const markers=new Map();
+  booster.traverse(o=>{const m=String(o.name||'').match(/^V20_Merlin_(\d{2})_Ignition_Core(?:_\d+)?$/i);if(m&&!markers.has(+m[1])&&o.getWorldPosition)markers.set(+m[1],o);});
+  if(markers.size===9){L.flame.updateWorldMatrix(true,false);const points=Array.from(markers.values(),o=>L.flame.worldToLocal(o.getWorldPosition(new T.Vector3())));window.UniverseFlame.setNozzleAnchors(L.flame,points);}
+ }
  /* Legacy geometry: hidden + GPU-released only now that the V60 has
   * loaded and validated. The old arrays contain transform anchors only;
   * no substitute rocket, tower, or landing mesh is created. */

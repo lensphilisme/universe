@@ -665,7 +665,7 @@ function nozzleParticleData(stage) {
 }
 var JET_VERT=[
  'attribute vec4 aParcel;',
- 'uniform float uDrop,uThrottle,uEngines,uAdvect,uExpansion,uViewport,uLength;',
+ 'uniform float uDrop,uThrottle,uEngines,uAdvect,uExpansion,uViewport,uLength,uFill,uEnergy;',
  'varying float vHeat,vAlpha,vSeed;',
  'void main(){',
  ' float id=aParcel.x; float activeJet=0.0;',
@@ -677,13 +677,13 @@ var JET_VERT=[
  ' float radius=(0.09+0.34*sqrt(age)+0.67*age*age*uExpansion)*(0.38+0.62*aParcel.w);',
  ' vec2 swirl=vec2(cos(phase),sin(phase))*radius;',
  ' swirl+=age*vec2(sin(age*14.0+uAdvect*1.6+aParcel.w*6.0),cos(age*10.0+uAdvect*1.3+aParcel.z*6.0))*0.28;',
- ' vec3 p=vec3(position.x*(1.0-0.63*merge)+swirl.x,uDrop-downstream,position.z*(1.0-0.63*merge)+swirl.y);',
+ ' vec3 p=vec3(position.x*(1.0-0.63*merge)+swirl.x,uDrop-downstream+position.y,position.z*(1.0-0.63*merge)+swirl.y);',
  ' vec4 mv=modelViewMatrix*vec4(p,1.0);',
- ' float diameter=(0.16+0.45*age+0.38*age*age)*(0.65+0.35*uThrottle)*(0.65+0.7*aParcel.w);',
+ ' float diameter=(0.22+0.58*age+0.48*age*age)*(0.65+0.35*uThrottle)*(0.65+0.7*aParcel.w);',
  ' gl_PointSize=clamp(diameter*projectionMatrix[1][1]*uViewport/max(2.0,-2.0*mv.z),1.0,36.0);',
  ' gl_Position=projectionMatrix*mv;',
  ' vHeat=1.0-smoothstep(0.05,1.0,age);',
- ' vAlpha=activeJet*(0.10+0.65*pow(uThrottle,1.3)) * smoothstep(0.0,0.025,age)*(1.0-smoothstep(0.50,1.0,age));',
+ ' vAlpha=activeJet*(1.0-smoothstep(uFill,uFill+0.12,age))*uEnergy*(0.12+0.68*pow(uThrottle,1.3)) * smoothstep(0.0,0.025,age)*(1.0-smoothstep(0.50,1.0,age));',
  ' vSeed=aParcel.w;',
  '}'
 ].join('\n');
@@ -693,9 +693,9 @@ var JET_FRAG=[
  'void main(){',
  ' vec2 q=gl_PointCoord*2.0-1.0;',
  ' float r2=dot(q,q); if(r2>1.0 || vAlpha<0.001)discard;',
- ' float edge=exp(-4.5*r2)*(1.0-smoothstep(0.55,1.0,r2));',
+ ' float edge=(0.60*exp(-6.5*r2)+0.40*exp(-2.3*r2))*(1.0-smoothstep(0.55,1.0,r2));',
  ' vec3 c=mix(vec3(1.0,0.22,0.035),vec3(1.0,0.92,0.70),pow(vHeat,0.55));',
- ' c*=0.8+0.45*vSeed+0.35*vHeat;',
+ ' c*=0.85+0.45*vSeed+0.60*vHeat;',
  ' gl_FragColor=vec4(c,edge*vAlpha);',
  '}'
 ].join('\n');
@@ -706,19 +706,39 @@ function createNozzleParticles(T,stage,drop){
   geometry.setAttribute('aParcel',new T.BufferAttribute(data.attributes,4));
   var material;
   try{material=new T.ShaderMaterial({vertexShader:JET_VERT,fragmentShader:JET_FRAG,
-    uniforms:{uDrop:{value:drop},uThrottle:{value:0},uEngines:{value:0},uAdvect:{value:0},uExpansion:{value:1},uViewport:{value:720},uLength:{value:10}},
+    uniforms:{uDrop:{value:drop},uThrottle:{value:0},uEngines:{value:0},uAdvect:{value:0},uExpansion:{value:1},uViewport:{value:720},uLength:{value:10},uFill:{value:0},uEnergy:{value:1}},
     transparent:true,blending:T.AdditiveBlending,depthTest:true,depthWrite:false,fog:false});}
   catch(e){geometry.dispose();return null;}
   var particles=new T.Points(geometry,material);
   particles.name='live Merlin nozzle gas parcels';
   particles.frustumCulled=false;
   particles.userData.particleCount=data.count;
+  particles.userData.nozzleSource='nominal Octaweb';
+  particles.userData.perJet=data.perJet;
   particles.visible=false;
   var size=T.Vector2?new T.Vector2():null;
   particles.onBeforeRender=function(renderer){if(size&&renderer.getDrawingBufferSize)material.uniforms.uViewport.value=renderer.getDrawingBufferSize(size).y;};
   return particles;
 }
 
+/* Reject partial or implausible original FX marker layouts. */
+function validatedNozzleLayout(points,drop){
+ if(!Array.isArray(points)||points.length!==9)return null;
+ if(points.some(p=>!p||![p.x,p.y,p.z].every(Number.isFinite)))return null;
+ var ranked=points.slice().sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z));
+ if(Math.hypot(ranked[0].x,ranked[0].z)>.35)return null;
+ var ring=ranked.slice(1).sort((a,b)=>Math.atan2(a.z,a.x)-Math.atan2(b.z,b.x));
+ if(ring.some(p=>Math.hypot(p.x,p.z)<.7||Math.hypot(p.x,p.z)>1.9)||ranked.some(p=>Math.abs(p.y-drop)>1.5))return null;
+ for(var i=0;i<8;i++){var a=ring[i],b=ring[(i+1)%8];if(Math.hypot(a.x-b.x,a.z-b.z)<.45)return null;}
+ return [ranked[0]].concat(ring).map(p=>({x:p.x,y:p.y-drop,z:p.z}));
+}
+function setNozzleAnchors(plume,points){
+ var gas=plume?.userData?.nozzleGas,layout=validatedNozzleLayout(points,plume?.userData?.drop||0);
+ if(!gas||!layout||gas.userData.particleCount!==576)return false;
+ var pos=gas.geometry.getAttribute('position');
+ for(var i=0;i<gas.userData.particleCount;i++){var p=layout[Math.floor(i/gas.userData.perJet)];pos.setXYZ(i,p.x,p.y,p.z);}
+ pos.needsUpdate=true;gas.userData.nozzleSource='validated imported FX markers';return true;
+}
 function createPlume(T, opts) {
   var o = opts || {};
   var drop = Number.isFinite(o.drop) ? o.drop : 4;
@@ -862,6 +882,7 @@ function updatePlume(plume, profile, time) {
   if (plume.userData.glbFailed || plume.userData.glbSource === 'pending' || !profile || !profile.visible) {
     plume.visible = false;
     plume.userData.prevVisible = false;
+    plume.userData.flowTime=null;plume.userData.flowPhase=0;
     if(plume.userData.nozzleGas)plume.userData.nozzleGas.visible=false;
     if (plume.userData.ring) plume.userData.ring.visible = false;
     if (plume.userData.spread) plume.userData.spread.visible = false;
@@ -881,7 +902,7 @@ function updatePlume(plume, profile, time) {
   // Ignition detection: the first visible frame after being off starts
   // the clock for the octaweb ring. Driven by the live visible
   // transition, not scripted to mission time.
-  if (!plume.userData.prevVisible) plume.userData.ignitionT = t;
+  if (!plume.userData.prevVisible || t < plume.userData.ignitionT) plume.userData.ignitionT = t;
   plume.userData.prevVisible = true;
   // Turbulent length/width wobble: two incommensurate flicker modes, so
   // the flame never repeats a canned loop. Amplitude grows with live
@@ -905,12 +926,12 @@ function updatePlume(plume, profile, time) {
   var flow = profile.flowSpeed == null ? 1 : profile.flowSpeed;
   // Integrate flow phase instead of multiplying absolute time by changing throttle.
   var last = plume.userData.flowTime;
-  if(last == null || t < last) plume.userData.flowPhase = t * flow;
+  if(last == null || t < last) plume.userData.flowPhase = 0;
   else plume.userData.flowPhase += (t-last)*flow;
   plume.userData.flowTime = t;
   var advect = plume.userData.flowPhase;
   var gas=plume.userData.nozzleGas;
-  if(gas){gas.visible=true;setUniforms(gas,{uThrottle:profile.throttle,uEngines:profile.engines,uAdvect:advect,uExpansion:1+1.5*(1-Math.exp(-profile.altitudeM/25000)),uLength:Math.min(profile.coreLengthM*.55, (7+10*profile.throttle)*(1+.4*(1-Math.exp(-profile.altitudeM/40000))))});}
+  if(gas){gas.visible=true;setUniforms(gas,{uThrottle:profile.throttle,uEngines:profile.engines,uAdvect:advect,uFill:clamp01((t-plume.userData.ignitionT)*8),uEnergy:0.8+0.35*profile.throttle,uExpansion:1+1.5*(1-Math.exp(-profile.altitudeM/25000)),uLength:Math.min(profile.coreLengthM*.55, (7+10*profile.throttle)*(1+.4*(1-Math.exp(-profile.altitudeM/40000))))});}
   [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB].forEach(function(m){if(m)setUniforms(m,{uDensity:profile.density||1,uRadiant:profile.radiantPower||1,uAdvect:advect});});
   // Base spread (defect 7): 0..1, live thrust x deck proximity.
   var spreadFactor = profile.baseSpreadFactor == null ? 0 : profile.baseSpreadFactor;
@@ -1290,6 +1311,8 @@ var api = {
   enginesForBoosterPhase: enginesForBoosterPhase,
   activeNozzles: activeNozzles,
   nozzleParticleData: nozzleParticleData,
+  validatedNozzleLayout: validatedNozzleLayout,
+  setNozzleAnchors: setNozzleAnchors,
   nozzleVertexShader: JET_VERT,
   nozzleFragmentShader: JET_FRAG,
   plumeGLBSpec: plumeGLBSpec,
