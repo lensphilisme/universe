@@ -48,7 +48,7 @@ test('flameProfile: liftoff on 9 Merlins is HUGE', () => {
     `Mach diamonds ${p.machDiamonds} — reference target 8-12`);
   assert.ok(p.diamondSpacingM >= 4 && p.diamondSpacingM <= 5.5,
     `diamond spacing ${p.diamondSpacingM} m — measured 4.7 m`);
-  assert.ok(p.glowScaleM > 20, 'base glow is large at liftoff');
+  assert.ok(p.glowScaleM <= 3.8, 'base glow cannot cover the whole engine cluster');
 });
 
 test('flameProfile: length, width and brightness grow with throttle', () => {
