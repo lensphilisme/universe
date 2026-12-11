@@ -4256,6 +4256,7 @@ function makeOrbitState(id,km){
 // from the target range. No CSS planet disc or navigation-size enlargement.
 var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
 var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderModel=null,destinationDragonX=null,destinationDragonXLoad=null;
+let lastCockpitObservation=-Infinity,lastCockpitFlight=null;
 async function prepareCleanDragon(progress){
  if(destinationReturnModel)return destinationReturnModel;
  if(!destinationReturnLoad)destinationReturnLoad=(async()=>{
@@ -4507,6 +4508,13 @@ function renderDestinationFrame(){
  }
  // The real cabin camera observes exactly the same destination scene and
  // physical vessel. Only the eye transform changes; no second planet or sky.
+ // Feed the actual original cabin only while its vehicle is being rendered.
+ const cockpitFlight=physicalTransfer||simOrbit,stamp=performance.now();
+ if(destinationReturnModel?.group.visible&&window.UniverseCabinHero&&(lastCockpitFlight!==cockpitFlight||stamp-lastCockpitObservation>=200)){
+  lastCockpitFlight=cockpitFlight;lastCockpitObservation=stamp;
+  const observation=physicalObserverState();
+  destinationReturnModel.updateCockpit(UniverseCabinHero.orbitalData(observation,physicalTransfer,simOrbit));
+ }
  const cabinView=!!(destinationReturnModel?.group.visible&&destinationReturnModel.cabinCamera&&(physicalTransfer?.cabinView||(!physicalTransfer&&simOrbit?.cabinView)));
  const craftView=physicalTransfer||simOrbit;
  if(!cabinView&&craftView?.cameraOrbit&&(destinationReturnModel?.group.visible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)){
@@ -4951,8 +4959,8 @@ function startPhysicalTransfer(to,opts={}){
  const epoch=simMs,old=physicalTransfer,ephemeris=window.UniverseEphemeris?.pin(),fromCenter=physicalBody(source,epoch),destination=physicalBody(to,epoch);
  const bodyVelocity=(id,ms)=>P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500));
  let initial;
- if(opts.launchHandoff){const h=opts.launchHandoff;initial=P.start(h.p,h.v);initial.propulsion={...h.propulsion};}
- else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;if(old.state.propulsion)initial.propulsion={...old.state.propulsion};}
+ if(opts.launchHandoff){const h=opts.launchHandoff;initial=P.start(h.p,h.v);initial.propulsion={...h.propulsion};initial.missionElapsedOffset=h.missionElapsedOffset||0;}
+ else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;initial.missionElapsedOffset=(old.state.missionElapsedOffset||0)+old.state.elapsed;if(old.state.propulsion)initial.propulsion={...old.state.propulsion};}
  else{const rel=P.mul(orbitDestinationDirection(simOrbit),simOrbit.orbitKm*1000),eye=P.add(fromCenter,rel),mu=P.bodies[source]?.[1];if(!mu){window.UniverseEphemeris?.release();return false;}
   const tangent=UniverseObserver.circular(mu,P.norm(rel),rel,simOrbit.orbitNormal||[0,1,0],0).v;initial=P.start(eye,P.add(bodyVelocity(source,epoch),tangent));}
  // A requested geographic site gets an actual departure-window preview
@@ -5261,9 +5269,10 @@ function physicalObserverState(){
  const rel=P.sub(p,center),relativeV=P.sub(v,centerV),range=P.norm(rel),orientation=canonicalBodyOrientation(id,simMs);
  const local=new THREE.Vector3(...rel);if(orientation)local.applyQuaternion(orientation.invert());
  const refRadius=UniverseObserver.radialRadius(id,local.toArray()),geo=UniverseObserver.geographic(local.toArray()),air=physicalTransfer?.state.air;
- return {id,kind,epochMs:simMs,positionM:p.slice(),velocityMps:v.slice(),bodyRelativeVelocityMps:relativeV,relativeSpeedMps:P.norm(relativeV),verticalSpeedMps:P.dot(relativeV,P.unit(rel)),referenceAltitudeM:range-refRadius,gravityMps2:b.mu?b.mu/(range*range):null,feltG:load,geo,airDensity:air?.rho??null,dynamicPressurePa:air?.q??null,camera:physicalTransfer?.cabinView||simOrbit?.cabinView?'cabin':'external',heatShieldFraction:physicalTransfer?.state.returnVehicle?.shieldRemaining??null};
+ const elements=b.mu&&window.UniverseSim?UniverseSim.orbitalElements(rel,relativeV,b.mu,b.meanRadiusM):null;
+ return {id,kind,epochMs:simMs,positionM:p.slice(),velocityMps:v.slice(),bodyRelativeVelocityMps:relativeV,relativeSpeedMps:P.norm(relativeV),verticalSpeedMps:P.dot(relativeV,P.unit(rel)),referenceAltitudeM:range-refRadius,apoapsisM:Number.isFinite(elements?.apoapsisAltitude)?elements.apoapsisAltitude:null,periapsisM:Number.isFinite(elements?.periapsisAltitude)?elements.periapsisAltitude:null,gravityMps2:b.mu?b.mu/(range*range):null,feltG:load,geo,airDensity:air?.rho??null,dynamicPressurePa:air?.q??null,camera:physicalTransfer?.cabinView||simOrbit?.cabinView?'cabin':'external',heatShieldFraction:physicalTransfer?.state.returnVehicle?.shieldRemaining??null};
 }
-window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,observerState:physicalObserverState,
+window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,observerState:physicalObserverState,cockpitDisplays:()=>surfaceActive&&launchActive?lcSurf()?.model?.cockpitReport?.()||null:destinationReturnModel?.cockpitReport?.()||null,
  worldState:function(id,ms=simMs){const b=UniverseObserver.body(id),p=physicalBody(id,ms);if(!b||!p)return null;return {id,epochMs:ms,positionM:p,velocityMps:physicalBody(id,ms+500).map((v,i)=>v-physicalBody(id,ms-500)[i]),radiusM:b.meanRadiusM,axesM:b.axesM,mu:b.mu,orientation:canonicalBodyOrientation(id,ms)?.toArray()||null,positionSource:positionSource(id),terrain:GLOBAL_DEM_FILE[id]?'assets/terrain/'+GLOBAL_DEM_FILE[id]+'.json':null};},
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
@@ -6478,7 +6487,7 @@ function lcContinueDragon(st){
  const map=v=>up.clone().multiplyScalar(v[0]).addScaledVector(east,v[1]).addScaledVector(north,v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
  const fuel=Math.max(0,Math.min(st.declaredDragonFuel||0,(snap.dragonMassKg||12519)-P.dragonReturn.massKg));
- const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),propulsion:{dryKg:(snap.dragonMassKg||12519)-fuel,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0}};
+ const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:(snap.dragonMassKg||12519)-fuel,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0}};
  const requested=st.missionDestination||'earth';
  // With no declared propellant, retain parking orbit instead of claiming
  // an unpowered interplanetary departure. No Falcon fuel is inherited.
