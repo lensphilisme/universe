@@ -4271,12 +4271,12 @@ function prepareDestinationDetail(id,rangeKm){
  d.promise=(async()=>{
   try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
    const manifest=await destinationDetailManifest,item=manifest[id];if(!item)return false;
-   const max=renderer.capabilities?.maxTextureSize||8192,phone=Math.min(screen.width,screen.height)<=820,limit=Math.min(max,phone?4096:8192);
+   const max=renderer.capabilities?.maxTextureSize||8192,phone=!!window.UniverseRuntime?.report()?.mobile||/iPhone|iPad|Android/i.test(navigator.userAgent),limit=Math.min(max,phone?4096:8192);
    if(rec.src.material.map.image?.width>=Math.min(limit,item.width))return true;
    let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
    if(destinationDetail!==d){tex.dispose();return false;}
    if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
-   tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
+   const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap.flipY;tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
    d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.needsUpdate=true;rec.mesh.material=d.material;return true;
   }catch(e){console.warn('Orbital high resolution texture unavailable',e.message);return false;}
  })();return d.promise;
@@ -4618,6 +4618,16 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseClea
  if(!destinationReturnModel.group.visible||destinationDragonX?.group.visible)throw Error('Wrong spacecraft configuration');
  return {...capture,vehicle:'Original LUNX Crew Dragon V60',assetVariant:destinationReturnModel.variant,geometryPolicy:'source-identical non-image buffers; no lossy mobile simplification',reflectionPolicy:'planet radiance approximation; direct solar illumination and eclipse',atmosphereComposition:'distant atmosphere before near spacecraft',renderPasses:[...(destinationView.renderPasses||[])],rendererBackend:renderer.isWebGPURenderer?'webgpu':'webgl',exteriorFinish:destinationReturnModel.finishReport?.assemblies?.dragon||null,preservedAlbedo:destinationReturnModel.finishReport?.preservedAlbedo||0,authoredPaintPanels:destinationReturnModel.finishReport?.authoredDragonPaint||0,linerDepthBias:destinationReturnModel.finishReport?.linerDepthBias||0,cabinGlazing:destinationReturnModel.cabinHeroReport?.glazing||null,landingKit:false,altitudeKm:capture.rangeKm-radius};
 };
+if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationDetailReadyQA=async function(){
+ if(!destinationView)throw Error('No live destination');
+ const view=destinationView;
+ renderDestinationFrame();
+ const ready=await prepareDestinationDetail(view.id,view.rangeKm);
+ if(destinationView.id!==view.id)throw Error('Target changed');
+ if(!ready)throw Error('Native high-resolution destination imagery unavailable');
+ const map=destinationMeshes.get(view.id)?.mesh.material?.map;
+ return {id:view.id,width:map?.image?.width||0,height:map?.image?.height||0};
+};
 if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDestinationCapture=function(width=3840,height=2160){
  if((!simOrbit&&!physicalTransfer)||!destinationView||!simTrueScaleActive())throw Error('No live Simulation rendezvous or physical transfer');
  var size=renderer.getSize(new THREE.Vector2()),dpr=renderer.getPixelRatio();
@@ -4627,7 +4637,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDest
   var captureId=destinationView.id,r=destinationMeshes.get(captureId),dataOnly=!!craftRecs[captureId]?.dataOnly,meshes=0,triangles=0,ring=false;
   if(!r&&!dataOnly)throw Error('Missing actual target mesh');
   r?.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
-  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,dataOnly,rangeKm:destinationView.rangeKm,actualRangeKm:Math.hypot(...physicalBody(captureId,simMs).map((v,i)=>v/1000-destinationView.observerKm[i])),meshCount:meshes,triangles,ring,fov:destinationCamera.fov,texture:{width:r?.mesh.material?.map?.image?.width||0,height:r?.mesh.material?.map?.image?.height||0,source:r?.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
+  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,dataOnly,rangeKm:destinationView.rangeKm,actualRangeKm:Math.hypot(...physicalBody(captureId,simMs).map((v,i)=>v/1000-destinationView.observerKm[i])),meshCount:meshes,triangles,ring,renderPasses:[...(destinationView.renderPasses||[])],localTerrainPatches:[...destinationCloseTerrain.values()].filter(p=>p.mesh.visible).length,fov:destinationCamera.fov,texture:{width:r?.mesh.material?.map?.image?.width||0,height:r?.mesh.material?.map?.image?.height||0,source:r?.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
 // Optical QA: compare the actual live pane against the same camera with
