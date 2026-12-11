@@ -22,7 +22,10 @@ try{
   await page.evaluate(h=>UniverseSimulation.updateOrbitDistance(UniverseRealism.BODIES.earth.radiusKm+h),altitude);
   // A native frame must actually consume the observation, not just inspect the data adapter.
   await page.waitForFunction(h=>{const r=UniverseSimulation.cockpitDisplays(),s=UniverseSimulation.observerState();return r?.bound===3&&r.updates>0&&r.lastData?.altitudeM!=null&&Math.abs(r.lastData.altitudeM-s.referenceAltitudeM)<100&&Math.abs(s.referenceAltitudeM-h*1000)<30000;},altitude,{timeout:120000});
+  const detail=await page.evaluate(()=>UniverseDestinationDetailReadyQA());
+  assert.equal(detail.id,'earth');assert.ok(detail.width>=8192,'Desktop cockpit proof requires the original 8K Earth atlas');
   const {png,...meta}=await page.evaluate(()=>UniverseDestinationCapture(1386,780));
+  assert.ok(meta.texture.width>=8192,'Capture must use the loaded 8K map');
   const r=await page.evaluate(()=>({display:UniverseSimulation.cockpitDisplays(),observer:UniverseSimulation.observerState()}));
   assert.deepEqual(r.display.ids,[1,2,3]);assert.ok(r.display.meshes.length>=3);assert.ok(r.display.updates>0);
   assert.equal(r.display.lastData.source,'ANALYTICAL ORBIT');assert.ok(Math.abs(r.display.lastData.speedMps-r.observer.relativeSpeedMps)<1);
@@ -43,7 +46,7 @@ try{
     return {mean:values.reduce((a,b)=>a+b,0)/values.length,p90:values[Math.floor(.9*values.length)],brightFraction:values.filter(v=>v>235).length/values.length};
    });
   },png);
-  proof.push({altitude,...r,render:meta,lighting});
+  proof.push({altitude,...r,render:meta,lighting,detail});
   writeFileSync(out+'/manifest.json',JSON.stringify(proof,null,2));
   if(altitude===400){
    // Keep capturing the remaining native views even when lighting fails; fail the run at the end.
