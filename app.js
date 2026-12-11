@@ -247,7 +247,8 @@ var DESTS=[
  {n:'Andromeda Galaxy',go:'Andromeda Galaxy (M31)',f:'A trillion stars, 2.5 million light-years away — and coming closer.'}];
 
 /* ================= SIMULATION CLOCK (single source of truth) ================= */
-var simMs=new URLSearchParams(location.search).get('startupqa')==='1'&&new URLSearchParams(location.search).get('assetparity')==='1'?Date.parse('2026-06-21T16:00:00Z'):Date.now();           // simulation time, ms since Unix epoch
+const assetParityEpoch=new URLSearchParams(location.search).get('startupqa')==='1'&&new URLSearchParams(location.search).get('assetparity')==='1'?Date.parse('2026-06-21T16:00:00Z'):null;
+var simMs=assetParityEpoch??Date.now();           // simulation time, ms since Unix epoch
 var loadSimMs=simMs;            // sim time at page load — for the elapsed-motion counter
 /* Default speed is 1 day/sec (86,400×). At 1× real time a planet moves a fraction of a
    degree per minute, so Play and Pause looked identical — that was the "freeze".
@@ -2346,7 +2347,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  if(!(dt>0))dt=0; var rawDt=document.hidden?0:dt; if(dt>0.1)dt=0.1; frameDt=paused?0:dt;
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
- if(!paused){if(!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived)){
+ if(!paused){if(assetParityEpoch===null&&!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived)){
   var poweredLaunch=launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done));
   simMs+=(poweredLaunch?launchClockStep(dt):Math.min(rawDt,2)*speed*dirSign)*1000;
  } visT+=dt;
@@ -7063,7 +7064,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
  // Dedicated native startup QA captures exactly one frame after loading.
  // This is not a substitute scene or a separate camera.
  if(new URLSearchParams(location.search).get('startupqa')==='1'){
-  window.UniverseFreezeStartupQA=function(){qaFrozen=true;};
+  window.UniverseFreezeStartupQA=function(){qaFrozen=true;if(assetParityEpoch!==null){simMs=assetParityEpoch;updatePositions();syncClockUI();}};
   // Render the same production scene three times, in a single synchronous
   // task, with no physics, LOD, camera or live lighting updates between images.
   window.UniverseVehicleBatchComparisonQA=function(){
@@ -7126,7 +7127,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
   // from the QA browser; no substitute model, camera scene or lighting.
   window.UniverseAssetParityFrameQA=function(view='wide'){
    const L=lcSurf();if(!launchActive||!L?.model||L.assetLoading||renderer.isWebGPURenderer)throw Error('Assembled WebGL launch scene required');
-   qaFrozen=true;updateSurface(0);updateLaunch(0);updateSiteTags();
+   qaFrozen=true;if(assetParityEpoch===null)throw Error('Fixed parity epoch required');simMs=assetParityEpoch;updatePositions();updateSurface(0);updateLaunch(0);updateSiteTags();
    const pos=surfCamera.position.clone(),rot=surfCamera.quaternion.clone(),fov=surfCamera.fov;
    const views={wide:[32,95,45,100],engine:[3,14,6,18],dragon:[63,16,7,22]};
    if(!Object.hasOwn(views,view))throw Error('Invalid parity view');
