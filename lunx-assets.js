@@ -321,15 +321,15 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  // Only ordinary, non-morph, non-interleaved geometry is eligible for
  // CPU payload streaming; keep all unsupported geometry intact.
  const geometrySources=new Map(),imageSources=new Map();
- // Compressed buffer offsets are not original byte-range addresses. Until
- // derivative-specific restore validation passes, never page these resources.
- for(const originalId of gpuCandidate?[]:owned){
+ // Keep derivative identity attached to every pageable resource. Compressed
+ // offsets cannot be used with the original verified range reader.
+ for(const originalId of owned){
   const node=objects.get(originalId);
   function mark(o,path){
    if(o!==node&&reverse.has(o))return;
    const g=o.geometry;
    if(g&&o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!Object.keys(g.morphAttributes||{}).length&&Object.values(g.attributes).every(a=>!a.isInterleavedBufferAttribute&&a.array)&&!g.userData.v60StreamSource){
-    const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key,direct:directGeometry(gltf.parser,o)};geometrySources.set(key,g);
+    const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key,kind,direct:gpuCandidate?null:directGeometry(gltf.parser,o)};geometrySources.set(key,g);
    }
    if(o.isMesh){
     const materials=Array.isArray(o.material)?o.material:[o.material];
@@ -337,7 +337,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
      const src=tex?.isTexture?tex.source:null;
      if(!src?.data||src.v60StreamSource||tex.isRenderTargetTexture||tex.isDataTexture||tex.isCompressedTexture||tex.isVideoTexture||tex.isCanvasTexture||tex.isDepthTexture||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
      const key=originalId+':'+path+':'+i+':'+slot;
-     src.v60StreamSource={assembly:id,key,direct:directImage(gltf.parser,tex,src)};imageSources.set(key,src);
+     src.v60StreamSource={assembly:id,key,kind,direct:gpuCandidate?null:directImage(gltf.parser,tex,src)};imageSources.set(key,src);
     }});
    }
    o.children.forEach((c,i)=>mark(c,path+'.'+i));
@@ -362,10 +362,15 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  // Temporary parsed resources are discarded; live mesh identities, material
  // refinements, animation state and world transforms are never replaced.
  async function reloadAssemblyGeometry(T,id,targets,images=new Map()){
-  const selective=!!T.BufferAttribute&&[...targets.values()].every(g=>g.userData?.v60StreamSource?.direct)&&[...images.values()].every(s=>s.v60StreamSource?.direct)&&(!images.size||typeof createImageBitmap==='function');
+  const originalKind=V60_PARTITIONS[id]?.kind;if(!originalKind)throw Error('Unknown restore assembly');
+  const kinds=new Set([...targets.values()].map(g=>g.userData?.v60StreamSource?.kind||originalKind).concat([...images.values()].map(s=>s.v60StreamSource?.kind||originalKind)));
+  if(kinds.size>1)throw Error('Mixed asset representations in restore');
+  const kind=kinds.values().next().value||originalKind;
+  if(kind!==originalKind&&kind!==originalKind+'-gpu-candidate')throw Error('Invalid restore representation');
+  const gpuCandidate=kind!==originalKind;
+  const selective=!gpuCandidate&&!!T.BufferAttribute&&[...targets.values()].every(g=>g.userData?.v60StreamSource?.direct)&&[...images.values()].every(s=>s.v60StreamSource?.direct)&&(!images.size||typeof createImageBitmap==='function');
   if(selective&&(targets.size||images.size)){
    try{
-    const kind=V60_PARTITIONS[id].kind;
     let reader;
     try{
      reader=await openVerifiedRangeReader(kind);
@@ -379,7 +384,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
     return {...result,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
    }catch(e){console.warn('Selective original restore fallback',id,e.message);}
   }
-  const part=await loadAssembly(T,id);
+  const part=await loadAssembly(T,id,undefined,gpuCandidate);
   const prepared=[],preparedImages=[];
   try{
    for(const [key,dest] of targets){
@@ -393,7 +398,7 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
    }
    for(const {dest,src} of prepared){dest.attributes=src.attributes;dest.index=src.index;dest.morphAttributes=src.morphAttributes;}
    for(const {dest,src} of preparedImages){dest.data=src.data;dest.needsUpdate=true;}
-   return {restored:prepared.length,imagesRestored:preparedImages.length,cachedBytes:assetMetrics[V60_PARTITIONS[id].kind]?.cachedBytes||0};
+   return {restored:prepared.length,imagesRestored:preparedImages.length,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
   }finally{
    const gs=new Set(),ms=new Set(),ts=new Set();
    part.scene.traverse(o=>{if(o.geometry)gs.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){ms.add(m);for(const v of Object.values(m))if(v?.isTexture)ts.add(v);}});
