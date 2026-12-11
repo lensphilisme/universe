@@ -300,7 +300,7 @@
     if (!(s2Kg >= 0)) return null;
     var dryUpperKg = dragonKg + s2DryKg;
     var isp2 = VEHICLE.stage2.ispVacuumS;
-    var remaining = isp2 * G0 * Math.log((dryUpperKg + s2Kg) / dryUpperKg);
+    var remaining = snap.phase === 'dragon-coast' || snap.spentUpper ? 0 : isp2 * G0 * Math.log((dryUpperKg + s2Kg) / dryUpperKg);
     /* Budget: liftoff-total capability, both stages full — stable across
      * the flight so the UI can show remaining against one fixed number. */
     var budget = isp2 * G0 * Math.log((dryUpperKg + s2CapKg) / dryUpperKg);
