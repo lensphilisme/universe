@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - universe-cabin-hero.js
+      - universe-falcon.js
+      - universe-sim.js
+      - app.js
       - lunx-model.js
       - tests/live-cockpit-telemetry.mjs
       - tests/browser-live-cockpit.mjs
@@ -21,13 +24,15 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /universe-cabin-hero.js
+            /universe-falcon.js
+            /universe-sim.js
             /lunx-model.js
             /app.js
             /tests/live-cockpit-telemetry.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check universe-cabin-hero.js && node --check lunx-model.js && node --check app.js && node tests/live-cockpit-telemetry.mjs
+      - run: node --check universe-falcon.js && node --check universe-cabin-hero.js && node --check lunx-model.js && node --check app.js && node tests/live-cockpit-telemetry.mjs
   native:
     needs: telemetry
     runs-on: ubuntu-24.04
