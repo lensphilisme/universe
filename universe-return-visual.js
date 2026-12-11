@@ -111,7 +111,68 @@ function attach(T,upper){
  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(indices);geo.computeVertexNormals();geo.computeBoundingBox();
  const clock={value:0};
  const plasmaMat=gpu?new T.MeshBasicMaterial({color:0xff4a0c,transparent:true,opacity:0,depthWrite:false,side:T.FrontSide,toneMapped:false}):new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,toneMapped:false,uniforms:{strength:u.glow,clock},vertexShader:'varying vec2 vUv;varying vec3 vN,vV;\n#include <common>\n#include <logdepthbuf_pars_vertex>\nvoid main(){vUv=uv;vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*mv;\n#include <logdepthbuf_vertex>\n}',fragmentShader:'varying vec2 vUv;varying vec3 vN,vV;uniform float strength,clock;\n#include <common>\n#include <logdepthbuf_pars_fragment>\nvoid main(){\n#include <logdepthbuf_fragment>\nfloat y=vUv.y,a=vUv.x*6.2831853;float rim=1.-abs(dot(normalize(vN),normalize(vV)));float bx=(y-.105)/.105,sx=(y-.24)/.19;float bow=exp(-bx*bx);float shoulder=exp(-sx*sx);float wake=pow(max(0.,1.-y),1.6);float eddy=.5+.25*sin(a*7.+y*16.-clock*3.+sin(a*13.-y*21.+clock*2.))+.25*sin(a*17.-y*32.+clock*4.);float streak=pow(.5+.5*sin(a*29.+y*24.+eddy*4.-clock*4.),3.);float filament=mix(.53,1.30,clamp(eddy*.72+streak*.45,0.,1.));float path=1.+2.2*pow(rim,2.);float density=(bow*1.25+shoulder*.85+wake*.34)*filament*path;float alpha=(1.-exp(-strength*strength*density*1.7))*(1.-smoothstep(.83,1.,y));vec3 hot=mix(vec3(1.,.27,.018),vec3(1.,.075,.004),smoothstep(.13,.78,y));hot=mix(hot,vec3(1.,.66,.16),bow*(.38+.42*eddy));hot*=.52+.48*strength;gl_FragColor=vec4(hot,clamp(alpha,0.,.96));\n#include <colorspace_fragment>\n}'});
- const plasma=new T.Mesh(geo,plasmaMat);plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;group.add(plasma);
+ // Ray-integrated emissive gas, not a painted shock surface. Coordinates
+ // are capsule-local so the same field follows the actual animated vehicle.
+ // The analytical density and interior exclusion remain visual proxies.
+ const volumeQuality={value:48};
+ let volumeGeometry=null,volumeMaterial=null;
+ if(!gpu){
+  volumeGeometry=new T.BoxGeometry(3.6*r,3.45*height,3.6*r);volumeGeometry.translate(0,1.225*height,0);
+  volumeMaterial=new T.ShaderMaterial({
+   transparent:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,toneMapped:false,
+   uniforms:{strength:u.glow,clock,sampleCount:volumeQuality,dimensions:{value:new T.Vector3(r,height,r)}},
+   vertexShader:`varying vec3 vPoint,vEye;uniform vec3 dimensions;
+#include <common>
+#include <logdepthbuf_pars_vertex>
+void main(){vPoint=position/dimensions;vEye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz/dimensions;
+gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+#include <logdepthbuf_vertex>
+}`,
+   fragmentShader:`varying vec3 vPoint,vEye;uniform float strength,clock,sampleCount;
+#include <common>
+#include <logdepthbuf_pars_fragment>
+float gasHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float gasNoise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(gasHash(i),gasHash(i+vec3(1,0,0)),f.x),mix(gasHash(i+vec3(0,1,0)),gasHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(gasHash(i+vec3(0,0,1)),gasHash(i+vec3(1,0,1)),f.x),mix(gasHash(i+vec3(0,1,1)),gasHash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+void main(){
+#include <logdepthbuf_fragment>
+ vec3 dir=normalize(vPoint-vEye),inv=1./(dir+vec3(1.e-8));
+ vec3 ta=(vec3(-1.8,-.5,-1.8)-vEye)*inv,tb=(vec3(1.8,2.95,1.8)-vEye)*inv;
+ vec3 lo=min(ta,tb),hi=max(ta,tb);
+ float t0=max(0.,max(lo.x,max(lo.y,lo.z))),t1=min(hi.x,min(hi.y,hi.z));
+ if(t1<=t0||strength<=.01)discard;
+ float ds=(t1-t0)/sampleCount,trans=1.;vec3 sum=vec3(0.);
+ for(int i=0;i<64;i++){
+  if(float(i)>=sampleCount||trans<.008)break;
+  vec3 p=vEye+dir*(t0+(float(i)+.5)*ds);
+  float y=p.y,rad=length(p.xz);
+  // Approximate solid interior prevents rear-side gas glowing through the
+  // heat shield. The actual capsule remains the separately depth-tested mesh.
+  float bodyR=mix(.94,.25,smoothstep(.08,1.,y));
+  if(y>.015&&y<.98&&rad<bodyR)break;
+  float cap=sqrt(max(0.,1.-pow(clamp((y-.12)/.48,-1.,0.),2.)));
+  float shockR=mix(1.29,.36,smoothstep(.20,2.70,y))*cap;
+  float flow=gasNoise(p*vec3(5.,3.,5.)-vec3(0.,clock*2.3,0.));
+  float detail=gasNoise(p*vec3(11.,6.,11.)-vec3(0.,clock*4.2,0.));
+  float edge=shockR+(.09+.07*smoothstep(.3,2.,y))*(flow-.5);
+  float sigma=.10+.13*smoothstep(.2,2.5,y);
+  float q=(rad-edge)/sigma;
+  float layer=exp(-q*q*.65);
+  float tail=exp(-max(0.,y)*.9)*(1.-smoothstep(2.05,2.87,y))*smoothstep(-.42,-.23,y);
+  float bow=exp(-pow(abs(y+.15)/.28,2.));
+  float bowFill=bow*exp(-rad*rad*1.15)*smoothstep(-.43,-.20,y)*(1.-smoothstep(-.05,.12,y));
+  float density=(layer*tail*.88+bowFill*.9)*mix(.32,1.50,flow*.65+detail*.35);
+  float opacity=1.-exp(-max(0.,density)*strength*strength*5.4*ds);
+  vec3 hot=mix(vec3(1.,.06,.008),vec3(1.,.43,.06),clamp(bow*.65+flow*.34,0.,1.));
+  hot=mix(hot,vec3(1.,.78,.25),bow*pow(detail,3.)*.7);
+  sum+=trans*opacity*hot;trans*=1.-opacity;
+ }
+ float alpha=1.-trans;if(alpha<.002)discard;
+ gl_FragColor=vec4(sum/max(alpha,.0001),alpha);
+#include <colorspace_fragment>
+}`
+  });
+ }
+ const plasma=new T.Mesh(volumeGeometry||geo,volumeMaterial||plasmaMat);plasma.name='V60_return_plasma_glow';plasma.frustumCulled=false;plasma.renderOrder=6;group.add(plasma);
  const light=new T.PointLight(0xff6420,0,r*5,2);light.position.y=-.15*height;group.add(light);
  const mobile=typeof navigator!=='undefined'&&(/iPhone|Android/i.test(navigator.userAgent)||navigator.deviceMemory&&navigator.deviceMemory<=4);
  const fragmentRoot=new T.Group();fragmentRoot.name='V60_return_original_geometry_fragments';fragmentRoot.visible=false;body.add(fragmentRoot);
@@ -194,7 +255,7 @@ function attach(T,upper){
   // Do not discard the detached tile geometry in its material shader.
   u.loss.value=broken?0:loss;u.mode.value=active?1:0;
   if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.78));plasmaMat.opacity=1-Math.exp(-u.glow.value*u.glow.value*1.6);}
-  clock.value=snapshot?.t||0;
+  clock.value=snapshot?.t||0;const quality=root.UniverseRuntime?.quality()?.name;volumeQuality.value=quality==='low'?20:quality==='balanced'?32:48;
   group.visible=active&&!broken&&u.glow.value>.01;plasma.visible=group.visible;
   light.intensity=group.visible?u.glow.value*u.glow.value*24:0;
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
@@ -224,7 +285,7 @@ function attach(T,upper){
   fineAge.value=age;fineHeat.value=u.glow.value;if(fine)fine.visible=!!broken&&age>.1;
   last=snapshot;wasActive=active;return report();
  }
- const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'turbulent emission-absorption shock layer',shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  return {set,report,section,body,capsuleCenter,reset:()=>set(null)};
 }
 root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength};
