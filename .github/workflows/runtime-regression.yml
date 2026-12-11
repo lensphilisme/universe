@@ -1,0 +1,41 @@
+name: Production runtime regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lunx-assets.js'
+      - 'lunx-model.js'
+      - 'universe-vehicle-batch.js'
+      - 'tests/asset-retry.test.mjs'
+      - 'tests/vehicle-batch.test.mjs'
+      - '.github/workflows/runtime-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /lunx-assets.js
+            /lunx-model.js
+            /universe-vehicle-batch.js
+            /tests/asset-retry.test.mjs
+            /tests/vehicle-batch.test.mjs
+            /lib/three-r180/package.json
+            /lib/three-r180/build/three.module.js
+            /lib/three-r180/build/three.core.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check production JavaScript syntax
+        run: |
+          node --check lunx-assets.js
+          node --check lunx-model.js
+          node --check universe-vehicle-batch.js
+      - name: Execute asset cache and live vehicle batching regression tests
+        run: node --test tests/asset-retry.test.mjs tests/vehicle-batch.test.mjs
