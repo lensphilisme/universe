@@ -127,3 +127,8 @@ test('periodic Earth grid uses the registered half-degree columns and wraps the 
  assert.equal(D.terrainAt(dem,{latitudeDeg:0,longitudeDeg:135}),150);
  assert.equal(D.terrainAt(dem,{latitudeDeg:0,longitudeDeg:180}),0);
 });
+
+test('constant elevation remains exact under fractional bilinear sampling',()=>{
+ const dem={width:2,height:2,heights:[400,400,400,400]};
+ assert.equal(D.terrainAt(dem,{latitudeDeg:28.6084,longitudeDeg:-80.6043}),400);
+});

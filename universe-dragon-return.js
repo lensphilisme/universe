@@ -32,7 +32,8 @@ function terrainAt(dem,geo){
  const i=Math.floor(u),j=Math.min(h-2,Math.floor(v)),a=u-i,b=v-j;
  const values=[dem.heights[j*w+i],dem.heights[j*w+(i+1)%w],dem.heights[(j+1)*w+i],dem.heights[(j+1)*w+(i+1)%w]];
  if(!values.every(Number.isFinite))return null;
- const height=values[0]*(1-a)*(1-b)+values[1]*a*(1-b)+values[2]*(1-a)*b+values[3]*a*b;
+ const top=values[0]+(values[1]-values[0])*a,bottom=values[2]+(values[3]-values[2])*a;
+ const height=top+(bottom-top)*b;
  return Math.max(0,height); // dataset models the ocean surface, not its floor
 }
 function create(initial,opts={}){

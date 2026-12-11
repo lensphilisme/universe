@@ -162,3 +162,31 @@ test('booster uses launch-origin elevation as the default datum',()=>{
  assert.ok(Math.abs(r.boosterState.altitude)<1e-4);
  assert.ok(Math.abs(td.contact.projectedGeography.latitudeDeg-28.6084)<.001);
 });
+
+test('flat-plane touchdown screen distinguishes upright and tipped low-speed contacts',()=>{
+ const base={position:[6371000,0,0],axis:[1,0,0],relativeVelocity:[-2,1,0],angularVelocityRadS:[0,0,.1],massKg:30000};
+ const upright=Falcon.assessTouchdown(base);
+ assert.equal(upright.status,'within-assumed-support-unverified');
+ assert.equal(upright.verticalSpeedMps,-2);assert.equal(upright.lateralSpeedMps,1);
+ assert.equal(upright.translationalEnergyJ,75000);assert.equal(upright.verticalImpactEnergyJ,60000);
+ assert.ok(upright.conservativeSupportMarginM>0);
+ assert.equal(upright.dynamicSurvivalVerified,false);
+ const tipped=Falcon.assessTouchdown({...base,axis:[Math.sqrt(.5),Math.sqrt(.5),0]});
+ assert.equal(tipped.status,'outside-assumed-support');
+ assert.ok(tipped.conservativeSupportMarginM<0);
+ const inverted=Falcon.assessTouchdown({...base,axis:[-1,0,0]});
+ assert.equal(inverted.status,'outside-assumed-support');
+ assert.equal(inverted.conservativeSupportMarginM,null);
+});
+test('live booster contact reports stability and never claims verified dynamic survival',()=>{
+ const r=runMission();
+ const td=byType(r.events,'touchdown');
+ assert.ok(td&&td.contact.stability);
+ const st=td.contact.stability;
+ assert.equal(st.dynamicSurvivalVerified,false);
+ assert.equal(st.individualLegContactVerified,false);
+ assert.ok(Number.isFinite(st.tiltDeg)&&Number.isFinite(st.angularRateDegS));
+ assert.ok(st.translationalEnergyJ>=st.verticalImpactEnergyJ);
+ assert.equal(td.contact.kinematicSuccess,true);
+ assert.equal(td.success,true,JSON.stringify(st));
+});

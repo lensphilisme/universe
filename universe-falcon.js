@@ -361,6 +361,31 @@
       inherited:v.slice(),forwardMass:forwardMass,aftMass:aftMass,relativeSpeed:relativeSpeed};
   }
 
+  // Educational rigid-body touchdown screen, not a landing-leg dynamics
+  // solver. The support polygon and COM height are explicitly provisional.
+  // Four equally spaced feet on a flat plane form a square; the conservative
+  // incircle is used because foot clocking and local relief are unverified.
+  function assessTouchdown(state,model) {
+    model=model||{};
+    var radius=Number.isFinite(model.footRadiusM)&&model.footRadiusM>0?model.footRadiusM:9;
+    var com=Number.isFinite(model.comHeightM)&&model.comHeightM>0?model.comHeightM:20;
+    var up=Sim.vUnit(state.position),axis=Sim.vUnit(state.axis);
+    var cos=clamp(Sim.vDot(up,axis),-1,1),tilt=Math.acos(cos);
+    var normalSpeed=Sim.vDot(state.relativeVelocity,up);
+    var lateral=Sim.vSub(state.relativeVelocity,Sim.vScale(up,normalSpeed));
+    var lateralSpeed=Sim.vNorm(lateral),omega=Sim.vNorm(state.angularVelocityRadS);
+    var margin=cos>0?radius/Math.sqrt(2)-com*Math.tan(tilt):null;
+    var energy=0.5*state.massKg*Sim.vDot(state.relativeVelocity,state.relativeVelocity);
+    var verticalEnergy=0.5*state.massKg*Math.min(0,normalSpeed)**2;
+    var unstable=margin===null||margin<0;
+    return {status:unstable?'outside-assumed-support':'within-assumed-support-unverified',
+      tiltDeg:tilt/DEG,angularRateDegS:omega/DEG,verticalSpeedMps:normalSpeed,lateralSpeedMps:lateralSpeed,
+      translationalEnergyJ:energy,verticalImpactEnergyJ:verticalEnergy,
+      assumedFootRadiusM:radius,assumedComHeightM:com,conservativeSupportMarginM:margin,
+      geometrySource:'provisional four-foot flat-plane model',surfaceSlopeVerified:false,
+      individualLegContactVerified:false,dynamicSurvivalVerified:false};
+  }
+
   /* ---------------- mission ---------------- */
   function createMission(options) {
     var opts = Object.assign({}, DEFAULTS, options || {});
@@ -1510,13 +1535,20 @@
         // Position is judged by the 3D miss distance from the site
         // (downrange error plus any out-of-plane drift from a yawed
         // attitude); in-plane it equals the downrange error.
-        var success = boosterPhase !== 'uncontrolled' && speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
+        var stability=assessTouchdown({position:booster.pos,axis:Sim.quatRotate(boosterAtt.quaternion,[1,0,0]),
+          relativeVelocity:vTouch,angularVelocityRadS:boosterAtt.angularVelocity,massKg:VEHICLE.stage1.dryMassKg+booster.propellantKg},opts.touchdownModel);
+        booster.contact.stability=stability;
+        var kinematicSuccess = boosterPhase !== 'uncontrolled' && speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
+        var success = kinematicSuccess && stability.status!=='outside-assumed-support';
+        booster.contact.kinematicSuccess=kinematicSuccess;
         // The legacy success flag means only the modeled kinematic criteria.
         // Neither target selection nor low contact speed verifies actual terrain.
         booster.contact.outcome=success?(targeted?'target-contact-unverified':'low-speed-contact-unverified'):'impact';
         booster.contact.surfaceVerified=false;
         if (!success && !boosterFailureReason) {
-          if (boosterReturnShortfall) {
+          if (kinematicSuccess && stability.status==='outside-assumed-support') {
+            boosterFailureReason='Touchdown attitude is outside the provisional flat-plane support polygon.';
+          } else if (boosterReturnShortfall) {
             boosterFailureReason = boosterReturnShortfall;
           } else if (speedTouch >= 5) {
             boosterFailureReason = 'Touchdown at ' + speedTouch.toFixed(1) +
@@ -1826,6 +1858,7 @@
     deltaVRequiredFromSnapshot: deltaVRequiredFromSnapshot,
     boosterHeatFlux: boosterHeatFlux,
     boosterLandingReserveKg: boosterLandingReserveKg,
-    dynamicPressure: dynamicPressure
+    dynamicPressure: dynamicPressure,
+    assessTouchdown: assessTouchdown
   };
 });
