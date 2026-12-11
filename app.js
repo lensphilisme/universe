@@ -4682,8 +4682,17 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAl
   surfCamera.lookAt(surfCamera.position.clone().add(new THREE.Vector3(Math.sin(heading)*Math.cos(pitch),Math.sin(pitch),-Math.cos(heading)*Math.cos(pitch))));
   const measured=state.update(surfCamera);
   if(state.tiles?.settle)await state.tiles.settle(surfCamera,feet===30000?14000:3500);
-  renderer.render(surfScene,surfCamera);
-  return {png:renderer.domElement.toDataURL('image/png'),feet,altitudeM:measured,expectedAltitudeM:h,horizonDipDeg:Math.acos(UniverseContinuousEarth.R/(UniverseContinuousEarth.R+h))*180/Math.PI,horizonDistanceKm:Math.sqrt(h*(2*UniverseContinuousEarth.R+h))/1000,fov:60,pitchDeg:-6,latitude:28.6084,longitude:-80.6043,date:new Date(simMs).toISOString(),physicalAtmosphere:true,terrain:state.relief,tiles:state.tiles?.stats?{...state.tiles.stats}:null,texture:'NASA Blue Marble 8192 x 4096',clouds:state.clouds.visible};
+  // The continuous atmosphere is on layer 2, not terrain layer 0.
+  // Composite its integrated radiance over the globe without clearing
+  // the ground color. The QA capture must use the actual scattering mesh.
+  const background=surfScene.background,autoClear=renderer.autoClear;
+  try{
+   renderer.autoClear=true;surfCamera.layers.set(0);renderer.render(surfScene,surfCamera);
+   state.atmosphere.update(surfCamera);
+   renderer.autoClear=false;surfScene.background=null;surfCamera.layers.set(2);
+   renderer.render(surfScene,surfCamera);
+  }finally{surfScene.background=background;renderer.autoClear=autoClear;surfCamera.layers.set(0);}
+  return {png:renderer.domElement.toDataURL('image/png'),feet,altitudeM:measured,expectedAltitudeM:h,horizonDipDeg:Math.acos(UniverseContinuousEarth.R/(UniverseContinuousEarth.R+h))*180/Math.PI,horizonDistanceKm:Math.sqrt(h*(2*UniverseContinuousEarth.R+h))/1000,fov:60,pitchDeg:-6,latitude:28.6084,longitude:-80.6043,date:new Date(simMs).toISOString(),physicalAtmosphere:true,atmospherePass:'integrated radiance over terrain',terrain:state.relief,tiles:state.tiles?.stats?{...state.tiles.stats}:null,texture:'NASA Blue Marble 8192 x 4096',clouds:state.clouds.visible};
  }finally{for(const [o,v] of visible)o.visible=v;for(const o of holder.flightObjects)o.visible=false;surfCamera.position.copy(old.pos);surfCamera.quaternion.copy(old.quat);surfCamera.near=old.near;surfCamera.far=old.far;surfCamera.fov=old.fov;surfCamera.aspect=old.aspect;surfCamera.layers.mask=old.mask;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(old.dpr);renderer.setSize(old.size.x,old.size.y,false);surfScene.background.copy(old.bg);qaFrozen=old.frozen;}
 };
 function closeDestinationPicker(){document.getElementById('destPicker').hidden=true;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
@@ -6890,7 +6899,7 @@ if(qaMode)window.UniverseVehicleInspection=async function(part,view,returnState=
   // Reuse original geometry and materials; preserve complete world transforms.
   let material=a.o.material;
   if(clipRange){const cloneMaterial=original=>{const m=original.clone();m.onBeforeCompile=original.onBeforeCompile;m.customProgramCacheKey=original.customProgramCacheKey;m.clippingPlanes=[new T.Plane(new T.Vector3(0,1,0),-clipRange[0]),new T.Plane(new T.Vector3(0,-1,0),clipRange[1])];m.clipShadows=true;m.needsUpdate=true;temporaryMaterials.push(m);return m;};material=Array.isArray(material)?material.map(cloneMaterial):cloneMaterial(material);}
-  const m=a.o.isPoints?new T.Points(a.o.geometry,material):a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;if(a.o.instanceColor){m.instanceColor=a.o.instanceColor.clone();m.instanceColor.needsUpdate=true;}}m.name=a.o.name;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
+  const m=a.o.isPoints?new T.Points(a.o.geometry,material):a.o.isInstancedMesh?new T.InstancedMesh(a.o.geometry,material,a.o.count):new T.Mesh(a.o.geometry,material);if(a.o.isInstancedMesh){m.instanceMatrix.copy(a.o.instanceMatrix);m.instanceMatrix.needsUpdate=true;if(a.o.instanceColor){m.instanceColor=a.o.instanceColor.clone();m.instanceColor.needsUpdate=true;}}m.name=a.o.name;m.renderOrder=a.o.renderOrder;m.matrixAutoUpdate=false;m.matrix.copy(a.o.matrixWorld);m.frustumCulled=false;m.castShadow=a.o.castShadow!==false&&!a.o.material.transparent;m.receiveShadow=true;scene.add(m);
  }
  if(box.isEmpty())throw Error('Empty inspection bounds: '+part);
  if(options.fixedBounds){box.min.fromArray(options.fixedBounds[0]);box.max.fromArray(options.fixedBounds[1]);}
