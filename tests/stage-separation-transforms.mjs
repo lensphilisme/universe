@@ -8,6 +8,7 @@ const T=context.THREE;assert.ok(T?.Vector3&&T?.Quaternion,'Actual vendored Three
 const R=6371000;
 context.UniverseContinuousEarth={R,position(alt,range,dx,dz){const theta=range/R,r=R+alt;return [r*Math.sin(theta)*dx,r*Math.cos(theta)-R,r*Math.sin(theta)*dz];}};
 context.LC_M_PER_KM=6;context.surfCamera={position:new T.Vector3()};
+context.lcTrackS2=false; // Isolated render harness uses default external view.
 const app=readFileSync('app.js','utf8');
 const first=app.indexOf('function lcScenePos('),last=app.indexOf('var launchTelemetry=',first);
 assert.ok(first>=0&&last>first);
