@@ -1,0 +1,49 @@
+name: Reacting-flow CFD numerical verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/reacting-cfd-verification.yml'
+      - 'tools/verify-reacting-cfd.py'
+permissions:
+  contents: read
+jobs:
+  nemo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/verify-reacting-cfd.py
+      - name: Obtain pinned upstream source and meshes
+        run: |
+          git clone --depth 1 --branch v8.3.0 https://github.com/su2code/SU2.git "$RUNNER_TEMP/su2-source"
+          git init "$RUNNER_TEMP/su2-meshes"
+          git -C "$RUNNER_TEMP/su2-meshes" remote add origin https://github.com/su2code/TestCases.git
+          git -C "$RUNNER_TEMP/su2-meshes" sparse-checkout init --cone
+          git -C "$RUNNER_TEMP/su2-meshes" sparse-checkout set nonequilibrium
+          git -C "$RUNNER_TEMP/su2-meshes" fetch --depth 1 origin 4d2b3728e93f657199c9eec1919c4a752e1159cb
+          git -C "$RUNNER_TEMP/su2-meshes" checkout --detach FETCH_HEAD
+      - name: Verify and install upstream binary
+        run: |
+          curl --fail --location --retry 3 https://github.com/su2code/SU2/releases/download/v8.3.0/SU2-v8.3.0-linux64.zip -o "$RUNNER_TEMP/su2.zip"
+          echo "7fabe31817f42eb2b96ffe540d0693b7087b31fcc0547033e2a6db3a64360424  $RUNNER_TEMP/su2.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/su2.zip" -d "$RUNNER_TEMP/su2"
+          exe=$(find "$RUNNER_TEMP/su2" -type f -name SU2_CFD -print -quit)
+          test -n "$exe"
+          chmod +x "$exe"
+          dirname "$exe" >> "$GITHUB_PATH"
+          echo "SU2_RUN=$(dirname "$exe")" >> "$GITHUB_ENV"
+          echo "OMP_NUM_THREADS=1" >> "$GITHUB_ENV"
+      - name: Real finite-rate chemistry, frozen chemistry, inviscid wedge and viscous cone
+        run: |
+          python3 tools/verify-reacting-cfd.py "$RUNNER_TEMP/su2-source" "$RUNNER_TEMP/su2-meshes" "$RUNNER_TEMP/su2.zip" reacting-cfd-proof
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: su2-nemo-numerical-evidence
+          path: reacting-cfd-proof/
+          if-no-files-found: warn
