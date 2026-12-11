@@ -1,0 +1,78 @@
+/* Exact draw batching: original live objects remain authoritative.
+ * Only the opaque, identical-geometry/material draw path is substituted,
+ * and only during a surface render. Never changes source geometry or poses.
+ */
+(function(root){'use strict';
+function key(o){
+ return [o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
+}
+function candidate(o){
+ if(!root.LunxModel?.batchEligible(o)||o.isInstancedMesh||o.material.wireframe||o.material.vertexColors&&o.geometry.attributes.color?.itemSize===4)return false;
+ // Any special visual ownership stays on the original draw path.
+ let p=o;while(p){if(/exhaust|flame|plume|smoke|water|deluge|cutaway|section|cabin|seat|console|window|hatch/i.test(p.name||''))return false;p=p.parent;}
+ return true;
+}
+function create(T,scene,model){
+ const groups=[],hidden=[],matrix=new T.Matrix4(),inverse=new T.Matrix4();
+ let stats={groups:0,eligible:0,active:0,instances:0,savedDraws:0},prepared=false;
+ function visible(o){for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;}
+ function scan(){
+  const map=new Map();
+  for(const name of ['V26_Booster_visual_ROOT','V26_Upper_stack_visual_ROOT']){
+   const part=model.getObjectByName(name);
+   part?.traverse(o=>{if(!candidate(o))return;const k=key(o);if(!map.has(k))map.set(k,[]);map.get(k).push(o);});
+  }
+  let capacity=0;
+  for(const items of [...map.values()].sort((a,b)=>b.length-a.length)){
+   if(items.length<3||capacity+items.length>10000)continue;
+   const o=items[0];
+   const mesh=new T.InstancedMesh(o.geometry,o.material,items.length);
+   mesh.name='Live identical vehicle draw batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;
+   // Off-screen shadow casters must be preserved; the active set is
+   // intentionally not frustum-filtered when shadows are enabled.
+   mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;mesh.matrix.identity();
+   mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
+   groups.push({items,mesh});capacity+=items.length;
+  }
+  stats.groups=groups.length;stats.eligible=capacity;
+ }
+ function restore(){
+  for(const o of hidden)o.visible=true;hidden.length=0;
+  for(const {mesh} of groups)if(mesh.parent)mesh.removeFromParent();
+  prepared=false;
+ }
+ function prepare(camera,shadows){
+  restore();stats.active=stats.instances=stats.savedDraws=0;
+  if(!camera)return;
+  prepared=true;
+  try{
+   // The application already updates live vehicle poses. Propagate
+   // matrices once before gathering the current instance transforms.
+   model.updateWorldMatrix(true,true);scene.updateWorldMatrix(true,false);
+   camera.updateMatrixWorld();
+   inverse.copy(scene.matrixWorld).invert();
+   const frustum=!shadows?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
+   for(const {items,mesh} of groups){
+    let count=0;const used=[];
+    for(const o of items){
+     if(!visible(o)||o.geometry!==mesh.geometry||o.material!==mesh.material||!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!candidate(o))continue;
+     if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask)continue;
+     if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o))continue;
+     matrix.copy(inverse).multiply(o.matrixWorld);
+     if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))continue;
+     mesh.setMatrixAt(count++,matrix);used.push(o);
+    }
+    if(count<3)continue;
+    mesh.count=count;mesh.instanceMatrix.needsUpdate=true;
+    scene.add(mesh);mesh.updateWorldMatrix(true,false);
+    for(const o of used){o.visible=false;hidden.push(o);}
+    stats.active++;stats.instances+=count;stats.savedDraws+=count-1;
+   }
+  }catch(e){restore();stats.error=String(e.message||e);stats.active=stats.instances=stats.savedDraws=0;}
+ }
+ scan();
+ return {prepare,restore,dispose(){restore();for(const {mesh} of groups)mesh.dispose?.();groups.length=0;},report:()=>({...stats,prepared})};
+}
+root.UniverseVehicleBatch={create,key};
+if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseVehicleBatch;
+})(typeof window==='undefined'?globalThis:window);

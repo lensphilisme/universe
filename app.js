@@ -2584,7 +2584,10 @@ function renderSurfaceFrame(){
  // Read each render pass immediately: WebGLRenderer resets info on
  // every render by default. Preserve that renderer behavior.
  function draw(name){
-  const stamp=performance.now();renderer.render(surfScene,surfCamera);
+  const stamp=performance.now();const L=launchActive?lcSurf():null;
+  const batching=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&new URLSearchParams(location.search).get('vehiclebatch')!=='0'&&!document.getElementById('lcClip')?.value;
+  if(batching&&!L.vehicleBatch&&window.UniverseVehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot);}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
+  try{if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);renderer.render(surfScene,surfCamera);}finally{L?.vehicleBatch?.restore();}
   if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,submitMs:performance.now()-stamp});}
  }
  function report(){if(measure)lastSurfaceRenderStats={passes,calls:passes.reduce((v,p)=>v+p.calls,0),triangles:passes.reduce((v,p)=>v+p.triangles,0),submitMs:performance.now()-start,geometries:info.memory?.geometries??null,textures:info.memory?.textures??null};}
@@ -6423,7 +6426,7 @@ function beginLaunchAtPad(){
  if(lcAutoLaunch&&!L.assetLoading){lcAutoLaunch=false; startLaunch()}
 }
 function exitLaunch(){
- lcAutoLaunch=false; resetSurfaceFalcon();
+ lcAutoLaunch=false;lcSurf()?.vehicleBatch?.dispose();if(lcSurf())lcSurf().vehicleBatch=null;lcSurf()?.model?.disposeSceneryLOD?.();resetSurfaceFalcon();
  var cb=document.getElementById('lcCueBanner');if(cb)cb.hidden=true;
  window.UniverseCinematic?.endLive(renderer,surfScene,lcSurf());
  launchActive=false; launchState=null;launchResolution?.sample(60,performance.now(),false);if(!qaMode)applySettings(); document.body.classList.remove('launching'); document.body.classList.remove('launch-open'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync();
@@ -7038,7 +7041,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
     deviceBenchmark=null;const t=b.intervals.slice().sort((a,c)=>a-c),total=t.reduce((a,c)=>a+c,0);
     if(!t.length||!total){reject(Error('No rendered frames'));return;}
     const end=benchmarkContext(),percentile=p=>t[Math.min(t.length-1,Math.ceil(t.length*p)-1)];
-    lastDeviceBenchmark={fps:t.length*1000/total,medianFrameMs:percentile(.5),p95FrameMs:percentile(.95),p99FrameMs:percentile(.99),frames:t.length,firstFrameLatencyMs:b.firstFrameLatencyMs,elapsedMs:now-b.start,initial:b.initial,end,device:{userAgent:navigator.userAgent,platform:navigator.platform,screen:[screen.width,screen.height],devicePixelRatio:devicePixelRatio},renderer:renderer.isWebGPURenderer?'webgpu':'webgl',resolution:[renderer.domElement.width,renderer.domElement.height],asset:lcSurf()?.assetVariant||null,renderBudget:lcSurf()?.model?.renderBudget?.()||null,renderResolutionScale:launchResolution?.get()||1,rendererMemory:renderer.info?.memory?{...renderer.info.memory}:null,surfaceRender:lastSurfaceRenderStats,workload:surfaceWorkloadInventory(),padBatchStats:lcSurf()?.padBatchStats||null,note:'Measured foreground render-loop completion rate; not GPU-only frame time.'};
+    lastDeviceBenchmark={fps:t.length*1000/total,medianFrameMs:percentile(.5),p95FrameMs:percentile(.95),p99FrameMs:percentile(.99),frames:t.length,firstFrameLatencyMs:b.firstFrameLatencyMs,elapsedMs:now-b.start,initial:b.initial,end,device:{userAgent:navigator.userAgent,platform:navigator.platform,screen:[screen.width,screen.height],devicePixelRatio:devicePixelRatio},renderer:renderer.isWebGPURenderer?'webgpu':'webgl',resolution:[renderer.domElement.width,renderer.domElement.height],asset:lcSurf()?.assetVariant||null,renderBudget:lcSurf()?.model?.renderBudget?.()||null,renderResolutionScale:launchResolution?.get()||1,rendererMemory:renderer.info?.memory?{...renderer.info.memory}:null,surfaceRender:lastSurfaceRenderStats,workload:surfaceWorkloadInventory(),padBatchStats:lcSurf()?.padBatchStats||null,vehicleBatch:lcSurf()?.vehicleBatch?.report()||null,note:'Measured foreground render-loop completion rate; not GPU-only frame time.'};
     resolve(lastDeviceBenchmark);
    }};
    deviceBenchmark=b;

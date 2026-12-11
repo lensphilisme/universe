@@ -18,7 +18,7 @@ function create(T,L){
  const maxBytes=(root.UniverseRuntime?.report().mobile?4:12)*1024*1024;
  const excluded=/booster|upper_stack|dragon|secondstage|hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|apron|fence|vehicle|car|truck|tree|grass|scrub/i;
  function restore(){for(const r of records)if(r.o.geometry===r.view)r.o.geometry=r.g;active=savedTriangles=0;}
- function clear(){restore();worker?.terminate();worker=null;pending=null;for(const v of views.values())v.dispose();views.clear();records.length=0;byGeometry.clear();bytes=0;}
+ function clear(){restore();worker?.terminate();worker=null;pending=null;for(const v of views.values())v.dispose();views.clear();records.length=0;byGeometry.clear();bytes=0;rootKey=null;disabled=false;}
  function scan(){
   const key=(L.importedPad?.uuid||'')+'|'+(L.lunxRoot?.uuid||'');
   if(rootKey===key)return;clear();rootKey=key;

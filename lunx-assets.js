@@ -551,7 +551,7 @@ async function auto(T,L,parent,onReady){
   L.assetError=null;
  }catch(e){
   L.assetError=e.message||String(e);L.assetsAttempted=false;startupJournal(null);
-  if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
+  L.vehicleBatch?.dispose();L.vehicleBatch=null;L.model?.disposeSceneryLOD?.();if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
   status.textContent='Original launch asset failed: '+L.assetError;
   launchGate('error',status.textContent+' — no substitute geometry is available.');
   window.UniverseLoadIssue?.('V60 model','original asset required; retry available');

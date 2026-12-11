@@ -8,6 +8,7 @@ on:
       - 'app.js'
       - 'universe-runtime.js'
       - 'universe-scenery-lod.js'
+      - 'universe-vehicle-batch.js'
       - 'universe-scenery-lod-worker.mjs'
       - 'lib/meshoptimizer/**'
       - 'lunx-launch.js'
