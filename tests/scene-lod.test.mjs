@@ -258,3 +258,6 @@ test('pixelsFor/focalPx match the assembly-budget screen-size math', () => {
   assert.equal(LOD.isCabinView('cabin'), true);
   assert.equal(LOD.isCabinView('chase'), false);
 });
+
+test('preserved LOD history re-applies actual hiding on every frame',()=>{const api=LOD.createController(T);const {lunxRoot,upper,booster,pad}=launchScene();const cabin=obj('DragonCabin_Interior'),seat=mesh('Seat_1_panel',.5),bolt=mesh('V19_fastener_020',.05);cabin.add(seat);upper.add(cabin);booster.add(bolt);api.classify({lunxRoot,importedPad:pad});for(let i=0;i<4;i++){api.restore(true);api.update(camAt(0,0,300),'chase',new V3(),844,i*3000);assert.equal(seat.visible,false);assert.equal(bolt.visible,false);}assert.ok(api.coldRoots(9000,8000).includes(seat));api.restore(true);api.update(camAt(0,0,20),'cabin',new V3(),844,10000);assert.equal(seat.visible,true);assert.equal(bolt.visible,true);});
+test('LOD never resurrects a mesh hidden by an authored animation after restore',()=>{const api=LOD.createController(T);const {lunxRoot,booster,pad}=launchScene();const bolt=mesh('V19_fastener_021',.05);booster.add(bolt);api.classify({lunxRoot,importedPad:pad});api.update(camAt(0,0,300),'chase',new V3(),844);api.restore(true);bolt.visible=false;api.update(camAt(0,0,20),'chase',new V3(),844);assert.equal(bolt.visible,false);});

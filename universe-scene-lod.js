@@ -331,16 +331,16 @@
     }
 
     function setHidden(rec, hide) {
-      if (hide === rec.hidden) return;
+      // restore(true) relinquishes visibility ownership between frames so
+      // authored animation can update it. Hysteresis history is NOT ownership.
       if (hide) {
         if (!saved.has(rec.o)) saved.set(rec.o, rec.o.visible !== false);
         rec.o.visible = false;
-        rec.hidden = true;
-      } else {
-        rec.o.visible = saved.has(rec.o) ? saved.get(rec.o) : rec.baseVisible;
+      } else if (saved.has(rec.o)) {
+        rec.o.visible = saved.get(rec.o);
         saved.delete(rec.o);
-        rec.hidden = false;
       }
+      rec.hidden = hide;
     }
 
     /* Per-frame update. cam: {position, fov}; view: launch-cam mode

@@ -67,7 +67,6 @@ function mount(T,E,group,origin,texture,globalDEM){
  }
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
- function hasLoading(n){return n.loading||(n.children||[]).some(hasLoading);}
  function dispose(n){n.abort?.abort();for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
  function prune(n){if(n.children&&tick-n.lastRefine>8){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
  function groundDistance(n,lat,lon){const b=n.b;const dx=longitudeGap(lon,b.west,b.east);const dy=Math.max(b.south-lat,0,lat-b.north);return Math.hypot(R*dy,R*dx*Math.max(.05,Math.cos(lat)));}
@@ -86,7 +85,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   let frustum=null;
   if(T.Frustum&&T.Matrix4&&camera.projectionMatrix&&camera.matrixWorldInverse){
    camera.updateMatrixWorld?.();parent.updateWorldMatrix?.(true,true);
-   frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem);
   }
   requests.clear();
   for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,Math.max(720,Math.min(1080,innerHeight)),frustum);
