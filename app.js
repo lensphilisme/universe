@@ -4279,6 +4279,28 @@ async function prepareDestinationRelief(id){if(!['earth','moon','mars'].includes
 var destinationTerrainReady=new Map();
 // The orbital camera has its own range, unlike the catalogue camera. Load
 // the real high-res target imagery against that range, not catalogue LOD.
+// One locally archived satellite-derived cloud atlas, loaded on demand
+// and reused across destination and continuous Earth scenes. Never fetch
+// contemporary weather as if it belonged to arbitrary simulation epochs.
+let cloudAtlasPromise=null,cloudAtlasRetryAt=0,cloudAtlasState={status:'base 2K',width:2048,source:'archived Solar System Scope cloud map'};
+function prepareEarthCloudAtlas(){
+ if(cloudAtlasPromise)return cloudAtlasPromise;
+ if(performance.now()<cloudAtlasRetryAt)return Promise.resolve(null);
+ cloudAtlasPromise=(async()=>{
+  try{
+   const response=await fetch('assets/tex/hires/earth-clouds.json');if(!response.ok)throw Error('Archived cloud atlas not yet installed');
+   const meta=await response.json(),phone=!!window.UniverseRuntime?.report()?.mobile||/iPhone|iPad|Android/i.test(navigator.userAgent);
+   const limit=Math.min(renderer.capabilities?.maxTextureSize||8192,phone?4096:8192),item=meta.images?.[limit>=8192?'8192':'4096'];if(!item||item.width>limit)throw Error('Device cloud texture limit');
+   const tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
+   if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
+   tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
+   const mat=planetRecs.earth?.clouds?.material;if(mat){mat.alphaMap=tex;mat.needsUpdate=true;}
+   cloudAtlasState={status:'archived satellite-derived',width:item.width,height:item.height,source:meta.attribution,retrievedAt:meta.retrievedAt,httpLastModified:meta.httpLastModified,weatherPolicy:meta.weatherPolicy};
+   return tex;
+  }catch(e){cloudAtlasRetryAt=performance.now()+60000;cloudAtlasPromise=null;cloudAtlasState={...cloudAtlasState,status:'base 2K; high-resolution archive unavailable'};return null;}
+ })();return cloudAtlasPromise;
+}
+window.UniverseCloudAtlas={prepare:prepareEarthCloudAtlas,report:()=>({...cloudAtlasState})};
 let destinationDetail=null,destinationDetailManifest=null;
 function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.src.material;d.material?.dispose();d.texture?.dispose();}
 function prepareDestinationDetail(id,rangeKm){
@@ -4404,6 +4426,7 @@ function renderDestinationFrame(){
  if(!targetPoint)return false;
  if(destinationDetail&& (destinationDetail.id!==view.id||view.rangeKm-UniverseRealism.BODIES[view.id].radiusKm>2500))releaseDestinationDetail();
  if(['earth','moon','mars'].includes(view.id))prepareDestinationDetail(view.id,view.rangeKm);
+ if(view.id==='earth'&&view.rangeKm-UniverseRealism.BODIES.earth.radiusKm<2500)prepareEarthCloudAtlas();
  // Curved eye-relative near-ground meshes use the same DEM and ellipsoid
  // as physical contact, retaining the original planetary horizon.
  const tf=physicalTransfer,terrainApi=window.UniverseDescentVisual,targetMesh=destinationMeshes.get(view.id);
@@ -4683,7 +4706,7 @@ if(new URLSearchParams(location.search).has('destinationqa'))window.UniverseDest
   var captureId=destinationView.id,r=destinationMeshes.get(captureId),dataOnly=!!craftRecs[captureId]?.dataOnly,meshes=0,triangles=0,ring=false;
   if(!r&&!dataOnly)throw Error('Missing actual target mesh');
   r?.mesh.traverse(o=>{if(o.isMesh&&o.visible){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;if(o.geometry.type==='RingGeometry')ring=true;}});
-  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,dataOnly,rangeKm:destinationView.rangeKm,actualRangeKm:Math.hypot(...physicalBody(captureId,simMs).map((v,i)=>v/1000-destinationView.observerKm[i])),meshCount:meshes,triangles,ring,renderPasses:[...(destinationView.renderPasses||[])],localTerrainPatches:[...destinationCloseTerrain.values()].filter(p=>p.mesh.visible).length,fov:destinationCamera.fov,texture:{width:r?.mesh.material?.map?.image?.width||0,height:r?.mesh.material?.map?.image?.height||0,source:r?.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
+  return {png:renderer.domElement.toDataURL('image/png'),id:captureId,dataOnly,rangeKm:destinationView.rangeKm,actualRangeKm:Math.hypot(...physicalBody(captureId,simMs).map((v,i)=>v/1000-destinationView.observerKm[i])),meshCount:meshes,triangles,ring,renderPasses:[...(destinationView.renderPasses||[])],localTerrainPatches:[...destinationCloseTerrain.values()].filter(p=>p.mesh.visible).length,fov:destinationCamera.fov,texture:{width:r?.mesh.material?.map?.image?.width||0,height:r?.mesh.material?.map?.image?.height||0,source:r?.mesh.material?.map?.image?.src||null},cloudTexture:planetRecs.earth.clouds.material.alphaMap?.image?.width||0,cloudAtlas:window.UniverseCloudAtlas.report(),observerKm:destinationView.observerKm,offset:destinationView.offset,angularDeg:UniverseRealism.angularDiameterDeg(UniverseRealism.BODIES[captureId].radiusKm,destinationView.rangeKm),simulation:true,source:positionSource(captureId),date:new Date(simMs).toISOString()};
  }finally{renderer.setPixelRatio(dpr);renderer.setSize(size.x,size.y,false);}
 };
 // Native cabin diagnostics: identify the real mesh/material behind
