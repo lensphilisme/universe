@@ -61,3 +61,23 @@ test('shared visible geometry gets priority over a larger isolated mesh',()=>{
   assert.equal(worker.input.index.length,large.index.count);
  }finally{controller.dispose();}
 });
+
+test('hidden booster skips world updates and leaves unrelated assembly untouched',()=>{
+ const root=new T.Group(),booster=new T.Group(),other=new T.Group(),cam=new T.PerspectiveCamera(52,1,.1,1000);
+ booster.name='V26_Booster_visual_ROOT';root.add(booster,other);
+ const g=new T.SphereGeometry(1,64,32);g.clearGroups();
+ const o=new T.Mesh(g,new T.MeshStandardMaterial());o.position.z=-100;booster.add(o);
+ let otherCalls=0,boosterCalls=0;
+ const original=booster.updateWorldMatrix.bind(booster);
+ booster.updateWorldMatrix=(...args)=>{boosterCalls++;return original(...args);};
+ other.updateWorldMatrix=()=>{otherCalls++;};
+ const controller=api.createVehicle(T,root,true);
+ try{
+  booster.visible=false;controller.prepare(cam,780,'auto',1000);
+  assert.equal(boosterCalls,0);assert.equal(otherCalls,0);assert.equal(controller.report().active,0);
+  booster.visible=true;controller.prepare(cam,780,'auto',1500);
+  assert.equal(boosterCalls,1);assert.equal(otherCalls,0);assert.equal(controller.report().pending,true);
+  booster.visible=false;controller.prepare(cam,780,'auto',1600);
+  assert.equal(boosterCalls,1);assert.equal(controller.report().active,0);
+ }finally{controller.dispose();}
+});
