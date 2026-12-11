@@ -145,7 +145,7 @@ function clipFractions(st){
  const drogueFrac=rs?clamp01(rs.drogueFraction||0):0;
  const mainFrac=rs?clamp01(rs.mainFraction||0):0;
  const parachute=mainFrac>0?0.5+0.5*mainFrac:0.5*drogueFrac;
- const deluge=t>=-5&&(t<15||(snap&&t<40&&snap.altitude<400&&snap.throttle>0.02));
+ const deluge=!!(st&&!st.done&&!separated&&t>=0&&snap&&snap.altitude<400&&liveThrottle>0.02);
  return {
   'V26_Crew_access_arm_retract':clamp01((t+10)/9),
   /* Visual only: follow() overwrites the Falcon9/stage-root motion. */
@@ -910,7 +910,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(poseChanged){mixer.update(0);mixerEvaluations++;}else mixerSkipped++;
   const central=st?.sep&&st?.snap?.booster?.phase==='landingburn';
   const liveExhaust=L.flame?.userData?.isFlamePlume&&L.flame.userData.glbLoaded;
-  for(const q of exhaustNodes){if(liveExhaust||(central&&q.engine!==1)){q.prior=q.o.visible;q.o.visible=false;}}
+  for(const q of exhaustNodes){if(!st||st.t<0||st.done||!(st.sep?st.snap?.booster?.throttle>.02:st.snap?.throttle>.02)||liveExhaust||(central&&q.engine!==1)){q.prior=q.o.visible;q.o.visible=false;}}
   landingExhaustReport={landingBurn:!!central,centerEngine:1,matchedNodes:exhaustNodes.length,outerNodesHidden:central?exhaustNodes.filter(q=>q.engine!==1&&!q.o.visible).length:0};
   /* Physics driver wins over any clip root motion (see header). */
   follow(booster,L.s1,b);follow(upper,L.s2,u);

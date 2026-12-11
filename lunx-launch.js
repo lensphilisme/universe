@@ -124,7 +124,7 @@ function update(T,L,parent,dt,st,thrust,thrust2,cam){const v=id=>Number(document
   f.idle[id]=active?0:f.idle[id]+Math.max(0,dt);
   const action=window.UniverseRuntime?.volumeResidency({active,visible:!!f[id]?.mesh.visible,distance,extent,idle:f.idle[id]})||'retain';
   if(action==='release'&&f[id]){f[id].dispose();f[id]=null;f.releases++;}
-  if(active&&!f[id]){f[id]=new Volume(T,parent,pos,n,id==='pad'?Math.max(220,extent):extent);f.allocations++;}
+  if(active&&!f[id]){f[id]=new Volume(T,parent,pos,n,id==='pad'?extent:Math.min(extent,120));f.allocations++;}
   // Analytical smoke stays available if a retired domain is revisited.
   return f[id]?f[id].update(dt,pos,thrust,vent,amount,wind,cam):!active;
  }

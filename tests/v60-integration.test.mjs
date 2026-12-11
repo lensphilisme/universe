@@ -180,8 +180,8 @@ test('clipFractions: ascent gimbal/ignition, cinematic clamp, deluge window',()=
  assert.equal(f({t:3.5})['V26_Cinematic_liftoff'],0);
  assert.equal(f({t:-5})['V26_Cinematic_liftoff'],0);
  assert.equal(f(null)['V26_Crew_access_arm_retract'],0);
- assert.equal(f({t:-2})['V25_Baked_water_surface_and_spray_loop'],0.5);
- assert.equal(f({t:-2})['V25_Water_visibility_preview'],0.5);
+ assert.equal(f({t:-2})['V25_Baked_water_surface_and_spray_loop'],0);
+ assert.equal(f({t:-2})['V25_Water_visibility_preview'],0);
  assert.equal(f({t:20})['V25_Baked_water_surface_and_spray_loop'],0);
  const low=f({t:20,snap:{phase:'ascent-s1',throttle:1,altitude:100,
   booster:{phase:'attached',throttle:1,altitude:100},events:[]}});

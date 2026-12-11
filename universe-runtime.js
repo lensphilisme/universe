@@ -77,6 +77,18 @@ function createGPUFrameGate(){
 }
 // Warm only selected future effect shaders, one at a time. Browser/driver
 // owns program binaries; no unsupported persistent shader binary API.
+function createResolutionGovernor(){
+ const scales=[.65,.75,.85,1];let tier=3,slow=0,fast=0,last=null;
+ return {sample(fps,now,auto=true){
+  if(!auto){tier=3;slow=fast=0;last=null;return scales[tier];}
+  const dt=last===null?0:Math.max(0,Math.min(1,(now-last)/1000));last=now;
+  if(!Number.isFinite(fps)||fps<=0)return scales[tier];
+  if(fps<25){slow+=dt;fast=0;if(slow>=2.5&&tier>0){tier--;slow=0;}}
+  else if(fps>48){fast+=dt;slow=0;if(fast>=10&&tier<3){tier++;fast=0;}}
+  else{slow=fast=0;}
+  return scales[tier];
+ },get:()=>scales[tier]};
+}
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
  const unique=new Set(),queue=[],metrics={queued:0,compiled:0,failed:0,active:false,unsupported:false};
  if(renderer.isWebGPURenderer||!renderer.compileAsync||!renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile')){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
@@ -91,6 +103,6 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
   Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>metrics.compiled++,()=>metrics.failed++).finally(()=>metrics.active=false);
  },report:()=>({...metrics})};
 }
-const api={createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);
