@@ -1008,6 +1008,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
     const parts=Object.entries(g.attributes).sort(([a],[b])=>a.localeCompare(b));if(g.index)parts.push(['index',g.index]);
     const out=[];for(const [key,a] of parts){const buf=a.array;const hash=await crypto.subtle.digest('SHA-256',new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength));out.push([key,a.itemSize,a.normalized,Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')]);}return JSON.stringify(out);
    }
+   // Verify actual compressed mip bytes, not only a texture's dimensions.
+   const mipFingerprints=new Map();
+   async function mipDigest(t){
+    const out=[];for(const m of t.mipmaps||[]){const a=m.data;const hash=await crypto.subtle.digest('SHA-256',new Uint8Array(a.buffer,a.byteOffset,a.byteLength));out.push([m.width,m.height,Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')]);}return JSON.stringify(out);
+   }
+   const textureCandidates=new Set();
+   target.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const t of Object.values(m))if(t?.isCompressedTexture&&t.source?.v60StreamSource?.compressed&&streamImages.has(t.source))textureCandidates.add(t);});
+   for(const t of textureCandidates)if(t.mipmaps?.length)mipFingerprints.set(t,await mipDigest(t));
    const before=geometryResidency.report(),fingerprints=new Map();
    for(const g of [...candidates].slice(0,8))fingerprints.set(g,await digest(g));
    if(!fingerprints.size)throw Error('No eligible original geometry for '+assembly);
@@ -1015,12 +1023,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
    try{
     coldManager.update([target]);geometryResidency.scan([target]);
     const evicted=geometryResidency.report(),gpuEvicted=coldManager.report();
+    const evictedMips=[...mipFingerprints].filter(([t])=>!t.mipmaps.length);
     if(evicted.coldGeometries<=0||evicted.evicted<=before.evicted)throw Error('No real '+assembly+' geometry evicted');
     for(const [g,p] of protectedGeometries)if(g.attributes.position!==p)throw Error('Active Dragon geometry changed during upper-stage unloading');
     if(!await geometryResidency.restoreAll())throw Error('Original '+assembly+' restoration incomplete');
     for(const [g,hash] of fingerprints)if(await digest(g)!==hash)throw Error('Restored source bytes changed');
+    for(const [t,hash] of evictedMips)if(await mipDigest(t)!==hash)throw Error('Restored compressed mip bytes changed');
     for(const [g,p] of protectedGeometries)if(g.attributes.position!==p)throw Error('Active Dragon geometry changed during restoration');
-    return {assembly,before,evicted,gpuEvicted,restored:geometryResidency.report(),protectedGeometryCount:protectedGeometries.size,stage2ImagesEligible:stage2Images.size,verifiedGeometrySamples:fingerprints.size};
+    return {assembly,before,evicted,gpuEvicted,restored:geometryResidency.report(),protectedGeometryCount:protectedGeometries.size,stage2ImagesEligible:stage2Images.size,verifiedGeometrySamples:fingerprints.size,verifiedCompressedTextures:evictedMips.length};
    }finally{coldManager.update([]);target.visible=prior;qaResidencyHold=false;streamLoading(false);}
   };
  }
