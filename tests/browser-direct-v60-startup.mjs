@@ -16,9 +16,10 @@ try{
  page.on('pageerror',e=>report.errors.push(e.message));
  page.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
  const streaming=process.env.V60_PARTITION_QA==='1';
- await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1'),{waitUntil:'domcontentloaded'});
+ const gpu=process.env.V60_GPU_QA==='1';assert.ok(!gpu||streaming,'GPU candidate QA requires partitions');
+ await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1')+(gpu?'&v60gpu=1&vehiclelod=0':''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus,{},{timeout:120000});
- await page.route('**/assets/models/launchpad/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
+ await page.route('**/assets/models/'+(gpu?'launchpad-gpu-candidate':'launchpad')+'/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
  await page.click('#entryPickSimulation');
  await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='error',{},{timeout:180000});
  report.failed=await page.evaluate(()=>{
@@ -39,10 +40,10 @@ try{
  assert.equal(report.ready.visible,true);assert.equal(report.ready.atmo,false);assert.equal(report.ready.ignitionDisabled,false);
  assert.ok(report.ready.status.originalAssembly.towerMeshes>0);
  if(streaming){
-  assert.equal(report.ready.status.assetMode,'partitioned');
+  assert.equal(report.ready.status.assetMode,gpu?'partitioned-gpu-candidate':'partitioned');
   assert.equal(report.ready.status.originalAssembly.ownedNodes,7014);
   assert.equal(report.ready.animations.length,41);
-  for(const id of ['site','booster','upper'])assert.ok(report.requests.includes('lunx-'+id+'-v60/manifest.json'));
+  for(const id of ['site','booster','upper'])assert.ok(report.requests.includes('lunx-'+id+'-v60'+(gpu?'-gpu-candidate':'')+'/manifest.json'));
   assert.ok(!report.requests.some(p=>p.startsWith('falcon-v60/')));
  }else{
   assert.equal(report.ready.status.assetMode,'master');
@@ -50,6 +51,17 @@ try{
   assert.ok(report.requests.includes('falcon-v60/manifest.json'));
  }
  assert.ok(!report.requests.some(p=>/^falcon-v60-(runtime|mobile|compressed)\//.test(p)));
+ if(gpu){
+  report.gpuCandidates=await page.evaluate(()=>{
+   const L=UniverseSurfGroup.userData.launch,compressed=new Set(),textures=new Set();
+   for(const root of [L.lunxRoot,L.importedPad])root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:[o.material])if(m)for(const t of Object.values(m))if(t?.isTexture){textures.add(t.uuid);if(t.isCompressedTexture)compressed.add(t.uuid);}});
+   return {compressedTextures:compressed.size,totalTextures:textures.size,assemblies:L.assetAssemblies,metrics:LunxAssets.assetMetrics};
+  });
+  assert.ok(report.gpuCandidates.compressedTextures>0,'No compressed textures in assembled scene');
+  for(const part of report.gpuCandidates.assemblies){assert.ok(part.kind.endsWith('-gpu-candidate'));assert.notEqual(part.loadedSHA256,part.sha256);}
+  for(const kind of ['launchpad','lunx-site-v60','lunx-booster-v60','lunx-upper-v60'])assert.ok(report.gpuCandidates.metrics[kind+'-gpu-candidate']?.bytes>0);
+  console.log('Assembled GPU candidate runtime',JSON.stringify(report.gpuCandidates));
+ }
  // Render once through the real app camera instead of racing continuous
  // software-rendered frames during Playwright's compositor screenshot.
  const frame=await page.evaluate(()=>UniverseStartupFrameQA());
@@ -60,7 +72,7 @@ try{
  report.nativeFrame={width:frame.width,height:frame.height,renderPerformance:frame.status.renderPerformance,bytes:png.length};
  await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='ready',{},{timeout:120000});
  if(streaming){report.streamedClips=report.ready.animations;for(const name of ['V26_Crew_access_arm_retract','V26_First_stage_separation','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Parachute_compartment_and_deployment'])assert.ok(report.streamedClips.includes(name),name);}
- if(streaming&&process.env.V60_CACHE_QA==='1'){
+ if(streaming&&!gpu&&process.env.V60_CACHE_QA==='1'){
   report.liveAssemblyReload=await page.evaluate(()=>UniverseSurfGroup.userData.launch.model.qaStreamCycle());
   assert.ok(report.liveAssemblyReload.evicted.coldGeometries>0);
   assert.equal(report.liveAssemblyReload.restored.coldGeometries,0);
@@ -76,7 +88,7 @@ try{
   assert.ok(report.upperStageReload.restored.cacheBytesRead>report.upperStageReload.before.cacheBytesRead);
  }
  if(process.env.V60_CACHE_QA==='1'){
-  const kinds=['launchpad',...(streaming?['lunx-site-v60','lunx-booster-v60','lunx-upper-v60']:['falcon-v60'])];
+  const kinds=['launchpad',...(streaming?['lunx-site-v60','lunx-booster-v60','lunx-upper-v60']:['falcon-v60'])].map(k=>gpu?k+'-gpu-candidate':k);
   const start=report.requests.length,relaunchStarted=performance.now();
   // A cache-only read is insufficient: exercise the real entry, parser,
   // assembly and first-frame readiness after a fresh page navigation.
