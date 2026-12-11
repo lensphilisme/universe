@@ -55,7 +55,7 @@ function create(T,scene,model){
    for(const {items,mesh} of groups){
     let count=0;const used=[];
     for(const o of items){
-     if(!visible(o)||o.geometry!==mesh.geometry||o.material!==mesh.material||!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!candidate(o))continue;
+     if(!visible(o)||!o.layers.test(camera.layers)||o.geometry!==mesh.geometry||o.material!==mesh.material||!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!candidate(o))continue;
      if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask)continue;
      if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o))continue;
      matrix.copy(inverse).multiply(o.matrixWorld);
