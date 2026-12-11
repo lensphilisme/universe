@@ -6978,14 +6978,15 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
   if(document.hidden||lcSurf()?.assetLoading){b.cancel('Keep the simulator visible and finish loading first.');return;}
   if(b.last!==null){const dt=now-b.last;if(dt>0)b.intervals.push(dt);}
   b.last=now;
-  if(now-b.start>=b.duration)b.finish(now);
+  if(now-b.start>=b.duration&&b.intervals.length)b.finish(now);
  }
  window.UniverseMeasureFPS=function(seconds=15){
   if(qaMode||document.hidden||!launchActive||!lcSurf()?.model||lcSurf()?.assetLoading)return Promise.reject(Error('Open the original V60 simulation before benchmarking.'));
   if(deviceBenchmark)return Promise.reject(Error('Benchmark already running'));
   const duration=Math.max(5,Math.min(60,Number(seconds)||15))*1000;
   return new Promise((resolve,reject)=>{
-   const b={start:performance.now(),last:null,intervals:[],duration,initial:benchmarkContext(),cancel(message){deviceBenchmark=null;reject(Error(message));},finish(now){
+   const b={start:performance.now(),last:performance.now(),intervals:[],duration,initial:benchmarkContext(),cancel(message){clearTimeout(b.watchdog);deviceBenchmark=null;reject(Error(message));},finish(now){
+    clearTimeout(b.watchdog);
     deviceBenchmark=null;const t=b.intervals.slice().sort((a,c)=>a-c),total=t.reduce((a,c)=>a+c,0);
     if(!t.length||!total){reject(Error('No rendered frames'));return;}
     const end=benchmarkContext(),percentile=p=>t[Math.min(t.length-1,Math.ceil(t.length*p)-1)];
@@ -6993,6 +6994,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
     resolve(lastDeviceBenchmark);
    }};
    deviceBenchmark=b;
+   b.watchdog=setTimeout(()=>{if(deviceBenchmark===b)b.cancel('No completed rendering interval before benchmark timeout');},duration+120000);
   });
  };
  function installDeviceBenchmarkUI(){

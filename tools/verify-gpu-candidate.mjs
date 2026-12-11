@@ -11,13 +11,22 @@ const [input,output,report]=process.argv.slice(2);
 assert.ok(input&&output&&report);
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
 const a=(await io.read(input)).getRoot(),b=(await io.read(output)).getRoot();
-let checkedAccessors=0;
+let checkedAccessors=0,cyclicTriangleAccessors=0;
 const hash=x=>createHash('sha256').update(x).digest('hex');
-function accessor(x,y,label){
+function accessor(x,y,label,triangles=false){
  if(!x||!y){assert.equal(!!x,!!y,label);return;}
  assert.deepEqual([x.getType(),x.getComponentType(),x.getCount(),x.getNormalized()],[y.getType(),y.getComponentType(),y.getCount(),y.getNormalized()],label+' layout');
  const bytes=z=>{const v=z.getArray();return Buffer.from(v.buffer,v.byteOffset,v.byteLength);};
- assert.equal(hash(bytes(x)),hash(bytes(y)),label+' decoded bytes');
+ if(hash(bytes(x))!==hash(bytes(y))&&triangles){
+  // Meshopt's triangle codec may rotate a triangle's three indices cyclically.
+  // Preserve triangle order, vertex membership and winding; reject all other changes.
+  const p=x.getArray(),q=y.getArray();assert.equal(p.length%3,0,label);
+  for(let i=0;i<p.length;i+=3){
+   const same=(p[i]===q[i]&&p[i+1]===q[i+1]&&p[i+2]===q[i+2])||(p[i]===q[i+1]&&p[i+1]===q[i+2]&&p[i+2]===q[i])||(p[i]===q[i+2]&&p[i+1]===q[i]&&p[i+2]===q[i+1]);
+   assert.ok(same,label+' triangle '+i/3+' changed winding or membership');
+  }
+  cyclicTriangleAccessors++;
+ }else assert.equal(hash(bytes(x)),hash(bytes(y)),label+' decoded bytes');
  checkedAccessors++;
 }
 function pair(x,y,fn,label){assert.equal(x.length,y.length,label+' count');x.forEach((v,i)=>fn(v,y[i],label+' '+i));}
@@ -39,7 +48,7 @@ pair(meshesA,meshesB,(x,y,l)=>{
   assert.equal(idx(materialsA,p.getMaterial()),idx(materialsB,q.getMaterial()),k+' material');
   assert.deepEqual(p.listSemantics().sort(),q.listSemantics().sort(),k+' attributes');
   for(const s of p.listSemantics())accessor(p.getAttribute(s),q.getAttribute(s),k+' '+s);
-  accessor(p.getIndices(),q.getIndices(),k+' indices');
+  accessor(p.getIndices(),q.getIndices(),k+' indices',p.getMode()===4);
   pair(p.listTargets(),q.listTargets(),(u,v,t)=>{assert.deepEqual(u.listSemantics().sort(),v.listSemantics().sort(),t);for(const s of u.listSemantics())accessor(u.getAttribute(s),v.getAttribute(s),t+' '+s);},k+' morph');
  },l+' primitive');
 },'mesh');
@@ -66,5 +75,5 @@ assert.ok(extensions.includes('EXT_meshopt_compression'),'Missing meshopt');
 assert.ok(checkedAccessors>0,'No decoded accessors tested');
 if(texturesA.length)assert.ok(ktx>0&&extensions.includes('KHR_texture_basisu'),'Missing KTX2 textures');
 const before=statSync(input).size,after=statSync(output).size;
-const result={originalSHA256:hash(readFileSync(input)),candidateSHA256:hash(readFileSync(output)),originalBytes:before,candidateBytes:after,checkedAccessors,nodes:nodesA.length,meshes:meshesA.length,animations:a.listAnimations().length,textures:texturesA.length,ktx2Textures:ktx,sourcePixels,extensions,geometryAndMotionByteIdentical:true,textureDimensionsIdentical:true,texturePixelsLossless:false,approvedForRuntime:false};
+const result={originalSHA256:hash(readFileSync(input)),candidateSHA256:hash(readFileSync(output)),originalBytes:before,candidateBytes:after,checkedAccessors,nodes:nodesA.length,meshes:meshesA.length,animations:a.listAnimations().length,textures:texturesA.length,ktx2Textures:ktx,sourcePixels,extensions,geometryAndMotionByteIdentical:cyclicTriangleAccessors===0,cyclicTriangleAccessors,triangleTopologyAndWindingIdentical:true,textureDimensionsIdentical:true,texturePixelsLossless:false,approvedForRuntime:false};
 writeFileSync(report,JSON.stringify(result,null,2)+'\n');console.log(result);
