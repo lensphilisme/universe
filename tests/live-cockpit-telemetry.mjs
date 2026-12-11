@@ -21,6 +21,20 @@ const o=H.orbitalData(obs,t,null);assert.equal(o.elapsed,525);assert.equal(o.dra
 const b=H.pages(o);assert.equal(b[0].rows[4][1],'1,000.0 kg');assert.equal(b[1].rows[1][0],'BODY-RELATIVE SPEED');assert.equal(b[1].rows[4][1],'240.00 km');assert.match(b[0].footer,/800 N/);
 const zero=H.orbitalData(obs,{...t,state:{...t.state,propulsion:{...prop,fuelKg:0,actualThrustN:0}}},null);assert.equal(zero.deltaVMps,0);assert.equal(zero.thrustN,0);
 const r=H.launchData({snap,returnSnap:{t:30,phase:'entry',altitude:80000,speedInertial:7200,shieldRemaining:.8,heatWm2:200000,g:2.5,chuteStatus:'armed'}});assert.equal(r.elapsed,130);assert.equal(H.pages(r)[2].rows[4][1],'80%');
+// Verify cabin lighting adjustment does not mutate shared exterior materials,
+// does not dim the glazing, and preserves the live screen texture identity.
+function color(r,g,b){return {r,g,b,multiplyScalar(k){this.r*=k;this.g*=k;this.b*=k;return this;}};}
+function material(id,name,basic=false){return {uuid:id,name,isMeshStandardMaterial:!basic,isMeshBasicMaterial:basic,color:color(.9,.9,.9),emissive:color(1,1,1),emissiveIntensity:4,envMapIntensity:1,userData:{},map:{id:'original texture'},clone(){return {...this,color:color(this.color.r,this.color.g,this.color.b),emissive:color(this.emissive.r,this.emissive.g,this.emissive.b)};}};}
+const shared=material('wall','wall'),display=material('screen','matte simulator display',true),glass=material('glass','glass');
+const wall={name:'wall',isMesh:true,material:shared,userData:{}},lcd={name:'display',isMesh:true,material:display,userData:{}},pane={name:'window',isMesh:true,material:glass,userData:{spacecraftGlazing:true}},light={isLight:true,isPointLight:true,type:'PointLight',intensity:40};
+const cabin={traverse(fn){[wall,lcd,pane,light].forEach(fn);}};
+const balance=H.balanceCabinLighting(null,cabin);
+assert.equal(shared.color.r,.9);assert.notEqual(wall.material,shared);
+assert.ok(wall.material.color.r<=H.CABIN_LIGHTING.maxDiffuseLuminance+1e-12);
+assert.ok(wall.material.emissiveIntensity<=.06);assert.equal(lcd.material.map,display.map);
+assert.ok(Math.abs(lcd.material.color.r-.9*.72)<1e-12);assert.equal(pane.material,glass);
+assert.equal(light.intensity,3);assert.equal(balance.lightTypes.PointLight.after,3);
+assert.equal(balance.screenMaterials,1);
 // Exercise the actual mission integrator, not only sample telemetry.
 vm.runInContext(readFileSync('universe-sim.js','utf8'),ctx);
 vm.runInContext(readFileSync('universe-falcon.js','utf8'),ctx);
