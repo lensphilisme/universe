@@ -22,7 +22,8 @@ try{
  await page.evaluate(async()=>{await document.getElementById('physicalChase').onclick();});
  await page.waitForFunction(()=>UniverseSimulation.physicalTransferReport()?.chase,{},{timeout:120000});
  async function capture(label){
-  const {png,...meta}=await page.evaluate(()=>{
+  const {png,...meta}=await page.evaluate(async()=>{
+   await UniverseDestinationDetailReadyQA();
    const frame=UniverseDestinationCapture(3840,2160);
    return {...frame,report:UniverseSimulation.physicalTransferReport()};
   });
@@ -31,6 +32,10 @@ try{
   assert.ok(bytes.length>15000);
   assert.equal(meta.id,'earth');assert.ok(meta.report.vehicle.includes('original LUNX Crew Dragon'));
   assert.ok(meta.report.visual.surfaceMeshes>0,'Original capsule surfaces required');
+  assert.equal(meta.texture.width,8192,'Desktop original Earth atlas must be resident');
+  if(meta.report.altitudeM>=8000)assert.equal(meta.localTerrainPatches,0,'No isolated low-altitude patch in the orbital view');
+  assert.ok(meta.renderPasses.includes('distant-atmosphere')||meta.renderPasses.includes('distant-atmosphere-after-terrain'),'Actual atmosphere pass required');
+  if(meta.localTerrainPatches>0){assert.ok(meta.renderPasses.indexOf('near-terrain')<meta.renderPasses.indexOf('distant-atmosphere-after-terrain'));assert.ok(meta.renderPasses.indexOf('distant-atmosphere-after-terrain')<meta.renderPasses.indexOf('near-vehicle'));}
   const file=label+'.png';writeFileSync(out+'/'+file,bytes);
   manifest.push({file,...meta});save();
   return meta.report;
@@ -57,7 +62,8 @@ try{
  assert.ok(hot.elapsed>cold.elapsed&&hot.altitudeM<cold.altitudeM);
  assert.ok(hot.visual.plasmaVisible&&hot.visual.glow>=.7);
  assert.ok(hot.visual.heatWm2>0&&hot.visual.speedRel>1000);
- assert.equal(hot.visual.plasmaModel,'turbulent emission-absorption shock layer');
+ assert.equal(hot.visual.plasmaModel,'ray-integrated turbulent plasma volume');
+ assert.ok(hot.visual.plasmaSamples>=20);
  assert.equal(hot.returnVehicle.failure,null);
  await reach('cooled');const cooled=await capture('03-cooled-descent');
  assert.ok(cooled.elapsed>hot.elapsed&&cooled.visual.stain>0);
