@@ -1,0 +1,47 @@
+name: Live Crew Dragon cockpit telemetry
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - universe-cabin-hero.js
+      - lunx-model.js
+      - tests/live-cockpit-telemetry.mjs
+      - tests/browser-live-cockpit.mjs
+      - .github/workflows/live-cockpit-telemetry.yml
+permissions:
+  contents: read
+jobs:
+  telemetry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /universe-cabin-hero.js
+            /lunx-model.js
+            /app.js
+            /tests/live-cockpit-telemetry.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check universe-cabin-hero.js && node --check lunx-model.js && node --check app.js && node tests/live-cockpit-telemetry.mjs
+  native:
+    needs: telemetry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser-live-cockpit.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-live-dragon-cockpit
+          path: live-cockpit-proof/
