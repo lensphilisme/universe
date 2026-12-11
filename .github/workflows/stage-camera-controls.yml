@@ -1,0 +1,30 @@
+name: Stage camera controls
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app.js
+      - index.html
+      - universe-launch-cam.js
+      - tests/stage-camera-controls.mjs
+      - .github/workflows/stage-camera-controls.yml
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app.js
+            /universe-launch-cam.js
+            /lib/three.min.js
+            /tests/stage-camera-controls.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check app.js && node --check universe-launch-cam.js && node tests/stage-camera-controls.mjs
