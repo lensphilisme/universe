@@ -13,7 +13,7 @@ concurrency:
 jobs:
   relaunch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,7 +25,8 @@ jobs:
         env:
           V60_PARTITION_QA: '1'
           V60_CACHE_QA: '1'
-        run: timeout --kill-after=30s 35m node tests/browser-direct-v60-startup.mjs
+          V60_BATCH_QA: '1'
+        run: timeout --kill-after=30s 45m node tests/browser-direct-v60-startup.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
