@@ -16,3 +16,6 @@ Production launch uses an authoritative Web Worker running the unchanged Falcon 
 
 ## Phase 5: detail-level GPU resource paging
 Cabin, engine internals and site meshes hidden continuously for eight seconds join the shared resource residency manager; material and geometry sharing are protected and the renderer recreates GPU allocations from the original CPU data when visible. Per-frame pose restoration preserves visibility hysteresis. CPU geometry eviction remains restricted to source-identical assembly-level data. Production mobile uses the existing cheaper water material path and caps authored point lights at the nearest six; full-quality desktop and explicit inspection QA remain intact. The actual mobile Chromium cold/cache workflow now triggers on runtime and flight worker changes.
+
+## Phase 6: independent Dragon return solver
+The existing Dragon entry integrator now shares the flight worker transport in production, retaining its original 0.2-second timestep, thermal and parachute states and live bank/deployment controls. Ascent and return retain separate snapshots, fixed integration steps and explicit QA paths. Exact trajectory/heat parity tests run in CI. Physical iPhone testing remains necessary.
