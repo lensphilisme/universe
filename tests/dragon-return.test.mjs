@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import '../
 const D=globalThis.UniverseDragonReturn,r=D.R+200000,initial={position:[r,0,0],velocity:[0,Math.sqrt(D.MU/r),0]};
 function run(opts={},dt=.5,command){const m=D.create(initial,opts);let s=m.snapshot(),last=0;for(let i=0;i<Math.ceil(18001/dt)&&!m.done;i++){if(command)command(m,s);s=m.step(dt);assert.ok(Number.isFinite(s.heatWm2)&&Number.isFinite(s.temperatureK));assert.ok(s.stain>=last-1e-12);last=s.stain;}return s;}
 test('standard atmosphere and speed dependence',()=>{assert.ok(D.density(80000)>D.density(100000));assert.ok(D.density(100000)>D.density(120000));assert.equal(D.heatIndicator(.00001,6000)/D.heatIndicator(.00001,3000),8);});
-test('nominal orbital return, thermal exposure and parachute order',()=>{const s=run();assert.equal(s.phase,'sea-level-contact',JSON.stringify(s.events));assert.ok(s.speedRel<15);assert.deepEqual(s.events.map(e=>e.type),['deorbit','entry','drogue','main','sea-level-contact']);assert.ok(s.mainFraction>.99);const d=s.events.find(e=>e.type==='drogue'),c=s.events.find(e=>e.type==='main');assert.ok(d.altitude<=5486.4&&d.speed<=160);assert.ok(c.altitude<=1828.8&&c.speed<=55);assert.ok(s.hotSeconds>60&&s.entryElapsed>300);assert.ok(s.heatLoadJm2>0&&s.stain>0&&s.glow<.03&&s.shieldRemaining>0);});
+test('nominal orbital return, thermal exposure and parachute order',()=>{const s=run();assert.equal(s.phase,'sea-level-contact',JSON.stringify(s.events));assert.ok(s.speedRel<15);assert.deepEqual(s.events.map(e=>e.type),['deorbit','deorbit-burn-complete','entry','drogue','main','sea-level-contact']);assert.ok(s.mainFraction>.99);const d=s.events.find(e=>e.type==='drogue'),c=s.events.find(e=>e.type==='main');assert.ok(d.altitude<=5486.4&&d.speed<=160);assert.ok(c.altitude<=1828.8&&c.speed<=55);assert.ok(s.hotSeconds>60&&s.entryElapsed>300);assert.ok(s.heatLoadJm2>0&&s.stain>0&&s.glow<.03&&s.shieldRemaining>0);});
 test('different entry profiles produce different peak heat and total dose',()=>{const a=run({profile:'shallow'}),b=run({profile:'steep'});assert.ok(Math.abs(a.peakHeatWm2-b.peakHeatWm2)>10000);assert.ok(Math.abs(a.heatLoadJm2-b.heatLoadJm2)>100000);});
 test('fragile fictional shield can fail and hold/early deployment can fail',()=>{const bad=run({condition:'fragile'});assert.equal(bad.failure,'thermal-breakup');assert.ok(bad.events.some(e=>e.type==='thermal-breakup'));const held=run({},.5,m=>m.controls({chuteMode:'hold'}));assert.equal(held.phase,'impact');assert.equal(held.failure,'parachute-failure');const early=run({},.5,(m,s)=>{if(s.phase==='entry'&&s.entryElapsed<1)m.controls({deploy:true});});assert.equal(early.failure,'parachute-failure');});
 test('fixed step convergence and invalid input',()=>{const a=run({},.5),b=run({},.2);assert.equal(a.phase,b.phase);assert.ok(Math.abs(a.heatLoadJm2-b.heatLoadJm2)/b.heatLoadJm2<.02);assert.throws(()=>D.create({}));assert.throws(()=>D.create({position:[D.R,0,0],velocity:[0,NaN,0]}));});
@@ -31,3 +31,31 @@ test('sub-orbital return is warned and allowed, not refused',()=>{
 
 test('persistent discoloration does not saturate to one identical final color',()=>{const a=run(),b=run({profile:'steep'});assert.ok(a.stain<1&&b.stain<1&&Math.abs(a.stain-b.stain)>.02);});
 test('bank input changes the integrated trajectory and heating',()=>{const a=run(),b=run({},.5,(m,s)=>{if(s.phase==='entry')m.controls({bank:180});});assert.ok(Math.abs(a.peakHeatWm2-b.peakHeatWm2)>10000);});
+
+test('finite burn preserves initial state and consumes only declared propellant',()=>{
+ const m=D.create({...initial,propulsion:{dryKg:9500,fuelKg:10,ispS:300,thrustN:1600}});
+ assert.deepEqual(m.snapshot().position,initial.position);
+ assert.deepEqual(m.snapshot().velocity,initial.velocity);
+ let s=m.step(.5);assert.ok(s.propulsion.fuelKg<10&&s.propulsion.fuelKg>=0);
+ assert.ok(s.burnedDeltaV>0&&s.burnedDeltaV<1);
+ for(let i=0;i<100;i++)s=m.step(.5);
+ assert.equal(s.propulsion.fuelKg,0);assert.ok(s.events.some(e=>e.type==='deorbit-fuel-exhausted'));
+ assert.ok(s.burnedDeltaV<=300*9.80665*Math.log1p(10/9500)+1e-8);
+});
+test('zero fuel and held burn do not create a deorbit impulse',()=>{
+ const m=D.create({...initial,propulsion:{dryKg:9500,fuelKg:0,ispS:300,thrustN:1600}});
+ for(let i=0;i<100;i++)m.step(.5);
+ assert.equal(m.snapshot().burnedDeltaV,0);assert.equal(m.snapshot().contact,null);
+ const held=D.create(initial);held.controls({burnEnabled:false});for(let i=0;i<100;i++)held.step(.5);
+ assert.equal(held.snapshot().burnedDeltaV,0);assert.equal(held.snapshot().propulsion.fuelKg,500);
+ held.controls({burnEnabled:true});assert.ok(held.step(.5).burnedDeltaV>0);
+});
+test('opposite signed bank commands generate opposite physical crossrange',()=>{
+ const left=run({},.5,(m,s)=>{if(s.phase==='entry')m.controls({bank:-60});});
+ const right=run({},.5,(m,s)=>{if(s.phase==='entry')m.controls({bank:60});});
+ assert.ok(left.contact&&right.contact);
+ assert.equal(left.contact.target,null);assert.equal(right.contact.target,null);
+ assert.ok(left.contact.referenceLatitudeDeg>.2&&right.contact.referenceLatitudeDeg<-.2);
+ assert.ok(Math.abs(left.contact.positionM[2]-right.contact.positionM[2])>50000);
+ assert.ok(Math.abs(left.contact.referenceLatitudeDeg+right.contact.referenceLatitudeDeg)<1e-6);
+});
