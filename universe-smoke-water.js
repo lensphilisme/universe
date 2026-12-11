@@ -402,7 +402,8 @@ function createSmokeCloud(T, dotTex, opts) {
     var mat = new T.SpriteMaterial({
       map: puffTex, color: tone,
       transparent: true, opacity: 0,
-      // v6 (defect 5 — the flame was NOT wrapped in the ground cloud):
+      // Soft smoke must blend over the flame without a rectangular depth occluder.
+      // Historical v6 design:
       // the old puffs had depthWrite:false and the additive flame
       // rendered over them, so the flame shone through any smoke and
       // stayed fully visible and clean. The puffs now WRITE DEPTH

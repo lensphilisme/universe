@@ -241,7 +241,7 @@ test('createSmokeCloud: 48 puffs, cold on creation', () => {
   // cloud blends over the flame (renderOrder 0) instead of the
   // additive flame shining through it.
   assert.ok(cloud.userData.puffs.every((s) => s.material.depthWrite === false),
-    'every puff writes depth so smoke in front hides the flame');
+    'translucent puffs do not write hard occluding depth');
   assert.ok(cloud.userData.puffs.every((s) => s.material.alphaTest > 0),
     'alphaTest discards the wispy quad edge so no card shows');
   assert.ok(cloud.userData.puffs.every((s) => s.renderOrder === 2),

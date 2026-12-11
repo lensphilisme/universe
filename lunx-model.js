@@ -377,7 +377,10 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
   if(Math.abs(matrix.determinant())<1e-12)return;
   matrix.invert().multiply(o.matrixWorld);
   if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))return;
-  const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join(':');
+  // Spatial cells retain frustum culling instead of one massive batch
+  // spanning the entire launch complex. Matrices are anchor-local.
+  const cell=[matrix.elements[12],matrix.elements[13],matrix.elements[14]].map(v=>Math.floor(v/64)).join(',');
+  const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,cell].join(':');
   if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
  });
  for(const {p,items} of sets.values()){
@@ -387,8 +390,8 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
    const sample=items[0].o;
    mesh=new T.InstancedMesh(sample.geometry,sample.material,items.length);
    mesh.name='V60 rigid batch';mesh.castShadow=sample.castShadow;mesh.receiveShadow=sample.receiveShadow;mesh.renderOrder=sample.renderOrder;mesh.layers.mask=sample.layers.mask;
-   mesh.frustumCulled=false; // cross-build renderer compatibility
    items.forEach(({matrix},i)=>mesh.setMatrixAt(i,matrix));mesh.instanceMatrix.needsUpdate=true;
+   mesh.computeBoundingSphere?.();mesh.frustumCulled=!!mesh.boundingSphere&&Number.isFinite(mesh.boundingSphere.radius);
    p.add(mesh);items.forEach(({o})=>{o.visible=false;});
    stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;
   }catch(e){if(mesh){mesh.removeFromParent();mesh.dispose?.();}console.warn('V60 batch skipped',e);}
