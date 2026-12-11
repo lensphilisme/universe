@@ -247,3 +247,29 @@ test('large-angle flotation is flagged without inventing a capsize trajectory',(
  assert.equal(m.report().rotation.status,'outside-small-angle-envelope');
  assert.equal(m.report().rotation.validated,false);
 });
+
+test('analytic wave field has coherent height, slope and vertical velocity at fixed coordinates',()=>{
+ const f=D.createOceanField({currentEastMps:.3,currentNorthMps:-.2,waves:[{amplitudeM:.4,periodS:8,headingRad:.7,phaseRad:1}]});
+ assert.ok(Math.abs(f.sample(0,0,0).heightM)<1e-12);
+ const s=f.sample(2,3,4),eps=1e-4;
+ assert.ok(Math.abs((f.sample(2+eps,3,4).heightM-f.sample(2-eps,3,4).heightM)/(2*eps)-s.slopeEast)<1e-8);
+ assert.ok(Math.abs((f.sample(2,3,4+eps).heightM-f.sample(2,3,4-eps).heightM)/(2*eps)-s.verticalVelocityMps)<1e-8);
+ assert.equal(f.description.observed,false);
+ assert.equal(D.createOceanField({waves:Array(12).fill({amplitudeM:1,periodS:8})}).description.waveCount,4);
+});
+test('uniform current accelerates a stationary floating capsule in both signed axes',()=>{
+ const m=D.createWaterEntry(0,10000,{ocean:{currentEastMps:-1,currentNorthMps:.6}});
+ m.advance(3);const r=m.report();
+ assert.ok(r.eastDisplacementM<0&&r.northDisplacementM>0);
+ assert.ok(r.finalEastSpeedMps<0&&r.finalNorthSpeedMps>0);
+ assert.equal(r.ocean.observed,false);
+});
+test('wave forcing separates immersion from physical elevation and is deterministic',()=>{
+ const model={ocean:{waves:[{amplitudeM:.4,periodS:8,headingRad:.5,phaseRad:1}]}};
+ const a=D.createWaterEntry(1,10000,model),b=D.createWaterEntry(1,10000,model);
+ a.advance(2);b.advance(.7);b.advance(1.3);
+ const r=a.report();assert.deepEqual(r,b.report());
+ assert.ok(Math.abs(r.finalImmersionM-r.finalDepthBelowContactM-r.ocean.heightM)<1e-10);
+ assert.ok(Math.abs(r.ocean.heightM)>.01);
+ assert.ok(r.rotation.peakTiltRad>0);
+});
