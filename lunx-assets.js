@@ -443,6 +443,12 @@ async function pad(T,L,parent,blob){
  const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';
  if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;if(L.legacyPad?.[0])L.legacyPad[0].visible=false;L.padDeckY=root.position.y;
  if(window.UniverseSiteGrade)UniverseSiteGrade.install(T,L,parent,obj,anchor);
+ // Grade and dress the original pad first, then batch only rigid leaves.
+ // Keep all authored objects and never batch an animated pad package.
+ if(!gltf.animations.length&&window.LunxModel?.batchRigid&&typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')&&new URLSearchParams(location.search).get('v60batch')!=='0'){
+  const allow=o=>{let p=o;while(p&&p!==root){if(/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|apron|fence|vehicle|car|truck|tree|grass|scrub/i.test(p.name))return false;p=p.parent;}return p===root;};
+  try{const inst=LunxModel.batchRigid(T,root,[],[],allow),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.report().mobile?6*1024*1024:16*1024*1024);L.padBatchStats={batches:inst.batches+merged.batches,instances:inst.instances+merged.instances,savedDraws:inst.savedDraws+merged.savedDraws,mergedBytes:merged.mergedBytes};}catch(e){console.warn('Original pad batching unavailable',e.message);}
+ }
  console.log('Imported original apron',JSON.stringify(root.userData));
  return {scale,animations:gltf.animations.length};
 }

@@ -356,6 +356,18 @@ function alignFlame(T,stage,flame,visualRoot,baseY,drop){
 /* Batch only rigid, opaque, unanimated leaf meshes that share a geometry,
  * material and an independently moving ancestor. Original nodes remain in
  * place for clip binding. No decimation or animation changes. */
+// Only complete ordinary triangle meshes can be combined. Custom draw
+// ranges, morphs and per-object rendering callbacks retain their draw path.
+function batchEligible(o){
+ const g=o.geometry,m=o.material;
+ if(!g||!m||Array.isArray(m)||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||o.morphTargetInfluences||Object.keys(g.morphAttributes||{}).length)return false;
+ if(m.transparent||m.transmission>0||m.alphaTest>0||m.isShaderMaterial||m.isRawShaderMaterial||o.customDepthMaterial||o.customDistanceMaterial)return false;
+ if(o.onBeforeRender!==undefined&&o.onBeforeRender!==Object.getPrototypeOf(o).onBeforeRender||o.onAfterRender!==undefined&&o.onAfterRender!==Object.getPrototypeOf(o).onAfterRender)return false;
+ const count=g.index?.count??g.attributes.position?.count??0,range=g.drawRange;
+ if(!count||count%3!==0||range&&(range.start!==0||range.count<count))return false;
+ if(g.groups?.length&&(g.groups.length!==1||g.groups[0].start!==0||g.groups[0].count!==count))return false;
+ return true;
+}
 function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
  const stats={batches:0,instances:0,savedDraws:0};
  if(!T.InstancedMesh||!T.PropertyBinding||!T.Matrix4||typeof root.updateWorldMatrix!=='function')return stats;
@@ -370,7 +382,7 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
  root.updateWorldMatrix(true,true);
  const sets=new Map();
  root.traverse(o=>{
-  if(!allow(o)||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!o.geometry||!o.material||Array.isArray(o.material)||o.material.transparent||o.material.transmission>0||o.morphTargetInfluences||o.material.alphaTest>0||o.geometry.groups?.length>1)return;
+  if(!allow(o)||!batchEligible(o)||targets.has(o)||!o.visible)return;
   let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}
   if(!p||!p.visible)return;
   const matrix=new T.Matrix4().copy(p.matrixWorld);
@@ -415,8 +427,8 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
  const sets=new Map();
  root.traverse(o=>{
   const g=o.geometry,m=o.material;
-  if(!allow(o)||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||targets.has(o)||!o.visible||!g||!m||Array.isArray(m)||m.transparent||m.transmission>0||m.alphaTest>0||o.morphTargetInfluences||Object.keys(g.morphAttributes||{}).length||g.groups?.length>1)return;
-  if(!g.attributes.position||g.attributes.position.count>60000||Object.values(g.attributes).some(a=>a.isInterleavedBufferAttribute))return;
+  if(!allow(o)||!batchEligible(o)||targets.has(o)||!o.visible)return;
+  if(!g.attributes.position||g.attributes.position.count>60000||Object.values(g.attributes).some(a=>a.isInterleavedBufferAttribute)||['position','normal','tangent'].some(k=>g.attributes[k]&&(g.attributes[k].normalized||!(g.attributes[k].array instanceof Float32Array))))return;
   let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}if(!p||!p.visible)return;
   const matrix=new T.Matrix4().copy(p.matrixWorld);if(Math.abs(matrix.determinant())<1e-12)return;
   matrix.invert().multiply(o.matrixWorld);if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))return;
@@ -448,7 +460,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
  return stats;
 }
 
-window.LunxModel={createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={batchEligible,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */

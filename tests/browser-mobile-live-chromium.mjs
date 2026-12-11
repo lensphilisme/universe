@@ -38,7 +38,7 @@ try{
   const frame=result.status.clock.renderedFrames;
   await page.waitForFunction(frame=>UniverseStatus().clock.renderedFrames>=frame+5,frame,{timeout:180000});
   const benchmark=await page.evaluate(()=>UniverseMeasureFPS(5));report.passes.at(-1).benchmark=benchmark;save();
-  console.log('Live mobile-emulated performance',run,JSON.stringify({fps:benchmark.fps,p95FrameMs:benchmark.p95FrameMs,frames:benchmark.frames,resolution:benchmark.resolution,renderResolutionScale:benchmark.renderResolutionScale,renderer:benchmark.renderer,surfaceRender:benchmark.surfaceRender,workload:benchmark.workload,firstFrameLatencyMs:benchmark.firstFrameLatencyMs,elapsedMs:benchmark.elapsedMs}));
+  console.log('Live mobile-emulated performance',run,JSON.stringify({fps:benchmark.fps,p95FrameMs:benchmark.p95FrameMs,frames:benchmark.frames,resolution:benchmark.resolution,renderResolutionScale:benchmark.renderResolutionScale,renderer:benchmark.renderer,surfaceRender:benchmark.surfaceRender,workload:benchmark.workload,padBatchStats:benchmark.padBatchStats,firstFrameLatencyMs:benchmark.firstFrameLatencyMs,elapsedMs:benchmark.elapsedMs}));
   assert.ok(benchmark.frames>=3);assert.equal(await page.evaluate(()=>!!window.__gpuLost),false);
  }
  assert.deepEqual(report.crashes,[]);assert.deepEqual(report.errors,[]);

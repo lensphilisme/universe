@@ -187,11 +187,11 @@
     function classify(L) {
       if (!L || !T) return 0;
       var layer = L.siteGrade && L.siteGrade.realism ? L.siteGrade.realism.layer : null;
-      var key = [L.lunxRoot, L.importedPad, layer].map(function (x) { return x ? (x.uuid || x.name || '?') : '-'; }).join('|');
+      var key = [L.lunxRoot, L.importedPad, layer].map(function (x) { return x ? (x.uuid || x.name || '?') : '-'; }).join('|')+'|'+(L.siteLodRevision||0)+'|'+(L.siteGrade?.realism?.grassTiles?.length||0);
       if (classified && key === rootsKey) return records.length;
       restore();
       records = []; stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
-      cabinRoots = []; bayCenter = null; bayRadius = 0; bayOwner = null;
+      cabinRoots = []; cabinOwner=null;cabinLocal=null;bayCenter = null; bayRadius = 0; bayOwner = null;
       var booster = named(L.lunxRoot, BOOSTER_NAME);
       var upper = named(L.lunxRoot, UPPER_NAME);
       var bayMin = null, bayMax = null;
