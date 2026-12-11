@@ -386,6 +386,64 @@
       individualLegContactVerified:false,dynamicSurvivalVerified:false};
   }
 
+  // Short local 6DOF contact experiment initialized from live touchdown.
+  // Diagnostic only: the original GLB feet, stroke and mass distribution
+  // are not measured, and this does not replace the post-contact flight state.
+  function simulateFootLoads(state,model) {
+    model=model||{};
+    function positive(x,fallback){return Number.isFinite(x)&&x>0?x:fallback;}
+    var radius=positive(model.footRadiusM,9),com=positive(model.comHeightM,20);
+    var k=positive(model.springNPerM,1200000),c=positive(model.dampingNsPerM,110000);
+    var stroke=positive(model.strokeM,.5),mu=Number.isFinite(model.frictionCoefficient)?clamp(model.frictionCoefficient,0,2):.55;
+    var up=Sim.vUnit(state.position),normal=Sim.vUnit(state.surfaceNormal||up);
+    var gravity=Sim.vScale(up,-Sim.gravityAtAltitude(EARTH,Math.max(0,altitudeOf(state.position))));
+    var q=Sim.quatNormalize(state.quaternion),mass=state.massKg;
+    var feet=Array.from({length:4},function(_,i){var a=i*Math.PI/2;return [-com,radius*Math.cos(a),radius*Math.sin(a)];});
+    // Anchor earliest hypothetical foot to tangent plane, diagnostic only.
+    var offset=-Math.min.apply(null,feet.map(function(f){return Sim.vDot(Sim.quatRotate(q,f),normal);}));
+    var body=Sim.createRigidBody({mass:mass,position:Sim.vScale(normal,offset),velocity:state.relativeVelocity,
+      quaternion:q,angularVelocity:state.angularVelocityRadS,inertia:boosterInertia(mass)});
+    var stats=feet.map(function(_,i){return {leg:i+1,firstContactS:null,peakCompressionM:0,peakNormalLoadN:0,peakFrictionN:0,strokeExceeded:false};});
+    var initialGaps=feet.map(function(f){return Math.max(0,Sim.vDot(Sim.vAdd(body.position,Sim.quatRotate(q,f)),normal));});
+    var dt=.002,duration=2,maxTilt=0,maxLoad=0,everContact=false,maxActive=0,stopReason=null;
+    var step=0;
+    for(;step<duration/dt;step++){
+      var force=[0,0,0],torque=[0,0,0],active=0,omega=Sim.quatRotate(body.quaternion,body.angularVelocity);
+      feet.forEach(function(foot,i){
+        var r=Sim.quatRotate(body.quaternion,foot),point=Sim.vAdd(body.position,r);
+        var gap=Sim.vDot(point,normal),compression=Math.max(0,-gap);
+        var vel=Sim.vAdd(body.velocity,Sim.vCross(omega,r)),vn=Sim.vDot(vel,normal);
+        if(gap>1e-8)return;
+        var record=stats[i];
+        if(compression>stroke)record.strokeExceeded=true;
+        var fn=Math.max(0,k*compression-c*vn);
+        if(fn<=0)return;
+        active++;everContact=true;
+        var tangent=Sim.vSub(vel,Sim.vScale(normal,vn)),speed=Sim.vNorm(tangent);
+        var ft=Math.min(mu*fn,mu*fn*speed/.1);
+        var f=Sim.vAdd(Sim.vScale(normal,fn),Sim.vScale(Sim.vUnit(tangent),-ft));
+        force=Sim.vAdd(force,f);torque=Sim.vAdd(torque,Sim.vCross(r,f));
+        if(record.firstContactS===null)record.firstContactS=step*dt;
+        record.peakCompressionM=Math.max(record.peakCompressionM,compression);
+        record.peakNormalLoadN=Math.max(record.peakNormalLoadN,fn);
+        record.peakFrictionN=Math.max(record.peakFrictionN,ft);
+      });
+      maxActive=Math.max(maxActive,active);maxLoad=Math.max(maxLoad,Sim.vDot(force,normal));
+      var tilt=Math.acos(clamp(Sim.vDot(Sim.quatRotate(body.quaternion,[1,0,0]),up),-1,1))/DEG;
+      maxTilt=Math.max(maxTilt,tilt);
+      if(stats.some(function(x){return x.strokeExceeded;})){stopReason='assumed-stroke-exceeded';break;}
+      if(tilt>=60){stopReason='large-tilt-model-limit';break;}
+      Sim.stepRigidBody(body,dt,{gravityAccel:gravity,forceWorld:force,torqueBody:Sim.quatRotate(Sim.quatConjugate(body.quaternion),torque)});
+      if(!body.position.concat(body.velocity,body.quaternion,body.angularVelocity).every(Number.isFinite)){stopReason='numerical-limit';break;}
+    }
+    return {status:stopReason||(everContact?'modeled-loads-unverified':'no-foot-load-in-window'),elapsedS:step*dt,
+      initialFootGapsM:initialGaps,legs:stats,maxSimultaneousLoadedFeet:maxActive,peakCombinedNormalLoadN:maxLoad,
+      peakTiltDeg:maxTilt,finalSpeedMps:Sim.vNorm(body.velocity),finalAngularRateDegS:Sim.vNorm(body.angularVelocity)/DEG,
+      assumedSurfaceSlopeDeg:Math.acos(clamp(Sim.vDot(normal,up),-1,1))/DEG,
+      assumedSpringNPerM:k,assumedDampingNsPerM:c,assumedStrokeM:stroke,assumedFrictionCoefficient:mu,
+      diagnosticOnly:true,individualGeometryVerified:false,dynamicSurvivalVerified:false};
+  }
+
   /* ---------------- mission ---------------- */
   function createMission(options) {
     var opts = Object.assign({}, DEFAULTS, options || {});
@@ -406,6 +464,19 @@
       sample.heightM=sample.elevationM===null?0:sample.elevationM-datum;
       sample.clearanceM=altitudeOf(pos)-sample.heightM;
       return sample;
+    }
+    // Grid-scale slope, NOT a pad/foot-scale measurement.
+    function coarseNormal(pos,at){
+      if(!surface?.dem||!Number.isFinite(surface.dem.spacingDegrees)||surface.dem.spacingDegrees<=0)return null;
+      var f=localFrame(pos),delta=Math.max(1000,surface.dem.spacingDegrees*DEG*R_EARTH*.5);
+      function gradient(dir){
+        var a=sampleTerrain(Sim.vAdd(pos,Sim.vScale(dir,delta)),at).elevationM;
+        var b=sampleTerrain(Sim.vSub(pos,Sim.vScale(dir,delta)),at).elevationM;
+        return a===null||b===null?null:(a-b)/(2*delta);
+      }
+      var e=gradient(f.east),n=gradient(f.north);
+      if(e===null||n===null)return null;
+      return Sim.vUnit(Sim.vSub(Sim.vSub(f.up,Sim.vScale(f.east,e)),Sim.vScale(f.north,n)));
     }
     function targetGroundPosition(at,downrange){
       var p=sitePositionAt(at,downrange);
@@ -1538,6 +1609,14 @@
         var stability=assessTouchdown({position:booster.pos,axis:Sim.quatRotate(boosterAtt.quaternion,[1,0,0]),
           relativeVelocity:vTouch,angularVelocityRadS:boosterAtt.angularVelocity,massKg:VEHICLE.stage1.dryMassKg+booster.propellantKg},opts.touchdownModel);
         booster.contact.stability=stability;
+        var localNormal=coarseNormal(booster.pos,t+contactDt);
+        // Avoid a costly diagnostic on high-speed destructive impacts.
+        if(speedTouch<15&&stability.tiltDeg<60){
+          booster.contact.footLoads=simulateFootLoads({position:booster.pos,quaternion:boosterAtt.quaternion,
+            relativeVelocity:vTouch,angularVelocityRadS:boosterAtt.angularVelocity,
+            massKg:VEHICLE.stage1.dryMassKg+booster.propellantKg,surfaceNormal:localNormal},opts.touchdownModel);
+          booster.contact.footLoads.surfaceNormalSource=localNormal?'coarse DEM gradient':'assumed radial plane';
+        }else booster.contact.footLoads={status:'outside-diagnostic-envelope',diagnosticOnly:true,dynamicSurvivalVerified:false};
         var kinematicSuccess = boosterPhase !== 'uncontrolled' && speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
         var success = kinematicSuccess && stability.status!=='outside-assumed-support';
         booster.contact.kinematicSuccess=kinematicSuccess;
@@ -1859,6 +1938,7 @@
     boosterHeatFlux: boosterHeatFlux,
     boosterLandingReserveKg: boosterLandingReserveKg,
     dynamicPressure: dynamicPressure,
-    assessTouchdown: assessTouchdown
+    assessTouchdown: assessTouchdown,
+    simulateFootLoads: simulateFootLoads
   };
 });

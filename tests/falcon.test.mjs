@@ -190,3 +190,35 @@ test('live booster contact reports stability and never claims verified dynamic s
  assert.equal(td.contact.kinematicSuccess,true);
  assert.equal(td.success,true,JSON.stringify(st));
 });
+
+test('four-foot compliant diagnostic shares symmetric loads on a flat surface',()=>{
+ const state={position:[6371000,0,0],quaternion:[0,0,0,1],relativeVelocity:[-1,0,0],angularVelocityRadS:[0,0,0],massKg:30000};
+ const a=Falcon.simulateFootLoads(state);
+ assert.equal(a.diagnosticOnly,true);
+ assert.equal(a.dynamicSurvivalVerified,false);
+ assert.equal(a.maxSimultaneousLoadedFeet,4);
+ assert.ok(a.legs.every(x=>x.firstContactS===0&&x.peakNormalLoadN>0&&x.peakCompressionM>0));
+ assert.ok(a.legs.every(x=>Math.abs(x.peakNormalLoadN-a.legs[0].peakNormalLoadN)<1e-4));
+ assert.ok(a.peakTiltDeg<1e-4);
+ assert.ok(a.legs.every(x=>!x.strokeExceeded));
+});
+test('sloped plane yields distinct initial foot clearances and non-simultaneous loads',()=>{
+ const a=Falcon.simulateFootLoads({position:[6371000,0,0],quaternion:[0,0,0,1],relativeVelocity:[-1,0,0],angularVelocityRadS:[0,0,0],massKg:30000,surfaceNormal:[Math.cos(.1),Math.sin(.1),0]});
+ assert.ok(Math.abs(a.assumedSurfaceSlopeDeg-.1*180/Math.PI)<1e-6);
+ assert.ok(Math.max(...a.initialFootGapsM)>1);
+ assert.ok(a.legs.some(x=>x.firstContactS===0));
+ assert.ok(a.legs.some(x=>x.firstContactS!==0));
+});
+test('stroke limit ends the compliant diagnostic without claiming a safe landing',()=>{
+ const a=Falcon.simulateFootLoads({position:[6371000,0,0],quaternion:[0,0,0,1],relativeVelocity:[-3,0,0],angularVelocityRadS:[0,0,0],massKg:30000},{strokeM:.001});
+ assert.equal(a.status,'assumed-stroke-exceeded');
+ assert.ok(a.legs.some(x=>x.strokeExceeded));
+ assert.equal(a.dynamicSurvivalVerified,false);
+});
+test('live contact exposes individual diagnostic leg loads',()=>{
+ const td=byType(runMission().events,'touchdown');
+ assert.ok(td.contact.footLoads);
+ assert.equal(td.contact.footLoads.diagnosticOnly,true);
+ assert.equal(td.contact.footLoads.dynamicSurvivalVerified,false);
+ assert.equal(td.contact.footLoads.legs.length,4);
+});
