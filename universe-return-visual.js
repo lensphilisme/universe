@@ -128,7 +128,7 @@ void main(){vPoint=position/dimensions;vEye=(inverse(modelMatrix)*vec4(cameraPos
 gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 #include <logdepthbuf_vertex>
 }`,
-   fragmentShader:`varying vec3 vPoint,vEye;uniform float strength,clock,sampleCount;
+   fragmentShader:`varying vec3 vPoint,vEye;uniform float strength,clock,sampleCount;uniform vec3 dimensions;
 #include <common>
 #include <logdepthbuf_pars_fragment>
 float gasHash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
@@ -141,6 +141,9 @@ void main(){
  float t0=max(0.,max(lo.x,max(lo.y,lo.z))),t1=min(hi.x,min(hi.y,hi.z));
  if(t1<=t0||strength<=.01)discard;
  float ds=(t1-t0)/sampleCount,trans=1.;vec3 sum=vec3(0.);
+ // Normalized capsule coordinates are anisotropic; use the actual ray
+ // distance in units of heat-shield radius for optical-depth integration.
+ float opticalStep=ds*length(dir*dimensions)/dimensions.x;
  for(int i=0;i<64;i++){
   if(float(i)>=sampleCount||trans<.008)break;
   vec3 p=vEye+dir*(t0+(float(i)+.5)*ds);
@@ -154,14 +157,20 @@ void main(){
   float flow=gasNoise(p*vec3(5.,3.,5.)-vec3(0.,clock*2.3,0.));
   float detail=gasNoise(p*vec3(11.,6.,11.)-vec3(0.,clock*4.2,0.));
   float edge=shockR+(.09+.07*smoothstep(.3,2.,y))*(flow-.5);
-  float sigma=.10+.13*smoothstep(.2,2.5,y);
+  float sigma=.12+.20*smoothstep(.2,2.5,y);
   float q=(rad-edge)/sigma;
   float layer=exp(-q*q*.65);
+  // Populate the post-shock gas between the hot outer edge and the
+  // vehicle, rather than concentrating all radiance on a thin shell.
+  float inner=y<.02?0.:bodyR*(1.-smoothstep(.90,1.24,y));
+  float fill=smoothstep(inner-.035,inner+.12,rad)*(1.-smoothstep(edge-.12,edge+.11,rad));
+  float wakeCore=exp(-rad*rad/max(.025,edge*edge*.65))*smoothstep(.92,1.35,y);
   float tail=exp(-max(0.,y)*.9)*(1.-smoothstep(2.05,2.87,y))*smoothstep(-.42,-.23,y);
   float bow=exp(-pow(abs(y+.15)/.28,2.));
   float bowFill=bow*exp(-rad*rad*1.15)*smoothstep(-.43,-.20,y)*(1.-smoothstep(-.05,.12,y));
-  float density=(layer*tail*.88+bowFill*.9)*mix(.32,1.50,flow*.65+detail*.35);
-  float opacity=1.-exp(-max(0.,density)*strength*strength*5.4*ds);
+  float turbulence=mix(.16,1.65,smoothstep(.16,.83,flow*.65+detail*.35));
+  float density=(layer*tail*.58+fill*tail*.46+wakeCore*tail*.32+bowFill*.9)*turbulence;
+  float opacity=1.-exp(-max(0.,density)*strength*strength*4.4*opticalStep);
   vec3 hot=mix(vec3(1.,.06,.008),vec3(1.,.43,.06),clamp(bow*.65+flow*.34,0.,1.));
   hot=mix(hot,vec3(1.,.78,.25),bow*pow(detail,3.)*.7);
   sum+=trans*opacity*hot;trans*=1.-opacity;
