@@ -70,7 +70,7 @@ async function siteImagery(T,group){
   try{const r=await fetch('assets/terrain/earth-site-hd.json');if(!r.ok)throw Error('HD imagery not published');const m=await r.json();const small=Math.min(screen.width,screen.height)<=820&&new URLSearchParams(location.search).get('v60')!=='master';
    const map=await texture(T,'assets/terrain/'+(small?m.mobile:m.full));
    const state={map,span:m.span,pixels:map.image.width,source:m.source};group.userData.siteImagery=state;return state;
-  }catch(e){console.warn('Site imagery fallback',e.message);window.UniverseLoadIssue&&UniverseLoadIssue('Site imagery','fallback ground in use');return null;}
+  }catch(e){console.warn('Site imagery fallback',e.message);window.UniverseLoadIssue&&UniverseLoadIssue('Site imagery','HD site imagery unavailable — surveyed ground in use');return null;}
  })();
 }
 function rawHeight(cfg,x,z){
@@ -112,7 +112,7 @@ async function backdrop(T,cfg,group){
  if(cfg.id!=='earth'||group.userData.earthBackdrop)return;
  const state={ready:false};group.userData.earthBackdrop=state;
  try{
-  const d=cfg.regionDem||await load('earth-region','Regional terrain','site terrain only');if(!d||!d.albedo)throw Error('Regional data unavailable');cfg.regionDem=d;
+  const d=cfg.regionDem||await load('earth-region','Regional terrain','regional terrain unavailable');if(!d||!d.albedo)throw Error('Regional data unavailable');cfg.regionDem=d;
   const far=await texture(T,'assets/terrain/'+d.albedo),hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
@@ -124,11 +124,11 @@ async function backdrop(T,cfg,group){
 }
 // Recolour the ground from the SURVEYED heights (worlds with no real
 // albedo imagery): the vertex colours built at mesh time came from the
-// analytic fallback heights, so they no longer match the ground once
-// apply() re-sets the vertices to the DEM. The ramp is the world's own
+// flat pre-DEM build, so they no longer match the ground once apply()
+// re-sets the vertices to the DEM. The ramp is the world's own
 // low/mid/high ground colours, scaled across the DEM's real height range
-// on this mesh — never the fallback amplitude, which would saturate to
-// two flat tones on real relief of tens of metres.
+// on this mesh — never a flat placeholder amplitude, which would
+// saturate to two flat tones on real relief of tens of metres.
 function recolorGround(T,cfg,ground){
  const G=cfg.ground;if(!G)return;const p=ground.geometry.attributes.position;
  let mn=Infinity,mx=-Infinity;for(let i=0;i<p.count;i++){const y=p.getY(i);if(y<mn)mn=y;if(y>mx)mx=y;}
@@ -254,7 +254,7 @@ function mountTiles(T,cfg,group){
  }
  return {update,stats,parent,roots,setAtlas};
 }
-async function apply(T,cfg,group,heightFn){
+async function apply(T,cfg,group){
  if(cfg.kind==='deck')return false;
  // Read-only probe handle: the live surface group, so verification can
  // read the ground mesh on worlds with no site tags (same pattern as
@@ -263,32 +263,31 @@ async function apply(T,cfg,group,heightFn){
  window.UniverseSurfGroup=group;
  const dem=await load(cfg.id);if(!dem)return false;if(group.userData.demApplied)return true;const ground=group.userData.groundMesh;if(!ground)return false;
  // Package A — the ground mesh is REAL SURVEYED TERRAIN for every world.
- // The old procedural height function (heightFn) is never consulted for
- // ground heights: not as the mesh, not as a fallback. It is accepted only
- // so existing call sites keep working. Heights come from rawHeight(),
- // i.e. the world's real DEM (cfg.realDem) at true scale. If a world's
- // real DEM failed to load we already returned above — no terrain is
- // silently substituted. The vertical datum is read off the ground mesh
- // itself (nearest vertex to the anchor), so the surveyed ground sits at
- // the same absolute height the scene was built around.
+ // Heights come from rawHeight(), i.e. the world's real DEM (cfg.realDem)
+ // at true scale. There is no procedural height function anywhere in the
+ // ground path any more (deleted 2026-12-10): the mesh is built flat and
+ // apply() re-sets every vertex to the DEM. If a world's real DEM failed
+ // to load we already returned false above — no terrain is silently
+ // substituted, and the caller must refuse the surface instead of
+ // standing the user on fake ground. The vertical datum is read off the
+ // ground mesh itself (nearest vertex to the anchor), so the surveyed
+ // ground sits at the same absolute height the scene was built around.
  const ax=cfg.id==='earth'?16:0,az=cfg.id==='earth'?-34:0;
  // Re-seat everything built on the old ground: record each prop/tag's
  // height above the ground as built, then restore that offset over the
  // surveyed heights once the vertices move. Without this, labels and
  // models float or sink when the ground changes under them (on Mars the
- // surveyed ground differs from the fallback by tens of metres). The
- // offset is measured with the build-time height function at the prop's
- // own (x,z) — that is the exact offset the scene was built with (e.g.
- // 5.6 m for the Perseverance tag) — never a nearest-vertex guess, which
- // drifts by metres on steep procedural ground. (heightFn is used ONLY
- // to measure that built offset; ground heights still come from the DEM.)
- // This MUST run before cfg.realDem is assigned below: the build-time
- // function switches to the DEM the moment realDem exists, so measuring
- // after would bake the procedural-vs-DEM difference into the offset and
- // leave every tag at its old absolute height.
+ // surveyed ground differs from the flat build by tens of metres). The
+ // offset is measured off the ground mesh itself at the prop's own
+ // (x,z) — the mesh is what the scene was built on, so the offset is
+ // exact (e.g. 5.6 m for the Perseverance tag). This MUST run before
+ // cfg.realDem is assigned below and before the vertex re-set loop:
+ // measuring after would read DEM heights and bake the build-vs-DEM
+ // difference into the offset, leaving every tag at its old absolute
+ // height.
  const seat=[];{const pp=ground.geometry.attributes.position;
   const meshH=(x,z)=>{let b=Infinity,h=0;for(let i=0;i<pp.count;i++){const dx=pp.getX(i)-x,dz=pp.getZ(i)-z,d=dx*dx+dz*dz;if(d<b){b=d;h=pp.getY(i);}}return h;};
-  const builtH=typeof heightFn==='function'?((x,z)=>{try{return heightFn(cfg,x,z);}catch(e){return meshH(x,z);}}):meshH;
+  const builtH=meshH;
   // groundSeated (app.js) lists EVERY ground-seated object — rovers,
   // landers, tags, pad, tower, Falcon — including the per-world
   // props added after syntheticProps was sliced; it already contains

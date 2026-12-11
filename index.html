@@ -20,7 +20,7 @@
 </head>
 <body>
 <div id="appLoading" role="status" aria-label="Loading Universe"><span class="dot" aria-hidden="true"></span>Loading…</div>
-<div id="entryPicker" role="dialog" aria-modal="true" aria-labelledby="entryPickerTitle"><div class="entry-card"><h2 id="entryPickerTitle">UNIVERSE</h2><p>How do you want to enter?</p><button id="entryPickObservation" type="button"><b>◉ Observation</b><small>Explore the Sun, planets, moons and deep space.</small></button><button id="entryPickSimulation" type="button"><b>🚀 Simulation</b><small>Open directly at the original LUNX V60 Falcon and tower at LC-39A.</small></button></div></div>
+<div id="entryPicker" role="dialog" aria-modal="true" aria-labelledby="entryPickerTitle"><div class="entry-card"><h2 id="entryPickerTitle">UNIVERSE</h2><p>How do you want to enter?</p><button id="entryPickObservation" type="button"><b>◉ Observation</b><small>The observatory — the Sun, planets, moons and deep space, as it was.</small></button><button id="entryPickSimulation" type="button"><b>🚀 Simulation</b><small>Start on Earth, on the ground next to the Falcon 9 at LC-39A — fly it from there.</small></button></div></div>
 <div id="scene"></div><div id="labels"></div><div id="err"></div><div id="loadIssue" role="status"></div><script>window.__loadIssues={};window.UniverseLoadIssue=function(label,fallback){if(window.__loadIssues[label])return;window.__loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}console.warn(label+' failed',fallback||'')};</script><div id="eclipseBanner" role="status"></div>
 <div id="cinemaVeil" aria-hidden="true"></div>
 <div id="followHud" role="status"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button" aria-label="Closer" title="Closer">＋</button><button id="followWider" type="button" aria-label="Wider" title="Wider">－</button><button id="followStop" class="stop" type="button" aria-label="Stop following" title="Stop following">■</button></div>
@@ -254,6 +254,7 @@
 <script src="universe-continuous-earth.js"></script>
 <script src="universe-transit.js"></script>
 <script src="universe-launch-cam.js"></script>
+<script src="universe-scene-lod.js"></script>
 <script src="lunx-launch.js"></script>
 <script src="universe-flame.js"></script>
 <script src="universe-smoke-water.js"></script>
@@ -278,7 +279,7 @@
 <script src="universe-realism.js"></script>
 <script src="universe-descent-visual.js"></script>
 <script src="universe-observer.js"></script>
-<script>UniverseObserver.syncPhysics();</script>
+<script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
 
 </body>
 </html>

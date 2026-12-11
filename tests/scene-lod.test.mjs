@@ -1,0 +1,260 @@
+// Scene LOD (launch bulk) — universe-scene-lod.js.
+// Proves: cabin interior hides outside cabin views and returns in them;
+// Merlin internals hide when the engine bay is small on screen while
+// bell exteriors stay; site dressing gates by camera distance; subpixel
+// detail hides below 0.5 px and returns above 1.25 px; nothing is ever
+// moved, rescaled or replaced; invalid spheres fail closed (never hidden).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+
+const src = readFileSync(new URL('../universe-scene-lod.js', import.meta.url), 'utf8');
+
+// --- minimal THREE mock -------------------------------------------------
+class V3 {
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  clone() { return new V3(this.x, this.y, this.z); }
+  copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+  add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
+  sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
+  multiplyScalar(s) { this.x *= s; this.y *= s; this.z *= s; return this; }
+  min(v) { this.x = Math.min(this.x, v.x); this.y = Math.min(this.y, v.y); this.z = Math.min(this.z, v.z); return this; }
+  max(v) { this.x = Math.max(this.x, v.x); this.y = Math.max(this.y, v.y); this.z = Math.max(this.z, v.z); return this; }
+  length() { return Math.hypot(this.x, this.y, this.z); }
+  applyMatrix4(m) {
+    const e = m.elements, x = this.x, y = this.y, z = this.z;
+    this.x = e[0] * x + e[4] * y + e[8] * z + e[12];
+    this.y = e[1] * x + e[5] * y + e[9] * z + e[13];
+    this.z = e[2] * x + e[6] * y + e[10] * z + e[14];
+    return this;
+  }
+  toArray() { return [this.x, this.y, this.z]; }
+}
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+class Box3 {
+  constructor() { this.min = new V3(Infinity, Infinity, Infinity); this.max = new V3(-Infinity, -Infinity, -Infinity); }
+  isEmpty() { return this.max.x < this.min.x; }
+  setFromObject(o) {
+    const b = new Box3();
+    const walk = (n) => {
+      if (n._bounds) { b.min.min(n._bounds.min); b.max.max(n._bounds.max); }
+      else if (n.geometry && n.geometry.boundingSphere) {
+        const c = n.geometry.boundingSphere.center, r = n.geometry.boundingSphere.radius;
+        b.min.min(new V3(c.x - r, c.y - r, c.z - r)); b.max.max(new V3(c.x + r, c.y + r, c.z + r));
+      }
+      for (const ch of (n.children || [])) walk(ch);
+    };
+    walk(o);
+    this.min.copy(b.min); this.max.copy(b.max);
+    return this;
+  }
+  union(b) { this.min.min(b.min); this.max.max(b.max); return this; }
+  containsPoint(p) {
+    return p.x >= this.min.x && p.x <= this.max.x && p.y >= this.min.y && p.y <= this.max.y && p.z >= this.min.z && p.z <= this.max.z;
+  }
+  getCenter(t) { return t.copy(this.min).add(this.max).multiplyScalar(0.5); }
+  getSize(t) { return t.copy(this.max).sub(this.min); }
+  clone() { const b = new Box3(); b.min.copy(this.min); b.max.copy(this.max); return b; }
+}
+const T = {
+  Vector3: V3, Box3,
+  Matrix4: class { constructor() { this.elements = IDENTITY.slice(); } },
+};
+function loadApi() {
+  const sandbox = { module: { exports: {} }, console };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(src, sandbox, { filename: 'universe-scene-lod.js' });
+  return sandbox.module.exports;
+}
+const LOD = loadApi();
+
+// --- fake scene graph ---------------------------------------------------
+let uid = 0;
+function obj(name, extra = {}) {
+  const o = {
+    uuid: 'uuid-' + (++uid), name, children: [], parent: null,
+    visible: true, userData: {},
+    position: new V3(), quaternion: { x: 0, y: 0, z: 0, w: 1 }, scale: new V3(1, 1, 1),
+    matrixWorld: { elements: IDENTITY.slice() },
+    updateWorldMatrix() { },
+    worldToLocal(v) { return v; },
+    localToWorld(v) { return v; },
+    traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); },
+    getObjectByName(n) { let hit = null; this.traverse((x) => { if (!hit && x.name === n) hit = x; }); return hit; },
+    add(c) { c.parent = this; this.children.push(c); return this; },
+    ...extra,
+  };
+  return o;
+}
+function mesh(name, radius, extra = {}) {
+  const m = obj(name, {
+    isMesh: true,
+    geometry: { attributes: { position: { count: 12 } }, boundingSphere: { center: new V3(0, 0, 0), radius } },
+    material: { name: '' },
+    ...extra,
+  });
+  // Bounds for Box3.setFromObject: centre +/- radius (local == world in the mock).
+  m._bounds = { min: new V3(-radius, -radius, -radius), max: new V3(radius, radius, radius) };
+  return m;
+}
+function camAt(x, y, z, fov = 60) { return { position: new V3(x, y, z), fov }; }
+function launchScene() {
+  const lunxRoot = obj('Scene');
+  const booster = obj('V26_Booster_visual_ROOT');
+  const upper = obj('V26_Upper_stack_visual_ROOT');
+  lunxRoot.add(booster); lunxRoot.add(upper);
+  const pad = obj('ImportedPad');
+  return { lunxRoot, booster, upper, pad };
+}
+
+test('cabin interior hides in exterior views, shows in cabin views', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, upper, pad } = launchScene();
+  const cabin = obj('DragonCabin_Interior');
+  const seat = mesh('Four_independent_seat_assemblies_01', 1.2);
+  const consoleMesh = mesh('Flight_display_console_01', 0.8);
+  cabin.add(seat); cabin.add(consoleMesh); upper.add(cabin);
+  const n = api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  assert.ok(n >= 2, 'cabin meshes classified, got ' + n);
+  const r1 = api.update(camAt(0, 2, 50), 'ground', new V3(0, 0, 0), 844);
+  assert.equal(seat.visible, false, 'seat hidden from the ground view');
+  assert.equal(consoleMesh.visible, false, 'console hidden from the ground view');
+  assert.equal(r1.hidden.cabin, 2);
+  const r2 = api.update(camAt(0, 2, 50), 'cabin', new V3(0, 0, 0), 844);
+  assert.equal(seat.visible, true, 'seat back in the cabin view');
+  assert.equal(consoleMesh.visible, true, 'console back in the cabin view');
+  assert.equal(r2.hidden.cabin, 0);
+  assert.equal(r2.cabinVisible, true);
+});
+
+test('cabin shows when the camera is physically inside the cabin box', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, upper, pad } = launchScene();
+  const cabin = obj('DragonCabin_Interior');
+  const seat = mesh('Seat_1_panel', 0.5);
+  cabin.add(seat); upper.add(cabin);
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  // Camera at the origin is inside the seat's +/-0.5 box.
+  const r = api.update(camAt(0, 0, 0), 'ground', new V3(0, 0, 0), 844);
+  assert.equal(seat.visible, true, 'inside the cabin box the interior shows even in ground mode');
+  assert.equal(r.cabinVisible, true);
+});
+
+test('Merlin internals gate on engine-bay screen size; bells never gate', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const inner = mesh('V20_Merlin_01_turbopump', 0.4);
+  inner.userData.v60Finish = { kind: 'engine', region: 'merlin' };
+  const bell = mesh('V20_Merlin_01_nozzle_bell', 1.8);
+  bell.userData.v60Finish = { kind: 'bell', region: 'merlin' };
+  booster.add(inner); booster.add(bell);
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  // Engine bay: union of the Merlin internals, radius ~0.7 (half-diagonal of the +/-0.4 box).
+  // At 300 m, 844 px height, 60 deg fov: bay spans ~2*0.7*731/300 = 3.4 px < 6 -> internals hide.
+  const far = api.update(camAt(0, 0, 300), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(inner.visible, false, 'Merlin internals hide at chase distance');
+  assert.equal(bell.visible, true, 'bell exterior stays at chase distance');
+  assert.ok(far.engineBayPx !== null && far.engineBayPx < 6, 'bay px small far away, got ' + far.engineBayPx);
+  // At 20 m the bay spans ~51 px -> internals show.
+  const near = api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(inner.visible, true, 'Merlin internals show up close');
+  assert.ok(near.engineBayPx > 10, 'bay px large up close, got ' + near.engineBayPx);
+});
+
+test('site dressing gates by camera distance', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, pad } = launchScene();
+  const pine = mesh('env_dl_pine_3', 8);
+  const fence = mesh('env_dl_fence_12_4', 3);
+  pad.add(pine); pad.add(fence);
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  const near = api.update(camAt(0, 0, 100), 'ground', new V3(0, 0, 0), 844);
+  assert.equal(pine.visible, true, 'tree shows at 100 m');
+  assert.equal(fence.visible, true, 'fence shows at 100 m');
+  assert.equal(near.hidden.site, 0);
+  const far = api.update(camAt(0, 0, 2000), 'orbit', new V3(0, 0, 0), 844);
+  assert.equal(pine.visible, false, 'tree hides at 2000 m');
+  assert.equal(fence.visible, false, 'fence hides at 2000 m');
+  assert.equal(far.hidden.site, 2);
+});
+
+test('subpixel detail hides below 0.5 px, returns above 1.25 px, with hysteresis', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolt = mesh('V19_fastener_012', 0.05);
+  booster.add(bolt);
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  // 0.05 m radius at 300 m: 2*0.05*731/300 = 0.24 px -> hidden.
+  api.update(camAt(0, 0, 300), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(bolt.visible, false, '5 cm bolt hides at 300 m');
+  // At 100 m: 0.73 px -> still hidden (hysteresis: needs 1.25 px to return).
+  api.update(camAt(0, 0, 100), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(bolt.visible, false, 'bolt stays hidden at 0.73 px (hysteresis)');
+  // At 40 m: 1.83 px -> returns.
+  api.update(camAt(0, 0, 40), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(bolt.visible, true, 'bolt returns at 1.83 px');
+});
+
+test('invalid bounding spheres fail closed: never hidden', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const bad = mesh('V19_fastener_013', NaN);
+  booster.add(bad);
+  const n = api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  assert.equal(n, 0, 'mesh with an invalid sphere is not managed');
+  api.update(camAt(0, 0, 100000), 'orbit', new V3(0, 0, 0), 844);
+  assert.equal(bad.visible, true, 'invalid-sphere mesh stays visible at any distance');
+});
+
+test('flame/exhaust/plume meshes are never LOD-managed', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const fx = mesh('V20_Merlin_01_EXHAUST_SCALE', 0.4);
+  fx.userData.v60Finish = { kind: 'engine', region: 'merlin' };
+  const plume = mesh('V29_FX_Flame_01', 1.5);
+  booster.add(fx); booster.add(plume);
+  const n = api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  assert.equal(n, 0, 'effect meshes excluded, got ' + n);
+  api.update(camAt(0, 0, 100000), 'orbit', new V3(0, 0, 0), 844);
+  assert.equal(fx.visible, true);
+  assert.equal(plume.visible, true);
+});
+
+test('LOD never moves, rescales or retextures anything; restore() returns base visibility', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolt = mesh('V19_fastener_014', 0.05);
+  booster.add(bolt);
+  const before = { p: bolt.position.toArray(), s: bolt.scale.toArray(), mat: bolt.material };
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  api.update(camAt(0, 0, 300), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(bolt.visible, false);
+  assert.deepEqual(bolt.position.toArray(), before.p, 'position untouched');
+  assert.deepEqual(bolt.scale.toArray(), before.s, 'scale untouched');
+  assert.equal(bolt.material, before.mat, 'material untouched');
+  api.restore();
+  assert.equal(bolt.visible, true, 'restore returns base visibility');
+  const rep = api.report();
+  assert.equal(rep.managed, 1);
+  assert.equal(rep.sets.detail, 1);
+});
+
+test('classify is idempotent for unchanged roots', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  booster.add(mesh('V19_fastener_015', 0.05));
+  const L = { lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) };
+  assert.equal(api.classify(L), 1);
+  assert.equal(api.classify(L), 1, 'second classify with the same roots is a no-op');
+});
+
+test('pixelsFor/focalPx match the assembly-budget screen-size math', () => {
+  assert.equal(LOD.pixelsFor(2, 300, 731).toFixed(1), '9.8');
+  assert.ok(LOD.focalPx(844, 60) > 700 && LOD.focalPx(844, 60) < 750);
+  assert.equal([...LOD.CABIN_VIEWS].join(','), 'cabin,screens,window-fwd,window-side');
+  assert.equal(LOD.isCabinView('cabin'), true);
+  assert.equal(LOD.isCabinView('chase'), false);
+});

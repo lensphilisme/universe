@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { test } from 'node:test';
+
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const app = read('app.js');
+const html = read('index.html');
+const css = read('style.css');
+const flame = read('universe-flame.js');
+const transit = read('universe-transit.js');
+const terrain = read('universe-terrain.js');
+
+/* Major update (2026-12-10): entry picker, no auto-land ever, no glowy
+   atmosphere in observation, no fake terrain/fallbacks, no 3D satellites. */
+
+/* --- Entry picker --- */
+
+test('entry picker: asked on entry, both choices present, visible by default', () => {
+  assert.match(html, /id="entryPicker"/, 'picker overlay exists');
+  assert.match(html, /id="entryPickObservation"/, 'Observation choice exists');
+  assert.match(html, /id="entryPickSimulation"/, 'Simulation choice exists');
+  // Visible by default: no hidden attribute and no storage read — the
+  // picker is asked on EVERY entry, remembered nowhere.
+  const pickerTag = html.match(/<div id="entryPicker"[^>]*>/)[0];
+  assert.doesNotMatch(pickerTag, /hidden/, 'picker is not hidden in the markup');
+  assert.doesNotMatch(app, /localStorage.*[Ee]ntry|sessionStorage.*[Ee]ntry/, 'choice is not remembered');
+  assert.match(css, /#entryPicker\{position:fixed/, 'picker covers the screen');
+});
+
+test('entry picker: Simulation starts at Earth next to the Falcon, Observation stays put', () => {
+  assert.match(app, /UniverseEntry\.choose=choose/, 'choice handler is exposed for drives');
+  // Combined entry (2026-12-10): the simulation branch defers setMode('launch')
+  // behind the launch-progress panel paint (double rAF), so the call is not
+  // on the same line as lcAutoLaunch=false — but the branch still sets
+  // lcAutoLaunch=false and calls setMode('launch'), with no auto-ignition.
+  assert.match(app, /if\(kind==='simulation'\)\{[\s\S]*?lcAutoLaunch=false;[\s\S]*?setMode\('launch'\)/, 'Simulation chooses launch mode with no auto-ignition');
+  assert.match(app, /function enterLaunchPad\(\)/, 'launch mode enters the pad');
+  assert.match(app, /lcPending=true/, 'launch mode goes through the pad entry');
+  // Observation: the choose() body only hides the picker and (for
+  // simulation) changes mode — nothing else happens on 'observation'.
+  const chooseBody = app.match(/function choose\(kind\)\{([\s\S]*?)\n \}/)[1];
+  assert.doesNotMatch(chooseBody, /setMode\('solar'\)|setMode\("solar"\)/, 'Observation does not re-enter a mode');
+  assert.match(chooseBody, /picker\.style\.display='none'/, 'choosing hides the picker');
+});
+
+test('simulation start: the Falcon stands on the ground at LC-39A', () => {
+  assert.match(app, /function beginLaunchAtPad\(\)/, 'pad start exists');
+  assert.match(app, /beginLaunchAtPad\(\)/, 'pad start is called from the launch entry');
+  assert.match(app, /lcAutoLaunch=false/, 'auto-launch is off unless the user pressed IGNITION');
+});
+
+/* --- No auto-land, ever --- */
+
+test('zoom-in never auto-dives or auto-lands', () => {
+  assert.doesNotMatch(app, /function checkAtmosphereDive/, 'dive function is gone');
+  assert.doesNotMatch(app, /checkAtmosphereDive\(\)/, 'dive is never called');
+  assert.doesNotMatch(app, /unfollowedMinDistance/, 'lowered dive floor is gone');
+  assert.doesNotMatch(app, /diveLockUntil|lastDiveExit/, 'dive lock is gone');
+  assert.match(app, /else controls\.minDistance=2\.5;/, 'plain zoom floor is restored');
+  // The explicit path is untouched: Land button / Surface list, gated
+  // by real terrain.
+  assert.match(app, /function enterAtmosphere\(name,opts\)/, 'explicit landing entry still exists');
+  assert.match(app, /document\.getElementById\('landBtn'\)\.onclick=function\(\)\{if\(selected\)enterAtmosphere\(selected\.name\)\}/, 'Land button still lands');
+  assert.match(app, /function canLandOn/, 'real-terrain gate still exists');
+});
+
+/* --- Atmosphere glow: gone in observation, kept thin in simulation --- */
+
+test('no atmosphere glow in observation mode', () => {
+  assert.match(app, /ch\.visible=sim;/, 'shells are hidden unless the simulation is active');
+  assert.match(app, /ch\.scale\.setScalar\(1\.04\/1\.28\)/, 'simulation keeps only the thin limb');
+  assert.doesNotMatch(app, /addAtmoShell\(m,rVis/, 'exoplanet gas-giant rim is deleted');
+  // The shells still exist as meshes (the sim needs them) — they are
+  // hidden in the observatory, not deleted.
+  assert.match(app, /function addAtmoShell\(parentMesh,r,hex,alpha\)/, 'shell builder still exists for the sim');
+  assert.match(app, /if\(atmoHex&&el\.atmo&&el\.atmo\.indexOf\('None'\)!==0\)addAtmoShell/, 'planets still get shells for the sim');
+});
+
+test('burning-fire reentry atmosphere effect on observation is gone', () => {
+  assert.doesNotMatch(html, /transitHeat/, 'no heat overlay element');
+  assert.doesNotMatch(css, /transitHeat/, 'no heat overlay CSS');
+  assert.doesNotMatch(app, /transitHeat/, 'no heat overlay reference in app');
+  assert.doesNotMatch(transit, /transitHeat/, 'no heat overlay driver in the transit module');
+  // The transit itself (sky fade + altitude readout) stays for the
+  // explicit landing path.
+  assert.match(transit, /transitMetrics/, 'altitude readout stays');
+  assert.match(app, /function showAtmoEntry/, 'explicit entry animation stays');
+});
+
+/* --- No fake terrain / textures / fallbacks --- */
+
+test('no fake terrain or painted textures anywhere', () => {
+  assert.doesNotMatch(app, /function procedural\(/, 'procedural texture painter is deleted');
+  assert.doesNotMatch(app, /moonTex\(/, 'moon painter is deleted');
+  assert.doesNotMatch(app, /function fbm\(/, 'procedural height function is deleted');
+  assert.doesNotMatch(app, /fbm\(/, 'no fbm call remains');
+  assert.doesNotMatch(terrain, /heightFn/, 'no height function in the terrain module');
+  assert.match(terrain, /async function apply\(T,cfg,group\)\{/, 'apply takes no height function');
+  assert.match(terrain, /if\(cfg\.kind==='deck'\)return false;/, 'deck worlds return false');
+  assert.match(terrain, /return true;/, 'apply returns true on a real DEM');
+  assert.doesNotMatch(app, /function starPoints/, 'procedural starfield is deleted');
+  assert.doesNotMatch(app, /var milkyBand|milkyBand\.visible|milkyBand\.rotation/, 'procedural Milky Way band is deleted (its diag field stays as null)');
+  // Earth clouds: no painted fallback.
+  assert.doesNotMatch(app, /cloudMat\.alphaMap=canvasTex/, 'painted cloud fallback is deleted');
+  assert.match(app, /Real Earth clouds unavailable — clouds hidden/, 'cloud failure hides the layer honestly');
+});
+
+test('surface entry is refused without a real DEM', () => {
+  assert.match(app, /UniverseTerrain\.load\(cfg\.id\)\.then\(function\(dem\)\{/, 'entry preloads the DEM');
+  assert.match(app, /surface unavailable — real terrain failed to load/, 'DEM failure is reported honestly');
+  assert.match(app, /function beginAtmosphereEntry\(cfg,opts\)/, 'entry proceeds only after the DEM lands');
+  assert.match(app, /UniverseTerrain\.apply\(THREE,cfg,surfCache\[cfg\.id\]\)\.then\(function\(ok\)\{/, 'apply result is checked');
+  assert.match(app, /if\(ok===false\)\{reportLoadIssue\('Terrain data'/, 'a failed apply leaves the surface');
+});
+
+/* --- No fake fallbacks in the flame --- */
+
+test('no fake plume substitutes: GLB fail hides the plume, video is the only texture', () => {
+  assert.match(flame, /glbFailed\s*=\s*true/, 'GLB failure is recorded');
+  assert.match(flame, /plume\.visible\s*=\s*false/, 'a failed GLB hides the plume');
+  assert.match(flame, /returned as data only; it is never\n \* applied as the plume surface/, 'the GLB texture is extracted as data only, never applied');
+  assert.doesNotMatch(flame, /setPlumeVideoTexture\(plume, geos\.texture/, 'no GLB-texture surface call');
+  assert.match(flame, /shader surface only \(no substitute texture\)/, 'video failure falls back to the shader alone');
+  assert.match(flame, /no plume shown \(no substitute geometry\)/, 'GLB failure is logged honestly');
+  assert.doesNotMatch(app, /new THREE\.Sprite\(new THREE\.SpriteMaterial\(\{map:dotTex,color:0xffb347/, 'no sprite plume fallback in app');
+  assert.match(app, /UniverseFlame unavailable — no plume shown \(no substitute\)/, 'missing flame module hides the plume honestly');
+});
+
+/* --- No satellites / ISS as 3D objects; position data stays --- */
+
+test('no satellite or ISS 3D objects are built', () => {
+  // The data list is intact (16 entries) — only the 3D build is gone.
+  assert.match(app, /var CRAFT=\[/, 'CRAFT data list still exists');
+  assert.match(app, /id:'iss',name:'International Space Station'/, 'ISS position data still exists');
+  assert.match(app, /function craftData\(id\)/, 'data lookup exists');
+  assert.match(app, /if\(cr\.kind!=='mars'\)return;/, 'only rovers get a model');
+  assert.doesNotMatch(app, /function craftOrbitR/, 'orbiter radius helper is deleted');
+  assert.doesNotMatch(app, /flyBtn2\('iss'/, 'ISS rendezvous button is gone');
+  assert.doesNotMatch(app, /iss:\{label:'the ISS'/, 'ISS flight target is gone');
+  assert.doesNotMatch(app, /craftRecs\.iss/, 'no ISS 3D record is read');
+  assert.doesNotMatch(app, /craftRecs\.voyager/, 'no Voyager 3D record is read');
+  // Rovers kept: ground props on Mars, not satellites.
+  assert.match(app, /id==='perseverance'\|\|id==='curiosity'/, 'rover models still built');
+  assert.match(app, /perseverance:'Model: the rover itself/, 'rover model notes kept');
+  assert.doesNotMatch(app, /iss:'Model:/, 'ISS model note is gone');
+});
+
+test('spacecraft position data is kept for a future new 3D satellite', () => {
+  assert.ok(existsSync(new URL('../assets/data/stations.tle', import.meta.url)), 'bundled real TLE seed still exists');
+  assert.match(app, /function parseTLEs/, 'TLE parsing stays');
+  assert.match(app, /function loadTLEs/, 'TLE loading stays');
+  assert.match(app, /function sgpOffset/, 'SGP4 propagation stays');
+  assert.match(app, /CATALOG\[cr\.name\.toLowerCase\(\)\]=craftDataUd\(cr\)/, 'data-only craft get a catalogue panel');
+  assert.match(app, /Spacecraft — position data/, 'Explorer is data-only');
+  // Telemetry still reads the ISS from SGP4 data, not a 3D object.
+  assert.match(app, /setTel\('telISS',SGP\.issAlt/, 'ISS telemetry still computed from SGP4');
+});
+
+/* --- What stays intact --- */
+
+test('kept intact: HUD bubble, real terrain, real textures, LUNX livery', () => {
+  assert.match(app, /function craftData/, 'craft data lookup (used by telemetry and Mission Control)');
+  assert.match(app, /REAL_TERRAIN/, 'real-terrain set still exists');
+  assert.match(app, /function surfHeight/, 'DEM walking height still exists');
+  assert.match(app, /LUNX|lunx/i, 'LUNX livery references still present');
+  assert.ok(existsSync(new URL('../assets/terrain/mars.json', import.meta.url)), 'real Mars DEM still exists');
+  assert.ok(existsSync(new URL('../assets/terrain/earth.json', import.meta.url)), 'real Earth DEM still exists');
+});

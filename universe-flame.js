@@ -870,6 +870,14 @@ function updatePlume(plume, profile, time) {
     if (vel0 && !vel0.paused) { try { vel0.pause(); } catch (e) {} }
     return { visible: false, lengthM: 0, widthM: 0 };
   }
+  /* No fake fallback (2026-12-10): when the GLB plume failed to load the
+     plume stays hidden — the shader cylinders are never rendered as a
+     substitute. updatePlume returns invisible until a real GLB is attached. */
+  if (plume.userData.glbFailed) {
+    plume.visible = false;
+    plume.userData.prevVisible = false;
+    return { visible: false, lengthM: 0, widthM: 0 };
+  }
   // Ignition detection: the first visible frame after being off starts
   // the clock for the octaweb ring. Driven by the live visible
   // transition, not scripted to mission time.
@@ -1057,12 +1065,14 @@ function plumeCold(plume, engines) {
 }
 
 /* Set the video texture on a plume group's shader materials (outer,
- * core, sheath). `texture` is any THREE.Texture — a VideoTexture, a
- * CanvasTexture fed by a PNG sequence, or the GLB plume's own alpha
- * flame texture. `mix` (0..1) is how strongly the video surface shows
- * over the procedural shader. Returns true when at least one material
- * took the texture. The plume's length/width/brightness stay driven
- * by live thrust via updatePlume — the video is only the skin. */
+ * core, sheath). `texture` is the REAL-fire video texture — the video is
+ * the only texture ever set on this slot (2026-12-10: the GLB plume's
+ * generated flame texture is never used as the surface; if the video is
+ * unavailable the shader renders alone). `mix` (0..1) is how strongly
+ * the video surface shows over the procedural shader. Returns true when
+ * at least one material took the texture. The plume's length/width/
+ * brightness stay driven by live thrust via updatePlume — the video is
+ * only the skin. */
 function setPlumeVideoTexture(plume, texture, mix) {
   if (!plume || !plume.userData || !plume.userData.isFlamePlume) return false;
   var m = (mix == null ? 0.85 : Math.max(0, Math.min(1, Number(mix) || 0)));
@@ -1083,9 +1093,12 @@ function setPlumeVideoTexture(plume, texture, mix) {
 
 /* Load the GLB plume geometry (browser only). Returns a Promise of
  * {outer, core, sheath, texture} — the three cone geometries plus the
- * GLB's embedded alpha flame texture — or null when it cannot load
- * (no browser, no GLTFLoader, fetch failure). The CylinderGeometry
- * initialization geometry is never displayed if the asset load fails. */
+ * GLB's embedded alpha flame texture (returned as data only; it is never
+ * applied as the plume surface) — or null when it cannot load (no
+ * browser, no GLTFLoader, fetch failure). On failure the caller hides
+ * the plume instead of substituting geometry: no fake fallback. The
+ * CylinderGeometry initialization geometry is never displayed if the
+ * asset load fails. */
 function loadPlumeGLB(url) {
   if (typeof window === 'undefined') return Promise.resolve(null);
   var u = url || plumeGLBSpec().url;
@@ -1112,10 +1125,13 @@ function loadPlumeGLB(url) {
 }
 
 /* Attach the GLB plume geometry to a plume group: swap the cone
- * geometries for the GLB ones. Video is the sole texture, with the live
- * shader driving the plume. On failure the plume remains hidden.
- * Never rejects. Tracks progress on
- * window.UniverseFlameGlb {loaded, failed} for the drive to wait on. */
+ * geometries for the GLB ones. The GLB's own generated flame texture is
+ * NOT used as the surface — the real-fire video is the only texture
+ * (attachPlumeVideo); until it arrives the shader renders alone.
+ * Never rejects; on failure the plume is HIDDEN (userData.glbFailed) and
+ * logged honestly — no cylinder substitute is ever rendered.
+ * Tracks progress on window.UniverseFlameGlb {loaded, failed} for the
+ * drive to wait on. */
 function attachPlumeGLB(plume, url) {
   if (!plume || !plume.userData || !plume.userData.isFlamePlume) return Promise.resolve(false);
   plume.userData.glbLoaded = false;
@@ -1131,11 +1147,14 @@ function attachPlumeGLB(plume, url) {
     }
     return ok;
   }
+  /* No fake fallback: a failed GLB means NO plume — hide it, flag it so
+     updatePlume never re-shows it, and say so plainly. */
   function fail() {
     plume.userData.glbLoaded = false;
     plume.userData.glbFailed = true;
     plume.userData.glbSource = 'none';
     plume.visible = false;
+    if (typeof console !== 'undefined' && console.warn) console.warn('Plume GLB unavailable — no plume shown (no substitute geometry)');
     if (typeof window !== 'undefined' && window.UniverseLoadIssue) window.UniverseLoadIssue('Plume geometry', 'GLB unavailable — no substitute plume rendered');
     return done(false);
   }
@@ -1154,7 +1173,9 @@ function attachPlumeGLB(plume, url) {
     plume.userData.glbLoaded = true;
     plume.userData.glbFailed = false;
     plume.userData.glbSource = 'glb';
-    // Real video is the only texture; shader-only until it is available.
+    /* The GLB's embedded texture is NOT applied: the video is the only
+       texture. Until the real-fire video attaches, the shader renders
+       alone (uVideoMix stays 0). */
     if (typeof window !== 'undefined' && window.UniverseClearLoadIssue) window.UniverseClearLoadIssue('Plume geometry');
     return done(true);
   }).catch(function () { return fail(); });
@@ -1211,9 +1232,14 @@ function loadPlumeVideo(T, urls) {
       video.addEventListener('error', onErr);
       video.src = list[i];
       video.load();
+      // Give a slow device/connection a full minute: the 8 MB fire video
+      // can take >20 s to reach canplay on a slow first load, and aborting
+      // it then (src='') only produces an ERR_ABORTED and a shader-only
+      // plume. The load is async and never blocks the pad, so a longer
+      // grace costs nothing.
       setTimeout(function () {
         if (!settled) { try { video.src = ''; video.load(); } catch (e) {} done(null); }
-      }, 20000);
+      }, 60000);
     }).then(function (r) { return r || tryOne(i + 1); });
   }
   return tryOne(0);
@@ -1222,9 +1248,10 @@ function loadPlumeVideo(T, urls) {
 /* Attach the real-fire video to a plume group: load it, apply it to
  * the video slot (mix 0.85 from videoTextureParams at full thrust),
  * and store the element on userData so updatePlume can drive its
- * playback rate and brightness from live throttle. Replaces the
- * GLB's own texture — the video is the surface once it arrives.
- * Never rejects; on failure the previous surface stays. Tracks
+ * playback rate and brightness from live throttle. The video is the
+ * surface once it arrives — and the ONLY texture ever on this slot.
+ * Never rejects; on failure the shader renders alone (no generated-
+ * texture substitute) and the failure is logged honestly. Tracks
  * progress on window.UniverseFlameVideo {loaded, failed, src,
  * videos:[{el, src}]} for the drive to wait on. */
 function attachPlumeVideo(plume, T, urls) {
@@ -1241,6 +1268,7 @@ function attachPlumeVideo(plume, T, urls) {
   }
   return loadPlumeVideo(T, urls).then(function (r) {
     if (!r) {
+      if (typeof console !== 'undefined' && console.warn) console.warn('Real-fire video unavailable — shader surface only (no substitute texture)');
       if (typeof window !== 'undefined' && window.UniverseLoadIssue) window.UniverseLoadIssue('Real-fire video', 'shader surface only — video failed to load');
       return done(false);
     }

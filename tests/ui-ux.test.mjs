@@ -139,13 +139,22 @@ test('round 2: loading shell, deploy truth, stale duplicate stub', () => {
   assert.doesNotMatch(css, /scalebar/);
 });
 
-test('round 2: follow and landing are explicit in every mode', () => {
+test('round 2: follow only explicit, zoom NEVER auto-lands (2026-12-10)', () => {
   assert.match(app, /function inspectObject/);
   assert.match(app, /following&&following!==ud\.obj\)following=null/);
+  // No auto-land, ever: the zoom-in atmosphere dive is deleted entirely —
+  // no dive function, no lowered zoom floor, no dive lock. Descent starts
+  // only from the Land button / Surface list, on a body with real terrain.
+  assert.doesNotMatch(app, /function checkAtmosphereDive/);
+  assert.doesNotMatch(app, /checkAtmosphereDive\(\)/);
   assert.doesNotMatch(app, /checkAtmosphereDive\(/);
   assert.doesNotMatch(app, /unfollowedMinDistance/);
+  assert.doesNotMatch(app, /diveLockUntil|lastDiveExit/);
+  assert.match(app, /Zooming in NEVER auto-lands/);
+  assert.match(app, /NO AUTO-LAND \(2026-12-10\)/);
   assert.match(app, /else controls\.minDistance=2\.5;/);
-  assert.match(app, /function enterAtmosphere\(name,opts\)/);
+  assert.match(app, /function enterAtmosphere/);
+  assert.match(app, /function canLandOn/);
   assert.match(app, /function enforceBodyCollisions\(/);
 });
 

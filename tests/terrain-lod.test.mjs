@@ -253,7 +253,7 @@ test('DEM tile shell samples the same real DEM and follows the bands', () => {
   assert.equal(shell.stats.visible, 0);
 });
 
-test('re-seat measures the built offset with the build-time height function', async () => {
+test('re-seat measures the built offset off the ground mesh itself (no height function, 2026-12-10)', async () => {
   const { UT } = loadTerrain();
   const coords = [];
   for (const x of [-340, -170, 0, 170, 340]) for (const z of [-340, -170, 0, 170, 340]) coords.push([x, z]);
@@ -264,15 +264,14 @@ test('re-seat measures the built offset with the build-time height function', as
   group.userData.groundMesh = ground;
   group.userData.syntheticProps = [prop];
   const cfg = { id: 'mars', ground: { low: [0.45, 0.18, 0.07], mid: [0.62, 0.28, 0.11], high: [0.78, 0.45, 0.24] } };
-  // The build-time function at the prop's own (x,z) — NOT the nearest
-  // vertex, which on steep ground is metres away in height. It behaves
-  // like the real surfHeight: it switches to the DEM once cfg.realDem
-  // exists, so the offset MUST be measured before apply() assigns it —
-  // measuring after would return 9999 and leave the tag stranded.
-  const heightFn = (c, x, z) => c.realDem ? 9999 : initY(x, z) + 100;
-  await UT.apply(T, cfg, group, heightFn);
+  // The built offset is measured off the ground mesh itself at the
+  // prop's own (x,z) — the nearest vertex. The prop was built 5.6 m above
+  // the mesh vertex at (0,0), so its offset is exactly 5.6. The offset
+  // MUST be measured before apply() assigns cfg.realDem — measuring after
+  // would read DEM heights and bake the build-vs-DEM difference in.
+  assert.equal(await UT.apply(T, cfg, group), true, 'apply returns true on a real DEM');
   const offset = initY(0, 0) - sampleDem(marsDem, 0, 0);
-  const expectedY = sampleDem(marsDem, 15, -11) + offset + (initY(0, 0) + 5.6 - (initY(15, -11) + 100));
+  const expectedY = sampleDem(marsDem, 15, -11) + offset + 5.6;
   assert.ok(Math.abs(prop.position.y - expectedY) < 1e-6, `prop y=${prop.position.y} expected ${expectedY}`);
 });
 
@@ -293,22 +292,22 @@ test('apply() re-seats groundSeated objects (per-world props added after the syn
   group.userData.syntheticProps = [];
   group.userData.groundSeated = [tag, rover];
   const cfg = { id: 'mars', ground: { low: [0.45, 0.18, 0.07], mid: [0.62, 0.28, 0.11], high: [0.78, 0.45, 0.24] } };
-  const heightFn = (c, x, z) => c.realDem ? 9999 : initY(x, z) + 100;
-  await UT.apply(T, cfg, group, heightFn);
+  assert.equal(await UT.apply(T, cfg, group), true, 'apply returns true on a real DEM');
   const offset = initY(0, 0) - sampleDem(marsDem, 0, 0);
-  const expectedTag = sampleDem(marsDem, 15, -11) + offset + (initY(0, 0) + 5.6 - (initY(15, -11) + 100));
-  const expectedRover = sampleDem(marsDem, -24, 18) + offset + (initY(0, 0) + 0.7 - (initY(-24, 18) + 100));
+  const expectedTag = sampleDem(marsDem, 15, -11) + offset + 5.6;
+  const expectedRover = sampleDem(marsDem, -24, 18) + offset + 0.7;
   assert.ok(Math.abs(tag.position.y - expectedTag) < 1e-6, `tag y=${tag.position.y} expected ${expectedTag}`);
   assert.ok(Math.abs(rover.position.y - expectedRover) < 1e-6, `rover y=${rover.position.y} expected ${expectedRover}`);
   assert.equal(untouched.position.y, 50, 'objects in neither list are left alone');
 });
 
 test('no procedural height path remains in the ground code', () => {
-  // Ground vertices come from rawHeight (the real DEM) — heightFn is used
-  // ONLY to measure the built offset of props/tags, never to set a vertex.
+  // Ground vertices come from rawHeight (the real DEM). There is no
+  // height function anywhere in the ground path any more (2026-12-10):
+  // the offset is measured off the ground mesh itself.
   assert.match(terrainSrc, /p\.setY\(i,rawHeight\(cfg,p\.getX\(i\),p\.getZ\(i\)\)\)/);
-  assert.doesNotMatch(terrainSrc, /setY\(i,heightFn/);
-  assert.match(terrainSrc, /heightFn is used ONLY/);
+  assert.doesNotMatch(terrainSrc, /heightFn/);
+  assert.match(terrainSrc, /There is no procedural height function anywhere/);
   assert.doesNotMatch(terrainSrc, /cfg\.id==='earth'\?rawHeight/);
   // The old 20x DEM stretch in the walk height is gone.
   assert.doesNotMatch(appSrc, /x\*ds|ds=cfg\.id==='earth'\?1:20/);

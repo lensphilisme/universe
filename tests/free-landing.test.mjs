@@ -109,12 +109,17 @@ test('Mars global DEM is real MOLA data and matches known elevations', () => {
 });
 
 test('every landing gate reads canLandOn()', () => {
+  // 2026-12-10: the auto-dive loop and its dive floor are deleted, so
+  // their "canLandOn(b.name.toLowerCase())" enumeration is gone with
+  // them — every SURVIVING landing gate is listed below and still read.
+  assert.ok(!app.includes('canLandOn(b.name.toLowerCase())'), 'dive enumeration is gone');
   for (const needle of [
     "canLandOn(_lid)",           // info-panel Land button
     "canLandOn(b.id)",           // picker badge, mode, footer
     "canLandOn(id)",             // orbit Land button
     "canLandOn(to)",             // travel mode default
     "canLandOn(T.land.toLowerCase())", // flight HUD Land button
+    "if(!canLandOn(_id))",       // the central entry gate in enterAtmosphere
   ]) assert.ok(app.includes(needle), 'missing gate: ' + needle);
   assert.ok(!/landable&&SURF/.test(app.replace(/function canLandOn\(id\)\{[^\n]*\n/, '')),
     'no landing gate outside canLandOn() may still use the bare landable&&SURF check');

@@ -93,7 +93,7 @@ test('bodies without real data render in uniform catalogue colour, not procedura
  assert.match(app,/mat\.color\.set\(el\.color\|\|0x9ca3af\)/,'buildBody else-branch uses uniform colour');
  assert.ok(!app.includes("mat.map=procedural(el.id)"),'buildBody never paints a procedural dwarf');
  /* No fabricated globe texture is allowed when measured imagery is unavailable. */
- assert.equal((app.match(/procedural\(/g)||[]).length,1,'procedural generator is unused');
+ assert.equal((app.match(/procedural\(/g)||[]).length,0,'procedural generator is deleted (2026-12-10)');
  assert.match(app,/measured imagery unavailable for/);
 });
 

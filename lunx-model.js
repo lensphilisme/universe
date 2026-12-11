@@ -727,6 +727,29 @@ window.loadLunxAsset=async function(T,L,parent,file){
  registerAssembly(booster,'booster');registerAssembly(upper,'upper');registerAssembly(L.importedPad,'pad');
  function restoreVisibility(){for(const [o,v] of visibilitySaved)o.visible=v;visibilitySaved.clear();}
  let renderBudget={registered:renderAssemblies.length,culled:0,visible:renderAssemblies.length,policy:'full-resolution; subpixel and far-plane culling only'};
+ /* Scene LOD (universe-scene-lod.js): visibility-gates the launch
+    scene's invisible bulk — cabin interior, Merlin internals, site
+    dressing, subpixel detail — by the user's dynamic LOD rule. Real
+    geometry only, never moved or replaced. Classifies lazily on the
+    first budget pass (the imported pad and the realism layer can
+    arrive after the V60 root) and rebuilds only when a scene root
+    changes identity. Never throws into the frame loop. */
+ const sceneLod=(typeof window!=='undefined'&&window.UniverseSceneLOD)?window.UniverseSceneLOD.createController(T):null;
+ /* Diagnostics (exposed via sceneLodReport): how many times the LOD
+    update ran and the first error it hit, if any. A silent catch that
+    hides a never-running LOD is worse than the LOD failing loudly. */
+ let sceneLodCalls=0,sceneLodLastError=null;
+ function sceneLodUpdate(cam){
+  if(!sceneLod)return;
+  sceneLodCalls++;
+  try{
+   sceneLod.classify(L);
+   var view=(typeof window!=='undefined'&&window.UniverseLaunchCam&&typeof window.UniverseLaunchCam.mode==='function')?window.UniverseLaunchCam.mode():'ground';
+   sceneLod.update(cam,view,L.padPos||null,typeof innerHeight==='number'?innerHeight:780);
+  }catch(e){if(!sceneLodLastError)sceneLodLastError=String(e&&e.message||e).slice(0,300);}
+ }
+ function sceneLodRestore(){try{if(sceneLod)sceneLod.restore();}catch(e){}}
+ function sceneLodReport(){try{var r=sceneLod?sceneLod.report():null;return r?Object.assign({},r,{calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod}):{calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod};}catch(e){return {calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod};}}
  const center=new T.Vector3(),scale=new T.Vector3();
  // Include imported pad GPU allocations and any site instancing buffers.
  // Only source-addressable original V60 buffers qualify for CPU eviction.
@@ -794,13 +817,13 @@ window.loadLunxAsset=async function(T,L,parent,file){
 
  function applyRenderBudget(cam,st){
   if(qaResidencyHold)return;
-  restoreVisibility();
+  restoreVisibility();sceneLodRestore();
   // returnSnap is the physics-driven capsule-only return state already
   // used by update() to hide the separated second stage.
   const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;return;}
+  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(coldManager.report().residentReleased)coldManager.update([]);if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;
@@ -830,6 +853,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    stage2Visual.visible=false;waiting=true;
   }
   streamLoading(waiting);
+  sceneLodUpdate(cam);
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
@@ -845,7 +869,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function update(st){
   if(qaResidencyHold)return;
-  restoreVisibility();
+  restoreVisibility();sceneLodRestore();
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
    const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;
@@ -874,7 +898,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function preview(name){
   if(hasColdPayload()){streamLoading(true);geometryResidency.restoreAll().then(ok=>{streamLoading(false);if(ok)preview(name);});return false;}
-  restoreVisibility();coldManager.update([]);
+  restoreVisibility();sceneLodRestore();coldManager.update([]);
   mixer.stopAllAction();poseCache.reset();previewAction=null;previewStamp=0;
   if(!name){update(null);return false;}
   const clip=gltf.animations.find(c=>c.name===name);
@@ -885,7 +909,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,gpuRelease:coldManager.report(),geometryStreaming:geometryResidency?.report()||null,upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),gpuRelease:coldManager.report(),geometryStreaming:geometryResidency?.report()||null,upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,

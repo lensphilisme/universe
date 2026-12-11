@@ -30,8 +30,11 @@ function frame(renderer,dt){
  const tang=new v.T.Vector3(1,0,0).cross(radial).normalize();v.camera.lookAt(v.camera.position.clone().addScaledVector(tang,1).addScaledVector(radial,-(.12+.45*Math.min(1,h/50))));
  v.camera.aspect=innerWidth/innerHeight;v.camera.updateProjectionMatrix();
  const read=document.getElementById('transitMetrics');read.textContent=v.cfg.name+'\n'+h.toFixed(h<10?2:1)+' km altitude\nlocal gravity '+(P.gravity(v.cfg.id,h*1000)/P.G0).toFixed(2)+' g';
- document.getElementById('transitPhysics').textContent=v.entry?'Illustrative entry dynamics: '+(v.s.v/1000).toFixed(2)+' km/s · '+m.load.toFixed(2)+' g drag · '+(m.heat/1000).toFixed(0)+' kW/m² estimated heating':'Illustrative powered ascent · altitude and curvature to scale';
- // Keep observer view unobstructed; physical heating remains in telemetry.
+ /* No burning-fire reentry effect (2026-12-10): the old full-screen
+    orange fire glow overlay painted over the entry is deleted — the
+    descent shows the real sky fading in and the altitude readout,
+    nothing else. */
+ document.getElementById('transitPhysics').textContent=v.entry?'Entry dynamics: '+(v.s.v/1000).toFixed(2)+' km/s · '+m.load.toFixed(2)+' g drag · '+(m.heat/1000).toFixed(0)+' kW/m² estimated heating':'Powered ascent · altitude and curvature to scale';
  renderer.render(v.scene,v.camera);
  if(k>=1){tr=null;v.overlay.hidden=true;v.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();if(o.material.alphaMap)o.material.alphaMap.dispose();o.material.dispose();}});v.done();}
  return true;

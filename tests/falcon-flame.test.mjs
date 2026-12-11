@@ -502,16 +502,17 @@ test('setPlumeVideoTexture: sets the video slot on the plume materials', () => {
   assert.equal(plume.userData.outer.material.uniforms.uVideoMix.value, 0, 'mix 0 turns the slot off');
 });
 
-test('loadPlumeGLB / attachPlumeGLB: hide missing geometry in Node (no browser)', async () => {
+test('loadPlumeGLB / attachPlumeGLB: no fake plume when the GLB fails (2026-12-10)', async () => {
   assert.equal(await loadPlumeGLB('assets/flame-plume.glb'), null,
     'no window in Node, so the GLB loader returns null instead of throwing');
   const plume = createPlume(fakeTHREE, { drop: 4 });
   assert.equal(await attachPlumeGLB(plume, 'assets/flame-plume.glb'), false,
-    'attach resolves false in Node and refuses substitute geometry');
-  assert.equal(plume.userData.glbLoaded, false);
-  assert.equal(plume.userData.glbFailed, true);
-  assert.equal(plume.userData.glbSource, 'none');
-  assert.equal(plume.visible, false);
+    'attach resolves false in Node — and there is no substitute geometry');
+  assert.equal(plume.userData.glbLoaded, false, 'flagged as failed');
+  assert.equal(plume.userData.glbFailed, true, 'failure is recorded');
+  assert.equal(plume.userData.glbSource, 'none', 'no source at all, never a fallback');
+  assert.equal(plume.visible, false, 'the plume stays hidden, not a cylinder substitute');
+  assert.equal(plume.userData.outer.geometry.isCylinder, true, 'the cone geometry is untouched — only hidden');
   assert.equal(updatePlume(plume, flameProfile({throttle:1, engines:9, altitudeM:0}), 1).visible,false,'ignition cannot expose substitute geometry');
   assert.equal(await attachPlumeGLB(new Obj('not a plume')), false, 'a non-plume is refused');
 });
@@ -597,6 +598,8 @@ test('attachPlumeGLB failure never clobbers an attached video texture', async ()
   assert.equal(plume.userData.outer.material.uniforms.uVideoMix.value, 0.85,
     'failed GLB attach leaves the video mix alone');
   assert.equal(plume.userData.videoTexture, fakeTex, 'the recorded video texture survives');
+  assert.equal(plume.userData.glbFailed, true, 'the failure is recorded');
+  assert.equal(plume.visible, false, 'the plume hides instead of showing a substitute');
 });
 
 /* --- SHAPE REBUILD v7 (2026-12-09): the video-texture round proved

@@ -1,0 +1,422 @@
+/*
+ * universe-scene-lod.js — dynamic LOD for the launch-scene bulk.
+ *
+ * The user's dynamic LOD rule (2026-12-08): a body renders at full
+ * quality ONLY when the camera is close enough to see the detail; far
+ * away it renders low-detail (correct body/position/size, low-res
+ * texture) and real high-detail terrain/textures stream in on
+ * approach, dropping back when moving away. Only the spacecraft the
+ * user is flying (Falcon booster and crewed second stage/Dragon)
+ * always renders at full 4K.
+ *
+ * This module applies that rule to the launch scene's invisible bulk
+ * — the parts that cost draw calls and triangles without being
+ * seeable. It is VISIBILITY gating of real geometry only:
+ *
+ *   - Cabin interior (DragonCabin_Interior subtree: seats, console,
+ *     crew, liners): the capsule is a sealed shell. From any exterior
+ *     camera the interior is occluded by the shell itself, so it
+ *     costs nothing there. It renders at full detail the moment the
+ *     camera is in a cabin view or physically inside the cabin box.
+ *   - Merlin engine internals (V60 finish kind 'engine': turbopump,
+ *     injector, chamber, octaweb parts inside the bells): shown only
+ *     while the whole engine bay still spans >= MERLIN_MIN_PX on
+ *     screen. The nozzle/bell exteriors (kind 'bell'/'vacuum') are
+ *     never gated by this rule — the flown vehicle keeps its full
+ *     exterior at every distance.
+ *   - Site dressing (imported-pad vegetation, fences, MASH scatter,
+ *     vehicles, rebuilt-tree/grass/detail instanced layers): gated by
+ *     camera distance to each object's own position. A tree 2 km away
+ *     is a subpixel speck; the surveyed ground and its real imagery
+ *     still show the site.
+ *   - Subpixel detail: every other small mesh in the launch scene
+ *     hides below 0.5 px (1.25 px to come back, the same hysteresis
+ *     the assembly budget in lunx-model.js already uses). Flame,
+ *     exhaust, plume, smoke and water meshes are excluded — they are
+ *     animated effects owned by other modules.
+ *
+ * LOD changes rendered detail ONLY — never distances, positions or
+ * physics. No mesh is moved, rescaled, retextured or replaced; no
+ * fake placeholder is ever substituted. A hidden mesh keeps its exact
+ * authored transform and animation state and reappears unchanged when
+ * its band wants it again. Meshes with an invalid bounding sphere
+ * fail closed: they are never hidden.
+ *
+ * Classic script, no dependencies beyond THREE's Vector3/Box3 at
+ * runtime (injected as T). In the browser it attaches
+ * window.UniverseSceneLOD; in Node it sets module.exports. The
+ * decision core (bands, hysteresis, cabin rule) is pure and unit
+ * testable with a minimal THREE mock.
+ */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.UniverseSceneLOD = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function () {
+  'use strict';
+
+  /* The eye-icon camera cycle (universe-launch-cam.js). Only these
+     views put the camera inside the Dragon cabin. */
+  var CABIN_VIEWS = ['cabin', 'screens', 'window-fwd', 'window-side'];
+  /* Engine-bay screen size: hide the Merlin internals while the whole
+     bay spans less than this; show again above SHOW_PX. At 390x844,
+     60 deg fov, a 4.4 m bay spans 8 px at ~300 m (chase distance) and
+     10 px at ~240 m — the bottom view (130 m) keeps the internals. */
+  var MERLIN_HIDE_PX = 6, MERLIN_SHOW_PX = 10;
+  /* Subpixel detail: the assembly budget's own thresholds. */
+  var DETAIL_HIDE_PX = 0.5, DETAIL_SHOW_PX = 1.25;
+  /* Site dressing ranges (scene metres from the camera). Grass blades
+     are 0.1-0.5 m: invisible beyond a few hundred metres. Trees are
+     5-25 m: a 20 m tree at 1500 m spans ~11 px — kept until then. */
+  var SITE_RANGE = { tree: 1500, fence: 1500, mash: 1500, vehicle: 1500, grass: 600, detail: 600 };
+  var SITE_HYSTERESIS = 1.1; // hide beyond range*1.1, show again inside range
+
+  var CABIN_RE = /DragonCabin_Interior/i;
+  var SEAT_RE = /Four_independent_seat_assemblies/i;
+  var CONSOLE_RE = /Flight_display_console/i;
+  var PLANT_RE = /^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i;
+  var FENCE_RE = /^env_dl_fence_\d+_\d+$/i;
+  var SCATTER_RE = /^(?:env_grass_cards|env_scrub_patches|env_puddles)$/i;
+  var MASH_RE = /^MASH\d+_/i;
+  var VEHICLE_RE = /^(?:env_dl_)?(?:car|truck|pickup|suv|van|vehicle|sedan|bus|service_truck)(?:[_ .-]?\d+)*$/i;
+  var EFFECT_RE = /flame|exhaust|plume|smoke|water|deluge/i;
+  var ENGINE_NAME_RE = /turbopump|injector|engine|merlin|octaweb|chamber|gimbal/i;
+  var BOOSTER_NAME = 'V26_Booster_visual_ROOT';
+  var UPPER_NAME = 'V26_Upper_stack_visual_ROOT';
+
+  function isCabinView(view) { return CABIN_VIEWS.indexOf(view) >= 0; }
+
+  /* Screen pixels spanned by a sphere of radius r at distance d,
+     given the vertical focal length in pixels. */
+  function pixelsFor(radius, dist, focal) {
+    if (!(radius > 0) || !(dist > 0) || !(focal > 0)) return Infinity;
+    return 2 * radius * focal / Math.max(1, dist - radius);
+  }
+  function focalPx(viewportH, fovDeg) {
+    var h = Math.max(1, viewportH || 780), fov = (fovDeg || 60) * Math.PI / 360;
+    return h / (2 * Math.tan(fov));
+  }
+
+  function named(root, name) {
+    if (!root) return null;
+    if (typeof root.getObjectByName === 'function') return root.getObjectByName(name);
+    var hit = null;
+    root.traverse(function (o) { if (!hit && o.name === name) hit = o; });
+    return hit;
+  }
+
+  function createController(T, opts) {
+    opts = opts || {};
+    var nowFn = opts.now || function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
+    var records = []; // {o, kind, center:V3 local, radius, scaleRef, static, world:V3|null, baseVisible, hidden, range}
+    var classified = false, rootsKey = null;
+    var cabinRoots = [], cabinOwner = null, cabinLocal = null;
+    var bayCenter = null, bayRadius = 0, bayOwner = null;
+    var saved = new Map(); // mesh -> baseVisible (only meshes we hid)
+    var stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
+    var lastReport = null;
+
+    function localSphere(o) {
+      var g = o.geometry;
+      if (!g || !g.attributes || !g.attributes.position) return null;
+      if (!g.boundingSphere) {
+        try { if (g.computeBoundingSphere) g.computeBoundingSphere(); } catch (e) { return null; }
+      }
+      var s = g.boundingSphere;
+      if (!s || !isFinite(s.radius) || !(s.radius > 0) || !s.center) return null;
+      return s;
+    }
+
+    /* World-space centre of a record's sphere, honouring animation:
+       static records use their precomputed world centre; dynamic ones
+       transform the local centre by the live matrixWorld. */
+    var _v = null;
+    function worldCenter(rec) {
+      if (rec.static && rec.world) return rec.world;
+      if (!T || !T.Vector3) return null;
+      if (!_v) _v = new T.Vector3();
+      var c = _v.copy(rec.center).applyMatrix4(rec.o.matrixWorld);
+      return { x: c.x, y: c.y, z: c.z };
+    }
+    function worldRadius(rec) {
+      var m = rec.o.matrixWorld ? rec.o.matrixWorld.elements : null;
+      if (!m) return rec.radius;
+      var sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10]);
+      return rec.radius * Math.max(sx, sy, sz, 1e-8);
+    }
+
+    function addRecord(o, kind, range, isStatic) {
+      var s = localSphere(o);
+      if (!s) return false; // fail closed: no valid sphere, never hidden
+      var rec = {
+        o: o, kind: kind, range: range || 0,
+        center: s.center.clone ? s.center.clone() : { x: s.center.x, y: s.center.y, z: s.center.z },
+        radius: s.radius, static: !!isStatic, world: null,
+        baseVisible: o.visible !== false, hidden: false
+      };
+      if (isStatic) {
+        try {
+          o.updateWorldMatrix(true, false);
+          var w = rec.center.clone ? rec.center.clone() : { x: rec.center.x, y: rec.center.y, z: rec.center.z };
+          if (w.applyMatrix4) w.applyMatrix4(o.matrixWorld);
+          rec.world = w;
+        } catch (e) { rec.static = false; }
+      }
+      records.push(rec);
+      stats[kind] = (stats[kind] || 0) + 1;
+      return true;
+    }
+
+    function hasAncestor(o, re, stopAt) {
+      var p = o.parent;
+      while (p && p !== stopAt) { if (re.test(p.name || '')) return true; p = p.parent; }
+      return false;
+    }
+    function pathHas(o, re, stopAt) {
+      var p = o;
+      while (p && p !== stopAt) { if (re.test(p.name || '')) return true; p = p.parent; }
+      return false;
+    }
+
+    /* Build the LOD sets from the launch surface L. L is the app.js
+       launch object: { lunxRoot, importedPad, siteGrade, padPos }.
+       Returns the number of managed meshes. Safe to call repeatedly:
+       it rebuilds only when the scene roots change identity. */
+    function classify(L) {
+      if (!L || !T) return 0;
+      var layer = L.siteGrade && L.siteGrade.realism ? L.siteGrade.realism.layer : null;
+      var key = [L.lunxRoot, L.importedPad, layer].map(function (x) { return x ? (x.uuid || x.name || '?') : '-'; }).join('|');
+      if (classified && key === rootsKey) return records.length;
+      restore();
+      records = []; stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
+      cabinRoots = []; bayCenter = null; bayRadius = 0; bayOwner = null;
+      var booster = named(L.lunxRoot, BOOSTER_NAME);
+      var upper = named(L.lunxRoot, UPPER_NAME);
+      var bayMin = null, bayMax = null;
+
+      function considerCabin(o) {
+        if (CABIN_RE.test(o.name || '') || SEAT_RE.test(o.name || '') || CONSOLE_RE.test(o.name || '')) {
+          if (cabinRoots.indexOf(o) < 0) cabinRoots.push(o);
+          return true;
+        }
+        return false;
+      }
+      function visitVehicle(o, root) {
+        if (!o.isMesh && !o.isInstancedMesh) return;
+        if (EFFECT_RE.test(o.name || '')) return;
+        var fin = o.userData && o.userData.v60Finish;
+        var inCabin = pathHas(o, CABIN_RE, root) || pathHas(o, SEAT_RE, root) || pathHas(o, CONSOLE_RE, root);
+        if (inCabin) { addRecord(o, 'cabin', 0, false); return; }
+        var isMerlin = false;
+        if (fin && fin.kind === 'engine') isMerlin = true;
+        /* Name-based fallback only for meshes the detail pass never
+           classified (no v60Finish kind): a classified bell/nozzle
+           exterior must never be reclassified as interior. */
+        else if ((!fin || !fin.kind) && root === booster && !/nozzle|bell/i.test(o.name || '') &&
+            pathHas(o, /merlin|octaweb/i, root) && ENGINE_NAME_RE.test((o.name || '') + ' ' + ((o.material && o.material.name) || ''))) isMerlin = true;
+        if (isMerlin) {
+          if (addRecord(o, 'merlin', 0, false)) {
+            /* Engine-bay sphere: union of the Merlin internals in
+               booster-local space, recomputed in world space per frame. */
+            try {
+              o.updateWorldMatrix(true, false);
+              var b = new T.Box3().setFromObject(o);
+              if (b && !b.isEmpty()) {
+                var lo = booster.worldToLocal(b.min.clone()), hi = booster.worldToLocal(b.max.clone());
+                if (!bayMin) { bayMin = lo; bayMax = hi; }
+                else { bayMin.min(lo); bayMax.max(hi); }
+              }
+            } catch (e) { /* bay falls back below */ }
+          }
+          return;
+        }
+        /* Everything else in the vehicle: subpixel detail gating. */
+        addRecord(o, 'detail', 0, false);
+      }
+      if (booster) booster.traverse(function (o) { considerCabin(o); visitVehicle(o, booster); });
+      if (upper) upper.traverse(function (o) { considerCabin(o); visitVehicle(o, upper); });
+      /* Cabin interior sphere in UPPER-local space (computed once):
+         the cabin rides the upper stack, so per frame it costs one
+         matrix transform, not a subtree traversal. A camera inside
+         this sphere is inside the capsule — the interior shows even
+         when the view mode is not a cabin view (QA interior
+         inspection positions its camera by hand). */
+      if (upper && cabinRoots.length && T.Box3) {
+        try {
+          var cbox = null;
+          for (var ci = 0; ci < cabinRoots.length; ci++) {
+            var cb = new T.Box3().setFromObject(cabinRoots[ci]);
+            if (cb && !cb.isEmpty()) { if (!cbox) cbox = cb; else cbox.union(cb); }
+          }
+          if (cbox) {
+            var lmin = upper.worldToLocal(cbox.min.clone()), lmax = upper.worldToLocal(cbox.max.clone());
+            cabinLocal = { center: lmin.clone().add(lmax).multiplyScalar(0.5), radius: Math.max(0.5, lmax.clone().sub(lmin).length() / 2) };
+            cabinOwner = upper;
+          }
+        } catch (e) { cabinLocal = null; cabinOwner = null; }
+      }
+      if (bayMin && bayMax && booster) {
+        var c = bayMin.clone().add(bayMax).multiplyScalar(0.5);
+        bayCenter = c; bayRadius = Math.max(0.5, bayMax.clone().sub(bayMin).length() / 2);
+        bayOwner = booster;
+      } else if (booster) {
+        try {
+          var bb = new T.Box3().setFromObject(booster);
+          if (bb && !bb.isEmpty()) {
+            var bc = bb.getCenter(new T.Vector3()), bs = bb.getSize(new T.Vector3());
+            bayCenter = booster.worldToLocal(new T.Vector3(bc.x, bb.min.y + 2, bc.z));
+            bayRadius = Math.max(0.5, Math.max(bs.x, bs.z) / 2);
+            bayOwner = booster;
+          }
+        } catch (e) { /* no bay gating without a sphere */ }
+      }
+
+      /* Site dressing under the imported pad: static, so world
+         centres are precomputed once. Plants, fences, scatter,
+         MASH reproductions and staged vehicles all share the same
+         distance rule; the range differs by kind. */
+      function siteKind(o) {
+        var n = o.name || '';
+        if (FENCE_RE.test(n)) return 'fence';
+        if (PLANT_RE.test(n)) return 'tree';
+        if (SCATTER_RE.test(n)) return 'detail';
+        if (MASH_RE.test(n)) return 'mash';
+        if (VEHICLE_RE.test(n)) return 'vehicle';
+        return null;
+      }
+      if (L.importedPad) L.importedPad.traverse(function (o) {
+        if (!o.isMesh && !o.isInstancedMesh) return;
+        if (EFFECT_RE.test(o.name || '')) return;
+        var k = siteKind(o);
+        if (k) { addRecord(o, 'site', SITE_RANGE[k] || 1500, true); return; }
+        /* Unnamed pad dressing: subpixel detail gating (static). */
+        addRecord(o, 'detail', 0, true);
+      });
+      /* Rebuilt site layers (realism layer): instanced grass, leaf
+         clusters, trunks — gated by camera distance to the pad, since
+         one InstancedMesh spans the whole site. */
+      if (layer) layer.traverse(function (o) {
+        if (!o.isMesh && !o.isInstancedMesh) return;
+        if (EFFECT_RE.test(o.name || '')) return;
+        var n = (o.name || '').toLowerCase();
+        var range = /grass|leaf|trunk|branch|detail|shoulder|ground/.test(n) ? SITE_RANGE.grass : SITE_RANGE.detail;
+        /* Instanced layers have no per-instance sphere; gate the whole
+           mesh by pad distance. Mark static with a pad-centred world
+           sphere (radius = site half-extent) via a synthetic record. */
+        var rec = {
+          o: o, kind: 'site', range: range, center: { x: 0, y: 0, z: 0 }, radius: 260,
+          static: true, world: null, baseVisible: o.visible !== false, hidden: false,
+          padGated: true
+        };
+        records.push(rec);
+        stats.site = (stats.site || 0) + 1;
+      });
+
+      rootsKey = key; classified = true;
+      return records.length;
+    }
+
+    /* Is the camera inside the cabin sphere (upper-local, live)? */
+    function cameraInCabin(cam) {
+      if (!cam || !cam.position || !cabinLocal || !cabinOwner) return false;
+      try {
+        var wc = cabinOwner.localToWorld(cabinLocal.center.clone());
+        var e = cabinOwner.matrixWorld ? cabinOwner.matrixWorld.elements : null;
+        var s = 1;
+        if (e) s = Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]), 1e-8);
+        var d = Math.hypot(cam.position.x - wc.x, cam.position.y - wc.y, cam.position.z - wc.z);
+        return d <= cabinLocal.radius * s;
+      } catch (err) { return false; }
+    }
+
+    function setHidden(rec, hide) {
+      if (hide === rec.hidden) return;
+      if (hide) {
+        if (!saved.has(rec.o)) saved.set(rec.o, rec.o.visible !== false);
+        rec.o.visible = false;
+        rec.hidden = true;
+      } else {
+        rec.o.visible = saved.has(rec.o) ? saved.get(rec.o) : rec.baseVisible;
+        saved.delete(rec.o);
+        rec.hidden = false;
+      }
+    }
+
+    /* Per-frame update. cam: {position, fov}; view: launch-cam mode
+       string ('ground', 'chase', 'cabin', ...); padPos: {x,y,z} or
+       null; viewportH: CSS viewport height in px. Never moves,
+       rescales or retextures anything. */
+    function update(cam, view, padPos, viewportH, nowMs) {
+      if (!classified || !cam || !cam.position) return report();
+      if (nowMs == null) nowMs = nowFn();
+      var focal = focalPx(viewportH, cam.fov);
+      var cabinVisible = isCabinView(view);
+      if (!cabinVisible) cabinVisible = cameraInCabin(cam);
+      /* Engine-bay screen size (world space, live: the booster moves). */
+      var bayPx = Infinity;
+      if (bayCenter && bayOwner) {
+        try {
+          var bp = bayOwner.localToWorld(bayCenter.clone());
+          var bd = Math.hypot(cam.position.x - bp.x, cam.position.y - bp.y, cam.position.z - bp.z);
+          var bs = 1;
+          if (bayOwner.matrixWorld) {
+            var e = bayOwner.matrixWorld.elements;
+            bs = Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]), 1e-8);
+          }
+          bayPx = pixelsFor(bayRadius * bs, bd, focal);
+        } catch (e) { bayPx = Infinity; }
+      }
+      var hidden = { cabin: 0, merlin: 0, site: 0, detail: 0 };
+      for (var i = 0; i < records.length; i++) {
+        var rec = records[i];
+        var hide = false;
+        if (rec.kind === 'cabin') {
+          hide = !cabinVisible;
+        } else if (rec.kind === 'merlin') {
+          hide = rec.hidden ? bayPx < MERLIN_SHOW_PX : bayPx < MERLIN_HIDE_PX;
+        } else if (rec.kind === 'site') {
+          var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
+          if (!ref) continue;
+          var d = Math.hypot(cam.position.x - ref.x, cam.position.y - ref.y, cam.position.z - ref.z);
+          var lim = rec.range || 1500;
+          hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS;
+        } else { /* detail: subpixel */
+          var wc = worldCenter(rec);
+          if (!wc) continue;
+          var dd = Math.hypot(cam.position.x - wc.x, cam.position.y - wc.y, cam.position.z - wc.z);
+          var px = pixelsFor(worldRadius(rec), dd, focal);
+          hide = rec.hidden ? px < DETAIL_SHOW_PX : px < DETAIL_HIDE_PX;
+        }
+        if (hide) hidden[rec.kind]++;
+        setHidden(rec, hide);
+      }
+      lastReport = {
+        managed: records.length, sets: stats,
+        hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2)
+      };
+      return lastReport;
+    }
+
+    function restore() {
+      saved.forEach(function (v, o) { try { o.visible = v; } catch (e) { /* gone */ } });
+      saved.clear();
+      for (var i = 0; i < records.length; i++) records[i].hidden = false;
+    }
+
+    function report() {
+      if (lastReport) return lastReport;
+      return { managed: records.length, sets: stats, hidden: { cabin: 0, merlin: 0, site: 0, detail: 0 }, cabinVisible: null, engineBayPx: null };
+    }
+
+    return {
+      classify: classify, update: update, restore: restore, report: report,
+      isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
+      CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
+      MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,
+      DETAIL_SHOW_PX: DETAIL_SHOW_PX, SITE_RANGE: SITE_RANGE
+    };
+  }
+
+  return { createController: createController, isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx, CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX, MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX, DETAIL_SHOW_PX: DETAIL_SHOW_PX, SITE_RANGE: SITE_RANGE };
+});
