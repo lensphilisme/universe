@@ -60,6 +60,11 @@ function create(T,scene,model){
      if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o))continue;
      matrix.copy(inverse).multiply(o.matrixWorld);
      if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))continue;
+     // Three's instanced normal transform assumes orthogonal basis vectors.
+     // Nested nonuniform scales and rotations can introduce shear, which
+     // requires the original mesh's inverse-transpose normal matrix.
+     const e=matrix.elements,x=Math.hypot(e[0],e[1],e[2]),y=Math.hypot(e[4],e[5],e[6]),z=Math.hypot(e[8],e[9],e[10]);
+     if(!(x>0&&y>0&&z>0)||Math.abs(e[0]*e[4]+e[1]*e[5]+e[2]*e[6])>1e-6*x*y||Math.abs(e[0]*e[8]+e[1]*e[9]+e[2]*e[10])>1e-6*x*z||Math.abs(e[4]*e[8]+e[5]*e[9]+e[6]*e[10])>1e-6*y*z)continue;
      mesh.setMatrixAt(count++,matrix);used.push(o);
     }
     if(count<3)continue;
