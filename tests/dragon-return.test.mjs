@@ -151,3 +151,29 @@ test('Dragon shares launch elevation datum without changing terrain metadata',()
  assert.equal(s.contact.referenceElevationM,400);assert.equal(s.contact.contactAltitudeM,600);
  assert.ok(Math.abs(s.altitude-600)<1e-5);
 });
+
+test('coarse surface classifier separates interior land and open-ocean candidates, with unknowns',()=>{
+ assert.equal(D.classifySurface({latitudeDeg:0,longitudeDeg:-140},0).kind,'open-water-candidate');
+ assert.equal(D.classifySurface({latitudeDeg:48,longitudeDeg:90},1500).kind,'land-candidate');
+ assert.equal(D.classifySurface({latitudeDeg:0,longitudeDeg:-140},50).kind,'unknown');
+ assert.equal(D.classifySurface({latitudeDeg:89,longitudeDeg:0},0).kind,'unknown');
+ assert.equal(D.classifySurface({latitudeDeg:0,longitudeDeg:-140},null).kind,'unknown');
+ assert.equal(D.classifySurface({latitudeDeg:0,longitudeDeg:-140},0).verified,false);
+});
+test('water entry diagnostic uses initial speed and mass, never certifies survival',()=>{
+ const a=D.waterEntry(2,10000),b=D.waterEntry(8,10000);
+ assert.ok(a.peakImmersionM>0&&b.peakImmersionM>a.peakImmersionM);
+ assert.ok(b.peakWaterForceN>a.peakWaterForceN);
+ assert.equal(b.survivalVerified,false);assert.equal(b.hydrodynamicsValidated,false);
+ assert.equal(D.waterEntry(80,10000),null);
+});
+test('live contact uses surface candidates without imposing a destination or verifying recovery',()=>{
+ const surface={frame:{latitudeDeg:0,longitudeDeg:-140},dem:{width:2,height:2,heights:[0,0,0,0]}};
+ const m=D.create({position:[D.R,0,0],velocity:[-3,7.292115e-5*D.R,0]},{surface});
+ const s=m.step(.1);
+ assert.equal(s.contact.surfaceClass.kind,'open-water-candidate');
+ assert.ok(s.contact.waterEntry.peakWaterForceN>0);
+ assert.equal(s.contact.target,null);assert.equal(s.contact.waterOrLandUnverified,true);
+ const changed=m.snapshot();changed.contact.waterEntry.peakWaterForceN=0;
+ assert.ok(m.snapshot().contact.waterEntry.peakWaterForceN>0);
+});

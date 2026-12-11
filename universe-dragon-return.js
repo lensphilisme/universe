@@ -36,6 +36,35 @@ function terrainAt(dem,geo){
  const height=top+(bottom-top)*b;
  return Math.max(0,height); // dataset models the ocean surface, not its floor
 }
+// Derived from Natural Earth 1:110m country polygons (public domain).
+// Source fixture SHA-256 08e341606e8391e458c3f08deb312de664b56bfae376064c5aa0aee6681a5f55.
+// Each 3 degree cell has a 0.25 degree buffer. U = mixed/uncertain.
+// Country outlines omit small islands and some inland waters, so even W/L
+// are candidates, never verified shoreline or navigable water.
+const surfaceRows=["W120","W120","W28U29W18U3W12U3W27","W22U18L12U4W7U7W4U4W12U6W24","W18U23L11U2W10U5W9U6W4U11W6U6W9","W17U19W4U2L9U3W23U4W1U8L6U15W9","U1W3U34W3U3L6U3W12U8W4U11L14U5L2U11","U7L6U2L5U20W1U3L3U9W7U6L1U16L30U2L1U1","U7L22U11W2U2L1U4W2U5W6U7L2U4L8U2L34U1","W3U4L1U6L14U2W1U8W3U5W14U2L2U5L41U9","W4U12L12U3W2U2L1U4W4U2W11U3W1U9L36U11W3","W4U6W5U2L12U6L4U3W14U5W1U7L35U4W3U4W5","W15U3L14U2L6U2W14U10L39U3W3U3W6","W17U3L13U1L2U7W14U5L44U3W3U1W7","W18U2L16U7W15U2L4U2L3U5L1U3L27U3W12","W18U1L17U4W16U11L2U5L1U4L24U6W11","W18U1L15U3W19U2L1U15L1U4L20U5W2U2W12","W18U2L14U2W20U17L3U3L20U5W1U3W12","W19U3L11U2W21U5L2U2W1U7L26U2W1U6W12","W20U3L5U6W22U2L5U9L3U2L23U1W2U2W15","W21U3L3U8W20U2L13U3L2U5L19U2W19","W21U4L2U1W4U3W19U2L15U2L3U7L16U2W19","W6U3W13U3L2U1W1U6W19U1L16U3L3U4W1U3L3U3L4U6W19","W7U2W15U8W1U6W15U1L17U3L3U2W3U2L2U5L3U3W2U1W19","W25U14W15U1L17U3L1U3W5U1L1U3W2U2L2U2W2U2W19","W28U5W2U2W17U1L18U5W6U3W5U3L1U1W2U3W18","W30U10W14U2L18U4W6U4W4U5W2U4W17","W31U6L2U4W12U2L3U2L14U1W8U3W4U4W2U5W17","W33U2L5U4W12U8L11U2W9U2W3U4W2U3W1U1W18","W33U2L7U2W18U2L10U2W16U3W1U2L1U4W17","W32U2L9U4W15U2L9U2W17U16W2U1W9","W32U2L11U4W14U2L7U2W19U19W8","W32U2L14U1W14U2L7U2W20U9W1U10W6","W33U2L12U2W15U1L8U1W2U1W21U13W2U2W5","W34U1L11U2W15U2L8U1W1U2W24U5W1U2W6U1W4","U1W33U3L9U2W15U2L7U5W23U4L1U4W6U2W2U1","W36U1L9U2W15U2L6U2W1U1L1U1W21U3L7U2W4U2W3U1","W36U1L7U3W17U1L6U1W2U3W20U2L10U2W3U2W4","W36U1L6U2W19U2L4U2W2U2W21U2L11U2W8","W36U1L6U1W20U2L4U2W25U2L11U2W8","W36U1L5U2W21U2L2U2W27U1L2U6L3U2W8","W35U2L3U3W22U5W28U4W2U3L2U2W6U2W1","W35U1L3U3W64U5W6U3","W35U1L2U3W66U3W7U3","W35U1L1U2W69U2W5U4W1","W34U2L1U2W76U3W2","W34U7W41U2W36","W34U4W1U2W79","W35U4W81","W120","W120","W37U5W35U3W9U1W3U3W1U2W5U2W14","W36U4W30U14W1U28W7","W25U3W6U6W15U19L8U5L23U8W2","W11U29W13U4L25U2L30U4W2","W5U1W1U8L8U4L7U5W4U3W2U7L59U2W4","W5U7L21U13W1U4L62U3W4","U4W3U4L25U14L63U6W1","U13L103U4","U1L118U1"];
+function classifySurface(geo,elevationM){
+ const source='Natural Earth 1:110m country outlines, buffered 3-degree cells';
+ if(!geo||!Number.isFinite(geo.latitudeDeg)||!Number.isFinite(geo.longitudeDeg)||Math.abs(geo.latitudeDeg)>85||!Number.isFinite(elevationM))return {kind:'unknown',source,verified:false};
+ const j=Math.min(59,Math.floor((90-geo.latitudeDeg)/3)),i=Math.floor((wrapDeg(geo.longitudeDeg)+180)/3);
+ let end=0,cell='U';for(const m of surfaceRows[j].matchAll(/([LWU])(\d+)/g)){end+=Number(m[2]);if(i<end){cell=m[1];break;}}
+ return {kind:cell==='L'?'land-candidate':cell==='W'&&elevationM<=1?'open-water-candidate':'unknown',source,verified:false};
+}
+// Vertical base-first hydrodynamic diagnostic; not a validated hull,
+// slamming, attitude, flotation, wave or crew-survival simulation.
+function waterEntry(speedDown,massKg,model={}){
+ if(!Number.isFinite(speedDown)||speedDown<0||speedDown>15||!Number.isFinite(massKg)||massKg<=0)return null;
+ const rho=1025,radius=1.85,area=Math.PI*radius**2,height=3.7,topRadius=.75,cd=1.1,dt=.002;
+ let depth=0,v=speedDown,peakDepth=0,peakForce=0,peakG=0,elapsed=0,status='bounded-window';
+ function volume(h){const z=clamp(h,0,height),s=(topRadius-radius)/height;return Math.PI*(radius*radius*z+radius*s*z*z+s*s*z*z*z/3);}
+ for(let i=0;i<2500;i++){
+  const wet=clamp(depth/.1),buoy=rho*G*volume(depth),drag=.5*rho*cd*area*wet*v*Math.abs(v),force=buoy+drag;
+  peakForce=Math.max(peakForce,Math.abs(force));peakG=Math.max(peakG,Math.abs(force)/massKg/G);
+  v+=(G-force/massKg)*dt;depth+=v*dt;elapsed+=dt;
+  peakDepth=Math.max(peakDepth,depth);
+  if(depth>=height){status='full-immersion-model-limit';break;}
+ }
+ return {status,elapsedS:elapsed,initialVerticalSpeedMps:speedDown,peakImmersionM:peakDepth,peakWaterForceN:peakForce,peakSpecificForceG:peakG,finalImmersionM:depth,finalVerticalSpeedMps:v,assumedDensityKgM3:rho,assumedBaseRadiusM:radius,assumedHeightM:height,assumedDragCoefficient:cd,diagnosticOnly:true,hydrodynamicsValidated:false,survivalVerified:false};
+}
 function create(initial,opts={}){
  if(!initial?.position||!initial?.velocity||initial.position.length!==3||initial.velocity.length!==3||![...initial.position,...initial.velocity].every(Number.isFinite))throw Error('Invalid orbital state');
  let p=initial.position.slice(),v=initial.velocity.slice(),t=0,phase='deorbit',mainAt=null,drogueAt=null,done=false,events=[],entryAt=null,failure=null,failedAt=null;
@@ -81,7 +110,7 @@ function create(initial,opts={}){
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*.14):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/mass()/G};}
- function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
+ function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -114,6 +143,12 @@ function create(initial,opts={}){
   const degrees=(Math.atan2(p[1],p[0])-W*(t+epoch))*180/Math.PI;
   const longitude=(((degrees+180)%360)+360)%360-180;
   contact={positionM:p.slice(),velocityMps:v.slice(),referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,referenceElevationM:datum,contactAltitudeM:site.heightM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
+  const surfaceClass=classifySurface(site.geo,site.elevationM);
+  contact.surfaceClass=surfaceClass;
+  const radial=dot(relative(p,v).vr,unit(p));
+  contact.verticalSpeedMps=radial;contact.horizontalSpeedMps=Math.sqrt(Math.max(0,speed*speed-radial*radial));
+  contact.kineticEnergyJ=.5*mass()*speed*speed;
+  contact.waterEntry=surfaceClass.kind==='open-water-candidate'&&speed<=15?waterEntry(Math.max(0,-radial),mass()):null;
   actualThrustN=0;massFlowKgS=0;emit(phase);
  }
  function step(dt=.1){
@@ -158,5 +193,5 @@ function create(initial,opts={}){
  }
  return {step,snapshot,controls,get done(){return done;}};
 }
-const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
+const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
 })(typeof window!=='undefined'?window:globalThis);
