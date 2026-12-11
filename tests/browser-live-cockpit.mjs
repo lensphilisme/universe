@@ -30,6 +30,25 @@ try{
   writeFileSync(out+'/original-dragon-cockpit-'+altitude+'km.png',b);proof.push({altitude,...r,render:meta});
   writeFileSync(out+'/manifest.json',JSON.stringify(proof,null,2));
  }
+ // Switch the real camera, not the spacecraft or its simulated orbit.
+ for(const mode of ['screens','window-fwd','window-side']){
+  await page.locator('#orbitDragonCabinView').selectOption(mode);
+  await page.waitForFunction(m=>{const o=UniverseSimulation.observerState();return o?.cabinMode===m&&o.cabinDirectReport?.mode===m;},mode,{timeout:120000});
+  const {png,...meta}=await page.evaluate(()=>UniverseDestinationCapture(1386,780));
+  const obs=await page.evaluate(()=>UniverseSimulation.observerState());
+  const camera=obs.cabinDirectReport;
+  assert.equal(camera.mode,mode);
+  assert.equal(camera.visible,camera.total,'Original geometry obstructs camera '+mode);
+  assert.ok(mode==='screens'?camera.meshes.length>=3:camera.meshes.length===1);
+  const direction=camera.localTarget.map((v,i)=>v-camera.localEye[i]);
+  const norm=Math.hypot(...direction);
+  const dot=direction.reduce((v,n,i)=>v+n*camera.normal[i],0)/norm;
+  assert.ok(dot<-.9999,'Camera is not straight-on to the original geometry');
+  const b=Buffer.from(png.split(',')[1],'base64');
+  assert.equal(b.readUInt32BE(16),1386);assert.equal(b.readUInt32BE(20),780);
+  writeFileSync(out+'/original-dragon-'+mode+'.png',b);
+  writeFileSync(out+'/'+mode+'.json',JSON.stringify({observer:obs,render:meta},null,2));
+ }
  assert.ok(proof[1].display.updates>proof[0].display.updates);
  assert.notEqual(proof[1].display.pages[1].rows[0][1],proof[0].display.pages[1].rows[0][1]);
  assert.notEqual(proof[1].display.pages[1].rows[1][1],proof[0].display.pages[1].rows[1][1]);
