@@ -106,7 +106,7 @@ function vehicleReduced(errorPx,spanPx,distance,quality,wasReduced=false){
 function createVehicle(T,model,mobile=false){
  const records=[],entries=new Map(),swapped=[],center=new T.Vector3();
  const maxBytes=(mobile?4:12)*1024*1024;
- let worker=null,pending=null,serial=0,last=0,bytes=0,generated=0,failed=0,active=0,savedTriangles=0,disposed=false,unavailable=false;
+ let worker=null,pending=null,serial=0,last=0,bytes=0,generated=0,failed=0,active=0,savedTriangles=0,queuedCandidates=0,disposed=false,unavailable=false;
  function snapshot(g){return [g.index,...Object.values(g.attributes)].map(a=>({a,array:a?.array,version:a?.version}));}
  function valid(e){const a=snapshot(e.g);return a.length===e.revision.length&&a.every((v,i)=>v.a===e.revision[i].a&&v.array===e.revision[i].array&&v.version===e.revision[i].version);}
  function restore(){for(const r of swapped)if(r.o.geometry===r.e.view)r.o.geometry=r.e.g;swapped.length=0;}
@@ -132,11 +132,18 @@ function createVehicle(T,model,mobile=false){
     worker.onmessage=({data:m})=>{
      if(!pending||m.id!==pending.id)return;
      const e=pending.e;pending=null;
-     if(!valid(e)||typeof m.error==='string'||!ArrayBuffer.isView(m.indices)||!Number.isFinite(m.error)||m.error<0||m.indices.length>=e.g.index.count||bytes+m.indices.byteLength>maxBytes){e.state='skip';return;}
+     if(!valid(e)||typeof m.error==='string'||!ArrayBuffer.isView(m.indices)||!Number.isFinite(m.error)||m.error<0||m.indices.length>=e.g.index.count){e.state='skip';return;}
+     let indices=m.indices;
+     // All returned indices refer to the original vertex buffers; use a
+     // 16-bit GPU index buffer whenever the actual maximum fits.
+     let maxIndex=0;for(const i of indices){if(!Number.isInteger(i)||i<0||i>=e.g.attributes.position.count){e.state='skip';return;}maxIndex=Math.max(maxIndex,i);}
+     if(indices.length<3||indices.length%3){e.state='skip';return;}
+     if(maxIndex<=65535&&indices.BYTES_PER_ELEMENT>2)indices=new Uint16Array(indices);
+     if(bytes+indices.byteLength>maxBytes){e.state='skip';return;}
      const view=new T.BufferGeometry();
      for(const [name,a] of Object.entries(e.g.attributes))view.setAttribute(name,a);
-     view.setIndex(new T.BufferAttribute(m.indices,1));view.boundingSphere=e.g.boundingSphere;view.boundingBox=e.g.boundingBox;
-     e.view=view;e.error=m.error;e.bytes=m.indices.byteLength;bytes+=e.bytes;generated++;e.state='ready';
+     view.setIndex(new T.BufferAttribute(indices,1));view.boundingSphere=e.g.boundingSphere;view.boundingBox=e.g.boundingBox;
+     e.view=view;e.error=m.error;e.bytes=indices.byteLength;bytes+=e.bytes;generated++;e.state='ready';
     };
    }
    const g=e.g,p=g.attributes.position,position=p.array.slice(),index=new Uint32Array(g.index.array);
@@ -154,7 +161,7 @@ function createVehicle(T,model,mobile=false){
   if(pending&&now-pending.at>10000){pending.e.state='skip';pending=null;worker?.terminate();worker=null;failed++;unavailable=true;}
   model.updateWorldMatrix(true,true);camera.updateMatrixWorld(true);
   const focal=h*Math.abs(camera.projectionMatrix.elements[5])/2;
-  let next=null,best=0;
+  const candidates=new Map();let next=null,best=0;
   for(const r of records){
    const o=r.o,g=o.geometry;if(!vehicleEligible(o)){r.wasReduced=false;continue;}
    let visible=true;for(let p=o;p;p=p.parent)if(!p.visible){visible=false;break;}
@@ -170,11 +177,15 @@ function createVehicle(T,model,mobile=false){
    const e=entry(g),span=2*radius*focal/distance,error=e.error*scale*focal/distance;
    if(e.state==='ready'&&vehicleReduced(error,span,distance,quality,r.wasReduced)){
     r.e=e;r.wasReduced=true;swapped.push(r);o.geometry=e.view;active++;savedTriangles+=(g.index.count-e.view.index.count)/3;
-   }else{r.wasReduced=false;if(e.state==='new'&&g.index.count>best){next=e;best=g.index.count;}}
+   }else{r.wasReduced=false;if(e.state==='new')candidates.set(e,(candidates.get(e)||0)+g.index.count);}
   }
+  queuedCandidates=candidates.size;
+  // Prefer a shared geometry that removes more total triangles across
+  // all visible copies rather than the largest single mesh.
+  for(const [e,cost] of candidates)if(cost>best){next=e;best=cost;}
   if(next&&!pending&&!unavailable&&typeof Worker==='function'&&bytes<maxBytes&&now-last>=300){last=now;enqueue(next);}
  }
- return {prepare,restore,dispose(){disposed=true;restore();worker?.terminate();worker=null;pending=null;for(const e of [...entries.values()])drop(e);},report:()=>({experimental:true,eligible:records.length,generated,failed,active,savedTriangles,bytes,maxBytes,pending:!!pending,unavailable})};
+ return {prepare,restore,dispose(){disposed=true;restore();worker?.terminate();worker=null;pending=null;for(const e of [...entries.values()])drop(e);},report:()=>({experimental:true,eligible:records.length,generated,failed,active,savedTriangles,queuedCandidates,bytes,maxBytes,pending:!!pending,unavailable})};
 }
 root.UniverseSceneryLOD={create,useReduced,eligible,createVehicle,vehicleEligible,vehicleReduced};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseSceneryLOD;
