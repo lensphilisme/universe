@@ -6442,7 +6442,7 @@ function lcContinueDragon(st){
  const north=up.clone().cross(east).normalize();
  const map=v=>up.clone().multiplyScalar(v[0]).addScaledVector(east,v[1]).addScaledVector(north,v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
- const fuel=Math.max(0,Math.min(st.declaredDragonFuel||0,(snap.dragonMassKg||12519)-1));
+ const fuel=Math.max(0,Math.min(st.declaredDragonFuel||0,(snap.dragonMassKg||12519)-P.dragonReturn.massKg));
  const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),propulsion:{dryKg:(snap.dragonMassKg||12519)-fuel,fuelKg:fuel,ispS:300,thrustN:4000,usedDeltaVMps:0}};
  const requested=st.missionDestination||'earth';
  // With no declared propellant, retain parking orbit instead of claiming
