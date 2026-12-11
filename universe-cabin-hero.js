@@ -375,14 +375,15 @@ function balanceCabinLighting(T,cabin){
    const screen=m.name?.includes('matte simulator display');
    const lamp=/luminaire|light[_ -]?(?:panel|strip|diffuser)|led[_ -]?strip|lamp/i.test(name+' '+(m.name||''));
    const ceiling=/ceiling|roof|overhead|docking[_ -]?(?:compartment[_ -]?)?(?:ring|collar|hatch)|upper[_ -]?cabin[_ -]?liner/i.test(name+' '+(m.name||''));
-   const key=m.uuid+':'+(screen?'screen':lamp?'lamp':ceiling?'ceiling':'surface');
+   const liner=/V34_liner_\d+_\d+|interior_backing_sector/i.test(name);
+   const key=m.uuid+':'+(screen?'screen':lamp?'lamp':ceiling?'ceiling':liner?'liner':'surface');
    if(materials.has(key))return materials.get(key);
    const n=m.clone();
    if(screen){n.color.multiplyScalar(policy.screenLinearGain);report.screenMaterials++;}
    else if(n.isMeshStandardMaterial||n.isMeshPhysicalMaterial){
     if(n.color){
      const y=.2126*n.color.r+.7152*n.color.g+.0722*n.color.b;
-     const limit=lamp?.26:ceiling?.16:policy.maxDiffuseLuminance;
+     const limit=lamp?.26:ceiling?.16:liner?.30:policy.maxDiffuseLuminance;
      const factor=Math.min(policy.diffuseScale,y>0?limit/y:1);
      n.color.multiplyScalar(factor);
      report.maxDiffuseLuminance=Math.max(report.maxDiffuseLuminance,.2126*n.color.r+.7152*n.color.g+.0722*n.color.b);
@@ -394,7 +395,10 @@ function balanceCabinLighting(T,cabin){
      if(peak*n.emissiveIntensity>emissionCap){n.emissiveIntensity=emissionCap/peak;report.emissionReduced++;}
     }
    }else if(n.isMeshBasicMaterial&&n.color){n.color.multiplyScalar(lamp?.35:ceiling?.45:.68);}
-   if(!screen&&(ceiling||lamp)){if('roughness'in n)n.roughness=Math.max(n.roughness,.82);if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=Math.min(n.specularIntensity,.10);if(Number.isFinite(n.envMapIntensity))n.envMapIntensity*=.5;}
+   if(!screen&&(ceiling||lamp||liner)){if('roughness'in n)n.roughness=Math.max(n.roughness,.82);if('clearcoat'in n)n.clearcoat=0;if('specularIntensity'in n)n.specularIntensity=Math.min(n.specularIntensity,liner?.16:.10);if(Number.isFinite(n.envMapIntensity))n.envMapIntensity*=liner?.8:.5;}
+   // Standard glTF dielectric trim can still retain metallic response from
+   // the original material. These measured liner panels are molded polymer.
+   if(liner&&!screen&&!lamp){n.metalness=0;n.metalnessMap=null;}
    n.needsUpdate=true;materials.set(key,n);report.materials++;return n;
   };
   o.material=Array.isArray(o.material)?o.material.map(adapt):adapt(o.material);
