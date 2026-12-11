@@ -15,6 +15,14 @@ async function assetResponse(url,attempt,consume,immutable=false){
 }
 const assetMetrics={},assetManifests={};
 let persistentStorageRequest=null,chunkDB=null;
+// Optional browser storage must never block verified asset loading indefinitely.
+const STORAGE_TIMEOUT_MS=15000;
+async function storageDeadline(operation){
+ let timer;
+ try{return await Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Asset storage operation timed out')),STORAGE_TIMEOUT_MS);})]);}
+ finally{clearTimeout(timer);}
+}
+async function optionalStorage(operation){try{return await storageDeadline(operation);}catch{return null;}}
 const startupKey='lunx-v60-startup-v2';
 function startupJournal(value){
  try{if(value===undefined){return JSON.parse(sessionStorage.getItem(startupKey)||'null');}
@@ -27,25 +35,42 @@ function memoryConstrainedDevice(){
 
 function requestPersistence(){
  if(!persistentStorageRequest)persistentStorageRequest=(async()=>{
-  try{const st=globalThis.navigator?.storage;if(!st)return {persistent:false};const persistent=await st.persisted?.()||await st.persist?.()||false;const estimate=await st.estimate?.();return {persistent,quota:estimate?.quota??null,usage:estimate?.usage??null};}
+  try{const st=globalThis.navigator?.storage;if(!st)return {persistent:false};const persistent=await optionalStorage(()=>st.persisted?.())||await optionalStorage(()=>st.persist?.())||false;const estimate=await optionalStorage(()=>st.estimate?.());return {persistent,quota:estimate?.quota??null,usage:estimate?.usage??null};}
   catch{return {persistent:false};}
  })();
  return persistentStorageRequest;
 }
 function openChunkDB(){
  if(!globalThis.indexedDB)return Promise.resolve(null);
- if(!chunkDB)chunkDB=new Promise(resolve=>{
-  const q=indexedDB.open('lunx-verified-assets-v1',1);
-  q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains('chunks'))q.result.createObjectStore('chunks');};
-  q.onsuccess=()=>resolve(q.result);q.onerror=q.onblocked=()=>resolve(null);
- }).catch(()=>null);
+ if(!chunkDB){
+  const opening=new Promise(resolve=>{
+   let settled=false;
+   const finish=db=>{if(settled){db?.close();return;}settled=true;clearTimeout(timer);resolve(db);};
+   const timer=setTimeout(()=>finish(null),STORAGE_TIMEOUT_MS);
+   try{
+    const q=indexedDB.open('lunx-verified-assets-v1',1);
+    q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains('chunks'))q.result.createObjectStore('chunks');};
+    q.onsuccess=()=>{const db=q.result;db.onversionchange=()=>{db.close();if(chunkDB===opening)chunkDB=null;};finish(db);};
+    q.onerror=q.onblocked=()=>finish(null);
+   }catch{finish(null);}
+  });
+  chunkDB=opening;
+  opening.then(db=>{if(!db&&chunkDB===opening)chunkDB=null;});
+ }
  return chunkDB;
 }
 async function chunkDBOp(mode,action){
  const db=await openChunkDB();if(!db)return null;
- return new Promise(resolve=>{try{const t=db.transaction('chunks',mode),q=action(t.objectStore('chunks'));t.oncomplete=()=>resolve(mode==='readonly'?q.result??null:true);t.onerror=t.onabort=()=>resolve(null);}catch{resolve(null);}});
+ return new Promise(resolve=>{
+  let t,timer;const finish=value=>{clearTimeout(timer);resolve(value);};
+  try{
+   t=db.transaction('chunks',mode);const q=action(t.objectStore('chunks'));
+   t.oncomplete=()=>finish(mode==='readonly'?q.result??null:true);t.onerror=t.onabort=()=>finish(null);
+   timer=setTimeout(()=>{try{t.abort();}catch{}finish(null);},STORAGE_TIMEOUT_MS);
+  }catch{try{t?.abort();}catch{}finish(null);}
+ });
 }
-async function cacheStorageStatus(){const st=globalThis.navigator?.storage;try{return {persistent:!!(await st?.persisted?.()),...(await st?.estimate?.()||{})};}catch{return {persistent:false};}}
+async function cacheStorageStatus(){const st=globalThis.navigator?.storage;return {persistent:!!(await optionalStorage(()=>st?.persisted?.())),...(await optionalStorage(()=>st?.estimate?.())||{})};}
 
 const V60_PARTITIONS=Object.freeze({
  site:{kind:'lunx-site-v60',sha:'136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b',bytes:24202780,owned:1072},
@@ -79,17 +104,21 @@ async function readParts(kind,onProgress){
  // Retrying or reopening never requires downloading already verified parts.
  const partition=Object.keys(V60_PARTITIONS).find(id=>V60_PARTITIONS[id].kind===kind);
  if(partition&&!validatePartitionManifest(m,partition))throw Error('Original V60 assembly identity mismatch: '+partition);
+ // Reject malformed manifests before issuing any binary requests.
+ let declared=0;const paths=new Set();
+ for(const p of m.parts){if(!p||!/^part-\d{3}\.bin$/.test(p.path)||!Number.isSafeInteger(p.size)||p.size<=0||!/^([a-f0-9]{64})$/.test(p.sha256)||paths.has(p.path))throw Error('Invalid part manifest');paths.add(p.path);declared+=p.size;if(declared>m.bytes)throw Error('Asset length mismatch');}
+ if(declared!==m.bytes)throw Error('Asset length mismatch');
  assetManifests[kind]=m;
  const parts=new Array(m.parts.length);let size=0,complete=0,cachedBytes=0,next=0,persistedBytes=0,networkBytes=0;
  const cacheKey='lunx-original-chunks-v1';
- let store=null;try{if(globalThis.caches&&globalThis.crypto?.subtle)store=await caches.open(cacheKey);}catch(e){console.warn('Asset cache unavailable',e.message);}
+ let store=null;try{if(globalThis.caches&&globalThis.crypto?.subtle)store=await storageDeadline(()=>caches.open(cacheKey));}catch(e){console.warn('Asset cache unavailable',e.message);}
  const started=performance.now();
  function progress(){if(onProgress)onProgress({kind,stage:'download',done:size,total:m.bytes,parts:m.parts.length,part:complete,cachedBytes,networkBytes,elapsedMs:performance.now()-started});}
  async function verify(b,p){if(b.byteLength!==p.size)throw Error('Truncated '+p.path);if(globalThis.crypto?.subtle){const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');if(hash!==p.sha256)throw Error('Hash mismatch '+p.path);}return b;}
  async function getPart(p){
   if(!/^part-\d{3}\.bin$/.test(p.path)||!Number.isSafeInteger(p.size)||p.size<=0||!/^([a-f0-9]{64})$/.test(p.sha256))throw Error('Invalid part manifest');
   const key=new URL('assets/models/.verified/'+p.sha256,new URL('.',location.href)).href;
-  if(store)try{const hit=await store.match(key);if(hit){try{const blob=await hit.blob();await verify(await blob.arrayBuffer(),p);cachedBytes+=blob.size;return blob;}catch(e){await store.delete(key);}}}catch(e){console.warn('Asset cache read',e.message);}
+  if(store)try{const hit=await storageDeadline(()=>store.match(key));if(hit){const blob=await storageDeadline(()=>hit.blob()),bytes=await storageDeadline(()=>blob.arrayBuffer());try{await verify(bytes,p);cachedBytes+=blob.size;return blob;}catch(e){await optionalStorage(()=>store.delete(key));}}}catch(e){console.warn('Asset cache read',e.message);}
   // IndexedDB is a second durable backend only when CacheStorage misses.
   // Do not duplicate all asset bytes in both storage systems.
   if(globalThis.crypto?.subtle){
@@ -105,7 +134,7 @@ async function readParts(kind,onProgress){
   if(!b){b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));wireBytes=b.size;}
   networkBytes+=wireBytes;
   let saved=false;
-  if(store)try{await store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}}));saved=true;}catch(e){console.warn('Asset cache write',e.message);}
+  if(store)try{await storageDeadline(()=>store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}})));saved=true;}catch(e){console.warn('Asset cache write',e.message);}
   if(!saved&&globalThis.crypto?.subtle)saved=!!(await chunkDBOp('readwrite',os=>os.put(b,p.sha256)));
   if(saved)persistedBytes+=b.size;
   return b;
@@ -200,14 +229,14 @@ async function openVerifiedRangeReader(kind){
   spans.push({p,start:end,end:end+p.size});end+=p.size;
  }
  if(end!==manifest.bytes)throw Error('Invalid verified range size');
- let store=null;try{if(globalThis.caches)store=await caches.open('lunx-original-chunks-v1');}catch{}
+ let store=null;try{if(globalThis.caches)store=await storageDeadline(()=>caches.open('lunx-original-chunks-v1'));}catch{}
  const held=new Map(),limit=memoryConstrainedDevice()?1:2,stats={chunkReads:0,verifiedBytes:0,requestedBytes:0,peakHeldChunks:0};
  async function chunk(p){
   if(held.has(p.sha256)){const b=held.get(p.sha256);held.delete(p.sha256);held.set(p.sha256,b);return b;}
   while(held.size>=limit)held.delete(held.keys().next().value);
   const key=new URL('assets/models/.verified/'+p.sha256,new URL('.',location.href)).href;
   let b=null;
-  if(store)try{const hit=await store.match(key);if(hit)b=await hit.blob();}catch{}
+  if(store)try{const hit=await storageDeadline(()=>store.match(key));if(hit)b=await storageDeadline(()=>hit.blob());}catch{}
   if(!b){const hit=await chunkDBOp('readonly',os=>os.get(p.sha256));if(hit)b=hit instanceof Blob?hit:new Blob([hit]);}
   if(!b)throw Error('Verified range cache miss');
   if(b.size!==p.size)throw Error('Verified range chunk size mismatch');
