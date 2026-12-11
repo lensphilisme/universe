@@ -1,0 +1,37 @@
+name: Original Crew Dragon live reentry native 4K
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dragon-live-reentry.yml'
+      - 'tests/browser-dragon-live-reentry.mjs'
+      - 'universe-return-visual.js'
+      - 'universe-physical-atmosphere.js'
+      - 'universe-physics.js'
+      - 'lunx-model.js'
+      - 'app.js'
+permissions:
+  contents: read
+concurrency:
+  group: dragon-live-reentry
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check app.js && node --check universe-return-visual.js && node --check tests/browser-dragon-live-reentry.mjs
+      - run: npm install --no-save playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: timeout --kill-after=20s 27m node tests/browser-dragon-live-reentry.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dragon-live-reentry-native-4k
+          path: dragon-live-reentry-4k/
+          if-no-files-found: warn
