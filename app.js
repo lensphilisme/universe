@@ -6370,7 +6370,7 @@ function buildFalcon(){
 function lcSurf(){var g=surfCache.earth; return (g&&g.userData.launch)?g.userData.launch:null}
 /* a fresh Falcon on the pad: stages re-stacked, legs folded, flames cold */
 function resetSurfaceFalcon(){
- launchState?.mission?.dispose?.();launchState?.returnMission?.dispose?.();
+ launchState?.mission?.dispose?.();launchState?.returnMission?.dispose?.();lcDisposeWaterSurface(launchState);
  var L=lcSurf(); if(!L)return;
  if(L.s1.parent!==L.falcon)L.falcon.add(L.s1);
  if(L.s2.parent!==L.falcon)L.falcon.add(L.s2);
@@ -6698,6 +6698,41 @@ function lcScenePos(L,altM,downM,out){
  out.y=L.padPos.y+Math.max(0,altM)/1000*LC_M_PER_KM;
  return out;
 }
+// A local, camera-bounded ocean patch shares the authoritative analytical
+// wave sampler. All coordinates are local metres, not compressed orbit units.
+// MeshStandardMaterial works on both WebGL and WebGPU; no render targets,
+// custom GPU compute, per-frame mesh construction or external downloads.
+function lcDisposeWaterSurface(st){
+ const w=st?.waterVisual;if(!w)return;w.mesh.removeFromParent();w.mesh.geometry.dispose();w.mesh.material.dispose();st.waterVisual=null;
+}
+function lcUpdateWaterSurface(L,st,rs,visualE,visualN,visualSeconds,depth){
+ const down=rs.contact.downrangeM,angle=L.continuous?.ready?down/UniverseContinuousEarth.R:0;
+ const east=L.dirH.clone().applyAxisAngle(L.axis,angle),north=L.axis.clone(),up=YAXIS.clone().applyAxisAngle(L.axis,angle);
+ const anchor=lcScenePos(L,rs.contact.contactAltitudeM,down,new THREE.Vector3());
+ if(rs.contact.contactAltitudeM<0)anchor.addScaledVector(up,rs.contact.contactAltitudeM);
+ const cross=rs.contact.positionM[2];anchor.addScaledVector(north,L.continuous?.ready?cross:900*Math.tanh(cross/300000));
+ const center=anchor.addScaledVector(east,visualE).addScaledVector(north,visualN);
+ L.s2.position.copy(center).addScaledVector(up,-depth);
+ // Far-away orbital and interior views do not pay for local water geometry.
+ const cameraMode=window.UniverseLaunchCam?.mode?.(),near=surfCamera.position.distanceTo(center)<1500&&!window.UniverseLaunchCam?.CABIN_VIEWS?.includes(cameraMode);
+ if(!near){if(st.waterVisual)st.waterVisual.mesh.visible=false;return;}
+ if(!st.waterVisual){
+  const mobile=!!window.UniverseRuntime?.report().mobile,segments=mobile?16:32;
+  const geometry=new THREE.PlaneGeometry(96,96,segments,segments);
+  const material=new THREE.MeshStandardMaterial({color:0x19526a,roughness:.26,metalness:.12,side:THREE.DoubleSide});
+  const mesh=new THREE.Mesh(geometry,material);mesh.name='Dragon local analytical wave surface';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
+  geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+  L.s2.parent.add(mesh);st.waterVisual={mesh,field:UniverseDragonReturn.createOceanField(st.returnOcean||{}),lastTime:null,lastE:null,lastN:null};
+ }
+ const w=st.waterVisual;w.mesh.visible=true;w.mesh.position.copy(center);
+ w.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(east,north,up));
+ const tier=qaMode?'high':window.UniverseRuntime?.quality().name||'balanced',interval=tier==='low'?1/12:tier==='balanced'?1/18:1/30;
+ const due=w.lastTime===null||visualSeconds<w.lastTime||visualSeconds-w.lastTime>=interval||Math.hypot(visualE-w.lastE,visualN-w.lastN)>.25;
+ if(due){
+  const a=w.mesh.geometry.attributes;
+  if(UniverseDragonReturn.writeOceanSurface(w.field,a.position.array,a.normal.array,visualE,visualN,visualSeconds)){a.position.needsUpdate=true;a.normal.needsUpdate=true;w.lastTime=visualSeconds;w.lastE=visualE;w.lastN=visualN;}
+ }
+}
 function lcBoosterPosition(L,b,out,separationGapM=Infinity){
  const target=Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z),alt=Math.max(0,b.altitude),d=b.downrangeM-target;
  lcScenePos(L,alt,b.downrangeM,out);
@@ -6914,17 +6949,17 @@ function updateLaunch(dt){
    m.drain(next=>{const last=st.returnSnap.t;st.returnSnap=next;if(skipping)simMs+=Math.max(0,next.t-last)*1000;lcMissionsStep(null,next);});
   }else while(st.returnAcc>=.2&&!st.returnMission.done&&budget-->0){st.returnSnap=st.returnMission.step(.2);st.returnAcc-=.2;lcMissionsStep(null,st.returnSnap);}
   const rs=st.returnSnap;L.s2.visible=true;
-  let visualDown=rs.downrangeM,visualCross=rs.position?.[2]||0,visualAlt=rs.altitude,visualImmersion=rs.waterMotion?.finalDepthBelowContactM??rs.waterMotion?.finalImmersionM??0,visualTiltE=rs.waterMotion?.rotation?.tiltEastRad||0,visualTiltN=rs.waterMotion?.rotation?.tiltNorthRad||0;
+  let visualDown=rs.downrangeM,visualCross=rs.position?.[2]||0,visualAlt=rs.altitude,visualImmersion=rs.waterMotion?.finalDepthBelowContactM??rs.waterMotion?.finalImmersionM??0,visualTiltE=rs.waterMotion?.rotation?.tiltEastRad||0,visualTiltN=rs.waterMotion?.rotation?.tiltNorthRad||0,visualWaterE=rs.waterMotion?.eastDisplacementM||0,visualWaterN=rs.waterMotion?.northDisplacementM||0,visualWaterT=rs.waterMotion?.elapsedS||0;
   if(rs.waterMotion&&!qaMode&&window.UniverseRuntime?.createPoseSmoother){
    st.waterPoseSmoother??=UniverseRuntime.createPoseSmoother();
-   const values=st.waterPoseSmoother.sample([visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN],rs.t,paused?0:dt,rate,!!st.returnWorkerSkip);
-   if(values)[visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN]=values;
+   const values=st.waterPoseSmoother.sample([visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN,visualWaterE,visualWaterN,visualWaterT],rs.t,paused?0:dt,rate,!!st.returnWorkerSkip);
+   if(values)[visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN,visualWaterE,visualWaterN,visualWaterT]=values;
   }
   lcScenePos(L,visualAlt,visualDown,L.s2.position);
-  if(rs.waterMotion){const vertical=L.continuous?.ready?YAXIS.clone().applyAxisAngle(L.axis,visualDown/UniverseContinuousEarth.R):YAXIS;const height=rs.contact.contactAltitudeM-visualImmersion;L.s2.position.addScaledVector(vertical,height-visualAlt);}
+  if(rs.waterMotion&&Number.isFinite(rs.contact?.downrangeM))lcUpdateWaterSurface(L,st,rs,visualWaterE,visualWaterN,visualWaterT,visualImmersion);
   // The solver's z coordinate is perpendicular to its launch plane.
   // Map actual lateral displacement into the same scene scale as downrange.
-  const crossrange=visualCross;if(L.axis)L.s2.position.addScaledVector(L.axis,L.continuous?.ready?crossrange:900*Math.tanh(crossrange/300000));
+  const crossrange=visualCross;if(!rs.waterMotion&&L.axis)L.s2.position.addScaledVector(L.axis,L.continuous?.ready?crossrange:900*Math.tanh(crossrange/300000));
   // Local heat-shield-first attitude from relative motion; the visual root
   // is recentered on the capsule in the model adapter.
   const lateral=rs.velocity?.[2]||0,horizontal=Math.sqrt(Math.max(0,rs.speedRel**2-rs.radialSpeed**2-lateral**2)),nose=L.dirH.clone().multiplyScalar(-horizontal).addScaledVector(YAXIS,-rs.radialSpeed);if(L.axis)nose.addScaledVector(L.axis,-lateral);
@@ -7006,7 +7041,7 @@ document.getElementById('lcAsset').onchange=async function(){if(!qaMode){this.va
    things that cannot start are a return with no flight state at all,
    or one asked for while the Falcon is still flying (sequencing: the
    return loop only runs after mission end). */
-document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(!st||!st.done){lcSetMsg('Still flying — the return starts when the mission ends.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const dem=await loadGlobalDem('earth');if(launchState!==st||!launchActive)return;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
+document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(!st||!st.done){lcSetMsg('Still flying — the return starts when the mission ends.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const dem=await loadGlobalDem('earth');if(launchState!==st||!launchActive)return;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
 document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
 document.getElementById('lcIgnite').onclick=function(){startLaunch();if(!launchState)return; this.textContent='🔥'; this.classList.add('flying'); this.setAttribute('aria-label','Flying — tap to restart'); this.title='Flying — tap to restart'};
 /* Flight control panel (Package 1): autopilot/manual switch, throttle,

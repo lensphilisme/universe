@@ -93,6 +93,20 @@ function createOceanField(config={}){
  }
  return {sample,description:{source:'synthetic local Airy waves and uniform current',waveCount:waves.length,currentEastMps:current[0],currentNorthMps:current[1],observed:false}};
 }
+// Write heights and analytic normals into an existing local XY mesh.
+// The caller owns a fixed-size buffer; no new geometry or grid allocation
+// occurs per update. Coordinates stay anchored to the first-contact datum.
+function writeOceanSurface(field,positions,normals,centerEast,centerNorth,seconds){
+ if(!field||typeof field.sample!=='function'||positions.length!==normals.length||positions.length%3!==0||positions.length>3*33*33)return false;
+ if(![centerEast,centerNorth,seconds].every(Number.isFinite))return false;
+ for(let i=0;i<positions.length;i+=3){
+  const q=field.sample(centerEast+positions[i],centerNorth+positions[i+1],seconds);
+  positions[i+2]=q.heightM;
+  const inv=1/Math.hypot(q.slopeEast,q.slopeNorth,1);
+  normals[i]=-q.slopeEast*inv;normals[i+1]=-q.slopeNorth*inv;normals[i+2]=inv;
+ }
+ return true;
+}
 function createWaterEntry(speedDown,massKg,model={}){
  if(!Number.isFinite(speedDown)||speedDown<0||speedDown>15||!Number.isFinite(massKg)||massKg<=0)return null;
  const rho=1025,radius=1.85,area=Math.PI*radius**2,height=3.7,topRadius=.75,cd=1.1,dt=.002;
@@ -236,7 +250,7 @@ function create(initial,opts={}){
   // Positive modulo is required for negative angles after multiple Earth rotations.
   const degrees=(Math.atan2(p[1],p[0])-W*(t+epoch))*180/Math.PI;
   const longitude=(((degrees+180)%360)+360)%360-180;
-  contact={positionM:p.slice(),velocityMps:v.slice(),referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,referenceElevationM:datum,contactAltitudeM:site.heightM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
+  contact={positionM:p.slice(),velocityMps:v.slice(),downrangeM:(angle-W*(t+epoch))*R,referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,referenceElevationM:datum,contactAltitudeM:site.heightM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
   const surfaceClass=classifySurface(site.geo,site.elevationM);
   contact.surfaceClass=surfaceClass;
   const radial=dot(relative(p,v).vr,unit(p));
@@ -314,5 +328,5 @@ function create(initial,opts={}){
  }
  return {step,snapshot,controls,get done(){return done;}};
 }
-const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
+const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -273,3 +273,25 @@ test('wave forcing separates immersion from physical elevation and is determinis
  assert.ok(Math.abs(r.ocean.heightM)>.01);
  assert.ok(r.rotation.peakTiltRad>0);
 });
+
+test('local wave mesh shares the exact physics height and analytic normal without reallocating buffers',()=>{
+ const field=D.createOceanField({waves:[{amplitudeM:.4,periodS:8,headingRad:.7,phaseRad:1}]});
+ const p=new Float32Array([-1,2,0,3,4,0]),n=new Float32Array(6);
+ assert.equal(D.writeOceanSurface(field,p,n,5,6,3),true);
+ for(let i=0;i<p.length;i+=3){
+  const s=field.sample(5+p[i],6+p[i+1],3);
+  assert.ok(Math.abs(p[i+2]-s.heightM)<1e-7);
+  assert.ok(Math.abs(Math.hypot(n[i],n[i+1],n[i+2])-1)<1e-7);
+  assert.ok(Math.abs(n[i]/n[i+2]+s.slopeEast)<1e-7);
+ }
+ const x=p[0],y=p[1],z=p[2];
+ D.writeOceanSurface(field,p,n,6,7,4);
+ assert.equal(p[0],x);assert.equal(p[1],y);assert.notEqual(p[2],z);
+ assert.equal(D.writeOceanSurface(field,new Float32Array(3300),new Float32Array(3300),0,0,0),false);
+});
+test('flat sea produces planar mesh normals and contact datum remains zero',()=>{
+ const p=new Float32Array([0,0,0,5,-3,0]),n=new Float32Array(6);
+ assert.ok(D.writeOceanSurface(D.createOceanField(),p,n,0,0,10));
+ assert.deepEqual(Array.from(p),[0,0,0,5,-3,0]);
+ assert.ok(n[0]===0&&n[1]===0&&n[2]===1&&n[5]===1);
+});
