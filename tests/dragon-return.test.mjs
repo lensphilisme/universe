@@ -88,3 +88,32 @@ test('malformed underground or non-finite epoch states are rejected, snapshots i
  assert.equal(m.snapshot().contact.positionM[0],D.R);
  assert.equal(m.snapshot().events.at(-1).type,'impact');
 });
+
+test('launch-anchored geography uses the physical Earth rotation, not launch-plane longitude',()=>{
+ const frame={latitudeDeg:28.6084,longitudeDeg:-80.6043},p=[D.R,0,0];
+ const a=D.projectedGeography(p,0,frame);
+ assert.ok(Math.abs(a.latitudeDeg-frame.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(a.longitudeDeg-frame.longitudeDeg)<1e-9);
+ const b=D.projectedGeography(p,Math.PI/2/7.292115e-5,frame);
+ assert.ok(Math.abs(b.latitudeDeg-a.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(b.longitudeDeg-(a.longitudeDeg-90))<1e-9);
+ const q=D.projectedGeography([0,D.R,0],0,frame);
+ assert.ok(Math.abs(q.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(q.longitudeDeg-(frame.longitudeDeg+90))<1e-9);
+});
+test('coarse elevation contact resolves the crossing above sea level',()=>{
+ const surface={frame:{latitudeDeg:0,longitudeDeg:0},dem:{width:2,height:2,heights:[1000,1000,1000,1000],source:'synthetic fixture'}};
+ const m=D.create({position:[D.R+1010,0,0],velocity:[-100,7.292115e-5*(D.R+1010),0]},{surface});
+ const s=m.step(.5);
+ assert.equal(s.done,true);assert.equal(s.phase,'impact');
+ assert.ok(s.t>0&&s.t<.5);assert.ok(Math.abs(s.altitude-1000)<1e-5);
+ assert.equal(s.contact.terrainElevationM,1000);assert.equal(s.contact.terrainSource,'synthetic fixture');
+ assert.equal(s.contact.waterOrLandUnverified,true);assert.equal(s.contact.target,null);
+ assert.equal(s.contact.terrainCollisionMode,'coarse-geographic-elevation');
+});
+test('missing polar coverage does not masquerade as surveyed sea level',()=>{
+ const dem={width:2,height:2,heights:[0,0,0,0],missingPolarCoverageBeyondDegrees:85};
+ assert.equal(D.terrainAt(dem,{latitudeDeg:89,longitudeDeg:0}),null);
+ assert.equal(D.terrainAt(dem,{latitudeDeg:0,longitudeDeg:0}),0);
+ assert.equal(D.terrainAt({...dem,heights:[0,NaN,0,0]},{latitudeDeg:0,longitudeDeg:0}),null);
+});
