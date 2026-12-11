@@ -371,13 +371,21 @@ function step(s,dt,target,points,limit,cruise){
  const prop=s.propulsion;let cap=limit;
  if(prop){
   const mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*G0;
-  cap=Math.min(cap,prop.thrustN/mass,ve*Math.log(mass/prop.dryKg)/dt);
-  cap=Math.max(0,cap);
+  // Constant force during a substep gives mdot=F/ve. Integrate
+  // the exact rocket-equation impulse with changing mass rather
+  // than treating starting mass as constant or granting free thrust.
+  const maxBurn=Math.min(prop.fuelKg,prop.thrustN*dt/ve);
+  const maxDv=ve*Math.log1p(maxBurn/(mass-maxBurn));
+  cap=Math.max(0,Math.min(cap,maxDv/dt));
  }
  const thrust=mul(cmd,Math.min(1,cap/Math.max(1e-20,norm(cmd))));
  if(prop){
   const dv=norm(thrust)*dt,mass=prop.dryKg+prop.fuelKg;
-  prop.fuelKg=Math.max(0,prop.fuelKg-mass*(-Math.expm1(-dv/(prop.ispS*G0))));
+  const burned=Math.min(prop.fuelKg,mass*(-Math.expm1(-dv/(prop.ispS*G0))));
+  prop.fuelKg=Math.max(0,prop.fuelKg-burned);
+  prop.massKg=prop.dryKg+prop.fuelKg;
+  prop.massFlowKgS=burned/dt;
+  prop.actualThrustN=prop.massFlowKgS*prop.ispS*G0;
   prop.usedDeltaVMps=(prop.usedDeltaVMps||0)+dv;
  }
  if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))controlled(s,dt,points,thrust);else{advanceSeparatedKit(s,dt,points);const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}
