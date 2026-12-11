@@ -6,6 +6,30 @@
 function key(o){
  return [o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
 }
+// A GLB may export the same vertex/index data into separate BufferGeometry
+// objects. Use a cheap sampled bucket, then prove byte equality before sharing.
+// Interleaved/custom layouts retain the identity-only path.
+function streams(g){
+ const entries=Object.entries(g.attributes).sort(([a],[b])=>a.localeCompare(b));
+ if(g.index)entries.push(['@index',g.index]);
+ if(entries.some(([,a])=>!a.array||!ArrayBuffer.isView(a.array)||a.isInterleavedBufferAttribute||a.isInstancedBufferAttribute||a.isGLBufferAttribute||a.isFloat16BufferAttribute))return null;
+ return entries;
+}
+function signature(g){
+ const a=streams(g);if(!a)return 'identity:'+g.uuid;
+ return a.map(([name,v])=>{const data=v.array,n=data.length;return [name,v.itemSize,v.normalized,v.gpuType,data.constructor.name,n,data[0],data[Math.floor(n/3)],data[Math.floor(n*2/3)],data[n-1]].join(':');}).join('|');
+}
+function exactGeometry(a,b){
+ if(a===b)return true;
+ const x=streams(a),y=streams(b);if(!x||!y||x.length!==y.length)return false;
+ for(let i=0;i<x.length;i++){
+  const [k,p]=x[i],[l,q]=y[i];
+  if(k!==l||p.itemSize!==q.itemSize||p.normalized!==q.normalized||p.gpuType!==q.gpuType||p.array.constructor!==q.array.constructor||p.array.byteLength!==q.array.byteLength)return false;
+  const u=new Uint8Array(p.array.buffer,p.array.byteOffset,p.array.byteLength),v=new Uint8Array(q.array.buffer,q.array.byteOffset,q.array.byteLength);
+  for(let j=0;j<u.length;j++)if(u[j]!==v[j])return false;
+ }
+ return true;
+}
 function candidate(o){
  if(!root.LunxModel?.batchEligible(o)||o.isInstancedMesh||o.material.wireframe||o.material.vertexColors&&o.geometry.attributes.color?.itemSize===4)return false;
  // Any special visual ownership stays on the original draw path.
@@ -14,16 +38,28 @@ function candidate(o){
 }
 function create(T,scene,model){
  const groups=[],hidden=[],matrix=new T.Matrix4(),inverse=new T.Matrix4();
- let stats={groups:0,eligible:0,active:0,instances:0,savedDraws:0},prepared=false;
+ let stats={groups:0,eligible:0,active:0,instances:0,savedDraws:0,candidates:0,exactDuplicateGeometries:0,assemblyRoots:0},prepared=false;
+ const ids=new WeakMap();let serial=0;
+ function token(a){if(!ids.has(a))ids.set(a,++serial);return ids.get(a);}
+ function revision(g){const a=streams(g);return a?a.map(([k,v])=>[k,token(v),token(v.array),v.version,v.itemSize,v.normalized,v.gpuType].join(':')).join('|'):null;}
  function visible(o){for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;}
  function scan(){
   const map=new Map();
   for(const name of ['V26_Booster_visual_ROOT','V26_Upper_stack_visual_ROOT']){
    const part=model.getObjectByName(name);
-   part?.traverse(o=>{if(!candidate(o))return;const k=key(o);if(!map.has(k))map.set(k,[]);map.get(k).push(o);});
+   if(part)stats.assemblyRoots++;
+   part?.traverse(o=>{
+    if(!candidate(o))return;stats.candidates++;
+    const k=[signature(o.geometry),o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
+    if(!map.has(k))map.set(k,[]);
+    const sets=map.get(k);let group=sets.find(s=>exactGeometry(s[0].geometry,o.geometry));
+    if(!group){group=[];sets.push(group);}
+    else if(group[0].geometry!==o.geometry)stats.exactDuplicateGeometries++;
+    group.push(o);
+   });
   }
   let capacity=0;
-  for(const items of [...map.values()].sort((a,b)=>b.length-a.length)){
+  for(const items of [...map.values()].flat().sort((a,b)=>b.length-a.length)){
    if(items.length<3||capacity+items.length>10000)continue;
    const o=items[0];
    const mesh=new T.InstancedMesh(o.geometry,o.material,items.length);
@@ -32,7 +68,7 @@ function create(T,scene,model){
    // intentionally not frustum-filtered when shadows are enabled.
    mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;mesh.matrix.identity();
    mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
-   groups.push({items,mesh});capacity+=items.length;
+   groups.push({items,mesh,revisions:new Map(items.map(o=>[o,revision(o.geometry)])),sourceRevision:revision(o.geometry)});capacity+=items.length;
   }
   stats.groups=groups.length;stats.eligible=capacity;
  }
@@ -52,10 +88,11 @@ function create(T,scene,model){
    camera.updateMatrixWorld();
    inverse.copy(scene.matrixWorld).invert();
    const frustum=!shadows?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
-   for(const {items,mesh} of groups){
+   for(const {items,mesh,revisions,sourceRevision} of groups){
+    const sourceValid=sourceRevision!==null&&revision(mesh.geometry)===sourceRevision;
     let count=0;const used=[];
     for(const o of items){
-     if(!visible(o)||!o.layers.test(camera.layers)||o.geometry!==mesh.geometry||o.material!==mesh.material||!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!candidate(o))continue;
+     if(!visible(o)||!o.layers.test(camera.layers)||(o.geometry!==mesh.geometry&&(!sourceValid||revisions.get(o)===null||revision(o.geometry)!==revisions.get(o)))||o.material!==mesh.material||!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!candidate(o))continue;
      if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask)continue;
      if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o))continue;
      matrix.copy(inverse).multiply(o.matrixWorld);
@@ -78,6 +115,6 @@ function create(T,scene,model){
  scan();
  return {prepare,restore,dispose(){restore();for(const {mesh} of groups)mesh.dispose?.();groups.length=0;},report:()=>({...stats,prepared})};
 }
-root.UniverseVehicleBatch={create,key};
+root.UniverseVehicleBatch={create,key,exactGeometry};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseVehicleBatch;
 })(typeof window==='undefined'?globalThis:window);
