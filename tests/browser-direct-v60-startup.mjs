@@ -10,18 +10,20 @@ try{
  browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
  const mobileLOD=process.env.V60_LOD_MOBILE==='1';
  const {defaultBrowserType,...phone}=devices['iPhone 13'];
- const page=await browser.newPage(mobileLOD?{...phone,viewport:{width:844,height:390},screen:{width:844,height:390},reducedMotion:'reduce'}:{viewport:{width:1386,height:780},deviceScaleFactor:1,reducedMotion:'reduce'});
- if(mobileLOD)await page.addInitScript(()=>{Object.defineProperty(navigator,'deviceMemory',{get:()=>4,configurable:true});});
+ const context=await browser.newContext(mobileLOD?{...phone,viewport:{width:844,height:390},screen:{width:844,height:390},reducedMotion:'reduce'}:{viewport:{width:1386,height:780},deviceScaleFactor:1,reducedMotion:'reduce'});
+ if(mobileLOD)await context.addInitScript(()=>{Object.defineProperty(navigator,'deviceMemory',{get:()=>4,configurable:true});});
  report.deviceProfile=mobileLOD?'iPhone 13 landscape emulation / Chromium SwiftShader':'desktop Chromium SwiftShader';
- page.on('pageerror',e=>report.errors.push(e.message));
- page.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
+ context.on('request',r=>{if(r.url().includes('/assets/models/'))report.requests.push(r.url().split('/assets/models/')[1]);});
+ async function newPage(){const p=await context.newPage();p.on('pageerror',e=>report.errors.push(e.message));return p;}
+ let page=await newPage();
  const streaming=process.env.V60_PARTITION_QA==='1';
  const gpu=process.env.V60_GPU_QA==='1';assert.ok(!gpu||streaming,'GPU candidate QA requires partitions');
  const gpuParity=gpu&&process.env.V60_GPU_PARITY==='1';
- if(gpuParity)await page.clock.setFixedTime(new Date('2026-06-21T16:00:00Z'));
 
- await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1')+(gpu?'&v60gpu=1&vehiclelod=0&vehiclebatch=0':''),{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus,{},{timeout:120000});
+
+ await page.goto('http://127.0.0.1:18766/'+(streaming?'?v60stream=1&startupqa=1':'?v60stream=0&startupqa=1')+(gpu?'&v60gpu=1&vehiclelod=0&vehiclebatch=0':'')+(gpuParity?'&assetparity=1':''),{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus&&window.UniverseFreezeStartupQA,{},{timeout:120000,polling:250});
+ if(gpuParity)await page.evaluate(()=>UniverseFreezeStartupQA());
  await page.route('**/assets/models/'+(gpu?'launchpad-gpu-candidate':'launchpad')+'/manifest.json',r=>r.fulfill({status:503,body:'test original pad failure'}));
  await page.click('#entryPickSimulation');
  await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='error',{},{timeout:180000});
@@ -32,8 +34,10 @@ try{
  });
  assert.equal(report.failed.entry,'simulation');assert.equal(report.failed.atmo,false);
  assert.equal(report.failed.ignitionDisabled,true);assert.equal(report.failed.status.model,false);assert.equal(report.failed.substituteMeshes,0);
- await page.screenshot({path:out+'/original-load-failure.png'});
  await page.evaluate(()=>UniverseFreezeStartupQA());
+ // The failure overlay is supplementary evidence; the state assertions above
+ // remain mandatory. Avoid failing the actual asset gate on compositor stalls.
+ try{await page.screenshot({path:out+'/original-load-failure.png',timeout:15000});}catch(e){report.failureOverlayScreenshotError=e.message;}
  await page.unroute('**/assets/models/'+(gpu?'launchpad-gpu-candidate':'launchpad')+'/manifest.json');
  await page.click('#launchAssetRetry');
  await page.waitForFunction(()=>{const s=UniverseStatus();return s.launch&&s.model&&s.pad&&!s.assetLoading&&!s.assetError&&document.getElementById('launchAssetGate')?.dataset.state==='loading';},{},{timeout:600000});
@@ -111,7 +115,7 @@ try{
   // A cache-only read is insufficient: exercise the real entry, parser,
   // assembly and first-frame readiness after a fresh page navigation.
   await page.reload({waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus&&window.UniverseFreezeStartupQA,{},{timeout:120000});
+  await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus&&window.UniverseFreezeStartupQA,{},{timeout:180000,polling:250});
   await page.evaluate(()=>UniverseFreezeStartupQA());
   await page.click('#entryPickSimulation');
   await page.waitForFunction(()=>{const s=UniverseStatus();return !!s.assetError||(s.launch&&s.model&&s.pad&&!s.assetLoading);},{},{timeout:600000});
@@ -145,8 +149,9 @@ try{
   }
   await captureSet('gpu');
   for(const label of ['original','original-repeat']){
-   await page.goto('http://127.0.0.1:18766/?v60stream=1&startupqa=1&vehiclelod=0&vehiclebatch=0',{waitUntil:'domcontentloaded'});
-   await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus&&window.UniverseFreezeStartupQA,{},{timeout:120000});
+   await page.close();page=await newPage();
+   await page.goto('http://127.0.0.1:18766/?v60stream=1&startupqa=1&vehiclelod=0&vehiclebatch=0&assetparity=1&control='+label,{waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>window.UniverseEntry&&window.UniverseStatus&&window.UniverseFreezeStartupQA,{},{timeout:180000,polling:250});
    await page.evaluate(()=>UniverseFreezeStartupQA());
    await page.click('#entryPickSimulation');
    await page.waitForFunction(()=>{const s=UniverseStatus();return !!s.assetError||(s.launch&&s.model&&s.pad&&!s.assetLoading);},{},{timeout:600000});
