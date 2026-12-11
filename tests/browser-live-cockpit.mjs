@@ -17,6 +17,7 @@ try{
  await page.locator('#orbitDragonCabin').click({force:true,timeout:120000});
  await page.waitForFunction(()=>document.getElementById('orbitDragonCabin')?.textContent==='Outside Crew Dragon',{},{timeout:180000});
  const proof=[];
+ const full4k=process.env.UNIVERSE_CABIN_4K==='1';
  for(const altitude of [400,650]){
   await page.evaluate(h=>UniverseSimulation.updateOrbitDistance(UniverseRealism.BODIES.earth.radiusKm+h),altitude);
   // A native frame must actually consume the observation, not just inspect the data adapter.
@@ -27,7 +28,27 @@ try{
   assert.equal(r.display.lastData.source,'ANALYTICAL ORBIT');assert.ok(Math.abs(r.display.lastData.speedMps-r.observer.relativeSpeedMps)<1);
   assert.equal(r.observer.camera,'cabin');assert.equal(r.display.pages[0].rows[4][1],'—','Unmodeled fuel must not be invented');
   const b=Buffer.from(png.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),1386);assert.equal(b.readUInt32BE(20),780);assert.ok(b.length>10000);
-  writeFileSync(out+'/original-dragon-cockpit-'+altitude+'km.png',b);proof.push({altitude,...r,render:meta});
+  writeFileSync(out+'/original-dragon-cockpit-'+altitude+'km.png',b);
+  // Quantify the exact upper-wall regions that were washed out in the
+  // previous accepted 780p capture. Use unedited native framebuffer pixels.
+  const lighting=await page.evaluate(async png=>{
+   const image=new Image();image.src=png;await image.decode();
+   const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
+   const g=canvas.getContext('2d');g.drawImage(image,0,0);
+   const regions=[[0,0,410,190],[980,0,1386,190],[530,0,850,70]];
+   return regions.map(([x,y,X,Y])=>{
+    const data=g.getImageData(x,y,X-x,Y-y).data,values=[];
+    for(let i=0;i<data.length;i+=4)values.push(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2]);
+    values.sort((a,b)=>a-b);
+    return {mean:values.reduce((a,b)=>a+b,0)/values.length,p90:values[Math.floor(.9*values.length)],brightFraction:values.filter(v=>v>235).length/values.length};
+   });
+  },png);
+  proof.push({altitude,...r,render:meta,lighting});
+  writeFileSync(out+'/manifest.json',JSON.stringify(proof,null,2));
+  if(altitude===400){
+   assert.ok(lighting.every(r=>r.brightFraction<.5&&r.mean>95),'Upper cabin overexposure/underexposure: '+JSON.stringify(lighting));
+   if(full4k){const cap=await page.evaluate(()=>UniverseDestinationCapture(3840,2160));const bytes=Buffer.from(cap.png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);writeFileSync(out+'/original-dragon-cockpit-400km-4k.png',bytes);}
+  }
   writeFileSync(out+'/manifest.json',JSON.stringify(proof,null,2));
  }
  // Switch the real camera, not the spacecraft or its simulated orbit.
@@ -47,6 +68,7 @@ try{
   const b=Buffer.from(png.split(',')[1],'base64');
   assert.equal(b.readUInt32BE(16),1386);assert.equal(b.readUInt32BE(20),780);
   writeFileSync(out+'/original-dragon-'+mode+'.png',b);
+  if(full4k){const cap=await page.evaluate(()=>UniverseDestinationCapture(3840,2160));const bytes=Buffer.from(cap.png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);writeFileSync(out+'/original-dragon-'+mode+'-4k.png',bytes);}
   writeFileSync(out+'/'+mode+'.json',JSON.stringify({observer:obs,render:meta},null,2));
  }
  assert.ok(proof[1].display.updates>proof[0].display.updates);
