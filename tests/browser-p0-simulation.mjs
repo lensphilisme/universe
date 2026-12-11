@@ -29,9 +29,9 @@ try{
      await page.waitForFunction(id=>UniverseStatus().orbit?.id===id,id,{timeout:180000});
      await page.evaluate(()=>UniverseSpeed.set(1));
      const cap=await page.evaluate(()=>UniverseDestinationCapture());
-     assert.ok(cap.meshCount>=1&&cap.triangles>100);
-     if(id==='saturn')assert.equal(cap.ring,true,'Actual Saturn ring geometry');
-     if(id!=='saturn')assert.ok(cap.meshCount>=5,'Spacecraft geometry, not a disc');
+     assert.equal(cap.id,id);assert.ok(Math.abs(cap.actualRangeKm-km)<Math.max(.0001,km*1e-6),'Arrival camera must be at requested range');
+     if(id==='saturn'){assert.equal(cap.dataOnly,false);assert.ok(cap.meshCount>=1&&cap.triangles>100);assert.equal(cap.ring,true,'Actual Saturn ring geometry');}
+     else{assert.equal(cap.dataOnly,true,'Retired spacecraft models remain position-only');assert.equal(cap.meshCount,0,'No fabricated satellite mesh');assert.equal(cap.triangles,0);}
      capture(id+'-arrival',cap);from=id;
     }catch(e){manifest.push({id,error:String(e)});save();console.error(id,e.message);break;}
    }
@@ -41,7 +41,7 @@ try{
   const page=await pageFor();
   try{
    await page.evaluate(()=>{UniverseSimulation.startRealTravel('earth','mars',{mode:'land'});UniverseSpeed.set(1e9);});
-   await page.waitForFunction(()=>UniverseStatus().surface==='mars'&&!!window.UniverseSurfGroup?.userData.demApplied&&!!UniverseSurfGroup.userData.groundMesh.material.map?.image,{},{timeout:240000});
+   await page.waitForFunction(()=>UniverseStatus().surface==='mars'&&UniverseSurfSky.readiness().demApplied&&UniverseSurfSky.readiness().albedoReady,{},{timeout:240000});
    await page.evaluate(()=>UniverseSpeed.set(1));
    const cap=await page.evaluate(()=>UniverseSurfaceCapture('ground'));capture('mars-jezero-ground',cap);
    assert.match(cap.albedo.source,/HiRISE/,'Do not pass CTX as HiRISE');
@@ -51,13 +51,14 @@ try{
   try{
    await page.evaluate(()=>document.querySelector('[data-mode="flight"]').click());
    await page.waitForSelector('[data-flyto="moon"]',{state:'attached'});
-   await page.evaluate(()=>{document.getElementById('flightMode').value='physics';document.getElementById('flightWarpCustom').value='100000';document.getElementById('flightThrust').value='29.41995';document.querySelector('[data-flyto="moon"]').click();});
+   await page.evaluate(()=>{document.getElementById('flightMode').value='physics';const warp=document.getElementById('flightWarpCustom');warp.value='100000';warp.dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('flightThrust').value='29.41995';document.querySelector('[data-flyto="moon"]').click();});
+   assert.equal(await page.evaluate(()=>UniverseStatus().clock.speed),100000,'Flight must honor selected time acceleration');
    await page.waitForFunction(()=>UniverseStatus().flightDiag?.physArrived||(!UniverseStatus().flight&&UniverseStatus().flightDiag),{},{timeout:600000});
    const arrival=await page.evaluate(()=>UniverseStatus());manifest.push({phase:'physical-flight',status:arrival.flightDiag,elapsed:arrival.flightElapsed});save();
    assert.ok(arrival.flightDiag?.physArrived,'Newtonian flight must arrive, not collide or use cinematic');
    await page.evaluate(()=>document.getElementById('flHudLand').click());
-   await page.waitForFunction(()=>UniverseStatus().surface==='moon'&&window.UniverseSurfGroup?.userData.demApplied,{},{timeout:120000});
-   await page.waitForFunction(()=>!!UniverseSurfGroup.userData.groundMesh.material.map?.image,{},{timeout:45000});
+   await page.waitForFunction(()=>UniverseStatus().surface==='moon'&&UniverseSurfSky.readiness().demApplied,{},{timeout:120000});
+   await page.waitForFunction(()=>UniverseSurfSky.readiness().albedoReady,{},{timeout:45000});
    const before=await page.evaluate(()=>UniverseStatus().surf);
    await page.keyboard.down('w');await page.waitForFunction(s=>UniverseStatus().surf?.simS>s+2,before.simS,{timeout:60000});await page.keyboard.up('w');
    const after=await page.evaluate(()=>UniverseStatus().surf);
