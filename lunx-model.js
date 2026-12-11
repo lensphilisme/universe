@@ -806,7 +806,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
- let lastColdScan=0,streamGate=false;
+ let lastColdScan=0,streamGate=false,prefetchAssembly=null,prefetchUntil=0,prefetchRequests=0;
  function streamLoading(active){
   if(streamGate===active)return;streamGate=active;
   L.streamLoading=active;
@@ -819,7 +819,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  function coldScan(now,force=false){
   if(!force&&now-lastColdScan<2000)return;
   lastColdScan=now;
-  const roots=renderAssemblies.filter(a=>a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
+  const roots=renderAssemblies.filter(a=>a!==prefetchAssembly&&a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
   stage2Cold=!!(stage2Visual&&stage2WasRetired&&stage2RetiredAt!==null&&now-stage2RetiredAt>=12000&&stage2Only.size);
   if(stage2Cold)roots.push(stage2Visual);
   const details=productionPaging&&!previewAction?(sceneLod?.coldRoots?.(now,8000)||[]):[];
@@ -837,25 +837,36 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
+  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
-  let culled=0;const now=performance.now();let returning=false;
+  let culled=0;const now=performance.now();let returning=false;let candidate=null,bestScore=0;
   for(const a of renderAssemblies){
    const o=a.o;
    // Whole spacecraft remain protected until physically separated.
-   if(!o.visible||(a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&st.returnSnap)){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;continue;}
+   if(!o.visible||(a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&st.returnSnap)){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;a.predictSample=null;continue;}
    o.localToWorld(center.copy(a.local));o.getWorldScale(scale);
    const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
    const pixels=2*radius*focal/Math.max(near,1);
    const hide=near>(cam.far||Infinity)*1.5||pixels<(a.culled?1.25:.5);
+   if(productionPaging&&a.culled&&hide&&near<=(cam.far||Infinity)*1.5){
+    const score=window.UniverseRuntime?.prefetchScore(a.predictSample,pixels,now)||0;
+    if(score>bestScore&&geometryResidency?.isCold(a.o)){candidate=a;bestScore=score;}
+   }
+   // Sample at a stable cadence rather than treating tiny frame jitter
+   // as a rapid approach.
+   if(!a.predictSample||now-a.predictSample.at>=150)a.predictSample={pixels,at:now};
    if(hide){if(a.coldSince===undefined)a.coldSince=now;}else{if(a.culled)returning=true;a.coldSince=undefined;}
    a.culled=hide;
    if(hide){visibilitySaved.set(o,o.visible);o.visible=false;culled++;}
   }
   sceneLodUpdate(cam);
-  coldScan(now,returning||retirementChanged);
+  // At most one speculative assembly, held briefly to avoid cache thrash.
+  const oldPrefetch=prefetchAssembly;
+  if(prefetchAssembly&&(!prefetchAssembly.culled||now>=prefetchUntil))prefetchAssembly=null;
+  if(!prefetchAssembly&&candidate){prefetchAssembly=candidate;prefetchUntil=now+3000;prefetchRequests++;}
+  coldScan(now,returning||retirementChanged||oldPrefetch!==prefetchAssembly);
   let waiting=false;
   // A cold retired stage must not hide the still-active capsule. Only
   // block its own display if it is actually required again.
@@ -924,7 +935,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,

@@ -17,6 +17,15 @@ function controller(mobile=false){
 // Cap requested warp BEFORE both clock and solver consume it. Never skip
 // a physics step or modify the fixed integration interval to gain FPS.
 function volumeResidency({active=false,visible=false,distance=0,extent=100,idle=0}={}){if(active)return 'active';if(distance>Math.max(1200,extent*6)&&idle>=5)return 'release';if(!visible&&idle>=30)return 'release';return 'retain';}
+// Extrapolate screen size only for a recent, approaching sample. This is
+// a paging hint, not a physics prediction or a visibility decision.
+function prefetchScore(previous,pixels,now,threshold=1.25,horizon=2){
+ if(!previous||!Number.isFinite(pixels)||!Number.isFinite(previous.pixels)||!Number.isFinite(now)||pixels<.12||pixels>=threshold)return 0;
+ const dt=(now-previous.at)/1000;
+ if(!(dt>=.016&&dt<=2)||pixels<=previous.pixels)return 0;
+ const predicted=pixels+(pixels-previous.pixels)/dt*horizon;
+ return predicted>=threshold?predicted:0;
+}
 function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
 const mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const budget=controller(mobile);
@@ -66,6 +75,6 @@ function createGPUFrameGate(){
  submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;reset();try{gl=context;fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)gl.flush();}catch{reset();}},
  reset,report:()=>({pending:!!fence,skipped})};
 }
-const api={createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

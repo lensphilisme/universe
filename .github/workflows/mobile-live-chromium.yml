@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/mobile-live-chromium.yml'
       - 'tests/browser-mobile-live-chromium.mjs'
+      - 'app.js'
       - 'universe-runtime.js'
       - 'lunx-assets.js'
       - 'lunx-model.js'
