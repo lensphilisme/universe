@@ -1,0 +1,40 @@
+name: Original Dragon CFD preparation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dragon-cfd-preparation.yml'
+      - 'tools/dragon-cfd-conditions.mjs'
+      - 'tools/audit-dragon-cfd-surface.py'
+      - 'universe-dragon-return.js'
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/dragon-cfd-conditions.mjs
+            /tools/audit-dragon-cfd-surface.py
+            /universe-dragon-return.js
+            /assets/models/lunx-dragon-v60/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy==2.2.6 trimesh==4.6.12
+      - run: node tools/dragon-cfd-conditions.mjs dragon-cfd-preparation
+      - run: python tools/audit-dragon-cfd-surface.py assets/models/lunx-dragon-v60 dragon-cfd-preparation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-dragon-cfd-input-audit
+          path: dragon-cfd-preparation/
+          if-no-files-found: warn
