@@ -4944,6 +4944,7 @@ function startPhysicalTransfer(to,opts={}){
  const P=UniversePhysics,R=UniverseRealism,b=R.BODIES[to],source=opts.launchHandoff?'earth':simOrbit?.id||physicalTransfer?.to;
  if(!b?.muKm3S2||!bodyPositionKm(to)||(source===to&&!opts.deorbit&&!opts.launchHandoff))return false;
  if(physicalTransfer?.state.propulsion&&(opts.deorbit||physicalTransfer.stop||physicalTransfer.state.propulsion.fuelKg<=1e-8))return false;
+ if(physicalTransfer?.state.propulsion&&physicalTransfer.parking){const s=physicalTransfer.state,p=s.propulsion,available=p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg);if(available<lcMinimumDepartureDv(s.p,s.v,to,simMs))return false;}
  if(opts.deorbit&&(!simOrbit||!UniverseObserver.body(to)?.solid||simOrbit.rendezvous))return false;
  if(opts.deorbit&&opts.vehicle==='dragon'&&to!=='earth')return false;
  if(opts.vehicle==='dragon-x'&&(!opts.deorbit||(!P.landerProfiles[to]&&to!=='earth')||!destinationDragonX))return false;
@@ -5085,7 +5086,7 @@ function startPhysicalTransfer(to,opts={}){
    if(state.arrived){f.arrived=true;f.coasting=true;}
    if(state.propulsion&&state.propulsion.fuelKg<=1e-8)f.coasting=true;
   }
-  if(state.propulsion){const p=state.propulsion;propStatus.textContent=(f.parking?'Earth parking coast · ':'')+'Declared maneuver fuel '+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · provisional propulsion model');}
+  if(state.propulsion){const p=state.propulsion;propStatus.textContent=(f.parking?'Earth parking coast · ':'')+'Declared maneuver fuel '+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · provisional Draco configuration')+(f.departureWarning?' · '+f.departureWarning:'');}
   simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
   setDestinationView(f.to,range/1000,rel,state.p.map(x=>x/1000));if(f.deorbit&&(f.to==='earth'||state.lander)){destinationView.surfaceRadiusKm=clearance(f,state.p,center).radiusM/1000;destinationView.bodyQuaternion=bodyOrientation(f.to,simMs);}const g=UniverseObserver.relative(f.to,state.p,center);
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),v=new THREE.Vector3(...P.sub(state.v,bodyVelocity(f.to,simMs))).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
@@ -6453,6 +6454,17 @@ function lcThump(){if(!lcAudio||!lcSoundOn)return; var ctx=lcAudio.ctx,o=ctx.cre
 // canonical world basis at ignition. This preserves both vector norms,
 // radial/tangential velocity and orbital energy; launch latitude and east
 // set the plane. It is not yet a full geographic 3D ascent solution.
+function lcMinimumDepartureDv(p,v,target,epoch){
+ if(target==='earth'||target==='manual')return 0;
+ const P=UniversePhysics,center=physicalBody('earth',epoch),bodyV=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500)),r=P.norm(P.sub(p,center)),speed=P.norm(P.sub(v,bodyV)),mu=P.bodies.earth[1];
+ if(!(r>0))return Infinity;
+ // Optimistic energy-only estimate for a departure burn at the current
+ // radius; does not include steering losses, plane change or capture.
+ const destination=target==='moon'?physicalBody('moon',epoch):null,apo=destination?P.norm(P.sub(destination,center)):Infinity;
+ if(r>=apo||r>1e9)return 0;
+ const required=Math.sqrt(Math.max(0,2*mu*(1/r-1/apo)));
+ return Math.max(0,required-speed);
+}
 function lcContinueDragon(st){
  const snap=st?.snap,P=window.UniversePhysics;
  if(!st?.done||snap?.phase!=='dragon-coast'||snap.aborted||!(snap.orbit?.periapsisAltitude>140000)||!P){lcSetMsg('A successful Dragon separation in a stable orbit is required.');return false;}
@@ -6466,15 +6478,17 @@ function lcContinueDragon(st){
  const map=v=>up.clone().multiplyScalar(v[0]).addScaledVector(east,v[1]).addScaledVector(north,v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
  const fuel=Math.max(0,Math.min(st.declaredDragonFuel||0,(snap.dragonMassKg||12519)-P.dragonReturn.massKg));
- const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),propulsion:{dryKg:(snap.dragonMassKg||12519)-fuel,fuelKg:fuel,ispS:300,thrustN:4000,usedDeltaVMps:0}};
+ const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),propulsion:{dryKg:(snap.dragonMassKg||12519)-fuel,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0}};
  const requested=st.missionDestination||'earth';
  // With no declared propellant, retain parking orbit instead of claiming
  // an unpowered interplanetary departure. No Falcon fuel is inherited.
- const target=requested==='manual'||fuel<=0?'earth':requested;
+ const availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);
+ const minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,epoch);
+ const target=requested==='manual'||fuel<=0||availableDv<minimumDv?'earth':requested;
  if(!startPhysicalTransfer(target,{launchHandoff:handoff,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
  exitLaunch();skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');simLocationId='earth';
  const chase=document.getElementById('physicalChase');if(chase&&!physicalTransfer.chase)chase.click();
- if(target!==requested&&requested!=='manual')document.getElementById('physicalLaunchPropulsion').title='Requested '+requested+'; retained Earth orbit because no maneuver fuel was declared.';
+ if(target!==requested&&requested!=='manual')physicalTransfer.departureWarning='Requested '+requested+'; parking orbit retained. Available Δv '+Math.round(availableDv)+' m/s, ideal departure lower bound '+Math.round(minimumDv)+' m/s.';
 
  return true;
 }
