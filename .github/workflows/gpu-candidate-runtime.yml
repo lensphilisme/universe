@@ -16,7 +16,7 @@ concurrency:
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -47,13 +47,14 @@ jobs:
           node --check tests/browser-direct-v60-startup.mjs
       - run: npm install --no-save playwright@1.51.1
       - run: npx playwright install --with-deps chromium
-      - name: Decode, evict, restore and relaunch verified compressed assemblies
+      - name: Decode, evict, restore, relaunch and compare full native scenes
         env:
           V60_PARTITION_QA: '1'
           V60_CACHE_QA: '1'
           V60_GPU_QA: '1'
+          V60_GPU_PARITY: '1'
           V60_LOD_MOBILE: ${{ matrix.mobile }}
-        run: timeout --kill-after=30s 35m node tests/browser-direct-v60-startup.mjs
+        run: timeout --kill-after=30s 45m node tests/browser-direct-v60-startup.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
