@@ -4062,6 +4062,17 @@ window.addEventListener('pointermove',function(e){if(lookDrag&&surfaceActive){if
    a lander — the close look the orbital zoom used to deny you */
 var surfFov=74;
 renderer.domElement.addEventListener('wheel',function(e){if(surfaceActive&&lcCamGround()){surfFov=Math.max(24,Math.min(90,surfFov+e.deltaY*0.03)); surfCamera.fov=surfFov; surfCamera.updateProjectionMatrix()}},{passive:true});
+function destinationCameraControl(){
+ const f=physicalTransfer||simOrbit;
+ if(surfaceActive||!f||!(f.chase||f.cleanDragonChase||f.cabinView))return null;
+ return f.cameraOrbit||(f.cameraOrbit={yaw:0,pitch:0,zoom:1});
+}
+function changeDestinationCameraZoom(factor){const c=destinationCameraControl();if(c)c.zoom=Math.max(.65,Math.min(20,c.zoom*factor));}
+const dcPointers=new Map();let dcPinch=0;
+renderer.domElement.addEventListener('pointerdown',e=>{if(!destinationCameraControl())return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);try{renderer.domElement.setPointerCapture(e.pointerId);}catch{}if(dcPointers.size===2){const [a,b]=dcPointers.values();dcPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
+renderer.domElement.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);c.pitch=Math.max(-1.2,Math.min(1.2,c.pitch+(e.clientY-old[1])*.005));}});
+for(const name of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});
+renderer.domElement.addEventListener('wheel',e=>{if(destinationCameraControl()){e.preventDefault();changeDestinationCameraZoom(Math.exp(e.deltaY*.001));}},{passive:false});
 var pinchD=0;
 renderer.domElement.addEventListener('touchmove',function(e){if(surfaceActive&&lcCamGround()&&e.touches.length===2){var dx=e.touches[0].clientX-e.touches[1].clientX,dy=e.touches[0].clientY-e.touches[1].clientY,d=Math.sqrt(dx*dx+dy*dy);
  if(pinchD>0){surfFov=Math.max(24,Math.min(90,surfFov+(pinchD-d)*0.05)); surfCamera.fov=surfFov; surfCamera.updateProjectionMatrix()}
@@ -4497,10 +4508,20 @@ function renderDestinationFrame(){
  // The real cabin camera observes exactly the same destination scene and
  // physical vessel. Only the eye transform changes; no second planet or sky.
  const cabinView=!!(destinationReturnModel?.group.visible&&destinationReturnModel.cabinCamera&&(physicalTransfer?.cabinView||(!physicalTransfer&&simOrbit?.cabinView)));
+ const craftView=physicalTransfer||simOrbit;
+ if(!cabinView&&craftView?.cameraOrbit&&(destinationReturnModel?.group.visible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)){
+  const cv=craftView.cameraOrbit,offset=destinationCamera.position.clone(),up=destinationCamera.up.clone().normalize();
+  offset.applyAxisAngle(up,cv.yaw);
+  const right=new THREE.Vector3().crossVectors(offset,up).normalize();
+  if(right.lengthSq()>.1)offset.applyAxisAngle(right,cv.pitch);
+  destinationCamera.position.copy(offset.multiplyScalar(cv.zoom));
+  destinationCamera.lookAt(0,0,0);
+ }
  if(cabinView){
   const eye=destinationReturnModel.cabinCamera;eye.updateWorldMatrix(true,false);
   eye.getWorldPosition(destinationCamera.position);eye.getWorldQuaternion(destinationCamera.quaternion);
-  destinationCamera.fov=eye.fov;destinationCamera.near=Math.max(1e-10,.025*unit/1000);
+  if(craftView?.cameraOrbit){destinationCamera.rotateY(craftView.cameraOrbit.yaw);destinationCamera.rotateX(craftView.cameraOrbit.pitch);}
+  destinationCamera.fov=Math.max(24,Math.min(100,eye.fov*(craftView?.cameraOrbit?.zoom||1)));destinationCamera.near=Math.max(1e-10,.025*unit/1000);
  }
  if(tf?.contact&&!tf.chase&&tf.contact.lowSpeed){destinationCamera.position.addScaledVector(new THREE.Vector3(...view.offset),1.7*unit/1000);destinationCamera.near=Math.max(1e-9,.1*unit/1000);}
  // Update with the final chase camera rather than the previous frame's eye.
@@ -4981,6 +5002,8 @@ function startPhysicalTransfer(to,opts={}){
  let bankCtl=document.getElementById('physicalBankCtl');
  if(!bankCtl){bankCtl=document.createElement('label');bankCtl.id='physicalBankCtl';bankCtl.style.cssText='display:flex;align-items:center;gap:.35rem;flex-wrap:wrap';const title=document.createElement('span');title.textContent='Entry bank';const input=document.createElement('input');input.type='range';input.min='-90';input.max='90';input.step='5';input.value='0';input.id='physicalBank';input.setAttribute('aria-label','Entry bank angle in degrees');input.style.maxWidth='min(36vw,140px)';const readout=document.createElement('span');readout.id='physicalBankReadout';readout.textContent='0°';const reset=document.createElement('button');reset.type='button';reset.textContent='Lift up';input.oninput=()=>{const f=physicalTransfer;if(f&&!f.stop)UniversePhysics.commandReturnBank(f.state,Number(input.value));};reset.onclick=()=>{input.value='0';input.oninput();};bankCtl.append(title,input,readout,reset);viewCtl.append(bankCtl);}
  bankCtl.style.display=initial.returnVehicle?'flex':'none';document.getElementById('physicalBank').value='0';
+ let cameraZoom=document.getElementById('physicalCameraZoom');
+ if(!cameraZoom){cameraZoom=document.createElement('span');cameraZoom.id='physicalCameraZoom';for(const [label,factor] of [['+',.8],['−',1.25]]){const button=document.createElement('button');button.type='button';button.textContent=label;button.setAttribute('aria-label',label==='+'?'Zoom in':'Zoom out');button.onclick=()=>changeDestinationCameraZoom(factor);cameraZoom.append(button);}viewCtl.append(cameraZoom);}
  let chaseBtn=document.getElementById('physicalChase');
  if(!chaseBtn){chaseBtn=document.createElement('button');chaseBtn.id='physicalChase';chaseBtn.type='button';viewCtl.append(chaseBtn);}
  chaseBtn.hidden=false;chaseBtn.disabled=false;physicalTransfer.chase=!!initial.lander||!!initial.returnVehicle?.kitAttached;chaseBtn.textContent=initial.lander?'Return to observer':'Show original Dragon';
@@ -6623,7 +6646,7 @@ function lcSeparatedStagePose(L,st,snap,b){
    L.s2.position.addScaledVector(physicalDelta,correction/gap);
   }
  }
- L.s2.visible=!!L.continuous?.ready||L.s2.position.distanceTo(surfCamera.position)<=4200;
+ L.s2.visible=!!L.continuous?.ready||lcTrackS2||L.s2.position.distanceTo(surfCamera.position)<=4200;
  /* Booster pitch from physics — upright when landed, tipped over
     when crashed (LunxModel.boosterPitchAngle, a pure function of
     the live booster phase and pitch). */
@@ -6910,7 +6933,20 @@ document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st?.r
 document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'📊 ▴':'📊 ▾'; this.setAttribute('aria-expanded',open?'true':'false')};
 /* Package C — the camera switcher: one eye-icon button, each tap cycles
    to the next view. No text, no view name, no list. */
-document.getElementById('lcCamEye').onclick=function(){if(window.UniverseLaunchCam)window.UniverseLaunchCam.cycle();lcUserLookT=performance.now();};
+function lcSelectCamera(mode){
+ if(!window.UniverseLaunchCam)return;
+ const view=mode?UniverseLaunchCam.set(mode):UniverseLaunchCam.cycle();
+ if(view==='booster')lcTrackS2=false;
+ if(view==='dragon'||UniverseLaunchCam.CABIN_VIEWS.includes(view))lcTrackS2=true;
+ for(const [id,name] of [['lcCamBooster','booster'],['lcCamDragon','dragon']])document.getElementById(id)?.setAttribute('aria-pressed',String(view===name));
+ lcUserLookT=performance.now();lookDrag=null;
+}
+document.getElementById('lcCamEye').onclick=()=>lcSelectCamera();
+document.getElementById('lcCamBooster').onclick=()=>lcSelectCamera('booster');
+document.getElementById('lcCamDragon').onclick=()=>lcSelectCamera('dragon');
+function lcZoom(scale){if(!lcCamGround())UniverseLaunchCam.zoomPinch(scale);else{surfFov=Math.max(24,Math.min(90,surfFov/scale));surfCamera.fov=surfFov;surfCamera.updateProjectionMatrix();}}
+document.getElementById('lcZoomIn').onclick=()=>lcZoom(1.25);
+document.getElementById('lcZoomOut').onclick=()=>lcZoom(.8);
 /* Flight HUD bubble: the launch HUD is collapsed to one small bubble by
    default, so the screen — and the flame — stay clear. Tapping the
    bubble opens the HUD (telemetry + controls); tapping it again
