@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import Cam from '../universe-launch-cam.js';
+import '../universe-cabin-hero.js';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const near = (actual, expected, tol, msg) =>
@@ -15,12 +16,14 @@ test('module loads in Node, registers the browser global, no DOM needed', () => 
 });
 
 test('the cycle is exactly the user-specified order, starting at ground', () => {
-  assert.deepEqual(Cam.VIEWS, ['ground', 'top', 'bottom', 'chase', 'orbit', 'cabin', 'screens', 'window-fwd', 'window-side']);
+  assert.deepEqual(Cam.VIEWS, ['ground', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side']);
   assert.equal(Cam.next('ground'), 'top');
   assert.equal(Cam.next('top'), 'bottom');
   assert.equal(Cam.next('bottom'), 'chase');
   assert.equal(Cam.next('chase'), 'orbit');
-  assert.equal(Cam.next('orbit'), 'cabin');
+  assert.equal(Cam.next('orbit'), 'booster');
+  assert.equal(Cam.next('booster'), 'dragon');
+  assert.equal(Cam.next('dragon'), 'cabin');
   assert.equal(Cam.next('cabin'), 'screens');
   assert.equal(Cam.next('screens'), 'window-fwd');
   assert.equal(Cam.next('window-fwd'), 'window-side');
@@ -69,7 +72,7 @@ test('cycle() walks every view and wraps back to ground', () => {
   Cam.reset();
   const seen = [];
   for (let i = 0; i < Cam.VIEWS.length; i++) seen.push(Cam.cycle());
-  assert.deepEqual(seen, ['top', 'bottom', 'chase', 'orbit', 'cabin', 'screens', 'window-fwd', 'window-side', 'ground']);
+  assert.deepEqual(seen, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'ground']);
   Cam.reset();
 });
 
@@ -275,7 +278,7 @@ test('cabin anchors ignore a second cabin outside the flying upper stack', () =>
   Cam.reset();
 });
 
-test('apply() cabin sits between seats and console, screens is closer, windows look out', () => {
+test('apply() original cabin and direct cameras track the capsule and never substitute an external window view', () => {
   Cam.reset();
   const L = makeL();
   L.lunxRoot = makeCabinRoot();
@@ -289,12 +292,12 @@ test('apply() cabin sits between seats and console, screens is closer, windows l
   Cam.apply(T, L, cam, st);
   const screensPos = cam.position.clone();
   assert.ok(screensPos.distanceTo(cabinPos) > 0.2, 'screens view moves closer to the console');
-  assert.equal(Cam.cockpitPanelOn(), true);
+  assert.equal(Cam.cockpitPanelOn(), false, 'Native display texture replaces legacy overlay');
   Cam.set('window-fwd');
   assert.equal(Cam.cockpitPanelOn(), false);
   const before = cam.position.clone();
   Cam.apply(T, L, cam, st);
-  assert.ok(!cam.position.equals(before), 'window view moves the camera');
+  assert.ok(cam.position.equals(cabinPos), 'Without actual pane geometry use the safe cabin view, not an exterior shortcut');
   Cam.set('window-side');
   Cam.apply(T, L, cam, st);
   Cam.set('cabin');
@@ -331,17 +334,18 @@ test('apply() cabin falls back to the Stage 2 pose when the V60 cabin is absent'
   Cam.reset();
 });
 
-test('wiring: one eye button, no select, no view button, no zoom/rotate buttons', () => {
+test('wiring: camera cycle plus independent booster, capsule, LCD, windows and zoom buttons', () => {
   const html = read('index.html'), css = read('style.css'), app = read('app.js'), fx = read('lunx-launch.js');
   assert.match(html, /id="lcCamEye"[^>]*class="icon-btn"[^>]*aria-label="Camera — switch view"[^>]*>👁<\/button>/);
   assert.doesNotMatch(html, /id="lcCam"/);
   assert.doesNotMatch(html, /id="lcView"/);
   assert.doesNotMatch(html, /lcCamEye"[^>]*>[^<]*[A-Za-z]/, 'eye button carries no text');
-  assert.doesNotMatch(html, /id="lcZoom"|id="lcRotate"/, 'no zoom or rotate button');
+  for(const id of ['lcCamBooster','lcCamDragon','lcCamScreens','lcCamWindow','lcZoomIn','lcZoomOut'])assert.ok(html.includes('id="'+id+'"'),id+' direct control exists');
   assert.doesNotMatch(fx, /getElementById\('lcCam'\)/);
   assert.doesNotMatch(app, /getElementById\('lcView'\)/);
   assert.doesNotMatch(app, /getElementById\('lcCam'\)/);
-  assert.match(app, /getElementById\('lcCamEye'\)\.onclick=function\(\)\{if\(window\.UniverseLaunchCam\)window\.UniverseLaunchCam\.cycle\(\);/);
+  assert.match(app, /getElementById\('lcCamEye'\)\.onclick=\(\)=>lcSelectCamera\(\)/);
+  assert.match(app,/getElementById\('lcCamScreens'\)\.onclick=\(\)=>lcSelectCamera\('screens'\)/);
   assert.match(app, /UniverseLaunchCam\.attach\(renderer\.domElement\)/);
   assert.match(app, /function lcCamGround\(\)/);
   assert.match(fx, /UniverseLaunchCam\.apply\(T,L,cam,st\)/);
