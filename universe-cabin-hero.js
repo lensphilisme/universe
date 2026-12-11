@@ -282,20 +282,87 @@ function consoleSupports(T,cabin,f,frame){
  }
  return count;
 }
-function screenTexture(T,index){
- const c=document.createElement('canvas');c.width=1024;c.height=512;const g=c.getContext('2d');
- g.fillStyle='#101b27';g.fillRect(0,0,1024,512);g.fillStyle='#192a39';g.fillRect(0,0,1024,62);
- g.font='bold 25px sans-serif';g.fillStyle='#d8e5ee';g.fillText(['VEHICLE STATUS','FLIGHT DISPLAY','CABIN SYSTEMS'][index-1]||'SYSTEMS',28,39);
- g.font='17px sans-serif';g.fillStyle='#9ab7c8';g.fillText('LUNX / SIMULATION PREVIEW',650,39);
- const labels=index===1?['MISSION PHASE','PROPULSION','NAVIGATION','COMMUNICATIONS']:index===2?['ATTITUDE','TRAJECTORY','GUIDANCE','VELOCITY']:['CABIN ENVIRONMENT','POWER','THERMAL','CREW SYSTEMS'];
- labels.forEach((label,i)=>{const x=26+(i%2)*496,y=85+Math.floor(i/2)*194;g.strokeStyle='#355467';g.lineWidth=2;g.strokeRect(x,y,476,176);g.fillStyle='#89a9bc';g.font='20px sans-serif';g.fillText(label,x+18,y+32);g.fillStyle='#d1e3ea';g.font='30px sans-serif';g.fillText('—',x+20,y+82);g.font='16px sans-serif';g.fillStyle='#64899a';g.fillText('SIM DATA NOT CONNECTED',x+20,y+145);});
- const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;
+// The original display-glass meshes are the actual visible screen faces.
+// Three independent textures per cabin, no new screen geometry or HUD.
+const liveBanks=new WeakMap();
+const finite=v=>typeof v==='number'&&Number.isFinite(v);
+const value=(v,d=0,unit='')=>finite(v)?v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})+unit:'—';
+const pct=v=>finite(v)?value(v*100,0,'%'):'—';
+const km=v=>value(finite(v)?v/1000:null,2,' km');
+const speed=v=>value(v,0,' m/s');
+const clock=v=>finite(v)?(v<0?'T−':'T+')+Math.floor(Math.abs(v)/3600).toString().padStart(2,'0')+':'+Math.floor(Math.abs(v)/60%60).toString().padStart(2,'0')+':'+Math.floor(Math.abs(v)%60).toString().padStart(2,'0'):'—';
+function displayIndex(o,cabin){
+ for(let n=o;n&&n!==cabin;n=n.parent){const m=n.name?.match(/(?:display|screen)[_ -]*0?([123])(?:\D|$)/i);if(m)return +m[1];}
+ return null;
 }
+function launchData(st){
+ const s=st?.snap,r=st?.returnSnap,active=r||s,detached=s?.phase==='dragon-coast'||!!s?.spentUpper;
+ return {source:r?'INTEGRATED RETURN':s?'INTEGRATED ASCENT':'PAD / STANDBY',phase:r?.phase||s?.phase||'on pad',elapsed:r?.t??s?.t??st?.t,epoch:null,
+  destination:st?.missionDestination||'earth',altitudeM:active?.altitude,speedMps:r?.speedInertial??s?.speed,verticalMps:r?.radialSpeed??s?.vr,pitchDeg:r?null:s?.pitchDeg,
+  apoapsisM:r?null:s?.orbit?.apoapsisAltitude,periapsisM:r?null:s?.orbit?.periapsisAltitude,
+  boosterKg:s?.propellant?.stage1Kg,upperKg:detached||r?null:s?.propellant?.stage2Kg,dragonFuelKg:null,deltaVMps:r?null:s?.deltaV?.remainingMps,
+  massKg:r?null:s?.massKg,throttle:r?null:s?.throttle,thrustN:null,loadG:r?.g,pressurePa:active?.q,shield:r?.shieldRemaining,heatWm2:r?.heatWm2,chutes:r?.chuteStatus,
+  guidance:r?'return':s?.guidance,warning:r?.failure||(s?.aborted?'MISSION ABORTED':s?.warnings?.[0])||null,boosterPhase:s?.booster?.phase,detached};
+}
+function orbitalData(obs,transfer,orbit){
+ const s=transfer?.state,p=s?.propulsion,r=s?.returnVehicle,l=s?.lander;
+ const landProfile=l&&root.UniversePhysics?.landingProfile?.(l.id,l.vehicle);
+ const fuel=p?.fuelKg??l?.fuelKg;
+ const dry=p?.dryKg??l?.dryKg,isp=p?.ispS??landProfile?.ispS;
+ const dv=finite(fuel)&&finite(dry)&&dry>0&&finite(isp)?isp*9.80665*Math.log1p(fuel/dry):null;
+ return {source:obs?.kind==='integrated'?'INTEGRATED FLIGHT':'ANALYTICAL ORBIT',phase:transfer?.stop||l?.phase||r?.phase||(transfer?.coasting?'coasting':transfer?'transfer':'orbit'),
+  elapsed:s?.elapsed,epoch:obs?.epochMs,destination:transfer?.to||orbit?.id||obs?.id,altitudeM:obs?.referenceAltitudeM,speedMps:obs?.relativeSpeedMps,verticalMps:obs?.verticalSpeedMps,
+  pitchDeg:null,apoapsisM:obs?.apoapsisM,periapsisM:obs?.periapsisM,boosterKg:null,upperKg:null,dragonFuelKg:fuel,deltaVMps:dv,
+  massKg:p?p.dryKg+p.fuelKg:l?.massKg??r?.massKg,throttle:p&&finite(p.actualThrustN)&&p.thrustN>0?p.actualThrustN/p.thrustN:null,thrustN:p?.actualThrustN??l?.thrustN,loadG:obs?.feltG,
+  pressurePa:obs?.dynamicPressurePa,shield:r?.shieldRemaining??l?.tps?.shieldRemaining,heatWm2:s?.air?.heat,chutes:r?.phase==='drogue'||r?.phase==='main'?r.phase:null,
+  guidance:transfer?.parking?'parking coast':transfer?.coasting?'coast':transfer?'transfer':'orbit preview',warning:transfer?.stop||transfer?.departureWarning||r?.failure||null,detached:true};
+}
+function pages(d={}){
+ return [
+  {title:'PROPULSION / VEHICLE',rows:[['VEHICLE MASS',value(d.massKg,0,' kg')],['THROTTLE',pct(d.throttle)],['BOOSTER PROP. / SEPARATE',value(d.boosterKg,0,' kg')],['UPPER STAGE PROP.',d.detached?'DETACHED':value(d.upperKg,0,' kg')],['DRAGON / LANDER PROP.',value(d.dragonFuelKg,1,' kg')],['REMAINING Δv',speed(d.deltaVMps)]],footer:'THRUST  '+value(d.thrustN,0,' N')+'     LOAD  '+value(d.loadG,2,' g')},
+  {title:'FLIGHT / NAVIGATION',rows:[['REFERENCE ALTITUDE',km(d.altitudeM)],['BODY-RELATIVE / INERTIAL SPEED',speed(d.speedMps)],['VERTICAL SPEED',speed(d.verticalMps)],['PITCH',value(d.pitchDeg,1,'°')],['APOAPSIS ALTITUDE',km(d.apoapsisM)],['PERIAPSIS ALTITUDE',km(d.periapsisM)]],footer:'TARGET  '+String(d.destination||'—').toUpperCase()},
+  {title:'MISSION / SYSTEMS',rows:[['MISSION PHASE',String(d.phase||'—').toUpperCase()],['GUIDANCE',String(d.guidance||'—').toUpperCase()],['DYNAMIC PRESSURE',value(finite(d.pressurePa)?d.pressurePa/1000:null,2,' kPa')],['HEAT FLUX (MODEL)',value(finite(d.heatWm2)?d.heatWm2/1000:null,1,' kW/m²')],['SHIELD REMAINING',pct(d.shield)],['PARACHUTES',String(d.chutes||'—').toUpperCase()]],footer:d.warning?'CAUTION  '+d.warning:'LIFE SUPPORT / POWER: NO MODEL DATA'}
+ ];
+}
+function fitText(g,s,x,y,max,size,color){
+ g.fillStyle=color;g.font='600 '+size+'px monospace';
+ while(size>15&&g.measureText(s).width>max)g.font='600 '+(--size)+'px monospace';
+ if(g.measureText(s).width>max){while(s.length>1&&g.measureText(s+'…').width>max)s=s.slice(0,-1);s+='…';}
+ g.fillText(s,x,y);
+}
+function drawScreen(entry,page,d){
+ const g=entry.ctx,W=entry.canvas.width,H=entry.canvas.height;
+ g.fillStyle='#08131e';g.fillRect(0,0,W,H);g.fillStyle='#122b3c';g.fillRect(0,0,W,58);
+ fitText(g,page.title,24,37,575,27,'#e6f7ff');fitText(g,clock(d.elapsed),690,37,306,25,'#89dcfc');
+ for(let i=0;i<page.rows.length;i++){const x=24+(i%2)*496,y=78+Math.floor(i/2)*122;g.fillStyle='#0e2230';g.fillRect(x,y,480,108);g.strokeStyle='#28495c';g.lineWidth=1.5;g.strokeRect(x+.75,y+.75,478.5,106.5);
+  fitText(g,page.rows[i][0],x+15,y+27,450,17,'#91b6c8');fitText(g,page.rows[i][1],x+15,y+77,450,38,'#e4f5fa');}
+ g.fillStyle='#102936';g.fillRect(0,451,W,61);fitText(g,page.footer,24,476,976,19,d.warning&&entry.index===3?'#ffca75':'#b8e9ef');
+ fitText(g,'LUNX  /  '+(d.source||'NO LIVE DATA')+'  /  SIMULATED',24,501,976,16,'#7099ae');
+ entry.texture.needsUpdate=true;
+}
+function screenTexture(T,index,source){
+ const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;
+ const texture=new T.CanvasTexture(canvas);texture.name='LUNX live cockpit display '+index;texture.colorSpace=T.SRGBColorSpace;texture.flipY=source?.flipY??true;
+ texture.minFilter=T.LinearFilter;texture.magFilter=T.LinearFilter;texture.generateMipmaps=false;texture.anisotropy=1;
+ const entry={index,canvas,ctx:canvas.getContext('2d'),texture,names:[]};drawScreen(entry,pages()[index-1],{});return entry;
+}
+function updateTelemetry(upper,data,now=performance.now()){
+ const cabin=upper?.getObjectByName(cabinName),bank=cabin&&liveBanks.get(cabin);
+ if(!bank)return null;
+ const d=data||{},pg=pages(d),key=JSON.stringify([clock(d.elapsed),d.source,pg]);
+ if(key===bank.key||now-bank.last<200)return bank.report;
+ bank.key=key;bank.last=now;
+ for(const [index,entry] of bank.screens)drawScreen(entry,pg[index-1],d);
+ bank.report.updates++;bank.report.lastData={...d};bank.report.pages=pg;return bank.report;
+}
+function telemetryReport(upper){const cabin=upper?.getObjectByName(cabinName);return cabin&&liveBanks.get(cabin)?.report||null;}
 
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
  const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1,normalAdjustedPanes:0,normalAdjustedVertices:0,closedPaneFrontSide:0,framebufferBlendPanes:0,minOpticalThroughput:1},surfaceMaps:{},linerPalette:{},design:{theme:'Aurora / warm ivory, eucalyptus and midnight teal',panelFinishes:0,patternedInserts:0,seatTones:{},accentStitch:0}};const textures={},cache=new Map(),anchors=[];
+ const bank={screens:new Map(),last:-Infinity,key:null,report:{bound:0,ids:[],meshes:[],updates:0,lastData:null,pages:null}};
+ liveBanks.set(cabin,bank);
  cabin.traverse(o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
@@ -371,8 +438,12 @@ function apply(T,upper){
     if(k==='displayGlass'){
      // Use an optically neutral, low-opacity cover over the unchanged screen art.
      // MeshBasicMaterial removes direct lamp specular hotspots, not screen content.
-     const index=Number(o.name.match(/display_(\d+)/i)?.[1]||1);
-     const cover=new T.MeshBasicMaterial({color:0xffffff,map:m.map||screenTexture(T,index),side:m.side,toneMapped:false});cover.name=m.name+' matte simulator display';n=cover;
+     const index=displayIndex(o,cabin);
+     let live=index&&textureReady?bank.screens.get(index):null;
+     if(index&&textureReady&&!live){live=screenTexture(T,index,m.map);bank.screens.set(index,live);}
+     if(live)live.names.push(o.name);
+     const cover=new T.MeshBasicMaterial({color:0xffffff,map:live?.texture||m.map||null,side:m.side,toneMapped:false});
+     cover.name=m.name+' matte simulator display';n=cover;
     }
    }
    if(k==='windowGlass'){
@@ -409,6 +480,9 @@ function apply(T,upper){
    const m=new T.Mesh(capGeo,capMat);m.name='Cabin decorative rail cap '+report.decorativeDetails;m.position.copy(c);m.position[l]+=dims[long]*f;m.position[a]=b.max[a];m.scale.setScalar(rad);m.scale[a]*=.32;m.castShadow=true;m.receiveShadow=true;o.add(m);report.decorativeDetails++;
   }
  }
+ bank.report.ids=[...bank.screens.keys()].sort((a,b)=>a-b);bank.report.bound=bank.screens.size;bank.report.meshes=[...bank.screens.values()].flatMap(e=>e.names);
+ report.liveDisplays={bound:bank.report.bound,ids:bank.report.ids,meshes:bank.report.meshes,complete:bank.report.bound===3};
+ if(bank.report.bound!==3)console.warn('Original cockpit display binding incomplete',report.liveDisplays);
  cabin.userData.heroReport=report;console.log('Cabin hero refinement',JSON.stringify(report));return report;
 }
 // Dedicated console shot: keep all seat and wall geometry present. Render
@@ -673,5 +747,5 @@ async function capture(T,renderer,source,L,view){
  }finally{for(const x of windowOverrides){x.m.material=x.original;x.material.dispose();}probePMREM?.dispose();probeTarget?.dispose();renderer.toneMappingExposure=oldExposure;if(renderer.shadowMap){renderer.shadowMap.enabled=oldShadow;renderer.shadowMap.type=oldShadowType;}key.shadow?.dispose?.();soft.shadow?.dispose?.();bounce.shadow?.dispose?.();}
  return {png,overheadMask,windowMask,projection:camera.isOrthographicCamera?'orthographic':'perspective',part:'interior',layoutAudit:measureLayout(T,cabin),consoleFrame,consoleOcclusion,pilotYaw,reflectionProbe,lightingSamples:samples.length,view,source:L.assetVariant,meshes:chosen.length,cutaway:cut,crewHiddenForInspection:true,targetType,camera:pos.toArray(),target:target.toArray(),clearance,screenVisibility,clearCenterLine:score===1,report:cabin.userData.heroReport||null};
 }
-root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow};
+root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex};
 })(typeof window!=='undefined'?window:globalThis);
