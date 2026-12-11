@@ -557,7 +557,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
  // Keep the actual authored camera under the original animated capsule hierarchy.
  const cabinCamera=upper.getObjectByName('V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
- group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null};
+ group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
 };
 
 // V61 is an independent runtime configuration of the verified V60 asset.
@@ -947,6 +947,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function update(st){
   if(qaResidencyHold)return;
+  const H=window.UniverseCabinHero;if(H)H.updateTelemetry(upper,H.launchData(st));
   restoreVisibility();sceneLodRestore(true);
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
@@ -988,7 +989,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
