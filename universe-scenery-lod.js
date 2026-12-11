@@ -90,6 +90,90 @@ function create(T,L){
  }
  return {update,restore,dispose:clear,report:()=>({eligible:records.length,generated,failed,skipped,active,savedTriangles,bytes,maxBytes,pending:!!pending,disabled})};
 }
-root.UniverseSceneryLOD={create,useReduced,eligible};
+
+/* Experimental vehicle index LOD. Only the render pass sees the derived
+ * geometry; the source remains authoritative for paging, physics and poses.
+ * Original vertex buffers are shared, never transformed or quantized. */
+function vehicleEligible(o){
+ const g=o.geometry,p=g?.attributes?.position,ix=g?.index;
+ if(!root.LunxModel?.batchEligible(o)||!ix?.array||!p?.array||ix.count<3000||ix.count>600000||p.count>150000||p.itemSize!==3||o.material.wireframe||o.material.displacementMap)return false;
+ let n=o;while(n){if(/exhaust|flame|plume|smoke|water|deluge|cutaway|section|cabin|seat|console|window|hatch|parachute|helper|collision/i.test(n.name||''))return false;n=n.parent;}
+ return Object.entries(g.attributes).every(([k,v])=>['position','normal','uv','uv1','uv2','uv3','color','tangent'].includes(k)&&!v.isInterleavedBufferAttribute&&!v.isInstancedBufferAttribute&&!v.isFloat16BufferAttribute&&!v.normalized&&v.array?.constructor?.name==='Float32Array'&&v.count===p.count);
+}
+function vehicleReduced(errorPx,spanPx,distance,quality,wasReduced=false){
+ return (quality==='auto'||quality==='performance')&&Number.isFinite(errorPx+spanPx+distance)&&distance>=40&&errorPx>=0&&spanPx>0&&errorPx<=(wasReduced?.45:.30)&&spanPx<=(wasReduced?112:90);
+}
+function createVehicle(T,model,mobile=false){
+ const records=[],entries=new Map(),swapped=[],center=new T.Vector3();
+ const maxBytes=(mobile?4:12)*1024*1024;
+ let worker=null,pending=null,serial=0,last=0,bytes=0,generated=0,failed=0,active=0,savedTriangles=0,disposed=false,unavailable=false;
+ function snapshot(g){return [g.index,...Object.values(g.attributes)].map(a=>({a,array:a?.array,version:a?.version}));}
+ function valid(e){const a=snapshot(e.g);return a.length===e.revision.length&&a.every((v,i)=>v.a===e.revision[i].a&&v.array===e.revision[i].array&&v.version===e.revision[i].version);}
+ function restore(){for(const r of swapped)if(r.o.geometry===r.e.view)r.o.geometry=r.e.g;swapped.length=0;}
+ function drop(e){
+  restore();if(pending?.e===e){worker?.terminate();worker=null;pending=null;}
+  e.g.removeEventListener('dispose',e.onDispose);
+  if(e.view)e.view.dispose();
+  bytes-=e.bytes;entries.delete(e.g);e.view=null;e.revision=[];e.state='retired';
+ }
+ function entry(g){
+  let e=entries.get(g);if(e&&!valid(e)){drop(e);e=null;}
+  if(!e){e={g,revision:snapshot(g),state:'new',view:null,error:0,bytes:0};e.onDispose=()=>drop(e);g.addEventListener('dispose',e.onDispose);entries.set(g,e);}
+  return e;
+ }
+ const booster=model.getObjectByName('V26_Booster_visual_ROOT');
+ booster?.traverse(o=>{if(vehicleEligible(o))records.push({o,wasReduced:false});});
+ function enqueue(e){
+  try{
+   if(!worker){
+    worker=new Worker(new URL('universe-scenery-lod-worker.mjs',location.href),{type:'module'});
+    worker.onerror=()=>{failed++;if(pending)pending.e.state='skip';pending=null;worker?.terminate();worker=null;unavailable=true;};
+    worker.onmessage=({data:m})=>{
+     if(!pending||m.id!==pending.id)return;
+     const e=pending.e;pending=null;
+     if(!valid(e)||typeof m.error==='string'||!ArrayBuffer.isView(m.indices)||!Number.isFinite(m.error)||m.error<0||m.indices.length>=e.g.index.count||bytes+m.indices.byteLength>maxBytes){e.state='skip';return;}
+     const view=new T.BufferGeometry();
+     for(const [name,a] of Object.entries(e.g.attributes))view.setAttribute(name,a);
+     view.setIndex(new T.BufferAttribute(m.indices,1));view.boundingSphere=e.g.boundingSphere;view.boundingBox=e.g.boundingBox;
+     e.view=view;e.error=m.error;e.bytes=m.indices.byteLength;bytes+=e.bytes;generated++;e.state='ready';
+    };
+   }
+   const g=e.g,p=g.attributes.position,position=p.array.slice(),index=new Uint32Array(g.index.array);
+   const specs=Object.entries(g.attributes).filter(([k])=>k!=='position');
+   const weights=specs.flatMap(([k,a])=>Array(a.itemSize).fill(k.startsWith('uv')?1:k==='normal'?.5:.25)),stride=weights.length;
+   if(stride>32||(position.byteLength+index.byteLength+p.count*stride*4)>12*1024*1024){e.state='skip';return;}
+   const attributes=new Float32Array(p.count*stride);
+   for(let i=0;i<p.count;i++){let offset=i*stride;for(const [,a] of specs){attributes.set(a.array.subarray(i*a.itemSize,(i+1)*a.itemSize),offset);offset+=a.itemSize;}}
+   e.state='pending';pending={id:++serial,e,at:performance.now()};worker.postMessage({id:serial,position,index,attributes,stride,weights},[position.buffer,index.buffer,attributes.buffer]);
+  }catch(err){failed++;e.state='skip';pending=null;worker?.terminate();worker=null;unavailable=true;}
+ }
+ function prepare(camera,h,quality,now=performance.now()){
+  restore();active=savedTriangles=0;
+  if(disposed||!camera?.isPerspectiveCamera||!['auto','performance'].includes(quality))return;
+  if(pending&&now-pending.at>10000){pending.e.state='skip';pending=null;worker?.terminate();worker=null;failed++;unavailable=true;}
+  model.updateWorldMatrix(true,true);camera.updateMatrixWorld(true);
+  const focal=h*Math.abs(camera.projectionMatrix.elements[5])/2;
+  let next=null,best=0;
+  for(const r of records){
+   const o=r.o,g=o.geometry;if(!vehicleEligible(o)){r.wasReduced=false;continue;}
+   let visible=true;for(let p=o;p;p=p.parent)if(!p.visible){visible=false;break;}
+   if(!visible||!o.layers.test(camera.layers)){r.wasReduced=false;continue;}
+   if(!g.boundingSphere)g.computeBoundingSphere();
+   const b=g.boundingSphere,m=o.matrixWorld.elements;
+   // Frobenius norm is an upper bound even for nonorthogonal transforms.
+   const scale=Math.hypot(m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]),radius=b.radius*scale;
+   center.copy(b.center).applyMatrix4(o.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+   const distance=-center.z-radius;
+   if(distance<=0||!vehicleReduced(0,2*radius*focal/distance,distance,quality,r.wasReduced)){r.wasReduced=false;continue;}
+   const e=entry(g),span=2*radius*focal/distance,error=e.error*scale*focal/distance;
+   if(e.state==='ready'&&vehicleReduced(error,span,distance,quality,r.wasReduced)){
+    r.e=e;r.wasReduced=true;swapped.push(r);o.geometry=e.view;active++;savedTriangles+=(g.index.count-e.view.index.count)/3;
+   }else{r.wasReduced=false;if(e.state==='new'&&g.index.count>best){next=e;best=g.index.count;}}
+  }
+  if(next&&!pending&&!unavailable&&typeof Worker==='function'&&bytes<maxBytes&&now-last>=300){last=now;enqueue(next);}
+ }
+ return {prepare,restore,dispose(){disposed=true;restore();worker?.terminate();worker=null;pending=null;for(const e of [...entries.values()])drop(e);},report:()=>({experimental:true,eligible:records.length,generated,failed,active,savedTriangles,bytes,maxBytes,pending:!!pending,unavailable})};
+}
+root.UniverseSceneryLOD={create,useReduced,eligible,createVehicle,vehicleEligible,vehicleReduced};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseSceneryLOD;
 })(typeof window==='undefined'?globalThis:window);
