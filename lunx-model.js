@@ -268,7 +268,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // Serialize whole-package decodes: returning to the pad must not parse the
  // booster, upper stack and tower concurrently on a memory-limited device.
  let restoreTail=Promise.resolve();
- const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,cacheBytesRead:0,failures:0};
+ const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,failures:0};
  function imageUses(o,fn){
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials){for(const v of Object.values(m))if(v?.isTexture&&v.source)fn(v.source,v);
@@ -298,7 +298,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     for(const source of images.values())if(!source.data)throw Error('Missing restored image');
     for(const g of geometries.values()){cold.delete(g);stats.restored++;}
     for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);stats.imagesRestored++;}
-    stats.cacheBytesRead+=result?.cachedBytes||0;retryAfter.delete(id);
+    stats.cacheBytesRead+=result?.cachedBytes||0;if(result?.selective){stats.selectiveRestores++;stats.selectivePayloadBytes+=result.payloadBytes||0;}else stats.fullAssemblyRestores++;retryAfter.delete(id);
    }).catch(e=>{retryAfter.set(id,Date.now()+3000);stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
    pending.set(id,p);restoreTail=p.catch(()=>{});
   }

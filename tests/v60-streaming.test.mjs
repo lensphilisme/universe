@@ -94,13 +94,13 @@ test('cold CPU geometry releases buffers and restores exact original payload wit
  const m=window.LunxModel.createGeometryResidency(scope,new Set([g,shared]),async(id,targets)=>{
   assert.equal(id,'booster');assert.equal(targets.size,1);assert.equal(targets.get('original'),g);loads++;
   g.attributes={position:{array:source.slice()}};g.index={array:new Uint16Array([0,1])};
-  return {cachedBytes:123};
+  return {cachedBytes:123,selective:true,payloadBytes:28};
  });
  m.scan([cold]);assert.equal(g.attributes.position,undefined);assert.ok(shared.attributes.position);
  assert.equal(m.isCold(cold),true);assert.equal(m.report().bytesReleased,28);
  m.scan([cold]);assert.equal(m.report().evicted,1);assert.equal(loads,0);
  assert.equal(await m.restoreAll(),true);assert.equal(loads,1);
- assert.deepEqual(g.attributes.position.array,source);assert.equal(m.report().cacheBytesRead,123);
+ assert.deepEqual(g.attributes.position.array,source);assert.equal(m.report().cacheBytesRead,123);assert.equal(m.report().selectiveRestores,1);assert.equal(m.report().selectivePayloadBytes,28);assert.equal(m.report().fullAssemblyRestores,0);
  assert.equal(m.isCold(cold),false);
 });
 
