@@ -563,6 +563,8 @@
     try {
       var L = window.UniverseLOD, src = window.UniverseLODSource;
       if (!L || !src || typeof src.bodies !== 'function') return;
+      window.UniverseRuntime?.pumpTextures();
+      if(window.UniverseRuntime&&!UniverseRuntime.promotionAllowed())return;
       if (!ctl) {
         ctl = L.createController({
           loadTexture: function (url, onLoad, onError) {
@@ -572,10 +574,12 @@
                 return;
               }
               var loader = new THREE.TextureLoader();
-              loader.load(url, function (t) {
+              var done=function (t) {
                 try { if (t && THREE.SRGBColorSpace !== undefined) t.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
                 onLoad(t);
-              }, undefined, onError);
+              };
+              if(window.UniverseRuntime&&/\/hires\//.test(url))UniverseRuntime.queueTexture(()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject))).then(done,onError);
+              else loader.load(url,done,undefined,onError);
             } catch (e) { if (onError) onError(e); }
           },
           fetchJson: function (url, onOk, onErr) {

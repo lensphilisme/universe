@@ -459,6 +459,7 @@ var loader=new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
    texture can never go missing because of this gate. */
 function loadTexHiAllowed(key){
  try{
+  if(window.UniverseRuntime&&!UniverseRuntime.promotionAllowed())return false;
   var L=window.UniverseLOD,S=window.UniverseLODSource;
   if(!L||typeof L.bandFor!=='function'||!S||typeof S.bodies!=='function'||typeof S.cameraPosition!=='function')return true;
   var bs=S.bodies(),b=null;
@@ -469,7 +470,11 @@ function loadTexHiAllowed(key){
   return L.bandFor(d,b.radius)>=2;
  }catch(e){return true;}
 }
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;loader.load('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true})}
+function queuePlanetTexture(url,onLoad,onError){
+ const run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
+ const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run):run();task.then(onLoad,onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
+}
+function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;queuePlanetTexture('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true})}
 
 /* starfield + Milky Way band + nebula glows */
 /* No procedural starfield (2026-12-10): the random-points starfield and
@@ -677,7 +682,7 @@ MOONS.forEach(function(mn,idx){
   (function attempt(){
    if(!window.UniverseLODSource){if(++tries<12){setTimeout(attempt,500);return;}}
    if(!loadTexHiAllowed(k)){if(++tries<900){setTimeout(attempt,2000);}return;}
-   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;loader.load('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
+   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;queuePlanetTexture('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
   })();
  })(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
