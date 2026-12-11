@@ -777,6 +777,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     arrive after the V60 root) and rebuilds only when a scene root
     changes identity. Never throws into the frame loop. */
  const sceneLod=(typeof window!=='undefined'&&window.UniverseSceneLOD)?window.UniverseSceneLOD.createController(T):null;
+ const sceneryLOD=production&&window.UniverseSceneryLOD?.create(T,L);
  /* Diagnostics (exposed via sceneLodReport): how many times the LOD
     update ran and the first error it hit, if any. A silent catch that
     hides a never-running LOD is worse than the LOD failing loudly. */
@@ -789,7 +790,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    var view=(typeof window!=='undefined'&&window.UniverseLaunchCam&&typeof window.UniverseLaunchCam.mode==='function')?window.UniverseLaunchCam.mode():'ground';
    const h=productionPaging&&cam?.userData?.renderViewportHeight|| (typeof innerHeight==='number'?innerHeight:780);
    sceneLod.update(cam,view,L.padPos||null,h);
-   if(productionPaging&&cam){const q=window.UniverseRuntime?.quality()?.name||'high';window.UniverseRoadMaterials?.updateGrassLOD?.(L,cam,h,q);}
+   if(productionPaging&&cam){const q=window.UniverseRuntime?.quality()?.name||'high';window.UniverseRoadMaterials?.updateGrassLOD?.(L,cam,h,q);if(L.assetLoading||previewAction||cam.userData?.fullSceneryQuality)sceneryLOD?.restore();else sceneryLOD?.update(cam,h,q);}
   }catch(e){if(!sceneLodLastError)sceneLodLastError=String(e&&e.message||e).slice(0,300);}
  }
  function sceneLodRestore(preserveHistory=false){try{if(sceneLod)sceneLod.restore(preserveHistory);}catch(e){}}
@@ -971,12 +972,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
-  reset(){stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  disposeSceneryLOD(){sceneryLOD?.dispose();},reset(){sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
