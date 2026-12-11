@@ -4596,6 +4596,10 @@ function renderDestinationFrame(){
       const behind=sdir.dot(new THREE.Vector3(...view.offset))<0;
       const radiusRatio=Math.min(1,targetBody.radiusKm/view.rangeKm),eclipse=behind&&Math.sqrt(Math.max(0,1-Math.pow(sdir.dot(new THREE.Vector3(...view.offset)),2)))<radiusRatio;
       destinationSun.intensity=eclipse?0:2.65*solar;
+      // Interior observation: attenuate the near-field lighting only.
+      // The distant world and atmosphere were already rendered at their
+      // original exposure. Avoid unshadowed exterior light flooding cabin.
+      if(cabinView){destinationSun.intensity*=.45;destinationScene.environmentIntensity=.55;}
       // Bounded, sun-aligned self-shadowing resolves actual hatch, rim and
       // window recess geometry without imposing studio lighting in space.
       if(!eclipse&&!closePatches.length&&shadowCam&&renderer.shadowMap){
