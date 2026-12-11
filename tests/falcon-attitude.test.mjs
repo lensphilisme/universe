@@ -158,3 +158,25 @@ test('touchdown event carries a reason string for crashes', () => {
   assert.ok((td.failureReason || r.boosterState.failureReason).length > 10,
     'crash reason is empty');
 });
+
+test('off-plane booster impact remains at the integrated crossrange after contact',()=>{
+ const f=fly({},[{t:460,cmd:{guidance:'manual',yawDeg:60}}]);
+ const td=byType(f.mission.events,'touchdown');
+ assert.ok(td&&td.contact,'off-plane run must produce contact');
+ const p=td.contact.positionM,final=f.snap.booster.position;
+ assert.ok(Math.abs(p[2])>1,'test must leave the original plane');
+ // Contact position is projected onto the sphere, then rotates about Z.
+ const expectedZ=p[2]*Math.hypot(...final)/Math.hypot(...p);
+ assert.ok(Math.abs(final[2]-expectedZ)<1e-6,'crossrange must not disappear on contact');
+ assert.equal(td.contact.surfaceVerified,false);
+ assert.equal(td.contact.outcome,'impact');
+});
+test('untargeted booster contact never claims terrain verification',()=>{
+ const r=runMission({landingSiteDownrangeM:null});
+ const td=byType(r.events,'touchdown');
+ assert.ok(td&&td.contact);
+ assert.equal(td.contact.targeted,false);
+ assert.equal(td.contact.surfaceVerified,false);
+ assert.equal(td.missDistanceM,null);
+ assert.equal(td.contact.outcome,td.success?'low-speed-contact-unverified':'impact');
+});

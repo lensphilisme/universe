@@ -926,9 +926,7 @@
             for(var k=0;k<substeps;k++){
               t=outerT+k*h;
               if(boosterPhase==='landed'||boosterPhase==='crashed'){
-                var aa=Math.atan2(booster.pos[1],booster.pos[0])+OMEGA*h;
-                booster.pos=[R_EARTH*Math.cos(aa),R_EARTH*Math.sin(aa),0];
-                booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
+                advanceGroundedBooster(h);
               }else stepBooster(h);
             }
           }finally{t=outerT;}
@@ -939,9 +937,7 @@
         booster.propellantKg = s1Prop;
       } else if(boosterPhase==='landed'||boosterPhase==='crashed') {
         // A stationary vehicle remains fixed in the rotating Earth frame.
-        var aa=Math.atan2(booster.pos[1],booster.pos[0])+OMEGA*dt;
-        booster.pos=[R_EARTH*Math.cos(aa),R_EARTH*Math.sin(aa),0];
-        booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
+        advanceGroundedBooster(dt);
       }
 
       t += dt;
@@ -1170,6 +1166,15 @@
       lastIgniteAltPredictM = lastSafe !== null ? lastSafe + 300 : null;
       lastTimeToIgniteS = timeToIgnite;
       return lastIgniteAltPredictM;
+    }
+
+    // Keep all three contact coordinates fixed in the rotating Earth frame.
+    // In particular, a crossrange impact must not teleport to the equator.
+    function advanceGroundedBooster(dt) {
+      var x=booster.pos[0],y=booster.pos[1],z=booster.pos[2];
+      var c=Math.cos(OMEGA*dt),s=Math.sin(OMEGA*dt);
+      booster.pos=[c*x-s*y,s*x+c*y,z];
+      booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
     }
 
     function stepBooster(dt) {
@@ -1474,7 +1479,11 @@
         // Position is judged by the 3D miss distance from the site
         // (downrange error plus any out-of-plane drift from a yawed
         // attitude); in-plane it equals the downrange error.
-        var success = speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
+        var success = boosterPhase !== 'uncontrolled' && speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
+        // The legacy success flag means only the modeled kinematic criteria.
+        // Neither target selection nor low contact speed verifies actual terrain.
+        booster.contact.outcome=success?(targeted?'target-contact-unverified':'low-speed-contact-unverified'):'impact';
+        booster.contact.surfaceVerified=false;
         if (!success && !boosterFailureReason) {
           if (boosterReturnShortfall) {
             boosterFailureReason = boosterReturnShortfall;
@@ -1485,7 +1494,7 @@
               bt.vtRel.toFixed(1) + ' m/s) — the landing burn could not stop the descent in time.';
           } else {
             boosterFailureReason = 'Landing error ' +
-              booster.touchdownDownrangeErrorM.toFixed(0) +
+              booster.touchdownMissM.toFixed(0) +
               ' m exceeded the ' + opts.landingSiteRadiusM +
               ' m landing radius — the return guidance could not correct the horizontal error.';
           }
@@ -1509,9 +1518,7 @@
         });
         // Complete the unused fraction on the rotating surface so all
         // subsequent snapshots retain a common physical epoch.
-        var aa=Math.atan2(booster.pos[1],booster.pos[0])+OMEGA*(dt-contactDt);
-        booster.pos=[R_EARTH*Math.cos(aa),R_EARTH*Math.sin(aa),0];
-        booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
+        advanceGroundedBooster(dt-contactDt);
       }
     }
 
