@@ -37,3 +37,27 @@ test('sheared and mirrored transforms retain original shading and rendering path
   assert.ok(meshes.slice(2).every(o=>!o.visible));
  }finally{batch.dispose();}
 });
+
+test('separately exported byte-identical geometry batches without replacing source objects',()=>{
+ const {scene,root,camera,meshes,batch:old}=fixture();old.dispose();
+ for(const o of meshes)o.geometry=o.geometry.clone();
+ const batch=sandbox.window.UniverseVehicleBatch.create(T,scene,root);
+ try{
+  assert.equal(batch.report().exactDuplicateGeometries,4);
+  batch.prepare(camera,true);assert.equal(batch.report().instances,5);batch.restore();
+  assert.equal(new Set(meshes.map(o=>o.geometry)).size,5);
+  const p=meshes[1].geometry.attributes.position;p.setX(0,p.getX(0)+.25);p.needsUpdate=true;
+  batch.prepare(camera,true);assert.equal(batch.report().instances,4);assert.equal(meshes[1].visible,true);batch.restore();
+  const g=meshes[0].geometry;g.attributes.position.needsUpdate=true;
+  batch.prepare(camera,true);assert.equal(batch.report().active,0);assert.ok(meshes.every(o=>o.visible));
+ }finally{batch.dispose();}
+});
+test('sample collisions cannot merge different vertex, UV or index bytes',()=>{
+ const {meshes,batch}=fixture();batch.dispose();
+ const equal=sandbox.window.UniverseVehicleBatch.exactGeometry,g=meshes[0].geometry;
+ assert.equal(equal(g,g.clone()),true);
+ for(const name of ['position','uv','@index']){
+  const q=g.clone(),a=name==='@index'?q.index:q.attributes[name];a.array[1]+=1;
+  assert.equal(equal(g,q),false,name);
+ }
+});
