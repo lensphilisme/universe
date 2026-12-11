@@ -9,7 +9,7 @@ const api=app.match(/^window\.UniverseSpeed=\{.*\};$/m)?.[0];
 const profile=app.match(/^function currentClockProfile\(\)\{.*\}$/m)?.[0];
 const launch=app.match(/^function launchClockStep\(dt\)\{.*\}$/m)?.[0];
 function context(){
- const c=vm.createContext({window:{},speed:86400,paused:false,dirSign:1,setSpeed(v){c.speed=v;},speedLabel(){return ''},surfaceActive:false,launchActive:false,mode:'solar',simOrbit:null,physicalTransfer:null,travelAnim:null,flight:{active:false},voyage:{active:false}});
+ const c=vm.createContext({window:{},qaMode:true,speed:86400,paused:false,dirSign:1,setSpeed(v){c.speed=v;},speedLabel(){return ''},surfaceActive:false,launchActive:false,mode:'solar',simOrbit:null,physicalTransfer:null,travelAnim:null,flight:{active:false},voyage:{active:false}});
  vm.runInContext(api+'\n'+profile+'\nvar UniverseSpeed=window.UniverseSpeed;\n'+launch,c);
  return c;
 }
