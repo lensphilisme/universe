@@ -6614,6 +6614,9 @@ function updateLaunch(dt){
    while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
     if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
     if(ev.type==='sep'&&!st.sep){st.sep=true;lcThump();
+     // Capture the actual stacked anchor before reparenting. Both solver
+     // trajectories start at the same reference point, not at each mesh base.
+     st.upperAnchor=L.s2.position.clone();
      var grp=surfCache.earth;grp.attach(L.s1);grp.attach(L.s2);}
     if(ev.type==='meco'||ev.type==='seco'||ev.type==='touchdown')lcThump();
     if(ev.type==='touchdown'){L.s1.userData.legs.forEach(function(lg){lg.visible=true});lcSetPhase(ev.success?'Booster touchdown — on target':'Booster touchdown — outside limits');lcSetMsg('Landing error '+Math.abs(ev.downrangeErrorM).toFixed(2)+' m · touchdown '+ev.touchdownSpeed.toFixed(2)+' m/s');}
@@ -6629,8 +6632,27 @@ function updateLaunch(dt){
    }else{
     lcScenePos(L,snap.altitude,snap.downrangeM,L.s2.position);
     L.s2.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
-    if(!L.continuous?.ready&&L.s2.position.distanceTo(surfCamera.position)>4200)L.s2.visible=false;else if(L.continuous?.ready)L.s2.visible=true;
     lcBoosterPosition(L,b,L.s1.position);
+    // Preserve the upper anchor measured before detachment. The shared
+    // integration reference is at the booster base, so applying the raw
+    // upper trajectory alone teleports its nozzle into the first stage.
+    L.s2.position.add((st.upperAnchor||new THREE.Vector3(0,44.5,0)).clone().applyQuaternion(L.s2.quaternion));
+    if(!L.continuous?.ready){
+     // The legacy overview compresses trajectory kilometres but not the
+     // original metre-scale rocket. Retain near-field relative motion and
+     // smoothly bound the correction as the independently flown stages diverge.
+     const physicalDelta=L.dirH.clone().multiplyScalar(snap.downrangeM-b.downrangeM);
+     physicalDelta.y=snap.altitude-b.altitude;
+     const gap=physicalDelta.length();
+     if(gap>1e-6){
+      const mappedUpper=lcScenePos(L,snap.altitude,snap.downrangeM,new THREE.Vector3());
+      const mappedBooster=lcScenePos(L,b.altitude,b.downrangeM,new THREE.Vector3());
+      const mappedGap=mappedUpper.distanceTo(mappedBooster);
+      const correction=Math.max(0,80*Math.tanh(gap/80)-mappedGap)*Math.exp(-mappedGap/80);
+      L.s2.position.addScaledVector(physicalDelta,correction/gap);
+     }
+    }
+    L.s2.visible=!!L.continuous?.ready||L.s2.position.distanceTo(surfCamera.position)<=4200;
     /* Booster pitch from physics — upright when landed, tipped over
        when crashed (LunxModel.boosterPitchAngle, a pure function of
        the live booster phase and pitch). */
