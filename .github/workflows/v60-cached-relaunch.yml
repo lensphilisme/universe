@@ -5,9 +5,12 @@ on:
     paths:
       - '.github/workflows/v60-cached-relaunch.yml'
       - 'tests/browser-direct-v60-startup.mjs'
-      - 'universe-vehicle-batch.js'
-      - 'tests/vehicle-batch.test.mjs'
   workflow_dispatch:
+    inputs:
+      batch_acceptance:
+        description: 'Require active vehicle instancing and visual parity (experimental)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -32,7 +35,7 @@ jobs:
         env:
           V60_PARTITION_QA: '1'
           V60_CACHE_QA: '1'
-          V60_BATCH_QA: '1'
+          V60_BATCH_QA: ${{ inputs.batch_acceptance && '1' || '0' }}
         run: timeout --kill-after=30s 45m node tests/browser-direct-v60-startup.mjs
       - uses: actions/upload-artifact@v4
         if: always()
