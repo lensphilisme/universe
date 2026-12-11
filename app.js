@@ -4526,10 +4526,12 @@ function renderDestinationFrame(){
   destinationCamera.lookAt(0,0,0);
  }
  if(cabinView){
-  const eye=destinationReturnModel.cabinCamera;eye.updateWorldMatrix(true,false);
-  eye.getWorldPosition(destinationCamera.position);eye.getWorldQuaternion(destinationCamera.quaternion);
+  const eye=destinationReturnModel.cabinCamera,mode=craftView?.cabinMode||'cabin';
+  const direct=mode==='cabin'?null:window.UniverseCabinHero?.applyDirectCamera(THREE,destinationReturnModel.group,destinationCamera,mode);
+  craftView.cabinDirectReport=direct?{...direct,target:direct.target.toArray()}:null;
+  if(!direct){eye.updateWorldMatrix(true,false);eye.getWorldPosition(destinationCamera.position);eye.getWorldQuaternion(destinationCamera.quaternion);}
   if(craftView?.cameraOrbit){destinationCamera.rotateY(craftView.cameraOrbit.yaw);destinationCamera.rotateX(craftView.cameraOrbit.pitch);}
-  destinationCamera.fov=Math.max(24,Math.min(100,eye.fov*(craftView?.cameraOrbit?.zoom||1)));destinationCamera.near=Math.max(1e-10,.025*unit/1000);
+  destinationCamera.fov=Math.max(24,Math.min(100,(direct?.baseFov||eye.fov)*(craftView?.cameraOrbit?.zoom||1)));destinationCamera.near=Math.max(1e-10,.025*unit/1000);
  }
  if(tf?.contact&&!tf.chase&&tf.contact.lowSpeed){destinationCamera.position.addScaledVector(new THREE.Vector3(...view.offset),1.7*unit/1000);destinationCamera.near=Math.max(1e-9,.1*unit/1000);}
  // Update with the final chase camera rather than the previous frame's eye.
@@ -4891,15 +4893,21 @@ function openDestinationPicker(from){
 function bindCabinView(container,id,flightState){
  let button=document.getElementById(id);if(!button){button=document.createElement('button');button.id=id;button.type='button';container.append(button);}
  button.textContent='Inside Crew Dragon';button.disabled=false;
- button.onclick=async()=>{const f=flightState();if(!f||f.state?.lander||f.state?.returnVehicle?.kitAttached)return;
-  if(f.cabinView){f.cabinView=false;button.textContent='Inside Crew Dragon';return;}
+ let selector=document.getElementById(id+'View');
+ if(!selector){selector=document.createElement('select');selector.id=id+'View';selector.setAttribute('aria-label','Crew Dragon camera position');for(const [value,label] of [['cabin','Cabin overview'],['screens','Cockpit screens — straight on'],['window-fwd','Window 1 — straight out'],['window-side','Window 2 — straight out']]){const o=document.createElement('option');o.value=value;o.textContent=label;selector.append(o);}container.append(selector);}
+ selector.value='cabin';
+ async function select(mode){
+  const f=flightState();if(!f||f.state?.lander||f.state?.returnVehicle?.kitAttached)return;
   button.disabled=true;button.textContent='Loading original cabin…';
   try{const M=await prepareCleanDragon();if(flightState()!==f)return;if(!M.cabinCamera)throw Error('Authored cabin camera unavailable');
-   f.cabinView=true;if(f===simOrbit)f.cleanDragonChase=true;else f.chase=true;
+   f.cabinView=true;f.cabinMode=mode;f.cameraOrbit={yaw:0,pitch:0,zoom:1};selector.value=mode;
+   if(f===simOrbit)f.cleanDragonChase=true;else f.chase=true;
    const chase=document.getElementById(f===simOrbit?'orbitCleanDragonChase':'physicalChase');if(chase)chase.textContent='Return to observer';
    button.textContent='Outside Crew Dragon';
   }catch(e){if(flightState()===f){button.textContent='Retry cabin';console.warn(e);}}finally{if(flightState()===f)button.disabled=false;}
- };
+ }
+ selector.onchange=()=>select(selector.value);
+ button.onclick=()=>{const f=flightState();if(!f)return;if(f.cabinView){f.cabinView=false;button.textContent='Inside Crew Dragon';return;}select(selector.value);};
  return button;
 }
 function enterOrbit(id,orbitKm,phaseDeg){
@@ -5270,7 +5278,7 @@ function physicalObserverState(){
  const local=new THREE.Vector3(...rel);if(orientation)local.applyQuaternion(orientation.invert());
  const refRadius=UniverseObserver.radialRadius(id,local.toArray()),geo=UniverseObserver.geographic(local.toArray()),air=physicalTransfer?.state.air;
  const elements=b.mu&&window.UniverseSim?UniverseSim.orbitalElements(rel,relativeV,b.mu,b.meanRadiusM):null;
- return {id,kind,epochMs:simMs,positionM:p.slice(),velocityMps:v.slice(),bodyRelativeVelocityMps:relativeV,relativeSpeedMps:P.norm(relativeV),verticalSpeedMps:P.dot(relativeV,P.unit(rel)),referenceAltitudeM:range-refRadius,apoapsisM:Number.isFinite(elements?.apoapsisAltitude)?elements.apoapsisAltitude:null,periapsisM:Number.isFinite(elements?.periapsisAltitude)?elements.periapsisAltitude:null,gravityMps2:b.mu?b.mu/(range*range):null,feltG:load,geo,airDensity:air?.rho??null,dynamicPressurePa:air?.q??null,camera:physicalTransfer?.cabinView||simOrbit?.cabinView?'cabin':'external',heatShieldFraction:physicalTransfer?.state.returnVehicle?.shieldRemaining??null};
+ return {id,kind,epochMs:simMs,positionM:p.slice(),velocityMps:v.slice(),bodyRelativeVelocityMps:relativeV,relativeSpeedMps:P.norm(relativeV),verticalSpeedMps:P.dot(relativeV,P.unit(rel)),referenceAltitudeM:range-refRadius,apoapsisM:Number.isFinite(elements?.apoapsisAltitude)?elements.apoapsisAltitude:null,periapsisM:Number.isFinite(elements?.periapsisAltitude)?elements.periapsisAltitude:null,gravityMps2:b.mu?b.mu/(range*range):null,feltG:load,geo,airDensity:air?.rho??null,dynamicPressurePa:air?.q??null,camera:physicalTransfer?.cabinView||simOrbit?.cabinView?'cabin':'external',cabinMode:(physicalTransfer||simOrbit)?.cabinMode||null,cabinDirectReport:(physicalTransfer||simOrbit)?.cabinDirectReport||null,heatShieldFraction:physicalTransfer?.state.returnVehicle?.shieldRemaining??null};
 }
 window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startRealTravel:startRealTravel,observerState:physicalObserverState,cockpitDisplays:()=>surfaceActive&&launchActive?lcSurf()?.model?.cockpitReport?.()||null:destinationReturnModel?.cockpitReport?.()||null,
  worldState:function(id,ms=simMs){const b=UniverseObserver.body(id),p=physicalBody(id,ms);if(!b||!p)return null;return {id,epochMs:ms,positionM:p,velocityMps:physicalBody(id,ms+500).map((v,i)=>v-physicalBody(id,ms-500)[i]),radiusM:b.meanRadiusM,axesM:b.axesM,mu:b.mu,orientation:canonicalBodyOrientation(id,ms)?.toArray()||null,positionSource:positionSource(id),terrain:GLOBAL_DEM_FILE[id]?'assets/terrain/'+GLOBAL_DEM_FILE[id]+'.json':null};},
@@ -6961,12 +6969,15 @@ function lcSelectCamera(mode){
  const view=mode?UniverseLaunchCam.set(mode):UniverseLaunchCam.cycle();
  if(view==='booster')lcTrackS2=false;
  if(view==='dragon'||UniverseLaunchCam.CABIN_VIEWS.includes(view))lcTrackS2=true;
- for(const [id,name] of [['lcCamBooster','booster'],['lcCamDragon','dragon']])document.getElementById(id)?.setAttribute('aria-pressed',String(view===name));
+ for(const [id,name] of [['lcCamBooster','booster'],['lcCamDragon','dragon'],['lcCamScreens','screens']])document.getElementById(id)?.setAttribute('aria-pressed',String(view===name));
+ document.getElementById('lcCamWindow')?.setAttribute('aria-pressed',String(view.startsWith('window-')));
  lcUserLookT=performance.now();lookDrag=null;
 }
 document.getElementById('lcCamEye').onclick=()=>lcSelectCamera();
 document.getElementById('lcCamBooster').onclick=()=>lcSelectCamera('booster');
 document.getElementById('lcCamDragon').onclick=()=>lcSelectCamera('dragon');
+document.getElementById('lcCamScreens').onclick=()=>lcSelectCamera('screens');
+document.getElementById('lcCamWindow').onclick=()=>lcSelectCamera(UniverseLaunchCam.mode()==='window-fwd'?'window-side':'window-fwd');
 function lcZoom(scale){if(!lcCamGround())UniverseLaunchCam.zoomPinch(scale);else{surfFov=Math.max(24,Math.min(90,surfFov/scale));surfCamera.fov=surfFov;surfCamera.updateProjectionMatrix();}}
 document.getElementById('lcZoomIn').onclick=()=>lcZoom(1.25);
 document.getElementById('lcZoomOut').onclick=()=>lcZoom(.8);
