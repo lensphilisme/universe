@@ -6,6 +6,7 @@ on:
     paths:
       - app.js
       - universe-falcon.js
+      - universe-sim.js
       - lunx-model.js
       - tests/stage-separation-transforms.mjs
       - .github/workflows/falcon-stage-separation.yml
@@ -22,6 +23,7 @@ jobs:
           sparse-checkout: |
             /app.js
             /universe-falcon.js
+            /universe-sim.js
             /lunx-model.js
             /lib/three.min.js
             /tests/stage-separation-transforms.mjs
