@@ -7,7 +7,7 @@
  */
 (function(root){'use strict';
 const R=6371000,MU=3.986004418e14,W=7.292115e-5,MASS=9500,G=9.80665;
-const norm=v=>Math.hypot(...v),scale=(v,s)=>v.map(x=>x*s),add=(a,b)=>a.map((x,i)=>x+b[i]),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+const norm=v=>Math.hypot(...v),scale=(v,s)=>v.map(x=>x*s),add=(a,b)=>a.map((x,i)=>x+b[i]),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),unit=v=>scale(v,1/Math.max(1e-12,norm(v)));
 const layers=[[0,1.225],[10,.4135],[20,.08891],[30,.01841],[40,.003996],[50,.001027],[60,.0003097],[70,.0000828],[80,.00001846],[90,.000003416],[100,5.6e-7],[110,9.7e-8],[120,2.2e-8],[150,2.1e-9],[200,2.8e-10],[300,2.4e-11],[400,3.7e-12],[600,1.5e-13],[1000,3e-15]];
 function density(h){const km=Math.max(0,h/1000);for(let i=1;i<layers.length;i++){const [b,y]=layers[i];if(km<=b){const [a,x]=layers[i-1];return Math.exp(Math.log(x)+(km-a)/(b-a)*Math.log(y/x));}}return layers.at(-1)[1]*Math.exp(-(km-1000)/150);}
@@ -26,7 +26,7 @@ function create(initial,opts={}){
  // warn before the return starts; only a malformed state still throws.
  const profile=Object.hasOwn(profiles,opts.profile)?opts.profile:'nominal',densityScale=clamp(Number.isFinite(opts.densityScale)?opts.densityScale:1,.65,1.45),condition=opts.condition==='worn'?.55:opts.condition==='fragile'?.20:1;
  const suborbital=r<R+140000||vt<6500;
- let bank=0,chuteMode='auto',commandChute=false,chuteFailed=false;
+ let bank=0,bankCommand=0,chuteMode='auto',commandChute=false,chuteFailed=false;
  const per=R+profiles[profile],a=(r+per)/2,target=Math.sqrt(MU*(2/r-1/a)),dv=Math.max(0,vt-target);
  // Provisional Draco-class propulsion, not certified vehicle data.
  // Use the actual declared vehicle budget when available; independent
@@ -44,10 +44,11 @@ function create(initial,opts={}){
  function area(at){if(failure==='thermal-breakup')return 14;if(chuteFailed)return 14;if(mainAt!==null)return 135+2165*clamp((at-mainAt)/8);if(drogueAt!==null)return 14+121*clamp((at-drogueAt)/3);return 14;}
  function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed}=relative(p,v),d=.5*rhoAt(h)*area(at)*speed*speed/mass(),flow=unit(vr),gravity=scale(p,-MU/rr**3),drag=scale(flow,-d);
   const liftDir=unit(add(unit(p),scale(flow,-dot(unit(p),flow))));
-  const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(liftDir,d*.14*Math.cos(bank*Math.PI/180)):[0,0,0];
+  const bankRad=bank*Math.PI/180,banked=add(scale(liftDir,Math.cos(bankRad)),scale(cross(flow,liftDir),Math.sin(bankRad)));
+  const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*.14):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/mass()/G};}
- function snapshot(){const m=metrics();return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
+ function snapshot(){const m=metrics();return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+(initial.t||0)))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.slice()};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -65,7 +66,7 @@ function create(initial,opts={}){
  emit('deorbit');
  if(suborbital)emit('suborbital');
  function controls(next={}){
-  if(Number.isFinite(next.bank))bank=clamp(next.bank,-180,180);
+  if(Number.isFinite(next.bank))bankCommand=clamp(next.bank,-180,180);
   if(next.chuteMode==='hold'||next.chuteMode==='auto')chuteMode=next.chuteMode;
   if(next.deploy===true)commandChute=true;
   if(typeof next.burnEnabled==='boolean')burnEnabled=next.burnEnabled;
@@ -74,6 +75,8 @@ function create(initial,opts={}){
  function step(dt=.1){
   if(done)return snapshot();if(!(dt>0&&dt<=.5))throw Error('Return step must be 0–0.5 s');
   const m0=metrics(),descending=dot(p,v)<0;
+  // Finite roll response; signed bank changes crossrange, not just vertical lift.
+  if(drogueAt===null&&!failure)bank+=clamp(bankCommand-bank,-15*dt,15*dt);
   // Finite mass-limited retrograde acceleration, sampled from live motion.
   const localUp=unit(p),localTangent=add(v,scale(localUp,-dot(v,localUp))),mStart=mass();
   const burnKg=phase==='deorbit'&&m0.h>120000&&burnEnabled&&remainingDv>1e-8?Math.min(fuelKg,thrustN*dt/ve,mStart*(-Math.expm1(-remainingDv/ve))):0;
@@ -96,7 +99,8 @@ function create(initial,opts={}){
   p=add(p,sum(k1p,k2p,k3p,k4p));v=add(v,sum(k1v,k2v,k3v,k4v));t+=dt;
   if(norm(p)<=R&&norm(p0)>R){let lo=0,hi=1;const dp=add(p,scale(p0,-1)),dV=add(v,scale(v0,-1));for(let k=0;k<24;k++){const m=(lo+hi)/2;if(norm(add(p0,scale(dp,m)))>R)lo=m;else hi=m;}p=add(p0,scale(dp,hi));v=add(v0,scale(dV,hi));dt*=hi;t=t0+dt;}
   const fraction=dt/stepDt;fuelKg=Math.max(0,fuelKg-burnKg*fraction);burnedDv+=delivered*fraction;remainingDv=Math.max(0,remainingDv-delivered*fraction);
-  if(phase==='deorbit'&&remainingDv<=1e-8){phase='coast';emit('deorbit-burn-complete');}
+  if(phase==='deorbit'&&remainingDv<=1e-8){phase='coast';if(burnedDv>0)emit('deorbit-burn-complete');}
+  if(phase==='deorbit'&&remainingDv>1e-8&&fuelKg<=1e-9){phase='coast';emit('deorbit-fuel-exhausted');}
   const aNow=Math.atan2(p[1],p[0]);angle+=Math.atan2(Math.sin(aNow-lastAngle),Math.cos(aNow-lastAngle));lastAngle=aNow;
   thermal(m0,metrics(),dt);
   if(failure==='thermal-breakup'&&t-failedAt>=8){done=true;phase='breakup';}
