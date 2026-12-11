@@ -2593,7 +2593,12 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   try{
    if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
    else if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
-   renderer.render(surfScene,surfCamera);
+   // Interior exposure is applied only to the surface/vehicle pass.
+   // The sky and celestial passes retain their original radiance.
+   const cabinPass=name==='surface'&&launchActive&&window.UniverseLaunchCam?.CABIN_VIEWS.includes(UniverseLaunchCam.mode());
+   const exposure=renderer.toneMappingExposure;
+   try{if(cabinPass)renderer.toneMappingExposure=exposure*.78;renderer.render(surfScene,surfCamera);}
+   finally{renderer.toneMappingExposure=exposure;}
   }finally{L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();}
   if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,submitMs:performance.now()-stamp});}
  }
@@ -4599,7 +4604,7 @@ function renderDestinationFrame(){
       // Interior observation: attenuate the near-field lighting only.
       // The distant world and atmosphere were already rendered at their
       // original exposure. Avoid unshadowed exterior light flooding cabin.
-      if(cabinView){destinationSun.intensity*=.45;destinationScene.environmentIntensity=.55;}
+      if(cabinView){destinationSun.intensity*=.30;destinationScene.environmentIntensity=.36;}
       // Bounded, sun-aligned self-shadowing resolves actual hatch, rim and
       // window recess geometry without imposing studio lighting in space.
       if(!eclipse&&!closePatches.length&&shadowCam&&renderer.shadowMap){
@@ -4622,7 +4627,13 @@ function renderDestinationFrame(){
       }finally{destinationCamera.position.copy(camPos).multiplyScalar(metreScale);destinationCamera.near=metreNear;destinationCamera.far=metreFar;destinationCamera.updateProjectionMatrix();}
       select(o=>foreground.has(o)&&!patchSet.has(o));
      }
-     renderer.render(destinationScene,destinationCamera);trace.push('near-vehicle');
+     // Preserve the already-composited planet outside the windows.
+     // Only near-vehicle shading receives the cabin exposure bias;
+     // live display material is not tone-mapped.
+     const nearExposure=renderer.toneMappingExposure;
+     try{if(cabinView)renderer.toneMappingExposure=nearExposure*.78;renderer.render(destinationScene,destinationCamera);}
+     finally{renderer.toneMappingExposure=nearExposure;}
+     trace.push('near-vehicle');
     }finally{
      for(const {o,p,s} of savedForeground){o.position.copy(p);o.scale.copy(s);o.updateMatrixWorld(true);}
      destinationCamera.position.copy(camPos);destinationSun.position.copy(sunPos);destinationSun.intensity=sunIntensity;
