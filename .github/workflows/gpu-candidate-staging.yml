@@ -1,0 +1,49 @@
+name: Verified GPU candidate staging
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/gpu-candidate-staging.yml'
+      - 'tools/pack-approved-gpu-candidate.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [launchpad, lunx-site-v60, lunx-booster-v60, lunx-upper-v60, lunx-dragon-v60]
+    env:
+      SOURCE_RUN: '48734138556'
+      SOURCE_COMMIT: '7f7fc05003543925b5d9fcbae5728de04ee209e2'
+      GH_TOKEN: ${{ github.token }}
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/pack-approved-gpu-candidate.py
+            /assets/models/${{ matrix.kind }}/manifest.json
+      - name: Verify evidence provenance
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > /tmp/source-run.json
+          python3 -c 'import json,os; d=json.load(open("/tmp/source-run.json")); assert d["conclusion"]=="success" and d["head_sha"]==os.environ["SOURCE_COMMIT"] and d["workflow_id"]==449394257'
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpu-hybrid-candidate-${{ matrix.kind }}
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify bytes and stage split candidate
+        run: python3 tools/pack-approved-gpu-candidate.py "$KIND" candidate "staged/$KIND-gpu-candidate" "$SOURCE_RUN"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staged-gpu-${{ matrix.kind }}
+          path: staged/
+          compression-level: 0
+          if-no-files-found: error
