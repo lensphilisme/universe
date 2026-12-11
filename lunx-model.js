@@ -764,8 +764,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
   try{
    sceneLod.classify(L);
    var view=(typeof window!=='undefined'&&window.UniverseLaunchCam&&typeof window.UniverseLaunchCam.mode==='function')?window.UniverseLaunchCam.mode():'ground';
-   sceneLod.update(cam,view,L.padPos||null,typeof innerHeight==='number'?innerHeight:780);
-   if(productionPaging&&cam){const q=window.UniverseRuntime?.quality()?.name||'high';window.UniverseRoadMaterials?.updateGrassLOD?.(L,cam,cam.userData?.renderViewportHeight||innerHeight,q);}
+   const h=productionPaging&&cam?.userData?.renderViewportHeight|| (typeof innerHeight==='number'?innerHeight:780);
+   sceneLod.update(cam,view,L.padPos||null,h);
+   if(productionPaging&&cam){const q=window.UniverseRuntime?.quality()?.name||'high';window.UniverseRoadMaterials?.updateGrassLOD?.(L,cam,h,q);}
   }catch(e){if(!sceneLodLastError)sceneLodLastError=String(e&&e.message||e).slice(0,300);}
  }
  function sceneLodRestore(preserveHistory=false){try{if(sceneLod)sceneLod.restore(preserveHistory);}catch(e){}}

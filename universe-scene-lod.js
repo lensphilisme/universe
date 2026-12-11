@@ -120,7 +120,7 @@
     function localSphere(o) {
       var g = o.geometry;
       if (!g || !g.attributes || !g.attributes.position) return null;
-      if(o.isInstancedMesh){if(!o.boundingSphere)try{o.computeBoundingSphere?.();}catch(e){return null;}return o.boundingSphere||null;}
+      if(o.isInstancedMesh){if(!o.boundingSphere)try{o.computeBoundingSphere?.();}catch(e){return null;}var b=o.boundingSphere;return b&&b.center&&Number.isFinite(b.radius)&&b.radius>0?b:null;}
       if (!g.boundingSphere) {
         try { if (g.computeBoundingSphere) g.computeBoundingSphere(); } catch (e) { return null; }
       }
@@ -286,6 +286,15 @@
         if (VEHICLE_RE.test(n)) return 'vehicle';
         return null;
       }
+      // The original V60 tower/site is separate from the imported pad.
+      // Include its small leaves too, respecting moving arm transforms.
+      if (L.lunxRoot) L.lunxRoot.traverse(function(o){
+        if(!o.isMesh&&!o.isInstancedMesh)return;
+        if(EFFECT_RE.test(o.name||'')||o.isSkinnedMesh||o.morphTargetInfluences)return;
+        var p=o;while(p&&p!==L.lunxRoot){if(p===booster||p===upper)return;p=p.parent;}
+        if(p!==L.lunxRoot)return;
+        addRecord(o,'detail',0,false);
+      });
       if (L.importedPad) L.importedPad.traverse(function (o) {
         if (!o.isMesh && !o.isInstancedMesh) return;
         if (EFFECT_RE.test(o.name || '')) return;

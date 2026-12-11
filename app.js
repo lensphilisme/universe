@@ -6681,7 +6681,7 @@ function updateLaunch(dt){
   if(L.deluge)UniverseSmokeWater.updateDeluge(L.deluge,UniverseSmokeWater.waterProfile({throttle:padThrust,engines:st&&st.sep?0:9,altitudeM:bAlt,flameLengthM:flameProf1.lengthM}),ft,simStep,{x:L.padPos.x,y:L.groundDatum!=null?L.groundDatum:L.padPos.y,z:L.padPos.z});
  }
 
- if(window.Lunx){var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
+ if(window.Lunx){surfCamera.userData.renderViewportHeight=renderer.domElement.height;var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
  var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=st&&st.t>=0&&!st.done&&flameProf1.visible&&!L.smokeCloud?Math.min(1,smokeAmt*vapor):0;
  L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity=0;});
 }
@@ -6999,24 +6999,46 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
  // user-agent spoofing or desktop emulation represented as iPhone results.
  var deviceBenchmark=null,lastDeviceBenchmark=null;
  function benchmarkContext(){return {surface:currentSurf?.id||null,launch:launchActive,phase:launchState?.snap?.phase|| (launchActive?'pad':'other'),camera:window.UniverseLaunchCam?.mode?.()||null,asset:lcSurf()?.assetVariant||null};}
+ // One-time inventory after benchmarking. This is a geometric estimate,
+ // not renderer draw statistics: group ranges, visibility and frustum count,
+ // but shadow/transmission/driver passes can add work.
+ function surfaceWorkloadInventory(){
+  const L=lcSurf();if(!L||!surfCamera)return null;
+  surfCamera.updateMatrixWorld();const frustum=new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(surfCamera.projectionMatrix,surfCamera.matrixWorldInverse),surfCamera.coordinateSystem);
+  const roots=new Map([[L.importedPad,'imported pad'],[L.lunxRoot,'original V60'],[L.siteGrade?.realism?.layer,'site detail']].filter(([o])=>o));
+  const categories={},largest=[];
+  function visit(o,label){
+   if(!o.visible)return;label=roots.get(o)||label;
+   if(o.name==='V26_Booster_visual_ROOT')label='booster';
+   else if(o.name==='V26_Upper_stack_visual_ROOT')label='upper and Dragon';
+   if(o.isMesh&&o.geometry&&o.layers.test(surfCamera.layers)&&(!o.frustumCulled||frustum.intersectsObject(o))){
+    const g=o.geometry,available=g.index?.count??g.attributes.position?.count??0,range=g.drawRange||{start:0,count:Infinity},instances=o.isInstancedMesh?o.count:1;
+    const count=Math.max(0,Math.min(available-range.start,range.count));
+    const tris=Math.floor(count/3)*instances;
+    if(tris>0){const rec=categories[label]||(categories[label]={meshes:0,triangles:0});rec.meshes++;rec.triangles+=tris;largest.push({name:o.name||'(unnamed)',category:label,triangles:tris,instances});}
+   }
+   for(const c of o.children)visit(c,label);
+  }
+  visit(surfScene,'other surface');return {categories,largest:largest.sort((a,b)=>b.triangles-a.triangles).slice(0,15),estimated:true};
+ }
  function sampleDeviceBenchmark(now){
   const b=deviceBenchmark;if(!b)return;
   if(document.hidden||lcSurf()?.assetLoading){b.cancel('Keep the simulator visible and finish loading first.');return;}
-  if(b.last!==null){const dt=now-b.last;if(dt>0)b.intervals.push(dt);}
+  if(b.last!==null){const dt=now-b.last;if(dt>0)b.intervals.push(dt);}else b.firstFrameLatencyMs=now-b.start;
   b.last=now;
-  if(now-b.start>=b.duration&&b.intervals.length)b.finish(now);
+  if(now-b.start>=b.duration&&b.intervals.length>=3)b.finish(now);
  }
  window.UniverseMeasureFPS=function(seconds=15){
   if(qaMode||document.hidden||!launchActive||!lcSurf()?.model||lcSurf()?.assetLoading)return Promise.reject(Error('Open the original V60 simulation before benchmarking.'));
   if(deviceBenchmark)return Promise.reject(Error('Benchmark already running'));
   const duration=Math.max(5,Math.min(60,Number(seconds)||15))*1000;
   return new Promise((resolve,reject)=>{
-   const b={start:performance.now(),last:performance.now(),intervals:[],duration,initial:benchmarkContext(),cancel(message){clearTimeout(b.watchdog);deviceBenchmark=null;reject(Error(message));},finish(now){
+   const b={start:performance.now(),last:null,firstFrameLatencyMs:null,intervals:[],duration,initial:benchmarkContext(),cancel(message){clearTimeout(b.watchdog);deviceBenchmark=null;reject(Error(message));},finish(now){
     clearTimeout(b.watchdog);
     deviceBenchmark=null;const t=b.intervals.slice().sort((a,c)=>a-c),total=t.reduce((a,c)=>a+c,0);
     if(!t.length||!total){reject(Error('No rendered frames'));return;}
     const end=benchmarkContext(),percentile=p=>t[Math.min(t.length-1,Math.ceil(t.length*p)-1)];
-    lastDeviceBenchmark={fps:t.length*1000/total,medianFrameMs:percentile(.5),p95FrameMs:percentile(.95),p99FrameMs:percentile(.99),frames:t.length,elapsedMs:now-b.start,initial:b.initial,end,device:{userAgent:navigator.userAgent,platform:navigator.platform,screen:[screen.width,screen.height],devicePixelRatio:devicePixelRatio},renderer:renderer.isWebGPURenderer?'webgpu':'webgl',resolution:[renderer.domElement.width,renderer.domElement.height],asset:lcSurf()?.assetVariant||null,renderBudget:lcSurf()?.model?.renderBudget?.()||null,renderResolutionScale:launchResolution?.get()||1,rendererMemory:renderer.info?.memory?{...renderer.info.memory}:null,surfaceRender:lastSurfaceRenderStats,note:'Measured foreground render-loop completion rate; not GPU-only frame time.'};
+    lastDeviceBenchmark={fps:t.length*1000/total,medianFrameMs:percentile(.5),p95FrameMs:percentile(.95),p99FrameMs:percentile(.99),frames:t.length,firstFrameLatencyMs:b.firstFrameLatencyMs,elapsedMs:now-b.start,initial:b.initial,end,device:{userAgent:navigator.userAgent,platform:navigator.platform,screen:[screen.width,screen.height],devicePixelRatio:devicePixelRatio},renderer:renderer.isWebGPURenderer?'webgpu':'webgl',resolution:[renderer.domElement.width,renderer.domElement.height],asset:lcSurf()?.assetVariant||null,renderBudget:lcSurf()?.model?.renderBudget?.()||null,renderResolutionScale:launchResolution?.get()||1,rendererMemory:renderer.info?.memory?{...renderer.info.memory}:null,surfaceRender:lastSurfaceRenderStats,workload:surfaceWorkloadInventory(),note:'Measured foreground render-loop completion rate; not GPU-only frame time.'};
     resolve(lastDeviceBenchmark);
    }};
    deviceBenchmark=b;
