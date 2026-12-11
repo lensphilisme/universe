@@ -35,6 +35,14 @@ assert.ok(wall.material.emissiveIntensity<=.06);assert.equal(lcd.material.map,di
 assert.ok(Math.abs(lcd.material.color.r-.9*.72)<1e-12);assert.equal(pane.material,glass);
 assert.equal(light.intensity,3);assert.equal(balance.lightTypes.PointLight.after,3);
 assert.equal(balance.screenMaterials,1);
+const ring={name:'Docking_compartment_ring',isMesh:true,material:material('ring','V36 sectional trim'),userData:{}};
+const diffuser={name:'V34_diffuser_1_000',isMesh:true,material:material('diffuser','V48 warm-white light diffuser'),userData:{}};
+H.balanceCabinLighting(null,{traverse(fn){[ring,diffuser].forEach(fn);}});
+assert.ok(ring.material.color.r<=.160000000001,'Measured bright docking ring must use ceiling cap');
+assert.ok(diffuser.material.color.r<=.260000000001,'Lamp diffuser must not retain unbounded diffuse reflectance');
+assert.ok(diffuser.material.emissiveIntensity<=.085,'Lamp surface should not glow excessively');
+assert.ok(ring.material.envMapIntensity<=.24);
+
 // Exercise the actual mission integrator, not only sample telemetry.
 vm.runInContext(readFileSync('universe-sim.js','utf8'),ctx);
 vm.runInContext(readFileSync('universe-falcon.js','utf8'),ctx);
