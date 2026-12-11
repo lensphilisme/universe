@@ -46,7 +46,8 @@ try{
   proof.push({altitude,...r,render:meta,lighting});
   writeFileSync(out+'/manifest.json',JSON.stringify(proof,null,2));
   if(altitude===400){
-   assert.ok(lighting.every(r=>r.brightFraction<.5&&r.mean>95),'Upper cabin overexposure/underexposure: '+JSON.stringify(lighting));
+   // Keep capturing the remaining native views even when lighting fails; fail the run at the end.
+   proof[proof.length-1].lightingPassed=lighting.every(r=>r.brightFraction<.5&&r.mean>95);
    if(full4k){const cap=await page.evaluate(()=>UniverseDestinationCapture(3840,2160));const bytes=Buffer.from(cap.png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);writeFileSync(out+'/original-dragon-cockpit-400km-4k.png',bytes);}
   }
   writeFileSync(out+'/manifest.json',JSON.stringify(proof,null,2));
@@ -71,6 +72,7 @@ try{
   if(full4k){const cap=await page.evaluate(()=>UniverseDestinationCapture(3840,2160));const bytes=Buffer.from(cap.png.split(',')[1],'base64');assert.equal(bytes.readUInt32BE(16),3840);assert.equal(bytes.readUInt32BE(20),2160);writeFileSync(out+'/original-dragon-'+mode+'-4k.png',bytes);}
   writeFileSync(out+'/'+mode+'.json',JSON.stringify({observer:obs,render:meta},null,2));
  }
+ assert.ok(proof[0].lightingPassed,'Upper cabin overexposure/underexposure: '+JSON.stringify(proof[0].lighting));
  assert.ok(proof[1].display.updates>proof[0].display.updates);
  assert.notEqual(proof[1].display.pages[1].rows[0][1],proof[0].display.pages[1].rows[0][1]);
  assert.notEqual(proof[1].display.pages[1].rows[1][1],proof[0].display.pages[1].rows[1][1]);
