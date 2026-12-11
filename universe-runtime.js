@@ -16,6 +16,7 @@ function controller(mobile=false){
 }
 // Cap requested warp BEFORE both clock and solver consume it. Never skip
 // a physics step or modify the fixed integration interval to gain FPS.
+function volumeResidency({active=false,visible=false,distance=0,extent=100,idle=0}={}){if(active)return 'active';if(distance>Math.max(1200,extent*6)&&idle>=5)return 'release';if(!visible&&idle>=30)return 'release';return 'retain';}
 function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
 const mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const budget=controller(mobile);
@@ -52,6 +53,6 @@ function workerPixels(blob){
 async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.workerDecoded++;return p;}catch{
  const bmp=await createImageBitmap(blob);try{const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);metrics.mainDecoded++;return ctx.getImageData(0,0,256,256).data;}finally{bmp.close();}
 }}
-const api={controller,boundedStep,eligible,terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry},mobile})};
+const api={controller,boundedStep,volumeResidency,eligible,terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

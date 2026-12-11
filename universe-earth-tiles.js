@@ -63,7 +63,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   const q=e.map((x,i)=>x*v[0]+u[i]*v[1]+s[i]*v[2]),lat=Math.asin(q[2]/r),lon=Math.atan2(q[1],q[0]);
   for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,Math.max(720,Math.min(1080,innerHeight)));for(const n of roots)prune(n);
  }
- roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
+ roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
 
 // Bounded, georeferenced near-site sampling for arbitrary Earth landings.
