@@ -188,17 +188,52 @@ function directImage(parser,tex,src){
  const v=directView(parser.json,im.bufferView);
  return v?{...v,mimeType:im.mimeType,width:src.data.width,height:src.data.height}:null;
 }
+// A bounded, lazy reader over content-addressed cached GLB chunks.
+// Verify each touched chunk before exposing any slice. Untouched chunks
+// are never opened. No whole-package Blob or GLTF parser is created.
+async function openVerifiedRangeReader(kind){
+ const manifest=assetManifests[kind];
+ if(!manifest||!globalThis.crypto?.subtle)throw Error('Verified range manifest unavailable');
+ const spans=[];let end=0;
+ for(const p of manifest.parts){
+  if(!Number.isSafeInteger(p.size)||p.size<=0||!/^part-\d{3}\.bin$/.test(p.path)||!/^([a-f0-9]{64})$/.test(p.sha256))throw Error('Invalid verified range part');
+  spans.push({p,start:end,end:end+p.size});end+=p.size;
+ }
+ if(end!==manifest.bytes)throw Error('Invalid verified range size');
+ let store=null;try{if(globalThis.caches)store=await caches.open('lunx-original-chunks-v1');}catch{}
+ const held=new Map(),limit=memoryConstrainedDevice()?1:2,stats={chunkReads:0,verifiedBytes:0,requestedBytes:0,peakHeldChunks:0};
+ async function chunk(p){
+  if(held.has(p.sha256)){const b=held.get(p.sha256);held.delete(p.sha256);held.set(p.sha256,b);return b;}
+  while(held.size>=limit)held.delete(held.keys().next().value);
+  const key=new URL('assets/models/.verified/'+p.sha256,new URL('.',location.href)).href;
+  let b=null;
+  if(store)try{const hit=await store.match(key);if(hit)b=await hit.blob();}catch{}
+  if(!b){const hit=await chunkDBOp('readonly',os=>os.get(p.sha256));if(hit)b=hit instanceof Blob?hit:new Blob([hit]);}
+  if(!b)throw Error('Verified range cache miss');
+  if(b.size!==p.size)throw Error('Verified range chunk size mismatch');
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
+  if(hash!==p.sha256)throw Error('Verified range chunk hash mismatch');
+  stats.chunkReads++;stats.verifiedBytes+=b.size;held.set(p.sha256,b);stats.peakHeldChunks=Math.max(stats.peakHeldChunks,held.size);return b;
+ }
+ return {size:end,async read(start,stop,type){
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(stop)||start<0||stop<start||stop>end)throw Error('Verified byte range out of bounds');
+  const parts=[];stats.requestedBytes+=stop-start;
+  for(const span of spans){if(span.end<=start||span.start>=stop)continue;const b=await chunk(span.p);parts.push(b.slice(Math.max(start,span.start)-span.start,Math.min(stop,span.end)-span.start));}
+  return new Blob(parts,{type});
+ },report:()=>({...stats}),close:()=>held.clear()};
+}
+const readRange=(source,start,end,type)=>source.read?source.read(start,end,type):Promise.resolve(source.slice(start,end,type));
 async function glbBinaryRange(blob){
- const header=new DataView(await blob.slice(0,20).arrayBuffer());
+ const header=new DataView(await (await readRange(blob,0,20)).arrayBuffer());
  if(header.byteLength!==20||header.getUint32(0,true)!==0x46546c67||header.getUint32(4,true)!==2||header.getUint32(8,true)!==blob.size||header.getUint32(16,true)!==0x4e4f534a)throw Error('Invalid original GLB header');
- const end=20+header.getUint32(12,true),bin=new DataView(await blob.slice(end,end+8).arrayBuffer());
+ const end=20+header.getUint32(12,true),bin=new DataView(await (await readRange(blob,end,end+8)).arrayBuffer());
  if(bin.byteLength!==8||bin.getUint32(4,true)!==0x004e4942||end+8+bin.getUint32(0,true)>blob.size)throw Error('Invalid original GLB binary range');
  return {offset:end+8,length:bin.getUint32(0,true)};
 }
 async function restoreDirect(T,blob,targets,images){
  const bin=await glbBinaryRange(blob),prepared=[],decoded=[],imageCache=new Map();let payloadBytes=0;
- function slice(d,type){if(!Number.isSafeInteger(d.offset)||!Number.isSafeInteger(d.length)||d.offset<0||d.length<1||d.offset+d.length>bin.length)throw Error('Original slice out of range');payloadBytes+=d.length;return blob.slice(bin.offset+d.offset,bin.offset+d.offset+d.length,type);}
- async function attr(d){const C=directTypes[d.componentType];if(!C)throw Error('Unsupported original accessor');return new T.BufferAttribute(new C(await slice(d).arrayBuffer()),d.itemSize,d.normalized);}
+ function slice(d,type){if(!Number.isSafeInteger(d.offset)||!Number.isSafeInteger(d.length)||d.offset<0||d.length<1||d.offset+d.length>bin.length)throw Error('Original slice out of range');payloadBytes+=d.length;return readRange(blob,bin.offset+d.offset,bin.offset+d.offset+d.length,type);}
+ async function attr(d){const C=directTypes[d.componentType];if(!C)throw Error('Unsupported original accessor');return new T.BufferAttribute(new C(await (await slice(d)).arrayBuffer()),d.itemSize,d.normalized);}
  try{
   for(const dest of targets.values()){
    const d=dest.userData.v60StreamSource.direct,attributes={};
@@ -207,7 +242,7 @@ async function restoreDirect(T,blob,targets,images){
   }
   for(const dest of images.values()){
    const d=dest.v60StreamSource.direct,key=d.offset+':'+d.length;let data=imageCache.get(key);
-   if(!data){data=await createImageBitmap(slice(d,d.mimeType),{premultiplyAlpha:'none',colorSpaceConversion:'none'});imageCache.set(key,data);}
+   if(!data){data=await createImageBitmap(await slice(d,d.mimeType),{premultiplyAlpha:'none',colorSpaceConversion:'none'});imageCache.set(key,data);}
    if(data.width!==d.width||data.height!==d.height)throw Error('Original image dimensions changed');
    decoded.push({dest,data});
   }
@@ -278,9 +313,18 @@ async function loadAssembly(T,id,onProgress){
   const selective=!!T.BufferAttribute&&[...targets.values()].every(g=>g.userData?.v60StreamSource?.direct)&&[...images.values()].every(s=>s.v60StreamSource?.direct)&&(!images.size||typeof createImageBitmap==='function');
   if(selective&&(targets.size||images.size)){
    try{
-    const blob=await readParts(V60_PARTITIONS[id].kind);
+    const kind=V60_PARTITIONS[id].kind;
+    let reader;
+    try{
+     reader=await openVerifiedRangeReader(kind);
+     const result=await restoreDirect(T,reader,targets,images),range=reader.report();
+     return {...result,cachedBytes:range.verifiedBytes,range};
+    }catch(e){
+     console.warn('Verified range unavailable; restoring via verified package',e.message);
+    }finally{reader?.close();}
+    const blob=await readParts(kind);
     const result=await restoreDirect(T,blob,targets,images);
-    return {...result,cachedBytes:assetMetrics[V60_PARTITIONS[id].kind]?.cachedBytes||0};
+    return {...result,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
    }catch(e){console.warn('Selective original restore fallback',id,e.message);}
   }
   const part=await loadAssembly(T,id);
@@ -511,5 +555,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
