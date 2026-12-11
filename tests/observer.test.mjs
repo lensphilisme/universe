@@ -199,13 +199,16 @@ test('Dragon X protects engine openings and retracts legs during thermal lock',(
  P.dragonXInterlock(l,{heat:1e6,q:30000},2,true);assert.equal(l.tps.portFraction,0);
  P.dragonXInterlock(l,null,2,true);assert.equal(l.tps.entryLock,false);assert.equal(l.tps.portFraction,1);
 });
-test('actual Dragon X kit mass exposes lunar reserve and Mars fuel deficit',()=>{
+test('Dragon X coordinated braking retains the actual kit mass and landing reserve',()=>{
  for(const [id,alt] of [['moon',100000],['mars',100000],['mars',400000]]){
   const b=P.bodies[id],R=b[0]+alt,omega=[0,id==='moon'?2.66e-6:7.09e-5,0],st=P.start([R,0,0],[0,0,-Math.sqrt(b[1]/R)]);
   P.beginPoweredLanding(st,id,'dragon-x');assert.equal(st.lander.dryKg,11700);assert.equal(st.lander.massKg,11700+st.lander.fuelKg);
-  const preview=P.previewDragonXLanding(id,st.p,st.v,omega);assert.equal(preview.ok,id==='moon');
-  if(id==='moon'){assert.ok(preview.fuelKg>0&&preview.fuelKg<1000);}else assert.equal(preview.fuelKg,0);
+  const preview=P.previewDragonXLanding(id,st.p,st.v,omega);
+  assert.equal(preview.ok,true,JSON.stringify(preview));assert.equal(preview.lowSpeed,true);
+  assert.ok(preview.fuelKg>1000);assert.ok(preview.contactSpeedMps<2);
  }
+ const b=P.bodies.mars,R=b[0]+100000,retro=P.previewDragonXLanding('mars',[R,0,0],[0,0,Math.sqrt(b[1]/R)],[0,7.09e-5,0]);
+ assert.equal(retro.ok,false,'Unviable retrograde approach must not be approved');
 });
 test('Dragon X hot entry inhibits actual thrust and preserves independent thermal damage',()=>{
  const b=P.bodies.mars,point={id:'mars',p:[0,0,0],v:[0,0,0],omega:[0,0,0],mu:b[1],radius:b[0]},st=P.start([b[0]+18000,0,0],[-200,0,3100]);
