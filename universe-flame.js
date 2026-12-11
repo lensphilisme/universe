@@ -543,9 +543,10 @@ var FRAG = [
   '    float vidLum = dot(vid.rgb, vec3(0.299, 0.587, 0.114));',
   '    col = mix(col, vid.rgb * uVideoBright, uVideoMix * clamp(vidLum * 1.6, 0.0, 1.0));',
   '  }',
-  '  float opticalDepth = uDensity * fade * tip * (0.55 + 0.9 * t) * (0.18 + 1.8 * edge);',
+  '  float opticalDepth = uDensity * fade * tip * (0.26 + 0.92 * t) * pow(max(edge,0.0),1.8);',
   '  float alpha = (1.0 - exp(-opticalDepth)) * uOpacity;',
-  '  col *= uRadiant * (0.85 + 0.30 * knot + 0.35*smoothstep(0.88,1.0,axial));',
+  '  col *= uRadiant * (0.72 + 0.55 * knot + 0.35*smoothstep(0.88,1.0,axial));',
+  '  col = vec3(1.0)-exp(-col*1.1);',
   // SILHOUETTE TEAR (v7): geometry alone cannot tear the outline —
   // the rim falloff smooths it back into a soft tube, and the
   // vertex lobes were too weak to read at 95 m. Near the silhouette
@@ -557,7 +558,7 @@ var FRAG = [
   // opaque column. It applies to the video surface too — the skin
   // tears with the shape.
   '  float tear = fbm(vec2(vUv.x * 6.0 + uSeed * 3.7, vUv.y * 9.0 + uAdvect * 0.25));',
-  '  alpha *= mix(1.0, 0.30 + 0.70 * tear, smoothstep(0.55, 0.15, rim) * (0.35 + 0.65 * tipness));',
+  '  alpha *= mix(1.0, 0.30 + 0.70 * tear, (1.0-smoothstep(0.15, 0.55, rim)) * (0.35 + 0.65 * tipness));',
   // Ragged silhouette in the fragment too: turbulent gas is mottled
   // even where the geometry is smooth, so the edge flickers in and out
   // and the plume reads as torn gas, not a solid cone. v6 deepens
@@ -637,7 +638,7 @@ function plumeMaterial(T, hot, base, tip, diamondStrength, seed, fadeStart) {
     transparent: true,
     blending: T.AdditiveBlending,
     depthWrite: false,
-    side: T.DoubleSide,
+    side: T.FrontSide,
     fog: false
   });
 }
@@ -994,7 +995,7 @@ function updatePlume(plume, profile, time) {
     sheath.scale.set(sheathWid / 2, sheathLen, sheathWid / 2);
     sheath.position.y = drop - sheathLen / 2;
     setUniforms(sheath, { uTime: t, uThrottle: profile.throttle,
-      uOpacity: profile.sheathOpacity, uFlicker: profile.flickerHz,
+      uOpacity: profile.sheathOpacity * 0.65, uFlicker: profile.flickerHz,
       uDiamonds: 0, uFlow: flow * 0.6,
       uTurb: turb * 2.0, uBillow: billow * 1.4, uSpread: spreadFactor });
   }
@@ -1015,7 +1016,7 @@ function updatePlume(plume, profile, time) {
     tongueA.position.set(wid * 0.38 * Math.sin(motion * 0.9 + 0.7),
       drop - tA / 2, wid * 0.30 * Math.cos(motion * 0.7 + 2.9));
     setUniforms(tongueA, { uTime: t, uThrottle: profile.throttle,
-      uOpacity: profile.opacity * 0.9, uFlicker: profile.flickerHz,
+      uOpacity: profile.opacity * 0.42, uFlicker: profile.flickerHz,
       uDiamonds: tongueDiamonds, uFlow: flow * 1.1,
       uTurb: turb * 1.3, uBillow: billow, uSpread: spreadFactor });
   }
@@ -1026,7 +1027,7 @@ function updatePlume(plume, profile, time) {
     tongueB.position.set(-wid * 0.42 * Math.sin(motion * 0.8 + 1.2),
       drop - tB / 2, -wid * 0.32 * Math.cos(motion * 0.6 + 1.2));
     setUniforms(tongueB, { uTime: t, uThrottle: profile.throttle,
-      uOpacity: profile.opacity * 0.85, uFlicker: profile.flickerHz,
+      uOpacity: profile.opacity * 0.38, uFlicker: profile.flickerHz,
       uDiamonds: tongueDiamonds, uFlow: flow * 0.9,
       uTurb: turb * 1.3, uBillow: billow, uSpread: spreadFactor });
   }

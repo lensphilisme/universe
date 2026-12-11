@@ -411,7 +411,7 @@ function createSmokeCloud(T, dotTex, opts) {
       // 0), so smoke in front of the flame blends over it and hides
       // it — the lower flame is half-wrapped in cloud at T+7, as the
       // reference shows, instead of shining through a thin haze.
-      depthWrite: true, alphaTest: 0.12
+      depthWrite: false, alphaTest: 0.015
     });
     // Keep the colour as a real Color object (not a bare hex) so the
     // updater can tint puffs dark at ignition / orange-pink near the
@@ -429,7 +429,7 @@ function createSmokeCloud(T, dotTex, opts) {
       // v6: uniform by radius, not area-weighted — more puffs near
       // the centre, where the flame is, so the cloud wraps the lower
       // flame instead of leaving a clear hole around it.
-      f: 0.08 + 0.92 * seed2,
+      f: 0.04 + 0.96 * Math.sqrt(((i + .5) * .61803398875)%1),
       size: 0.7 + 0.7 * seed2,
       h: 0.15 + 0.85 * seed,
       threshold: seed2, // lit when profile density exceeds this
@@ -518,7 +518,7 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
     var pw = Math.max(0.1, st.puff * u.size * (0.85 + 0.5 * u.f) *
       (0.9 + 0.2 * Math.sin(t * 0.7 + u.phase)));
     s.scale.set(pw, Math.max(0.1, pw * u.asp), 1);
-    s.material.opacity = st.opacity * (0.72 + 0.28 * u.size) * (1 - 0.08 * u.f);
+    s.material.opacity = st.opacity * (0.48 + 0.22 * u.size) * (1 - 0.18 * u.f);
     if (s.material.color && typeof s.material.color.setHex === 'function') {
       var hex = u.baseHex;
       if (dark > 0.01) hex = blendHex(hex, 0x241c17, dark * (1 - u.f) * 0.85);

@@ -191,7 +191,7 @@ test('flameProfile: the shaders tear the silhouette, mottle the volume and hold 
   // back into a soft tube. Near the silhouette the alpha flickers
   // with a streaming noise field, so the edge reads as torn gas.
   assert.ok(fragmentShader.includes('tear'), 'fragment shader tears the silhouette at the rim');
-  assert.ok(fragmentShader.includes('smoothstep(0.55, 0.15, rim)'), 'the tear applies near the silhouette, not the nozzle');
+  assert.ok(fragmentShader.includes('1.0-smoothstep(0.15, 0.55, rim)'), 'the tear applies near the silhouette, not the nozzle');
   // v7: the brightness floors are raised (0.62, was 0.45) so the
   // valleys between the Mach-diamond knots stay bright and a
   // partial-throttle landing burn reads as a continuous bright core,

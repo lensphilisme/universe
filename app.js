@@ -2553,10 +2553,13 @@ var SKY_MESH_D=5000;
    Ground terrain naturally occludes any limb below the local horizon. */
 function renderSurfaceFrame(){
  var sky=currentSurf&&surfCache[currentSurf.id]?.userData.sky;
- if(!sky||!skyBorrowed.length){renderer.render(surfScene,surfCamera);return;}
+ const launchAtmosphere=launchActive&&lcSurf()?.continuous?.atmosphere;
+ if((!sky||!skyBorrowed.length)&&!launchAtmosphere){renderer.render(surfScene,surfCamera);return;}
  var mask=surfCamera.layers.mask,bg=surfScene.background,auto=renderer.autoClear;
  try{
   renderer.autoClear=true;surfCamera.layers.set(2);renderer.render(surfScene,surfCamera);
+  // The atmosphere pass is a background, not a full-screen overlay on the rocket.
+  renderer.clearDepth?.();
   renderer.autoClear=false;surfScene.background=null;
   surfCamera.layers.set(1);renderer.render(surfScene,surfCamera);
   surfCamera.layers.set(0);renderer.render(surfScene,surfCamera);
@@ -3425,7 +3428,12 @@ function surfSkyCompute(cfg,ms){
     // Approximate indirect lighting: no atmospheric fill in lunar vacuum.
     const bounce=airless?(aa.altDeg>0?.035:.0006):(.002+.998*s01((aa.altDeg+16)/24));
     for(const light of g.children)if(light.userData.skyBase!=null)light.intensity=light.userData.skyBase*bounce;
-   }else if(sky.sunLight){sky.sunLight.position.copy(sd.clone().multiplyScalar(120));}
+   }else if(sky.sunLight){
+    sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
+    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3);
+    const bounce=.035+.965*s01((aa.altDeg+12)/20);
+    for(const light of g.children)if(light.userData.skyBase!=null)light.intensity=light.userData.skyBase*bounce;
+   }
    if(g.userData.launch&&g.userData.launch.lunxSky)g.userData.launch.lunxSky.material.uniforms.sun.value.copy(sd);
    /* FIX3 — the gradient dome and the forward-scatter halo track the real
       Sun: the dome's forward-scattering brightening points at it, and the

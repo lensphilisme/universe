@@ -888,7 +888,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   for(const name of MISSION_CLIPS)if(pose(name,fractions[name]))poseChanged=true;
   if(poseChanged){mixer.update(0);mixerEvaluations++;}else mixerSkipped++;
   const central=st?.sep&&st?.snap?.booster?.phase==='landingburn';
-  if(central)for(const q of exhaustNodes){if(q.engine!==1){q.prior=q.o.visible;q.o.visible=false;}}
+  const liveExhaust=L.flame?.userData?.isFlamePlume&&L.flame.userData.glbLoaded;
+  for(const q of exhaustNodes){if(liveExhaust||(central&&q.engine!==1)){q.prior=q.o.visible;q.o.visible=false;}}
   landingExhaustReport={landingBurn:!!central,centerEngine:1,matchedNodes:exhaustNodes.length,outerNodesHidden:central?exhaustNodes.filter(q=>q.engine!==1&&!q.o.visible).length:0};
   /* Physics driver wins over any clip root motion (see header). */
   follow(booster,L.s1,b);follow(upper,L.s2,u);
