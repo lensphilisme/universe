@@ -358,6 +358,17 @@ function alignFlame(T,stage,flame,visualRoot,baseY,drop){
  * place for clip binding. No decimation or animation changes. */
 // Only complete ordinary triangle meshes can be combined. Custom draw
 // ranges, morphs and per-object rendering callbacks retain their draw path.
+// A non-animated imported pad has constant descendant local transforms.
+ // Leave its root live so pad scale/height controls still work. World
+ // matrices remain automatic: moving any ancestor propagates normally.
+function freezeStaticPad(root){
+ let frozen=0;
+ root.traverse(o=>{
+  if(o===root||o.matrixAutoUpdate!==true||typeof o.updateMatrix!=='function'||o.isSkinnedMesh||o.isBone)return;
+  o.updateMatrix();o.matrixAutoUpdate=false;frozen++;
+ });
+ return frozen;
+}
 function batchEligible(o){
  const g=o.geometry,m=o.material;
  if(!g||!m||Array.isArray(m)||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||o.morphTargetInfluences||Object.keys(g.morphAttributes||{}).length)return false;
@@ -460,7 +471,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
  return stats;
 }
 
-window.LunxModel={batchEligible,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={freezeStaticPad,batchEligible,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */

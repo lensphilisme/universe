@@ -141,6 +141,7 @@
       return { x: c.x, y: c.y, z: c.z };
     }
     function worldRadius(rec) {
+      if(rec.static&&Number.isFinite(rec.worldRadius))return rec.worldRadius;
       var m = rec.o.matrixWorld ? rec.o.matrixWorld.elements : null;
       if (!m) return rec.radius;
       var sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10]);
@@ -162,6 +163,7 @@
           var w = rec.center.clone ? rec.center.clone() : { x: rec.center.x, y: rec.center.y, z: rec.center.z };
           if (w.applyMatrix4) w.applyMatrix4(o.matrixWorld);
           rec.world = w;
+          rec.worldRadius=worldRadius(rec);
         } catch (e) { rec.static = false; }
       }
       records.push(rec);
