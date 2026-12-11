@@ -2575,7 +2575,7 @@ var SKY_MESH_D=5000;
    three depth-preserving passes. No synthetic planet or full-phase map.
    Ground terrain naturally occludes any limb below the local horizon. */
 var lastSurfaceRenderStats=null;
-function renderSurfaceFrame(frozenComparison=false){
+function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  if(launchActive&&!qaMode&&!frozenComparison){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||document.getElementById('lcClip')?.value));}
  var sky=currentSurf&&surfCache[currentSurf.id]?.userData.sky;
  const launchAtmosphere=launchActive&&lcSurf()?.continuous?.atmosphere;
@@ -2587,9 +2587,13 @@ function renderSurfaceFrame(frozenComparison=false){
   const stamp=performance.now();const L=launchActive?lcSurf():null;
   const batching=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&new URLSearchParams(location.search).get('vehiclebatch')!=='0'&&!document.getElementById('lcClip')?.value;
   if(batching&&!L.vehicleBatch&&window.UniverseVehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot);}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
-  const vehicleLOD=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&!frozenComparison&&!document.getElementById('lcClip')?.value&&new URLSearchParams(location.search).get('vehiclelod')==='1'&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance');
-  if(vehicleLOD&&!L.vehicleLOD&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
-  try{if(vehicleLOD)L.vehicleLOD?.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);else if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);renderer.render(surfScene,surfCamera);}finally{L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();}
+  const vehicleLOD=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(!frozenComparison||allowExperimentalLOD)&&!document.getElementById('lcClip')?.value&&new URLSearchParams(location.search).get('vehiclelod')==='1'&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance');
+  if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
+  try{
+   if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
+   else if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
+   renderer.render(surfScene,surfCamera);
+  }finally{L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();}
   if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,submitMs:performance.now()-stamp});}
  }
  function report(){if(measure)lastSurfaceRenderStats={passes,calls:passes.reduce((v,p)=>v+p.calls,0),triangles:passes.reduce((v,p)=>v+p.triangles,0),submitMs:performance.now()-start,geometries:info.memory?.geometries??null,textures:info.memory?.textures??null};}
@@ -6428,7 +6432,7 @@ function beginLaunchAtPad(){
  if(lcAutoLaunch&&!L.assetLoading){lcAutoLaunch=false; startLaunch()}
 }
 function exitLaunch(){
- lcAutoLaunch=false;lcSurf()?.vehicleLOD?.dispose();if(lcSurf())lcSurf().vehicleLOD=null;lcSurf()?.vehicleBatch?.dispose();if(lcSurf())lcSurf().vehicleBatch=null;lcSurf()?.model?.disposeSceneryLOD?.();resetSurfaceFalcon();
+ lcAutoLaunch=false;lcSurf()?.vehicleLOD?.dispose();if(lcSurf()){lcSurf().vehicleLOD=null;lcSurf().vehicleLODFailed=false;}lcSurf()?.vehicleBatch?.dispose();if(lcSurf())lcSurf().vehicleBatch=null;lcSurf()?.model?.disposeSceneryLOD?.();resetSurfaceFalcon();
  var cb=document.getElementById('lcCueBanner');if(cb)cb.hidden=true;
  window.UniverseCinematic?.endLive(renderer,surfScene,lcSurf());
  launchActive=false; launchState=null;launchResolution?.sample(60,performance.now(),false);if(!qaMode)applySettings(); document.body.classList.remove('launching'); document.body.classList.remove('launch-open'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync();
@@ -7081,6 +7085,41 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
     return captures;
    }finally{
     history.replaceState(history.state,'',originalURL);surfCamera.position.copy(pos);surfCamera.quaternion.copy(rot);surfCamera.fov=fov;surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
+   }
+  };
+  // Actual native renderer acceptance: generate derived indices using the
+  // worker, then hold the production scene fixed for A/B/A comparison.
+  window.UniverseVehicleLODComparisonQA=async function(){
+   const L=lcSurf();if(!launchActive||!L?.model||L.assetLoading||renderer.isWebGPURenderer)throw Error('Original WebGL launch scene required');
+   qaFrozen=true;updateSurface(0);updateLaunch(0);updateSiteTags();
+   const url=new URL(location.href),originalURL=url.href;
+   const pos=surfCamera.position.clone(),rot=surfCamera.quaternion.clone(),fov=surfCamera.fov,mask=surfCamera.layers.mask;
+   const quality=SETTINGS.quality;
+   const target=L.padPos.clone().add(new THREE.Vector3(0,32,0));
+   const originals=new Map();L.lunxRoot.traverse(o=>{if(o.isMesh)originals.set(o,o.geometry);});
+   try{
+    SETTINGS.quality='auto';surfCamera.position.copy(target).add(new THREE.Vector3(95,45,100));surfCamera.lookAt(target);surfCamera.fov=52;surfCamera.layers.set(0);surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
+    L.model.updateLighting?.(surfCamera,true);
+    url.searchParams.set('vehiclebatch','0');url.searchParams.set('vehiclelod','0');history.replaceState(history.state,'',url);
+    L.vehicleLOD?.dispose();L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);L.vehicleLODFailed=false;
+    const started=performance.now();let prep;
+    do{
+     try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,'auto');prep=L.vehicleLOD.report();}finally{L.vehicleLOD.restore();}
+     if(prep.unavailable||(!prep.pending&&prep.active>0&&prep.savedTriangles>=100000))break;
+     await new Promise(resolve=>setTimeout(resolve,150));
+    }while(performance.now()-started<30000);
+    const warmup={...prep,elapsedMs:performance.now()-started};
+    renderSurfaceFrame(true,true);
+    const captures=[];
+    for(const enabled of [false,true,false]){
+     url.searchParams.set('vehiclelod',enabled?'1':'0');history.replaceState(history.state,'',url);
+     renderSurfaceFrame(true,true);
+     captures.push({png:renderer.domElement.toDataURL('image/png'),status:UniverseStatus(),width:renderer.domElement.width,height:renderer.domElement.height,lod:enabled?L.vehicleLOD?.report()||null:null});
+    }
+    return {captures,warmup,originalsRestored:[...originals].every(([o,g])=>o.geometry===g)};
+   }finally{
+    L.vehicleLOD?.restore();L.vehicleLOD?.dispose();L.vehicleLOD=null;L.vehicleLODFailed=false;SETTINGS.quality=quality;
+    history.replaceState(history.state,'',originalURL);surfCamera.position.copy(pos);surfCamera.quaternion.copy(rot);surfCamera.fov=fov;surfCamera.layers.mask=mask;surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
    }
   };
   window.UniverseStartupFrameQA=async function(){
