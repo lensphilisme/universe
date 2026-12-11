@@ -7,7 +7,8 @@ import {NodeIO} from '@gltf-transform/core';
 import {ALL_EXTENSIONS} from '@gltf-transform/extensions';
 import {MeshoptDecoder} from 'meshoptimizer';
 await MeshoptDecoder.ready;
-const [input,output,report]=process.argv.slice(2);
+const [input,output,report,profile='full']=process.argv.slice(2);
+assert.ok(['full','hybrid'].includes(profile));
 assert.ok(input&&output&&report);
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
 const a=(await io.read(input)).getRoot(),b=(await io.read(output)).getRoot();
@@ -68,12 +69,12 @@ pair(materialsA,materialsB,(x,y,l)=>{
  }
 },'material');
 function size(t){const v=t.getImage();if(t.getMimeType()==='image/ktx2'){const bytes=Buffer.from(v);assert.equal(bytes.subarray(0,12).toString('hex'),'ab4b5458203230bb0d0a1a0a');return [bytes.readUInt32LE(20),bytes.readUInt32LE(24)];}return t.getSize();}
-let ktx=0,sourcePixels=0;
-pair(texturesA,texturesB,(x,y,l)=>{const s=size(x),t=size(y);assert.ok(s&&t,l+' dimensions unavailable');assert.deepEqual(s,t,l+' full resolution');sourcePixels+=s[0]*s[1];if(y.getMimeType()==='image/ktx2')ktx++;else assert.equal(hash(x.getImage()),hash(y.getImage()),l+' untouched pixels');},'texture');
+let ktx=0,sourcePixels=0,originalTextureBytes=0,candidateTextureBytes=0,compressedPixels=0,estimatedRGBA8BaseBytes=0,estimatedHybridBaseBytes=0;
+pair(texturesA,texturesB,(x,y,l)=>{const s=size(x),t=size(y);assert.ok(s&&t,l+' dimensions unavailable');assert.deepEqual(s,t,l+' full resolution');const pixels=s[0]*s[1],before=x.getImage().byteLength,after=y.getImage().byteLength;sourcePixels+=pixels;originalTextureBytes+=before;candidateTextureBytes+=after;estimatedRGBA8BaseBytes+=pixels*4;if(y.getMimeType()==='image/ktx2'){ktx++;compressedPixels+=pixels;estimatedHybridBaseBytes+=Math.ceil(s[0]/4)*Math.ceil(s[1]/4)*16;if(profile==='hybrid'){assert.ok(after<=before*1.15,l+' texture ratio');assert.ok(after-before<=512*1024,l+' texture overhead');}}else{assert.equal(hash(x.getImage()),hash(y.getImage()),l+' untouched pixels');estimatedHybridBaseBytes+=pixels*4;}},'texture');
 const extensions=b.listExtensionsUsed().map(e=>e.extensionName);
 assert.ok(extensions.includes('EXT_meshopt_compression'),'Missing meshopt');
 assert.ok(checkedAccessors>0,'No decoded accessors tested');
-if(texturesA.length)assert.ok(ktx>0&&extensions.includes('KHR_texture_basisu'),'Missing KTX2 textures');
+if(texturesA.length&&profile==='full')assert.ok(ktx>0,'Missing KTX2 textures');if(ktx)assert.ok(extensions.includes('KHR_texture_basisu'),'Missing KTX2 extension');
 const before=statSync(input).size,after=statSync(output).size;
-const result={originalSHA256:hash(readFileSync(input)),candidateSHA256:hash(readFileSync(output)),originalBytes:before,candidateBytes:after,checkedAccessors,nodes:nodesA.length,meshes:meshesA.length,animations:a.listAnimations().length,textures:texturesA.length,ktx2Textures:ktx,sourcePixels,extensions,geometryAndMotionByteIdentical:cyclicTriangleAccessors===0,cyclicTriangleAccessors,triangleTopologyAndWindingIdentical:true,textureDimensionsIdentical:true,texturePixelsLossless:false,approvedForRuntime:false};
+const result={originalSHA256:hash(readFileSync(input)),candidateSHA256:hash(readFileSync(output)),originalBytes:before,candidateBytes:after,checkedAccessors,nodes:nodesA.length,meshes:meshesA.length,animations:a.listAnimations().length,textures:texturesA.length,ktx2Textures:ktx,sourcePixels,extensions,geometryAndMotionByteIdentical:cyclicTriangleAccessors===0,cyclicTriangleAccessors,triangleTopologyAndWindingIdentical:true,textureDimensionsIdentical:true,texturePixelsLossless:ktx===0,profile,originalTextureBytes,candidateTextureBytes,compressedPixels,estimatedRGBA8BaseBytes,estimatedHybridBaseBytes,estimateAssumption:'RGBA8 vs 8-bit-per-pixel block compressed base level; excludes mipmaps and driver overhead, actual GPU format must be measured',transportEligible:after<=before,approvedForRuntime:false};
 writeFileSync(report,JSON.stringify(result,null,2)+'\n');console.log(result);

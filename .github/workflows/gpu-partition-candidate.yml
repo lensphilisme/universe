@@ -37,12 +37,12 @@ jobs:
           python3 tools/assemble-gpu-candidate.py "$ASSEMBLY" /tmp/original.glb
           node --check tools/verify-gpu-candidate.mjs
           npx gltf-transform uastc /tmp/original.glb /tmp/textures.glb --level 2
-          node tools/encode-v60.mjs /tmp/textures.glb /tmp/candidate.glb /tmp/original.glb
-          node tools/verify-gpu-candidate.mjs /tmp/original.glb /tmp/candidate.glb gpu-candidate/report.json
+          node tools/encode-v60.mjs /tmp/textures.glb /tmp/candidate.glb /tmp/original.glb hybrid
+          node tools/verify-gpu-candidate.mjs /tmp/original.glb /tmp/candidate.glb gpu-candidate/report.json hybrid
           cp /tmp/candidate.glb gpu-candidate/
       - uses: actions/upload-artifact@v4
         with:
-          name: gpu-candidate-${{ matrix.assembly }}
+          name: gpu-hybrid-candidate-${{ matrix.assembly }}
           path: gpu-candidate/
           compression-level: 0
           if-no-files-found: error

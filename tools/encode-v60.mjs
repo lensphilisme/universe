@@ -7,6 +7,8 @@ await MeshoptEncoder.ready;
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.encoder':MeshoptEncoder});
 const doc=await io.read(process.argv[2]);
 const original=process.argv[4];
+const profile=process.argv[5]||'full';
+assert.ok(['full','hybrid'].includes(profile),'unknown compression profile');
 // Preserve incompatible (e.g. non-multiple-of-four) source images instead
 // of accepting the automatic resize made by the texture encoder.
 function imageSize(t){if(t.getMimeType()==='image/ktx2'){const b=Buffer.from(t.getImage());return [b.readUInt32LE(20),b.readUInt32LE(24)];}return t.getSize();}
@@ -16,7 +18,12 @@ if(original){
  for(let i=0;i<src.length;i++){
   assert.equal(src[i].getName(),dst[i].getName(),'texture identity '+i);
   const a=imageSize(src[i]),b=imageSize(dst[i]);assert.ok(a&&b);
-  if(a[0]!==b[0]||a[1]!==b[1]){dst[i].setImage(src[i].getImage()).setMimeType(src[i].getMimeType());console.log('Preserved original non-aligned image',i,a,b);}
+  const before=src[i].getImage().byteLength,after=dst[i].getImage().byteLength;
+  const resized=a[0]!==b[0]||a[1]!==b[1];
+  // Favor unchanged network size for the hybrid build. Allow up to 15%
+  // expansion per texture, but at most 512 KiB extra for any one image.
+  const inflated=profile==='hybrid'&&(after>before*1.15||after-before>512*1024);
+  if(resized||inflated){dst[i].setImage(src[i].getImage()).setMimeType(src[i].getMimeType());console.log('Preserved original image',i,resized?'dimensions':'transport budget',before,after,a,b);}
  }
 }
 // Do not call the meshopt() transform: its quantization creates child nodes
