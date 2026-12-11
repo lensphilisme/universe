@@ -6549,7 +6549,7 @@ function lcBoosterPosition(L,b,out,separationGapM=Infinity){
  // If staged manually close to the ground, don't switch reference
  // frames at the release event. Enable the landing blend progressively
  // only as the two bodies clear one another.
- const g=Math.max(0,Math.min(1,separationGapM/120)),release=g*g*(3-2*g);
+ const g=Math.max(0,Math.min(1,(separationGapM-20)/100)),release=g*g*(3-2*g);
  return out.lerp(local,(1-w)*release);
 }
 function lcSeparatedStagePose(L,st,snap,b){
