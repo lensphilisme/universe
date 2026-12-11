@@ -268,7 +268,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // Serialize whole-package decodes: returning to the pad must not parse the
  // booster, upper stack and tower concurrently on a memory-limited device.
  let restoreTail=Promise.resolve();
- const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
+ const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
  function imageUses(o,fn){
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials){for(const v of Object.values(m))if(v?.isTexture&&v.source)fn(v.source,v);
@@ -276,11 +276,12 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  }
  function scan(roots,allowEviction=true){
   const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
-  const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set();
+  const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map();
   scope.traverse(o=>{
    const isCold=coldNodes.has(o);
    if(o.geometry)(isCold?wanted:used).add(o.geometry);
    if(imageEligible.size)imageUses(o,(source,texture)=>{
+    if(texture.isCompressedTexture)for(const m of texture.mipmaps||[]){const buf=m.data?.buffer;if(!buf)continue;let owners=mipOwners.get(buf);if(!owners)mipOwners.set(buf,owners=new Set());owners.add(source);}
     if(isCold){if(!wantedImages.has(source))wantedImages.set(source,new Set());wantedImages.get(source).add(texture);}
     else{usedImages.add(source);if(source.data)usedData.add(source.data);}
    });
@@ -288,16 +289,18 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   for(const g of used)wanted.delete(g);
   for(const source of wantedImages.keys())if(usedImages.has(source)||usedData.has(source.data))wantedImages.delete(source);
   const restores=new Map();
-  const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map()});return restores.get(id);};
+  const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map(),compressed:new Map()});return restores.get(id);};
   for(const [g,entry] of cold)if(!wanted.has(g))bucket(entry.assembly).geometries.set(entry.key,g);
-  for(const [source,entry] of coldImages)if(!wantedImages.has(source))bucket(entry.address.assembly).images.set(entry.address.key,source);
-  for(const [id,{geometries,images}] of restores){
+  for(const [source,entry] of coldImages)if(!wantedImages.has(source)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
+  for(const [id,{geometries,images,compressed}] of restores){
    if(pending.has(id)||(retryAfter.get(id)||0)>Date.now())continue;
-   const p=restoreTail.then(()=>reload(id,geometries,images)).then(result=>{
+   const p=restoreTail.then(()=>reload(id,geometries,images,compressed)).then(result=>{
     for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
     for(const source of images.values())if(!source.data)throw Error('Missing restored image');
+    for(const {source,textures} of compressed.values())if(!source.data||[...textures].some(t=>!t.mipmaps?.length))throw Error('Missing restored compressed image');
     for(const g of geometries.values()){cold.delete(g);stats.restored++;}
     for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);stats.imagesRestored++;}
+    for(const {source,textures} of compressed.values()){for(const t of textures)t.needsUpdate=true;coldImages.delete(source);stats.compressedRestored++;}
     stats.cacheBytesRead+=result?.cachedBytes||0;if(result?.selective){stats.selectiveRestores++;stats.selectivePayloadBytes+=result.payloadBytes||0;}else stats.fullAssemblyRestores++;if(result?.range){stats.rangeRestores++;stats.rangeChunkReads+=result.range.chunkReads;stats.rangeVerifiedBytes+=result.range.verifiedBytes;stats.rangeRequestedBytes+=result.range.requestedBytes;}retryAfter.delete(id);
    }).catch(e=>{retryAfter.set(id,Date.now()+3000);stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
    pending.set(id,p);restoreTail=p.catch(()=>{});
@@ -315,6 +318,19 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   if(allowEviction)for(const [source,textures] of wantedImages){
    const address=source.v60StreamSource,data=source.data;
    if(!imageEligible.has(source)||!address||coldImages.has(source)||pending.has(address.assembly)||!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))continue;
+   if(address.compressed){
+    // Only page verified compressed 2D mip chains. Clones must share the
+    // exact payload, and another live source must not reference its buffers.
+    const all=[...textures],first=all[0],mips=first?.mipmaps;
+    const layout=window.LunxAssets?.compressedTextureLayout;
+    if(!mips?.length||!layout||all.some(t=>layout(t)!==address.layout||t.mipmaps.some((m,i)=>m.data!==mips[i].data)))continue;
+    const buffers=new Set(mips.map(m=>m.data.buffer));
+    if([...buffers].some(b=>mipOwners.get(b)?.size!==1))continue;
+    const released=[...buffers].reduce((n,b)=>n+b.byteLength,0);
+    for(const t of all){t.dispose?.();t.mipmaps=[];}
+    source.data=null;coldImages.set(source,{address,textures});
+    stats.compressedEvicted++;stats.compressedBytesReleased+=released;continue;
+   }
    // Do not close an ImageBitmap: another source may reference the same image.
    // Dropping this exclusive source's decoded reference makes it collectable.
    for(const t of textures)t.dispose?.();
@@ -839,7 +855,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // propulsion-only policy, so Dragon, heatshield and parachutes stay intact.
  const streamImages=new Set(stage2Images);
  for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource&&['site','booster'].includes(s.v60StreamSource.assembly))streamImages.add(s);}
- const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images),stage2Policy,streamImages):null;
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images,compressed)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images,compressed),stage2Policy,streamImages):null;
  const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
