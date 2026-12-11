@@ -50,16 +50,16 @@ jobs:
             if(qaMode)window.__proofCapture=function(view){
               if(!qaFrozen||!window.__proofAt)throw Error('Flight is not frozen at T+13');
               const L=lcSurf(),p=L.padPos.clone(),r=L.falcon.position.clone();
-              const target=p.clone().lerp(r,.55);target.y+=28;
-              const offset=new THREE.Vector3(210,75,210);
+              const target=L.flame.localToWorld(new THREE.Vector3(0,(L.flame.userData.drop||4)+2,0));
+              const offset=new THREE.Vector3(140,10,140);
               if(view==='chase'){target.copy(r);target.y+=28;offset.set(135,30,135);}
               if(view==='engine-close'||view==='engine-opposite'||view==='merge'){
                 L.flame.updateWorldMatrix(true,false);
                 const nozzle=L.flame.localToWorld(new THREE.Vector3(0,L.flame.userData.drop||4,0));
                 const d=L.flame.userData.drop||4;
-                const localTarget=view==='merge'?new THREE.Vector3(0,d-13,0):new THREE.Vector3(0,d+2.8,0);
+                const localTarget=view==='merge'?new THREE.Vector3(0,d-21,0):new THREE.Vector3(0,d-1.2,0);
                 target.copy(L.flame.localToWorld(localTarget));
-                const localEye=view==='engine-opposite'?new THREE.Vector3(-16,d-3,-22):view==='merge'?new THREE.Vector3(43,d-9,42):new THREE.Vector3(16,d-3,22);
+                const localEye=view==='engine-opposite'?new THREE.Vector3(-10,d-2,-15):view==='merge'?new THREE.Vector3(56,d-12,55):new THREE.Vector3(10,d-2,15);
                 offset.copy(L.flame.localToWorld(localEye)).sub(target);
               }
               surfCamera.position.copy(target).add(offset);surfCamera.fov=view.startsWith('engine')?33:50;surfCamera.near=.15;
@@ -67,7 +67,7 @@ jobs:
               renderer.setPixelRatio(1);renderer.setSize(1386,780);
               L.model.updateLighting?.(surfCamera,true);L.model.applyRenderBudget?.(surfCamera,launchState);L.continuous?.update(surfCamera);
               renderSurfaceFrame();
-              return {png:renderer.domElement.toDataURL('image/png'),telemetry:window.__proofAt,status:UniverseStatus(),effects:{smoke:!!L.smokeCloud,deluge:!!L.deluge,flame:!!L.flame,flameVisible:L.flame?.visible??null,nozzleSource:L.flame?.userData.nozzleGas?.userData.nozzleSource,particles:L.flame?.userData.nozzleGas?.userData.particleCount,engines:L.flame?.userData.nozzleGas?.material.uniforms.uEngines.value,volumeVisible:L.flame?.userData.gasVolume?.visible,glowVisible:L.flame?.userData.glow?.visible},camera:surfCamera.position.toArray(),sky:UniverseSurfSky.report()};
+              return {png:renderer.domElement.toDataURL('image/png'),telemetry:window.__proofAt,status:UniverseStatus(),effects:{smoke:!!L.smokeCloud,deluge:!!L.deluge,flame:!!L.flame,flameVisible:L.flame?.visible??null,nozzleSource:L.flame?.userData.nozzleGas?.userData.nozzleSource,particles:L.flame?.userData.nozzleGas?.userData.particleCount,engines:L.flame?.userData.nozzleGas?.material.uniforms.uEngines.value,volumeVisible:L.flame?.userData.gasVolume?.visible,glowVisible:L.flame?.userData.glow?.visible,dimensions:L.flame?.userData.liveVolumeDimensions,jetCount:L.flame?.userData.nozzleVolumes?.filter(j=>j.visible).length,particleLayerVisible:L.flame?.userData.nozzleGas?.visible},camera:surfCamera.position.toArray(),sky:UniverseSurfSky.report()};
             };
             `+hook);
             await page.route('**/app.js*',route=>route.fulfill({status:200,contentType:'application/javascript',body:app}));
@@ -82,7 +82,7 @@ jobs:
               const {png,...meta}=await page.evaluate(v=>window.__proofCapture(v),view);
               meta.pixels=await page.evaluate(async png=>{const im=new Image();im.src=png;await im.decode();const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const ctx=c.getContext('2d');ctx.drawImage(im,0,0);const d=ctx.getImageData(0,0,c.width,c.height).data;let black=0,white=0;for(let i=0;i<d.length;i+=4){if(Math.max(d[i],d[i+1],d[i+2])<12)black++;if(Math.min(d[i],d[i+1],d[i+2])>248)white++;}return {blackFraction:black/(d.length/4),whiteFraction:white/(d.length/4)};},png);
               manifest.captures.push({view,...meta});
-              assert.ok(Math.abs(meta.telemetry.t-13)<1e-6,'Unexpected physics time');assert.equal(meta.effects.flameVisible,true);assert.equal(meta.effects.engines,9);assert.equal(meta.effects.particles,576);assert.equal(meta.effects.volumeVisible,true);assert.equal(meta.effects.glowVisible,false);assert.ok(meta.sky.sun.altDeg>20,'daylight solar elevation');
+              assert.ok(Math.abs(meta.telemetry.t-13)<1e-6,'Unexpected physics time');assert.equal(meta.effects.flameVisible,true);assert.equal(meta.effects.engines,9);assert.equal(meta.effects.particles,576);assert.equal(meta.effects.volumeVisible,true);assert.equal(meta.effects.glowVisible,false);assert.equal(meta.effects.jetCount,9);assert.equal(meta.effects.particleLayerVisible,false);assert.ok(meta.effects.dimensions.denseLengthM>=59&&meta.effects.dimensions.denseWidthM>=19&&meta.effects.dimensions.density>5,'dense 60x20 target');assert.ok(meta.sky.sun.altDeg>20,'daylight solar elevation');
               const b=Buffer.from(png.split(',')[1],'base64');assert.equal(b.readUInt32BE(16),1386);assert.equal(b.readUInt32BE(20),780);assert.ok(b.length>10000);
               writeFileSync(out+'falcon-t13-'+view+'.png',b);
               assert.ok(meta.pixels.blackFraction<.40,'daylight frame mostly black: '+JSON.stringify(meta.pixels));assert.ok(meta.pixels.whiteFraction<.18,'clipped flame: '+JSON.stringify(meta.pixels));

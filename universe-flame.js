@@ -132,6 +132,20 @@ function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
  * Output: dimensions in metres + render parameters. At throttle 0 the
  *         plume is invisible (visible:false, all sizes 0).
  * ------------------------------------------------------------------ */
+// Artist-calibrated luminous gas dimensions, in metres. These are not
+// measured CFD boundaries: the 60 x 20 m full-thrust target describes
+// the dense visible body, with a further soft cooling tail.
+function denseExhaustProfile(throttle,engines,altitudeM){
+ var t=clamp01(Number(throttle)||0),n=Math.max(0,Math.min(9,Math.floor(Number(engines)||0))),h=Math.max(0,Number(altitudeM)||0);
+ if(!n||t<=.02)return {lengthM:0,widthM:0,tailM:0,density:0,nozzleLengthM:0,nozzleWidthM:0};
+ var e=Math.sqrt(n/9),expansion=1+1.10*(1-Math.exp(-h/30000));
+ var length=(30+30*t)*(.65+.35*e)*(1+.60*(1-Math.exp(-h/40000)));
+ var width=(3.2+16.8*Math.pow((n-1)/8,.85))*(.60+.40*t)*expansion;
+ return {lengthM:length,widthM:width,tailM:length*.18,
+  density:(.55+5.1*Math.pow(t,1.35))*(.70+.30*e)*(.48+.52*Math.exp(-h/45000)),
+  nozzleLengthM:(4.5+3.5*t)*(1+.22*(1-Math.exp(-h/40000))),
+  nozzleWidthM:(.95+.22*t)*(1+.28*(1-Math.exp(-h/30000)))};
+}
 function flameProfile(input) {
   var inp = input || {};
   var throttle = clamp01(Number(inp.throttle) || 0);
@@ -141,6 +155,7 @@ function flameProfile(input) {
     return {
       visible: false, throttle: throttle, engines: engines, altitudeM: altitudeM,
       lengthM: 0, widthM: 0, coreLengthM: 0, coreWidthM: 0,
+      denseVolume:denseExhaustProfile(0,0,0),
       opacity: 0, coreOpacity: 0, glowOpacity: 0, glowScaleM: 0,
       flickerHz: 0, machDiamonds: 0, diamondSpacingM: 0, outerDiamonds: 0,
       lightFactor: 0,
@@ -204,6 +219,7 @@ function flameProfile(input) {
     density: (0.35 + 1.9 * Math.pow(throttle, 1.3)) * (0.75 + 0.25 * e) * (0.45 + 0.55 * Math.exp(-altitudeM / 45000)),
     radiantPower: 0.45 + 1.5 * Math.pow(throttle, 1.4),
     relativeThrust: power,
+    denseVolume:denseExhaustProfile(throttle,engines,altitudeM),
     opacity: 0.30 + 0.68 * throttle,
     coreOpacity: 0.55 + 0.45 * throttle,
     glowOpacity: 0.04 + 0.09 * throttle,
@@ -747,7 +763,8 @@ function setNozzleAnchors(plume,points){
  if(!gas||!layout||gas.userData.particleCount!==576)return false;
  var pos=gas.geometry.getAttribute('position');
  for(var i=0;i<gas.userData.particleCount;i++){var p=layout[Math.floor(i/gas.userData.perJet)];pos.setXYZ(i,p.x,p.y,p.z);}
- pos.needsUpdate=true;gas.userData.nozzleSource='validated imported FX markers';return true;
+ pos.needsUpdate=true;gas.userData.nozzleSource='validated imported FX markers';
+ plume.userData.nozzleAnchors=layout.map(p=>({x:p.x,y:p.y,z:p.z}));return true;
 }
 /* Real-time emission/absorption approximation: ray-march inside ONE
  * bounding proxy, not overlaid luminous polygon walls. The near field
@@ -760,13 +777,13 @@ var VOLUME_FRAG=[
  'precision highp float;',
  'varying vec3 vLocal;',
  'uniform vec3 uEye;',
- 'uniform float uAdvect,uDensity,uThrottle,uLength,uWidth,uNear,uSteps;',
+ 'uniform float uAdvect,uDensity,uThrottle,uLength,uWidth,uNear,uSteps,uNozzle,uSeed,uDenseLength;',
  'float field(vec3 p,float a){',
- ' float t=uAdvect*0.32;',
- ' float v=sin(p.x*12.0+p.z*5.0+a*35.0-t);',
- ' v+=0.48*sin(p.z*23.0-p.x*10.0+a*83.0-t*1.63);',
- ' v+=0.24*sin(p.x*41.0+p.z*39.0+a*151.0-t*2.71);',
- ' return v/1.72;',
+ ' float t=uAdvect*0.42+uSeed*3.1;',
+ ' float v=sin(p.x*17.0+p.z*8.0+a*48.0+t);',
+ ' v+=0.52*sin(p.z*29.0-p.x*14.0+a*103.0+t*1.63);',
+ ' v+=0.28*sin(p.x*53.0+p.z*47.0+a*179.0+t*2.71);',
+ ' return v/1.8;',
  '}',
  'void main(){',
  ' vec3 rd=normalize(vLocal-uEye);',
@@ -778,44 +795,80 @@ var VOLUME_FRAG=[
  ' float ds=(end-begin)/uSteps;',
  ' float opticalStep=ds*length(rd*vec3(uWidth,uLength,uWidth));',
  ' vec3 accum=vec3(0.0);float trans=1.0;',
- ' for(int i=0;i<20;i++){',
- '  if(float(i)>=uSteps || trans<0.025)break;',
+ ' for(int i=0;i<28;i++){',
+ '  if(float(i)>=uSteps || trans<0.012)break;',
  '  vec3 p=uEye+rd*(begin+(float(i)+0.5)*ds);',
  '  float axial=clamp(0.5-p.y,0.0,1.0);float distanceM=axial*uLength;',
- '  float nearMix=smoothstep(0.35,uNear,distanceM);',
- '  float tail=1.0-smoothstep(0.58,1.0,axial);',
- '  vec2 sway=vec2(sin(axial*16.0-uAdvect*.32),cos(axial*12.0-uAdvect*.27))*axial*0.09;',
  '  float turbulence=field(p,axial);',
- '  float radius=(0.16+0.23*sqrt(axial))*(1.0+0.20*turbulence);',
- '  float r=length(p.xz-sway)/max(0.025,radius);',
- '  float density=(1.0-smoothstep(0.45,1.05,r))*nearMix*tail;',
- '  density*=max(0.12,0.72+0.46*turbulence)*uDensity;',
- '  float shock=pow(0.5+0.5*sin(distanceM*1.337+0.18*turbulence),6.0)*exp(-distanceM/45.0);',
- '  float hot=clamp((1.0-r)*0.85+0.22*shock+0.30*(1.0-axial),0.0,1.0);',
- '  vec3 rgb=mix(vec3(0.78,0.12,0.018),vec3(1.0,0.86,0.54),hot);',
- '  rgb*=0.76+0.24*uThrottle;',
- '  float opacity=1.0-exp(-density*opticalStep*0.62);',
+ '  float density,hot,r,shock;',
+ '  if(uNozzle>0.5){',
+ // Each jet fills the bell exit, stays dense for several metres, then mixes into main body.
+ '   float radius=(0.29+0.16*sqrt(axial))*(1.0+0.12*turbulence*smoothstep(0.02,0.25,axial));',
+ '   vec2 sway=vec2(sin(axial*14.0+uAdvect*.31+uSeed),cos(axial*12.0+uAdvect*.27))*axial*0.035;',
+ '   r=length(p.xz-sway)/radius;',
+ '   density=(1.0-smoothstep(0.60,1.0,r))*(1.0-smoothstep(0.60,1.0,axial));',
+ '   density*=uDensity*(0.74+0.36*turbulence);',
+ '   shock=pow(0.5+0.5*sin(distanceM*5.6+0.25*turbulence),5.0);',
+ '   hot=clamp(0.44+0.38*(1.0-r)+0.18*shock+0.12*turbulence,0.0,1.0);',
+ '  }else{',
+ '   float nearMix=smoothstep(1.5,uNear,distanceM);',
+ '   float tail=1.0-smoothstep(uDenseLength*0.93,uLength,distanceM);',
+ '   vec2 sway=vec2(sin(axial*18.0+uAdvect*.32),cos(axial*15.0+uAdvect*.27))*axial*0.045;',
+ '   float radius=(0.095+0.36*pow(clamp(distanceM/uDenseLength,0.0,1.0),0.56))*(1.0+0.21*turbulence);',
+ '   r=length(p.xz-sway)/max(0.025,radius);',
+ '   density=(1.0-smoothstep(0.68,1.0,r))*nearMix*tail;',
+ '   density*=max(0.12,0.72+0.60*turbulence)*uDensity;',
+ '   shock=pow(0.5+0.5*sin(distanceM*1.337+0.3*turbulence),6.0)*exp(-distanceM/60.0);',
+ '   hot=clamp(0.18+0.42*(1.0-r)+0.25*shock+0.23*(1.0-axial)+0.27*turbulence,0.0,1.0);',
+ '  }',
+ // Temperature proxy with textured hot filaments, not flat orange or white screen glare.
+ '  vec3 rgb=mix(vec3(0.83,0.13,0.018),vec3(1.0,0.94,0.72),hot);',
+ '  rgb*= (0.80+0.20*uThrottle)*(0.84+0.16*turbulence);',
+ '  float opacity=1.0-exp(-max(0.0,density)*opticalStep*0.72);',
  '  accum+=trans*opacity*rgb;trans*=1.0-opacity;',
  ' }',
  ' float alpha=1.0-trans;if(alpha<0.005)discard;',
  ' gl_FragColor=vec4(accum/max(alpha,0.005),alpha);',
  '}'
 ].join('\n');
-function createExhaustVolume(T){
+function createExhaustVolume(T,nozzle,geometry){
  if(!T.BoxGeometry||!T.Vector3||!T.Points||!T.NormalBlending)return null;
  var material=new T.ShaderMaterial({vertexShader:VOLUME_VERT,fragmentShader:VOLUME_FRAG,
- uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16}},
+ uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uDenseLength:{value:1}},
  transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,fog:false});
- var mesh=new T.Mesh(new T.BoxGeometry(1,1,1),material);mesh.name='integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=0;
+ var mesh=new T.Mesh(geometry||new T.BoxGeometry(1,1,1),material);mesh.name=nozzle?'continuous Merlin nozzle flame':'integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=nozzle?1:0;
  mesh.onBeforeRender=function(renderer,scene,camera){
   var eye=material.uniforms.uEye.value;camera.getWorldPosition(eye);mesh.worldToLocal(eye);
   var inside=Math.abs(eye.x)<.5&&Math.abs(eye.y)<.5&&Math.abs(eye.z)<.5;
   var side=inside?T.BackSide:T.FrontSide;if(material.side!==side){material.side=side;material.needsUpdate=true;}
-  material.uniforms.uSteps.value=typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4)?12:20;
+  var mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4);
+  material.uniforms.uSteps.value=nozzle?(mobile?8:14):(mobile?16:28);
  };
  return mesh;
 }
-
+function createNozzleVolumes(T,group,stage,volume){
+ if(!volume)return;
+ var count=stage==='s2'?1:9,anchors=[],jets=[];
+ for(var i=0;i<count;i++){
+  var a=(i-1)*Math.PI/4;
+  anchors.push({x:i?1.35*Math.cos(a):0,y:0,z:i?1.35*Math.sin(a):0});
+  var jet=createExhaustVolume(T,true,volume.geometry);
+  if(jet){jet.name+=' '+(i+1);group.add(jet);jets.push(jet);}
+ }
+ group.userData.nozzleAnchors=anchors;group.userData.nozzleVolumes=jets;
+}
+function updateNozzleVolumes(plume,profile,advect,drop){
+ var jets=plume.userData.nozzleVolumes||[],anchors=plume.userData.nozzleAnchors||[];
+ var active=activeNozzles(profile.engines),d=profile.denseVolume;
+ if(!d)return;
+ for(var i=0;i<jets.length;i++){
+  var jet=jets[i],p=anchors[i];jet.visible=!!p&&active.indexOf(i)>=0;if(!jet.visible)continue;
+  // The validated marker is the exit plane, not a detached particle origin.
+  var length=d.nozzleLengthM,width=d.nozzleWidthM;
+  jet.position.set(p.x,drop+p.y-length/2,p.z);jet.scale.set(width,length,width);
+  setUniforms(jet,{uAdvect:advect,uDensity:d.density*1.55,uThrottle:profile.throttle,uLength:length,uWidth:width,uSeed:i*0.73,uDenseLength:length});
+ }
+}
 function createPlume(T, opts) {
   var o = opts || {};
   var drop = Number.isFinite(o.drop) ? o.drop : 4;
@@ -823,7 +876,7 @@ function createPlume(T, opts) {
   group.name = 'flame plume';
   group.userData.isFlamePlume = true;
   group.userData.drop = drop;
-  var gasVolume=createExhaustVolume(T);if(gasVolume){group.add(gasVolume);group.userData.gasVolume=gasVolume;}
+  var gasVolume=createExhaustVolume(T);if(gasVolume){group.add(gasVolume);group.userData.gasVolume=gasVolume;createNozzleVolumes(T,group,o.stage,gasVolume);}
   var nozzleGas=createNozzleParticles(T,o.stage,drop);
   if(nozzleGas){group.add(nozzleGas);group.userData.nozzleGas=nozzleGas;}
   // Width is now the tip DIAMETER (profile.widthM): the cone scales
@@ -1151,11 +1204,15 @@ function updatePlume(plume, profile, time) {
   // Disable the five old surface layers when the integrated volume is available.
   var volume=plume.userData.gasVolume;
   if(volume){
-    var volumeLength=len, volumeWidth=wid*1.75;
+    var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM);
+    var volumeLength=(dense.lengthM+dense.tailM)*(1+.035*f1*wob),volumeWidth=dense.widthM*1.15*(1+.035*f2*wob);
     volume.scale.set(volumeWidth,volumeLength,volumeWidth);volume.position.y=drop-volumeLength/2;
-    setUniforms(volume,{uAdvect:advect,uDensity:profile.density||1,uThrottle:profile.throttle,uLength:volumeLength,uWidth:volumeWidth,uNear:profile.engines>1?7:2.5});
+    setUniforms(volume,{uAdvect:advect,uDensity:dense.density,uThrottle:profile.throttle,uLength:volumeLength,uWidth:volumeWidth,uNear:profile.engines>1?7:3,uDenseLength:dense.lengthM});
+    updateNozzleVolumes(plume,profile,advect,drop);
+    plume.userData.liveVolumeDimensions={denseLengthM:dense.lengthM,denseWidthM:dense.widthM,tailM:dense.tailM,proxyLengthM:volumeLength,proxyWidthM:volumeWidth,density:dense.density,activeNozzles:(plume.userData.nozzleVolumes||[]).filter(j=>j.visible).length};
     volume.visible=true;[outer,core,sheath,tongueA,tongueB].forEach(function(m){if(m)m.visible=false;});
-    if(gas)gas.renderOrder=1;
+    // Continuous nozzle volumes replace the distracting point-spark layer.
+    if(gas)gas.visible=false;
     if(glow)glow.visible=false;
   }
   plume.visible = true;
@@ -1408,6 +1465,7 @@ var api = {
   validatedNozzleLayout: validatedNozzleLayout,
   setNozzleAnchors: setNozzleAnchors,
   nozzleVertexShader: JET_VERT,
+  denseExhaustProfile:denseExhaustProfile,
   volumeFragmentShader: VOLUME_FRAG,
   nozzleFragmentShader: JET_FRAG,
   plumeGLBSpec: plumeGLBSpec,
