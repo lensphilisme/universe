@@ -172,3 +172,12 @@ test('returning site and booster restores one package at a time and retains shar
  assert.equal(await m.restoreAll(),true);assert.equal(peak,1);assert.deepEqual(calls.sort(),['booster','site']);assert.equal(m.report().coldImages,0);
  assert.equal(shared.data,sharedData);assert.equal(dragon.data,dragonData);
 });
+
+test('selective restore reads exact original accessor bytes and preserves live geometry identity',async()=>{
+ const api=setup().api;
+ const data=new ArrayBuffer(44),v=new DataView(data);v.setUint32(0,0x46546c67,true);v.setUint32(4,2,true);v.setUint32(8,44,true);v.setUint32(12,4,true);v.setUint32(16,0x4e4f534a,true);v.setUint32(24,12,true);v.setUint32(28,0x004e4942,true);new Float32Array(data,32,3).set([1,2,3]);
+ const g={attributes:{},index:null,userData:{v60StreamSource:{direct:{attributes:{position:{offset:0,length:12,componentType:5126,itemSize:3,normalized:false}},index:null}}}};
+ const T={BufferAttribute:class{constructor(array,itemSize,normalized){Object.assign(this,{array,itemSize,normalized});}}};
+ const result=await api.restoreDirect(T,new Blob([data]),new Map([['g',g]]),new Map());assert.equal(result.selective,true);assert.equal(result.payloadBytes,12);assert.deepEqual([...g.attributes.position.array],[1,2,3]);
+ const previous=g.attributes;g.userData.v60StreamSource.direct.attributes.position.offset=4;await assert.rejects(api.restoreDirect(T,new Blob([data]),new Map([['g',g]]),new Map()),/out of range/);assert.equal(g.attributes,previous);
+});

@@ -149,6 +149,74 @@ async function loader(){
  }
  return l;
 }
+// Selective restoration reads only the original embedded accessor/image bytes.
+// Unsupported layouts (sparse, interleaved, compressed, external images) use
+// the existing complete-package loader instead. Never retain the parser.
+const directSemantics={POSITION:'position',NORMAL:'normal',TANGENT:'tangent',TEXCOORD_0:'uv',TEXCOORD_1:'uv1',TEXCOORD_2:'uv2',TEXCOORD_3:'uv3',COLOR_0:'color'};
+const directTypes={5120:Int8Array,5121:Uint8Array,5122:Int16Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array};
+function directView(json,index){
+ const v=json.bufferViews?.[index];
+ if(!v||v.buffer!==0||v.extensions||!Number.isSafeInteger(v.byteLength)||v.byteLength<1)return null;
+ const offset=v.byteOffset||0;
+ if(!Number.isSafeInteger(offset)||offset<0||offset+v.byteLength>json.buffers?.[0]?.byteLength)return null;
+ return {offset,length:v.byteLength};
+}
+function directAccessor(json,index,attribute){
+ const a=json.accessors?.[index],v=directView(json,a?.bufferView),C=directTypes[a?.componentType],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a?.type];
+ if(!a||!v||!C||!n||a.sparse||!attribute||attribute.isInterleavedBufferAttribute||attribute.array?.constructor!==C||attribute.itemSize!==n||attribute.count!==a.count||!!attribute.normalized!==!!a.normalized)return null;
+ const stride=json.bufferViews[a.bufferView].byteStride,offset=a.byteOffset||0,length=a.count*n*C.BYTES_PER_ELEMENT;
+ if((stride&&stride!==n*C.BYTES_PER_ELEMENT)||!Number.isSafeInteger(offset)||offset<0||length!==attribute.array.byteLength||offset+length>v.length)return null;
+ return {offset:v.offset+offset,length,componentType:a.componentType,itemSize:n,normalized:!!a.normalized};
+}
+function directGeometry(parser,o){
+ const link=parser.associations?.get(o),p=parser.json.meshes?.[link?.meshes]?.primitives?.[link?.primitives],g=o.geometry;
+ if(!p||(p.mode??4)!==4||p.extensions||p.targets)return null;
+ const attributes={};
+ for(const [semantic,index] of Object.entries(p.attributes||{})){
+  const name=directSemantics[semantic];if(!name)return null;
+  const a=directAccessor(parser.json,index,g.attributes[name]);if(!a)return null;attributes[name]=a;
+ }
+ if(!attributes.position||Object.keys(attributes).length!==Object.keys(g.attributes).length)return null;
+ const index=p.indices===undefined?null:directAccessor(parser.json,p.indices,g.index);
+ if((p.indices!==undefined&&!index)||(p.indices===undefined&&g.index))return null;
+ return {attributes,index};
+}
+function directImage(parser,tex,src){
+ if(!parser.textureLoader?.isImageBitmapLoader)return null;
+ const link=parser.associations?.get(tex),t=parser.json.textures?.[link?.textures],im=parser.json.images?.[t?.source];
+ if(!t||t.extensions||!im||im.uri||!['image/png','image/jpeg'].includes(im.mimeType))return null;
+ const v=directView(parser.json,im.bufferView);
+ return v?{...v,mimeType:im.mimeType,width:src.data.width,height:src.data.height}:null;
+}
+async function glbBinaryRange(blob){
+ const header=new DataView(await blob.slice(0,20).arrayBuffer());
+ if(header.byteLength!==20||header.getUint32(0,true)!==0x46546c67||header.getUint32(4,true)!==2||header.getUint32(8,true)!==blob.size||header.getUint32(16,true)!==0x4e4f534a)throw Error('Invalid original GLB header');
+ const end=20+header.getUint32(12,true),bin=new DataView(await blob.slice(end,end+8).arrayBuffer());
+ if(bin.byteLength!==8||bin.getUint32(4,true)!==0x004e4942||end+8+bin.getUint32(0,true)>blob.size)throw Error('Invalid original GLB binary range');
+ return {offset:end+8,length:bin.getUint32(0,true)};
+}
+async function restoreDirect(T,blob,targets,images){
+ const bin=await glbBinaryRange(blob),prepared=[],decoded=[],imageCache=new Map();let payloadBytes=0;
+ function slice(d,type){if(!Number.isSafeInteger(d.offset)||!Number.isSafeInteger(d.length)||d.offset<0||d.length<1||d.offset+d.length>bin.length)throw Error('Original slice out of range');payloadBytes+=d.length;return blob.slice(bin.offset+d.offset,bin.offset+d.offset+d.length,type);}
+ async function attr(d){const C=directTypes[d.componentType];if(!C)throw Error('Unsupported original accessor');return new T.BufferAttribute(new C(await slice(d).arrayBuffer()),d.itemSize,d.normalized);}
+ try{
+  for(const dest of targets.values()){
+   const d=dest.userData.v60StreamSource.direct,attributes={};
+   for(const [name,a] of Object.entries(d.attributes))attributes[name]=await attr(a);
+   const index=d.index?await attr(d.index):null;prepared.push({dest,attributes,index});
+  }
+  for(const dest of images.values()){
+   const d=dest.v60StreamSource.direct,key=d.offset+':'+d.length;let data=imageCache.get(key);
+   if(!data){data=await createImageBitmap(slice(d,d.mimeType),{premultiplyAlpha:'none',colorSpaceConversion:'none'});imageCache.set(key,data);}
+   if(data.width!==d.width||data.height!==d.height)throw Error('Original image dimensions changed');
+   decoded.push({dest,data});
+  }
+  // Transactional: do not touch live objects until all requested data is valid.
+  for(const {dest,attributes,index} of prepared){dest.attributes=attributes;dest.index=index;}
+  for(const {dest,data} of decoded){dest.data=data;dest.needsUpdate=true;}
+  return {restored:prepared.length,imagesRestored:decoded.length,payloadBytes,selective:true};
+ }catch(e){for(const im of imageCache.values())im.close?.();throw e;}
+}
 // Load a single original package, independently of the other assemblies.
 async function loadAssembly(T,id,onProgress){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
@@ -174,7 +242,7 @@ async function loadAssembly(T,id,onProgress){
    if(o!==node&&reverse.has(o))return;
    const g=o.geometry;
    if(g&&o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!Object.keys(g.morphAttributes||{}).length&&Object.values(g.attributes).every(a=>!a.isInterleavedBufferAttribute&&a.array)&&!g.userData.v60StreamSource){
-    const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key};geometrySources.set(key,g);
+    const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key,direct:directGeometry(gltf.parser,o)};geometrySources.set(key,g);
    }
    if(o.isMesh){
     const materials=Array.isArray(o.material)?o.material:[o.material];
@@ -182,7 +250,7 @@ async function loadAssembly(T,id,onProgress){
      const src=tex?.isTexture?tex.source:null;
      if(!src?.data||src.v60StreamSource||tex.isRenderTargetTexture||tex.isDataTexture||tex.isCompressedTexture||tex.isVideoTexture||tex.isCanvasTexture||tex.isDepthTexture||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
      const key=originalId+':'+path+':'+i+':'+slot;
-     src.v60StreamSource={assembly:id,key};imageSources.set(key,src);
+     src.v60StreamSource={assembly:id,key,direct:directImage(gltf.parser,tex,src)};imageSources.set(key,src);
     }});
    }
    o.children.forEach((c,i)=>mark(c,path+'.'+i));
@@ -207,6 +275,14 @@ async function loadAssembly(T,id,onProgress){
  // Temporary parsed resources are discarded; live mesh identities, material
  // refinements, animation state and world transforms are never replaced.
  async function reloadAssemblyGeometry(T,id,targets,images=new Map()){
+  const selective=!!T.BufferAttribute&&[...targets.values()].every(g=>g.userData?.v60StreamSource?.direct)&&[...images.values()].every(s=>s.v60StreamSource?.direct)&&(!images.size||typeof createImageBitmap==='function');
+  if(selective&&(targets.size||images.size)){
+   try{
+    const blob=await readParts(V60_PARTITIONS[id].kind);
+    const result=await restoreDirect(T,blob,targets,images);
+    return {...result,cachedBytes:assetMetrics[V60_PARTITIONS[id].kind]?.cachedBytes||0};
+   }catch(e){console.warn('Selective original restore fallback',id,e.message);}
+  }
   const part=await loadAssembly(T,id);
   const prepared=[],preparedImages=[];
   try{
@@ -435,5 +511,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
