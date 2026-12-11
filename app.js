@@ -2322,7 +2322,15 @@ var lastT=performance.now(), visT=0, uiTick=0, renderedFrames=0;
 // tiny physics/controls step. No catch-up jump when returning from a hidden tab.
 document.addEventListener('visibilitychange',function(){lastT=performance.now();});
 var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
-function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;
+// Keep at most one submitted launch frame in flight on constrained WebGL devices.
+var frameRequest=0,pageSuspended=false;
+var launchFrameGate=window.UniverseRuntime?.createGPUFrameGate();
+window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();});
+window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;lastT=performance.now();frameRequest=requestAnimationFrame(animate);}});
+function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame(animate);if(qaFrozen||document.hidden)return;
+ const paced=!qaMode&&launchActive&&SETTINGS.quality==='auto'&&window.UniverseRuntime?.report().mobile&&!renderer.isWebGPURenderer;
+ if(!paced)launchFrameGate?.reset();
+ else if(launchFrameGate&&!launchFrameGate.ready(renderer.getContext?.()))return;
  // The opaque startup screen owns the display while original assets
  // decode. Do not render an invisible expensive scene behind it.
  if(launchActive&&lcSurf()?.assetLoading){lastT=now??performance.now();return;}
@@ -2416,6 +2424,7 @@ function animate(now){requestAnimationFrame(animate);if(qaFrozen)return;
   if(following)controls.minDistance=(following===shipGroup)?(approachViewOn?0.005:3):Math.max(0.35,visRadius(following)*1.06); /* fix3 item 15: in the approach view the camera sits ~0.06 units from the target's centre — the 3-unit floor would shove it out and the body would shrink back to a dot */
   else controls.minDistance=2.5;
   controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
+ if(paced)launchFrameGate?.submitted(renderer.getContext?.());
  renderedFrames++;if(!qaMode)sampleDeviceBenchmark(performance.now());uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err);if(launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+d.textContent);}}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -7051,7 +7060,7 @@ window.UniverseSceneCensus=function(){
     calls:info.render?info.render.calls:null,rtTris:info.render?info.render.triangles:null,
     geometries:info.memory?info.memory.geometries:null,textures:info.memory?info.memory.textures:null};
 };
- updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); requestAnimationFrame(animate);
+ updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); frameRequest=requestAnimationFrame(animate);
 addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
 })();
 

@@ -28,6 +28,7 @@ test('clean capsule loader rejects unsafe sources before loading any asset',asyn
 });
 test('live simulation uses shared canonical source rather than a hardcoded derivative',()=>{
  const app=src('app.js');
- assert.ok(app.includes('LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.canonical,progress)'));
+ assert.ok(app.includes('LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress)'));
+ assert.ok(app.includes('LunxAssets.approvedDragonExtract(candidate)'));
  assert.ok(!/loadPhysicalReturn\(THREE,\s*['"]falcon-v60-mobile/.test(app));
 });

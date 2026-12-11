@@ -34,7 +34,7 @@ class Obj{
  worldToLocal(v){return v;} /* identity: alignment asserted in world coords */
 }
 function disposable(extra={}){return{disposed:0,dispose(){this.disposed++;},...extra};}
-function mesh(name,material){const o=new Obj(name);o.geometry=disposable();o.material=material;return o;}
+function mesh(name,material){const o=new Obj(name);o.isMesh=true;o.geometry=disposable();o.material=material;return o;}
 
 function fakeAction(clip){
  return{clip,enabled:false,paused:false,playing:false,time:0,
@@ -85,7 +85,8 @@ function fakeGltf(clipNames){
  const upper=new Obj('V26_Upper_stack_visual_ROOT');
  upper.userData.boxCenter={x:10,z:20};
  const lz=new Obj('V26_Landing_zone_visual_ASSEMBLY');
- root.add(booster,upper,lz);
+ booster.add(mesh('original booster mesh',disposable()));
+ root.add(booster,upper,lz,mesh('original tower mesh',disposable()));
  return{scene:root,booster,upper,lz,
   animations:clipNames.map(name=>({name,duration:6}))};
 }
