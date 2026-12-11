@@ -86,7 +86,7 @@ try{
   assert.equal(report.relaunch.status.assetMode,report.ready.status.assetMode);
   assert.equal(report.relaunch.status.clips,report.ready.animations.length);
   for(const kind of kinds){const m=report.relaunch.cache[kind];assert.ok(m&&m.bytes>0,kind+' loaded on relaunch');assert.equal(m.cachedBytes,m.bytes,kind+' retained across refresh');assert.equal(m.networkBytes,0,kind+' no binary redownload');}
-  assert.ok(!report.requests.slice(start).some(p=>/\\/part-\\d+\\.bin(?:\\.gz)?(?:\\?|$)/.test(p)),'no binary requests after refresh');
+  assert.ok(!report.requests.slice(start).some(p=>/part-\d+\.bin(?:\.gz)?(?:\?|$)/.test(p)),'no binary requests after refresh');
   const secondFrame=await page.evaluate(()=>UniverseStartupFrameQA());
   const secondPNG=Buffer.from(secondFrame.png.split(',')[1],'base64');
   assert.ok(secondPNG.length>10000,'Cached launch frame is not blank');
