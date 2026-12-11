@@ -453,7 +453,8 @@ function bakeCabinOcclusion(T,cabin,options={}){
  const normalMatrix=new T.Matrix3();let sum=0;
  for(const item of receivers){
   const {o,matrix,bounds}=item,g=o.geometry,a=g.attributes.position,normal=g.attributes.normal,N=a.count;
-  if(report.vertices+N>budget||report.samples>=maxSamples)continue;
+  const bytes=Object.values(g.attributes).reduce((s,x)=>s+(x.array?.byteLength||x.data?.array?.byteLength||0),0)+(g.index?.array?.byteLength||0)+N*8;
+  if(report.vertices+N>budget||report.samples>=maxSamples||report.bytes+bytes>8*1024*1024)continue;
   // Only nearby original triangles can intersect a short AO ray.
   const region=bounds.clone().expandByScalar(radius),nearby=occluders.filter(q=>q.source!==o&&q.bounds.intersectsBox(region));
   if(!nearby.length)continue;
@@ -497,8 +498,6 @@ function bakeCabinOcclusion(T,cabin,options={}){
   }
   // Keep the source geometry immutable, including shared buffers. Count
   // real cloned attributes against a separate memory ceiling.
-  const bytes=Object.values(g.attributes).reduce((s,x)=>s+(x.array?.byteLength||x.data?.array?.byteLength||0),0)+(g.index?.array?.byteLength||0)+uv.byteLength;
-  if(report.bytes+bytes>8*1024*1024)continue;
   const replacement=g.clone();replacement.setAttribute('uv3',new T.BufferAttribute(uv,2));
   const material=o.material.clone();material.aoMap=atlas;material.aoMapIntensity=.9;material.needsUpdate=true;
   o.geometry=replacement;o.material=material;o.userData.cabinOcclusion=true;
