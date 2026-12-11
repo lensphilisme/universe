@@ -319,6 +319,7 @@ var NOISE_GLSL = [
 ].join('\n');
 
 var VERT = [
+  'uniform float uMotion;',
   'varying vec2 vUv;',
   'varying vec3 vNormal;',
   'varying vec3 vView;',
@@ -355,13 +356,13 @@ var VERT = [
   // the tip; bulge makes the column's width vary along its length
   // (fat and thin sections), not a straight linear taper. The radius
   // is clamped so the wall can never invert through the axis.
-  '  float n1 = fbm(circ * 1.6 + vec2(axial * 2.5 - uTime * uFlicker * 0.06, uSeed - uTime * uFlicker * 0.10));',
-  '  float n2 = fbm(circ * 3.4 + vec2(axial * 6.0 - uTime * uFlicker * 0.16, uSeed * 2.7 + uTime * uFlicker * 0.11));',
+  '  float n1 = fbm(circ * 1.6 + vec2(axial * 2.5 - uMotion * 0.06, uSeed - uMotion * 0.10));',
+  '  float n2 = fbm(circ * 3.4 + vec2(axial * 6.0 - uMotion * 0.16, uSeed * 2.7 + uMotion * 0.11));',
   '  float disp = (n1 - 0.5) * 4.2 + (n2 - 0.5) * 3.0;',
-  '  float lobe = sin(ang * 2.0 + uSeed * 1.7 + uTime * uFlicker * 0.22)',
-  '             * sin(axial * 3.0 - uTime * uFlicker * 0.30 + uSeed * 2.3);',
-  '  float lobe2 = sin(ang * 3.0 - uTime * uFlicker * 0.17 + uSeed * 4.1)',
-  '              * sin(axial * 5.0 + uTime * uFlicker * 0.24);',
+  '  float lobe = sin(ang * 2.0 + uSeed * 1.7 + uMotion * 0.22)',
+  '             * sin(axial * 3.0 - uMotion * 0.30 + uSeed * 2.3);',
+  '  float lobe2 = sin(ang * 3.0 - uMotion * 0.17 + uSeed * 4.1)',
+  '              * sin(axial * 5.0 + uMotion * 0.24);',
   // v7 (user verdict 2026-12-09: the video-texture round proved the
   // surface better but the SILHOUETTE still a straight column — the
   // geometry lobes were too weak to read at 95 m): a third lobe
@@ -370,9 +371,9 @@ var VERT = [
   // percent and the sides are never parallel. The radius clamp is
   // widened to match — the wall must be allowed to swing far
   // enough to read as torn fire, not a ±4 px wobble.
-  '  float lobe3 = sin(ang * 4.0 + uTime * uFlicker * 0.13 + uSeed * 6.3)',
-  '              * sin(axial * 7.0 - uTime * uFlicker * 0.19 + uSeed * 1.1);',
-  '  float bulge = sin(axial * 4.0 - uTime * uFlicker * 0.28 + uSeed * 0.9);',
+  '  float lobe3 = sin(ang * 4.0 + uMotion * 0.13 + uSeed * 6.3)',
+  '              * sin(axial * 7.0 - uMotion * 0.19 + uSeed * 1.1);',
+  '  float bulge = sin(axial * 4.0 - uMotion * 0.28 + uSeed * 0.9);',
   '  float r = 1.0 + uTurb * (',
   '    disp * (0.25 + 0.75 * tipness)',
   '    + lobe * 0.85 * (0.25 + 0.75 * tipness)',
@@ -380,7 +381,7 @@ var VERT = [
   '    + lobe3 * 0.35 * (0.25 + 0.75 * tipness)',
   '    + bulge * 0.40 * (0.2 + 0.8 * tipness)',
   '  );',
-  '  r *= 1.0 + 0.38 * sin(axial * 9.0 - uTime * uFlicker * 0.35 + uSeed) * (0.3 + 0.7 * tipness);',
+  '  r *= 1.0 + 0.38 * sin(axial * 9.0 - uMotion * 0.35 + uSeed) * (0.3 + 0.7 * tipness);',
   // BASE SPREAD (defect 7): where the exhaust hits the deck the flame
   // flares outward along the ground instead of continuing straight
   // down. uSpread is 1 when the exhaust impinges on the deck (low
@@ -391,13 +392,14 @@ var VERT = [
   // column. A flat disc alone would be edge-on and invisible from
   // the chase camera; the flare is what makes the spread visible.
   '  r *= 1.0 + uSpread * 1.0 * (1.0 - smoothstep(0.0, 0.35, axial));',
+  '  r = mix(1.0, r, smoothstep(0.0, 0.18, tipness));',
   '  r = clamp(r, 0.15, 3.4);',
   '  vec3 p = position;',
   '  p.x *= r; p.z *= r;',
   // Sway/bend: the whole column leans and wanders toward the tip.
   '  float sway = uBillow * tipness * tipness;',
-  '  p.x += sway * sin(uTime * uFlicker * 0.5 + 1.7 + uSeed);',
-  '  p.z += sway * 0.6 * cos(uTime * uFlicker * 0.42 + uSeed);',
+  '  p.x += sway * sin(uMotion * 0.5 + 1.7 + uSeed);',
+  '  p.z += sway * 0.6 * cos(uMotion * 0.42 + uSeed);',
   '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
   '  vNormal = normalMatrix * normal;',
   '  vView = -mv.xyz;',
@@ -481,7 +483,9 @@ var FRAG = [
   '  float knot = 0.0;',
   '  if (uDiamonds > 0.5) {',
   '    float ph = axial * uDiamonds * 6.28318;',
-  '    knot = pow(0.5 + 0.5 * sin(ph - uTime * (1.5 + uFlow * 0.35)), 9.0);',
+  '    float shockJitter = 0.20*sin(ph*0.31 + uAdvect*0.19) + 0.10*sin(uAdvect*0.37);',
+  '    knot = pow(0.5 + 0.5 * sin(ph + shockJitter), 9.0);',
+  '    knot *= 0.82 + 0.18*sin(ph*0.61+uAdvect*0.31);',
   '    knot *= smoothstep(0.30, 0.55, axial) * (1.0 - smoothstep(0.82, 0.98, axial));',
   '    knot *= uDiamondStrength;',
   '  }',
@@ -534,14 +538,14 @@ var FRAG = [
   // surface brightness. uVideoMix = 0 leaves the procedural shader
   // untouched.
   '  if (uVideoMix > 0.001) {',
-  '    vec2 vidUv = vec2(fract(vUv.x * uVideoRepeat), fract(vUv.y + uTime * uFlow * uVideoScroll * 0.02));',
+  '    vec2 vidUv = vec2(fract(vUv.x * uVideoRepeat), fract(vUv.y + uAdvect * uVideoScroll * 0.02));',
   '    vec4 vid = texture2D(uVideoTex, vidUv);',
   '    float vidLum = dot(vid.rgb, vec3(0.299, 0.587, 0.114));',
   '    col = mix(col, vid.rgb * uVideoBright, uVideoMix * clamp(vidLum * 1.6, 0.0, 1.0));',
   '  }',
   '  float opticalDepth = uDensity * fade * tip * (0.55 + 0.9 * t) * (0.18 + 1.8 * edge);',
   '  float alpha = (1.0 - exp(-opticalDepth)) * uOpacity;',
-  '  col *= uRadiant * (0.85 + 0.30 * knot);',
+  '  col *= uRadiant * (0.85 + 0.30 * knot + 0.35*smoothstep(0.88,1.0,axial));',
   // SILHOUETTE TEAR (v7): geometry alone cannot tear the outline —
   // the rim falloff smooths it back into a soft tube, and the
   // vertex lobes were too weak to read at 95 m. Near the silhouette
@@ -552,7 +556,7 @@ var FRAG = [
   // breaks apart, and weakest at the nozzle, which stays a fat
   // opaque column. It applies to the video surface too — the skin
   // tears with the shape.
-  '  float tear = fbm(vec2(vUv.x * 6.0 + uSeed * 3.7, vUv.y * 9.0 - uTime * uFlow * 0.25));',
+  '  float tear = fbm(vec2(vUv.x * 6.0 + uSeed * 3.7, vUv.y * 9.0 + uAdvect * 0.25));',
   '  alpha *= mix(1.0, 0.30 + 0.70 * tear, smoothstep(0.55, 0.15, rim) * (0.35 + 0.65 * tipness));',
   // Ragged silhouette in the fragment too: turbulent gas is mottled
   // even where the geometry is smooth, so the edge flickers in and out
@@ -611,6 +615,7 @@ function plumeMaterial(T, hot, base, tip, diamondStrength, seed, fadeStart) {
       uDensity: { value: 1 },
       uRadiant: { value: 1 },
       uFlicker: { value: 7 },
+      uMotion: { value: 0 },
       uDiamonds: { value: 0 },
       uFlow: { value: 1 },
       uAdvect: { value: 0 },
@@ -883,6 +888,7 @@ function updatePlume(plume, profile, time) {
     plume.visible = false;
     plume.userData.prevVisible = false;
     plume.userData.flowTime=null;plume.userData.flowPhase=0;
+    plume.userData.motionTime=null;plume.userData.motionPhase=0;
     if(plume.userData.nozzleGas)plume.userData.nozzleGas.visible=false;
     if (plume.userData.ring) plume.userData.ring.visible = false;
     if (plume.userData.spread) plume.userData.spread.visible = false;
@@ -908,9 +914,14 @@ function updatePlume(plume, profile, time) {
   // the flame never repeats a canned loop. Amplitude grows with live
   // throttle — a full-thrust plume surges ±10% in length, a throttled
   // one barely trembles.
+  var lastMotion=plume.userData.motionTime;
+  if(lastMotion==null || t<lastMotion)plume.userData.motionPhase=t*profile.flickerHz;
+  else plume.userData.motionPhase+=(t-lastMotion)*profile.flickerHz;
+  plume.userData.motionTime=t;
+  var motion=plume.userData.motionPhase;
   var wob = 0.4 + 0.6 * profile.throttle;
-  var f1 = Math.sin(t * profile.flickerHz * 2 * Math.PI * 0.9);
-  var f2 = Math.sin(t * profile.flickerHz * 2 * Math.PI * 1.7 + 1.3);
+  var f1 = Math.sin(motion * 2 * Math.PI * 0.9);
+  var f2 = Math.sin(motion * 2 * Math.PI * 1.7 + 1.3);
   var len = profile.lengthM * (1 + (0.09 * f1 + 0.05 * f2) * wob);
   var wid = profile.widthM * (1 + 0.06 * f1 * wob);
   var coreLen = profile.coreLengthM * (1 + 0.09 * f1 * wob);
@@ -932,7 +943,7 @@ function updatePlume(plume, profile, time) {
   var advect = plume.userData.flowPhase;
   var gas=plume.userData.nozzleGas;
   if(gas){gas.visible=true;setUniforms(gas,{uThrottle:profile.throttle,uEngines:profile.engines,uAdvect:advect,uFill:clamp01((t-plume.userData.ignitionT)*8),uEnergy:0.8+0.35*profile.throttle,uExpansion:1+1.5*(1-Math.exp(-profile.altitudeM/25000)),uLength:Math.min(profile.coreLengthM*.55, (7+10*profile.throttle)*(1+.4*(1-Math.exp(-profile.altitudeM/40000))))});}
-  [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB].forEach(function(m){if(m)setUniforms(m,{uDensity:profile.density||1,uRadiant:profile.radiantPower||1,uAdvect:advect});});
+  [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB].forEach(function(m){if(m)setUniforms(m,{uDensity:profile.density||1,uRadiant:profile.radiantPower||1,uAdvect:advect,uMotion:motion});});
   // Base spread (defect 7): 0..1, live thrust x deck proximity.
   var spreadFactor = profile.baseSpreadFactor == null ? 0 : profile.baseSpreadFactor;
   var spreadM = profile.baseSpreadM == null ? 0 : profile.baseSpreadM;
@@ -998,22 +1009,22 @@ function updatePlume(plume, profile, time) {
   var tongueB = plume.userData.tongueB;
   var tongueDiamonds = profile.outerDiamonds != null ? profile.outerDiamonds : profile.machDiamonds;
   if (tongueA) {
-    var tA = 0.85 * len * (1 + 0.08 * Math.sin(t * profile.flickerHz * 2 * Math.PI * 1.3 + 2.1) * wob);
+    var tA = 0.85 * len * (1 + 0.08 * Math.sin(motion * 2 * Math.PI * 1.3 + 2.1) * wob);
     var wA = wid * 0.62;
     tongueA.scale.set(wA / 2, tA, wA / 2);
-    tongueA.position.set(wid * 0.38 * Math.sin(t * profile.flickerHz * 0.9 + 0.7),
-      drop - tA / 2, wid * 0.30 * Math.cos(t * profile.flickerHz * 0.7 + 2.9));
+    tongueA.position.set(wid * 0.38 * Math.sin(motion * 0.9 + 0.7),
+      drop - tA / 2, wid * 0.30 * Math.cos(motion * 0.7 + 2.9));
     setUniforms(tongueA, { uTime: t, uThrottle: profile.throttle,
       uOpacity: profile.opacity * 0.9, uFlicker: profile.flickerHz,
       uDiamonds: tongueDiamonds, uFlow: flow * 1.1,
       uTurb: turb * 1.3, uBillow: billow, uSpread: spreadFactor });
   }
   if (tongueB) {
-    var tB = 0.95 * len * (1 + 0.08 * Math.sin(t * profile.flickerHz * 2 * Math.PI * 1.1 + 4.4) * wob);
+    var tB = 0.95 * len * (1 + 0.08 * Math.sin(motion * 2 * Math.PI * 1.1 + 4.4) * wob);
     var wB = wid * 0.55;
     tongueB.scale.set(wB / 2, tB, wB / 2);
-    tongueB.position.set(-wid * 0.42 * Math.sin(t * profile.flickerHz * 0.8 + 1.2),
-      drop - tB / 2, -wid * 0.32 * Math.cos(t * profile.flickerHz * 0.6 + 1.2));
+    tongueB.position.set(-wid * 0.42 * Math.sin(motion * 0.8 + 1.2),
+      drop - tB / 2, -wid * 0.32 * Math.cos(motion * 0.6 + 1.2));
     setUniforms(tongueB, { uTime: t, uThrottle: profile.throttle,
       uOpacity: profile.opacity * 0.85, uFlicker: profile.flickerHz,
       uDiamonds: tongueDiamonds, uFlow: flow * 0.9,
