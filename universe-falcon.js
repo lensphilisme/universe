@@ -550,6 +550,7 @@
         opts.stage1ReserveKg = clamp(cmd.stage1ReserveKg, 0, VEHICLE.stage1.propellantKg);
         applied.stage1ReserveKg = opts.stage1ReserveKg;
       }
+      if (cmd.landingSiteDownrangeM===null){opts.landingSiteDownrangeM=null;applied.landingSiteDownrangeM=null;}
       if (typeof cmd.landingSiteDownrangeM === 'number' &&
           isFinite(cmd.landingSiteDownrangeM)) {
         opts.landingSiteDownrangeM = clamp(cmd.landingSiteDownrangeM, -1000000, 1000000);
@@ -1176,8 +1177,9 @@
       var bMass = VEHICLE.stage1.dryMassKg + booster.propellantKg;
       booster.q = dynamicPressure(booster.pos, booster.vel);
       // Landing-site geometry in the rotating frame.
-      var siteAngle = siteAngleAt(t, opts.landingSiteDownrangeM);
-      var arcError = wrapPi(siteAngle - b.angle) * R_EARTH; // +east of booster
+      var targeted=Number.isFinite(opts.landingSiteDownrangeM);
+      var siteAngle = targeted?siteAngleAt(t, opts.landingSiteDownrangeM):b.angle;
+      var arcError = targeted?wrapPi(siteAngle - b.angle) * R_EARTH:0; // No target: arrest lateral velocity, not position.
       var gLocal = Sim.gravityAtAltitude(EARTH, Math.max(0, b.altitude));
       var tFall = (b.vrRel + Math.sqrt(Math.max(0,
         b.vrRel * b.vrRel + 2 * gLocal * Math.max(0, b.altitude)))) / gLocal;
@@ -1465,15 +1467,14 @@
         var speedTouch = Sim.vNorm(vTouch);
         booster.touchdownVelocity = vTouch.slice();
         booster.touchdownSpeed = speedTouch;
-        booster.touchdownDownrangeErrorM =
-          wrapPi(siteAngleAt(t + contactDt, opts.landingSiteDownrangeM) - bt.angle) * R_EARTH;
-        var sitePos = sitePositionAt(t + contactDt, opts.landingSiteDownrangeM);
-        booster.touchdownMissM = Sim.vNorm(Sim.vSub(booster.pos, sitePos));
+        booster.touchdownDownrangeErrorM = targeted?wrapPi(siteAngleAt(t + contactDt, opts.landingSiteDownrangeM) - bt.angle) * R_EARTH:null;
+        var sitePos = targeted?sitePositionAt(t + contactDt, opts.landingSiteDownrangeM):null;
+        booster.touchdownMissM = sitePos?Sim.vNorm(Sim.vSub(booster.pos, sitePos)):null;
+        booster.contact={positionM:booster.pos.slice(),velocityMps:booster.vel.slice(),downrangeM:wrapPi(bt.angle-OMEGA*(t+contactDt))*R_EARTH,targeted:targeted,terrainUnverified:true};
         // Position is judged by the 3D miss distance from the site
         // (downrange error plus any out-of-plane drift from a yawed
         // attitude); in-plane it equals the downrange error.
-        var success = speedTouch < 5 &&
-          booster.touchdownMissM <= opts.landingSiteRadiusM;
+        var success = speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
         if (!success && !boosterFailureReason) {
           if (boosterReturnShortfall) {
             boosterFailureReason = boosterReturnShortfall;
@@ -1503,6 +1504,7 @@
           touchdownSpeed: speedTouch, success: success,
           downrangeErrorM: booster.touchdownDownrangeErrorM,
           missDistanceM: booster.touchdownMissM,
+          contact:booster.contact,
           failureReason: boosterFailureReason
         });
         // Complete the unused fraction on the rotating surface so all
@@ -1574,6 +1576,7 @@
           downrangeErrorM: booster.touchdownDownrangeErrorM,
           missDistanceM: booster.touchdownMissM != null ? booster.touchdownMissM : null,
           failureReason: boosterFailureReason,
+          contact:booster.contact||null,
           landingSiteDownrangeM: opts.landingSiteDownrangeM,
           landingSiteRadiusM: opts.landingSiteRadiusM,
           attitude: {
