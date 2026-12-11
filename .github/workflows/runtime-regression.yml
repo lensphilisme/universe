@@ -8,6 +8,7 @@ on:
       - 'universe-vehicle-batch.js'
       - 'universe-scenery-lod.js'
       - 'tests/vehicle-lod.test.mjs'
+      - 'tests/compressed-residency.test.mjs'
       - 'tests/asset-retry.test.mjs'
       - 'tests/vehicle-batch.test.mjs'
       - '.github/workflows/runtime-regression.yml'
@@ -28,6 +29,7 @@ jobs:
             /universe-vehicle-batch.js
             /universe-scenery-lod.js
             /tests/vehicle-lod.test.mjs
+            /tests/compressed-residency.test.mjs
             /tests/asset-retry.test.mjs
             /tests/vehicle-batch.test.mjs
             /lib/three-r180/package.json
@@ -43,4 +45,4 @@ jobs:
           node --check universe-vehicle-batch.js
           node --check universe-scenery-lod.js
       - name: Execute asset cache and live vehicle batching regression tests
-        run: node --test tests/asset-retry.test.mjs tests/vehicle-batch.test.mjs tests/vehicle-lod.test.mjs
+        run: node --test tests/asset-retry.test.mjs tests/vehicle-batch.test.mjs tests/vehicle-lod.test.mjs tests/compressed-residency.test.mjs
