@@ -10,11 +10,23 @@ const latAt=(y,n)=>Math.atan(Math.sinh(PI*(1-2*y/n)));
 function bounds(z,x,y){const n=2**z;return {west:x/n*2*PI-PI,east:(x+1)/n*2*PI-PI,north:latAt(y,n),south:latAt(y+1,n)};}
 function tileFor(lat,lon,z){const n=2**z;lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;lat=Math.max(-MAX_LAT,Math.min(MAX_LAT,lat));return {z,x:Math.min(n-1,Math.floor((lon+PI)/(2*PI)*n)),y:Math.max(0,Math.min(n-1,Math.floor((1-Math.asinh(Math.tan(lat))/PI)*n/2)))};}
 function pixels(a){return a[0]*256+a[1]+a[2]/256-32768;}
+// Distance to a closed longitude interval on the circle, including the date line.
+function longitudeGap(lon,west,east){
+ lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;
+ return Math.min(...[-2*PI,0,2*PI].map(offset=>Math.max(west-(lon+offset),0,lon+offset-east)));
+}
+function releaseTileImage(image){if(!image)return;image.dispose?.();image.image?.close?.();}
+async function loadTilePair(dem,imagery){
+ // Both branches must settle before an abandoned image is released.
+ const [d,i]=await Promise.allSettled([Promise.resolve().then(dem),Promise.resolve().then(imagery)]);
+ if(d.status==='rejected'){if(i.status==='fulfilled')releaseTileImage(i.value);throw d.reason;}
+ return [d.value,i.status==='fulfilled'?i.value:null];
+}
 function mount(T,E,group,origin,texture,globalDEM){
- const mobile=typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
+ const mobile=root.UniverseRuntime?.report().mobile??(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
  const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.DoubleSide,fog:false});
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
- const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0};let last=0,tick=0;
+ const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0};let last=0,tick=0;const requests=new Map();
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
  function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
@@ -38,30 +50,49 @@ function mount(T,E,group,origin,texture,globalDEM){
  }
  for(let y=0;y<4;y++)for(let x=0;x<4;x++){const n=make(2,x,y);geom(n,null);roots.push(n);}
  for(const [y,north,south] of [[-1,PI/2,MAX_LAT],[-2,-MAX_LAT,-PI/2]]){const n=make(-1,0,y,{west:-PI,east:PI,north,south});geom(n,null);roots.push(n);}
- async function fetchDEM(n){
-  const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+n.z+'/'+n.x+'/'+n.y+'.png',r=await terrainFetch(url,{mode:'cors',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('DEM '+r.status);const a=await decodePixels(await r.blob());
+ async function fetchDEM(n,signal){
+  const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+n.z+'/'+n.x+'/'+n.y+'.png',r=await terrainFetch(url,{mode:'cors',signal});if(!r.ok)throw Error('DEM '+r.status);const a=await decodePixels(await r.blob());
   return (x,y)=>{const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,at=(i,j)=>{const k=(Math.min(255,j)*256+Math.min(255,i))*4;return a[k]*256+a[k+1]+a[k+2]/256-32768;};return (at(i,j)*(1-u)+at(i+1,j)*u)*(1-v)+(at(i,j+1)*(1-u)+at(i+1,j+1)*u)*v;};
  }
- async function fetchImagery(n){if(n.z<3||n.z>13)return null;const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+n.z+'/'+n.y+'/'+n.x+'.jpg';const r=await terrainFetch(url,{mode:'cors',signal:AbortSignal.timeout(9000)});if(!r.ok)throw Error('EOX '+r.status);const bitmap=await createImageBitmap(await r.blob(),{imageOrientation:'flipY'});const t=new T.Texture(bitmap);t.colorSpace=T.SRGBColorSpace;t.flipY=false;t.anisotropy=8;t.needsUpdate=true;return t;}
- function load(n){if(n.mesh||n.loading||Date.now()-n.failedAt<60000||stats.loading>=(root.UniverseRuntime?.quality().tileConcurrency||4)||stats.resident+stats.loading>=maxResident)return;
-  n.loading=true;stats.loading++;Promise.all([fetchDEM(n),fetchImagery(n).catch(()=>{stats.imageryFailures++;return null;})]).then(([d,image])=>{if(!nodes.has(n.id)){image?.dispose();image?.image?.close?.();return;}geom(n,d,image);stats.loaded++;if(image)stats.imageryLoaded++;}).catch(()=>{n.failedAt=Date.now();stats.failures++;}).finally(()=>{n.loading=false;stats.loading--;});}
+ async function fetchImagery(n,signal){if(n.z<3||n.z>13)return null;const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+n.z+'/'+n.y+'/'+n.x+'.jpg';const r=await terrainFetch(url,{mode:'cors',signal});if(!r.ok)throw Error('EOX '+r.status);const bitmap=await createImageBitmap(await r.blob(),{imageOrientation:'flipY'});const t=new T.Texture(bitmap);t.colorSpace=T.SRGBColorSpace;t.flipY=false;t.anisotropy=8;t.needsUpdate=true;return t;}
+ function load(n){
+  if(n.mesh||n.loading||Date.now()-n.failedAt<60000||stats.loading>=(root.UniverseRuntime?.quality().tileConcurrency||4)||stats.resident+stats.loading>=maxResident)return;
+  n.loading=true;stats.loading++;const abort=new AbortController();n.abort=abort;
+  const timeout=setTimeout(()=>abort.abort(),15000);
+  loadTilePair(()=>fetchDEM(n,abort.signal),()=>fetchImagery(n,abort.signal).catch(e=>{if(!abort.signal.aborted)stats.imageryFailures++;return null;})).then(([d,image])=>{
+   if(abort.signal.aborted||nodes.get(n.id)!==n){releaseTileImage(image);stats.abandoned++;return;}
+   try{geom(n,d,image);}catch(e){releaseTileImage(image);throw e;}
+   stats.loaded++;if(image)stats.imageryLoaded++;
+  }).catch(()=>{if(!abort.signal.aborted){n.failedAt=Date.now();stats.failures++;}}).finally(()=>{clearTimeout(timeout);n.abort=null;n.loading=false;stats.loading--;});
+ }
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
  function hasLoading(n){return n.loading||(n.children||[]).some(hasLoading);}
- function dispose(n){for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;tex?.dispose();tex?.image?.close?.();n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;}nodes.delete(n.id);}
- function prune(n){if(n.children&&tick-n.lastRefine>8&&!n.children.some(hasLoading)){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
- function groundDistance(n,lat,lon){const b=n.b;let dx=Math.max(b.west-lon,0,lon-b.east);dx=Math.min(dx,2*PI-dx);const dy=Math.max(b.south-lat,0,lat-b.north);return Math.hypot(R*dy,R*dx*Math.max(.05,Math.cos(lat)));}
- function visit(n,lat,lon,h,screenH){if(!n.mesh)return;const b=n.b,ground=groundDistance(n,lat,lon),distance=Math.max(50,Math.hypot(h,ground));
-  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,refine=n.z>=0&&n.z<maxZoom&&ground<Math.max(45000,1.3*Math.sqrt(h*(2*R+h)))&&error*screenH/distance>4;
+ function dispose(n){n.abort?.abort();for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
+ function prune(n){if(n.children&&tick-n.lastRefine>8){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
+ function groundDistance(n,lat,lon){const b=n.b;const dx=longitudeGap(lon,b.west,b.east);const dy=Math.max(b.south-lat,0,lat-b.north);return Math.hypot(R*dy,R*dx*Math.max(.05,Math.cos(lat)));}
+ function visit(n,lat,lon,h,screenH,frustum){if(!n.mesh)return;const b=n.b,ground=groundDistance(n,lat,lon),distance=Math.max(50,Math.hypot(h,ground));
+  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,inView=!frustum||frustum.intersectsObject(n.mesh),refine=inView&&n.z>=0&&n.z<maxZoom&&ground<Math.max(45000,1.3*Math.sqrt(h*(2*R+h)))&&error*screenH/distance>4;
   n.last=tick;
-  if(refine){n.lastRefine=tick;const cs=children(n);const sorted=cs.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon));for(const c of sorted)load(c);if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of sorted)visit(c,lat,lon,h,screenH);return;}}
+  if(refine){n.lastRefine=tick;const cs=children(n);const sorted=cs.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon));for(const c of sorted)if(!c.mesh&&!c.loading)requests.set(c,groundDistance(c,lat,lon));if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of sorted)visit(c,lat,lon,h,screenH,frustum);return;}}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.z);
  }
  function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);
   // Rotate tangent frame back to geocentric coordinates.
   const e=[-Math.sin(lon0),Math.cos(lon0),0],u=[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],s=[Math.sin(lat0)*Math.cos(lon0),Math.sin(lat0)*Math.sin(lon0),-Math.cos(lat0)];
   const q=e.map((x,i)=>x*v[0]+u[i]*v[1]+s[i]*v[2]),lat=Math.asin(q[2]/r),lon=Math.atan2(q[1],q[0]);
-  for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,Math.max(720,Math.min(1080,innerHeight)));for(const n of roots)prune(n);
+  // Refine visible tiles only, but retain their coarse parent when not in
+  // view so a fast camera turn never exposes a missing part of Earth.
+  let frustum=null;
+  if(T.Frustum&&T.Matrix4&&camera.projectionMatrix&&camera.matrixWorldInverse){
+   camera.updateMatrixWorld?.();parent.updateWorldMatrix?.(true,true);
+   frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  }
+  requests.clear();
+  for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,Math.max(720,Math.min(1080,innerHeight)),frustum);
+  for(const n of roots)prune(n);
+  stats.requestsQueued=requests.size;
+  for(const [n] of [...requests].sort((a,b)=>a[1]-b[1]))if(nodes.get(n.id)===n)load(n);
  }
  roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
@@ -171,5 +202,5 @@ async function localImagery(lat,lon,spanM=680,n=128){
  ctx.putImageData(image,0,0);
  return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,nominalTileResolutionM:2*PI*R*Math.cos(lat0)/N,coverage:nonBlack/refs.length,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
 }
-const api={bounds,tileFor,pixels,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
+const api={longitudeGap,loadTilePair,bounds,tileFor,pixels,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);

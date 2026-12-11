@@ -22,7 +22,7 @@ const mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(n
 const budget=controller(mobile);
 const metrics={hits:0,misses:0,networkBytes:0,cacheWrites:0,cacheErrors:0,workerDecoded:0,mainDecoded:0};
 const cacheName='universe-public-terrain-v1',maxEntry=2*MiB,maxEntries=mobile?48:96;
-let writeTail=Promise.resolve();
+let writeTail=Promise.resolve(),pendingCacheWrites=0;const maxPendingCacheWrites=mobile?2:4;
 function eligible(url){try{const u=new URL(url,root.location?.href||'https://example.invalid/');return (u.protocol==='https:'&&((u.hostname==='s3.amazonaws.com'&&u.pathname.startsWith('/elevation-tiles-prod/terrarium/'))||(u.hostname==='tiles.maps.eox.at'&&u.pathname.includes('/s2cloudless_3857/'))||(u.hostname==='overlord.pgc.umn.edu'&&u.pathname.includes('/MapServer/tile/'))))||(u.origin===root.location?.origin&&/\/assets\/terrain-tiles\//.test(u.pathname));}catch{return false;}}
 async function terrainFetch(url,init={}){
  if(!eligible(url)||typeof caches==='undefined')return fetch(url,init);
@@ -33,14 +33,14 @@ async function terrainFetch(url,init={}){
  if(!response.ok||!cache)return response;
  // Cache only bounded public, readable responses; do not cache opaque/error pages.
  const length=Number(response.headers.get('content-length'));
- if(length>maxEntry)return response;
- const copy=response.clone();
+ if(length>maxEntry||pendingCacheWrites>=maxPendingCacheWrites)return response;
+ const copy=response.clone();pendingCacheWrites++;
  writeTail=writeTail.catch(()=>{}).then(async()=>{try{
   const blob=await copy.blob();if(!blob.size||blob.size>maxEntry)return;
   metrics.networkBytes+=blob.size;
   const keys=await cache.keys();while(keys.length>=maxEntries)await cache.delete(keys.shift());
   await cache.put(key,new Response(blob,{headers:{'Content-Type':response.headers.get('content-type')||blob.type||'application/octet-stream'}}));metrics.cacheWrites++;
- }catch{metrics.cacheErrors++;}});
+ }catch{metrics.cacheErrors++;}finally{pendingCacheWrites--;}});
  return response;
 }
 let worker=null,seq=0,pending=new Map();
@@ -66,6 +66,6 @@ function createGPUFrameGate(){
  submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;reset();try{gl=context;fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)gl.flush();}catch{reset();}},
  reset,report:()=>({pending:!!fence,skipped})};
 }
-const api={createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry},mobile})};
+const api={createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);
