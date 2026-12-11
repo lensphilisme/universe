@@ -413,6 +413,100 @@ function balanceCabinLighting(T,cabin){
  }
  return report;
 }
+// Geometry-derived, cabin-local indirect occlusion. The original vertex
+// positions, normals, albedo, UVs and emissive display maps are untouched.
+// Bake once, into a spare UV channel; no per-frame ray tracing or postprocess.
+// A bounded set of short hemisphere rays provides local contact shading,
+// not a claim of full light transport or path-traced global illumination.
+function bakeCabinOcclusion(T,cabin,options={}){
+ const budget=options.vertexBudget??85000,maxSamples=options.sampleBudget??720,radius=options.radius??.34;
+ const report={method:'short-range hemisphere geometry AO',receivers:0,occluders:0,vertices:0,samples:0,rays:0,bytes:0,minVisibility:1,meanVisibility:1,skippedExistingAO:0};
+ if(!T.BufferGeometry||!T.DataTexture||!T.Raycaster||!cabin?.updateWorldMatrix)return report;
+ cabin.updateWorldMatrix(true,true);
+ const inv=cabin.matrixWorld.clone().invert(),occluders=[],receivers=[],seen=new Set();
+ cabin.traverse(o=>{
+  if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh||o.userData?.spacecraftGlazing||Array.isArray(o.material)||!o.material)return;
+  if(o.material.transparent||o.material.opacity===0||o.material.name?.includes('matte simulator display'))return;
+  let path='';for(let n=o;n&&n!==cabin;n=n.parent)path+=' '+n.name;
+  // Dynamic people and articulated hatch parts cannot contribute to a
+  // static bake. Lamps and displays must remain independently readable.
+  if(/astronaut|crew_\d|hatch|nose_cone|parachute|light[_ -]?(?:panel|strip|diffuser)|luminaire|display_\d/i.test(path))return;
+  const k=classification(o.name,o.material.name||'');
+  const mat=o.material;if(!mat.isMeshStandardMaterial&&!mat.isMeshPhysicalMaterial)return;
+  const matrix=inv.clone().multiply(o.matrixWorld);
+  if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+  const bounds=o.geometry.boundingBox.clone().applyMatrix4(matrix);
+  if(bounds.isEmpty())return;
+  const proxy=new T.Mesh(o.geometry,mat);proxy.matrixAutoUpdate=false;proxy.matrixWorld.copy(matrix);
+  occluders.push({source:o,proxy,bounds});
+  if(!['floor','liner','panel','fascia','utility','fabric','trim','bezel','windowFrame'].includes(k)||!o.geometry.attributes.normal)return;
+  if(mat.aoMap||o.geometry.attributes.uv3){report.skippedExistingAO++;return;}
+  if(o.geometry.attributes.position.count>budget||seen.has(o))return;
+  seen.add(o);const size=bounds.getSize(new T.Vector3()),area=size.x*size.y+size.y*size.z+size.z*size.x;
+  receivers.push({o,matrix,bounds,area,k,priority:k==='floor'?4:k==='liner'?3:k==='fabric'||k==='fascia'?2:1});
+ });
+ report.occluders=occluders.length;
+ receivers.sort((a,b)=>b.priority-a.priority||b.area-a.area||a.o.name.localeCompare(b.o.name));
+ const data=new Uint8Array(256*4);for(let i=0;i<256;i++)data.set([i,i,i,255],i*4);
+ const atlas=new T.DataTexture(data,256,1,T.RGBAFormat);atlas.name='LUNX cabin indirect visibility';atlas.colorSpace=T.NoColorSpace;atlas.channel=3;atlas.minFilter=T.LinearFilter;atlas.magFilter=T.LinearFilter;atlas.generateMipmaps=false;atlas.needsUpdate=true;
+ const ray=new T.Raycaster(),p=new T.Vector3(),n=new T.Vector3(),tangent=new T.Vector3(),bitangent=new T.Vector3(),dir=new T.Vector3(),origin=new T.Vector3();
+ const normalMatrix=new T.Matrix3();let sum=0;
+ for(const item of receivers){
+  const {o,matrix,bounds}=item,g=o.geometry,a=g.attributes.position,normal=g.attributes.normal,N=a.count;
+  if(report.vertices+N>budget||report.samples>=maxSamples)continue;
+  // Only nearby original triangles can intersect a short AO ray.
+  const region=bounds.clone().expandByScalar(radius),nearby=occluders.filter(q=>q.source!==o&&q.bounds.intersectsBox(region));
+  if(!nearby.length)continue;
+  const count=Math.min(N,Math.max(8,Math.min(24,Math.ceil(item.area*16))),maxSamples-report.samples);
+  if(count<4)continue;
+  normalMatrix.getNormalMatrix(matrix);
+  const points=[];
+  for(let j=0;j<count;j++){
+   const i=Math.min(N-1,Math.floor((j+.5)*N/count));
+   p.fromBufferAttribute(a,i).applyMatrix4(matrix);n.fromBufferAttribute(normal,i).applyMatrix3(normalMatrix).normalize();
+   if(n.lengthSq()<.5)continue;
+   tangent.set(Math.abs(n.y)>.9?1:0,Math.abs(n.y)>.9?0:1,0).cross(n).normalize();bitangent.crossVectors(n,tangent).normalize();
+   origin.copy(p).addScaledVector(n,.006);
+   let obscured=0;const rays=8;
+   for(let k=0;k<rays;k++){
+    const u=(k+.5)/rays,phi=k*2.399963229728653,s=Math.sqrt(u);
+    dir.copy(n).multiplyScalar(Math.sqrt(1-u)).addScaledVector(tangent,s*Math.cos(phi)).addScaledVector(bitangent,s*Math.sin(phi)).normalize();
+    ray.set(origin,dir);ray.near=.004;ray.far=radius;
+    let closest=radius;
+    for(const q of nearby){
+     // The raycaster's own geometry bounds plus this cabin-local AABB
+     // prevent scanning unrelated high-poly meshes.
+     if(!ray.ray.intersectsBox(q.bounds))continue;
+     ray.far=closest;const hit=ray.intersectObject(q.proxy,false)[0];if(hit)closest=Math.min(closest,hit.distance);
+    }
+    obscured+=Math.pow(Math.max(0,1-closest/radius),1.4);report.rays++;
+   }
+   const visibility=Math.max(.55,1-.65*obscured/rays);
+   points.push({p:p.clone(),n:n.clone(),visibility});report.samples++;
+  }
+  if(points.length<4||points.every(q=>q.visibility>.997))continue;
+  // Interpolate sampled visibility over the actual surface vertices.
+  // Normals prevent bleeding across opposite sides of thin furnishings.
+  const uv=new Float32Array(N*2);
+  for(let i=0;i<N;i++){
+   p.fromBufferAttribute(a,i).applyMatrix4(matrix);n.fromBufferAttribute(normal,i).applyMatrix3(normalMatrix).normalize();
+   let weight=0,acc=0;
+   for(const q of points){const w=Math.pow(Math.max(0,n.dot(q.n)),4)/(p.distanceToSquared(q.p)+.0025);weight+=w;acc+=w*q.visibility;}
+   const v=weight>1e-10?acc/weight:1;
+   uv[2*i]=(v*255+.5)/256;uv[2*i+1]=.5;sum+=v;report.minVisibility=Math.min(report.minVisibility,v);
+  }
+  // Keep the source geometry immutable, including shared buffers. Count
+  // real cloned attributes against a separate memory ceiling.
+  const bytes=Object.values(g.attributes).reduce((s,x)=>s+(x.array?.byteLength||x.data?.array?.byteLength||0),0)+(g.index?.array?.byteLength||0)+uv.byteLength;
+  if(report.bytes+bytes>8*1024*1024)continue;
+  const replacement=g.clone();replacement.setAttribute('uv3',new T.BufferAttribute(uv,2));
+  const material=o.material.clone();material.aoMap=atlas;material.aoMapIntensity=.9;material.needsUpdate=true;
+  o.geometry=replacement;o.material=material;o.userData.cabinOcclusion=true;
+  report.receivers++;report.vertices+=N;report.bytes+=bytes;
+ }
+ if(!report.receivers)atlas.dispose();else report.meanVisibility=Math.min(1,sum/report.vertices);
+ return report;
+}
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
@@ -540,6 +634,7 @@ function apply(T,upper){
  report.liveDisplays={bound:bank.report.bound,ids:bank.report.ids,meshes:bank.report.meshes,complete:bank.report.bound===3};
  if(bank.report.bound!==3)console.warn('Original cockpit display binding incomplete',report.liveDisplays);
  report.lighting=balanceCabinLighting(T,cabin);
+ report.indirectOcclusion=bakeCabinOcclusion(T,cabin);
  cabin.userData.heroReport=report;console.log('Cabin hero refinement',JSON.stringify(report));return report;
 }
 // Dedicated console shot: keep all seat and wall geometry present. Render
@@ -905,5 +1000,5 @@ function applyDirectCamera(T,upper,cam,mode){
  cam.fov=p.fov;
  return {mode,baseFov:p.fov,target,visible:p.visible,total:p.total,meshes:p.meshes,localEye:p.eye.toArray(),localTarget:p.target.toArray(),normal:p.normal.toArray()};
 }
-root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera,balanceCabinLighting,CABIN_LIGHTING};
+root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera,balanceCabinLighting,CABIN_LIGHTING,bakeCabinOcclusion};
 })(typeof window!=='undefined'?window:globalThis);
