@@ -72,7 +72,8 @@ try{
  report.nativeFrame={width:frame.width,height:frame.height,renderPerformance:frame.status.renderPerformance,bytes:png.length};
  await page.waitForFunction(()=>document.getElementById('launchAssetGate')?.dataset.state==='ready',{},{timeout:120000});
  if(streaming){report.streamedClips=report.ready.animations;for(const name of ['V26_Crew_access_arm_retract','V26_First_stage_separation','V26_Landing_leg_deployment','V26_Dragon_hatch_open_close','V26_Parachute_compartment_and_deployment'])assert.ok(report.streamedClips.includes(name),name);}
- if(streaming&&!gpu&&process.env.V60_CACHE_QA==='1'){
+ if(streaming&&process.env.V60_CACHE_QA==='1'){
+  const restoreStart=report.requests.length;
   report.liveAssemblyReload=await page.evaluate(()=>UniverseSurfGroup.userData.launch.model.qaStreamCycle());
   assert.ok(report.liveAssemblyReload.evicted.coldGeometries>0);
   assert.equal(report.liveAssemblyReload.restored.coldGeometries,0);
@@ -86,6 +87,15 @@ try{
   assert.ok(report.upperStageReload.protectedGeometryCount>0);
   assert.ok(report.upperStageReload.verifiedGeometrySamples>0);
   assert.ok(report.upperStageReload.restored.cacheBytesRead>report.upperStageReload.before.cacheBytesRead);
+  if(gpu){
+   for(const proof of [report.liveAssemblyReload,report.upperStageReload]){
+    assert.ok(proof.restored.fullAssemblyRestores>proof.before.fullAssemblyRestores,'Must restore the verified derivative representation');
+    assert.equal(proof.restored.rangeRestores,proof.before.rangeRestores,'Original byte offsets cannot address compressed resources');
+    assert.equal(proof.restored.failures,proof.before.failures,'Compressed restoration must not fall back or retry');
+   }
+   assert.ok(!report.requests.slice(restoreStart).some(p=>/part-\d+\.bin(?:\.gz)?(?:\?|$)/.test(p)),'Compressed in-flight restoration must reuse cached bytes');
+   console.log('Compressed assembly restoration',JSON.stringify({booster:report.liveAssemblyReload,upper:report.upperStageReload}));
+  }
  }
  if(process.env.V60_CACHE_QA==='1'){
   const kinds=['launchpad',...(streaming?['lunx-site-v60','lunx-booster-v60','lunx-upper-v60']:['falcon-v60'])].map(k=>gpu?k+'-gpu-candidate':k);
