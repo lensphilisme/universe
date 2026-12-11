@@ -364,7 +364,7 @@ function telemetryReport(upper){const cabin=upper?.getObjectByName(cabinName);re
 // in launch, orbit and reentry. No global exposure or exterior material edits.
 const CABIN_LIGHTING=Object.freeze({diffuseScale:.78,maxDiffuseLuminance:.55,environmentScale:.58,nonLampEmission:.06,screenLinearGain:.72,pointCandela:3,spotCandela:4,areaIntensity:1.25,directionalIntensity:.35,ambientIntensity:.22});
 function balanceCabinLighting(T,cabin){
- const policy=CABIN_LIGHTING,report={materials:0,screenMaterials:0,lights:0,lightBudgetBefore:0,lightBudgetAfter:0,emissionReduced:0,maxDiffuseLuminance:0,policy:{...policy}};
+ const policy=CABIN_LIGHTING,report={materials:0,screenMaterials:0,lights:0,lightTypes:{},emissionReduced:0,maxDiffuseLuminance:0,policy:{...policy}};
  const materials=new Map(),lights=[];
  cabin.traverse(o=>{
   if(o.isLight){lights.push(o);return;}
@@ -402,7 +402,7 @@ function balanceCabinLighting(T,cabin){
   const before=light.intensity;if(!Number.isFinite(before))continue;
   const ceiling=light.isPointLight?policy.pointCandela:light.isSpotLight?policy.spotCandela:light.isRectAreaLight?policy.areaIntensity:light.isDirectionalLight?policy.directionalIntensity:policy.ambientIntensity;
   light.intensity=Math.min(before*.55,ceiling);
-  report.lights++;report.lightBudgetBefore+=before;report.lightBudgetAfter+=light.intensity;
+  report.lights++;const type=light.type||'Light',entry=report.lightTypes[type]||(report.lightTypes[type]={count:0,before:0,after:0});entry.count++;entry.before+=before;entry.after+=light.intensity;
  }
  return report;
 }
