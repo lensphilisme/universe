@@ -777,7 +777,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     arrive after the V60 root) and rebuilds only when a scene root
     changes identity. Never throws into the frame loop. */
  const sceneLod=(typeof window!=='undefined'&&window.UniverseSceneLOD)?window.UniverseSceneLOD.createController(T):null;
- const sceneryLOD=production&&window.UniverseSceneryLOD?.create(T,L);
+ const sceneryLOD=production?(window.UniverseSceneryLOD?.create(T,L)??null):null;
  /* Diagnostics (exposed via sceneLodReport): how many times the LOD
     update ran and the first error it hit, if any. A silent catch that
     hides a never-running LOD is worse than the LOD failing loudly. */
