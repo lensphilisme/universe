@@ -97,3 +97,24 @@ test('ETC2 sub-image uploads stop at the first partial block without renumbering
  assert.deepEqual(through(0x9278,[16,8,4,2,1],false),[16,8,4,2,1]);
  assert.deepEqual(through(0x93b0,[16,8,4,2,1]),[16,8,4,2,1]);
 });
+
+test('ordinary launch avoids the GPU download unless explicitly requested on a supported device',async()=>{
+ const window={};
+ let requests=0;
+ const fetch=async(url,{signal})=>{
+  requests++;
+  assert.equal(url,'assets/models/v60-gpu-release-approved.json');
+  assert.equal(signal.aborted,false);
+  return new Response(read(url));
+ };
+ vm.runInNewContext(source.replace('window.LunxAssets={','window.LunxAssets={approvedGPURelease,'),
+  {window,fetch,crypto:webcrypto,AbortController,setTimeout,clearTimeout});
+ const api=window.LunxAssets;
+ api.setRenderer({isWebGLRenderer:true,extensions:{has:name=>name==='WEBGL_compressed_texture_etc'}});
+ const opt=new URLSearchParams('v60gpu=1');
+ assert.equal(await api.approvedGPURelease(new URLSearchParams()),false);
+ assert.equal(await api.approvedGPURelease(opt,{mode:'partitioned-gpu-candidate'}),false);
+ assert.equal(requests,0);
+ assert.equal(await api.approvedGPURelease(opt),true);
+ assert.equal(requests,1);
+});

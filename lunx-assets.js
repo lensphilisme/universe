@@ -101,7 +101,11 @@ async function approvedGPURelease(params,previous){
  if(params.get('v60gpu')!=='1'||params.has('launchqa')||params.has('startupqa')||previous?.mode==='partitioned-gpu-candidate'||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
  const extensions=activeRenderer.extensions;
  if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return false;
- try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});return r.ok&&validateGPURelease(await r.json());}catch{return false;}
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const response=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:controller.signal});
+  return response.ok&&validateGPURelease(await response.json());
+ }catch{return false;}finally{clearTimeout(timer);}
 }
 function validatePartitionManifest(m,id){
  const p=V60_PARTITIONS[id],o=m?.ownership;if(!m)return false;
