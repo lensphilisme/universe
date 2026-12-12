@@ -85,8 +85,8 @@ function createGovernor(profile,storage){
   const pixels=Math.max(0,step-2);
   const scale=resolution[Math.min(3,pixels)];
   quality=Object.freeze({...effects,preset,step,scale,
-   launchCap:mobileCap?scale:2*scale,
-   pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
+   launchCap:profile.mobile?scale:2*scale,
+   pixelCap:profile.mobile?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
    smokeStride:mobileCap?effects.waterStride:1,
    // Mobile caps the fluid grid at 16 in every preset except cinematic
    // (mobileCap is false there, so cinematic keeps the full 48); desktop
@@ -94,20 +94,10 @@ function createGovernor(profile,storage){
    gridCap:mobileCap||step>=2?16:48,
    pressureIterations:step>=2?8:step===1?12:16,
    sceneryScale:step>=6?.65:1,shadows:!profile.mobile&&step<8,
-   // Batch 11: one transmissive material (the V25 dielectric water)
-   // makes three.js resubmit the ENTIRE opaque list into its
-   // transmission target every frame. Transmission therefore stays
-   // authored only at the top of the ladder (desktop auto step<=1,
-   // balanced, cinematic); degraded auto, performance and every
-   // mobile-capped preset gate it off at the material, which removes
-   // the pass outright. When it is on outside explicit cinematic the
-   // transmission target renders at half resolution per axis
-   // (renderer.transmissionResolutionScale, WebGL only): the water's
-   // authored roughness is 1, so its transmission sample is already
-   // heavily blurred and the quarter-pixel target is not the limiting
-   // factor. Cinematic keeps the full-resolution target.
-   transmission:!profile.mobile&&step<=1,
-   transmissionScale:preset==='cinematic'?1:.5,
+   // The authored water adds a full opaque pass. Reserve it for
+   // explicit desktop Cinematic, including after adaptive recovery.
+   transmission:!profile.mobile&&preset==='cinematic',
+   transmissionScale:1,
    // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
    // healthy desktop auto all keep the full map.
    shadowSize:step>=4?1024:2048,
@@ -363,13 +353,53 @@ function promotionAllowed(){if(typeof document==='undefined')return true;const p
 const textures=createTextureQueue(mobile?1:2,promotionAllowed);
 // A zero-timeout WebGL2 fence avoids saturating the GPU command queue. No
 // gl.finish, busy wait, geometry reduction or blocking wait on the UI thread.
-function createGPUFrameGate(){
- let gl=null,fence=null,skipped=0;
- function reset(){if(fence)try{gl.deleteSync(fence);}catch{}fence=null;gl=null;}
- return {ready(context){if(!fence)return true;if(context!==gl){reset();return true;}
-  try{const status=gl.clientWaitSync(fence,0,0);if(status===gl.TIMEOUT_EXPIRED){skipped++;return false;}reset();return true;}catch{reset();return true;}},
- submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;reset();try{gl=context;fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)gl.flush();}catch{reset();}},
- reset,report:()=>({pending:!!fence,skipped})};
+function createGPUFrameGate(now=()=>performance.now()){
+ // pending is normally true immediately after submission. Time measured
+ // here includes browser scheduling up to the first successful poll.
+ let current=null,skipped=0,submitted=0,completed=0,failed=0,abandoned=0;
+ let lastWaitMs=0,totalWaitMs=0,maxWaitMs=0,maxSkips=0;
+ function release(){
+  const old=current;current=null;
+  if(old?.sync)try{old.context.deleteSync(old.sync);}catch{}
+ }
+ function reset(){if(current)abandoned++;release();}
+ function finish(ticket,ok){
+  if(current!==ticket)return;
+  if(ok){
+   lastWaitMs=Math.max(0,now()-ticket.start);
+   totalWaitMs+=lastWaitMs;maxWaitMs=Math.max(maxWaitMs,lastWaitMs);completed++;
+  }else failed++;
+  release();
+ }
+ function ready(context){
+  const t=current;if(!t)return true;
+  if(t.context!==context||context.isContextLost?.()){reset();return true;}
+  if(t.sync)try{
+   const status=context.clientWaitSync(t.sync,0,0);
+   if(status!==context.TIMEOUT_EXPIRED){finish(t,status!==context.WAIT_FAILED);return true;}
+  }catch{finish(t,false);return true;}
+  skipped++;maxSkips=Math.max(maxSkips,++t.skips);return false;
+ }
+ function submit(context){
+  reset();
+  if(!context||context.isContextLost?.())return;
+  const t={context,start:now(),skips:0};
+  try{
+   if(context.onSubmittedWorkDone){
+    current=t;submitted++;
+    context.onSubmittedWorkDone().then(()=>finish(t,true),()=>finish(t,false));
+   }else if(context.fenceSync&&context.clientWaitSync){
+    t.sync=context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(!t.sync){failed++;return;}
+    current=t;submitted++;context.flush();
+   }
+  }catch{failed++;release();}
+ }
+ return {ready,submitted:submit,reset,report:()=>({
+  pending:!!current,pendingMs:current?Math.max(0,now()-current.start):0,
+  consecutiveSkips:current?.skips||0,skipped,maxSkips,submitted,completed,
+  failed,abandoned,lastWaitMs,maxWaitMs,totalWaitMs
+ })};
 }
 // Warm only selected future effect shaders, one at a time. Browser/driver
 // owns program binaries; no unsupported persistent shader binary API.
@@ -398,7 +428,7 @@ function createResolutionGovernor(){
 }
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
  const unique=new Set(),queue=[],metrics={queued:0,compiled:0,failed:0,active:false,unsupported:false};
- if(renderer.isWebGPURenderer||!renderer.compileAsync||!renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile')){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
+ if(!renderer.compileAsync||!renderer.isWebGPURenderer&&!renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile')){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
  for(const o of objects){
   if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry||unique.has(o.material))continue;
   unique.add(o.material);queue.push(o);if(queue.length>=12)break;

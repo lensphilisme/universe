@@ -1,0 +1,68 @@
+{
+  "assets/lighting/detail/concrete-normal.jpg": {
+    "source": "a26df0bee61caeff09a7cfffe688d84daa943099848300f16204a935c4f0b6d9",
+    "sha256": "0bd898371c8dfb288b2d8ef45c2871b29e7630f38238163a55d0e1dcdbf74985",
+    "width": 4096,
+    "height": 4096,
+    "paths": [
+      "assets/lighting/detail/concrete-normal.ktx2.0",
+      "assets/lighting/detail/concrete-normal.ktx2.1",
+      "assets/lighting/detail/concrete-normal.ktx2.2",
+      "assets/lighting/detail/concrete-normal.ktx2.3"
+    ]
+  },
+  "assets/lighting/detail/steel-normal.jpg": {
+    "source": "28a5c97f1fb6279ea3ec2f0c64b89f79806f679bdf4df7ab5c5224a51e6a25dd",
+    "sha256": "f2b1253edc84190b8e18350319f2e47fdd35524cde224cd5d7144e30a66e7cb8",
+    "width": 4096,
+    "height": 4096,
+    "paths": [
+      "assets/lighting/detail/steel-normal.ktx2"
+    ]
+  },
+  "assets/terrain/earth-site-hd-mobile.jpg": {
+    "source": "4f12d36138a95021ba7b6858f93ce186fbfe41130fd1859016b6f9234802a9ae",
+    "sha256": "e53874c00f24a5bb02048d96f8c2930707cc2fd1ec5564ce6dcd4a95381829b0",
+    "width": 2048,
+    "height": 2048,
+    "paths": [
+      "assets/terrain/earth-site-hd-mobile.ktx2"
+    ]
+  },
+  "assets/terrain/earth-site-hd.jpg": {
+    "source": "f7705a092e82fb5b66d04987de52bec1102ee2e8d1f6499542f28c265e05049c",
+    "sha256": "cd121ae1530c1450aa115c5876569e18fa83540aa34faaa22e7b9fa003d07a5f",
+    "width": 4096,
+    "height": 4096,
+    "paths": [
+      "assets/terrain/earth-site-hd.ktx2"
+    ]
+  },
+  "assets/terrain/road-albedo.jpg": {
+    "source": "6273e51a387f4007dbbc8efc6b0399285336cc01cd3772ab388c8b82d3d5dd5a",
+    "sha256": "112ca12b5b4637acd6345a5fa246e72685e6fa5657ed29b8f18568a9586e1fa1",
+    "width": 2048,
+    "height": 2048,
+    "paths": [
+      "assets/terrain/road-albedo.ktx2"
+    ]
+  },
+  "assets/terrain/road-normal.jpg": {
+    "source": "115cffc5ead52a54178ac72518fd783d7bbf57d871f24a29f22f5275e4e14de4",
+    "sha256": "d06cb13215ec82f97c47bc49b8a08399aa825b575c14b13f6dace0b8a5a4374d",
+    "width": 2048,
+    "height": 2048,
+    "paths": [
+      "assets/terrain/road-normal.ktx2"
+    ]
+  },
+  "assets/terrain/road-roughness.jpg": {
+    "source": "4ea719b0793b3130cfa1f6233d3964513880d74f951597072116603638c4f923",
+    "sha256": "42ead00355890d55a8e367be3f4f4a75779b3eef3a8c0303c8b34af799f6fa40",
+    "width": 2048,
+    "height": 2048,
+    "paths": [
+      "assets/terrain/road-roughness.ktx2"
+    ]
+  }
+}

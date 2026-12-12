@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "bytes": 63198772,
+  "sha256": "ddb79162e21f07ba09b522e1ec69db9a206b6967983e19153fda7a96379a6c32",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 5242880,
+      "sha256": "aa94d0b4b4f3b13085b9b4d3779cdf9f6426914ef9b721f8699abf03057893ad"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 5242880,
+      "sha256": "4f655207c095f5c4561d40afb59494ecb6c196ac92dd28d0e4260e4721f31aaf"
+    },
+    {
+      "path": "part-002.bin",
+      "size": 5242880,
+      "sha256": "bc39708975ace69f5e7e3194849a9ec90813ef8baa4745e8397ad303b50827f1"
+    },
+    {
+      "path": "part-003.bin",
+      "size": 5242880,
+      "sha256": "77569e013aea41f2397768acd7d4fa149ffc022c3ee42ac64d55e38a94dcf9c0"
+    },
+    {
+      "path": "part-004.bin",
+      "size": 5242880,
+      "sha256": "a1738162ee649daf171d4afe209298622c0ef840db5e916a7c03602bc0cbdfdf"
+    },
+    {
+      "path": "part-005.bin",
+      "size": 5242880,
+      "sha256": "94890fff6743b3332c97e80ee704075e76bddeb08eb8007443003181051a360f"
+    },
+    {
+      "path": "part-006.bin",
+      "size": 5242880,
+      "sha256": "51485489683c04dd943a3a3601e9aa5c849b65c1ead7008147190afb5a3974bd"
+    },
+    {
+      "path": "part-007.bin",
+      "size": 5242880,
+      "sha256": "31ac45051488bf2ce6bf9c7bfcd31b303f59998650fbe875af2d205bc7b657b1"
+    },
+    {
+      "path": "part-008.bin",
+      "size": 5242880,
+      "sha256": "271b7f9cd2e4449af032c74f1618718aeacdadd55e336ddf0ee656a855d9e982"
+    },
+    {
+      "path": "part-009.bin",
+      "size": 5242880,
+      "sha256": "ca2961ac2c47ba4d0af9b4625e6214a56e80ecf41c0cc1f55ac3458f6d4407d5"
+    },
+    {
+      "path": "part-010.bin",
+      "size": 5242880,
+      "sha256": "9609ecfd72f17b94f660be48c26d89056e569ac2a0e860b8c0626967f91f3da9"
+    },
+    {
+      "path": "part-011.bin",
+      "size": 5242880,
+      "sha256": "190f38f5bea402a6b3a96ec45c02e8f0f0729dc865e742e6f628d7a7837c5325"
+    },
+    {
+      "path": "part-012.bin",
+      "size": 284212,
+      "sha256": "128c14663cab86270cfb7566fb45a60a02ea69185f0dbd093e05e4afc507edf6"
+    }
+  ],
+  "sourceKind": "lunx-upper-v60",
+  "sourceSHA256": "947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78",
+  "sourceBytes": 78370272,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+  ],
+  "animations": [
+    "Visual_shell_exploded_inspection",
+    "Preview_Side_hatch_HINGE",
+    "Preview_Nose_cone_HINGE",
+    "V26_Dragon_hatch_open_close",
+    "V26_Cinematic_liftoff",
+    "V26_First_stage_separation",
+    "V26_First_stage_landing_visual",
+    "V26_Dragon_separation",
+    "V26_Dragon_nose_cone_open",
+    "V26_Parachute_compartment_and_deployment",
+    "V26_Cinematic_montage_preview",
+    "V45 Astronaut 01 seated observation",
+    "V45 Astronaut 02 seated observation",
+    "V45 Astronaut 03 seated observation",
+    "V45 Astronaut 04 seated observation",
+    "V45 All crew coordinated seated idle"
+  ],
+  "nodes": 1390,
+  "meshes": 1066,
+  "textureEvidenceCount": 59,
+  "approvedForRuntime": false
+}

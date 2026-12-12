@@ -138,9 +138,17 @@ try{
   // original/derivative scene loads. A second original load is a control.
   const views=['wide','engine','dragon'],captures={};
   async function captureSet(label){
+   // The first frame starts loading the globe. A cached relaunch and a
+   // fresh control can otherwise capture different skies over the pad.
+   await page.waitForFunction(()=>{
+    const earth=window.UniverseSurfGroup?.userData?.launch?.continuous;
+    return earth?.ready&&!!earth.atmosphere&&!!earth.clouds?.material?.alphaMap;
+   },null,{timeout:120000,polling:200});
+   await page.evaluate(async()=>{await window.UniverseEphemeris.start();});
    const frames={};
    for(const view of views){
     const f=await page.evaluate(v=>UniverseAssetParityFrameQA(v),view);
+    assert.ok(f.render?.passes?.some(p=>p.name==='atmosphere'&&p.calls>0),label+' '+view+' missing atmosphere pass');
     const {png,...metadata}=f;
     writeFileSync(out+'/'+label+'-'+view+'.png',Buffer.from(png.split(',')[1],'base64'));
     frames[view]={...metadata,png};

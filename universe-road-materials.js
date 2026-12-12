@@ -4,7 +4,7 @@
 async function apply(T,L,group,obj,s){
  if(s.roadMaterialPromise)return s.roadMaterialPromise;
  s.roadMaterialPromise=(async()=>{
-  const load=async(k,srgb)=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
+  const load=async(k,srgb)=>{const t=await window.LunxAssets.sceneryTexture(T,'assets/terrain/road-'+k+'.jpg');t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=globalThis.UniverseRuntime?.effects()?.anisotropy||16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
   const [map,normal,roughness]=await Promise.all([load('albedo',true),load('normal',false),load('roughness',false)]);
   const mat=new T.MeshStandardMaterial({map,normalMap:normal,roughnessMap:roughness,normalScale:new T.Vector2(.65,.65),roughness:1,metalness:0,color:0xd6d6d6});
   let count=0;const p=new T.Vector3();
@@ -33,7 +33,7 @@ async function apply(T,L,group,obj,s){
 /* Close-range site dressing, in world metres. Keep source placement and
  * surveyed terrain; replace only stylised surfaces and visible tree meshes. */
 function random(seed){let s=seed>>>0;return()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
-function texture(T,canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;}
+function texture(T,canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=globalThis.UniverseRuntime?.effects()?.anisotropy||16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;}
 /* Layered ground detail: orthophoto stays low-frequency base; these
  * world-metre detail families break it up. Each family gets albedo +
  * normal + roughness from a procedural height field. */
@@ -112,7 +112,7 @@ function batch(T,group,name,geometry,material,items){
 function groundDetail(T,L,layer,group,s,report){
  const cfg=group.userData.surfaceConfig,hd=group.userData.siteImagery,r=random(4451);
  let pixels=null;
- if(hd?.map?.image){try{const cv=document.createElement('canvas');cv.width=cv.height=512;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(hd.map.image,0,0,512,512);pixels=cx.getImageData(0,0,512,512).data;}catch(e){}}
+ if(hd?.map?.image){try{const cv=document.createElement('canvas');cv.width=cv.height=512;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(hd.sampleImage||hd.map.image,0,0,512,512);pixels=cx.getImageData(0,0,512,512).data;}catch(e){}}
  const items={};for(const [name] of FAMILIES)items[name]=[];
  let violations=0;
  for(let j=0;j<26000;j++){
@@ -397,7 +397,7 @@ function grass(T,group){
  const s=group.userData.siteGrade,st=s?.realism,cfg=group.userData.surfaceConfig,hd=group.userData.siteImagery,G=window.UniverseSiteGrade;
  if(!st||st.grassReady||!cfg?.realDem||!hd?.map?.image||!window.UniverseTerrain)return;
  const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;const ctx=canvas.getContext('2d',{willReadFrequently:true});let pixels;
- try{ctx.drawImage(hd.map.image,0,0,1024,1024);pixels=ctx.getImageData(0,0,1024,1024).data;}catch(e){console.warn('Grass imagery sampling unavailable',e.message);return;}
+ try{ctx.drawImage(hd.sampleImage||hd.map.image,0,0,1024,1024);pixels=ctx.getImageData(0,0,1024,1024).data;}catch(e){console.warn('Grass imagery sampling unavailable',e.message);return;}
  const r=random(87212),items=species.map(()=>[]),patch=(x,z)=>.5+.23*Math.sin(x*.072+Math.sin(z*.11))+.18*Math.cos(z*.088-x*.027)+.09*Math.sin(x*.37+z*.28);
  const small=Math.min(screen.width,screen.height)<=820&&new URLSearchParams(location.search).get('v60')!=='master',budget=small?8500:23000;
  let count=0;

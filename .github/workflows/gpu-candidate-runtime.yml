@@ -41,6 +41,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN" > /tmp/staging-run.json
           python3 -c 'import json,os; d=json.load(open("/tmp/staging-run.json")); assert d["conclusion"]=="success" and d["head_sha"]==os.environ["STAGING_COMMIT"] and d["workflow_id"]==449560525'
       - uses: actions/download-artifact@v4
+        if: hashFiles('assets/models/v60-gpu-release-approved.json') == ''
         with:
           pattern: staged-gpu-*
           run-id: ${{ env.STAGING_RUN }}

@@ -13,10 +13,10 @@ import R from '../universe-runtime.js';
 test('governor transmission matrix across preset and device',()=>{
  const desktop=R.createGovernor({mobile:false},null);
  assert.equal(desktop.get().step,0);
- assert.equal(desktop.get().transmission,true,'desktop auto step 0 keeps authored transmission');
- assert.equal(desktop.get().transmissionScale,.5,'auto renders the transmission target at half resolution');
- assert.equal(desktop.setPreset('balanced').transmission,true,'balanced step 1 keeps transmission');
- assert.equal(desktop.get().transmissionScale,.5);
+ assert.equal(desktop.get().transmission,false,'desktop auto never requests a second opaque pass');
+ assert.equal(desktop.get().transmissionScale,1,'no custom target scale when disabled');
+ assert.equal(desktop.setPreset('balanced').transmission,false,'balanced uses alpha water');
+ assert.equal(desktop.get().transmissionScale,1);
  assert.equal(desktop.setPreset('cinematic').transmission,true);
  assert.equal(desktop.get().transmissionScale,1,'explicit cinematic keeps the full-resolution target');
  assert.equal(desktop.setPreset('performance').transmission,false,'performance gates the pass off');
@@ -26,14 +26,14 @@ test('governor transmission matrix across preset and device',()=>{
  assert.equal(phone.setPreset('cinematic').transmission,false,'mobile cinematic cannot re-enable the transmission pass');
  assert.equal(phone.get().transmissionScale,1);
  assert.equal(phone.setPreset('performance').transmission,false);
- // Weak desktop starts at step 2 (degraded): gated off until recovery.
+ // Weak desktop starts at step 2 (degraded): gated off even after recovery.
  const weak=R.createGovernor({mobile:false,weak:true},null);
  assert.equal(weak.get().step,2);
  assert.equal(weak.get().transmission,false,'degraded auto step 2 gates transmission off');
  // Stored deep level decays one step per session; seed one above.
  const stored=level=>R.createGovernor({mobile:false},{getItem:()=>String(level)});
  assert.equal(stored(3).get().transmission,false,'auto step 2 off');
- assert.equal(stored(2).get().transmission,true,'auto step 1 on');
+ assert.equal(stored(2).get().transmission,false,'auto step 1 stays off');
 });
 
 function loadGate(){
@@ -92,8 +92,8 @@ test('cinematic reconcile flips on governor change only and owns the target scal
  const renderer={transmissionResolutionScale:1};
  const reconcile=sandbox.window.UniverseCinematic.reconcileTransmission;
  reconcile(renderer,L);
- assert.equal(water.transmission,.72,'entry keeps authored transmission at step<=1');
- assert.equal(renderer.transmissionResolutionScale,.5,'half-resolution transmission target outside cinematic');
+ assert.equal(water.transmission,.72,'explicit transmission retains the authored material');
+ assert.equal(renderer.transmissionResolutionScale,.5,'explicit scale from the mocked profile');
  assert.deepEqual({...L.transmissionGate},{materials:1,changed:0,allowed:true,scale:.5});
  const settled=L.transmissionGate;
  reconcile(renderer,L);

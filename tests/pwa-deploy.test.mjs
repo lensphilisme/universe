@@ -133,5 +133,7 @@ test('telemetry honesty: MeasureFPS duration up to 300s, per-phase samples', () 
   // renderer.info alone would be last-pass only.
   assert.match(app, /calls:passes\.reduce\(\(v,p\)=>v\+p\.calls,0\)/);
   assert.match(app, /drawCalls:lastSurfaceRenderStats\?\.calls\?\?renderer\.info/);
-  assert.match(app, /scope:lastSurfaceRenderStats\?'all-surface-passes':'last-pass'/);
+  assert.match(app, /scope:lastSurfaceRenderStats\?\.scope\|\|\(lastSurfaceRenderStats\?'all-surface-passes':'last-pass'\)/);
+  assert.match(app, /scope:'all-frame-passes'/);
+  assert.match(read('index.html'),/id="lcBenchmarkDuration".*value="300"/);
 });

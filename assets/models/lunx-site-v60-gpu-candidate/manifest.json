@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "bytes": 18800284,
+  "sha256": "c931fe1cc74055aa521b8fb2b075459638865756f28cc5487827fe1be4d27004",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 5242880,
+      "sha256": "5ccca41c1ae7fdf0645766b721e21707987c83f8b03e81bb1f0304cb07181d4d"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 5242880,
+      "sha256": "472a1ffe15b950781ad436f0cb98aa0b00c187b8f3454fffc183dcfac367cfc6"
+    },
+    {
+      "path": "part-002.bin",
+      "size": 5242880,
+      "sha256": "ab19284b7fa4a99736a18db4f7d6babe0a5029c83aaaa84974899066dd35d7bb"
+    },
+    {
+      "path": "part-003.bin",
+      "size": 3071644,
+      "sha256": "d4597f4d47755f030b6f0bb73cd770d55efa669825c7b9d7002fa5147ca10e4a"
+    }
+  ],
+  "sourceKind": "lunx-site-v60",
+  "sourceSHA256": "136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b",
+  "sourceBytes": 24202780,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+  ],
+  "animations": [
+    "Preview_Crew_access_arm_HINGE",
+    "Preview_Lower_support_arm_HINGE",
+    "V19_tower_doors_open_close",
+    "V19_capsule_doors_open_close",
+    "V19_bridge_extend_retract",
+    "V19_white_room_boarding_preview",
+    "V25_Baked_water_surface_and_spray_loop",
+    "V25_Water_visibility_preview",
+    "V25_Complete_water_visual_preview",
+    "V26_Crew_access_arm_retract",
+    "V26_Cinematic_liftoff",
+    "V26_Tower_elevator_travel",
+    "V26_Cinematic_montage_preview",
+    "V45 Ground engineer tablet inspection"
+  ],
+  "nodes": 1072,
+  "meshes": 883,
+  "textureEvidenceCount": 25,
+  "approvedForRuntime": false
+}

@@ -38,7 +38,7 @@ test('live vehicle batching follows original transforms and restores authored vi
  const booster={name:'V26_Booster_visual_ROOT',visible:true,parent:scene,traverse(fn){fn(this);items.forEach(fn);}};
  const items=Array.from({length:4},(_,i)=>{const matrixWorld=new Matrix();matrixWorld.elements[12]=i;return {name:'part',isMesh:true,geometry,material,visible:true,parent:booster,matrixWorld,layers:layers()};});
  const model={getObjectByName:n=>n===booster.name?booster:null,updateWorldMatrix(){}};
- let proxy;class InstancedMesh{constructor(g,m,n){Object.assign(this,{geometry:g,material:m,count:n,layers:layers(),matrix:new Matrix(),instanceMatrix:{},matrices:[]});proxy=this;}setMatrixAt(i,m){this.matrices[i]=m.elements.slice();}updateWorldMatrix(){}removeFromParent(){this.parent=null;}dispose(){this.disposed=true;}}
+ let proxy;class InstancedMesh{constructor(g,m,n){Object.assign(this,{geometry:g,material:m,count:n,layers:layers(),matrix:new Matrix(),instanceMatrix:{array:new Float32Array(n*16)},matrices:[]});proxy=this;}setMatrixAt(i,m){this.instanceMatrix.array.set(m.elements,16*i);this.matrices[i]=m.elements.slice();}updateWorldMatrix(){}removeFromParent(){this.parent=null;}dispose(){this.disposed=true;}}
  const api=window.UniverseVehicleBatch.create({Matrix4:Matrix,InstancedMesh},scene,model),cam={layers:layers(),updateMatrixWorld(){}};
  items[3].visible=false;items[1].matrixWorld.elements[12]=42;api.prepare(cam,true);assert.equal(api.report().savedDraws,2);assert.equal(proxy.count,3);assert.equal(proxy.matrices[1][12],42);assert.equal(items[0].visible,false);api.restore();assert.equal(items[0].visible,true);assert.equal(items[3].visible,false);assert.equal(proxy.parent,null);api.dispose();assert.equal(proxy.disposed,true);
 });
@@ -394,4 +394,31 @@ test('low-RAM desktop governor: weak start, desktop caps, can recover to step 0'
  assert.equal(pq.textureLimit,4096);assert.equal(pq.shadows,false);
  driveFrames(phoneGov,16,0,11000,16);
  assert.equal(phoneGov.get().step,1,'phone floor unchanged');
+});
+
+test('GPU queue diagnostics distinguish a fresh submission, repeated skips and a failed wait',()=>{
+ let time=10,status=1;
+ const gate=R.createGPUFrameGate(()=>time);
+ const gl={fenceSync:()=>({}),clientWaitSync:()=>status,flush(){},deleteSync(){},TIMEOUT_EXPIRED:1,WAIT_FAILED:2};
+ gate.submitted(gl);assert.equal(gate.report().pendingMs,0);
+ time=30;assert.equal(gate.ready(gl),false);assert.equal(gate.report().pendingMs,20);
+ time=67;status=3;assert.equal(gate.ready(gl),true);
+ assert.equal(gate.report().completed,1);assert.equal(gate.report().lastWaitMs,57);
+ gate.submitted(gl);status=2;assert.equal(gate.ready(gl),true);
+ assert.equal(gate.report().failed,1);assert.equal(gate.report().completed,1);
+});
+test('a late WebGPU completion never releases the next frame after a reset',async()=>{
+ const resolve=[],q={onSubmittedWorkDone:()=>new Promise(r=>resolve.push(r))};
+ const gate=R.createGPUFrameGate();
+ gate.submitted(q);gate.reset();gate.submitted(q);
+ resolve[0]();await Promise.resolve();assert.equal(gate.ready(q),false);
+ resolve[1]();await Promise.resolve();assert.equal(gate.ready(q),true);
+ assert.equal(gate.report().completed,1);assert.equal(gate.report().abandoned,1);
+});
+
+test('a saved Cinematic preset on a phone cannot start the pad at DPR 2',()=>{
+ const q=R.createGovernor({mobile:true},null).setPreset('cinematic');
+ assert.equal(q.pixelCap,1.5);assert.equal(q.launchCap,1);
+ assert.equal(q.textureLimit,4096);assert.equal(q.transmission,false);
+ assert.equal(R.createGovernor({mobile:false},null).setPreset('cinematic').launchCap,2);
 });

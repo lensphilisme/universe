@@ -98,10 +98,14 @@ function validateGPURelease(m){
 async function approvedGPURelease(params,previous){
  // Diagnostic mode deliberately bypasses this deployment gate. Ordinary
  // users need actual package approval and a GPU-native WebGL format.
- if(params.get('v60gpu')==='0'||params.has('launchqa')||params.has('startupqa')||previous?.mode==='partitioned-gpu-candidate'||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
+ if(params.get('v60gpu')!=='1'||params.has('launchqa')||params.has('startupqa')||previous?.mode==='partitioned-gpu-candidate'||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
  const extensions=activeRenderer.extensions;
  if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return false;
- try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});return r.ok&&validateGPURelease(await r.json());}catch{return false;}
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ try{
+  const response=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:controller.signal});
+  return response.ok&&validateGPURelease(await response.json());
+ }catch{return false;}finally{clearTimeout(timer);}
 }
 function validatePartitionManifest(m,id){
  const p=V60_PARTITIONS[id],o=m?.ownership;if(!m)return false;
@@ -115,6 +119,9 @@ function transportEntry(p){
 }
 async function readGzipPart(response,p){
  const t=transportEntry(p);if(!t)throw Error('Unsupported lossless transport');
+ return inflateBounded(response,t,p);
+}
+async function inflateBounded(response,t,p){
  const compressed=await response.blob();
  if(compressed.size!==t.size)throw Error('Invalid compressed size');
  const reader=compressed.stream().pipeThrough(new DecompressionStream('gzip')).getReader(),parts=[];let size=0;
@@ -122,7 +129,39 @@ async function readGzipPart(response,p){
  if(size!==p.size)throw Error('Inflated chunk length mismatch');
  return new Blob(parts,{type:'application/octet-stream'});
 }
-async function readParts(kind,onProgress){
+// Packed ranges are a transport optimization only. Reassemble Blob
+// slices, then use the existing original-part hash and both cache paths.
+async function packedPart(p,shared,account){
+ const {chunks,slices}=p.packed,limit=5*1024*1024;
+ if(!Array.isArray(chunks)||!chunks.length||chunks.length>32||!Array.isArray(slices)||slices.length>1024)throw Error('Invalid packed layout');
+ let total=0;
+ for(const c of chunks){
+  if(!/^[0-9a-f]{64}$/.test(c.id)||!Number.isSafeInteger(c.bytes)||c.bytes<=0||c.bytes>limit||
+    !Number.isSafeInteger(c.size)||c.size<=0||c.size>limit+65536)throw Error('Invalid gzip object');
+  total+=c.bytes;
+ }
+ if(total>p.size+limit*2)throw Error('Excess packed data');
+ let length=0;
+ for(const [i,offset,n] of slices){
+  if(![i,offset,n].every(Number.isSafeInteger)||!chunks[i]||offset<0||n<=0||offset+n>chunks[i].bytes)throw Error('Invalid packed range');
+  length+=n;
+ }
+ if(length!==p.size)throw Error('Invalid packed length');
+ const decoded=[];
+ for(const c of chunks){
+  let item=c.shared&&shared.get(c.id);
+  if(!item){
+   item=assetResponse(base+'launch-gzip/'+c.id+'.gz',0,async r=>{
+    const blob=await inflateBounded(r,c,{size:c.bytes});
+    account(c.size);return blob;
+   },true);
+   if(c.shared)shared.set(c.id,item);
+  }
+  decoded.push(await item);
+ }
+ return new Blob(slices.map(([i,offset,n])=>decoded[i].slice(offset,offset+n)));
+}
+async function readParts(kind,onProgress,shared=new Map()){
  const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!m.parts.length||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
  const gpuCandidate=kind.endsWith('-gpu-candidate');
  if(gpuCandidate&&(!globalThis.crypto?.subtle||!validateGPUCandidate(m,kind)))throw Error('Unverified GPU candidate '+kind);
@@ -155,11 +194,17 @@ async function readParts(kind,onProgress){
   }
   let b=null,wireBytes=0;
   const transport=transportEntry(p);
-  if(transport&&globalThis.crypto?.subtle){try{
+  if(p.packed&&globalThis.crypto?.subtle&&typeof DecompressionStream==='function'){
+   try{
+    const candidate=await packedPart(p,shared,n=>wireBytes+=n);
+    await verify(await candidate.arrayBuffer(),p);b=candidate;
+   }catch(e){console.warn('Packed launch fallback',p.path,e.message);}
+  }
+  if(!b&&transport&&globalThis.crypto?.subtle){try{
    b=await assetResponse(dir+transport.path,0,async r=>{const blob=await readGzipPart(r,p);await verify(await blob.arrayBuffer(),p);return blob;},true);
-   wireBytes=transport.size;
+   wireBytes+=transport.size;
   }catch(e){console.warn('Lossless transport fallback',p.path,e.message);}}
-  if(!b){b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));wireBytes=b.size;}
+  if(!b){b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));wireBytes+=b.size;}
   networkBytes+=wireBytes;
   let saved=false;
   if(store)try{await storageDeadline(()=>store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}})));saved=true;}catch(e){console.warn('Asset cache write',e.message);}
@@ -198,6 +243,38 @@ function vehicleAssetOrder(forced='',diagnostic=false){
 }
 let activeRenderer=null;
 function setRenderer(r){activeRenderer=r;}
+// Scenery-only A/B path. Vehicle textures remain on their approved source.
+let sceneryCodec=null,sceneryManifest=null;
+const sceneryStats={loaded:0,fallbacks:0};
+async function sceneryTexture(T,url){
+ const jpeg=()=>new T.TextureLoader().loadAsync(url);
+ if(!activeRenderer||new URLSearchParams(location.search).get('sitektx')!=='1'||!globalThis.crypto?.subtle)return jpeg();
+ try{
+  const manifest=await (sceneryManifest??=assetResponse('assets/terrain/ktx2.json',0,r=>r.json()));
+  const spec=manifest[url];
+  if(!spec||!spec.paths.length||spec.paths.length>5||spec.width>(activeRenderer.capabilities?.maxTextureSize||8192))return jpeg();
+  const codec=await (sceneryCodec??=(async()=>{
+   const {KTX2Loader}=await import('three/addons/loaders/KTX2Loader.js');
+   const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(1);
+   k.detectSupport(activeRenderer);
+   if(!Object.values(k.workerConfig).some(Boolean))throw Error('No compressed texture format');
+   return k;
+  })());
+  const pieces=[];
+  for(const [i,path] of spec.paths.entries()){
+   if(path!==url.slice(0,-4)+'.ktx2'+(spec.paths.length>1?'.'+i:''))throw Error('Invalid scenery path');
+   pieces.push(await assetResponse(path,0,r=>r.blob(),true));
+  }
+  const buffer=await new Blob(pieces).arrayBuffer();
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),n=>n.toString(16).padStart(2,'0')).join('');
+  if(hash!==spec.sha256)throw Error('Invalid scenery texture digest');
+  const texture=await new Promise((ok,bad)=>codec.parse(buffer,ok,bad));
+  if(!texture.isCompressedTexture||texture.image.width!==spec.width||texture.image.height!==spec.height){
+   texture.dispose();throw Error('Compressed texture unsupported');
+  }
+  sceneryStats.loaded++;return texture;
+ }catch(error){sceneryStats.fallbacks++;console.warn('Using original scenery',url,error.message);return jpeg();}
+}
 async function loader(){
  const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
  const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');
@@ -427,13 +504,13 @@ function capSceneTextures(root,maxDimension){
  }
  return {sources:sources.size,capped,bytesBefore,bytesAfter};
 }
-async function loadAssembly(T,id,onProgress,gpuCandidate=false){
+async function loadAssembly(T,id,onProgress,gpuCandidate=false,shared){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
  const kind=gpuCandidate?p.kind+'-gpu-candidate':p.kind;
  // Use canonical original ownership metadata, never candidate-supplied IDs.
  const original=gpuCandidate?await retryAsset(i=>assetResponse(base+p.kind+'/manifest.json',i,r=>r.json())):null;
  if(gpuCandidate&&!validatePartitionManifest(original,id))throw Error('Original ownership metadata invalid');
- const blob=await readParts(kind,onProgress);
+ const blob=await readParts(kind,onProgress,shared);
  onProgress?.({kind,stage:'parse',assembly:id});
  const gltf=await load(blob,T),manifest=original||assetManifests[kind];
  try{
@@ -552,6 +629,7 @@ function compressedTextureLayout(t){
   }
  }
 async function loadPartitioned(T,onProgress,gpuCandidate=false){
+ const shared=new Map();
  const total=gpuCandidate?['site','booster','upper'].reduce((n,id)=>n+GPU_CANDIDATES[V60_PARTITIONS[id].kind].bytes,0):171538768;
  const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={},network={},started=performance.now();
  try{
@@ -561,7 +639,7 @@ async function loadPartitioned(T,onProgress,gpuCandidate=false){
     if(info.stage==='parse'){onProgress?.({stage:'parse',assembly:id,completed:loaded.length,steps:3});return;}
     progress[id]=info.done;cached[id]=info.cachedBytes||0;network[id]=info.networkBytes||0;
     onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),networkBytes:Object.values(network).reduce((a,b)=>a+b,0),elapsedMs:performance.now()-started,kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total,part:loaded.length,parts:3,assembly:id});
-   },gpuCandidate);
+   },gpuCandidate,shared);
    loaded.push(part);
    onProgress?.({stage:'assembly-ready',assembly:id,completed:loaded.length,steps:3});
    // Yield to the browser after each independent decode; do not stack large
@@ -741,12 +819,11 @@ async function auto(T,L,parent,onReady){
   if(!L.importedPad){
    status.textContent='Loading original launchpad…';launchGate('loading',status.textContent);
    const progress=info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'});
-   let padKind=gpuCandidate?'launchpad-gpu-candidate':'launchpad',padBlob;
-   if(productionGPU){
-    try{padBlob={parsedGLTF:await load(await readParts(padKind,progress),T)};}
-    catch(e){L.gpuFallback='launchpad: '+e.message;gpuCandidate=false;padKind='launchpad';startupJournal({phase:'pad',mode:journalMode()});}
-   }
-   if(!padBlob)padBlob=await readParts(padKind,progress);
+   // Keep the pad on its original verified textures even during an
+   // opt-in GPU flight. The fully compressed pad is QA-only pending
+   // wide-camera parity on legacy ETC2 renderers.
+   const padKind=diagnosticGPU?'launchpad-gpu-candidate':'launchpad';
+   const padBlob=await readParts(padKind,progress);
    window.UniverseLaunchProgress?.({label:'Preparing launchpad',detail:'Decoding original geometry and materials'});
    await pad(T,L,parent,padBlob);L.padAssetKind=padKind;
    if(!L.importedPad)throw Error('Original launchpad missing');
@@ -809,5 +886,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={sceneryTexture,sceneryStats,packedPart,dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();

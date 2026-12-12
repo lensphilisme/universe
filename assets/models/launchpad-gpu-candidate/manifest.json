@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "bytes": 41373032,
+  "sha256": "66b81e76e1858a7fa36e46e1c2f0b0120baf506b9c8938735b8d252196061f05",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 5242880,
+      "sha256": "5ae9f73a23ae99118b96a4d3d5061caf048129d789b492d39d0d7a6dc4992fe6"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 5242880,
+      "sha256": "58e08b99ee6e2cfafac6545d250075c27bf93c02e3be9f011c7e50478baff125"
+    },
+    {
+      "path": "part-002.bin",
+      "size": 5242880,
+      "sha256": "5ef5770b67edb9438e24e791f27d44491b9f925d701e269ac21d2bd79fae76e7"
+    },
+    {
+      "path": "part-003.bin",
+      "size": 5242880,
+      "sha256": "ff0c6b0ef63dd00c90918f248727d5be662ab57cb9d7f1582f8cb5c9759331bf"
+    },
+    {
+      "path": "part-004.bin",
+      "size": 5242880,
+      "sha256": "34142bbe0d8f0de5f4f9df77e5b6c8a74625f87fb10011f928657ab28c5e054a"
+    },
+    {
+      "path": "part-005.bin",
+      "size": 5242880,
+      "sha256": "99c23bee9d656f1e9039553e076a8875b907e8a663ca86ff9f782420f26e2694"
+    },
+    {
+      "path": "part-006.bin",
+      "size": 5242880,
+      "sha256": "9ac02a449c794547c0e3527e6e899700730aa6a4bd9ad05213400228ed22983c"
+    },
+    {
+      "path": "part-007.bin",
+      "size": 4672872,
+      "sha256": "907575253f6c763840f89dd24a7058d464a04ab6277423bd3bd8a7a0149b9ad0"
+    }
+  ],
+  "sourceKind": "launchpad",
+  "sourceSHA256": "64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022",
+  "sourceBytes": 49223152,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization",
+    "KHR_texture_basisu"
+  ],
+  "animations": [],
+  "nodes": 2875,
+  "meshes": 206,
+  "textureEvidenceCount": 16,
+  "approvedForRuntime": false
+}

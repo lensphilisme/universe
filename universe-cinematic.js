@@ -43,7 +43,7 @@ async function apply(T,renderer,scene,group,L){
  // Genuine 4K photo-based microdetail for selected unbranded surfaces.
  // Keep original albedo, decals, metallic masks and geometry unchanged.
  try{
-  const load=async name=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/lighting/detail/'+name,ok,undefined,bad));t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=padAnis;t.needsUpdate=true;return t;};
+  const load=async name=>{const t=await window.LunxAssets.sceneryTexture(T,'assets/lighting/detail/'+name);t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=padAnis;t.needsUpdate=true;return t;};
   const [steel,concrete]=await Promise.all([load('steel-normal.jpg'),load('concrete-normal.jpg')]);let applied=0;const done=new Set();
   for(const r of roots)r.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.uv)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||done.has(m)||!m.isMeshStandardMaterial||m.transparent||m.transmission>0)continue;done.add(m);const n=m.name||'';let src=/galvanized|architectural steel|brushed steel/i.test(n)?steel:/concrete|pad apron/i.test(n)?concrete:null;if(!src)continue;if(m.normalMap?.image?.width>=4096)continue;const t=src.clone();if(isVehicleMesh(o))t.anisotropy=anis;if(m.normalMap){t.repeat.copy(m.normalMap.repeat);t.offset.copy(m.normalMap.offset);t.rotation=m.normalMap.rotation;}t.needsUpdate=true;m.normalMap=t;m.normalScale.setScalar(src===steel ? .22 : .65);m.needsUpdate=true;applied++;}});
   L.cinematicDetailMaterials=applied;console.log('4K detail materials',applied);
@@ -183,7 +183,7 @@ function updateLiveShadows(renderer,L,now,auto,moving){
   shadow.needsUpdate=true;
  }
  st.applied={shadows:wantShadows,size:wantSize};
- if(!wantShadows||!st.shadowCadence||renderer.isWebGPURenderer||!renderer.shadowMap?.enabled)return;
+ if(!wantShadows||!st.shadowCadence||!renderer.shadowMap?.enabled)return;
  // The light direction changes with the real sky. Refresh immediately
  // on a meaningful change, then use the cadence for animated casters.
  const p=st.sun.position,target=st.sun.target.position;
