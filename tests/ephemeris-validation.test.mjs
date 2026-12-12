@@ -349,7 +349,9 @@ test('moon orbital radii match published semimajor axes [5]', () => {
 test('universe-ephemeris.js: Hermite interpolation, axes, coverage window', async () => {
   // Stub fetch to serve the repo files, then evaluate the shipped module.
   const realFetch = globalThis.fetch;
+  let fetchCalls = 0;
   globalThis.fetch = async (url) => {
+    fetchCalls++;
     const file = path.join(ROOT, String(url));
     try {
       const text = fs.readFileSync(file, 'utf8');
@@ -363,17 +365,33 @@ test('universe-ephemeris.js: Hermite interpolation, axes, coverage window', asyn
       fs.readFileSync(path.join(ROOT, 'universe-ephemeris.js'), 'utf8'),
       { filename: 'universe-ephemeris.js' });
   } finally {
-    // Module captures fetch calls at evaluation; restore after load below.
+    // Batch 4: evaluating the module fetches nothing; restore after load below.
   }
   const Eph = globalThis.UniverseEphemeris;
   assert.ok(Eph && typeof Eph.get === 'function');
+  assert.equal(fetchCalls, 0, 'no ephemeris/SPICE fetch at script-eval');
+  assert.equal(Eph.started(), false, 'not started before start()');
+  assert.equal(Eph.get('io', Date.UTC(2026, 11, 6, 12)), null,
+    'calculated-ephemeris fallback (null) before start');
+  const loading = Eph.start();
+  assert.equal(Eph.started(), true);
+  assert.ok(fetchCalls > 0, 'start() begins fetching');
   const deadline = Date.now() + 10000;
   while (Eph.loaded() < 23 && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 10));
   }
+  const report = await loading;
   globalThis.fetch = realFetch;
   assert.equal(Eph.loaded(), 23, 'all moon vector files loaded');
-  assert.ok(Eph.voyagerLoaded()<=2,'Voyager cache is counted independently');
+  assert.equal(Eph.voyagerLoaded(), 2, 'Voyager cache is counted independently');
+  assert.equal(Eph.spiceLoaded(), 10, 'all SPICE bodies loaded');
+  assert.deepEqual(
+    { started: report.started, settled: report.settled,
+      legacyBodies: report.legacyBodies, voyagerBodies: report.voyagerBodies,
+      spiceBodies: report.spiceBodies, source: report.source },
+    { started: true, settled: true, legacyBodies: 23, voyagerBodies: 2,
+      spiceBodies: 10, source: 'SPICE' },
+    'report() reflects the fully loaded caches');
 
   const io = JSON.parse(fs.readFileSync(path.join(EPH_DIR, 'io.json'), 'utf8'));
   // Module maps UTC ms -> JD(TDB) with +69.184 s; invert to hit a row node.
