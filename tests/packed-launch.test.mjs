@@ -81,3 +81,19 @@ test('compressed scenery has the original pixel dimensions, intact chunks and ma
   assert.ok(data.readUInt32LE(40)>1,'mip chain');
  }
 });
+
+test('ETC2 sub-image uploads stop at the first partial block without renumbering mips',()=>{
+ const window={};
+ vm.runInNewContext(source.replace('window.LunxAssets={','window.LunxAssets={configureCompressedLoader,'),{window});
+ const through=(format,sizes,webgl=true)=>{
+  const input={image:{width:sizes[0],height:sizes[0]},format,mipmaps:sizes.map(n=>({width:n,height:n}))};
+  const loader={parse(bytes,ok){ok(input);}};
+  window.LunxAssets.configureCompressedLoader(loader,{isWebGLRenderer:webgl});
+  loader.parse(null,()=>{});
+  return input.mipmaps.map(m=>m.width);
+ };
+ assert.deepEqual(through(0x9274,[24,12,6,3,1]),[24,12]);
+ assert.deepEqual(through(0x9278,[16,8,4,2,1]),[16,8,4]);
+ assert.deepEqual(through(0x9278,[16,8,4,2,1],false),[16,8,4,2,1]);
+ assert.deepEqual(through(0x93b0,[16,8,4,2,1]),[16,8,4,2,1]);
+});
