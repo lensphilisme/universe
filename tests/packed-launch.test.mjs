@@ -116,3 +116,13 @@ test('ordinary launch avoids the GPU download unless explicitly requested on a s
  assert.equal(await api.approvedGPURelease(opt),true);
  assert.equal(requests,1);
 });
+
+test('even opt-in GPU flights reserve the compressed pad for explicit startup QA',()=>{
+ const selection=source.match(/const padKind=([^;]+);/)?.[1];
+ assert.ok(selection);
+ for(const [diagnosticGPU,productionGPU,expected] of [
+  [false,false,'launchpad'], [false,true,'launchpad'], [true,false,'launchpad-gpu-candidate']
+ ]){
+  assert.equal(vm.runInNewContext(selection,{diagnosticGPU,productionGPU,gpuCandidate:productionGPU||diagnosticGPU}),expected);
+ }
+});

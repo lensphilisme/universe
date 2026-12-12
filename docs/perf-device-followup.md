@@ -41,9 +41,16 @@ The estimate is a heuristic. Inspect transitions while moving the camera.
    Observed waits include polling and browser scheduling. Submission time
    measures CPU work. Neither is a hardware GPU timer.
 4. Compare the base URL with one option at a time. Use `?sitektx=1` for
-   seven same-source scenery maps, `?v60gpu=1` for the staged GPU packages
+   seven same-source scenery maps, `?v60gpu=1` for the three GPU flight assemblies
    and `?renderer=webgpu` for native renderer testing. Check the reported
    backend and asset provenance. A fallback cannot establish parity.
+
+The pad stays on its verified original files for all ordinary launches.
+The four-package diagnostic retains the GPU pad for comparisons. On the
+local legacy Chromium renderer, that pad exceeded the wide-view limit.
+Using the original pad and complete ETC2 mip levels gave RGB RMSE 0.286
+(wide), 0.862 (engine) and 0.711 (Dragon) at 640 × 380 against the
+uncompressed controls. The hardware checks above remain necessary.
 
 The optional packages match the assembled hashes checked in
 [the main acceptance run](https://github.com/lensphilisme/universe/actions/runs/48945419463).

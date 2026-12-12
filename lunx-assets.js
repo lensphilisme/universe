@@ -819,12 +819,11 @@ async function auto(T,L,parent,onReady){
   if(!L.importedPad){
    status.textContent='Loading original launchpad…';launchGate('loading',status.textContent);
    const progress=info=>window.UniverseLaunchProgress?.({...info,label:'Launchpad · verified bytes'});
-   let padKind=gpuCandidate?'launchpad-gpu-candidate':'launchpad',padBlob;
-   if(productionGPU){
-    try{padBlob={parsedGLTF:await load(await readParts(padKind,progress),T)};}
-    catch(e){L.gpuFallback='launchpad: '+e.message;gpuCandidate=false;padKind='launchpad';startupJournal({phase:'pad',mode:journalMode()});}
-   }
-   if(!padBlob)padBlob=await readParts(padKind,progress);
+   // Keep the pad on its original verified textures even during an
+   // opt-in GPU flight. The fully compressed pad is QA-only pending
+   // wide-camera parity on legacy ETC2 renderers.
+   const padKind=diagnosticGPU?'launchpad-gpu-candidate':'launchpad';
+   const padBlob=await readParts(padKind,progress);
    window.UniverseLaunchProgress?.({label:'Preparing launchpad',detail:'Decoding original geometry and materials'});
    await pad(T,L,parent,padBlob);L.padAssetKind=padKind;
    if(!L.importedPad)throw Error('Original launchpad missing');
