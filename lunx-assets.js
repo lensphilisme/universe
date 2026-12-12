@@ -541,6 +541,13 @@ async function pad(T,L,parent,blob){
  // Replace only the source's generic landscape, retaining its authored structures.
  for(const name of ['env_terrain','env_lagoon']){const node=obj.getObjectByName(name);if(node)node.visible=false;}
  parent.add(root);root.updateMatrixWorld(true);
+ /* Batch 11: the pad GLB authors no transmission material today
+  * (its glass/water are opaque), but gate generically so a future
+  * transmissive pad material cannot silently reintroduce three's
+  * whole-opaque-list transmission pass outside governor control.
+  * Exact-QA (effects() null) keeps authored values. */
+ const padGateQuality=window.UniverseRuntime?.effects();
+ L.transmissionGatePad=window.LunxModel?.applyTransmissionGate?.(root,padGateQuality?padGateQuality.transmission!==false:true)||null;
  const b=new T.Box3().setFromObject(root),a=new T.Box3().setFromObject(anchor);
  root.userData.baseScale=scale;root.userData.baseY=root.position.y;root.userData.groundY=ground;root.userData.height=sz.y*scale;root.userData.deckOffset=0;root.userData.originalBounds={min:box.min.toArray(),max:box.max.toArray()};root.userData.apronBounds={min:a.min.toArray(),max:a.max.toArray()};root.userData.siteBounds={min:b.min.toArray(),max:b.max.toArray()};root.userData.anchorName=anchor.name;
  const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';
@@ -562,7 +569,10 @@ async function pad(T,L,parent,blob){
    p=p.parent;}return null;};
   try{const inst=LunxModel.batchRigid(T,root,[],[],allow,classify),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.report().mobile?6*1024*1024:16*1024*1024,classify);
    const byKind={};for(const src of [inst.byKind,merged.byKind])for(const [k,v] of Object.entries(src||{})){const s=byKind[k]||(byKind[k]={batches:0,instances:0,savedDraws:0});s.batches+=v.batches;s.instances+=v.instances;s.savedDraws+=v.savedDraws;}
-   L.padBatchStats={batches:inst.batches+merged.batches,instances:inst.instances+merged.instances,savedDraws:inst.savedDraws+merged.savedDraws,mergedBytes:merged.mergedBytes,byKind,frozenTransforms:LunxModel.freezeStaticPad(root)};
+   /* savedDraws is per opaque submission, like vehicleBatch: with
+    * transmission active the opaque list is submitted twice per
+    * frame, so a measured frame delta is 2x this number. */
+   L.padBatchStats={batches:inst.batches+merged.batches,instances:inst.instances+merged.instances,savedDraws:inst.savedDraws+merged.savedDraws,savedDrawsScope:'per-opaque-pass',mergedBytes:merged.mergedBytes,byKind,frozenTransforms:LunxModel.freezeStaticPad(root)};
    /* Batching replaced originals with tagged batch meshes; force scene
       LOD to reclassify even if it classified during the merge await. */
    L.siteLodRevision=(L.siteLodRevision||0)+1;

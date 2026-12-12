@@ -505,7 +505,47 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
  return stats;
 }
 
-window.LunxModel={freezeStaticPad,batchEligible,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+/* Governor transmission gate (Batch 11). The only authored
+ * transmission material in the live scene is 'V25 dielectric water'
+ * (transmissionFactor .72, one mesh) in the site partition / V60
+ * master; Dragon windows/visor and pad glass are alpha-blend or
+ * opaque, and cabin glazing is authored transmission:0 in code. That
+ * one material makes three.js resubmit the whole opaque list into
+ * its transmission render target every frame, so gating is
+ * all-or-nothing across every transmission material found: leaving
+ * any one active keeps the pass and saves nothing.
+ * Gated off is the same material with the transmission parameter
+ * zeroed — the exact alpha fallback mobile already shipped
+ * (transparent, opacity .55, depthWrite off; an authored-transparent
+ * material keeps its own opacity) — never a substitute material.
+ * Gated on restores the authored values captured at first sight.
+ * A flip sets needsUpdate on that one material: the USE_TRANSMISSION
+ * program variant compiles once, then both variants are cached, and
+ * governor steps are hysteresis-damped (3 s cooldown, 8 s step-up),
+ * so reconcile-on-step-change cannot thrash. */
+const transmissionAuthored=new WeakMap();
+function applyTransmissionGate(root,allowed){
+ const seen=new Set();let changed=0;
+ root?.traverse?.(o=>{
+  for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
+   if(!m||seen.has(m))continue;seen.add(m);
+   let authored=transmissionAuthored.get(m);
+   if(!authored){
+    if(!(m.transmission>0))continue;
+    authored={transmission:m.transmission,transparent:!!m.transparent,opacity:m.opacity,depthWrite:m.depthWrite!==false};
+    transmissionAuthored.set(m,authored);
+   }
+   const want=allowed?authored:{transmission:0,transparent:true,opacity:authored.transparent?authored.opacity:.55,depthWrite:false};
+   if(m.transmission!==want.transmission||!!m.transparent!==want.transparent||m.opacity!==want.opacity||(m.depthWrite!==false)!==want.depthWrite){
+    m.transmission=want.transmission;m.transparent=want.transparent;m.opacity=want.opacity;m.depthWrite=want.depthWrite;m.needsUpdate=true;changed++;
+   }
+  }
+ });
+ let materials=0;for(const m of seen)if(transmissionAuthored.has(m))materials++;
+ return {materials,changed,allowed:!!allowed};
+}
+
+window.LunxModel={freezeStaticPad,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -715,11 +755,18 @@ window.loadLunxAsset=async function(T,L,parent,file){
  if(lz&&L.siteGrade&&T.BoxGeometry)L.landingReport=alignLandingZone(T,L,lz);else if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
  if(L.siteGrade)L.foundationReport=widenFoundations(T,root,L,parent);
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
- // Water's transmission causes extra whole-scene render passes on WebGL.
- // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
+ // Water's transmission causes an extra whole-scene opaque submission
+ // on WebGL (three's transmission pass). Gate it by governor state at
+ // load (Batch 11): authored only when effects().transmission allows
+ // (desktop auto step<=1 / balanced / cinematic); degraded auto,
+ // performance and mobile get the alpha fallback mobile always had.
+ // effects() is null in exact-QA, which keeps today's behaviour
+ // exactly: desktop QA authored, the mobile QA variant gated off.
+ // universe-cinematic.js reconciles this on governor step changes.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search):null;const mobile=tier?.get('launchqa')==='1'&&tier?.get('v60')==='mobile';
  const productionMobile=!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().mobile);
- if(mobile||productionMobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
+ const gateQuality=window.UniverseRuntime?.effects();
+ L.transmissionGate=applyTransmissionGate(root,mobile?false:gateQuality?gateQuality.transmission!==false:!productionMobile);
  const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};// Instance only identical opaque source geometry/material in the fixed
  // site, never the booster, capsule, articulated objects or inspection meshes.
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
@@ -738,6 +785,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
    * fewer, larger groups; 32 m bounds that overdraw to one cell. */
   if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?8*1024*1024:24*1024*1024,null,32);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
  }
+ /* savedDraws counts draws removed from ONE opaque submission, like
+  * vehicleBatch.report(). With transmission active three submits the
+  * opaque list twice per frame (transmission target + main), so a
+  * measured frame delta is 2x this number; gated off it is 1x. */
+ batchStats.savedDrawsScope='per-opaque-pass';
  const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never

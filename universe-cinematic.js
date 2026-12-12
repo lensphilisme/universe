@@ -98,12 +98,38 @@ function applyCasters(st,shadowSize){
  }
  st.group?.traverse(o=>{if(o.isMesh&&/terrain|ground|tiles/i.test(o.name)){record(o);o.receiveShadow=true;}});
 }
+// Batch 11: governor transmission gate, reconciled per frame from
+// updateLiveShadows (preset switches and auto step changes never
+// re-enter live()). The traverse runs only when the allowed state
+// actually flips; a flip is one material's needsUpdate (the water),
+// whose two program variants three caches after first compile.
+// effects() is null in exact-QA: leave authored/QA-variant state
+// exactly as load set it. transmissionResolutionScale exists only on
+// the WebGL renderer in vendored three r180 (the WebGPU build has no
+// such control); the material gate itself applies on both backends.
+// Gated off, the scale returns to 1 so no other scene inherits it.
+function reconcileTransmission(renderer,L){
+ const st=L?.liveSiteLighting;if(!st)return;
+ const q=window.UniverseRuntime?.effects();if(!q)return;
+ const allowed=q.transmission!==false;
+ const scale=allowed?(q.transmissionScale??1):1;
+ if('transmissionResolutionScale' in renderer&&renderer.transmissionResolutionScale!==scale)renderer.transmissionResolutionScale=scale;
+ if(st.transmissionAllowed===allowed)return;
+ st.transmissionAllowed=allowed;
+ const gate=window.LunxModel?.applyTransmissionGate;
+ let materials=0,changed=0;
+ for(const root of [L.lunxRoot,L.importedPad]){if(!root||!gate)continue;const r=gate(root,allowed);materials+=r.materials;changed+=r.changed;}
+ L.transmissionGate={materials,changed,allowed,scale};
+}
 // Live mode keeps the dynamic sky. Desktop PBR reflections and bounded
 // shadows; phones keep the cheaper tuned Earth direct lighting.
 async function live(T,renderer,scene,group,L){
  if(L.liveSiteLighting)return;
  const old={environment:scene.environment,environmentIntensity:scene.environmentIntensity,exposure:renderer.toneMappingExposure,shadows:renderer.shadowMap?.enabled,shadowType:renderer.shadowMap?.type};
  const st=L.liveSiteLighting={old};renderer.toneMappingExposure=1.02;
+ // Entry-time gate, before the small-screen return: phones and
+ // degraded desktops must not pay the transmission pass either.
+ reconcileTransmission(renderer,L);
  const small=Math.min(screen.width,screen.height)<=820||(navigator.deviceMemory&&navigator.deviceMemory<=4);
  if(small)return;
  const sun=group.children.find(o=>o.isDirectionalLight);
@@ -135,6 +161,9 @@ async function live(T,renderer,scene,group,L){
  }catch(e){console.warn('Live site reflection fallback',e.message);}
 }
 function updateLiveShadows(renderer,L,now,auto,moving){
+ // Transmission gate first: it must reconcile even when shadows are
+ // absent (small screens return from live() before shadow setup).
+ reconcileTransmission(renderer,L);
  const st=L?.liveSiteLighting,shadow=st?.sun?.shadow;
  if(!shadow)return;
  // Reconcile governor shadow state every frame: a preset switch (or a
@@ -166,6 +195,9 @@ function updateLiveShadows(renderer,L,now,auto,moving){
 }
 function endLive(renderer,scene,L){
  const st=L?.liveSiteLighting;if(!st)return;L.liveSiteLighting=null;
+ // Materials keep their gated state (next live() reconciles); the
+ // renderer-wide target scale does not leak into other scenes.
+ if('transmissionResolutionScale' in renderer)renderer.transmissionResolutionScale=1;
  scene.environment=st.old.environment;scene.environmentIntensity=st.old.environmentIntensity;renderer.toneMappingExposure=st.old.exposure;
  if(renderer.shadowMap){renderer.shadowMap.enabled=st.old.shadows;if(st.old.shadowType!==undefined)renderer.shadowMap.type=st.old.shadowType;}
  if(st.casters)for(const [o,orig] of st.casters){o.castShadow=orig.cast;o.receiveShadow=orig.receive;}
@@ -216,5 +248,5 @@ function tuneVehicleSampling(renderer,root){
  const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8),seen=new Set();
  root?.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||seen.has(m))continue;seen.add(m);for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','transmissionMap','thicknessMap'])if(m[key]){m[key].anisotropy=anis;m[key].needsUpdate=true;}}});
 }
-window.UniverseCinematic={apply,live,updateLiveShadows,endLive,orbitalEnvironment,planetRadiance,tuneVehicleSampling,shadowCaster};
+window.UniverseCinematic={apply,live,updateLiveShadows,endLive,reconcileTransmission,orbitalEnvironment,planetRadiance,tuneVehicleSampling,shadowCaster};
 })();
