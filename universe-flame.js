@@ -107,6 +107,20 @@
  * puffs) lives in universe-smoke-water.js; the TLE banner fix lives
  * in style.css (hidden while launching).
  *
+ * 2026-12-12 ENGINE-PLUMES REBUILD, v8 (owner direction: "after
+ * liftoff the fire should be the one come from 9 engines and on
+ * engine on second stage only the straight one, no need for the
+ * huge large that widen all long — just use the one straight from
+ * exactly the engines as long as it animates"): the merged
+ * widening column volume (60 m long, ~20 m wide) is retired. Each
+ * lit Merlin now carries its own straight raymarched plume the
+ * full luminous length (~58 m at full thrust, ~2.2 m wide near the
+ * 0.92 m nozzle exit), second stage the single straight MVac
+ * plume, landing burn the centre engine alone. Mach diamonds at
+ * the measured 4.7 m spacing, per-engine flicker, ignition fill
+ * transient, length/width/density all continuous in live throttle
+ * and altitude. Smoke (universe-smoke-water.js) is unchanged.
+ *
  * Real Falcon 9 reference numbers used (published figures):
  *   - height 70 m, diameter 3.7 m; Merlin 1D 845 kN sea level each,
  *     9 engines = 7.6 MN; MVac 981 kN, 1 engine on stage 2.
@@ -132,19 +146,25 @@ function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
  * Output: dimensions in metres + render parameters. At throttle 0 the
  *         plume is invisible (visible:false, all sizes 0).
  * ------------------------------------------------------------------ */
-// Artist-calibrated luminous gas dimensions, in metres. These are not
-// measured CFD boundaries: the 60 x 20 m full-thrust target describes
-// the dense visible body, with a further soft cooling tail.
+// Per-engine straight plume dimensions, in metres (owner direction
+// 2026-12-12: fire from exactly the 9 engines, second stage single
+// straight plume, NO huge widening merged column). Each lit Merlin
+// carries its own straight plume the full luminous length; engine
+// count changes how many plumes burn, never how wide one plume is.
+// Length anchors on the reference brief: ~50 m bright core at full
+// thrust (58 m with the fading tail), 30-46 m visible on the
+// 1-engine landing burn; width stays near the 0.92 m nozzle exit,
+// expanding only as the air thins. Not measured CFD boundaries.
 function denseExhaustProfile(throttle,engines,altitudeM){
  var t=clamp01(Number(throttle)||0),n=Math.max(0,Math.min(9,Math.floor(Number(engines)||0))),h=Math.max(0,Number(altitudeM)||0);
- if(!n||t<=.02)return {lengthM:0,widthM:0,tailM:0,density:0,nozzleLengthM:0,nozzleWidthM:0};
- var e=Math.sqrt(n/9),expansion=1+1.10*(1-Math.exp(-h/30000));
- var length=(30+30*t)*(.65+.35*e)*(1+.60*(1-Math.exp(-h/40000)));
- var width=(3.2+16.8*Math.pow((n-1)/8,.85))*(.60+.40*t)*expansion;
- return {lengthM:length,widthM:width,tailM:length*.18,
-  density:(.55+5.1*Math.pow(t,1.35))*(.70+.30*e)*(.48+.52*Math.exp(-h/45000)),
-  nozzleLengthM:(4.5+3.5*t)*(1+.22*(1-Math.exp(-h/40000))),
-  nozzleWidthM:(.95+.22*t)*(1+.28*(1-Math.exp(-h/30000)))};
+ if(!n||t<=.02)return {lengthM:0,widthM:0,tailM:0,density:0,nozzleLengthM:0,nozzleWidthM:0,engineLengthM:0,engineWidthM:0};
+ var expansion=1+1.15*(1-Math.exp(-h/30000));
+ var length=(30+28*t)*(1+.55*(1-Math.exp(-h/40000)));
+ var width=(1.70+.50*t)*expansion;
+ return {lengthM:length,widthM:width,tailM:length*.15,
+  engineLengthM:length,engineWidthM:width,
+  density:(.70+1.90*Math.pow(t,1.2))*(.48+.52*Math.exp(-h/45000)),
+  nozzleLengthM:length,nozzleWidthM:width};
 }
 function flameProfile(input) {
   var inp = input || {};
@@ -662,12 +682,13 @@ function plumeMaterial(T, hot, base, tip, diamondStrength, seed, fadeStart) {
   });
 }
 
-/* Near-field luminous gas: nine independent emitters with one GPU draw.
- * The downstream envelope is still the existing plume, not nine
- * parallel columns extending through the whole exhaust. Coordinates
- * are the nominal Octaweb ring (metres), in the aligned stage frame.
- * The 3-engine visual uses the centre and two opposing outer nozzles.
- * It is a rendering approximation, not a measured gimbal solution. */
+/* Engine plumes: one straight luminous plume per lit engine, full
+ * luminous length from its own nozzle (owner direction 2026-12-12).
+ * Coordinates are the nominal Octaweb ring (metres), in the aligned
+ * stage frame; validated imported FX markers replace them when
+ * available. The 3-engine visual uses the centre and two opposing
+ * outer nozzles. It is a rendering approximation, not a measured
+ * gimbal solution. */
 function activeNozzles(engines) {
   var count = Math.max(0, Math.min(9, Math.floor(Number(engines)||0)));
   if(count===3)return [0,1,5];
@@ -780,9 +801,9 @@ var VOLUME_FRAG=[
  'uniform float uAdvect,uDensity,uThrottle,uLength,uWidth,uNear,uSteps,uNozzle,uSeed,uDenseLength;',
  'float field(vec3 p,float a){',
  ' float t=uAdvect*0.42+uSeed*3.1;',
- ' float v=sin(p.x*17.0+p.z*8.0+a*48.0+t);',
- ' v+=0.52*sin(p.z*29.0-p.x*14.0+a*103.0+t*1.63);',
- ' v+=0.28*sin(p.x*53.0+p.z*47.0+a*179.0+t*2.71);',
+ ' float v=sin(p.x*7.0+p.z*5.0+a*48.0+t);',
+ ' v+=0.52*sin(p.z*11.0-p.x*6.0+a*103.0+t*1.63);',
+ ' v+=0.28*sin(p.x*19.0+p.z*17.0+a*179.0+t*2.71);',
  ' return v/1.8;',
  '}',
  'void main(){',
@@ -801,26 +822,20 @@ var VOLUME_FRAG=[
  '  float axial=clamp(0.5-p.y,0.0,1.0);float distanceM=axial*uLength;',
  '  float turbulence=field(p,axial);',
  '  float density,hot,r,shock;',
- '  if(uNozzle>0.5){',
- // Each jet fills the bell exit, stays dense for several metres, then mixes into main body.
- '   float radius=(0.29+0.16*sqrt(axial))*(1.0+0.12*turbulence*smoothstep(0.02,0.25,axial));',
- '   vec2 sway=vec2(sin(axial*14.0+uAdvect*.31+uSeed),cos(axial*12.0+uAdvect*.27))*axial*0.035;',
+ // One straight plume per lit engine, full luminous length (owner
+ // direction 2026-12-12). The radius grows only slightly downstream
+ // — straight, never the old widening merged column. Mach diamonds
+ // at the measured 4.7 m spacing (2*PI/4.7 = 1.337 rad/m), sharp
+ // white-yellow knots fading down the tail; colour runs white-yellow
+ // at the nozzle to deep orange-red at the tip via `hot`.
+ '   float radius=(0.44+0.10*sqrt(axial))*(1.0+0.28*turbulence*smoothstep(0.02,0.30,axial));',
+ '   vec2 sway=vec2(sin(axial*14.0+uAdvect*.31+uSeed),cos(axial*12.0+uAdvect*.27) )*axial*0.035;',
  '   r=length(p.xz-sway)/radius;',
- '   density=(1.0-smoothstep(0.60,1.0,r))*(1.0-smoothstep(0.60,1.0,axial));',
- '   density*=uDensity*(0.74+0.36*turbulence);',
- '   shock=pow(0.5+0.5*sin(distanceM*5.6+0.25*turbulence),5.0);',
- '   hot=clamp(0.44+0.38*(1.0-r)+0.18*shock+0.12*turbulence,0.0,1.0);',
- '  }else{',
- '   float nearMix=smoothstep(1.5,uNear,distanceM);',
- '   float tail=1.0-smoothstep(uDenseLength*0.93,uLength,distanceM);',
- '   vec2 sway=vec2(sin(axial*18.0+uAdvect*.32),cos(axial*15.0+uAdvect*.27))*axial*0.045;',
- '   float radius=(0.095+0.36*pow(clamp(distanceM/uDenseLength,0.0,1.0),0.56))*(1.0+0.21*turbulence);',
- '   r=length(p.xz-sway)/max(0.025,radius);',
- '   density=(1.0-smoothstep(0.68,1.0,r))*nearMix*tail;',
- '   density*=max(0.12,0.72+0.60*turbulence)*uDensity;',
- '   shock=pow(0.5+0.5*sin(distanceM*1.337+0.3*turbulence),6.0)*exp(-distanceM/60.0);',
- '   hot=clamp(0.18+0.42*(1.0-r)+0.25*shock+0.23*(1.0-axial)+0.27*turbulence,0.0,1.0);',
- '  }',
+ '   float tailFade=(1.0-0.55*smoothstep(0.30,0.85,axial))*(1.0-smoothstep(0.82,1.0,axial));',
+ '   density=(1.0-smoothstep(0.55,1.0,r))*tailFade;',
+ '   density*=uDensity*2.0*(0.72+0.48*turbulence);',
+ '   shock=pow(0.5+0.5*sin(distanceM*1.337+0.25*turbulence),7.0)*exp(-distanceM/55.0);',
+ '   hot=clamp(0.06+0.36*(1.0-r)+0.26*shock+0.58*pow(1.0-axial,2.0)+0.12*turbulence,0.0,1.0);',
  // Temperature proxy with textured hot filaments, not flat orange or white screen glare.
  '  vec3 rgb=mix(vec3(0.83,0.13,0.018),vec3(1.0,0.94,0.72),hot);',
  '  rgb*= (0.80+0.20*uThrottle)*(0.84+0.16*turbulence);',
@@ -939,17 +954,26 @@ function createNozzleVolumes(T,group,stage,volume){
  }
  group.userData.nozzleAnchors=anchors;group.userData.nozzleVolumes=jets;
 }
-function updateNozzleVolumes(plume,profile,advect,drop){
+function updateNozzleVolumes(plume,profile,advect,drop,lengthScale){
  var jets=plume.userData.nozzleVolumes||[],anchors=plume.userData.nozzleAnchors||[];
  var active=activeNozzles(profile.engines),d=profile.denseVolume;
  if(!d)return;
+ // MVac vacuum nozzle is far larger than a Merlin bell; its single
+ // straight plume is correspondingly wider. Merlin plumes stay near
+ // the 0.92 m exit diameter.
+ var widthScale=plume.userData.stage==='s2'?1.7:1;
+ var fill=Number.isFinite(lengthScale)?lengthScale:1;
  for(var i=0;i<jets.length;i++){
   var jet=jets[i],p=anchors[i];jet.userData.active=!!p&&active.indexOf(i)>=0;
-  jet.visible=jet.userData.active&&!plume.userData.nozzleVolumesSuppressed;if(!jet.userData.active)continue;
-  // The validated marker is the exit plane, not a detached particle origin.
-  var length=d.nozzleLengthM,width=d.nozzleWidthM;
+  jet.visible=jet.userData.active;if(!jet.userData.active)continue;
+  // The validated marker is the exit plane, not a detached particle
+  // origin. Each plume runs the full luminous length, straight from
+  // its own nozzle, with a per-engine length/width flicker so the
+  // nine never pulse in lockstep.
+  var length=d.engineLengthM*fill*(1+0.035*Math.sin(advect*2.3+i*1.71));
+  var width=d.engineWidthM*widthScale*(1+0.03*Math.sin(advect*1.9+i*2.39));
   jet.position.set(p.x,drop+p.y-length/2,p.z);jet.scale.set(width,length,width);
-  setUniforms(jet,{uAdvect:advect,uDensity:d.density*1.55,uThrottle:profile.throttle,uLength:length,uWidth:width,uSeed:i*0.73,uDenseLength:length});
+  setUniforms(jet,{uAdvect:advect,uDensity:d.density,uThrottle:profile.throttle,uLength:length,uWidth:width,uSeed:i*0.73,uDenseLength:length});
  }
 }
 function createPlume(T, opts) {
@@ -959,7 +983,11 @@ function createPlume(T, opts) {
   group.name = 'flame plume';
   group.userData.isFlamePlume = true;
   group.userData.drop = drop;
-  var gasVolume=createExhaustVolume(T);if(gasVolume){group.add(gasVolume);group.userData.gasVolume=gasVolume;createNozzleVolumes(T,group,o.stage,gasVolume);}
+  group.userData.stage = o.stage || 's1';
+  // The merged widening column volume is retired (owner direction
+  // 2026-12-12): the mesh stays only as the shared geometry donor
+  // for the per-engine straight plumes and is never shown.
+  var gasVolume=createExhaustVolume(T);if(gasVolume){gasVolume.visible=false;group.add(gasVolume);group.userData.gasVolume=gasVolume;createNozzleVolumes(T,group,o.stage,gasVolume);}
   var nozzleGas=createNozzleParticles(T,o.stage,drop);
   if(nozzleGas){group.add(nozzleGas);group.userData.nozzleGas=nozzleGas;}
   // Width is now the tip DIAMETER (profile.widthM): the cone scales
@@ -1290,15 +1318,20 @@ function updatePlume(plume, profile, time) {
       }
     }
   }
-  // Disable the five old surface layers when the integrated volume is available.
+  // Per-engine straight plumes only (owner direction 2026-12-12):
+  // the merged widening column stays hidden, the five old surface
+  // layers stay disabled, and each lit engine's plume runs the full
+  // luminous length from its own nozzle. Ignition fill extends the
+  // plumes over ~0.35 s; shutdown shrinks them through the live
+  // throttle in the profile. Jets are never suppressed at distance
+  // (there is no merged column to cover for them) — only their
+  // raymarch step count adapts.
   if(volume){
     var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM);
-    var volumeLength=(dense.lengthM+dense.tailM)*(1+.035*f1*wob),volumeWidth=dense.widthM*1.15*(1+.035*f2*wob);
-    volume.scale.set(volumeWidth,volumeLength,volumeWidth);volume.position.y=drop-volumeLength/2;
-    setUniforms(volume,{uAdvect:advect,uDensity:dense.density,uThrottle:profile.throttle,uLength:volumeLength,uWidth:volumeWidth,uNear:profile.engines>1?7:3,uDenseLength:dense.lengthM});
-    updateNozzleVolumes(plume,profile,advect,drop);
-    plume.userData.liveVolumeDimensions={denseLengthM:dense.lengthM,denseWidthM:dense.widthM,tailM:dense.tailM,proxyLengthM:volumeLength,proxyWidthM:volumeWidth,density:dense.density,activeNozzles:(plume.userData.nozzleVolumes||[]).filter(j=>j.visible).length};
-    volume.visible=true;
+    volume.visible=false;
+    var fill=(0.25+0.75*clamp01((t-plume.userData.ignitionT)*2.8))*(1+.035*f1*wob);
+    updateNozzleVolumes(plume,profile,advect,drop,fill);
+    plume.userData.liveVolumeDimensions={denseLengthM:dense.lengthM,denseWidthM:dense.widthM,tailM:dense.tailM,proxyLengthM:dense.engineLengthM,proxyWidthM:dense.engineWidthM,density:dense.density,activeNozzles:(plume.userData.nozzleVolumes||[]).filter(j=>j.visible).length};
     if(!plume.userData.surfacesHidden){
       for(const m of [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB])if(m)m.visible=false;
       plume.userData.surfacesHidden=true;

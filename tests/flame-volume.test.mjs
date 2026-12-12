@@ -1,19 +1,33 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import flame from '../universe-flame.js';
-test('full thrust drives a dense 60 by 20 metre visible body and continuous exit jets',()=>{
+test('full thrust drives straight per-engine plumes, never a widening merged column',()=>{
+ // Owner direction 2026-12-12: fire from exactly the 9 engines,
+ // second stage single straight plume, no huge widening column.
  const p=flame.denseExhaustProfile(1,9,0);
- assert.equal(p.lengthM,60);assert.equal(p.widthM,20);assert.ok(p.density>5);assert.equal(p.nozzleLengthM,8);
+ assert.equal(p.engineLengthM,58);assert.ok(Math.abs(p.engineWidthM-2.2)<1e-9);
+ assert.equal(p.nozzleLengthM,p.engineLengthM);assert.equal(p.nozzleWidthM,p.engineWidthM);
+ assert.ok(p.density>2.5);
+ // Straight: width is a small fraction of length at every throttle.
+ for(const t of [.3,.55,.8,1]){const q=flame.denseExhaustProfile(t,9,0);assert.ok(q.engineWidthM/q.engineLengthM<.05,t+' straight');}
  const low=flame.denseExhaustProfile(.5,9,0),one=flame.denseExhaustProfile(1,1,0);
  assert.ok(low.density<p.density&&low.widthM<p.widthM&&low.lengthM<p.lengthM);
- assert.ok(one.widthM<4);assert.equal(flame.denseExhaustProfile(0,9,0).density,0);
+ // Engine count changes how many plumes burn, not one plume's size:
+ // the 1-engine landing plume is the same straight Merlin plume.
+ assert.equal(one.engineLengthM,p.engineLengthM);assert.equal(one.engineWidthM,p.engineWidthM);
+ assert.equal(flame.denseExhaustProfile(0,9,0).density,0);
+ // Plume expands only as the air thins, and lengthens with altitude.
  assert.ok(flame.denseExhaustProfile(1,9,50000).widthM>p.widthM);
+ assert.ok(flame.denseExhaustProfile(1,9,50000).lengthM>p.lengthM);
 });
-test('integrated gas has bounded emission absorption and individual nozzle volume branch',()=>{
+test('engine plume gas has bounded emission absorption and 4.7 m Mach diamonds',()=>{
  const p=flame.flameProfile({engines:9,throttle:1,altitudeM:0});
  assert.ok(p.glowScaleM<=3.8);assert.ok(p.glowOpacity<.15);
  assert.match(flame.volumeFragmentShader,/trans\*=1\.0-opacity/);assert.match(flame.volumeFragmentShader,/i<28/);
- assert.match(flame.volumeFragmentShader,/if\(uNozzle>0.5\)/);assert.match(flame.volumeFragmentShader,/smoothstep\(1\.5,uNear,distanceM\)/);
+ // Mach-diamond knots at the measured 4.7 m spacing (2*PI/4.7).
+ assert.match(flame.volumeFragmentShader,/sin\(distanceM\*1\.337/);
+ // No merged-column near-mix branch remains.
+ assert.doesNotMatch(flame.volumeFragmentShader,/nearMix/);
 });
 test('volume steps adapt to projected plume size, full tier close up',()=>{
  const a=flame.adaptVolumeSteps;
