@@ -421,6 +421,7 @@ function createSmokeCloud(T, dotTex, opts) {
     mat.color = new T.Color(tone);
     var s = new T.Sprite(mat);
     s.name = dust ? 'smoke cloud dust puff' : 'smoke cloud puff';
+    s.visible=false;
     s.frustumCulled = false;
     // Render after the flame (renderOrder 0) so the cloud blends
     // over the flame and wraps it; see the material comment above.
@@ -499,7 +500,8 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
   for (var i = 0; i < puffs.length; i++) {
     var s = puffs[i];
     var u = s.userData;
-    if (!alive || u.threshold > st.density) { s.material.opacity = 0; continue; }
+    s.visible=alive&&u.threshold<=st.density;
+    if (!s.visible) { s.material.opacity = 0; continue; }
     // Billow: the disc breathes — each puff's radius pulses with the
     // live expansion speed, phased per puff so the edge never moves
     // as one ring.
@@ -620,12 +622,11 @@ function updateDeluge(deluge, profile, time, simDt, origin) {
   st.poolRadius = easeToward(st.poolRadius, p.poolRadiusM, dt, 1.5, 25);
   st.poolOpacity = easeToward(st.poolOpacity, p.poolOpacity, dt, 1.5, 25);
   var jets = deluge.userData.jets;
+  var stride=globalThis.UniverseRuntime?.effects()?.waterStride||1;
   var jetsAlive = st.jetHeight > 1.5 && st.jetOpacity > 0.02;
   for (var i = 0; i < jets.length; i++) {
     var s = jets[i];
     var u = s.userData;
-    var quality=typeof window!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;
-    var stride=quality?.waterStride||1;
     s.visible=jetsAlive&&i%stride===0;
     if (!s.visible) { s.material.opacity = 0; continue; }
     // One arc per jet per cycle: burst out from the ring, rise, fall.
@@ -646,10 +647,12 @@ function updateDeluge(deluge, profile, time, simDt, origin) {
   var poolAlive = st.poolRadius > 1.5 && st.poolOpacity > 0.02;
   if (pool) {
     pool.scale.set(Math.max(0.1, st.poolRadius), Math.max(0.1, st.poolRadius), 1);
+    pool.visible=poolAlive;
     pool.material.opacity = poolAlive ? st.poolOpacity : 0;
   }
   if (rim) {
     rim.scale.set(Math.max(0.1, st.poolRadius * 0.98), Math.max(0.1, st.poolRadius * 0.98), 1);
+    rim.visible=poolAlive;
     rim.material.opacity = poolAlive ? st.poolOpacity * 0.7 : 0;
   }
   deluge.visible = jetsAlive || poolAlive;

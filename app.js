@@ -3174,16 +3174,16 @@ function buildSurfaceGroup(cfg){
    if(!window.UniverseFlame)console.warn('UniverseFlame unavailable — no plume shown (no substitute)');
    if(!window.UniverseFlame||!UniverseFlame.attachPlumeGLB){flame.visible=false;reportLoadIssue('Plume geometry','exhaust module unavailable — no substitute plume');return flame;}
    UniverseFlame.attachPlumeGLB(flame,'assets/flame-plume.glb').then(function(ok){
-    if(ok&&UniverseFlame.attachPlumeVideo)return UniverseFlame.attachPlumeVideo(flame,THREE,['assets/fire-video.mp4','assets/fire-video.webm']);
+    if(ok&&!flame.userData.gasVolume&&UniverseFlame.attachPlumeVideo)return UniverseFlame.attachPlumeVideo(flame,THREE,['assets/fire-video.webm','assets/fire-video.mp4']);
    });
    return flame;
   }
   var flame1=makeExhaust(4,'s1',fS1),flame2=makeExhaust(3.4,'s2',fS2);
   var smokeArr=[];
   var lunxSky=window.Lunx?Lunx.buildSky(THREE,g,sd):null;
-  var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);g.add(exhaust,exhaust2);
-  for(var sm2=0;sm2<24;sm2++){var ssp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xe8edf2,transparent:true,opacity:0,depthWrite:false}));
-   ssp.userData={a:sm2/24*Math.PI*2,r:4,sp:0.6+((sm2*37)%10)/14}; ssp.position.set(EARTH_PAD.x+Math.cos(ssp.userData.a)*4,padY+1.2,EARTH_PAD.z+Math.sin(ssp.userData.a)*4); ssp.scale.setScalar(6); g.add(ssp); smokeArr.push(ssp)}
+  var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);exhaust.visible=exhaust2.visible=false;g.add(exhaust,exhaust2);
+  if(!window.UniverseSmokeWater)for(var sm2=0;sm2<24;sm2++){var ssp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xe8edf2,transparent:true,opacity:0,depthWrite:false}));
+   ssp.visible=false;ssp.userData={a:sm2/24*Math.PI*2,r:4,sp:0.6+((sm2*37)%10)/14}; ssp.position.set(EARTH_PAD.x+Math.cos(ssp.userData.a)*4,padY+1.2,EARTH_PAD.z+Math.sin(ssp.userData.a)*4); ssp.scale.setScalar(6); g.add(ssp); smokeArr.push(ssp)}
   /* Thrust-linked smoke + deluge (universe-smoke-water.js): the legacy
      24-sprite ring above stays as the fluid-volume fallback, but the
      cloud and the pad water below are driven by the LIVE thrust and
@@ -6395,7 +6395,7 @@ function resetSurfaceFalcon(){
  L.s1.userData.legs.forEach(function(lg){lg.visible=false});
  if(window.UniverseFlame){UniverseFlame.plumeCold(L.flame,9);UniverseFlame.plumeCold(L.flame2,1);}else{if(L.flame)L.flame.visible=false;if(L.flame2)L.flame2.visible=false;}
  if(window.UniverseSmokeWater){UniverseSmokeWater.smokeCold(L.smokeCloud);UniverseSmokeWater.smokeCold(L.smokeCloudLZ);UniverseSmokeWater.delugeCold(L.deluge);}
- L.smoke.forEach(function(s){s.material.opacity=0; s.userData.r=4});
+ L.smoke.forEach(function(s){s.visible=false;s.material.opacity=0; s.userData.r=4});
  if(window.Lunx)Lunx.reset(L);
  lcReturnControlsReset();
 }
@@ -6888,7 +6888,7 @@ function renderLaunchTelemetry(){
 function launchClockStep(dt){const requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));if(qaMode)return requested;const m=launchState?.returnMission||launchState?.mission;if(m?.busy||m?.skipping)return 0;return window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;
- if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
+ if(launchParams.get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
  /* Package B, Phase 1 — the high-altitude sky needs the REAL Earth. Attach
     the continuous spherical globe (NASA Blue Marble + measured relief, and
     the physical atmosphere) for every launch, not only ?realearth=1.
@@ -7121,7 +7121,7 @@ function updateLaunch(dt){
   }else L.continuous.localWeatherClouds?.hide();
  }else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
  var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=st&&st.t>=0&&!st.done&&flameProf1.visible&&!L.smokeCloud?Math.min(1,smokeAmt*vapor):0;
- L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity=0;});
+ L.smoke.forEach(function(s){s.visible=smokeAmt>0.03;if(s.visible){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity=0;});
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */

@@ -841,8 +841,8 @@ function createExhaustVolume(T,nozzle,geometry){
   var eye=material.uniforms.uEye.value;camera.getWorldPosition(eye);mesh.worldToLocal(eye);
   var inside=Math.abs(eye.x)<.5&&Math.abs(eye.y)<.5&&Math.abs(eye.z)<.5;
   var side=inside?T.BackSide:T.FrontSide;if(material.side!==side){material.side=side;material.needsUpdate=true;}
-  var mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4);
-  var quality=typeof window!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;
+  var mobile=globalThis.UniverseRuntime?.mobile;
+  var quality=globalThis.UniverseRuntime?.effects();
   material.uniforms.uSteps.value=quality?(nozzle?quality.nozzleSteps:quality.fireSteps):(nozzle?(mobile?8:14):(mobile?16:28));
  };
  return mesh;
@@ -1068,9 +1068,12 @@ function updatePlume(plume, profile, time) {
   else plume.userData.flowPhase += (t-last)*flow;
   plume.userData.flowTime = t;
   var advect = plume.userData.flowPhase;
+  var volume=plume.userData.gasVolume;
   var gas=plume.userData.nozzleGas;
+  if(!volume){
   if(gas){gas.visible=true;setUniforms(gas,{uThrottle:profile.throttle,uEngines:profile.engines,uAdvect:advect,uFill:clamp01((t-plume.userData.ignitionT)*8),uEnergy:0.48+0.26*profile.throttle,uExpansion:1+1.5*(1-Math.exp(-profile.altitudeM/25000)),uLength:Math.min(profile.coreLengthM*.55, (7+10*profile.throttle)*(1+.4*(1-Math.exp(-profile.altitudeM/40000))))});}
   [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB].forEach(function(m){if(m)setUniforms(m,{uDensity:profile.density||1,uRadiant:profile.radiantPower||1,uAdvect:advect,uMotion:motion});});
+  }
   // Base spread (defect 7): 0..1, live thrust x deck proximity.
   var spreadFactor = profile.baseSpreadFactor == null ? 0 : profile.baseSpreadFactor;
   var spreadM = profile.baseSpreadM == null ? 0 : profile.baseSpreadM;
@@ -1080,6 +1083,8 @@ function updatePlume(plume, profile, time) {
   // the plume's length/width/brightness stay on the profile above.
   // A paused video resumes here so ignition always restarts the skin.
   var vel = plume.userData.videoEl;
+  if(volume&&vel&&!vel.paused)vel.pause();
+  if(!volume){
   if (vel) {
     var vp = videoTextureParams(profile);
     if (Math.abs(vel.playbackRate - vp.playbackRate) > 0.01) {
@@ -1162,6 +1167,7 @@ function updatePlume(plume, profile, time) {
     glow.position.y = drop - 1.5;
     if (glow.material) glow.material.opacity = profile.glowOpacity;
   }
+  }
   /* Base spread disc: a flat sheet of flame spreading outward along
    * the deck where the exhaust hits it. It sits just above the deck
    * in the plume group's local frame (local y = drop - altitudeM -
@@ -1203,7 +1209,6 @@ function updatePlume(plume, profile, time) {
     }
   }
   // Disable the five old surface layers when the integrated volume is available.
-  var volume=plume.userData.gasVolume;
   if(volume){
     var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM);
     var volumeLength=(dense.lengthM+dense.tailM)*(1+.035*f1*wob),volumeWidth=dense.widthM*1.15*(1+.035*f2*wob);
@@ -1211,7 +1216,11 @@ function updatePlume(plume, profile, time) {
     setUniforms(volume,{uAdvect:advect,uDensity:dense.density,uThrottle:profile.throttle,uLength:volumeLength,uWidth:volumeWidth,uNear:profile.engines>1?7:3,uDenseLength:dense.lengthM});
     updateNozzleVolumes(plume,profile,advect,drop);
     plume.userData.liveVolumeDimensions={denseLengthM:dense.lengthM,denseWidthM:dense.widthM,tailM:dense.tailM,proxyLengthM:volumeLength,proxyWidthM:volumeWidth,density:dense.density,activeNozzles:(plume.userData.nozzleVolumes||[]).filter(j=>j.visible).length};
-    volume.visible=true;[outer,core,sheath,tongueA,tongueB].forEach(function(m){if(m)m.visible=false;});
+    volume.visible=true;
+    if(!plume.userData.surfacesHidden){
+      for(const m of [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB])if(m)m.visible=false;
+      plume.userData.surfacesHidden=true;
+    }
     // Continuous nozzle volumes replace the distracting point-spark layer.
     if(gas)gas.visible=false;
     if(glow)glow.visible=false;
