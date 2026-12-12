@@ -246,24 +246,6 @@ function setRenderer(r){activeRenderer=r;}
 // Scenery-only A/B path. Vehicle textures remain on their approved source.
 let sceneryCodec=null,sceneryManifest=null;
 const sceneryStats={loaded:0,fallbacks:0};
-// Legacy WebGL drivers can reject sub-image uploads that end in a
-// partial ETC block. Keep every source pixel and every supported mip level.
-// Apply the same rule during cache rehydration before layout checks.
-function configureCompressedLoader(k,renderer){
- if(!renderer.isWebGLRenderer)return k;
- const parse=k.parse.bind(k);
- k.parse=(bytes,ok,bad)=>parse(bytes,texture=>{
-  const ETC2_RGB=0x9274,ETC2_RGBA=0x9278;
-  if((texture.format===ETC2_RGB||texture.format===ETC2_RGBA)&&texture.image.width>=4&&texture.image.height>=4){
-   // Stop at the first partial block. Skipping a middle level
-   // would give every subsequent upload an incorrect level number.
-   const firstPartial=texture.mipmaps.findIndex(m=>m.width%4||m.height%4);
-   if(firstPartial>0)texture.mipmaps=texture.mipmaps.slice(0,firstPartial);
-  }
-  ok(texture);
- },bad);
- return k;
-}
 async function sceneryTexture(T,url){
  const jpeg=()=>new T.TextureLoader().loadAsync(url);
  if(!activeRenderer||new URLSearchParams(location.search).get('sitektx')!=='1'||!globalThis.crypto?.subtle)return jpeg();
@@ -276,7 +258,7 @@ async function sceneryTexture(T,url){
    const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(1);
    k.detectSupport(activeRenderer);
    if(!Object.values(k.workerConfig).some(Boolean))throw Error('No compressed texture format');
-   return configureCompressedLoader(k,activeRenderer);
+   return k;
   })());
   const pieces=[];
   for(const [i,path] of spec.paths.entries()){
@@ -299,7 +281,7 @@ async function loader(){
  const l=new GLTFLoader();l.setMeshoptDecoder(MeshoptDecoder);
  if(activeRenderer){const {KTX2Loader}=await import('three/addons/loaders/KTX2Loader.js');
  const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(memoryConstrainedDevice()?1:2);
- try{if(activeRenderer.isWebGPURenderer&&k.detectSupportAsync)await k.detectSupportAsync(activeRenderer);else k.detectSupport(activeRenderer);l.setKTX2Loader(configureCompressedLoader(k,activeRenderer));}catch(e){k.dispose();console.warn('KTX2 unsupported',e);}
+ try{if(activeRenderer.isWebGPURenderer&&k.detectSupportAsync)await k.detectSupportAsync(activeRenderer);else k.detectSupport(activeRenderer);l.setKTX2Loader(k);}catch(e){k.dispose();console.warn('KTX2 unsupported',e);}
  }
  return l;
 }

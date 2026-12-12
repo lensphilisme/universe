@@ -82,20 +82,18 @@ test('compressed scenery has the original pixel dimensions, intact chunks and ma
  }
 });
 
-test('ETC2 sub-image uploads stop at the first partial block without renumbering mips',()=>{
- const window={};
- vm.runInNewContext(source.replace('window.LunxAssets={','window.LunxAssets={configureCompressedLoader,'),{window});
- const through=(format,sizes,webgl=true)=>{
-  const input={image:{width:sizes[0],height:sizes[0]},format,mipmaps:sizes.map(n=>({width:n,height:n}))};
-  const loader={parse(bytes,ok){ok(input);}};
-  window.LunxAssets.configureCompressedLoader(loader,{isWebGLRenderer:webgl});
-  loader.parse(null,()=>{});
-  return input.mipmaps.map(m=>m.width);
- };
- assert.deepEqual(through(0x9274,[24,12,6,3,1]),[24,12]);
- assert.deepEqual(through(0x9278,[16,8,4,2,1]),[16,8,4]);
- assert.deepEqual(through(0x9278,[16,8,4,2,1],false),[16,8,4,2,1]);
- assert.deepEqual(through(0x93b0,[16,8,4,2,1]),[16,8,4,2,1]);
+test('WebGL can upload every ETC2 level without partial block sub-images',()=>{
+ // Check both vendored entry points. The app uses the classic build,
+ // while module consumers import the unminified r180 renderer.
+ const bundle=read('lib/three.min.js').toString();
+ const module=read('lib/three-r180/build/three.module.js').toString();
+ const expr=bundle.match(/ze=(S\.isVideoTexture!==!0[^,]*),Ke=/)?.[1];
+ assert.ok(expr,'review ETC2 upload strategy when upgrading Three');
+ for(const [format,immutable] of [[0x9274,false],[0x9278,false],[0x93b0,true],[1023,true]]){
+  assert.equal(vm.runInNewContext(expr,{S:{format}}),immutable);
+ }
+ assert.match(module,/texture\.format !== RGB_ETC2_Format && texture\.format !== RGBA_ETC2_EAC_Format/);
+ assert.doesNotMatch(source,/texture\.mipmaps=texture\.mipmaps\.slice/);
 });
 
 test('ordinary launch avoids the GPU download unless explicitly requested on a supported device',async()=>{
