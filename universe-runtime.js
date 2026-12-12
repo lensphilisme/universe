@@ -29,11 +29,17 @@ function prefetchScore(previous,pixels,now,threshold=1.25,horizon=2){
 function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
 function deviceProfile(env=root,maxTextureSize=Infinity){
  const nav=env.navigator||{},screen=env.screen||{};
+ // Batch 9a: mobile needs form-factor evidence (mobile UA, iPad-style
+ // MacIntel+touch, or touch on a small screen). Low deviceMemory alone
+ // no longer makes a desktop "mobile" (which capped its DPR, smoke
+ // stride, grid and texture limit); it makes a non-mobile device weak
+ // instead, so it still starts a step down the ladder. The mobile weak
+ // clause is unchanged, so phones/tablets classify exactly as before.
  const mobile=/iPhone|iPad|iPod|Android/i.test(nav.userAgent||'')||
-  nav.platform==='MacIntel'&&nav.maxTouchPoints>1||nav.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=820||
-  nav.deviceMemory>0&&nav.deviceMemory<=4;
+  nav.platform==='MacIntel'&&nav.maxTouchPoints>1||nav.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=820;
  const pixels=(screen.width||0)*(screen.height||0)*(env.devicePixelRatio||1)**2;
  const weak=maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
+  !mobile&&nav.deviceMemory>0&&nav.deviceMemory<=4||
   mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4;
  return {mobile,weak,pixels,webgpu:!!nav.gpu,maxTextureSize};
 }
@@ -45,11 +51,33 @@ function createGovernor(profile,storage){
  const best=profile.mobile?1:0,initial=profile.weak?2:best;
  const key='universe-quality-v1-'+(profile.mobile?'mobile':'desktop');
  let preset='auto',level=initial,stored=initial;
- try{const value=storage?.getItem(key);if(value!=null&&/^[0-9]$/.test(value))level=stored=Math.max(initial,Number(value));}catch{}
+ // Batch 9a: a stored level from a previous session decays one step
+ // toward initial per new session (floored at initial), so one bad
+ // (e.g. thermally throttled) session does not start every later visit
+ // fully degraded; recovery within the session is still 8s/step and
+ // the thermal latch still blocks step-up for the whole session. The
+ // decayed level is NOT written back here: `stored` keeps the old
+ // value, so the existing 15s-settled persistence in frame() writes
+ // the decayed level once the session proves itself. That also makes
+ // the boot-time double construction (module load + configure()) see
+ // the same stored value and decay it once, not twice. A session
+ // shorter than the persistence point simply repeats the same decayed
+ // start next time instead of compounding.
+ try{const value=storage?.getItem(key);if(value!=null&&/^[0-9]$/.test(value)){stored=Math.max(initial,Number(value));level=Math.max(initial,stored-1);}}catch{}
  let quality,scene=null,settledAt=0,cooldown=0,ema=0,slow=0,urgent=0,fast=0;
  let thermal=false,trend=[],windowStart=0,windowTime=0,windowFrames=0;
- let lastRaf=null,refresh=0,p95=0,hitches=0,head=0,count=0,lastStats=-Infinity;
- const history=new Float32Array(120);
+ let lastRaf=null,refresh=0,reliableRefresh=0,rafHead=0,rafCount=0,rafShort=0;
+ let p95=0,hitches=0,head=0,count=0,lastStats=-Infinity;
+ const history=new Float32Array(120),rafWindow=new Float32Array(90);
+ // Batch 9a: step-up ("fast") target. 58fps as before, unless a >=90Hz
+ // display is reliably detected (see raf()), in which case quality
+ // only steps up with proven headroom toward that refresh, capped at
+ // 90fps so a 120/144Hz panel never demands near-refresh frame times
+ // before recovering a step. Step-down thresholds are untouched, so
+ // the 30fps floor protection (struggling EMA>20ms etc.) is identical
+ // on every display, and without a reliable >=90Hz latch the target is
+ // exactly the old 58fps rule.
+ function fastTargetFps(){return reliableRefresh>=90?Math.min(reliableRefresh*.92,90):58;}
  function resolve(){
   const step=preset==='auto'?level:preset==='performance'?9:preset==='balanced'?1:0;
   const effects=presets[Math.max(0,2-step)];
@@ -115,15 +143,41 @@ function createGovernor(profile,storage){
   const struggling=ema>20||count>=30&&(p95>33.34||hitches>=5);
   slow=struggling?slow+dt:0;
   urgent=ema>40?urgent+dt:0;
-  fast=ema<1000/58&&p95<22&&hitches===0?fast+dt:0;
+  fast=ema<1000/fastTargetFps()&&p95<22&&hitches===0?fast+dt:0;
   if(level<9&&(slow>=1500||urgent>=500))change(level+1,now);
   else if(!thermal&&level>best&&fast>=8000)change(level-1,now);
   return quality;
  }
  resolve();
  return {frame,setPreset,get:()=>quality,reset(now){scene=null;lastRaf=null;clear(now);},
-  raf(now){const dt=now-lastRaf;if(lastRaf!==null&&dt>=5&&dt<=35)refresh=Math.max(refresh,Math.round(1000/dt));lastRaf=now;},
-  report:()=>({emaFps:ema?1000/ema:null,p95FrameMs:p95,hitches,refreshHz:refresh||null,thermalHold:thermal,step:quality.step})};
+  // Reliable >=90Hz detection: at least 12 short intervals (<=11.25ms)
+  // inside the last 90 rAF intervals (and at least 30 intervals seen),
+  // with the median short interval implying >=90Hz. A single jittered
+  // or duplicated callback on a 60Hz panel cannot latch it, while a
+  // 120Hz panel under load still can: at ~65fps its intervals mix
+  // 8.3ms and 16.7ms, so short intervals keep appearing in the window.
+  // Once latched it holds for the governor's life (reset() included:
+  // refresh is a display property, not scene state) and is re-detected
+  // next load/configure, e.g. after moving to another monitor.
+  // Intervals under 4ms (>250Hz) are ignored, so such panels keep
+  // the 58fps target; the reported max still only counts >=5ms.
+  raf(now){
+   const dt=lastRaf===null?0:now-lastRaf;lastRaf=now;
+   if(!(dt>=4&&dt<=35))return;
+   if(dt>=5)refresh=Math.max(refresh,Math.round(1000/dt));
+   if(reliableRefresh)return;
+   if(rafCount===rafWindow.length&&rafWindow[rafHead]<=11.25)rafShort--;
+   rafWindow[rafHead]=dt;rafHead=(rafHead+1)%rafWindow.length;
+   rafCount=Math.min(rafWindow.length,rafCount+1);
+   if(dt<=11.25)rafShort++;
+   if(rafCount>=30&&rafShort>=12){
+    const short=[...rafWindow.slice(0,rafCount)].filter(v=>v<=11.25).sort((a,b)=>a-b);
+    const median=(short[(short.length-1)>>1]+short[short.length>>1])/2;
+    const hz=Math.round(1000/median);
+    if(hz>=90)reliableRefresh=hz;
+   }
+  },
+  report:()=>({emaFps:ema?1000/ema:null,p95FrameMs:p95,hitches,refreshHz:reliableRefresh||refresh||null,refreshReliable:!!reliableRefresh,fastTargetFps:fastTargetFps(),thermalHold:thermal,step:quality.step})};
 }
 let storage;try{storage=root.localStorage;}catch{}
 let budget=createGovernor(device,storage);

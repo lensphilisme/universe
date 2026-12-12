@@ -90,11 +90,13 @@ test('governor ladder outputs across preset and device matrix',()=>{
  assert.equal(phone.setPreset('balanced').gridCap,16,'mobile balanced still caps grid at 16');
  assert.deepEqual(pick(phone.setPreset('cinematic')),{step:0,name:'high',gridCap:48,pressureIterations:16,shadows:false,shadowSize:2048,anisotropy:16},'mobile cinematic is uncapped');
  assert.equal(phone.setPreset('performance').gridCap,16);
+ // Stored levels decay one step per session (Batch 9a), so seed one
+ // above the ladder step under test.
  const stored=level=>R.createGovernor({mobile:false},{getItem:()=>String(level)});
- assert.deepEqual(pick(stored(2).get()),{step:2,name:'low',gridCap:16,pressureIterations:8,shadows:true,shadowSize:2048,anisotropy:4});
- assert.equal(stored(4).get().shadowSize,1024,'deep auto step halves the shadow map');
- assert.equal(stored(7).get().shadows,true);
- assert.equal(stored(8).get().shadows,false,'auto step 8 turns shadows off');
+ assert.deepEqual(pick(stored(3).get()),{step:2,name:'low',gridCap:16,pressureIterations:8,shadows:true,shadowSize:2048,anisotropy:4});
+ assert.equal(stored(5).get().shadowSize,1024,'deep auto step halves the shadow map');
+ assert.equal(stored(8).get().shadows,true);
+ assert.equal(stored(9).get().shadows,false,'auto step 8 turns shadows off');
  assert.equal(R.createGovernor({mobile:false,weak:true},null).get().step,2,'weak desktop starts at step 2');
 });
 
@@ -199,4 +201,197 @@ test('governor ladder outputs are wired at their consumption sites',async()=>{
  assert.ok(cinematic.includes("effects()?.anisotropy??16"),'pad maps capped, QA fallback full');
  assert.ok(cinematic.includes('sun.castShadow=st.applied.shadows'),'live entry applies governor shadows');
  assert.ok(!cinematic.includes('quality()'),'consumers use effects(), preserving exact-QA');
+});
+
+// ---- Batch 9a: governor refinements ----
+const feedRaf=(g,intervals,start=0)=>{let t=start;if(start===0)g.raf(t);for(const dt of intervals){t+=dt;g.raf(t);}return t;};
+const driveFrames=(g,ms,from,to,step=ms)=>{for(let t=from;t<=to;t+=step)g.frame(ms,t,'scene');};
+
+test('refresh detection: reliable >=90Hz raises the step-up target, capped at 90fps',()=>{
+ for(const [hz,target] of [[60,58],[75,58],[89,58],[90,82.8],[95,87.4],[100,90],[120,90],[144,90],[240,90]]){
+  const g=R.createGovernor({mobile:false},null);
+  feedRaf(g,Array(60).fill(1000/hz));
+  const r=g.report();
+  assert.equal(r.refreshHz,hz,hz+'Hz measured');
+  assert.equal(r.refreshReliable,hz>=90,hz+'Hz reliable flag');
+  assert.ok(Math.abs(r.fastTargetFps-target)<1e-9,hz+'Hz target '+r.fastTargetFps+' != '+target);
+ }
+ // A couple of jittered/duplicated short callbacks on a 60Hz panel
+ // raise the reported max (old behaviour) but must not latch.
+ const anomaly=R.createGovernor({mobile:false},null);
+ const intervals=Array(50).fill(1000/60);intervals[10]=1000/120;intervals[20]=1000/120;
+ feedRaf(anomaly,intervals);
+ assert.equal(anomaly.report().refreshReliable,false,'isolated short intervals do not latch');
+ assert.equal(anomaly.report().fastTargetFps,58);
+ // Too few intervals seen yet, however short.
+ const few=R.createGovernor({mobile:false},null);
+ feedRaf(few,Array(12).fill(1000/120));
+ assert.equal(few.report().refreshReliable,false,'12 intervals is not a reliable sample');
+ // Short intervals that age out of the 90-interval window do not latch;
+ // a fresh cluster inside the window does.
+ const aged=R.createGovernor({mobile:false},null);
+ let t=feedRaf(aged,[...Array(11).fill(1000/120),...Array(100).fill(1000/60)]);
+ assert.equal(aged.report().refreshReliable,false,'aged-out short intervals do not latch');
+ t=feedRaf(aged,Array(12).fill(1000/120),t);
+ assert.equal(aged.report().refreshReliable,true,'fresh short cluster latches');
+ assert.equal(aged.report().refreshHz,120);
+ // A 120Hz panel under load mixes 8.3ms and 16.7ms intervals
+ // (~65fps here); that still proves the refresh rate.
+ const loaded=R.createGovernor({mobile:false},null);
+ const mixed=[];for(let i=0;i<30;i++)mixed.push(1000/120,...Array(5).fill(1000/60));
+ feedRaf(loaded,mixed);
+ assert.equal(loaded.report().refreshReliable,true,'mixed intervals under load latch');
+ assert.equal(loaded.report().fastTargetFps,90);
+ // Latched refresh survives reset() (visibility/scene changes).
+ loaded.reset(1000000);
+ assert.equal(loaded.report().refreshReliable,true,'reset keeps latched refresh');
+ assert.equal(loaded.report().fastTargetFps,90);
+});
+
+test('refresh target gates step-up only; 60Hz recovery and step-down are unchanged',()=>{
+ // 60Hz: 16ms frames (62.5fps) recover a step exactly as before.
+ const sixty=R.createGovernor({mobile:false,weak:true},null);
+ feedRaf(sixty,Array(60).fill(1000/60));
+ assert.equal(sixty.get().step,2);
+ driveFrames(sixty,16,0,11000);
+ assert.equal(sixty.get().step,1,'60Hz steps up at 62.5fps as before');
+ // 120Hz: the same 62.5fps is not proven headroom, so no step-up;
+ // 100fps (above the 90fps cap) recovers one step.
+ const fast120=R.createGovernor({mobile:false,weak:true},null);
+ feedRaf(fast120,Array(60).fill(1000/120));
+ driveFrames(fast120,16,0,11000);
+ assert.equal(fast120.get().step,2,'120Hz does not step up at 62.5fps');
+ driveFrames(fast120,10,11010,23010,10);
+ assert.equal(fast120.get().step,1,'120Hz steps up once above the 90fps target');
+ // 90Hz: target is 82.8fps, so 76.9fps (13ms) holds and
+ // 83.3fps (12ms) recovers.
+ const ninety=R.createGovernor({mobile:false,weak:true},null);
+ feedRaf(ninety,Array(60).fill(1000/90));
+ driveFrames(ninety,13,0,11000,13);
+ assert.equal(ninety.get().step,2,'90Hz does not step up at 76.9fps');
+ driveFrames(ninety,12,11012,23012,12);
+ assert.equal(ninety.get().step,1,'90Hz steps up above 82.8fps');
+ // Step-down thresholds identical on a high-refresh panel:
+ // EMA 20ms exactly is not struggling, 25ms steps down, 50ms is urgent.
+ const hold=R.createGovernor({mobile:false,weak:true},null);
+ feedRaf(hold,Array(60).fill(1000/120));
+ driveFrames(hold,20,0,6000,20);
+ assert.equal(hold.get().step,2,'EMA 20ms is not struggling');
+ const struggling=R.createGovernor({mobile:false,weak:true},null);
+ feedRaf(struggling,Array(60).fill(1000/120));
+ driveFrames(struggling,25,0,6000,25);
+ assert.equal(struggling.get().step,3,'EMA 25ms steps down on 120Hz too');
+ const urgent=R.createGovernor({mobile:false,weak:true},null);
+ feedRaf(urgent,Array(60).fill(1000/120));
+ driveFrames(urgent,50,0,3000,50);
+ assert.equal(urgent.get().step,3,'EMA 50ms urgent step-down unchanged');
+});
+
+test('stored level decays one step per session, floored at initial',()=>{
+ const stepFor=(profile,value)=>R.createGovernor(profile,{getItem:()=>value}).get().step;
+ for(const [value,step] of [[null,0],['0',0],['1',0],['2',1],['5',4],['9',8],['x',0],['10',0]])
+  assert.equal(stepFor({mobile:false},value),step,'desktop stored '+value);
+ for(const [value,step] of [[null,2],['1',2],['2',2],['3',2],['4',3],['9',8]])
+  assert.equal(stepFor({mobile:false,weak:true},value),step,'weak desktop stored '+value);
+ for(const [value,step] of [[null,1],['1',1],['2',1],['4',3],['9',8]])
+  assert.equal(stepFor({mobile:true},value),step,'mobile stored '+value);
+ for(const [value,step] of [[null,2],['3',2],['4',3]])
+  assert.equal(stepFor({mobile:true,weak:true},value),step,'weak mobile stored '+value);
+});
+
+test('stored decay persists after the settled point and chains across sessions',()=>{
+ const makeStorage=value=>{const m=new Map([['universe-quality-v1-desktop',value]]);
+  return {map:m,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};};
+ const storage=makeStorage('5');
+ // Boot constructs the governor twice (module load + configure());
+ // both must see the same decayed start, with no write yet.
+ const first=R.createGovernor({mobile:false},storage);
+ const second=R.createGovernor({mobile:false},storage);
+ assert.equal(first.get().step,4);assert.equal(second.get().step,4);
+ assert.equal(storage.map.get('universe-quality-v1-desktop'),'5','no immediate write-back');
+ // Neutral 18ms frames: neither struggling nor fast, level holds.
+ driveFrames(second,18,0,14000,100);
+ assert.equal(storage.map.get('universe-quality-v1-desktop'),'5','not persisted before 15s settled');
+ driveFrames(second,18,14100,16000,100);
+ assert.equal(second.get().step,4);
+ assert.equal(storage.map.get('universe-quality-v1-desktop'),'4','decayed level persisted at 15s');
+ // Next session decays again from the persisted value.
+ const third=R.createGovernor({mobile:false},storage);
+ assert.equal(third.get().step,3,'next session decays another step');
+ driveFrames(third,18,0,16000,100);
+ assert.equal(storage.map.get('universe-quality-v1-desktop'),'3');
+ assert.equal(R.createGovernor({mobile:false},storage).get().step,2);
+ // A short session that never reaches persistence repeats the same
+ // decayed start next time instead of compounding or snapping back.
+ const short=makeStorage('5');
+ const shortGov=R.createGovernor({mobile:false},short);
+ assert.equal(shortGov.get().step,4);
+ driveFrames(shortGov,18,0,5000,100);
+ assert.equal(short.map.get('universe-quality-v1-desktop'),'5');
+ assert.equal(R.createGovernor({mobile:false},short).get().step,4,'short session repeats decayed start');
+});
+
+test('thermal latch still blocks step-up for the whole session',()=>{
+ const g=R.createGovernor({mobile:false},null);
+ let t=0;g.frame(10,0,'scene');
+ // Four successive 30s windows, each >2.5% slower, >15% overall.
+ while(t<125000){const ms=[10,10.5,11,11.6][Math.min(3,Math.floor(t/30000))];t+=ms;g.frame(ms,t,'scene');}
+ assert.equal(g.report().thermalHold,true,'thermal latch engaged');
+ assert.equal(g.get().step,1,'thermal latch stepped quality down');
+ const end=t+15000;
+ while(t<end){t+=8;g.frame(8,t,'scene');}
+ assert.equal(g.get().step,1,'fast frames do not recover while thermally latched');
+ assert.equal(g.report().thermalHold,true);
+});
+
+test('device profile: low memory alone is weak, not mobile; phones/tablets unchanged',()=>{
+ const profile=(nav,screen,dpr=1,tex=16384)=>R.deviceProfile({navigator:nav,screen,devicePixelRatio:dpr},tex);
+ const desktop={userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',platform:'Win32',maxTouchPoints:0,hardwareConcurrency:16};
+ const cases=[
+  ['desktop 8GB',{...desktop,deviceMemory:8},{width:1920,height:1080},1,16384,false,false],
+  ['desktop 4GB',{...desktop,deviceMemory:4},{width:1920,height:1080},1,16384,false,true],
+  ['desktop 2GB',{...desktop,deviceMemory:2},{width:1920,height:1080},1,16384,false,true],
+  ['desktop memory unknown',{...desktop},{width:1920,height:1080},1,16384,false,false],
+  ['touch desktop 4GB, large screen',{...desktop,deviceMemory:4,maxTouchPoints:10},{width:2560,height:1440},1,16384,false,true],
+  ['small screen, no touch, 8GB',{...desktop,deviceMemory:8},{width:1280,height:720},1,16384,false,false],
+  ['small screen, no touch, 4GB',{...desktop,deviceMemory:4},{width:1280,height:720},1,16384,false,true],
+  ['small touch screen, 8GB',{...desktop,deviceMemory:8,maxTouchPoints:10,hardwareConcurrency:8},{width:1280,height:720},1,16384,true,false],
+  ['desktop small texture limit',{...desktop,deviceMemory:8},{width:1920,height:1080},1,4096,false,true],
+  ['desktop few cores',{...desktop,deviceMemory:8,hardwareConcurrency:4},{width:1920,height:1080},1,16384,false,true],
+  ['iPhone',{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',platform:'iPhone',maxTouchPoints:5,hardwareConcurrency:6},{width:390,height:844},3,16384,true,false],
+  ['Android phone 4GB',{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 8)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:4,hardwareConcurrency:8},{width:412,height:915},2.625,16384,true,false],
+  ['Android phone 4GB, many pixels',{userAgent:'Mozilla/5.0 (Linux; Android 14)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:4,hardwareConcurrency:8},{width:500,height:1000},3,16384,true,true],
+  ['Android phone 2GB',{userAgent:'Mozilla/5.0 (Linux; Android 13)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:2,hardwareConcurrency:8},{width:412,height:915},2.625,16384,true,true],
+  ['iPad (MacIntel + touch)',{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',platform:'MacIntel',maxTouchPoints:5,hardwareConcurrency:8},{width:1024,height:1366},2,16384,true,false],
+  ['Android tablet 4GB',{userAgent:'Mozilla/5.0 (Linux; Android 14; SM-X710)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:4,hardwareConcurrency:8},{width:800,height:1280},2,16384,true,true],
+ ];
+ for(const [label,nav,screen,dpr,tex,mobile,weak] of cases){
+  const p=profile(nav,screen,dpr,tex);
+  assert.equal(p.mobile,mobile,label+' mobile');
+  assert.equal(p.weak,weak,label+' weak');
+ }
+});
+
+test('low-RAM desktop governor: weak start, desktop caps, can recover to step 0',()=>{
+ const profile=(nav,screen,dpr=1)=>R.deviceProfile({navigator:nav,screen,devicePixelRatio:dpr},16384);
+ const lowRam=profile({userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',platform:'Win32',maxTouchPoints:0,deviceMemory:4,hardwareConcurrency:16},{width:1920,height:1080});
+ const gov=R.createGovernor(lowRam,null),q=gov.get();
+ assert.equal(q.step,2,'weak start');
+ assert.equal(q.pixelCap,2,'no mobile DPR cap');
+ assert.equal(q.launchCap,2);
+ assert.equal(q.smokeStride,1,'no mobile smoke stride');
+ assert.equal(q.gridCap,16,'grid still capped at the weak step');
+ assert.equal(q.textureLimit,8192,'no mobile texture cap');
+ assert.equal(q.shadows,true,'shadows available');
+ assert.equal(q.anisotropy,4);
+ driveFrames(gov,16,0,23000,16);
+ assert.equal(gov.get().step,0,'desktop best is step 0, not the mobile floor of 1');
+ const phone=profile({userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 8)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:4,hardwareConcurrency:8},{width:412,height:915},2.625);
+ const phoneGov=R.createGovernor(phone,null),pq=phoneGov.get();
+ assert.equal(pq.step,1,'phone start unchanged');
+ assert.equal(pq.pixelCap,1.5);assert.equal(pq.launchCap,1);
+ assert.equal(pq.smokeStride,2);assert.equal(pq.gridCap,16);
+ assert.equal(pq.textureLimit,4096);assert.equal(pq.shadows,false);
+ driveFrames(phoneGov,16,0,11000,16);
+ assert.equal(phoneGov.get().step,1,'phone floor unchanged');
 });
