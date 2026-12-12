@@ -23,7 +23,7 @@ test('governor transmission matrix across preset and device',()=>{
  const phone=R.createGovernor({mobile:true},null);
  assert.equal(phone.get().transmission,false,'mobile auto never pays the transmission pass');
  assert.equal(phone.setPreset('balanced').transmission,false,'mobile balanced is still capped');
- assert.equal(phone.setPreset('cinematic').transmission,true,'mobile cinematic explicitly opts back in');
+ assert.equal(phone.setPreset('cinematic').transmission,false,'mobile cinematic cannot re-enable the transmission pass');
  assert.equal(phone.get().transmissionScale,1);
  assert.equal(phone.setPreset('performance').transmission,false);
  // Weak desktop starts at step 2 (degraded): gated off until recovery.

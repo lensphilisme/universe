@@ -473,9 +473,27 @@ function loadTexHiAllowed(key){
   return L.bandFor(d,b.radius)>=2;
  }catch(e){return true;}
 }
+/* Texture assignment is the GPU upload trigger. Decode completion can
+   bunch up while the camera moves (two desktop hires maps are ~342 MiB
+   with mipmaps), so assignments are released under a per-frame byte
+   budget in animate(): at least one texture per frame, then no more
+   once the budget is spent. Same real textures, spread over frames. */
+var pendingTextureUploads=[];
+function pumpTextureUploads(){
+ if(!pendingTextureUploads.length)return;
+ var budget=(window.UniverseRuntime?.mobile?16:32)*1048576,spent=0;
+ while(pendingTextureUploads.length){
+  var job=pendingTextureUploads[0],bytes=(job.texture.image?.width||0)*(job.texture.image?.height||0)*4;
+  if(spent>0&&spent+bytes>budget)break;
+  pendingTextureUploads.shift();spent+=bytes;job.onLoad(job.texture);
+ }
+}
+window.UniverseQueueTextureUpload=function(texture,onLoad){pendingTextureUploads.push({texture:texture,onLoad:onLoad});};
 function queuePlanetTexture(url,onLoad,onError){
  const run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
- const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run):run();task.then(onLoad,onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
+ const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run):run();
+ task.then(function(texture){pendingTextureUploads.push({texture:texture,onLoad:onLoad});},
+  onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
 }
 /* iOS startup-memory guard: large observatory-only imagery uses the same
    real image at a phone-sized tier and, via queuePlanetTexture above, is
@@ -859,15 +877,15 @@ function astroEclipses(){
 }
 function eclipseState(){
  var active=null,nextEv=null;
- for(var i=0;i<EVENTS.length;i++){var ev=EVENTS[i];if(ev.t!=='Eclipse')continue;var t=Date.parse(ev.d+'T12:00:00Z');
+ for(var i=0;i<EVENTS.length;i++){var ev=EVENTS[i];if(ev.t!=='Eclipse')continue;var t=ev._ms??(ev._ms=Date.parse(ev.d+'T12:00:00Z'));
   if(Math.abs(simMs-t)<=2*86400000)active=ev;
-  if(t>=simMs-86400000&&(!nextEv||t<Date.parse(nextEv.d+'T12:00:00Z')))nextEv=ev;}
+  if(t>=simMs-86400000&&(!nextEv||t<(nextEv._ms??(nextEv._ms=Date.parse(nextEv.d+'T12:00:00Z')))))nextEv=ev;}
  /* merge the real searched eclipses: an active searched eclipse wins only
     when the static catalogue has none (they usually describe the same
     event — the catalogue entry carries the richer description) */
  astroEclipses().forEach(function(ev){
   if(Math.abs(simMs-ev.ms)<=2*86400000&&!active)active=ev;
-  if(ev.ms>=simMs-86400000&&(!nextEv||ev.ms<Date.parse(nextEv.d+'T12:00:00Z')))nextEv=ev;});
+  if(ev.ms>=simMs-86400000&&(!nextEv||ev.ms<(nextEv._ms??(nextEv._ms=Date.parse(nextEv.d+'T12:00:00Z')))))nextEv=ev;});
  return {active:active,next:nextEv};
 }
 function updateEclipseGeometry(){
@@ -1166,9 +1184,21 @@ function tagLayerMats(root){root.traverse(function(o){var m=o.material;if(!m)ret
  if(typeof m.opacity==='number'&&m.userData.__bOp===undefined)m.userData.__bOp=m.opacity;
  if(!m.isShaderMaterial)m.transparent=true})}
 function setGroupFade(root,f){if(!root)return;root.visible=f>0.03;if(!root.visible)return;
- root.traverse(function(o){var m=o.material;if(!m)return;
+ /* Camera movement calls this every frame; traversing four layer groups
+    each time is pure CPU churn. Cache the material list (refreshed when
+    the group's direct children change, e.g. the deep-sky catalogue
+    landing) and skip writes when the fade has not moved. */
+ var cache=root.userData.__fadeMats;
+ if(!cache||cache.children!==root.children.length){
+  cache={children:root.children.length,mats:[],last:null};
+  root.traverse(function(o){if(o.material)cache.mats.push(o.material)});
+  root.userData.__fadeMats=cache;
+ }
+ if(cache.last!==null&&Math.abs(cache.last-f)<0.001)return;
+ cache.last=f;
+ for(var i=0;i<cache.mats.length;i++){var m=cache.mats[i];
   if(m.uniforms&&m.uniforms.a)m.uniforms.a.value=(m.userData.__bA||0)*f;
-  else if(typeof m.opacity==='number')m.opacity=(m.userData.__bOp!==undefined?m.userData.__bOp:1)*f})}
+  else if(typeof m.opacity==='number')m.opacity=(m.userData.__bOp!==undefined?m.userData.__bOp:1)*f}}
 var layerCur={stars:1,deep:1,milky:1,cosmic:0}, layerTagged=false;
 function sstep(a,b,x){var t=(x-a)/(b-a);t=t<0?0:t>1?1:t;return t*t*(3-2*t)}
 function updateLayerFades(dt){
@@ -2294,7 +2324,11 @@ var controlsEl=document.querySelector('.controls'), chromeCtlH=220, chromeSheetH
    HUD) and publish it as CSS variables — panels, banner, telemetry and labels
    all position from these measured values, so on a phone nothing ever overlaps
    or slides under anything else, whatever the actual heights turn out to be. */
-function measureLabelClear(){var rs=document.documentElement.style;
+var measureLabelClearKey='';
+function measureLabelClear(){
+ var key=innerWidth+'x'+innerHeight+'|'+mode+'|'+(sidePanel?.classList.contains('show')?1:0)+(infoPanel?.classList.contains('show')?1:0)+(followHud?.classList.contains('show')?1:0)+(document.getElementById('flightHud')?.classList.contains('show')?1:0)+'|'+(controlsEl?.className||'');
+ if(key===measureLabelClearKey)return;measureLabelClearKey=key;
+ var rs=document.documentElement.style;
  /* desktop: the nav stack must start BELOW the measured header — the brand
     paragraph wraps to a different height at every width, so a fixed top
     offset let the section buttons print over the description text. On
@@ -2341,11 +2375,12 @@ function hideLabel(it){if(it._shown!==false){it.el.style.display='none';it._show
    Launch mode is the one extra case (it rides the surface scene, not
    the true-scale predicate). */
 function simViewActive(){return mode==='launch'||simTrueScaleActive()}
-function hideAllLabels(){labelItems.forEach(hideLabel);if(labelsEl.style.display!=='none')labelsEl.style.display='none'}
+var labelsHidden=false;
+function hideAllLabels(){if(labelsHidden)return;labelsHidden=true;labelItems.forEach(hideLabel);if(labelsEl.style.display!=='none')labelsEl.style.display='none'}
 function hideInfoPanel(){if(infoPanel&&infoPanel.classList.contains('show'))infoPanel.classList.remove('show')}
 function updateLabels(){
  if(simViewActive()){hideAllLabels();hideInfoPanel();return}
- labelsEl.style.display=labelsOn?'':'none';
+ labelsHidden=false;var wantDisplay=labelsOn?'':'none';if(labelsEl.style.display!==wantDisplay)labelsEl.style.display=wantDisplay;
  var placed=[];
  labelItems.forEach(function(it){var show=labelsOn&&groupVisibleFor(it)&&chainVisible(it.obj);
   /* declutter: moons & spacecraft label only when near or followed; major bodies always */
@@ -2463,6 +2498,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  // full observatory behind it only spends phone GPU/memory before entry.
  if(document.getElementById('entryPicker')&&!window.UniverseEntry?.chosen){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
  maybeStartGlobeDem();
+ pumpTextureUploads();
  displayGovernor?.raf(now);
  const paced=!qaMode&&launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;
  if(!paced)launchFrameGate?.reset();
@@ -4433,7 +4469,7 @@ function prepareEarthCloudAtlas(){
    const tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
    if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
    tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
-   const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;}
+   const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;done();});});}
    // Existing destination clones share the material but have their own visibility.
    const rec=destinationMeshes.get('earth');if(rec){rec.mesh.traverse(o=>{if(o.isMesh&&o.material===mat)o.visible=true;});}
    cloudAtlasState={status:'archived satellite-derived',width:item.width,height:item.height,source:meta.attribution,retrievedAt:meta.retrievedAt,httpLastModified:meta.httpLastModified,weatherPolicy:meta.weatherPolicy};
@@ -4452,12 +4488,12 @@ function prepareDestinationDetail(id,rangeKm){
   try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
    const manifest=await destinationDetailManifest,item=manifest[id];if(!item){d.retryAt=performance.now()+30000;return false;}
    const tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(item,{renderer}):{...item,limit:Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192)},limit=tier.limit;
-   if(rec.src.material.map.image?.width>=Math.min(limit,tier.width)){const map=rec.src.material.map,anis=governorAnisotropy(16);if(map.anisotropy!==anis){map.anisotropy=anis;map.needsUpdate=true;}return true;}
+   if(rec.src.material.map.image?.width>=Math.min(limit,tier.width))return true;
    let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+tier.file,ok,undefined,bad));
    if(destinationDetail!==d){tex.dispose();return false;}
    if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
    const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap.flipY;tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
-   d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.needsUpdate=true;rec.mesh.material=d.material;return true;
+   d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.needsUpdate=true;await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){if(destinationDetail===d)rec.mesh.material=d.material;done();});});return true;
   }catch(e){d.retryAt=performance.now()+15000;console.warn('Orbital high resolution texture unavailable',e.message);return false;}
  })();return d.promise;
 }

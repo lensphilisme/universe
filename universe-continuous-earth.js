@@ -120,7 +120,7 @@ async function attach(T,L,group,scene){
  const clouds=new T.Mesh(cloudFine,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
  // Share the same archived high-resolution map with orbital cameras.
- root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;}});
+ root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){const assign=()=>{clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign);else assign();}});
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin,{fastLookup:!qa})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
  state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?Math.round((state.atlas.width||8192)/1024)+'K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
@@ -133,9 +133,10 @@ async function attach(T,L,group,scene){
  const a=state.atlas,quality=root.UniverseRuntime?.quality();
  if(!a.high&&!a.pending&&h>25000&&quality?.name!=='low'&&Date.now()-a.attemptedAt>30000){
   a.pending=true;a.attemptedAt=Date.now();const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';loadAtlas('assets/tex/hires/'+tierFile).then(hi=>{
-   hi.colorSpace=T.SRGBColorSpace;hi.anisotropy=8;
-   state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}
-   const old=a.texture;a.texture=hi;a.high=true;a.width=hi.image?.width||a.width;old.dispose();
+   hi.colorSpace=T.SRGBColorSpace;hi.anisotropy=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);
+   const assign=()=>{state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}
+   const old=a.texture;a.texture=hi;a.high=true;a.width=hi.image?.width||a.width;old.dispose();};
+   if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(hi,assign);else assign();
   }).catch(e=>console.warn('Earth atlas promotion deferred',e)).finally(()=>a.pending=false);
  }
  if(camera.far!==40000000){camera.far=40000000;camera.updateProjectionMatrix();}

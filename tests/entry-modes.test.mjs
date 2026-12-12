@@ -180,3 +180,11 @@ test('iOS startup guard: picker gates rendering and heavy observatory imagery', 
   assert.match(app, /function maybeStartGlobeDem\(\)/, 'globe DEM boot is entry-gated');
   assert.doesNotMatch(css, /#entryPicker\{[^}]*backdrop-filter/, 'picker does not blur a live canvas');
 });
+
+test('camera-movement hitch guard: texture uploads are byte-budgeted per frame', () => {
+  assert.match(app, /var pendingTextureUploads=\[\]/, 'decoded textures queue for assignment');
+  assert.match(app, /function pumpTextureUploads\(\)/, 'upload pump exists');
+  assert.match(app, /mobile\?16:32\)\*1048576/, 'per-frame upload budget is bounded');
+  assert.match(app, /pumpTextureUploads\(\);\n displayGovernor/, 'pump runs once per frame in animate');
+  assert.match(app, /__fadeMats/, 'layer fade materials are cached, not traversed per frame');
+});
