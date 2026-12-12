@@ -166,3 +166,17 @@ test('kept intact: HUD bubble, real terrain, real textures, LUNX livery', () => 
   assert.ok(existsSync(new URL('../assets/terrain/mars.json', import.meta.url)), 'real Mars DEM still exists');
   assert.ok(existsSync(new URL('../assets/terrain/earth.json', import.meta.url)), 'real Earth DEM still exists');
 });
+
+test('iOS startup guard: picker gates rendering and heavy observatory imagery', () => {
+  assert.match(app, /document\.getElementById\('entryPicker'\)&&!window\.UniverseEntry\?\.chosen/, 'no observatory render behind the picker');
+  assert.match(app, /queuePlanetTexture\('assets\/tex\/sky\/nasa-milkyway-2020\.jpg'/, 'NASA sky waits for entry');
+  assert.match(app, /capStartupTexture\(t,2048\)/, 'phone sky uses a same-image 2048 tier');
+  assert.match(app, /queuePlanetTexture\(dm\.img/, 'deep-sky photos wait for entry');
+  assert.match(app, /capStartupTexture\(t,1024\)/, 'phone deep-sky photos are capped');
+  assert.match(app, /queuePlanetTexture\(TEX_CLOUDS/, 'clouds use the gated queue');
+  assert.match(app, /queuePlanetTexture\(TEX_NIGHT/, 'night map uses the gated queue');
+  assert.match(app, /queuePlanetTexture\(TEX_RING/, 'ring map uses the gated queue');
+  assert.doesNotMatch(app, /\nglobeDemBoot\(\);\n/, 'globe DEMs do not boot before entry');
+  assert.match(app, /function maybeStartGlobeDem\(\)/, 'globe DEM boot is entry-gated');
+  assert.doesNotMatch(css, /#entryPicker\{[^}]*backdrop-filter/, 'picker does not blur a live canvas');
+});

@@ -477,6 +477,18 @@ function queuePlanetTexture(url,onLoad,onError){
  const run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
  const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run):run();task.then(onLoad,onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
 }
+/* iOS startup-memory guard: large observatory-only imagery uses the same
+   real image at a phone-sized tier and, via queuePlanetTexture above, is
+   neither fetched nor decoded until the entry choice (and, in Simulation,
+   until the launch asset gate clears). The spacecraft is untouched. */
+function capStartupTexture(t,maxWidth){
+ const img=t&&t.image;
+ if(!window.UniverseRuntime?.mobile||!img||!(img.width>maxWidth))return t;
+ const c=document.createElement('canvas');c.width=maxWidth;c.height=Math.max(1,Math.round(img.height*maxWidth/img.width));
+ c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)img.close();
+ t.image=c;t.needsUpdate=true;return t;
+}
 /* Governor anisotropy for non-spacecraft maps, sampled at load time
    only — chasing ladder steps would re-upload textures. effects() is
    null under ?launchqa, so the fallback is each site's previous
@@ -643,7 +655,7 @@ fetch('assets/data/stars.json').then(r=>{if(!r.ok)throw Error(r.status);return r
  simulationSky=makeSimulationSky();scene.add(simulationSky);realStars=simulationSky;
  skyInstances.forEach(fillSimulationSky);
 }).catch(()=>reportLoadIssue('Star catalogue','measured sky unavailable'));
-loader.load('assets/tex/sky/nasa-milkyway-2020.jpg',t=>{t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.repeat.x=-1;t.offset.x=1;skyMap=t;skyInstances.forEach(fillSimulationSky);},undefined,()=>console.warn('NASA faint-star sky asset unavailable; catalogue only'));
+queuePlanetTexture('assets/tex/sky/nasa-milkyway-2020.jpg',t=>{capStartupTexture(t,2048);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.repeat.x=-1;t.offset.x=1;skyMap=t;skyInstances.forEach(fillSimulationSky);},()=>console.warn('NASA faint-star sky asset unavailable; catalogue only'));
 var nebulaSprites=[];
 [['#7dd3fc',-6240,1680,-8640,1200],['#f0abfc',7440,-1080,-9600,1360],['#fbbf24',-1440,-2160,10320,1040]].forEach(function(n){var m=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:n[0],transparent:true,opacity:0.13,depthWrite:false,blending:THREE.AdditiveBlending}));m.position.set(n[1],n[2],n[3]);m.scale.setScalar(n[4]);scene.add(m);nebulaSprites.push(m)});
 
@@ -693,9 +705,9 @@ function buildBody(el,isDwarf){
      sky where it is black. Real night lights ride the surface material as
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
-  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=governorAnisotropy(16);if(!cloudMat.alphaMap||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else t.dispose();},undefined,function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;});
+  queuePlanetTexture(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=governorAnisotropy(16);if(!cloudMat.alphaMap||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else t.dispose();},function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;});
   var cloudGeo=new THREE.SphereGeometry(el.vr,128,96);cloudGeo.scale((6378.137+12)/6371,(6356.752+12)/6371,(6378.137+12)/6371);var clouds=new THREE.Mesh(cloudGeo,cloudMat);mesh.add(clouds);rec.clouds=clouds;
-  loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
+  queuePlanetTexture(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},function(){});}
  if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
     TRUE span — the old 1.4/2.35 annulus covered only ~76% of the real
     ring system's radial width (55,300 km of the true 73,100 km): its inner
@@ -716,7 +728,7 @@ function buildBody(el,isDwarf){
      — u = fractional radius across the ring — and sample the strip. */
   if(el.id==='saturn'){var rg=ring.geometry,rp=rg.attributes.position,ruv=rg.attributes.uv,rv3=new THREE.Vector3(),rIn=el.vr*rInF,rOut=el.vr*rOutF;
    for(var ri=0;ri<rp.count;ri++){rv3.fromBufferAttribute(rp,ri);ruv.setXY(ri,Math.max(0,Math.min(1,(rv3.length()-rIn)/(rOut-rIn))),0.5)}
-   loader.load(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);ring.material.map=t;ring.material.needsUpdate=true},undefined,function(){})}}
+   queuePlanetTexture(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);ring.material.map=t;ring.material.needsUpdate=true},function(){})}}
  return rec;
 }
 PLANETS.forEach(function(p){buildBody(p,false)});
@@ -1039,7 +1051,7 @@ DEEP.forEach(function(dobj,i){
     The photos sit on black sky, and additive blending drops black to
     transparent — so the galaxy/nebula appears in space as it does in the
     reference reels (glowing spirals and nebulae), not as a glowing dot. */
- if(dm.img){sp.scale.setScalar(dobj.s*1.8);loader.load(dm.img,function(t){t.colorSpace=THREE.SRGBColorSpace;sp.material.map=t;sp.material.color.set(0xffffff);sp.material.needsUpdate=true},undefined,function(){})}
+ if(dm.img){sp.scale.setScalar(dobj.s*1.8);queuePlanetTexture(dm.img,function(t){capStartupTexture(t,1024);t.colorSpace=THREE.SRGBColorSpace;sp.material.map=t;sp.material.color.set(0xffffff);sp.material.needsUpdate=true},function(){})}
  var rep=dm.img?'Actual telescope imagery — shown in this panel':(dm.imgKind&&dm.imgKind.indexOf('VISUALISATION')>=0)?'Scientific visualisation — no direct image exists; the marker is illustrative':(dm.imgKind?'Actual data image (radio reconstruction) — see caption':'Catalogue object — stylised navigation marker; no photo bundled for this object');
  var ud={name:dobj.n,type:'Deep space · '+dobj.t,fact:dobj.f,img:dm.img||null,imgCap:dm.imgCap||null,grid:[['Type',dobj.t],['Category',dm.cat||'—'],['Catalogue',dm.cat2||'—'],['Constellation',dm.con||'—'],['Distance',dobj.dist],['Imagery',dm.imgKind||'—'],['Representation',rep]],src:'Sources: Messier/NGC catalogues & <a href="https://science.nasa.gov/image-detail/" target="_blank" rel="noopener">NASA/ESA object pages</a>; imagery via the <a href="https://images.nasa.gov/" target="_blank" rel="noopener">NASA Image Library</a>. In the one universe, this marker sits at the object’s <b>real catalogue distance</b> from the Sun on the unified logarithmic scale; its direction is schematic, except Sagittarius A*, plotted at its true RA/Dec where the Milky Way disc is centred.'};
  sp.userData=ud; ud.obj=sp; REG[dobj.n.toLowerCase()]={obj:sp,ud:ud}; pickables.push(sp);
@@ -2447,6 +2459,10 @@ var launchFrameGate=window.UniverseRuntime?.createGPUFrameGate();
 window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();});
 window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;lastT=performance.now();frameRequest=requestAnimationFrame(animate);}});
 function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame(animate);if(qaFrozen||document.hidden)return;
+ // The entry picker owns the display until a choice is made. Rendering the
+ // full observatory behind it only spends phone GPU/memory before entry.
+ if(document.getElementById('entryPicker')&&!window.UniverseEntry?.chosen){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
+ maybeStartGlobeDem();
  displayGovernor?.raf(now);
  const paced=!qaMode&&launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;
  if(!paced)launchFrameGate?.reset();
@@ -6024,7 +6040,12 @@ function globeDemBoot(){
   globeDemMount({id:id,mesh:mr.mesh,vrScene:r,radiusM:GLOBE_DEM_RADIUS_M[id],dem:T.load(id)});
  });
 }
-globeDemBoot();
+var globeDemStarted=false;
+function maybeStartGlobeDem(){
+ if(globeDemStarted||(document.getElementById('entryPicker')&&!window.UniverseEntry?.chosen))return;
+ if(launchActive&&lcSurf()?.assetLoading)return;
+ globeDemStarted=true;globeDemBoot();
+}
 /* Per-frame driver (orbital view only): hand each shell the camera in the
    shell group's own local frame — mountTiles.update() assumes the camera
    position is already in that frame (true in the surface scenes, where
