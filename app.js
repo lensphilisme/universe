@@ -7815,7 +7815,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
   // from the QA browser; no substitute model, camera scene or lighting.
   window.UniverseAssetParityFrameQA=function(view='wide'){
    const L=lcSurf();if(!launchActive||!L?.model||L.assetLoading||renderer.isWebGPURenderer)throw Error('Assembled WebGL launch scene required');
-   qaFrozen=true;if(assetParityEpoch===null)throw Error('Fixed parity epoch required');simMs=assetParityEpoch;updatePositions();updateSurface(0);updateLaunch(0);updateSiteTags();
+   qaFrozen=true;if(assetParityEpoch===null)throw Error('Fixed parity epoch required');simMs=assetParityEpoch;updatePositions();surfSkyLastId=null;updateSurface(0);updateLaunch(0);updateSiteTags();
    const pos=surfCamera.position.clone(),rot=surfCamera.quaternion.clone(),fov=surfCamera.fov;
    const views={wide:[32,95,45,100],engine:[3,14,6,18],dragon:[63,16,7,22]};
    if(!Object.hasOwn(views,view))throw Error('Invalid parity view');
