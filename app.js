@@ -483,7 +483,102 @@ function queuePlanetTexture(url,onLoad,onError){
    constant and exact-QA is unchanged. Globes previously sampled at
    the default 1; they now get the governor value. */
 function governorAnisotropy(fallback){return Math.min(window.UniverseRuntime?.effects()?.anisotropy??fallback,renderer.capabilities?.getMaxAnisotropy?.()||8);}
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;hi.anisotropy=governorAnisotropy(1);var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true})}
+/* Batch 7 (plan 3.3): base textures no longer all fetch at boot.
+   Sun/Earth/Moon load upfront exactly as before; the other seven
+   planets queue first through UniverseRuntime's texture queue (held
+   by the same entry-picker / launch-gate rule as hires promotion);
+   the 23 dwarf-planet and moon base maps (6.83 MiB of the 10.13 MiB
+   TEX set) are deferred until approached (LOD band, see the poller
+   below), explicitly triggered, or filled in one at a time from idle
+   after the entry choice. Until a body's real map lands it renders
+   in its uniform catalogue colour — the same neutral surface bodies
+   with no measured imagery use, never a procedural substitute — and
+   the colour resets to white when the map applies. Failures retry a
+   bounded number of times in the scheduler, then report the same
+   load issue and neutral grey as the old direct loader. */
+var BASE_TEX_UPFRONT=['sun','earth','moon'];
+var BASE_TEX_PLANETS=['mercury','venus','mars','jupiter','saturn','uranus','neptune'];
+function baseTexTier(key){return BASE_TEX_UPFRONT.includes(key)?'upfront':BASE_TEX_PLANETS.includes(key)?'planet':'deferred';}
+function baseTexParent(key){var mn=MOONS.find(function(m){return m.n.toLowerCase()===key});return mn?mn.p:null;}
+function baseTexNeutral(key){
+ var el=PLANETS.concat(DWARFS).find(function(b){return b.id===key});
+ if(el)return el.color||0x9ca3af;
+ var mn=MOONS.find(function(m){return m.n.toLowerCase()===key});
+ return mn?mn.c:0x9ca3af;
+}
+var baseTexMats={};
+function loadBaseTex(key,mat){
+ return new Promise(function(resolve,reject){
+  loader.load(TEX[key],function(t){
+   t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);
+   /* A hires map (LOD loop / moon hires loader) or the LOD low tier
+      may have landed while this base load was queued: keep the real
+      texture already on the globe, never downgrade it to the 2K map. */
+   if(mat.map){t.dispose();mat.color.set(0xffffff);mat.needsUpdate=true;resolve();return;}
+   mat.map=t;mat.color.set(0xffffff);mat.needsUpdate=true;resolve();
+   if(!loadTexHiAllowed(key))return;
+   fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;hi.anisotropy=governorAnisotropy(1);var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')});
+  },undefined,reject);
+ });
+}
+function baseTexFinalFailure(key){
+ var mat=baseTexMats[key];
+ if(mat&&mat.map)return; /* a real hires map arrived meanwhile */
+ reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');
+ if(mat){mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true;}
+}
+var baseTexScheduler=(window.UniverseRuntime&&UniverseRuntime.createBaseTextureScheduler)?UniverseRuntime.createBaseTextureScheduler({
+ load:function(key){return loadBaseTex(key,baseTexMats[key]);},
+ queue:function(start,priority){return UniverseRuntime.queueTexture(start,priority);},
+ onFinalFailure:baseTexFinalFailure
+}):null;
+function loadTex(key,mat){
+ baseTexMats[key]=mat;
+ var tier=baseTexTier(key);
+ if(tier!=='upfront')mat.color.set(baseTexNeutral(key));
+ if(baseTexScheduler){baseTexScheduler.register(key,{tier:tier,parent:baseTexParent(key)});return;}
+ /* Fail-open: without the runtime scheduler every base map loads
+    directly, exactly as before Batch 7 — a texture never goes
+    missing because the deferral machinery is unavailable. */
+ loadBaseTex(key,mat).catch(function(){baseTexFinalFailure(key);});
+}
+/* Approach/idle poller for deferred base maps. Bands reuse the LOD
+   source and UniverseLOD.bandFor (the loadTexHiAllowed machinery),
+   including the surface distance override, so standing on or flying
+   to a body triggers its base map before arrival. Idle fill-in runs
+   only after the entry choice and only while nothing is waiting in
+   the texture queue. The interval stops once every registered body
+   is loaded or finally failed. */
+function baseTexTick(){
+ if(!baseTexScheduler)return;
+ var bands={};
+ try{
+  var L=window.UniverseLOD,S=window.UniverseLODSource;
+  if(L&&typeof L.bandFor==='function'&&S&&typeof S.bodies==='function'&&typeof S.cameraPosition==='function'){
+   var c=S.cameraPosition();
+   S.bodies().forEach(function(b){
+    if(!b||!(b.radius>0)||typeof b.position!=='function')return;
+    var d=null;
+    if(typeof S.distanceOverride==='function'){try{d=S.distanceOverride(b);}catch(e){d=null;}}
+    if(d==null){var p=b.position();d=Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)+(p.z-c.z)*(p.z-c.z));}
+    bands[b.id]=L.bandFor(d,b.radius);
+   });
+  }
+ }catch(e){bands={};}
+ var entered=!!(window.UniverseEntry&&UniverseEntry.chosen)||!document.getElementById('entryPicker');
+ var waiting=0;
+ try{waiting=UniverseRuntime.report().texturePromotions.queued||0;}catch(e){}
+ baseTexScheduler.tick({entered:entered,bands:bands,queueWaiting:waiting});
+ var r=baseTexScheduler.report();
+ if(r.waiting+r.queued+r.loading+r.retry===0&&baseTexTimer){clearInterval(baseTexTimer);baseTexTimer=null;}
+}
+var baseTexTimer=baseTexScheduler?setInterval(baseTexTick,500):null;
+window.UniverseBaseTextures={
+ state:function(key){return baseTexScheduler?baseTexScheduler.state(key):null;},
+ report:function(){return baseTexScheduler?baseTexScheduler.report():null;},
+ trigger:function(key){return baseTexScheduler?baseTexScheduler.trigger(key):false;},
+ tick:baseTexTick
+};
 
 /* starfield + Milky Way band + nebula glows */
 /* No procedural starfield (2026-12-10): the random-points starfield and
@@ -5685,6 +5780,19 @@ window.UniverseSimPresence={
    only. When the user is standing on a world's surface, that world's
    distance is its own radius (band 3); everything else is measured
    from the main camera. */
+/* Batch 7: the LOD controller loads lowUrl itself on its first low
+   tick, which would fetch every deferred base map the moment the
+   entry choice opens the gate. Expose lowUrl only once the base map
+   has actually loaded (scheduler state 'loaded'): before that the
+   scheduler owns the first load, and afterwards lowUrl is exactly
+   what the controller needs to restore the 2K map on retreat from
+   hires. Without a scheduler (fail-open direct loads) lowUrl is
+   exposed as before. */
+function baseTexLowUrl(id){
+ if(typeof TEX==='undefined'||!TEX[id])return null;
+ if(baseTexScheduler&&baseTexScheduler.state(id)!=='loaded')return null;
+ return TEX[id];
+}
 window.UniverseLODSource={
  version:1,
  cameraPosition:function(){
@@ -5702,7 +5810,7 @@ window.UniverseLODSource={
    var rec=planetRecs[id];
    out.push({id:id,name:rec.el.name,kind:'planet',radius:rec.el.vr,hero:false,
     object:rec.mesh,material:rec.mesh.material,position:posOf(rec.mesh),
-    lowUrl:(typeof TEX!=='undefined'&&TEX[id])||null});
+    lowUrl:baseTexLowUrl(id)});
   });
   moonRecs.forEach(function(mr){
    var id=mr.mn.n.toLowerCase(),mat=mr.mesh.material;
@@ -5713,7 +5821,7 @@ window.UniverseLODSource={
       regenerated procedural moonTex. Moons with no real texture keep no
       lowUrl and no lowFactory, so the LOD loop leaves the uniform
       catalogue colour alone. */
-   entry.lowUrl=(typeof TEX!=='undefined'&&TEX[id])||null;
+   entry.lowUrl=baseTexLowUrl(id);
    out.push(entry);
   });
   Object.keys(craftRecs).forEach(function(id){
@@ -6414,7 +6522,13 @@ function resetSurfaceFalcon(){
  lcReturnControlsReset();
 }
 function lcReturnControlsReset(){const burn=document.getElementById('lcReturnBurn');if(burn)burn.checked=true;for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition']){const e=document.getElementById(id);if(e)e.disabled=false;}const status=document.getElementById('lcReturnStatus');if(status)status.textContent='Plan a return after orbital insertion.';const b=document.getElementById('lcChuteRequest');if(b)b.disabled=true;}
-function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textContent=t}
+/* Batch 7 (plan 3.9): cache the launch HUD elements the frame loop
+   reads/writes every frame instead of getElementById per lookup.
+   IDs are static in index.html; a cached node that has left the
+   document is re-resolved, so behaviour is unchanged. */
+var lcElCache={};
+function lcEl(id){var cache=lcElCache||(lcElCache={}),e=cache[id];if(e&&e.isConnected)return e;e=document.getElementById(id);if(e)cache[id]=e;return e;}
+function lcSetMsg(t){var e=lcEl('launchMsg'); if(e)e.textContent=t}
 /* Flight HUD action popup: every action shows exactly once, for 2 s,
    then disappears — like the brief cue prompts. There is no title
    mirroring the phase (that duplicated the action and carried the
@@ -6424,7 +6538,7 @@ function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textCont
    the popup has cleared. */
 var lcPhaseTimer=null;
 function lcSetPhase(t){var e=document.getElementById('lcPhase'); if(!e)return; if(lcPhaseTimer){clearTimeout(lcPhaseTimer);lcPhaseTimer=null;} try{launchTelemetry.lastAction=t;launchTelemetry.lastActionAt=Date.now();}catch(err){} e.hidden=false; e.textContent=t; lcPhaseTimer=setTimeout(function(){e.textContent=''; e.hidden=true; lcPhaseTimer=null;},2000);}
-function lcVal(id){var e=document.getElementById(id);return e?e.value:null}
+function lcVal(id){var e=lcEl(id);return e?e.value:null}
 function lcNumInput(id,fb){var v=parseFloat(lcVal(id));return isFinite(v)?v:fb}
 function lcBind(id,evt,fn){var e=document.getElementById(id);if(e)e[evt]=fn;return e}
 /* Live flight command: forwards to the Falcon mission's command API.
@@ -6896,7 +7010,7 @@ var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km
 window.UniverseLaunchTelemetry=launchTelemetry;
 function renderLaunchTelemetry(){
  var map={lcClock:launchTelemetry.clock,lcClockM:launchTelemetry.clock,lcAlt:launchTelemetry.alt,lcAltM:launchTelemetry.alt,lcVel:launchTelemetry.vel,lcVelM:launchTelemetry.vel,lcDown:launchTelemetry.down,lcFuel1:launchTelemetry.fuel1,lcFuel2:launchTelemetry.fuel2,lcDvRem:launchTelemetry.dvRem,lcDvBudget:launchTelemetry.dvBudget};
- Object.keys(map).forEach(function(id){var e=document.getElementById(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
+ Object.keys(map).forEach(function(id){var e=lcEl(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
 }
 // Bound the requested warp during powered flight; never change the fixed physics step.
 function launchClockStep(dt){const requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));if(qaMode)return requested;const m=launchState?.returnMission||launchState?.mission;if(m?.busy||m?.skipping)return 0;return window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;}
@@ -6999,10 +7113,10 @@ function updateLaunch(dt){
    if(snap.deltaV){
     setT('lcDvRem',(snap.deltaV.remainingMps/1000).toFixed(2)+' km/s');
     setT('lcDvBudget',(snap.deltaV.budgetMps/1000).toFixed(2)+' km/s');
-    var dvWarn=document.getElementById('lcDvWarn');
+    var dvWarn=lcEl('lcDvWarn');
     if(dvWarn)dvWarn.textContent=snap.warnings.join(' ');
    }
-   var bar=document.getElementById('launchBar');
+   var bar=lcEl('launchBar');
    if(bar)bar.style.width=Math.max(0,Math.min(100,(t+10)/610*100))+'%';
    if(st.mission.done){st.done=true;lcAudioStop();
     lcSetPhase(snap.aborted?'Mission aborted':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
@@ -7029,9 +7143,9 @@ function updateLaunch(dt){
   }
   } else if(st&&st.done){thrust=0;lcAudioSet(0);
  if(st.returnMission){
-  const value=id=>document.getElementById(id)?.value;
+  const value=id=>lcEl(id)?.value;
   const rate=UniverseSpeed.get();
-  st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode'),burnEnabled:document.getElementById('lcReturnBurn')?.checked!==false});
+  st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode'),burnEnabled:lcEl('lcReturnBurn')?.checked!==false});
   st.returnAcc=(st.returnAcc||0)+launchClockStep(dt);let budget=300;
   if(st.returnMission.advance){
    const m=st.returnMission,skipping=st.returnWorkerSkip||m.skipping,previous=st.returnSnap.t;
@@ -7070,20 +7184,20 @@ function updateLaunch(dt){
   }else if(rs.waterMotion){nose.copy(YAXIS).addScaledVector(L.dirH,Math.tan(Math.max(-.35,Math.min(.35,visualTiltE)))).addScaledVector(L.axis,Math.tan(Math.max(-.35,Math.min(.35,visualTiltN))));}else if(nose.lengthSq()<1)nose.copy(YAXIS);
   nose.normalize();
   L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(YAXIS,(rs.waterMotion?0:rs.bank)*Math.PI/180));st.trackPos.copy(L.s2.position);
-  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
+  const set=(id,v)=>{const e=lcEl(id);if(e)e.textContent=v;};
   set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');
   set('lcClock','R+'+String(Math.floor(rs.t/60)).padStart(2,'0')+':'+String(Math.floor(rs.t%60)).padStart(2,'0'));
   const status=(rs.propulsion?'Fuel '+rs.propulsion.fuelKg.toFixed(1)+' kg · ':'')+(Number.isFinite(rs.clearanceM)?'Surface clearance '+(rs.clearanceM/1000).toFixed(2)+' km · ':'')+(rs.speedRel/1000).toFixed(2)+(rs.waterMotion?' km/s ground-relative · ':' km/s air-relative · ')+Math.round(rs.heatWm2/1000)+' kW/m² · '+(rs.heatLoadJm2/1e6).toFixed(1)+' MJ/m² · '+Math.round(rs.temperatureK-273.15)+' °C proxy · '+rs.g.toFixed(2)+' g · stain '+Math.round(rs.stain*100)+'% · sim shield '+Math.round(rs.shieldRemaining*100)+'% · chutes '+rs.chuteStatus;
   const geo=rs.contact?.projectedGeography;const surfaceLabel=rs.contact?' · '+(geo?'Projected '+geo.latitudeDeg.toFixed(3)+'°, '+geo.longitudeDeg.toFixed(3)+'° · ':'')+(rs.contact.terrainElevationM===null?'reference sphere; no terrain sample':'coarse elevation '+Math.round(rs.contact.terrainElevationM)+' m')+' · '+(rs.contact.surfaceClass?.kind||'unknown surface')+' · safety unverified'+(rs.contact.waterEntry?' · modeled peak water force '+Math.round(rs.contact.waterEntry.peakWaterForceN/1000)+' kN':'' ):'';
   set('lcReturnStatus',status+surfaceLabel+((rs.weather?.source==='synthetic weather'||rs.weather?.source==='archived forecast profile'||rs.weather?.source==='archived radiosonde profile')?' · '+rs.weather.source+' wind '+Math.hypot(rs.weather.eastMps,rs.weather.northMps).toFixed(1)+' m/s · density ×'+rs.weather.densityMultiplier.toFixed(3):'')+(rs.waterMotion?' · immersion '+rs.waterMotion.finalImmersionM.toFixed(2)+' m · water drift '+rs.waterMotion.horizontalDisplacementM.toFixed(2)+' m · '+rs.waterMotion.status+(rs.waterMotion.ocean?' · synthetic sea Δh '+rs.waterMotion.ocean.heightM.toFixed(2)+' m · current '+Math.hypot(rs.waterMotion.ocean.currentEastMps,rs.waterMotion.ocean.currentNorthMps).toFixed(2)+' m/s':'')+(rs.waterMotion.flotation?.equilibriumDraftM!=null?' · modeled draft '+rs.waterMotion.flotation.equilibriumDraftM.toFixed(2)+' m · modeled GM '+rs.waterMotion.flotation.metacentricHeightM.toFixed(2)+' m':' · no modeled positive freeboard equilibrium'):'')); if(st.returnPhaseShown!==rs.phase){st.returnPhaseShown=rs.phase; lcSetPhase('Return — '+rs.phase);} lcSetMsg(status+(rs.failure?' · '+rs.failure:'')+' · '+rate+'× playback');
-  const request=document.getElementById('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
+  const request=lcEl('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
   lcAudioSet(rs.done?0:rs.glow*.25,180+rs.glow*260);
   lcMissionsSurface(null,rs);
   lcCueTick(null,rs);
  }
  else lcMissionsSurface(st.snap||null,null);
  }
- var ph=document.getElementById('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
+ var ph=lcEl('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
  renderLaunchTelemetry();
  var ft=st?st.t:0; /* flame flicker phase from the mission clock, not the wall clock: same snapshot, same flame */
  /* Thrust-dynamic plume (universe-flame.js): length, width, brightness
@@ -7119,7 +7233,7 @@ function updateLaunch(dt){
     after separation the booster drives the LZ cloud instead. */
  if(window.UniverseSmokeWater){
   var simStep=window.UniverseSpeed?launchClockStep(dt):dt;
-  var vapor=Number(document.getElementById('lcVapor').value);
+  var vapor=Number(lcEl('lcVapor').value);
   var padThrust=st&&st.t>=0&&!st.sep&&!st.done&&flameProf1.visible&&bAlt<80?thrust:0;
   if(L.smokeCloud)UniverseSmokeWater.updateSmokeCloud(L.smokeCloud,UniverseSmokeWater.smokeProfile({throttle:padThrust,engines:st&&st.sep?0:9,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor}),ft,simStep,L.padPos);
   if(L.smokeCloudLZ)UniverseSmokeWater.updateSmokeCloud(L.smokeCloudLZ,UniverseSmokeWater.smokeProfile({throttle:(st&&st.sep&&bPhase==='landingburn'&&bAlt<80&&flameProf1.visible)?thrust:0,engines:(st&&st.sep)?bEng:0,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor,dust:true}),ft,simStep,L.lzPos);
@@ -7134,7 +7248,7 @@ function updateLaunch(dt){
    L.continuous.localWeatherClouds?.update(surfCamera,snapshot.t??0,snapshot.weather,window.UniverseRuntime?.quality().name||'balanced');
   }else L.continuous.localWeatherClouds?.hide();
  }else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
- var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=st&&st.t>=0&&!st.done&&flameProf1.visible&&!L.smokeCloud?Math.min(1,smokeAmt*vapor):0;
+ var vapor=Number(lcEl('lcVapor').value);smokeAmt=st&&st.t>=0&&!st.done&&flameProf1.visible&&!L.smokeCloud?Math.min(1,smokeAmt*vapor):0;
  L.smoke.forEach(function(s){s.visible=smokeAmt>0.03;if(s.visible){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity=0;});
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is

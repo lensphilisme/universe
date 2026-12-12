@@ -217,7 +217,80 @@ function workerPixels(blob){
 async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.workerDecoded++;return p;}catch{
  const bmp=await createImageBitmap(blob);try{const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);metrics.mainDecoded++;return ctx.getImageData(0,0,256,256).data;}finally{bmp.close();}
 }}
-function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];function pump(){while(running<limit&&queue.length&&allowed()){const job=queue.shift();running++;Promise.resolve().then(job.start).then(v=>{completed++;job.resolve(v);},e=>{failed++;job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start){return new Promise((resolve,reject)=>{queue.push({start,resolve,reject});pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+/* Batch 7 (plan 3.3): the texture queue takes a priority (lower runs
+   sooner, FIFO within a priority) so an approached body's base map can
+   jump ahead of idle background loads and hires promotions, while the
+   existing allowed() gate (entry picker / launch asset gate) still
+   holds every queued job. Callers that pass no priority keep FIFO. */
+function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];function pump(){while(running<limit&&queue.length&&allowed()){const job=queue.shift();running++;Promise.resolve().then(job.start).then(v=>{completed++;job.resolve(v);},e=>{failed++;job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=0){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+/* Batch 7 (plan 3.3): base-texture scheduler. One real texture per body;
+   this only decides WHEN each body's base map is fetched:
+   - 'upfront' (Sun/Earth/Moon) loads immediately, unqueued, as before;
+   - 'planet' enqueues at registration, ahead of everything else queued;
+   - 'deferred' (dwarf planets + moons) is not fetched at boot at all.
+     It enqueues when approached (own LOD band >= 1, or its parent
+     planet at band >= 2 so a visited system's moons texture with it),
+     on an explicit trigger(), or one at a time from idle ticks after
+     the entry choice while the queue has nothing waiting — so the
+     observatory still fills in completely in the background, but the
+     first load and the launch gate never pay for 23 far bodies.
+   Until its real map lands a body keeps whatever neutral/catalogue
+   colour the caller set; there is no substitute texture. Failures
+   retry a bounded number of times (tick-driven, so a failure cannot
+   spin), then onFinalFailure fires exactly once.
+   load(key) -> Promise and queue(start, priority) -> Promise are
+   injected, so the policy is testable without THREE/DOM. */
+const BASE_TEX_PRIORITY=Object.freeze({approach:1,planet:10,idle:20,hires:30});
+function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,retryDelayMs=5000}={}){
+ const entries=new Map(); // key -> {key,tier,parent,state,attempts,lastFailureAt,reason}
+ function enqueue(e,priority,reason){
+  e.state='queued';e.reason=reason;
+  queue(()=>{e.state='loading';return load(e.key);},priority).then(
+   ()=>{e.state='loaded';},
+   ()=>fail(e));
+ }
+ function fail(e){
+  e.attempts++;e.lastFailureAt=Date.now();
+  if(e.attempts>=maxAttempts){e.state='failed';if(onFinalFailure)onFinalFailure(e.key);}
+  else e.state='retry';
+ }
+ function register(key,{tier='deferred',parent=null}={}){
+  if(entries.has(key))return entries.get(key).state;
+  const e={key,tier,parent,state:'deferred',attempts:0,lastFailureAt:0,reason:null};
+  entries.set(key,e);
+  if(tier==='upfront'){e.state='loading';e.reason='upfront';Promise.resolve().then(()=>load(key)).then(()=>{e.state='loaded';},()=>fail(e));}
+  else if(tier==='planet')enqueue(e,BASE_TEX_PRIORITY.planet,'planet');
+  return e.state;
+ }
+ function trigger(key,reason='approach'){
+  const e=entries.get(key);if(!e||e.state!=='deferred')return false;
+  enqueue(e,BASE_TEX_PRIORITY.approach,reason);return true;
+ }
+ /* bands: {key: LOD band} for every body the caller can measure;
+    entered: the entry choice has been made; queueWaiting: jobs already
+    waiting in the texture queue (idle fill-in never piles up behind
+    them, so an approach trigger is never stuck behind a backlog of
+    idle loads — at most the one already waiting). */
+ function tick({entered=false,bands={},queueWaiting=0,now=Date.now()}={}){
+  let idleUsed=false;
+  for(const e of entries.values()){
+   if(e.state==='deferred'){
+    const own=bands[e.key],parentBand=e.parent?bands[e.parent]:undefined;
+    if(own>=1||parentBand>=2){enqueue(e,BASE_TEX_PRIORITY.approach,own>=1?'approach':'parent-approach');continue;}
+    if(entered&&!idleUsed&&queueWaiting===0){enqueue(e,BASE_TEX_PRIORITY.idle,'idle');idleUsed=true;}
+   }else if(e.state==='retry'&&entered&&now-e.lastFailureAt>=retryDelayMs){
+    enqueue(e,e.tier==='planet'?BASE_TEX_PRIORITY.planet:BASE_TEX_PRIORITY.idle,'retry');
+   }
+  }
+ }
+ function state(key){const e=entries.get(key);return e?e.state:null;}
+ function report(){
+  const counts={upfront:0,planet:0,deferred:0,loaded:0,queued:0,loading:0,waiting:0,retry:0,failed:0};
+  for(const e of entries.values()){counts[e.tier]++;if(e.state==='deferred')counts.waiting++;else counts[e.state]++;}
+  return counts;
+ }
+ return {register,trigger,tick,state,report};
+}
 function promotionAllowed(){if(typeof document==='undefined')return true;const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
 const textures=createTextureQueue(mobile?1:2,promotionAllowed);
 // A zero-timeout WebGL2 fence avoids saturating the GPU command queue. No
@@ -282,6 +355,6 @@ function createPoseSmoother(){
   elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
  },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
 }
-const api={createGovernor,configure,deviceProfile,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createGovernor,configure,deviceProfile,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

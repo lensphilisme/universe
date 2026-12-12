@@ -85,7 +85,11 @@ test('the 11 hires moons have a 1024x512 real downscale as their far tier',()=>{
 test('moon globes and LOD low tier never use a procedural moonTex',()=>{
  assert.ok(!app.includes('mat.map=moonTex'),'moon build does not paint moonTex');
  assert.ok(!app.includes('lowFactory=function(){return moonTex'),'LOD low tier does not regenerate moonTex');
- assert.match(app,/entry\.lowUrl=\(typeof TEX!=='undefined'&&TEX\[id\]\)\|\|null;/,'LOD low tier is the same real TEX map for every moon');
+ /* Batch 7: lowUrl is the same real TEX map, exposed to the LOD loop
+    only once the deferred base map has loaded (baseTexLowUrl), so the
+    controller cannot fetch every moon base at entry. */
+ assert.match(app,/entry\.lowUrl=baseTexLowUrl\(id\);/,'LOD low tier is the same real TEX map for every moon');
+ assert.match(app,/function baseTexLowUrl\(id\)\{[\s\S]*?return TEX\[id\];/,'baseTexLowUrl returns the real TEX map');
  assert.match(app,/if\(TEX\[_mid\]\)loadTex\(_mid,mat\); else mat\.color\.set\(mn\.c\);/,'moon build loads the real map or falls back to uniform colour');
 });
 
