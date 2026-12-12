@@ -12,6 +12,12 @@ try{
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   const state=()=>page.evaluate(()=>UniverseStatus());
   await page.goto('http://127.0.0.1:18767',{waitUntil:'domcontentloaded'});
+ {
+  await page.waitForFunction(()=>window.UniverseStatus&&window.UniverseEntry);
+  assert.equal(await page.evaluate(()=>UniverseStatus().clock.renderedFrames),0);
+  await page.locator('#entryPickObservation').click();
+  await page.waitForFunction(()=>UniverseEntry.chosen==='observation');
+ }
   await deadline(page.waitForFunction(()=>window.UniverseStatus&&UniverseStatus().clock.renderedFrames>=2,{},{timeout:90000}),95000,'Initial space frames');
   // Check actual rendered Moon's parent-relative position and real physical distance.
   const audit=await page.evaluate(()=>UniverseSimulation.coordinateAudit());

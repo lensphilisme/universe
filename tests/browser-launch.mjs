@@ -11,6 +11,12 @@ try{
  page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log('browser:',m.text().slice(0,400));});
  await page.goto('http://127.0.0.1:18765/'+(deep?'?launchqa=1&v60='+ (master?'master':mobile?'mobile':compressed?'compressed':'runtime')+'&v60batch=1'+(earth?'&realearth=1':''):''),{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('canvas')&&window.UniverseStatus,{},{timeout:120000});
+ if(!deep) {
+  await page.waitForFunction(()=>window.UniverseStatus&&window.UniverseEntry);
+  assert.equal(await page.evaluate(()=>UniverseStatus().clock.renderedFrames),0);
+  await page.locator('#entryPickObservation').click();
+  await page.waitForFunction(()=>UniverseEntry.chosen==='observation');
+ }
  assert.equal(await page.locator('#lcGrid').count(),1);
  assert.equal(await page.locator('#lcCockpit').count(),1);
  if(process.env.UNIVERSE_DEEP_QA==='1'){
