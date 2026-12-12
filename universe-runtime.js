@@ -353,13 +353,53 @@ function promotionAllowed(){if(typeof document==='undefined')return true;const p
 const textures=createTextureQueue(mobile?1:2,promotionAllowed);
 // A zero-timeout WebGL2 fence avoids saturating the GPU command queue. No
 // gl.finish, busy wait, geometry reduction or blocking wait on the UI thread.
-function createGPUFrameGate(){
- let gl=null,fence=null,skipped=0;
- function reset(){if(fence)try{gl.deleteSync(fence);}catch{}fence=null;gl=null;}
- return {ready(context){if(!fence)return true;if(context!==gl){reset();return true;}
-  try{const status=gl.clientWaitSync(fence,0,0);if(status===gl.TIMEOUT_EXPIRED){skipped++;return false;}reset();return true;}catch{reset();return true;}},
- submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;reset();try{gl=context;fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)gl.flush();}catch{reset();}},
- reset,report:()=>({pending:!!fence,skipped})};
+function createGPUFrameGate(now=()=>performance.now()){
+ // pending is normally true immediately after submission. Time measured
+ // here includes browser scheduling up to the first successful poll.
+ let current=null,skipped=0,submitted=0,completed=0,failed=0,abandoned=0;
+ let lastWaitMs=0,totalWaitMs=0,maxWaitMs=0,maxSkips=0;
+ function release(){
+  const old=current;current=null;
+  if(old?.sync)try{old.context.deleteSync(old.sync);}catch{}
+ }
+ function reset(){if(current)abandoned++;release();}
+ function finish(ticket,ok){
+  if(current!==ticket)return;
+  if(ok){
+   lastWaitMs=Math.max(0,now()-ticket.start);
+   totalWaitMs+=lastWaitMs;maxWaitMs=Math.max(maxWaitMs,lastWaitMs);completed++;
+  }else failed++;
+  release();
+ }
+ function ready(context){
+  const t=current;if(!t)return true;
+  if(t.context!==context||context.isContextLost?.()){reset();return true;}
+  if(t.sync)try{
+   const status=context.clientWaitSync(t.sync,0,0);
+   if(status!==context.TIMEOUT_EXPIRED){finish(t,status!==context.WAIT_FAILED);return true;}
+  }catch{finish(t,false);return true;}
+  skipped++;maxSkips=Math.max(maxSkips,++t.skips);return false;
+ }
+ function submit(context){
+  reset();
+  if(!context||context.isContextLost?.())return;
+  const t={context,start:now(),skips:0};
+  try{
+   if(context.onSubmittedWorkDone){
+    current=t;submitted++;
+    context.onSubmittedWorkDone().then(()=>finish(t,true),()=>finish(t,false));
+   }else if(context.fenceSync&&context.clientWaitSync){
+    t.sync=context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(!t.sync){failed++;return;}
+    current=t;submitted++;context.flush();
+   }
+  }catch{failed++;release();}
+ }
+ return {ready,submitted:submit,reset,report:()=>({
+  pending:!!current,pendingMs:current?Math.max(0,now()-current.start):0,
+  consecutiveSkips:current?.skips||0,skipped,maxSkips,submitted,completed,
+  failed,abandoned,lastWaitMs,maxWaitMs,totalWaitMs
+ })};
 }
 // Warm only selected future effect shaders, one at a time. Browser/driver
 // owns program binaries; no unsupported persistent shader binary API.
@@ -388,7 +428,7 @@ function createResolutionGovernor(){
 }
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
  const unique=new Set(),queue=[],metrics={queued:0,compiled:0,failed:0,active:false,unsupported:false};
- if(renderer.isWebGPURenderer||!renderer.compileAsync||!renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile')){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
+ if(!renderer.compileAsync||!renderer.isWebGPURenderer&&!renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile')){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
  for(const o of objects){
   if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry||unique.has(o.material))continue;
   unique.add(o.material);queue.push(o);if(queue.length>=12)break;

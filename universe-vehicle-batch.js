@@ -106,7 +106,7 @@ function create(T,scene,model){
    items:a.map(([key,v])=>({key,attr:v,array:v.array,version:v.version,itemSize:v.itemSize,normalized:v.normalized,gpuType:v.gpuType}))};
   revisions.set(g,state);return state;
  }
- const frustumCache=new T.Frustum(),projection=new T.Matrix4();
+ let frustumCache;const projection=new T.Matrix4();
  function visible(o){for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;}
  function scan(){
   const map=new Map();
@@ -155,7 +155,7 @@ function create(T,scene,model){
    model.updateWorldMatrix(true,true);scene.updateWorldMatrix(true,false);
    camera.updateMatrixWorld();
    inverse.copy(scene.matrixWorld).invert();
-   const frustum=!shadows?frustumCache.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
+   const frustum=!shadows?(frustumCache??=new T.Frustum()).setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
    for(const group of groups){
     const {items,mesh,pairs,proxy,family,source,used}=group;
     if(proxy){
