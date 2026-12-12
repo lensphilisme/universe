@@ -267,14 +267,59 @@ function createColdResourceManager(scope,eligible){
 function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>source.assembly!=='upper',imageEligible=new Set()){
  // Serialize whole-package decodes: returning to the pad must not parse the
  // booster, upper stack and tower concurrently on a memory-limited device.
- let restoreTail=Promise.resolve();
- const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
+ // Queued (not yet running) restores are priority-ordered so a camera
+ // demand — follow booster mid-flight — never waits behind a speculative
+ // or invisible assembly restore queued earlier.
+ const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),consecutiveFailures=new Map(),pendingSince=new Map(),restoreQueue=[];
+ let restoreRunning=false,lastRestoreError=null;
+ const MAX_AUTO_RETRIES=3;
+ const stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
+ function pumpRestores(){
+  if(restoreRunning)return;
+  restoreQueue.sort((a,b)=>b.priority-a.priority);
+  const job=restoreQueue.shift();if(!job)return;
+  restoreRunning=true;
+  job.run().finally(()=>{restoreRunning=false;pumpRestores();});
+ }
+ function enqueueRestore(id,{geometries,images,compressed},priority){
+  const queued=restoreQueue.find(j=>j.id===id);
+  if(queued){queued.priority=Math.max(queued.priority,priority);return;}
+  if(pending.has(id))return; // already running; cannot preempt safely
+  let settle;const p=new Promise(resolve=>{settle=resolve;});
+  pending.set(id,p);pendingSince.set(id,Date.now());
+  restoreQueue.push({id,priority,run:async()=>{
+   try{
+    const result=await reload(id,geometries,images,compressed);
+    for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
+    for(const source of images.values())if(!source.data)throw Error('Missing restored image');
+    for(const {source,textures} of compressed.values())if(!source.data||[...textures].some(t=>!t.mipmaps?.length))throw Error('Missing restored compressed image');
+    for(const g of geometries.values()){cold.delete(g);stats.restored++;}
+    for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);stats.imagesRestored++;}
+    for(const {source,textures} of compressed.values()){for(const t of textures)t.needsUpdate=true;coldImages.delete(source);stats.compressedRestored++;}
+    stats.cacheBytesRead+=result?.cachedBytes||0;if(result?.selective){stats.selectiveRestores++;stats.selectivePayloadBytes+=result.payloadBytes||0;}else stats.fullAssemblyRestores++;if(result?.range){stats.rangeRestores++;stats.rangeChunkReads+=result.range.chunkReads;stats.rangeVerifiedBytes+=result.range.verifiedBytes;stats.rangeRequestedBytes+=result.range.requestedBytes;}
+    retryAfter.delete(id);consecutiveFailures.delete(id);lastRestoreError=null;
+   }catch(e){
+    const n=(consecutiveFailures.get(id)||0)+1;consecutiveFailures.set(id,n);
+    // Bounded auto-retry: a deterministic failure must not re-pay a
+    // whole-package read/parse every few seconds behind a live flight.
+    // Explicit restoreAll() (overlay Retry / preview / reset) re-arms.
+    retryAfter.set(id,n>=MAX_AUTO_RETRIES?Infinity:Date.now()+3000);
+    stats.failures++;lastRestoreError={assembly:id,message:String(e?.message||e).slice(0,300),attempts:n,at:Date.now()};
+    console.warn('V60 assembly reload',e.message);
+   }finally{pending.delete(id);pendingSince.delete(id);settle();}
+  }});
+  pumpRestores();
+ }
  function imageUses(o,fn){
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials){for(const v of Object.values(m))if(v?.isTexture&&v.source)fn(v.source,v);
    for(const u of Object.values(m.uniforms||{}))if(u?.value?.isTexture&&u.value.source)fn(u.value.source,u.value);}
  }
- function scan(roots,allowEviction=true){
+ // demanded: null restores every cold assembly not in roots (pad /
+ // preview / reset). A Map<assemblyId,priority> restores ONLY demanded
+ // assemblies — mid-flight, an invisible cold tower/upper stack must
+ // never queue ahead of the booster the user just asked to follow.
+ function scan(roots,allowEviction=true,demanded=null){
   const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
   const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map();
   scope.traverse(o=>{
@@ -292,18 +337,10 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map(),compressed:new Map()});return restores.get(id);};
   for(const [g,entry] of cold)if(!wanted.has(g))bucket(entry.assembly).geometries.set(entry.key,g);
   for(const [source,entry] of coldImages)if(!wantedImages.has(source)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
-  for(const [id,{geometries,images,compressed}] of restores){
-   if(pending.has(id)||(retryAfter.get(id)||0)>Date.now())continue;
-   const p=restoreTail.then(()=>reload(id,geometries,images,compressed)).then(result=>{
-    for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
-    for(const source of images.values())if(!source.data)throw Error('Missing restored image');
-    for(const {source,textures} of compressed.values())if(!source.data||[...textures].some(t=>!t.mipmaps?.length))throw Error('Missing restored compressed image');
-    for(const g of geometries.values()){cold.delete(g);stats.restored++;}
-    for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);stats.imagesRestored++;}
-    for(const {source,textures} of compressed.values()){for(const t of textures)t.needsUpdate=true;coldImages.delete(source);stats.compressedRestored++;}
-    stats.cacheBytesRead+=result?.cachedBytes||0;if(result?.selective){stats.selectiveRestores++;stats.selectivePayloadBytes+=result.payloadBytes||0;}else stats.fullAssemblyRestores++;if(result?.range){stats.rangeRestores++;stats.rangeChunkReads+=result.range.chunkReads;stats.rangeVerifiedBytes+=result.range.verifiedBytes;stats.rangeRequestedBytes+=result.range.requestedBytes;}retryAfter.delete(id);
-   }).catch(e=>{retryAfter.set(id,Date.now()+3000);stats.failures++;console.warn('V60 assembly reload',e.message);}).finally(()=>pending.delete(id));
-   pending.set(id,p);restoreTail=p.catch(()=>{});
+  for(const [id,payload] of restores){
+   if(demanded&&!demanded.has(id))continue;
+   if((retryAfter.get(id)||0)>Date.now())continue;
+   enqueueRestore(id,payload,demanded?(demanded.get(id)||0):1);
   }
   if(allowEviction)for(const g of wanted){
    const source=g.userData?.v60StreamSource;
@@ -339,8 +376,8 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   }
  }
  function isCold(root){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source))found=true;});});return found;}
- async function restoreAll(){retryAfter.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
- return {scan,isCold,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,loading:[...pending.keys()]})};
+ async function restoreAll(){retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
+ return {scan,isCold,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,lastError:lastRestoreError})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
@@ -1003,17 +1040,63 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
- let lastColdScan=0,streamGate=false,prefetchAssembly=null,prefetchUntil=0,prefetchRequests=0;
- function streamLoading(active){
-  if(streamGate===active)return;streamGate=active;
+ let lastColdScan=0,streamGate=false,streamDismissed=false,streamSince=0,streamPaintedAt=0,prefetchAssembly=null,prefetchUntil=0,prefetchRequests=0;
+ /* Mid-flight restore overlay: it must NEVER trap the user. The flight
+    keeps running behind it (audio/telemetry live), so the overlay
+    always carries a working "Return to flight" escape that dismisses
+    it while the restore continues in the background — the assembly
+    appears when ready — plus a Retry that re-arms a capped restore.
+    Dismissal sticks until the wait clears; it never re-traps. */
+ function streamLoading(active,info=null){
   L.streamLoading=active;
+  if(typeof document==='undefined')return;
   const gate=document.getElementById('launchAssetGate'),label=document.getElementById('launchAssetGateText');
   if(!gate||!label)return;
-  if(active&&gate.dataset.state==='ready'){gate.dataset.state='streaming';gate.style.display='flex';label.textContent='Restoring original V60 assembly from local cache…';}
-  else if(!active&&gate.dataset.state==='streaming'){gate.dataset.state='ready';gate.style.display='none';}
+  if(!active){
+   streamGate=false;streamDismissed=false;streamSince=0;
+   const row=document.getElementById('launchStreamActions');if(row?.style)row.style.display='none';
+   if(gate.dataset?.state==='streaming'){gate.dataset.state='ready';gate.style.display='none';}
+   return;
+  }
+  if(!streamGate){streamGate=true;streamSince=performance.now();streamPaintedAt=0;}
+  if(streamDismissed){gate.style.display='none';return;}
+  // Reconcile every call: another writer (first-frame ready, asset
+  // error) must not leave a waiting restore with no overlay/escape,
+  // and a stale first-frame progress panel must not pose as progress.
+  if(gate.dataset?.state!=='streaming'||gate.style.display==='none'){
+   if(gate.dataset)gate.dataset.state='streaming';gate.style.display='flex';
+  }
+  const now=performance.now();
+  if(now-streamPaintedAt<1000&&streamPaintedAt)return;
+  streamPaintedAt=now;
+  const report=geometryResidency?.report();
+  const failed=report?.lastError&&report.loading.length===0;
+  label.textContent=failed?'Original V60 assembly restore failed. The flight continues — return to it, or retry the restore.':'Restoring original V60 assembly from local cache… The flight continues behind this screen.';
+  const phase=document.getElementById('launchProgressPhase'),detail=document.getElementById('launchProgressBytes'),count=document.getElementById('launchProgressCount'),elapsed=document.getElementById('launchProgressElapsed'),eta=document.getElementById('launchProgressETA'),bar=document.getElementById('launchProgressBar');
+  if(phase)phase.textContent=failed?'Restore failed':'Restoring assembly';
+  if(count)count.textContent=failed?'Failed':'In progress';
+  if(bar)bar.removeAttribute('value');
+  if(detail)detail.textContent=failed?String(report.lastError.message):'Restoring '+(info?.demanded?.join(', ')||report?.loading?.join(', ')||'assembly')+' from verified local cache.';
+  if(eta)eta.textContent='Return to flight at any time — restoring continues in the background.';
+  if(elapsed)elapsed.textContent='Elapsed '+Math.max(0,Math.round((now-streamSince)/1000))+'s';
+  let row=document.getElementById('launchStreamActions');
+  if(!row){
+   row=document.createElement('div');row.id='launchStreamActions';
+   row.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin-top:18px';
+   const back=document.createElement('button');back.id='launchAssetReturnFlight';back.type='button';back.textContent='Return to flight';
+   back.style.cssText='padding:12px 18px;border-radius:999px;border:1px solid #ed89ba;background:#ed89ba;color:#160a12;font-weight:700;cursor:pointer';
+   const retry=document.createElement('button');retry.id='launchAssetRestoreRetry';retry.type='button';retry.textContent='Retry restore';
+   retry.style.cssText='padding:12px 18px;border-radius:999px;border:1px solid #4a5163;background:transparent;color:#f4f5f7;cursor:pointer';
+   row.append(back,retry);
+   (gate.querySelector('div')||gate).appendChild(row);
+  }
+  const back=document.getElementById('launchAssetReturnFlight'),retry=document.getElementById('launchAssetRestoreRetry');
+  if(back&&back.dataset&&!back.dataset.bound){back.dataset.bound='1';back.onclick=()=>{streamDismissed=true;gate.style.display='none';if(gate.dataset?.state==='streaming')gate.dataset.state='ready';};}
+  if(retry&&retry.dataset&&!retry.dataset.bound){retry.dataset.bound='1';retry.onclick=()=>{streamPaintedAt=0;geometryResidency?.restoreAll();};}
+  if(row.style)row.style.display='flex';
  }
 
- function coldScan(now,force=false){
+ function coldScan(now,force=false,demanded=null){
   if(!force&&now-lastColdScan<2000)return;
   lastColdScan=now;
   const roots=renderAssemblies.filter(a=>a!==prefetchAssembly&&a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
@@ -1023,7 +1106,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   detailColdRoots=details.length;
   // GPU-only fine-grained paging is safe for animated interior meshes;
   // CPU eviction remains limited to validated source-addressable assemblies.
-  coldManager.update([...roots,...details]);geometryResidency?.scan(roots);
+  coldManager.update([...roots,...details]);geometryResidency?.scan(roots,true,demanded);
  }
 
  function applyRenderBudget(cam,st){
@@ -1041,7 +1124,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
   for(const a of renderAssemblies){
    const o=a.o;
    // Whole spacecraft remain protected until physically separated.
-   if(!o.visible||(a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&st.returnSnap)){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;a.predictSample=null;continue;}
+   if((a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&st.returnSnap)){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;a.predictSample=null;continue;}
+   // Authored-invisible assemblies (e.g. upper stack hidden while the
+   // user follows the booster) are not demanded and must not block
+   // the restore gate; effective LOD hiding still uses distance below.
+   if(!authoredVisible(o)){a.culled=true;culled++;if(a.coldSince===undefined&&(a.kind==='site'||a.kind==='pad'))a.coldSince=now;a.predictSample=null;continue;}
    o.localToWorld(center.copy(a.local));o.getWorldScale(scale);
    const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
@@ -1063,19 +1150,29 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const oldPrefetch=prefetchAssembly;
   if(prefetchAssembly&&(!prefetchAssembly.culled||now>=prefetchUntil))prefetchAssembly=null;
   if(!prefetchAssembly&&candidate){prefetchAssembly=candidate;prefetchUntil=now+3000;prefetchRequests++;}
-  coldScan(now,returning||retirementChanged||oldPrefetch!==prefetchAssembly);
-  let waiting=false;
+  // Demand-driven restore: only assemblies the current camera can
+  // actually see (not culled, authored-visible) plus one speculative
+  // prefetch may queue a restore mid-flight. Invisible cold assemblies
+  // stay cold instead of queueing ahead of the followed spacecraft.
+  const demanded=new Map(),assemblyId=a=>a.kind==='pad'?'site':a.kind;
+  const camMode=(typeof window!=='undefined'&&window.UniverseLaunchCam?.mode)?window.UniverseLaunchCam.mode():'ground';
+  const camTarget=camMode==='booster'?'booster':['dragon','cabin','screens','window-fwd','window-side'].includes(camMode)?'upper':null;
+  for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)&&!(a.kind==='upper'&&retired))demanded.set(assemblyId(a),assemblyId(a)===camTarget?20:10);
+  if(prefetchAssembly)demanded.set(assemblyId(prefetchAssembly),Math.max(demanded.get(assemblyId(prefetchAssembly))||0,1));
+  coldScan(now,returning||retirementChanged||oldPrefetch!==prefetchAssembly,demanded);
+  let waiting=false;const waitingIds=[];
   // A cold retired stage must not hide the still-active capsule. Only
   // block its own display if it is actually required again.
-  for(const a of renderAssemblies)if(!a.culled&&geometryResidency?.isCold(a.o)){
+  for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)&&geometryResidency?.isCold(a.o)){
    if(a.kind==='upper'&&retired)continue;
-   visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;
+   visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;waitingIds.push(assemblyId(a));
   }
-  if(!retired&&stage2Visual&&geometryResidency?.isCold(stage2Visual)){
+  const upperAssembly=renderAssemblies.find(a=>a.kind==='upper');
+  if(!retired&&upperAssembly&&!upperAssembly.culled&&authoredVisible(upperAssembly.o)&&stage2Visual&&geometryResidency?.isCold(stage2Visual)){
    if(!visibilitySaved.has(stage2Visual))visibilitySaved.set(stage2Visual,authoredVisible(stage2Visual));
-   stage2Visual.visible=false;waiting=true;
+   stage2Visual.visible=false;waiting=true;if(!waitingIds.includes('upper'))waitingIds.push('upper');
   }
-  streamLoading(waiting);
+  streamLoading(waiting,{demanded:[...new Set(waitingIds)]});
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
@@ -1138,7 +1235,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
-  disposeSceneryLOD(){sceneryLOD?.dispose();},reset(){sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  disposeSceneryLOD(){sceneryLOD?.dispose();},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
