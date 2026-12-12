@@ -265,3 +265,23 @@ test('LOD never resurrects a mesh hidden by an authored animation after restore'
 test('original tower detail participates in subpixel culling without suppressing structural meshes or effects',()=>{const api=LOD.createController(T);const {lunxRoot,pad}=launchScene();const tower=obj('Tower'),bolt=mesh('bolt',.02),frame=mesh('Tower main frame',15),effect=mesh('water spray',.01);tower.add(bolt);tower.add(frame);tower.add(effect);lunxRoot.add(tower);api.classify({lunxRoot,importedPad:pad});api.update(camAt(0,0,300),'ground',new V3(),431);assert.equal(bolt.visible,false);assert.equal(frame.visible,true);assert.equal(effect.visible,true);api.restore(true);api.update(camAt(0,0,2),'ground',new V3(),431);assert.equal(bolt.visible,true);});
 
 test('pad geometry bounds reclassify after authored foundation adjustment',()=>{const api=LOD.createController(T);const {lunxRoot,pad}=launchScene();const bolt=mesh('pad bolt',.1);pad.add(bolt);const L={lunxRoot,importedPad:pad};api.classify(L);api.update(camAt(0,0,1000),'ground',new V3(),844);assert.equal(bolt.visible,false);bolt.matrixWorld.elements[14]=1000;L.siteLodRevision=1;api.classify(L);api.update(camAt(0,0,1001),'ground',new V3(),844);assert.equal(bolt.visible,true);});
+
+test('authored V60 bell shells survive subpixel culling and bottom inspection restores the full bay', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const shell = mesh('pCube1_2918987466176_mesh_8', 0.3);
+  shell.userData.v60Finish = {kind:'engine',region:'merlin',bellExterior:true};
+  const part = mesh('internal', 0.45);
+  part.userData.v60Finish = {kind:'engine',region:'merlin'};
+  booster.add(shell); booster.add(part);
+  const tree = mesh('env_dl_tree_120', 3), leaves = mesh('unlabelled', 1);
+  tree.add(leaves); pad.add(tree);
+  api.classify({lunxRoot, importedPad:pad, padPos:new V3()});
+  api.update(camAt(0,0,5000), 'chase', new V3(), 320);
+  assert.equal(shell.visible,true);
+  assert.equal(part.visible,false);
+  assert.equal(leaves.visible,false);
+  api.update(camAt(0,0,130), 'bottom', new V3(), 320);
+  assert.equal(part.visible,true);
+  assert.equal(leaves.visible,true);
+});

@@ -63,7 +63,7 @@
      bay spans less than this; show again above SHOW_PX. At 390x844,
      60 deg fov, a 4.4 m bay spans 8 px at ~300 m (chase distance) and
      10 px at ~240 m — the bottom view (130 m) keeps the internals. */
-  var MERLIN_HIDE_PX = 6, MERLIN_SHOW_PX = 10;
+  var MERLIN_HIDE_PX = 14, MERLIN_SHOW_PX = 18;
   /* Subpixel detail: the assembly budget's own thresholds. */
   var DETAIL_HIDE_PX = 0.5, DETAIL_SHOW_PX = 1.25;
   /* Site dressing ranges (scene metres from the camera). Grass blades
@@ -211,8 +211,9 @@
         var fin = o.userData && o.userData.v60Finish;
         var inCabin = pathHas(o, CABIN_RE, root) || pathHas(o, SEAT_RE, root) || pathHas(o, CONSOLE_RE, root);
         if (inCabin) { addRecord(o, 'cabin', 0, false); return; }
+        if (fin?.bellExterior || fin?.kind === 'bell' || fin?.region === 'vacuum' || /nozzle|bell/i.test(o.name || '')) return;
         var isMerlin = false;
-        if (fin && fin.kind === 'engine') isMerlin = true;
+        if (root === booster && fin && fin.kind === 'engine') isMerlin = true;
         /* Name-based fallback only for meshes the detail pass never
            classified (no v60Finish kind): a classified bell/nozzle
            exterior must never be reclassified as interior. */
@@ -390,7 +391,7 @@
         if (rec.kind === 'cabin') {
           hide = !cabinVisible;
         } else if (rec.kind === 'merlin') {
-          hide = rec.hidden ? bayPx < MERLIN_SHOW_PX : bayPx < MERLIN_HIDE_PX;
+          hide = view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX);
         } else if (rec.kind === 'site') {
           var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
           if (!ref) continue;

@@ -795,7 +795,10 @@ function apply(T,booster,upper,stage2,options={}){
   m.needsUpdate=true;
   if(variable){hardware.set(bucket,m);m.userData.v60Hardware=family;}
   }
-  o.material=m;o.userData.v60Finish={kind,region,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
+  // V60 exports the nine instanced nozzle shells under this Maya mesh ID.
+  // Keep their authored material class and tag visibility independently.
+  const bellExterior=region==='merlin'&&/^pCube1_2918987466176_mesh(?:_\d+)?$/i.test(o.name);
+  o.material=m;o.userData.v60Finish={kind,region,bellExterior,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
   stats.meshes++;stats.classes[kind]=(stats.classes[kind]||0)+1;
   if(preset[2]>.3)report.metal++;else report.paint++;
   if(kind==='pipe'&&/^(?!.*(?:bend|elbow|flex|hose|cable)).*(?:pipe|tube|feedline)/i.test(o.name))candidates.push({o,stats});
