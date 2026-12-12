@@ -415,3 +415,10 @@ test('a late WebGPU completion never releases the next frame after a reset',asyn
  resolve[1]();await Promise.resolve();assert.equal(gate.ready(q),true);
  assert.equal(gate.report().completed,1);assert.equal(gate.report().abandoned,1);
 });
+
+test('a saved Cinematic preset on a phone cannot start the pad at DPR 2',()=>{
+ const q=R.createGovernor({mobile:true},null).setPreset('cinematic');
+ assert.equal(q.pixelCap,1.5);assert.equal(q.launchCap,1);
+ assert.equal(q.textureLimit,4096);assert.equal(q.transmission,false);
+ assert.equal(R.createGovernor({mobile:false},null).setPreset('cinematic').launchCap,2);
+});

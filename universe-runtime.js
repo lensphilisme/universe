@@ -85,8 +85,8 @@ function createGovernor(profile,storage){
   const pixels=Math.max(0,step-2);
   const scale=resolution[Math.min(3,pixels)];
   quality=Object.freeze({...effects,preset,step,scale,
-   launchCap:mobileCap?scale:2*scale,
-   pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
+   launchCap:profile.mobile?scale:2*scale,
+   pixelCap:profile.mobile?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
    smokeStride:mobileCap?effects.waterStride:1,
    // Mobile caps the fluid grid at 16 in every preset except cinematic
    // (mobileCap is false there, so cinematic keeps the full 48); desktop
