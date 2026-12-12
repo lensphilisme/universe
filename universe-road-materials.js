@@ -8,7 +8,11 @@ async function apply(T,L,group,obj,s){
      parallel outside every queue. Essential priority (launch scene),
      one at a time through the texture queue, uploads released under
      the per-frame budget before the material is used. */
-  const load=async(k,srgb)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.essential):await run();t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(16,window.UniverseRuntime?.effects()?.anisotropy??16);if(srgb)t.colorSpace=T.SRGBColorSpace;if(window.UniverseQueueTextureUpload)await new Promise(done=>window.UniverseQueueTextureUpload(t,done));return t;};
+  const load=async(k,srgb)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.essential):await run();
+  /* Phone tier: the same real asphalt maps at 1024px instead of
+     2048px (48 MiB decoded -> 12 MiB) — pad scenery detail beyond
+     phone resolution, capped before the upload queue releases it. */
+  if(window.UniverseRuntime?.mobile&&t.image&&Math.max(t.image.width,t.image.height)>1024){const c=document.createElement('canvas'),sc=1024/Math.max(t.image.width,t.image.height);c.width=Math.round(t.image.width*sc);c.height=Math.round(t.image.height*sc);c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image.close?.();t.image=c;t.needsUpdate=true;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(16,window.UniverseRuntime?.effects()?.anisotropy??16);if(srgb)t.colorSpace=T.SRGBColorSpace;if(window.UniverseQueueTextureUpload)await new Promise(done=>window.UniverseQueueTextureUpload(t,done));return t;};
   const map=await load('albedo',true),normal=await load('normal',false),roughness=await load('roughness',false);
   const mat=new T.MeshStandardMaterial({map,normalMap:normal,roughnessMap:roughness,normalScale:new T.Vector2(.65,.65),roughness:1,metalness:0,color:0xd6d6d6});
   let count=0;const p=new T.Vector3();
