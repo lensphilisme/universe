@@ -43,3 +43,6 @@ The return worker supports a configurable synthetic tangent wind field with boun
 
 ## Shared Falcon and Dragon atmosphere
 Falcon optionally samples the same deterministic synthetic weather field as Dragon. RK4 drag, Max-Q, aerodynamic attitude torque, thermal flux, and the booster burn predictor use air-relative motion and the density multiplier. Ground-relative guidance and touchdown velocity remain separate; an anchored rocket does not drift with the wind. Production launch uses a labeled synthetic weather configuration, exact QA retains calm conditions. No claim of globally observed weather, weather-driven volumetric clouds, or full compressible flow coupling. Static and browser verification are required before acceptance.
+
+## WebGPU ocean boundary candidate
+When the active Three.js namespace exposes ClippingGroup, the same six world-space cutout planes used on WebGL are attached to an identity clipping group containing only the continuous Earth terrain root. New streamed tiles inherit the group state. Disable clipping in distant/cabin views and restore the original parent when disposing the mission. If the class is unavailable the previous uncut fallback remains active. This is a backend implementation candidate, not proof of native WebGPU rendering parity or a seamless ocean. Reference: https://threejs.org/docs/pages/ClippingGroup.html

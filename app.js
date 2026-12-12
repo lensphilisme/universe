@@ -6704,21 +6704,40 @@ function lcScenePos(L,altM,downM,out){
 // MeshStandardMaterial works on both WebGL and WebGPU; no render targets,
 // custom GPU compute, per-frame mesh construction or external downloads.
 function lcRestoreWaterCutout(w){
- if(!w?.clipped)return;
+ if(!w)return;
+ if(w.gpuClipGroup){w.gpuClipGroup.enabled=false;w.cutoutActive=false;}
+ if(!w.clipped)return;
  for(const [m,old] of w.clipped){m.clippingPlanes=old.planes;m.clipIntersection=old.intersection;}
  w.clipped.clear();w.cutoutActive=false;
 }
 function lcDisposeWaterSurface(st){
- const w=st?.waterVisual;if(!w)return;lcRestoreWaterCutout(w);w.mesh.removeFromParent();w.mesh.geometry.dispose();w.mesh.material.dispose();st.waterVisual=null;
+ const w=st?.waterVisual;if(!w)return;lcRestoreWaterCutout(w);
+ if(w.gpuClipGroup){const group=w.gpuClipGroup;for(const child of [...group.children])group.parent?.add(child);group.removeFromParent();w.gpuClipGroup=null;}
+ w.mesh.removeFromParent();w.mesh.geometry.dispose();w.mesh.material.dispose();st.waterVisual=null;
 }
 // Only continuous Earth materials participate. Preserve all previous
 // material clipping properties, including any inspection settings.
 function lcApplyWaterCutout(L,w,center,east,north,up){
- if(renderer.isWebGPURenderer||!L.continuous?.ready){lcRestoreWaterCutout(w);return;}
+ if(!L.continuous?.ready){lcRestoreWaterCutout(w);return;}
  const defs=UniverseContinuousEarth.oceanCutoutPlanes(center.toArray(),[east.toArray(),north.toArray(),up.toArray()]);
  if(defs.length!==6)return;
  if(!w.planes)w.planes=defs.map(d=>new THREE.Plane(new THREE.Vector3(...d.normal),d.constant));
  else defs.forEach((d,i)=>{w.planes[i].normal.set(...d.normal);w.planes[i].constant=d.constant;});
+ if(renderer.isWebGPURenderer){
+  // WebGPU clipping belongs to the scene graph, not material properties.
+  // Only the continuous terrain root is reparented, with unchanged local
+  // transform under an identity group. Future tiles inherit the cutout.
+  if(!THREE.ClippingGroup){lcRestoreWaterCutout(w);return;}
+  const terrain=L.continuous.tiles?.parent||L.continuous.globe;
+  if(!terrain){lcRestoreWaterCutout(w);return;}
+  if(!w.gpuClipGroup){
+   const parent=terrain.parent;if(!parent)return;
+   const group=new THREE.ClippingGroup();group.name='Local ocean terrain clipping';
+   group.clipIntersection=true;group.clipShadows=false;group.clippingPlanes=w.planes;
+   parent.add(group);group.add(terrain);w.gpuClipGroup=group;
+  }
+  w.gpuClipGroup.enabled=true;w.cutoutActive=true;return;
+ }
  w.clipped??=new Map();
  const materials=new Set();
  const add=m=>{if(m?.isMaterial&&!Array.isArray(m))materials.add(m);};
