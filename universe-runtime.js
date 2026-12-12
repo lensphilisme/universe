@@ -127,6 +127,57 @@ function configure(renderer,preset){
  Object.assign(device,deviceProfile(root,max));
  budget=createGovernor(device,storage);budget.setPreset(preset);return budget;
 }
+// Planetary hires texture tiers: the SAME real map at a lower tier for
+// phones/limited devices, never a substitute image. Earth/Moon/Mars/
+// Mercury ship an 8192px map plus a 4096px tier derived from it
+// (assets/tex/hires/manifest.json "tiers"); every other hires body is
+// already <=4096px. This is the single selection helper for all hires
+// call sites (app.js, LOD, continuous Earth, transit).
+const PLANETARY_TEXTURE_TIERS=Object.freeze(Object.fromEntries(['earth','moon','mars','mercury'].map(id=>[id,Object.freeze([
+ Object.freeze({file:id+'.jpg',width:8192,height:4096}),
+ Object.freeze({file:id+'-4k.jpg',width:4096,height:2048})])])));
+// Effective width limit = min(renderer maxTextureSize, governor
+// textureLimit). The governor already encodes mobile 4096 / step>=9
+// (performance) 2048 / desktop+cinematic 8192 and the hardware cap seen
+// by configure(); only when no governor limit is available does the
+// phone?4096:8192 fallback apply (opts.governor===false forces it).
+function effectiveTextureLimit(opts={}){
+ const candidates=[];
+ const hardware=Number(opts.maxTextureSize??opts.renderer?.capabilities?.maxTextureSize??opts.renderer?.backend?.device?.limits?.maxTextureDimension2D);
+ if(Number.isFinite(hardware)&&hardware>0)candidates.push(hardware);
+ let governor=Number(opts.textureLimit??opts.governorLimit);
+ if(!Number.isFinite(governor)&&opts.governor!==false){try{governor=Number(budget.get()?.textureLimit);}catch{}}
+ if(Number.isFinite(governor)&&governor>0)candidates.push(governor);
+ else candidates.push((opts.mobile??opts.phone??device.mobile)?4096:8192);
+ return Math.min(...candidates);
+}
+// Pick the highest tier <= limit from a manifest entry ({file,width,
+// height,tiers?}). If every tier exceeds the limit (limit<4096, e.g.
+// performance step 9), the SMALLEST tier is returned — the 4K tier,
+// never the 8K — flagged downscale:true so a caller with a canvas path
+// can shrink it as a last resort. exceedsHardware flags a tier wider
+// than the GPU can hold, where callers keep their current map instead.
+function selectTextureTier(entry,opts={}){
+ if(!entry)return null;
+ const tiers=(Array.isArray(entry.tiers)&&entry.tiers.length?entry.tiers:[entry])
+  .filter(t=>t&&t.file&&Number(t.width)>0)
+  .map(t=>({file:t.file,width:Number(t.width),height:Number(t.height)||Math.round(Number(t.width)/2)}))
+  .sort((a,b)=>b.width-a.width);
+ if(!tiers.length)return null;
+ const limit=Number(opts.limit)>0?Number(opts.limit):effectiveTextureLimit(opts);
+ const hardware=Number(opts.maxTextureSize??opts.renderer?.capabilities?.maxTextureSize??opts.renderer?.backend?.device?.limits?.maxTextureDimension2D);
+ const tier=tiers.find(t=>t.width<=limit)||tiers[tiers.length-1];
+ return {...tier,limit,downscale:tier.width>limit,
+  exceedsHardware:Number.isFinite(hardware)&&hardware>0&&tier.width>hardware};
+}
+// Synchronous file choice for call sites with no manifest in hand
+// (destinationTexture, continuous-Earth promotion). Tiered bodies
+// follow the same rule; other hires bodies keep their single map.
+function hiresTextureFile(id,opts={}){
+ const key=String(id||'').toLowerCase(),tiers=PLANETARY_TEXTURE_TIERS[key];
+ if(!tiers)return key?key+'.jpg':null;
+ return selectTextureTier({file:tiers[0].file,width:tiers[0].width,height:tiers[0].height,tiers},opts).file;
+}
 const exactQA=typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa');
 const metrics={hits:0,misses:0,networkBytes:0,cacheWrites:0,cacheErrors:0,workerDecoded:0,mainDecoded:0};
 const cacheName='universe-public-terrain-v1',maxEntry=2*MiB,maxEntries=mobile?48:96;
@@ -226,6 +277,6 @@ function createPoseSmoother(){
   elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
  },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
 }
-const api={createGovernor,configure,deviceProfile,mobile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createGovernor,configure,deviceProfile,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

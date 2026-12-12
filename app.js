@@ -477,7 +477,7 @@ function queuePlanetTexture(url,onLoad,onError){
  const run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
  const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run):run();task.then(onLoad,onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
 }
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;queuePlanetTexture('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true})}
+function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true})}
 
 /* starfield + Milky Way band + nebula glows */
 /* No procedural starfield (2026-12-10): the random-points starfield and
@@ -685,7 +685,7 @@ MOONS.forEach(function(mn,idx){
   (function attempt(){
    if(!window.UniverseLODSource){if(++tries<12){setTimeout(attempt,500);return;}}
    if(!loadTexHiAllowed(k)){if(++tries<900){setTimeout(attempt,2000);}return;}
-   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;queuePlanetTexture('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
+   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[k],{renderer:renderer}):m[k];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
   })();
  })(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
@@ -4230,7 +4230,7 @@ function buildRealismBar(cfg){
 function destinationTexture(id){
  var hires={earth:1,moon:1,mercury:1,venus:1,mars:1,jupiter:1,saturn:1,uranus:1,neptune:1,
   io:1,europa:1,ganymede:1,callisto:1,mimas:1,enceladus:1,tethys:1,dione:1,rhea:1,iapetus:1,triton:1};
- if(hires[id])return'assets/tex/hires/'+id+'.jpg';
+ if(hires[id])return'assets/tex/hires/'+(window.UniverseRuntime?UniverseRuntime.hiresTextureFile(id,{renderer:typeof renderer!=='undefined'?renderer:null}):id+'.jpg');
  /* fix3 catalogue audit: ONE real texture per body, used everywhere —
     the travel/orbit disc shows the body's real 2K map too. Ceres,
     Pluto, Titan, Charon, the Uranian moons, Phobos, Deimos and Proteus
@@ -4305,8 +4305,8 @@ function prepareEarthCloudAtlas(){
  cloudAtlasPromise=(async()=>{
   try{
    const response=await fetch('assets/tex/hires/earth-clouds.json');if(!response.ok)throw Error('Archived cloud atlas not yet installed');
-   const meta=await response.json(),phone=!!window.UniverseRuntime?.report()?.mobile||/iPhone|iPad|Android/i.test(navigator.userAgent);
-   const limit=Math.min(renderer.capabilities?.maxTextureSize||8192,phone?4096:8192),item=meta.images?.[limit>=8192?'8192':'4096'];if(!item||item.width>limit)throw Error('Device cloud texture limit');
+   const meta=await response.json();
+   const limit=window.UniverseRuntime?UniverseRuntime.effectiveTextureLimit({renderer}):Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192),item=meta.images?.[limit>=8192?'8192':'4096'];if(!item||item.width>limit)throw Error('Device cloud texture limit');
    const tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
    if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
    tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
@@ -4328,9 +4328,9 @@ function prepareDestinationDetail(id,rangeKm){
  d.promise=(async()=>{
   try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
    const manifest=await destinationDetailManifest,item=manifest[id];if(!item){d.retryAt=performance.now()+30000;return false;}
-   const max=renderer.capabilities?.maxTextureSize||8192,phone=!!window.UniverseRuntime?.report()?.mobile||/iPhone|iPad|Android/i.test(navigator.userAgent),limit=Math.min(max,phone?4096:8192);
-   if(rec.src.material.map.image?.width>=Math.min(limit,item.width)){const map=rec.src.material.map;map.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);map.needsUpdate=true;return true;}
-   let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
+   const tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(item,{renderer}):{...item,limit:Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192)},limit=tier.limit;
+   if(rec.src.material.map.image?.width>=Math.min(limit,tier.width)){const map=rec.src.material.map;map.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);map.needsUpdate=true;return true;}
+   let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+tier.file,ok,undefined,bad));
    if(destinationDetail!==d){tex.dispose();return false;}
    if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
    const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap.flipY;tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;

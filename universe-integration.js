@@ -567,6 +567,9 @@
       if(window.UniverseRuntime&&!UniverseRuntime.promotionAllowed())return;
       if (!ctl) {
         ctl = L.createController({
+          selectTextureTier: function (entry) {
+            return window.UniverseRuntime ? UniverseRuntime.selectTextureTier(entry) : null;
+          },
           loadTexture: function (url, onLoad, onError) {
             try {
               if (typeof THREE === 'undefined' || !THREE.TextureLoader) {
