@@ -421,8 +421,88 @@ function shareCanonicalImages(gltf){
  });
  return shared;
 }
+/* iPhone pad-arrival crash (2026-12-12): byte-identical images were
+   shared as CPU bitmaps, but every distinct THREE.Texture object still
+   uploaded its own full GPU copy at the first pad frame. Measured on
+   the shipped packages: referenced textures total ~1.93 GiB of
+   mipmapped GPU residency, while the same images grouped by exact
+   bytes + sampling parameters total ~1.04 GiB. On memory-constrained
+   devices, point every material slot at one canonical Texture per
+   (image hash, colour space, wrap, filter, transform) group. Same
+   real image, same parameters, same resolution — the flown
+   spacecraft keeps its full 4K maps; only duplicate GPU uploads are
+   removed. Cold/eviction managers already protect any resource a
+   warm node still uses, so a shared texture is never released under
+   a live assembly. */
+const canonicalTextures=new Map();
+function textureShareKey(tex,hash){
+ const v=(x)=>x?x.x+','+x.y:'';
+ return [hash,tex.colorSpace||'',tex.wrapS,tex.wrapT,tex.magFilter,tex.minFilter,
+  tex.flipY?1:0,tex.channel||0,tex.generateMipmaps?1:0,tex.format,tex.type,
+  tex.anisotropy||1,v(tex.repeat),v(tex.offset),v(tex.center),tex.rotation||0].join('|');
+}
+function shareIdenticalTextures(gltf){
+ const hashes=gltf?.__imageHashes,parser=gltf?.parser;
+ if(!hashes?.length||!parser?.json?.textures||!gltf.scene)return {shared:0,bytesAvoided:0};
+ let shared=0,bytesAvoided=0,dataCapped=0;
+ /* Phone tier for vehicle DATA maps only (normal/roughness/metalness/
+    AO): the 4096px stage-skin data maps tier to 2048px on
+    memory-constrained devices (~128 MiB GPU + ~96 MiB CPU). Base
+    colour — the LUNX livery — stays at full 4K, and any image also
+    used as a colour map is never capped. Detail-only change. */
+ const DATA_SLOTS=new Set(['normalMap','roughnessMap','metalnessMap','aoMap','bumpMap','displacementMap']);
+ const colorHashes=new Set(),cappedSources=new Set();
+ gltf.scene.traverse(o=>{
+  const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+  for(const m of materials){if(!m)continue;
+   for(const [key,tex] of Object.entries(m)){
+    if(!tex?.isTexture||DATA_SLOTS.has(key))continue;
+    const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
+    const hash=hashes[texDef?.source];if(hash)colorHashes.add(hash);
+   }}
+ });
+ const capDataMap=(holder,key)=>{
+  if(!DATA_SLOTS.has(key))return;
+  const tex=holder[key],src=tex?.isTexture?tex.source:null,data=src?.data;
+  if(!src||!data||cappedSources.has(src)||!Number.isFinite(data.width)||Math.max(data.width,data.height)<=2048)return;
+  const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
+  if(colorHashes.has(hashes[texDef?.source]))return;
+  cappedSources.add(src);
+  const scale=2048/Math.max(data.width,data.height),canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(data.width*scale));canvas.height=Math.max(1,Math.round(data.height*scale));
+  canvas.getContext('2d').drawImage(data,0,0,canvas.width,canvas.height);
+  data.close?.();src.data=canvas;tex.needsUpdate=true;dataCapped++;
+ };
+ const replace=(holder,key)=>{
+  const tex=holder[key];
+  if(!tex?.isTexture||tex.isCompressedTexture||tex.isDataTexture||tex.isRenderTargetTexture||tex.isCanvasTexture||tex.isVideoTexture||tex.isDepthTexture)return;
+  const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
+  const hash=hashes[texDef?.source];if(!hash)return;
+  const data=tex.source?.data;
+  if(!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))return;
+  const shareKey=textureShareKey(tex,hash);
+  const existing=canonicalTextures.get(shareKey)?.deref?.();
+  if(existing&&existing!==tex&&existing.source?.data&&existing.source.data.width===data.width&&existing.source.data.height===data.height){
+   holder[key]=existing;tex.dispose?.();shared++;
+   bytesAvoided+=Math.round(data.width*data.height*4*4/3);
+  }else if(!existing||!existing.source?.data){
+   canonicalTextures.set(shareKey,typeof WeakRef==='function'?new WeakRef(tex):{deref:()=>tex});
+  }
+ };
+ gltf.scene.traverse(o=>{
+  const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+  for(const m of materials){
+   if(!m)continue;
+   for(const key of Object.keys(m)){capDataMap(m,key);replace(m,key);}
+   for(const u of Object.values(m.uniforms||{}))if(u&&typeof u==='object')replace(u,'value');
+  }
+ });
+ return {shared,bytesAvoided,dataCapped};
+}
 /* Phone tier for launch-complex scenery only: the same real pad images,
-   capped after decode and before the vehicle assemblies load. The flown
+   capped after decode and before the vehicle assemblies load (512px
+   on memory-constrained devices: pad scenery at phone resolution,
+   ~269 MiB of mipmapped GPU residency at the old 1024px cap). The flown
    spacecraft is never capped. */
 function capSceneTextures(root,maxDimension){
  const sources=new Map();let capped=0,bytesBefore=0,bytesAfter=0;
@@ -583,6 +663,11 @@ async function loadPartitioned(T,onProgress,gpuCandidate=false){
     progress[id]=info.done;cached[id]=info.cachedBytes||0;network[id]=info.networkBytes||0;
     onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),networkBytes:Object.values(network).reduce((a,b)=>a+b,0),elapsedMs:performance.now()-started,kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total,part:loaded.length,parts:3,assembly:id});
    },gpuCandidate);
+   /* Tower/launch-complex scenery phone tier (not the flown
+      spacecraft): cap site images at 1024px before the vehicle
+      assemblies decode, so pad-arrival residency does not stack
+      full-size scenery under the full-quality vehicle. */
+   if(id==='site'&&memoryConstrainedDevice())part.textureCap=capSceneTextures(part.scene,1024);
    loaded.push(part);
    onProgress?.({stage:'assembly-ready',assembly:id,completed:loaded.length,steps:3});
    // Yield to the browser after each independent decode; do not stack large
@@ -646,10 +731,10 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
   else{if(g.boundingSphere){proto(g.boundingSphere,T.Sphere);proto(g.boundingSphere.center,T.Vector3);}
   if(g.boundingBox){proto(g.boundingBox,T.Box3);proto(g.boundingBox.min,T.Vector3);proto(g.boundingBox.max,T.Vector3);}}}
 });return obj;}
-async function load(blob,T){const prepared=memoryConstrainedDevice()?await dedupeGLBImages(blob):{blob,hashes:[]};const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;shareCanonicalImages(g);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
+async function load(blob,T){const prepared=memoryConstrainedDevice()?await dedupeGLBImages(blob):{blob,hashes:[]};const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;shareCanonicalImages(g);if(memoryConstrainedDevice())g.__sharedTextures=shareIdenticalTextures(g);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
 async function pad(T,L,parent,blob){
  const gltf=blob?.parsedGLTF||await load(blob,T),obj=gltf.scene;obj.updateMatrixWorld(true);
- if(memoryConstrainedDevice()&&!(typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa')))L.padTextureCap=capSceneTextures(obj,1024);
+ if(memoryConstrainedDevice()&&!(typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa')))L.padTextureCap=capSceneTextures(obj,512);
  const apron=obj.getObjectByName('pad_apron'),anchor=apron||obj;
  const box=new T.Box3().setFromObject(anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
  if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad apron bounds');
@@ -830,5 +915,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
