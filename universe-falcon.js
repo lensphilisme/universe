@@ -495,7 +495,7 @@
     // lazily because browsers load the Falcon script before Dragon.
     var surface=opts.surface||null;
     var geoApi=(surface||opts.weather?.enabled)?(typeof module!=='undefined'&&module.exports?require('./universe-dragon-return.js'):globalThis.UniverseDragonReturn):null;
-    var weather=opts.weather?.enabled&&geoApi?.createAtmosphericWeather?geoApi.createAtmosphericWeather(Object.assign({},opts.weather,{rotationRateRadS:OMEGA})):null;
+    var weather=opts.weather?.enabled&&geoApi?.createAtmosphericWeather?geoApi.createAtmosphericWeather(Object.assign({},opts.weather,{rotationRateRadS:OMEGA,frame:surface?.frame?Object.assign({},surface.frame,{rotationRateRadS:OMEGA,referenceElevationM:surface.referenceElevationM}):null})):null;
     function weatherAt(pos,at){return weather?weather.sample(pos,at):null;}
     function airState(pos,vel,at){var ground=airRelativeVelocity(pos,vel),w=weatherAt(pos,at);return {ground:ground,relative:w?Sim.vSub(ground,w.windMps):ground,weather:w};}
     function missionPressure(pos,vel,at){if(!weather)return dynamicPressure(pos,vel);var a=airState(pos,vel,at),speed=Sim.vNorm(a.relative);return .5*Sim.airDensity(EARTH,Math.max(0,altitudeOf(pos)))*a.weather.densityMultiplier*speed*speed;}

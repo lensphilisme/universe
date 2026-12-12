@@ -349,3 +349,15 @@ test('surface impact reports ground-relative speed even in a moving atmosphere',
  const old=a.weather.windMps[2];a.weather.windMps[2]=999;
  assert.equal(m.snapshot().weather.windMps[2],old);
 });
+
+test('archived weather profiles interpolate signed geographic winds and reject distant or stale queries',()=>{
+ const epoch=Date.UTC(2026,5,21,12),frame={latitudeDeg:0,longitudeDeg:0},pack={version:1,source:'synthetic test fixture, not observations',profiles:[{latitudeDeg:0,longitudeDeg:0,timeMs:epoch,levels:[{altitudeM:0,eastMps:2,northMps:-4},{altitudeM:2000,eastMps:10,northMps:0}]}]};
+ const f=D.createAtmosphericWeather({enabled:true,archive:pack,frame,epochMs:epoch});
+ const s=f.sample([D.R+1000,0,0],0);
+ assert.equal(s.source,'archived forecast profile');assert.equal(s.eastMps,6);assert.equal(s.northMps,-2);assert.ok(Math.abs(s.windMps[0])<1e-10&&Math.abs(s.windMps[1]-6)<1e-10&&Math.abs(s.windMps[2]+2)<1e-10);
+ assert.equal(s.observed,false);
+ assert.equal(f.sample([D.R+3000,0,0],0).source,'synthetic weather');
+ assert.equal(f.sample([D.R,0,0],7200).source,'synthetic weather');
+ assert.equal(f.sample([0,D.R,0],0).source,'synthetic weather');
+ assert.equal(D.createArchivedWeather({...pack,profiles:Array(33).fill(pack.profiles[0])},frame,epoch),null);
+});

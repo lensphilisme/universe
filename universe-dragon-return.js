@@ -209,6 +209,38 @@ function waterEntry(speedDown,massKg,model={}){
 // Smooth spatial and temporal variation plus altitude-dependent shear.
 // No network I/O, grid allocation, or random sampling in the integrator.
 // This is not an observed meteorological dataset.
+// Archived model profiles are bounded regional snapshots, not direct
+// measurements. No I/O or asynchronous mutation occurs inside RK4.
+function createArchivedWeather(pack,frame,epochMs){
+ if(pack?.version!==1||typeof pack.source!=='string'||!pack.source||!Number.isFinite(epochMs)||!frame||!Array.isArray(pack.profiles)||pack.profiles.length>32)return null;
+ const profiles=pack.profiles.filter(p=>p&&Number.isFinite(p.latitudeDeg)&&Math.abs(p.latitudeDeg)<=90&&Number.isFinite(p.longitudeDeg)&&Math.abs(p.longitudeDeg)<=180&&Number.isFinite(p.timeMs)&&Array.isArray(p.levels)&&p.levels.length>=2&&p.levels.length<=16&&p.levels.every((l,i)=>l&&Number.isFinite(l.altitudeM)&&l.altitudeM>=-500&&l.altitudeM<=50000&&(!i||l.altitudeM>p.levels[i-1].altitudeM)&&Number.isFinite(l.eastMps)&&Math.abs(l.eastMps)<=150&&Number.isFinite(l.northMps)&&Math.abs(l.northMps)<=150));
+ if(!profiles.length)return null;
+ const lat0=frame.latitudeDeg*Math.PI/180,lon0=frame.longitudeDeg*Math.PI/180;
+ const padUp=[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],padEast=[-Math.sin(lon0),Math.cos(lon0),0],padNorth=cross(padUp,padEast);
+ function sample(pos,seconds,h){
+  const geo=projectedGeography(pos,seconds,frame);if(!geo)return null;
+  const lat=geo.latitudeDeg*Math.PI/180,lon=geo.longitudeDeg*Math.PI/180,time=epochMs+seconds*1000;
+  let best=null,score=Infinity;
+  for(const p of profiles){
+   const dt=Math.abs(p.timeMs-time);if(dt>3600000)continue;
+   const la=p.latitudeDeg*Math.PI/180,dl=wrapDeg(p.longitudeDeg-geo.longitudeDeg)*Math.PI/180;
+   const a=Math.sin((la-lat)/2)**2+Math.cos(la)*Math.cos(lat)*Math.sin(dl/2)**2;
+   const d=2*R*Math.asin(Math.sqrt(clamp(a)));if(d>250000)continue;
+   const cost=d/250000+dt/3600000;if(cost<score){best=p;score=cost;}
+  }
+  if(!best)return null;
+  const levels=best.levels,top=levels[levels.length-1],height=h+(Number.isFinite(frame.referenceElevationM)?frame.referenceElevationM:0);
+  if(height<levels[0].altitudeM-250||height>top.altitudeM)return null;
+  let i=1;while(i<levels.length-1&&levels[i].altitudeM<height)i++;
+  const a=levels[i-1],b=levels[i],q=clamp((height-a.altitudeM)/(b.altitudeM-a.altitudeM));
+  const u=a.eastMps+(b.eastMps-a.eastMps)*q,v=a.northMps+(b.northMps-a.northMps)*q;
+  const ge=[-Math.sin(lon),Math.cos(lon),0],gn=[-Math.sin(lat)*Math.cos(lon),-Math.sin(lat)*Math.sin(lon),Math.cos(lat)];
+  const earthWind=add(scale(ge,u),scale(gn,v)),x=dot(earthWind,padUp),y=dot(earthWind,padEast),z=dot(earthWind,padNorth);
+  const spin=(frame.rotationRateRadS??W)*seconds,c=Math.cos(spin),sn=Math.sin(spin);
+  return {eastMps:u,northMps:v,densityMultiplier:1,windMps:[c*x-sn*y,sn*x+c*y,z],source:'archived forecast profile',dataset:pack.source,profileTimeMs:best.timeMs,profileLatitudeDeg:best.latitudeDeg,profileLongitudeDeg:best.longitudeDeg,observed:false};
+ }
+ return {sample};
+}
 function createAtmosphericWeather(config={}){
  const enabled=!!config.enabled;
  const bounded=(v,limit)=>Number.isFinite(v)?clamp(v,-limit,limit):0;
@@ -217,8 +249,10 @@ function createAtmosphericWeather(config={}){
  const gust=clamp(bounded(config.gustMps,12),0,12),densityAmplitude=clamp(bounded(config.densityVariation,.15),0,.15);
  const phase=bounded(config.phaseRad,Math.PI*2);
  const spin=Number.isFinite(config.rotationRateRadS)?config.rotationRateRadS:W;
+ const archive=createArchivedWeather(config.archive,config.frame,config.epochMs);
  function sample(pos,seconds,altitudeM=norm(pos)-R){
   const h=Math.max(0,altitudeM);
+  const archived=enabled&&archive?archive.sample(pos,seconds,h):null;if(archived)return archived;
   if(!enabled||h>=80000)return {eastMps:0,northMps:0,densityMultiplier:1,windMps:[0,0,0],source:enabled?'synthetic weather':'rotating standard atmosphere',observed:false};
   const up=unit(pos),e=unit(cross([0,0,1],up)),n=unit(cross(up,e));
   // Avoid a singular east/north basis at the solver poles.
@@ -260,7 +294,7 @@ function create(initial,opts={}){
  let remainingDv=dv,burnedDv=0,burnEnabled=true,actualThrustN=0,massFlowKgS=0,contact=null,waterSession=null,waterStartT=null,waterDirection=null,waterNorth=null,waterTerminalPhase=null;
  const mass=()=>dryKg+fuelKg;
  let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle;
- const weather=createAtmosphericWeather(opts.weather||{});
+ const weather=createAtmosphericWeather({...opts.weather,frame:opts.surface?.frame?{...opts.surface.frame,referenceElevationM:opts.surface.referenceElevationM}:null});
  const rhoAt=(h,w)=>density(h)*densityScale*(w?.densityMultiplier??1);
  const surface=opts.surface||null;
  const datum=Number.isFinite(surface?.referenceElevationM)?surface.referenceElevationM:0;
@@ -390,5 +424,5 @@ function create(initial,opts={}){
  }
  return {step,snapshot,controls,get done(){return done;}};
 }
-const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface,splashDisturbance,concentrateOceanMesh,createAtmosphericWeather};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
+const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface,splashDisturbance,concentrateOceanMesh,createAtmosphericWeather,createArchivedWeather};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
 })(typeof window!=='undefined'?window:globalThis);
