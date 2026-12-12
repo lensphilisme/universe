@@ -1,6 +1,8 @@
 # Gzip transport for launch assemblies (plan 3.4, Batch 9b)
 
-The runtime already supports lossless gzip transport and nothing uses it yet:
+See [the current shared gzip layout](perf-device-followup.md) for the shipped
+objects and verification protocol. This page describes the earlier
+per-part gzip option, which remains supported.
 `lunx-assets.js` `transportEntry()`/`readGzipPart()` fetch
 `part-XXX.bin.gz` instead of `part-XXX.bin` when a manifest part carries
 
