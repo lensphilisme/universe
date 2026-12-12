@@ -94,20 +94,10 @@ function createGovernor(profile,storage){
    gridCap:mobileCap||step>=2?16:48,
    pressureIterations:step>=2?8:step===1?12:16,
    sceneryScale:step>=6?.65:1,shadows:!profile.mobile&&step<8,
-   // Batch 11: one transmissive material (the V25 dielectric water)
-   // makes three.js resubmit the ENTIRE opaque list into its
-   // transmission target every frame. Transmission therefore stays
-   // authored only at the top of the ladder (desktop auto step<=1,
-   // balanced, cinematic); degraded auto, performance and every
-   // mobile-capped preset gate it off at the material, which removes
-   // the pass outright. When it is on outside explicit cinematic the
-   // transmission target renders at half resolution per axis
-   // (renderer.transmissionResolutionScale, WebGL only): the water's
-   // authored roughness is 1, so its transmission sample is already
-   // heavily blurred and the quarter-pixel target is not the limiting
-   // factor. Cinematic keeps the full-resolution target.
-   transmission:!profile.mobile&&step<=1,
-   transmissionScale:preset==='cinematic'?1:.5,
+   // The authored water adds a full opaque pass. Reserve it for
+   // explicit desktop Cinematic, including after adaptive recovery.
+   transmission:!profile.mobile&&preset==='cinematic',
+   transmissionScale:1,
    // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
    // healthy desktop auto all keep the full map.
    shadowSize:step>=4?1024:2048,
