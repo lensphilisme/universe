@@ -8,17 +8,30 @@ function useReduced(errorPx,spanPx,distance,quality,wasReduced=false){
  return errorPx<=(wasReduced?.65:.4)&&spanPx<=(wasReduced?160:120);
 }
 function eligible(o){
- /* Rigid-batched originals are hidden permanently; recording them only
-  * bloats the scan (their geometry is drawn by the batch). A merged
-  * batch tagged with a site kind (fence/tree) keeps the exclusion its
-  * source dressing always had — its generic batch name must not smuggle
-  * fence/plant geometry into index simplification. Untagged merged
-  * batches stay eligible, as before. InstancedMesh is already excluded
-  * below, so instanced batches never reach the worker. */
- if(o.userData?.rigidBatched||(o.userData?.rigidBatch&&o.userData?.siteKind))return false;
+ // Generic scenery and merged batches never opt in via a name match.
+ if(o.userData?.rigidBatched||o.isInstancedMesh||(o.userData?.rigidBatch&&o.userData?.siteKind))return false;
+ return safeGeometry(o,1500);
+}
+function safeGeometry(o,minIndices){
  const g=o.geometry,p=g?.attributes?.position,ix=g?.index;
- if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.morphTargetInfluences||o.children.length||g?.userData?.v60StreamSource||!ix||ix.count<1500||ix.count>600000||!p||p.count>150000||p.itemSize!==3||p.isInterleavedBufferAttribute||!(p.array instanceof Float32Array)||!o.material||Array.isArray(o.material)||o.material.transparent||o.material.transmission>0||o.material.alphaTest>0||o.material.isShaderMaterial||o.customDepthMaterial||o.customDistanceMaterial||g.groups?.length||g.drawRange?.start||g.drawRange?.count<ix.count)return false;
+ if(!o.isMesh||o.isSkinnedMesh||o.morphTargetInfluences||o.children.length||g?.userData?.v60StreamSource||!ix||ix.count<minIndices||ix.count>600000||!p||p.count>150000||p.itemSize!==3||p.isInterleavedBufferAttribute||!(p.array instanceof Float32Array)||!o.material||Array.isArray(o.material)||o.material.transparent||o.material.transmission>0||o.material.alphaTest>0||o.material.isShaderMaterial||o.customDepthMaterial||o.customDistanceMaterial||g.groups?.length||g.drawRange?.start||g.drawRange?.count<ix.count)return false;
  return Object.entries(g.attributes).every(([k,a])=>['position','normal','uv','uv1','uv2','uv3','color','tangent'].includes(k)&&!a.isInterleavedBufferAttribute&&!a.normalized&&a.array instanceof Float32Array&&a.count===p.count);
+}
+// Only rigid batches created by the imported pad classifier. Their
+// aggregate sphere bounds the nearest copy, while the largest copy
+// controls projected detail. Never reuse the estimate after animation.
+function dressingBounds(o){
+ if(!o.isInstancedMesh||o.name!=='V60 rigid batch'||o.userData?.rigidBatched||
+    !['tree','fence'].includes(o.userData?.siteKind)||o.userData?.rigidBatch?.instances!==o.count||
+    o.count<3||!o.boundingSphere||!safeGeometry(o,Math.max(96,Math.ceil(1500/o.count)))||
+    o.material.displacementMap||o.material.wireframe||o.morphTexture)return null;
+ const a=o.instanceMatrix.array;
+ let scale=0;
+ for(let i=0;i<o.count*16;i+=16){
+  // The Frobenius norm also bounds non-uniform instance scales.
+  scale=Math.max(scale,Math.hypot(a[i],a[i+1],a[i+2],a[i+4],a[i+5],a[i+6],a[i+8],a[i+9],a[i+10]));
+ }
+ return Number.isFinite(scale)&&scale>0?{scale,count:o.count,version:o.instanceMatrix.version}:null;
 }
 function create(T,L){
  const records=[],byGeometry=new Map(),views=new Map();
@@ -32,10 +45,11 @@ function create(T,L){
   if(rootKey===key)return;clear();rootKey=key;
   function walk(o,base){
    if(o!==base&&excluded.test(o.name||''))return;
-   if(eligible(o)){
+   const dressing=dressingBounds(o);
+   if(dressing||eligible(o)){
     const g=o.geometry;let v=byGeometry.get(g);
     if(!v){v={g,state:'new',index:null,error:0};byGeometry.set(g,v);}
-    const r={o,g,v,view:null};records.push(r);
+    const r={o,g,v,view:null,dressing};records.push(r);
    }
    for(const c of o.children)walk(c,base);
   }
@@ -48,9 +62,14 @@ function create(T,L){
  function projected(r,cam,focal){
   const b=r.g.boundingSphere;if(!b||!Number.isFinite(b.radius)||b.radius<=0)return null;
   const e=r.o.matrixWorld.elements,scale=Math.max(Math.hypot(e[0],e[1],e[2]),Math.hypot(e[4],e[5],e[6]),Math.hypot(e[8],e[9],e[10]));
-  center.copy(b.center).applyMatrix4(r.o.matrixWorld);
-  const d=Math.max(1,center.distanceTo(cam.position)-b.radius*scale);
-  return {distance:d,span:b.radius*scale*2*focal/d,error:r.v.error*scale*focal/d};
+  const batch=r.dressing;
+  if(batch&&(batch.version!==r.o.instanceMatrix.version||batch.count!==r.o.count))return null;
+  const bounds=batch?r.o.boundingSphere:b;
+  if(!bounds)return null;
+  center.copy(bounds.center).applyMatrix4(r.o.matrixWorld);
+  const d=Math.max(1,center.distanceTo(cam.position)-bounds.radius*scale);
+  const projectedScale=scale*(batch?.scale??1)*focal/d;
+  return {distance:d,span:b.radius*2*projectedScale,error:r.v.error*projectedScale};
  }
  function enqueue(v){
   try{
@@ -90,13 +109,14 @@ function create(T,L){
      if(!view){view=new T.BufferGeometry();for(const [k,a] of Object.entries(r.g.attributes))view.setAttribute(k,a);view.setIndex(r.v.index);view.boundingSphere=r.g.boundingSphere;view.boundingBox=r.g.boundingBox;views.set(r.g,view);}
      r.view=view;
     }
-    r.o.geometry=r.view;active++;savedTriangles+=(r.g.index.count-r.v.index.count)/3;
+    r.o.geometry=r.view;active++;savedTriangles+=(r.g.index.count-r.v.index.count)/3*(r.dressing?.count??1);
    }else if(r.view&&r.o.geometry===r.view)r.o.geometry=r.g;
-   if(q&&r.v.state==='new'&&q.distance>=70&&q.span<=120&&r.g.index.count>best){next=r.v;best=r.g.index.count;}
+   const cost=r.g.index.count*(r.dressing?.count??1);
+   if(q&&r.v.state==='new'&&q.distance>=70&&q.span<=120&&cost>best){next=r.v;best=cost;}
   }
   if(next&&!pending&&!disabled&&typeof Worker==='function'&&bytes<maxBytes&&now-last>=400){last=now;enqueue(next);}
  }
- return {update,restore,dispose:clear,report:()=>({eligible:records.length,generated,failed,skipped,active,savedTriangles,bytes,maxBytes,pending:!!pending,disabled})};
+ return {update,restore,dispose:clear,report:()=>({eligible:records.length,dressingBatches:records.filter(r=>r.dressing).length,generated,failed,skipped,active,savedTriangles,bytes,maxBytes,pending:!!pending,disabled})};
 }
 
 /* Experimental vehicle index LOD. Only the render pass sees the derived
