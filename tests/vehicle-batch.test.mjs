@@ -28,6 +28,24 @@ test('live vehicle batching preserves geometry, transforms and original visibili
   meshes[0].position.y=3;batch.prepare(camera,true);const m=new T.Matrix4();inst.getMatrixAt(0,m);assert.equal(m.elements[13],3);
  }finally{batch.dispose();}
 });
+test('savedDraws is labelled per-opaque-pass, not per-frame',()=>{
+ const {camera,batch}=fixture();
+ try{
+  batch.prepare(camera,true);
+  // One group of five in one opaque submission: 4 draws removed.
+  // A transmissive material makes three submit the opaque list twice
+  // per frame (transmission target + main), so a measured frame delta
+  // is 2x this number; the scope label keeps that from reading as a
+  // double-count bug.
+  assert.equal(batch.report().savedDraws,4);
+  assert.equal(batch.report().savedDrawsScope,'per-opaque-pass');
+ }finally{batch.dispose();}
+});
+test('UniverseStatus exposes padBatchStats and vehicleBatch alongside batchStats',()=>{
+ const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ assert.match(app,/batchStats:L\?\.model\?\.batchStats\|\|null,padBatchStats:L\?\.padBatchStats\|\|null,vehicleBatch:L\?\.vehicleBatch\?\.report\(\)\|\|null/,
+  'pad and vehicle batch reports reachable without a completed UniverseMeasureFPS');
+});
 test('sheared and mirrored transforms retain original shading and rendering path',()=>{
  const {camera,meshes,batch}=fixture();
  try{

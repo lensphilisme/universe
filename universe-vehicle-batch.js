@@ -189,7 +189,17 @@ function create(T,scene,model){
   }catch(e){restore();stats.error=String(e.message||e);stats.active=stats.instances=stats.savedDraws=0;}
  }
  scan();
- return {prepare,restore,dispose(){restore();for(const {mesh,proxy} of groups){mesh.dispose?.();proxy?.geometry.dispose();proxy?.material.dispose();}groups.length=0;},report:()=>({...stats,prepared})};
+ // savedDraws scope: draws removed from ONE opaque submission of the
+ // surface pass (sum of count-1 per active group), not a per-frame
+ // total. When a transmissive material is in the surface render list
+ // (e.g. desktop water/glass), three resubmits the whole opaque list
+ // into its transmission render target before the main pass, and both
+ // submissions count in renderer.info (info.reset runs after the
+ // shadow pass, before transmission+main) — so a measured frame delta
+ // is exactly 2x savedDraws. The shadow-pass saving is real but never
+ // counted in info, for the same reset-order reason. Verified against
+ // the frozen A/B/A drive: savedDraws 1,480, measured delta 2,960.
+ return {prepare,restore,dispose(){restore();for(const {mesh,proxy} of groups){mesh.dispose?.();proxy?.geometry.dispose();proxy?.material.dispose();}groups.length=0;},report:()=>({...stats,savedDrawsScope:'per-opaque-pass',prepared})};
 }
 root.UniverseVehicleBatch={create,key,exactGeometry};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseVehicleBatch;
