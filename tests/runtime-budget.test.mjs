@@ -53,3 +53,27 @@ test('pose interpolation is bounded between solver samples and skips discontinui
  assert.deepEqual(m.sample([3,2,1],3.2,.01,20),[3,2,1]);
  assert.deepEqual(b,[1,4,1]);
 });
+
+
+test('one display governor respects explicit presets, loading gaps and sustained recovery',()=>{
+ const phone=R.createGovernor({mobile:true},null);
+ assert.equal(phone.get().name,'balanced');
+ assert.equal(phone.get().pixelCap,1.5);
+ assert.equal(phone.get().launchCap,1);
+ assert.equal(phone.setPreset('performance').name,'low');
+ assert.equal(phone.get().gridCap,16);
+ assert.equal(phone.setPreset('cinematic').fireSteps,28);
+ assert.equal(phone.setPreset('balanced').fireSteps,18);
+ const c=R.createGovernor({mobile:false},null);
+ for(let t=0;t<1000;t+=50)c.frame(50,t,'launch');
+ assert.equal(c.get().step,0);
+ for(let t=1000;t<1600;t+=50)c.frame(50,t,'launch');
+ assert.equal(c.get().step,1);
+ for(let t=1600;t<11500;t+=16)c.frame(16,t,'launch');
+ assert.equal(c.get().step,1);
+ for(let t=11500;t<13500;t+=16)c.frame(16,t,'launch');
+ assert.equal(c.get().step,0);
+ c.reset(14000);
+ c.frame(2000,16000,'launch');
+ assert.equal(c.report().emaFps,null);
+});

@@ -27,8 +27,107 @@ function prefetchScore(previous,pixels,now,threshold=1.25,horizon=2){
  return predicted>=threshold?predicted:0;
 }
 function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
-const mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const budget=controller(mobile);
+function deviceProfile(env=root,maxTextureSize=Infinity){
+ const nav=env.navigator||{},screen=env.screen||{};
+ const mobile=/iPhone|iPad|iPod|Android/i.test(nav.userAgent||'')||
+  nav.platform==='MacIntel'&&nav.maxTouchPoints>1||nav.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=820||
+  nav.deviceMemory>0&&nav.deviceMemory<=4;
+ const pixels=(screen.width||0)*(screen.height||0)*(env.devicePixelRatio||1)**2;
+ const weak=maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
+  mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4;
+ return {mobile,weak,pixels,webgpu:!!nav.gpu,maxTextureSize};
+}
+const device=deviceProfile(),mobile=device.mobile;
+const resolution=[1,.85,.75,.65];
+// The old controller / resolution factories remain for standalone callers.
+// Only this ladder owns the running application's quality.
+function createGovernor(profile,storage){
+ const best=profile.mobile?1:0,initial=profile.weak?2:best;
+ const key='universe-quality-v1-'+(profile.mobile?'mobile':'desktop');
+ let preset='auto',level=initial,stored=initial;
+ try{const value=storage?.getItem(key);if(value!=null&&/^[0-9]$/.test(value))level=stored=Math.max(initial,Number(value));}catch{}
+ let quality,scene=null,settledAt=0,cooldown=0,ema=0,slow=0,urgent=0,fast=0;
+ let thermal=false,trend=[],windowStart=0,windowTime=0,windowFrames=0;
+ let lastRaf=null,refresh=0,p95=0,hitches=0,head=0,count=0,lastStats=-Infinity;
+ const history=new Float32Array(120);
+ function resolve(){
+  const step=preset==='auto'?level:preset==='performance'?9:preset==='balanced'?1:0;
+  const effects=presets[Math.max(0,2-step)];
+  const mobileCap=profile.mobile&&preset!=='cinematic';
+  const pixels=Math.max(0,step-2);
+  const scale=resolution[Math.min(3,pixels)];
+  quality=Object.freeze({...effects,preset,step,scale,
+   launchCap:mobileCap?scale:2*scale,
+   pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
+   smokeStride:mobileCap?effects.waterStride:1,
+   gridCap:mobileCap&&preset==='auto'||step>=2?16:48,
+   pressureIterations:step>=2?8:step===1?12:16,
+   sceneryScale:step>=6?.65:1,shadows:!profile.mobile&&step<8,
+   shadowSize:step>=7||preset==='performance'||preset==='auto'?1024:2048,
+   textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:mobileCap?4096:8192),
+   anisotropy:step>=2?4:mobileCap||step===1?8:16});
+  return quality;
+ }
+ function clear(now){
+  settledAt=now;slow=urgent=fast=windowTime=windowFrames=0;
+  windowStart=now;trend=[];ema=0;head=count=hitches=p95=0;
+ }
+ function change(next,now){
+  level=Math.min(9,Math.max(best,next));cooldown=now+3000;
+  clear(now);resolve();
+ }
+ function setPreset(name,now=0){
+  if(name!==preset){preset=name;clear(now);resolve();}
+  return quality;
+ }
+ function frame(ms,now,view){
+  if(scene!==view){scene=view;clear(now);return quality;}
+  if(!(ms>0&&Number.isFinite(ms))||now-settledAt<1000)return quality;
+  const dt=Math.min(ms,500);
+  ema=ema?ema+(ms-ema)*(1-Math.exp(-dt/500)):ms;
+  history[head]=ms;head=(head+1)%history.length;count=Math.min(history.length,count+1);
+  if(now-lastStats>=500){
+   lastStats=now;
+   const samples=history.slice(0,count).sort();
+   p95=samples[Math.ceil(count*.95)-1];
+   hitches=0;for(const value of samples)if(value>50)hitches++;
+  }
+  if(preset!=='auto')return quality;
+  if(now-settledAt>=15000&&stored!==level){
+   stored=level;try{storage?.setItem(key,String(level));}catch{}
+  }
+  // Sustained decay at a fixed setting and in the same scene is a proxy
+  // for throttling. Latch only after four successive 30-second windows.
+  windowTime+=dt;windowFrames++;
+  if(now-windowStart>=30000){
+   trend.push(windowTime/windowFrames);if(trend.length>4)trend.shift();
+   windowTime=windowFrames=0;windowStart=now;
+   if(trend.length===4&&trend.every((v,i)=>!i||v>trend[i-1]*1.025)&&trend[3]>trend[0]*1.15){
+    thermal=true;if(level<9)change(level+1,now);return quality;
+   }
+  }
+  if(now<cooldown)return quality;
+  const struggling=ema>20||count>=30&&(p95>33.34||hitches>=5);
+  slow=struggling?slow+dt:0;
+  urgent=ema>40?urgent+dt:0;
+  fast=ema<1000/58&&p95<22&&hitches===0?fast+dt:0;
+  if(level<9&&(slow>=1500||urgent>=500))change(level+1,now);
+  else if(!thermal&&level>best&&fast>=8000)change(level-1,now);
+  return quality;
+ }
+ resolve();
+ return {frame,setPreset,get:()=>quality,reset(now){scene=null;lastRaf=null;clear(now);},
+  raf(now){const dt=now-lastRaf;if(lastRaf!==null&&dt>=5&&dt<=35)refresh=Math.max(refresh,Math.round(1000/dt));lastRaf=now;},
+  report:()=>({emaFps:ema?1000/ema:null,p95FrameMs:p95,hitches,refreshHz:refresh||null,thermalHold:thermal,step:quality.step})};
+}
+let storage;try{storage=root.localStorage;}catch{}
+let budget=createGovernor(device,storage);
+function configure(renderer,preset){
+ const max=renderer.capabilities?.maxTextureSize||renderer.backend?.device?.limits?.maxTextureDimension2D;
+ Object.assign(device,deviceProfile(root,max));
+ budget=createGovernor(device,storage);budget.setPreset(preset);return budget;
+}
+const exactQA=typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa');
 const metrics={hits:0,misses:0,networkBytes:0,cacheWrites:0,cacheErrors:0,workerDecoded:0,mainDecoded:0};
 const cacheName='universe-public-terrain-v1',maxEntry=2*MiB,maxEntries=mobile?48:96;
 let writeTail=Promise.resolve(),pendingCacheWrites=0;const maxPendingCacheWrites=mobile?2:4;
@@ -127,6 +226,6 @@ function createPoseSmoother(){
   elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
  },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
 }
-const api={createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createGovernor,configure,deviceProfile,mobile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);
