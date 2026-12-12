@@ -135,3 +135,27 @@ test('verification report states the borrowed mesh per sky body', () => {
   assert.match(app, /function skySubPoint\(observerId,target,ms,extraSpin\)/);
   assert.match(app, /var sub=skySubPoint\(cfg\.id,b\.target,ms,0\);/);
 });
+
+test('borrowed sky globes are oriented in the surface frame, pole correct', () => {
+  // Owner report 2026-12-12: Earth from the Moon showed Antarctica at
+  // the top of the disc. Cause: borrowed globes kept their observatory
+  // spin (rotation.z = axial tilt in the ecliptic app frame), pointing
+  // Earth's north pole almost straight at the Apollo-site observer.
+  // The mesh (same real texture) is now oriented by the target's
+  // body-fixed basis mapped into the observer's local scene frame.
+  assert.match(app, /function surfSkyOrient\(mesh,observerId,targetId,ms\)/);
+  assert.match(app, /surfSkyOrient\(b\.mesh,cfg\.id,b\.target,ms\);/);
+  assert.match(app, /surfSkyOrient\(sky\.sun,cfg\.id,'sun',ms\);/);
+  // updatePositions must not overwrite the borrowed attitude each frame.
+  assert.match(app, /!skyBorrowedHas\(rec\.mesh\)\)\{rec\.mesh\.rotation\.y=/);
+  assert.match(app, /if\(!skyBorrowedHas\(sun\)\)sun\.rotation\.y=/);
+  assert.match(app, /if\(!skyBorrowedHas\(mr\.mesh\)\)mr\.mesh\.rotation\.y=/);
+  // Giant planets + Sun have IAU WGCCRE body-fixed bases.
+  assert.match(app, /jupiter:\{a0:268\.057,d0:64\.495,w0:284\.95,rate:870\.536\}/);
+  assert.match(app, /saturn:\{a0:40\.589,d0:83\.537,w0:38\.90,rate:810\.7939024\}/);
+  assert.match(app, /uranus:\{a0:257\.311,d0:-15\.175,w0:203\.81,rate:-501\.1600928\}/);
+  assert.match(app, /neptune:\{a0:299\.36,d0:43\.46,w0:249\.978,rate:541\.1397757\}/);
+  // Report carries the physical sub-observer point + rendered pole.
+  assert.match(app, /physSubLatDeg:/);
+  assert.match(app, /poleAltDeg:/);
+});
