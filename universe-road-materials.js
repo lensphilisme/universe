@@ -360,6 +360,24 @@ function grassFraction(projectedPixels,quality){
  if(projectedPixels<6)return .5;
  return 1;
 }
+/* Instance order within a cell decides what count truncation drops.
+ * Sorted near->far from the PAD, not the cell centre and not the
+ * camera: the camera moves, so no static order is right from every
+ * viewpoint, but the pad is where the camera spends the launch, the
+ * surface walk and the chase, and grass cells only truncate when far
+ * enough that their tufts are a few pixels. From the pad, distance-to-
+ * pad ordering matches distance-to-camera ordering within a cell, so
+ * the largest (nearest) tufts survive and the sub-pixel far ones drop.
+ * Cell-centre ordering would instead keep a clump at every 64 m cell
+ * centre and thin every cell edge — a visible grid. Pad ordering's
+ * known weak case is a camera just outside the field looking in: the
+ * nearest cell then truncates its camera-side tufts first, but that
+ * cell is near, so its fraction is 1 or 1/2 and the loss is bounded;
+ * cells across the pad still order correctly from that viewpoint. */
+function sortGrassNearFar(list,ref){
+ const rx=ref?.x??0,rz=ref?.z??0;
+ return list.sort((a,b)=>((a.p.x-rx)**2+(a.p.z-rz)**2)-((b.p.x-rx)**2+(b.p.z-rz)**2));
+}
 function updateGrassLOD(L,camera,viewportH,quality){
  const st=L?.siteGrade?.realism,tiles=st?.grassTiles;
  if(!tiles||!camera)return null;
@@ -400,7 +418,10 @@ function grass(T,group){
  for(let i=0;i<species.length;i++){
   const d=species[i],geometry=tuft(T,d,912+i),material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.96,metalness:0}),cells=new Map();
   for(const v of items[i]){const key=Math.floor(v.p.x/64)+':'+Math.floor(v.p.z/64);if(!cells.has(key))cells.set(key,[]);cells.get(key).push(v);}
+  /* Pad reference: site-grade zone 0 is centred on the pad. */
+  const zone=s.zones?.[0],padRef=zone?{x:(zone.minX+zone.maxX)/2,z:(zone.minZ+zone.maxZ)/2}:null;
   for(const [key,list] of cells){
+   sortGrassNearFar(list,padRef);
    const mesh=batch(T,st.layer,d.name+' cell '+key,geometry,material,list);if(!mesh)continue;
    mesh.castShadow=false;mesh.userData.noSiteShadow=true;
    const bounds={minX:Infinity,minY:Infinity,minZ:Infinity,maxX:-Infinity,maxY:-Infinity,maxZ:-Infinity};let maxSize=0;
@@ -413,5 +434,5 @@ function grass(T,group){
  st.grassReady=true;st.report.grassReady=true;st.report.grassClumps=count;console.log('Launch site grass clumps',JSON.stringify(st.report));
 }
 
-window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD};
+window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD,sortGrassNearFar};
 })();

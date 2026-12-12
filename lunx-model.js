@@ -459,7 +459,7 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null)
  * cell. Never collapse animated bones, morphs, visibility or transforms.
  * All original nodes stay in place for animation binding; only opaque
  * draw geometry is batched. */
-async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity,classify=null){
+async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity,classify=null,cellSize=10){
  const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0,byKind:{}};
  if(!T.PropertyBinding||!T.Matrix4||!T.Mesh||!T.BufferGeometry)return stats;
  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
@@ -478,7 +478,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
   matrix.invert().multiply(o.matrixWorld);if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))return;
   const schema=Object.keys(g.attributes).sort().map(k=>{const a=g.attributes[k];return [k,a.itemSize,a.normalized,a.array.constructor.name].join('/');}).join(',');
   const center=new T.Vector3().setFromMatrixPosition(matrix);
-  const cell=[center.x,center.y,center.z].map(v=>Math.floor(v/10)).join(',');
+  const cell=[center.x,center.y,center.z].map(v=>Math.floor(v/cellSize)).join(',');
   const kind=classify?classify(o)||null:null;
   const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell,kind||''].join(':');
   if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});
@@ -730,7 +730,13 @@ window.loadLunxAsset=async function(T,L,parent,file){
   // Bounded merging for distinct static site meshes with identical material
   // and attribute layouts. The original nodes stay for identity/inspection;
   // never batch the vehicle or its articulated hardware.
-  if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?8*1024*1024:24*1024*1024);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
+  /* 32 m cells for the site assembly only (offline estimate on the
+   * partitioned site GLB: 311 -> 323 draws saved, ~3 MB merged, well
+   * under the 8/24 MB caps; booster/upper/lz stay excluded via
+   * siteStatic). Wider cells trade frustum granularity — a merged
+   * mesh draws when any part of its 32 m cell is on screen — for
+   * fewer, larger groups; 32 m bounds that overdraw to one cell. */
+  if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?8*1024*1024:24*1024*1024,null,32);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
  }
  const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
