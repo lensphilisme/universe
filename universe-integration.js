@@ -442,16 +442,48 @@
     /* quality stays null: UniverseGfx.autoSelectQuality is not applied
        anywhere and storing its answer here only invited confusion with
        the live SETTINGS presets of the same names. */
-    var state = { quality: null, qualityApplied: false, weather: null, band: null };
-    if (window.UniverseGfx) {
-      var canvas = document.querySelector('canvas');
-      if (canvas && UniverseGfx.attachContextLossRecovery) {
+    var state = { quality: null, qualityApplied: false, weather: null, band: null,
+      contextLost: false, contextLostCount: 0, contextRestored: false };
+    /* Context-loss safety net. Bind to the ACTUAL renderer canvas:
+       UniverseGPU.renderer on the WebGPU path; on WebGL app.js's
+       renderer is closure-scoped inside its IIFE, so the canvas in
+       #scene (the only canvas in the document) is the renderer
+       element — verified live 2026-12-12. Three r180 rebuilds its
+       GPU resources itself on
+       webglcontextrestored (fresh properties/program cache in
+       initGLContext), so the app's job is honest state, not a fake
+       rebuild: record the loss, surface it, and clear it only when
+       the browser actually restores the context. A GPU process death
+       (the separation tab kill, 2026-12-12) reloads the page before
+       any of this can run; prevention lives in the light-count fix,
+       this net only covers survivable context loss. The renderer
+       canvas may not exist yet when this glue boots (app.js is
+       appended by renderer-bootstrap.js), so retry briefly. */
+    if (window.UniverseGfx && UniverseGfx.attachContextLossRecovery) {
+      var attachContextNet = function (tries) {
+        var renderer = (window.UniverseGPU && UniverseGPU.renderer) || null;
+        var canvas = (renderer && renderer.domElement) ||
+          document.querySelector('#scene canvas') || document.querySelector('canvas');
+        if (!canvas) {
+          if (tries > 0) setTimeout(function () { attachContextNet(tries - 1); }, 250);
+          return;
+        }
         try {
           UniverseGfx.attachContextLossRecovery(canvas, function () {
+            state.contextLost = false;
             state.contextRestored = true;
-          });
+            if (window.UniverseClearLoadIssue) UniverseClearLoadIssue('Graphics context');
+            if (window.console) console.warn('Universe: graphics context restored; renderer rebuilt its GPU resources.');
+          }, { onLost: function () {
+            state.contextLost = true;
+            state.contextLostCount++;
+            state.contextRestored = false;
+            if (window.UniverseLoadIssue) UniverseLoadIssue('Graphics context', 'lost — waiting for the browser to restore it');
+            if (window.console) console.warn('Universe: graphics context lost.');
+          } });
         } catch (e) { /* recovery is best-effort */ }
-      }
+      };
+      attachContextNet(40);
     }
     if (window.UniverseCore && UniverseCore.createAltitudeBandMachine) {
       state.bandMachine = UniverseCore.createAltitudeBandMachine(0);

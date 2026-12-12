@@ -482,9 +482,20 @@ var pendingTextureUploads=[];
 function pumpTextureUploads(){
  if(!pendingTextureUploads.length)return;
  var budget=(window.UniverseRuntime?.mobile?16:32)*1048576,spent=0;
+ /* Separation window guard (2026-12-12 tab kill): one texture bigger
+    than the whole frame budget — the 8192x4096 Earth atlas is
+    ~128 MiB before mipmaps — cannot be split, so the at-least-one
+    rule would upload it whole in a single frame. Never start such
+    an upload during sep-coast/ses-coast, the seconds around stage
+    separation and MVac ignition when the GPU is already saturated;
+    it waits in queue and lands after the window. Same real texture,
+    seconds later. Smaller jobs behind it wait too — bounded by the
+    ~10 s window, and the phase clears on abort/completion. */
+ var sepWindow=window.UniverseLaunchPhase==='sep-coast'||window.UniverseLaunchPhase==='ses-coast';
  while(pendingTextureUploads.length){
   var job=pendingTextureUploads[0],bytes=(job.texture.image?.width||0)*(job.texture.image?.height||0)*4;
   if(spent>0&&spent+bytes>budget)break;
+  if(sepWindow&&bytes>budget)break;
   pendingTextureUploads.shift();spent+=bytes;job.onLoad(job.texture);
  }
 }
@@ -2498,6 +2509,9 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  // full observatory behind it only spends phone GPU/memory before entry.
  if(document.getElementById('entryPicker')&&!window.UniverseEntry?.chosen){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
  maybeStartGlobeDem();
+ /* Live mission phase for upload scheduling (separation window guard
+    in pumpTextureUploads). Null outside a flight. */
+ window.UniverseLaunchPhase=(launchActive&&launchState&&launchState.snap)?launchState.snap.phase:null;
  pumpTextureUploads();
  displayGovernor?.raf(now);
  const paced=!qaMode&&launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;
@@ -3342,7 +3356,16 @@ function buildSurfaceGroup(cfg){
   var flame1=makeExhaust(4,'s1',fS1),flame2=makeExhaust(3.4,'s2',fS2);
   var smokeArr=[];
   var lunxSky=window.Lunx?Lunx.buildSky(THREE,g,sd):null;
-  var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);exhaust.visible=exhaust2.visible=false;g.add(exhaust,exhaust2);
+  /* Exhaust point lights stay VISIBLE at intensity 0 when the engines
+     are off — never toggled. Three bakes the point-light count into
+     every lit material's program cache key, so toggling visibility
+     forces a new program variant for the whole surface scene. The
+     first frame with BOTH lights on is MVac ignition overlapping the
+     booster boostback burn, seconds after separation: hundreds of
+     program compiles in one frame on an already saturated GPU, which
+     is the separation-window tab kill (2026-12-12). Constant count,
+     intensity carries the thrust; intensity 0 lights nothing. */
+  var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);g.add(exhaust,exhaust2);
   if(!window.UniverseSmokeWater)for(var sm2=0;sm2<24;sm2++){var ssp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xe8edf2,transparent:true,opacity:0,depthWrite:false}));
    ssp.visible=false;ssp.userData={a:sm2/24*Math.PI*2,r:4,sp:0.6+((sm2*37)%10)/14}; ssp.position.set(EARTH_PAD.x+Math.cos(ssp.userData.a)*4,padY+1.2,EARTH_PAD.z+Math.sin(ssp.userData.a)*4); ssp.scale.setScalar(6); g.add(ssp); smokeArr.push(ssp)}
   /* Thrust-linked smoke + deluge (universe-smoke-water.js): the legacy
