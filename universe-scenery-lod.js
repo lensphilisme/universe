@@ -35,7 +35,7 @@ function dressingBounds(o){
 }
 function create(T,L){
  const records=[],byGeometry=new Map(),views=new Map();
- let worker=null,pending=null,disabled=false,last=0,serial=0,bytes=0,generated=0,failed=0,skipped=0,active=0,savedTriangles=0,rootKey=null;
+ let worker=null,pending=null,disabled=false,last=0,serial=0,bytes=0,generated=0,failed=0,lastError=null,skipped=0,active=0,savedTriangles=0,rootKey=null;
  const maxBytes=(root.UniverseRuntime?.report().mobile?4:12)*1024*1024;
  const excluded=/booster|upper_stack|dragon|secondstage|hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|apron|fence|vehicle|car|truck|tree|grass|scrub/i;
  function restore(){for(const r of records)if(r.o.geometry===r.view)r.o.geometry=r.g;active=savedTriangles=0;}
@@ -75,7 +75,7 @@ function create(T,L){
   try{
    if(!worker){
     worker=new Worker(new URL('universe-scenery-lod-worker.mjs',location.href),{type:'module'});
-    worker.onerror=()=>{failed++;disabled=true;worker?.terminate();worker=null;pending=null;};
+    worker.onerror=e=>{lastError=e?.message||'worker error';failed++;disabled=true;worker?.terminate();worker=null;pending=null;};
     worker.onmessage=({data:m})=>{
      if(!pending||m.id!==pending.id)return;
      const v=pending.v;pending=null;
@@ -89,13 +89,15 @@ function create(T,L){
    if(stride>32){v.state='skip';return;}
    const attributes=new Float32Array(p.count*stride);
    for(let i=0;i<p.count;i++){let offset=i*stride;for(const [,a] of specs){attributes.set(a.array.subarray(i*a.itemSize,(i+1)*a.itemSize),offset);offset+=a.itemSize;}}
-   v.state='pending';pending={id:++serial,v,at:performance.now()};
+   v.state='pending';pending={id:++serial,v,at:performance.now(),checks:0};
    worker.postMessage({id:serial,position,index,attributes,stride,weights},[position.buffer,index.buffer,attributes.buffer]);
-  }catch(e){v.state='skip';pending=null;failed++;disabled=true;worker?.terminate();worker=null;}
+  }catch(e){lastError=String(e.message||e);v.state='skip';pending=null;failed++;disabled=true;worker?.terminate();worker=null;}
  }
  function update(cam,h,quality,now=performance.now()){
   scan();if(!cam)return;
-  if(pending&&now-pending.at>10000){pending.v.state='skip';pending=null;worker?.terminate();worker=null;failed++;disabled=true;}
+  // Initial shader compilation may block the main thread for longer
+  // than the timeout. Give the response event a chance to run first.
+  if(pending&&++pending.checks>=3&&now-pending.at>10000){lastError='worker timeout';pending.v.state='skip';pending=null;worker?.terminate();worker=null;failed++;disabled=true;}
   if(quality==='high'){restore();return;}
   const focal=h/(2*Math.tan((cam.fov||60)*Math.PI/360));let next=null,best=0;active=savedTriangles=0;
   for(const r of records){
@@ -116,7 +118,7 @@ function create(T,L){
   }
   if(next&&!pending&&!disabled&&typeof Worker==='function'&&bytes<maxBytes&&now-last>=400){last=now;enqueue(next);}
  }
- return {update,restore,dispose:clear,report:()=>({eligible:records.length,dressingBatches:records.filter(r=>r.dressing).length,generated,failed,skipped,active,savedTriangles,bytes,maxBytes,pending:!!pending,disabled})};
+ return {update,restore,dispose:clear,report:()=>({eligible:records.length,dressingBatches:records.filter(r=>r.dressing).length,generated,failed,lastError,skipped,active,savedTriangles,bytes,maxBytes,pending:!!pending,disabled})};
 }
 
 /* Experimental vehicle index LOD. Only the render pass sees the derived
