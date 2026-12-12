@@ -15,7 +15,11 @@ self.onmessage=({data:m})=>{
   if(m.type!=='step'||m.epoch!==epoch)return;
   const dt=Math.max(0,Math.min(.2,Number(m.dt)||0));
   const count=Math.max(1,Math.ceil(dt/.1));
-  for(let i=0;i<count;i++)solver.step(dt/count,{sources:m.sources||[],jacobiIterations:16});
+  // Governor pressure iterations, clamped so a bad message can neither
+  // stall the worker nor skip the projection entirely.
+  const requested=Number(m.jacobiIterations);
+  const jacobiIterations=Number.isFinite(requested)&&requested>0?Math.max(1,Math.min(24,Math.round(requested))):16;
+  for(let i=0;i<count;i++)solver.step(dt/count,{sources:m.sources||[],jacobiIterations});
   const density=new Uint8Array(solver.density.length);let max=0;
   for(let i=0;i<density.length;i++){const q=Math.round(255*Math.min(1,Math.max(0,solver.density[i]/3)));density[i]=q;max=Math.max(max,q);}
   self.postMessage({type:'density',id:m.id,epoch,max,density:density.buffer},[density.buffer]);

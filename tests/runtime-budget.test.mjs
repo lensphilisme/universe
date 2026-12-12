@@ -77,3 +77,126 @@ test('one display governor respects explicit presets, loading gaps and sustained
  c.frame(2000,16000,'launch');
  assert.equal(c.report().emaFps,null);
 });
+
+test('governor ladder outputs across preset and device matrix',()=>{
+ const pick=q=>({step:q.step,name:q.name,gridCap:q.gridCap,pressureIterations:q.pressureIterations,shadows:q.shadows,shadowSize:q.shadowSize,anisotropy:q.anisotropy});
+ const desktop=R.createGovernor({mobile:false},null);
+ assert.deepEqual(pick(desktop.get()),{step:0,name:'high',gridCap:48,pressureIterations:16,shadows:true,shadowSize:2048,anisotropy:16},'desktop auto step 0 keeps full shadow map');
+ assert.deepEqual(pick(desktop.setPreset('balanced')),{step:1,name:'balanced',gridCap:48,pressureIterations:12,shadows:true,shadowSize:2048,anisotropy:8});
+ assert.deepEqual(pick(desktop.setPreset('cinematic')),{step:0,name:'high',gridCap:48,pressureIterations:16,shadows:true,shadowSize:2048,anisotropy:16});
+ assert.deepEqual(pick(desktop.setPreset('performance')),{step:9,name:'low',gridCap:16,pressureIterations:8,shadows:false,shadowSize:1024,anisotropy:4},'performance turns shadows off');
+ const phone=R.createGovernor({mobile:true},null);
+ assert.deepEqual(pick(phone.get()),{step:1,name:'balanced',gridCap:16,pressureIterations:12,shadows:false,shadowSize:2048,anisotropy:8},'mobile auto caps grid');
+ assert.equal(phone.setPreset('balanced').gridCap,16,'mobile balanced still caps grid at 16');
+ assert.deepEqual(pick(phone.setPreset('cinematic')),{step:0,name:'high',gridCap:48,pressureIterations:16,shadows:false,shadowSize:2048,anisotropy:16},'mobile cinematic is uncapped');
+ assert.equal(phone.setPreset('performance').gridCap,16);
+ const stored=level=>R.createGovernor({mobile:false},{getItem:()=>String(level)});
+ assert.deepEqual(pick(stored(2).get()),{step:2,name:'low',gridCap:16,pressureIterations:8,shadows:true,shadowSize:2048,anisotropy:4});
+ assert.equal(stored(4).get().shadowSize,1024,'deep auto step halves the shadow map');
+ assert.equal(stored(7).get().shadows,true);
+ assert.equal(stored(8).get().shadows,false,'auto step 8 turns shadows off');
+ assert.equal(R.createGovernor({mobile:false,weak:true},null).get().step,2,'weak desktop starts at step 2');
+});
+
+test('fluid grid cap respects manual picks and shrinks immediately but grows only pre-launch',async()=>{
+ const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};
+ vm.runInNewContext(readFileSync(new URL('../lunx-launch.js',import.meta.url),'utf8'),{window});
+ const grid=window.Lunx.effectiveGrid;
+ assert.equal(grid(24,48,undefined,false),24,'default pick under cap');
+ assert.equal(grid(48,16,undefined,false),16,'manual 48 capped on mobile');
+ assert.equal(grid(48,48,undefined,false),48,'cinematic uncapped');
+ assert.equal(grid(24,16,24,false),16,'shrink applies mid-flight');
+ assert.equal(grid(48,48,16,false),16,'grow held mid-flight');
+ assert.equal(grid(48,48,16,true),48,'grow applies pre-launch');
+ assert.equal(grid(32,48,24,false),24,'manual increase also waits for pre-launch');
+ assert.equal(grid(16,48,24,true),16,'manual decrease applies pre-launch');
+ assert.equal(grid(undefined,undefined,undefined,false),24,'fallbacks keep today defaults');
+});
+
+test('fluid worker clamps governor pressure iterations',async()=>{
+ const vm=await import('node:vm'),{readFileSync}=await import('node:fs');
+ const seen=[];const self={postMessage(){}};
+ const sandbox={self,console,importScripts(){sandbox.UniverseFluid={createFluidSolver:()=>({density:new Float32Array(64),reset(){},step(dt,opts){seen.push(opts.jacobiIterations);}})};}};
+ vm.createContext(sandbox);
+ vm.runInContext(readFileSync(new URL('../universe-fluid-worker.js',import.meta.url),'utf8'),sandbox);
+ self.onmessage({data:{type:'init',options:{nx:4,ny:4,nz:4},epoch:0}});
+ for(const value of [8,12,99,1,0,undefined,'x'])self.onmessage({data:{type:'step',id:1,epoch:0,dt:.05,sources:[],jacobiIterations:value}});
+ assert.deepEqual(seen,[8,12,24,1,16,16,16]);
+});
+
+test('live shadow caster classifier keeps contact shadows and prunes invisible casters',async()=>{
+ const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};
+ vm.runInNewContext(readFileSync(new URL('../universe-cinematic.js',import.meta.url),'utf8'),{window});
+ const cast=window.UniverseCinematic.shadowCaster;
+ const mesh=(name,extra={})=>({isMesh:true,name,material:{transparent:false},userData:{},geometry:{boundingSphere:{radius:2}},scale:{x:1,y:1,z:1},parent:null,...extra});
+ const under=(parent,child)=>{child.parent=parent;return child;};
+ assert.equal(cast(mesh('Booster body')),true,'vehicle body casts');
+ assert.equal(cast(mesh('Launch tower')),true,'tower casts');
+ assert.equal(cast(under(mesh('DragonCabin_Interior'),mesh('Seat'))),false,'cabin interior pruned');
+ assert.equal(cast(under(mesh('Four_independent_seat_assemblies'),mesh('Cushion'))),false);
+ assert.equal(cast(under(mesh('Flight_display_console'),mesh('Screen'))),false);
+ assert.equal(cast(mesh('Merlin turbopump',{userData:{v60Finish:{kind:'engine'}}})),false,'Merlin internals pruned');
+ assert.equal(cast(mesh('pCube bell',{userData:{v60Finish:{kind:'engine',bellExterior:true}}})),true,'bell exterior never pruned');
+ assert.equal(cast(mesh('Vacuum bell',{userData:{v60Finish:{kind:'bell'}}})),true);
+ assert.equal(cast(mesh('Merlin nozzle',{userData:{v60Finish:{kind:'engine'}}})),true,'nozzle name wins over engine kind');
+ assert.equal(cast(mesh('env_grass_cards')),false,'grass cards pruned');
+ assert.equal(cast(mesh('Individual leaf canopy clusters',{isInstancedMesh:true})),false,'leaf canopy pruned');
+ assert.equal(cast(mesh('Pad apron')),false,'flat ground receive-only');
+ assert.equal(cast(mesh('Measured terrain')),false);
+ assert.equal(cast(mesh('Glass',{material:{transparent:true}})),false,'transparent pruned');
+ assert.equal(cast(mesh('Mixed',{material:[{transparent:true},{transparent:false}]})),true,'one opaque material still casts');
+ assert.equal(cast(mesh('Mixed glass',{material:[{transparent:true},{transparent:true}]})),false);
+ assert.equal(cast(mesh('Grass tile',{userData:{noSiteShadow:true}})),false,'noSiteShadow respected');
+ assert.equal(cast(under(mesh('Site',{userData:{noSiteShadow:true}}),mesh('Prop'))),false,'ancestor noSiteShadow respected');
+ const small=radius=>mesh('Bolt',{geometry:{boundingSphere:{radius}}});
+ assert.equal(cast(small(.1),2048),false,'sub-texel detail pruned at 2048');
+ assert.equal(cast(small(.2),2048),true);
+ assert.equal(cast(small(.2),1024),false,'same detail is sub-texel at 1024');
+ assert.equal(cast(mesh('Fence posts',{isInstancedMesh:true,geometry:{boundingSphere:{radius:.05}}})),true,'instanced meshes are not subpixel-pruned');
+ assert.equal(cast(mesh('Unknown',{geometry:null})),false,'unknown geometry fails closed');
+ assert.equal(cast(mesh('Scaled',{geometry:{boundingSphere:{radius:.1}},scale:{x:3,y:3,z:3}}),2048),true,'world scale counts toward radius');
+});
+
+test('live shadows reconcile governor state per frame without toggling the renderer',async()=>{
+ const vm=await import('node:vm'),{readFileSync}=await import('node:fs');
+ let quality={shadows:true,shadowSize:2048,name:'balanced'};
+ const window={UniverseRuntime:{effects:()=>quality}};
+ vm.runInNewContext(readFileSync(new URL('../universe-cinematic.js',import.meta.url),'utf8'),{window});
+ let disposed=0;
+ const shadow={mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:{dispose(){disposed++;}},normalBias:.035,needsUpdate:false,autoUpdate:true};
+ const sun={castShadow:true,position:{x:0,y:10,z:0},target:{position:{x:0,y:0,z:0}},shadow};
+ const bolt={isMesh:true,name:'Bolt',material:{transparent:false},userData:{},geometry:{boundingSphere:{radius:.2}},scale:{x:1,y:1,z:1},castShadow:true,receiveShadow:false};
+ const root={traverse(fn){fn(bolt);}};
+ const L={liveSiteLighting:{sun,shadowCadence:{sample:()=>true},casters:new Map([[bolt,{cast:true,receive:false}]]),casterRoots:[root],group:null,applied:{shadows:true,size:2048}}};
+ const renderer={shadowMap:{enabled:true}};
+ const update=window.UniverseCinematic.updateLiveShadows;
+ update(renderer,L,0,true,true);
+ assert.equal(sun.castShadow,true);assert.equal(bolt.castShadow,true,'bolt casts at 2048');
+ quality={shadows:false,shadowSize:1024,name:'low'};
+ update(renderer,L,16,true,true);
+ assert.equal(sun.castShadow,false,'performance preset turns the sun shadow off');
+ assert.equal(shadow.mapSize.x,1024);assert.equal(disposed,1,'old map disposed on resize');
+ assert.equal(shadow.map,null);assert.equal(shadow.normalBias,.07,'normalBias scales with texel');
+ assert.equal(bolt.castShadow,false,'casters reclassified at the smaller map');
+ assert.equal(renderer.shadowMap.enabled,true,'renderer shadowMap never toggled');
+ quality={shadows:true,shadowSize:2048,name:'balanced'};
+ update(renderer,L,32,true,true);
+ assert.equal(sun.castShadow,true,'balanced preset turns shadows back on without re-entering live');
+ assert.equal(shadow.mapSize.x,2048);assert.equal(bolt.castShadow,true);
+});
+
+test('governor ladder outputs are wired at their consumption sites',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+ const fluid=read('lunx-launch.js'),app=read('app.js'),cinematic=read('universe-cinematic.js');
+ assert.ok(fluid.includes("effects()?.gridCap"),'grid cap read from governor');
+ assert.ok(fluid.includes('pressureIterations=quality?.pressureIterations'),'pressure iterations read from governor');
+ assert.ok(fluid.includes("flatLighting.value=quality?.name==='low'?1:0"),'second fetch dropped only on low tier');
+ assert.ok(fluid.includes('jacobiIterations:this.pressureIterations??16'),'worker and CPU paths receive governor iterations');
+ assert.ok(app.includes("SETTINGS.quality==='balanced',!!(launchState"),'balanced preset uses the shadow cadence');
+ assert.ok(app.includes('t.anisotropy=governorAnisotropy(1)'),'globes get governor anisotropy');
+ assert.ok(app.includes('tex.anisotropy=governorAnisotropy(16)'),'cloud and hires maps capped');
+ assert.ok(cinematic.includes("effects()?.anisotropy??16"),'pad maps capped, QA fallback full');
+ assert.ok(cinematic.includes('sun.castShadow=st.applied.shadows'),'live entry applies governor shadows');
+ assert.ok(!cinematic.includes('quality()'),'consumers use effects(), preserving exact-QA');
+});

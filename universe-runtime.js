@@ -60,10 +60,15 @@ function createGovernor(profile,storage){
    launchCap:mobileCap?scale:2*scale,
    pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
    smokeStride:mobileCap?effects.waterStride:1,
-   gridCap:mobileCap&&preset==='auto'||step>=2?16:48,
+   // Mobile caps the fluid grid at 16 in every preset except cinematic
+   // (mobileCap is false there, so cinematic keeps the full 48); desktop
+   // drops to 16 only once the ladder reaches step 2.
+   gridCap:mobileCap||step>=2?16:48,
    pressureIterations:step>=2?8:step===1?12:16,
    sceneryScale:step>=6?.65:1,shadows:!profile.mobile&&step<8,
-   shadowSize:step>=7||preset==='performance'||preset==='auto'?1024:2048,
+   // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
+   // healthy desktop auto all keep the full map.
+   shadowSize:step>=4?1024:2048,
    textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:mobileCap?4096:8192),
    anisotropy:step>=2?4:mobileCap||step===1?8:16});
   return quality;
