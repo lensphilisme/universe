@@ -1,6 +1,13 @@
 name: GPU candidate assembled runtime acceptance
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/gpu-candidate-runtime.yml'
+      - 'lunx-assets.js'
+      - 'lunx-model.js'
+      - 'universe-vehicle-*.js'
+      - 'tests/browser-direct-v60-startup.mjs'
   push:
     branches: [main]
     paths:
