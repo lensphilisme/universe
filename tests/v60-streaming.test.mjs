@@ -222,3 +222,93 @@ test('phone pad texture cap downscales scenery sources once and reports bytes',(
  assert.deepEqual({...report},{sources:1,capped:1,bytesBefore:4096*2048*4,bytesAfter:1024*512*4});
  assert.equal(source.data.width,1024);assert.equal(source.data.height,512);assert.equal(closed,1);
 });
+
+test('demanded restore only queues the followed assembly, invisible cold assemblies stay cold',async()=>{
+ const window={};vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),vm.createContext({window,console}));
+ const geometry=(assembly,key)=>({attributes:{position:{array:new Float32Array([1,2,3])}},index:null,userData:{v60StreamSource:{assembly,key}},boundingBox:{},boundingSphere:{radius:2},dispose(){}});
+ const booster=geometry('booster','b'),site=geometry('site','s');
+ const node=(geometry,children=[])=>({geometry,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const boosterRoot=node(booster),siteRoot=node(site),scope=node(null,[boosterRoot,siteRoot]);
+ const calls=[];
+ const m=window.LunxModel.createGeometryResidency(scope,new Set([booster,site]),async(id,targets)=>{
+  calls.push(id);
+  for(const g of targets.values())g.attributes={position:{array:new Float32Array([1,2,3])}};
+  return {cachedBytes:10};
+ });
+ m.scan([boosterRoot,siteRoot],true,new Map());
+ assert.equal(m.report().coldGeometries,2);assert.deepEqual(calls,[]);
+ // Follow booster: only booster restores; cold tower must not queue ahead.
+ m.scan([],false,new Map([['booster',20]]));
+ await new Promise(r=>setTimeout(r,20));
+ assert.deepEqual(calls,['booster']);
+ assert.equal(m.isCold(boosterRoot),false);
+ assert.equal(m.isCold(siteRoot),true);
+ m.scan([],false,new Map([['site',10]]));
+ await new Promise(r=>setTimeout(r,20));
+ assert.deepEqual(calls,['booster','site']);
+ assert.equal(m.report().coldGeometries,0);
+});
+
+test('queued camera demand jumps speculative restores; failures surface in report',async()=>{
+ const window={};vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),vm.createContext({window,console}));
+ const geometry=assembly=>({attributes:{position:{array:new Float32Array([1,2,3])}},index:null,userData:{v60StreamSource:{assembly,key:assembly}},boundingBox:{},boundingSphere:{radius:2},dispose(){}});
+ const site=geometry('site'),upper=geometry('upper'),booster=geometry('booster');
+ const node=(geometry,children=[])=>({geometry,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const roots=[node(site),node(upper),node(booster)],scope=node(null,roots);
+ const calls=[];let releaseSite;
+ const m=window.LunxModel.createGeometryResidency(scope,new Set([site,upper,booster]),async(id,targets)=>{
+  calls.push(id);
+  if(id==='site')await new Promise(r=>{releaseSite=r;});
+  for(const g of targets.values())g.attributes={position:{array:new Float32Array([1,2,3])}};
+  return {cachedBytes:10};
+ },()=>true);
+ m.scan(roots,true,new Map());
+ m.scan([],false,new Map([['site',1]]));
+ m.scan([],false,new Map([['upper',10]]));
+ m.scan([],false,new Map([['booster',20]]));
+ assert.deepEqual([...m.report().queued],['upper','booster']);
+ releaseSite();
+ await new Promise(r=>setTimeout(r,30));
+ assert.deepEqual(calls,['site','booster','upper']);
+ assert.equal(m.report().coldGeometries,0);
+});
+
+test('failed restore records lastError and does not immediately requeue',async()=>{
+ const window={};vm.runInContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),vm.createContext({window,console}));
+ const g={attributes:{position:{array:new Float32Array([1,2,3])}},index:null,userData:{v60StreamSource:{assembly:'booster',key:'b'}},boundingBox:{},boundingSphere:{radius:2},dispose(){}};
+ const node=(geometry,children=[])=>({geometry,children,traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}});
+ const root=node(g),scope=node(null,[root]);
+ let loads=0;
+ const m=window.LunxModel.createGeometryResidency(scope,new Set([g]),async()=>{loads++;throw Error('cache gone');});
+ m.scan([root],true,new Map());
+ m.scan([],false,new Map([['booster',20]]));
+ await new Promise(r=>setTimeout(r,20));
+ assert.equal(loads,1);
+ assert.equal(m.report().failures,1);
+ assert.equal(m.report().lastError.assembly,'booster');
+ assert.match(m.report().lastError.message,/cache gone/);
+ m.scan([],false,new Map([['booster',20]]));
+ await new Promise(r=>setTimeout(r,20));
+ assert.equal(loads,1,'retry backoff prevents a tight failure loop');
+});
+
+test('selective restore reads attribute slices in byte-offset order',async()=>{
+ const api=setup().api;
+ const data=new ArrayBuffer(56),v=new DataView(data);
+ v.setUint32(0,0x46546c67,true);v.setUint32(4,2,true);v.setUint32(8,56,true);
+ v.setUint32(12,4,true);v.setUint32(16,0x4e4f534a,true);
+ v.setUint32(24,24,true);v.setUint32(28,0x004e4942,true);
+ new Float32Array(data,32,3).set([1,2,3]);
+ new Float32Array(data,44,3).set([4,5,6]);
+ const blob=new Blob([data]),reads=[];
+ const reader={size:blob.size,read(start,end){reads.push(start);return blob.slice(start,end);}};
+ const mk=offset=>({attributes:{},index:null,userData:{v60StreamSource:{direct:{attributes:{position:{offset,length:12,componentType:5126,itemSize:3,normalized:false}},index:null}}}});
+ const late=mk(12),early=mk(0);
+ const T={BufferAttribute:class{constructor(array,itemSize,normalized){Object.assign(this,{array,itemSize,normalized});}}};
+ const result=await api.restoreDirect(T,reader,new Map([['late',late],['early',early]]),new Map());
+ assert.equal(result.restored,2);
+ assert.deepEqual([...early.attributes.position.array],[1,2,3]);
+ assert.deepEqual([...late.attributes.position.array],[4,5,6]);
+ const sliceReads=reads.filter(start=>start>=32);
+ assert.deepEqual(sliceReads,[32,44],'attribute slices read in offset order, not target order');
+});

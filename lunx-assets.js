@@ -290,25 +290,46 @@ async function glbBinaryRange(blob){
  return {offset:end+8,length:bin.getUint32(0,true)};
 }
 async function restoreDirect(T,blob,targets,images){
- const bin=await glbBinaryRange(blob),prepared=[],decoded=[],imageCache=new Map();let payloadBytes=0;
+ const bin=await glbBinaryRange(blob),prepared=new Map(),decoded=[],imageCache=new Map();let payloadBytes=0;
  function slice(d,type){if(!Number.isSafeInteger(d.offset)||!Number.isSafeInteger(d.length)||d.offset<0||d.length<1||d.offset+d.length>bin.length)throw Error('Original slice out of range');payloadBytes+=d.length;return readRange(blob,bin.offset+d.offset,bin.offset+d.offset+d.length,type);}
- async function attr(d){const C=directTypes[d.componentType];if(!C)throw Error('Unsupported original accessor');return new T.BufferAttribute(new C(await (await slice(d)).arrayBuffer()),d.itemSize,d.normalized);}
  try{
+  // Read every slice in byte-offset order. Traverse order alternates
+  // between verified 40 MiB cache chunks; with a 1-2 chunk held set
+  // that re-reads and re-hashes whole chunks repeatedly — the
+  // follow-booster restore that sat behind the overlay for 50 s+.
+  // Sorted order touches each chunk once. Exact bytes unchanged.
+  const jobs=[];
   for(const dest of targets.values()){
-   const d=dest.userData.v60StreamSource.direct,attributes={};
-   for(const [name,a] of Object.entries(d.attributes))attributes[name]=await attr(a);
-   const index=d.index?await attr(d.index):null;prepared.push({dest,attributes,index});
+   const d=dest.userData.v60StreamSource.direct;
+   if(!prepared.has(dest))prepared.set(dest,{dest,attributes:{},index:null});
+   for(const [name,a] of Object.entries(d.attributes))jobs.push({offset:a.offset,kind:'attr',dest,name,d:a});
+   if(d.index)jobs.push({offset:d.index.offset,kind:'index',dest,d:d.index});
   }
+  const imageJobs=new Map();
   for(const dest of images.values()){
-   const d=dest.v60StreamSource.direct,key=d.offset+':'+d.length;let data=imageCache.get(key);
-   if(!data){data=await createImageBitmap(await slice(d,d.mimeType),{premultiplyAlpha:'none',colorSpaceConversion:'none'});imageCache.set(key,data);}
-   if(data.width!==d.width||data.height!==d.height)throw Error('Original image dimensions changed');
-   decoded.push({dest,data});
+   const d=dest.v60StreamSource.direct,key=d.offset+':'+d.length;
+   if(!imageJobs.has(key))imageJobs.set(key,{offset:d.offset,kind:'image',d,dests:[]});
+   imageJobs.get(key).dests.push(dest);
+  }
+  jobs.push(...imageJobs.values());
+  jobs.sort((a,b)=>a.offset-b.offset);
+  for(const job of jobs){
+   if(job.kind==='image'){
+    const data=await createImageBitmap(await slice(job.d,job.d.mimeType),{premultiplyAlpha:'none',colorSpaceConversion:'none'});
+    imageCache.set(job.d.offset+':'+job.d.length,data);
+    if(data.width!==job.d.width||data.height!==job.d.height)throw Error('Original image dimensions changed');
+    for(const dest of job.dests)decoded.push({dest,data});
+   }else{
+    const C=directTypes[job.d.componentType];if(!C)throw Error('Unsupported original accessor');
+    const attribute=new T.BufferAttribute(new C(await (await slice(job.d)).arrayBuffer()),job.d.itemSize,job.d.normalized);
+    const entry=prepared.get(job.dest);
+    if(job.kind==='index')entry.index=attribute;else entry.attributes[job.name]=attribute;
+   }
   }
   // Transactional: do not touch live objects until all requested data is valid.
-  for(const {dest,attributes,index} of prepared){dest.attributes=attributes;dest.index=index;}
+  for(const {dest,attributes,index} of prepared.values()){dest.attributes=attributes;dest.index=index;}
   for(const {dest,data} of decoded){dest.data=data;dest.needsUpdate=true;}
-  return {restored:prepared.length,imagesRestored:decoded.length,payloadBytes,selective:true};
+  return {restored:prepared.size,imagesRestored:decoded.length,payloadBytes,selective:true};
  }catch(e){for(const im of imageCache.values())im.close?.();throw e;}
 }
 // Load a single original package, independently of the other assemblies.
