@@ -255,7 +255,100 @@
       }
     });
 
-    window.UniverseUIUX = { version: 3, legendCollapsible: !!legend,
+
+    /* Panel view fix (2026-12-12): every overlay panel can be hidden to
+       a small tab/bubble; hiding removes it from layout entirely
+       (display:none via body class) so no invisible click-blocker is
+       left over the canvas. Tabs only show while their panel is both
+       user-hidden and otherwise active. */
+    function mkBtn(id, cls, text, label) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.id = id; b.className = cls;
+      b.textContent = text; b.title = label;
+      b.setAttribute('aria-label', label);
+      return b;
+    }
+    function hideable(panelId, hideId, showId, bodyCls, showIcon, noun) {
+      var panel = document.getElementById(panelId);
+      if (!panel) return;
+      var hide = mkBtn(hideId, 'panel-hide-btn', '▾', 'Hide ' + noun);
+      hide.setAttribute('aria-expanded', 'true');
+      panel.appendChild(hide);
+      var show = mkBtn(showId, 'panel-show-tab', showIcon, 'Show ' + noun);
+      show.hidden = true;
+      show.setAttribute('aria-expanded', 'false');
+      document.body.appendChild(show);
+      function sync() {
+        var userHidden = document.body.classList.contains(bodyCls);
+        show.hidden = !(userHidden && !panel.hidden);
+        hide.setAttribute('aria-expanded', userHidden ? 'false' : 'true');
+        show.setAttribute('aria-expanded', userHidden ? 'false' : 'true');
+      }
+      hide.addEventListener('click', function () {
+        document.body.classList.add(bodyCls); sync();
+      });
+      show.addEventListener('click', function () {
+        document.body.classList.remove(bodyCls); sync();
+      });
+      if (window.MutationObserver) {
+        new MutationObserver(sync).observe(panel,
+          { attributes: true, attributeFilter: ['hidden'] });
+        new MutationObserver(sync).observe(document.body,
+          { attributes: true, attributeFilter: ['class'] });
+      }
+      sync();
+    }
+    hideable('orbitCtl', 'orbitHide', 'orbitShow', 'orbit-hidden', '🛰', 'orbit panel');
+    hideable('physicalViewCtl', 'physicalHide', 'physicalShow', 'physical-hidden', '🛬', 'descent panel');
+
+    /* Time controls: in sim contexts the bubble already reopens them,
+       so the in-panel hide just closes via the bubble state; in the
+       observatory the panel hides to a small bottom tab. */
+    var controlsEl = document.querySelector('.controls');
+    if (controlsEl) {
+      var cHide = mkBtn('controlsHide', '', '▾', 'Hide time controls');
+      var firstRow = controlsEl.querySelector('.row');
+      if (firstRow) firstRow.appendChild(cHide);
+      var cShow = mkBtn('controlsShow', 'panel-show-tab', '⏱', 'Show time controls');
+      cShow.hidden = true;
+      document.body.appendChild(cShow);
+      cHide.addEventListener('click', function () {
+        if (document.body.classList.contains('sim-clock-context') ||
+            document.body.classList.contains('surfacing') ||
+            document.body.classList.contains('launching')) {
+          document.body.classList.remove('launch-hud-open');
+          var bub = document.getElementById('launchHudBubble');
+          if (bub) bub.setAttribute('aria-expanded', 'false');
+        } else {
+          document.body.classList.add('controls-hidden');
+          cShow.hidden = false;
+        }
+      });
+      cShow.addEventListener('click', function () {
+        document.body.classList.remove('controls-hidden');
+        cShow.hidden = true;
+      });
+    }
+
+    /* Title + nav stack hide to a small top-left tab. */
+    var topEl = document.querySelector('.top');
+    if (topEl) {
+      var chromeHide = mkBtn('chromeHide', '', '▴', 'Hide title and navigation');
+      topEl.appendChild(chromeHide);
+      var chromeShow = mkBtn('chromeShow', 'panel-show-tab', '☰', 'Show title and navigation');
+      chromeShow.hidden = true;
+      document.body.appendChild(chromeShow);
+      chromeHide.addEventListener('click', function () {
+        document.body.classList.add('chrome-hidden');
+        chromeShow.hidden = false;
+      });
+      chromeShow.addEventListener('click', function () {
+        document.body.classList.remove('chrome-hidden');
+        chromeShow.hidden = true;
+      });
+    }
+
+    window.UniverseUIUX = { version: 4, panelHide: true, legendCollapsible: !!legend,
       bubbles: true, closeBubbles: closeBubbles, syncBubbles: syncBubbles };
   });
 })();

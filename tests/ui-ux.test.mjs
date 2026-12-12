@@ -350,7 +350,7 @@ test('flight HUD collapses to one small bubble; the bubble opens it, nothing hid
   // The bubble toggles the open class and syncs its label; entering or
   // leaving a launch resets it to collapsed (bubble only).
   assert.match(app, /function lcHudBubbleSync\(\)\{var b=document\.getElementById\('launchHudBubble'\); if\(!b\)return;/);
-  assert.match(app, /document\.getElementById\('launchHudBubble'\)\.onclick=function\(\)\{document\.body\.classList\.toggle\('launch-hud-open'\); lcHudBubbleSync\(\);\};/);
+  assert.match(app, /document\.getElementById\('launchHudBubble'\)\.onclick=function\(\)\{document\.body\.classList\.toggle\('launch-hud-open'\); lcHudBubbleSync\(\);/);
   assert.match(app, /document\.body\.classList\.remove\('launch-hud-open'\); lcHudBubbleSync\(\);/);
 });
 
@@ -370,4 +370,50 @@ test('package A: UniverseStatus exposes the Falcon flight; flight stays the inte
   assert.match(app, /launchActive:launchActive,launchPhase:launchTelemetry\.phase,launchClock:launchTelemetry\.clock/);
   assert.match(app, /flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission/);
   assert.match(app, /flight:flight\.active/);
+});
+
+test('panel view fix: orbit/descent/time/chrome panels hide to tabs, none overlap', () => {
+  // Owner report 2026-12-12 (Moon orbit, phone): title overlapped the
+  // body status line, the time panel covered the nav stack, and the
+  // orbit/descent panel covered half the screen with no way to hide it.
+  // Every overlay panel now has a hide control leaving only a small
+  // tab; hiding is display:none so no click-blocker remains.
+  assert.match(uiux, /hideable\('orbitCtl', 'orbitHide', 'orbitShow', 'orbit-hidden'/);
+  assert.match(uiux, /hideable\('physicalViewCtl', 'physicalHide', 'physicalShow', 'physical-hidden'/);
+  assert.match(uiux, /mkBtn\('controlsHide'/);
+  assert.match(uiux, /mkBtn\('chromeHide'/);
+  assert.match(css, /body\.orbit-hidden #orbitCtl\{display:none!important\}/);
+  assert.match(css, /body\.physical-hidden #physicalViewCtl\{display:none!important\}/);
+  assert.match(css, /body\.controls-hidden \.controls\{display:none!important\}/);
+  assert.match(css, /body\.chrome-hidden \.top,body\.chrome-hidden \.topstack\{display:none!important\}/);
+  // Status line below the measured nav stack, clear of the title.
+  assert.match(css, /#travelTxt\{top:calc\(var\(--topH,120px\) \+ 6px\)/);
+  // Time panel opens below the nav stack, never over it.
+  assert.match(css, /body\.sim-clock-context\.launch-hud-open \.controls\{top:calc\(var\(--topH,120px\) \+ 6px\)\}/);
+  // Nav stack stops short of the bubble; cancel docks below the bubble.
+  assert.match(css, /body\.sim-clock-context \.topstack\{right:calc\(64px/);
+  assert.match(css, /#travelCancel\{top:calc\(62px/);
+  // Orbit panel capped + internal scroll at both widths.
+  assert.match(css, /#orbitCtl\{max-height:min\(46dvh/);
+  assert.match(css, /#orbitCtl\{left:calc\(8px[^}]*max-height:min\(42dvh/);
+  // Measured open-time-panel height feeds the stacking offsets.
+  assert.match(app, /rs\.setProperty\('--timeH'/);
+});
+
+test('observation descent/ascent is continuous, to the owner-picked distance', () => {
+  // Owner direction 2026-12-12: picking land must show the approach in
+  // the same view, same terrain/texture, no teleport on arrival; rising
+  // returns to the orbit distance the owner picked, not a predefined one.
+  assert.match(app, /function startPreviewDescent\(id,pickedKm\)/);
+  assert.match(app, /function startPreviewAscent\(\)/);
+  assert.match(app, /if\(!startPreviewDescent\(id,picked\)\)/);
+  // Arrival stays in the destination view; ascent ends in enterOrbit at
+  // exactly the picked distance.
+  assert.match(app, /enterOrbit\(id,picked,0\);/);
+  assert.match(app, /lastPickedOrbitKm\[id\]=state\.distanceKm/);
+  // Close terrain (same DEM) streams during preview descent too.
+  assert.match(app, /previewFlight&&previewFlight\.id===view\.id\?previewFlight\.contactDem:null/);
+  // Surface 🚀 rises continuously to the picked distance.
+  assert.match(app, /exitSurface\(\{continuous:true\}\)/);
+  assert.match(app, /opts&&opts\.continuous/);
 });

@@ -623,3 +623,52 @@ body.surfacing:not(.launching) #surfPlaces{flex-basis:100%;justify-content:flex-
 body.surfacing:not(.launching) #surfHud #surfToggle{flex:none}
 body.surfacing:not(.launching):not(.launch-hud-open) #surfHud,
 body.surfacing:not(.launching):not(.launch-hud-open) #surfBar{display:none!important}
+
+/* ==== Panel view fix (2026-12-12): no panel overlaps another panel, the
+   title, or the status line at phone or desktop width; every overlay
+   panel can be hidden to a small tab/bubble so the 3D view is reachable.
+   Layout only — no control behaviour changes. ==== */
+:root{--timeH:0px}
+.panel-hide-btn{position:absolute;top:6px;right:6px;z-index:3;min-width:44px;min-height:44px;border-radius:999px;background:rgba(15,23,42,.92);color:#fff;border:1px solid var(--line);font-size:15px;line-height:1;cursor:pointer}
+.panel-show-tab{position:fixed;z-index:86;min-width:48px;min-height:48px;border-radius:999px;background:rgba(8,12,28,.92);color:#fff;border:1px solid var(--line);font-size:19px;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.panel-show-tab[hidden]{display:none!important}
+#orbitShow,#physicalShow{right:calc(8px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom))}
+#controlsShow{left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));padding:0 16px;font-size:14px;font-weight:700}
+#chromeShow{left:calc(10px + env(safe-area-inset-left));top:calc(10px + env(safe-area-inset-top))}
+#chromeHide{pointer-events:auto;flex:none;min-width:44px;min-height:44px;border-radius:999px;background:rgba(8,12,28,.85);color:#fff;border:1px solid var(--line);font-size:15px;cursor:pointer}
+body.chrome-hidden .top,body.chrome-hidden .topstack{display:none!important}
+body.controls-hidden .controls{display:none!important}
+body.orbit-hidden #orbitCtl{display:none!important}
+body.physical-hidden #physicalViewCtl{display:none!important}
+/* Title/status/nav stack: the bubble owns the top-right corner in sim
+   contexts, so the nav stack stops short of it and the cancel button
+   docks below it instead of underneath it. */
+body.sim-clock-context .topstack{right:calc(64px + env(safe-area-inset-right))}
+body.sim-clock-context .top{padding-right:calc(64px + env(safe-area-inset-right))}
+#travelCancel{top:calc(62px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:84}
+body.chrome-hidden #travelCancel{top:calc(10px + env(safe-area-inset-top));right:calc(64px + env(safe-area-inset-right))}
+/* Status line sits below the measured nav stack, clear of the title;
+   on desktop it also stops short of the open time panel. */
+#travelTxt{top:calc(var(--topH,120px) + 6px);left:calc(12px + env(safe-area-inset-left));transform:none;width:min(640px,calc(100vw - 24px));text-align:left;pointer-events:none;z-index:81}
+body.launch-hud-open #travelTxt{width:min(640px,calc(100vw - 356px))}
+body.chrome-hidden #travelTxt{top:calc(64px + env(safe-area-inset-top))}
+/* Time panel opens BELOW the nav stack, never over it. */
+body.sim-clock-context.launch-hud-open .controls{top:calc(var(--topH,120px) + 6px)}
+body.chrome-hidden.sim-clock-context.launch-hud-open .controls{top:calc(62px + env(safe-area-inset-top))}
+/* Load-issue banner docks below the status line, not over the panels. */
+body.sim-clock-context #loadIssue{top:calc(var(--topH,150px) + 40px)}
+body.sim-clock-context.launch-hud-open #loadIssue{top:calc(var(--topH,150px) + var(--timeH,0px) + 40px)}
+/* Orbit/descent panel: capped height, internal scroll, room for its
+   hide button; the hint/legend never print over it in sim contexts. */
+#orbitCtl{max-height:min(46dvh,calc(100dvh - var(--topH,120px) - 76px));overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding-top:14px}
+#orbitCtl>label{padding-right:52px}
+#physicalViewCtl{padding-top:56px}
+body.sim-clock-context .hint,body.sim-clock-context .legend{display:none!important}
+@media(max-width:700px){
+ #travelTxt{width:calc(100vw - 24px)}
+ body.launch-hud-open #travelTxt{top:calc(var(--topH,120px) + var(--timeH,0px) + 12px);width:calc(100vw - 24px)}
+ body.chrome-hidden.launch-hud-open #travelTxt{top:calc(62px + var(--timeH,0px) + 12px)}
+ #orbitCtl{left:calc(8px + env(safe-area-inset-left));right:calc(64px + env(safe-area-inset-right));width:auto;transform:none;max-height:min(42dvh,calc(100dvh - var(--topH,120px) - var(--timeH,0px) - 90px))}
+ #physicalViewCtl{left:calc(8px + env(safe-area-inset-left));right:calc(64px + env(safe-area-inset-right));width:auto;max-width:none;transform:none}
+ body.sim-clock-context.launch-hud-open .controls{width:min(310px,calc(100vw - 24px))}
+}
