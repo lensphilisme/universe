@@ -4,6 +4,14 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
+<!-- PWA (Batch 8): manifest only, deliberately no service worker —
+     see docs/pwa-and-deploy.md. Theme matches --bg in style.css. -->
+<link rel="manifest" href="manifest.webmanifest"/>
+<meta name="theme-color" content="#02030a"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<link rel="apple-touch-icon" href="assets/ds/andromeda-galaxy.jpg"/>
 <link rel="icon" href="data:,"/>
 <title>Universe — The Real-Time Interactive Cosmos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -253,6 +261,9 @@
 <script src="universe-flight-bridge.js"></script>
 <script src="universe-cues.js"></script>
 <script src="universe-labels.js"></script>
+<!-- universe-gfx.js stays loaded for attachContextLossRecovery only;
+     its quality table is reference-only and not applied (QUALITY_APPLIED
+     is false — live presets are SETTINGS + UniverseRuntime). -->
 <script src="universe-gfx.js"></script>
 <script src="universe-human.js"></script>
 <script src="universe-env.js"></script>

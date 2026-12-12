@@ -429,23 +429,21 @@
   } else { mount(); }
 })();
 
-/* Phase 2 glue: adaptive quality auto-select, context-loss recovery,
+/* Phase 2 glue: context-loss recovery (the UniverseGfx quality table
+   is reference-only and deliberately NOT auto-selected or stored —
+   its tier names collide with the live app.js SETTINGS presets;
+   see QUALITY_APPLIED in universe-gfx.js),
    live launch-site weather (Open-Meteo, no key; null on failure —
    never fabricated), floating-origin + altitude-band state exposed
    for the renderer. Scientific accuracy is independent of quality. */
 (function () {
   'use strict';
   function boot() {
-    var state = { quality: null, weather: null, band: null };
+    /* quality stays null: UniverseGfx.autoSelectQuality is not applied
+       anywhere and storing its answer here only invited confusion with
+       the live SETTINGS presets of the same names. */
+    var state = { quality: null, qualityApplied: false, weather: null, band: null };
     if (window.UniverseGfx) {
-      var signals = {
-        webgpu: !!navigator.gpu,
-        mobile: /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent),
-        deviceMemory: navigator.deviceMemory || null,
-        hardwareConcurrency: navigator.hardwareConcurrency || null,
-        screenPixels: (window.screen.width || 0) * (window.screen.height || 0)
-      };
-      try { state.quality = UniverseGfx.autoSelectQuality(signals); } catch (e) { state.quality = null; }
       var canvas = document.querySelector('canvas');
       if (canvas && UniverseGfx.attachContextLossRecovery) {
         try {

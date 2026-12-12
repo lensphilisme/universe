@@ -1,0 +1,22 @@
+# Deploy trim (Batch 8). Only paths provably unreferenced by every
+# production AND QA code path are excluded here. Verified by grep over
+# *.js / *.html outside lib/, tests/, tools/ (2026-12-12, HEAD 37bd4a2):
+# no production or QA URL fetches anything under these directories;
+# tools/ is mentioned only in source comments.
+tests
+tools
+docs
+.github
+
+# NOT excluded — coordinate first (evidence in docs/pwa-and-deploy.md):
+# assets/models/falcon-v60            production master fallback when
+#                                     partitioned streaming is unavailable,
+#                                     and the launchqa default variant.
+# assets/models/lunx-dragon-v60       production: Dragon return / Dragon X
+#                                     (app.js prepareCleanDragon /
+#                                     prepareDragonX, no QA gate).
+# assets/models/falcon-v60-mobile     launchqa=1&v60=mobile diagnostic.
+# assets/models/falcon-v60-compressed launchqa=1&v60=compressed diagnostic.
+# assets/models/falcon-v60-runtime    launchqa=1&v60=runtime diagnostic.
+# stage1-isolated.html / .js          standalone QA page (unlinked, but a
+#                                     possible QA URL).

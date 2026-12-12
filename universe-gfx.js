@@ -16,6 +16,17 @@
  * spacecraft material presets, FXAA/TAA helpers, and a progressive
  * priority asset loader with injectable fetch.
  *
+ * QUALITY TABLE IS NOT APPLIED (Batch 8 neutralisation): nothing in
+ * the app applies QUALITY_MODES / autoSelectQuality to the renderer.
+ * The live quality system is the app.js SETTINGS presets
+ * (auto/cinematic/balanced/performance) driving UniverseRuntime's
+ * governor; this table's tier names (balanced, cinematic, ...) collide
+ * with those preset names but mean different things, so never read a
+ * tier name from here as the app's current quality. The table and
+ * autoSelectQuality remain as a tested, deterministic reference only
+ * (QUALITY_APPLIED is false). The part of this module the app does use
+ * is attachContextLossRecovery (wired in universe-integration.js).
+ *
  * Honest scope: the atmosphere is single scattering plus a fitted
  * multiple-scattering approximation (named where it lives), not a
  * precomputed radiative-transfer LUT; the cloud shader is a bounded
@@ -92,6 +103,9 @@ var QUALITY_MODES = {
   }
 };
 var QUALITY_ORDER = ['compatibility', 'mobile', 'balanced', 'ultra', 'cinematic'];
+/* Machine-readable form of the header note: this table is reference
+ * only and is not applied anywhere. See universe-integration.js. */
+var QUALITY_APPLIED = false;
 
 /* Resolve an id / display name / mode object to a table row.
  * Unknown input falls back to Balanced rather than throwing. */
@@ -1261,9 +1275,11 @@ function loadAssets(tasks, options) {
 
 /* ---------- exports ---------- */
 var UniverseGfx = {
-  /* quality */
+  /* quality (reference only — QUALITY_APPLIED is false; the live
+   * presets are app.js SETTINGS + UniverseRuntime) */
   QUALITY_MODES: QUALITY_MODES,
   QUALITY_ORDER: QUALITY_ORDER,
+  QUALITY_APPLIED: QUALITY_APPLIED,
   getQualityMode: getQualityMode,
   autoSelectQuality: autoSelectQuality,
   applyQualityToRenderer: applyQualityToRenderer,
