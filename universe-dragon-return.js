@@ -221,8 +221,11 @@ function createArchivedWeather(pack,frame,epochMs){
  function sample(pos,seconds,h){
   const geo=projectedGeography(pos,seconds,frame);if(!geo)return null;
   const lat=geo.latitudeDeg*Math.PI/180,lon=geo.longitudeDeg*Math.PI/180,time=epochMs+seconds*1000;
+  const height=h+(Number.isFinite(frame.referenceElevationM)?frame.referenceElevationM:0);
   let best=null,score=Infinity;
   for(const p of profiles){
+   const levels=p.levels;
+   if(height<levels[0].altitudeM-250||height>levels[levels.length-1].altitudeM)continue;
    const dt=Math.abs(p.timeMs-time);if(dt>3600000)continue;
    const la=p.latitudeDeg*Math.PI/180,dl=wrapDeg(p.longitudeDeg-geo.longitudeDeg)*Math.PI/180;
    const a=Math.sin((la-lat)/2)**2+Math.cos(la)*Math.cos(lat)*Math.sin(dl/2)**2;
@@ -230,8 +233,7 @@ function createArchivedWeather(pack,frame,epochMs){
    const cost=d/250000+dt/3600000;if(cost<score){best=p;score=cost;}
   }
   if(!best)return null;
-  const levels=best.levels,top=levels[levels.length-1],height=h+(Number.isFinite(frame.referenceElevationM)?frame.referenceElevationM:0);
-  if(height<levels[0].altitudeM-250||height>top.altitudeM)return null;
+  const levels=best.levels;
   let i=1;while(i<levels.length-1&&levels[i].altitudeM<height)i++;
   const a=levels[i-1],b=levels[i],q=clamp((height-a.altitudeM)/(b.altitudeM-a.altitudeM));
   const u=a.eastMps+(b.eastMps-a.eastMps)*q,v=a.northMps+(b.northMps-a.northMps)*q;
