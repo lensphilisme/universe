@@ -369,3 +369,23 @@ test('radiosonde source preserves station provenance without claiming a local ob
  assert.equal(w.source,'archived radiosonde profile');assert.equal(w.stationId,'TEST');
  assert.equal(w.observed,true);assert.equal(w.localObservationVerified,false);assert.equal(w.eastMps,3);
 });
+
+test('published Florida soundings supply Cape winds only inside their coverage',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const data=await readFile(new URL('../assets/data/weather/2026-06-21.json',import.meta.url));
+ assert.ok(data.length<=128*1024);
+ const archive=JSON.parse(data),frame={latitudeDeg:28.6084,longitudeDeg:-80.6043};
+ function at(hour,height){
+  const weather=D.createAtmosphericWeather({enabled:true,archive,frame,epochMs:Date.UTC(2026,5,21,hour)});
+  return weather.sample([D.R+height,0,0],0);
+ }
+ assert.equal(at(0,1000).stationId,'USM00072210');
+ assert.equal(at(12,1000).localObservationVerified,false);
+ // At 18 UTC the launch site is just inside Jacksonville's sampling radius.
+ assert.equal(at(18,1000).stationId,'USM00072206');
+ assert.equal(at(6,1000).source,'synthetic weather');
+ assert.equal(at(12,40000).source,'synthetic weather');
+ // In the overlap region, the closer Jacksonville noon sounding ends below this altitude.
+ const noon=D.createAtmosphericWeather({enabled:true,archive,frame:{latitudeDeg:29.7,longitudeDeg:-82.0},epochMs:Date.UTC(2026,5,21,12)});
+ assert.equal(noon.sample([D.R+33200,0,0],0).stationId,'USM00072210');
+});
