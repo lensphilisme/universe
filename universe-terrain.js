@@ -25,7 +25,7 @@ function loadLunarDetail(parent){
 // Identical DEM sampling, normals and grade guard at all local tile edges.
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-const texture=async(T,path)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.approach):await run();t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;};
+const texture=async(T,path,priority)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,priority??UniverseRuntime.BASE_TEX_PRIORITY.approach):await run();t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;};
 // One registered photographic footprint for orbit/descent and landed views.
 const photoSpecs=new Map();
 function localPhotoSpec(id,dem){
@@ -68,7 +68,12 @@ async function siteImagery(T,group){
  if(group.userData.siteImageryPromise)return group.userData.siteImageryPromise;
  return group.userData.siteImageryPromise=(async()=>{
   try{const r=await fetch('assets/terrain/earth-site-hd.json');if(!r.ok)throw Error('HD imagery not published');const m=await r.json();const small=Math.min(screen.width,screen.height)<=820&&new URLSearchParams(location.search).get('v60')!=='master';
-   const map=await texture(T,'assets/terrain/'+(small?m.mobile:m.full));
+   /* Essential, not approach: launch preparation awaits this imagery
+    * (apply() Earth path) while the launch gate holds every
+    * non-essential queue job — at approach priority the gate waited
+    * for terrain that waited for the gate, hanging Simulation entry
+    * forever (2026-12-12). Same real imagery, correct tier. */
+   const map=await texture(T,'assets/terrain/'+(small?m.mobile:m.full),window.UniverseRuntime?.BASE_TEX_PRIORITY.essential);
    const state={map,span:m.span,pixels:map.image.width,source:m.source};group.userData.siteImagery=state;return state;
   }catch(e){console.warn('Site imagery fallback',e.message);window.UniverseLoadIssue&&UniverseLoadIssue('Site imagery','HD site imagery unavailable — surveyed ground in use');return null;}
  })();
@@ -113,7 +118,10 @@ async function backdrop(T,cfg,group){
  const state={ready:false};group.userData.earthBackdrop=state;
  try{
   const d=cfg.regionDem||await load('earth-region','Regional terrain','regional terrain unavailable');if(!d||!d.albedo)throw Error('Regional data unavailable');cfg.regionDem=d;
-  const far=await texture(T,'assets/terrain/'+d.albedo),hd=await siteImagery(T,group);
+  /* Regional backdrop is launch-site terrain: essential so the pad
+   * surroundings are ready with the pad, not held behind the gate
+   * and popped in after it opens. */
+  const far=await texture(T,'assets/terrain/'+d.albedo,window.UniverseRuntime?.BASE_TEX_PRIORITY.essential),hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
   const specs=[];
