@@ -1,0 +1,29 @@
+{
+    "background_color": "#02030a",
+    "categories": [
+        "education",
+        "entertainment"
+    ],
+    "description": "A real-time interactive cosmos: observatory, true-scale simulation, and a flyable Falcon 9 / Crew Dragon built from real data.",
+    "display": "fullscreen",
+    "display_override": [
+        "fullscreen",
+        "standalone",
+        "minimal-ui"
+    ],
+    "icons": [
+        {
+            "purpose": "any",
+            "sizes": "1280x1280",
+            "src": "assets/ds/andromeda-galaxy.jpg",
+            "type": "image/jpeg"
+        }
+    ],
+    "id": "./",
+    "name": "Universe \u2014 The Real-Time Interactive Cosmos",
+    "orientation": "any",
+    "scope": "./",
+    "short_name": "Universe",
+    "start_url": "./",
+    "theme_color": "#02030a"
+}

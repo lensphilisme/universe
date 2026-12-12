@@ -27,8 +27,231 @@ function prefetchScore(previous,pixels,now,threshold=1.25,horizon=2){
  return predicted>=threshold?predicted:0;
 }
 function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
-const mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const budget=controller(mobile);
+function deviceProfile(env=root,maxTextureSize=Infinity){
+ const nav=env.navigator||{},screen=env.screen||{};
+ // Batch 9a: mobile needs form-factor evidence (mobile UA, iPad-style
+ // MacIntel+touch, or touch on a small screen). Low deviceMemory alone
+ // no longer makes a desktop "mobile" (which capped its DPR, smoke
+ // stride, grid and texture limit); it makes a non-mobile device weak
+ // instead, so it still starts a step down the ladder. The mobile weak
+ // clause is unchanged, so phones/tablets classify exactly as before.
+ const mobile=/iPhone|iPad|iPod|Android/i.test(nav.userAgent||'')||
+  nav.platform==='MacIntel'&&nav.maxTouchPoints>1||nav.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=820;
+ const pixels=(screen.width||0)*(screen.height||0)*(env.devicePixelRatio||1)**2;
+ const weak=maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
+  !mobile&&nav.deviceMemory>0&&nav.deviceMemory<=4||
+  mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4;
+ return {mobile,weak,pixels,webgpu:!!nav.gpu,maxTextureSize};
+}
+const device=deviceProfile(),mobile=device.mobile;
+const resolution=[1,.85,.75,.65];
+// The old controller / resolution factories remain for standalone callers.
+// Only this ladder owns the running application's quality.
+function createGovernor(profile,storage){
+ const best=profile.mobile?1:0,initial=profile.weak?2:best;
+ const key='universe-quality-v1-'+(profile.mobile?'mobile':'desktop');
+ let preset='auto',level=initial,stored=initial;
+ // Batch 9a: a stored level from a previous session decays one step
+ // toward initial per new session (floored at initial), so one bad
+ // (e.g. thermally throttled) session does not start every later visit
+ // fully degraded; recovery within the session is still 8s/step and
+ // the thermal latch still blocks step-up for the whole session. The
+ // decayed level is NOT written back here: `stored` keeps the old
+ // value, so the existing 15s-settled persistence in frame() writes
+ // the decayed level once the session proves itself. That also makes
+ // the boot-time double construction (module load + configure()) see
+ // the same stored value and decay it once, not twice. A session
+ // shorter than the persistence point simply repeats the same decayed
+ // start next time instead of compounding.
+ try{const value=storage?.getItem(key);if(value!=null&&/^[0-9]$/.test(value)){stored=Math.max(initial,Number(value));level=Math.max(initial,stored-1);}}catch{}
+ let quality,scene=null,settledAt=0,cooldown=0,ema=0,slow=0,urgent=0,fast=0;
+ let thermal=false,trend=[],windowStart=0,windowTime=0,windowFrames=0;
+ let lastRaf=null,refresh=0,reliableRefresh=0,rafHead=0,rafCount=0,rafShort=0;
+ let p95=0,hitches=0,head=0,count=0,lastStats=-Infinity;
+ const history=new Float32Array(120),rafWindow=new Float32Array(90);
+ // Batch 9a: step-up ("fast") target. 58fps as before, unless a >=90Hz
+ // display is reliably detected (see raf()), in which case quality
+ // only steps up with proven headroom toward that refresh, capped at
+ // 90fps so a 120/144Hz panel never demands near-refresh frame times
+ // before recovering a step. Step-down thresholds are untouched, so
+ // the 30fps floor protection (struggling EMA>20ms etc.) is identical
+ // on every display, and without a reliable >=90Hz latch the target is
+ // exactly the old 58fps rule.
+ function fastTargetFps(){return reliableRefresh>=90?Math.min(reliableRefresh*.92,90):58;}
+ function resolve(){
+  const step=preset==='auto'?level:preset==='performance'?9:preset==='balanced'?1:0;
+  const effects=presets[Math.max(0,2-step)];
+  const mobileCap=profile.mobile&&preset!=='cinematic';
+  const pixels=Math.max(0,step-2);
+  const scale=resolution[Math.min(3,pixels)];
+  quality=Object.freeze({...effects,preset,step,scale,
+   launchCap:mobileCap?scale:2*scale,
+   pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
+   smokeStride:mobileCap?effects.waterStride:1,
+   // Mobile caps the fluid grid at 16 in every preset except cinematic
+   // (mobileCap is false there, so cinematic keeps the full 48); desktop
+   // drops to 16 only once the ladder reaches step 2.
+   gridCap:mobileCap||step>=2?16:48,
+   pressureIterations:step>=2?8:step===1?12:16,
+   sceneryScale:step>=6?.65:1,shadows:!profile.mobile&&step<8,
+   // Batch 11: one transmissive material (the V25 dielectric water)
+   // makes three.js resubmit the ENTIRE opaque list into its
+   // transmission target every frame. Transmission therefore stays
+   // authored only at the top of the ladder (desktop auto step<=1,
+   // balanced, cinematic); degraded auto, performance and every
+   // mobile-capped preset gate it off at the material, which removes
+   // the pass outright. When it is on outside explicit cinematic the
+   // transmission target renders at half resolution per axis
+   // (renderer.transmissionResolutionScale, WebGL only): the water's
+   // authored roughness is 1, so its transmission sample is already
+   // heavily blurred and the quarter-pixel target is not the limiting
+   // factor. Cinematic keeps the full-resolution target.
+   transmission:!mobileCap&&step<=1,
+   transmissionScale:preset==='cinematic'?1:.5,
+   // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
+   // healthy desktop auto all keep the full map.
+   shadowSize:step>=4?1024:2048,
+   textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:mobileCap?4096:8192),
+   anisotropy:step>=2?4:mobileCap||step===1?8:16});
+  return quality;
+ }
+ function clear(now){
+  settledAt=now;slow=urgent=fast=windowTime=windowFrames=0;
+  windowStart=now;trend=[];ema=0;head=count=hitches=p95=0;
+ }
+ function change(next,now){
+  level=Math.min(9,Math.max(best,next));cooldown=now+3000;
+  clear(now);resolve();
+ }
+ function setPreset(name,now=0){
+  if(name!==preset){preset=name;clear(now);resolve();}
+  return quality;
+ }
+ function frame(ms,now,view){
+  if(scene!==view){scene=view;clear(now);return quality;}
+  if(!(ms>0&&Number.isFinite(ms))||now-settledAt<1000)return quality;
+  const dt=Math.min(ms,500);
+  ema=ema?ema+(ms-ema)*(1-Math.exp(-dt/500)):ms;
+  history[head]=ms;head=(head+1)%history.length;count=Math.min(history.length,count+1);
+  if(now-lastStats>=500){
+   lastStats=now;
+   const samples=history.slice(0,count).sort();
+   p95=samples[Math.ceil(count*.95)-1];
+   hitches=0;for(const value of samples)if(value>50)hitches++;
+  }
+  if(preset!=='auto')return quality;
+  if(now-settledAt>=15000&&stored!==level){
+   stored=level;try{storage?.setItem(key,String(level));}catch{}
+  }
+  // Sustained decay at a fixed setting and in the same scene is a proxy
+  // for throttling. Latch only after four successive 30-second windows.
+  windowTime+=dt;windowFrames++;
+  if(now-windowStart>=30000){
+   trend.push(windowTime/windowFrames);if(trend.length>4)trend.shift();
+   windowTime=windowFrames=0;windowStart=now;
+   if(trend.length===4&&trend.every((v,i)=>!i||v>trend[i-1]*1.025)&&trend[3]>trend[0]*1.15){
+    thermal=true;if(level<9)change(level+1,now);return quality;
+   }
+  }
+  if(now<cooldown)return quality;
+  const struggling=ema>20||count>=30&&(p95>33.34||hitches>=5);
+  slow=struggling?slow+dt:0;
+  urgent=ema>40?urgent+dt:0;
+  fast=ema<1000/fastTargetFps()&&p95<22&&hitches===0?fast+dt:0;
+  if(level<9&&(slow>=1500||urgent>=500))change(level+1,now);
+  else if(!thermal&&level>best&&fast>=8000)change(level-1,now);
+  return quality;
+ }
+ resolve();
+ return {frame,setPreset,get:()=>quality,reset(now){scene=null;lastRaf=null;clear(now);},
+  // Reliable >=90Hz detection: at least 12 short intervals (<=11.25ms)
+  // inside the last 90 rAF intervals (and at least 30 intervals seen),
+  // with the median short interval implying >=90Hz. A single jittered
+  // or duplicated callback on a 60Hz panel cannot latch it, while a
+  // 120Hz panel under load still can: at ~65fps its intervals mix
+  // 8.3ms and 16.7ms, so short intervals keep appearing in the window.
+  // Once latched it holds for the governor's life (reset() included:
+  // refresh is a display property, not scene state) and is re-detected
+  // next load/configure, e.g. after moving to another monitor.
+  // Intervals under 4ms (>250Hz) are ignored, so such panels keep
+  // the 58fps target; the reported max still only counts >=5ms.
+  raf(now){
+   const dt=lastRaf===null?0:now-lastRaf;lastRaf=now;
+   if(!(dt>=4&&dt<=35))return;
+   if(dt>=5)refresh=Math.max(refresh,Math.round(1000/dt));
+   if(reliableRefresh)return;
+   if(rafCount===rafWindow.length&&rafWindow[rafHead]<=11.25)rafShort--;
+   rafWindow[rafHead]=dt;rafHead=(rafHead+1)%rafWindow.length;
+   rafCount=Math.min(rafWindow.length,rafCount+1);
+   if(dt<=11.25)rafShort++;
+   if(rafCount>=30&&rafShort>=12){
+    const short=[...rafWindow.slice(0,rafCount)].filter(v=>v<=11.25).sort((a,b)=>a-b);
+    const median=(short[(short.length-1)>>1]+short[short.length>>1])/2;
+    const hz=Math.round(1000/median);
+    if(hz>=90)reliableRefresh=hz;
+   }
+  },
+  report:()=>({emaFps:ema?1000/ema:null,p95FrameMs:p95,hitches,refreshHz:reliableRefresh||refresh||null,refreshReliable:!!reliableRefresh,fastTargetFps:fastTargetFps(),thermalHold:thermal,step:quality.step})};
+}
+let storage;try{storage=root.localStorage;}catch{}
+let budget=createGovernor(device,storage);
+function configure(renderer,preset){
+ const max=renderer.capabilities?.maxTextureSize||renderer.backend?.device?.limits?.maxTextureDimension2D;
+ Object.assign(device,deviceProfile(root,max));
+ budget=createGovernor(device,storage);budget.setPreset(preset);return budget;
+}
+// Planetary hires texture tiers: the SAME real map at a lower tier for
+// phones/limited devices, never a substitute image. Earth/Moon/Mars/
+// Mercury ship an 8192px map plus a 4096px tier derived from it
+// (assets/tex/hires/manifest.json "tiers"); every other hires body is
+// already <=4096px. This is the single selection helper for all hires
+// call sites (app.js, LOD, continuous Earth, transit).
+const PLANETARY_TEXTURE_TIERS=Object.freeze(Object.fromEntries(['earth','moon','mars','mercury'].map(id=>[id,Object.freeze([
+ Object.freeze({file:id+'.jpg',width:8192,height:4096}),
+ Object.freeze({file:id+'-4k.jpg',width:4096,height:2048})])])));
+// Effective width limit = min(renderer maxTextureSize, governor
+// textureLimit). The governor already encodes mobile 4096 / step>=9
+// (performance) 2048 / desktop+cinematic 8192 and the hardware cap seen
+// by configure(); only when no governor limit is available does the
+// phone?4096:8192 fallback apply (opts.governor===false forces it).
+function effectiveTextureLimit(opts={}){
+ const candidates=[];
+ const hardware=Number(opts.maxTextureSize??opts.renderer?.capabilities?.maxTextureSize??opts.renderer?.backend?.device?.limits?.maxTextureDimension2D);
+ if(Number.isFinite(hardware)&&hardware>0)candidates.push(hardware);
+ let governor=Number(opts.textureLimit??opts.governorLimit);
+ if(!Number.isFinite(governor)&&opts.governor!==false){try{governor=Number(budget.get()?.textureLimit);}catch{}}
+ if(Number.isFinite(governor)&&governor>0)candidates.push(governor);
+ else candidates.push((opts.mobile??opts.phone??device.mobile)?4096:8192);
+ return Math.min(...candidates);
+}
+// Pick the highest tier <= limit from a manifest entry ({file,width,
+// height,tiers?}). If every tier exceeds the limit (limit<4096, e.g.
+// performance step 9), the SMALLEST tier is returned — the 4K tier,
+// never the 8K — flagged downscale:true so a caller with a canvas path
+// can shrink it as a last resort. exceedsHardware flags a tier wider
+// than the GPU can hold, where callers keep their current map instead.
+function selectTextureTier(entry,opts={}){
+ if(!entry)return null;
+ const tiers=(Array.isArray(entry.tiers)&&entry.tiers.length?entry.tiers:[entry])
+  .filter(t=>t&&t.file&&Number(t.width)>0)
+  .map(t=>({file:t.file,width:Number(t.width),height:Number(t.height)||Math.round(Number(t.width)/2)}))
+  .sort((a,b)=>b.width-a.width);
+ if(!tiers.length)return null;
+ const limit=Number(opts.limit)>0?Number(opts.limit):effectiveTextureLimit(opts);
+ const hardware=Number(opts.maxTextureSize??opts.renderer?.capabilities?.maxTextureSize??opts.renderer?.backend?.device?.limits?.maxTextureDimension2D);
+ const tier=tiers.find(t=>t.width<=limit)||tiers[tiers.length-1];
+ return {...tier,limit,downscale:tier.width>limit,
+  exceedsHardware:Number.isFinite(hardware)&&hardware>0&&tier.width>hardware};
+}
+// Synchronous file choice for call sites with no manifest in hand
+// (destinationTexture, continuous-Earth promotion). Tiered bodies
+// follow the same rule; other hires bodies keep their single map.
+function hiresTextureFile(id,opts={}){
+ const key=String(id||'').toLowerCase(),tiers=PLANETARY_TEXTURE_TIERS[key];
+ if(!tiers)return key?key+'.jpg':null;
+ return selectTextureTier({file:tiers[0].file,width:tiers[0].width,height:tiers[0].height,tiers},opts).file;
+}
+const exactQA=typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa');
 const metrics={hits:0,misses:0,networkBytes:0,cacheWrites:0,cacheErrors:0,workerDecoded:0,mainDecoded:0};
 const cacheName='universe-public-terrain-v1',maxEntry=2*MiB,maxEntries=mobile?48:96;
 let writeTail=Promise.resolve(),pendingCacheWrites=0;const maxPendingCacheWrites=mobile?2:4;
@@ -62,7 +285,80 @@ function workerPixels(blob){
 async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.workerDecoded++;return p;}catch{
  const bmp=await createImageBitmap(blob);try{const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);metrics.mainDecoded++;return ctx.getImageData(0,0,256,256).data;}finally{bmp.close();}
 }}
-function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];function pump(){while(running<limit&&queue.length&&allowed()){const job=queue.shift();running++;Promise.resolve().then(job.start).then(v=>{completed++;job.resolve(v);},e=>{failed++;job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start){return new Promise((resolve,reject)=>{queue.push({start,resolve,reject});pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+/* Batch 7 (plan 3.3): the texture queue takes a priority (lower runs
+   sooner, FIFO within a priority) so an approached body's base map can
+   jump ahead of idle background loads and hires promotions, while the
+   existing allowed() gate (entry picker / launch asset gate) still
+   holds every queued job. Callers that pass no priority keep FIFO. */
+function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];function pump(){while(running<limit&&queue.length&&allowed()){const job=queue.shift();running++;Promise.resolve().then(job.start).then(v=>{completed++;job.resolve(v);},e=>{failed++;job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=0){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+/* Batch 7 (plan 3.3): base-texture scheduler. One real texture per body;
+   this only decides WHEN each body's base map is fetched:
+   - 'upfront' (Sun/Earth/Moon) loads immediately, unqueued, as before;
+   - 'planet' enqueues at registration, ahead of everything else queued;
+   - 'deferred' (dwarf planets + moons) is not fetched at boot at all.
+     It enqueues when approached (own LOD band >= 1, or its parent
+     planet at band >= 2 so a visited system's moons texture with it),
+     on an explicit trigger(), or one at a time from idle ticks after
+     the entry choice while the queue has nothing waiting — so the
+     observatory still fills in completely in the background, but the
+     first load and the launch gate never pay for 23 far bodies.
+   Until its real map lands a body keeps whatever neutral/catalogue
+   colour the caller set; there is no substitute texture. Failures
+   retry a bounded number of times (tick-driven, so a failure cannot
+   spin), then onFinalFailure fires exactly once.
+   load(key) -> Promise and queue(start, priority) -> Promise are
+   injected, so the policy is testable without THREE/DOM. */
+const BASE_TEX_PRIORITY=Object.freeze({approach:1,planet:10,idle:20,hires:30});
+function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,retryDelayMs=5000}={}){
+ const entries=new Map(); // key -> {key,tier,parent,state,attempts,lastFailureAt,reason}
+ function enqueue(e,priority,reason){
+  e.state='queued';e.reason=reason;
+  queue(()=>{e.state='loading';return load(e.key);},priority).then(
+   ()=>{e.state='loaded';},
+   ()=>fail(e));
+ }
+ function fail(e){
+  e.attempts++;e.lastFailureAt=Date.now();
+  if(e.attempts>=maxAttempts){e.state='failed';if(onFinalFailure)onFinalFailure(e.key);}
+  else e.state='retry';
+ }
+ function register(key,{tier='deferred',parent=null}={}){
+  if(entries.has(key))return entries.get(key).state;
+  const e={key,tier,parent,state:'deferred',attempts:0,lastFailureAt:0,reason:null};
+  entries.set(key,e);
+  if(tier==='upfront'){e.state='loading';e.reason='upfront';Promise.resolve().then(()=>load(key)).then(()=>{e.state='loaded';},()=>fail(e));}
+  else if(tier==='planet')enqueue(e,BASE_TEX_PRIORITY.planet,'planet');
+  return e.state;
+ }
+ function trigger(key,reason='approach'){
+  const e=entries.get(key);if(!e||e.state!=='deferred')return false;
+  enqueue(e,BASE_TEX_PRIORITY.approach,reason);return true;
+ }
+ /* bands: {key: LOD band} for every body the caller can measure;
+    entered: the entry choice has been made; queueWaiting: jobs already
+    waiting in the texture queue (idle fill-in never piles up behind
+    them, so an approach trigger is never stuck behind a backlog of
+    idle loads — at most the one already waiting). */
+ function tick({entered=false,bands={},queueWaiting=0,now=Date.now()}={}){
+  let idleUsed=false;
+  for(const e of entries.values()){
+   if(e.state==='deferred'){
+    const own=bands[e.key],parentBand=e.parent?bands[e.parent]:undefined;
+    if(own>=1||parentBand>=2){enqueue(e,BASE_TEX_PRIORITY.approach,own>=1?'approach':'parent-approach');continue;}
+    if(entered&&!idleUsed&&queueWaiting===0){enqueue(e,BASE_TEX_PRIORITY.idle,'idle');idleUsed=true;}
+   }else if(e.state==='retry'&&entered&&now-e.lastFailureAt>=retryDelayMs){
+    enqueue(e,e.tier==='planet'?BASE_TEX_PRIORITY.planet:BASE_TEX_PRIORITY.idle,'retry');
+   }
+  }
+ }
+ function state(key){const e=entries.get(key);return e?e.state:null;}
+ function report(){
+  const counts={upfront:0,planet:0,deferred:0,loaded:0,queued:0,loading:0,waiting:0,retry:0,failed:0};
+  for(const e of entries.values()){counts[e.tier]++;if(e.state==='deferred')counts.waiting++;else counts[e.state]++;}
+  return counts;
+ }
+ return {register,trigger,tick,state,report};
+}
 function promotionAllowed(){if(typeof document==='undefined')return true;const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
 const textures=createTextureQueue(mobile?1:2,promotionAllowed);
 // A zero-timeout WebGL2 fence avoids saturating the GPU command queue. No
@@ -127,6 +423,6 @@ function createPoseSmoother(){
   elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
  },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
 }
-const api={createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,promotionAllowed,queueTexture:start=>textures.request(start),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample:(fps,now,auto)=>budget.sample(fps,now,auto),report:()=>({quality:budget.get(),texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createGovernor,configure,deviceProfile,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

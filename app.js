@@ -260,8 +260,9 @@ var clockProfile='overview',clockSpeeds={overview:86400,mission:1};
 var J2000=Date.UTC(2000,0,1,12,0,0);
 /* ===== Phase 5: settings & performance (persisted in this browser) ===== */
 var SETTINGS={quality:'auto',pixelCap:2,stars:true,nebula:true,orbits:true,labels:true,fpsMeter:false,flight:1}; // flight: 0.6 quick · 1 standard · 1.6 leisurely
-var perfState={fps:60,frames:0,acc:0,lowSince:0,degraded:false};
-var launchResolution=window.UniverseRuntime?.createResolutionGovernor?.();
+var perfState={fps:60,frames:0,acc:0};
+const launchParams=new URLSearchParams(location.search);
+var displayGovernor;
 var reducedMotion=false; try{reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){}
 var reducedMotionSaved=null;   // only set when the user explicitly toggles it — the OS preference stays in charge until then
 var SETTINGS_KEY='universe.settings.v1';
@@ -405,7 +406,7 @@ function fitFov(){var a=innerWidth/innerHeight;return a<0.7?80:a<1.2?66:55}
 function framePos(){var a=innerWidth/innerHeight;return a<0.7?[0,720,1980]:a<1.2?[0,560,1640]:[0,470,1420]}
 var camera=new THREE.PerspectiveCamera(fitFov(),innerWidth/innerHeight,0.05,24000);
 var _fp=framePos(); camera.position.set(_fp[0],_fp[1],_fp[2]);
-var renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:new URLSearchParams(location.search).get('realearth')==='1'}); renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.06; container.appendChild(renderer.domElement);window.LunxAssets?.setRenderer(renderer);
+var renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true,alpha:false,stencil:false,powerPreference:'high-performance',logarithmicDepthBuffer:new URLSearchParams(location.search).get('realearth')==='1'}); displayGovernor=window.UniverseRuntime?.configure(renderer,SETTINGS.quality); renderer.setPixelRatio(Math.min(devicePixelRatio,effectivePixelCap())); renderer.setSize(innerWidth,innerHeight); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.06; container.appendChild(renderer.domElement);window.LunxAssets?.setRenderer(renderer);
 var controls=new THREE.OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.dampingFactor=0.06; controls.minDistance=2.5; controls.maxDistance=12000;
 scene.add(new THREE.AmbientLight(0x334155,.55));
 var sunLight=new THREE.PointLight(0xfff2cc,3.2,0,0); scene.add(sunLight);   // decay 0: in a true-scale system a decaying point light would white-out Mercury and black-out Neptune (real sunlight falls ~6,000× across that span) — every world gets the same sun, and the distances themselves stay honest
@@ -476,7 +477,108 @@ function queuePlanetTexture(url,onLoad,onError){
  const run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
  const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run):run();task.then(onLoad,onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
 }
-function loadTex(key,mat){loader.load(TEX[key],function(t){t.colorSpace=THREE.SRGBColorSpace;mat.map=t;mat.needsUpdate=true;if(!loadTexHiAllowed(key))return;fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var max=renderer.capabilities?renderer.capabilities.maxTextureSize:8192;if(max<m[key].width)return;queuePlanetTexture('assets/tex/hires/'+m[key].file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')})},undefined,function(){reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true})}
+/* Governor anisotropy for non-spacecraft maps, sampled at load time
+   only — chasing ladder steps would re-upload textures. effects() is
+   null under ?launchqa, so the fallback is each site's previous
+   constant and exact-QA is unchanged. Globes previously sampled at
+   the default 1; they now get the governor value. */
+function governorAnisotropy(fallback){return Math.min(window.UniverseRuntime?.effects()?.anisotropy??fallback,renderer.capabilities?.getMaxAnisotropy?.()||8);}
+/* Batch 7 (plan 3.3): base textures no longer all fetch at boot.
+   Sun/Earth/Moon load upfront exactly as before; the other seven
+   planets queue first through UniverseRuntime's texture queue (held
+   by the same entry-picker / launch-gate rule as hires promotion);
+   the 23 dwarf-planet and moon base maps (6.83 MiB of the 10.13 MiB
+   TEX set) are deferred until approached (LOD band, see the poller
+   below), explicitly triggered, or filled in one at a time from idle
+   after the entry choice. Until a body's real map lands it renders
+   in its uniform catalogue colour — the same neutral surface bodies
+   with no measured imagery use, never a procedural substitute — and
+   the colour resets to white when the map applies. Failures retry a
+   bounded number of times in the scheduler, then report the same
+   load issue and neutral grey as the old direct loader. */
+var BASE_TEX_UPFRONT=['sun','earth','moon'];
+var BASE_TEX_PLANETS=['mercury','venus','mars','jupiter','saturn','uranus','neptune'];
+function baseTexTier(key){return BASE_TEX_UPFRONT.includes(key)?'upfront':BASE_TEX_PLANETS.includes(key)?'planet':'deferred';}
+function baseTexParent(key){var mn=MOONS.find(function(m){return m.n.toLowerCase()===key});return mn?mn.p:null;}
+function baseTexNeutral(key){
+ var el=PLANETS.concat(DWARFS).find(function(b){return b.id===key});
+ if(el)return el.color||0x9ca3af;
+ var mn=MOONS.find(function(m){return m.n.toLowerCase()===key});
+ return mn?mn.c:0x9ca3af;
+}
+var baseTexMats={};
+function loadBaseTex(key,mat){
+ return new Promise(function(resolve,reject){
+  loader.load(TEX[key],function(t){
+   t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);
+   /* A hires map (LOD loop / moon hires loader) or the LOD low tier
+      may have landed while this base load was queued: keep the real
+      texture already on the globe, never downgrade it to the 2K map. */
+   if(mat.map){t.dispose();mat.color.set(0xffffff);mat.needsUpdate=true;resolve();return;}
+   mat.map=t;mat.color.set(0xffffff);mat.needsUpdate=true;resolve();
+   if(!loadTexHiAllowed(key))return;
+   fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;hi.anisotropy=governorAnisotropy(1);var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')});
+  },undefined,reject);
+ });
+}
+function baseTexFinalFailure(key){
+ var mat=baseTexMats[key];
+ if(mat&&mat.map)return; /* a real hires map arrived meanwhile */
+ reportLoadIssue('Texture','measured imagery unavailable for '+key+'; neutral reference surface');
+ if(mat){mat.map=null;mat.color.set(0x858585);mat.needsUpdate=true;}
+}
+var baseTexScheduler=(window.UniverseRuntime&&UniverseRuntime.createBaseTextureScheduler)?UniverseRuntime.createBaseTextureScheduler({
+ load:function(key){return loadBaseTex(key,baseTexMats[key]);},
+ queue:function(start,priority){return UniverseRuntime.queueTexture(start,priority);},
+ onFinalFailure:baseTexFinalFailure
+}):null;
+function loadTex(key,mat){
+ baseTexMats[key]=mat;
+ var tier=baseTexTier(key);
+ if(tier!=='upfront')mat.color.set(baseTexNeutral(key));
+ if(baseTexScheduler){baseTexScheduler.register(key,{tier:tier,parent:baseTexParent(key)});return;}
+ /* Fail-open: without the runtime scheduler every base map loads
+    directly, exactly as before Batch 7 — a texture never goes
+    missing because the deferral machinery is unavailable. */
+ loadBaseTex(key,mat).catch(function(){baseTexFinalFailure(key);});
+}
+/* Approach/idle poller for deferred base maps. Bands reuse the LOD
+   source and UniverseLOD.bandFor (the loadTexHiAllowed machinery),
+   including the surface distance override, so standing on or flying
+   to a body triggers its base map before arrival. Idle fill-in runs
+   only after the entry choice and only while nothing is waiting in
+   the texture queue. The interval stops once every registered body
+   is loaded or finally failed. */
+function baseTexTick(){
+ if(!baseTexScheduler)return;
+ var bands={};
+ try{
+  var L=window.UniverseLOD,S=window.UniverseLODSource;
+  if(L&&typeof L.bandFor==='function'&&S&&typeof S.bodies==='function'&&typeof S.cameraPosition==='function'){
+   var c=S.cameraPosition();
+   S.bodies().forEach(function(b){
+    if(!b||!(b.radius>0)||typeof b.position!=='function')return;
+    var d=null;
+    if(typeof S.distanceOverride==='function'){try{d=S.distanceOverride(b);}catch(e){d=null;}}
+    if(d==null){var p=b.position();d=Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)+(p.z-c.z)*(p.z-c.z));}
+    bands[b.id]=L.bandFor(d,b.radius);
+   });
+  }
+ }catch(e){bands={};}
+ var entered=!!(window.UniverseEntry&&UniverseEntry.chosen)||!document.getElementById('entryPicker');
+ var waiting=0;
+ try{waiting=UniverseRuntime.report().texturePromotions.queued||0;}catch(e){}
+ baseTexScheduler.tick({entered:entered,bands:bands,queueWaiting:waiting});
+ var r=baseTexScheduler.report();
+ if(r.waiting+r.queued+r.loading+r.retry===0&&baseTexTimer){clearInterval(baseTexTimer);baseTexTimer=null;}
+}
+var baseTexTimer=baseTexScheduler?setInterval(baseTexTick,500):null;
+window.UniverseBaseTextures={
+ state:function(key){return baseTexScheduler?baseTexScheduler.state(key):null;},
+ report:function(){return baseTexScheduler?baseTexScheduler.report():null;},
+ trigger:function(key){return baseTexScheduler?baseTexScheduler.trigger(key):false;},
+ tick:baseTexTick
+};
 
 /* starfield + Milky Way band + nebula glows */
 /* No procedural starfield (2026-12-10): the random-points starfield and
@@ -591,9 +693,9 @@ function buildBody(el,isDwarf){
      sky where it is black. Real night lights ride the surface material as
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
-  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);if(!cloudMat.alphaMap||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else t.dispose();},undefined,function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;});
+  loader.load(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=governorAnisotropy(16);if(!cloudMat.alphaMap||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else t.dispose();},undefined,function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;});
   var cloudGeo=new THREE.SphereGeometry(el.vr,128,96);cloudGeo.scale((6378.137+12)/6371,(6356.752+12)/6371,(6378.137+12)/6371);var clouds=new THREE.Mesh(cloudGeo,cloudMat);mesh.add(clouds);rec.clouds=clouds;
-  loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
+  loader.load(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},undefined,function(){});}
  if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
     TRUE span — the old 1.4/2.35 annulus covered only ~76% of the real
     ring system's radial width (55,300 km of the true 73,100 km): its inner
@@ -614,7 +716,7 @@ function buildBody(el,isDwarf){
      — u = fractional radius across the ring — and sample the strip. */
   if(el.id==='saturn'){var rg=ring.geometry,rp=rg.attributes.position,ruv=rg.attributes.uv,rv3=new THREE.Vector3(),rIn=el.vr*rInF,rOut=el.vr*rOutF;
    for(var ri=0;ri<rp.count;ri++){rv3.fromBufferAttribute(rp,ri);ruv.setXY(ri,Math.max(0,Math.min(1,(rv3.length()-rIn)/(rOut-rIn))),0.5)}
-   loader.load(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;ring.material.map=t;ring.material.needsUpdate=true},undefined,function(){})}}
+   loader.load(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);ring.material.map=t;ring.material.needsUpdate=true},undefined,function(){})}}
  return rec;
 }
 PLANETS.forEach(function(p){buildBody(p,false)});
@@ -684,7 +786,7 @@ MOONS.forEach(function(mn,idx){
   (function attempt(){
    if(!window.UniverseLODSource){if(++tries<12){setTimeout(attempt,500);return;}}
    if(!loadTexHiAllowed(k)){if(++tries<900){setTimeout(attempt,2000);}return;}
-   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;queuePlanetTexture('assets/tex/hires/'+m[k].file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
+   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[k],{renderer:renderer}):m[k];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
   })();
  })(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
@@ -1849,14 +1951,19 @@ var fpsBadgeEl=document.getElementById('fpsBadge');
 /* The Resolution select is authoritative: a preset sets its starting value,
    but no preset silently overrides it afterwards. Only Auto's temporary
    frame-rate step-down caps it further, and the panel says so. */
-function effectivePixelCap(){var cap=SETTINGS.pixelCap;if(perfState.degraded)cap=Math.min(cap,1.2);
- // Drawing-buffer resolution is independent of source model fidelity.
- if(launchActive&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1||navigator.deviceMemory>0&&navigator.deviceMemory<=4)&&SETTINGS.quality!=='cinematic')cap=Math.min(cap,1);
- if(!qaMode&&launchActive&&SETTINGS.quality==='auto')cap*=launchResolution?.get()||1;
- return cap}
+function effectivePixelCap(){
+ const quality=displayGovernor?.get();
+ if(!quality||qaMode||SETTINGS.quality==='cinematic')return SETTINGS.pixelCap;
+ return Math.min(SETTINGS.pixelCap,launchActive?quality.launchCap:quality.pixelCap);
+}
+function syncDisplayScale(){
+ const ratio=Math.min(window.devicePixelRatio||1,effectivePixelCap());
+ if(Math.abs(renderer.getPixelRatio()-ratio)>.001)renderer.setPixelRatio(ratio);
+}
 function applySettings(){
  var q=SETTINGS.quality;
- renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,effectivePixelCap()));
+ displayGovernor?.setPreset(qaMode?'cinematic':q,performance.now());
+ syncDisplayScale();
  var starsOn=SETTINGS.stars&&q!=='performance';
  if(realStars)setSkyOpacity(realStars,starsOn?1:0);
  nebulaSprites.forEach(function(s){s.visible=SETTINGS.nebula&&q!=='performance'});
@@ -1882,7 +1989,7 @@ function renderSettings(){
   else if(active.classList&&active.classList.contains('sheetTgl'))focusSel='.sheetTgl';
  }
  var preset=function(id,name,sub){return '<button type="button" data-preset="'+id+'" class="'+(q===id?'active':'')+'">'+name+'<small>'+sub+'</small></button>'};
- sideHTML('⚙ Settings & Performance','Applied instantly and saved in this browser for your next visit. Current rendering: <b id="setFps">'+Math.round(perfState.fps)+' FPS</b> · DPR cap '+effectivePixelCap()+'×'+(perfState.degraded?' · <b style="color:var(--warn)">auto quality reduced to hold frame rate</b>':''),
+ sideHTML('⚙ Settings & Performance','Applied instantly and saved in this browser for your next visit. Current rendering: <b id="setFps">'+Math.round(perfState.fps)+' FPS</b> · DPR cap '+effectivePixelCap()+'×'+(' · '+(displayGovernor?.get().name||q)+' effects'),
  '<div class="grp">Quality preset</div><div class="presetRow">'+
  preset('auto','Auto (recommended)','Adapts resolution if the frame rate drops')+
  preset('cinematic','Cinematic','Full resolution & all effects — powerful devices')+
@@ -1910,7 +2017,7 @@ sidePanel.addEventListener('click',function(e){
  var t=e.target.closest('[data-set]'); if(t){var k=t.dataset.set;
   if(k==='rm'){reducedMotion=!reducedMotion;reducedMotionSaved=reducedMotion;t.setAttribute('aria-checked',String(reducedMotion));saveSettings();return}
   SETTINGS[k]=!SETTINGS[k]; t.setAttribute('aria-checked',String(SETTINGS[k])); applySettings(); saveSettings(); return}
- var p=e.target.closest('[data-preset]'); if(p){var id=p.dataset.preset; SETTINGS.quality=id; perfState.degraded=false;
+ var p=e.target.closest('[data-preset]'); if(p){var id=p.dataset.preset; SETTINGS.quality=id;
   if(id==='cinematic'){SETTINGS.pixelCap=2;SETTINGS.stars=true;SETTINGS.nebula=true}
   if(id==='balanced'){SETTINGS.pixelCap=1.5}
   if(id==='performance'){SETTINGS.pixelCap=1}
@@ -1979,13 +2086,19 @@ document.querySelectorAll('.mode-btn').forEach(function(b){b.onclick=function(){
 /* Recovery: explicit startup choice, bypassed only by existing capture QA URLs. */
 var UniverseEntry={chosen:null,choose:function(kind){}};
 (function(){
- var picker=document.getElementById('entryPicker'); if(!picker)return;
+ var picker=document.getElementById('entryPicker');
+ if(!picker){window.UniverseEphemeris?.start?.();return;}
  var params=new URLSearchParams(location.search);
- if(['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'].some(function(k){return params.has(k)})){picker.remove();return;}
+ if(['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'].some(function(k){return params.has(k)})){picker.remove();window.UniverseEphemeris?.start?.();return;}
  function choose(kind){
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
   picker.style.display='none';
+  /* Batch 4 (plan 3.2): the 25.6 MiB ephemeris/SPICE caches load only
+     now that a mode has been chosen, whichever it is; until they land,
+     callers use the calculated ephemeris, as they did while the old
+     script-eval downloads were in flight. */
+  window.UniverseEphemeris?.start?.();
   if(kind==='simulation'){
    /* Daylight launch (2026-12-10): the observatory clock runs at 1 day/sec,
       so the pad inherits whatever time of day the picker was open long
@@ -2326,7 +2439,7 @@ var lastT=performance.now(), visT=0, uiTick=0, renderedFrames=0;
 var hiddenObservatoryFrames=0,observatoryLayersParked=false;
 // The observer's astronomical clock follows visible wall time, not the
 // tiny physics/controls step. No catch-up jump when returning from a hidden tab.
-document.addEventListener('visibilitychange',function(){lastT=performance.now();});
+document.addEventListener('visibilitychange',function(){lastT=performance.now();displayGovernor?.reset(lastT);});
 var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
 // Keep at most one submitted launch frame in flight on constrained WebGL devices.
 var frameRequest=0,pageSuspended=false;
@@ -2334,12 +2447,13 @@ var launchFrameGate=window.UniverseRuntime?.createGPUFrameGate();
 window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();});
 window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;lastT=performance.now();frameRequest=requestAnimationFrame(animate);}});
 function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame(animate);if(qaFrozen||document.hidden)return;
+ displayGovernor?.raf(now);
  const paced=!qaMode&&launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;
  if(!paced)launchFrameGate?.reset();
  else if(launchFrameGate&&!launchFrameGate.ready(renderer.getContext?.()))return;
  // The opaque startup screen owns the display while original assets
  // decode. Do not render an invisible expensive scene behind it.
- if(launchActive&&lcSurf()?.assetLoading){lastT=now??performance.now();return;}
+ if(launchActive&&lcSurf()?.assetLoading){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
  try{
  var prevCamPos=camera.position.clone();
  if(now===undefined)now=performance.now();
@@ -2414,15 +2528,21 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
    }
   }
  } else if(approachViewOn){approachViewOn=false;approachViewW=0;if(camera.near!==0.05){camera.near=0.05;camera.updateProjectionMatrix();}if(!shipGroup.visible)shipGroup.visible=true;}
- /* Phase 5: FPS tracking + Auto quality step-down/up */
- if(dt>0){perfState.frames++;perfState.acc+=rawDt;
-  if(perfState.acc>=0.5){perfState.fps=perfState.frames/perfState.acc;perfState.frames=0;perfState.acc=0;
-   if(!qaMode){const stamp=performance.now();window.UniverseRuntime?.sample(perfState.fps,stamp,SETTINGS.quality==='auto');const before=launchResolution?.get();const after=launchResolution?.sample(perfState.fps,stamp,launchActive&&SETTINGS.quality==='auto');if(before!==after){const dpr=Math.min(window.devicePixelRatio||1,effectivePixelCap());if(Math.abs(renderer.getPixelRatio()-dpr)>.01)renderer.setPixelRatio(dpr);}}
-   if(SETTINGS.fpsMeter)fpsBadgeEl.innerHTML='<b>'+Math.round(perfState.fps)+' FPS</b> · DPR '+renderer.getPixelRatio().toFixed(2)+'×';
-   var sfEl=document.getElementById('setFps'); if(sfEl&&mode==='settings')sfEl.textContent=Math.round(perfState.fps)+' FPS';
-   if(SETTINGS.quality==='auto'){
-    if(perfState.fps<30&&perfState.fps>0){if(!perfState.lowSince)perfState.lowSince=performance.now();else if(performance.now()-perfState.lowSince>2500&&!perfState.degraded){perfState.degraded=true;applySettings();if(mode==='settings')renderSettings()}}
-    else{perfState.lowSince=0;if(perfState.degraded&&perfState.fps>55){perfState.degraded=false;applySettings();if(mode==='settings')renderSettings()}}}}}
+ if(dt>0){
+  if(!qaMode&&displayGovernor){
+   const view=launchActive?'launch':surfaceActive?currentSurf?.id:destinationView?.id||'observatory';
+   const before=displayGovernor.get();
+   const after=displayGovernor.frame(rawDt*1000,now,view);
+   if(before!==after){syncDisplayScale();if(mode==='settings')renderSettings();}
+  }
+  perfState.frames++;perfState.acc+=rawDt;
+  if(perfState.acc>=.5){
+   perfState.fps=perfState.frames/perfState.acc;perfState.frames=0;perfState.acc=0;
+   const label=Math.round(perfState.fps)+' FPS';
+   if(SETTINGS.fpsMeter)fpsBadgeEl.textContent=label+' · DPR '+renderer.getPixelRatio().toFixed(2)+'×';
+   if(mode==='settings'){const el=document.getElementById('setFps');if(el)el.textContent=label;}
+  }
+ }
  updateVoyage(paused?0:dt);
  if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if((simOrbit||travelAnim)&&destinationView&&!document.getElementById('travelOv').hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
@@ -2577,7 +2697,7 @@ var SKY_MESH_D=5000;
    Ground terrain naturally occludes any limb below the local horizon. */
 var lastSurfaceRenderStats=null;
 function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
- if(launchActive&&!qaMode&&!frozenComparison){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||document.getElementById('lcClip')?.value));}
+ if(launchActive&&!qaMode&&!frozenComparison){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance'||SETTINGS.quality==='balanced',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||document.getElementById('lcClip')?.value));}
  var sky=currentSurf&&surfCache[currentSurf.id]?.userData.sky;
  const launchAtmosphere=launchActive&&lcSurf()?.continuous?.atmosphere;
  const info=renderer.info,measure=launchActive&&!qaMode&&!renderer.isWebGPURenderer&&info?.render;
@@ -2586,13 +2706,15 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  // every render by default. Preserve that renderer behavior.
  function draw(name){
   const stamp=performance.now();const L=launchActive?lcSurf():null;
-  const batching=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&new URLSearchParams(location.search).get('vehiclebatch')!=='0'&&!document.getElementById('lcClip')?.value;
+  const flags=frozenComparison?new URLSearchParams(location.search):launchParams;
+  const liveVehicle=name==='surface'&&L?.lunxRoot&&!qaMode&&!document.getElementById('lcClip')?.value;
+  const vehicleLOD=liveVehicle&&allowExperimentalLOD&&flags.get('vehiclelod')==='1';
+  const batching=liveVehicle&&!vehicleLOD&&flags.get('vehiclebatch')!=='0';
   if(batching&&!L.vehicleBatch&&window.UniverseVehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot);}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
-  const vehicleLOD=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(!frozenComparison||allowExperimentalLOD)&&!document.getElementById('lcClip')?.value&&(new URLSearchParams(location.search).get('vehiclelod')==='1'||(!frozenComparison&&['partitioned','partitioned-gpu-candidate'].includes(L.assetMode)&&new URLSearchParams(location.search).get('vehiclelod')!=='0'))&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance');
   if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
   try{
    if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
-   else if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
+   if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
    // Interior exposure is applied only to the surface/vehicle pass.
    // The sky and celestial passes retain their original radiance.
    const cabinPass=name==='surface'&&launchActive&&window.UniverseLaunchCam?.CABIN_VIEWS.includes(UniverseLaunchCam.mode());
@@ -3161,25 +3283,25 @@ function buildSurfaceGroup(cfg){
    if(!window.UniverseFlame)console.warn('UniverseFlame unavailable — no plume shown (no substitute)');
    if(!window.UniverseFlame||!UniverseFlame.attachPlumeGLB){flame.visible=false;reportLoadIssue('Plume geometry','exhaust module unavailable — no substitute plume');return flame;}
    UniverseFlame.attachPlumeGLB(flame,'assets/flame-plume.glb').then(function(ok){
-    if(ok&&UniverseFlame.attachPlumeVideo)return UniverseFlame.attachPlumeVideo(flame,THREE,['assets/fire-video.mp4','assets/fire-video.webm']);
+    if(ok&&!flame.userData.gasVolume&&UniverseFlame.attachPlumeVideo)return UniverseFlame.attachPlumeVideo(flame,THREE,['assets/fire-video.webm','assets/fire-video.mp4']);
    });
    return flame;
   }
   var flame1=makeExhaust(4,'s1',fS1),flame2=makeExhaust(3.4,'s2',fS2);
   var smokeArr=[];
   var lunxSky=window.Lunx?Lunx.buildSky(THREE,g,sd):null;
-  var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);g.add(exhaust,exhaust2);
-  for(var sm2=0;sm2<24;sm2++){var ssp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xe8edf2,transparent:true,opacity:0,depthWrite:false}));
-   ssp.userData={a:sm2/24*Math.PI*2,r:4,sp:0.6+((sm2*37)%10)/14}; ssp.position.set(EARTH_PAD.x+Math.cos(ssp.userData.a)*4,padY+1.2,EARTH_PAD.z+Math.sin(ssp.userData.a)*4); ssp.scale.setScalar(6); g.add(ssp); smokeArr.push(ssp)}
+  var exhaust=new THREE.PointLight(0xffa24d,0,110,2),exhaust2=new THREE.PointLight(0xffcf8a,0,80,2);exhaust.visible=exhaust2.visible=false;g.add(exhaust,exhaust2);
+  if(!window.UniverseSmokeWater)for(var sm2=0;sm2<24;sm2++){var ssp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xe8edf2,transparent:true,opacity:0,depthWrite:false}));
+   ssp.visible=false;ssp.userData={a:sm2/24*Math.PI*2,r:4,sp:0.6+((sm2*37)%10)/14}; ssp.position.set(EARTH_PAD.x+Math.cos(ssp.userData.a)*4,padY+1.2,EARTH_PAD.z+Math.sin(ssp.userData.a)*4); ssp.scale.setScalar(6); g.add(ssp); smokeArr.push(ssp)}
   /* Thrust-linked smoke + deluge (universe-smoke-water.js): the legacy
      24-sprite ring above stays as the fluid-volume fallback, but the
      cloud and the pad water below are driven by the LIVE thrust and
      the live flame profile — bigger, wider, higher, denser with
      thrust and fire. A second cloud sits at the landing zone for the
      booster's landing burn. */
-  var smokeCloud=window.UniverseSmokeWater?UniverseSmokeWater.createSmokeCloud(THREE,dotTex,{count:64}):null;
+  var smokeCloud=window.UniverseSmokeWater?UniverseSmokeWater.createSmokeCloud(THREE,dotTex,{count:64,camera:surfCamera}):null;
   if(smokeCloud){smokeCloud.position.set(EARTH_PAD.x,padY+1,EARTH_PAD.z);g.add(smokeCloud);}
-  var smokeCloudLZ=window.UniverseSmokeWater?UniverseSmokeWater.createSmokeCloud(THREE,dotTex,{count:32,dust:true}):null;
+  var smokeCloudLZ=window.UniverseSmokeWater?UniverseSmokeWater.createSmokeCloud(THREE,dotTex,{count:32,dust:true,camera:surfCamera}):null;
   if(smokeCloudLZ){smokeCloudLZ.position.set(EARTH_LZ.x,lzY+1,EARTH_LZ.z);g.add(smokeCloudLZ);}
   var deluge=window.UniverseSmokeWater?UniverseSmokeWater.createDeluge(THREE,dotTex,{jets:20}):null;
   if(deluge){deluge.position.set(EARTH_PAD.x,padY,EARTH_PAD.z);g.add(deluge);}
@@ -4215,7 +4337,7 @@ function buildRealismBar(cfg){
 function destinationTexture(id){
  var hires={earth:1,moon:1,mercury:1,venus:1,mars:1,jupiter:1,saturn:1,uranus:1,neptune:1,
   io:1,europa:1,ganymede:1,callisto:1,mimas:1,enceladus:1,tethys:1,dione:1,rhea:1,iapetus:1,triton:1};
- if(hires[id])return'assets/tex/hires/'+id+'.jpg';
+ if(hires[id])return'assets/tex/hires/'+(window.UniverseRuntime?UniverseRuntime.hiresTextureFile(id,{renderer:typeof renderer!=='undefined'?renderer:null}):id+'.jpg');
  /* fix3 catalogue audit: ONE real texture per body, used everywhere —
     the travel/orbit disc shows the body's real 2K map too. Ceres,
     Pluto, Titan, Charon, the Uranian moons, Phobos, Deimos and Proteus
@@ -4290,11 +4412,11 @@ function prepareEarthCloudAtlas(){
  cloudAtlasPromise=(async()=>{
   try{
    const response=await fetch('assets/tex/hires/earth-clouds.json');if(!response.ok)throw Error('Archived cloud atlas not yet installed');
-   const meta=await response.json(),phone=!!window.UniverseRuntime?.report()?.mobile||/iPhone|iPad|Android/i.test(navigator.userAgent);
-   const limit=Math.min(renderer.capabilities?.maxTextureSize||8192,phone?4096:8192),item=meta.images?.[limit>=8192?'8192':'4096'];if(!item||item.width>limit)throw Error('Device cloud texture limit');
+   const meta=await response.json();
+   const limit=window.UniverseRuntime?UniverseRuntime.effectiveTextureLimit({renderer}):Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192),item=meta.images?.[limit>=8192?'8192':'4096'];if(!item||item.width>limit)throw Error('Device cloud texture limit');
    const tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
    if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
-   tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
+   tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
    const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;}
    // Existing destination clones share the material but have their own visibility.
    const rec=destinationMeshes.get('earth');if(rec){rec.mesh.traverse(o=>{if(o.isMesh&&o.material===mat)o.visible=true;});}
@@ -4313,12 +4435,12 @@ function prepareDestinationDetail(id,rangeKm){
  d.promise=(async()=>{
   try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
    const manifest=await destinationDetailManifest,item=manifest[id];if(!item){d.retryAt=performance.now()+30000;return false;}
-   const max=renderer.capabilities?.maxTextureSize||8192,phone=!!window.UniverseRuntime?.report()?.mobile||/iPhone|iPad|Android/i.test(navigator.userAgent),limit=Math.min(max,phone?4096:8192);
-   if(rec.src.material.map.image?.width>=Math.min(limit,item.width)){const map=rec.src.material.map;map.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);map.needsUpdate=true;return true;}
-   let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
+   const tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(item,{renderer}):{...item,limit:Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192)},limit=tier.limit;
+   if(rec.src.material.map.image?.width>=Math.min(limit,tier.width)){const map=rec.src.material.map,anis=governorAnisotropy(16);if(map.anisotropy!==anis){map.anisotropy=anis;map.needsUpdate=true;}return true;}
+   let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+tier.file,ok,undefined,bad));
    if(destinationDetail!==d){tex.dispose();return false;}
    if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
-   const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap.flipY;tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;tex.anisotropy=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8);tex.needsUpdate=true;
+   const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap.flipY;tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
    d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.needsUpdate=true;rec.mesh.material=d.material;return true;
   }catch(e){d.retryAt=performance.now()+15000;console.warn('Orbital high resolution texture unavailable',e.message);return false;}
  })();return d.promise;
@@ -5401,7 +5523,7 @@ function syncRegisteredSurfaceAtlas(cfg){
  if(u.presetAtlasSource===atlas)return;
  const pos=mesh.geometry.attributes.position,uv=new THREE.BufferAttribute(new Float32Array(pos.count*2),2);
  for(let i=0;i<pos.count;i++){const q=UniverseRealism.surfaceGeo(cfg.id,cfg.realDem.latitude,cfg.realDem.longitude,pos.getX(i),pos.getZ(i));if(!q)return;uv.setXY(i,q.u,q.v);}
- const tex=atlas.clone();tex.wrapS=THREE.RepeatWrapping;tex.wrapT=THREE.ClampToEdgeWrapping;tex.anisotropy=8;tex.needsUpdate=true;
+ const tex=atlas.clone();tex.wrapS=THREE.RepeatWrapping;tex.wrapT=THREE.ClampToEdgeWrapping;tex.anisotropy=governorAnisotropy(8);tex.needsUpdate=true;
  u.presetAtlasTexture?.dispose();u.presetAtlasTexture=tex;u.presetAtlasSource=atlas;
  mesh.geometry.setAttribute('uv',uv);mesh.material.map=tex;mesh.material.vertexColors=false;mesh.material.color.set(0xffffff);mesh.material.needsUpdate=true;
  u.imageryStatus={state:'ready',registered:true,source:entry.source,pixels:atlas.image.width};
@@ -5480,7 +5602,7 @@ function applyCustomLanding(cfg,p,dem){
   const selected=cfg.customTerrain;
   UniverseEarthTiles.localImagery(p.lat,p.lon,680).then(im=>{
    if(cfg.customTerrain!==selected||!surfaceActive||currentSurf!==cfg)return;
-   const tex=new THREE.CanvasTexture(im.canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;tex.generateMipmaps=true;
+   const tex=new THREE.CanvasTexture(im.canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=governorAnisotropy(8);tex.generateMipmaps=true;
    grp.userData.customImageryTexture?.dispose();UniverseTerrain.setMap(THREE,gm,tex,im.spanM);grp.userData.customImageryTexture=tex;
    grp.userData.customImagery={source:im.source,sourceUrl:im.sourceUrl,span:im.spanM,nativeResolutionM:im.nativeResolutionM,width:im.n,height:im.n,tileCount:im.tileCount};
    if(src){src.append(' · ');const link=document.createElement('a');link.href=im.sourceUrl;link.target='_blank';link.rel='noopener';link.textContent=im.source;src.append(link);}
@@ -5658,6 +5780,19 @@ window.UniverseSimPresence={
    only. When the user is standing on a world's surface, that world's
    distance is its own radius (band 3); everything else is measured
    from the main camera. */
+/* Batch 7: the LOD controller loads lowUrl itself on its first low
+   tick, which would fetch every deferred base map the moment the
+   entry choice opens the gate. Expose lowUrl only once the base map
+   has actually loaded (scheduler state 'loaded'): before that the
+   scheduler owns the first load, and afterwards lowUrl is exactly
+   what the controller needs to restore the 2K map on retreat from
+   hires. Without a scheduler (fail-open direct loads) lowUrl is
+   exposed as before. */
+function baseTexLowUrl(id){
+ if(typeof TEX==='undefined'||!TEX[id])return null;
+ if(baseTexScheduler&&baseTexScheduler.state(id)!=='loaded')return null;
+ return TEX[id];
+}
 window.UniverseLODSource={
  version:1,
  cameraPosition:function(){
@@ -5675,7 +5810,7 @@ window.UniverseLODSource={
    var rec=planetRecs[id];
    out.push({id:id,name:rec.el.name,kind:'planet',radius:rec.el.vr,hero:false,
     object:rec.mesh,material:rec.mesh.material,position:posOf(rec.mesh),
-    lowUrl:(typeof TEX!=='undefined'&&TEX[id])||null});
+    lowUrl:baseTexLowUrl(id)});
   });
   moonRecs.forEach(function(mr){
    var id=mr.mn.n.toLowerCase(),mat=mr.mesh.material;
@@ -5686,7 +5821,7 @@ window.UniverseLODSource={
       regenerated procedural moonTex. Moons with no real texture keep no
       lowUrl and no lowFactory, so the LOD loop leaves the uniform
       catalogue colour alone. */
-   entry.lowUrl=(typeof TEX!=='undefined'&&TEX[id])||null;
+   entry.lowUrl=baseTexLowUrl(id);
    out.push(entry);
   });
   Object.keys(craftRecs).forEach(function(id){
@@ -6382,12 +6517,18 @@ function resetSurfaceFalcon(){
  L.s1.userData.legs.forEach(function(lg){lg.visible=false});
  if(window.UniverseFlame){UniverseFlame.plumeCold(L.flame,9);UniverseFlame.plumeCold(L.flame2,1);}else{if(L.flame)L.flame.visible=false;if(L.flame2)L.flame2.visible=false;}
  if(window.UniverseSmokeWater){UniverseSmokeWater.smokeCold(L.smokeCloud);UniverseSmokeWater.smokeCold(L.smokeCloudLZ);UniverseSmokeWater.delugeCold(L.deluge);}
- L.smoke.forEach(function(s){s.material.opacity=0; s.userData.r=4});
+ L.smoke.forEach(function(s){s.visible=false;s.material.opacity=0; s.userData.r=4});
  if(window.Lunx)Lunx.reset(L);
  lcReturnControlsReset();
 }
 function lcReturnControlsReset(){const burn=document.getElementById('lcReturnBurn');if(burn)burn.checked=true;for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition']){const e=document.getElementById(id);if(e)e.disabled=false;}const status=document.getElementById('lcReturnStatus');if(status)status.textContent='Plan a return after orbital insertion.';const b=document.getElementById('lcChuteRequest');if(b)b.disabled=true;}
-function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textContent=t}
+/* Batch 7 (plan 3.9): cache the launch HUD elements the frame loop
+   reads/writes every frame instead of getElementById per lookup.
+   IDs are static in index.html; a cached node that has left the
+   document is re-resolved, so behaviour is unchanged. */
+var lcElCache={};
+function lcEl(id){var cache=lcElCache||(lcElCache={}),e=cache[id];if(e&&e.isConnected)return e;e=document.getElementById(id);if(e)cache[id]=e;return e;}
+function lcSetMsg(t){var e=lcEl('launchMsg'); if(e)e.textContent=t}
 /* Flight HUD action popup: every action shows exactly once, for 2 s,
    then disappears — like the brief cue prompts. There is no title
    mirroring the phase (that duplicated the action and carried the
@@ -6397,7 +6538,7 @@ function lcSetMsg(t){var e=document.getElementById('launchMsg'); if(e)e.textCont
    the popup has cleared. */
 var lcPhaseTimer=null;
 function lcSetPhase(t){var e=document.getElementById('lcPhase'); if(!e)return; if(lcPhaseTimer){clearTimeout(lcPhaseTimer);lcPhaseTimer=null;} try{launchTelemetry.lastAction=t;launchTelemetry.lastActionAt=Date.now();}catch(err){} e.hidden=false; e.textContent=t; lcPhaseTimer=setTimeout(function(){e.textContent=''; e.hidden=true; lcPhaseTimer=null;},2000);}
-function lcVal(id){var e=document.getElementById(id);return e?e.value:null}
+function lcVal(id){var e=lcEl(id);return e?e.value:null}
 function lcNumInput(id,fb){var v=parseFloat(lcVal(id));return isFinite(v)?v:fb}
 function lcBind(id,evt,fn){var e=document.getElementById(id);if(e)e[evt]=fn;return e}
 /* Live flight command: forwards to the Falcon mission's command API.
@@ -6670,7 +6811,7 @@ function exitLaunch(){
  lcAutoLaunch=false;lcSurf()?.vehicleLOD?.dispose();if(lcSurf()){lcSurf().vehicleLOD=null;lcSurf().vehicleLODFailed=false;}lcSurf()?.vehicleBatch?.dispose();if(lcSurf())lcSurf().vehicleBatch=null;lcSurf()?.model?.disposeSceneryLOD?.();resetSurfaceFalcon();
  var cb=document.getElementById('lcCueBanner');if(cb)cb.hidden=true;
  window.UniverseCinematic?.endLive(renderer,surfScene,lcSurf());
- launchActive=false; launchState=null;launchResolution?.sample(60,performance.now(),false);if(!qaMode)applySettings(); document.body.classList.remove('launching'); document.body.classList.remove('launch-open'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync();
+ launchActive=false; launchState=null;if(!qaMode)applySettings(); document.body.classList.remove('launching'); document.body.classList.remove('launch-open'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync();
  lcAudioStop();
  /* Package A — leaving the launch resets the phase title and the
     IGNITION button, so the next entry starts from "On the pad". */
@@ -6869,13 +7010,13 @@ var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km
 window.UniverseLaunchTelemetry=launchTelemetry;
 function renderLaunchTelemetry(){
  var map={lcClock:launchTelemetry.clock,lcClockM:launchTelemetry.clock,lcAlt:launchTelemetry.alt,lcAltM:launchTelemetry.alt,lcVel:launchTelemetry.vel,lcVelM:launchTelemetry.vel,lcDown:launchTelemetry.down,lcFuel1:launchTelemetry.fuel1,lcFuel2:launchTelemetry.fuel2,lcDvRem:launchTelemetry.dvRem,lcDvBudget:launchTelemetry.dvBudget};
- Object.keys(map).forEach(function(id){var e=document.getElementById(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
+ Object.keys(map).forEach(function(id){var e=lcEl(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
 }
 // Bound the requested warp during powered flight; never change the fixed physics step.
 function launchClockStep(dt){const requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));if(qaMode)return requested;const m=launchState?.returnMission||launchState?.mission;if(m?.busy||m?.skipping)return 0;return window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;
- if(new URLSearchParams(location.search).get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
+ if(launchParams.get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
  /* Package B, Phase 1 — the high-altitude sky needs the REAL Earth. Attach
     the continuous spherical globe (NASA Blue Marble + measured relief, and
     the physical atmosphere) for every launch, not only ?realearth=1.
@@ -6972,10 +7113,10 @@ function updateLaunch(dt){
    if(snap.deltaV){
     setT('lcDvRem',(snap.deltaV.remainingMps/1000).toFixed(2)+' km/s');
     setT('lcDvBudget',(snap.deltaV.budgetMps/1000).toFixed(2)+' km/s');
-    var dvWarn=document.getElementById('lcDvWarn');
+    var dvWarn=lcEl('lcDvWarn');
     if(dvWarn)dvWarn.textContent=snap.warnings.join(' ');
    }
-   var bar=document.getElementById('launchBar');
+   var bar=lcEl('launchBar');
    if(bar)bar.style.width=Math.max(0,Math.min(100,(t+10)/610*100))+'%';
    if(st.mission.done){st.done=true;lcAudioStop();
     lcSetPhase(snap.aborted?'Mission aborted':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
@@ -7002,9 +7143,9 @@ function updateLaunch(dt){
   }
   } else if(st&&st.done){thrust=0;lcAudioSet(0);
  if(st.returnMission){
-  const value=id=>document.getElementById(id)?.value;
+  const value=id=>lcEl(id)?.value;
   const rate=UniverseSpeed.get();
-  st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode'),burnEnabled:document.getElementById('lcReturnBurn')?.checked!==false});
+  st.returnMission.controls({bank:Number(value('lcEntryBank')),chuteMode:value('lcChuteMode'),burnEnabled:lcEl('lcReturnBurn')?.checked!==false});
   st.returnAcc=(st.returnAcc||0)+launchClockStep(dt);let budget=300;
   if(st.returnMission.advance){
    const m=st.returnMission,skipping=st.returnWorkerSkip||m.skipping,previous=st.returnSnap.t;
@@ -7043,20 +7184,20 @@ function updateLaunch(dt){
   }else if(rs.waterMotion){nose.copy(YAXIS).addScaledVector(L.dirH,Math.tan(Math.max(-.35,Math.min(.35,visualTiltE)))).addScaledVector(L.axis,Math.tan(Math.max(-.35,Math.min(.35,visualTiltN))));}else if(nose.lengthSq()<1)nose.copy(YAXIS);
   nose.normalize();
   L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(YAXIS,(rs.waterMotion?0:rs.bank)*Math.PI/180));st.trackPos.copy(L.s2.position);
-  const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
+  const set=(id,v)=>{const e=lcEl(id);if(e)e.textContent=v;};
   set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');
   set('lcClock','R+'+String(Math.floor(rs.t/60)).padStart(2,'0')+':'+String(Math.floor(rs.t%60)).padStart(2,'0'));
   const status=(rs.propulsion?'Fuel '+rs.propulsion.fuelKg.toFixed(1)+' kg · ':'')+(Number.isFinite(rs.clearanceM)?'Surface clearance '+(rs.clearanceM/1000).toFixed(2)+' km · ':'')+(rs.speedRel/1000).toFixed(2)+(rs.waterMotion?' km/s ground-relative · ':' km/s air-relative · ')+Math.round(rs.heatWm2/1000)+' kW/m² · '+(rs.heatLoadJm2/1e6).toFixed(1)+' MJ/m² · '+Math.round(rs.temperatureK-273.15)+' °C proxy · '+rs.g.toFixed(2)+' g · stain '+Math.round(rs.stain*100)+'% · sim shield '+Math.round(rs.shieldRemaining*100)+'% · chutes '+rs.chuteStatus;
   const geo=rs.contact?.projectedGeography;const surfaceLabel=rs.contact?' · '+(geo?'Projected '+geo.latitudeDeg.toFixed(3)+'°, '+geo.longitudeDeg.toFixed(3)+'° · ':'')+(rs.contact.terrainElevationM===null?'reference sphere; no terrain sample':'coarse elevation '+Math.round(rs.contact.terrainElevationM)+' m')+' · '+(rs.contact.surfaceClass?.kind||'unknown surface')+' · safety unverified'+(rs.contact.waterEntry?' · modeled peak water force '+Math.round(rs.contact.waterEntry.peakWaterForceN/1000)+' kN':'' ):'';
   set('lcReturnStatus',status+surfaceLabel+((rs.weather?.source==='synthetic weather'||rs.weather?.source==='archived forecast profile'||rs.weather?.source==='archived radiosonde profile')?' · '+rs.weather.source+' wind '+Math.hypot(rs.weather.eastMps,rs.weather.northMps).toFixed(1)+' m/s · density ×'+rs.weather.densityMultiplier.toFixed(3):'')+(rs.waterMotion?' · immersion '+rs.waterMotion.finalImmersionM.toFixed(2)+' m · water drift '+rs.waterMotion.horizontalDisplacementM.toFixed(2)+' m · '+rs.waterMotion.status+(rs.waterMotion.ocean?' · synthetic sea Δh '+rs.waterMotion.ocean.heightM.toFixed(2)+' m · current '+Math.hypot(rs.waterMotion.ocean.currentEastMps,rs.waterMotion.ocean.currentNorthMps).toFixed(2)+' m/s':'')+(rs.waterMotion.flotation?.equilibriumDraftM!=null?' · modeled draft '+rs.waterMotion.flotation.equilibriumDraftM.toFixed(2)+' m · modeled GM '+rs.waterMotion.flotation.metacentricHeightM.toFixed(2)+' m':' · no modeled positive freeboard equilibrium'):'')); if(st.returnPhaseShown!==rs.phase){st.returnPhaseShown=rs.phase; lcSetPhase('Return — '+rs.phase);} lcSetMsg(status+(rs.failure?' · '+rs.failure:'')+' · '+rate+'× playback');
-  const request=document.getElementById('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
+  const request=lcEl('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
   lcAudioSet(rs.done?0:rs.glow*.25,180+rs.glow*260);
   lcMissionsSurface(null,rs);
   lcCueTick(null,rs);
  }
  else lcMissionsSurface(st.snap||null,null);
  }
- var ph=document.getElementById('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
+ var ph=lcEl('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
  renderLaunchTelemetry();
  var ft=st?st.t:0; /* flame flicker phase from the mission clock, not the wall clock: same snapshot, same flame */
  /* Thrust-dynamic plume (universe-flame.js): length, width, brightness
@@ -7092,7 +7233,7 @@ function updateLaunch(dt){
     after separation the booster drives the LZ cloud instead. */
  if(window.UniverseSmokeWater){
   var simStep=window.UniverseSpeed?launchClockStep(dt):dt;
-  var vapor=Number(document.getElementById('lcVapor').value);
+  var vapor=Number(lcEl('lcVapor').value);
   var padThrust=st&&st.t>=0&&!st.sep&&!st.done&&flameProf1.visible&&bAlt<80?thrust:0;
   if(L.smokeCloud)UniverseSmokeWater.updateSmokeCloud(L.smokeCloud,UniverseSmokeWater.smokeProfile({throttle:padThrust,engines:st&&st.sep?0:9,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor}),ft,simStep,L.padPos);
   if(L.smokeCloudLZ)UniverseSmokeWater.updateSmokeCloud(L.smokeCloudLZ,UniverseSmokeWater.smokeProfile({throttle:(st&&st.sep&&bPhase==='landingburn'&&bAlt<80&&flameProf1.visible)?thrust:0,engines:(st&&st.sep)?bEng:0,altitudeM:bAlt,flameLengthM:flameProf1.lengthM,flameWidthM:flameProf1.widthM,vapor:vapor,dust:true}),ft,simStep,L.lzPos);
@@ -7107,8 +7248,8 @@ function updateLaunch(dt){
    L.continuous.localWeatherClouds?.update(surfCamera,snapshot.t??0,snapshot.weather,window.UniverseRuntime?.quality().name||'balanced');
   }else L.continuous.localWeatherClouds?.hide();
  }else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
- var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=st&&st.t>=0&&!st.done&&flameProf1.visible&&!L.smokeCloud?Math.min(1,smokeAmt*vapor):0;
- L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity=0;});
+ var vapor=Number(lcEl('lcVapor').value);smokeAmt=st&&st.t>=0&&!st.done&&flameProf1.visible&&!L.smokeCloud?Math.min(1,smokeAmt*vapor):0;
+ L.smoke.forEach(function(s){s.visible=smokeAmt>0.03;if(s.visible){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity=0;});
 }
 /* on the ground, looking is the surface scene's own drag-look and zoom is
    its wheel / pinch zoom — the launch adds no camera of its own */
@@ -7475,14 +7616,17 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
  window.UniverseMeasureFPS=function(seconds=15){
   if(qaMode||document.hidden||!launchActive||!lcSurf()?.model||lcSurf()?.assetLoading)return Promise.reject(Error('Open the original V60 simulation before benchmarking.'));
   if(deviceBenchmark)return Promise.reject(Error('Benchmark already running'));
-  const duration=Math.max(5,Math.min(60,Number(seconds)||15))*1000;
+  /* Optional duration in seconds (default 15, UI button unchanged);
+     cap is 300 so a full 5-minute benchmark is actually possible via
+     UniverseMeasureFPS(300). Per-phase samples are in phaseSamples. */
+  const duration=Math.max(5,Math.min(300,Number(seconds)||15))*1000;
   return new Promise((resolve,reject)=>{
    const b={start:performance.now(),last:null,firstFrameLatencyMs:null,intervals:[],phases:Object.create(null),duration,initial:benchmarkContext(),cancel(message){clearTimeout(b.watchdog);deviceBenchmark=null;reject(Error(message));},finish(now){
     clearTimeout(b.watchdog);
     deviceBenchmark=null;const t=b.intervals.slice().sort((a,c)=>a-c),total=t.reduce((a,c)=>a+c,0);
     if(!t.length||!total){reject(Error('No rendered frames'));return;}
     const end=benchmarkContext(),percentile=p=>t[Math.min(t.length-1,Math.ceil(t.length*p)-1)];
-    lastDeviceBenchmark={fps:t.length*1000/total,medianFrameMs:percentile(.5),p95FrameMs:percentile(.95),p99FrameMs:percentile(.99),frames:t.length,firstFrameLatencyMs:b.firstFrameLatencyMs,elapsedMs:now-b.start,initial:b.initial,end,phaseSamples:Object.fromEntries(Object.entries(b.phases).map(([phase,p])=>[phase,{frames:p.frames,fps:p.frames*1000/p.elapsedMs,maxFrameMs:p.maxFrameMs,meanTriangles:p.triangles/p.frames,meanDrawCalls:p.calls/p.frames}])),gpuQueueSkippedFrames:(end.frameGate?.skipped||0)-(b.initial.frameGate?.skipped||0),device:{userAgent:navigator.userAgent,platform:navigator.platform,screen:[screen.width,screen.height],devicePixelRatio:devicePixelRatio},renderer:renderer.isWebGPURenderer?'webgpu':'webgl',resolution:[renderer.domElement.width,renderer.domElement.height],asset:lcSurf()?.assetVariant||null,renderBudget:lcSurf()?.model?.renderBudget?.()||null,renderResolutionScale:launchResolution?.get()||1,rendererMemory:renderer.info?.memory?{...renderer.info.memory}:null,surfaceRender:lastSurfaceRenderStats,workload:surfaceWorkloadInventory(),padBatchStats:lcSurf()?.padBatchStats||null,vehicleBatch:lcSurf()?.vehicleBatch?.report()||null,vehicleLOD:lcSurf()?.vehicleLOD?.report()||null,note:'Measured foreground render-loop completion rate; not GPU-only frame time.'};
+    lastDeviceBenchmark={fps:t.length*1000/total,medianFrameMs:percentile(.5),p95FrameMs:percentile(.95),p99FrameMs:percentile(.99),frames:t.length,firstFrameLatencyMs:b.firstFrameLatencyMs,elapsedMs:now-b.start,initial:b.initial,end,phaseSamples:Object.fromEntries(Object.entries(b.phases).map(([phase,p])=>[phase,{frames:p.frames,fps:p.frames*1000/p.elapsedMs,maxFrameMs:p.maxFrameMs,meanTriangles:p.triangles/p.frames,meanDrawCalls:p.calls/p.frames}])),gpuQueueSkippedFrames:(end.frameGate?.skipped||0)-(b.initial.frameGate?.skipped||0),device:{userAgent:navigator.userAgent,platform:navigator.platform,screen:[screen.width,screen.height],devicePixelRatio:devicePixelRatio},renderer:renderer.isWebGPURenderer?'webgpu':'webgl',resolution:[renderer.domElement.width,renderer.domElement.height],asset:lcSurf()?.assetVariant||null,renderBudget:lcSurf()?.model?.renderBudget?.()||null,renderResolutionScale:displayGovernor?.get().scale||1,rendererMemory:renderer.info?.memory?{...renderer.info.memory}:null,surfaceRender:lastSurfaceRenderStats,workload:surfaceWorkloadInventory(),padBatchStats:lcSurf()?.padBatchStats||null,vehicleBatch:lcSurf()?.vehicleBatch?.report()||null,vehicleLOD:lcSurf()?.vehicleLOD?.report()||null,note:'Measured foreground render-loop completion rate; not GPU-only frame time.'};
     resolve(lastDeviceBenchmark);
    }};
    deviceBenchmark=b;
@@ -7581,7 +7725,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
    const png=renderer.domElement.toDataURL('image/png');finishLaunchFirstFrame(lcSurf());return {png,status:UniverseStatus(),width:renderer.domElement.width,height:renderer.domElement.height};
   };
  }
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {runtimeBudget:window.UniverseRuntime?.report()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:launchResolution?.get()||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,drawCalls:renderer.info?.render?.calls??null,triangles:renderer.info?.render?.triangles??null,geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {runtimeBudget:window.UniverseRuntime?.report()||null,ephemeris:window.UniverseEphemeris?.report?.()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:displayGovernor?.get().scale||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,padBatchStats:L?.padBatchStats||null,transmissionGate:L?.transmissionGate||null,vehicleBatch:L?.vehicleBatch?.report()||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,/* Summed over all surface passes when available; renderer.info alone is last-pass only (info resets per render). scope says which. */drawCalls:lastSurfaceRenderStats?.calls??renderer.info?.render?.calls??null,triangles:lastSurfaceRenderStats?.triangles??renderer.info?.render?.triangles??null,scope:lastSurfaceRenderStats?'all-surface-passes':'last-pass',geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
 /* Read-only live scene census (LOD diagnostic): bucket every mesh by its
  * top-level scene child, counting meshes and triangles (instanced meshes
  * multiplied by instance count) and effective visibility (an object is
@@ -7629,7 +7773,9 @@ window.UniverseSceneCensus=function(){
     geometries:info.memory?info.memory.geometries:null,textures:info.memory?info.memory.textures:null};
 };
  updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); frameRequest=requestAnimationFrame(animate);
-addEventListener('resize',function(){camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()});
+function resizeViewport(){if(qaFrozen)return;syncDisplayScale();camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()}
+addEventListener('resize',resizeViewport);
+window.visualViewport?.addEventListener('resize',resizeViewport);
 })();
 
 /* ===== Mobile chrome toggles (was a second inline <script>) ===== */

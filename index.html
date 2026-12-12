@@ -4,6 +4,14 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
+<!-- PWA (Batch 8): manifest only, deliberately no service worker —
+     see docs/pwa-and-deploy.md. Theme matches --bg in style.css. -->
+<link rel="manifest" href="manifest.webmanifest"/>
+<meta name="theme-color" content="#02030a"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<link rel="apple-touch-icon" href="assets/ds/andromeda-galaxy.jpg"/>
 <link rel="icon" href="data:,"/>
 <title>Universe — The Real-Time Interactive Cosmos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,6 +22,17 @@
      webfonts swap in when ready (display=swap). -->
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
+<!-- Batch 7 script diet (plan 3.7, safe subset): preload the critical
+     stylesheet and the two big scripts the entry picker waits on
+     (~1.6 MB together) so they download in parallel with the HTML
+     instead of being discovered at the end of the body. The renderer
+     bootstrap now runs after every synchronous script below, so the
+     preloaded main script can never execute before the globals it
+     reads at eval time — previously that ordering held only because
+     it was the slowest download. -->
+<link rel="preload" href="style.css" as="style">
+<link rel="preload" href="lib/three.min.js" as="script">
+<link rel="preload" href="app.js" as="script">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="universe-cockpit.css">
 <style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;gap:10px;background:#02030a;color:#e0f2fe;font:600 14px Inter,system-ui,sans-serif;letter-spacing:.04em}#appLoading .dot{width:10px;height:10px;border-radius:50%;background:#4ade80;box-shadow:0 0 14px #4ade80;animation:appPulse 1s ease-in-out infinite alternate}@keyframes appPulse{from{opacity:.35;transform:scale(.8)}to{opacity:1;transform:scale(1.15)}}@media(prefers-reduced-motion:reduce){#appLoading .dot{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
@@ -242,6 +261,9 @@
 <script src="universe-flight-bridge.js"></script>
 <script src="universe-cues.js"></script>
 <script src="universe-labels.js"></script>
+<!-- universe-gfx.js stays loaded for attachContextLossRecovery only;
+     its quality table is reference-only and not applied (QUALITY_APPLIED
+     is false — live presets are SETTINGS + UniverseRuntime). -->
 <script src="universe-gfx.js"></script>
 <script src="universe-human.js"></script>
 <script src="universe-env.js"></script>
@@ -263,15 +285,24 @@
 <script src="universe-flame.js"></script>
 <script src="universe-smoke-water.js"></script>
 <script src="universe-dragon-return.js"></script>
-<script src="universe-return-preview.js"></script>
+<!-- Deferred (Batch 7): UniverseReturnPreview is read only inside
+     return-lab functions in app.js, every read guarded
+     (window.UniverseReturnPreview), and no other script references
+     it; it has no DOM/eval side effects. Deferred execution (before
+     DOMContentLoaded) is long before any return can be previewed. -->
+<script defer src="universe-return-preview.js"></script>
 <script src="universe-return-visual.js"></script>
 <script src="universe-vehicle-detail.js"></script>
 <script src="universe-cabin-hero.js"></script>
 <script src="lunx-model.js"></script>
 <script src="lunx-assets.js"></script>
-<script src="universe-cinematic.js"></script>
+<!-- Deferred (Batch 7): UniverseCinematic is read only inside
+     launch/destination/QA functions in app.js, every read optional
+     (window.UniverseCinematic?.), and no other script references it;
+     it has no DOM/eval side effects. If app.js runs first, the
+     guarded calls simply skip until the deferred script lands. -->
+<script defer src="universe-cinematic.js"></script>
 <script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.js","three/webgpu":"./lib/three-r180/build/three.webgpu.js","three/tsl":"./lib/three-r180/build/three.tsl.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
-<script src="renderer-bootstrap.js"></script>
 <div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
 <script src="universe-scene.js"></script>
 <script src="universe-stream.js"></script>
@@ -284,6 +315,12 @@
 <script src="universe-descent-visual.js"></script>
 <script src="universe-observer.js"></script>
 <script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
+<!-- Batch 7: bootstrap last. It appends app.js (preloaded above);
+     running it after every synchronous script makes the eval order
+     deterministic instead of download-speed-dependent. The two
+     deferred scripts above may still land after app.js starts —
+     both are only read through guarded optional references. -->
+<script src="renderer-bootstrap.js"></script>
 
 </body>
 </html>

@@ -716,7 +716,7 @@ function apply(T,booster,upper,stage2,options={}){
  const prior=full&&!dragonOnly?(legacyCabin(T,booster,upper,stage2)||{}):{},section=full?dragonSection(T,upper):null;
  const report={paint:0,metal:0,cabin:prior.cabin||0,details:0,assemblies:{},preservedAlbedo:0,authoredNormal:0,materialMaps:0,inventory:[],dragonSection:section?{y:section.y,source:section.source,bounds:[section.bounds.min.toArray(),section.bounds.max.toArray()],samples:section.samples}:null};
  const textures={},candidates=[],collarMat=new T.MeshStandardMaterial({color:0x747e81,metalness:.67,roughness:.52});
- const seen=new Set();
+ const seen=new Set(),hardware=new Map();
  function visit(o,part,root){
   if(!o.isMesh||!o.geometry?.attributes?.position||!o.material||Array.isArray(o.material)||seen.has(o))return;
   seen.add(o);const original=o.material;if(!original.isMeshStandardMaterial)return;
@@ -732,7 +732,22 @@ function apply(T,booster,upper,stage2,options={}){
   if(report.inventory.length<6000)report.inventory.push({name:o.name,path,region,kind,material:original.name||''});
   if(!kind||original.transparent&&kind!=='glass'||original.transmission>0&&kind!=='glass')return;
   const stats=report.assemblies[region]||(report.assemblies[region]={meshes:0,classes:{},details:0});
-  const preset=FINISH[kind],m=original.clone();o.geometry.computeBoundingBox();
+  const preset=FINISH[kind];
+  if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+  // These finishes vary only by diffuse colour and scalar roughness.
+  // Keep panel UV offsets, glass and authored paint on their own paths.
+  const variable=region==='merlin'&&['engine','pipe','fastener'].includes(kind);
+  const family=variable?original.uuid+':'+kind+':'+o.geometry.uuid:null;
+  let h=113;
+  if(variable)for(const ch of o.name)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;
+  const bucket=variable?family+':'+(h%92):null;
+  let m=variable?hardware.get(bucket):null;
+  if(m){
+   if(original.map)report.preservedAlbedo++;
+   if(original.normalMap)report.authoredNormal++;
+   if(o.geometry.attributes.uv)report.materialMaps++;
+  }else{
+  m=original.clone();
   if(part==='dragon'&&authoredDragonPaint(original.name)){
    dragonPaintFinish(m);if(m.map)report.preservedAlbedo++;if(m.normalMap)report.authoredNormal++;
    report.authoredDragonPaint=(report.authoredDragonPaint||0)+1;
@@ -777,7 +792,13 @@ function apply(T,booster,upper,stage2,options={}){
    }
    shaderFinish(T,m,kind,o.geometry.boundingBox,merged?{matrix:section.inv.clone().multiply(o.matrixWorld),y:section.y,center:section.center}:null);
   }
-  m.needsUpdate=true;o.material=m;o.userData.v60Finish={kind,region,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
+  m.needsUpdate=true;
+  if(variable){hardware.set(bucket,m);m.userData.v60Hardware=family;}
+  }
+  // V60 exports the nine instanced nozzle shells under this Maya mesh ID.
+  // Keep their authored material class and tag visibility independently.
+  const bellExterior=region==='merlin'&&/^pCube1_2918987466176_mesh(?:_\d+)?$/i.test(o.name);
+  o.material=m;o.userData.v60Finish={kind,region,bellExterior,authoredAlbedo:!!original.map,authoredNormal:!!original.normalMap};o.castShadow=kind!=='glass';o.receiveShadow=true;
   stats.meshes++;stats.classes[kind]=(stats.classes[kind]||0)+1;
   if(preset[2]>.3)report.metal++;else report.paint++;
   if(kind==='pipe'&&/^(?!.*(?:bend|elbow|flex|hose|cable)).*(?:pipe|tube|feedline)/i.test(o.name))candidates.push({o,stats});

@@ -831,19 +831,100 @@ var VOLUME_FRAG=[
  ' gl_FragColor=vec4(accum/max(alpha,0.005),alpha);',
  '}'
 ].join('\n');
+/* Projected-size adaptivity for the raymarched volumes (detail only:
+ * thrust, plume dimensions, density and colour are untouched). The
+ * governor tier sets the CLOSE-UP step count; when the whole plume is
+ * small on screen fewer steps integrate the same column, and below
+ * ~80 px the nine nozzle jets are a merged root the main volume
+ * already covers, so they are not drawn at all. Full tier steps at
+ * >=400 px projected plume height, minimum 6 main / 4 nozzle steps
+ * at <=60 px, log-interpolated between (perceptual, not linear).
+ * prev carries {px, nozzleVisible} between frames: the projected
+ * height is exponentially smoothed (fast attack when approaching so
+ * close-up quality returns immediately, slower release) and nozzle
+ * visibility has an 80/105 px hysteresis band, so neither steps nor
+ * jets pop on camera jitter or the plume's own length wobble.
+ * Pure and exported for the node suite. */
+var VOLUME_FULL_PX=400,VOLUME_MIN_PX=60,NOZZLE_HIDE_PX=80,NOZZLE_SHOW_PX=105;
+function adaptVolumeSteps(projectedPx,tierSteps,nozzle,prev){
+ var tier=Math.max(1,Math.round(Number(tierSteps)||1));
+ var min=Math.min(tier,nozzle?4:6);
+ var px=Number(projectedPx);
+ if(!Number.isFinite(px)||px<=0)return {steps:tier,nozzleVisible:true,px:prev&&Number.isFinite(prev.px)?prev.px:null};
+ var smoothed=px;
+ if(prev&&Number.isFinite(prev.px)&&prev.px>0){
+  var alpha=px>prev.px?0.5:0.15;
+  smoothed=prev.px+(px-prev.px)*alpha;
+ }
+ var t=(Math.log(smoothed)-Math.log(VOLUME_MIN_PX))/(Math.log(VOLUME_FULL_PX)-Math.log(VOLUME_MIN_PX));
+ t=t<0?0:t>1?1:t;
+ var steps=Math.round(min+(tier-min)*t);
+ var nozzleVisible=prev&&prev.nozzleVisible===false?smoothed>NOZZLE_SHOW_PX:smoothed>=NOZZLE_HIDE_PX;
+ return {steps:steps,nozzleVisible:nozzleVisible,px:smoothed};
+}
+/* Projected plume height in device px for a volume mesh: world
+ * length of the plume column (the main volume's length, recovered
+ * for a nozzle jet via the group's live dimensions) over camera
+ * distance, through the vertical focal length. Returns null when
+ * the camera or transforms cannot support the estimate — callers
+ * then keep full tier steps (fail closed, never degrade blind). */
+function projectedPlumePx(mesh,camera,renderer,eyeWorld){
+ try{
+  var m=mesh.matrixWorld&&mesh.matrixWorld.elements;
+  if(!m||!camera||!eyeWorld)return null;
+  var ownLength=mesh.material.uniforms.uLength.value;
+  var plumeLength=ownLength;
+  var live=mesh.parent&&mesh.parent.userData&&mesh.parent.userData.liveVolumeDimensions;
+  if(live&&live.proxyLengthM>0)plumeLength=live.proxyLengthM;
+  if(!(ownLength>0)||!(plumeLength>0))return null;
+  var worldLength=Math.hypot(m[4],m[5],m[6])*(plumeLength/ownLength);
+  var dist=Math.hypot(eyeWorld.x-m[12],eyeWorld.y-m[13],eyeWorld.z-m[14]);
+  if(!(worldLength>0)||!(dist>0))return null;
+  var viewportH=(camera.userData&&camera.userData.renderViewportHeight)||
+   (renderer&&renderer.domElement&&renderer.domElement.height)||
+   (typeof innerHeight==='number'?innerHeight:0);
+  if(!(viewportH>0))return null;
+  var focal=viewportH/(2*Math.tan(((camera.fov||60)*Math.PI)/360));
+  return worldLength*focal/Math.max(1,dist-worldLength/2);
+ }catch(e){return null;}
+}
 function createExhaustVolume(T,nozzle,geometry){
  if(!T.BoxGeometry||!T.Vector3||!T.Points||!T.NormalBlending)return null;
  var material=new T.ShaderMaterial({vertexShader:VOLUME_VERT,fragmentShader:VOLUME_FRAG,
  uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uDenseLength:{value:1}},
  transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,fog:false});
  var mesh=new T.Mesh(geometry||new T.BoxGeometry(1,1,1),material);mesh.name=nozzle?'continuous Merlin nozzle flame':'integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=nozzle?1:0;
+ var stepState=null;
  mesh.onBeforeRender=function(renderer,scene,camera){
-  var eye=material.uniforms.uEye.value;camera.getWorldPosition(eye);mesh.worldToLocal(eye);
+  var eye=material.uniforms.uEye.value;camera.getWorldPosition(eye);
+  var eyeWorld={x:eye.x,y:eye.y,z:eye.z};
+  mesh.worldToLocal(eye);
   var inside=Math.abs(eye.x)<.5&&Math.abs(eye.y)<.5&&Math.abs(eye.z)<.5;
   var side=inside?T.BackSide:T.FrontSide;if(material.side!==side){material.side=side;material.needsUpdate=true;}
-  var mobile=typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||navigator.deviceMemory<=4);
-  var quality=typeof window!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;
-  material.uniforms.uSteps.value=quality?(nozzle?quality.nozzleSteps:quality.fireSteps):(nozzle?(mobile?8:14):(mobile?16:28));
+  var mobile=globalThis.UniverseRuntime?.mobile;
+  var quality=globalThis.UniverseRuntime?.effects();
+  var tierSteps=quality?(nozzle?quality.nozzleSteps:quality.fireSteps):(nozzle?(mobile?8:14):(mobile?16:28));
+  /* effects() is null in exact-QA mode: keep the fixed fallback
+   * steps and every nozzle jet so QA frames stay deterministic. */
+  if(!quality){material.uniforms.uSteps.value=tierSteps;stepState=null;
+   if(!nozzle&&mesh.parent&&mesh.parent.userData)mesh.parent.userData.nozzleVolumesSuppressed=false;return;}
+  var budget=adaptVolumeSteps(projectedPlumePx(mesh,camera,renderer,eyeWorld),tierSteps,nozzle,stepState);
+  stepState=budget;
+  material.uniforms.uSteps.value=budget.steps;
+  mesh.userData.stepBudget=budget;
+  if(!nozzle){
+   /* The main volume owns nozzle-jet suppression: a hidden jet
+    * never gets its own onBeforeRender, so it could not re-show
+    * itself. The flag is honoured by updateNozzleVolumes (which
+    * re-asserts visibility every frame); toggling here too makes
+    * the change land this frame where the render list allows. */
+   var group=mesh.parent;
+   if(group&&group.userData){
+    group.userData.nozzleVolumesSuppressed=!budget.nozzleVisible;
+    var jets=group.userData.nozzleVolumes||[];
+    for(var i=0;i<jets.length;i++)jets[i].visible=!!jets[i].userData.active&&budget.nozzleVisible;
+   }
+  }
  };
  return mesh;
 }
@@ -863,7 +944,8 @@ function updateNozzleVolumes(plume,profile,advect,drop){
  var active=activeNozzles(profile.engines),d=profile.denseVolume;
  if(!d)return;
  for(var i=0;i<jets.length;i++){
-  var jet=jets[i],p=anchors[i];jet.visible=!!p&&active.indexOf(i)>=0;if(!jet.visible)continue;
+  var jet=jets[i],p=anchors[i];jet.userData.active=!!p&&active.indexOf(i)>=0;
+  jet.visible=jet.userData.active&&!plume.userData.nozzleVolumesSuppressed;if(!jet.userData.active)continue;
   // The validated marker is the exit plane, not a detached particle origin.
   var length=d.nozzleLengthM,width=d.nozzleWidthM;
   jet.position.set(p.x,drop+p.y-length/2,p.z);jet.scale.set(width,length,width);
@@ -1068,9 +1150,12 @@ function updatePlume(plume, profile, time) {
   else plume.userData.flowPhase += (t-last)*flow;
   plume.userData.flowTime = t;
   var advect = plume.userData.flowPhase;
+  var volume=plume.userData.gasVolume;
   var gas=plume.userData.nozzleGas;
+  if(!volume){
   if(gas){gas.visible=true;setUniforms(gas,{uThrottle:profile.throttle,uEngines:profile.engines,uAdvect:advect,uFill:clamp01((t-plume.userData.ignitionT)*8),uEnergy:0.48+0.26*profile.throttle,uExpansion:1+1.5*(1-Math.exp(-profile.altitudeM/25000)),uLength:Math.min(profile.coreLengthM*.55, (7+10*profile.throttle)*(1+.4*(1-Math.exp(-profile.altitudeM/40000))))});}
   [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB].forEach(function(m){if(m)setUniforms(m,{uDensity:profile.density||1,uRadiant:profile.radiantPower||1,uAdvect:advect,uMotion:motion});});
+  }
   // Base spread (defect 7): 0..1, live thrust x deck proximity.
   var spreadFactor = profile.baseSpreadFactor == null ? 0 : profile.baseSpreadFactor;
   var spreadM = profile.baseSpreadM == null ? 0 : profile.baseSpreadM;
@@ -1080,6 +1165,8 @@ function updatePlume(plume, profile, time) {
   // the plume's length/width/brightness stay on the profile above.
   // A paused video resumes here so ignition always restarts the skin.
   var vel = plume.userData.videoEl;
+  if(volume&&vel&&!vel.paused)vel.pause();
+  if(!volume){
   if (vel) {
     var vp = videoTextureParams(profile);
     if (Math.abs(vel.playbackRate - vp.playbackRate) > 0.01) {
@@ -1162,6 +1249,7 @@ function updatePlume(plume, profile, time) {
     glow.position.y = drop - 1.5;
     if (glow.material) glow.material.opacity = profile.glowOpacity;
   }
+  }
   /* Base spread disc: a flat sheet of flame spreading outward along
    * the deck where the exhaust hits it. It sits just above the deck
    * in the plume group's local frame (local y = drop - altitudeM -
@@ -1203,7 +1291,6 @@ function updatePlume(plume, profile, time) {
     }
   }
   // Disable the five old surface layers when the integrated volume is available.
-  var volume=plume.userData.gasVolume;
   if(volume){
     var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM);
     var volumeLength=(dense.lengthM+dense.tailM)*(1+.035*f1*wob),volumeWidth=dense.widthM*1.15*(1+.035*f2*wob);
@@ -1211,7 +1298,11 @@ function updatePlume(plume, profile, time) {
     setUniforms(volume,{uAdvect:advect,uDensity:dense.density,uThrottle:profile.throttle,uLength:volumeLength,uWidth:volumeWidth,uNear:profile.engines>1?7:3,uDenseLength:dense.lengthM});
     updateNozzleVolumes(plume,profile,advect,drop);
     plume.userData.liveVolumeDimensions={denseLengthM:dense.lengthM,denseWidthM:dense.widthM,tailM:dense.tailM,proxyLengthM:volumeLength,proxyWidthM:volumeWidth,density:dense.density,activeNozzles:(plume.userData.nozzleVolumes||[]).filter(j=>j.visible).length};
-    volume.visible=true;[outer,core,sheath,tongueA,tongueB].forEach(function(m){if(m)m.visible=false;});
+    volume.visible=true;
+    if(!plume.userData.surfacesHidden){
+      for(const m of [outer,core,sheath,plume.userData.tongueA,plume.userData.tongueB])if(m)m.visible=false;
+      plume.userData.surfacesHidden=true;
+    }
     // Continuous nozzle volumes replace the distracting point-spark layer.
     if(gas)gas.visible=false;
     if(glow)glow.visible=false;
@@ -1467,6 +1558,8 @@ var api = {
   setNozzleAnchors: setNozzleAnchors,
   nozzleVertexShader: JET_VERT,
   denseExhaustProfile:denseExhaustProfile,
+  adaptVolumeSteps:adaptVolumeSteps,
+  projectedPlumePx:projectedPlumePx,
   volumeFragmentShader: VOLUME_FRAG,
   nozzleFragmentShader: JET_FRAG,
   plumeGLBSpec: plumeGLBSpec,

@@ -84,7 +84,7 @@ async function attach(T,L,group,scene){
  const qa=typeof location!=='undefined'&&/launchqa|altitudeqa|cinematic=1/.test(location.search);
  const loadAtlas=path=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));
  const tex=await loadAtlas(qa?'assets/tex/hires/earth.jpg':'assets/tex/earth_daymap_2k.jpg');tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
- state.atlas={texture:tex,high:qa,pending:false,attemptedAt:0};
+ state.atlas={texture:tex,high:qa,width:qa?8192:2048,pending:false,attemptedAt:0};
  if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,group,origin,tex,d);}catch(e){console.warn('Global tile fallback',e);}}
  // Do not allocate a second 260k-vertex globe behind complete tiled coverage.
  let globe=null;
@@ -103,27 +103,39 @@ async function attach(T,L,group,scene){
  }
  // Existing archived real cloud map, registered to the same geographic UVs as terrain.
  const cloudTex=await new Promise(resolve=>new T.TextureLoader().load('assets/tex/earth_clouds_2k.jpg',resolve,undefined,()=>resolve(null)));
- const cxyz=[],cuv=[],cidx=[],cs=360,cr=180;
- for(let j=0;j<=cr;j++)for(let i=0;i<=cs;i++){cxyz.push(...local(Math.PI/2-j/cr*Math.PI,-Math.PI+i/cs*2*Math.PI,6500));cuv.push(i/cs,1-j/cr);}
- for(let j=0;j<cr;j++)for(let i=0;i<cs;i++){const a=j*(cs+1)+i,b=a+cs+1;cidx.push(a,a+1,b,a+1,b+1,b);}
- const cg=new T.BufferGeometry();cg.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));cg.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));cg.setIndex(cidx);cg.computeVertexNormals();
- const clouds=new T.Mesh(cg,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);
+ /* Same archived cloud map at both segment counts; detail only. The
+  * 360x180 sphere is ~130k always-drawn triangles (its bounding
+  * sphere never frustum-culls). Below 25 km the disc/limb is not
+  * visible as a silhouette, so a 180x90 sphere carries the identical
+  * geographic UVs; the fine sphere returns for orbital views, where
+  * limb smoothness matters. Coarse geometry builds lazily, both are
+  * retained, and hysteresis prevents band flicker. */
+ const cloudGeometry=(cs,cr)=>{
+  const cxyz=[],cuv=[],cidx=[];
+  for(let j=0;j<=cr;j++)for(let i=0;i<=cs;i++){cxyz.push(...local(Math.PI/2-j/cr*Math.PI,-Math.PI+i/cs*2*Math.PI,6500));cuv.push(i/cs,1-j/cr);}
+  for(let j=0;j<cr;j++)for(let i=0;i<cs;i++){const a=j*(cs+1)+i,b=a+cs+1;cidx.push(a,a+1,b,a+1,b+1,b);}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));g.setIndex(cidx);g.computeVertexNormals();return g;
+ };
+ const cloudFine=cloudGeometry(360,180);let cloudCoarse=null,cloudIsCoarse=false;
+ const clouds=new T.Mesh(cloudFine,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
  // Share the same archived high-resolution map with orbital cameras.
  root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;}});
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin,{fastLookup:!qa})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
- state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?'8K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
+ state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?Math.round((state.atlas.width||8192)/1024)+'K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
  state.update=(camera)=>{const p=camera.position.clone().sub(origin);const h=Math.max(0,altitude(p.toArray()));const mix=1-Math.exp(-h/14500);
+ const wantCoarse=cloudIsCoarse?h<30000:h<25000;
+ if(wantCoarse!==cloudIsCoarse){cloudIsCoarse=wantCoarse;if(wantCoarse&&!cloudCoarse)cloudCoarse=cloudGeometry(180,90);clouds.geometry=wantCoarse?cloudCoarse:cloudFine;}
  if(state.atmosphere){scene.background.setRGB(.002,.003,.008);state.atmosphere.update(camera);}else scene.background.setRGB(.42*(1-mix)+.003*mix,.65*(1-mix)+.005*mix,.9*(1-mix)+.012*mix);
  if(scene.fog){scene.fog.near=1000+h*.5;scene.fog.far=60000+h*20;const a=group.userData.sky?.sunAlt??30,day=Math.max(0,Math.min(1,(a+6)/16));scene.fog.color.setRGB(.42*day*(1-mix)+.003,.58*day*(1-mix)+.004,.76*day*(1-mix)+.008);}
  if(L.lunxSky)L.lunxSky.visible=false;state.tiles?.update(camera);
  const a=state.atlas,quality=root.UniverseRuntime?.quality();
  if(!a.high&&!a.pending&&h>25000&&quality?.name!=='low'&&Date.now()-a.attemptedAt>30000){
-  a.pending=true;a.attemptedAt=Date.now();loadAtlas('assets/tex/hires/earth.jpg').then(hi=>{
+  a.pending=true;a.attemptedAt=Date.now();const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';loadAtlas('assets/tex/hires/'+tierFile).then(hi=>{
    hi.colorSpace=T.SRGBColorSpace;hi.anisotropy=8;
    state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}
-   const old=a.texture;a.texture=hi;a.high=true;old.dispose();
+   const old=a.texture;a.texture=hi;a.high=true;a.width=hi.image?.width||a.width;old.dispose();
   }).catch(e=>console.warn('Earth atlas promotion deferred',e)).finally(()=>a.pending=false);
  }
  if(camera.far!==40000000){camera.far=40000000;camera.updateProjectionMatrix();}

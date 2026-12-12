@@ -116,9 +116,36 @@ async function backdrop(T,cfg,group){
   const far=await texture(T,'assets/terrain/'+d.albedo),hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
-  if(hd){state.near=makeRing(T,cfg,group,340,680,128,64,hd.map,hd.span,'HD measured near-site terrain');
-    state.far=makeRing(T,cfg,group,680,d.span/2,256,64,far,d.span,'Measured Cape Canaveral region');}
-  else state.far=makeRing(T,cfg,group,340,d.span/2,128,64,far,d.span,'Measured Cape Canaveral region');
+  const specs=[];
+  if(hd){specs.push({key:'near',inner:340,outer:680,center:128,outerSeg:64,map:hd.map,span:hd.span,name:'HD measured near-site terrain',coarseCenter:32,coarseOuter:16});
+    specs.push({key:'far',inner:680,outer:d.span/2,center:256,outerSeg:64,map:far,span:d.span,name:'Measured Cape Canaveral region',coarseCenter:64,coarseOuter:16});}
+  else specs.push({key:'far',inner:340,outer:d.span/2,center:128,outerSeg:64,map:far,span:d.span,name:'Measured Cape Canaveral region',coarseCenter:32,coarseOuter:16});
+  for(const s of specs)state[s.key]=makeRing(T,cfg,group,s.inner,s.outer,s.center,s.outerSeg,s.map,s.span,s.name);
+  /* Altitude band: the fine rings are ~262k always-drawn triangles.
+   * Beyond a few kilometres the same surveyed DEM and the same imagery
+   * are drawn from coarse rings (21.25 m spacing at the shared
+   * boundaries, so coarse near/far edges still meet vertex-for-vertex;
+   * only the tile boundary at 340 m is sampled more coarsely, where
+   * both surfaces still share the boundary line and DEM heights).
+   * Coarse rings build lazily on first crossing and are retained;
+   * hysteresis prevents band flicker. Detail only — no terrain or
+   * imagery is substituted, and the fine rings return on descent. */
+  state.coarse=false;
+  state.update=camera=>{
+   if(!camera?.position)return;
+   const dist=Math.hypot(camera.position.x,camera.position.y,camera.position.z);
+   const coarse=state.coarse?dist>2500:dist>3500;
+   if(coarse===state.coarse)return;
+   state.coarse=coarse;
+   for(const s of specs){
+    /* Same name as the fine ring: app.js hides/restores the preset
+     * backdrop by exact name for custom terrain, saving each mesh's
+     * prior visibility, so both bands hide and restore exactly. */
+    if(coarse&&!state[s.key+'Coarse']){state[s.key+'Coarse']=makeRing(T,cfg,group,s.inner,s.outer,s.coarseCenter,s.coarseOuter,s.map,s.span,s.name);}
+    state[s.key].visible=!coarse;
+    if(state[s.key+'Coarse'])state[s.key+'Coarse'].visible=coarse;
+   }
+  };
   state.ready=true;if(window.UniverseClearLoadIssue)window.UniverseClearLoadIssue('Regional terrain');state.edgeSegments=128;state.sharedHeight=true;
  }catch(e){state.error=e.message;console.warn('Measured regional backdrop:',e.message);}
 }

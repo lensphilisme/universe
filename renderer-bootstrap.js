@@ -7,7 +7,14 @@
  const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
  const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
  const {RaymarchingBox}=await import('three/addons/tsl/utils/Raymarching.js');
- const renderer=new T.WebGPURenderer({antialias:true});await renderer.init();
+ // Match the WebGL renderer's flags in app.js (alpha:false,
+ // stencil:false, powerPreference:'high-performance'). WebGPURenderer
+ // defaults alpha to true, so without this the WebGPU canvas would be
+ // transparent where the WebGL one is opaque. All three parameters are
+ // supported by the vendored three r180 WebGPUBackend (powerPreference
+ // is forwarded to requestAdapter). Fallback below is unchanged: any
+ // init failure still lands in the catch and app.js builds WebGL.
+ const renderer=new T.WebGPURenderer({antialias:true,alpha:false,stencil:false,powerPreference:'high-performance'});await renderer.init();
  if(!renderer.backend.isWebGPUBackend){renderer.dispose();throw Error('Native WebGPU unavailable');}
  function shell(opts){const m=new T.MeshBasicNodeMaterial({transparent:true,blending:opts.blending,side:opts.side,depthWrite:false});const a=S.uniform(opts.uniforms.a.value),c=S.uniform(opts.uniforms.c.value);const rim=S.float(1).sub(S.abs(S.dot(S.normalView,S.positionViewDirection))).pow(2.6);m.colorNode=c;m.opacityNode=rim.mul(.9).add(.035).mul(a);m.uniforms={a,c};return m;}
  function volume(opts){const m=new T.NodeMaterial();m.transparent=true;m.depthWrite=false;m.side=T.BackSide;

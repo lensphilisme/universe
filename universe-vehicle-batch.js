@@ -30,11 +30,56 @@ function exactGeometry(a,b){
  }
  return true;
 }
+// The hardware family string is originalMaterialUuid:kind:geometryUuid
+// (universe-vehicle-detail.js). The geometry component only records
+// which geometry the shared finish was authored against; batching may
+// widen across geometries when exactGeometry proves byte equality
+// (identical attributes, bounds and shader-finish uniforms), so the
+// batch key uses material+kind and lets the exact proof protect it.
+// Per-instance colour/roughness still ride the hardwareFinish stream.
+function hardwareFamily(o){
+ const family=o.material.userData?.v60Hardware;
+ if(!family)return null;
+ const parts=String(family).split(':');
+ return parts.length>=2?parts[0]+':'+parts[1]:family;
+}
 function candidate(o){
  if(!root.LunxModel?.batchEligible(o)||o.isInstancedMesh||o.material.wireframe||o.material.vertexColors&&o.geometry.attributes.color?.itemSize===4)return false;
  // Any special visual ownership stays on the original draw path.
  let p=o;while(p){if(/exhaust|flame|plume|smoke|water|deluge|cutaway|section|cabin|seat|console|window|hatch/i.test(p.name||''))return false;p=p.parent;}
  return true;
+}
+// Each variant shares the authored vertex streams. A compact fourth
+// component keeps the source roughness alongside its linear RGB colour.
+function hardwareProxy(T,source,capacity){
+ const geometry=new T.BufferGeometry();
+ geometry.setIndex(source.geometry.index);
+ for(const [name,a] of Object.entries(source.geometry.attributes))geometry.setAttribute(name,a);
+ const finish=new T.InstancedBufferAttribute(new Float32Array(4*capacity),4);
+ finish.setUsage(T.DynamicDrawUsage);
+ geometry.setAttribute('hardwareFinish',finish);
+ const material=source.material.clone();
+ material.color.setScalar(1);
+ const tsl=root.UniverseGPU?.tsl;
+ if(tsl){
+  const values=tsl.attribute('hardwareFinish','vec4');
+  const node=new T.MeshStandardNodeMaterial();
+  node.copy(material);
+  node.colorNode=material.map?tsl.texture(material.map).mul(values.rgb):values.rgb;
+  node.roughnessNode=values.a;
+  return {material:node,geometry,finish};
+ }
+ const compile=source.material.onBeforeCompile;
+ material.onBeforeCompile=function(shader,renderer){
+  compile.call(this,shader,renderer);
+  shader.vertexShader='attribute vec4 hardwareFinish;\nvarying vec4 vHardware;\n'+
+   shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHardware=hardwareFinish;');
+  shader.fragmentShader='varying vec4 vHardware;\n'+shader.fragmentShader
+   .replace('#include <map_fragment>','diffuseColor.rgb*=vHardware.rgb;\n#include <map_fragment>')
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=vHardware.a;');
+ };
+ material.customProgramCacheKey=()=>source.material.customProgramCacheKey()+'-hardware';
+ return {geometry,material,finish};
 }
 function create(T,scene,model){
  const groups=[],hidden=[],matrix=new T.Matrix4(),inverse=new T.Matrix4();
@@ -50,7 +95,8 @@ function create(T,scene,model){
    if(part)stats.assemblyRoots++;
    part?.traverse(o=>{
     if(!candidate(o))return;stats.candidates++;
-    const k=[signature(o.geometry),o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
+    const family=hardwareFamily(o);
+    const k=[signature(o.geometry),family||o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
     if(!map.has(k))map.set(k,[]);
     const sets=map.get(k);let group=sets.find(s=>exactGeometry(s[0].geometry,o.geometry));
     if(!group){group=[];sets.push(group);}
@@ -62,13 +108,15 @@ function create(T,scene,model){
   for(const items of [...map.values()].flat().sort((a,b)=>b.length-a.length)){
    if(items.length<3||capacity+items.length>10000)continue;
    const o=items[0];
-   const mesh=new T.InstancedMesh(o.geometry,o.material,items.length);
+   const family=hardwareFamily(o);
+   const proxy=family?hardwareProxy(T,o,items.length):null;
+   const mesh=new T.InstancedMesh(proxy?.geometry||o.geometry,proxy?.material||o.material,items.length);
    mesh.name='Live identical vehicle draw batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;
    // Off-screen shadow casters must be preserved; the active set is
    // intentionally not frustum-filtered when shadows are enabled.
    mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;mesh.matrix.identity();
    mesh.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
-   groups.push({items,mesh,sourceRevision:revision(o.geometry),pairs:new Map()});capacity+=items.length;
+   groups.push({items,mesh,proxy,family,source:o.geometry,used:[],sourceRevision:revision(o.geometry),pairs:new Map()});capacity+=items.length;
   }
   stats.groups=groups.length;stats.eligible=capacity;
  }
@@ -89,24 +137,31 @@ function create(T,scene,model){
    inverse.copy(scene.matrixWorld).invert();
    const frustum=!shadows?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
    for(const group of groups){
-    const {items,mesh,pairs}=group;
-    const sourceRevision=revision(mesh.geometry);
+    const {items,mesh,pairs,proxy,family,source,used}=group;
+    if(proxy){
+     // Streaming may replace attributes during a cold restore.
+     if(mesh.geometry.index!==source.index)mesh.geometry.setIndex(source.index);
+     for(const name in source.attributes)if(mesh.geometry.attributes[name]!==source.attributes[name])mesh.geometry.setAttribute(name,source.attributes[name]);
+    }
+    const sourceRevision=revision(source);
     if(group.sourceRevision!==sourceRevision){group.sourceRevision=sourceRevision;pairs.clear();}
     const reject=stats.rejected;
-    let count=0;const used=[];
+    let count=0;used.length=0;
     for(const o of items){
      if(!visible(o)){reject.hidden++;continue;}
      if(!o.layers.test(camera.layers)){reject.layer++;continue;}
-     if(o.material!==mesh.material){reject.material++;continue;}
+     if(proxy?hardwareFamily(o)!==family:o.material!==mesh.material){reject.material++;continue;}
      if(!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!mesh.geometry.attributes.position?.array||mesh.geometry.index&&!mesh.geometry.index.array){reject.unavailable++;continue;}
      if(!candidate(o)){reject.ineligible++;continue;}
-     if(o.geometry!==mesh.geometry){
+     if(o.geometry!==source){
       const current=revision(o.geometry);
       if(!sourceRevision||!current){reject.changed++;continue;}
       // Recheck actual bytes once per changed buffer revision. Restored
       // cache arrays have new identities even when their content is exact.
       let proof=pairs.get(o);
-      if(!proof||proof.revision!==current){proof={revision:current,equal:exactGeometry(mesh.geometry,o.geometry)};pairs.set(o,proof);}
+      // Compare against the source geometry, not the proxy geometry
+      // (which carries the extra hardwareFinish stream).
+      if(!proof||proof.revision!==current){proof={revision:current,equal:exactGeometry(source,o.geometry)};pairs.set(o,proof);}
       if(!proof.equal){reject.changed++;continue;}
      }
      if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask){reject.flags++;continue;}
@@ -118,10 +173,15 @@ function create(T,scene,model){
      // requires the original mesh's inverse-transpose normal matrix.
      const e=matrix.elements,x=Math.hypot(e[0],e[1],e[2]),y=Math.hypot(e[4],e[5],e[6]),z=Math.hypot(e[8],e[9],e[10]);
      if(!(x>0&&y>0&&z>0)||Math.abs(e[0]*e[4]+e[1]*e[5]+e[2]*e[6])>1e-6*x*y||Math.abs(e[0]*e[8]+e[1]*e[9]+e[2]*e[10])>1e-6*x*z||Math.abs(e[4]*e[8]+e[5]*e[9]+e[6]*e[10])>1e-6*y*z){reject.shear++;continue;}
+     if(proxy){
+      const m=o.material;
+      proxy.finish.setXYZW(count,m.color.r,m.color.g,m.color.b,m.roughness);
+     }
      mesh.setMatrixAt(count++,matrix);used.push(o);
     }
     if(count<3){reject.smallGroup+=count;continue;}
     mesh.count=count;mesh.instanceMatrix.needsUpdate=true;
+    if(proxy)proxy.finish.needsUpdate=true;
     scene.add(mesh);mesh.updateWorldMatrix(true,false);
     for(const o of used){o.visible=false;hidden.push(o);}
     stats.active++;stats.instances+=count;stats.savedDraws+=count-1;
@@ -129,7 +189,17 @@ function create(T,scene,model){
   }catch(e){restore();stats.error=String(e.message||e);stats.active=stats.instances=stats.savedDraws=0;}
  }
  scan();
- return {prepare,restore,dispose(){restore();for(const {mesh} of groups)mesh.dispose?.();groups.length=0;},report:()=>({...stats,prepared})};
+ // savedDraws scope: draws removed from ONE opaque submission of the
+ // surface pass (sum of count-1 per active group), not a per-frame
+ // total. When a transmissive material is in the surface render list
+ // (e.g. desktop water/glass), three resubmits the whole opaque list
+ // into its transmission render target before the main pass, and both
+ // submissions count in renderer.info (info.reset runs after the
+ // shadow pass, before transmission+main) — so a measured frame delta
+ // is exactly 2x savedDraws. The shadow-pass saving is real but never
+ // counted in info, for the same reset-order reason. Verified against
+ // the frozen A/B/A drive: savedDraws 1,480, measured delta 2,960.
+ return {prepare,restore,dispose(){restore();for(const {mesh,proxy} of groups){mesh.dispose?.();proxy?.geometry.dispose();proxy?.material.dispose();}groups.length=0;},report:()=>({...stats,savedDrawsScope:'per-opaque-pass',prepared})};
 }
 root.UniverseVehicleBatch={create,key,exactGeometry};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.UniverseVehicleBatch;

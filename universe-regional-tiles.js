@@ -11,7 +11,7 @@ async function attach(T,cfg,group){
  const res=await fetch(base+'tileset.json');if(!res.ok)throw Error('Tileset unavailable');
  const doc=await res.json();if(doc.asset.version!=='1.1')throw Error('Unsupported 3D Tiles version');
  const rootGroup=new T.Group();rootGroup.name='Measured LC-39A 3D Tiles';rootGroup.position.y=cfg.realDem.offset;group.add(rootGroup);
- state.root=doc.root;const hd=await UniverseTerrain.siteImagery(T,group);const leaves=[];function collect(t){if(t.children)t.children.forEach(collect);else leaves.push(t);}collect(doc.root);const all=[];function flatten(t){all.push(t);(t.children||[]).forEach(flatten);}flatten(doc.root);
+ state.root=doc.root;const hd=await UniverseTerrain.siteImagery(T,group);const leaves=[];function collect(t){if(t.children)t.children.forEach(collect);else leaves.push(t);}collect(doc.root);
  function load(tile){
   if(tile.loading||tile.object||tile.failed||state.loading>=(window.UniverseRuntime?.quality().tileConcurrency||4))return;
   tile.loading=true;state.loading++;
@@ -21,14 +21,38 @@ async function attach(T,cfg,group){
   }).catch(e=>{tile.failed=true;state.error=e.message;}).finally(()=>{tile.loading=false;state.loading--;});
  }
  function hide(t){if(t.object)t.object.visible=false;for(const c of t.children||[])hide(c);}
+ /* Screen-space-error refinement (REPLACE): a tile is shown coarse when
+  * far and replaced by its children only once EVERY child is resident,
+  * so refinement never opens a hole and a failed child simply keeps the
+  * parent. Only tiles on the refinement path are ever requested —
+  * load() is bounded by quality().tileConcurrency and called again on
+  * the next update, so a full queue defers rather than drops a tile.
+  * Resident tiles are retained (21 tiles, ~1.4 MB total): coarsening
+  * on ascent and re-refining on descent then costs no re-download and
+  * cannot pop different terrain in, every level being the same
+  * surveyed DEM and HD imagery at coarser vertex spacing. */
  function visit(t,camera){
   load(t);if(!t.object)return false;
   const box=t.boundingVolume.box,dist=Math.max(1,Math.hypot(camera.position.x-box[0],camera.position.z+box[1],camera.position.y-rootGroup.position.y-box[2]));
   const refine=t.children&&t.geometricError/dist>0.018;
   if(refine){for(const c of t.children)load(c);if(t.children.every(c=>c.object)){t.object.visible=false;for(const c of t.children)visit(c,camera);return true;}}
-  for(const c of t.children||[])hide(c);t.object.visible=true;return true;
+  for(const c of t.children||[])hide(c);t.object.visible=true;state.visibleTiles++;return true;
  }
- state.update=camera=>{/* FIX3 item 16 — LC-39A 3D Tiles are the preset site's ground; at a chosen spot they stay hidden until the preset site is restored. */if(cfg.customTerrain){hide(doc.root);if(group.userData.groundMesh)group.userData.groundMesh.visible=true;return;}for(const t of all)load(t);if(leaves.every(t=>t.object)){hide(doc.root);leaves.forEach(t=>t.object.visible=true);group.userData.groundMesh.visible=false;state.stitched=true;state.leafObjects=leaves.map(t=>t.object);}else if(doc.root.object){hide(doc.root);doc.root.object.visible=true;group.userData.groundMesh.visible=false;}};
+ state.update=camera=>{
+  /* FIX3 item 16 — LC-39A 3D Tiles are the preset site's ground; at a chosen spot they stay hidden until the preset site is restored. */
+  if(cfg.customTerrain){hide(doc.root);if(group.userData.groundMesh)group.userData.groundMesh.visible=true;return;}
+  group.userData.earthBackdrop?.update?.(camera);
+  state.visibleTiles=0;
+  const shown=camera?.position?visit(doc.root,camera):false;
+  if(!shown&&doc.root.object){hide(doc.root);doc.root.object.visible=true;state.visibleTiles=1;}
+  /* The surveyed ground mesh stays until a tile actually covers it;
+   * if the root tile failed, it remains the ground (no substitute). */
+  if(group.userData.groundMesh&&(shown||doc.root.object))group.userData.groundMesh.visible=false;
+  /* Stitched = every leaf resident, so the edge audit can compare the
+   * real shared boundaries; leaves need not all be visible. At the pad
+   * the refinement path loads all sixteen, as before. */
+  if(!state.stitched&&leaves.every(t=>t.object)){state.stitched=true;state.leafObjects=leaves.map(t=>t.object);}
+ };
  load(doc.root);
  }catch(e){state.error=e.message;console.warn('Regional tiles fallback:',e.message);}
 }

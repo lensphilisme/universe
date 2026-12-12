@@ -376,6 +376,43 @@ function cauliflowerTexture(T) {
  * updater, from the live origin each frame, so an imported pad deck
  * that re-seats the site carries the cloud with it.
  * ------------------------------------------------------------------ */
+// Billboards share one plane and one RGBA instance stream. Sort the live
+// puffs in camera space before drawing so alpha composition stays stable.
+function cloudBatch(T,group,map,count){
+  if(!T.InstancedMesh||!T.InstancedBufferAttribute||!T.PlaneGeometry)return null;
+  const geometry=new T.PlaneGeometry(1,1);
+  const colors=new T.InstancedBufferAttribute(new Float32Array(count*4),4);
+  geometry.setAttribute('color',colors);
+  const material=new T.MeshBasicMaterial({map,vertexColors:true,transparent:true,depthWrite:false,alphaTest:.015});
+  const mesh=new T.InstancedMesh(geometry,material,count);
+  mesh.count=0;mesh.frustumCulled=false;mesh.renderOrder=2;
+  mesh.name='Instanced exhaust cloud';group.add(mesh);
+  const matrix=new T.Matrix4(),view=new T.Matrix4(),rotation=new T.Quaternion(),active=[];
+  return function sync(camera){
+    if(!camera){mesh.count=0;return;}
+    camera.updateMatrixWorld();group.updateWorldMatrix(true,false);
+    view.multiplyMatrices(camera.matrixWorldInverse,group.matrixWorld);
+    rotation.setFromRotationMatrix(matrix.extractRotation(view)).invert();
+    active.length=0;
+    const e=view.elements;
+    for(const puff of group.userData.puffs){
+      if(!puff.visible)continue;
+      const p=puff.position;
+      puff.userData.depth=e[2]*p.x+e[6]*p.y+e[10]*p.z;
+      active.push(puff);
+    }
+    active.sort((a,b)=>a.userData.depth-b.userData.depth);
+    mesh.count=active.length;
+    for(let i=0;i<active.length;i++){
+      const puff=active[i],color=puff.material.color;
+      matrix.compose(puff.position,rotation,puff.scale);
+      mesh.setMatrixAt(i,matrix);
+      colors.setXYZW(i,color.r,color.g,color.b,puff.material.opacity);
+    }
+    mesh.instanceMatrix.needsUpdate=true;colors.needsUpdate=true;
+  };
+}
+
 function createSmokeCloud(T, dotTex, opts) {
   var o = opts || {};
   var count = Math.max(8, Math.floor(num(o.count, 48)));
@@ -392,6 +429,8 @@ function createSmokeCloud(T, dotTex, opts) {
   // through. Falls back to dotTex where there is no document.
   var puffTex = cauliflowerTexture(T) || dotTex;
   group.userData.puffTexture = puffTex;
+  const batch=o.camera?cloudBatch(T,group,puffTex,count):null;
+  if(batch)group.userData.syncBillboards=()=>batch(o.camera);
   // White steam / grey exhaust vapour for the liftoff cloud; brownish-
   // grey dust for the landing-zone cloud (reference brief §3).
   var tones = dust ? [0x8a7a68, 0x9c8a76, 0x6f6255] : [0xdde3e8, 0xc9d2da, 0xe8edf2];
@@ -421,6 +460,7 @@ function createSmokeCloud(T, dotTex, opts) {
     mat.color = new T.Color(tone);
     var s = new T.Sprite(mat);
     s.name = dust ? 'smoke cloud dust puff' : 'smoke cloud puff';
+    s.visible=false;
     s.frustumCulled = false;
     // Render after the flame (renderOrder 0) so the cloud blends
     // over the flame and wraps it; see the material comment above.
@@ -442,7 +482,7 @@ function createSmokeCloud(T, dotTex, opts) {
       asp: 0.75 + 0.5 * seed2,
       baseHex: tone // un-tinted colour; the updater blends from this
     };
-    group.add(s);
+    if(!batch)group.add(s);
     group.userData.puffs.push(s);
   }
   group.visible = false;
@@ -491,6 +531,7 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
   var puffs = cloud.userData.puffs;
   var alive = st.opacity > 0.01 && st.radius > 1;
   cloud.visible = alive;
+  const stride=globalThis.UniverseRuntime?.effects()?.smokeStride||1;
   // Tint: brief dark puff at ignition (inner puffs, first ~2 s),
   // orange-pink glow near the flame while the exhaust is on the
   // deck (inner, low puffs). Dust clouds get neither.
@@ -499,7 +540,8 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
   for (var i = 0; i < puffs.length; i++) {
     var s = puffs[i];
     var u = s.userData;
-    if (!alive || u.threshold > st.density) { s.material.opacity = 0; continue; }
+    s.visible=alive&&i%stride===0&&u.threshold<=st.density;
+    if (!s.visible) { s.material.opacity = 0; continue; }
     // Billow: the disc breathes — each puff's radius pulses with the
     // live expansion speed, phased per puff so the edge never moves
     // as one ring.
@@ -518,8 +560,9 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
     // not veiled.
     var pw = Math.max(0.1, st.puff * u.size * (0.85 + 0.5 * u.f) *
       (0.9 + 0.2 * Math.sin(t * 0.7 + u.phase)));
+    pw*=1+.09*(stride-1);
     s.scale.set(pw, Math.max(0.1, pw * u.asp), 1);
-    s.material.opacity = Math.min(1, st.opacity * (0.73 + 0.22 * u.size) * (1 - 0.08 * u.f));
+    s.material.opacity = Math.min(1, st.opacity * (1+.13*(stride-1)) * (0.73 + 0.22 * u.size) * (1 - 0.08 * u.f));
     if (s.material.color && typeof s.material.color.setHex === 'function') {
       var hex = u.baseHex;
       if (dark > 0.01) hex = blendHex(hex, 0x241c17, dark * (1 - u.f) * 0.85);
@@ -527,6 +570,7 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
       s.material.color.setHex(hex);
     }
   }
+  if(alive)cloud.userData.syncBillboards?.();
   return { visible: alive, radiusM: st.radius, heightM: st.height,
     puffScaleM: st.puff, opacity: st.opacity, density: st.density,
     ageS: st.ageS, growthM: growth.radius };
@@ -620,12 +664,11 @@ function updateDeluge(deluge, profile, time, simDt, origin) {
   st.poolRadius = easeToward(st.poolRadius, p.poolRadiusM, dt, 1.5, 25);
   st.poolOpacity = easeToward(st.poolOpacity, p.poolOpacity, dt, 1.5, 25);
   var jets = deluge.userData.jets;
+  var stride=globalThis.UniverseRuntime?.effects()?.waterStride||1;
   var jetsAlive = st.jetHeight > 1.5 && st.jetOpacity > 0.02;
   for (var i = 0; i < jets.length; i++) {
     var s = jets[i];
     var u = s.userData;
-    var quality=typeof window!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')?window.UniverseRuntime?.quality():null;
-    var stride=quality?.waterStride||1;
     s.visible=jetsAlive&&i%stride===0;
     if (!s.visible) { s.material.opacity = 0; continue; }
     // One arc per jet per cycle: burst out from the ring, rise, fall.
@@ -646,10 +689,12 @@ function updateDeluge(deluge, profile, time, simDt, origin) {
   var poolAlive = st.poolRadius > 1.5 && st.poolOpacity > 0.02;
   if (pool) {
     pool.scale.set(Math.max(0.1, st.poolRadius), Math.max(0.1, st.poolRadius), 1);
+    pool.visible=poolAlive;
     pool.material.opacity = poolAlive ? st.poolOpacity : 0;
   }
   if (rim) {
     rim.scale.set(Math.max(0.1, st.poolRadius * 0.98), Math.max(0.1, st.poolRadius * 0.98), 1);
+    rim.visible=poolAlive;
     rim.material.opacity = poolAlive ? st.poolOpacity * 0.7 : 0;
   }
   deluge.visible = jetsAlive || poolAlive;

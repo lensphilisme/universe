@@ -395,8 +395,24 @@ function batchEligible(o){
  if(g.groups?.length&&(g.groups.length!==1||g.groups[0].start!==0||g.groups[0].count!==count))return false;
  return true;
 }
-function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
- const stats={batches:0,instances:0,savedDraws:0};
+/* classify(o) optionally returns a site kind ('tree', 'fence', ...):
+   kinds never merge into one batch, and the batch mesh carries
+   userData.siteKind so scene LOD can distance-gate it as that kind.
+   Every batch mesh is tagged userData.rigidBatch={instances} and each
+   hidden original userData.rigidBatched=true, so LOD/cold-geometry
+   passes can tell a replaced original from a live mesh and never
+   resurrect it or release geometry the batch still draws. */
+function tagRigidBatch(mesh,items,kind){
+ mesh.userData=mesh.userData||{};mesh.userData.rigidBatch={instances:items.length};
+ if(kind)mesh.userData.siteKind=kind;
+ for(const {o} of items){o.userData=o.userData||{};o.userData.rigidBatched=true;o.visible=false;}
+}
+function rigidKindStats(stats,kind,instances){
+ const k=kind||'other',s=stats.byKind[k]||(stats.byKind[k]={batches:0,instances:0,savedDraws:0});
+ s.batches++;s.instances+=instances;s.savedDraws+=instances-1;
+}
+function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null){
+ const stats={batches:0,instances:0,savedDraws:0,byKind:{}};
  if(!T.InstancedMesh||!T.PropertyBinding||!T.Matrix4||typeof root.updateWorldMatrix!=='function')return stats;
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]);
  const targets=new Set();
@@ -419,10 +435,11 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
   // Spatial cells retain frustum culling instead of one massive batch
   // spanning the entire launch complex. Matrices are anchor-local.
   const cell=[matrix.elements[12],matrix.elements[13],matrix.elements[14]].map(v=>Math.floor(v/64)).join(',');
-  const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,cell].join(':');
-  if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
+  const kind=classify?classify(o)||null:null;
+  const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,cell,kind||''].join(':');
+  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});
  });
- for(const {p,items} of sets.values()){
+ for(const {p,items,kind} of sets.values()){
   if(items.length<3)continue;
   let mesh;
   try{
@@ -431,8 +448,8 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
    mesh.name='V60 rigid batch';mesh.castShadow=sample.castShadow;mesh.receiveShadow=sample.receiveShadow;mesh.renderOrder=sample.renderOrder;mesh.layers.mask=sample.layers.mask;
    items.forEach(({matrix},i)=>mesh.setMatrixAt(i,matrix));mesh.instanceMatrix.needsUpdate=true;
    mesh.computeBoundingSphere?.();mesh.frustumCulled=!!mesh.boundingSphere&&Number.isFinite(mesh.boundingSphere.radius);
-   p.add(mesh);items.forEach(({o})=>{o.visible=false;});
-   stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;
+   p.add(mesh);tagRigidBatch(mesh,items,kind);
+   stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;rigidKindStats(stats,kind,items.length);
   }catch(e){if(mesh){mesh.removeFromParent();mesh.dispose?.();}console.warn('V60 batch skipped',e);}
  }
  return stats;
@@ -442,8 +459,8 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
  * cell. Never collapse animated bones, morphs, visibility or transforms.
  * All original nodes stay in place for animation binding; only opaque
  * draw geometry is batched. */
-async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity){
- const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0};
+async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity,classify=null,cellSize=10){
+ const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0,byKind:{}};
  if(!T.PropertyBinding||!T.Matrix4||!T.Mesh||!T.BufferGeometry)return stats;
  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]),targets=new Set();
@@ -461,13 +478,14 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
   matrix.invert().multiply(o.matrixWorld);if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))return;
   const schema=Object.keys(g.attributes).sort().map(k=>{const a=g.attributes[k];return [k,a.itemSize,a.normalized,a.array.constructor.name].join('/');}).join(',');
   const center=new T.Vector3().setFromMatrixPosition(matrix);
-  const cell=[center.x,center.y,center.z].map(v=>Math.floor(v/10)).join(',');
-  const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell].join(':');
-  if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
+  const cell=[center.x,center.y,center.z].map(v=>Math.floor(v/cellSize)).join(',');
+  const kind=classify?classify(o)||null:null;
+  const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell,kind||''].join(':');
+  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});
  });
  // Highest draw savings first, so the limited memory budget is useful.
  const ordered=[...sets.values()].sort((a,b)=>b.items.length-a.items.length);
- for(const {p,items} of ordered){
+ for(const {p,items,kind} of ordered){
   for(let i=0;i<items.length;){
    let end=i,n=0;while(end<items.length&&n+items[end].o.geometry.attributes.position.count<=120000){n+=items[end++].o.geometry.attributes.position.count;}if(end===i)end++;
    const group=items.slice(i,end);i=end;if(group.length<3)continue;
@@ -479,15 +497,55 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
     g=mergeGeometries(copies,false);if(!g)continue;
     const box=new T.Box3().setFromBufferAttribute(g.attributes.position);g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());
     const o=group[0].o;mesh=new T.Mesh(g,o.material);mesh.name='V60 spatial rigid batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;mesh.frustumCulled=true;
-    p.add(mesh);group.forEach(({o})=>{o.visible=false;});
-    stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;stats.mergedBytes+=bytes;
+    p.add(mesh);tagRigidBatch(mesh,group,kind);
+    stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;stats.mergedBytes+=bytes;rigidKindStats(stats,kind,group.length);
    }catch(e){if(mesh)mesh.removeFromParent();if(g)g.dispose();console.warn('V60 merge skipped',e);}finally{copies.forEach(c=>c.dispose());}
   }
  }
  return stats;
 }
 
-window.LunxModel={freezeStaticPad,batchEligible,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+/* Governor transmission gate (Batch 11). The only authored
+ * transmission material in the live scene is 'V25 dielectric water'
+ * (transmissionFactor .72, one mesh) in the site partition / V60
+ * master; Dragon windows/visor and pad glass are alpha-blend or
+ * opaque, and cabin glazing is authored transmission:0 in code. That
+ * one material makes three.js resubmit the whole opaque list into
+ * its transmission render target every frame, so gating is
+ * all-or-nothing across every transmission material found: leaving
+ * any one active keeps the pass and saves nothing.
+ * Gated off is the same material with the transmission parameter
+ * zeroed — the exact alpha fallback mobile already shipped
+ * (transparent, opacity .55, depthWrite off; an authored-transparent
+ * material keeps its own opacity) — never a substitute material.
+ * Gated on restores the authored values captured at first sight.
+ * A flip sets needsUpdate on that one material: the USE_TRANSMISSION
+ * program variant compiles once, then both variants are cached, and
+ * governor steps are hysteresis-damped (3 s cooldown, 8 s step-up),
+ * so reconcile-on-step-change cannot thrash. */
+const transmissionAuthored=new WeakMap();
+function applyTransmissionGate(root,allowed){
+ const seen=new Set();let changed=0;
+ root?.traverse?.(o=>{
+  for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
+   if(!m||seen.has(m))continue;seen.add(m);
+   let authored=transmissionAuthored.get(m);
+   if(!authored){
+    if(!(m.transmission>0))continue;
+    authored={transmission:m.transmission,transparent:!!m.transparent,opacity:m.opacity,depthWrite:m.depthWrite!==false};
+    transmissionAuthored.set(m,authored);
+   }
+   const want=allowed?authored:{transmission:0,transparent:true,opacity:authored.transparent?authored.opacity:.55,depthWrite:false};
+   if(m.transmission!==want.transmission||!!m.transparent!==want.transparent||m.opacity!==want.opacity||(m.depthWrite!==false)!==want.depthWrite){
+    m.transmission=want.transmission;m.transparent=want.transparent;m.opacity=want.opacity;m.depthWrite=want.depthWrite;m.needsUpdate=true;changed++;
+   }
+  }
+ });
+ let materials=0;for(const m of seen)if(transmissionAuthored.has(m))materials++;
+ return {materials,changed,allowed:!!allowed};
+}
+
+window.LunxModel={freezeStaticPad,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -697,11 +755,18 @@ window.loadLunxAsset=async function(T,L,parent,file){
  if(lz&&L.siteGrade&&T.BoxGeometry)L.landingReport=alignLandingZone(T,L,lz);else if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
  if(L.siteGrade)L.foundationReport=widenFoundations(T,root,L,parent);
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
- // Water's transmission causes extra whole-scene render passes on WebGL.
- // Use alpha water on the mobile/low-memory renderer, not on the untouched master.
+ // Water's transmission causes an extra whole-scene opaque submission
+ // on WebGL (three's transmission pass). Gate it by governor state at
+ // load (Batch 11): authored only when effects().transmission allows
+ // (desktop auto step<=1 / balanced / cinematic); degraded auto,
+ // performance and mobile get the alpha fallback mobile always had.
+ // effects() is null in exact-QA, which keeps today's behaviour
+ // exactly: desktop QA authored, the mobile QA variant gated off.
+ // universe-cinematic.js reconciles this on governor step changes.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search):null;const mobile=tier?.get('launchqa')==='1'&&tier?.get('v60')==='mobile';
  const productionMobile=!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().mobile);
- if(mobile||productionMobile)root.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){if(m.transmission>0&&/water/i.test(m.name)){m.transmission=0;m.transparent=true;m.opacity=.55;m.depthWrite=false;m.needsUpdate=true;}}});
+ const gateQuality=window.UniverseRuntime?.effects();
+ L.transmissionGate=applyTransmissionGate(root,mobile?false:gateQuality?gateQuality.transmission!==false:!productionMobile);
  const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};// Instance only identical opaque source geometry/material in the fixed
  // site, never the booster, capsule, articulated objects or inspection meshes.
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
@@ -712,8 +777,19 @@ window.loadLunxAsset=async function(T,L,parent,file){
   // Bounded merging for distinct static site meshes with identical material
   // and attribute layouts. The original nodes stay for identity/inspection;
   // never batch the vehicle or its articulated hardware.
-  if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?8*1024*1024:24*1024*1024);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
+  /* 32 m cells for the site assembly only (offline estimate on the
+   * partitioned site GLB: 311 -> 323 draws saved, ~3 MB merged, well
+   * under the 8/24 MB caps; booster/upper/lz stay excluded via
+   * siteStatic). Wider cells trade frustum granularity — a merged
+   * mesh draws when any part of its 32 m cell is on screen — for
+   * fewer, larger groups; 32 m bounds that overdraw to one cell. */
+  if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?8*1024*1024:24*1024*1024,null,32);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
  }
+ /* savedDraws counts draws removed from ONE opaque submission, like
+  * vehicleBatch.report(). With transmission active three submits the
+  * opaque list twice per frame (transmission target + main), so a
+  * measured frame delta is 2x this number; gated off it is 1x. */
+ batchStats.savedDrawsScope='per-opaque-pass';
  const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never

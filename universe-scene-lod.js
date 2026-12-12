@@ -18,8 +18,9 @@
  *     camera the interior is occluded by the shell itself, so it
  *     costs nothing there. It renders at full detail the moment the
  *     camera is in a cabin view or physically inside the cabin box.
- *   - Merlin engine internals (V60 finish kind 'engine': turbopump,
- *     injector, chamber, octaweb parts inside the bells): shown only
+ *   - Merlin engine internals (V60 finish kinds 'engine', 'pipe' and
+ *     'fastener' in the merlin region: turbopump, injector, chamber,
+ *     octaweb parts, feedlines and hardware inside the bells): shown only
  *     while the whole engine bay still spans >= MERLIN_MIN_PX on
  *     screen. The nozzle/bell exteriors (kind 'bell'/'vacuum') are
  *     never gated by this rule — the flown vehicle keeps its full
@@ -63,7 +64,7 @@
      bay spans less than this; show again above SHOW_PX. At 390x844,
      60 deg fov, a 4.4 m bay spans 8 px at ~300 m (chase distance) and
      10 px at ~240 m — the bottom view (130 m) keeps the internals. */
-  var MERLIN_HIDE_PX = 6, MERLIN_SHOW_PX = 10;
+  var MERLIN_HIDE_PX = 14, MERLIN_SHOW_PX = 18;
   /* Subpixel detail: the assembly budget's own thresholds. */
   var DETAIL_HIDE_PX = 0.5, DETAIL_SHOW_PX = 1.25;
   /* Site dressing ranges (scene metres from the camera). Grass blades
@@ -149,6 +150,12 @@
     }
 
     function addRecord(o, kind, range, isStatic) {
+      /* A rigid-batched original is permanently replaced by its batch
+         mesh: never manage it. A record would let coldRoots release
+         geometry the batch still draws, and restore() could resurrect
+         the original on top of the batch. The batch mesh itself is
+         managed (siteKind-tagged batches gate at their kind's range). */
+      if (o.userData && o.userData.rigidBatched) return false;
       var s = localSphere(o);
       if (!s) return false; // fail closed: no valid sphere, never hidden
       var rec = {
@@ -211,17 +218,34 @@
         var fin = o.userData && o.userData.v60Finish;
         var inCabin = pathHas(o, CABIN_RE, root) || pathHas(o, SEAT_RE, root) || pathHas(o, CONSOLE_RE, root);
         if (inCabin) { addRecord(o, 'cabin', 0, false); return; }
+        if (fin?.bellExterior || fin?.kind === 'bell' || fin?.region === 'vacuum' || /nozzle|bell/i.test(o.name || '')) return;
         var isMerlin = false;
-        if (fin && fin.kind === 'engine') isMerlin = true;
+        /* Pipe/fastener finishes in the merlin region are engine-bay
+           internals like kind 'engine' (feedlines, clamps, bolts
+           inside the octaweb): gate them on the same bay screen size
+           instead of leaving them to the 0.5 px subpixel rule, which
+           kept them drawn at chase distance. Exterior pipe/fastener
+           (tank raceway feedlines, skin hardware: region not merlin)
+           stays subpixel-only — the flown exterior is never gated.
+           Bell/bellExterior/vacuum/nozzle names already returned
+           above and are never gated. */
+        if (root === booster && fin && fin.region === 'merlin' &&
+            (fin.kind === 'engine' || fin.kind === 'pipe' || fin.kind === 'fastener')) isMerlin = true;
+        /* Legacy records without a region: kind 'engine' alone was
+           the historical Merlin marker. */
+        else if (root === booster && fin && !fin.region && fin.kind === 'engine') isMerlin = true;
         /* Name-based fallback only for meshes the detail pass never
            classified (no v60Finish kind): a classified bell/nozzle
            exterior must never be reclassified as interior. */
         else if ((!fin || !fin.kind) && root === booster && !/nozzle|bell/i.test(o.name || '') &&
             pathHas(o, /merlin|octaweb/i, root) && ENGINE_NAME_RE.test((o.name || '') + ' ' + ((o.material && o.material.name) || ''))) isMerlin = true;
         if (isMerlin) {
-          if (addRecord(o, 'merlin', 0, false)) {
-            /* Engine-bay sphere: union of the Merlin internals in
-               booster-local space, recomputed in world space per frame. */
+          if (addRecord(o, 'merlin', 0, false) && (!fin || fin.kind === 'engine')) {
+            /* Engine-bay sphere: union of the Merlin engine internals
+               in booster-local space, recomputed in world space per
+               frame. Pipe/fastener records gate on this same sphere
+               but do not enlarge it, so the 14/18 px calibration is
+               unchanged from the engine-only rule. */
             try {
               o.updateWorldMatrix(true, false);
               var b = new T.Box3().setFromObject(o);
@@ -280,12 +304,15 @@
          MASH reproductions and staged vehicles all share the same
          distance rule; the range differs by kind. */
       function siteKind(o) {
-        var n = o.name || '';
-        if (FENCE_RE.test(n)) return 'fence';
-        if (PLANT_RE.test(n)) return 'tree';
-        if (SCATTER_RE.test(n)) return 'detail';
-        if (MASH_RE.test(n)) return 'mash';
-        if (VEHICLE_RE.test(n)) return 'vehicle';
+        for (var p=o; p&&p!==L.importedPad; p=p.parent) {
+          if(p.userData?.siteKind)return p.userData.siteKind;
+          var n=p.name||'';
+          if (FENCE_RE.test(n)||/^perimeter-fence-panel/i.test(n)) return 'fence';
+          if (PLANT_RE.test(n)||/^CommonTree/i.test(n)) return 'tree';
+          if (SCATTER_RE.test(n)) return 'detail';
+          if (MASH_RE.test(n)) return 'mash';
+          if (VEHICLE_RE.test(n)) return 'vehicle';
+        }
         return null;
       }
       // The original V60 tower/site is separate from the imported pad.
@@ -310,6 +337,7 @@
          one InstancedMesh spans the whole site. */
       if (layer) layer.traverse(function (o) {
         if (!o.isMesh && !o.isInstancedMesh) return;
+        if (o.userData && o.userData.rigidBatched) return;
         if (EFFECT_RE.test(o.name || '')) return;
         var n = (o.name || '').toLowerCase();
         var range = /grass|leaf|trunk|branch|detail|shoulder|ground/.test(n) ? SITE_RANGE.grass : SITE_RANGE.detail;
@@ -345,6 +373,9 @@
     function setHidden(rec, hide) {
       // restore(true) relinquishes visibility ownership between frames so
       // authored animation can update it. Hysteresis history is NOT ownership.
+      /* Stale record for a since-batched original: relinquish ownership
+         without touching visibility — the batch owns this mesh now. */
+      if (rec.o.userData && rec.o.userData.rigidBatched) { saved.delete(rec.o); rec.hidden = true; rec.coldSince = null; return; }
       if (hide) {
         if (!saved.has(rec.o)) saved.set(rec.o, rec.o.visible !== false);
         rec.o.visible = false;
@@ -363,6 +394,7 @@
       if (!classified || !cam || !cam.position) return report();
       if (nowMs == null) nowMs = nowFn();
       var focal = focalPx(viewportH, cam.fov);
+      var sceneryScale=globalThis.UniverseRuntime?.effects()?.sceneryScale||1;
       var cabinVisible = isCabinView(view);
       if (!cabinVisible) cabinVisible = cameraInCabin(cam);
       /* Engine-bay screen size (world space, live: the booster moves). */
@@ -382,16 +414,17 @@
       var hidden = { cabin: 0, merlin: 0, site: 0, detail: 0 };
       for (var i = 0; i < records.length; i++) {
         var rec = records[i];
+        if (rec.o.userData && rec.o.userData.rigidBatched) { saved.delete(rec.o); rec.coldSince = null; continue; }
         var hide = false;
         if (rec.kind === 'cabin') {
           hide = !cabinVisible;
         } else if (rec.kind === 'merlin') {
-          hide = rec.hidden ? bayPx < MERLIN_SHOW_PX : bayPx < MERLIN_HIDE_PX;
+          hide = view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX);
         } else if (rec.kind === 'site') {
           var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
           if (!ref) continue;
           var d = Math.hypot(cam.position.x - ref.x, cam.position.y - ref.y, cam.position.z - ref.z);
-          var lim = rec.range || 1500;
+          var lim = (rec.range || 1500)*sceneryScale;
           hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS;
         } else { /* detail: subpixel */
           var wc = worldCenter(rec);
@@ -411,7 +444,7 @@
     }
 
     function restore(preserveHistory) {
-      saved.forEach(function (v, o) { try { o.visible = v; } catch (e) { /* gone */ } });
+      saved.forEach(function (v, o) { if (o.userData && o.userData.rigidBatched) return; try { o.visible = v; } catch (e) { /* gone */ } });
       saved.clear();
       if(!preserveHistory)for (var i = 0; i < records.length; i++){records[i].hidden=false;records[i].coldSince=null;}
     }
@@ -423,7 +456,7 @@
 
     return {
       classify: classify, update: update, restore: restore, report: report,
-      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')).map(r=>r.o);},
+      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,

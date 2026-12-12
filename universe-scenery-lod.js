@@ -8,6 +8,14 @@ function useReduced(errorPx,spanPx,distance,quality,wasReduced=false){
  return errorPx<=(wasReduced?.65:.4)&&spanPx<=(wasReduced?160:120);
 }
 function eligible(o){
+ /* Rigid-batched originals are hidden permanently; recording them only
+  * bloats the scan (their geometry is drawn by the batch). A merged
+  * batch tagged with a site kind (fence/tree) keeps the exclusion its
+  * source dressing always had — its generic batch name must not smuggle
+  * fence/plant geometry into index simplification. Untagged merged
+  * batches stay eligible, as before. InstancedMesh is already excluded
+  * below, so instanced batches never reach the worker. */
+ if(o.userData?.rigidBatched||(o.userData?.rigidBatch&&o.userData?.siteKind))return false;
  const g=o.geometry,p=g?.attributes?.position,ix=g?.index;
  if(!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.morphTargetInfluences||o.children.length||g?.userData?.v60StreamSource||!ix||ix.count<1500||ix.count>600000||!p||p.count>150000||p.itemSize!==3||p.isInterleavedBufferAttribute||!(p.array instanceof Float32Array)||!o.material||Array.isArray(o.material)||o.material.transparent||o.material.transmission>0||o.material.alphaTest>0||o.material.isShaderMaterial||o.customDepthMaterial||o.customDistanceMaterial||g.groups?.length||g.drawRange?.start||g.drawRange?.count<ix.count)return false;
  return Object.entries(g.attributes).every(([k,a])=>['position','normal','uv','uv1','uv2','uv3','color','tangent'].includes(k)&&!a.isInterleavedBufferAttribute&&!a.normalized&&a.array instanceof Float32Array&&a.count===p.count);
@@ -96,7 +104,7 @@ function create(T,L){
  * Original vertex buffers are shared, never transformed or quantized. */
 function vehicleEligible(o){
  const g=o.geometry,p=g?.attributes?.position,ix=g?.index;
- if(!root.LunxModel?.batchEligible(o)||!ix?.array||!p?.array||ix.count<3000||ix.count>600000||p.count>150000||p.itemSize!==3||o.material.wireframe||o.material.displacementMap)return false;
+ if(o.userData?.rigidBatched||!root.LunxModel?.batchEligible(o)||!ix?.array||!p?.array||ix.count<3000||ix.count>600000||p.count>150000||p.itemSize!==3||o.material.wireframe||o.material.displacementMap)return false;
  let n=o;while(n){if(/exhaust|flame|plume|smoke|water|deluge|cutaway|section|cabin|seat|console|window|hatch|parachute|helper|collision/i.test(n.name||''))return false;n=n.parent;}
  return Object.entries(g.attributes).every(([k,v])=>['position','normal','uv','uv1','uv2','uv3','color','tangent'].includes(k)&&!v.isInterleavedBufferAttribute&&!v.isInstancedBufferAttribute&&!v.isFloat16BufferAttribute&&!v.normalized&&v.array?.constructor?.name==='Float32Array'&&v.count===p.count);
 }

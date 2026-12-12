@@ -221,6 +221,21 @@ function enhance(T,L,group,obj,s){
  s.realism={root:obj,layer,report};
  const maps=concreteMaps(T),concrete=new T.MeshStandardMaterial({...maps,color:0xe1dfd9,roughness:.94,metalness:0,normalScale:new T.Vector2(.6,.6)});
  const treeNodes=[],vehicleNodes=[],seen=new Set(),r=random(20261206),G=window.UniverseSiteGrade;
+ /* Deterministic material-clone dedupe: the dressing below depends only
+  * on the source material and a name-derived class (vehicle tire/glass/
+  * rim/body, plant bark/non-bark), so meshes sharing both share one
+  * clone. Per-mesh clones made every fence/plant prim a unique material
+  * and defeated rigid batching's identical geometry+material grouping.
+  * Nothing later mutates these clones per mesh (checked: no other module
+  * writes plant/vehicle material properties), so sharing is safe. The
+  * cache is per-enhance-call: a rebuilt pad re-clones from its sources. */
+ const cloneCache=new Map();
+ const dedupedClone=(source,cls,mutate)=>{
+  const key=source.uuid+':'+cls;
+  let m=cloneCache.get(key);
+  if(!m){m=source.clone();mutate(m);m.needsUpdate=true;cloneCache.set(key,m);}
+  return m;
+ };
  const plantNode=/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i;
  const vehicleNode=/^(?:env_dl_)?(?:car|truck|pickup|suv|van|vehicle|sedan|bus|service_truck)(?:[_ .-]?\d+)*$/i;
  const footprint=b=>Math.max(b.max.x-b.min.x,b.max.z-b.min.z)*.71;
@@ -242,15 +257,21 @@ function enhance(T,L,group,obj,s){
   const vehicle=/(?:^|[^a-z])(?:car|cars|truck|pickup|suv|van|vehicle|sedan|bus)(?:[^a-z]|$)/.test(ancestry+' '+n);
   const plant=/env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+/.test(ancestry);
   if(vehicle&&o.material.isMeshStandardMaterial){
-   const m=o.material.clone();o.material=m;const k=n;
-   if(/tire|tyre|rubber/.test(k)){m.color.set(0x292a29);m.roughness=.88;m.metalness=0;}
-   else if(/glass|window|windshield/.test(k)){m.roughness=.19;m.metalness=.08;m.color.lerp(new T.Color(0x35434a),.45);}
-   else if(/rim|chrome|metal|wheel_hub/.test(k)){m.roughness=.38;m.metalness=.72;}
-   else{m.color.lerp(new T.Color(0x858785),.65);m.roughness=.37;m.metalness=.22;} m.envMapIntensity=/glass|window|windshield/.test(k)?1:.65;
-   m.needsUpdate=true;o.castShadow=true;o.receiveShadow=true;report.vehicleMeshes++;
+   const k=n,glass=/glass|window|windshield/.test(k),cls=/tire|tyre|rubber/.test(k)?'vehicle-tire':glass?'vehicle-glass':/rim|chrome|metal|wheel_hub/.test(k)?'vehicle-rim':'vehicle-body';
+   o.material=dedupedClone(o.material,cls+(glass?':glass':''),m=>{
+    if(cls==='vehicle-tire'){m.color.set(0x292a29);m.roughness=.88;m.metalness=0;}
+    else if(cls==='vehicle-glass'){m.roughness=.19;m.metalness=.08;m.color.lerp(new T.Color(0x35434a),.45);}
+    else if(cls==='vehicle-rim'){m.roughness=.38;m.metalness=.72;}
+    else{m.color.lerp(new T.Color(0x858785),.65);m.roughness=.37;m.metalness=.22;}
+    m.envMapIntensity=glass?1:.65;
+   });
+   o.castShadow=true;o.receiveShadow=true;report.vehicleMeshes++;
   }else if(plant&&o.material.isMeshStandardMaterial){
-   const m=o.material.clone();o.material=m;
-   m.color.lerp(new T.Color(/bark|trunk|wood/.test(n)?0x75675a:0x737b53),.38);m.roughness=.93;m.metalness=0;m.needsUpdate=true;o.castShadow=true;o.receiveShadow=true;report.vegetationMeshes++;
+   const bark=/bark|trunk|wood/.test(n);
+   o.material=dedupedClone(o.material,bark?'plant-bark':'plant-leaf',m=>{
+    m.color.lerp(new T.Color(bark?0x75675a:0x737b53),.38);m.roughness=.93;m.metalness=0;
+   });
+   o.castShadow=true;o.receiveShadow=true;report.vegetationMeshes++;
   }else if(/concrete|cement/.test(n+' '+ancestry)&&!/paint|stripe|marking|sign|bolt|pipe|grate/.test(n)&&!o.material.transparent&&o.geometry?.attributes?.position){
    // Only horizontal concrete; preserve tower, equipment, vertical faces and markings.
    const b=new T.Box3().setFromObject(o),v=b.getSize(new T.Vector3());
@@ -308,6 +329,7 @@ function enhance(T,L,group,obj,s){
  const foliage=new T.MeshStandardMaterial({map:leafMap(T),color:0xffffff,alphaTest:.48,side:T.DoubleSide,roughness:1,metalness:0});
  batch(T,layer,'Individual leaf canopy clusters',new T.PlaneGeometry(1,1),foliage,leaves);report.leafClusters=leaves.length;
  try{groundDetail(T,L,layer,group,s,report);speciesScatter(T,L,layer,group,s,report);shoulders(T,L,layer,group,s,report);}catch(e){report.detailError=String(e.message||e);console.warn('Ground detail',e);}
+ report.materialClones=cloneCache.size;
  console.log('Launch site realism',JSON.stringify(report));return report;
 }
 // Four actual blade geometries: no billboard grass, deterministic dry coastal patches.
@@ -337,6 +359,24 @@ function grassFraction(projectedPixels,quality){
  if(projectedPixels<3)return .25;
  if(projectedPixels<6)return .5;
  return 1;
+}
+/* Instance order within a cell decides what count truncation drops.
+ * Sorted near->far from the PAD, not the cell centre and not the
+ * camera: the camera moves, so no static order is right from every
+ * viewpoint, but the pad is where the camera spends the launch, the
+ * surface walk and the chase, and grass cells only truncate when far
+ * enough that their tufts are a few pixels. From the pad, distance-to-
+ * pad ordering matches distance-to-camera ordering within a cell, so
+ * the largest (nearest) tufts survive and the sub-pixel far ones drop.
+ * Cell-centre ordering would instead keep a clump at every 64 m cell
+ * centre and thin every cell edge — a visible grid. Pad ordering's
+ * known weak case is a camera just outside the field looking in: the
+ * nearest cell then truncates its camera-side tufts first, but that
+ * cell is near, so its fraction is 1 or 1/2 and the loss is bounded;
+ * cells across the pad still order correctly from that viewpoint. */
+function sortGrassNearFar(list,ref){
+ const rx=ref?.x??0,rz=ref?.z??0;
+ return list.sort((a,b)=>((a.p.x-rx)**2+(a.p.z-rz)**2)-((b.p.x-rx)**2+(b.p.z-rz)**2));
 }
 function updateGrassLOD(L,camera,viewportH,quality){
  const st=L?.siteGrade?.realism,tiles=st?.grassTiles;
@@ -378,7 +418,10 @@ function grass(T,group){
  for(let i=0;i<species.length;i++){
   const d=species[i],geometry=tuft(T,d,912+i),material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.96,metalness:0}),cells=new Map();
   for(const v of items[i]){const key=Math.floor(v.p.x/64)+':'+Math.floor(v.p.z/64);if(!cells.has(key))cells.set(key,[]);cells.get(key).push(v);}
+  /* Pad reference: site-grade zone 0 is centred on the pad. */
+  const zone=s.zones?.[0],padRef=zone?{x:(zone.minX+zone.maxX)/2,z:(zone.minZ+zone.maxZ)/2}:null;
   for(const [key,list] of cells){
+   sortGrassNearFar(list,padRef);
    const mesh=batch(T,st.layer,d.name+' cell '+key,geometry,material,list);if(!mesh)continue;
    mesh.castShadow=false;mesh.userData.noSiteShadow=true;
    const bounds={minX:Infinity,minY:Infinity,minZ:Infinity,maxX:-Infinity,maxY:-Infinity,maxZ:-Infinity};let maxSize=0;
@@ -391,5 +434,5 @@ function grass(T,group){
  st.grassReady=true;st.report.grassReady=true;st.report.grassClumps=count;console.log('Launch site grass clumps',JSON.stringify(st.report));
 }
 
-window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD};
+window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD,sortGrassNearFar};
 })();

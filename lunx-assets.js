@@ -541,6 +541,13 @@ async function pad(T,L,parent,blob){
  // Replace only the source's generic landscape, retaining its authored structures.
  for(const name of ['env_terrain','env_lagoon']){const node=obj.getObjectByName(name);if(node)node.visible=false;}
  parent.add(root);root.updateMatrixWorld(true);
+ /* Batch 11: the pad GLB authors no transmission material today
+  * (its glass/water are opaque), but gate generically so a future
+  * transmissive pad material cannot silently reintroduce three's
+  * whole-opaque-list transmission pass outside governor control.
+  * Exact-QA (effects() null) keeps authored values. */
+ const padGateQuality=window.UniverseRuntime?.effects();
+ L.transmissionGatePad=window.LunxModel?.applyTransmissionGate?.(root,padGateQuality?padGateQuality.transmission!==false:true)||null;
  const b=new T.Box3().setFromObject(root),a=new T.Box3().setFromObject(anchor);
  root.userData.baseScale=scale;root.userData.baseY=root.position.y;root.userData.groundY=ground;root.userData.height=sz.y*scale;root.userData.deckOffset=0;root.userData.originalBounds={min:box.min.toArray(),max:box.max.toArray()};root.userData.apronBounds={min:a.min.toArray(),max:a.max.toArray()};root.userData.siteBounds={min:b.min.toArray(),max:b.max.toArray()};root.userData.anchorName=anchor.name;
  const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';
@@ -549,8 +556,27 @@ async function pad(T,L,parent,blob){
  // Grade and dress the original pad first, then batch only rigid leaves.
  // Keep all authored objects and never batch an animated pad package.
  if(!gltf.animations.length&&window.LunxModel?.batchRigid&&typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa')&&new URLSearchParams(location.search).get('v60batch')!=='0'){
-  const allow=o=>{let p=o;while(p&&p!==root){if(/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|asphalt|tarmac|pavement|apron|fence|vehicle|car|truck|tree|grass|scrub/i.test(p.name+' '+(p.material?.name||'')))return false;p=p.parent;}return p===root;};
-  try{const inst=LunxModel.batchRigid(T,root,[],[],allow),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.report().mobile?6*1024*1024:16*1024*1024);L.padBatchStats={batches:inst.batches+merged.batches,instances:inst.instances+merged.instances,savedDraws:inst.savedDraws+merged.savedDraws,mergedBytes:merged.mergedBytes,frozenTransforms:LunxModel.freezeStaticPad(root)};}catch(e){console.warn('Original pad batching unavailable',e.message);}
+  /* Fence and opaque plant dressing batch like any rigid leaf (BLEND/
+     alphaTest foliage stays ineligible inside batchEligible); animated,
+     effect, road-surface and vehicle subtrees stay unbatched. */
+  const allow=o=>{let p=o;while(p&&p!==root){if(/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|asphalt|tarmac|pavement|apron|vehicle|car|truck/i.test(p.name+' '+(p.material?.name||'')))return false;p=p.parent;}return p===root;};
+  /* Same plant/fence classification universe-scene-lod.js uses, so a
+     fence batch and a tree batch never merge and each batch mesh is
+     distance-gated at the 1500 m site range for its kind. */
+  const classify=o=>{let p=o;while(p&&p!==root){const n=p.name||'';
+   if(/^env_dl_fence_\d+_\d+$/i.test(n)||/^perimeter-fence-panel/i.test(n))return 'fence';
+   if(/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i.test(n)||/^CommonTree/i.test(n))return 'tree';
+   p=p.parent;}return null;};
+  try{const inst=LunxModel.batchRigid(T,root,[],[],allow,classify),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.report().mobile?6*1024*1024:16*1024*1024,classify);
+   const byKind={};for(const src of [inst.byKind,merged.byKind])for(const [k,v] of Object.entries(src||{})){const s=byKind[k]||(byKind[k]={batches:0,instances:0,savedDraws:0});s.batches+=v.batches;s.instances+=v.instances;s.savedDraws+=v.savedDraws;}
+   /* savedDraws is per opaque submission, like vehicleBatch: with
+    * transmission active the opaque list is submitted twice per
+    * frame, so a measured frame delta is 2x this number. */
+   L.padBatchStats={batches:inst.batches+merged.batches,instances:inst.instances+merged.instances,savedDraws:inst.savedDraws+merged.savedDraws,savedDrawsScope:'per-opaque-pass',mergedBytes:merged.mergedBytes,byKind,frozenTransforms:LunxModel.freezeStaticPad(root)};
+   /* Batching replaced originals with tagged batch meshes; force scene
+      LOD to reclassify even if it classified during the merge await. */
+   L.siteLodRevision=(L.siteLodRevision||0)+1;
+  }catch(e){console.warn('Original pad batching unavailable',e.message);}
  }
  console.log('Imported original apron',JSON.stringify(root.userData));
  return {scale,animations:gltf.animations.length};

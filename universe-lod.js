@@ -147,6 +147,11 @@
   function createController(options) {
     options = options || {};
     var loadTexture = options.loadTexture || null;
+    /* Tier selection is injected (UniverseRuntime.selectTextureTier in
+       the app) so phones/limited devices stream the 4K tier of the same
+       real map instead of the 8K file; absent a selector the manifest
+       entry's own file is used, as before. */
+    var selectTextureTier = options.selectTextureTier || null;
     var fetchJson = options.fetchJson || null;
     var nowFn = options.now || function () { return Date.now(); };
     var manifest = null, manifestLoading = false, manifestTried = false, manifestTriedAt = 0;
@@ -178,7 +183,12 @@
       var key = String(body.id).toLowerCase();
       var m = manifest[key];
       if (!m) return null;
-      return { file: m.file, url: MANIFEST_URL.replace('manifest.json', m.file), width: m.width || 0 };
+      var tier = m;
+      if (selectTextureTier) {
+        try { tier = selectTextureTier(m) || m; } catch (e) { tier = m; }
+        if (tier.exceedsHardware) return null; /* GPU cannot hold even the smallest tier: keep the low map */
+      }
+      return { file: tier.file, url: MANIFEST_URL.replace('manifest.json', tier.file), width: tier.width || 0 };
     }
 
     function bodyState(body) {

@@ -3,18 +3,54 @@
     "file": "earth.jpg",
     "width": 8192,
     "height": 4096,
+    "tiers": [
+      {
+        "file": "earth.jpg",
+        "width": 8192,
+        "height": 4096
+      },
+      {
+        "file": "earth-4k.jpg",
+        "width": 4096,
+        "height": 2048
+      }
+    ],
     "source": "NASA SVS Blue Marble #2915, Reto Stockli / NASA GSFC"
   },
   "moon": {
     "file": "moon.jpg",
     "width": 8192,
     "height": 4096,
+    "tiers": [
+      {
+        "file": "moon.jpg",
+        "width": 8192,
+        "height": 4096
+      },
+      {
+        "file": "moon-4k.jpg",
+        "width": 4096,
+        "height": 2048
+      }
+    ],
     "source": "NASA LRO LROC CGI Moon Kit, SVS 4720"
   },
   "mercury": {
     "file": "mercury.jpg",
     "width": 8192,
     "height": 4096,
+    "tiers": [
+      {
+        "file": "mercury.jpg",
+        "width": 8192,
+        "height": 4096
+      },
+      {
+        "file": "mercury-4k.jpg",
+        "width": 4096,
+        "height": 2048
+      }
+    ],
     "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
   },
   "venus": {
@@ -27,6 +63,18 @@
     "file": "mars.jpg",
     "width": 8192,
     "height": 4096,
+    "tiers": [
+      {
+        "file": "mars.jpg",
+        "width": 8192,
+        "height": 4096
+      },
+      {
+        "file": "mars-4k.jpg",
+        "width": 4096,
+        "height": 2048
+      }
+    ],
     "source": "Solar System Scope / CC BY 4.0 (representative planetary map)"
   },
   "jupiter": {
