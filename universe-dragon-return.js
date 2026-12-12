@@ -205,6 +205,34 @@ function createWaterEntry(speedDown,massKg,model={}){
 function waterEntry(speedDown,massKg,model={}){
  const m=createWaterEntry(speedDown,massKg,{...model,durationS:5});if(!m)return null;m.advance(5);return m.report();
 }
+// Bounded synthetic atmospheric weather in the rotating launch frame.
+// Smooth spatial and temporal variation plus altitude-dependent shear.
+// No network I/O, grid allocation, or random sampling in the integrator.
+// This is not an observed meteorological dataset.
+function createAtmosphericWeather(config={}){
+ const enabled=!!config.enabled;
+ const bounded=(v,limit)=>Number.isFinite(v)?clamp(v,-limit,limit):0;
+ const east=bounded(config.eastMps,40),north=bounded(config.northMps,40);
+ const jetEast=bounded(config.jetEastMps,70),jetNorth=bounded(config.jetNorthMps,70);
+ const gust=clamp(bounded(config.gustMps,12),0,12),densityAmplitude=clamp(bounded(config.densityVariation,.15),0,.15);
+ const phase=bounded(config.phaseRad,Math.PI*2);
+ const spin=Number.isFinite(config.rotationRateRadS)?config.rotationRateRadS:W;
+ function sample(pos,seconds,altitudeM=norm(pos)-R){
+  const h=Math.max(0,altitudeM);
+  if(!enabled||h>=80000)return {eastMps:0,northMps:0,densityMultiplier:1,windMps:[0,0,0],source:enabled?'synthetic weather':'rotating standard atmosphere',observed:false};
+  const up=unit(pos),e=unit(cross([0,0,1],up)),n=unit(cross(up,e));
+  // Avoid a singular east/north basis at the solver poles.
+  if(norm(e)<.5)return {eastMps:0,northMps:0,densityMultiplier:1,windMps:[0,0,0],source:'synthetic weather; polar fallback',observed:false};
+  const lon=Math.atan2(pos[1],pos[0])-spin*seconds,lat=Math.asin(clamp(up[2],-1,1));
+  const fade=1-clamp((h-50000)/30000),boundary=Math.exp(-h/6500),jet=Math.exp(-(((h-11000)/5500)**2));
+  const wave=Math.sin(4*lon+3*lat+seconds/900+phase),pulse=Math.sin(11*lon-5*lat+seconds/28+phase);
+  const u=fade*(east*boundary+jetEast*jet+gust*boundary*pulse);
+  const v=fade*(north*boundary+jetNorth*jet+gust*.6*boundary*Math.cos(9*lon+4*lat-seconds/37+phase));
+  return {eastMps:u,northMps:v,densityMultiplier:1+densityAmplitude*fade*wave,
+   windMps:add(scale(e,u),scale(n,v)),source:'synthetic weather',observed:false};
+ }
+ return {sample,enabled};
+}
 function create(initial,opts={}){
  if(!initial?.position||!initial?.velocity||initial.position.length!==3||initial.velocity.length!==3||![...initial.position,...initial.velocity].every(Number.isFinite))throw Error('Invalid orbital state');
  let p=initial.position.slice(),v=initial.velocity.slice(),t=0,phase='deorbit',mainAt=null,drogueAt=null,done=false,events=[],entryAt=null,failure=null,failedAt=null;
@@ -232,7 +260,8 @@ function create(initial,opts={}){
  let remainingDv=dv,burnedDv=0,burnEnabled=true,actualThrustN=0,massFlowKgS=0,contact=null,waterSession=null,waterStartT=null,waterDirection=null,waterNorth=null,waterTerminalPhase=null;
  const mass=()=>dryKg+fuelKg;
  let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle;
- const rhoAt=h=>density(h)*densityScale;
+ const weather=createAtmosphericWeather(opts.weather||{});
+ const rhoAt=(h,w)=>density(h)*densityScale*(w?.densityMultiplier??1);
  const surface=opts.surface||null;
  const datum=Number.isFinite(surface?.referenceElevationM)?surface.referenceElevationM:0;
  function ground(pos,at){
@@ -241,16 +270,17 @@ function create(initial,opts={}){
   const heightM=elevationM===null?0:elevationM-datum;
   return {geo,elevationM,heightM,clearanceM:norm(pos)-R-heightM,source:elevationM===null?null:(surface.dem.source||'provided elevation grid')};
  }
- function relative(p,v){const air=[-W*p[1],W*p[0],0],vr=add(v,scale(air,-1));return {vr,speed:norm(vr)};}
- function emit(type){events.push({type,t,altitude:norm(p)-R,clearanceM:Math.max(0,ground(p,t).clearanceM),speed:relative(p,v).speed});}
+ function groundRelative(p,v){const vr=[v[0]+W*p[1],v[1]-W*p[0],v[2]];return {vr,speed:norm(vr)};}
+ function relative(p,v,at=t){const ground=groundRelative(p,v),w=weather.sample(p,epoch+at);const vr=add(ground.vr,scale(w.windMps,-1));return {vr,speed:norm(vr),weather:w};}
+ function emit(type){events.push({type,t,altitude:norm(p)-R,clearanceM:Math.max(0,ground(p,t).clearanceM),speed:contact?groundRelative(p,v).speed:relative(p,v).speed});}
  function area(at){if(failure==='thermal-breakup')return 14;if(chuteFailed)return 14;if(mainAt!==null)return 135+2165*clamp((at-mainAt)/8);if(drogueAt!==null)return 14+121*clamp((at-drogueAt)/3);return 14;}
- function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed}=relative(p,v),d=.5*rhoAt(h)*area(at)*speed*speed/mass(),flow=unit(vr),gravity=scale(p,-MU/rr**3),drag=scale(flow,-d);
+ function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed,weather:w}=relative(p,v,at),d=.5*rhoAt(h,w)*area(at)*speed*speed/mass(),flow=unit(vr),gravity=scale(p,-MU/rr**3),drag=scale(flow,-d);
   const liftDir=unit(add(unit(p),scale(flow,-dot(unit(p),flow))));
   const bankRad=bank*Math.PI/180,banked=add(scale(liftDir,Math.cos(bankRad)),scale(cross(flow,liftDir),Math.sin(bankRad)));
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*.14):[0,0,0];
   return add(add(gravity,drag),lift);}
- function metrics(){const h=norm(p)-R,{speed,vr}=relative(p,v),rho=rhoAt(h),q=.5*rho*speed*speed;if(waterSession)return {h,speed,vr,rho,q:0,heat:0,g:waterSession.report().currentSpecificForceG};return {h,speed,vr,rho,q,heat:heatIndicator(rho,speed),g:q*area(t)/mass()/G};}
- function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
+ function metrics(){const h=norm(p)-R,a=relative(p,v),ground=groundRelative(p,v),rho=rhoAt(h,a.weather),q=.5*rho*a.speed*a.speed;if(waterSession)return {h,speed:ground.speed,vr:ground.vr,weather:a.weather,groundSpeed:ground.speed,rho,q:0,heat:0,g:waterSession.report().currentSpecificForceG};return {h,speed:a.speed,vr:a.vr,weather:a.weather,groundSpeed:ground.speed,rho,q,heat:heatIndicator(rho,a.speed),g:q*area(t)/mass()/G};}
+ function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
@@ -277,7 +307,7 @@ function create(initial,opts={}){
  function finishContact(){
   const site=ground(p,t);
   p=scale(p,(R+site.heightM)/norm(p));done=true;
-  const speed=relative(p,v).speed;
+  const speed=groundRelative(p,v).speed;
   phase=mainAt!==null&&!failure&&speed<15?(site.elevationM>0?'terrain-contact':'sea-level-contact'):'impact';
   // Positive modulo is required for negative angles after multiple Earth rotations.
   const degrees=(Math.atan2(p[1],p[0])-W*(t+epoch))*180/Math.PI;
@@ -285,7 +315,7 @@ function create(initial,opts={}){
   contact={positionM:p.slice(),velocityMps:v.slice(),downrangeM:(angle-W*(t+epoch))*R,referenceLatitudeDeg:Math.asin(clamp(p[2]/norm(p),-1,1))*180/Math.PI,referenceLongitudeDeg:longitude,projectedGeography:site.geo,terrainElevationM:site.elevationM,referenceElevationM:datum,contactAltitudeM:site.heightM,terrainSource:site.source,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation',groundFrame:'launch-relative rotating spherical Earth; not geographic coordinates',speedMps:speed,waterOrLandUnverified:true,target:null};
   const surfaceClass=classifySurface(site.geo,site.elevationM);
   contact.surfaceClass=surfaceClass;
-  const radial=dot(relative(p,v).vr,unit(p));
+  const radial=dot(groundRelative(p,v).vr,unit(p));
   contact.verticalSpeedMps=radial;contact.horizontalSpeedMps=Math.sqrt(Math.max(0,speed*speed-radial*radial));
   contact.kineticEnergyJ=.5*mass()*speed*speed;
   const horizontal=contact.horizontalSpeedMps;
@@ -297,7 +327,7 @@ function create(initial,opts={}){
    const up=unit(p),east=unit(cross([0,0,1],up)),north=unit(cross(up,east)),axis=unit(scale(relative(p,v).vr,-1));
    const forward=Math.max(1e-9,dot(axis,up));
    // Same base-first orientation proxy used by the descent renderer.
-   const vr=relative(p,v).vr;
+   const vr=groundRelative(p,v).vr;
    waterSession=createWaterEntry(-radial,mass(),{initialEastMps:dot(vr,east),initialNorthMps:dot(vr,north),ocean:opts.ocean,durationS:30,initialTiltEastRad:Math.atan2(dot(axis,east),forward),initialTiltNorthRad:Math.atan2(dot(axis,north),forward)});
    waterStartT=t;waterDirection=east;waterNorth=north;waterTerminalPhase=phase;
    contact.waterEntry=waterSession.report();done=false;phase='water-entry';
@@ -360,5 +390,5 @@ function create(initial,opts={}){
  }
  return {step,snapshot,controls,get done(){return done;}};
 }
-const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface,splashDisturbance,concentrateOceanMesh};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
+const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface,splashDisturbance,concentrateOceanMesh,createAtmosphericWeather};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
 })(typeof window!=='undefined'?window:globalThis);

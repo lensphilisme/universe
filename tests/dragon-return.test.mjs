@@ -318,3 +318,34 @@ test('visual splash disturbance tapers to the undisturbed wave field at the mesh
  assert.ok(p[2]>0);assert.equal(p[5],0);
  assert.equal(n[3],0);assert.equal(n[4],0);assert.equal(n[5],1);
 });
+
+test('synthetic wind field is tangent, time-dependent and fades out at high altitude',()=>{
+ const f=D.createAtmosphericWeather({enabled:true,eastMps:8,northMps:-5,jetEastMps:25,gustMps:2,densityVariation:.08});
+ const p=[D.R+1000,0,0],a=f.sample(p,0),b=f.sample(p,45);
+ assert.equal(a.windMps[0],0);
+ assert.notDeepEqual(a.windMps,b.windMps);
+ assert.ok(a.densityMultiplier>=.92&&a.densityMultiplier<=1.08);
+ assert.equal(a.observed,false);
+ assert.deepEqual(f.sample([D.R+90000,0,0],0).windMps,[0,0,0]);
+ assert.deepEqual(D.createAtmosphericWeather().sample(p,0).windMps,[0,0,0]);
+});
+test('wind alters actual descent and keeps ground-relative velocity distinct',()=>{
+ const r=D.R+2500,initial={position:[r,0,0],velocity:[-45,7.292115e-5*r,0]};
+ const calm=D.create(initial),wind=D.create(initial,{weather:{enabled:true,northMps:15}});
+ const a=calm.snapshot(),b=wind.snapshot();
+ assert.equal(a.groundSpeedMps,b.groundSpeedMps);
+ assert.ok(b.speedRel>a.speedRel);
+ assert.ok(b.relativeVelocityMps[2]<0);
+ let c,d;for(let i=0;i<100;i++){c=calm.step(.2);d=wind.step(.2);}
+ assert.ok(d.position[2]>c.position[2]+1);
+ assert.ok(d.weather.northMps>0);
+});
+test('surface impact reports ground-relative speed even in a moving atmosphere',()=>{
+ const p=[D.R,0,0],m=D.create({position:p,velocity:[-3,7.292115e-5*D.R,0]},{weather:{enabled:true,northMps:20}});
+ const a=m.step(.1);
+ assert.equal(a.contact.speedMps,3);
+ assert.ok(a.speedRel>3);
+ assert.equal(a.events.at(-1).speed,3);
+ const old=a.weather.windMps[2];a.weather.windMps[2]=999;
+ assert.equal(m.snapshot().weather.windMps[2],old);
+});
