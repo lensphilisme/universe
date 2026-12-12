@@ -6862,6 +6862,7 @@ function updateLaunch(dt){
      landingSiteDownrangeM:document.getElementById('lcFreeLanding')?.checked?null:lcNumInput('lcLandDown',sceneDown/1000)*1000,
      landingSiteRadiusM:8,
      surface:st.returnSurface,
+     weather:qaMode?null:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},
      targetAltitudeM:lcNumInput('lcTargetAlt',200)*1000,
      targetInclinationDeg:lcNumInput('lcTargetInc',0),
      dragonMassKg:lcNumInput('lcPayload',12519),

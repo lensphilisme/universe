@@ -274,3 +274,20 @@ test('live contact reports world-state displacement exactly once relative to ref
  }
  assert.ok(moving);
 });
+
+test('Falcon weather adds air-relative pressure without moving a grounded rocket',()=>{
+ const calm=createMission({thrustScale:0}),wind=createMission({thrustScale:0,weather:{enabled:true,northMps:15}});
+ let a=calm.snapshot(),b=wind.snapshot();
+ for(let i=0;i<30;i++){a=calm.step(.1);b=wind.step(.1);}
+ assert.deepEqual(b.position,a.position);assert.deepEqual(b.velocity,a.velocity);
+ assert.equal(b.groundSpeedMps,a.groundSpeedMps);
+ assert.ok(b.q>a.q&&b.speedRel>a.speedRel);
+ assert.equal(b.weather.observed,false);
+});
+test('Falcon weather alters the integrated ascent without changing the simulation clock',()=>{
+ const calm=createMission(),wind=createMission({weather:{enabled:true,northMps:20,jetNorthMps:25,densityVariation:.04}});
+ let a,b;for(let i=0;i<600;i++){a=calm.step(.1);b=wind.step(.1);}
+ assert.equal(a.t,b.t);
+ assert.ok(b.position[2]>a.position[2]+.1);
+ assert.ok(Number.isFinite(b.q)&&Number.isFinite(b.groundSpeedMps));
+});

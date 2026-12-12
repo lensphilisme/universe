@@ -494,7 +494,11 @@
     // Use the same geographic grid sampler as the Dragon solver; resolve
     // lazily because browsers load the Falcon script before Dragon.
     var surface=opts.surface||null;
-    var geoApi=surface?(typeof module!=='undefined'&&module.exports?require('./universe-dragon-return.js'):globalThis.UniverseDragonReturn):null;
+    var geoApi=(surface||opts.weather?.enabled)?(typeof module!=='undefined'&&module.exports?require('./universe-dragon-return.js'):globalThis.UniverseDragonReturn):null;
+    var weather=opts.weather?.enabled&&geoApi?.createAtmosphericWeather?geoApi.createAtmosphericWeather(Object.assign({},opts.weather,{rotationRateRadS:OMEGA})):null;
+    function weatherAt(pos,at){return weather?weather.sample(pos,at):null;}
+    function airState(pos,vel,at){var ground=airRelativeVelocity(pos,vel),w=weatherAt(pos,at);return {ground:ground,relative:w?Sim.vSub(ground,w.windMps):ground,weather:w};}
+    function missionPressure(pos,vel,at){if(!weather)return dynamicPressure(pos,vel);var a=airState(pos,vel,at),speed=Sim.vNorm(a.relative);return .5*Sim.airDensity(EARTH,Math.max(0,altitudeOf(pos)))*a.weather.densityMultiplier*speed*speed;}
     var geoFrame=surface&&surface.frame?Object.assign({},surface.frame,{rotationRateRadS:OMEGA}):null;
     function sampleTerrain(pos,at){
       var geo=geoApi&&geoApi.projectedGeography(pos,at,geoFrame);
@@ -761,13 +765,14 @@
       events.push(ev);
       return ev;
     }
-    function derived(pos, vel) {
-      var frame = localFrame(pos);
-      var vRel = airRelativeVelocity(pos, vel);
+    function derived(pos, vel, at=t) {
+      var frame = localFrame(pos),a=airState(pos,vel,at);
+      var vRel = a.relative;
       return {
         frame: frame, altitude: altitudeOf(pos),
         vr: Sim.vDot(vel, frame.up), vt: Sim.vDot(vel, frame.east),
-        vrRel: Sim.vDot(vRel, frame.up), vtRel: Sim.vDot(vRel, frame.east),
+        vrRel: Sim.vDot(a.ground, frame.up), vtRel: Sim.vDot(a.ground, frame.east),
+        vrAir:Sim.vDot(vRel,frame.up),vtAir:Sim.vDot(vRel,frame.east),groundSpeed:Sim.vNorm(a.ground),weather:a.weather,
         speedRel: Sim.vNorm(vRel), vRel: vRel,
         angle: Math.atan2(pos[1], pos[0])
       };
@@ -789,7 +794,7 @@
      * direction and any grid-fin force are held constant across the step
      * (sampled guidance); gravity and drag are re-evaluated at each RK4
      * substage; mass decreases linearly at mdot. */
-    function integrate(veh, dt, cfg) {
+    function integrate(veh, dt, cfg, at=t) {
       var mass0 = cfg.mass;
       function nonGravityAccel(pos, vel, tau) {
         var mass = Math.max(cfg.dryMassFloor, mass0 - cfg.mdot * tau);
@@ -799,7 +804,7 @@
         }
         if (cfg.extraForce) a = Sim.vAdd(a, Sim.vScale(cfg.extraForce, 1 / mass));
         var alt = Math.max(0, altitudeOf(pos));
-        var vRel = airRelativeVelocity(pos, vel);
+        var air=airState(pos,vel,at+tau),vRel=air.relative;
         var speed = Sim.vNorm(vRel);
         if (speed > 0) {
           var aero = Sim.aeroForces({
@@ -807,7 +812,7 @@
             referenceArea: VEHICLE.referenceAreaM2, cd: cfg.cd
           });
           if (aero.drag > 0) {
-            a = Sim.vAdd(a, Sim.vScale(vRel, -aero.drag / (mass * speed)));
+            a = Sim.vAdd(a, Sim.vScale(vRel, -aero.drag * (air.weather?.densityMultiplier??1) / (mass * speed)));
           }
         }
         return a;
@@ -932,7 +937,7 @@
       }
 
       /* ----- main vehicle thrust / guidance ----- */
-      main.q = dynamicPressure(main.pos, main.vel);
+      main.q = missionPressure(main.pos, main.vel,t);
       main.qRate = dt > 0 ? (main.q - prevQ) / dt : 0;
       prevQ = main.q;
 
@@ -1112,7 +1117,7 @@
       t += dt;
 
       /* ----- Max-Q peak detection (physical q history) ----- */
-      var qNow = dynamicPressure(main.pos, main.vel);
+      var qNow = missionPressure(main.pos, main.vel,t);
       if (phase === 'ascent-s1' || phase === 'sep-coast') {
         if (qNow > maxQ.q) {
           maxQ = { q: qNow, t: t, altitude: altitudeOf(main.pos),
@@ -1207,7 +1212,7 @@
       // the thrust axis points up while the vehicle falls, so the
       // deviation is measured from -X, not +X — measuring from +X
       // would make the fins drive the vehicle nose-first into a flip.
-      var vRel = airRelativeVelocity(booster.pos, booster.vel);
+      var vRel = airState(booster.pos,booster.vel,t).relative;
       var vBody = Sim.quatRotate(Sim.quatConjugate(q), vRel);
       var vHat = Sim.vUnit(vBody);
       var fwd = [-1, 0, 0]; // falling direction in the body frame
@@ -1316,9 +1321,9 @@
         var alt = altitudeOf(pos);
         var clearance=ground(pos,t+i).clearanceM;
         if (clearance <= 0) break;
-        var vRel = airRelativeVelocity(pos, vel);
+        var air=airState(pos,vel,t+i),vRel=air.relative;
         var speed = Sim.vNorm(vRel);
-        var rho = Sim.airDensity(EARTH, Math.max(0, alt));
+        var rho = Sim.airDensity(EARTH, Math.max(0, alt))*(air.weather?.densityMultiplier??1);
         var qq = 0.5 * rho * speed * speed;
         var aDrag = qq * 1.5 * VEHICLE.referenceAreaM2 / mass;
         var vr = Sim.vDot(vRel, Sim.vUnit(pos));
@@ -1330,7 +1335,7 @@
         if (stopDist <= clearance) { lastSafe = alt; timeToIgnite = i; }
         else break; // past the last safe altitude
         var veh = { pos: pos, vel: vel };
-        integrate(veh, 1, thrustConfig([1, 0, 0], 0, 300, 0, 1, mass, mass, 1.5));
+        integrate(veh, 1, thrustConfig([1, 0, 0], 0, 300, 0, 1, mass, mass, 1.5),t+i);
         pos = veh.pos; vel = veh.vel;
       }
       lastIgniteAltPredictM = lastSafe !== null ? lastSafe + 300 : null;
@@ -1355,7 +1360,7 @@
       var b = derived(booster.pos, booster.vel);
       var clearance=ground(booster.pos,t).clearanceM;
       var bMass = VEHICLE.stage1.dryMassKg + booster.propellantKg;
-      booster.q = dynamicPressure(booster.pos, booster.vel);
+      booster.q = missionPressure(booster.pos, booster.vel,t);
       // Landing-site geometry in the rotating frame.
       var targeted=Number.isFinite(opts.landingSiteDownrangeM);
       var siteAngle = targeted?siteAngleAt(t, opts.landingSiteDownrangeM):b.angle;
@@ -1469,8 +1474,8 @@
         // as speed drops) or the booster stops above the ground, where
         // minimum engine thrust exceeds weight and it climbs away.
         var aDrag = booster.q * cd * VEHICLE.referenceAreaM2 / bMass;
-        var aDragUp = b.speedRel > 1 ? aDrag * (-b.vrRel / b.speedRel) : 0;
-        var aDragEast = b.speedRel > 1 ? aDrag * (-b.vtRel / b.speedRel) : 0;
+        var aDragUp = b.speedRel > 1 ? aDrag * (-b.vrAir / b.speedRel) : 0;
+        var aDragEast = b.speedRel > 1 ? aDrag * (-b.vtAir / b.speedRel) : 0;
         var brakeAccel = Math.max(3, 0.8 * aMax - gLocal + 0.45 * aDragUp);
         var profileBrake = Math.max(3, 0.8 * aMax - gLocal + 0.2 * aDragUp);
         var igniteAlt = predictedIgniteAlt();
@@ -1570,8 +1575,9 @@
       // Booster pitch is the actual attitude now, read from the quaternion.
       booster.pitch = pitchOfDir(thrustDir, b.frame);
       // Reentry heating from the live state and attitude.
-      var rhoNow = Sim.airDensity(EARTH, Math.max(0, altitudeOf(booster.pos)));
-      var speedNow = Sim.vNorm(airRelativeVelocity(booster.pos, booster.vel));
+      var thermalAir=airState(booster.pos,booster.vel,t+dt);
+      var rhoNow = Sim.airDensity(EARTH, Math.max(0, altitudeOf(booster.pos)))*(thermalAir.weather?.densityMultiplier??1);
+      var speedNow = Sim.vNorm(thermalAir.relative);
       stepBoosterThermal(dt, rhoNow, speedNow, boosterAtt.alphaDeg);
 
       // Loss of control / thermal failure: the return is over, the
@@ -1643,8 +1649,8 @@
         if(impactState){booster.pos=impactState.pos;booster.vel=impactState.vel;}
         booster.propellantKg+=cfg.mdot*(dt-contactDt);
         var site=ground(booster.pos,t+contactDt);
-        var bt = derived(booster.pos, booster.vel);
-        var vTouch = bt.vRel; // ground-relative velocity
+        var bt = derived(booster.pos, booster.vel,t+contactDt);
+        var vTouch = airRelativeVelocity(booster.pos,booster.vel); // ground-relative velocity, excludes wind
         var speedTouch = Sim.vNorm(vTouch);
         booster.touchdownVelocity = vTouch.slice();
         booster.touchdownSpeed = speedTouch;
@@ -1723,14 +1729,14 @@
         t: t, phase: phase, done: done, aborted: aborted,
         position: main.pos.slice(), velocity: main.vel.slice(),
         altitude: d.altitude, speed: Sim.vNorm(main.vel),
-        speedRel: d.speedRel, vr: d.vr, vt: d.vt,
+        speedRel: d.speedRel, groundSpeedMps:d.groundSpeed,weather:d.weather, vr: d.vr, vt: d.vt,
         flightPathAngleDeg: Math.atan2(d.vr, d.vt) / DEG,
         downrangeM: wrapPi(d.angle - OMEGA * t) * R_EARTH,
         pitchRad: main.pitch, pitchDeg: main.pitch / DEG,
         throttle: main.throttle,
         actualThrustN:main.actualThrustN,massFlowKgS:main.massFlowKgS,feltG:main.feltG,forceSource:main.forceSource,
-        q: dynamicPressure(main.pos, main.vel),
-        dynamicPressure: dynamicPressure(main.pos, main.vel),
+        q: missionPressure(main.pos, main.vel,t),
+        dynamicPressure: missionPressure(main.pos, main.vel,t),
         massKg: mainMass(),
         guidance: guidanceMode,
         manual: {
@@ -1764,11 +1770,11 @@
           phase: boosterPhase,
           position: booster.pos.slice(), velocity: booster.vel.slice(),
           altitude: b.altitude, clearanceM:Math.max(0,ground(booster.pos,t).clearanceM), speed: Sim.vNorm(booster.vel),
-          speedRel: b.speedRel, vrRel: b.vrRel, vtRel: b.vtRel,
+          speedRel: b.speedRel, groundSpeedMps:b.groundSpeed,weather:b.weather, vrRel: b.vrRel, vtRel: b.vtRel,
           downrangeM: wrapPi(b.angle - OMEGA * t) * R_EARTH,
           pitchRad: booster.pitch, pitchDeg: booster.pitch / DEG,
           throttle: booster.throttle,
-          q: dynamicPressure(booster.pos, booster.vel),
+          q: missionPressure(booster.pos, booster.vel,t),
           propellantKg: booster.propellantKg,
           propellantFraction: booster.propellantKg / VEHICLE.stage1.propellantKg,
           touchdownSpeed: booster.touchdownSpeed != null ? booster.touchdownSpeed : null,
