@@ -224,7 +224,29 @@ vec2 p=d.xz/max(.22,d.y)*1.8+vec2(clock*.009,0.);float f=fbm(p);float cloud=smoo
 col=mix(col,vec3(.006,.012,.025),smoothstep(100.,1500.,alt));gl_FragColor=vec4(col,1.);}`});
 const obj=new T.Mesh(new T.SphereGeometry(8500,32,20),m);obj.renderOrder=-100;obj.visible=false;obj.frustumCulled=false;parent.add(obj);return obj;
 }
-function cockpit(st){const hud=document.getElementById('lcCockpit');const mode=window.UniverseLaunchCam?window.UniverseLaunchCam.mode():'ground';const on=window.UniverseLaunchCam?window.UniverseLaunchCam.cockpitPanelOn():mode==='cockpit';document.body.classList.toggle('launch-cockpit-cam',mode==='cabin');hud.hidden=!on;if(!on)return;const t=window.UniverseLaunchTelemetry||{};const read=id=>document.getElementById(id).textContent;document.getElementById('lcCockpitClock').textContent=t.clock||read('lcClock');document.getElementById('lcCockpitPhase').textContent=t.phase||read('lcPhase');document.getElementById('lcCockpitAlt').textContent=t.alt||read('lcAlt');document.getElementById('lcCockpitVel').textContent=t.vel||read('lcVel');const fuelLabel=document.getElementById('lcCockpitFuelLabel');if(fuelLabel)fuelLabel.textContent=st?.returnSnap?'SIM SHIELD':'STAGE 2 FUEL';document.getElementById('lcCockpitFuel').textContent=st?.returnSnap?Math.round(st.returnSnap.shieldRemaining*100)+'%':(t.fuel2||read('lcFuel2'));/* Package C — the in-cabin screens show Δv too, from the same live telemetry object the HUD renders, so screen and HUD always agree. */const dvR=document.getElementById('lcCockpitDvRem');if(dvR)dvR.textContent=t.dvRem||read('lcDvRem');const dvB=document.getElementById('lcCockpitDvBudget');if(dvB)dvB.textContent=t.dvBudget||read('lcDvBudget');}
+/* Per-frame: elements cached after first lookup (re-queried only if
+   detached), text written only when it changed. Previously this did
+   9 getElementById + 8 unconditional textContent writes + a classList
+   toggle every frame while the panel was up, and a lookup + toggle
+   every frame while it was hidden. */
+let cockpitEls=null,cockpitCabin=null;
+function cockpit(st){
+ if(!cockpitEls||!cockpitEls.hud?.isConnected){const g=id=>document.getElementById(id);cockpitEls={hud:g('lcCockpit'),clock:g('lcCockpitClock'),phase:g('lcCockpitPhase'),alt:g('lcCockpitAlt'),vel:g('lcCockpitVel'),fuelLabel:g('lcCockpitFuelLabel'),fuel:g('lcCockpitFuel'),dvRem:g('lcCockpitDvRem'),dvBudget:g('lcCockpitDvBudget')};}
+ const hud=cockpitEls.hud;if(!hud)return;
+ const mode=window.UniverseLaunchCam?window.UniverseLaunchCam.mode():'ground';
+ const on=window.UniverseLaunchCam?window.UniverseLaunchCam.cockpitPanelOn():mode==='cockpit';
+ const cabin=mode==='cabin';if(cabin!==cockpitCabin){cockpitCabin=cabin;document.body.classList.toggle('launch-cockpit-cam',cabin);}
+ if(hud.hidden===on)hud.hidden=!on;
+ if(!on)return;
+ const t=window.UniverseLaunchTelemetry||{};
+ const set=(el,v)=>{if(el&&v!=null&&el.textContent!==v)el.textContent=v;};
+ /* Package C — the in-cabin screens show Δv too, from the same live
+    telemetry object the HUD renders, so screen and HUD always agree. */
+ set(cockpitEls.clock,t.clock);set(cockpitEls.phase,t.phase);set(cockpitEls.alt,t.alt);set(cockpitEls.vel,t.vel);
+ set(cockpitEls.fuelLabel,st?.returnSnap?'SIM SHIELD':'STAGE 2 FUEL');
+ set(cockpitEls.fuel,st?.returnSnap?Math.round(st.returnSnap.shieldRemaining*100)+'%':t.fuel2);
+ set(cockpitEls.dvRem,t.dvRem);set(cockpitEls.dvBudget,t.dvBudget);
+}
 function camera(T,L,cam,st){/* Package C — the multi-camera module owns every flight view; ground returns false and the surface scene keeps its own drag-look camera. Without the module (script failed) the camera stays where the surface left it instead of crashing on a missing select. */if(window.UniverseLaunchCam){window.UniverseLaunchCam.apply(T,L,cam,st);return;}}
 // Ground emissions only exist when an actual powered exhaust intersects
 // the ground region. Steam comes from the same deluge energy estimate.

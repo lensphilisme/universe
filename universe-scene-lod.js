@@ -114,9 +114,59 @@
     var classified = false, rootsKey = null;
     var cabinRoots = [], cabinOwner = null, cabinLocal = null;
     var bayCenter = null, bayRadius = 0, bayOwner = null;
-    var saved = new Map(); // mesh -> baseVisible (only meshes we hid)
+    /* Visibility ownership via accessor capture (2026-12-12): each
+       managed mesh gets a configurable own-property accessor for
+       `visible`. The getter returns EFFECTIVE visibility
+       (baseVisible && !hidden && !rigidBatched) — what the renderer
+       and any between-frame reader should see. The setter captures
+       AUTHORED writes (animation visible tracks, return-visual,
+       batching) into rec.baseVisible, even while LOD-hidden, so an
+       authored hide/show is never lost or resurrected. LOD itself
+       flips rec.hidden only on band transitions and never writes
+       o.visible: steady state is 0 visibility writes per frame
+       (previously restore(true)+update() rewrote every hidden mesh
+       twice per surface frame, ~2H writes + H Map inserts). */
+    var byMesh = new WeakMap(); // mesh -> record (authoredVisible lookup, duplicate guard)
+    var transitions = 0; // cumulative LOD hide/show transitions (diagnostic)
     var stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
     var lastReport = null;
+
+    function installAccessor(rec) {
+      try {
+        Object.defineProperty(rec.o, 'visible', {
+          configurable: true, enumerable: true,
+          get: function () {
+            return rec.baseVisible && !rec.hidden &&
+              !(rec.o.userData && rec.o.userData.rigidBatched);
+          },
+          set: function (v) { rec.baseVisible = !!v; }
+        });
+        return true;
+      } catch (e) { return false; }
+    }
+    /* Classify-rebuild teardown ONLY: hand `visible` back as a plain
+       data property holding the authored value (a since-batched
+       original stays false). Full restore() keeps accessors — the
+       records are still managed and the next update re-gates. */
+    function uninstallAccessor(rec) {
+      try {
+        Object.defineProperty(rec.o, 'visible', {
+          configurable: true, enumerable: true, writable: true,
+          value: rec.baseVisible && !(rec.o.userData && rec.o.userData.rigidBatched)
+        });
+      } catch (e) { /* gone */ }
+    }
+    /* Register a record: duplicate meshes and meshes whose visible
+       accessor cannot be installed fail closed (never managed,
+       never hidden). */
+    function registerRecord(rec) {
+      if (byMesh.has(rec.o)) return false;
+      if (!installAccessor(rec)) return false;
+      byMesh.set(rec.o, rec);
+      records.push(rec);
+      stats[rec.kind] = (stats[rec.kind] || 0) + 1;
+      return true;
+    }
 
     function localSphere(o) {
       var g = o.geometry;
@@ -134,19 +184,21 @@
        static records use their precomputed world centre; dynamic ones
        transform the local centre by the live matrixWorld. */
     var _v = null;
+    /* Returns a scratch vector (or the static world centre): callers
+       read x/y/z immediately and never retain it. Previously this
+       allocated a fresh {x,y,z} per dynamic record per frame. */
     function worldCenter(rec) {
       if (rec.static && rec.world) return rec.world;
       if (!T || !T.Vector3) return null;
       if (!_v) _v = new T.Vector3();
-      var c = _v.copy(rec.center).applyMatrix4(rec.o.matrixWorld);
-      return { x: c.x, y: c.y, z: c.z };
+      return _v.copy(rec.center).applyMatrix4(rec.o.matrixWorld);
     }
     function worldRadius(rec) {
       if(rec.static&&Number.isFinite(rec.worldRadius))return rec.worldRadius;
       var m = rec.o.matrixWorld ? rec.o.matrixWorld.elements : null;
       if (!m) return rec.radius;
-      var sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10]);
-      return rec.radius * Math.max(sx, sy, sz, 1e-8);
+      var sx = m[0]*m[0]+m[1]*m[1]+m[2]*m[2], sy = m[4]*m[4]+m[5]*m[5]+m[6]*m[6], sz = m[8]*m[8]+m[9]*m[9]+m[10]*m[10];
+      return rec.radius * Math.sqrt(Math.max(sx, sy, sz, 1e-16));
     }
 
     function addRecord(o, kind, range, isStatic) {
@@ -173,9 +225,7 @@
           rec.worldRadius=worldRadius(rec);
         } catch (e) { rec.static = false; }
       }
-      records.push(rec);
-      stats[kind] = (stats[kind] || 0) + 1;
-      return true;
+      return registerRecord(rec);
     }
 
     function hasAncestor(o, re, stopAt) {
@@ -198,8 +248,12 @@
       var layer = L.siteGrade && L.siteGrade.realism ? L.siteGrade.realism.layer : null;
       var key = [L.lunxRoot, L.importedPad, layer].map(function (x) { return x ? (x.uuid || x.name || '?') : '-'; }).join('|')+'|'+(L.siteLodRevision||0)+'|'+(L.siteGrade?.realism?.grassTiles?.length||0);
       if (classified && key === rootsKey) return records.length;
-      restore();
-      records = []; stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
+      /* Rebuild: uninstall every accessor before discarding records,
+         so no mesh keeps a getter closing over a dead record and a
+         reclassified mesh recaptures its authored base cleanly. */
+      for (var ti = 0; ti < records.length; ti++) uninstallAccessor(records[ti]);
+      records = []; byMesh = new WeakMap();
+      stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
       cabinRoots = []; cabinOwner=null;cabinLocal=null;bayCenter = null; bayRadius = 0; bayOwner = null;
       var booster = named(L.lunxRoot, BOOSTER_NAME);
       var upper = named(L.lunxRoot, UPPER_NAME);
@@ -347,10 +401,9 @@
         var rec = {
           o: o, kind: 'site', range: range, center: { x: 0, y: 0, z: 0 }, radius: 260,
           static: true, world: null, baseVisible: o.visible !== false, hidden: false,
-          padGated: true
+          padGated: true, coldSince: null
         };
-        records.push(rec);
-        stats.site = (stats.site || 0) + 1;
+        registerRecord(rec);
       });
 
       rootsKey = key; classified = true;
@@ -358,32 +411,31 @@
     }
 
     /* Is the camera inside the cabin sphere (upper-local, live)? */
+    var _cabinScratch = null, _bayScratch = null;
     function cameraInCabin(cam) {
       if (!cam || !cam.position || !cabinLocal || !cabinOwner) return false;
       try {
-        var wc = cabinOwner.localToWorld(cabinLocal.center.clone());
+        if (!_cabinScratch) _cabinScratch = cabinLocal.center.clone();
+        var wc = cabinOwner.localToWorld(_cabinScratch.copy(cabinLocal.center));
         var e = cabinOwner.matrixWorld ? cabinOwner.matrixWorld.elements : null;
         var s = 1;
-        if (e) s = Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]), 1e-8);
+        if (e) s = Math.sqrt(Math.max(e[0]*e[0]+e[1]*e[1]+e[2]*e[2], e[4]*e[4]+e[5]*e[5]+e[6]*e[6], e[8]*e[8]+e[9]*e[9]+e[10]*e[10], 1e-16));
         var d = Math.hypot(cam.position.x - wc.x, cam.position.y - wc.y, cam.position.z - wc.z);
         return d <= cabinLocal.radius * s;
       } catch (err) { return false; }
     }
 
+    /* Transition-only: flip rec.hidden, never write o.visible. The
+       accessor getter folds hidden into effective visibility; the
+       setter has already captured any authored write. Steady state
+       (same band as last frame) costs zero writes. */
     function setHidden(rec, hide) {
-      // restore(true) relinquishes visibility ownership between frames so
-      // authored animation can update it. Hysteresis history is NOT ownership.
-      /* Stale record for a since-batched original: relinquish ownership
-         without touching visibility — the batch owns this mesh now. */
-      if (rec.o.userData && rec.o.userData.rigidBatched) { saved.delete(rec.o); rec.hidden = true; rec.coldSince = null; return; }
-      if (hide) {
-        if (!saved.has(rec.o)) saved.set(rec.o, rec.o.visible !== false);
-        rec.o.visible = false;
-      } else if (saved.has(rec.o)) {
-        rec.o.visible = saved.get(rec.o);
-        saved.delete(rec.o);
-      }
+      /* Stale record for a since-batched original: the batch owns
+         this mesh now; the getter already reports it invisible. */
+      if (rec.o.userData && rec.o.userData.rigidBatched) { rec.hidden = true; rec.coldSince = null; return; }
+      if (rec.hidden === hide) return;
       rec.hidden = hide;
+      transitions++;
     }
 
     /* Per-frame update. cam: {position, fov}; view: launch-cam mode
@@ -401,12 +453,13 @@
       var bayPx = Infinity;
       if (bayCenter && bayOwner) {
         try {
-          var bp = bayOwner.localToWorld(bayCenter.clone());
+          if (!_bayScratch) _bayScratch = bayCenter.clone();
+          var bp = bayOwner.localToWorld(_bayScratch.copy(bayCenter));
           var bd = Math.hypot(cam.position.x - bp.x, cam.position.y - bp.y, cam.position.z - bp.z);
           var bs = 1;
           if (bayOwner.matrixWorld) {
             var e = bayOwner.matrixWorld.elements;
-            bs = Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10]), 1e-8);
+            bs = Math.sqrt(Math.max(e[0]*e[0]+e[1]*e[1]+e[2]*e[2], e[4]*e[4]+e[5]*e[5]+e[6]*e[6], e[8]*e[8]+e[9]*e[9]+e[10]*e[10], 1e-16));
           }
           bayPx = pixelsFor(bayRadius * bs, bd, focal);
         } catch (e) { bayPx = Infinity; }
@@ -414,7 +467,7 @@
       var hidden = { cabin: 0, merlin: 0, site: 0, detail: 0 };
       for (var i = 0; i < records.length; i++) {
         var rec = records[i];
-        if (rec.o.userData && rec.o.userData.rigidBatched) { saved.delete(rec.o); rec.coldSince = null; continue; }
+        if (rec.o.userData && rec.o.userData.rigidBatched) { rec.coldSince = null; continue; }
         var hide = false;
         if (rec.kind === 'cabin') {
           hide = !cabinVisible;
@@ -423,13 +476,15 @@
         } else if (rec.kind === 'site') {
           var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
           if (!ref) continue;
-          var d = Math.hypot(cam.position.x - ref.x, cam.position.y - ref.y, cam.position.z - ref.z);
+          var dx = cam.position.x - ref.x, dy = cam.position.y - ref.y, dz = cam.position.z - ref.z;
+          var d = Math.sqrt(dx*dx + dy*dy + dz*dz);
           var lim = (rec.range || 1500)*sceneryScale;
           hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS;
         } else { /* detail: subpixel */
           var wc = worldCenter(rec);
           if (!wc) continue;
-          var dd = Math.hypot(cam.position.x - wc.x, cam.position.y - wc.y, cam.position.z - wc.z);
+          var ex = cam.position.x - wc.x, ey = cam.position.y - wc.y, ez = cam.position.z - wc.z;
+          var dd = Math.sqrt(ex*ex + ey*ey + ez*ez);
           var px = pixelsFor(worldRadius(rec), dd, focal);
           hide = rec.hidden ? px < DETAIL_SHOW_PX : px < DETAIL_HIDE_PX;
         }
@@ -438,24 +493,45 @@
       }
       lastReport = {
         managed: records.length, sets: stats,
-        hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2)
+        hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2),
+        visibilityTransitions: transitions
       };
       return lastReport;
     }
 
+    /* restore(true) is now a no-op: authored writes are captured by
+       the accessor setter continuously, so there is no ownership to
+       relinquish between frames and hysteresis history simply
+       persists. Full restore() unhides every record (transition-
+       only) and clears cold history; accessors stay installed and
+       the next update() re-gates by band, exactly as before. A
+       rigid-batched original is never resurrected: the getter
+       reports it invisible regardless of hidden/baseVisible. */
     function restore(preserveHistory) {
-      saved.forEach(function (v, o) { if (o.userData && o.userData.rigidBatched) return; try { o.visible = v; } catch (e) { /* gone */ } });
-      saved.clear();
-      if(!preserveHistory)for (var i = 0; i < records.length; i++){records[i].hidden=false;records[i].coldSince=null;}
+      if (preserveHistory) return;
+      for (var i = 0; i < records.length; i++) {
+        if (records[i].hidden) { records[i].hidden = false; transitions++; }
+        records[i].coldSince = null;
+      }
+    }
+
+    /* Authored (base) visibility of a managed mesh, for save/restore
+       patterns that must not capture LOD-effective visibility (the
+       assembly budget in lunx-model.js). Unmanaged objects report
+       their plain visible value. */
+    function authoredVisible(o) {
+      var rec = o ? byMesh.get(o) : null;
+      return rec ? rec.baseVisible : (o ? o.visible : true);
     }
 
     function report() {
       if (lastReport) return lastReport;
-      return { managed: records.length, sets: stats, hidden: { cabin: 0, merlin: 0, site: 0, detail: 0 }, cabinVisible: null, engineBayPx: null };
+      return { managed: records.length, sets: stats, hidden: { cabin: 0, merlin: 0, site: 0, detail: 0 }, cabinVisible: null, engineBayPx: null, visibilityTransitions: transitions };
     }
 
     return {
       classify: classify, update: update, restore: restore, report: report,
+      authoredVisible: authoredVisible,
       coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,

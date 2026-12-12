@@ -5,7 +5,9 @@ test('adaptive quality uses hysteresis and keeps full quality available',()=>{co
 test('warp cap never changes integration step or permits unbounded catch-up',()=>{assert.equal(R.boundedStep(60,24),2.4000000000000004);assert.equal(R.boundedStep(.016,24),.016);assert.equal(R.boundedStep(-1,24),0);});
 test('persistent cache scope is restricted to public terrain',()=>{assert.equal(R.eligible('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/2/1/1.png'),true);assert.equal(R.eligible('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/2/1/1.jpg'),true);assert.equal(R.eligible('https://example.com/private'),false);});
 
-test('GPU frame gate never waits synchronously and releases a pending fence on navigation',()=>{let status=1,deletes=0,flushes=0;const gl={SYNC_GPU_COMMANDS_COMPLETE:3,TIMEOUT_EXPIRED:1,fenceSync:()=>({}),clientWaitSync:(f,flags,timeout)=>{assert.equal(timeout,0);return status;},deleteSync:()=>deletes++,flush:()=>flushes++};const gate=R.createGPUFrameGate();assert.equal(gate.ready(gl),true);gate.submitted(gl);assert.equal(flushes,1);assert.equal(gate.ready(gl),false);assert.equal(gate.report().skipped,1);status=2;assert.equal(gate.ready(gl),true);assert.equal(deletes,1);gate.submitted(gl);gate.reset();assert.equal(deletes,2);assert.equal(gate.report().pending,false);assert.equal(gate.ready({}),true);});
+test('GPU frame gate never waits synchronously and releases a pending fence on navigation',()=>{let status=1,deletes=0,flushes=0;const gl={SYNC_GPU_COMMANDS_COMPLETE:3,TIMEOUT_EXPIRED:1,fenceSync:()=>({}),clientWaitSync:(f,flags,timeout)=>{assert.equal(timeout,0);return status;},deleteSync:()=>deletes++,flush:()=>flushes++};const gate=R.createGPUFrameGate(1);assert.equal(gate.ready(gl),true);gate.submitted(gl);assert.equal(flushes,1);assert.equal(gate.ready(gl),false);assert.equal(gate.report().skipped,1);status=2;assert.equal(gate.ready(gl),true);assert.equal(deletes,1);gate.submitted(gl);gate.reset();assert.equal(deletes,2);assert.equal(gate.report().pending,false);assert.equal(gate.ready({}),true);});
+
+test('GPU frame gate pipelines two frames so CPU submit overlaps GPU execution',()=>{let deletes=0;const fences=[];const gl={SYNC_GPU_COMMANDS_COMPLETE:3,TIMEOUT_EXPIRED:1,fenceSync:()=>{const f={signalled:false};fences.push(f);return f;},clientWaitSync:(f,flags,timeout)=>{assert.equal(timeout,0);return f.signalled?2:1;},deleteSync:()=>deletes++,flush:()=>{}};const gate=R.createGPUFrameGate();assert.equal(gate.ready(gl),true);gate.submitted(gl);assert.equal(gate.report().pending,true);/* second frame may submit while the first still executes */assert.equal(gate.ready(gl),true);gate.submitted(gl);/* third must wait: queue depth is bounded at two */assert.equal(gate.ready(gl),false);assert.equal(gate.report().skipped,1);/* head signals (in-order queue): one slot frees, tail still pending */fences[0].signalled=true;assert.equal(gate.ready(gl),true);assert.equal(deletes,1);assert.equal(gate.report().pending,true);gate.submitted(gl);assert.equal(gate.ready(gl),false);/* context change drops every fence and never blocks */assert.equal(gate.ready({}),true);assert.equal(gate.report().pending,false);assert.equal(deletes,3);});
 
 test('terrain persistence exposes a bounded pending write budget',()=>{const c=R.report().cache;assert.equal(c.pendingCacheWrites,0);assert.ok(c.maxPendingCacheWrites>=1&&c.maxPendingCacheWrites<=4);});
 
@@ -24,6 +26,24 @@ test('severe foreground stalls trigger immediate bounded quality reductions',()=
 test('grass paging retains full quality nearby and drops only distant blade instances',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../universe-road-materials.js',import.meta.url),'utf8'),{window});const f=window.UniverseRoadMaterials.grassFraction;assert.equal(f(.1,'high'),1);assert.equal(f(.1,'low'),0);assert.equal(f(1,'balanced'),.125);assert.equal(f(2,'low'),.25);assert.equal(f(4,'low'),.5);assert.equal(f(8,'low'),1);});
 
 test('static pad transform optimization preserves live root and world-matrix propagation',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),{window});const fn=window.LunxModel.freezeStaticPad;let commits=0;const node=()=>({matrixAutoUpdate:true,matrixWorldAutoUpdate:true,updateMatrix(){commits++}});const root=node(),child=node(),bone={...node(),isBone:true};root.traverse=f=>[root,child,bone].forEach(f);assert.equal(fn(root),1);assert.equal(commits,1);assert.equal(root.matrixAutoUpdate,true);assert.equal(child.matrixAutoUpdate,false);assert.equal(child.matrixWorldAutoUpdate,true);assert.equal(bone.matrixAutoUpdate,true);});
+
+test('rigid V60 freeze keeps clip targets, physics anchors and return effects live',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),{window});const fn=window.LunxModel.freezeRigid;
+ const node=(name,extra={})=>({name,matrixAutoUpdate:true,matrixWorldAutoUpdate:true,children:[],commits:0,updateMatrix(){this.commits++},traverse(f){f(this);this.children.forEach(c=>c.traverse(f))},...extra});
+ const root=node('root'),anchor=node('booster'),clipNode=node('fin'),rigid=node('tank'),bone=node('bone',{isBone:true}),already=node('batch',{matrixAutoUpdate:false});
+ const fx=node('V60_return_effects'),fxChild=node('plasma');fx.children=[fxChild];
+ anchor.children=[clipNode,rigid,bone,already,fx];root.children=[anchor];
+ const T={PropertyBinding:{parseTrackName:n=>({nodeName:n.split('.')[0]}),findNode:(r,name)=>{let hit=null;r.traverse(o=>{if(o.name===name)hit=o});return hit}}};
+ const stats=fn(T,root,[{tracks:[{name:'fin.quaternion'}]}],[anchor]);
+ assert.deepEqual({...stats},{frozen:1,clipTargets:1,protected:2,skipped:4});
+ assert.equal(rigid.matrixAutoUpdate,false);assert.equal(rigid.commits,1);
+ assert.equal(rigid.matrixWorldAutoUpdate,true); /* ancestor motion still propagates */
+ for(const live of [root,anchor,clipNode,bone,fx,fxChild])assert.equal(live.matrixAutoUpdate,true,live.name);
+ /* fail-open: an unresolvable clip leaves the whole tree live */
+ const root2=node('root'),child=node('tank');root2.children=[child];
+ const bad={PropertyBinding:{parseTrackName(){throw Error('bad track')},findNode(){return null}}};
+ assert.equal(fn(bad,root2,[{tracks:[{name:'x.y'}]}]).frozen,0);
+ assert.equal(child.matrixAutoUpdate,true);
+});
 
 test('scenery LOD is error bounded and restores nearby and cinematic detail',async()=>{const {default:S}=await import('../universe-scenery-lod.js');assert.equal(S.useReduced(.3,80,150,'low'),true);assert.equal(S.useReduced(.5,80,150,'low'),false);assert.equal(S.useReduced(.5,80,150,'low',true),true);assert.equal(S.useReduced(.1,80,40,'low'),false);assert.equal(S.useReduced(.1,80,150,'high'),false);assert.equal(S.useReduced(.1,200,150,'balanced'),false);});
 
@@ -395,3 +415,14 @@ test('low-RAM desktop governor: weak start, desktop caps, can recover to step 0'
  driveFrames(phoneGov,16,0,11000,16);
  assert.equal(phoneGov.get().step,1,'phone floor unchanged');
 });
+test('observatory and Dragon copies freeze static locals, live writers excluded',async()=>{const{readFileSync}=await import('node:fs');const app=readFileSync(new URL('../app.js',import.meta.url),'utf8'),lunx=readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
+ /* observatory: layer trees frozen, orbiting exoplanet meshes and the
+  * pulsing sunGlow / spinning clouds / atmo shells never in the freeze set */
+ assert.match(app,/freezeObsTree\(exoGroup,new Set\(exoRecs\.map/);
+ assert.match(app,/freezeObsTree\(starsGroup\)/);assert.match(app,/freezeObsTree\(cosmicGroup\)/);
+ assert.doesNotMatch(app,/freezeObsNode\(sunGlow\)|freezeObsNode\(rec\.clouds\)|freezeObsTree\(solarGroup\)/);
+ /* Dragon copies: model subtree frozen with clip targets kept live;
+  * the Dragon X module sibling (pose-written) is never frozen */
+ assert.match(lunx,/const frozenTransforms=freezeRigid\(T,model,\[clip\]\)/);
+ assert.match(lunx,/const frozenTransforms=freezeRigid\(T,model,clips\)/);
+ assert.doesNotMatch(lunx,/freezeRigid\(T,group|freezeStaticPad\(module/);});

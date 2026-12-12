@@ -14,7 +14,7 @@ function start(T,cfg,tex,cloudTex,direction,pace,done){
  const entry=direction==='down',top=cfg.id==='earth'?400:Math.max(100,Math.min(400,b[3]/1000*12)),orbital=Math.sqrt(b[1]/(b[0]+top*1000));const s={h:top*1000,v:orbital,angle:.17,elapsed:0,metrics:P.atmosphere(cfg.id,top*1000,orbital)};
  // Controlled visual descent below 12 km is not a ballistic landing. Advance the drag model with independent displayed time.
  const overlay=document.getElementById('transitHud');overlay.hidden=false;
- tr={T,cfg,scene,camera,globe,stars,cloud,R,b,sky,black,entry,top,pace:Math.max(.25,pace),s,t:0,done,overlay};
+ tr={T,cfg,scene,camera,globe,stars,cloud,R,b,sky,black,entry,top,pace:Math.max(.25,pace,window.reducedMotion?3.6:0),s,t:0,done,overlay};
  return true;
 }
 function frame(renderer,dt){
@@ -29,12 +29,12 @@ function frame(renderer,dt){
  const radial=new v.T.Vector3(Math.sin(angle),.28,Math.cos(angle)).normalize();v.camera.position.copy(radial).multiplyScalar(v.R+h);v.camera.up.copy(radial);
  const tang=new v.T.Vector3(1,0,0).cross(radial).normalize();v.camera.lookAt(v.camera.position.clone().addScaledVector(tang,1).addScaledVector(radial,-(.12+.45*Math.min(1,h/50))));
  v.camera.aspect=innerWidth/innerHeight;v.camera.updateProjectionMatrix();
- const read=document.getElementById('transitMetrics');read.textContent=v.cfg.name+'\n'+h.toFixed(h<10?2:1)+' km altitude\nlocal gravity '+(P.gravity(v.cfg.id,h*1000)/P.G0).toFixed(2)+' g';
+ const read=document.getElementById('transitMetrics');const readTxt=v.cfg.name+'\n'+h.toFixed(h<10?2:1)+' km altitude\nlocal gravity '+(P.gravity(v.cfg.id,h*1000)/P.G0).toFixed(2)+' g';if(read._txt!==readTxt){read._txt=readTxt;read.textContent=readTxt;}
  /* No burning-fire reentry effect (2026-12-10): the old full-screen
     orange fire glow overlay painted over the entry is deleted — the
     descent shows the real sky fading in and the altitude readout,
     nothing else. */
- document.getElementById('transitPhysics').textContent=v.entry?'Entry dynamics: '+(v.s.v/1000).toFixed(2)+' km/s · '+m.load.toFixed(2)+' g drag · '+(m.heat/1000).toFixed(0)+' kW/m² estimated heating':'Powered ascent · altitude and curvature to scale';
+ const physEl=document.getElementById('transitPhysics');const physTxt=v.entry?'Entry dynamics: '+(v.s.v/1000).toFixed(2)+' km/s · '+m.load.toFixed(2)+' g drag · '+(m.heat/1000).toFixed(0)+' kW/m² estimated heating':'Powered ascent · altitude and curvature to scale';if(physEl._txt!==physTxt){physEl._txt=physTxt;physEl.textContent=physTxt;}
  renderer.render(v.scene,v.camera);
  if(k>=1){tr=null;v.overlay.hidden=true;v.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();if(o.material.alphaMap)o.material.alphaMap.dispose();o.material.dispose();}});v.done();}
  return true;

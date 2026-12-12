@@ -51,7 +51,7 @@ try{
   try{
    await page.evaluate(()=>document.querySelector('[data-mode="flight"]').click());
    await page.waitForSelector('[data-flyto="moon"]',{state:'attached'});
-   await page.evaluate(()=>{document.getElementById('flightMode').value='physics';const warp=document.getElementById('flightWarpCustom');warp.value='100000';warp.dispatchEvent(new Event('change',{bubbles:true}));document.getElementById('flightThrust').value='29.41995';document.querySelector('[data-flyto="moon"]').click();});
+   await page.evaluate(()=>{document.getElementById('flightMode').value='physics';UniverseSpeed.set(100000);document.getElementById('flightThrust').value='29.41995';document.querySelector('[data-flyto="moon"]').click();});
    assert.equal(await page.evaluate(()=>UniverseStatus().clock.speed),100000,'Flight must honor selected time acceleration');
    await page.waitForFunction(()=>UniverseStatus().flightDiag?.physArrived||(!UniverseStatus().flight&&UniverseStatus().flightDiag),{},{timeout:600000});
    const arrival=await page.evaluate(()=>UniverseStatus());manifest.push({phase:'physical-flight',status:arrival.flightDiag,elapsed:arrival.flightElapsed});save();

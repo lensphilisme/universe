@@ -43,6 +43,21 @@ test('entry picker: Simulation starts at Earth next to the Falcon, Observation s
   assert.match(chooseBody, /picker\.style\.display='none'/, 'choosing hides the picker');
 });
 
+test('one-space mode switch: follow/camera/info survive solar-family section changes only', () => {
+  // Continuity capture happens before the mode assignment, from the
+  // live selection/follow/info state.
+  assert.match(app, /var _prevMode=mode,_prevSolar=inSolarMode\(\),_sel=selected,_fol=following,_infoOpen=infoPanel\.classList\.contains\('show'\)/);
+  // Follow is preserved only inside the solar family and never into
+  // or out of Launch/Flight, which take the camera over.
+  assert.match(app, /_keepFollow=!!\(_fol&&_dom==='solar'&&_prevSolar&&inSolar&&m!=='launch'&&m!=='flight'&&_prevMode!=='launch'&&_prevMode!=='flight'\)/);
+  assert.match(app, /if\(_keepFollow\)\{following=_fol;syncFollowHud\(\)\}else resetView\(\)/);
+  // The info card reopens only if it was open and the selection
+  // belongs to the new section (or is catalogue-only), never into
+  // the simulation.
+  assert.match(app, /_keepInfo=!!\(_infoOpen&&_sel&&m!=='launch'/);
+  assert.match(app, /if\(_keepInfo\)showInfo\(_sel\)/);
+});
+
 test('simulation start: the Falcon stands on the ground at LC-39A', () => {
   assert.match(app, /function beginLaunchAtPad\(\)/, 'pad start exists');
   assert.match(app, /beginLaunchAtPad\(\)/, 'pad start is called from the launch entry');
@@ -109,7 +124,7 @@ test('surface entry is refused without a real DEM', () => {
   assert.match(app, /UniverseTerrain\.load\(cfg\.id\)\.then\(function\(dem\)\{/, 'entry preloads the DEM');
   assert.match(app, /surface unavailable — real terrain failed to load/, 'DEM failure is reported honestly');
   assert.match(app, /function beginAtmosphereEntry\(cfg,opts\)/, 'entry proceeds only after the DEM lands');
-  assert.match(app, /UniverseTerrain\.apply\(THREE,cfg,surfCache\[cfg\.id\]\)\.then\(function\(ok\)\{/, 'apply result is checked');
+  assert.match(app, /_tgrp=surfCache\[cfg\.id\];_tgrp\.userData\.terrainPending=true;UniverseTerrain\.apply\(THREE,cfg,_tgrp\)\.then\(function\(ok\)\{_tgrp\.userData\.terrainPending=false;/, 'apply result is checked and terrain-pending guards surfCache eviction');
   assert.match(app, /if\(ok===false\)\{reportLoadIssue\('Terrain data'/, 'a failed apply leaves the surface');
 });
 

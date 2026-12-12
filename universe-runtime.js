@@ -290,7 +290,7 @@ async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.w
    jump ahead of idle background loads and hires promotions, while the
    existing allowed() gate (entry picker / launch asset gate) still
    holds every queued job. Callers that pass no priority keep FIFO. */
-function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];function pump(){while(running<limit&&queue.length&&allowed()){const job=queue.shift();running++;Promise.resolve().then(job.start).then(v=>{completed++;job.resolve(v);},e=>{failed++;job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=0){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];function pump(){while(running<limit&&queue.length){/* A held job (idle fill during flight) must not head-of-line block an allowed approach/hires job queued behind it. */const i=queue.findIndex(j=>allowed(j.priority));if(i<0)break;const job=queue.splice(i,1)[0];running++;Promise.resolve().then(job.start).then(v=>{completed++;job.resolve(v);},e=>{failed++;job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=BASE_TEX_PRIORITY.hires){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
 /* Batch 7 (plan 3.3): base-texture scheduler. One real texture per body;
    this only decides WHEN each body's base map is fetched:
    - 'upfront' (Sun/Earth/Moon) loads immediately, unqueued, as before;
@@ -308,7 +308,7 @@ function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,fa
    spin), then onFinalFailure fires exactly once.
    load(key) -> Promise and queue(start, priority) -> Promise are
    injected, so the policy is testable without THREE/DOM. */
-const BASE_TEX_PRIORITY=Object.freeze({approach:1,planet:10,idle:20,hires:30});
+const BASE_TEX_PRIORITY=Object.freeze({essential:0,approach:1,planet:10,idle:20,hires:30});
 function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,retryDelayMs=5000}={}){
  const entries=new Map(); // key -> {key,tier,parent,state,attempts,lastFailureAt,reason}
  function enqueue(e,priority,reason){
@@ -331,45 +331,78 @@ function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,ret
   return e.state;
  }
  function trigger(key,reason='approach'){
-  const e=entries.get(key);if(!e||e.state!=='deferred')return false;
+  const e=entries.get(key);if(!e||(e.state!=='deferred'&&e.state!=='evicted'))return false;
   enqueue(e,BASE_TEX_PRIORITY.approach,reason);return true;
+ }
+ /* Memory residency: a loaded base map the current mode cannot see
+    (observatory-only bodies while standing at the Earth pad / flying)
+    can be evicted — the caller disposes the GPU texture and clears
+    the material — and later restored by approach trigger or by the
+    same one-at-a-time idle fill in Observation. Same real map,
+    refetched (browser cache) and re-uploaded under the upload
+    budget; never a substitute, never a permanent low tier. */
+ function evict(key){
+  const e=entries.get(key);if(!e||e.state!=='loaded'||e.tier==='upfront')return false;
+  e.state='evicted';e.reason='evicted';return true;
  }
  /* bands: {key: LOD band} for every body the caller can measure;
     entered: the entry choice has been made; queueWaiting: jobs already
     waiting in the texture queue (idle fill-in never piles up behind
     them, so an approach trigger is never stuck behind a backlog of
     idle loads — at most the one already waiting). */
- function tick({entered=false,bands={},queueWaiting=0,now=Date.now()}={}){
+ function tick({entered=false,bands={},queueWaiting=0,now=Date.now(),idleAllowed}={}){
+  const idleOk=idleAllowed===undefined?entered:!!idleAllowed;
   let idleUsed=false;
   for(const e of entries.values()){
-   if(e.state==='deferred'){
+   if(e.state==='deferred'||e.state==='evicted'){
     const own=bands[e.key],parentBand=e.parent?bands[e.parent]:undefined;
     if(own>=1||parentBand>=2){enqueue(e,BASE_TEX_PRIORITY.approach,own>=1?'approach':'parent-approach');continue;}
-    if(entered&&!idleUsed&&queueWaiting===0){enqueue(e,BASE_TEX_PRIORITY.idle,'idle');idleUsed=true;}
-   }else if(e.state==='retry'&&entered&&now-e.lastFailureAt>=retryDelayMs){
+    if(idleOk&&!idleUsed&&queueWaiting===0){enqueue(e,BASE_TEX_PRIORITY.idle,e.state==='evicted'?'restore':'idle');idleUsed=true;}
+   }else if(e.state==='retry'&&idleOk&&now-e.lastFailureAt>=retryDelayMs){
     enqueue(e,e.tier==='planet'?BASE_TEX_PRIORITY.planet:BASE_TEX_PRIORITY.idle,'retry');
    }
   }
  }
  function state(key){const e=entries.get(key);return e?e.state:null;}
  function report(){
-  const counts={upfront:0,planet:0,deferred:0,loaded:0,queued:0,loading:0,waiting:0,retry:0,failed:0};
+  const counts={upfront:0,planet:0,deferred:0,loaded:0,queued:0,loading:0,waiting:0,retry:0,failed:0,evicted:0};
   for(const e of entries.values()){counts[e.tier]++;if(e.state==='deferred')counts.waiting++;else counts[e.state]++;}
   return counts;
  }
- return {register,trigger,tick,state,report};
+ return {register,trigger,evict,tick,state,report};
 }
-function promotionAllowed(){if(typeof document==='undefined')return true;const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
+/* Priority-aware gate. Picker: nothing decodes. Launch asset gate:
+   only essential (0, launch-scene imagery) may decode while assets
+   stream. Simulation/flight hold (root.UniverseTextureHold, set by
+   the app while at the pad, on a surface, in transit or flying):
+   planet-queue (10) and idle fill (20) — observatory-only base maps
+   the current mode cannot see — never decode, so they cannot resume
+   at the pad or compete with countdown/flight; approach (1) and
+   hires (30) for a body actually being approached still stream. */
+function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){if(typeof document==='undefined')return true;const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(priority<=BASE_TEX_PRIORITY.essential)return true;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
 const textures=createTextureQueue(mobile?1:2,promotionAllowed);
-// A zero-timeout WebGL2 fence avoids saturating the GPU command queue. No
-// gl.finish, busy wait, geometry reduction or blocking wait on the UI thread.
-function createGPUFrameGate(){
- let gl=null,fence=null,skipped=0;
- function reset(){if(fence)try{gl.deleteSync(fence);}catch{}fence=null;gl=null;}
- return {ready(context){if(!fence)return true;if(context!==gl){reset();return true;}
-  try{const status=gl.clientWaitSync(fence,0,0);if(status===gl.TIMEOUT_EXPIRED){skipped++;return false;}reset();return true;}catch{reset();return true;}},
- submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;reset();try{gl=context;fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence)gl.flush();}catch{reset();}},
- reset,report:()=>({pending:!!fence,skipped})};
+// Zero-timeout WebGL2 fences bound the GPU command queue. No gl.finish,
+// busy wait, geometry reduction or blocking wait on the UI thread.
+//
+// Depth matters: with ONE frame in flight the CPU and GPU take turns
+// idling — the next frame's CPU submit (~40 ms on the owner's desktop)
+// cannot start until the GPU finishes the previous frame, and the GPU
+// then sits idle through that submit, so frame time is CPU+GPU instead
+// of max(CPU,GPU). The owner's pad benchmark (7 fps, submit ~40 ms vs
+// 119-137 ms frames, ~500 queue skips/15 s) is exactly that signature.
+// Two frames in flight pipelines submit against execution while still
+// bounding queued work (and input latency) to a fixed small depth.
+// Fences on one context signal in submission order, so only the head
+// fence needs polling; signalled heads are pruned in ready().
+function createGPUFrameGate(maxInFlight=2){
+ const limit=Math.max(1,Math.min(4,Math.floor(maxInFlight)||1));
+ let gl=null,fences=[],skipped=0;
+ function reset(){if(gl)for(const fence of fences)try{gl.deleteSync(fence);}catch{}fences=[];gl=null;}
+ return {ready(context){if(!fences.length)return true;if(context!==gl){reset();return true;}
+  try{while(fences.length){const status=gl.clientWaitSync(fences[0],0,0);if(status===gl.TIMEOUT_EXPIRED)break;try{gl.deleteSync(fences[0]);}catch{}fences.shift();}}catch{reset();return true;}
+  if(fences.length>=limit){skipped++;return false;}return true;},
+ submitted(context){if(!context?.fenceSync||!context?.clientWaitSync||context.isContextLost?.())return;if(context!==gl)reset();try{gl=context;const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(fence){fences.push(fence);gl.flush();}}catch{reset();}},
+ reset,report:()=>({pending:fences.length>0,skipped})};
 }
 // Warm only selected future effect shaders, one at a time. Browser/driver
 // owns program binaries; no unsupported persistent shader binary API.

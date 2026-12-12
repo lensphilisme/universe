@@ -9,6 +9,17 @@ function cappedAnisotropy(renderer){
  const max=renderer.capabilities?.getMaxAnisotropy?.()||8;
  return {full:Math.min(16,max),cap:Math.min(window.UniverseRuntime?.effects()?.anisotropy??16,max)};
 }
+/* One shared detail-normal clone per (source, repeat, offset,
+   rotation, anisotropy) key. Pure over the cache Map so it is unit
+   testable; the clone carries exactly the transform the per-material
+   clone carried before sharing. */
+function detailNormalClone(cache,src,normalMap,anisotropy){
+ const r=normalMap?normalMap.repeat:{x:1,y:1},o=normalMap?normalMap.offset:{x:0,y:0},rot=normalMap?(normalMap.rotation||0):0;
+ const key=[src.uuid||'',r.x,r.y,o.x,o.y,rot,anisotropy].join('|');
+ let t=cache.get(key);
+ if(!t){t=src.clone();t.anisotropy=anisotropy;if(normalMap){t.repeat.copy(normalMap.repeat);t.offset.copy(normalMap.offset);t.rotation=normalMap.rotation;}t.needsUpdate=true;cache.set(key,t);}
+ return t;
+}
 const VEHICLE_ROOT_RE=/V26_Booster_visual_ROOT|V26_Upper_stack_visual_ROOT/;
 function isVehicleMesh(o){for(let p=o;p;p=p.parent)if(VEHICLE_ROOT_RE.test(p.name||''))return true;return false;}
 async function apply(T,renderer,scene,group,L){
@@ -45,8 +56,15 @@ async function apply(T,renderer,scene,group,L){
  try{
   const load=async name=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/lighting/detail/'+name,ok,undefined,bad));t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=padAnis;t.needsUpdate=true;return t;};
   const [steel,concrete]=await Promise.all([load('steel-normal.jpg'),load('concrete-normal.jpg')]);let applied=0;const done=new Set();
-  for(const r of roots)r.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.uv)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||done.has(m)||!m.isMeshStandardMaterial||m.transparent||m.transmission>0)continue;done.add(m);const n=m.name||'';let src=/galvanized|architectural steel|brushed steel/i.test(n)?steel:/concrete|pad apron/i.test(n)?concrete:null;if(!src)continue;if(m.normalMap?.image?.width>=4096)continue;const t=src.clone();if(isVehicleMesh(o))t.anisotropy=anis;if(m.normalMap){t.repeat.copy(m.normalMap.repeat);t.offset.copy(m.normalMap.offset);t.rotation=m.normalMap.rotation;}t.needsUpdate=true;m.normalMap=t;m.normalScale.setScalar(src===steel ? .22 : .65);m.needsUpdate=true;applied++;}});
-  L.cinematicDetailMaterials=applied;console.log('4K detail materials',applied);
+  /* Share one clone per (source, repeat, offset, rotation,
+     anisotropy): each clone is a separate GPU texture upload of the
+     same 4096x4096 image (~85 MiB with mips), so per-material clones
+     duplicated that for every matching material with an identical
+     transform. Identical key => identical sampling => identical
+     visual output. */
+  const clones=new Map();
+  for(const r of roots)r.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.uv)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||done.has(m)||!m.isMeshStandardMaterial||m.transparent||m.transmission>0)continue;done.add(m);const n=m.name||'';let src=/galvanized|architectural steel|brushed steel/i.test(n)?steel:/concrete|pad apron/i.test(n)?concrete:null;if(!src)continue;if(m.normalMap?.image?.width>=4096)continue;m.normalMap=detailNormalClone(clones,src,m.normalMap,isVehicleMesh(o)?anis:padAnis);m.normalScale.setScalar(src===steel ? .22 : .65);m.needsUpdate=true;applied++;}});
+  L.cinematicDetailMaterials=applied;L.cinematicDetailTextures=clones.size;console.log('4K detail materials',applied,'shared detail textures',clones.size);
  }catch(e){console.warn('4K detail maps unavailable',e.message);}
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
 }
@@ -248,5 +266,5 @@ function tuneVehicleSampling(renderer,root){
  const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8),seen=new Set();
  root?.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||seen.has(m))continue;seen.add(m);for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','transmissionMap','thicknessMap'])if(m[key]){m[key].anisotropy=anis;m[key].needsUpdate=true;}}});
 }
-window.UniverseCinematic={apply,live,updateLiveShadows,endLive,reconcileTransmission,orbitalEnvironment,planetRadiance,tuneVehicleSampling,shadowCaster};
+window.UniverseCinematic={apply,live,updateLiveShadows,endLive,reconcileTransmission,orbitalEnvironment,planetRadiance,tuneVehicleSampling,shadowCaster,detailNormalClone};
 })();

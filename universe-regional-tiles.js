@@ -11,13 +11,17 @@ async function attach(T,cfg,group){
  const res=await fetch(base+'tileset.json');if(!res.ok)throw Error('Tileset unavailable');
  const doc=await res.json();if(doc.asset.version!=='1.1')throw Error('Unsupported 3D Tiles version');
  const rootGroup=new T.Group();rootGroup.name='Measured LC-39A 3D Tiles';rootGroup.position.y=cfg.realDem.offset;group.add(rootGroup);
+ /* Static local matrices: rootGroup offset and each tile's authored GLB
+  * transforms are set once; refinement writes visibility only. */
+ const freezeTile=o=>{if(o&&o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
+ freezeTile(rootGroup);
  state.root=doc.root;const hd=await UniverseTerrain.siteImagery(T,group);const leaves=[];function collect(t){if(t.children)t.children.forEach(collect);else leaves.push(t);}collect(doc.root);
  function load(tile){
   if(tile.loading||tile.object||tile.failed||state.loading>=(window.UniverseRuntime?.quality().tileConcurrency||4))return;
   tile.loading=true;state.loading++;
   (window.UniverseRuntime?UniverseRuntime.terrainFetch(base+tile.content.uri):fetch(base+tile.content.uri)).then(r=>{if(!r.ok)throw Error('Tile fetch failed');return r.blob();}).then(b=>window.LunxAssets.load(b,T)).then(g=>{
    tile.object=g.scene;
-   tile.object.visible=false;rootGroup.add(tile.object);tile.object.updateMatrixWorld(true);tile.object.traverse(o=>{if(o.isMesh){UniverseTerrain.prepare(T,cfg,group,o,true);if(hd)UniverseTerrain.setMap(T,o,hd.map,hd.span);}});state.ready++;
+   tile.object.visible=false;rootGroup.add(tile.object);tile.object.updateMatrixWorld(true);tile.object.traverse(o=>{if(o.isMesh){UniverseTerrain.prepare(T,cfg,group,o,true);if(hd)UniverseTerrain.setMap(T,o,hd.map,hd.span);}});freezeTile(tile.object);if(window.LunxModel?.freezeStaticPad)LunxModel.freezeStaticPad(tile.object);state.ready++;
   }).catch(e=>{tile.failed=true;state.error=e.message;}).finally(()=>{tile.loading=false;state.loading--;});
  }
  function hide(t){if(t.object)t.object.visible=false;for(const c of t.children||[])hide(c);}

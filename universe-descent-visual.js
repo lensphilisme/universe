@@ -65,7 +65,7 @@ async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
  for(let j=0;j<data.n;j++)for(let i=0;i<data.n;i++){const k=(j*data.n+i)*2;data.uv[k]=i/(data.n-1);data.uv[k+1]=1-j/(data.n-1);}
  const patch=makeTerrain(T,data,sourceMaterial),m=patch.mesh.material;
  try{
-  const tex=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad));
+  const tex=await (root.UniverseRuntime?root.UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)),root.UniverseRuntime.BASE_TEX_PRIORITY.approach):new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)));
   tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
   if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.map=tex;m.color?.setScalar(.38);m.vertexColors=false;
   // Feather only the edge of the registered photographic crop. No texture

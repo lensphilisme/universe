@@ -414,6 +414,7 @@
     }, { title: 'Cockpit', collapsed: true });
     window.UniverseCockpitInstance = cockpit;
     function tick() {
+      if (document.hidden || !document.body.classList.contains('cockpit-open')) return;
       /* Full state with explicit nulls: gauges clear on mode change
          instead of freezing on the last flight's values. */
       cockpit.update(window.UniverseState
@@ -594,6 +595,12 @@
       var L = window.UniverseLOD, src = window.UniverseLODSource;
       if (!L || !src || typeof src.bodies !== 'function') return;
       window.UniverseRuntime?.pumpTextures();
+      /* Falcon launch: observatory globes are not rendered, so LOD
+         tier changes (hires decode for Earth/Moon at band 3 via the
+         surface distance override) only add residency competing with
+         flight. Freeze tier state; it resumes on exit, and
+         destination/orbit approach still streams hires. */
+      if(window.UniverseLaunchHold)return;
       if(window.UniverseRuntime&&!UniverseRuntime.promotionAllowed())return;
       if (!ctl) {
         ctl = L.createController({
@@ -612,7 +619,13 @@
                 if (window.UniverseQueueTextureUpload) window.UniverseQueueTextureUpload(t, function () { onLoad(t); });
                 else onLoad(t);
               };
-              if(window.UniverseRuntime&&/\/hires\//.test(url))UniverseRuntime.queueTexture(()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject))).then(done,onError);
+              /* Every LOD texture decodes through the bounded queue:
+                 hires at hires priority, the low-tier restore at
+                 approach priority (it replaces a just-disposed hires
+                 map, so it must not wait behind idle fill). Upload
+                 already releases via UniverseQueueTextureUpload. */
+              var prio=/\/hires\//.test(url)?(window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.hires:30):(window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.approach:1);
+              if(window.UniverseRuntime)UniverseRuntime.queueTexture(()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject)),prio).then(done,onError);
               else loader.load(url,done,undefined,onError);
             } catch (e) { if (onError) onError(e); }
           },
