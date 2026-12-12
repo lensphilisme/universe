@@ -115,6 +115,9 @@ function transportEntry(p){
 }
 async function readGzipPart(response,p){
  const t=transportEntry(p);if(!t)throw Error('Unsupported lossless transport');
+ return inflateBounded(response,t,p);
+}
+async function inflateBounded(response,t,p){
  const compressed=await response.blob();
  if(compressed.size!==t.size)throw Error('Invalid compressed size');
  const reader=compressed.stream().pipeThrough(new DecompressionStream('gzip')).getReader(),parts=[];let size=0;
@@ -122,7 +125,39 @@ async function readGzipPart(response,p){
  if(size!==p.size)throw Error('Inflated chunk length mismatch');
  return new Blob(parts,{type:'application/octet-stream'});
 }
-async function readParts(kind,onProgress){
+// Packed ranges are a transport optimization only. Reassemble Blob
+// slices, then use the existing original-part hash and both cache paths.
+async function packedPart(p,shared,account){
+ const {chunks,slices}=p.packed,limit=5*1024*1024;
+ if(!Array.isArray(chunks)||!chunks.length||chunks.length>32||!Array.isArray(slices)||slices.length>1024)throw Error('Invalid packed layout');
+ let total=0;
+ for(const c of chunks){
+  if(!/^[0-9a-f]{64}$/.test(c.id)||!Number.isSafeInteger(c.bytes)||c.bytes<=0||c.bytes>limit||
+    !Number.isSafeInteger(c.size)||c.size<=0||c.size>limit+65536)throw Error('Invalid gzip object');
+  total+=c.bytes;
+ }
+ if(total>p.size+limit*2)throw Error('Excess packed data');
+ let length=0;
+ for(const [i,offset,n] of slices){
+  if(![i,offset,n].every(Number.isSafeInteger)||!chunks[i]||offset<0||n<=0||offset+n>chunks[i].bytes)throw Error('Invalid packed range');
+  length+=n;
+ }
+ if(length!==p.size)throw Error('Invalid packed length');
+ const decoded=[];
+ for(const c of chunks){
+  let item=c.shared&&shared.get(c.id);
+  if(!item){
+   item=assetResponse(base+'launch-gzip/'+c.id+'.gz',0,async r=>{
+    const blob=await inflateBounded(r,c,{size:c.bytes});
+    account(c.size);return blob;
+   },true);
+   if(c.shared)shared.set(c.id,item);
+  }
+  decoded.push(await item);
+ }
+ return new Blob(slices.map(([i,offset,n])=>decoded[i].slice(offset,offset+n)));
+}
+async function readParts(kind,onProgress,shared=new Map()){
  const dir=base+kind+'/';const m=await retryAsset(i=>assetResponse(dir+'manifest.json',i,r=>r.json()));if(m.version!==1||!Array.isArray(m.parts)||!m.parts.length||!Number.isSafeInteger(m.bytes)||m.bytes<20||m.bytes>800*1024*1024)throw Error('Invalid asset manifest');
  const gpuCandidate=kind.endsWith('-gpu-candidate');
  if(gpuCandidate&&(!globalThis.crypto?.subtle||!validateGPUCandidate(m,kind)))throw Error('Unverified GPU candidate '+kind);
@@ -155,11 +190,17 @@ async function readParts(kind,onProgress){
   }
   let b=null,wireBytes=0;
   const transport=transportEntry(p);
-  if(transport&&globalThis.crypto?.subtle){try{
+  if(p.packed&&globalThis.crypto?.subtle&&typeof DecompressionStream==='function'){
+   try{
+    const candidate=await packedPart(p,shared,n=>wireBytes+=n);
+    await verify(await candidate.arrayBuffer(),p);b=candidate;
+   }catch(e){console.warn('Packed launch fallback',p.path,e.message);}
+  }
+  if(!b&&transport&&globalThis.crypto?.subtle){try{
    b=await assetResponse(dir+transport.path,0,async r=>{const blob=await readGzipPart(r,p);await verify(await blob.arrayBuffer(),p);return blob;},true);
-   wireBytes=transport.size;
+   wireBytes+=transport.size;
   }catch(e){console.warn('Lossless transport fallback',p.path,e.message);}}
-  if(!b){b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));wireBytes=b.size;}
+  if(!b){b=await retryAsset(i=>assetResponse(dir+p.path,i,async r=>{const blob=await r.blob();await verify(await blob.arrayBuffer(),p);return blob;},true));wireBytes+=b.size;}
   networkBytes+=wireBytes;
   let saved=false;
   if(store)try{await storageDeadline(()=>store.put(key,new Response(b,{headers:{'Content-Type':'application/octet-stream'}})));saved=true;}catch(e){console.warn('Asset cache write',e.message);}
@@ -427,13 +468,13 @@ function capSceneTextures(root,maxDimension){
  }
  return {sources:sources.size,capped,bytesBefore,bytesAfter};
 }
-async function loadAssembly(T,id,onProgress,gpuCandidate=false){
+async function loadAssembly(T,id,onProgress,gpuCandidate=false,shared){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
  const kind=gpuCandidate?p.kind+'-gpu-candidate':p.kind;
  // Use canonical original ownership metadata, never candidate-supplied IDs.
  const original=gpuCandidate?await retryAsset(i=>assetResponse(base+p.kind+'/manifest.json',i,r=>r.json())):null;
  if(gpuCandidate&&!validatePartitionManifest(original,id))throw Error('Original ownership metadata invalid');
- const blob=await readParts(kind,onProgress);
+ const blob=await readParts(kind,onProgress,shared);
  onProgress?.({kind,stage:'parse',assembly:id});
  const gltf=await load(blob,T),manifest=original||assetManifests[kind];
  try{
@@ -552,6 +593,7 @@ function compressedTextureLayout(t){
   }
  }
 async function loadPartitioned(T,onProgress,gpuCandidate=false){
+ const shared=new Map();
  const total=gpuCandidate?['site','booster','upper'].reduce((n,id)=>n+GPU_CANDIDATES[V60_PARTITIONS[id].kind].bytes,0):171538768;
  const loaded=[],root=new T.Group(),owners=new Map(),clips=new Map(),progress={},cached={},network={},started=performance.now();
  try{
@@ -561,7 +603,7 @@ async function loadPartitioned(T,onProgress,gpuCandidate=false){
     if(info.stage==='parse'){onProgress?.({stage:'parse',assembly:id,completed:loaded.length,steps:3});return;}
     progress[id]=info.done;cached[id]=info.cachedBytes||0;network[id]=info.networkBytes||0;
     onProgress?.({cachedBytes:Object.values(cached).reduce((a,b)=>a+b,0),networkBytes:Object.values(network).reduce((a,b)=>a+b,0),elapsedMs:performance.now()-started,kind:'falcon-v60-partitioned',stage:'download',done:Object.values(progress).reduce((a,b)=>a+b,0),total,part:loaded.length,parts:3,assembly:id});
-   },gpuCandidate);
+   },gpuCandidate,shared);
    loaded.push(part);
    onProgress?.({stage:'assembly-ready',assembly:id,completed:loaded.length,steps:3});
    // Yield to the browser after each independent decode; do not stack large
@@ -809,5 +851,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={packedPart,dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();

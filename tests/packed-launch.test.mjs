@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {webcrypto,createHash} from 'node:crypto';
+const read=path=>readFileSync(new URL('../'+path,import.meta.url));
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const source=read('lunx-assets.js').toString();
+function setup(fetch){
+ const window={};
+ vm.runInNewContext(source,{window,fetch,Blob,Response,DecompressionStream,console,crypto:webcrypto,
+  setTimeout,clearTimeout,AbortController,performance,location:{href:'https://launch.invalid/'},URL});
+ return window.LunxAssets;
+}
+test('shipped gzip objects reconstruct all seven original parts, fetching shared objects once',async()=>{
+ const seen=new Set(),cache=new Map();
+ const api=setup(async url=>{
+  assert.match(url,/^assets\/models\/launch-gzip\/[0-9a-f]{64}\.gz$/);
+  assert.ok(!seen.has(url));seen.add(url);
+  const data=read(url);assert.equal(sha(data),url.split('/').pop().split('.')[0]);
+  return new Response(data);
+ });
+ let bytes=0,raw=0;
+ for(const name of ['launchpad','lunx-site-v60','lunx-booster-v60','lunx-upper-v60']){
+  const manifest=JSON.parse(read('assets/models/'+name+'/manifest.json'));
+  const all=createHash('sha256');
+  for(const p of manifest.parts){
+   const blob=await api.packedPart(p,cache,n=>bytes+=n);
+   const data=Buffer.from(await blob.arrayBuffer());
+   assert.equal(data.length,p.size);assert.equal(sha(data),p.sha256);
+   all.update(data);raw+=data.length;
+  }
+  assert.equal(all.digest('hex'),manifest.sha256);
+ }
+ assert.equal(raw,220761920);assert.ok(bytes<120*1024**2);
+});
+test('invalid packed range rejected before fetching and malformed gzip falls back to SHA-verified original',async()=>{
+ const good=Buffer.from('0123456789original verified test file');
+ const part={size:good.length,sha256:sha(good),path:'part-000.bin',packed:{
+  chunks:[{id:'0'.repeat(64),size:6,bytes:good.length}],slices:[[0,1,good.length]]}};
+ const calls=[];
+ const api=setup(async url=>{
+  calls.push(url);
+  if(url.endsWith('manifest.json'))return Response.json({version:1,bytes:good.length,parts:[part]});
+  return new Response(url.endsWith('.gz')?'broken':good);
+ });
+ await assert.rejects(api.packedPart(part,new Map(),()=>{}),/range/);
+ assert.equal(calls.length,0);
+ part.packed.slices[0][1]=0;
+ const blob=await api.readParts('test');
+ assert.equal(sha(Buffer.from(await blob.arrayBuffer())),part.sha256);
+ assert.equal(calls.length,3);
+});

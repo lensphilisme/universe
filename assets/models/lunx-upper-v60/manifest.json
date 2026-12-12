@@ -12,42 +12,50 @@
           {
             "id": "c702589ceb7040e4bbb256c9d86a310da30081ea8f75ed1c637829847c67a020",
             "size": 3667926,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "08b00914fa54f5c0085374b68327f05b3548e6c5d52b5bd204d82e2f11b1de05",
             "size": 2926414,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "591d84b37f2bc962046149d30f4fe85185cfb35631a28278e7f23b3487a1a68d",
             "size": 2100825,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "800e5803bbc509429eb8c3d10799ef80c6ae67a6e60cefeae868293fe0ed383a",
             "size": 2985521,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "b6e3299d60924ede64d2f0cdf7c998d550f57464df7747b61aa0aea7eae6ce06",
             "size": 5187299,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": true
           },
           {
             "id": "78f54221edd0be599240b56b044fab07b4e382952c83bd5995f55dd4f91a80f7",
             "size": 5186023,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": true
           },
           {
             "id": "205da0446ac638a9d51cef6e0eb1e82590b3a05d6269ad83746af9e67c2d2a0e",
             "size": 2768480,
-            "bytes": 2917395
+            "bytes": 2917395,
+            "shared": false
           },
           {
             "id": "c213a498846003338f4d3cb20e7eca38cbd6e69355198a86d0b1ec952beb925b",
             "size": 328999,
-            "bytes": 328901
+            "bytes": 328901,
+            "shared": true
           }
         ],
         "slices": [
@@ -223,47 +231,56 @@
           {
             "id": "7a371991d1f67da02954c847d4e74ca65c72534e578c09b3ae5d53ddb71c6303",
             "size": 3886753,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "3d33e99dc87bd10ac68faa75f4a7db42851fd5bce8782cbe09b8957f5e8a9519",
             "size": 3045991,
-            "bytes": 3046924
+            "bytes": 3046924,
+            "shared": true
           },
           {
             "id": "3033c23cd68551876c947b387ea4f6bc77e7b0cbbdf35daf781317dbabf43ed2",
             "size": 2671693,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "ad4292c59b3575e8812754a3896a445f1033fd1a6c9f87b0bb809bdc9f785308",
             "size": 3592152,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "d4371307a20ee334866a3efcd73d6e72ecee7950f87282a6a4e453f9ecbdac3a",
             "size": 1868702,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "a73a1c4e6a1b5dcdb7dbe10b15716a8745e8b0eb62c6032dca4f9580efda0958",
             "size": 2241749,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "3dddb63dd6cc888e485567e04d8b581d6db658a4cc17de68a496102d36dab735",
             "size": 5233366,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": true
           },
           {
             "id": "074cfa7086697e74305333bc8108479ed8deda24598334c0e3e23e44b1a6b642",
             "size": 1619729,
-            "bytes": 1624196
+            "bytes": 1624196,
+            "shared": true
           },
           {
             "id": "62a56dcc38911852236d64304f0aa598ddd639fb5d7144170cefbc466752583f",
             "size": 61822,
-            "bytes": 298832
+            "bytes": 298832,
+            "shared": false
           }
         ],
         "slices": [

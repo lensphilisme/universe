@@ -79,7 +79,7 @@ def build():
             path.write_bytes(packed)
             assert gzip.decompress(path.read_bytes()) == chunk
             files[key] = len(packed)
-            resources[ids, i//LIMIT] = dict(id=key, size=len(packed), bytes=len(chunk))
+            resources[ids, i//LIMIT] = dict(id=key, size=len(packed), bytes=len(chunk), shared=len(ids)>1)
 
     for (p, raw), recipe in zip(parts, recipes):
         chunks, slices = [], []

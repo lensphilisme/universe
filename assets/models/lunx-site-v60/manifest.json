@@ -12,32 +12,38 @@
           {
             "id": "bc5ccdfcddbbecb5687dbbaeaef174d5abdcaae4d3fa436c8a64301c7635f6f6",
             "size": 2987404,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "7e51785ea400bfe95cfba9c9a39c0db7862f6566195aa0b9a73bd976235c08b1",
             "size": 4120440,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "56c69868933d0b6fd8a7973410ed9de4d845260783be44995e3c75c6277ad19d",
             "size": 3355959,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": false
           },
           {
             "id": "3dddb63dd6cc888e485567e04d8b581d6db658a4cc17de68a496102d36dab735",
             "size": 5233366,
-            "bytes": 5242880
+            "bytes": 5242880,
+            "shared": true
           },
           {
             "id": "671acfdabb2c99f0a0407a3af0aba73fbeceafae7aac1deecca1af31bb872ea9",
             "size": 109991,
-            "bytes": 169349
+            "bytes": 169349,
+            "shared": false
           },
           {
             "id": "074cfa7086697e74305333bc8108479ed8deda24598334c0e3e23e44b1a6b642",
             "size": 1619729,
-            "bytes": 1624196
+            "bytes": 1624196,
+            "shared": true
           }
         ],
         "slices": [
