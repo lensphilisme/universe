@@ -41,10 +41,10 @@ test('savedDraws is labelled per-opaque-pass, not per-frame',()=>{
   assert.equal(batch.report().savedDrawsScope,'per-opaque-pass');
  }finally{batch.dispose();}
 });
-test('UniverseStatus exposes padBatchStats and vehicleBatch alongside batchStats',()=>{
+test('UniverseStatus exposes padBatchStats, transmissionGate and vehicleBatch alongside batchStats',()=>{
  const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
- assert.match(app,/batchStats:L\?\.model\?\.batchStats\|\|null,padBatchStats:L\?\.padBatchStats\|\|null,vehicleBatch:L\?\.vehicleBatch\?\.report\(\)\|\|null/,
-  'pad and vehicle batch reports reachable without a completed UniverseMeasureFPS');
+ assert.match(app,/batchStats:L\?\.model\?\.batchStats\|\|null,padBatchStats:L\?\.padBatchStats\|\|null,transmissionGate:L\?\.transmissionGate\|\|null,vehicleBatch:L\?\.vehicleBatch\?\.report\(\)\|\|null/,
+  'pad/vehicle batch reports and transmission gate reachable without a completed UniverseMeasureFPS');
 });
 test('sheared and mirrored transforms retain original shading and rendering path',()=>{
  const {camera,meshes,batch}=fixture();
