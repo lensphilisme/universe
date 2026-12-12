@@ -361,3 +361,11 @@ test('archived weather profiles interpolate signed geographic winds and reject d
  assert.equal(f.sample([0,D.R,0],0).source,'synthetic weather');
  assert.equal(D.createArchivedWeather({...pack,profiles:Array(33).fill(pack.profiles[0])},frame,epoch),null);
 });
+
+test('radiosonde source preserves station provenance without claiming a local observation',()=>{
+ const epoch=Date.UTC(2026,5,21,12),frame={latitudeDeg:0,longitudeDeg:0};
+ const pack={version:1,sourceKind:'igra-radiosonde',source:'NOAA IGRA synthetic test fixture',profiles:[{stationId:'TEST',latitudeDeg:0,longitudeDeg:0,timeMs:epoch,levels:[{altitudeM:0,eastMps:2,northMps:0},{altitudeM:1000,eastMps:4,northMps:2}]}]};
+ const w=D.createAtmosphericWeather({enabled:true,archive:pack,frame,epochMs:epoch}).sample([D.R+500,0,0],0);
+ assert.equal(w.source,'archived radiosonde profile');assert.equal(w.stationId,'TEST');
+ assert.equal(w.observed,true);assert.equal(w.localObservationVerified,false);assert.equal(w.eastMps,3);
+});

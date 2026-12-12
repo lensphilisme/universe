@@ -1,0 +1,53 @@
+name: Regional measured weather import
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: UTC sounding date
+        default: '2026-06-21'
+        required: true
+      archive_start_year:
+        description: NOAA recent archive filename start year
+        default: '2026'
+        required: true
+  push:
+    branches: [main]
+    paths:
+      - 'tools/import-igra-weather.py'
+      - '.github/workflows/import-igra-weather.yml'
+permissions:
+  contents: read
+jobs:
+  florida:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify parser with independent synthetic records
+        run: python3 tools/import-igra-weather.py --self-test
+      - name: Import real Tampa and Jacksonville radiosonde profiles
+        env:
+          DAY: ${{ inputs.date || '2026-06-21' }}
+          START_YEAR: ${{ inputs.archive_start_year || '2026' }}
+        run: |
+          python3 tools/import-igra-weather.py --date "$DAY" --archive-start-year "$START_YEAR" --station USM00072210 --station USM00072206 --output "weather-proof/$DAY.json"
+      - name: Verify imported profile against runtime sampler
+        run: |
+          node --input-type=commonjs <<'NODE'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),D=require('./universe-dragon-return.js');
+          const dir='weather-proof',file=fs.readdirSync(dir).find(x=>x.endsWith('.json')),pack=JSON.parse(fs.readFileSync(dir+'/'+file,'utf8'));
+          assert.equal(pack.sourceKind,'igra-radiosonde');
+          for(const p of pack.profiles){
+            const frame={latitudeDeg:p.latitudeDeg,longitudeDeg:p.longitudeDeg},w=D.createAtmosphericWeather({enabled:true,archive:{...pack,profiles:[p]},frame,epochMs:p.timeMs});
+            const level=p.levels.find(x=>x.altitudeM>=0);assert.ok(level);
+            const s=w.sample([D.R+level.altitudeM,0,0],0);
+            assert.equal(s.source,'archived radiosonde profile');assert.equal(s.stationId,p.stationId);
+            assert.ok(Math.abs(s.eastMps-level.eastMps)<1e-6&&Math.abs(s.northMps-level.northMps)<1e-6);
+          }
+          console.log('Verified real source pack against runtime',pack.profiles.length);
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regional-igra-weather-pack
+          path: weather-proof/
+          if-no-files-found: error

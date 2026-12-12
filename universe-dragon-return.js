@@ -215,6 +215,7 @@ function createArchivedWeather(pack,frame,epochMs){
  if(pack?.version!==1||typeof pack.source!=='string'||!pack.source||!Number.isFinite(epochMs)||!frame||!Array.isArray(pack.profiles)||pack.profiles.length>32)return null;
  const profiles=pack.profiles.filter(p=>p&&Number.isFinite(p.latitudeDeg)&&Math.abs(p.latitudeDeg)<=90&&Number.isFinite(p.longitudeDeg)&&Math.abs(p.longitudeDeg)<=180&&Number.isFinite(p.timeMs)&&Array.isArray(p.levels)&&p.levels.length>=2&&p.levels.length<=16&&p.levels.every((l,i)=>l&&Number.isFinite(l.altitudeM)&&l.altitudeM>=-500&&l.altitudeM<=50000&&(!i||l.altitudeM>p.levels[i-1].altitudeM)&&Number.isFinite(l.eastMps)&&Math.abs(l.eastMps)<=150&&Number.isFinite(l.northMps)&&Math.abs(l.northMps)<=150));
  if(!profiles.length)return null;
+ const radiosonde=pack.sourceKind==='igra-radiosonde';
  const lat0=frame.latitudeDeg*Math.PI/180,lon0=frame.longitudeDeg*Math.PI/180;
  const padUp=[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],padEast=[-Math.sin(lon0),Math.cos(lon0),0],padNorth=cross(padUp,padEast);
  function sample(pos,seconds,h){
@@ -237,7 +238,7 @@ function createArchivedWeather(pack,frame,epochMs){
   const ge=[-Math.sin(lon),Math.cos(lon),0],gn=[-Math.sin(lat)*Math.cos(lon),-Math.sin(lat)*Math.sin(lon),Math.cos(lat)];
   const earthWind=add(scale(ge,u),scale(gn,v)),x=dot(earthWind,padUp),y=dot(earthWind,padEast),z=dot(earthWind,padNorth);
   const spin=(frame.rotationRateRadS??W)*seconds,c=Math.cos(spin),sn=Math.sin(spin);
-  return {eastMps:u,northMps:v,densityMultiplier:1,windMps:[c*x-sn*y,sn*x+c*y,z],source:'archived forecast profile',dataset:pack.source,profileTimeMs:best.timeMs,profileLatitudeDeg:best.latitudeDeg,profileLongitudeDeg:best.longitudeDeg,observed:false};
+  return {eastMps:u,northMps:v,densityMultiplier:1,windMps:[c*x-sn*y,sn*x+c*y,z],source:radiosonde?'archived radiosonde profile':'archived forecast profile',dataset:pack.source,stationId:radiosonde?best.stationId??null:null,profileTimeMs:best.timeMs,profileLatitudeDeg:best.latitudeDeg,profileLongitudeDeg:best.longitudeDeg,observed:radiosonde,localObservationVerified:false};
  }
  return {sample};
 }
