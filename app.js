@@ -6719,6 +6719,7 @@ function lcUpdateWaterSurface(L,st,rs,visualE,visualN,visualSeconds,depth){
  if(!st.waterVisual){
   const mobile=!!window.UniverseRuntime?.report().mobile,segments=mobile?16:32;
   const geometry=new THREE.PlaneGeometry(96,96,segments,segments);
+  UniverseDragonReturn.concentrateOceanMesh(geometry.attributes.position.array,48);
   const material=new THREE.MeshStandardMaterial({color:0x19526a,roughness:.26,metalness:.12,side:THREE.DoubleSide});
   const mesh=new THREE.Mesh(geometry,material);mesh.name='Dragon local analytical wave surface';mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;
   geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
@@ -6730,7 +6731,7 @@ function lcUpdateWaterSurface(L,st,rs,visualE,visualN,visualSeconds,depth){
  const due=w.lastTime===null||visualSeconds<w.lastTime||visualSeconds-w.lastTime>=interval||Math.hypot(visualE-w.lastE,visualN-w.lastN)>.25;
  if(due){
   const a=w.mesh.geometry.attributes;
-  if(UniverseDragonReturn.writeOceanSurface(w.field,a.position.array,a.normal.array,visualE,visualN,visualSeconds)){a.position.needsUpdate=true;a.normal.needsUpdate=true;w.lastTime=visualSeconds;w.lastE=visualE;w.lastN=visualN;}
+  if(UniverseDragonReturn.writeOceanSurface(w.field,a.position.array,a.normal.array,visualE,visualN,visualSeconds,{verticalSpeedMps:Math.max(0,-rs.contact.verticalSpeedMps)})){a.position.needsUpdate=true;a.normal.needsUpdate=true;w.lastTime=visualSeconds;w.lastE=visualE;w.lastN=visualN;}
  }
 }
 function lcBoosterPosition(L,b,out,separationGapM=Infinity){

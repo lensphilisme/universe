@@ -89,21 +89,53 @@ function createOceanField(config={}){
    slopeE-=w.a*w.k*w.e*sn;slopeN-=w.a*w.k*w.n*sn;
    u+=w.a*w.omega*w.e*cs;v+=w.a*w.omega*w.n*cs;
   }
-  return {heightM:height,verticalVelocityMps:rate,slopeEast:slopeE,slopeNorth:slopeN,eastVelocityMps:u,northVelocityMps:v};
+  return {heightM:height||0,verticalVelocityMps:rate||0,slopeEast:slopeE||0,slopeNorth:slopeN||0,eastVelocityMps:u||0,northVelocityMps:v||0};
  }
  return {sample,description:{source:'synthetic local Airy waves and uniform current',waveCount:waves.length,currentEastMps:current[0],currentNorthMps:current[1],observed:false}};
 }
 // Write heights and analytic normals into an existing local XY mesh.
 // The caller owns a fixed-size buffer; no new geometry or grid allocation
 // occurs per update. Coordinates stay anchored to the first-contact datum.
-function writeOceanSurface(field,positions,normals,centerEast,centerNorth,seconds){
+// A bounded presentation-only outgoing ring from the original contact.
+// Difference-of-Gaussians radial profile has zero integral on an infinite
+// radial plane (before the local edge taper); it is not solved fluid flow.
+// The source is live impact speed and time, never a scripted timeline.
+function splashDisturbance(east,north,seconds,verticalSpeedMps){
+ if(!(seconds>0&&seconds<16&&verticalSpeedMps>0))return {heightM:0,slopeEast:0,slopeNorth:0};
+ const radius=Math.hypot(east,north),center=2+2.5*seconds,width=1.5+.12*seconds;
+ const amplitude=Math.min(.55,.035*verticalSpeedMps)*(1-Math.exp(-seconds*5))*Math.exp(-seconds/4);
+ const x=(radius-center)/width,profile=(1-x*x)*Math.exp(-.5*x*x);
+ const height=amplitude*profile,dr=amplitude*Math.exp(-.5*x*x)*(x*x*x-3*x)/width;
+ const inv=radius>1e-8?1/radius:0;
+ return {heightM:height,slopeEast:dr*east*inv,slopeNorth:dr*north*inv};
+}
+// Redistribute the same vertices toward the center; edges and indices stay
+// fixed. The inner spacing is finer without increasing triangle count.
+function concentrateOceanMesh(positions,halfExtent){
+ if(!Number.isFinite(halfExtent)||halfExtent<=0||positions.length%3!==0)return false;
+ for(let i=0;i<positions.length;i+=3)for(let j=0;j<2;j++){
+  const x=clamp(positions[i+j]/halfExtent,-1,1);positions[i+j]=halfExtent*Math.sign(x)*Math.abs(x)**1.7||0;
+ }
+ return true;
+}
+function writeOceanSurface(field,positions,normals,centerEast,centerNorth,seconds,disturbance=null){
  if(!field||typeof field.sample!=='function'||positions.length!==normals.length||positions.length%3!==0||positions.length>3*33*33)return false;
  if(![centerEast,centerNorth,seconds].every(Number.isFinite))return false;
  for(let i=0;i<positions.length;i+=3){
   const q=field.sample(centerEast+positions[i],centerNorth+positions[i+1],seconds);
-  positions[i+2]=q.heightM;
-  const inv=1/Math.hypot(q.slopeEast,q.slopeNorth,1);
-  normals[i]=-q.slopeEast*inv;normals[i+1]=-q.slopeNorth*inv;normals[i+2]=inv;
+  let h=q.heightM,e=q.slopeEast,n=q.slopeNorth;
+  if(disturbance){
+   const ring=splashDisturbance(centerEast+positions[i],centerNorth+positions[i+1],seconds,disturbance.verticalSpeedMps);
+   // Fade at the local mesh edge, including its derivative for normals.
+   const x=positions[i],y=positions[i+1],half=48;
+   const wx=clamp((half-Math.abs(x))/12),wy=clamp((half-Math.abs(y))/12);
+   const sx=wx*wx*(3-2*wx),sy=wy*wy*(3-2*wy);
+   const dx=wx>0&&wx<1?-Math.sign(x)*6*wx*(1-wx)/12:0,dy=wy>0&&wy<1?-Math.sign(y)*6*wy*(1-wy)/12:0;
+   h+=ring.heightM*sx*sy;e+=ring.slopeEast*sx*sy+ring.heightM*dx*sy;n+=ring.slopeNorth*sx*sy+ring.heightM*sx*dy;
+  }
+  positions[i+2]=h||0;
+  const inv=1/Math.hypot(e,n,1);
+  normals[i]=-e*inv||0;normals[i+1]=-n*inv||0;normals[i+2]=inv;
  }
  return true;
 }
@@ -328,5 +360,5 @@ function create(initial,opts={}){
  }
  return {step,snapshot,controls,get done(){return done;}};
 }
-const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
+const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface,splashDisturbance,concentrateOceanMesh};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
 })(typeof window!=='undefined'?window:globalThis);

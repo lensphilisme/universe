@@ -295,3 +295,26 @@ test('flat sea produces planar mesh normals and contact datum remains zero',()=>
  assert.deepEqual(Array.from(p),[0,0,0,5,-3,0]);
  assert.ok(n[0]===0&&n[1]===0&&n[2]===1&&n[5]===1);
 });
+
+test('splash ring is bounded, decays and provides consistent radial slope',()=>{
+ const a=D.splashDisturbance(7,0,2,8),b=D.splashDisturbance(7,0,2,2),eps=1e-4;
+ assert.ok(Math.abs(a.heightM)>Math.abs(b.heightM));
+ assert.ok(Math.abs(a.heightM)<=.55);
+ const grad=(D.splashDisturbance(7+eps,0,2,8).heightM-D.splashDisturbance(7-eps,0,2,8).heightM)/(2*eps);
+ assert.ok(Math.abs(grad-a.slopeEast)<1e-7);
+ assert.equal(D.splashDisturbance(0,0,0,8).heightM,0);
+ assert.equal(D.splashDisturbance(42,0,17,8).heightM,0);
+});
+test('local mesh concentrates existing vertices without moving outer edges',()=>{
+ const p=new Float32Array([-48,48,0,6,-6,0,0,0,0]);
+ assert.ok(D.concentrateOceanMesh(p,48));
+ assert.equal(p[0],-48);assert.equal(p[1],48);
+ assert.ok(p[3]>0&&p[3]<6&&p[4]<0&&p[4]>-6);
+ assert.equal(p[6],0);assert.equal(p.length,9);
+});
+test('visual splash disturbance tapers to the undisturbed wave field at the mesh edge',()=>{
+ const field=D.createOceanField(),p=new Float32Array([7,0,0,48,0,0]),n=new Float32Array(6);
+ assert.ok(D.writeOceanSurface(field,p,n,0,0,2,{verticalSpeedMps:8}));
+ assert.ok(p[2]>0);assert.equal(p[5],0);
+ assert.equal(n[3],0);assert.equal(n[4],0);assert.equal(n[5],1);
+});
