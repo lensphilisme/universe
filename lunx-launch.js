@@ -238,6 +238,17 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
   return f[id]?f[id].update(dt,pos,thrust,vent,amount,wind,cam):!active;
  }
  const r1=pageDomain('pad',L.padPos,pad.exhaust,pad.steam),r2=pageDomain('land',L.lzPos,land.exhaust,0),domains=[f.pad,f.land].filter(Boolean);
+ // Only one representation of the same smoke may cover the pad.
+ // Keep the billboards for initial fill, retired domains and failed solvers.
+ const focal=(cam.userData.renderViewportHeight||innerHeight)/(2*Math.tan(cam.fov*Math.PI/360));
+ const eye=L.effectEye??=new T.Vector3();
+ parent.worldToLocal(cam.getWorldPosition(eye));
+ for(const id of ['pad','land']){
+  const cloud=id==='pad'?L.smokeCloud:L.smokeCloudLZ;
+  const domain=f[id],distance=eye.distanceTo(id==='pad'?L.padPos:L.lzPos);
+  if(cloud?.visible&&(domain?.mesh.visible||cloud.userData.state.radius*2*focal<distance*2))cloud.visible=false;
+  if(id==='pad'&&L.deluge?.visible&&80*focal<distance*2)L.deluge.visible=false;
+ }
  const status=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpuWorker)?'Worker CPU projected volume':domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';
  if(ui.status.textContent!==status)ui.status.textContent=status;
  if(r1&&r2)L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});return r1&&r2;}
