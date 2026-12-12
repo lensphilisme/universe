@@ -149,6 +149,12 @@
     }
 
     function addRecord(o, kind, range, isStatic) {
+      /* A rigid-batched original is permanently replaced by its batch
+         mesh: never manage it. A record would let coldRoots release
+         geometry the batch still draws, and restore() could resurrect
+         the original on top of the batch. The batch mesh itself is
+         managed (siteKind-tagged batches gate at their kind's range). */
+      if (o.userData && o.userData.rigidBatched) return false;
       var s = localSphere(o);
       if (!s) return false; // fail closed: no valid sphere, never hidden
       var rec = {
@@ -314,6 +320,7 @@
          one InstancedMesh spans the whole site. */
       if (layer) layer.traverse(function (o) {
         if (!o.isMesh && !o.isInstancedMesh) return;
+        if (o.userData && o.userData.rigidBatched) return;
         if (EFFECT_RE.test(o.name || '')) return;
         var n = (o.name || '').toLowerCase();
         var range = /grass|leaf|trunk|branch|detail|shoulder|ground/.test(n) ? SITE_RANGE.grass : SITE_RANGE.detail;
@@ -349,6 +356,9 @@
     function setHidden(rec, hide) {
       // restore(true) relinquishes visibility ownership between frames so
       // authored animation can update it. Hysteresis history is NOT ownership.
+      /* Stale record for a since-batched original: relinquish ownership
+         without touching visibility — the batch owns this mesh now. */
+      if (rec.o.userData && rec.o.userData.rigidBatched) { saved.delete(rec.o); rec.hidden = true; rec.coldSince = null; return; }
       if (hide) {
         if (!saved.has(rec.o)) saved.set(rec.o, rec.o.visible !== false);
         rec.o.visible = false;
@@ -387,6 +397,7 @@
       var hidden = { cabin: 0, merlin: 0, site: 0, detail: 0 };
       for (var i = 0; i < records.length; i++) {
         var rec = records[i];
+        if (rec.o.userData && rec.o.userData.rigidBatched) { saved.delete(rec.o); rec.coldSince = null; continue; }
         var hide = false;
         if (rec.kind === 'cabin') {
           hide = !cabinVisible;
@@ -416,7 +427,7 @@
     }
 
     function restore(preserveHistory) {
-      saved.forEach(function (v, o) { try { o.visible = v; } catch (e) { /* gone */ } });
+      saved.forEach(function (v, o) { if (o.userData && o.userData.rigidBatched) return; try { o.visible = v; } catch (e) { /* gone */ } });
       saved.clear();
       if(!preserveHistory)for (var i = 0; i < records.length; i++){records[i].hidden=false;records[i].coldSince=null;}
     }
@@ -428,7 +439,7 @@
 
     return {
       classify: classify, update: update, restore: restore, report: report,
-      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')).map(r=>r.o);},
+      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,

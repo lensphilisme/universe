@@ -395,8 +395,24 @@ function batchEligible(o){
  if(g.groups?.length&&(g.groups.length!==1||g.groups[0].start!==0||g.groups[0].count!==count))return false;
  return true;
 }
-function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
- const stats={batches:0,instances:0,savedDraws:0};
+/* classify(o) optionally returns a site kind ('tree', 'fence', ...):
+   kinds never merge into one batch, and the batch mesh carries
+   userData.siteKind so scene LOD can distance-gate it as that kind.
+   Every batch mesh is tagged userData.rigidBatch={instances} and each
+   hidden original userData.rigidBatched=true, so LOD/cold-geometry
+   passes can tell a replaced original from a live mesh and never
+   resurrect it or release geometry the batch still draws. */
+function tagRigidBatch(mesh,items,kind){
+ mesh.userData=mesh.userData||{};mesh.userData.rigidBatch={instances:items.length};
+ if(kind)mesh.userData.siteKind=kind;
+ for(const {o} of items){o.userData=o.userData||{};o.userData.rigidBatched=true;o.visible=false;}
+}
+function rigidKindStats(stats,kind,instances){
+ const k=kind||'other',s=stats.byKind[k]||(stats.byKind[k]={batches:0,instances:0,savedDraws:0});
+ s.batches++;s.instances+=instances;s.savedDraws+=instances-1;
+}
+function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null){
+ const stats={batches:0,instances:0,savedDraws:0,byKind:{}};
  if(!T.InstancedMesh||!T.PropertyBinding||!T.Matrix4||typeof root.updateWorldMatrix!=='function')return stats;
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]);
  const targets=new Set();
@@ -419,10 +435,11 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
   // Spatial cells retain frustum culling instead of one massive batch
   // spanning the entire launch complex. Matrices are anchor-local.
   const cell=[matrix.elements[12],matrix.elements[13],matrix.elements[14]].map(v=>Math.floor(v/64)).join(',');
-  const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,cell].join(':');
-  if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
+  const kind=classify?classify(o)||null:null;
+  const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,cell,kind||''].join(':');
+  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});
  });
- for(const {p,items} of sets.values()){
+ for(const {p,items,kind} of sets.values()){
   if(items.length<3)continue;
   let mesh;
   try{
@@ -431,8 +448,8 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
    mesh.name='V60 rigid batch';mesh.castShadow=sample.castShadow;mesh.receiveShadow=sample.receiveShadow;mesh.renderOrder=sample.renderOrder;mesh.layers.mask=sample.layers.mask;
    items.forEach(({matrix},i)=>mesh.setMatrixAt(i,matrix));mesh.instanceMatrix.needsUpdate=true;
    mesh.computeBoundingSphere?.();mesh.frustumCulled=!!mesh.boundingSphere&&Number.isFinite(mesh.boundingSphere.radius);
-   p.add(mesh);items.forEach(({o})=>{o.visible=false;});
-   stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;
+   p.add(mesh);tagRigidBatch(mesh,items,kind);
+   stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;rigidKindStats(stats,kind,items.length);
   }catch(e){if(mesh){mesh.removeFromParent();mesh.dispose?.();}console.warn('V60 batch skipped',e);}
  }
  return stats;
@@ -442,8 +459,8 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true){
  * cell. Never collapse animated bones, morphs, visibility or transforms.
  * All original nodes stay in place for animation binding; only opaque
  * draw geometry is batched. */
-async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity){
- const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0};
+async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity,classify=null){
+ const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0,byKind:{}};
  if(!T.PropertyBinding||!T.Matrix4||!T.Mesh||!T.BufferGeometry)return stats;
  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]),targets=new Set();
@@ -462,12 +479,13 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
   const schema=Object.keys(g.attributes).sort().map(k=>{const a=g.attributes[k];return [k,a.itemSize,a.normalized,a.array.constructor.name].join('/');}).join(',');
   const center=new T.Vector3().setFromMatrixPosition(matrix);
   const cell=[center.x,center.y,center.z].map(v=>Math.floor(v/10)).join(',');
-  const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell].join(':');
-  if(!sets.has(k))sets.set(k,{p,items:[]});sets.get(k).items.push({o,matrix});
+  const kind=classify?classify(o)||null:null;
+  const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell,kind||''].join(':');
+  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});
  });
  // Highest draw savings first, so the limited memory budget is useful.
  const ordered=[...sets.values()].sort((a,b)=>b.items.length-a.items.length);
- for(const {p,items} of ordered){
+ for(const {p,items,kind} of ordered){
   for(let i=0;i<items.length;){
    let end=i,n=0;while(end<items.length&&n+items[end].o.geometry.attributes.position.count<=120000){n+=items[end++].o.geometry.attributes.position.count;}if(end===i)end++;
    const group=items.slice(i,end);i=end;if(group.length<3)continue;
@@ -479,8 +497,8 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
     g=mergeGeometries(copies,false);if(!g)continue;
     const box=new T.Box3().setFromBufferAttribute(g.attributes.position);g.boundingBox=box;g.boundingSphere=box.getBoundingSphere(new T.Sphere());
     const o=group[0].o;mesh=new T.Mesh(g,o.material);mesh.name='V60 spatial rigid batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;mesh.frustumCulled=true;
-    p.add(mesh);group.forEach(({o})=>{o.visible=false;});
-    stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;stats.mergedBytes+=bytes;
+    p.add(mesh);tagRigidBatch(mesh,group,kind);
+    stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;stats.mergedBytes+=bytes;rigidKindStats(stats,kind,group.length);
    }catch(e){if(mesh)mesh.removeFromParent();if(g)g.dispose();console.warn('V60 merge skipped',e);}finally{copies.forEach(c=>c.dispose());}
   }
  }

@@ -221,6 +221,21 @@ function enhance(T,L,group,obj,s){
  s.realism={root:obj,layer,report};
  const maps=concreteMaps(T),concrete=new T.MeshStandardMaterial({...maps,color:0xe1dfd9,roughness:.94,metalness:0,normalScale:new T.Vector2(.6,.6)});
  const treeNodes=[],vehicleNodes=[],seen=new Set(),r=random(20261206),G=window.UniverseSiteGrade;
+ /* Deterministic material-clone dedupe: the dressing below depends only
+  * on the source material and a name-derived class (vehicle tire/glass/
+  * rim/body, plant bark/non-bark), so meshes sharing both share one
+  * clone. Per-mesh clones made every fence/plant prim a unique material
+  * and defeated rigid batching's identical geometry+material grouping.
+  * Nothing later mutates these clones per mesh (checked: no other module
+  * writes plant/vehicle material properties), so sharing is safe. The
+  * cache is per-enhance-call: a rebuilt pad re-clones from its sources. */
+ const cloneCache=new Map();
+ const dedupedClone=(source,cls,mutate)=>{
+  const key=source.uuid+':'+cls;
+  let m=cloneCache.get(key);
+  if(!m){m=source.clone();mutate(m);m.needsUpdate=true;cloneCache.set(key,m);}
+  return m;
+ };
  const plantNode=/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i;
  const vehicleNode=/^(?:env_dl_)?(?:car|truck|pickup|suv|van|vehicle|sedan|bus|service_truck)(?:[_ .-]?\d+)*$/i;
  const footprint=b=>Math.max(b.max.x-b.min.x,b.max.z-b.min.z)*.71;
@@ -242,15 +257,21 @@ function enhance(T,L,group,obj,s){
   const vehicle=/(?:^|[^a-z])(?:car|cars|truck|pickup|suv|van|vehicle|sedan|bus)(?:[^a-z]|$)/.test(ancestry+' '+n);
   const plant=/env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+/.test(ancestry);
   if(vehicle&&o.material.isMeshStandardMaterial){
-   const m=o.material.clone();o.material=m;const k=n;
-   if(/tire|tyre|rubber/.test(k)){m.color.set(0x292a29);m.roughness=.88;m.metalness=0;}
-   else if(/glass|window|windshield/.test(k)){m.roughness=.19;m.metalness=.08;m.color.lerp(new T.Color(0x35434a),.45);}
-   else if(/rim|chrome|metal|wheel_hub/.test(k)){m.roughness=.38;m.metalness=.72;}
-   else{m.color.lerp(new T.Color(0x858785),.65);m.roughness=.37;m.metalness=.22;} m.envMapIntensity=/glass|window|windshield/.test(k)?1:.65;
-   m.needsUpdate=true;o.castShadow=true;o.receiveShadow=true;report.vehicleMeshes++;
+   const k=n,glass=/glass|window|windshield/.test(k),cls=/tire|tyre|rubber/.test(k)?'vehicle-tire':glass?'vehicle-glass':/rim|chrome|metal|wheel_hub/.test(k)?'vehicle-rim':'vehicle-body';
+   o.material=dedupedClone(o.material,cls+(glass?':glass':''),m=>{
+    if(cls==='vehicle-tire'){m.color.set(0x292a29);m.roughness=.88;m.metalness=0;}
+    else if(cls==='vehicle-glass'){m.roughness=.19;m.metalness=.08;m.color.lerp(new T.Color(0x35434a),.45);}
+    else if(cls==='vehicle-rim'){m.roughness=.38;m.metalness=.72;}
+    else{m.color.lerp(new T.Color(0x858785),.65);m.roughness=.37;m.metalness=.22;}
+    m.envMapIntensity=glass?1:.65;
+   });
+   o.castShadow=true;o.receiveShadow=true;report.vehicleMeshes++;
   }else if(plant&&o.material.isMeshStandardMaterial){
-   const m=o.material.clone();o.material=m;
-   m.color.lerp(new T.Color(/bark|trunk|wood/.test(n)?0x75675a:0x737b53),.38);m.roughness=.93;m.metalness=0;m.needsUpdate=true;o.castShadow=true;o.receiveShadow=true;report.vegetationMeshes++;
+   const bark=/bark|trunk|wood/.test(n);
+   o.material=dedupedClone(o.material,bark?'plant-bark':'plant-leaf',m=>{
+    m.color.lerp(new T.Color(bark?0x75675a:0x737b53),.38);m.roughness=.93;m.metalness=0;
+   });
+   o.castShadow=true;o.receiveShadow=true;report.vegetationMeshes++;
   }else if(/concrete|cement/.test(n+' '+ancestry)&&!/paint|stripe|marking|sign|bolt|pipe|grate/.test(n)&&!o.material.transparent&&o.geometry?.attributes?.position){
    // Only horizontal concrete; preserve tower, equipment, vertical faces and markings.
    const b=new T.Box3().setFromObject(o),v=b.getSize(new T.Vector3());
@@ -308,6 +329,7 @@ function enhance(T,L,group,obj,s){
  const foliage=new T.MeshStandardMaterial({map:leafMap(T),color:0xffffff,alphaTest:.48,side:T.DoubleSide,roughness:1,metalness:0});
  batch(T,layer,'Individual leaf canopy clusters',new T.PlaneGeometry(1,1),foliage,leaves);report.leafClusters=leaves.length;
  try{groundDetail(T,L,layer,group,s,report);speciesScatter(T,L,layer,group,s,report);shoulders(T,L,layer,group,s,report);}catch(e){report.detailError=String(e.message||e);console.warn('Ground detail',e);}
+ report.materialClones=cloneCache.size;
  console.log('Launch site realism',JSON.stringify(report));return report;
 }
 // Four actual blade geometries: no billboard grass, deterministic dry coastal patches.

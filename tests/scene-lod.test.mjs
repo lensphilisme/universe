@@ -285,3 +285,52 @@ test('authored V60 bell shells survive subpixel culling and bottom inspection re
   assert.equal(part.visible,true);
   assert.equal(leaves.visible,true);
 });
+
+test('rigid-batched originals get no record; tagged batch gates at 1500 m with hysteresis', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, pad } = launchScene();
+  const original = mesh('env_dl_fence_12_4', 3);
+  original.visible = false;
+  original.userData.rigidBatched = true;
+  const batch = mesh('V60 rigid batch', 10, { isInstancedMesh: true });
+  batch.boundingSphere = { center: new V3(0, 0, 0), radius: 10 };
+  batch.userData.rigidBatch = { instances: 40 };
+  batch.userData.siteKind = 'fence';
+  pad.add(original); pad.add(batch);
+  const n = api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  assert.equal(n, 1, 'only the batch mesh is managed, got ' + n);
+  api.update(camAt(0, 0, 100), 'ground', new V3(0, 0, 0), 844, 0);
+  assert.equal(batch.visible, true, 'batch shows near the pad');
+  api.update(camAt(0, 0, 1600), 'orbit', new V3(0, 0, 0), 844, 1000);
+  assert.equal(batch.visible, true, 'inside 1500*1.1 the batch still shows');
+  api.update(camAt(0, 0, 2000), 'orbit', new V3(0, 0, 0), 844, 2000);
+  assert.equal(batch.visible, false, 'batch hides beyond 1650 m');
+  assert.equal(original.visible, false);
+  const cold = api.coldRoots(2000 + 8000, 8000);
+  assert.ok(cold.includes(batch), 'hidden batch may go cold');
+  assert.ok(!cold.includes(original), 'batched original never goes cold');
+  api.update(camAt(0, 0, 1600), 'orbit', new V3(0, 0, 0), 844, 11000);
+  assert.equal(batch.visible, false, 'hysteresis: still hidden at 1600 m');
+  api.update(camAt(0, 0, 1400), 'ground', new V3(0, 0, 0), 844, 12000);
+  assert.equal(batch.visible, true, 'batch returns inside 1500 m');
+  assert.equal(original.visible, false, 'original never resurrects');
+  api.restore();
+  assert.equal(original.visible, false, 'restore never resurrects a batched original');
+});
+
+test('stale record for a since-batched original cannot resurrect or go cold', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, pad } = launchScene();
+  const fence = mesh('env_dl_fence_9_1', 3);
+  pad.add(fence);
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  api.update(camAt(0, 0, 2000), 'orbit', new V3(0, 0, 0), 844, 0);
+  assert.equal(fence.visible, false, 'LOD hid it first (saved base visibility is true)');
+  // Batching replaces it while the stale record still exists.
+  fence.userData.rigidBatched = true;
+  api.restore(true);
+  assert.equal(fence.visible, false, 'restore does not resurrect the batched original');
+  assert.ok(!api.coldRoots(100000, 8000).includes(fence), 'coldRoots excludes batched originals');
+  api.update(camAt(0, 0, 100), 'ground', new V3(0, 0, 0), 844, 20000);
+  assert.equal(fence.visible, false, 'near update does not resurrect it either');
+});
