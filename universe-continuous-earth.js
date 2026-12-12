@@ -9,6 +9,23 @@ const east=[-Math.sin(LON),Math.cos(LON),0],up=[Math.cos(LAT)*Math.cos(LON),Math
 function local(lat,lon,h=0){const p=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];return [(R+h)*dot(p,east),(R+h)*dot(p,up)-R,(R+h)*dot(p,south)];}
 function position(alt,range,dx,dz){const theta=range/R,r=R+alt;return [r*Math.sin(theta)*dx,r*Math.cos(theta)-R,r*Math.sin(theta)*dz];}
 function altitude(p){return Math.hypot(p[0],p[1]+R,p[2])-R;}
+// The simplified launch solver's co-rotating axes are pad up/east/north.
+// Map them to the same east/up/south Cartesian frame as geographic tiles.
+function returnFrame(p,seconds,datum=0){
+ if(!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite)||!Number.isFinite(seconds)||!Number.isFinite(datum))return null;
+ const r=Math.hypot(...p);if(!(r>0))return null;
+ const spin=7.292115e-5*seconds,c=Math.cos(spin),s=Math.sin(spin);
+ function vector(v){return [-s*v[0]+c*v[1],c*v[0]+s*v[1],-v[2]];}
+ const u=vector(p).map(x=>x/r),lon=Math.atan2(u[0],u[1]),lat=Math.asin(Math.max(-1,Math.min(1,-u[2])));
+ const e=[Math.cos(lon),-Math.sin(lon),0],n=[-Math.sin(lat)*Math.sin(lon),-Math.sin(lat)*Math.cos(lon),-Math.cos(lat)];
+ return {position:[u[0]*(r+datum)||0,u[1]*(r+datum)-R,u[2]*(r+datum)||0],up:u,east:e,north:n,vector};
+}
+// Six outward half-spaces: their negative intersection is a bounded local
+// prism, not an infinite hole extending through the far side of Earth.
+function oceanCutoutPlanes(center,axes,extent=46,depth=100){
+ if(center.length!==3||axes.length!==3||!center.every(Number.isFinite)||!axes.every(a=>a.length===3&&a.every(Number.isFinite))||!(extent>0&&depth>0))return [];
+ return axes.flatMap((axis,i)=>[-1,1].map(sign=>{const normal=axis.map(v=>v*sign);return {normal,constant:-dot(normal,center)-(i===2?depth:extent)};}));
+}
 function sample(d,lat,lon){if(!d)return 0;let x=((lon*180/Math.PI+180)%360+360)%360/360*d.width,y=Math.max(0,Math.min(d.height-1,(90-lat*180/Math.PI)/180*(d.height-1)));const i=Math.floor(x)%d.width,j=Math.min(d.height-2,Math.floor(y)),u=x-Math.floor(x),v=y-j,f=(i,j)=>d.heights[j*d.width+(i%d.width)];return (f(i,j)*(1-u)+f(i+1,j)*u)*(1-v)+(f(i,j+1)*(1-u)+f(i+1,j+1)*u)*v;}
 async function attach(T,L,group,scene){
  if(L.continuous)return L.continuous;
@@ -64,5 +81,5 @@ async function attach(T,L,group,scene){
  return h;};
  return state;
 }
-const api={R,local,position,altitude,sample,attach};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
+const api={R,local,position,altitude,sample,attach,returnFrame,oceanCutoutPlanes};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
 })(typeof window!=='undefined'?window:globalThis);

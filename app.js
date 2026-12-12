@@ -2596,9 +2596,10 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    // Interior exposure is applied only to the surface/vehicle pass.
    // The sky and celestial passes retain their original radiance.
    const cabinPass=name==='surface'&&launchActive&&window.UniverseLaunchCam?.CABIN_VIEWS.includes(UniverseLaunchCam.mode());
-   const exposure=renderer.toneMappingExposure;
-   try{if(cabinPass)renderer.toneMappingExposure=exposure*.78;renderer.render(surfScene,surfCamera);}
-   finally{renderer.toneMappingExposure=exposure;}
+   const exposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
+   const localWaterCutout=name==='surface'&&!renderer.isWebGPURenderer&&launchState?.waterVisual?.cutoutActive;
+   try{if(localWaterCutout)renderer.localClippingEnabled=true;if(cabinPass)renderer.toneMappingExposure=exposure*.78;renderer.render(surfScene,surfCamera);}
+   finally{if(localWaterCutout)renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=exposure;}
   }finally{L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();}
   if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,submitMs:performance.now()-stamp});}
  }
@@ -6702,20 +6703,47 @@ function lcScenePos(L,altM,downM,out){
 // wave sampler. All coordinates are local metres, not compressed orbit units.
 // MeshStandardMaterial works on both WebGL and WebGPU; no render targets,
 // custom GPU compute, per-frame mesh construction or external downloads.
+function lcRestoreWaterCutout(w){
+ if(!w?.clipped)return;
+ for(const [m,old] of w.clipped){m.clippingPlanes=old.planes;m.clipIntersection=old.intersection;}
+ w.clipped.clear();w.cutoutActive=false;
+}
 function lcDisposeWaterSurface(st){
- const w=st?.waterVisual;if(!w)return;w.mesh.removeFromParent();w.mesh.geometry.dispose();w.mesh.material.dispose();st.waterVisual=null;
+ const w=st?.waterVisual;if(!w)return;lcRestoreWaterCutout(w);w.mesh.removeFromParent();w.mesh.geometry.dispose();w.mesh.material.dispose();st.waterVisual=null;
+}
+// Only continuous Earth materials participate. Preserve all previous
+// material clipping properties, including any inspection settings.
+function lcApplyWaterCutout(L,w,center,east,north,up){
+ if(renderer.isWebGPURenderer||!L.continuous?.ready){lcRestoreWaterCutout(w);return;}
+ const defs=UniverseContinuousEarth.oceanCutoutPlanes(center.toArray(),[east.toArray(),north.toArray(),up.toArray()]);
+ if(defs.length!==6)return;
+ if(!w.planes)w.planes=defs.map(d=>new THREE.Plane(new THREE.Vector3(...d.normal),d.constant));
+ else defs.forEach((d,i)=>{w.planes[i].normal.set(...d.normal);w.planes[i].constant=d.constant;});
+ w.clipped??=new Map();
+ const materials=new Set();
+ const add=m=>{if(m?.isMaterial&&!Array.isArray(m))materials.add(m);};
+ if(L.continuous.globe?.visible)add(L.continuous.globe.material);
+ for(const mesh of L.continuous.tiles?.parent?.children||[])if(mesh.visible)add(mesh.material);
+ for(const [m,old] of w.clipped)if(!materials.has(m)){m.clippingPlanes=old.planes;m.clipIntersection=old.intersection;w.clipped.delete(m);}
+ for(const m of materials)if(!w.clipped.has(m)){
+  // Do not override an independent clipping configuration.
+  if(m.clippingPlanes?.length)continue;
+  w.clipped.set(m,{planes:m.clippingPlanes,intersection:m.clipIntersection});
+  m.clippingPlanes=w.planes;m.clipIntersection=true;
+ }
+ w.cutoutActive=w.clipped.size>0;
 }
 function lcUpdateWaterSurface(L,st,rs,visualE,visualN,visualSeconds,depth){
  const down=rs.contact.downrangeM,angle=L.continuous?.ready?down/UniverseContinuousEarth.R:0;
- const east=L.dirH.clone().applyAxisAngle(L.axis,angle),north=L.axis.clone(),up=YAXIS.clone().applyAxisAngle(L.axis,angle);
- const anchor=lcScenePos(L,rs.contact.contactAltitudeM,down,new THREE.Vector3());
- if(rs.contact.contactAltitudeM<0)anchor.addScaledVector(up,rs.contact.contactAltitudeM);
- const cross=rs.contact.positionM[2];anchor.addScaledVector(north,L.continuous?.ready?cross:900*Math.tanh(cross/300000));
+ const f=st.waterContactFrame;
+ const east=f?new THREE.Vector3(...f.east):L.dirH.clone().applyAxisAngle(L.axis,angle),north=f?new THREE.Vector3(...f.north):L.axis.clone(),up=f?new THREE.Vector3(...f.up):YAXIS.clone().applyAxisAngle(L.axis,angle);
+ const anchor=f?L.continuous.origin.clone().add(new THREE.Vector3(...f.position)):lcScenePos(L,rs.contact.contactAltitudeM,down,new THREE.Vector3());
+ if(!f){if(rs.contact.contactAltitudeM<0)anchor.addScaledVector(up,rs.contact.contactAltitudeM);const cross=rs.contact.positionM[2];anchor.addScaledVector(north,900*Math.tanh(cross/300000));}
  const center=anchor.addScaledVector(east,visualE).addScaledVector(north,visualN);
  L.s2.position.copy(center).addScaledVector(up,-depth);
  // Far-away orbital and interior views do not pay for local water geometry.
  const cameraMode=window.UniverseLaunchCam?.mode?.(),near=surfCamera.position.distanceTo(center)<1500&&!window.UniverseLaunchCam?.CABIN_VIEWS?.includes(cameraMode);
- if(!near){if(st.waterVisual)st.waterVisual.mesh.visible=false;return;}
+ if(!near){if(st.waterVisual){st.waterVisual.mesh.visible=false;lcRestoreWaterCutout(st.waterVisual);}return;}
  if(!st.waterVisual){
   const mobile=!!window.UniverseRuntime?.report().mobile,segments=mobile?16:32;
   const geometry=new THREE.PlaneGeometry(96,96,segments,segments);
@@ -6726,6 +6754,7 @@ function lcUpdateWaterSurface(L,st,rs,visualE,visualN,visualSeconds,depth){
   L.s2.parent.add(mesh);st.waterVisual={mesh,field:UniverseDragonReturn.createOceanField(st.returnOcean||{}),lastTime:null,lastE:null,lastN:null};
  }
  const w=st.waterVisual;w.mesh.visible=true;w.mesh.position.copy(center);
+ if(f)lcApplyWaterCutout(L,w,center,east,north,up);
  w.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(east,north,up));
  const tier=qaMode?'high':window.UniverseRuntime?.quality().name||'balanced',interval=tier==='low'?1/12:tier==='balanced'?1/18:1/30;
  const due=w.lastTime===null||visualSeconds<w.lastTime||visualSeconds-w.lastTime>=interval||Math.hypot(visualE-w.lastE,visualN-w.lastN)>.25;
@@ -6956,16 +6985,28 @@ function updateLaunch(dt){
    const values=st.waterPoseSmoother.sample([visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN,visualWaterE,visualWaterN,visualWaterT],rs.t,paused?0:dt,rate,!!st.returnWorkerSkip);
    if(values)[visualDown,visualCross,visualAlt,visualImmersion,visualTiltE,visualTiltN,visualWaterE,visualWaterN,visualWaterT]=values;
   }
-  lcScenePos(L,visualAlt,visualDown,L.s2.position);
-  if(rs.waterMotion&&Number.isFinite(rs.contact?.downrangeM))lcUpdateWaterSurface(L,st,rs,visualWaterE,visualWaterN,visualWaterT,visualImmersion);
+  const returnEpoch=Number.isFinite(st.snap?.t)?st.snap.t:0;
+  const frame=L.continuous?.ready?UniverseContinuousEarth.returnFrame(rs.position,returnEpoch+rs.t,rs.referenceElevationM??0):null;
+  if(frame)L.s2.position.copy(L.continuous.origin).add(new THREE.Vector3(...frame.position));else lcScenePos(L,visualAlt,visualDown,L.s2.position);
+  if(rs.waterMotion&&Number.isFinite(rs.contact?.downrangeM)){
+   if(frame&&!st.waterContactFrame)st.waterContactFrame=UniverseContinuousEarth.returnFrame(rs.contact.positionM,returnEpoch+rs.t-rs.waterMotion.elapsedS,rs.referenceElevationM??0);
+   lcUpdateWaterSurface(L,st,rs,visualWaterE,visualWaterN,visualWaterT,visualImmersion);
+  }
   // The solver's z coordinate is perpendicular to its launch plane.
   // Map actual lateral displacement into the same scene scale as downrange.
-  const crossrange=visualCross;if(!rs.waterMotion&&L.axis)L.s2.position.addScaledVector(L.axis,L.continuous?.ready?crossrange:900*Math.tanh(crossrange/300000));
+  const crossrange=visualCross;if(!frame&&!rs.waterMotion&&L.axis)L.s2.position.addScaledVector(L.axis,900*Math.tanh(crossrange/300000));
   // Local heat-shield-first attitude from relative motion; the visual root
   // is recentered on the capsule in the model adapter.
   const lateral=rs.velocity?.[2]||0,horizontal=Math.sqrt(Math.max(0,rs.speedRel**2-rs.radialSpeed**2-lateral**2)),nose=L.dirH.clone().multiplyScalar(-horizontal).addScaledVector(YAXIS,-rs.radialSpeed);if(L.axis)nose.addScaledVector(L.axis,-lateral);
-  if(rs.waterMotion){nose.copy(YAXIS).addScaledVector(L.dirH,Math.tan(Math.max(-.35,Math.min(.35,visualTiltE)))).addScaledVector(L.axis,Math.tan(Math.max(-.35,Math.min(.35,visualTiltN))));}else if(nose.lengthSq()<1)nose.copy(YAXIS);nose.normalize();
-  if(L.continuous?.ready)nose.applyAxisAngle(L.axis,visualDown/UniverseContinuousEarth.R);
+  if(frame){
+   if(rs.waterMotion&&st.waterContactFrame){
+    const f=st.waterContactFrame;nose.set(...f.up).addScaledVector(new THREE.Vector3(...f.east),Math.tan(Math.max(-.35,Math.min(.35,visualTiltE)))).addScaledVector(new THREE.Vector3(...f.north),Math.tan(Math.max(-.35,Math.min(.35,visualTiltN))));
+   }else{
+    const p=rs.position,v=rs.velocity,W=7.292115e-5;const relative=[v[0]+W*p[1],v[1]-W*p[0],v[2]];
+    nose.set(...frame.vector(relative)).negate();if(nose.lengthSq()<1)nose.set(...frame.up);
+   }
+  }else if(rs.waterMotion){nose.copy(YAXIS).addScaledVector(L.dirH,Math.tan(Math.max(-.35,Math.min(.35,visualTiltE)))).addScaledVector(L.axis,Math.tan(Math.max(-.35,Math.min(.35,visualTiltN))));}else if(nose.lengthSq()<1)nose.copy(YAXIS);
+  nose.normalize();
   L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(YAXIS,(rs.waterMotion?0:rs.bank)*Math.PI/180));st.trackPos.copy(L.s2.position);
   const set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');
