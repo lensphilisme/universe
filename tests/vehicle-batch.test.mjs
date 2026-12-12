@@ -107,6 +107,15 @@ test('hardware family batches across byte-identical geometries from different ex
   const inst=scene.children.find(o=>o.isInstancedMesh);
   assert.ok(inst&&inst.geometry.getAttribute('hardwareFinish'),'proxy carries per-instance finish');
   batch.restore();assert.ok(meshes.every(o=>o.visible));
+  const pose=inst.instanceMatrix,finish=inst.geometry.getAttribute('hardwareFinish');
+  const pv=pose.version,fv=finish.version;
+  batch.prepare(camera,true);
+  assert.equal(batch.report().instanceBytesMarked,0);
+  assert.equal(pose.version,pv);assert.equal(finish.version,fv);batch.restore();
+  meshes[1].material.roughness=.73;
+  batch.prepare(camera,true);
+  assert.equal(pose.version,pv);assert.equal(finish.version,fv+1);
+  assert.equal(finish.getW(1),Math.fround(.73));batch.restore();
   // Mutating one geometry breaks its exact proof: it leaves the batch,
   // the other eight stay instanced, nothing renders wrong geometry.
   const p=meshes[3].geometry.attributes.position;p.setX(0,p.getX(0)+.25);p.needsUpdate=true;
@@ -121,4 +130,20 @@ test('hardware family batches across byte-identical geometries from different ex
   assert.equal(batch.report().instances,8,'kind change after scan is rejected, not merged');
   batch.restore();
  }finally{batch.dispose();}
+});
+
+test('stationary batch reuses GPU streams across camera motion and recovers from a small group',()=>{
+ const {camera,meshes,batch,scene}=fixture();
+ batch.prepare(camera,true);const inst=scene.children.find(o=>o.isInstancedMesh);
+ const v=inst.instanceMatrix.version;batch.restore();
+ camera.position.x=.1;batch.prepare(camera,false);
+ assert.equal(inst.instanceMatrix.version,v);
+ assert.equal(batch.report().instanceBytesMarked,0);batch.restore();
+ for(let i=2;i<5;i++)meshes[i].visible=false;
+ meshes[0].position.y=3;batch.prepare(camera,true);batch.restore();
+ for(const o of meshes)o.visible=true;
+ batch.prepare(camera,true);
+ assert.equal(inst.instanceMatrix.version,v+1);
+ assert.equal(inst.instanceMatrix.array[13],3);
+ batch.dispose();
 });

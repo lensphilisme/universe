@@ -84,9 +84,29 @@ function hardwareProxy(T,source,capacity){
 function create(T,scene,model){
  const groups=[],hidden=[],matrix=new T.Matrix4(),inverse=new T.Matrix4();
  let stats={groups:0,eligible:0,active:0,instances:0,savedDraws:0,candidates:0,exactDuplicateGeometries:0,assemblyRoots:0},prepared=false;
- const ids=new WeakMap();let serial=0;
- function token(a){if(!ids.has(a))ids.set(a,++serial);return ids.get(a);}
- function revision(g){const a=streams(g);return a?a.map(([k,v])=>[k,token(v),token(v.array),v.version,v.itemSize,v.normalized,v.gpuType].join(':')).join('|'):null;}
+ // A revision must change on replacement of an attribute OR its storage,
+ // even if the newly restored buffer starts at version zero.
+ const revisions=new WeakMap();
+ function revision(g){
+  const old=revisions.get(g);
+  if(old&&old.index===g.index){
+   let same=true,count=0;
+   for(const name in g.attributes)count++;
+   if(count===old.count){
+    for(const item of old.items){
+     const v=item.key==='@index'?g.index:g.attributes[item.key];
+     if(v!==item.attr||v.array!==item.array||v.version!==item.version||
+        v.itemSize!==item.itemSize||v.normalized!==item.normalized||v.gpuType!==item.gpuType){same=false;break;}
+    }
+    if(same)return old;
+   }
+  }
+  const a=streams(g);if(!a){revisions.delete(g);return null;}
+  const state={index:g.index,count:Object.keys(g.attributes).length,
+   items:a.map(([key,v])=>({key,attr:v,array:v.array,version:v.version,itemSize:v.itemSize,normalized:v.normalized,gpuType:v.gpuType}))};
+  revisions.set(g,state);return state;
+ }
+ const frustumCache=new T.Frustum(),projection=new T.Matrix4();
  function visible(o){for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;}
  function scan(){
   const map=new Map();
@@ -126,7 +146,7 @@ function create(T,scene,model){
   prepared=false;
  }
  function prepare(camera,shadows){
-  restore();stats.active=stats.instances=stats.savedDraws=0;stats.rejected={hidden:0,layer:0,material:0,unavailable:0,changed:0,ineligible:0,flags:0,frustum:0,transform:0,shear:0,smallGroup:0};
+  restore();stats.instanceBytesMarked=stats.unchangedBuffers=0;stats.active=stats.instances=stats.savedDraws=0;stats.rejected={hidden:0,layer:0,material:0,unavailable:0,changed:0,ineligible:0,flags:0,frustum:0,transform:0,shear:0,smallGroup:0};
   if(!camera)return;
   prepared=true;
   try{
@@ -135,7 +155,7 @@ function create(T,scene,model){
    model.updateWorldMatrix(true,true);scene.updateWorldMatrix(true,false);
    camera.updateMatrixWorld();
    inverse.copy(scene.matrixWorld).invert();
-   const frustum=!shadows?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
+   const frustum=!shadows?frustumCache.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
    for(const group of groups){
     const {items,mesh,pairs,proxy,family,source,used}=group;
     if(proxy){
@@ -173,15 +193,37 @@ function create(T,scene,model){
      // requires the original mesh's inverse-transpose normal matrix.
      const e=matrix.elements,x=Math.hypot(e[0],e[1],e[2]),y=Math.hypot(e[4],e[5],e[6]),z=Math.hypot(e[8],e[9],e[10]);
      if(!(x>0&&y>0&&z>0)||Math.abs(e[0]*e[4]+e[1]*e[5]+e[2]*e[6])>1e-6*x*y||Math.abs(e[0]*e[8]+e[1]*e[9]+e[2]*e[10])>1e-6*x*z||Math.abs(e[4]*e[8]+e[5]*e[9]+e[6]*e[10])>1e-6*y*z){reject.shear++;continue;}
-     if(proxy){
-      const m=o.material;
-      proxy.finish.setXYZW(count,m.color.r,m.color.g,m.color.b,m.roughness);
+     // Compare exactly what the GPU receives. Unchanged slots never
+     // dirty an attribute. Small groups may later recover, so preserve
+     // dirty flags across frames where the proxy isn't drawn.
+     const matrices=mesh.instanceMatrix.array;
+     for(let j=0;j<16;j++){
+      if(matrices[count*16+j]!==Math.fround(e[j])){
+       mesh.setMatrixAt(count,matrix);group.poseDirty=true;break;
+      }
      }
-     mesh.setMatrixAt(count++,matrix);used.push(o);
+     if(proxy){
+      const m=o.material,v=proxy.finish.array,i=4*count;
+      if(v[i]!==Math.fround(m.color.r)||v[i+1]!==Math.fround(m.color.g)||
+         v[i+2]!==Math.fround(m.color.b)||v[i+3]!==Math.fround(m.roughness)){
+       proxy.finish.setXYZW(count,m.color.r,m.color.g,m.color.b,m.roughness);
+       group.finishDirty=true;
+      }
+     }
+     count++;used.push(o);
     }
     if(count<3){reject.smallGroup+=count;continue;}
-    mesh.count=count;mesh.instanceMatrix.needsUpdate=true;
-    if(proxy)proxy.finish.needsUpdate=true;
+    mesh.count=count;
+    if(group.poseDirty){
+     mesh.instanceMatrix.needsUpdate=true;stats.instanceBytesMarked+=mesh.instanceMatrix.array.byteLength;
+     group.poseDirty=false;
+    }else stats.unchangedBuffers++;
+    if(proxy){
+     if(group.finishDirty){
+      proxy.finish.needsUpdate=true;stats.instanceBytesMarked+=proxy.finish.array.byteLength;
+      group.finishDirty=false;
+     }else stats.unchangedBuffers++;
+    }
     scene.add(mesh);mesh.updateWorldMatrix(true,false);
     for(const o of used){o.visible=false;hidden.push(o);}
     stats.active++;stats.instances+=count;stats.savedDraws+=count-1;
