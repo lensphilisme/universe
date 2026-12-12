@@ -66,3 +66,41 @@ test('sample collisions cannot merge different vertex, UV or index bytes',()=>{
   assert.equal(equal(g,q),false,name);
  }
 });
+test('hardware family batches across byte-identical geometries from different exports',()=>{
+ const scene=new T.Scene(),root=new T.Group(),booster=new T.Group(),camera=new T.PerspectiveCamera(60,1,0.1,100);
+ scene.add(root);root.add(booster);booster.name='V26_Booster_visual_ROOT';
+ // Same original material + kind, but each engine exported its own
+ // geometry object (distinct uuids, byte-identical streams) and its
+ // own bucket-variant material, as universe-vehicle-detail produces.
+ const meshes=Array.from({length:9},(_,i)=>{
+  const geometry=new T.BoxGeometry();geometry.clearGroups();
+  const material=new T.MeshStandardMaterial({roughness:.5+i*.01});
+  material.color.setRGB(.4+i*.02,.42,.44);
+  material.userData.v60Hardware='orig-mat-uuid:engine:'+geometry.uuid;
+  const o=new T.Mesh(geometry,material);o.position.set(i-4,0,-10);booster.add(o);return o;
+ });
+ assert.equal(new Set(meshes.map(o=>o.geometry.uuid)).size,9);
+ const batch=sandbox.window.UniverseVehicleBatch.create(T,scene,root);
+ try{
+  assert.equal(batch.report().exactDuplicateGeometries,8);
+  batch.prepare(camera,true);
+  assert.equal(batch.report().instances,9,'all nine engines batch into one draw');
+  assert.equal(batch.report().savedDraws,8);
+  const inst=scene.children.find(o=>o.isInstancedMesh);
+  assert.ok(inst&&inst.geometry.getAttribute('hardwareFinish'),'proxy carries per-instance finish');
+  batch.restore();assert.ok(meshes.every(o=>o.visible));
+  // Mutating one geometry breaks its exact proof: it leaves the batch,
+  // the other eight stay instanced, nothing renders wrong geometry.
+  const p=meshes[3].geometry.attributes.position;p.setX(0,p.getX(0)+.25);p.needsUpdate=true;
+  batch.prepare(camera,true);
+  assert.equal(batch.report().instances,8);
+  assert.equal(meshes[3].visible,true,'mutated mesh back on original draw path');
+  batch.restore();
+  // A different kind in the same family material never merges.
+  meshes[3].material.userData.v60Hardware='orig-mat-uuid:pipe:'+meshes[3].geometry.uuid;
+  const p2=meshes[3].geometry.attributes.position;p2.setX(0,p2.getX(0)-.25);p2.needsUpdate=true;
+  batch.prepare(camera,true);
+  assert.equal(batch.report().instances,8,'kind change after scan is rejected, not merged');
+  batch.restore();
+ }finally{batch.dispose();}
+});

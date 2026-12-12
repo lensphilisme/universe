@@ -30,6 +30,19 @@ function exactGeometry(a,b){
  }
  return true;
 }
+// The hardware family string is originalMaterialUuid:kind:geometryUuid
+// (universe-vehicle-detail.js). The geometry component only records
+// which geometry the shared finish was authored against; batching may
+// widen across geometries when exactGeometry proves byte equality
+// (identical attributes, bounds and shader-finish uniforms), so the
+// batch key uses material+kind and lets the exact proof protect it.
+// Per-instance colour/roughness still ride the hardwareFinish stream.
+function hardwareFamily(o){
+ const family=o.material.userData?.v60Hardware;
+ if(!family)return null;
+ const parts=String(family).split(':');
+ return parts.length>=2?parts[0]+':'+parts[1]:family;
+}
 function candidate(o){
  if(!root.LunxModel?.batchEligible(o)||o.isInstancedMesh||o.material.wireframe||o.material.vertexColors&&o.geometry.attributes.color?.itemSize===4)return false;
  // Any special visual ownership stays on the original draw path.
@@ -82,8 +95,8 @@ function create(T,scene,model){
    if(part)stats.assemblyRoots++;
    part?.traverse(o=>{
     if(!candidate(o))return;stats.candidates++;
-    const family=o.material.userData?.v60Hardware;
-    const k=[family?o.geometry.uuid:signature(o.geometry),family||o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
+    const family=hardwareFamily(o);
+    const k=[signature(o.geometry),family||o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
     if(!map.has(k))map.set(k,[]);
     const sets=map.get(k);let group=sets.find(s=>exactGeometry(s[0].geometry,o.geometry));
     if(!group){group=[];sets.push(group);}
@@ -95,7 +108,7 @@ function create(T,scene,model){
   for(const items of [...map.values()].flat().sort((a,b)=>b.length-a.length)){
    if(items.length<3||capacity+items.length>10000)continue;
    const o=items[0];
-   const family=o.material.userData?.v60Hardware;
+   const family=hardwareFamily(o);
    const proxy=family?hardwareProxy(T,o,items.length):null;
    const mesh=new T.InstancedMesh(proxy?.geometry||o.geometry,proxy?.material||o.material,items.length);
    mesh.name='Live identical vehicle draw batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;
@@ -130,14 +143,14 @@ function create(T,scene,model){
      if(mesh.geometry.index!==source.index)mesh.geometry.setIndex(source.index);
      for(const name in source.attributes)if(mesh.geometry.attributes[name]!==source.attributes[name])mesh.geometry.setAttribute(name,source.attributes[name]);
     }
-    const sourceRevision=proxy?null:revision(source);
+    const sourceRevision=revision(source);
     if(group.sourceRevision!==sourceRevision){group.sourceRevision=sourceRevision;pairs.clear();}
     const reject=stats.rejected;
     let count=0;used.length=0;
     for(const o of items){
      if(!visible(o)){reject.hidden++;continue;}
      if(!o.layers.test(camera.layers)){reject.layer++;continue;}
-     if(proxy?o.material.userData?.v60Hardware!==family||o.geometry!==source:o.material!==mesh.material){reject.material++;continue;}
+     if(proxy?hardwareFamily(o)!==family:o.material!==mesh.material){reject.material++;continue;}
      if(!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!mesh.geometry.attributes.position?.array||mesh.geometry.index&&!mesh.geometry.index.array){reject.unavailable++;continue;}
      if(!candidate(o)){reject.ineligible++;continue;}
      if(o.geometry!==source){
@@ -146,7 +159,9 @@ function create(T,scene,model){
       // Recheck actual bytes once per changed buffer revision. Restored
       // cache arrays have new identities even when their content is exact.
       let proof=pairs.get(o);
-      if(!proof||proof.revision!==current){proof={revision:current,equal:exactGeometry(mesh.geometry,o.geometry)};pairs.set(o,proof);}
+      // Compare against the source geometry, not the proxy geometry
+      // (which carries the extra hardwareFinish stream).
+      if(!proof||proof.revision!==current){proof={revision:current,equal:exactGeometry(source,o.geometry)};pairs.set(o,proof);}
       if(!proof.equal){reject.changed++;continue;}
      }
      if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask){reject.flags++;continue;}

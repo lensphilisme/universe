@@ -18,8 +18,9 @@
  *     camera the interior is occluded by the shell itself, so it
  *     costs nothing there. It renders at full detail the moment the
  *     camera is in a cabin view or physically inside the cabin box.
- *   - Merlin engine internals (V60 finish kind 'engine': turbopump,
- *     injector, chamber, octaweb parts inside the bells): shown only
+ *   - Merlin engine internals (V60 finish kinds 'engine', 'pipe' and
+ *     'fastener' in the merlin region: turbopump, injector, chamber,
+ *     octaweb parts, feedlines and hardware inside the bells): shown only
  *     while the whole engine bay still spans >= MERLIN_MIN_PX on
  *     screen. The nozzle/bell exteriors (kind 'bell'/'vacuum') are
  *     never gated by this rule — the flown vehicle keeps its full
@@ -219,16 +220,32 @@
         if (inCabin) { addRecord(o, 'cabin', 0, false); return; }
         if (fin?.bellExterior || fin?.kind === 'bell' || fin?.region === 'vacuum' || /nozzle|bell/i.test(o.name || '')) return;
         var isMerlin = false;
-        if (root === booster && fin && fin.kind === 'engine') isMerlin = true;
+        /* Pipe/fastener finishes in the merlin region are engine-bay
+           internals like kind 'engine' (feedlines, clamps, bolts
+           inside the octaweb): gate them on the same bay screen size
+           instead of leaving them to the 0.5 px subpixel rule, which
+           kept them drawn at chase distance. Exterior pipe/fastener
+           (tank raceway feedlines, skin hardware: region not merlin)
+           stays subpixel-only — the flown exterior is never gated.
+           Bell/bellExterior/vacuum/nozzle names already returned
+           above and are never gated. */
+        if (root === booster && fin && fin.region === 'merlin' &&
+            (fin.kind === 'engine' || fin.kind === 'pipe' || fin.kind === 'fastener')) isMerlin = true;
+        /* Legacy records without a region: kind 'engine' alone was
+           the historical Merlin marker. */
+        else if (root === booster && fin && !fin.region && fin.kind === 'engine') isMerlin = true;
         /* Name-based fallback only for meshes the detail pass never
            classified (no v60Finish kind): a classified bell/nozzle
            exterior must never be reclassified as interior. */
         else if ((!fin || !fin.kind) && root === booster && !/nozzle|bell/i.test(o.name || '') &&
             pathHas(o, /merlin|octaweb/i, root) && ENGINE_NAME_RE.test((o.name || '') + ' ' + ((o.material && o.material.name) || ''))) isMerlin = true;
         if (isMerlin) {
-          if (addRecord(o, 'merlin', 0, false)) {
-            /* Engine-bay sphere: union of the Merlin internals in
-               booster-local space, recomputed in world space per frame. */
+          if (addRecord(o, 'merlin', 0, false) && (!fin || fin.kind === 'engine')) {
+            /* Engine-bay sphere: union of the Merlin engine internals
+               in booster-local space, recomputed in world space per
+               frame. Pipe/fastener records gate on this same sphere
+               but do not enlarge it, so the 14/18 px calibration is
+               unchanged from the engine-only rule. */
             try {
               o.updateWorldMatrix(true, false);
               var b = new T.Box3().setFromObject(o);

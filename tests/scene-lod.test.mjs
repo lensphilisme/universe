@@ -334,3 +334,47 @@ test('stale record for a since-batched original cannot resurrect or go cold', ()
   api.update(camAt(0, 0, 100), 'ground', new V3(0, 0, 0), 844, 20000);
   assert.equal(fence.visible, false, 'near update does not resurrect it either');
 });
+
+test('Merlin pipe/fastener internals gate with the engine bay; exterior hardware and bells do not', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const inner = mesh('V20_Merlin_01_turbopump', 0.4);
+  inner.userData.v60Finish = { kind: 'engine', region: 'merlin' };
+  // Large-radius bay hardware: ~9.7 px at 300 m, far above the 0.5 px
+  // subpixel rule — only Merlin gating can hide these at chase.
+  const pipe = mesh('V20_Merlin_01_feedline_pipe', 2);
+  pipe.userData.v60Finish = { kind: 'pipe', region: 'merlin' };
+  const clamp = mesh('V20_Merlin_01_flange_fastener', 2);
+  clamp.userData.v60Finish = { kind: 'fastener', region: 'merlin' };
+  const raceway = mesh('V20_stage1_raceway_pipe', 2);
+  raceway.userData.v60Finish = { kind: 'pipe', region: 'stage1' };
+  const skinBolt = mesh('V20_stage1_skin_fastener', 2);
+  skinBolt.userData.v60Finish = { kind: 'fastener', region: 'stage1' };
+  const shell = mesh('pCube1_2918987466176_mesh', 2);
+  shell.userData.v60Finish = { kind: 'pipe', region: 'merlin', bellExterior: true };
+  const bell = mesh('V20_Merlin_01_nozzle_bell', 2);
+  bell.userData.v60Finish = { kind: 'bell', region: 'merlin' };
+  const vac = mesh('V20_M1D_vac_nozzle', 2);
+  vac.userData.v60Finish = { kind: 'vacuum', region: 'merlin' };
+  for (const m of [inner, pipe, clamp, raceway, skinBolt, shell, bell, vac]) booster.add(m);
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  // Bay sphere comes from the engine record only (radius ~0.69), so at
+  // 300 m it spans ~3.4 px < 14: all Merlin internals hide together.
+  const far = api.update(camAt(0, 0, 300), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(pipe.visible, false, 'merlin pipe hides at chase distance');
+  assert.equal(clamp.visible, false, 'merlin fastener hides at chase distance');
+  assert.equal(raceway.visible, true, 'exterior raceway pipe is never Merlin-gated');
+  assert.equal(skinBolt.visible, true, 'exterior fastener is never Merlin-gated');
+  assert.equal(shell.visible, true, 'bellExterior shell never gates');
+  assert.equal(bell.visible, true, 'bell never gates');
+  assert.equal(vac.visible, true, 'vacuum nozzle never gates');
+  assert.equal(far.hidden.merlin, 3, 'engine+pipe+fastener counted as merlin');
+  // Bottom view guard: full bay inspection at any distance.
+  api.update(camAt(0, 0, 300), 'bottom', new V3(0, 0, 0), 844);
+  assert.equal(pipe.visible, true, 'bottom view keeps merlin pipe');
+  assert.equal(clamp.visible, true, 'bottom view keeps merlin fastener');
+  // 145 m inspection guard: bay px still <14 at 100 m, internals stay.
+  api.update(camAt(0, 0, 100), 'chase', new V3(0, 0, 0), 844);
+  assert.equal(pipe.visible, true, 'inside 145 m the merlin pipe stays');
+  assert.equal(clamp.visible, true, 'inside 145 m the merlin fastener stays');
+});
