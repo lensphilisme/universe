@@ -2599,13 +2599,15 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  // every render by default. Preserve that renderer behavior.
  function draw(name){
   const stamp=performance.now();const L=launchActive?lcSurf():null;
-  const batching=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&new URLSearchParams(location.search).get('vehiclebatch')!=='0'&&!document.getElementById('lcClip')?.value;
+  const flags=frozenComparison?new URLSearchParams(location.search):launchParams;
+  const liveVehicle=name==='surface'&&L?.lunxRoot&&!qaMode&&!document.getElementById('lcClip')?.value;
+  const vehicleLOD=liveVehicle&&allowExperimentalLOD&&flags.get('vehiclelod')==='1';
+  const batching=liveVehicle&&!vehicleLOD&&flags.get('vehiclebatch')!=='0';
   if(batching&&!L.vehicleBatch&&window.UniverseVehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot);}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
-  const vehicleLOD=name==='surface'&&L?.lunxRoot&&!qaMode&&!renderer.isWebGPURenderer&&(!frozenComparison||allowExperimentalLOD)&&!document.getElementById('lcClip')?.value&&(new URLSearchParams(location.search).get('vehiclelod')==='1'||(!frozenComparison&&['partitioned','partitioned-gpu-candidate'].includes(L.assetMode)&&new URLSearchParams(location.search).get('vehiclelod')!=='0'))&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance');
   if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
   try{
    if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
-   else if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
+   if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
    // Interior exposure is applied only to the surface/vehicle pass.
    // The sky and celestial passes retain their original radiance.
    const cabinPass=name==='surface'&&launchActive&&window.UniverseLaunchCam?.CABIN_VIEWS.includes(UniverseLaunchCam.mode());

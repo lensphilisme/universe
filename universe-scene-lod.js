@@ -280,12 +280,15 @@
          MASH reproductions and staged vehicles all share the same
          distance rule; the range differs by kind. */
       function siteKind(o) {
-        var n = o.name || '';
-        if (FENCE_RE.test(n)) return 'fence';
-        if (PLANT_RE.test(n)) return 'tree';
-        if (SCATTER_RE.test(n)) return 'detail';
-        if (MASH_RE.test(n)) return 'mash';
-        if (VEHICLE_RE.test(n)) return 'vehicle';
+        for (var p=o; p&&p!==L.importedPad; p=p.parent) {
+          if(p.userData?.siteKind)return p.userData.siteKind;
+          var n=p.name||'';
+          if (FENCE_RE.test(n)||/^perimeter-fence-panel/i.test(n)) return 'fence';
+          if (PLANT_RE.test(n)||/^CommonTree/i.test(n)) return 'tree';
+          if (SCATTER_RE.test(n)) return 'detail';
+          if (MASH_RE.test(n)) return 'mash';
+          if (VEHICLE_RE.test(n)) return 'vehicle';
+        }
         return null;
       }
       // The original V60 tower/site is separate from the imported pad.
@@ -363,6 +366,7 @@
       if (!classified || !cam || !cam.position) return report();
       if (nowMs == null) nowMs = nowFn();
       var focal = focalPx(viewportH, cam.fov);
+      var sceneryScale=globalThis.UniverseRuntime?.effects()?.sceneryScale||1;
       var cabinVisible = isCabinView(view);
       if (!cabinVisible) cabinVisible = cameraInCabin(cam);
       /* Engine-bay screen size (world space, live: the booster moves). */
@@ -391,7 +395,7 @@
           var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
           if (!ref) continue;
           var d = Math.hypot(cam.position.x - ref.x, cam.position.y - ref.y, cam.position.z - ref.z);
-          var lim = rec.range || 1500;
+          var lim = (rec.range || 1500)*sceneryScale;
           hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS;
         } else { /* detail: subpixel */
           var wc = worldCenter(rec);
