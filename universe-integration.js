@@ -577,7 +577,8 @@
               var loader = new THREE.TextureLoader();
               var done=function (t) {
                 try { if (t && THREE.SRGBColorSpace !== undefined) t.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
-                onLoad(t);
+                if (window.UniverseQueueTextureUpload) window.UniverseQueueTextureUpload(t, function () { onLoad(t); });
+                else onLoad(t);
               };
               if(window.UniverseRuntime&&/\/hires\//.test(url))UniverseRuntime.queueTexture(()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject))).then(done,onError);
               else loader.load(url,done,undefined,onError);

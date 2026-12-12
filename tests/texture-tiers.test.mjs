@@ -60,7 +60,7 @@ test('effectiveTextureLimit: min(hardware, governor), phone fallback only withou
 test('governor textureLimit values feed selection per device class', () => {
   const phone = R.createGovernor({ mobile: true, maxTextureSize: 16384 }, null);
   assert.equal(phone.get().textureLimit, 4096);
-  assert.equal(phone.setPreset('cinematic').textureLimit, 8192, 'cinematic phone keeps 8K');
+  assert.equal(phone.setPreset('cinematic').textureLimit, 4096, 'cinematic phone keeps the 4K texture ceiling');
   assert.equal(phone.setPreset('performance').textureLimit, 2048);
   const desktop = R.createGovernor({ mobile: false, maxTextureSize: 16384 }, null);
   assert.equal(desktop.get().textureLimit, 8192);

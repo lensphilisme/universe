@@ -106,13 +106,13 @@ function createGovernor(profile,storage){
    // authored roughness is 1, so its transmission sample is already
    // heavily blurred and the quarter-pixel target is not the limiting
    // factor. Cinematic keeps the full-resolution target.
-   transmission:!mobileCap&&step<=1,
+   transmission:!profile.mobile&&step<=1,
    transmissionScale:preset==='cinematic'?1:.5,
    // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
    // healthy desktop auto all keep the full map.
    shadowSize:step>=4?1024:2048,
-   textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:mobileCap?4096:8192),
-   anisotropy:step>=2?4:mobileCap||step===1?8:16});
+   textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:profile.mobile?4096:8192),
+   anisotropy:step>=2?4:profile.mobile||step===1?8:16});
   return quality;
  }
  function clear(now){

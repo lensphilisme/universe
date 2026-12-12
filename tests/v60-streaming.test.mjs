@@ -9,7 +9,7 @@ const manifest={version:1,bytes:payloads.reduce((n,b)=>n+b.length,0),parts:paylo
 function setup(cached=new Map(),navigatorOverride=undefined){
  const requests=[],state={active:0,peak:0};
  const window={};
- const ctx=vm.createContext({window,console,performance,crypto:webcrypto,URL,Response,Blob,AbortController,setTimeout,clearTimeout,navigator:navigatorOverride,location:{href:'https://example.test/'},screen:{width:390,height:844},caches:{open:async()=>({match:async k=>cached.get(k)?.clone(),put:async(k,v)=>cached.set(k,v.clone()),delete:async k=>cached.delete(k)})},fetch:async url=>{
+ const ctx=vm.createContext({window,console,performance,crypto:webcrypto,URL,Response,Blob,TextEncoder,AbortController,setTimeout,clearTimeout,navigator:navigatorOverride,location:{href:'https://example.test/'},screen:{width:390,height:844},caches:{open:async()=>({match:async k=>cached.get(k)?.clone(),put:async(k,v)=>cached.set(k,v.clone()),delete:async k=>cached.delete(k)})},fetch:async url=>{
  if(url.endsWith('manifest.json'))return new Response(JSON.stringify(manifest));
  const idx=manifest.parts.findIndex(p=>url.endsWith(p.path));assert.ok(idx>=0);
  requests.push(idx);state.active++;state.peak=Math.max(state.peak,state.active);
@@ -183,3 +183,42 @@ test('selective restore reads exact original accessor bytes and preserves live g
 });
 
 test('lazy cached range only verifies touched chunks and preserves cross-chunk bytes',async()=>{const {api,requests,cached}=setup(new Map(),{userAgent:'iPhone'});await api.readParts('launchpad');const reader=await api.openVerifiedRangeReader('launchpad');try{const b=await reader.read(1,5);assert.deepEqual(Buffer.from(await b.arrayBuffer()),payloads[0].subarray(1,5));assert.equal(reader.report().chunkReads,1);const split=payloads[0].length;const cross=await reader.read(split-2,split+3);assert.deepEqual(Buffer.from(await cross.arrayBuffer()),Buffer.concat(payloads).subarray(split-2,split+3));assert.equal(reader.report().chunkReads,2);assert.equal(reader.report().peakHeldChunks,1);assert.equal(reader.report().requestedBytes,9);assert.equal(requests.length,3);const key=[...cached.keys()].find(k=>k.endsWith(manifest.parts[2].sha256));cached.set(key,new Response(Buffer.alloc(payloads[2].length,0)));await assert.rejects(reader.read(split+payloads[1].length,manifest.bytes),/hash mismatch/);}finally{reader.close();}});
+
+test('iOS GLB preparation remaps byte-identical embedded images before decode',async()=>{
+ const {api}=setup(new Map(),{userAgent:'iPhone'});
+ const a=Buffer.from([1,2,3,4]),b=Buffer.from([5,6,7,8,9]);
+ const bin=Buffer.concat([a,a,b]);
+ const json={asset:{version:'2.0'},buffers:[{byteLength:bin.length}],bufferViews:[
+  {buffer:0,byteOffset:0,byteLength:a.length},
+  {buffer:0,byteOffset:a.length,byteLength:a.length},
+  {buffer:0,byteOffset:a.length*2,byteLength:b.length}],
+  images:[{bufferView:0,mimeType:'image/png'},{bufferView:1,mimeType:'image/png'},{bufferView:2,mimeType:'image/png'}],
+  textures:[{source:0},{source:1},{source:2}]};
+ const jsonBytes=Buffer.from(JSON.stringify(json));
+ const padded=Math.ceil(jsonBytes.length/4)*4,total=12+8+padded+8+bin.length;
+ const glb=Buffer.alloc(total);glb.writeUInt32LE(0x46546c67,0);glb.writeUInt32LE(2,4);glb.writeUInt32LE(total,8);
+ glb.writeUInt32LE(padded,12);glb.writeUInt32LE(0x4e4f534a,16);jsonBytes.copy(glb,20);glb.fill(0x20,20+jsonBytes.length,20+padded);
+ glb.writeUInt32LE(bin.length,20+padded);glb.writeUInt32LE(0x004e4942,24+padded);bin.copy(glb,28+padded);
+ const prepared=await api.dedupeGLBImages(new Blob([glb]));
+ assert.equal(prepared.remapped,1);
+ assert.equal(prepared.hashes[0],prepared.hashes[1]);
+ assert.notEqual(prepared.hashes[0],prepared.hashes[2]);
+ const out=Buffer.from(await prepared.blob.arrayBuffer());
+ const outJsonLength=out.readUInt32LE(12);
+ const outJson=JSON.parse(out.subarray(20,20+outJsonLength).toString());
+ assert.deepEqual(outJson.textures.map(t=>t.source),[0,0,2]);
+ assert.deepEqual(out.subarray(28+outJsonLength),bin,'binary payload is unchanged');
+});
+
+test('phone pad texture cap downscales scenery sources once and reports bytes',()=>{
+ const window={};
+ const document={createElement:()=>({width:0,height:0,getContext:()=>({drawImage(){}})})};
+ vm.runInContext(code,vm.createContext({window,console,document}));
+ let closed=0;
+ const source={data:{width:4096,height:2048,close(){closed++;}}};
+ const tex={isTexture:true,source};
+ const root={traverse(fn){fn({material:{map:tex,normalMap:tex}});}};
+ const report=window.LunxAssets.capSceneTextures(root,1024);
+ assert.deepEqual({...report},{sources:1,capped:1,bytesBefore:4096*2048*4,bytesAfter:1024*512*4});
+ assert.equal(source.data.width,1024);assert.equal(source.data.height,512);assert.equal(closed,1);
+});

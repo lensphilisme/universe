@@ -20,11 +20,11 @@ test('sim-view: simViewActive is the true-scale predicate plus launch', () => {
 
 test('sim-view: updateLabels hides every label and the info card in the sim, and restores the labels container in the observatory', () => {
   assert.match(app, /function updateLabels\(\)\{\s*if\(simViewActive\(\)\)\{hideAllLabels\(\);hideInfoPanel\(\);return\}/);
-  assert.match(app, /labelsEl\.style\.display=labelsOn\?'':'none';/);
+  assert.match(app, /wantDisplay=labelsOn\?'':'none'/);
 });
 
 test('sim-view: hideAllLabels hides each label item and the labels container', () => {
-  assert.match(app, /function hideAllLabels\(\)\{labelItems\.forEach\(hideLabel\);if\(labelsEl\.style\.display!=='none'\)labelsEl\.style\.display='none'\}/);
+  assert.match(app, /function hideAllLabels\(\)\{if\(labelsHidden\)return;labelsHidden=true;labelItems\.forEach\(hideLabel\);/);
 });
 
 test('sim-view: showInfo never opens the observatory info card in the sim, but still records the selection', () => {

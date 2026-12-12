@@ -88,7 +88,7 @@ test('governor ladder outputs across preset and device matrix',()=>{
  const phone=R.createGovernor({mobile:true},null);
  assert.deepEqual(pick(phone.get()),{step:1,name:'balanced',gridCap:16,pressureIterations:12,shadows:false,shadowSize:2048,anisotropy:8},'mobile auto caps grid');
  assert.equal(phone.setPreset('balanced').gridCap,16,'mobile balanced still caps grid at 16');
- assert.deepEqual(pick(phone.setPreset('cinematic')),{step:0,name:'high',gridCap:48,pressureIterations:16,shadows:false,shadowSize:2048,anisotropy:16},'mobile cinematic is uncapped');
+ assert.deepEqual(pick(phone.setPreset('cinematic')),{step:0,name:'high',gridCap:48,pressureIterations:16,shadows:false,shadowSize:2048,anisotropy:8},'mobile cinematic keeps phone anisotropy cap');
  assert.equal(phone.setPreset('performance').gridCap,16);
  // Stored levels decay one step per session (Batch 9a), so seed one
  // above the ladder step under test.

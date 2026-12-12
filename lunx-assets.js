@@ -327,6 +327,106 @@ function disposeAssetScenes(roots){
  for(const root of new Set(roots))if(root){root.removeFromParent?.();root.clear?.();}
  return {geometries:gs.size,materials:ms.size,textures:ts.size};
 }
+
+/* iOS startup-memory guard (exact-image deduplication).
+   The original GLBs embed some byte-identical images more than once.
+   GLTFLoader decodes every image entry separately, so on a phone the
+   duplicates become separate full-size bitmaps. Before parsing, point
+   each duplicate texture at the first byte-identical image entry. The
+   geometry, materials, texture identity and resolution are unchanged;
+   only redundant decodes are removed. Hashing is sequential, one
+   encoded image at a time. */
+async function dedupeGLBImages(blob){
+ const empty={blob,remapped:0,hashes:[]};
+ if(!blob||blob.size<28||!globalThis.crypto?.subtle)return empty;
+ const head=new DataView(await blob.slice(0,20).arrayBuffer());
+ if(head.getUint32(0,true)!==0x46546c67||head.getUint32(4,true)!==2||head.getUint32(8,true)!==blob.size||head.getUint32(16,true)!==0x4e4f534a)return empty;
+ const jsonLength=head.getUint32(12,true),binHeaderAt=20+jsonLength;
+ if(binHeaderAt+8>blob.size)return empty;
+ const binHead=new DataView(await blob.slice(binHeaderAt,binHeaderAt+8).arrayBuffer());
+ if(binHead.getUint32(4,true)!==0x004e4942)return empty;
+ const binLength=binHead.getUint32(0,true),binStart=binHeaderAt+8;
+ if(binStart+binLength>blob.size)return empty;
+ let json;try{json=JSON.parse(await blob.slice(20,20+jsonLength).text());}catch{return empty;}
+ if(!Array.isArray(json.images)||!Array.isArray(json.textures)||!Array.isArray(json.bufferViews))return empty;
+ const hashes=new Array(json.images.length).fill(null),canonical=new Map(),remap=new Map();
+ for(let i=0;i<json.images.length;i++){
+  const im=json.images[i],bv=json.bufferViews[im?.bufferView];
+  if(im&&!im.uri&&bv&&bv.buffer===0&&Number.isSafeInteger(bv.byteLength)){
+   const offset=binStart+(bv.byteOffset||0);
+   if(offset<binStart||offset+bv.byteLength>binStart+binLength)continue;
+   const digest=await crypto.subtle.digest('SHA-256',await blob.slice(offset,offset+bv.byteLength).arrayBuffer());
+   const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+   hashes[i]=hash;
+   const key=(json.images[i].mimeType||'')+':'+bv.byteLength+':'+hash;
+   if(canonical.has(key))remap.set(i,canonical.get(key));else canonical.set(key,i);
+  }
+ }
+ if(!remap.size)return {blob,remapped:0,hashes};
+ let remapped=0;
+ for(const tex of json.textures){
+  if(remap.has(tex?.source)){tex.source=remap.get(tex.source);remapped++;}
+  const basisu=tex?.extensions?.KHR_texture_basisu;
+  if(basisu&&remap.has(basisu.source)){basisu.source=remap.get(basisu.source);remapped++;}
+ }
+ if(!remapped)return {blob,remapped:0,hashes};
+ const jsonBytes=new TextEncoder().encode(JSON.stringify(json));
+ const paddedLength=Math.ceil(jsonBytes.length/4)*4,total=blob.size-jsonLength+paddedLength;
+ const header=new ArrayBuffer(20),hv=new DataView(header);
+ hv.setUint32(0,0x46546c67,true);hv.setUint32(4,2,true);hv.setUint32(8,total,true);
+ hv.setUint32(12,paddedLength,true);hv.setUint32(16,0x4e4f534a,true);
+ const padding=new Uint8Array(paddedLength-jsonBytes.length).fill(0x20);
+ return {blob:new Blob([header,jsonBytes,padding,blob.slice(binHeaderAt)],{type:'model/gltf-binary'}),remapped,hashes};
+}
+const canonicalImageData=new Map();
+function shareCanonicalImages(gltf){
+ const hashes=gltf?.__imageHashes,parser=gltf?.parser;
+ if(!hashes?.length||!parser?.json?.textures||!gltf.scene)return 0;
+ let shared=0;const seen=new Set();
+ gltf.scene.traverse(o=>{
+  const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+  for(const m of materials)for(const tex of Object.values(m||{})){
+   const src=tex?.isTexture?tex.source:null;
+   if(!src?.data||seen.has(src))continue;seen.add(src);
+   const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
+   const hash=hashes[texDef?.source];if(!hash)continue;
+   const existing=canonicalImageData.get(hash)?.deref?.();
+   if(existing&&existing!==src.data&&existing.width===src.data.width&&existing.height===src.data.height){
+    src.data.close?.();src.data=existing;src.needsUpdate=true;shared++;
+   }else if(!existing||existing.width!==src.data.width||existing.height!==src.data.height){
+    canonicalImageData.set(hash,typeof WeakRef==='function'?new WeakRef(src.data):{deref:()=>src.data});
+   }
+  }
+ });
+ return shared;
+}
+/* Phone tier for launch-complex scenery only: the same real pad images,
+   capped after decode and before the vehicle assemblies load. The flown
+   spacecraft is never capped. */
+function capSceneTextures(root,maxDimension){
+ const sources=new Map();let capped=0,bytesBefore=0,bytesAfter=0;
+ root?.traverse(o=>{
+  const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+  for(const m of materials)for(const tex of Object.values(m||{})){
+   const src=tex?.isTexture?tex.source:null;
+   if(!src?.data||!Number.isFinite(src.data.width)||!Number.isFinite(src.data.height))continue;
+   if(!sources.has(src))sources.set(src,new Set());
+   sources.get(src).add(tex);
+  }
+ });
+ for(const [src,textures] of sources){
+  const img=src.data,w=img.width,h=img.height;
+  bytesBefore+=w*h*4;
+  if(Math.max(w,h)<=maxDimension){bytesAfter+=w*h*4;continue;}
+  const scale=maxDimension/Math.max(w,h),canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+  img.close?.();src.data=canvas;src.needsUpdate=true;
+  for(const tex of textures)tex.needsUpdate=true;
+  capped++;bytesAfter+=canvas.width*canvas.height*4;
+ }
+ return {sources:sources.size,capped,bytesBefore,bytesAfter};
+}
 async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  const p=V60_PARTITIONS[id];if(!p)throw Error('Unknown V60 assembly');
  const kind=gpuCandidate?p.kind+'-gpu-candidate':p.kind;
@@ -525,9 +625,10 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
   else{if(g.boundingSphere){proto(g.boundingSphere,T.Sphere);proto(g.boundingSphere.center,T.Vector3);}
   if(g.boundingBox){proto(g.boundingBox,T.Box3);proto(g.boundingBox.min,T.Vector3);proto(g.boundingBox.max,T.Vector3);}}}
 });return obj;}
-async function load(blob,T){const l=await loader(),url=URL.createObjectURL(blob);try{const g=await l.loadAsync(url);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
+async function load(blob,T){const prepared=memoryConstrainedDevice()?await dedupeGLBImages(blob):{blob,hashes:[]};const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;shareCanonicalImages(g);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
 async function pad(T,L,parent,blob){
  const gltf=blob?.parsedGLTF||await load(blob,T),obj=gltf.scene;obj.updateMatrixWorld(true);
+ if(memoryConstrainedDevice()&&!(typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa')))L.padTextureCap=capSceneTextures(obj,1024);
  const apron=obj.getObjectByName('pad_apron'),anchor=apron||obj;
  const box=new T.Box3().setFromObject(anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
  if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad apron bounds');
@@ -708,5 +809,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();
