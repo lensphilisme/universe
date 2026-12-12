@@ -51,3 +51,33 @@ test('invalid packed range rejected before fetching and malformed gzip falls bac
  assert.equal(sha(Buffer.from(await blob.arrayBuffer())),part.sha256);
  assert.equal(calls.length,3);
 });
+
+test('repartitioned GPU files exactly match the accepted assembled hashes and the source pins',()=>{
+ const A=setup(()=>{throw Error('unexpected request');});
+ const release=JSON.parse(read('assets/models/v60-gpu-release-approved.json'));
+ assert.ok(A.validateGPURelease(release));
+ assert.equal(release.packages.length,4);
+ for(const record of release.packages){
+  const base='assets/models/'+record.kind+'/';
+  const m=JSON.parse(read(base+'manifest.json'));
+  assert.ok(A.validateGPUCandidate(m,record.kind));
+  const full=createHash('sha256');
+  for(const p of m.parts){
+   const bytes=read(base+p.path);
+   assert.equal(bytes.length,p.size);assert.equal(sha(bytes),p.sha256);
+   full.update(bytes);
+  }
+  assert.equal(full.digest('hex'),record.sha256);
+ }
+});
+
+test('compressed scenery has the original pixel dimensions, intact chunks and matching JPEG sources',()=>{
+ const manifest=JSON.parse(read('assets/terrain/ktx2.json'));
+ assert.equal(Object.keys(manifest).length,7);
+ for(const [url,m] of Object.entries(manifest)){
+  const data=Buffer.concat(m.paths.map(read));
+  assert.equal(sha(read(url)),m.source);assert.equal(sha(data),m.sha256);
+  assert.equal(data.readUInt32LE(20),m.width);assert.equal(data.readUInt32LE(24),m.height);
+  assert.ok(data.readUInt32LE(40)>1,'mip chain');
+ }
+});

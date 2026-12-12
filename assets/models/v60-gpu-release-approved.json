@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "sourceSHA256": "46bfa74f65fecb80efd3ec90ede4f8d4b71f4d74826b0cf8d7329e74483213bc",
+  "runtimeValidated": true,
+  "acceptanceRunId": "48945419463",
+  "acceptanceCommit": "9cfd1856700c05bf62a9312a152f9b8c440e0498",
+  "profiles": [
+    "desktop-webgl",
+    "mobile-emulated-webgl"
+  ],
+  "packages": [
+    {
+      "kind": "launchpad-gpu-candidate",
+      "sha256": "66b81e76e1858a7fa36e46e1c2f0b0120baf506b9c8938735b8d252196061f05",
+      "bytes": 41373032,
+      "sourceSHA256": "64226114eae2322c54563053d79fb8c1d962c25c184cdc7f629a1efd43997022"
+    },
+    {
+      "kind": "lunx-site-v60-gpu-candidate",
+      "sha256": "c931fe1cc74055aa521b8fb2b075459638865756f28cc5487827fe1be4d27004",
+      "bytes": 18800284,
+      "sourceSHA256": "136f9fa15a180d1cc0cb5bbbddf179b78f0d314644a48a4d9107d4b77a6ced9b"
+    },
+    {
+      "kind": "lunx-booster-v60-gpu-candidate",
+      "sha256": "a5cd9aadaacc3d81e6bf1c490e2f9ef88b349aedb3185bb017edbb99dbde11f4",
+      "bytes": 60954400,
+      "sourceSHA256": "1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf"
+    },
+    {
+      "kind": "lunx-upper-v60-gpu-candidate",
+      "sha256": "ddb79162e21f07ba09b522e1ec69db9a206b6967983e19153fda7a96379a6c32",
+      "bytes": 63198772,
+      "sourceSHA256": "947a9e8935d45fc54702c68a40e9ec28da806ef8f8bb7a460eb077322561fc78"
+    }
+  ]
+}

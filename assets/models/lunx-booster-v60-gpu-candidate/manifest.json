@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "bytes": 60954400,
+  "sha256": "a5cd9aadaacc3d81e6bf1c490e2f9ef88b349aedb3185bb017edbb99dbde11f4",
+  "parts": [
+    {
+      "path": "part-000.bin",
+      "size": 5242880,
+      "sha256": "23a189cd31248fe95e71bc27ef795ba0e9b0210e8297b1d0ba5fd32743943b4f"
+    },
+    {
+      "path": "part-001.bin",
+      "size": 5242880,
+      "sha256": "a66e4a82925d737087d65478d71928ec1bad3d0513b19357af0e5cc124b934df"
+    },
+    {
+      "path": "part-002.bin",
+      "size": 5242880,
+      "sha256": "7dbeca59afa6da1c5446a8311fab57770a84158a5e7eb52be934ed7b56a61c87"
+    },
+    {
+      "path": "part-003.bin",
+      "size": 5242880,
+      "sha256": "e64729570d957fc6f0adf258beeccf3f5ceb2b1b2f8a0b6b518060a2523b4f93"
+    },
+    {
+      "path": "part-004.bin",
+      "size": 5242880,
+      "sha256": "e6850a456eefd86bc9e5d905ef3cd8eeda62f5b1cb6e0a89b927a65cea891bb7"
+    },
+    {
+      "path": "part-005.bin",
+      "size": 5242880,
+      "sha256": "08bdfc0262b98e78ce5b3524c6128f03318716ae835baa2a1160526ee03ccb71"
+    },
+    {
+      "path": "part-006.bin",
+      "size": 5242880,
+      "sha256": "57635966be4a18e838390a2aebc44d485f8b424d408e741cb15431b6510cd50c"
+    },
+    {
+      "path": "part-007.bin",
+      "size": 5242880,
+      "sha256": "0e065bd54146b50fb9b398b0578cac8724170accae23974ddfc4541f30032e66"
+    },
+    {
+      "path": "part-008.bin",
+      "size": 5242880,
+      "sha256": "2885ff0d44634808c7d2b9ae010f73e8cc76bc7eeb9361f7bd12b56ddf0df84a"
+    },
+    {
+      "path": "part-009.bin",
+      "size": 5242880,
+      "sha256": "8dfbe3866042e6f2e30ce774906e1f911c3b1f8606a15f92a565cc21f121dd83"
+    },
+    {
+      "path": "part-010.bin",
+      "size": 5242880,
+      "sha256": "848fd268ff5e705559f5df0218baa8d42374ba3bb6d871084a293c1d32a413fa"
+    },
+    {
+      "path": "part-011.bin",
+      "size": 3282720,
+      "sha256": "72bd5f2e264355b00069bfc5d175676c9268bc47d354ac2dc1c83fcb7e8a29ff"
+    }
+  ],
+  "sourceKind": "lunx-booster-v60",
+  "sourceSHA256": "1602df3000501c0b4a1e7b9a2b83596c923cd0dcad1351505d55a347e6563dcf",
+  "sourceBytes": 68965716,
+  "evidenceRunId": "48734138556",
+  "extensions": [
+    "EXT_meshopt_compression",
+    "KHR_lights_punctual",
+    "KHR_materials_clearcoat",
+    "KHR_materials_ior",
+    "KHR_materials_sheen",
+    "KHR_materials_specular",
+    "KHR_materials_transmission",
+    "KHR_materials_unlit",
+    "KHR_materials_volume",
+    "KHR_texture_basisu"
+  ],
+  "animations": [
+    "Visual_shell_exploded_inspection",
+    "Preview_grid_fin_4_HINGE",
+    "Preview_grid_fin_3_HINGE",
+    "Preview_grid_fin_2_HINGE",
+    "Preview_grid_fin_1_HINGE",
+    "Preview_leg_4_HINGE",
+    "Preview_leg_3_HINGE",
+    "Preview_leg_2_HINGE",
+    "Preview_leg_1_HINGE",
+    "V20_Merlin_Gimbal_Preview",
+    "V20_Engine_Ignition_And_Exhaust",
+    "V20_Propulsion_Preview",
+    "V26_Cinematic_liftoff",
+    "V26_First_stage_separation",
+    "V26_Grid_fin_deployment",
+    "V26_Landing_leg_deployment",
+    "V26_First_stage_landing_visual",
+    "V26_Cinematic_montage_preview"
+  ],
+  "nodes": 4556,
+  "meshes": 437,
+  "textureEvidenceCount": 33,
+  "approvedForRuntime": false
+}

@@ -68,8 +68,13 @@ async function siteImagery(T,group){
  if(group.userData.siteImageryPromise)return group.userData.siteImageryPromise;
  return group.userData.siteImageryPromise=(async()=>{
   try{const r=await fetch('assets/terrain/earth-site-hd.json');if(!r.ok)throw Error('HD imagery not published');const m=await r.json();const small=Math.min(screen.width,screen.height)<=820&&new URLSearchParams(location.search).get('v60')!=='master';
-   const map=await texture(T,'assets/terrain/'+(small?m.mobile:m.full));
-   const state={map,span:m.span,pixels:map.image.width,source:m.source};group.userData.siteImagery=state;return state;
+   const url='assets/terrain/'+(small?m.mobile:m.full);
+   const map=window.LunxAssets?.sceneryTexture?await LunxAssets.sceneryTexture(T,url):await texture(T,url);
+   map.colorSpace=T.SRGBColorSpace;map.anisotropy=Math.min(8,window.UniverseRuntime?.effects()?.anisotropy||8);
+   // Grass masks read original photo pixels via Canvas, which cannot read
+   // compressed GPU blocks. Keep the same registered source for those reads.
+   const sampleImage=map.isCompressedTexture?await new T.ImageLoader().loadAsync(url):null;
+   const state={map,sampleImage,span:m.span,pixels:map.image.width,source:m.source};group.userData.siteImagery=state;return state;
   }catch(e){console.warn('Site imagery fallback',e.message);window.UniverseLoadIssue&&UniverseLoadIssue('Site imagery','HD site imagery unavailable — surveyed ground in use');return null;}
  })();
 }

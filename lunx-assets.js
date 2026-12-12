@@ -98,7 +98,7 @@ function validateGPURelease(m){
 async function approvedGPURelease(params,previous){
  // Diagnostic mode deliberately bypasses this deployment gate. Ordinary
  // users need actual package approval and a GPU-native WebGL format.
- if(params.get('v60gpu')==='0'||params.has('launchqa')||params.has('startupqa')||previous?.mode==='partitioned-gpu-candidate'||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
+ if(params.get('v60gpu')!=='1'||params.has('launchqa')||params.has('startupqa')||previous?.mode==='partitioned-gpu-candidate'||!globalThis.crypto?.subtle||!activeRenderer?.isWebGLRenderer)return false;
  const extensions=activeRenderer.extensions;
  if(!extensions||!['WEBGL_compressed_texture_astc','WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc','EXT_texture_compression_bptc'].some(name=>extensions.has(name)))return false;
  try{const r=await fetch(base+'v60-gpu-release-approved.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});return r.ok&&validateGPURelease(await r.json());}catch{return false;}
@@ -239,6 +239,43 @@ function vehicleAssetOrder(forced='',diagnostic=false){
 }
 let activeRenderer=null;
 function setRenderer(r){activeRenderer=r;}
+// Scenery-only A/B path. Vehicle textures remain on their approved source.
+let sceneryCodec=null,sceneryManifest=null;
+const sceneryStats={loaded:0,fallbacks:0};
+async function sceneryTexture(T,url){
+ const jpeg=()=>new T.TextureLoader().loadAsync(url);
+ if(!activeRenderer||new URLSearchParams(location.search).get('sitektx')!=='1'||!globalThis.crypto?.subtle)return jpeg();
+ try{
+  const manifest=await (sceneryManifest??=assetResponse('assets/terrain/ktx2.json',0,r=>r.json()));
+  const spec=manifest[url];
+  if(!spec||!spec.paths.length||spec.paths.length>5||spec.width>(activeRenderer.capabilities?.maxTextureSize||8192))return jpeg();
+  const codec=await (sceneryCodec??=(async()=>{
+   const {KTX2Loader}=await import('three/addons/loaders/KTX2Loader.js');
+   const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(1);
+   k.detectSupport(activeRenderer);
+   if(!Object.values(k.workerConfig).some(Boolean))throw Error('No compressed texture format');
+   return k;
+  })());
+  const pieces=[];
+  for(const [i,path] of spec.paths.entries()){
+   if(path!==url.slice(0,-4)+'.ktx2'+(spec.paths.length>1?'.'+i:''))throw Error('Invalid scenery path');
+   pieces.push(await assetResponse(path,0,r=>r.blob(),true));
+  }
+  const buffer=await new Blob(pieces).arrayBuffer();
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),n=>n.toString(16).padStart(2,'0')).join('');
+  if(hash!==spec.sha256)throw Error('Invalid scenery texture digest');
+  const texture=await new Promise((ok,bad)=>codec.parse(buffer,ok,bad));
+  if(!texture.isCompressedTexture||texture.image.width!==spec.width||texture.image.height!==spec.height){
+   texture.dispose();throw Error('Compressed texture unsupported');
+  }
+  // Some WebGL drivers reject compressed sub-image uploads smaller
+  // than one ETC block. Immutable storage ends at the last full block.
+  if(activeRenderer.isWebGLRenderer&&[T.RGB_ETC2_Format,T.RGBA_ETC2_EAC_Format].includes(texture.format)){
+   texture.mipmaps=texture.mipmaps.filter(m=>m.width>=4&&m.height>=4);
+  }
+  sceneryStats.loaded++;return texture;
+ }catch(error){sceneryStats.fallbacks++;console.warn('Using original scenery',url,error.message);return jpeg();}
+}
 async function loader(){
  const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
  const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');
@@ -851,5 +888,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={packedPart,dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={sceneryTexture,sceneryStats,packedPart,dedupeGLBImages,capSceneTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();

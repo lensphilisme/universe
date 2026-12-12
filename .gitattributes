@@ -1,0 +1,5 @@
+
+*.bin binary
+*.ktx2 binary
+*.ktx2.* binary
+*.gz binary
