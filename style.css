@@ -6,26 +6,26 @@ button{min-height:38px;cursor:pointer}
 .top{position:fixed;top:0;left:0;right:0;padding:12px 16px 6px;display:flex;justify-content:space-between;gap:12px;pointer-events:none;z-index:5}
 .brand h1{font-family:Orbitron,Inter,sans-serif;font-size:clamp(20px,3.4vw,34px);letter-spacing:.14em;margin:0;line-height:1;text-transform:uppercase}
 .brand h1 span{color:var(--accent)} .brand p{margin:5px 0 0;color:var(--muted);font-size:12.5px;max-width:560px;line-height:1.45}
-.badge{pointer-events:auto;background:var(--panel);border:1px solid var(--line);padding:8px 10px;border-radius:999px;font-size:12px;height:fit-content;white-space:nowrap;backdrop-filter:blur(10px);text-align:right}
+.badge{pointer-events:auto;background:var(--panel);border:1px solid var(--line);padding:8px 10px;border-radius:999px;font-size:12px;height:fit-content;white-space:nowrap;text-align:right}
 .badge b{color:var(--accent2);font-variant-numeric:tabular-nums}
 .topstack{position:fixed;top:104px;left:16px;right:16px;z-index:9;display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .topstack>*{pointer-events:auto}
 .modes{display:flex;gap:6px;flex-wrap:wrap}
-.mode-btn,.chip{background:rgba(2,6,23,.85);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:8px 12px;font-weight:600;font-size:12.5px;backdrop-filter:blur(10px)}
+.mode-btn,.chip{background:rgba(2,6,23,.85);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:8px 12px;font-weight:600;font-size:12.5px;}
 .mode-btn.active,.chip.active{background:var(--accent);color:#082f49;border-color:var(--accent)}
 .searchbar{width:min(320px,calc(100vw - 32px))}
-.searchbar input{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:10px 12px;font-size:14px;backdrop-filter:blur(10px)}
-.searchres{margin-top:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:none;max-height:260px;overflow-y:auto;backdrop-filter:blur(12px)}
+.searchbar input{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:10px 12px;font-size:14px;}
+.searchres{margin-top:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:none;max-height:260px;overflow-y:auto;}
 .searchres.show{display:block}.searchres button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.07);color:var(--text);padding:9px 12px;font-size:13px}
 .searchres button small{color:var(--muted);display:block}
-.side{position:fixed;left:16px;top:calc(var(--topH,242px) + 6px);width:min(330px,calc(100vw - 32px));max-height:calc(100vh - 420px);overflow-y:auto;z-index:8;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;backdrop-filter:blur(14px);display:none}
+.side{position:fixed;left:16px;top:calc(var(--topH,242px) + 6px);width:min(330px,calc(100vw - 32px));max-height:calc(100vh - 420px);overflow-y:auto;z-index:8;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:none}
 .side.show{display:block}.side h3{font-family:Orbitron,sans-serif;font-size:15px;margin:0 0 4px;letter-spacing:.05em}.side .sub{color:var(--muted);font-size:12px;line-height:1.5;margin:0 0 10px}
 .side .item{display:block;width:100%;text-align:left;background:#0f172a;border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:10px;padding:9px 11px;margin:0 0 7px;font-size:13px}
 .side .item b{display:block;font-size:13.5px}.side .item small{color:var(--muted);line-height:1.45;display:block;margin-top:2px}
 .side .grp{color:var(--accent);font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;margin:12px 0 6px}
 .pill{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.08em;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--accent2);margin-left:6px;vertical-align:middle}
 .pill.calc{color:var(--good);border-color:rgba(74,222,128,.4)} .pill.cat{color:var(--accent);border-color:rgba(56,189,248,.4)}
-.controls{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:7;width:min(1060px,calc(100vw - 16px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:9px 10px;backdrop-filter:blur(14px)}
+.controls{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:7;width:min(1060px,calc(100vw - 16px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:9px 10px;}
 .controls .row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center}
 .controls .row+.row{margin-top:7px;border-top:1px solid rgba(255,255,255,.08);padding-top:7px}
 .controls button{background:#0f172a;color:var(--text);border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px 11px;font-weight:600;font-size:12.5px}
@@ -40,14 +40,14 @@ button{min-height:38px;cursor:pointer}
 @keyframes pulseDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
 @media(prefers-reduced-motion:reduce){.motion .dot{animation:none}}
 .controls button.is-paused{background:var(--gold);color:#451a03;border-color:var(--gold)}
-#eclipseBanner{position:fixed;top:196px;left:50%;transform:translateX(-50%);z-index:6;background:rgba(69,26,3,.92);border:1px solid var(--gold);color:#fef3c7;padding:9px 14px;border-radius:12px;font-size:13px;font-weight:600;display:none;max-width:calc(100vw - 24px);text-align:center;backdrop-filter:blur(10px)}
+#eclipseBanner{position:fixed;top:196px;left:50%;transform:translateX(-50%);z-index:6;background:rgba(69,26,3,.92);border:1px solid var(--gold);color:#fef3c7;padding:9px 14px;border-radius:12px;font-size:13px;font-weight:600;display:none;max-width:calc(100vw - 24px);text-align:center;}
 #eclipseBanner.show{display:block}
 .side pre{background:#020617;border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:10px;font-size:11.5px;line-height:1.55;overflow-x:auto;color:#bae6fd;white-space:pre}
 .side ol{margin:6px 0 10px;padding-left:20px;color:#dbeafe;font-size:12.5px;line-height:1.65}
 .side ul{margin:6px 0 10px;padding-left:18px;color:#dbeafe;font-size:12.5px;line-height:1.6}
 .side .ok{color:var(--good);font-weight:700}.side .no{color:var(--warn);font-weight:700}
 .hint{position:fixed;bottom:118px;left:50%;transform:translateX(-50%);z-index:4;color:#cbd5e1;background:rgba(2,6,23,.65);padding:6px 10px;border-radius:999px;font-size:12px;white-space:nowrap;max-width:calc(100vw - 20px);overflow:hidden;text-overflow:ellipsis}
-.info{position:fixed;right:16px;top:150px;width:min(370px,calc(100vw - 32px));max-height:calc(100vh - 300px);overflow-y:auto;z-index:8;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;backdrop-filter:blur(16px);display:none}
+.info{position:fixed;right:16px;top:150px;width:min(370px,calc(100vw - 32px));max-height:calc(100vh - 300px);overflow-y:auto;z-index:8;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;display:none}
 .info.show{display:block}.info h2{font-family:Orbitron,sans-serif;margin:0 0 6px;font-size:23px;letter-spacing:.03em}.info .type{color:var(--accent);font-size:11.5px;letter-spacing:.15em;text-transform:uppercase;font-weight:700}.info p{color:#dbeafe;line-height:1.6;font-size:13.5px;margin:6px 0}
 .info dl{display:grid;grid-template-columns:1fr 1fr;gap:9px 12px;margin:12px 0}.info dt{color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.07em}.info dd{margin:2px 0 0;font-weight:600;font-size:12.5px}
 .info .src{font-size:11.5px;color:var(--muted);line-height:1.55;border-top:1px solid rgba(255,255,255,.1);padding-top:9px;margin-top:4px}
@@ -59,7 +59,7 @@ button{min-height:38px;cursor:pointer}
 #err{position:fixed;inset:auto 12px 130px 12px;z-index:99;display:none;background:#7f1d1d;color:#fff;padding:12px;border-radius:10px;font-size:13px}
 /* ===== Phase 4: scale ladder, info-panel imagery, representation pills ===== */
 @media(min-width:701px){.info{top:calc(var(--topH,242px) + 6px)}#eclipseBanner{top:calc(var(--topH,242px) + 54px)}}
-.sc{background:rgba(2,6,23,.7);color:var(--muted);border:1px dashed rgba(125,211,252,.35);border-radius:999px;padding:6px 10px;font-size:11.5px;font-weight:600;backdrop-filter:blur(10px);min-height:32px}
+.sc{background:rgba(2,6,23,.7);color:var(--muted);border:1px dashed rgba(125,211,252,.35);border-radius:999px;padding:6px 10px;font-size:11.5px;font-weight:600;min-height:32px}
 .sc b{color:var(--text)}
 .sc.active{background:rgba(56,189,248,.18);color:#e0f2fe;border:1px solid var(--accent)}
 .sc.active b{color:#fff}
@@ -76,7 +76,7 @@ button{min-height:38px;cursor:pointer}
 #followHud button.stop{background:var(--gold);color:#451a03;border-color:var(--gold)}
 #cinemaVeil{position:fixed;inset:0;z-index:20;pointer-events:none;background:#000;opacity:0;transition:opacity .28s ease}
 #cinemaVeil.on{opacity:.38}
-#fpsBadge{position:fixed;right:16px;bottom:132px;z-index:6;display:none;background:rgba(2,6,23,.78);border:1px solid rgba(255,255,255,.16);color:var(--muted);border-radius:10px;padding:6px 10px;font-size:11.5px;font-variant-numeric:tabular-nums;backdrop-filter:blur(8px)}
+#fpsBadge{position:fixed;right:16px;bottom:132px;z-index:6;display:none;background:rgba(2,6,23,.78);border:1px solid rgba(255,255,255,.16);color:var(--muted);border-radius:10px;padding:6px 10px;font-size:11.5px;font-variant-numeric:tabular-nums;}
 #fpsBadge.show{display:block}#fpsBadge b{color:var(--good)}
 .searchbar{position:relative}
 .searchbar .clearBtn{position:absolute;right:6px;top:6px;width:30px;height:30px;min-height:30px;border-radius:8px;border:0;background:rgba(255,255,255,.1);color:#fff;font-size:14px;display:none;align-items:center;justify-content:center}
@@ -88,9 +88,9 @@ button{min-height:38px;cursor:pointer}
 .setrow select,.setrow input[type=range]{background:#0f172a;color:var(--text);border:1px solid rgba(255,255,255,.2);border-radius:9px;padding:7px;font-size:12.5px;min-height:36px}
 .setrow input[type=range]{width:130px;padding:0}
 .tgl{position:relative;width:48px;height:28px;flex:none;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:#0f172a;padding:0;min-height:28px}
-.tgl::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#94a3b8;transition:all .18s ease}
+.tgl::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#94a3b8;transition:transform .18s ease,background-color .18s ease}
 .tgl[aria-checked="true"]{background:var(--accent);border-color:var(--accent)}
-.tgl[aria-checked="true"]::after{left:23px;background:#082f49}
+.tgl[aria-checked="true"]::after{transform:translateX(20px);background:#082f49}
 .presetRow{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:4px 0 6px}
 .presetRow button{background:#0f172a;border:1px solid rgba(255,255,255,.14);color:var(--text);border-radius:10px;padding:10px 8px;font-size:12.5px;font-weight:700;text-align:left}
 .presetRow button small{display:block;font-weight:400;color:var(--muted);font-size:11px;line-height:1.4;margin-top:2px}
@@ -101,7 +101,7 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
 @media(min-width:701px) and (max-width:1100px){.side{max-height:calc(100vh - 460px)}.info{max-height:calc(100vh - 340px)}}
 @media(prefers-reduced-motion:reduce){#cinemaVeil{transition:none}}
 /* ===== Repair pass: live distance telemetry HUD ===== */
-#telemetry{position:fixed;right:16px;top:calc(var(--topH,242px) + 8px);z-index:4;width:312px;background:rgba(2,6,23,.86);border:1px solid var(--line);border-radius:14px;padding:10px 12px;backdrop-filter:blur(12px);font-size:12px}
+#telemetry{position:fixed;right:16px;top:calc(var(--topH,242px) + 8px);z-index:4;width:312px;background:rgba(2,6,23,.86);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:12px}
 #telemetry h4{margin:0 0 5px;font-family:Orbitron,sans-serif;font-size:11px;letter-spacing:.12em;color:var(--accent);display:flex;align-items:center;gap:7px}
 #telemetry h4 .tdot{width:8px;height:8px;border-radius:50%;background:var(--good);flex:none;animation:pulseDot 1.2s ease-in-out infinite}
 #telemetry.frozen h4 .tdot{background:var(--warn);animation:none}
@@ -129,11 +129,11 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
 @media(max-width:700px){
  .top{padding-top:calc(10px + env(safe-area-inset-top))}
  .topstack{top:calc(48px + env(safe-area-inset-top))}
- .modes-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:9px 13px;font-size:13.5px;font-weight:700;backdrop-filter:blur(10px);text-align:left}
+ .modes-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:9px 13px;font-size:13.5px;font-weight:700;text-align:left}
  .modes-toggle .mt-chev{color:var(--accent);font-size:11.5px;font-weight:700;letter-spacing:.04em;white-space:nowrap}
  .topstack.open .modes-toggle .mt-chev{color:var(--accent2)}
  .modes{display:none}
- .topstack.open .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;backdrop-filter:blur(14px);max-height:46dvh;overflow-y:auto}
+ .topstack.open .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;max-height:46dvh;overflow-y:auto}
  .topstack.open .mode-btn{flex:none;font-size:11px;padding:8px 3px;min-height:44px;white-space:normal;line-height:1.2;text-align:center;border-radius:10px}
  .searchbar input{min-height:44px}
  #telemetry h4{cursor:pointer;margin:0;padding:2px 0;min-height:26px}
@@ -147,7 +147,10 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
  .controls{max-height:none;overflow-y:visible}
  .controls .row.jumps{display:none}
  .controls.expanded .row.jumps{display:flex}
- .controls #speedCustom{display:none}
+ /* One-space: the custom-rate input is part of the one shared time
+    control in both modes; on phones it wraps like every other row item
+    instead of vanishing in Observation while existing in Simulation. */
+ .controls #speedCustom{display:block;width:68px}
  .controls .row{gap:5px}
  .label{font-size:9.5px;padding:2px 5px}
  .side,.info{max-height:min(42dvh,calc(100dvh - var(--topH) - var(--ctlH) - 24px))}
@@ -159,7 +162,7 @@ body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
 #flightHud.show{display:flex}
 #flightHud .pulse{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulseDot 1.2s ease-in-out infinite;flex:none}
 #flightHud .flbar{width:110px;height:6px;background:transparent;border-radius:99px;overflow:hidden;flex:none}
-#flightHud #flHudBar{height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .3s linear}
+#flightHud #flHudBar{height:100%;width:100%;background:var(--accent);border-radius:99px;transform:scaleX(0);transform-origin:left;transition:transform .3s linear}
 #flightHud button{background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;min-height:32px}
 #flightHud button.stop{background:var(--gold);color:#451a03;border-color:var(--gold)}
 /* The two row wrappers vanish on desktop (display:contents) so the HUD keeps
@@ -189,7 +192,7 @@ body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
  body:has(#flightHud.show) .side,body:has(#flightHud.show) .info,
  body:has(#followHud.show) .side,body:has(#followHud.show) .info{bottom:calc(var(--ctlH,84px) + var(--hudH,0px) + 18px);max-height:min(44dvh,calc(100dvh - var(--topH,150px) - var(--ctlH,84px) - var(--hudH,0px) - 16px))}
 }
-#surfHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(360px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;backdrop-filter:blur(14px);display:none;max-height:54dvh;overflow-y:auto}
+#surfHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(360px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:none;max-height:54dvh;overflow-y:auto}
 body.surfacing #surfHud{display:block}
 #surfHud h3{font-family:Orbitron,sans-serif;margin:0 0 5px;font-size:17px;letter-spacing:.03em}
 #surfHud p{color:#dbeafe;font-size:12.5px;line-height:1.55;margin:0 0 8px}
@@ -212,7 +215,7 @@ body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfa
 #atmoEntry.show{display:flex}
 .atmo-card{background:transparent;border:0;border-radius:0;padding:20px 22px;width:min(430px,calc(100vw - 32px));text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 .atmo-card h3{font-family:Orbitron,sans-serif;margin:0 0 12px;font-size:16px}
-.atmo-layer{padding:7px 10px;border-left:3px solid rgba(255,255,255,.14);color:var(--muted);font-size:13px;line-height:1.45;opacity:.45;transition:all .3s}
+.atmo-layer{padding:7px 10px;border-left:3px solid rgba(255,255,255,.14);color:var(--muted);font-size:13px;line-height:1.45;opacity:.45;transition:opacity .3s,color .3s,border-left-color .3s}
 .atmo-layer.on{opacity:1;color:#fff;border-left-color:var(--accent)}
 .atmo-layer.done{opacity:.8;color:#bae6fd;border-left-color:rgba(56,189,248,.4)}
 @media(max-width:700px){#surfHud{max-height:46dvh;padding:11px 13px}#surfHud h3{font-size:15px}#surfHud p{font-size:12px}#surfHud .surfHint{display:none}#surfDists{font-size:11.5px}}
@@ -243,7 +246,7 @@ body.launching #launchHud{display:block}
 #launchTel dt{color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.07em}
 #launchTel dd{margin:1px 0 0;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
 #launchBarWrap{height:7px;background:transparent;border-radius:99px;overflow:hidden;margin:8px 0 4px}
-#launchBar{height:100%;width:0;background:var(--accent);border-radius:99px}
+#launchBar{height:100%;width:100%;background:var(--accent);border-radius:99px;transform:scaleX(0);transform-origin:left}
 #launchMsg{color:#dbeafe;font-size:12px;line-height:1.5;margin:4px 0 0;min-height:18px}
 /* Package A — cue banner: a slim fixed strip docked at the top-right
    edge, outside #launchHud, so it never covers the centre of the view
@@ -270,7 +273,7 @@ body:not(.launching) #lcCueBanner{display:none}
 #lcCueBanner #lcCueAction{align-self:flex-start}
 #lcCueAction{background:#f59e0b;border-color:#f59e0b;color:#451a03;font-weight:800}
 #lcCueAction:disabled{opacity:.45}
-@keyframes lcCuePulse{0%,100%{border-color:#f59e0b}50%{border-color:#fde68a;box-shadow:0 0 12px #f59e0b88}}
+@keyframes lcCuePulse{0%,100%{opacity:1}50%{opacity:.8}}
 #launchBtns{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;display:none;gap:7px;flex-wrap:wrap;justify-content:center;width:min(760px,calc(100vw - 16px))}
 body.launching #launchBtns{display:flex}
 /* Flight HUD bubble: by default the launch HUD is collapsed to one small
@@ -290,7 +293,7 @@ body.launching:not(.launch-hud-open) #launchHud,body.launching:not(.launch-hud-o
 #launchBtns button.icon-btn{width:44px;padding:9px 0;font-size:16px;text-align:center}
 #launchBtns summary.icon-btn{width:44px;padding:9px 0;font-size:16px;justify-content:center}
 #lcIgnite.flying{box-shadow:0 0 0 2px #fff,0 0 14px #38bdf8;animation:lcIgniteFly 1.2s ease-in-out infinite}
-@keyframes lcIgniteFly{0%,100%{box-shadow:0 0 0 2px #fff,0 0 6px #38bdf8}50%{box-shadow:0 0 0 2px #fff,0 0 18px #38bdf8}}
+@keyframes lcIgniteFly{0%,100%{opacity:1}50%{opacity:.82}}
 body.launching .top,body.launching .topstack,body.launching .controls,body.launching .side,body.launching .info,body.launching #telemetry,body.launching .legend,body.launching .hint,body.launching #followHud,body.launching #flightHud,body.launching #labels,body.launching #eclipseBanner,body.launching #fpsBadge,body.launching #loadIssue{display:none!important}
 body.launching #surfHud,body.launching #surfBar{display:none!important}
 @media(max-width:700px){
@@ -411,7 +414,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  .setrow select{min-height:44px;font-size:16px}
  .tgl{width:56px;height:44px;min-height:44px}
  .tgl::after{top:11px}
- .tgl[aria-checked="true"]::after{left:31px}
+ .tgl[aria-checked="true"]::after{transform:translateX(28px)}
  .label{font-size:10.5px}
  .side,.info{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));width:auto;bottom:calc(var(--ctlH,84px) + 8px);max-height:min(44dvh,calc(100dvh - var(--topH,150px) - var(--ctlH,84px) - 16px))}
  #telemetry{left:auto;right:calc(8px + env(safe-area-inset-right));width:min(240px,calc(100vw - 16px))}
@@ -453,7 +456,7 @@ body.launch-cam-screens #lcCockpit{top:calc(12px + env(safe-area-inset-top));bot
 .modes{pointer-events:auto;touch-action:pan-x pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .topstack.open .modes{pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #bubbleRail{position:fixed;right:calc(8px + env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:60;display:flex;flex-direction:column;gap:8px}
-#bubbleRail button{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:50%;border:1px solid var(--line);background:rgba(8,12,28,.92);color:#fff;font-size:20px;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(0,0,0,.45)}
+#bubbleRail button{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:50%;border:1px solid var(--line);background:rgba(8,12,28,.92);color:#fff;font-size:20px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45)}
 #bubbleRail button[aria-expanded="true"]{background:var(--accent);color:#082f49}
 body.surfacing #bubbleRail,body.launching #bubbleRail{display:none}
 .searchbar{display:none}
@@ -506,7 +509,7 @@ body.surfacing #loadIssue{top:auto;bottom:calc(470px + env(safe-area-inset-botto
 #travelShade{position:absolute;inset:0;border-radius:50%;pointer-events:none}
 #travelTxt{position:absolute;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));width:min(920px,calc(100vw - 24px));color:#e2e8f0;font:700 14px Inter,sans-serif;text-align:center;text-shadow:0 1px 8px #000}
 #travelCancel{position:absolute;right:14px;top:calc(14px + env(safe-area-inset-top));min-width:44px;min-height:44px;border-radius:999px;background:#0f172a;color:#fff;border:1px solid var(--line)}
-#orbitCtl{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(620px,calc(100vw - 20px));background:rgba(2,6,23,.88);border:1px solid var(--line);border-radius:16px;padding:10px 12px;backdrop-filter:blur(12px);color:#e2e8f0}
+#orbitCtl{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(620px,calc(100vw - 20px));background:rgba(2,6,23,.88);border:1px solid var(--line);border-radius:16px;padding:10px 12px;color:#e2e8f0}
 #orbitCtl[hidden]{display:none}
 #orbitCtl label,#destOrbitWrap{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:700}
 #orbitCtl input[type=range],#destOrbitWrap input[type=range]{flex:1;min-width:70px;min-height:44px}
@@ -515,7 +518,7 @@ body.surfacing #loadIssue{top:auto;bottom:calc(470px + env(safe-area-inset-botto
 #orbitReadout,#destOrbitReadout{font-size:12px;line-height:1.45;color:#bae6fd;margin:2px 0 8px}
 .orbit-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:center}
 .orbit-actions button,#destGo{min-height:44px;border-radius:999px;padding:9px 14px;font-weight:800;background:#0f172a;color:#fff;border:1px solid var(--line);cursor:pointer}
-#destPicker{position:fixed;z-index:90;right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));bottom:calc(10px + env(safe-area-inset-bottom));width:min(390px,calc(100vw - 20px));display:flex;flex-direction:column;background:rgba(2,6,23,.94);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(14px);color:#e2e8f0;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+#destPicker{position:fixed;z-index:90;right:calc(10px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));bottom:calc(10px + env(safe-area-inset-bottom));width:min(390px,calc(100vw - 20px));display:flex;flex-direction:column;background:rgba(2,6,23,.94);border:1px solid var(--line);border-radius:18px;color:#e2e8f0;box-shadow:0 18px 50px rgba(0,0,0,.55)}
 #destPicker[hidden]{display:none}
 .dest-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
 .dest-head strong{font-size:16px}.dest-head span{flex:1;color:var(--muted);font-size:12px;text-align:right}
@@ -601,6 +604,7 @@ body.sim-clock-context .controls.expanded .row.jumps{display:flex}
 body.sim-clock-context .controls #labelsBtn,body.sim-clock-context .controls #resetBtn{display:none}
 body.sim-clock-context .controls #speedCustom{display:block;width:68px}
 body.sim-clock-context .controls #simClock{flex-basis:100%;font-size:12px}
+body.sim-clock-context .controls #speedEffective{flex-basis:100%;font-size:12px;color:var(--gold,#fbbf24)}
 body.sim-clock-context .controls button:disabled,body.sim-clock-context .controls input:disabled{opacity:.45}
 body.sim-clock-context .controls input[type=datetime-local]{max-width:100%}
 body.sim-clock-context #entryPicker:not([hidden])~#launchHudBubble{ /* entry picker remains above existing controls */ }
@@ -630,7 +634,7 @@ body.surfacing:not(.launching):not(.launch-hud-open) #surfBar{display:none!impor
    Layout only — no control behaviour changes. ==== */
 :root{--timeH:0px}
 .panel-hide-btn{position:absolute;top:6px;right:6px;z-index:3;min-width:44px;min-height:44px;border-radius:999px;background:rgba(15,23,42,.92);color:#fff;border:1px solid var(--line);font-size:15px;line-height:1;cursor:pointer}
-.panel-show-tab{position:fixed;z-index:86;min-width:48px;min-height:48px;border-radius:999px;background:rgba(8,12,28,.92);color:#fff;border:1px solid var(--line);font-size:19px;cursor:pointer;backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.panel-show-tab{position:fixed;z-index:86;min-width:48px;min-height:48px;border-radius:999px;background:rgba(8,12,28,.92);color:#fff;border:1px solid var(--line);font-size:19px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45)}
 .panel-show-tab[hidden]{display:none!important}
 #orbitShow,#physicalShow{right:calc(8px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom))}
 #controlsShow{left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));padding:0 16px;font-size:14px;font-weight:700}
@@ -672,3 +676,109 @@ body.sim-clock-context .hint,body.sim-clock-context .legend{display:none!importa
  #physicalViewCtl{left:calc(8px + env(safe-area-inset-left));right:calc(64px + env(safe-area-inset-right));width:auto;max-width:none;transform:none}
  body.sim-clock-context.launch-hud-open .controls{width:min(310px,calc(100vw - 24px))}
 }
+
+@media(prefers-reduced-motion:reduce){#followHud .pulse,#flightHud .pulse,#lcCueBanner,#lcIgnite.flying{animation:none}}
+
+/* ==== UI/UX polish (2026-12-12): touch targets, panel scroll, edges ====
+   Measured before: phone audit found #controlsHide 24x44 (only sub-40
+   target in the observatory chrome) and the eclipse banner stretched
+   195x593px — the phone rule docks it with bottom:, a later rule set
+   top: without clearing bottom:, so the fixed banner filled the
+   height between them (same failure shape as the old flight HUD).
+   Code audit found the rest below 40px in panels/launch labs. */
+
+/* Eclipse banner: one dock only, never top+bottom stretched. */
+@media(max-width:700px){#eclipseBanner{top:auto}}
+
+/* Hit areas: 40px floor everywhere, 44px on touch (phone or coarse
+   pointer, so tablets count too). Padding/min-size only — no visual
+   bloat beyond the target itself. */
+#controlsHide{min-width:40px;min-height:40px}
+.info .actions button{min-width:40px;min-height:40px}
+#telemetry h4{min-height:40px}
+#lcCueBanner button{min-width:40px;min-height:40px}
+.setrow select,.setrow input[type=range]{min-height:40px}
+.presetRow button,.side .item,.chip{min-height:40px}
+@media(max-width:700px),(pointer:coarse){
+ #controlsHide,.info .actions button,#telemetry h4,#lcCueBanner button{min-width:44px;min-height:44px}
+ .mode-btn,.sc,.chip,.controls button,.controls select,.controls input,
+ .side .item,.presetRow button,.searchres button,.sheetTgl,#surfToggle,
+ #followHud button,#flightHud button,.setrow select{min-height:44px}
+ .setrow input[type=range],#cockpitMount input[type=range]{min-height:44px}
+ #lcReturnLab select,#lcFlightLab select,#lcFlightLab input{min-height:44px;font-size:16px}
+ #lcReturnLab #lcChuteRequest,#lcFlightLab button{min-height:44px}
+ .tgl{width:56px;height:44px;min-height:44px}
+ .tgl::after{top:11px}
+ .tgl[aria-checked="true"]::after{transform:translateX(28px)}
+}
+
+/* Panel scroll: contained (no chaining to the canvas/page behind),
+   momentum on iOS, vertical pan only so a sideways drag on a panel
+   cannot be mistaken for a scene gesture, and a thin visible
+   scrollbar where the platform shows one (desktop) instead of an
+   invisible overflow. Nav/control rows keep their hidden scrollbar:
+   they wrap on phones and are single-line scrollers on desktop. */
+.side,.info,#telemetry,.legend.open,.searchres,#surfHud,#launchHud,
+#cockpitMount,#destList,#orbitCtl,#physicalViewCtl,.topstack.open .modes,
+#entryPicker,.controls .row,.modes,#err,
+body.sim-clock-context.launch-hud-open .controls,
+#lcFx .lcFxGrid,#lcReturnLab .lcReturnGrid,#lcFlightLab .lcFlightGrid{
+ overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.side,.info,#telemetry,.legend.open,.searchres,#destList,#surfHud,
+#launchHud,#cockpitMount{touch-action:pan-y}
+.side,.info,#telemetry,.legend,#cockpitMount,#destList,.searchres{
+ scrollbar-width:thin;scrollbar-color:rgba(125,211,252,.45) transparent}
+.side::-webkit-scrollbar,.info::-webkit-scrollbar,#telemetry::-webkit-scrollbar,
+.legend::-webkit-scrollbar,#cockpitMount::-webkit-scrollbar,
+#destList::-webkit-scrollbar,.searchres::-webkit-scrollbar{width:6px}
+.side::-webkit-scrollbar-thumb,.info::-webkit-scrollbar-thumb,
+#telemetry::-webkit-scrollbar-thumb,.legend::-webkit-scrollbar-thumb,
+#cockpitMount::-webkit-scrollbar-thumb,#destList::-webkit-scrollbar-thumb,
+.searchres::-webkit-scrollbar-thumb{background:rgba(125,211,252,.4);border-radius:3px}
+
+/* Focus ring must survive inside horizontally scrolling rows: an
+   outset ring is clipped by overflow-y:hidden, so draw it inset
+   there. Everywhere else the global 3px outset ring stands. */
+.modes :focus-visible,.controls :focus-visible{outline-offset:-3px}
+
+/* Safe areas in landscape (notch / home indicator on the sides):
+   bottom bars and sheets stop short of the insets, not under them. */
+@media(max-width:700px){
+ .controls{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right))}
+ #destPicker{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right))}
+}
+#launchBtns,#surfBar{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+#entryPicker{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+
+/* Landscape phone: hint/legend have no room above the control bar
+   and would print over the scene/rail — hide them like portrait. */
+@media(max-height:500px){.hint,.legend{display:none}}
+
+/* Tablet widths: side sheet (left) + info card (right, clear of the
+   bubble rail) must not overlap each other at 701-900px. */
+@media(min-width:701px) and (max-width:900px){
+ .side,.info{width:min(300px,calc(50vw - 44px))}
+}
+
+/* Desktop audit leftovers: legend toggle was 248x24 (the 44px rule
+   lost on specificity to .legend .legendTgl) and the custom-speed
+   input 76x38 (input[type=number] rule outranked .controls input).
+   The collapsed legend strip grows to fit its 44px toggle instead
+   of clipping it and half a text line. */
+.legend{max-height:62px}
+.legend .legendTgl{min-height:44px}
+.controls input[type=number],.controls input[type=datetime-local]{min-height:40px}
+@media(max-width:700px),(pointer:coarse){
+ .controls input[type=number],.controls input[type=datetime-local]{min-height:44px}
+}
+
+/* Expanded time row: jump buttons measured 39x44 on the phone
+   (flex shrink) — floor their width too; the row wraps. */
+.controls .row.jumps button{min-width:40px}
+@media(max-width:700px),(pointer:coarse){
+ .controls .row.jumps button{min-width:44px}
+}
+
+/* Long names wrap instead of truncating or pushing panels wider. */
+.info h2,.side h3{overflow-wrap:anywhere}
+.dest-head span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

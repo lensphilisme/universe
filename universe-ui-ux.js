@@ -80,9 +80,24 @@
       if (document.body.classList.contains('search-open') ||
           document.body.classList.contains('dist-open') ||
           document.body.classList.contains('cockpit-open')) {
+        /* If focus is inside the panel being closed (search input is
+           the common case), return it to that panel's rail bubble
+           instead of dropping it to <body>. */
+        var panelIds = ['searchInput', 'telemetry', 'cockpitMount'];
+        var openCls = ['search-open', 'dist-open', 'cockpit-open'];
+        var focusIdx = -1;
+        for (var i = 0; i < openCls.length; i++) {
+          var p = document.getElementById(panelIds[i]);
+          if (document.body.classList.contains(openCls[i]) && p &&
+              p.contains(document.activeElement)) focusIdx = i;
+        }
         document.body.classList.remove('search-open', 'dist-open', 'cockpit-open');
         if (window.UniverseUIUX && window.UniverseUIUX.syncBubbles) {
           window.UniverseUIUX.syncBubbles();
+        }
+        if (focusIdx >= 0) {
+          var rb = document.querySelectorAll('#bubbleRail button')[focusIdx];
+          if (rb) rb.focus();
         }
         e.preventDefault();
         e.stopPropagation();
@@ -153,13 +168,32 @@
       });
     }
 
-    var err = document.getElementById('err');
-    if (err) {
-      err.setAttribute('title', 'Tap to dismiss');
-      err.addEventListener('click', function () {
-        err.style.display = 'none';
-      });
+    /* Dismissible banners are keyboard-operable too, and dismissing
+       one never drops focus to <body> (which restarts tab order at
+       the top of the page): focus lands on a stable chrome landmark. */
+    function focusLandmark() {
+      var t = document.getElementById('modesToggle');
+      if (t && t.offsetParent !== null) { t.focus(); return; }
+      var railBtn = document.querySelector('#bubbleRail button');
+      if (railBtn) railBtn.focus();
     }
+    ['err', 'loadIssue'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.setAttribute('title', 'Tap to dismiss');
+      el.setAttribute('tabindex', '0');
+      el.addEventListener('click', function () {
+        el.style.display = 'none';
+        if (document.activeElement === el) focusLandmark();
+      });
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          el.style.display = 'none';
+          focusLandmark();
+        }
+      });
+    });
 
     /* Round 3: Distance / Cockpit / Search live as right-side bubbles.
        Click a bubble -> its panel takes its position back; click again
@@ -284,11 +318,16 @@
         hide.setAttribute('aria-expanded', userHidden ? 'false' : 'true');
         show.setAttribute('aria-expanded', userHidden ? 'false' : 'true');
       }
+      /* Focus follows the panel state: hiding moves focus to the tab
+         that reopens it, showing returns it to the hide button —
+         never dropped to <body> when the focused button unmounts. */
       hide.addEventListener('click', function () {
         document.body.classList.add(bodyCls); sync();
+        if (!show.hidden) show.focus();
       });
       show.addEventListener('click', function () {
         document.body.classList.remove(bodyCls); sync();
+        hide.focus();
       });
       if (window.MutationObserver) {
         new MutationObserver(sync).observe(panel,
@@ -318,15 +357,29 @@
             document.body.classList.contains('launching')) {
           document.body.classList.remove('launch-hud-open');
           var bub = document.getElementById('launchHudBubble');
-          if (bub) bub.setAttribute('aria-expanded', 'false');
+          /* Same collapsed state as tapping the bubble itself: icon,
+             aria and label clear must agree, whichever path closed it. */
+          if (bub) {
+            bub.textContent = '🎛️';
+            bub.setAttribute('aria-expanded', 'false');
+            bub.setAttribute('aria-label', 'Flight data — show HUD');
+            bub.title = 'Telemetry and time controls';
+          }
+          if (typeof window.measureLabelClear === 'function') {
+            window.measureLabelClearKey = '';
+            window.measureLabelClear();
+          }
+          if (bub) bub.focus();
         } else {
           document.body.classList.add('controls-hidden');
           cShow.hidden = false;
+          cShow.focus();
         }
       });
       cShow.addEventListener('click', function () {
         document.body.classList.remove('controls-hidden');
         cShow.hidden = true;
+        cHide.focus();
       });
     }
 
@@ -341,14 +394,27 @@
       chromeHide.addEventListener('click', function () {
         document.body.classList.add('chrome-hidden');
         chromeShow.hidden = false;
+        chromeShow.focus();
       });
       chromeShow.addEventListener('click', function () {
         document.body.classList.remove('chrome-hidden');
         chromeShow.hidden = true;
+        chromeHide.focus();
       });
     }
 
-    window.UniverseUIUX = { version: 4, panelHide: true, legendCollapsible: !!legend,
+    /* Closing the info card unmounts the focused close button;
+       land focus on the search bubble (same right-hand landmark
+       cluster) instead of <body>. */
+    var closeInfo = document.getElementById('closeInfo');
+    if (closeInfo) {
+      closeInfo.addEventListener('click', function () {
+        var rb = document.querySelector('#bubbleRail button');
+        if (rb) rb.focus();
+      });
+    }
+
+    window.UniverseUIUX = { version: 5, panelHide: true, legendCollapsible: !!legend,
       bubbles: true, closeBubbles: closeBubbles, syncBubbles: syncBubbles };
   });
 })();

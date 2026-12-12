@@ -57,6 +57,9 @@ function createCloudVolume(T,group,origin,texture,mobile){
  if(!texture||!T.InstancedMesh)return null;
  const capacity=mobile?16:36,g=new T.PlaneGeometry(1,1),mat=new T.MeshBasicMaterial({map:texture,color:0xe3e9ed,transparent:true,opacity:.25,depthWrite:false,side:T.DoubleSide,fog:true});
  const mesh=new T.InstancedMesh(g,mat,capacity);mesh.name='Synthetic local layered cloud volume';mesh.count=0;mesh.frustumCulled=false;mesh.renderOrder=4;mesh.visible=false;mesh.position.copy(origin);group.add(mesh);
+ /* Static local matrix: node sits at the origin; update writes instance
+  * matrices, count, opacity and visibility only. */
+ mesh.updateMatrix();mesh.matrixAutoUpdate=false;
  const dummy=new T.Object3D();let last=-Infinity;
  function update(camera,seconds,weather,quality){
   const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=r-R;
@@ -82,7 +85,10 @@ async function attach(T,L,group,scene){
  const origin=L.padPos.clone();origin.y=group.userData.groundMesh?origin.y-1.7:origin.y;state.origin=origin;
  let d=null;try{const q=await fetch('assets/terrain/earth-global.json');if(q.ok)d=await q.json();}catch{}
  const qa=typeof location!=='undefined'&&/launchqa|altitudeqa|cinematic=1/.test(location.search);
- const loadAtlas=path=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));
+ /* Decode through the bounded texture queue: the initial atlas and
+    cloud map are launch-scene essential; the altitude promotion is
+    a hires job. Uploads already release under the frame budget. */
+ const loadAtlas=(path,prio)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));return root.UniverseRuntime?root.UniverseRuntime.queueTexture(run,prio??root.UniverseRuntime.BASE_TEX_PRIORITY.essential):run();};
  const tex=await loadAtlas(qa?'assets/tex/hires/earth.jpg':'assets/tex/earth_daymap_2k.jpg');tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
  state.atlas={texture:tex,high:qa,width:qa?8192:2048,pending:false,attemptedAt:0};
  if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,group,origin,tex,d);}catch(e){console.warn('Global tile fallback',e);}}
@@ -99,10 +105,10 @@ async function attach(T,L,group,scene){
  }
  for(let j=0;j<rings;j++)for(let i=0;i<seg;i++){let a=j*(seg+1)+i,b=a+seg+1;idx.push(a,a+1,b,a+1,b+1,b);}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
- globe=new T.Mesh(g,new T.MeshStandardMaterial({map:tex,roughness:1,metalness:0,side:T.DoubleSide,fog:false}));globe.position.copy(origin);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';group.add(globe);
+ globe=new T.Mesh(g,new T.MeshStandardMaterial({map:tex,roughness:1,metalness:0,side:T.DoubleSide,fog:false}));globe.position.copy(origin);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';group.add(globe);globe.updateMatrix();globe.matrixAutoUpdate=false; /* static local: origin set once, updates swap material maps only */
  }
  // Existing archived real cloud map, registered to the same geographic UVs as terrain.
- const cloudTex=await new Promise(resolve=>new T.TextureLoader().load('assets/tex/earth_clouds_2k.jpg',resolve,undefined,()=>resolve(null)));
+ const cloudTex=await loadAtlas('assets/tex/earth_clouds_2k.jpg').catch(()=>null);
  /* Same archived cloud map at both segment counts; detail only. The
   * 360x180 sphere is ~130k always-drawn triangles (its bounding
   * sphere never frustum-culls). Below 25 km the disc/limb is not
@@ -117,10 +123,10 @@ async function attach(T,L,group,scene){
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));g.setIndex(cidx);g.computeVertexNormals();return g;
  };
  const cloudFine=cloudGeometry(360,180);let cloudCoarse=null,cloudIsCoarse=false;
- const clouds=new T.Mesh(cloudFine,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);
+ const clouds=new T.Mesh(cloudFine,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);clouds.updateMatrix();clouds.matrixAutoUpdate=false; /* static local: origin set once, updates swap geometry/material only */
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
  // Share the same archived high-resolution map with orbital cameras.
- root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){const assign=()=>{clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign);else assign();}});
+ root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){const assign=()=>{const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;if(old&&old!==tex)old.dispose();};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign);else assign();}});
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin,{fastLookup:!qa})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
  state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?Math.round((state.atlas.width||8192)/1024)+'K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
@@ -132,7 +138,7 @@ async function attach(T,L,group,scene){
  if(L.lunxSky)L.lunxSky.visible=false;state.tiles?.update(camera);
  const a=state.atlas,quality=root.UniverseRuntime?.quality();
  if(!a.high&&!a.pending&&h>25000&&quality?.name!=='low'&&Date.now()-a.attemptedAt>30000){
-  a.pending=true;a.attemptedAt=Date.now();const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';loadAtlas('assets/tex/hires/'+tierFile).then(hi=>{
+  a.pending=true;a.attemptedAt=Date.now();const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';loadAtlas('assets/tex/hires/'+tierFile,root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(hi=>{
    hi.colorSpace=T.SRGBColorSpace;hi.anisotropy=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);
    const assign=()=>{state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}
    const old=a.texture;a.texture=hi;a.high=true;a.width=hi.image?.width||a.width;old.dispose();};

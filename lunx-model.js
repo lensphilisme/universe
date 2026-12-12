@@ -385,6 +385,54 @@ function freezeStaticPad(root){
  });
  return frozen;
 }
+/* Static local matrices for the animated V60 assembly. The pad census
+ * (2026-12-12) counted 7,121 of 7,126 V60 nodes recomposing their local
+ * matrix every frame, yet almost every local transform in the imported
+ * hierarchy is authored once and never rewritten: flight motion enters
+ * through exactly three writers — the AnimationMixer (clip tracks),
+ * follow() decomposing physics poses onto the booster/upper anchors,
+ * and the return-visual delta on the upper anchor. Everything else
+ * that touches the tree writes visibility, geometry, materials or
+ * instance buffers (scene/scenery LOD, vehicle batch prepare — which
+ * only reads matrixWorld after updateWorldMatrix — cold-geometry
+ * paging, cabin telemetry textures, exhaust-node visibility).
+ * So: freeze every node's local matrix except
+ *   - the root and caller-protected anchors (booster, upper, landing
+ *     zone, stage-2 visual): follow()/alignment write these;
+ *   - every clip-track target in ANY clip (mission poses and the
+ *     preview player both drive the mixer): the mixer writes these;
+ *   - skinned meshes and bones (skeleton pose);
+ *   - the return-effects subtrees, whose set() writes fragment
+ *     matrices directly and may add nodes lazily.
+ * A frozen local matrix is exact: updateMatrix() composes the same
+ * matrix updateMatrixWorld would, and matrixWorldAutoUpdate stays on,
+ * so a moving ancestor (physics anchor, clip-posed parent) propagates
+ * to frozen descendants exactly as before. Call only after all
+ * load-time placement (detail/cabin/batch/return attach) is done.
+ * Fail-open: any clip that cannot be resolved leaves the tree live. */
+function freezeRigid(T,root,clips,protectedNodes=[]){
+ const stats={frozen:0,clipTargets:0,protected:0,skipped:0};
+ if(!root||!T?.PropertyBinding||typeof root.traverse!=='function')return stats;
+ const keep=new Set([root,...protectedNodes.filter(Boolean)]);
+ const targets=new Set();
+ try{
+  for(const clip of clips||[])for(const track of clip.tracks){
+   const p=T.PropertyBinding.parseTrackName(track.name),node=T.PropertyBinding.findNode(root,p.nodeName);
+   if(node)targets.add(node);
+  }
+ }catch(e){return stats;}
+ const excluded=new Set();
+ root.traverse(o=>{
+  if(/^V60_return_(effects|original_geometry_fragments)$/.test(o.name||''))o.traverse(n=>excluded.add(n));
+ });
+ root.traverse(o=>{
+  if(keep.has(o)){stats.protected++;return;}
+  if(targets.has(o)){stats.clipTargets++;return;}
+  if(excluded.has(o)||o.matrixAutoUpdate!==true||typeof o.updateMatrix!=='function'||o.isSkinnedMesh||o.isBone){stats.skipped++;return;}
+  o.updateMatrix();o.matrixAutoUpdate=false;stats.frozen++;
+ });
+ return stats;
+}
 function batchEligible(o){
  const g=o.geometry,m=o.material;
  if(!g||!m||Array.isArray(m)||!o.isMesh||o.isSkinnedMesh||o.isInstancedMesh||o.children.length||o.morphTargetInfluences||Object.keys(g.morphAttributes||{}).length)return false;
@@ -545,7 +593,7 @@ function applyTransmissionGate(root,allowed){
  return {materials,changed,allowed:!!allowed};
 }
 
-window.LunxModel={freezeStaticPad,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -612,10 +660,17 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
   visual.body.localToWorld(center.copy(visual.capsuleCenter));group.worldToLocal(center);model.position.sub(center);group.updateWorldMatrix(true,true);
   return {...visual.report(),variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
  }
+ /* Static local matrices (see freezeRigid): the only writers into this
+  * copy after load are pose() — model.position (the freeze root, kept
+  * live), the parachute clip through the mixer (targets kept live) and
+  * visual.set() (return-effects subtrees excluded; elsewhere visibility
+  * and geometry swaps only) — plus the caller's group transform and
+  * cockpit telemetry textures. Freeze the rest of the V60 hierarchy. */
+ const frozenTransforms=freezeRigid(T,model,[clip]);
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
  // Keep the actual authored camera under the original animated capsule hierarchy.
  const cabinCamera=upper.getObjectByName('V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
- group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
+ group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport,frozenTransforms,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
 };
 
 // V61 is an independent runtime configuration of the verified V60 asset.
@@ -679,6 +734,15 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
  const clips=gltf.animations.filter(c=>/V26_Dragon_(?:nose_cone_open|hatch_open_close)|V26_Parachute_compartment_and_deployment/.test(c.name));
  const mixer=new T.AnimationMixer(model),actions=new Map();
  for(const c of clips){const a=mixer.clipAction(c);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.time=0;actions.set(c.name,a);}mixer.update(0);
+ /* Static local matrices (see freezeRigid): freeze only the imported
+  * V60 model subtree. Writers after load: returnPose drives the
+  * parachute clip through the mixer (all three clips' targets stay
+  * live, nose/hatch included though nothing drives them today), the
+  * caller writes the outer group transform, exportGLB writes/restores
+  * the group transform and swaps materials. module.group is a sibling
+  * of model and stays fully live — module.pose() writes its leg/shield/
+  * exhaust transforms. model.position was placed above, before this. */
+ const frozenTransforms=freezeRigid(T,model,clips);
  function pose(l,profile,stopped=false){
   module.group.visible=true;const report=module.pose(l,profile,stopped);
   return {...report,vehicle:'LUNX Dragon X V61',sourceVariant:variant,originalExteriorMeshes:exterior,originalCabinMeshes:cabin,refinishedMaterials:refinished,retainedOriginalShieldMeshes:originalShieldMeshes,capsuleShield,clippedTrunkMeshes:clipped,hiddenTrunkMeshes:hidden,capsuleRadiusM:radius,originalEnvelopeRadiusM:envelopeRadius,interfaceShellSamples:shellRadii.length,interfaceShellRadiusM:sampledRadius,interfaceSource:section.source,originalClipNames:[...actions.keys()]};
@@ -739,7 +803,7 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   }
   finally{for(const {m,key,t} of restoredMaps)m[key]=t;for(const t of dataMaps.values())t.dispose();for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
  }
- group.visible=false;return {group,pose,returnPose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],exportGLB};
+ group.visible=false;return {group,pose,returnPose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],frozenTransforms,exportGLB};
 };
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
@@ -886,6 +950,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }catch(e){if(!sceneLodLastError)sceneLodLastError=String(e&&e.message||e).slice(0,300);}
  }
  function sceneLodRestore(preserveHistory=false){try{if(sceneLod)sceneLod.restore(preserveHistory);}catch(e){}}
+ /* Assembly save/restore must capture AUTHORED visibility: a scene-LOD
+    managed mesh reads effective visibility (false while LOD-hidden),
+    and saving that would poison its authored base on restore. */
+ const authoredVisible=o=>sceneLod?.authoredVisible?sceneLod.authoredVisible(o):o.visible;
  function sceneLodReport(){try{var r=sceneLod?sceneLod.report():null;return r?Object.assign({},r,{calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod}):{calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod};}catch(e){return {calls:sceneLodCalls,lastError:sceneLodLastError,controller:!!sceneLod};}}
  const center=new T.Vector3(),scale=new T.Vector3();
  // Include imported pad GPU allocations and any site instancing buffers.
@@ -966,7 +1034,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
+  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;let candidate=null,bestScore=0;
@@ -988,7 +1056,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    if(!a.predictSample||now-a.predictSample.at>=150)a.predictSample={pixels,at:now};
    if(hide){if(a.coldSince===undefined)a.coldSince=now;}else{if(a.culled)returning=true;a.coldSince=undefined;}
    a.culled=hide;
-   if(hide){visibilitySaved.set(o,o.visible);o.visible=false;culled++;}
+   if(hide){visibilitySaved.set(o,authoredVisible(o));o.visible=false;culled++;}
   }
   sceneLodUpdate(cam);
   // At most one speculative assembly, held briefly to avoid cache thrash.
@@ -1001,10 +1069,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
   // block its own display if it is actually required again.
   for(const a of renderAssemblies)if(!a.culled&&geometryResidency?.isCold(a.o)){
    if(a.kind==='upper'&&retired)continue;
-   visibilitySaved.set(a.o,a.o.visible);a.o.visible=false;waiting=true;
+   visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;
   }
   if(!retired&&stage2Visual&&geometryResidency?.isCold(stage2Visual)){
-   if(!visibilitySaved.has(stage2Visual))visibilitySaved.set(stage2Visual,stage2Visual.visible);
+   if(!visibilitySaved.has(stage2Visual))visibilitySaved.set(stage2Visual,authoredVisible(stage2Visual));
    stage2Visual.visible=false;waiting=true;
   }
   streamLoading(waiting);
@@ -1111,5 +1179,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
    }finally{coldManager.update([]);target.visible=prior;qaResidencyHold=false;streamLoading(false);}
   };
  }
+ /* Static local matrices (see freezeRigid): every load-time placement
+  * is done — detail, cabin, rigid batch/merge, return attach, flame
+  * alignment — so freeze the rigid bulk now. Clip targets and the
+  * physics anchors stay live; reset() below poses through the mixer
+  * and follow() exactly as before. */
+ batchStats.frozenTransforms=freezeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]);
  L.model.reset();root.visible=true;
 };})();

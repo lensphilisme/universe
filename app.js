@@ -462,6 +462,13 @@ var loader=new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
    texture can never go missing because of this gate. */
 function loadTexHiAllowed(key){
  try{
+  /* During the Falcon launch the observatory globes are not rendered
+     (Earth sky borrows Sun+Moon at true angular size; the continuous
+     Earth atlas is the flight Earth). A hires globe decode then —
+     8192px Earth/Moon is ~171 MiB mipmapped on desktop — is pure
+     residency competing with flight. Retry loops re-check after exit;
+     destination/orbit approach (not launch) still streams hires. */
+  if(window.UniverseLaunchHold)return false;
   if(window.UniverseRuntime&&!UniverseRuntime.promotionAllowed())return false;
   var L=window.UniverseLOD,S=window.UniverseLODSource;
   if(!L||typeof L.bandFor!=='function'||!S||typeof S.bodies!=='function'||typeof S.cameraPosition!=='function')return true;
@@ -500,9 +507,9 @@ function pumpTextureUploads(){
  }
 }
 window.UniverseQueueTextureUpload=function(texture,onLoad){pendingTextureUploads.push({texture:texture,onLoad:onLoad});};
-function queuePlanetTexture(url,onLoad,onError){
+function queuePlanetTexture(url,onLoad,onError,priority){
  const run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
- const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run):run();
+ const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run,priority):run();
  task.then(function(texture){pendingTextureUploads.push({texture:texture,onLoad:onLoad});},
   onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
 }
@@ -548,6 +555,29 @@ function baseTexNeutral(key){
  return mn?mn.c:0x9ca3af;
 }
 var baseTexMats={};
+/* Quality guard: hires promotion after a base load used to be a
+   one-shot band check. A map restored from idle while far (pad
+   eviction -> return to Observation) therefore never promoted on a
+   later approach for bodies the LOD loop cannot upgrade — the 11
+   hires moons (1440px, below the LOD loop's 2048px upgrade floor)
+   stranded at their 1024px base tier. Recheck the band every 2s
+   (bounded 30 min, one timer per body, stops on eviction) and
+   promote only when the tier is actually wider than the live map,
+   so planets the LOD loop already upgraded are untouched. Same
+   real map, approach timing only. */
+var hiRecheckPending={};
+function promoteHiTex(key,mat){
+ fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;if(mat.map&&mat.map.image&&mat.map.image.width>=tier.width)return;queuePlanetTexture('assets/tex/hires/'+tier.file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;hi.anisotropy=governorAnisotropy(1);var old=mat.map;if(old&&old.image&&old.image.width>=hi.image.width){hi.dispose();return;}mat.map=hi;mat.color.set(0xffffff);mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')});
+}
+function scheduleHiRecheck(key,mat){
+ if(hiRecheckPending[key])return;hiRecheckPending[key]=true;
+ var tries=0;
+ (function attempt(){
+  if(!mat.map){hiRecheckPending[key]=false;return;} /* evicted: restore re-arms */
+  if(loadTexHiAllowed(key)){hiRecheckPending[key]=false;promoteHiTex(key,mat);return;}
+  if(++tries<900)setTimeout(attempt,2000);else hiRecheckPending[key]=false;
+ })();
+}
 function loadBaseTex(key,mat){
  return new Promise(function(resolve,reject){
   loader.load(TEX[key],function(t){
@@ -556,9 +586,16 @@ function loadBaseTex(key,mat){
       may have landed while this base load was queued: keep the real
       texture already on the globe, never downgrade it to the 2K map. */
    if(mat.map){t.dispose();mat.color.set(0xffffff);mat.needsUpdate=true;resolve();return;}
+   /* Assignment is the GPU upload trigger: release it under the
+      same per-frame byte budget as every other texture (this path
+      used to assign directly, so several 2K base maps decoding
+      together uploaded in one frame, picker included). */
+   pendingTextureUploads.push({texture:t,onLoad:function(){
+   if(mat.map&&mat.map!==t){t.dispose();mat.color.set(0xffffff);mat.needsUpdate=true;resolve();return;}
+   t.userData=Object.assign({},t.userData,{baseTexKey:key}); /* ownership tag: only a tagged base map may be disposed by a later hires replacement (never the LOD controller's st.low cache) */
    mat.map=t;mat.color.set(0xffffff);mat.needsUpdate=true;resolve();
-   if(!loadTexHiAllowed(key))return;
-   fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;hi.anisotropy=governorAnisotropy(1);var old=mat.map;mat.map=hi;mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')});
+   if(loadTexHiAllowed(key))promoteHiTex(key,mat);else scheduleHiRecheck(key,mat);
+   }});
   },undefined,reject);
  });
 }
@@ -607,17 +644,52 @@ function baseTexTick(){
   }
  }catch(e){bands={};}
  var entered=!!(window.UniverseEntry&&UniverseEntry.chosen)||!document.getElementById('entryPicker');
+ /* Memory residency: idle fill is Observation-only. At the pad, on
+    a surface, in transit or in flight the deferred/planet base maps
+    are observatory-only imagery the current view cannot see (Earth
+    sky borrows Sun+Moon, both upfront); filling them there decoded
+    ~198 MiB of mipmapped textures competing with the launch.
+    Approach triggers still load a body actually being approached. */
+ var hold=(typeof launchActive!=='undefined'&&launchActive)||(typeof surfaceActive!=='undefined'&&surfaceActive)||(typeof simOrbit!=='undefined'&&!!simOrbit)||(typeof travelAnim!=='undefined'&&!!travelAnim)||(typeof physicalTransfer!=='undefined'&&!!physicalTransfer)||(typeof flight!=='undefined'&&!!flight.active)||!!window.UniverseTransit?.active();
+ window.UniverseTextureHold=!!hold;
  var waiting=0;
  try{waiting=UniverseRuntime.report().texturePromotions.queued||0;}catch(e){}
- baseTexScheduler.tick({entered:entered,bands:bands,queueWaiting:waiting});
+ baseTexScheduler.tick({entered:entered,bands:bands,queueWaiting:waiting,idleAllowed:entered&&!hold});
  var r=baseTexScheduler.report();
- if(r.waiting+r.queued+r.loading+r.retry===0&&baseTexTimer){clearInterval(baseTexTimer);baseTexTimer=null;}
+ if(r.waiting+(r.evicted||0)+r.queued+r.loading+r.retry===0&&baseTexTimer){clearInterval(baseTexTimer);baseTexTimer=null;}
 }
 var baseTexTimer=baseTexScheduler?setInterval(baseTexTick,500):null;
+/* Evict observatory-only base maps on entering the Earth launch
+   simulation: every planet/deferred body except the Sun/Earth/Moon
+   sky set. GPU texture disposed, material back to its uniform
+   catalogue colour; the scheduler restores the same real map one at
+   a time from idle on return to Observation, or immediately on
+   approach. A hires map on the material (LOD-owned) is left alone. */
+function evictObservatoryBaseTextures(){
+ if(!baseTexScheduler)return 0;
+ var n=0;
+ Object.keys(baseTexMats).forEach(function(key){
+  if(BASE_TEX_UPFRONT.includes(key))return;
+  var mat=baseTexMats[key];
+  if(!mat||!mat.map)return;
+  if(mat.map.image&&mat.map.image.width>2048){
+   /* LOD-owned hires globe: release the GPU copy only. The texture
+      object/image stays on the material, the observatory scene is
+      not rendered at the pad so nothing re-uploads it during flight,
+      and three restores the same real map on return. */
+   mat.map.dispose();n++;return;
+  }
+  if(!baseTexScheduler.evict(key))return;
+  var old=mat.map;mat.map=null;mat.color.set(baseTexNeutral(key));mat.needsUpdate=true;old.dispose();n++;
+ });
+ if(n&&!baseTexTimer)baseTexTimer=setInterval(baseTexTick,500);
+ return n;
+}
 window.UniverseBaseTextures={
  state:function(key){return baseTexScheduler?baseTexScheduler.state(key):null;},
  report:function(){return baseTexScheduler?baseTexScheduler.report():null;},
  trigger:function(key){return baseTexScheduler?baseTexScheduler.trigger(key):false;},
+ evictObservatory:evictObservatoryBaseTextures,
  tick:baseTexTick
 };
 
@@ -662,7 +734,7 @@ function makeCatalogueBins(arr){
 function fillSimulationSky(root){
  if(skyBins&&!root.userData.catalogueReady){
   const sizes=[5.0,4.0,3.2,2.5,1.8]; // compact point spread, not geometric stellar diameters
-  skyBins.forEach((bin,i)=>{const p=new THREE.Points(bin.g,new THREE.PointsMaterial({size:sizes[i],sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,fog:false,blending:THREE.AdditiveBlending,opacity:root.userData.opacity,toneMapped:false}));p.name='HYG magnitude bin '+i;p.renderOrder=-70;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);});
+  skyBins.forEach((bin,i)=>{const p=new THREE.Points(bin.g,new THREE.PointsMaterial({size:sizes[i],sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,fog:false,blending:THREE.AdditiveBlending,opacity:root.userData.opacity,toneMapped:false}));p.name='HYG magnitude bin '+i;p.renderOrder=-70;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);freezeObsNode(p);});
   root.userData.catalogueReady=true;
  }
  if(skyMap&&!root.userData.mapReady){
@@ -670,7 +742,7 @@ function fillSimulationSky(root){
   // has RA=0 at u=.5 after rotation; reverse u to match NASA's handedness.
   const g=new THREE.SphereGeometry(11200,64,32);g.rotateX(Math.PI/2);
   const p=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:skyMap,color:0xffffff,side:THREE.BackSide,transparent:true,opacity:root.userData.opacity*(root.userData.isSurfStars?.045:.38),depthWrite:false,fog:false,blending:THREE.AdditiveBlending,toneMapped:false}));
-  p.name='NASA SVS 4851 Milky Way background';p.renderOrder=-80;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);root.userData.mapReady=true;
+  p.name='NASA SVS 4851 Milky Way background';p.renderOrder=-80;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);freezeObsNode(p);root.userData.mapReady=true;
  }
 }
 function makeSimulationSky(){
@@ -757,7 +829,7 @@ function buildBody(el,isDwarf){
      — u = fractional radius across the ring — and sample the strip. */
   if(el.id==='saturn'){var rg=ring.geometry,rp=rg.attributes.position,ruv=rg.attributes.uv,rv3=new THREE.Vector3(),rIn=el.vr*rInF,rOut=el.vr*rOutF;
    for(var ri=0;ri<rp.count;ri++){rv3.fromBufferAttribute(rp,ri);ruv.setXY(ri,Math.max(0,Math.min(1,(rv3.length()-rIn)/(rOut-rIn))),0.5)}
-   queuePlanetTexture(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);ring.material.map=t;ring.material.needsUpdate=true},function(){})}}
+   queuePlanetTexture(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);ring.material.map=t;ring.material.needsUpdate=true},function(){},window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.planet:10)}}
  return rec;
 }
 PLANETS.forEach(function(p){buildBody(p,false)});
@@ -827,7 +899,7 @@ MOONS.forEach(function(mn,idx){
   (function attempt(){
    if(!window.UniverseLODSource){if(++tries<12){setTimeout(attempt,500);return;}}
    if(!loadTexHiAllowed(k)){if(++tries<900){setTimeout(attempt,2000);}return;}
-   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[k],{renderer:renderer}):m[k];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,t=>{t.colorSpace=THREE.SRGBColorSpace;material.map=t;material.color.set(0xffffff);material.needsUpdate=true;})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
+   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[k],{renderer:renderer}):m[k];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,t=>{t.colorSpace=THREE.SRGBColorSpace;var old=material.map;if(old&&old!==t&&old.image&&t.image&&old.image.width===t.image.width&&(!old.userData||old.userData.baseTexKey!==k)){t.dispose();return;}material.map=t;material.color.set(0xffffff);material.needsUpdate=true;if(old&&old!==t&&old.userData&&old.userData.baseTexKey===k)old.dispose();})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
   })();
  })(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
@@ -1080,7 +1152,7 @@ DEEP.forEach(function(dobj,i){
     The photos sit on black sky, and additive blending drops black to
     transparent — so the galaxy/nebula appears in space as it does in the
     reference reels (glowing spirals and nebulae), not as a glowing dot. */
- if(dm.img){sp.scale.setScalar(dobj.s*1.8);queuePlanetTexture(dm.img,function(t){capStartupTexture(t,1024);t.colorSpace=THREE.SRGBColorSpace;sp.material.map=t;sp.material.color.set(0xffffff);sp.material.needsUpdate=true},function(){})}
+ if(dm.img){sp.scale.setScalar(dobj.s*1.8);queuePlanetTexture(dm.img,function(t){capStartupTexture(t,1024);t.colorSpace=THREE.SRGBColorSpace;sp.material.map=t;sp.material.color.set(0xffffff);sp.material.needsUpdate=true},function(){},window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.idle:20)}
  var rep=dm.img?'Actual telescope imagery — shown in this panel':(dm.imgKind&&dm.imgKind.indexOf('VISUALISATION')>=0)?'Scientific visualisation — no direct image exists; the marker is illustrative':(dm.imgKind?'Actual data image (radio reconstruction) — see caption':'Catalogue object — stylised navigation marker; no photo bundled for this object');
  var ud={name:dobj.n,type:'Deep space · '+dobj.t,fact:dobj.f,img:dm.img||null,imgCap:dm.imgCap||null,grid:[['Type',dobj.t],['Category',dm.cat||'—'],['Catalogue',dm.cat2||'—'],['Constellation',dm.con||'—'],['Distance',dobj.dist],['Imagery',dm.imgKind||'—'],['Representation',rep]],src:'Sources: Messier/NGC catalogues & <a href="https://science.nasa.gov/image-detail/" target="_blank" rel="noopener">NASA/ESA object pages</a>; imagery via the <a href="https://images.nasa.gov/" target="_blank" rel="noopener">NASA Image Library</a>. In the one universe, this marker sits at the object’s <b>real catalogue distance</b> from the Sun on the unified logarithmic scale; its direction is schematic, except Sagittarius A*, plotted at its true RA/Dec where the Milky Way disc is centred.'};
  sp.userData=ud; ud.obj=sp; REG[dobj.n.toLowerCase()]={obj:sp,ud:ud}; pickables.push(sp);
@@ -1104,7 +1176,7 @@ fetch('assets/data/deepsky.json').then(function(r){if(!r.ok)throw Error(r.status
   var b=o.mag!=null?Math.max(0.25,Math.min(1.1,1.15-0.09*o.mag)):0.5;
   col.set([c.r*b,c.g*b,c.b*b],i*3)}
  var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
- deepGroup.add(new THREE.Points(g,new THREE.PointsMaterial({size:2.2,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.7})));
+ var dp=new THREE.Points(g,new THREE.PointsMaterial({size:2.2,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.7}));deepGroup.add(dp);freezeObsNode(dp);
 }).catch(function(){reportLoadIssue('Deep-sky catalogue','catalogue points unavailable')});
 var GALC=null,GALN=null;   // galactic centre position + disc normal, exposed by the builder below so the Milky Way view can frame the disc itself
 var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
@@ -1211,6 +1283,7 @@ function setGroupFade(root,f){if(!root)return;root.visible=f>0.03;if(!root.visib
   if(m.uniforms&&m.uniforms.a)m.uniforms.a.value=(m.userData.__bA||0)*f;
   else if(typeof m.opacity==='number')m.opacity=(m.userData.__bOp!==undefined?m.userData.__bOp:1)*f}}
 var layerCur={stars:1,deep:1,milky:1,cosmic:0}, layerTagged=false;
+var layerFadeTargets={stars:0,deep:0,milky:0,cosmic:0};
 function sstep(a,b,x){var t=(x-a)/(b-a);t=t<0?0:t>1?1:t;return t*t*(3-2*t)}
 function updateLayerFades(dt){
  if(!layerTagged){layerTagged=true;[starsGroup,deepGroup,milkyGroup,cosmicGroup].forEach(tagLayerMats)}
@@ -1220,7 +1293,7 @@ function updateLayerFades(dt){
     0.3–0.6, so stars, galaxy disc, deep-sky photos and web all showed at
     once in every view and every view read as the same starfield. Now the
     active scale sits at full strength and the others fall to a whisper. */
- var T={stars:0.7,deep:0.35,milky:0.4,cosmic:0.5};
+ var T=layerFadeTargets;T.stars=0.7;T.deep=0.35;T.milky=0.4;T.cosmic=0.5;
  if(mode==='stars'){T.stars=1;T.deep=0.15;T.milky=0.15;T.cosmic=0.4}
  else if(mode==='exo'){T.stars=0.9;T.deep=0.2;T.milky=0.2;T.cosmic=0.35}
  else if(mode==='deep'){T.deep=1;T.milky=0;T.cosmic=0;T.stars=0.25}
@@ -1247,7 +1320,7 @@ function updateLayerFades(dt){
     crosses out through it (~6,250–6,950). */
  for(var hs=0;hs<helioShells.length;hs++){var hsh=helioShells[hs];hsh.mat.uniforms.a.value=(mode==='interstellar'&&!simTrueScaleActive()?hsh.base:0)*sstep(hsh.r*0.85,hsh.r*1.15,camR)}
  if(edgeShellMat)edgeShellMat.userData.__bA=0.10*sstep(6250,6950,camR);
- var k=Math.min(1,dt*2.4);
+ var k=dampK(2.45,dt);
  layerCur.stars+=(T.stars-layerCur.stars)*k; layerCur.deep+=(T.deep-layerCur.deep)*k;
  layerCur.milky+=(T.milky-layerCur.milky)*k; layerCur.cosmic+=(T.cosmic-layerCur.cosmic)*k;
  setGroupFade(starsGroup,layerCur.stars); setGroupFade(deepGroup,layerCur.deep);
@@ -1361,7 +1434,7 @@ var ismPts=null, ismBase=null, ismPhase=null, ISM_N=420;
 var oortPts=null, oortMk=null, proximaMk=null, proximaLine=null;   // fix3: sim hides these schematic markers
 var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
 (function(){
- function shell(r,color,op,name,ud){var m=bubbleShell(r,color,op*2.8);solarGroup.add(m);helioShells.push({mat:m.material,base:op*2.8,r:r});register(name,m,ud);labelItems[labelItems.length-1].inter=true;   // smooth fresnel bubble — the old wireframe sphere was the green grid cage in the user's screenshot; updateLayerFades distance-gates it so its rim never rings the solar system from inside
+ function shell(r,color,op,name,ud){var m=bubbleShell(r,color,op*2.8);solarGroup.add(m);helioShells.push({mat:m.material,base:op*2.8,r:r,mesh:m});register(name,m,ud);labelItems[labelItems.length-1].inter=true;   // smooth fresnel bubble — the old wireframe sphere was the green grid cage in the user's screenshot; updateLayerFades distance-gates it so its rim never rings the solar system from inside
   var pi=pickables.indexOf(m);if(pi>=0)pickables.splice(pi,1);return m}   // shells are scenery — never block clicks to the Voyagers inside them
  shell(dispDist(94),0x38bdf8,0.15,'Termination shock (94 AU)',{name:'Termination shock (94 AU)',view:'interstellar',type:'Interstellar · heliosphere boundary',fact:'Where the solar wind, supersonic for its whole journey, abruptly slows to subsonic speeds as it begins to feel the interstellar medium. Voyager 1 crossed it in December 2004 at 94.0 AU; Voyager 2 crossed in 2007 at 83.7 AU — the boundary is not a perfect sphere, which is why the two crossings differ.',grid:[['Voyager 1 crossing','Dec 2004 · 94.0 AU'],['Voyager 2 crossing','2007 · 83.7 AU'],['Solar wind beyond it','Slows, heats, turns'],['View scale','Same one scene — the Solar System’s true proportional AU scale (1 AU = 20 units); the real planets orbit inside this shell']],src:'Source: <a href="https://science.nasa.gov/mission/voyager/" target="_blank" rel="noopener">NASA Voyager mission</a>.'});
  shell(dispDist(120),0x4ade80,0.22,'Heliopause (120 AU)',{name:'Heliopause (120 AU)',view:'interstellar',type:'Interstellar · the edge of the Sun’s bubble',fact:'The true border of interstellar space: beyond it, the solar wind stops and the plasma, particles and magnetic field are those of the local interstellar medium. Voyager 1 crossed on 25 Aug 2012 — the first human-made object in interstellar space. Its plasma instrument had failed, so the crossing was proven by a solar eruption’s ripples and galactic cosmic rays, not a direct wind reading. In this one universe the shell wraps the actual solar system — zoom in through it and the real planets are inside, and both Voyagers fly outside it.',grid:[['Voyager 1 crossing','25 Aug 2012 · ~121.6 AU'],['Voyager 2 crossing','5 Nov 2018 · ~119 AU'],['Beyond it','Interstellar medium — other stars’ winds'],['View scale','Same one scene — the Solar System’s true proportional AU scale (1 AU = 20 units); the real planets orbit inside this shell, both Voyagers outside it']],src:'Source: <a href="https://science.nasa.gov/mission/voyager/" target="_blank" rel="noopener">NASA Voyager mission</a>.'});
@@ -1433,7 +1506,7 @@ exoSysHosts.trappist=REG['trappist-1'].ud;
 
 /* ================= POSITION ENGINE ================= */
 var tmpV=new THREE.Vector3(), tmpV2=new THREE.Vector3();
-function craftAU(cr,d){var measured=voyagerVector(cr.id,d==null?simMs:J2000+d*86400000);if(measured)return Math.hypot(...measured)/AU_KM;var yrs=((d==null?simMs:J2000+d*86400000)-Date.parse(cr.refDate))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
+function craftAU(cr,d){var measured=voyagerVector(cr.id,d==null?simMs:J2000+d*86400000);if(measured)return Math.hypot(...measured)/AU_KM;var yrs=((d==null?simMs:J2000+d*86400000)-(cr._refMs??(cr._refMs=Date.parse(cr.refDate))))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
 /* ================= fix3 — TRUE ANGULAR SIZE IN THE SIMULATION (2026-12-08) ===
    Governing rule: in the real simulation every object is as it is in real
    life — true size, true distance, true brightness, true visibility from
@@ -1625,7 +1698,7 @@ function updatePositions(){
    R.grp.position.copy(marsP).add(ov); R.grp.quaternion.setFromUnitVectors(YAXIS,ov.clone().normalize());}
   else if(cr.kind==='marsorbit'){var perD=cr.perH/24;var ph=(cr.id==='maven'?1.9:cr.id==='odyssey'?4.0:0);var ang3=ph+(d/perD)*Math.PI*2;var rr3=cr._orbR;
    R.grp.position.copy(marsP).add(orbitOffset(rr3,ang3,Math.asin(.85)));}
-  else if(cr.kind==='cruise'){var f=(simMs-Date.parse(cr.launchDate))/(Date.parse(cr.arrivalDate)-Date.parse(cr.launchDate));f=Math.max(0,Math.min(1,f));
+  else if(cr.kind==='cruise'){var _lMs=cr._launchMs??(cr._launchMs=Date.parse(cr.launchDate)),_aMs=cr._arrivalMs??(cr._arrivalMs=Date.parse(cr.arrivalDate));var f=(simMs-_lMs)/(_aMs-_lMs);f=Math.max(0,Math.min(1,f));
    R.grp.position.copy(cr._p0).lerp(cr._p1,f);R.grp.position.y+=Math.sin(f*Math.PI)*cr._p0.distanceTo(cr._p1)*0.14;}
   else if(cr.kind==='escape'){var au=craftAU(cr,d);var dirv=dirvOf(cr,simMs);R.grp.position.copy(dirv.multiplyScalar(dispDist(Math.max(au,1))));}
   if(R.dataOnly){R.grp.visible=false;return;}
@@ -1664,7 +1737,8 @@ function updatePositions(){
    Every number below is recomputed from the same simulation clock and the same
    JPL elements as the 3D scene — real AU geometry via keplerAU(), never the
    compressed display scale, and never labelled a live radio feed. */
-function setTel(id,v){var e=document.getElementById(id);if(e)e.textContent=v}
+var telElCache={};
+function setTel(id,v){var e=telElCache[id];if(!e||!e.isConnected){e=document.getElementById(id);if(e)telElCache[id]=e;}if(e&&e.textContent!==v)e.textContent=v}
 function voyagerVector(id,ms){return /^voyager[12]$/.test(id)?window.UniverseEphemeris?.get(id,ms)||null:null;}
 function dirvOf(cr,ms=simMs){var v=voyagerVector(cr.id,ms);if(v)return new THREE.Vector3(...v).normalize();return new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R))}   /* scene axes are (x, z_ecl, -y_ecl) like keplerAU: the minus sign is what makes this ecliptic longitude +lon instead of -lon */
 function moonDistKm(){
@@ -1701,8 +1775,8 @@ function updateTelemetry(){
    if(!found&&selected.name.indexOf('Sun')===0)selTxt=fmtKm(esAU*AU_KM)+' · 1 AU region';
   }}
  setTel('telSel',selTxt);
- var sk=document.getElementById('telSelK');if(sk)sk.textContent=selK;
- var tp=document.getElementById('telemetry');if(tp)tp.classList.toggle('frozen',paused);
+ setTel('telSelK',selK);
+ var tp=telElCache.telemetry;if(!tp||!tp.isConnected){tp=document.getElementById('telemetry');if(tp)telElCache.telemetry=tp;}if(tp&&tp.classList.contains('frozen')!==paused)tp.classList.toggle('frozen',paused);
 }
 /* Moon phase from sim clock — Astronomy Engine's real phase angle when
    available (0° = new, 90° = first quarter, 180° = full), with the
@@ -1784,6 +1858,13 @@ function showInfo(ud){selected=ud;document.getElementById('infoType').textConten
 var camAnim=null;
 var veilEl=document.getElementById('cinemaVeil');
 function easeInOut(t){return t<0.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2}
+/* Frame-rate-independent exponential smoothing factor for one frame of
+   dt seconds at the given rate (1/s): retention per second is exp(-rate)
+   at ANY refresh rate. A fixed per-frame lerp factor (or dt*k+c) settles
+   up to ~5x faster on a 120 Hz phone than at 30 fps, so camera/look/fade
+   smoothing all go through here; each rate below is chosen so the factor
+   at 60 fps equals the constant it replaced. */
+function dampK(rate,dt){return dt>0?1-Math.exp(-rate*dt):0}
 function startCamFlight(toTarget,toPos,durMs,forceAnim){
  /* forceAnim: planet/moon entry & return flights are governed by the
     traveller's own trip-speed control — the Settings "Instant cut" choice
@@ -1878,10 +1959,10 @@ function renderSide(){
   sideHTML('🛸 Fly a Spacecraft','Choose a destination and it launches immediately: a real intercept — the target keeps moving on its calculated orbit while you fly, and the console counts down the <b>real distance in kilometres</b> between the two bodies. On arrival you can orbit the destination, land on it if it has a surface, or fly somewhere else.',
   '<div class="grp">Flight console</div><p class="sub" id="flPanelLive">No flight in progress. Pick a destination below and launch.</p>'+
   '<div class="setrow"><label>Flight model</label><select id="flightMode"><option value="physics" selected>Newtonian gravity / thrust</option><option value="cinematic">Cinematic / fictional</option></select></div>'+
- '<div class="setrow"><label>Time acceleration</label><select id="flightWarp"><option value="1">1× real time</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1k×</option><option value="100000">100k×</option></select><input type="number" id="flightWarpCustom" min="1" placeholder="Custom time ×" aria-label="Custom time acceleration"></div>'+
+ '<div class="setrow"><label>Time acceleration<small>One shared clock everywhere — tap 🎛️ at the top right to change the rate; it applies to this flight, the surface and Observation alike.</small></label><span id="flightWarpReadout" aria-label="Current time acceleration">'+speedLabel()+'</span></div>'+
  '<div class="setrow"><label>Thrust acceleration</label><select id="flightThrust"><option value="0">0 g thrust — free fall / coast</option><option value=".981">0.1 g</option><option value="9.80665" selected>1 g</option><option value="29.41995">3 g</option></select></div>'+
  '<div class="setrow"><label>Maximum cruise velocity</label><select id="flightCruise"><option value="10000">10 km/s</option><option value="30000" selected>30 km/s</option><option value="300000">300 km/s</option><option value="3000000">3k km/s</option></select></div>'+
- '<div class="setrow"><label>Fictional / cinematic voyage speed<small>Cinematic mode only: light-speed reference and illustrative time compression. Newtonian mode uses the separate thrust and time acceleration controls.</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
+ '<div class="setrow"><label>Fictional / cinematic voyage speed<small>Cinematic mode only: light-speed reference and illustrative time compression. Newtonian mode uses the thrust control and the one shared time-acceleration clock (🎛️).</small></label><select id="cSpeed"><option value="cinematic">Cinematic (compressed)</option><option value="0.001">0.001 c — fast probe</option><option value="0.1" selected>0.1 c</option><option value="1">1 c — light speed</option></select></div>'+
   '<div class="setrow"><label>Flight pace (cinematic)<small>Only used by the Cinematic speed</small></label><select id="flSpeed"><option value="12">Fast · ~12 s</option><option value="30" selected>Cinematic · ~30 s</option><option value="60">Slow burn · ~60 s</option></select></div>'+
   '<button class="item" data-abort="1"><b>■ Abort flight</b><small>End the current flight and stay where you are</small></button>'+
   '<div class="grp">Destinations — tap to launch</div>'+
@@ -2088,7 +2169,6 @@ function syncSpeedPair(selId,customId,target){
   sel.value=match.value}
 }
 sidePanel.addEventListener('change',function(e){
- if(e.target.id==='flightWarp'||e.target.id==='flightWarpCustom'){syncSpeedPair('flightWarp','flightWarpCustom',e.target);setSpeed(Number(e.target.value));}
  if(e.target.id==='voySpeed'||e.target.id==='voySpeedCustom')syncSpeedPair('voySpeed','voySpeedCustom',e.target);
  if(e.target.id==='dSpeed'){descSpeed=parseFloat(e.target.value)||1;var hd=document.getElementById('dSpeedHud');if(hd)hd.value=e.target.value}
  if(e.target.id==='setFlight'){SETTINGS.flight=parseFloat(e.target.value);saveSettings()}
@@ -2098,6 +2178,18 @@ sidePanel.addEventListener('change',function(e){
 /* modes — in the ONE UNIVERSE a mode is a scale + a panel, never a separate scene */
 function inSolarMode(){return mode==='solar'||mode==='spacecraft'||mode==='moons'||mode==='small'||mode==='events'||mode==='mission'||mode==='dest'||mode==='deploy'||mode==='settings'||mode==='flight'||mode==='launch'}
 function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))renderSide();return}   /* re-tapping the active mode must not reset camera, panels, or follow — it only reopens a closed side panel */
+ /* One-space continuity (programme item 9): a section switch used to
+    drop follow, close the info card and reset the camera even when
+    both sections look at the same solar-system scene (Solar System ↔
+    Moons ↔ Spacecraft ↔ Settings…). Preserve what is meaningful and
+    safe: follow + camera only inside the solar family (never into
+    Launch/Flight, which take the camera over, and never for a body
+    whose home scale is another section); the info card only if it
+    was open and the selection belongs to the new section (or is a
+    catalogue entry with no scene object). Anything else keeps the
+    old reset behaviour. Selection itself was never cleared. */
+ var _prevMode=mode,_prevSolar=inSolarMode(),_sel=selected,_fol=following,_infoOpen=infoPanel.classList.contains('show');
+ var _dom=!_sel?null:_sel.sysId?'exo':(_sel.type||'').indexOf('Nearby star')===0?'stars':(_sel.type||'').indexOf('Deep space')===0?'deep':((_sel.type||'').indexOf('Large-scale')===0||(_sel.type||'').indexOf('Beyond the observable')===0)?'cosmic':(_sel.type||'').indexOf('Interstellar')===0?'interstellar':'solar';
  mode=m;camera.far=m==='milkyway'?65000:24000;controls.maxDistance=m==='milkyway'?40000:12000;camera.updateProjectionMatrix();syncClockProfile();document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
  var inSolar=inSolarMode();
  /* Nothing is shown or hidden: the solar system, heliosphere, stars, exoplanet
@@ -2126,10 +2218,14 @@ function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))render
  launch:'<b>Launch — Falcon 9, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised engine sound, Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, .'};
  legendEl.innerHTML='<b>'+(L[m]||L.solar).replace(/<[^>]+>/g,'').split('—')[0].split(':')[0].trim()+'</b>';
  hintEl.textContent=(m==='exo'||m==='deep'||m==='milkyway'||m==='stars'||m==='cosmic'||m==='interstellar')?'Drag to orbit — tap a marker to inspect it':'Drag to orbit — tap any body to inspect it';
- following=null; infoPanel.classList.remove('show'); renderSide(); resetView();
+ var _keepFollow=!!(_fol&&_dom==='solar'&&_prevSolar&&inSolar&&m!=='launch'&&m!=='flight'&&_prevMode!=='launch'&&_prevMode!=='flight');
+ var _keepInfo=!!(_infoOpen&&_sel&&m!=='launch'&&(!_sel.obj||(_dom==='solar'?inSolar:_dom===m&&(_dom!=='exo'||_sel.sysId===currentExoSys)||(_dom==='deep'&&m==='milkyway'&&_sel.name.indexOf('Sagittarius')===0))));
+ following=null; infoPanel.classList.remove('show'); renderSide();
+ if(_keepFollow){following=_fol;syncFollowHud()}else resetView();
  if(m==='exo')showExoSystem(currentExoSys,false);   // entering Exoplanets shows the current system's planets around its star
  if(m==='flight'){updateShip();var _er=REG['earth'];if(_er&&_er.obj)flyToObject(_er.obj,14,false)}   // entering Flight: view Earth, choose a destination
  if(m==='launch'){enterLaunchPad()} else if(typeof launchActive!=='undefined'&&launchActive){exitLaunch()}
+ if(_keepInfo)showInfo(_sel);
 }
 document.querySelectorAll('.mode-btn').forEach(function(b){b.onclick=function(){setMode(b.dataset.mode)}});
 /* ============ ENTRY PICKER (2026-12-10) ============
@@ -2257,7 +2353,14 @@ document.addEventListener('keydown',function(e){
 /* clock controls */
 var pauseBtn=document.getElementById('pauseBtn'), simClockEl=document.getElementById('simClock'), clockBadge=document.getElementById('clockBadge');
 var motionEl=document.getElementById('motionStatus'), elapsedEl=document.getElementById('elapsedCtr'), eclipseBanner=document.getElementById('eclipseBanner');
-function speedLabel(){if(speed>=86400)return compactNum(Math.round(speed/86400*100)/100)+'d/s';if(speed>=3600&&speed%3600===0)return compactNum(speed/3600)+'h/s';if(speed>=1000)return compactNum(speed)+'×';if(speed>=60)return compactNum(speed/60)+'m/s';return compactNum(speed)+'×'}
+/* One-space time control: one label formatter for the requested rate and
+   for the effective rate when powered flight clamps it (below). */
+function speedLabelOf(v){if(v>=86400)return compactNum(Math.round(v/86400*100)/100)+'d/s';if(v>=3600&&v%3600===0)return compactNum(v/3600)+'h/s';if(v>=1000)return compactNum(v)+'×';if(v>=60)return compactNum(v/60)+'m/s';return compactNum(v)+'×'}
+function speedLabel(){return speedLabelOf(speed)}
+/* Effective-rate honesty: returns the applied rate only when it is
+   genuinely below the requested rate (powered-flight physics bound);
+   null when the full requested rate is being applied. */
+function clockClampRate(requested,step,dt){if(!(dt>0)||!(requested>0)||!(step>=0))return null;var applied=step/dt;return applied<requested*0.999?applied:null}
 function syncMotionUI(){
  pauseBtn.textContent=paused?'▶':'⏸';pauseBtn.setAttribute('aria-label',paused?'Play':'Pause');pauseBtn.title=paused?'Play (Space)':'Pause (Space)'; pauseBtn.classList.toggle('is-paused',paused); pauseBtn.classList.toggle('primary',!paused);
  motionEl.classList.toggle('paused',paused);
@@ -2284,15 +2387,12 @@ function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return fals
  if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+'*'}
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
  speedSel.value=match.value;
- var legacy=document.getElementById('flightWarp'),custom=document.getElementById('flightWarpCustom');
- if(legacy&&custom){custom.value=String(v);syncSpeedPair('flightWarp','flightWarpCustom',custom);}
- var returnRate=document.getElementById('lcReturnRate');
- if(returnRate){var option=Array.from(returnRate.options).find(o=>Number(o.value)===v);
-  if(!option){option=returnRate.querySelector('option[data-custom]');if(!option){option=document.createElement('option');option.dataset.custom='1';returnRate.append(option);}option.value=String(v);option.textContent=speedLabel();}
-  returnRate.value=String(v);}
  syncMotionUI();syncClockUI();
  document.dispatchEvent(new CustomEvent('universe-speed',{detail:{speed:speed,label:speedLabel()}}));return true}
 window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel,simDt:function(dt){return paused?0:dt*speed*dirSign}};
+/* One speed control, one space: panels that used to carry their own rate
+   select now show a read-only readout fed by the shared clock's event. */
+document.addEventListener('universe-speed',function(e){var r=document.getElementById('flightWarpReadout');if(r)r.textContent=e.detail.label});
 speedSel.onchange=function(){document.getElementById('speedCustom').value='';setSpeed(parseFloat(speedSel.value))};
 document.getElementById('speedCustom').addEventListener('change',function(e){setSpeed(parseFloat(e.target.value))});
 document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}});
@@ -2307,6 +2407,7 @@ function fmtClock(){return fmtShortDateTime(simMs)+':'+String(new Date(simMs).ge
 function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Date(simMs).toISOString().replace('T',' ').slice(0,16)+' UTC · '+(dirSign<0?'−':'')+speedLabel();clockBadge.textContent=fmtClock();
  var elapsedDays=(simMs-loadSimMs)/86400000;
  elapsedEl.textContent=(elapsedDays>=0?'+':'')+elapsedDays.toFixed(2)+'d';elapsedEl.title='Elapsed simulation time since page load';
+ var effEl=document.getElementById('speedEffective');if(effEl){var eff=(typeof launchClockEffective!=='undefined'&&launchClockEffective&&Date.now()-launchClockEffective.at<1000)?launchClockEffective.rate:null;var effTxt=eff==null?'':'→ '+speedLabelOf(Math.round(eff))+' max in powered flight';if(effEl.textContent!==effTxt){effEl.textContent=effTxt;effEl.hidden=eff==null;effEl.title=eff==null?'':'Requested '+speedLabel()+' — the flight solver integrates at a fixed step, so mission time is bounded while powered flight is being simulated. The full requested rate applies landed, in orbit and on the surface.'}}
  var dp=document.getElementById('datePick');if(document.activeElement!==dp)dp.value=new Date(simMs).toISOString().slice(0,16);
  var es=eclipseState();
  if(es.active&&solarGroup.visible){eclipseBanner.textContent='🌘 '+es.active.n+' · '+fmtShortDate(Date.parse(es.active.d));eclipseBanner.classList.add('show')}
@@ -2333,6 +2434,13 @@ renderer.domElement.addEventListener('dblclick',function(){if(surfaceActive)retu
 /* labels */
 var labelTopClear=250, topstackEl=document.querySelector('.topstack');
 var controlsEl=document.querySelector('.controls'), chromeCtlH=220, chromeSheetH=0;
+/* Cached UI rects the body labels must fade out before touching
+   (bubble rail, nav stack, control bar, open panels…). Measured only
+   inside measureLabelClear, whose key guard runs it on resize / panel
+   or chrome-class change — updateLabels reads this plain array per
+   frame, so the fade adds arithmetic, never layout reads. */
+var labelUiRects=[];
+var LABEL_UI_SELECTORS='.topstack,.controls,#bubbleRail,.side.show,.info.show,#telemetry,.legend,#cockpitMount,.searchbar,#followHud.show,#flightHud.show,#eclipseBanner.show,#loadIssue,#err,.hint,#destPicker,.panel-show-tab,#launchHudBubble,#fpsBadge';
 /* Measure the real chrome (header stack, control bar, open bottom sheet, follow
    HUD) and publish it as CSS variables — panels, banner, telemetry and labels
    all position from these measured values, so on a phone nothing ever overlaps
@@ -2340,7 +2448,7 @@ var controlsEl=document.querySelector('.controls'), chromeCtlH=220, chromeSheetH
 var measureLabelClearKey='';
 function measureLabelClear(){
  var _bc=document.body.classList;
- var key=innerWidth+'x'+innerHeight+'|'+mode+'|'+(sidePanel?.classList.contains('show')?1:0)+(infoPanel?.classList.contains('show')?1:0)+(followHud?.classList.contains('show')?1:0)+(document.getElementById('flightHud')?.classList.contains('show')?1:0)+'|'+(controlsEl?.className||'')+'|'+(_bc.contains('sim-clock-context')?1:0)+(_bc.contains('launch-hud-open')?1:0)+(_bc.contains('controls-hidden')?1:0)+(_bc.contains('chrome-hidden')?1:0)+(_bc.contains('surfacing')?1:0);
+ var key=innerWidth+'x'+innerHeight+'|'+mode+'|'+(sidePanel?.classList.contains('show')?1:0)+(infoPanel?.classList.contains('show')?1:0)+(followHud?.classList.contains('show')?1:0)+(document.getElementById('flightHud')?.classList.contains('show')?1:0)+'|'+(controlsEl?.className||'')+'|'+document.body.className+'|'+(sidePanel?.className||'')+'|'+(infoPanel?.className||'')+'|'+(topstackEl?.className||'')+'|'+(document.getElementById('legend')?.className||'')+'|'+(document.getElementById('telemetry')?.className||'')+'|'+(document.getElementById('destPicker')?.hidden?1:0)+(document.getElementById('eclipseBanner')?.className||'')+(document.getElementById('loadIssue')?.style.display||'')+'|'+(sidePanel?Math.round(sidePanel.getBoundingClientRect().height):0)+','+(infoPanel?Math.round(infoPanel.getBoundingClientRect().height):0)+','+Math.round(document.querySelector('.searchbar')?.getBoundingClientRect().height||0); /* panel content can grow without a class change (search results, side sheet rewrite): heights in the key re-measure the fade rects; this runs on the 0.25 s UI tick, never per frame */
  if(key===measureLabelClearKey)return;measureLabelClearKey=key;
  var rs=document.documentElement.style;
  /* desktop: the nav stack must start BELOW the measured header — the brand
@@ -2350,6 +2458,7 @@ function measureLabelClear(){
  var topEl=document.querySelector('.top');
  if(topEl&&topstackEl){if(innerWidth>700)topstackEl.style.top=(Math.ceil(topEl.getBoundingClientRect().bottom)+4)+'px';else if(topstackEl.style.top)topstackEl.style.top=''}
  if(topstackEl&&!_bc.contains('chrome-hidden')){labelTopClear=Math.ceil(topstackEl.getBoundingClientRect().bottom)+10;rs.setProperty('--topH',labelTopClear+'px')}
+ else if(_bc.contains('chrome-hidden'))labelTopClear=66; /* nav hidden to its tab: labels may use the freed top band again (the tab itself is a cached UI rect below) */
  /* Panel view fix: --timeH is the open sim time panel's height so the
     status line/banner stack below it; --ctlH only counts the controls
     when they actually dock at the bottom (observatory, not hidden). */
@@ -2365,7 +2474,15 @@ function measureLabelClear(){
     (max of the two HUDs; they are mutually exclusive) so the bottom sheets
     and the eclipse banner stack above it instead of sliding underneath. */
  var fh=document.getElementById('flightHud'); if(fh&&fh.classList.contains('show'))hh=Math.max(hh,Math.ceil(fh.getBoundingClientRect().height)+4);
- rs.setProperty('--hudH',hh+'px')}
+ rs.setProperty('--hudH',hh+'px');
+ /* Refresh the label fade rects (see labelUiRects). Hidden chrome
+    (display:none / zero size) contributes nothing, so opening a panel
+    adds its rect and closing it removes it on the next measure tick. */
+ labelUiRects.length=0;
+ document.querySelectorAll(LABEL_UI_SELECTORS).forEach(function(el){
+  var r=el.getBoundingClientRect();
+  if(r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth)
+   labelUiRects.push({l:r.left,t:r.top,r:r.right,b:r.bottom})});}
 function chainVisible(o){while(o){if(o.visible===false)return false;o=o.parent}return true}
 function groupVisibleFor(it){
  if(it.inter)return mode==='interstellar';
@@ -2395,12 +2512,13 @@ function hideLabel(it){if(it._shown!==false){it.el.style.display='none';it._show
    the true-scale predicate). */
 function simViewActive(){return mode==='launch'||simTrueScaleActive()}
 var labelsHidden=false;
+var labelPlacedPool=[];
 function hideAllLabels(){if(labelsHidden)return;labelsHidden=true;labelItems.forEach(hideLabel);if(labelsEl.style.display!=='none')labelsEl.style.display='none'}
 function hideInfoPanel(){if(infoPanel&&infoPanel.classList.contains('show'))infoPanel.classList.remove('show')}
 function updateLabels(){
  if(simViewActive()){hideAllLabels();hideInfoPanel();return}
  labelsHidden=false;var wantDisplay=labelsOn?'':'none';if(labelsEl.style.display!==wantDisplay)labelsEl.style.display=wantDisplay;
- var placed=[];
+ var placed=labelPlacedPool,placedCount=0;
  labelItems.forEach(function(it){var show=labelsOn&&groupVisibleFor(it)&&chainVisible(it.obj);
   /* declutter: moons & spacecraft label only when near or followed; major bodies always */
   if(show&&(it.ud.type.indexOf('Moon')===0||it.craft)){
@@ -2409,13 +2527,27 @@ function updateLabels(){
   if(!show){hideLabel(it);return}
   it.obj.getWorldPosition(tmpV);tmpV.project(camera);if(tmpV.z>1||tmpV.z<-1){hideLabel(it);return}
   var x=(tmpV.x*0.5+0.5)*innerWidth,y=(-tmpV.y*0.5+0.5)*innerHeight;
+  var ax=x,ay=y;   // true anchor, before clamping — the fade below keys off it
   var yMin=(solarGroup.visible?labelTopClear:60);   // measured live from the header/nav/search stack, so labels never slide under it at any width
-  if(y<yMin){hideLabel(it);return}
+  if(y<yMin-40){hideLabel(it);return}   // hard hide well above the nav; inside 40px the UI-rect fade ramps it out instead of popping
   /* estimated pill width, measured generously: the clamp below uses the
      label's OWN half-width, so a long name (Hubble Space Telescope) can
      never slide half off the screen edge the way a fixed pad allowed. */
   var lw=it.el.textContent.length*(innerWidth<=700?5.9:6.6)+18, halfW=lw/2+4;
-  x=Math.max(halfW,Math.min(innerWidth-halfW,x));y=Math.min(innerHeight-(chromeCtlH+(innerWidth<=700?chromeSheetH:0)+28),y);
+  var yBot=innerHeight-(chromeCtlH+(innerWidth<=700?chromeSheetH:0)+28);
+  /* Edge/UI fade (2026-12-12): a pill approaching the viewport edge,
+     the bubble rail or any open panel fades to transparent BEFORE it
+     touches them, instead of clamping to the edge and sliding under
+     the chrome at full opacity. Rects are cached by measureLabelClear
+     (resize/panel change), so this is arithmetic only — no layout
+     reads per frame. Pill centre sits 20px above the anchor point
+     (translate(-50%,-150%) of a ~20px pill). An anchor dragged below
+     the control-bar clamp fades the same way, so no pill stays pinned
+     above the bar detached from its body. */
+  var pen=ay>yBot?Math.max(0,1-(ay-yBot)/24):1;
+  var fadePre=window.UniverseLabels?UniverseLabels.labelFade(ax,Math.min(ay,yBot)-20,halfW-4,11,innerWidth,innerHeight,labelUiRects,24,2)*pen:1;
+  if(fadePre<=0.05){hideLabel(it);return}   // fully faded: no de-overlap slot reserved either
+  x=Math.max(halfW,Math.min(innerWidth-halfW,x));y=Math.min(yBot,y);
   /* de-overlap: when bodies cluster (inner system at wide zoom, worst on a
      narrow phone screen), nudge later labels downward in small steps so
      names never print on top of each other. Placement runs in creation
@@ -2424,7 +2556,6 @@ function updateLabels(){
      that still cannot be separated after the full nudge budget is cleanly
      suppressed for this frame instead of printing over a neighbour. It
      reappears as soon as the view separates the cluster (zoom or follow). */
-  var yBot=innerHeight-(chromeCtlH+(innerWidth<=700?chromeSheetH:0)+28);
   var isMajor=it.ud.type==='Planet'||it.ud.name==='Sun'||(selected&&selected.obj===it.obj)||(following&&following===it.obj);
   /* the nudge step and the collision band must exceed the pill height
      (~20px): at 15px the next row still overlapped the pill above by
@@ -2432,14 +2563,22 @@ function updateLabels(){
      merged Jupiter/Mars/Earth/Venus/Mercury into one unreadable strip. */
   var clear=false;
   for(var tries=0;tries<10;tries++){var hit=false;
-   for(var pi=0;pi<placed.length;pi++){var p=placed[pi];
+   for(var pi=0;pi<placedCount;pi++){var p=placed[pi];
     if(Math.abs(x-p.x)<(lw+p.w)/2-2&&Math.abs(y-p.y)<21){hit=true;break}}
    if(!hit){clear=true;break}
    y+=22; if(y>=yBot){y=yBot;break}}
   if(!clear&&!isMajor){hideLabel(it);return}
-  placed.push({x:x,y:y,w:lw});
+  var _slot=placed[placedCount]||(placed[placedCount]={x:0,y:0,w:0});_slot.x=x;_slot.y=y;_slot.w=lw;placedCount++;
+  /* Final fade at the nudged position (a nudge can push a pill toward
+     the rail/panel the pre-nudge check cleared). Opacity is quantised
+     to 0.05 steps and written only on change, like the 0.5px-rounded
+     transform — per-frame DOM cost stays flat. */
+  var fade=window.UniverseLabels?UniverseLabels.labelFade(ax,y-20,halfW-4,11,innerWidth,innerHeight,labelUiRects,24,2)*pen:1;
+  var op=Math.round(fade*20)/20;
+  if(op<=0.05){hideLabel(it);return}
   var rx=Math.round(x*2)/2,ry=Math.round(y*2)/2;
   if(it._shown!==true){it.el.style.display='';it._shown=true}
+  if(it._op!==op){it._op=op;it.el.style.opacity=op}
   if(it._lx!==rx||it._ly!==ry){it._lx=rx;it._ly=ry;it.el.style.transform='translate3d('+rx+'px,'+ry+'px,0) translate(-50%,-150%)'}})}
 /* Package B — site-tag culling. updateLabels (above) already guarantees
    the DOM labels never truncate: it hides behind-camera anchors and
@@ -2467,8 +2606,12 @@ function updateSiteTags(){
     place (and headless-tested) for an observatory surface preview, but
     in the sim every tag is hidden and the run is reported as such. */
  tags.forEach(function(s){if(s.visible)s.visible=false;s.userData._culled=true});
- window.UniverseLabelCull={surface:currentSurf.id,labelsOn:labelsOn,simNoLabels:true,
-  tags:tags.map(function(s){return{visible:false,culled:true,off:!!s.userData._tagOff}})};
+ /* Debug snapshot rebuilt only when its inputs change — this ran every
+    surface frame, allocating an object + array + per-tag objects. */
+ var _offKey=tags.map(function(s){return s.userData._tagOff?1:0}).join('');
+ if(window.UniverseLabelCull?.surface!==currentSurf.id||window.UniverseLabelCull?.labelsOn!==labelsOn||window.UniverseLabelCull?._offKey!==_offKey||!window.UniverseLabelCull?.simNoLabels)
+  window.UniverseLabelCull={surface:currentSurf.id,labelsOn:labelsOn,simNoLabels:true,_offKey:_offKey,
+   tags:tags.map(function(s){return{visible:false,culled:true,off:!!s.userData._tagOff}})};
  return;
  var L=window.UniverseLabels, vw=innerWidth, vh=innerHeight;
  surfCamera.updateMatrixWorld();
@@ -2502,24 +2645,29 @@ function updateSiteTags(){
    NOT THREE.Clock (deprecated in this Three.js build and a needless failure point).
    When paused, simMs AND all ambient motion freeze together, so Play/Pause is unmistakable. */
 var lastT=performance.now(), visT=0, uiTick=0, renderedFrames=0;
-var hiddenObservatoryFrames=0,observatoryLayersParked=false;
+var hiddenObservatoryFrames=0,observatoryLayersParked=false,lastParkedPositionsAt=-Infinity;
 // The observer's astronomical clock follows visible wall time, not the
 // tiny physics/controls step. No catch-up jump when returning from a hidden tab.
 document.addEventListener('visibilitychange',function(){lastT=performance.now();displayGovernor?.reset(lastT);});
 var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
-// Keep at most one submitted launch frame in flight on constrained WebGL devices.
+// Keep at most two submitted launch frames in flight on constrained WebGL
+// devices: one serialised CPU submit against GPU execution (frame time =
+// CPU+GPU); two pipelines them while still bounding the command queue.
 var frameRequest=0,pageSuspended=false;
+var animatePrevCamPos=new THREE.Vector3();
 var launchFrameGate=window.UniverseRuntime?.createGPUFrameGate();
 window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();});
 window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;lastT=performance.now();frameRequest=requestAnimationFrame(animate);}});
 function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame(animate);if(qaFrozen||document.hidden)return;
  // The entry picker owns the display until a choice is made. Rendering the
  // full observatory behind it only spends phone GPU/memory before entry.
- if(document.getElementById('entryPicker')&&!window.UniverseEntry?.chosen){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
+ if(!window.UniverseEntry?.chosen&&document.getElementById('entryPicker')){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
  maybeStartGlobeDem();
  /* Live mission phase for upload scheduling (separation window guard
     in pumpTextureUploads). Null outside a flight. */
  window.UniverseLaunchPhase=(launchActive&&launchState&&launchState.snap)?launchState.snap.phase:null;
+ window.UniverseTextureHold=!!(launchActive||surfaceActive||simOrbit||travelAnim||physicalTransfer||flight.active||window.UniverseTransit?.active());
+ window.UniverseLaunchHold=!!launchActive;
  pumpTextureUploads();
  displayGovernor?.raf(now);
  const paced=!qaMode&&launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;
@@ -2529,9 +2677,9 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  // decode. Do not render an invisible expensive scene behind it.
  if(launchActive&&lcSurf()?.assetLoading){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
  try{
- var prevCamPos=camera.position.clone();
+ var prevCamPos=animatePrevCamPos.copy(camera.position);
  if(now===undefined)now=performance.now();
- var dt=(now-lastT)/1000; lastT=now;
+ var dt=(now-lastT)/1000; lastT=now; clockRawDt=dt;
  if(!(dt>0))dt=0; var rawDt=document.hidden?0:dt; if(dt>0.1)dt=0.1; frameDt=paused?0:dt;
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
@@ -2540,8 +2688,17 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   simMs+=(poweredLaunch?launchClockStep(dt):Math.min(rawDt,2)*speed*dirSign)*1000;
  } visT+=dt;
   sunGlow.scale.setScalar(15+Math.sin(visT*1.4)*0.7);}
- updatePositions();
  const surfaceOnly=!qaMode&&surfaceActive&&launchActive;
+ /* Observatory parking, same pattern as updateLayerFades below: while
+    the launch surface owns the display, the observatory scene is not
+    rendered and the surface sky derives body directions from
+    bodyPositionKm/surfSkyCompute (already throttled to 5 s of sim
+    time), not from these scene positions. Recomputing every planet
+    (VSOP87), moon, craft (SGP4, Date.parse) and asteroid position
+    every launch frame was pure waste; 2 Hz keeps diagnostics and the
+    exit transition fresh, and the first non-surface frame always
+    updates immediately. QA mode is exempt (surfaceOnly is false). */
+ if(!surfaceOnly||now-lastParkedPositionsAt>=500){lastParkedPositionsAt=now;updatePositions();}
  if(!surfaceOnly||!observatoryLayersParked)updateLayerFades(dt);
  observatoryLayersParked=surfaceOnly;
  if(surfaceOnly)hiddenObservatoryFrames++;
@@ -2554,7 +2711,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
     so your orbit angle and distance are preserved while it travels (planets, moons, craft). */
  else if(!surfaceActive&&following){following.getWorldPosition(tmpV);
   if(lastFollowPos){tmpV2.copy(tmpV).sub(lastFollowPos);camera.position.add(tmpV2);controls.target.copy(tmpV)}
-  else controls.target.lerp(tmpV,0.15);
+  else controls.target.lerp(tmpV,dampK(9.75,dt));
   if(lastFollowPos)lastFollowPos.copy(tmpV);else lastFollowPos=tmpV.clone()}
  /* FIX3 item 15 — CONTINUOUS APPROACH VIEW. In the sim the globes render
     at their TRUE LOCAL_K radius (Moon 0.052 units, Mars 0.102), so a chase
@@ -2595,7 +2752,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
     approachTmp.copy(tmpV).addScaledVector(approachDir,-_c);
     approachTmp.lerp(tmpV2,1-approachViewW); /* desired camera: chase ↔ approach */
     if(approachViewW>0)approachViewOn=true;
-    camera.position.lerp(approachTmp,Math.min(1,dt*4+0.02));
+    camera.position.lerp(approachTmp,dampK(5.44,dt));
     controls.target.copy(shipGroup.position).lerp(tmpV,approachViewW);
     if(approachViewW>0){var _near=Math.max(0.0005,Math.min(0.05,(_c-_rT)*0.25)); if(Math.abs(camera.near-_near)>_near*0.05){camera.near=_near;camera.updateProjectionMatrix();}}
     shipGroup.visible=camera.position.distanceTo(shipGroup.position)>0.9;
@@ -2618,6 +2775,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   }
  }
  updateVoyage(paused?0:dt);
+ if(travelStep){var _ts=travelStep;travelStep=null;_ts(now)}
  if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if((simOrbit||travelAnim)&&destinationView&&!document.getElementById('travelOv').hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
  else{
@@ -2626,7 +2784,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
      from the Land button or the Surface list, on a body with real terrain. */
   if(following)controls.minDistance=(following===shipGroup)?(approachViewOn?0.005:3):Math.max(0.35,visRadius(following)*1.06); /* fix3 item 15: in the approach view the camera sits ~0.06 units from the target's centre — the 3-unit floor would shove it out and the body would shrink back to a dot */
   else controls.minDistance=2.5;
-  controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
+  controls.dampingFactor=1-Math.pow(0.94,Math.max(dt,0)*60); controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  if(paced)launchFrameGate?.submitted(renderer.getContext?.());
  renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&!launchState&&renderedFrames%30===0)lcSurf()?.effectWarmup?.pump();}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err);if(launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+d.textContent);}}}
@@ -2770,18 +2928,36 @@ var SKY_MESH_D=5000;
    three depth-preserving passes. No synthetic planet or full-phase map.
    Ground terrain naturally occludes any limb below the local horizon. */
 var lastSurfaceRenderStats=null;
+/* Pass-traversal pruning context (universe-surface-passes.js): the
+   contributor roots for each layer pass. Read fresh every frame —
+   borrowed globes and the continuous atmosphere come and go. */
+function surfacePassCtx(){
+ var group=currentSurf?surfCache[currentSurf.id]:null;
+ return {scene:surfScene,group:group,sky:group?.userData.sky||null,
+  atmosphereMesh:(launchActive?lcSurf()?.continuous?.atmosphere?.mesh:null)||null,
+  borrowed:skyBorrowed.map(function(r){return r.obj}),lastStats:lastSurfaceRenderStats};
+}
 function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
- if(launchActive&&!qaMode&&!frozenComparison){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance'||SETTINGS.quality==='balanced',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||document.getElementById('lcClip')?.value));}
+ if(launchActive&&!qaMode&&!frozenComparison){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance'||SETTINGS.quality==='balanced',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||lcEl('lcClip')?.value));}
  var sky=currentSurf&&surfCache[currentSurf.id]?.userData.sky;
  const launchAtmosphere=launchActive&&lcSurf()?.continuous?.atmosphere;
  const info=renderer.info,measure=launchActive&&!qaMode&&!renderer.isWebGPURenderer&&info?.render;
  const passes=[],start=performance.now();
+ /* Traversal pruning (universe-surface-passes.js): in the 3-pass
+    path each pass hides the roots that cannot contribute to it, so
+    projectObject visits contributors instead of the whole ~10k-node
+    surface graph three times. Visibility is restored in draw()'s
+    finally, synchronously, before anything else can observe it.
+    passCtx stays null on the single-pass path, where the camera
+    mask is not narrowed to one layer and nothing may be hidden. */
+ let passCtx=null;
  // Read each render pass immediately: WebGLRenderer resets info on
  // every render by default. Preserve that renderer behavior.
  function draw(name){
   const stamp=performance.now();const L=launchActive?lcSurf():null;
+  let pruned=null;try{pruned=passCtx?UniverseSurfacePasses.prune(name,passCtx):null;}catch(e){pruned=null;}
   const flags=frozenComparison?new URLSearchParams(location.search):launchParams;
-  const liveVehicle=name==='surface'&&L?.lunxRoot&&!qaMode&&!document.getElementById('lcClip')?.value;
+  const liveVehicle=name==='surface'&&L?.lunxRoot&&!qaMode&&!lcEl('lcClip')?.value;
   const vehicleLOD=liveVehicle&&allowExperimentalLOD&&flags.get('vehiclelod')==='1';
   const batching=liveVehicle&&!vehicleLOD&&flags.get('vehiclebatch')!=='0';
   if(batching&&!L.vehicleBatch&&window.UniverseVehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot);}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
@@ -2796,20 +2972,32 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    const localWaterCutout=name==='surface'&&!renderer.isWebGPURenderer&&launchState?.waterVisual?.cutoutActive;
    try{if(localWaterCutout)renderer.localClippingEnabled=true;if(cabinPass)renderer.toneMappingExposure=exposure*.78;renderer.render(surfScene,surfCamera);}
    finally{if(localWaterCutout)renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=exposure;}
-  }finally{L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();}
-  if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,submitMs:performance.now()-stamp});}
+  }finally{L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();pruned?.restore();}
+  if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,prunedRoots:pruned?pruned.hidden:0,submitMs:performance.now()-stamp});}
  }
  function report(){if(measure)lastSurfaceRenderStats={passes,calls:passes.reduce((v,p)=>v+p.calls,0),triangles:passes.reduce((v,p)=>v+p.triangles,0),submitMs:performance.now()-start,geometries:info.memory?.geometries??null,textures:info.memory?.textures??null};}
  if((!sky||!skyBorrowed.length)&&!launchAtmosphere){draw('surface');report();return;}
  var mask=surfCamera.layers.mask,bg=surfScene.background,auto=renderer.autoClear;
+ if(window.UniverseSurfacePasses)passCtx=surfacePassCtx();
+ /* One matrix update for all three passes: renderer.render would
+    otherwise re-run scene.updateMatrixWorld() per pass (10,347
+    nodes, 7,482 matrixAutoUpdate composes at the pad, x3).
+    Nothing moves transforms between passes — vehicle batch/LOD
+    prepare+restore and flame onBeforeRender only toggle
+    visibility, and batch prepare re-propagates vehicle matrices
+    itself before gathering instances — so the matrices each pass
+    sees are identical. Restored in finally; the camera's own
+    matrix update inside render() is untouched. */
+ var autoM=surfScene.matrixWorldAutoUpdate;
  try{
+  surfScene.updateMatrixWorld();surfScene.matrixWorldAutoUpdate=false;
   renderer.autoClear=true;surfCamera.layers.set(2);draw('atmosphere');
   // The atmosphere pass is a background, not a full-screen overlay on the rocket.
   renderer.clearDepth?.();
   renderer.autoClear=false;surfScene.background=null;
   if(skyBorrowed.some(r=>r.obj.visible)){surfCamera.layers.set(1);draw('celestial');}
   surfCamera.layers.set(0);draw('surface');
- }finally{surfCamera.layers.mask=mask;surfScene.background=bg;renderer.autoClear=auto;report();}
+ }finally{surfScene.matrixWorldAutoUpdate=autoM;surfCamera.layers.mask=mask;surfScene.background=bg;renderer.autoClear=auto;report();}
 }
 function skyTopocentric(aa,dist,observerRadius){
  // Local vertical displacement from the centre of the observing body
@@ -4094,8 +4282,57 @@ function buildSurfaceSights(cfg){
  }
  mkSight('— The horizon',surfYawT,0.0);
 }
+/* Surface-group cache cap (session memory): surfCache previously
+   retained every visited world's group for the whole session — DEM
+   ground, tile shell, albedo/atlas-clone textures, props, sky. Keep
+   Earth always (it holds the launch state) plus the current surface
+   and the two most recent others; evict older groups on activate.
+   Revisit rebuilds via buildSurfaceGroup + UniverseTerrain.apply +
+   reapplyCustomLanding, exactly as a first visit. Disposal is
+   shared-resource safe: borrowed sky globes live in surfScene (not
+   the group) and are returned by skyReturnAll before activation;
+   dotTex/skyMap are global, the micro-detail normalMap is a shared
+   per-body cache, and HYG star-bin geometry is shared across sky
+   instances — none of those are disposed. A group whose terrain
+   apply is still in flight is never evicted. */
+var surfCacheOrder=[],SURF_CACHE_KEEP=3;
+function disposeSurfGroup(id,grp){
+ grp.removeFromParent();
+ var geos=new Set(),mats=new Set(),texs=new Set();
+ var ownTex=function(t){if(t&&t!==dotTex&&t!==skyMap)texs.add(t);};
+ ownTex(grp.userData.presetGround&&grp.userData.presetGround.map);
+ ownTex(grp.userData.customImageryTexture);
+ ownTex(grp.userData.presetAtlasTexture);
+ grp.traverse(function(o){
+  if(o.userData&&o.userData.isSurfStars)skyInstances.delete(o);
+  var inStars=false;for(var q=o;q;q=q.parent)if(q.userData&&q.userData.isSurfStars){inStars=true;break;}
+  if(o.geometry&&!inStars)geos.add(o.geometry);
+  var ms=Array.isArray(o.material)?o.material:(o.material?[o.material]:[]);
+  for(var i=0;i<ms.length;i++){var m=ms[i];if(!m||mats.has(m))continue;mats.add(m);
+   ['map','alphaMap','emissiveMap','roughnessMap','metalnessMap','aoMap','bumpMap','displacementMap','lightMap'].forEach(function(k){ownTex(m[k]);});}
+ });
+ geos.forEach(function(g){g.dispose();});
+ texs.forEach(function(t){t.dispose();});
+ mats.forEach(function(m){m.dispose();});
+}
+function pruneSurfCache(){
+ var ids=Object.keys(surfCache).filter(function(id){return id!=='earth';});
+ if(ids.length<=SURF_CACHE_KEEP)return 0;
+ ids.sort(function(a,b){return surfCacheOrder.indexOf(a)-surfCacheOrder.indexOf(b);});
+ var evicted=0;
+ for(var i=0;i<ids.length&&Object.keys(surfCache).filter(function(id){return id!=='earth';}).length>SURF_CACHE_KEEP;i++){
+  var id=ids[i],grp=surfCache[id];
+  if(!grp||(currentSurf&&currentSurf.id===id)||grp.userData.terrainPending)continue;
+  disposeSurfGroup(id,grp);
+  delete surfCache[id];
+  surfCacheOrder=surfCacheOrder.filter(function(x){return x!==id;});
+  evicted++;
+ }
+ return evicted;
+}
 function activateSurface(cfg){
  currentSurf=cfg; surfaceActive=true; camAnim=null; controls.enabled=false;surfSkyLastId=null;
+ surfCacheOrder=surfCacheOrder.filter(function(x){return x!==cfg.id;});surfCacheOrder.push(cfg.id);
  /* FIX3 item 12 (unified) — clean slate: any meshes borrowed by a previous
     surface go back before this scene is cleared, or the clear would
     orphan them. */
@@ -4122,7 +4359,7 @@ function activateSurface(cfg){
   });
  }
  document.getElementById('jumpBtn').disabled=cfg.kind==='deck'||!surfaceGravity(cfg.id);var sourceEl=document.getElementById('surfDataSource');if(sourceEl)sourceEl.textContent='';
- if(window.UniverseTerrain)UniverseTerrain.apply(THREE,cfg,surfCache[cfg.id]).then(function(ok){
+ if(window.UniverseTerrain){var _tgrp=surfCache[cfg.id];_tgrp.userData.terrainPending=true;UniverseTerrain.apply(THREE,cfg,_tgrp).then(function(ok){_tgrp.userData.terrainPending=false;
   /* Belt-and-braces (2026-12-10): apply() returns false when the real DEM
      did not land — the entry gate above should already have refused, but
      if the ground is not real, leave the surface rather than stand on it. */
@@ -4134,7 +4371,7 @@ function activateSurface(cfg){
   if(pendingCustomSite&&surfaceActive&&currentSurf===cfg){var _pc=pendingCustomSite;pendingCustomSite=null;landAtPlace({id:'custom',name:_pc.name,lat:_pc.lat,lon:_pc.lon},cfg.id);}
   else if(cfg.customTerrain&&!surfCache[cfg.id].userData.customTerrainApplied)reapplyCustomLanding(cfg);
   if(surfaceActive&&currentSurf===cfg&&lcPending&&cfg.id==='earth'){lcPending=false;beginLaunchAtPad();}
- }).catch(e=>{console.warn('Measured terrain apply failed',e);if(surfaceActive&&currentSurf===cfg){lcPending=false;lcAutoLaunch=false;reportLoadIssue('Terrain data','surface unavailable — real terrain failed to load for '+cfg.name);exitSurface();}});
+ }).catch(e=>{_tgrp.userData.terrainPending=false;console.warn('Measured terrain apply failed',e);if(surfaceActive&&currentSurf===cfg){lcPending=false;lcAutoLaunch=false;reportLoadIssue('Terrain data','surface unavailable — real terrain failed to load for '+cfg.name);exitSurface();}});}
  surfScene.background=new THREE.Color(cfg.sky); surfScene.fog=new THREE.Fog(cfg.fog,20,cfg.fogFar);
  document.body.classList.remove('entering'); document.body.classList.add('surfacing');
  surfPos.set(cfg.startX||0,0,cfg.startZ||0); /* FIX3 item 14: stand at the world's site when SURF sets startX/startZ (Titan: 50 m from the Huygens probe, facing it); origin otherwise. Custom landings (item 16) still reposition afterwards. */surfSimS=0;jumpHeight=0;jumpVelocity=0;surfGrounded=true;surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
@@ -4150,7 +4387,7 @@ function activateSurface(cfg){
  if(window.UniverseRealism)buildRealismBar(cfg);
  surfFov=74; surfCamera.fov=74; surfCamera.updateProjectionMatrix();
  updateSurface(0);
-
+ pruneSurfCache();
 }
 /* Leaving a world is a flight, not a cut: the camera climbs, the atmosphere
    layers pass in reverse with a live altitude readout, the sky blackens —
@@ -4218,10 +4455,12 @@ function exitSurface(opts){
  var alt=document.createElement('div'); alt.className='atmo-layer on'; alt.style.marginTop='10px'; list.appendChild(alt);
  setTimeout(function(){ov.classList.add('show')},reducedMotion?30:500);
  var t0=performance.now(), total=(reducedMotion?500:2400)/descSpeed, maxAlt=cfg.id==='earth'?400:(cfg.kind==='deck'?300:180);
+ var climbLast=t0;
  var climb=setInterval(function(){
-  var k=Math.min(1,(performance.now()-t0)/total), e=k*k*(3-2*k);
-  surfCamera.position.y+= (2.2+k*7);                       // the ground falls away beneath you
-  surfPitchT=Math.min(0.9,surfPitchT+0.004);
+  var nowC=performance.now(), tickScale=Math.min(4,Math.max(0,(nowC-climbLast)/50)); climbLast=nowC;
+  var k=Math.min(1,(nowC-t0)/total), e=k*k*(3-2*k);
+  surfCamera.position.y+= (2.2+k*7)*tickScale;              // the ground falls away beneath you (dt-scaled: a throttled/janky timer must not change climb height)
+  surfPitchT=Math.min(0.9,surfPitchT+0.004*tickScale);
   var idx=Math.min(items.length-1,Math.floor(e*items.length));
   items.forEach(function(it,j){it.classList.toggle('on',j===idx); it.classList.toggle('done',j<idx)});
   alt.textContent='Altitude ≈ '+Math.round(maxAlt*e).toLocaleString('en-US')+' km · '+(k>=1?'orbit reached':(cfg.kind==='deck'?'rising through the cloud decks':'rising through the sky'));
@@ -4283,7 +4522,7 @@ function updateSurface(dt){
  syncRegisteredSurfaceAtlas(currentSurf);
  surfCache[currentSurf.id]?.userData.terrainTiles?.update?.(surfCamera);
  surfSimS+=dt; /* fix3 item 15 — accumulated surface sim-time, so a live drive can measure walk speed and jump hang time in sim-seconds: wall time is frame-rate dependent under SwiftShader (dt is clamped to 0.1 s/frame), so a 5 s wall walk is only ~0.5 sim-seconds there */
- var k=Math.min(1,dt*4+0.001); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
+ var k=dampK(4.2,dt); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
  var gNum=surfaceGravity(currentSurf.id)||9.80665;
  var prevTerrY=surfHeight(currentSurf,surfPos.x,surfPos.z);
  if(walking&&!exitingSurface){/* FIX3 item 15 — stride and step-bob follow
@@ -4298,7 +4537,7 @@ function updateSurface(dt){
   var gR=Math.sqrt(Math.max(0.003,gNum)/9.80665); /* Moon 0.406, Mars 0.615, Earth 1 */
   var sp=3.4*dt*gR; surfPos.x+=-Math.sin(surfYaw)*sp; surfPos.z+=-Math.cos(surfYaw)*sp; var L=surfPos.length(); if(L>230)surfPos.multiplyScalar(230/L);
   walkBobT=(walkBobT||0)+dt*(4+6*gR); walkBob=Math.sin(walkBobT)*0.09*Math.pow(9.80665/Math.max(0.003,gNum),0.25)}
- else walkBob=(walkBob||0)*0.9;
+ else walkBob=(walkBob||0)*Math.exp(-6.32*dt);
  if(!exitingSurface){
   var terrY=surfHeight(currentSurf,surfPos.x,surfPos.z);
   if(currentSurf.kind!=='deck'&&surfGrounded&&prevTerrY-terrY>0.4){
@@ -4365,6 +4604,16 @@ document.getElementById('surfExit').onclick=function(){exitSurface({continuous:t
    target grows by true angular diameter, and bodies without ground data
    are orbited at a user-chosen distance instead of landed on. */
 var travelAnim=null, earthGlobalDem=null, physicalTransfer=null;
+/* One rAF chain: voyage/orbit/descent steps used to run their own
+   requestAnimationFrame chain beside the main loop — two callbacks per
+   frame forever (orbit tick and landed preview never end), each free to
+   land after the render that needed its update. Steps now register in
+   this slot and animate() runs the pending step once per frame, before
+   the render branch reads destinationView. travelAnim stays the truthy
+   "a voyage/orbit/descent owns the view" flag its readers already use. */
+var travelStep=null;
+function queueTravelStep(cb){travelStep=cb;travelAnim=1}
+function clearTravelStep(){travelStep=null;travelAnim=null}
 var simLocationId='earth', simOrbit=null, destState={from:'earth',to:null,mode:'orbit',orbitKm:null};
 function surfaceGravity(id){
  var p=window.UniverseObserver?UniverseObserver.gravity(id,0):window.UniversePhysics?UniversePhysics.gravity(id,0):null;
@@ -4547,6 +4796,7 @@ async function prepareCleanDragon(progress){
 async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=(async()=>{if(!await LunxAssets.approvedDragonExtract())throw Error('Verified original Dragon assembly unavailable');return LunxModel.loadDragonX(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);})().then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
 var destinationCloseTerrain=new Map(),destinationPhotoLoads=new Map();
 var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
+var destinationCacheCap=12,destinationPruneAt=0;
 // Measured global relief in the same longitude/latitude UV frame as the global image.
 async function prepareDestinationRelief(id){if(!['earth','moon','mars'].includes(id))return null;if(destinationRelief.has(id))return destinationRelief.get(id);const promise=loadGlobalDem(id).then(d=>{if(!d)throw Error('Measured global terrain unavailable: '+id);const src=skyRealObj(id),b=UniverseRealism.BODIES[id],base=skyMeshGeoR(src,id),g=new THREE.SphereGeometry(base,720,360),p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++){const lat=(uv.getY(i)-.5)*180,lon=uv.getX(i)*360-180,h=UniverseRealism.sampleGlobalDem(d,lat,lon);if(!Number.isFinite(h))throw Error('Invalid surveyed height');const v=new THREE.Vector3().fromBufferAttribute(p,i).normalize(),eq=b.equatorialRadiusKm||b.radiusKm,pol=b.polarRadiusKm||b.radiusKm,r=1/Math.sqrt((v.x*v.x+v.z*v.z)/(eq*eq)+v.y*v.y/(pol*pol));v.multiplyScalar((r+(id==='earth'?Math.max(0,h):h)/1000)*base/b.radiusKm);p.setXYZ(i,v.x,v.y,v.z);}p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();return {geometry:g,source:d.source||id+' global surveyed DEM',width:d.width,height:d.height};}).catch(e=>{destinationRelief.delete(id);console.warn(e.message);return null});destinationRelief.set(id,promise);return promise;}
 var destinationTerrainReady=new Map();
@@ -4564,10 +4814,10 @@ function prepareEarthCloudAtlas(){
    const response=await fetch('assets/tex/hires/earth-clouds.json');if(!response.ok)throw Error('Archived cloud atlas not yet installed');
    const meta=await response.json();
    const limit=window.UniverseRuntime?UniverseRuntime.effectiveTextureLimit({renderer}):Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192),item=meta.images?.[limit>=8192?'8192':'4096'];if(!item||item.width>limit)throw Error('Device cloud texture limit');
-   const tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad));
+   const tex=await UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad)),UniverseRuntime.BASE_TEX_PRIORITY.approach);
    if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
    tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
-   const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;done();});});}
+   const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){var old=mat.alphaMap;mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;if(old&&old!==tex)old.dispose();done();});});}
    // Existing destination clones share the material but have their own visibility.
    const rec=destinationMeshes.get('earth');if(rec){rec.mesh.traverse(o=>{if(o.isMesh&&o.material===mat)o.visible=true;});}
    cloudAtlasState={status:'archived satellite-derived',width:item.width,height:item.height,source:meta.attribution,retrievedAt:meta.retrievedAt,httpLastModified:meta.httpLastModified,weatherPolicy:meta.weatherPolicy};
@@ -4579,24 +4829,32 @@ window.UniverseCloudAtlas={prepare:prepareEarthCloudAtlas,report:()=>{const mat=
 let destinationDetail=null,destinationDetailManifest=null;
 function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.src.material;d.material?.dispose();d.texture?.dispose();}
 function prepareDestinationDetail(id,rangeKm){
- const b=UniverseRealism.BODIES[id],rec=destinationMeshes.get(id);if(!b||!rec?.mesh.isMesh||Array.isArray(rec.src.material)||!rec.src.material?.map||rangeKm-b.radiusKm>2500)return Promise.resolve(false);
+ const b=UniverseRealism.BODIES[id],rec=destinationMeshes.get(id);if(!b||!rec?.mesh.isMesh||Array.isArray(rec.src.material)||rangeKm-b.radiusKm>2500)return Promise.resolve(false);
+ /* Quality guard: the destination body's base map may be evicted or
+    still held in the planet queue (Simulation-first entry, pad
+    eviction) — the observatory band poller cannot see this approach,
+    so trigger the approach-priority restore here and stream the
+    hires detail in parallel instead of bailing on the missing map
+    and leaving a neutral-colour disc for the whole approach. */
+ window.UniverseBaseTextures?.trigger(id);
  if(destinationDetail?.id===id){if(!destinationDetail.retryAt||performance.now()<destinationDetail.retryAt)return destinationDetail.promise;releaseDestinationDetail();}
  releaseDestinationDetail();const d={id,rec,texture:null,material:null,promise:null};destinationDetail=d;
  d.promise=(async()=>{
   try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
    const manifest=await destinationDetailManifest,item=manifest[id];if(!item){d.retryAt=performance.now()+30000;return false;}
    const tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(item,{renderer}):{...item,limit:Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192)},limit=tier.limit;
-   if(rec.src.material.map.image?.width>=Math.min(limit,tier.width))return true;
-   let tex=await new Promise((ok,bad)=>loader.load('assets/tex/hires/'+tier.file,ok,undefined,bad));
+   if(rec.src.material.map?.image?.width>=Math.min(limit,tier.width))return true;
+   let tex=await UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>loader.load('assets/tex/hires/'+tier.file,ok,undefined,bad)),UniverseRuntime.BASE_TEX_PRIORITY.approach);
    if(destinationDetail!==d){tex.dispose();return false;}
    if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
-   const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap.flipY;tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
-   d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.needsUpdate=true;await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){if(destinationDetail===d)rec.mesh.material=d.material;done();});});return true;
+   const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap?baseMap.flipY:true;if(baseMap){tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;}tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
+   d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.color.set(0xffffff);d.material.needsUpdate=true;await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){if(destinationDetail===d)rec.mesh.material=d.material;done();});});return true;
   }catch(e){d.retryAt=performance.now()+15000;console.warn('Orbital high resolution texture unavailable',e.message);return false;}
  })();return d.promise;
 }
 function destinationObject(id){
- var cached=destinationMeshes.get(id);if(cached)return cached;
+ var cached=destinationMeshes.get(id);
+ if(cached){cached.lastUsed=performance.now();maybePruneDestinationCaches(cached.lastUsed);return cached;}
  var cr=craftRecs[id];if(cr&&cr.dataOnly)return null;var src=cr?cr.grp:skyRealObj(id);
  if(!src)return null;
  // Copy only drawable geometry, retaining shared real textures/materials.
@@ -4615,8 +4873,45 @@ function destinationObject(id){
  if(!mesh||!B)return null;
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
 
- var rec={mesh,src,ratio,id,craft:!!cr};
- destinationScene.add(mesh);destinationMeshes.set(id,rec);return rec;
+ var rec={mesh,src,ratio,id,craft:!!cr,lastUsed:performance.now()};
+ destinationScene.add(mesh);destinationMeshes.set(id,rec);maybePruneDestinationCaches(rec.lastUsed);return rec;
+}
+// Destination cache cap (session memory): destinationMeshes/Atmospheres/
+// Relief previously retained every body ever drawn for the whole session.
+// Relief geometry alone is a 720x360 sphere (~14 MiB CPU+GPU per body).
+// Keep the current target plus recently drawn bodies; evict stale LRU
+// records only, so the live drawn set (touched every frame by
+// renderDestinationFrame) can never thrash rebuilds. Eviction disposes
+// ONLY owned clones — relief geometry, atmosphere mesh/material/lookup,
+// close-terrain patches, the detail clone — never the shared source
+// geometry/material the mesh copy borrows. Revisit rebuilds through
+// destinationObject's copy() path and prepareDestinationRelief.
+function evictDestination(id){
+ var rec=destinationMeshes.get(id);if(!rec)return false;
+ if(destinationDetail&&destinationDetail.id===id)releaseDestinationDetail();
+ rec.mesh.removeFromParent();destinationMeshes.delete(id);
+ var atmo=destinationAtmospheres.get(id);
+ if(atmo){atmo.mesh.removeFromParent();atmo.mesh.geometry.dispose();atmo.mesh.material.uniforms?.opticalDepth?.value?.dispose?.();atmo.mesh.material.dispose();destinationAtmospheres.delete(id);}
+ var terrain=destinationTerrainReady.get(id);
+ if(terrain){terrain.geometry.dispose();destinationTerrainReady.delete(id);}
+ destinationRelief.delete(id);
+ for(var entry of [...destinationCloseTerrain])if(entry[1].id===id){entry[1].dispose?.();destinationCloseTerrain.delete(entry[0]);}
+ return true;
+}
+function pruneDestinationCaches(now){
+ if(destinationMeshes.size<=destinationCacheCap)return 0;
+ var current=destinationView?destinationView.id:null,evicted=0;
+ var stale=[...destinationMeshes.values()]
+  .filter(r=>r.id!==current&&now-(r.lastUsed||0)>20000
+   &&!(destinationRelief.has(r.id)&&!destinationTerrainReady.has(r.id)) // relief load in flight
+   &&!destinationPhotoLoads.has('photo-'+r.id)) // photo patch load in flight
+  .sort((a,b)=>(a.lastUsed||0)-(b.lastUsed||0));
+ for(var r of stale){if(destinationMeshes.size<=destinationCacheCap)break;if(evictDestination(r.id))evicted++;}
+ return evicted;
+}
+function maybePruneDestinationCaches(now){
+ if(now-destinationPruneAt<5000)return;
+ destinationPruneAt=now;pruneDestinationCaches(now);
 }
 // One body-fixed orientation for terrain coordinates, surface observers,
 // planetary imagery and spacecraft flight. Current spin model is approximate;
@@ -4696,6 +4991,14 @@ function renderDestinationFrame(){
   var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.05));
   r.mesh.position.set(...projected);r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,simMs)||r.src.quaternion);
   r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
+  /* Quality guard: a body actually visible in the destination scene
+     (the target, or a parent planet above a few pixels) is being
+     approached — restore its real base map at approach priority if
+     pad eviction / the Simulation hold left it unloaded. The
+     observatory band poller measures the parked observatory camera
+     and would never trigger this during flight. Trigger is a no-op
+     unless the map is deferred/evicted. */
+  if(id===view.id||angle>0.002)window.UniverseBaseTextures?.trigger(id);
   if(id===view.id)targetPoint=r.mesh.position.clone();
  }
  if(!targetPoint)return false;
@@ -5265,7 +5568,7 @@ function enterOrbit(id,orbitKm,phaseDeg){
  setDestinationView(id,state.distanceKm,orbitDestinationDirection(simOrbit));
  document.getElementById('travelTxt').textContent='🛰 '+R.BODIES[id].name;
  document.getElementById('orbitReadout').textContent=orbitReadoutText(id,state);
- if(travelAnim)cancelAnimationFrame(travelAnim);
+ clearTravelStep();
  var tick=function(now){
   if(!simOrbit||simOrbit.id!==id)return;
   var dt=Math.min(0.1,(now-simOrbit.last)/1000);simOrbit.last=now;
@@ -5273,9 +5576,9 @@ function enterOrbit(id,orbitKm,phaseDeg){
   var elapsed=(simMs-(simOrbit.lastEpoch??simMs))/1000;simOrbit.lastEpoch=simMs;
   simOrbit.angle=(simOrbit.angle+elapsed*(st.periodSec?2*Math.PI/st.periodSec:0))%(2*Math.PI);
   setDestinationView(id,st.distanceKm,orbitDestinationDirection(simOrbit));
-  travelAnim=requestAnimationFrame(tick);
+  queueTravelStep(tick);
  };
- travelAnim=requestAnimationFrame(tick);
+ queueTravelStep(tick);
  /* Panel view fix: apply the sim clock context immediately so the
     observatory bottom bar never flashes over the orbit panel. */
  if(typeof syncClockProfile==='function')syncClockProfile();
@@ -5332,7 +5635,7 @@ function startPhysicalTransfer(to,opts={}){
    return false;
   }
  }
- if(travelAnim)cancelAnimationFrame(travelAnim);
+ clearTravelStep();
  const departureRange=simOrbit?.orbitKm*1000||0;simOrbit=null;const desiredRange=makeOrbitState(to,opts.orbitKm||b.radiusKm+400).distanceKm*1000;
  const deorbit=opts.deorbit?{remaining:P.retrogradeDeltaV(b.muKm3S2*1e9,departureRange,b.radiusKm*1000-10000),burned:0}:null;
  if(deorbit&&to==='earth'){if(opts.vehicle==='dragon-x')P.beginDragonXReturn(initial,opts.kitFuelKg??0,opts.shieldCondition??1);else P.beginEarthReturn(initial,opts.shieldCondition??1);if(!initial.propulsion){initial.propulsion={dryKg:P.dragonReturn.massKg,fuelKg:500,ispS:300,thrustN:1600,fuelSource:'standalone reference reserve (provisional)',actualThrustN:0,massFlowKgS:0};}initial.returnVehicle.massKg=initial.propulsion.dryKg+initial.propulsion.fuelKg;}
@@ -5443,15 +5746,15 @@ function startPhysicalTransfer(to,opts={}){
   bankCtl.style.display=rv?.phase==='capsule'&&!f.stop?'flex':'none';
   if(rv)document.getElementById('physicalBankReadout').textContent=(rv.bankRad*180/Math.PI).toFixed(0)+'° actual';
   txt.textContent=f.stop||((f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near '):f.coasting?'Coasting near ':limit===0?'Free fall toward ':'Physical transfer to ')+R.BODIES[f.to].name+' · altitude ref '+fmtKm(Math.max(0,g.meanAltitudeM/1000))+' · '+g.gravityMps2.toPrecision(3)+' m/s² gravity · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(rv?' · '+(rv.kitAttached?'kit attached · ':'')+Math.round(rv.massKg||P.dragonReturn.massKg)+' kg · '+rv.phase+' · peak '+rv.peakG.toFixed(2)+' g'+(air?.id==='earth'?' · heat '+(air.heat*Math.sqrt(.8/1.8)/1000).toFixed(1)+' kW/m² · shield '+Math.round(rv.shieldRemaining*100)+'% · '+Math.round(rv.temperatureK)+' K proxy':''):'')+(lander?' · '+(lander.vehicle==='dragon-x'?'Dragon X V61 · legs '+Math.round((lander.legFraction||0)*100)+'% · '+(lander.tps?.phase||'protected')+' · TPS '+Math.round((lander.tps?.shieldRemaining??1)*100)+'%':'generic lander')+' '+lander.phase+' · fuel '+Math.round(lander.fuelKg)+' kg · thrust '+(lander.thrustN/1000).toFixed(1)+' kN'+(lander.windowAborted?' · '+lander.windowAborted:'')+(lander.phase==='plane-change'?' · remaining plane error '+((lander.planeErrorRad||0)/D2R).toFixed(2)+'°':lander.phase==='await-window'?' · departure in '+Math.ceil(Math.max(0,lander.departureWaitS-state.elapsed))+' s · preview miss '+fmtKm(f.landingPlan.estimatedMissM/1000):lander.targetErrorM!=null?' · target '+fmtKm(lander.targetErrorM/1000)+' · '+lander.targetStatus:''):'')+' · time ×'+f.appliedWarp.toFixed(0));
-  if(qaBudget===undefined)travelAnim=requestAnimationFrame(step);
+  if(qaBudget===undefined)queueTravelStep(step);
  }
  if(new URLSearchParams(location.search).has('destinationqa'))window.UniversePhysicalAdvance=function(seconds){
   if(physicalTransfer!==descent)throw Error('No matching physical transfer');
   if(!Number.isFinite(seconds)||seconds<0||seconds>3600)throw Error('Invalid QA simulation budget');
-  cancelAnimationFrame(travelAnim);travelAnim=-1;
+  travelStep=null;travelAnim=-1;
   step(performance.now(),seconds);return UniverseSimulation.physicalTransferReport();
  };
- travelAnim=requestAnimationFrame(step);return true;
+ queueTravelStep(step);return true;
 }
 function startRealTravel(from,to,opts){
  opts=opts||{};
@@ -5483,14 +5786,14 @@ function startRealTravel(from,to,opts){
  }
  var phase0=(sep.fromPos&&sep.toPos)?R.phaseAngleDeg(sep.fromPos,sep.toPos,[0,0,0]):null;
  var lastT=performance.now(),elapsed=0;
- if(travelAnim)cancelAnimationFrame(travelAnim);
+ clearTravelStep();
  var step=function(now){
   elapsed=Math.max(0,elapsed+window.UniverseSpeed.simDt(Math.min(0.25,(now-lastT)/1000)));lastT=now;
   var t=plan.durationSec>0?Math.min(1,elapsed/plan.durationSec):1,s=plan.sample(t);
   setDestinationView(to,s.remainingKm,approach);
-  txt.textContent='→ '+target.name+' · '+fmtKm(s.remainingKm)+' · '+Math.round(t*100)+'%';
-  if(t<1){travelAnim=requestAnimationFrame(step);return}
-  travelAnim=null;
+  var _rt='→ '+target.name+' · '+fmtKm(s.remainingKm)+' · '+Math.round(t*100)+'%';if(txt._txt!==_rt){txt._txt=_rt;txt.textContent=_rt}
+  if(t<1){queueTravelStep(step);return}
+  clearTravelStep();
   if(mode==='orbit'){enterOrbit(to,plan.arrivalDistanceKm,phase0);return}
   ov.hidden=true;ctl.hidden=true;
   /* FIX3 item 12 (unified) — travel arrival leaves the surface for the
@@ -5502,7 +5805,7 @@ function startRealTravel(from,to,opts){
   if(SURF[to])enterAtmosphere(target.name,{lat:opts.lat,lon:opts.lon});
   else enterOrbit(to,orbitKm,phase0);
  };
- travelAnim=requestAnimationFrame(step);
+ queueTravelStep(step);
  /* Live arrival-distance update while approaching. */
  ov.dataset.travelTo=to;ov.dataset.travelMode=mode;
  window.__travelPlan=plan;
@@ -5610,7 +5913,7 @@ function previewSyncUI(){
   walk=document.createElement('button');walk.id='previewWalk';walk.type='button';walk.textContent='Walk on surface';ctl.append(walk);
   where=document.createElement('button');where.id='previewWhere';where.type='button';where.textContent='🧭 Where to go';ctl.append(where);
   asc.onclick=function(){if(previewFlight&&(previewFlight.phase==='landed'||previewFlight.phase==='down'))startPreviewAscent();};
-  walk.onclick=function(){var pf=previewFlight;if(!pf)return;previewFlight=null;if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;
+  walk.onclick=function(){var pf=previewFlight;if(!pf)return;previewFlight=null;clearTravelStep();
    document.getElementById('travelOv').hidden=true;document.getElementById('physicalViewCtl').hidden=true;
    controls.enabled=true;restoreSurfMode();simLocationId=pf.id;
    enterAtmosphere(UniverseRealism.BODIES[pf.id].name,{lat:pf.site.lat,lon:pf.site.lon,name:pf.site.note});};
@@ -5632,7 +5935,7 @@ function previewTick(now){
  var k=f.durMs>0?Math.min(1,(now-f.t0)/f.durMs):1,e=k*k*(3-2*k);
  var altKm;
  if(f.phase==='down')altKm=Math.exp(Math.log(Math.max(f.fromAltKm,0.002))*(1-e)+Math.log(0.002)*e);
- else if(f.phase==='up')altKm=Math.exp(Math.log(0.002)*(1-e)+Math.log(Math.max(f.toAltKm,0.002))*e);
+ else if(f.phase==='up')altKm=Math.exp(Math.log(Math.max(f.fromAltKm||0.002,0.002))*(1-e)+Math.log(Math.max(f.toAltKm,0.002))*e);
  else altKm=0.002;
  var rangeKm=surfKm+altKm;
  var q=canonicalBodyOrientation(f.id,simMs)||new THREE.Quaternion();
@@ -5654,9 +5957,10 @@ function previewTick(now){
  }
  f.altKm=altKm;f.rangeKm=rangeKm;f.progress=k;
  var txt=document.getElementById('travelTxt');
- if(f.phase==='down')txt.textContent='Descending to '+b.name+' · altitude '+(altKm>=1?altKm.toFixed(1)+' km':Math.round(altKm*1000)+' m')+' · same view, same terrain';
- else if(f.phase==='up')txt.textContent='Ascending from '+b.name+' · altitude '+(altKm>=1?altKm.toFixed(1)+' km':Math.round(altKm*1000)+' m')+' · to your picked '+Math.round(f.pickedKm)+' km orbit';
- else txt.textContent='Standing on '+b.name+(f.site.note?' · '+f.site.note:'')+' · ascend to your picked '+Math.round(f.pickedKm)+' km orbit';
+ var _tt=f.phase==='down'?'Descending to '+b.name+' · altitude '+(altKm>=1?altKm.toFixed(1)+' km':Math.round(altKm*1000)+' m')+' · same view, same terrain'
+  :f.phase==='up'?'Ascending from '+b.name+' · altitude '+(altKm>=1?altKm.toFixed(1)+' km':Math.round(altKm*1000)+' m')+' · to your picked '+Math.round(f.pickedKm)+' km orbit'
+  :'Standing on '+b.name+(f.site.note?' · '+f.site.note:'')+' · ascend to your picked '+Math.round(f.pickedKm)+' km orbit';
+ if(txt._txt!==_tt){txt._txt=_tt;txt.textContent=_tt}
  if(k>=1&&f.phase==='down'){f.phase='landed';previewSyncUI();}
  else if(k>=1&&f.phase==='up'){
   var id=f.id,picked=f.pickedKm;previewFlight=null;previewSyncUI();
@@ -5664,11 +5968,11 @@ function previewTick(now){
   enterOrbit(id,picked,0);
   return;
  }
- travelAnim=requestAnimationFrame(previewTick);
+ queueTravelStep(previewTick);
 }
 function startPreviewFlight(f){
  previewFlight=f;simOrbit=null;physicalTransfer=null;
- if(travelAnim)cancelAnimationFrame(travelAnim);
+ clearTravelStep();
  document.getElementById('travelOv').hidden=false;
  document.getElementById('orbitCtl').hidden=true;
  document.getElementById('physicalViewCtl').hidden=false;
@@ -5676,7 +5980,7 @@ function startPreviewFlight(f){
  if(typeof syncClockProfile==='function')syncClockProfile();
  loadGlobalDem(f.id).then(function(d){if(previewFlight===f)f.contactDem=d;});
  previewSyncUI();
- travelAnim=requestAnimationFrame(previewTick);
+ queueTravelStep(previewTick);
 }
 function startPreviewDescent(id,pickedKm){
  if(!canLandOn(id))return false;
@@ -5695,7 +5999,7 @@ function startPreviewAscent(){
  if(!isFinite(picked))picked=f.pickedKm;
  var state=makeOrbitState(f.id,picked);picked=state.distanceKm;
  f.pickedKm=picked;lastPickedOrbitKm[f.id]=picked;
- f.phase='up';f.toAltKm=Math.max(0.002,picked-previewSurfaceKm(f));
+ f.phase='up';f.fromAltKm=Math.max(0.002,f.altKm||0.002);f.toAltKm=Math.max(0.002,picked-previewSurfaceKm(f));
  f.t0=performance.now();
  f.durMs=(typeof reducedMotion!=='undefined'&&reducedMotion)?2500:14000/Math.max(.25,descSpeed||1);
  previewSyncUI();
@@ -5712,14 +6016,14 @@ document.getElementById('orbitLand').onclick=function(){
  /* Continuous descent in the same view (owner 2026-12-12) — no transit
     scene, no surface-scene switch on arrival. */
  if(!startPreviewDescent(id,picked)){
-  simOrbit=null;if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;
+  simOrbit=null;clearTravelStep();
   document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
   controls.enabled=true;restoreSurfMode();
   enterAtmosphere(window.UniverseRealism.BODIES[id].name);
  }
 };
 function leaveSimulationToObservable(){
- document.getElementById('physicalViewCtl').hidden=true;physicalTransfer=null;previewFlight=null;if(typeof previewSyncUI==='function')previewSyncUI();window.UniverseEphemeris?.release();if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;simOrbit=null;destinationView=null;
+ document.getElementById('physicalViewCtl').hidden=true;physicalTransfer=null;previewFlight=null;if(typeof previewSyncUI==='function')previewSyncUI();window.UniverseEphemeris?.release();clearTravelStep();simOrbit=null;destinationView=null;
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
  closeDestinationPicker();
  /* FIX3 item 12 (unified) — leaving the sim for the observatory: borrowed
@@ -5731,7 +6035,7 @@ function leaveSimulationToObservable(){
 document.getElementById('orbitObservable').onclick=leaveSimulationToObservable;
 document.getElementById('travelCancel').onclick=function(){
  if(simOrbit||physicalTransfer||previewFlight){leaveSimulationToObservable();return}
- if(travelAnim)cancelAnimationFrame(travelAnim);travelAnim=null;
+ clearTravelStep();
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
 };
 document.getElementById('surfObservable').onclick=leaveSimulationToObservable;
@@ -6010,6 +6314,49 @@ var shipHit=new THREE.Mesh(new THREE.SphereGeometry(2.3,10,10),new THREE.MeshBas
 shipGroup.add(shipHit);
 /* Parked personal spacecraft object removed (Crew Dragon is the crewed craft);
    shipGroup is only the in-flight transfer visual, never a labelled/searchable object. */
+/* Static local matrices, observatory (2026-12-12): construction is complete
+   here, and the per-frame writers are fully enumerated — updatePositions
+   writes tiltG positions, planet/moon mesh spin+scale, measured-asteroid
+   and Halley positions, craft group pose/scale (+ hit scale in the sim),
+   exoplanet mesh positions and cloud spin; applyTrueScaleSim writes
+   atmo-shell scale and visibility; updateEclipseGeometry writes the shadow
+   cones/align line; updateShip writes shipGroup pose; animate pulses
+   sunGlow scale; layer fades write material opacity/visibility only;
+   sky-borrowing re-parents sun/planet/moon meshes (their children ride
+   along, locals untouched). Everything frozen below is placed once at
+   build and never rewritten: layer-group subtrees (stars/deep/milky/
+   cosmic/exo minus the orbiting exoplanet meshes), orbit lines, belts,
+   nebula sprites, Halley tail, heliosphere shells, Oort/ISM/Proxima
+   markers, planet rings, moon holders, rover parts (not the hit target),
+   ship parts. Lights stay live (negligible count, target semantics).
+   Async additions freeze at their own mount points: sky catalogue bins +
+   Milky Way sphere in fillSimulationSky, deep-sky points in their fetch,
+   DEM shell group in globeDemMount. Measured asteroids stay live (orbit
+   positions). A frozen local is exact; matrixWorldAutoUpdate stays on,
+   so moving ancestors propagate exactly as before. */
+function freezeObsNode(o){if(!o||o.isLight||o.matrixAutoUpdate!==true||typeof o.updateMatrix!=='function'||o.isSkinnedMesh||o.isBone)return 0;o.updateMatrix();o.matrixAutoUpdate=false;return 1;}
+function freezeObsTree(root,exclude){let n=0;if(!root)return 0;root.traverse(function(o){if(o!==root&&!(exclude&&exclude.has(o)))n+=freezeObsNode(o);});return n;}
+(function freezeObservatory(){
+ var census=function(){var total=0,auto=0;scene.traverse(function(o){total++;if(o.matrixAutoUpdate)auto++;});return {total:total,auto:auto};};
+ var before=census(),frozen=0;
+ [solarGroup,exoGroup,deepGroup,starsGroup,milkyGroup,cosmicGroup,craftGroup].forEach(function(g){frozen+=freezeObsNode(g);});
+ frozen+=freezeObsTree(starsGroup);frozen+=freezeObsTree(deepGroup);
+ frozen+=freezeObsTree(milkyGroup);frozen+=freezeObsTree(cosmicGroup);
+ frozen+=freezeObsTree(exoGroup,new Set(exoRecs.map(function(x){return x.mesh;})));
+ orbitLines.forEach(function(l){frozen+=freezeObsNode(l);});
+ beltPts.forEach(function(p){frozen+=freezeObsNode(p);});
+ nebulaSprites.forEach(function(s){frozen+=freezeObsNode(s);});
+ helioShells.forEach(function(h){frozen+=freezeObsNode(h.mesh);});
+ [halleyTail,oortPts,oortMk,ismPts,proximaMk,proximaLine].forEach(function(o){frozen+=freezeObsNode(o);});
+ if(proximaMk)proximaMk.children.forEach(function(c){frozen+=freezeObsNode(c);});
+ Object.keys(planetRecs).forEach(function(id){planetRecs[id].mesh.children.forEach(function(c){if(c.geometry&&c.geometry.type==='RingGeometry')frozen+=freezeObsNode(c);});});
+ moonRecs.forEach(function(mr){frozen+=freezeObsNode(mr.holder);});
+ Object.keys(craftRecs).forEach(function(id){var g=craftRecs[id].grp;frozen+=freezeObsTree(g,new Set([g.userData.hit]));});
+ frozen+=freezeObsTree(shipGroup);
+ var after=census();
+ window.UniverseObsFrozen={before:before,after:after,frozen:frozen};
+ window.UniverseObsCensus=census;
+})();
 function auDistKm(id){var d=simDays(); return keplerAU(planetRecs.earth.el,d).distanceTo(keplerAU(planetRecs[id].el,d))*AU_KM}
 function moonObj(n){for(var i=0;i<moonRecs.length;i++)if(moonRecs[i].mn.n===n)return moonRecs[i].mesh; return null}
 var FLIGHT_TARGETS={
@@ -6250,7 +6597,7 @@ function globeDemMount(cfg){
   group.position.copy(up).multiplyScalar(cfg.vrScene);
   group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(east,up,south));
   group.scale.setScalar(cfg.vrScene/cfg.radiusM);
-  cfg.mesh.add(group);
+  cfg.mesh.add(group);freezeObsNode(group); /* shell frame is set once here; later passes only read it (worldToLocal) and write tile visibility/materials */
   var ground=(typeof SURF!=='undefined'&&SURF[cfg.id]&&SURF[cfg.id].ground)||null;
   var shell=T.mountTiles(THREE,{id:cfg.id,realDem:adapted.dem,ground:ground},group);
   /* Geocentric tangent basis at the site, for dressing the tiles with
@@ -6625,8 +6972,7 @@ function startFlight(key){
   flight.speedNote=' at '+(frac>=1?'light speed':frac+' c')+' · honest time '+fmtDur(flight.realSec)+(flight.compressed>1.05?' · shown ×'+Math.round(flight.compressed)+' compressed':' · shown in real time');
  }
  if(document.getElementById('flightMode')?.value!=='cinematic'&&window.UniversePhysics){
-  const requestedWarp=Number(document.getElementById('flightWarpCustom')?.value||document.getElementById('flightWarp')?.value||1);
-  if(physicalStart(key)&&Number.isFinite(requestedWarp)&&requestedWarp>=1&&requestedWarp<=1e9)setSpeed(requestedWarp);
+  physicalStart(key); /* rate comes from the one shared clock, set via the 🎛️ bubble */
  }
  shipGroup.visible=true; followDist=6.5; flyToObject(shipGroup,6.5,true); syncFollowHud(); updateFlightUI();
 }
@@ -6680,7 +7026,7 @@ function updateFlightUI(){
   if(T){var s=flight.t*flight.t*(3-2*flight.t), range=flight.physical?flight.range/1000:Math.max(0,T.km()*(1-s));
    document.getElementById('flHudTxt').textContent=flight.arrived?('Arrived at '+T.label+' — you made it'):('Flying to '+T.label+' · range '+fmtKm(range)+' · '+Math.round(flight.t*100)+'%'+(flight.speedNote||''));
    if(flight.physical){var ps=flight.physical;document.getElementById('flHudTxt').textContent=(flight.arrived?'Arrived at '+T.label:'Flying to '+T.label+' · '+fmtKm(range))+' · '+(UniversePhysics.norm(ps.v)/1000).toFixed(2)+' km/s · '+ps.load.toFixed(2)+' g felt · time ×'+Math.round(flight.appliedWarp||0)+' · '+fmtDur(ps.elapsed)+(flight.deltaV?(' · maneuver Δv '+(flight.deltaV.remainingMps/1000).toFixed(1)+' / '+(flight.deltaV.totalDeltaVMps/1000).toFixed(1)+' km/s'+(flight.deltaV.overdrawnMps>0?' · ⚠ overdrawn '+(flight.deltaV.overdrawnMps/1000).toFixed(1)+' km/s':'')):'');}
-    document.getElementById('flHudBar').style.width=(flight.t*100)+'%';
+    document.getElementById('flHudBar').style.transform='scaleX('+flight.t+')';
    var lb=document.getElementById('flHudLand'), cfg=T.land?SURF[T.land.toLowerCase()]:null;
    /* FIX3 item 16 — the flight HUD offers Land only for bodies with a real ground DEM. Gas giants (deck configs, no DEM) are orbit-only: the old 'Descend into Jupiter' button opened the orbit picker anyway, so it is gone rather than offered. */
    var canLand=flight.arrived&&T.land&&canLandOn(T.land.toLowerCase()); lb.style.display=canLand?'':'none';
@@ -6728,10 +7074,10 @@ function voyageHud(){
  var V=VOYAGES[voyage.key]; if(!V)return;
  var eased=voyage.t, left=V.ly*(1-eased), elapsed=V.ly*eased/voyage.speed;
  document.getElementById('flHudTxt').textContent='Voyage to '+V.label+' · '+left.toLocaleString('en-US',{maximumSignificantDigits:4})+' ly to go · '+Math.round(voyage.t*100)+'% · at '+compactNum(voyage.speed)+' ly/s'+(voyage.compressed>1.05?' · time ×'+compactNum(Math.round(voyage.compressed))+' compressed':' · real time')+' · ship time '+fmtDur(elapsed);
- document.getElementById('flHudBar').style.width=(voyage.t*100)+'%';
+ document.getElementById('flHudBar').style.transform='scaleX('+voyage.t+')';
  document.getElementById('flHudLand').style.display='none';
  var pl=document.getElementById('flPanelLive');
- if(pl)pl.innerHTML='✦ <b>Interstellar voyage to '+V.label+'</b> — '+compactNum(V.ly)+' ly at '+voyage.speed.toLocaleString('en-US')+' ly/s. Honest duration: '+fmtDur(voyage.realSec)+(voyage.compressed>1.05?' — compressed ×'+compactNum(Math.round(voyage.compressed))+' so you do not wait it out.':'.')+' No teleporting: watch the range count down in the flight bar.';
+ if(pl){var _ph='✦ <b>Interstellar voyage to '+V.label+'</b> — '+compactNum(V.ly)+' ly at '+voyage.speed.toLocaleString('en-US')+' ly/s. Honest duration: '+fmtDur(voyage.realSec)+(voyage.compressed>1.05?' — compressed ×'+compactNum(Math.round(voyage.compressed))+' so you do not wait it out.':'.')+' No teleporting: watch the range count down in the flight bar.';if(pl._html!==_ph){pl._html=_ph;pl.innerHTML=_ph}}
 }
 document.getElementById('flHudAbort').onclick=function(){abortFlight();abortVoyage()};
 document.getElementById('flHudLand').onclick=function(){var T=FLIGHT_TARGETS[flight.targetKey]; if(!flight.arrived||!T?.land||!canLandOn(T.land.toLowerCase()))return;simLocationId=T.land.toLowerCase();abortFlight();enterAtmosphere(T.land)};
@@ -6915,18 +7261,18 @@ function lcCueTick(falconSnap,returnSnap){
  if(!cue){banner.hidden=true;return;}
  banner.hidden=false;
  var txt=document.getElementById('lcCueText');
- if(txt){var full=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'')+(cue.detail?' · '+cue.detail:'');txt.textContent=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'');txt.title=full;}
+ if(txt){var full=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'')+(cue.detail?' · '+cue.detail:'');var _ct=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'');if(txt._txt!==_ct){txt._txt=_ct;txt.textContent=_ct}if(txt.title!==full)txt.title=full;}
  /* Fix3 — the cue detail is visible text now, not tooltip-only: on a
     phone there is no hover, so the detail (the actionable part of the
     cue) was unreachable. It wraps in full in #lcCueDetail; empty when
     a cue carries no detail, and the CSS hides the empty block. */
  var det=document.getElementById('lcCueDetail');
- if(det)det.textContent=cue.detail||'';
+ if(det&&det._txt!==(cue.detail||'')){det._txt=cue.detail||'';det.textContent=det._txt}
  var btn=document.getElementById('lcCueAction');
- if(btn){btn.textContent=cue.actionLabel+(cue.windowOpen?'':' (not yet)');btn.disabled=!cue.actionEnabled;
-  btn.onclick=function(){var r=st.cues.act(cue.id);if(!r.ok)lcSetMsg('Cue action not ready: '+r.reason);else banner.hidden=true;};}
+ if(btn){var _bt=cue.actionLabel+(cue.windowOpen?'':' (not yet)');if(btn._txt!==_bt){btn._txt=_bt;btn.textContent=_bt}if(btn.disabled===!!cue.actionEnabled)btn.disabled=!cue.actionEnabled;
+  if(btn._cueId!==cue.id){btn._cueId=cue.id;btn.onclick=function(){var r=st.cues.act(cue.id);if(!r.ok)lcSetMsg('Cue action not ready: '+r.reason);else banner.hidden=true;};}}
  var dis=document.getElementById('lcCueDismiss');
- if(dis)dis.onclick=function(){st.cues.dismiss(cue.id);banner.hidden=true;};
+ if(dis&&dis._cueId!==cue.id){dis._cueId=cue.id;dis.onclick=function(){st.cues.dismiss(cue.id);banner.hidden=true;};}
 }
 /* Package 2, item 9 — pre-flight outcome preview: a fast headless run
  * of the same return solver, from the live orbit when there is one,
@@ -7086,7 +7432,8 @@ function beginLaunchAtPad(){
  const destinationSelect=document.getElementById('lcMissionDestination');
  if(destinationSelect&&window.UniverseRealism){for(const [id,body] of Object.entries(UniverseRealism.BODIES)){if(!body.muKm3S2||!bodyPositionKm(id)||destinationSelect.querySelector('option[value="'+id+'"]'))continue;const option=document.createElement('option');option.value=id;option.textContent=body.name+' orbit';destinationSelect.append(option);}}
  lastSurfKey='earth';
- launchActive=true; document.body.classList.add('launching'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync(); controls.enabled=false;
+ window.UniverseTextureHold=true;window.UniverseLaunchHold=true;evictObservatoryBaseTextures();
+ launchActive=true; document.body.classList.add('launching'); /* One-space: entering Simulation already starts with the HUD collapsed (syncClockProfile on the context change); if the user opened the bubble while the pad was loading, beginning at the pad must not slam it shut. */ lcHudBubbleSync(); controls.enabled=false;
  if(window.UniverseLaunchCam)window.UniverseLaunchCam.attach(renderer.domElement);
  if(!qaMode)applySettings();
  if(!qaMode&&!L.model)setLaunchAssetGate('loading','Checking saved launch assets.');
@@ -7308,12 +7655,20 @@ function lcSeparatedStagePose(L,st,snap,b){
 }
 var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%',dvRem:'—',dvBudget:'—'};
 window.UniverseLaunchTelemetry=launchTelemetry;
+var LAUNCH_TELEMETRY_ELS=[['lcClock','clock'],['lcClockM','clock'],['lcAlt','alt'],['lcAltM','alt'],['lcVel','vel'],['lcVelM','vel'],['lcDown','down'],['lcFuel1','fuel1'],['lcFuel2','fuel2'],['lcDvRem','dvRem'],['lcDvBudget','dvBudget']];
 function renderLaunchTelemetry(){
- var map={lcClock:launchTelemetry.clock,lcClockM:launchTelemetry.clock,lcAlt:launchTelemetry.alt,lcAltM:launchTelemetry.alt,lcVel:launchTelemetry.vel,lcVelM:launchTelemetry.vel,lcDown:launchTelemetry.down,lcFuel1:launchTelemetry.fuel1,lcFuel2:launchTelemetry.fuel2,lcDvRem:launchTelemetry.dvRem,lcDvBudget:launchTelemetry.dvBudget};
- Object.keys(map).forEach(function(id){var e=lcEl(id);if(e&&e.textContent!==map[id])e.textContent=map[id]});
+ for(var i=0;i<LAUNCH_TELEMETRY_ELS.length;i++){var pair=LAUNCH_TELEMETRY_ELS[i],id=pair[0],e=lcEl(id),v=launchTelemetry[pair[1]];if(e&&e.textContent!==v)e.textContent=v}
 }
 // Bound the requested warp during powered flight; never change the fixed physics step.
-function launchClockStep(dt){const requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));if(qaMode)return requested;const m=launchState?.returnMission||launchState?.mission;if(m?.busy||m?.skipping)return 0;return window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;}
+/* The bound means a requested 30d/s cannot be honoured while the solver
+   is integrating powered flight (at most physicsSteps x 0.1 s of mission
+   time per frame). Record the applied rate so the shared time control
+   shows the effective rate instead of silently claiming the requested
+   one. Landed, in orbit and on the surface the full rate applies and
+   nothing is recorded as clamped. Skipping/busy is catch-up, not a
+   clamp, and pause/reverse is not a clamp either. */
+var launchClockEffective=null,clockRawDt=0;
+function launchClockStep(dt){const requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;
  if(launchParams.get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
@@ -7414,10 +7769,10 @@ function updateLaunch(dt){
     setT('lcDvRem',(snap.deltaV.remainingMps/1000).toFixed(2)+' km/s');
     setT('lcDvBudget',(snap.deltaV.budgetMps/1000).toFixed(2)+' km/s');
     var dvWarn=lcEl('lcDvWarn');
-    if(dvWarn)dvWarn.textContent=snap.warnings.join(' ');
+    if(dvWarn){var _warn=snap.warnings.join(' ');if(dvWarn.textContent!==_warn)dvWarn.textContent=_warn;}
    }
    var bar=lcEl('launchBar');
-   if(bar)bar.style.width=Math.max(0,Math.min(100,(t+10)/610*100))+'%';
+   if(bar){var _bw='scaleX('+(Math.max(0,Math.min(1,(t+10)/610))).toFixed(3)+')';if(bar.style.transform!==_bw)bar.style.transform=_bw;}
    if(st.mission.done){st.done=true;lcAudioStop();
     lcSetPhase(snap.aborted?'Mission aborted':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
     setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');
@@ -7652,7 +8007,6 @@ document.getElementById('launchHudBubble').onclick=function(){document.body.clas
  /* Panel view fix: re-measure immediately so --timeH stacks the status
     line below the just-opened time panel on the same frame. */
  measureLabelClearKey='';measureLabelClear();};
-document.getElementById('lcReturnRate').addEventListener('change',function(){setSpeed(Number(this.value));});
 
 // Test-only: deterministic view of the actual loaded Earth scene, without an RAF render racing readback.
  if(qaMode)window.UniverseTerrainEdgeQA=()=>UniverseTerrain.auditEdges(THREE,surfCache.earth);
@@ -8035,6 +8389,13 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
  * visible only if every ancestor up to the scene is visible). Also a
  * name-prefix breakdown inside each bucket so the heavy parts can be
  * named. Pure read: it never changes visibility, geometry or materials. */
+/* Read-only surface pass-traversal report: per-pass projectObject
+   visited counts before/after pruning, layer census, and the path
+   of every layer-1/2 node (the proof no contributor hides inside a
+   pruned subtree). Pure read; prune simulation restores synchronously. */
+window.UniverseSurfacePassReport=function(){
+ return window.UniverseSurfacePasses?UniverseSurfacePasses.report(surfacePassCtx()):{error:'module unavailable'};
+};
 window.UniverseSceneCensus=function(){
   function trisOf(g){if(!g||!g.attributes||!g.attributes.position)return 0;var idx=g.index;return idx?Math.round(idx.count/3):Math.round(g.attributes.position.count/3);}
   function censusScene(sc,refCam){

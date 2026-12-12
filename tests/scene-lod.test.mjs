@@ -378,3 +378,130 @@ test('Merlin pipe/fastener internals gate with the engine bay; exterior hardware
   assert.equal(pipe.visible, true, 'inside 145 m the merlin pipe stays');
   assert.equal(clamp.visible, true, 'inside 145 m the merlin fastener stays');
 });
+
+// --- accessor-capture visibility ownership (2026-12-12) -----------------
+// LOD flips rec.hidden on transitions only and never writes o.visible;
+// authored writes are captured by the setter even while LOD-hidden.
+test('authored write while LOD-hidden (true->false) is never resurrected', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolt = mesh('V19_fastener_030', 0.05);
+  booster.add(bolt);
+  api.classify({ lunxRoot, importedPad: pad });
+  api.update(camAt(0, 0, 300), 'chase', new V3(), 844);
+  assert.equal(bolt.visible, false, 'LOD-hidden at 300 m');
+  bolt.visible = false; // authored animation hides it while LOD-hidden
+  assert.equal(api.authoredVisible(bolt), false, 'setter captured the authored hide');
+  api.update(camAt(0, 0, 20), 'chase', new V3(), 844);
+  assert.equal(bolt.visible, false, 'band return does not resurrect an authored hide');
+  bolt.visible = true; // authored show while band wants it shown
+  assert.equal(bolt.visible, true, 'authored show takes effect in-band');
+});
+
+test('authored write while LOD-hidden (false->true) shows only when the band returns', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolt = mesh('V19_fastener_031', 0.05);
+  bolt.visible = false; // authored-hidden before classify
+  booster.add(bolt);
+  api.classify({ lunxRoot, importedPad: pad });
+  api.update(camAt(0, 0, 20), 'chase', new V3(), 844);
+  assert.equal(bolt.visible, false, 'authored hide holds in-band');
+  api.update(camAt(0, 0, 300), 'chase', new V3(), 844);
+  bolt.visible = true; // authored show while LOD-hidden
+  assert.equal(api.authoredVisible(bolt), true, 'setter captured the authored show');
+  assert.equal(bolt.visible, false, 'still LOD-hidden until the band returns');
+  api.update(camAt(0, 0, 20), 'chase', new V3(), 844);
+  assert.equal(bolt.visible, true, 'authored show appears on band return');
+});
+
+test('steady state is zero visibility transitions; band changes count once per mesh', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  for (let i = 0; i < 50; i++) booster.add(mesh('bolt_' + i, 0.05));
+  api.classify({ lunxRoot, importedPad: pad });
+  const r1 = api.update(camAt(0, 0, 300), 'chase', new V3(), 844, 0);
+  assert.equal(r1.hidden.detail, 50);
+  assert.equal(r1.visibilityTransitions, 50, 'one transition per newly hidden mesh');
+  for (let f = 1; f <= 5; f++) {
+    api.restore(true); // per-frame relinquish in lunx-model update()
+    const r = api.update(camAt(0, 0, 300), 'chase', new V3(), 844, f * 16);
+    assert.equal(r.visibilityTransitions, 50, 'steady frame ' + f + ': zero writes/transitions');
+    assert.equal(r.hidden.detail, 50, 'still hidden');
+  }
+  const r2 = api.update(camAt(0, 0, 20), 'chase', new V3(), 844, 100);
+  assert.equal(r2.visibilityTransitions, 100, 'band return: one transition per mesh');
+});
+
+test('restore(true) is a no-op; full restore() unhides and the next update re-gates', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, pad } = launchScene();
+  const bolt = mesh('env_dl_fence_1_1', 3); // site kind: coldRoots-eligible
+  pad.add(bolt);
+  api.classify({ lunxRoot, importedPad: pad });
+  api.update(camAt(0, 0, 2000), 'orbit', new V3(), 844, 0);
+  assert.equal(bolt.visible, false);
+  api.restore(true);
+  assert.equal(bolt.visible, false, 'restore(true) no longer rewrites visibility between frames');
+  assert.ok(api.coldRoots(100000, 8000).includes(bolt), 'cold history survives restore(true)');
+  api.restore();
+  assert.equal(bolt.visible, true, 'full restore unhides to authored visibility');
+  assert.ok(!api.coldRoots(100000, 8000).includes(bolt), 'full restore clears cold history');
+  api.update(camAt(0, 0, 2000), 'orbit', new V3(), 844, 200000);
+  assert.equal(bolt.visible, false, 'next update re-gates by band');
+});
+
+test('rigid-batched original never resurrects through accessor, restore, or reclassify', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, pad } = launchScene();
+  const fence = mesh('env_dl_fence_9_2', 3);
+  pad.add(fence);
+  const L = { lunxRoot, importedPad: pad };
+  api.classify(L);
+  api.update(camAt(0, 0, 2000), 'orbit', new V3(), 844, 0);
+  assert.equal(fence.visible, false, 'LOD hid it first');
+  // tagRigidBatch pattern: flag + visible=false, through the setter.
+  fence.userData.rigidBatched = true;
+  fence.visible = false;
+  fence.visible = true; // even an authored-style write cannot resurrect it
+  assert.equal(fence.visible, false, 'getter suppresses batched originals');
+  api.restore();
+  assert.equal(fence.visible, false, 'full restore does not resurrect');
+  api.update(camAt(0, 0, 100), 'ground', new V3(), 844, 1000);
+  assert.equal(fence.visible, false, 'near update does not resurrect');
+  L.siteLodRevision = 1;
+  api.classify(L); // teardown uninstalls the accessor
+  assert.equal(fence.visible, false, 'reclassify teardown leaves it hidden');
+  const desc = Object.getOwnPropertyDescriptor(fence, 'visible');
+  assert.equal(desc.value, false, 'visible is a plain data property again after teardown');
+});
+
+test('reclassify recaptures authored base written while LOD-hidden', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolt = mesh('V19_fastener_033', 0.05);
+  booster.add(bolt);
+  const L = { lunxRoot, importedPad: pad };
+  api.classify(L);
+  api.update(camAt(0, 0, 300), 'chase', new V3(), 844, 0);
+  bolt.visible = false; // authored hide while LOD-hidden
+  L.siteLodRevision = 1;
+  api.classify(L);
+  assert.equal(api.authoredVisible(bolt), false, 'authored base survives reclassify');
+  api.update(camAt(0, 0, 20), 'chase', new V3(), 844, 1000);
+  assert.equal(bolt.visible, false, 'no resurrection after reclassify + band return');
+});
+
+test('authoredVisible reports authored base for managed meshes, plain visible otherwise', () => {
+  const api = LOD.createController(T);
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolt = mesh('V19_fastener_034', 0.05);
+  const plain = mesh('unmanaged', 1);
+  plain.visible = false;
+  booster.add(bolt);
+  api.classify({ lunxRoot, importedPad: pad });
+  api.update(camAt(0, 0, 300), 'chase', new V3(), 844, 0);
+  assert.equal(bolt.visible, false, 'effective visibility is LOD-hidden');
+  assert.equal(api.authoredVisible(bolt), true, 'authored base is still true (assembly save/restore)');
+  assert.equal(api.authoredVisible(plain), false, 'unmanaged object reports its own visible');
+});

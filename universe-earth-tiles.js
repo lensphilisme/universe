@@ -26,6 +26,11 @@ function mount(T,E,group,origin,texture,globalDEM){
  const mobile=root.UniverseRuntime?.report().mobile??(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
  const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.DoubleSide,fog:false});
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
+ /* Static local matrices: parent sits at the origin offset and each tile
+  * mesh at its centre, both set once; refinement/eviction write
+  * visibility and disposal only. Freeze at mount/build. */
+ const freezeTile=o=>{if(o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
+ freezeTile(parent);
  const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0};let last=0,tick=0;const requests=new Map();
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
@@ -46,7 +51,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   edge.forEach(([i,j])=>vertex(i,j,-skirt));
   for(let k=0;k<edge.length;k++){const [i,j]=edge[k],[ii,jj]=edge[(k+1)%edge.length],a=j*(N+1)+i,b=jj*(N+1)+ii,c=start+k,d=start+(k+1)%edge.length;idx.push(a,c,b,b,c,d);}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
-  const m=new T.Mesh(g,image?new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.DoubleSide,fog:false}):mat);m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);n.mesh=m;stats.resident++;return m;
+  const m=new T.Mesh(g,image?new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.DoubleSide,fog:false}):mat);m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);freezeTile(m);n.mesh=m;stats.resident++;return m;
  }
  for(let y=0;y<4;y++)for(let x=0;x<4;x++){const n=make(2,x,y);geom(n,null);roots.push(n);}
  for(const [y,north,south] of [[-1,PI/2,MAX_LAT],[-2,-MAX_LAT,-PI/2]]){const n=make(-1,0,y,{west:-PI,east:PI,north,south});geom(n,null);roots.push(n);}

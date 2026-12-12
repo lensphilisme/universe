@@ -76,7 +76,44 @@ function terrainOccluded(camX,camY,camZ,ax,ay,az,heightAt,samples){
  return false;
 }
 
-var api={labelRectVisible:labelRectVisible,
+/* Edge/UI fade for DOM body labels (2026-12-12). The observatory pills
+ * used to clamp to the viewport edge and slide UNDER the right-hand
+ * shortcut rail / open panels at full opacity ("Neptune" half behind
+ * the search bubble, "Makemake" clipped at the left edge). Now a pill
+ * fades out as it approaches a viewport edge or a cached UI rect, and
+ * is fully transparent before it would touch either — it never renders
+ * underneath chrome and never sits pinned to an edge detached from its
+ * body. ax/ay: pill centre BEFORE viewport clamping (CSS px).
+ * halfW/halfH: pill half-size. rects: cached UI rects {l,t,r,b} in
+ * viewport px (measured on resize/panel change, never per frame).
+ * feather: px over which opacity ramps 0→1 (default 24). pad: extra
+ * clearance around each UI rect (default 2). Returns opacity 0..1,
+ * smoothstepped so the ramp has no visible kink at either end. */
+function labelFade(ax,ay,halfW,halfH,vw,vh,rects,feather,pad){
+ if(!(vw>0)||!(vh>0)||!(halfW>=0)||!(halfH>=0))return 0;
+ if(!isFinite(ax)||!isFinite(ay))return 0;
+ var f=feather==null?24:feather, p=pad==null?2:pad;
+ var cx=vw>=2*halfW?Math.max(halfW,Math.min(vw-halfW,ax)):vw/2;
+ var cy=vh>=2*halfH?Math.max(halfH,Math.min(vh-halfH,ay)):vh/2;
+ /* Clearance of the clamped pill from the viewport edges, minus how
+    far the true anchor had to be dragged back inside: a pill pinned
+    to the edge (clearance 0) or detached from an off-screen anchor
+    (drag >= feather) is fully faded. */
+ var d=Math.min(cx-halfW,vw-cx-halfW,cy-halfH,vh-cy-halfH);
+ d=Math.min(d,f-Math.abs(ax-cx),f-Math.abs(ay-cy));
+ if(rects)for(var i=0;i<rects.length;i++){var r=rects[i];if(!r)continue;
+  var dx=Math.max(r.l-p-(cx+halfW),(cx-halfW)-(r.r+p));
+  var dy=Math.max(r.t-p-(cy+halfH),(cy-halfH)-(r.b+p));
+  var rd=(dx<0&&dy<0)?Math.max(dx,dy)
+   :Math.sqrt(Math.max(dx,0)*Math.max(dx,0)+Math.max(dy,0)*Math.max(dy,0));
+  if(rd<d)d=rd;
+  if(d<=0)return 0;}
+ if(!(f>0))return d>0?1:0;
+ var t=d/f;if(t<=0)return 0;if(t>=1)return 1;
+ return t*t*(3-2*t);
+}
+
+var api={labelRectVisible:labelRectVisible,labelFade:labelFade,
  spriteScreenHalfSize:spriteScreenHalfSize,
  terrainOccluded:terrainOccluded,CLEARANCE:CLEARANCE};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;

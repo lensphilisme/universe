@@ -236,7 +236,8 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   for (const src of ['lib/three.min.js', 'universe-runtime.js', 'universe-realism.js',
     'universe-observer.js', 'universe-integration.js', 'universe-cockpit.js',
     'universe-fluid.js', 'universe-missions.js', 'universe-cockpit3d.js',
-    'universe-scene.js', 'universe-stream.js', 'lunx-model.js', 'universe-cabin-hero.js']) {
+    'universe-scene.js', 'universe-stream.js', 'lunx-model.js', 'universe-cabin-hero.js',
+    'universe-surface-passes.js']) {
     const tag = html.indexOf(`src="${src}"`);
     assert.ok(tag > 0 && tag < boot, `${src} loads synchronously before bootstrap`);
     assert.ok(!html.includes(`<script defer src="${src}"`), `${src} is not deferred`);
@@ -245,7 +246,9 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous globals it reads at eval time.
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scripts[scripts.length - 1], 'renderer-bootstrap.js');
-  assert.equal(scripts.length, 53, 'no script added or dropped');
+  // 54 since universe-surface-passes.js (pass-traversal pruning,
+  // read by renderSurfaceFrame every surface frame).
+  assert.equal(scripts.length, 54, 'no script added or dropped');
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {
@@ -259,4 +262,15 @@ test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {
   for (const id of ['launchBar', 'lcDvWarn', 'lcPhase', 'lcChuteRequest', 'lcReturnBurn']) {
     assert.ok(app.includes(`lcEl('${id}')`), `${id} cached in the launch loop`);
   }
+});
+
+test('moon hires replacement disposes only the tagged base map, never LOD st.low', () => {
+  // loadBaseTex tags the base texture it assigns (ownership proof).
+  assert.match(app, /t\.userData=Object\.assign\(\{\},t\.userData,\{baseTexKey:key\}\)/);
+  // The moon hires IIFE disposes the replaced map only when it carries
+  // that tag for the same body; an untagged map (LOD st.low cache or an
+  // already-landed hires) is never disposed, and an equal-width hires
+  // already in place is kept instead of replaced.
+  assert.match(app, /if\(old&&old!==t&&old\.userData&&old\.userData\.baseTexKey===k\)old\.dispose\(\);/);
+  assert.match(app, /old\.image\.width===t\.image\.width&&\(!old\.userData\|\|old\.userData\.baseTexKey!==k\)\)\{t\.dispose\(\);return;\}/);
 });

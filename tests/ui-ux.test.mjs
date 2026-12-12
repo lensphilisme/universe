@@ -251,13 +251,13 @@ test('package A: cue banner is a slim fixed edge strip, outside the launch HUD',
   assert.doesNotMatch(css, /#lcCueBanner\{[^}]*margin-top:6px/);
   // Rendering only: the engine still owns expiry, the tick hides the strip.
   assert.match(app, /if\(!cue\)\{banner\.hidden=true;return;\}/);
-  assert.match(app, /dis\.onclick=function\(\)\{st\.cues\.dismiss\(cue\.id\);banner\.hidden=true;\}/);
+  assert.match(app, /dis\._cueId=cue\.id;dis\.onclick=function\(\)\{st\.cues\.dismiss\(cue\.id\);banner\.hidden=true;\}/); /* rebound only when the live cue changes */
   // Strip shows label + time on its row and the full detail as visible
   // wrapped text (never tooltip-only); the full cue text, including the
   // detail, is also kept as a tooltip.
-  assert.match(app, /txt\.textContent=cue\.label\+\(cue\.secondsToWindow!=null\?' — '\+cue\.secondsToWindow\.toFixed\(1\)\+' s':''\);txt\.title=full;/);
+  assert.match(app, /var _ct=cue\.label\+\(cue\.secondsToWindow!=null\?' — '\+cue\.secondsToWindow\.toFixed\(1\)\+' s':''\);if\(txt\._txt!==_ct\)\{txt\._txt=_ct;txt\.textContent=_ct\}if\(txt\.title!==full\)txt\.title=full;/); /* change-guarded writes, same countdown + title */
   assert.match(app, /getElementById\('lcCueDetail'\)/);
-  assert.match(app, /det\.textContent=cue\.detail\|\|'';/);
+  assert.match(app, /det\._txt=cue\.detail\|\|'';det\.textContent=det\._txt/); /* change-guarded write, same detail text */
   assert.match(html, /id="lcCueBanner"[^>]*><div class="lcCueHead"><span id="lcCueText"><\/span>/);
   assert.match(html, /<div id="lcCueDetail"><\/div><button id="lcCueAction"/);
 });
@@ -331,7 +331,7 @@ test('flight HUDs are transparent and stack their data vertically', () => {
   assert.match(css, /#lcCockpit \.lcCpMetrics\{display:grid;grid-template-columns:1fr;/);
   assert.match(css, /#lcCockpit \.lcCpHead,#lcCockpit \.lcCpClock\{display:flex;flex-direction:column;/);
   assert.match(css, /#transitMetrics\{white-space:pre-line\}/);
-  assert.match(transit, /read\.textContent=v\.cfg\.name\+'\\n'/);
+  assert.match(transit, /const readTxt=v\.cfg\.name\+'\\n'/); /* change-guarded write, same readout */
 });
 
 test('flight HUD collapses to one small bubble; the bubble opens it, nothing hides the flame', () => {
@@ -416,4 +416,82 @@ test('observation descent/ascent is continuous, to the owner-picked distance', (
   // Surface 🚀 rises continuously to the picked distance.
   assert.match(app, /exitSurface\(\{continuous:true\}\)/);
   assert.match(app, /opts&&opts\.continuous/);
+});
+
+test('hiding time controls via the panel restores the HUD bubble collapsed state', () => {
+  // The bubble click path syncs icon/aria/title via lcHudBubbleSync; the
+  // in-panel hide path must leave the identical collapsed state, not a
+  // stale ✕ icon on a closed HUD.
+  assert.match(uiux, /bub\.textContent = '🎛️';/);
+  assert.match(uiux, /bub\.setAttribute\('aria-label', 'Flight data — show HUD'\);/);
+  assert.match(app, /b\.textContent=open\?'✕':'🎛️'/);
+});
+
+test('ui polish: eclipse banner docks once on phones, never stretched top+bottom', () => {
+  // Measured 390x844 before: banner rect 195x593 — phone bottom: dock
+  // plus a later top: rule stretched the fixed banner between them.
+  const polish = css.slice(css.indexOf('UI/UX polish (2026-12-12)'));
+  assert.match(polish, /@media\(max-width:700px\)\{#eclipseBanner\{top:auto\}\}/);
+});
+
+test('ui polish: touch targets 40px floor, 44px on touch pointers', () => {
+  const polish = css.slice(css.indexOf('UI/UX polish (2026-12-12)'));
+  // #controlsHide measured 24x44 on the phone before this pass.
+  assert.match(polish, /#controlsHide\{min-width:40px;min-height:40px\}/);
+  assert.match(polish, /\.info \.actions button\{min-width:40px;min-height:40px\}/);
+  assert.match(polish, /@media\(max-width:700px\),\(pointer:coarse\)\{/);
+  assert.match(polish, /#controlsHide,\.info \.actions button,#telemetry h4,#lcCueBanner button\{min-width:44px;min-height:44px\}/);
+  assert.match(polish, /#lcReturnLab select,#lcFlightLab select,#lcFlightLab input\{min-height:44px;font-size:16px\}/);
+  assert.match(polish, /\.setrow input\[type=range\],#cockpitMount input\[type=range\]\{min-height:44px\}/);
+});
+
+test('ui polish: panel scroll is contained with momentum and a visible scrollbar', () => {
+  const polish = css.slice(css.indexOf('UI/UX polish (2026-12-12)'));
+  assert.match(polish, /\.side,\.info,#telemetry,\.legend\.open,\.searchres,#surfHud,#launchHud,\n#cockpitMount,#destList,#orbitCtl,#physicalViewCtl/);
+  assert.match(polish, /overscroll-behavior:contain;-webkit-overflow-scrolling:touch/);
+  assert.match(polish, /#launchHud,#cockpitMount\{touch-action:pan-y\}/);
+  assert.match(polish, /scrollbar-width:thin/);
+  assert.match(polish, /::-webkit-scrollbar-thumb\{background:rgba\(125,211,252,\.4\)/);
+  // No backdrop blur reintroduced, no layout-property animation added.
+  assert.doesNotMatch(polish, /backdrop-filter:blur/);
+  assert.doesNotMatch(polish, /transition:[^}]*\b(width|height|top|left|margin|padding)\b/);
+});
+
+test('ui polish: safe-area landscape, landscape-phone and tablet rules', () => {
+  const polish = css.slice(css.indexOf('UI/UX polish (2026-12-12)'));
+  assert.match(polish, /\.controls\{left:calc\(8px \+ env\(safe-area-inset-left\)\);right:calc\(8px \+ env\(safe-area-inset-right\)\)\}/);
+  assert.match(polish, /#launchBtns,#surfBar\{padding-left:env\(safe-area-inset-left\)/);
+  assert.match(polish, /@media\(max-height:500px\)\{\.hint,\.legend\{display:none\}\}/);
+  assert.match(polish, /@media\(min-width:701px\) and \(max-width:900px\)\{\n \.side,\.info\{width:min\(300px,calc\(50vw - 44px\)\)\}/);
+  assert.match(polish, /\.modes :focus-visible,\.controls :focus-visible\{outline-offset:-3px\}/);
+});
+
+test('ui polish: legend toggle and custom-speed input reach the target floor', () => {
+  const polish = css.slice(css.indexOf('UI/UX polish (2026-12-12)'));
+  assert.match(polish, /\.legend\{max-height:62px\}\n\.legend \.legendTgl\{min-height:44px\}/);
+  assert.match(polish, /\.controls input\[type=number\],\.controls input\[type=datetime-local\]\{min-height:40px\}/);
+});
+
+test('ui polish: focus follows panel hide/show, never dropped to body', () => {
+  assert.match(uiux, /document\.body\.classList\.add\(bodyCls\); sync\(\);\n        if \(!show\.hidden\) show\.focus\(\);/);
+  assert.match(uiux, /document\.body\.classList\.remove\(bodyCls\); sync\(\);\n        hide\.focus\(\);/);
+  assert.match(uiux, /cShow\.hidden = false;\n          cShow\.focus\(\);/);
+  assert.match(uiux, /cShow\.hidden = true;\n        cHide\.focus\(\);/);
+  assert.match(uiux, /chromeShow\.hidden = false;\n        chromeShow\.focus\(\);/);
+  assert.match(uiux, /chromeShow\.hidden = true;\n        chromeHide\.focus\(\);/);
+  // Escape closing a bubble panel returns focus to its rail button.
+  assert.match(uiux, /p\.contains\(document\.activeElement\)\) focusIdx = i;/);
+  assert.match(uiux, /querySelectorAll\('#bubbleRail button'\)\[focusIdx\]/);
+  // Dismissible banners are keyboard-operable.
+  assert.match(uiux, /\['err', 'loadIssue'\]\.forEach/);
+  assert.match(uiux, /el\.setAttribute\('tabindex', '0'\);/);
+  assert.match(uiux, /getElementById\('closeInfo'\)/);
+});
+
+test('beginning at the pad does not force-close a HUD the user opened while loading', () => {
+  const begin = app.match(/function beginLaunchAtPad\(\)\{[\s\S]*?\n\}/)?.[0] || '';
+  assert.ok(begin, 'beginLaunchAtPad found');
+  assert.doesNotMatch(begin, /classList\.remove\('launch-hud-open'\)/);
+  // Collapsed-by-default still comes from the clock-context change.
+  assert.match(app, /if\(changed\)\{body\.classList\.remove\('launch-hud-open'\);lcHudBubbleSync\(\);\}/);
 });

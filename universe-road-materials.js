@@ -4,8 +4,12 @@
 async function apply(T,L,group,obj,s){
  if(s.roadMaterialPromise)return s.roadMaterialPromise;
  s.roadMaterialPromise=(async()=>{
-  const load=async(k,srgb)=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
-  const [map,normal,roughness]=await Promise.all([load('albedo',true),load('normal',false),load('roughness',false)]);
+  /* Bounded decode: three pad-scenery maps used to decode in
+     parallel outside every queue. Essential priority (launch scene),
+     one at a time through the texture queue, uploads released under
+     the per-frame budget before the material is used. */
+  const load=async(k,srgb)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.essential):await run();t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(16,window.UniverseRuntime?.effects()?.anisotropy??16);if(srgb)t.colorSpace=T.SRGBColorSpace;if(window.UniverseQueueTextureUpload)await new Promise(done=>window.UniverseQueueTextureUpload(t,done));return t;};
+  const map=await load('albedo',true),normal=await load('normal',false),roughness=await load('roughness',false);
   const mat=new T.MeshStandardMaterial({map,normalMap:normal,roughnessMap:roughness,normalScale:new T.Vector2(.65,.65),roughness:1,metalness:0,color:0xd6d6d6});
   let count=0;const p=new T.Vector3();
   function surface(o,force=false){
@@ -25,6 +29,11 @@ async function apply(T,L,group,obj,s){
   function strip(x,z,w,l){const m=new T.Mesh(new T.BoxGeometry(w,.008,l),paint);m.position.set(x,.096,z);m.name='Service road marking';s.road.add(m);}
   strip(-2.72,0,.10,len-1);strip(2.72,0,.10,len-1);
   for(let z=-len/2+4;z<len/2-4;z+=9)strip(0,z,.10,3);
+  /* Static local matrices: the service road and its markings are
+     placed once at install and never moved (grass LOD writes only
+     instance counts; nothing rewrites road transforms). Freeze the
+     markings; the road root stays live like the pad root. */
+  if(window.LunxModel?.freezeStaticPad)s.roadFrozenTransforms=LunxModel.freezeStaticPad(s.road);
   console.log('Photo asphalt material meshes',count);
  })().catch(e=>{console.warn('Asphalt PBR unavailable',e.message);s.roadMaterials=0;});
  return s.roadMaterialPromise;
@@ -330,6 +339,12 @@ function enhance(T,L,group,obj,s){
  batch(T,layer,'Individual leaf canopy clusters',new T.PlaneGeometry(1,1),foliage,leaves);report.leafClusters=leaves.length;
  try{groundDetail(T,L,layer,group,s,report);speciesScatter(T,L,layer,group,s,report);shoulders(T,L,layer,group,s,report);}catch(e){report.detailError=String(e.message||e);console.warn('Ground detail',e);}
  report.materialClones=cloneCache.size;
+ /* Static local matrices: every site-detail child is an identity-
+    transform instanced batch or a world-baked shoulder mesh, built
+    once here; later passes write visibility/instance counts only
+    (scene LOD, grass LOD). Freeze the layer's descendants; grass
+    tiles added later freeze in grass() below. */
+ if(window.LunxModel?.freezeStaticPad)report.frozenTransforms=LunxModel.freezeStaticPad(layer);
  console.log('Launch site realism',JSON.stringify(report));return report;
 }
 // Four actual blade geometries: no billboard grass, deterministic dry coastal patches.
@@ -431,7 +446,12 @@ function grass(T,group){
   st.report.grassSpecies[d.name]=items[i].length;
  }
  st.report.maskViolations=items.flat().filter(v=>G.vegetationExcluded(s,v.p.x,v.p.z,.50*Math.max(v.s.x,v.s.z))).length;
- st.grassReady=true;st.report.grassReady=true;st.report.grassClumps=count;console.log('Launch site grass clumps',JSON.stringify(st.report));
+ st.grassReady=true;st.report.grassReady=true;st.report.grassClumps=count;
+ /* Grass tiles are identity-transform instanced batches; updateGrassLOD
+    writes mesh.count only. Freeze them (and re-freeze is a no-op for
+    the site-detail children enhance() already froze). */
+ if(window.LunxModel?.freezeStaticPad)st.report.frozenTransforms=(st.report.frozenTransforms||0)+LunxModel.freezeStaticPad(st.layer);
+ console.log('Launch site grass clumps',JSON.stringify(st.report));
 }
 
 window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD,sortGrassNearFar};

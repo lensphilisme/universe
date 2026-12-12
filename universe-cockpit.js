@@ -563,7 +563,7 @@
     function setGauge(gauge, fraction, valueText, ariaNow, ariaMax, ariaText) {
       var known = fraction !== null && fraction !== undefined;
       gauge.wrap.classList.toggle('is-unknown', !known);
-      gauge.fill.style.width = known ? formatTrimmed(clamp01(fraction) * 100, 2) + '%' : '0%';
+      gauge.fill.style.transform = 'scaleX(' + (known ? formatTrimmed(clamp01(fraction), 4) : '0') + ')';
       setText(gauge.value, valueText);
       gauge.track.setAttribute('aria-valuemax', String(ariaMax));
       if (ariaNow === null || ariaNow === undefined) {

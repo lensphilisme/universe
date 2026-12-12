@@ -116,6 +116,52 @@ test('labels: tag texture fits its text — long labels shrink the font instead 
   assert.match(app, /x\.fillText\(text,w\/2,48\+fs\*0\.36\)/);
 });
 
+// labelFade: pills fade out before touching a viewport edge or UI rect
+// (2026-12-12: "Neptune"/"Pluto" rendered half under the right bubble
+// rail, "Makemake" clipped at the left edge, both at full opacity).
+test('labels: fade is 1 in open space, 0 at the edge and under UI', () => {
+  const rail = [{ l: 334, t: 342, r: 382, b: 502 }]; // phone bubble rail
+  // Centre of a 390x844 phone, no UI near: fully visible.
+  assert.equal(Labels.labelFade(195, 422, 30, 11, 390, 844, rail, 24, 2), 1);
+  // Pill centre under the rail: transparent, never slides underneath.
+  assert.equal(Labels.labelFade(355, 403, 30, 11, 390, 844, rail, 24, 2), 0);
+  // Pill right edge exactly at the rail (pad 2): transparent.
+  assert.equal(Labels.labelFade(334 - 2 - 30, 403, 30, 11, 390, 844, rail, 24, 2), 0);
+  // Approaching the rail: partial, and nearer means fainter.
+  const far = Labels.labelFade(270, 403, 30, 11, 390, 844, rail, 24, 2);
+  const near = Labels.labelFade(290, 403, 30, 11, 390, 844, rail, 24, 2);
+  assert.ok(far > near && near > 0, `far ${far} near ${near}`);
+  // Pinned to the left viewport edge (anchor off-screen): transparent
+  // instead of a detached clipped pill; 24px of clearance: full.
+  assert.equal(Labels.labelFade(-10, 422, 30, 11, 390, 844, [], 24, 2), 0);
+  assert.equal(Labels.labelFade(30, 422, 30, 11, 390, 844, [], 24, 2), 0);
+  assert.equal(Labels.labelFade(54, 422, 30, 11, 390, 844, [], 24, 2), 1);
+  const edge = Labels.labelFade(42, 422, 30, 11, 390, 844, [], 24, 2);
+  assert.ok(edge > 0 && edge < 1, `edge ${edge}`);
+  // Anchor dragged far past the right edge stays faded (no reappear).
+  assert.equal(Labels.labelFade(900, 422, 30, 11, 390, 844, [], 24, 2), 0);
+  // Degenerate inputs hide.
+  assert.equal(Labels.labelFade(195, 422, 30, 11, 0, 844, [], 24, 2), 0);
+  assert.equal(Labels.labelFade(NaN, 422, 30, 11, 390, 844, [], 24, 2), 0);
+});
+
+test('labels: fade wiring — cached rects, no layout reads per frame, change-only opacity', () => {
+  // Rects are measured inside the key-guarded measureLabelClear only.
+  assert.match(app, /var labelUiRects=\[\];/);
+  assert.match(app, /document\.querySelectorAll\(LABEL_UI_SELECTORS\)\.forEach/);
+  assert.match(app, /#bubbleRail/);
+  const upd = app.slice(app.indexOf('function updateLabels()'),
+    app.indexOf('/* Package B — site-tag culling'));
+  assert.ok(upd.length > 0);
+  assert.doesNotMatch(upd, /getBoundingClientRect/);
+  assert.match(upd, /UniverseLabels\.labelFade\(ax,Math\.min\(ay,yBot\)-20,halfW-4,11,innerWidth,innerHeight,labelUiRects,24,2\)\*pen/);
+  assert.match(upd, /if\(fadePre<=0\.05\)\{hideLabel\(it\);return\}/);
+  assert.match(upd, /var op=Math\.round\(fade\*20\)\/20;/);
+  assert.match(upd, /if\(it\._op!==op\)\{it\._op=op;it\.el\.style\.opacity=op\}/);
+  // Chrome hidden to its tab frees the top band for labels again.
+  assert.match(app, /else if\(_bc\.contains\('chrome-hidden'\)\)labelTopClear=66;/);
+});
+
 test('labels: module is loaded before app.js', () => {
   const html = read('index.html');
   assert.ok(html.indexOf('universe-labels.js') !== -1, 'script tag missing');

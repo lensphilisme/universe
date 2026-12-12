@@ -25,7 +25,7 @@ function loadLunarDetail(parent){
 // Identical DEM sampling, normals and grade guard at all local tile edges.
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-const texture=async(T,path)=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;};
+const texture=async(T,path)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.approach):await run();t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;};
 // One registered photographic footprint for orbit/descent and landed views.
 const photoSpecs=new Map();
 function localPhotoSpec(id,dem){
@@ -220,6 +220,11 @@ function mountTiles(T,cfg,group){
  const N=32,mobile=window.UniverseRuntime?.report().mobile??(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820),maxResident=mobile?96:180,maxBuildPerUpdate=mobile?8:16;
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,side:T.DoubleSide});
  const parent=new T.Group();parent.name='Surveyed DEM tile shell — '+cfg.id;group.add(parent);
+ /* Static local matrices: tile geometry is baked in group coordinates,
+  * tile meshes are identity-transform, and refinement writes visibility
+  * only (prune disposes). Freeze parent + each tile at build. */
+ const freezeTile=o=>{if(o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
+ freezeTile(parent);
  const stats={resident:0,visible:0,level:0,band:3,builtThisUpdate:0,maxBuildPerUpdate};let tick=0,last=0;
  const nodes=new Map();
  function make(x0,z0,x1,z1,depth){const id=depth+':'+x0+':'+z0,n={id,x0,z0,x1,z1,depth,mesh:null,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
@@ -241,7 +246,7 @@ function mountTiles(T,cfg,group){
   edge.forEach(([i,j])=>vertex(i,j,-skirt));
   for(let k=0;k<edge.length;k++){const [i,j]=edge[k],[ii,jj]=edge[(k+1)%edge.length],a=j*(N+1)+i,b=jj*(N+1)+ii,c=start+k,d=start+(k+1)%edge.length;idx.push(a,c,b,b,c,d);}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
-  const m=new T.Mesh(g,mat);m.name='DEM tile '+n.id;m.visible=false;parent.add(m);n.mesh=m;stats.resident++;return m;
+  const m=new T.Mesh(g,mat);m.name='DEM tile '+n.id;m.visible=false;parent.add(m);freezeTile(m);n.mesh=m;stats.resident++;return m;
  }
  const roots=[];for(let j=0;j<2;j++)for(let i=0;i<2;i++){const n=make(-half+i*half,-half+j*half,-half+(i+1)*half,-half+(j+1)*half,0);geom(n);roots.push(n);}
  function children(n){return n.children||(n.children=[0,1,2,3].map(k=>{const mx=(n.x0+n.x1)/2,mz=(n.z0+n.z1)/2,qx=k%2,qz=(k>>1);return make(qx?mx:n.x0,qz?mz:n.z0,qx?n.x1:mx,qz?n.z1:mz,n.depth+1);}));}
@@ -361,6 +366,22 @@ async function apply(T,cfg,group){
  backdrop(T,cfg,group);
  if(cfg.id==='earth')window.UniverseRoadMaterials?.grass(T,group);
  const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing')&&window.UniverseStatus?.().surface===cfg.id)name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
+ /* Static local matrices: the DEM re-seat above is the last transform
+    write these props ever get (custom-landing hide/show writes
+    visibility only). Freeze the ground mesh and the seated props —
+    rovers, landers, tags, scatter — except lights (globeSun tracks
+    the Sun per frame) and, on Earth, everything launch-dynamic in
+    groundSeated (Falcon anchors, flame, smoke, deluge, tags the
+    site-grade pass still moves): Earth freezes scatter only, the
+    pad/V60/site-detail freezes own the rest. Invisible scatter
+    still recomposed matrices every frame before this. */
+ if(window.LunxModel?.freezeStaticPad){
+  const freezeOne=o=>{if(!o||o.isLight||o.matrixAutoUpdate!==true||typeof o.updateMatrix!=='function'||o.isSkinnedMesh||o.isBone)return 0;o.updateMatrix();o.matrixAutoUpdate=false;return 1;};
+  let frozen=freezeOne(group.userData.groundMesh);
+  const props=cfg.id==='earth'?(group.userData.syntheticProps||[]):(group.userData.groundSeated||group.userData.syntheticProps||[]);
+  for(const o of props)if(o&&!o.isLight)frozen+=freezeOne(o)+LunxModel.freezeStaticPad(o);
+  group.userData.frozenTransforms=frozen;
+ }
  group.userData.demApplied=true;if(window.UniverseClearLoadIssue)window.UniverseClearLoadIssue('Terrain data');return true;
 }
 // Compare real transformed vertices on every shared tile/ring boundary.
