@@ -27,6 +27,55 @@ function oceanCutoutPlanes(center,axes,extent=46,depth=100){
  return axes.flatMap((axis,i)=>[-1,1].map(sign=>{const normal=axis.map(v=>v*sign);return {normal,constant:-dot(normal,center)-(i===2?depth:extent)};}));
 }
 function sample(d,lat,lon){if(!d)return 0;let x=((lon*180/Math.PI+180)%360+360)%360/360*d.width,y=Math.max(0,Math.min(d.height-1,(90-lat*180/Math.PI)/180*(d.height-1)));const i=Math.floor(x)%d.width,j=Math.min(d.height-2,Math.floor(y)),u=x-Math.floor(x),v=y-j,f=(i,j)=>d.heights[j*d.width+(i%d.width)];return (f(i,j)*(1-u)+f(i+1,j)*u)*(1-v)+(f(i,j+1)*(1-u)+f(i+1,j+1)*u)*v;}
+// Stable geographic cloud cells for a local, layered billboard-volume
+// approximation. A fixed 3x3 neighborhood and four puffs per cell bound
+// CPU/GPU work independently of the mission duration.
+function cloudVolumeCells(lat,lon,seconds,windEast=0,windNorth=0,limit=36){
+ if(![lat,lon,seconds,windEast,windNorth].every(Number.isFinite)||Math.abs(lat)>80*Math.PI/180)return [];
+ const step=.12*Math.PI/180,cols=3000,rows=1500;
+ const cx=Math.floor((((lon+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI))/step)%cols;
+ const cy=Math.max(0,Math.min(rows-1,Math.floor((lat+Math.PI/2)/step)));
+ const time=Math.max(-3600,Math.min(3600,seconds)),out=[];
+ const rand=(x,y,k)=>{let n=Math.imul(x+1,73856093)^Math.imul(y+1,19349663)^Math.imul(k+1,83492791);n=Math.imul(n^(n>>>16),0x45d9f3b);return ((n^(n>>>16))>>>0)/4294967296;};
+ const offsets=[[0,0],[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+ for(const [dx,dy] of offsets){
+  const ix=(cx+dx+cols)%cols,iy=cy+dy;if(iy<0||iy>=rows)continue;
+  const baseLat=-Math.PI/2+(iy+.5)*step,baseLon=-Math.PI+(ix+.5)*step;
+  // Keep local advection bounded to one cell; source is synthetic.
+  const driftE=Math.max(-3000,Math.min(3000,windEast*time)),driftN=Math.max(-3000,Math.min(3000,windNorth*time));
+  for(let k=0;k<4;k++){
+   if(out.length>=Math.max(0,Math.min(36,limit)))return out;
+   const latitude=baseLat+(rand(ix,iy,k*5)-.5)*step*.75+driftN/R;
+   const longitude=baseLon+(rand(ix,iy,k*5+1)-.5)*step*.75+driftE/(R*Math.max(.17,Math.cos(baseLat)));
+   const height=1700+rand(ix,iy,k*5+2)*3600,size=1500+rand(ix,iy,k*5+3)*2600;
+   out.push({position:local(latitude,longitude,height),heightM:height,sizeM:size,opacity:.16+rand(ix,iy,k*5+4)*.18,id:ix+':'+iy+':'+k});
+  }
+ }
+ return out;
+}
+function createCloudVolume(T,group,origin,texture,mobile){
+ if(!texture||!T.InstancedMesh)return null;
+ const capacity=mobile?16:36,g=new T.PlaneGeometry(1,1),mat=new T.MeshBasicMaterial({map:texture,color:0xe3e9ed,transparent:true,opacity:.25,depthWrite:false,side:T.DoubleSide,fog:true});
+ const mesh=new T.InstancedMesh(g,mat,capacity);mesh.name='Synthetic local layered cloud volume';mesh.count=0;mesh.frustumCulled=false;mesh.renderOrder=4;mesh.visible=false;mesh.position.copy(origin);group.add(mesh);
+ const dummy=new T.Object3D();let last=-Infinity;
+ function update(camera,seconds,weather,quality){
+  const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=r-R;
+  if(!weather||h>15000||h< -100||!Number.isFinite(seconds)){mesh.visible=false;last=-Infinity;return;}
+  mesh.visible=true;
+  const now=performance.now();if(now-last<100)return;last=now;
+  const q=east.map((x,i)=>x*v[0]+up[i]*v[1]+south[i]*v[2]),lat=Math.asin(Math.max(-1,Math.min(1,q[2]/r))),lon=Math.atan2(q[1],q[0]);
+  const cap=quality==='low'?Math.min(8,capacity):quality==='balanced'?Math.min(16,capacity):capacity;
+  const cells=cloudVolumeCells(lat,lon,seconds,weather.eastMps,weather.northMps,cap);
+  // Back-to-front ordering for translucent billboards, no per-frame sort.
+  cells.sort((a,b)=>{const d=x=>(x.position[0]-p.x)**2+(x.position[1]-p.y)**2+(x.position[2]-p.z)**2;return d(b)-d(a);});
+  mesh.count=cells.length;mat.opacity=quality==='low'?.18:.25;
+  for(let i=0;i<cells.length;i++){
+   const c=cells[i];dummy.position.set(...c.position);dummy.quaternion.copy(camera.quaternion);dummy.scale.set(c.sizeM,c.sizeM*.56,1);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate=true;
+ }
+ return {mesh,update,hide(){mesh.visible=false;last=-Infinity;},dispose(){mesh.removeFromParent();g.dispose();mat.dispose();}};
+}
 async function attach(T,L,group,scene){
  if(L.continuous)return L.continuous;
  const state={ready:false};L.continuous=state;
@@ -81,5 +130,5 @@ async function attach(T,L,group,scene){
  return h;};
  return state;
 }
-const api={R,local,position,altitude,sample,attach,returnFrame,oceanCutoutPlanes};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
+const api={R,local,position,altitude,sample,attach,returnFrame,oceanCutoutPlanes,cloudVolumeCells,createCloudVolume};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
 })(typeof window!=='undefined'?window:globalThis);

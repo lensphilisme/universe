@@ -502,7 +502,7 @@
     var geoFrame=surface&&surface.frame?Object.assign({},surface.frame,{rotationRateRadS:OMEGA}):null;
     function sampleTerrain(pos,at){
       var geo=geoApi&&geoApi.projectedGeography(pos,at,geoFrame);
-      var elevation=geoApi?geoApi.terrainAt(surface.dem,geo):null;
+      var elevation=geoApi&&surface?geoApi.terrainAt(surface.dem,geo):null;
       return {geo:geo||null,elevationM:elevation};
     }
     var origin=sampleTerrain([R_EARTH,0,0],0);

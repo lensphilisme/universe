@@ -6373,6 +6373,7 @@ function lcSurf(){var g=surfCache.earth; return (g&&g.userData.launch)?g.userDat
 function resetSurfaceFalcon(){
  launchState?.mission?.dispose?.();launchState?.returnMission?.dispose?.();lcDisposeWaterSurface(launchState);
  var L=lcSurf(); if(!L)return;
+ L.continuous?.localWeatherClouds?.hide();
  if(L.s1.parent!==L.falcon)L.falcon.add(L.s1);
  if(L.s2.parent!==L.falcon)L.falcon.add(L.s2);
  L.s1.position.set(0,0,0); L.s1.quaternion.identity();
@@ -7084,7 +7085,7 @@ function updateLaunch(dt){
   if(L.deluge)UniverseSmokeWater.updateDeluge(L.deluge,UniverseSmokeWater.waterProfile({throttle:padThrust,engines:st&&st.sep?0:9,altitudeM:bAlt,flameLengthM:flameProf1.lengthM}),ft,simStep,{x:L.padPos.x,y:L.groundDatum!=null?L.groundDatum:L.padPos.y,z:L.padPos.z});
  }
 
- if(window.Lunx){surfCamera.userData.renderViewportHeight=renderer.domElement.height;surfCamera.userData.fullSceneryQuality=SETTINGS.quality!=='auto'&&SETTINGS.quality!=='performance';var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready)L.continuous.update(surfCamera);else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
+ if(window.Lunx){surfCamera.userData.renderViewportHeight=renderer.domElement.height;surfCamera.userData.fullSceneryQuality=SETTINGS.quality!=='auto'&&SETTINGS.quality!=='performance';var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready){L.continuous.update(surfCamera);const weather=st.returnSnap?.weather||st.snap?.weather;if(!qaMode&&weather?.source==='synthetic weather'){L.continuous.localWeatherClouds??=UniverseContinuousEarth.createCloudVolume(THREE,surfCache.earth,L.continuous.origin,dotTex,!!window.UniverseRuntime?.report().mobile);L.continuous.localWeatherClouds?.update(surfCamera,st.returnSnap?.t??st.snap?.t??0,weather,window.UniverseRuntime?.quality().name||'balanced');}else L.continuous.localWeatherClouds?.hide();}else if(L.cinematicSky&&L.lunxSky){L.lunxSky.visible=false;}updateLaunchAltSky(L,st);if(fluidReady)return;}
  var vapor=Number(document.getElementById('lcVapor').value);smokeAmt=st&&st.t>=0&&!st.done&&flameProf1.visible&&!L.smokeCloud?Math.min(1,smokeAmt*vapor):0;
  L.smoke.forEach(function(s){if(smokeAmt>0.03){s.material.opacity=Math.min(0.55,smokeAmt*0.6);var u=s.userData;u.r+=dt*9;if(u.r>30)u.r=4;var bx=(st&&st.sep)?L.lzPos.x:L.padPos.x,bz=(st&&st.sep)?L.lzPos.z:L.padPos.z,by=(st&&st.sep)?L.lzPos.y:L.padPos.y;s.position.x=bx+Math.cos(u.a)*u.r;s.position.z=bz+Math.sin(u.a)*u.r;s.position.y=by+0.6+(u.r-4)*.65+Math.sin(u.a*3)*0.5;s.scale.setScalar(5+u.r*1.1)}else s.material.opacity=0;});
 }
