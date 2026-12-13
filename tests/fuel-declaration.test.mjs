@@ -60,6 +60,39 @@ test('Mars-sufficient declaration path exists and departs',()=>{
   assert.ok(dv>=plan.requiredDvMps);
 });
 
+test('required fuel is the true minimum, not solved against current dry mass',()=>{
+  // Owner live find 2026-12-12: capsule 12,519, 0 declared, Moon
+  // warning said "declare ≥23,776 kg" because requiredFuelKg was
+  // solved against dryKg=12,519, but dry mass falls to the 9,500 kg
+  // floor as declaration grows. True minimum is ~18,042 kg.
+  const moon=ctx.lcFuelPlan(0,12519,'moon');
+  assert.ok(Math.abs(moon.requiredDvMps-3132)<2,`moon dv ${moon.requiredDvMps}`);
+  assert.ok(moon.requiredFuelKg>=18042&&moon.requiredFuelKg<=18044,`moon required ${moon.requiredFuelKg}`);
+  // Declaring exactly the displayed requirement is sufficient;
+  // one kg less is not. The panel never contradicts itself.
+  assert.equal(ctx.lcFuelPlan(moon.requiredFuelKg,12519,'moon').sufficient,true);
+  assert.equal(ctx.lcFuelPlan(moon.requiredFuelKg-1,12519,'moon').sufficient,false);
+  // Requirement is a property of capsule+destination, not of the
+  // current declaration.
+  assert.equal(ctx.lcFuelPlan(500,12519,'moon').requiredFuelKg,moon.requiredFuelKg);
+  assert.equal(ctx.lcFuelPlan(10000,12519,'moon').requiredFuelKg,moon.requiredFuelKg);
+  // Mars consistent: ~18,942 kg at the default capsule.
+  const mars=ctx.lcFuelPlan(0,12519,'mars');
+  assert.ok(mars.requiredFuelKg>=18940&&mars.requiredFuelKg<=18945,`mars required ${mars.requiredFuelKg}`);
+  assert.equal(ctx.lcFuelPlan(mars.requiredFuelKg,12519,'mars').sufficient,true);
+  assert.equal(ctx.lcFuelPlan(mars.requiredFuelKg-1,12519,'mars').sufficient,false);
+  // Heavy capsule stays in the capsule-mass regime (dry above floor):
+  // requirement solves against capsule mass and is still exact.
+  const heavy=ctx.lcFuelPlan(0,30000,'moon');
+  assert.equal(ctx.lcFuelPlan(heavy.requiredFuelKg,30000,'moon').sufficient,true);
+  assert.equal(ctx.lcFuelPlan(heavy.requiredFuelKg-1,30000,'moon').sufficient,false);
+  // Light capsule: dry floor governs from the first kg.
+  assert.equal(ctx.lcFuelPlan(0,1000,'moon').requiredFuelKg,moon.requiredFuelKg);
+  // No requirement where no departure is needed.
+  assert.equal(ctx.lcFuelPlan(0,12519,'earth').requiredFuelKg,0);
+  assert.equal(ctx.lcFuelPlan(0,12519,'manual').requiredFuelKg,0);
+});
+
 test('in-orbit top-up declaration adds fuel and delta-v honestly',()=>{
   const propulsion={dryKg:9500,fuelKg:0,ispS:300,massKg:9500};
   assert.equal(ctx.lcDeclareTopUp(propulsion,20000),20000);

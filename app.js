@@ -7361,7 +7361,18 @@ function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination){
   const mu=3.986004418e14,r=6571000,vc=Math.sqrt(mu/r);
   requiredDvMps=destination==='moon'?Math.sqrt(Math.max(0,2*mu*(1/r-1/384400000)))-vc:(Math.sqrt(2)-1)*vc;
  }
- const requiredFuelKg=requiredDvMps>0?dryKg*(Math.exp(requiredDvMps/(ispS*g0))-1):0;
+ /* True minimum declaration for the required dv under the flown/dry
+  * rules above. Dry mass is capsuleKg-fuelKg only while declared fuel
+  * stays under capsuleKg-dryFloor; beyond that dry mass sits at the
+  * floor, so solving against the CURRENT dryKg overstates the
+  * requirement (Moon at capsule 12,519, 0 declared: 23,776 kg claimed
+  * vs 18,042 kg truly sufficient). Solve each regime; round up to a
+  * whole kg so declaring the displayed number is sufficient. */
+ let requiredFuelKg=0;
+ if(requiredDvMps>0){
+  const ratio=Math.exp(requiredDvMps/(ispS*g0));
+  requiredFuelKg=Math.ceil(ratio<=capsuleKg/dryFloor?capsuleKg*(1-1/ratio):dryFloor*(ratio-1));
+ }
  return{fuelKg,dryKg,flownMassKg,kitKg:Math.max(0,flownMassKg-capsuleKg),dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps};
 }
 /* In-orbit declaration: add declared kit fuel to a live propulsion
