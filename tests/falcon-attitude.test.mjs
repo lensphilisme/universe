@@ -148,7 +148,7 @@ test('boosterHeat cue opens while a hot reentry degrades the thermal protection'
 test('touchdown event carries a reason string for crashes', () => {
   const r = runMission({
     landingSiteDownrangeM: 0,
-    script: [{ t: 100, cmd: { landingSiteDownrangeM: 100000 } }]
+    script: [{ t: 100, cmd: { landingSiteDownrangeM: 500000 } }]
   });
   const td = byType(r.events, 'touchdown');
   assert.ok(td, 'no touchdown event');

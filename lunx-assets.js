@@ -905,7 +905,7 @@ async function auto(T,L,parent,onReady){
  }catch(e){
   L.assetError=e.message||String(e);L.assetsAttempted=false;
   if(startupJournal()?.mode!=='partitioned-gpu-candidate')startupJournal(null);
-  L.vehicleBatch?.dispose();L.vehicleBatch=null;L.model?.disposeSceneryLOD?.();if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
+  for(const _b of new Set([...Object.values(L.vehicleBatches||{}),L.vehicleBatch]))_b?.dispose();L.vehicleBatches={};L.vehicleBatch=null;L.vehicleBatchKey=null;L.vehicleBatchRoot=null;L.model?.disposeSceneryLOD?.();if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
   status.textContent='Original launch asset failed: '+L.assetError;
   launchGate('error',status.textContent+' — no substitute geometry is available.');
   window.UniverseLoadIssue?.('V60 model','original asset required; retry available');

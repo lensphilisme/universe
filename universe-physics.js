@@ -352,6 +352,218 @@ function orbitVelocity(mu,rVec,refVel){
 }
 // Unpowered free flight uses velocity Verlet. In free fall the accelerometer reads zero even as gravity changes trajectory.
 function coast(s,dt,points){if(s.propulsion){s.propulsion.actualThrustN=0;s.propulsion.massFlowKgS=0;s.propulsion.massKg=s.propulsion.dryKg+s.propulsion.fuelKg;}if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))return controlled(s,dt,points);advanceSeparatedKit(s,dt,points);const old=s.p,a=field(s.p,points);s.p=add(s.p,add(mul(s.v,dt),mul(a,.5*dt*dt)));const advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p})),a1=field(s.p,advanced);s.v=add(s.v,mul(add(a,a1),.5*dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=0;s.arrived=false;return s;}
+
+/* Finite-propulsion Moon guidance (launch-linked Dragon).
+ * The generic pursuit autopilot steers at the target and cancels
+ * differential gravity; at Draco thrust (1,600 N on ~29.5 t =
+ * 0.054 m/s^2) that spends the burn fighting gravity instead of
+ * raising the orbit, and the ship falls into Earth (film-render
+ * finding 2026-12-12: impact 4,080 s after handoff, 17,781 kg
+ * still aboard). Real low-thrust departure burns PROGRADE near
+ * perigee (Oberth), coast to apoapsis, repeat — a continuous
+ * tangential spiral would need ~7.7 km/s to escape, perigee
+ * burns need the panel's ~3.14 km/s.
+ * The departure takes weeks and the Moon moves ~13 deg/day, so
+ * phasing is closed-loop, never a fixed offset: (1) perigee
+ * burns raise apoapsis to a ~140,000 km phasing ellipse;
+ * (2) the ship waits in that ellipse (perigee-maintenance burns
+ * at apoapsis against lunar perturbation) while guidance
+ * predicts, at each perigee approach, whether the final burn
+ * plus transfer coast would meet the moving Moon; (3) only
+ * then the final perigee burn raises apoapsis to the Moon;
+ * (4) transfer correction burns fix residual timing error;
+ * (5) perilune raise + retrograde capture into lunar orbit.
+ * Periapsis guard throughout: burns after perigee passage when
+ * perigee has decayed, prograde guard on a perturbed return.
+ * Returns a thrust direction (scaled by the caller's cap), a
+ * zero vector to coast, or null to keep the generic autopilot. */
+function perigeeBurnArc(e){return e<0.3?0.8:e<0.7?0.65:0.5;}
+function perigeeBurnNow(e,cosNu,rPeri,vr){
+ if(e<0.01)return true;
+ if(cosNu<=Math.cos(perigeeBurnArc(e)))return false;
+ /* Pre-perigee burns lower perigee; if it has decayed toward
+  * the atmosphere, burn only after perigee passage. */
+ if(rPeri<bodies.earth[0]+400000&&vr<0)return false;
+ return true;
+}
+function moonRateOf(earth,moon,moonDist){
+ return moon.v?norm(sub(moon.v,earth.v||[0,0,0]))/moonDist
+  :Math.sqrt(bodies.earth[1]/(moonDist*moonDist*moonDist));
+}
+/* Propagate a clone: optionally final perigee burns to transfer
+ * energy, then coast to closest Moon approach. Moon modelled
+ * circular at its current distance/rate (prediction only; the
+ * live state always integrates the real ephemeris points). */
+function predictMoonApproach(s,earth,moon,finalBurn,dvAlong=0){
+ const mu=bodies.earth[1],muM=bodies.moon[1],prop=s.propulsion;
+ const rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
+ const normal=unit(cross(rVec,vVec));
+ const moonVec0=sub(moon.p,earth.p),moonDist=norm(moonVec0);
+ const rate=moonRateOf(earth,moon,moonDist);
+ let p=rVec.slice(),v=vVec.slice(),fuel=prop?prop.fuelKg:0,t=0;
+ if(dvAlong)v=add(v,mul(unit(v),dvAlong));
+ const mdot=prop?(prop.thrustN||1600)/((prop.ispS||300)*G0):0;
+ let done=!finalBurn,best={dist:Infinity,err:null,moonDir:null,
+   moonVelDir:null,t:0};
+ for(let i=0;i<600000&&t<16*86400;i++){
+  const moonDir=rotateAxis(unit(moonVec0),normal,rate*t);
+  const moonP=mul(moonDir,moonDist);
+  const r=norm(p),sp=norm(v),h=cross(p,v);
+  const eVec=sub(mul(cross(v,h),1/mu),mul(p,1/r)),e=norm(eVec);
+  const eps=sp*sp/2-mu/r,a=eps<0?-mu/(2*eps):Infinity;
+  const rPeri=eps<0?a*(1-e):r;
+  if(r<bodies.earth[0]+80000){best.dist=Math.max(best.dist,1e12);break;}
+  if(!done&&eps>=-mu/(rPeri+0.98*moonDist))done=true;
+  const md=norm(sub(p,moonP));
+  if(done&&md<best.dist)best={dist:md,err:sub(p,moonP),moonDir,
+    moonVelDir:unit(cross(normal,moonDir)),t};
+  if(done&&(md<3e6||(best.dist<3e8&&md>best.dist+5e7&&t>best.t+86400)))break;
+  if(!done&&fuel<=0)break;
+  const dt=md<8e7?10:r<3e7?5:60;
+  const cosNu=e>1e-6?dot(eVec,p)/(e*r):1,vr=dot(p,v)/r;
+  let thrustAcc=[0,0,0];
+  if(!done&&fuel>0&&perigeeBurnNow(e,cosNu,rPeri,vr)){
+   thrustAcc=mul(unit(v),(prop.thrustN||1600)/(prop.dryKg+fuel));
+   fuel=Math.max(0,fuel-mdot*dt);
+  }
+  const grav=(pp)=>{const rr=norm(pp),dm=sub(pp,moonP),rd=norm(dm);
+    return add(mul(pp,-mu/(rr*rr*rr)),mul(dm,-muM/(rd*rd*rd)));};
+  const acc=add(grav(p),thrustAcc);
+  p=add(p,add(mul(v,dt),mul(acc,.5*dt*dt)));
+  v=add(v,mul(add(acc,add(grav(p),thrustAcc)),.5*dt));t+=dt;
+ }
+ return best;
+}
+function finitePropulsionCmd(s,target,points){
+ const prop=s.propulsion;if(!prop||!(prop.fuelKg>0))return null;
+ const earth=points.find(b=>b.id==='earth'),moon=points.find(b=>b.id==='moon');
+ if(!earth||!moon)return null;
+ if(norm(sub(target.p,earth.p))<2e7)return null; // Earth parking target
+ const mu=bodies.earth[1],rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
+ const r=norm(rVec),v=norm(vVec),moonVec=sub(moon.p,earth.p),moonDist=norm(moonVec);
+ const shipMoonDist=norm(sub(s.p,moon.p));
+ const h=cross(rVec,vVec),eVec=sub(mul(cross(vVec,h),1/mu),mul(rVec,1/r)),e=norm(eVec);
+ const eps=v*v/2-mu/r,a=eps<0?-mu/(2*eps):Infinity;
+ const rPeri=eps<0?a*(1-e):r,rApo=eps<0?a*(1+e):Infinity;
+ const epsTarget=-mu/(rPeri+0.98*moonDist); // apoapsis at the Moon
+ const cosNu=e>1e-6?dot(eVec,rVec)/(e*r):1,vr=dot(rVec,vVec)/r;
+ if(!prop.guidancePhase)prop.guidancePhase=
+   eps>=epsTarget?'transfer':rApo>bodies.earth[0]+1.4e8?'phasing':'departure';
+ if(prop.guidancePhase==='departure'){
+  if(rApo>bodies.earth[0]+1.4e8)prop.guidancePhase='phasing';
+  else if(perigeeBurnNow(e,cosNu,rPeri,vr))
+    return mul(unit(vVec),1e6); // perigee burn, prograde
+  else return [0,0,0];
+ }
+ if(prop.guidancePhase==='phasing'){
+  if(eps>=epsTarget)prop.guidancePhase='transfer';
+  else{
+   /* Perigee maintenance: lunar perturbation decays perigee
+    * over successive phasing orbits; a prograde burn at
+    * apoapsis raises it cheaply. Keep final-burn fuel. */
+   if(rPeri<bodies.earth[0]+350000&&cosNu<-Math.cos(0.5)&&
+      prop.fuelKg>700)return mul(unit(vVec),1e6);
+   if(r<2e7&&vr<0&&!prop._phaseChecked){
+    prop._phaseChecked=true;
+    const pred=predictMoonApproach(s,earth,moon,true);
+    prop._phaseMissKm=pred.dist/1000;
+    if(pred.dist<1.6e7)prop.guidancePhase='final';
+   }
+   if(r>3e7)prop._phaseChecked=false;
+   if(prop.guidancePhase==='phasing')return [0,0,0];
+  }
+ }
+ if(prop.guidancePhase==='final'){
+  if(eps>=epsTarget)prop.guidancePhase='transfer';
+  else if(perigeeBurnNow(e,cosNu,rPeri,vr))
+    return mul(unit(vVec),1e6);
+  else return [0,0,0];
+ }
+ if(prop.guidancePhase==='transfer'){
+  if(prop._transferAt===undefined)prop._transferAt=s.elapsed;
+  if(shipMoonDist<1e8)prop.guidancePhase='arrival';
+  else{
+   /* Periapsis guard on a perturbed return leg. */
+   if(rPeri<bodies.earth[0]+170000&&r<6e7&&vr<0)
+     return mul(unit(vVec),1e6);
+   /* Predictive correction while outbound: search the
+    * along-track delta-v whose propagated coast meets the
+    * Moon, then burn it. Re-checked every few hours. */
+   if(r<1.5e8&&vr>0&&(prop._corrAt===undefined||
+       s.elapsed-prop._corrAt>10800)){
+    prop._corrAt=s.elapsed;
+    const base=predictMoonApproach(s,earth,moon,false);
+    prop._corrBaseKm=base.dist/1000;
+    if(base.err&&(base.dist>12000000||base.dist<2500000)){
+     let bestDv=0,bestDist=Math.abs(base.dist-6000000);
+     const tryDv=(dv)=>{const m=predictMoonApproach(s,earth,moon,
+       false,dv);const score=Math.abs(m.dist-6000000);
+       if(score<bestDist){bestDist=score;bestDv=dv;}};
+     for(const dv of[-70,-45,-28,-16,-8,-3,3,8,16,28,45,70])tryDv(dv);
+     for(const dv of[bestDv-6,bestDv-3,bestDv+3,bestDv+6])
+       if(dv!==0)tryDv(dv);
+     if(bestDv!==0&&bestDist<Math.abs(base.dist-6000000)*0.8){
+      prop._corrDv=bestDv;prop._corrBurned=0;prop._corrLast=undefined;
+     }
+    }
+   }
+   if(prop._corrDv){
+    const mass=prop.dryKg+prop.fuelKg;
+    const dtEst=prop._corrLast===undefined?5:
+      Math.max(0,Math.min(3600,s.elapsed-prop._corrLast));
+    prop._corrLast=s.elapsed;
+    prop._corrBurned=(prop._corrBurned||0)+
+      (prop.thrustN||1600)/mass*dtEst;
+    if(prop._corrBurned>=Math.abs(prop._corrDv))prop._corrDv=0;
+    else return mul(unit(vVec),Math.sign(prop._corrDv)*1e6);
+   }
+   /* Missed intercept: falling back with the Moon far away —
+    * drop apoapsis at perigee and re-phase rather than coast
+    * into a perturbed perigee. */
+   if(r<1.6e8&&vr<0&&shipMoonDist>1.2e8&&s.elapsed-prop._transferAt>3*86400){
+    prop.guidancePhase=rApo>bodies.earth[0]+2.2e8?'rephase':'phasing';
+    prop._transferAt=undefined;
+    return [0,0,0];
+   }
+   return [0,0,0];
+  }
+ }
+ if(prop.guidancePhase==='rephase'){
+  if(rPeri<bodies.earth[0]+170000){
+   prop.guidancePhase='phasing';
+   if(vr<0&&r<6e7)return mul(unit(vVec),1e6);
+  }else if(rApo<=bodies.earth[0]+1.7e8)prop.guidancePhase='phasing';
+  else if(cosNu>Math.cos(0.2))return mul(unit(vVec),-1e6);
+  return [0,0,0];
+ }
+ if(prop.guidancePhase==='arrival'||prop.guidancePhase==='lunar-orbit'){
+  const muM=bodies.moon[1],rMVec=sub(s.p,moon.p),vMVec=sub(s.v,moon.v||[0,0,0]);
+  const rM=norm(rMVec),vM=norm(vMVec),epsM=vM*vM/2-muM/rM;
+  const hM=cross(rMVec,vMVec),eMVec=sub(mul(cross(vMVec,hM),1/muM),mul(rMVec,1/rM)),eM=norm(eMVec);
+  if(epsM<0){
+   const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
+   if(apoM<5e7&&periM>bodies.moon[0]+1e5){prop.guidancePhase='lunar-orbit';return [0,0,0];}
+   const cosNuM=eM>1e-6?dot(eMVec,rMVec)/(eM*rM):1;
+   if(eM<0.03||cosNuM>Math.cos(1.2))return mul(unit(vMVec),-1e6);
+   return [0,0,0];
+  }
+  /* Hyperbolic arrival: first raise perilune clear of the
+   * surface (thrust away from the Moon, perpendicular to
+   * velocity), then capture retrograde near perilune where
+   * Oberth helps. Burning retrograde all the way in just
+   * steers into the Moon. */
+  const periM=dot(hM,hM)/(muM*(1+eM));
+  if(periM<bodies.moon[0]+400000&&rM>bodies.moon[0]+500000){
+   const away=sub(rMVec,mul(vMVec,dot(rMVec,vMVec)/(vM*vM)));
+   if(norm(away)>1)return mul(unit(away),1e6);
+  }
+  const vrM=dot(rMVec,vMVec)/rM;
+  if(rM<45000000&&Math.abs(vrM)<0.35*vM)
+    return mul(unit(vMVec),-1e6); // capture near perilune
+  return [0,0,0];
+ }
+ return null;
+}
 function step(s,dt,target,points,limit,cruise){
  if(limit===0)return coast(s,dt,points);
  const d=sub(target.p,s.p),r=norm(d),rel=sub(s.v,target.v),n=unit(d),g=field(s.p,points),gT=field(target.p,points);
@@ -365,7 +577,9 @@ function step(s,dt,target,points,limit,cruise){
  // stalled ~1 km from the ISS instead of arriving. Far from the target
  // (Moon, planets) gT is small, so this behaves like the old full
  // cancellation there.
- const cmd=sub(mul(err,1/Math.max(2,dt*4)),sub(g,gT));
+ let cmd=sub(mul(err,1/Math.max(2,dt*4)),sub(g,gT));
+ const finiteCmd=finitePropulsionCmd(s,target,points);
+ if(finiteCmd)cmd=finiteCmd;
  // Launch-linked spacecraft have an explicit finite propulsion budget.
  // Legacy free-flight laboratory states deliberately remain unchanged.
  const prop=s.propulsion;let cap=limit;

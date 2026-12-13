@@ -86,6 +86,59 @@
  * prompts; the data is the hook. Package 3 adds boosterHeat (thermal
  * protection degrading) and boosterAttitude (angle of attack / angular
  * rate approaching loss of control) hooks in the same shape.
+ *
+ * Falcon Heavy (opts.vehicle = 'falcon-heavy'): three first-stage cores, each
+ * with the stage-1 masses above, 27 Merlin engines total. The centre
+ * core is the legacy booster (snapshot.booster, snapshot.cores centre
+ * entry); the two side boosters are independent state machines running
+ * the same return guidance equations in the flight plane (flip,
+ * boostback, coast, entry burn, descent, landing burn, RTLS sites
+ * either side of the pad). Centre-core throttle profile (autopilot):
+ * full with the sides on the pad, throttled after liftoff to a
+ * fraction of the side throttle chosen from the recovery reserve
+ * (centreThrottleFactorForReserve: ~60% at the 60 t/core default,
+ * deepening to the model's 40% Merlin minimum throttle at a 35 t/core
+ * reserve, where the side boosters must separate at low enough energy
+ * to return to LZ-1/LZ-2 and the centre core's propellant is worth
+ * more burned late, after the side cores are dropped), throttling
+ * back up to full at side-booster separation. Recovery guidance is
+ * budgeted from the actual state, not fixed targets: the boostback
+ * burn may spend down to an entry+landing floor sized from the
+ * separation speed (recoveryFloorKg), a forward prediction of the
+ * whole return (entry burn, grid fins, landing burn) stations the
+ * droneship and drives small coast correction burns when the
+ * predicted touchdown misses the site, and the landing burn caps
+ * its horizontal correction by thrust tilt and time-to-go so it
+ * never commands downward thrust or arrives with horizontal speed
+ * it cannot kill. Side separation is physics-driven: it fires when side
+ * propellant reaches the recovery reserve (stage1ReserveKg per core),
+ * not on a timer — with the model's masses that lands near T+150 s.
+ * Centre MECO follows when centre propellant reaches its reserve;
+ * then the existing S2/Dragon flow runs unchanged. The centre core
+ * recovers droneship-style at a downrange site stationed at the
+ * forward-predicted touchdown point (entry burn included in the
+ * prediction), or flies expendable when its remaining propellant is
+ * below the entry+landing threshold; snapshot.centreRecoveryMode
+ * states which. Manual stage command in Heavy: the first stage
+ * command separates the side boosters (with whatever propellant they
+ * hold), the second commands centre MECO. Drag: while the three
+ * cores are attached the reference area is 3x the single-core frontal
+ * area (three 3.7 m cores side by side), dropping to 1x at side
+ * separation. Model liftoff mass (default Dragon) is 1,372,989 kg against
+ * SpaceX's quoted 1,420,788 kg — the same component-estimate shortfall
+ * as the Falcon 9 model, stated rather than ballasted away.
+ * Landing sites: side boosters target LZ-1 and LZ-2 (~300 m apart;
+ * planar model represents the lateral separation as downrange
+ * offsets), centre targets the droneship or is expended.
+ * snapshot.cores[].landingSite.name is 'LZ-1'|'LZ-2'|'droneship'|
+ * 'expended'. No core is a copy of another: side boosters have
+ * distinct separation impulses, attitude offsets, drag, guidance
+ * gains and burn throttles, so trajectories and throttle histories
+ * diverge measurably while staying near-synchronized.
+ * command({controlBooster:'side-left'|'centre'|'side-right'})
+ * selects which booster manual pitch/throttle/yaw/roll fly during
+ * the return; the others stay guided. Autopilot guides all three.
+ * snapshot.controlBooster exposes the selection.
  */
 (function (root, factory) {
   'use strict';
@@ -130,7 +183,64 @@
   VEHICLE.modelLiftoffMassKg = VEHICLE.stage1.dryMassKg + VEHICLE.stage1.propellantKg +
     VEHICLE.stage2.dryMassKg + VEHICLE.stage2.propellantKg + VEHICLE.dragonMassKg;
 
+  /* Falcon Heavy: three stage-1 cores (side-left, centre, side-right),
+   * same upper stage and Dragon. Quoted gross 1,420,788 kg (SpaceX);
+   * the component model sums lower, exactly as for Falcon 9 above. */
+  var HEAVY = {
+    name: 'Falcon Heavy + Crew Dragon (model)',
+    cores: 3,
+    engines: 27,
+    quotedGrossMassKg: 1420788,
+    // Centre throttle as a fraction of side throttle after liftoff
+    // (autopilot) at the default 60 t/core reserve, floored at
+    // centreThrottleFloor through Max-Q. At lower reserves the
+    // autopilot deepens the throttle-down toward
+    // centreThrottleMinFactor (the model's 40% Merlin minimum
+    // throttle, the same floor the landing burn uses): see
+    // centreThrottleFactorForReserve.
+    centreThrottleFactor: 0.60,
+    centreThrottleMinFactor: 0.40,
+    // Upper-stage guidance for the heavy stack: the Falcon 9
+    // velocity-target law pitches down hard when the lofted centre
+    // core hands over with large radial velocity, wasting delta-v
+    // fighting radial motion gravity would remove. Heavy clamps
+    // the commanded pitch at the horizon and asks for a gentler
+    // radial-velocity profile.
+    s2VrDesDivisor: 75,
+    s2MinPitchDeg: 0,
+    centreThrottleFloor: 0.55,
+    // Centre propellant below the recovery minimum at separation
+    // cannot fund an entry burn that keeps reentry heating inside
+    // the thermal protection plus a landing burn: the core is
+    // expended instead of recovered. The minimum scales with
+    // separation speed (centreRecoveryMinKg); this is its value at
+    // a 3.9 km/s separation, measured in the headless matrix —
+    // 18 t aboard landed, 17 t survived with 2% thermal margin,
+    // 16 t broke up. The old flat 30 t expended cores that could
+    // have been recovered.
+    centreRecoveryMinPropellantKg: 18000,
+    // Droneship stationing: the ship stations at the touchdown
+    // point of a forward prediction that includes the entry burn,
+    // grid-fin descent and landing burn (predictReturnTouchdown),
+    // iterated so the guidance in the prediction targets the
+    // stationed site. No calibrated bias: the prediction flies the
+    // same guidance laws as the real return.
+    // Side-booster RTLS pads LZ-1 / LZ-2, ~300 m apart as at Cape
+    // Canaveral. The flight model is planar, so the lateral pad
+    // separation is represented as distinct downrange offsets
+    // 300 m apart (documented simplification); each booster still
+    // flies its own 3D state and corrects crossrange error.
+    sideLandingSiteDownrangeM: { 'side-left': -150, 'side-right': 150 },
+    sideLandingSiteName: { 'side-left': 'LZ-1', 'side-right': 'LZ-2' },
+    // Frontal reference area while all three cores are attached.
+    attachedReferenceAreaM2: 3 * VEHICLE.referenceAreaM2
+  };
+  HEAVY.modelLiftoffMassKg = 3 * (VEHICLE.stage1.dryMassKg + VEHICLE.stage1.propellantKg) +
+    VEHICLE.stage2.dryMassKg + VEHICLE.stage2.propellantKg + VEHICLE.dragonMassKg;
+  VEHICLE.falconHeavy = HEAVY;
+
   var DEFAULTS = {
+    vehicle: 'falcon9',         // 'falcon9' | 'falcon-heavy'
     dt: 0.1,                    // fixed integration step, s
     maxTime: 1500,              // mission clock cap, s
     maxSteps: 200000,
@@ -191,6 +301,61 @@
       (1.225 * 1.5 * VEHICLE.referenceAreaM2));
     var dv = vTerm + 200;
     return massKg * (1 - Math.exp(-dv / (282 * G0)));
+  }
+  /* Recovery propellant floor for the boostback burn: what must
+   * still be aboard when boostback ends so the entry burn and the
+   * landing burn can both be funded. The landing share is the
+   * terminal-velocity reserve above; the entry share is a delta-v
+   * allocation that grows with the separation speed (a hotter
+   * separation arrives at entry faster and needs more shedding
+   * before drag can take over), converted to propellant at the
+   * floor mass. The old fixed 14 t floor starved boostback on
+   * low-reserve missions: at a 40 t Falcon 9 reserve it stopped the
+   * burn ~200 m/s short of the return velocity while holding
+   * propellant the entry burn then spent shedding speed drag would
+   * have shed for free. Sized from the actual state instead, the
+   * floor lands near 5.5-6 t across the mission matrix. */
+  function recoveryFloorKg(separationSpeedRelMps) {
+    var landingKg = boosterLandingReserveKg(
+      VEHICLE.stage1.dryMassKg + 5500);
+    var entryDvMps = clamp(
+      0.25 * ((separationSpeedRelMps || 0) - 1400), 120, 400);
+    var floorMassKg = VEHICLE.stage1.dryMassKg + landingKg;
+    var entryKg = floorMassKg *
+      (1 - Math.exp(-entryDvMps / (VEHICLE.stage1.ispVacuumS * G0)));
+    return landingKg + entryKg;
+  }
+  /* Centre-core throttle-down depth from the recovery reserve.
+   * A high reserve means the side boosters separate early and slow
+   * whatever the centre does, so the nominal ~60% profile stands.
+   * A low reserve (a heavy Moon ship that must burn the cores down
+   * to ~35 t to reach orbit at all) separates the sides hot unless
+   * the centre throttles deep: the sides then reach their reserve
+   * at a speed their boostback budget can actually reverse, and
+   * the centre propellant saved early is burned after the side
+   * cores are dropped, which is also the more efficient staging.
+   * Linear in reserve between the 40% Merlin minimum throttle at
+   * 35 t/core and the nominal 60% at 60 t/core; the Max-Q floor
+   * tracks 5 points under the factor, capped at the nominal 55%. */
+  function centreThrottleFactorForReserve(reserveKg) {
+    var f = HEAVY.centreThrottleMinFactor +
+      (reserveKg - 35000) / 25000 *
+      (HEAVY.centreThrottleFactor - HEAVY.centreThrottleMinFactor);
+    return clamp(f, HEAVY.centreThrottleMinFactor,
+      HEAVY.centreThrottleFactor);
+  }
+  function centreThrottleFloorForReserve(reserveKg) {
+    var f = centreThrottleFactorForReserve(reserveKg);
+    if (f >= HEAVY.centreThrottleFactor) {
+      return HEAVY.centreThrottleFloor;
+    }
+    return clamp(f - 0.05, HEAVY.centreThrottleMinFactor,
+      HEAVY.centreThrottleFloor);
+  }
+  function centreRecoveryMinKg(separationSpeedRelMps) {
+    var ratio = (separationSpeedRelMps || 3900) / 3900;
+    return clamp(HEAVY.centreRecoveryMinPropellantKg * ratio * ratio,
+      10000, 30000);
   }
   // Booster inertia: a cylinder whose long axis is body X (the thrust
   // axis), so the roll inertia (about X) is the small axial value and
@@ -292,6 +457,80 @@
    * under-estimates: required <= remaining means "affordable as far as
    * energy alone can tell", never a guarantee. A shortfall is a warning,
    * never a refusal. */
+  /* Falcon Heavy delta-v: two first-stage burns. Burn A: all three
+   * cores burn until the side boosters reach their recovery reserve;
+   * the centre, throttled to centreThrottleFactorForReserve of the side
+   * throttle, consumes that fraction of the side usable propellant in
+   * the same interval (Max-Q bucket scales all cores together and
+   * cancels in this approximation; the 55% bucket floor is ignored).
+   * The side cores (dry + reserve) are then dropped and burn B spends
+   * the centre usable propellant alone under the upper stack. The
+   * remaining figure is continuous at side separation by construction:
+   * with side usable = 0, burn A vanishes and burn B is exactly the
+   * post-separation centre-only figure. */
+  function heavyDeltaVFromSnapshot(snap, dragonKg, s2Kg, reserveKg) {
+    var s1DryKg = VEHICLE.stage1.dryMassKg;
+    var s1CapKg = VEHICLE.stage1.propellantKg;
+    var s2DryKg = VEHICLE.stage2.dryMassKg;
+    var s2CapKg = VEHICLE.stage2.propellantKg;
+    var isp1 = VEHICLE.stage1.ispVacuumS, isp2 = VEHICLE.stage2.ispVacuumS;
+    var f = centreThrottleFactorForReserve(reserveKg);
+    var dryUpperKg = dragonKg + s2DryKg;
+    function firstStageDv(sideKg, centreKg, upperKg) {
+      var sideUsable = Math.max(0, sideKg - reserveKg);
+      var centreUsable = Math.max(0, centreKg - reserveKg);
+      var massNow = 3 * s1DryKg + 2 * sideKg + centreKg + upperKg;
+      var centreBurnA = Math.min(centreUsable, f * sideUsable);
+      // If the centre would hit its reserve first (manual equal
+      // throttling), burn A is centre-limited and the sides keep the
+      // rest; approximate by scaling the side burn to match.
+      var sideBurnA = centreBurnA < f * sideUsable && f > 0
+        ? centreBurnA / f : sideUsable;
+      var massAEnd = massNow - (2 * sideBurnA + centreBurnA);
+      var dv = isp1 * G0 * Math.log(massNow / massAEnd);
+      var massBStart = massAEnd - 2 * (s1DryKg + (sideKg - sideBurnA));
+      var centreBurnB = centreUsable - centreBurnA;
+      if (centreBurnB > 0 && massBStart - centreBurnB > 0) {
+        dv += isp1 * G0 * Math.log(massBStart / (massBStart - centreBurnB));
+      }
+      return dv;
+    }
+    var budget = isp2 * G0 * Math.log((dryUpperKg + s2CapKg) / dryUpperKg) +
+      firstStageDv(s1CapKg, s1CapKg, dryUpperKg + s2CapKg);
+    var remaining = snap.phase === 'dragon-coast' || snap.spentUpper ? 0
+      : isp2 * G0 * Math.log((dryUpperKg + s2Kg) / dryUpperKg);
+    var cores = Array.isArray(snap.cores) ? snap.cores : null;
+    function corePhase(id) {
+      if (!cores) return null;
+      for (var i = 0; i < cores.length; i++) {
+        if (cores[i].id === id) return cores[i].phase;
+      }
+      return null;
+    }
+    var centreAttached = cores ? corePhase('centre') === 'attached'
+      : !!(snap.booster && snap.booster.phase === 'attached');
+    var sidesAttached = cores ? corePhase('side-left') === 'attached'
+      : typeof snap.propellant.sideKg === 'number' &&
+        snap.propellant.sideKg > reserveKg && centreAttached;
+    if (centreAttached && sidesAttached) {
+      var sideKg = snap.propellant.sideKg;
+      var centreKg = typeof snap.propellant.centreKg === 'number'
+        ? snap.propellant.centreKg : snap.propellant.stage1Kg;
+      if (!(sideKg >= 0) || !(centreKg >= 0)) return null;
+      remaining += firstStageDv(sideKg, centreKg, dryUpperKg + s2Kg);
+    } else if (centreAttached) {
+      var centreOnlyKg = typeof snap.propellant.centreKg === 'number'
+        ? snap.propellant.centreKg : snap.propellant.stage1Kg;
+      if (!(centreOnlyKg >= 0)) return null;
+      var massCentre = s1DryKg + centreOnlyKg + dryUpperKg + s2Kg;
+      var usableCentre = Math.max(0, centreOnlyKg - reserveKg);
+      if (usableCentre > 0) {
+        remaining += isp1 * G0 *
+          Math.log(massCentre / (massCentre - usableCentre));
+      }
+    }
+    return { remainingMps: remaining, budgetMps: budget, usedMps: budget - remaining };
+  }
   function deltaVFromSnapshot(snap) {
     if (!snap || !snap.propellant) return null;
     var dragonKg = typeof snap.dragonMassKg === 'number'
@@ -300,6 +539,11 @@
     var s2CapKg = VEHICLE.stage2.propellantKg;
     var s2Kg = snap.propellant.stage2Kg;
     if (!(s2Kg >= 0)) return null;
+    if (snap.vehicle === 'falcon-heavy') {
+      return heavyDeltaVFromSnapshot(snap, dragonKg, s2Kg,
+        typeof snap.stage1ReserveKg === 'number'
+          ? snap.stage1ReserveKg : VEHICLE.stage1ReserveKg);
+    }
     var dryUpperKg = dragonKg + s2DryKg;
     var isp2 = VEHICLE.stage2.ispVacuumS;
     var remaining = snap.phase === 'dragon-coast' || snap.spentUpper ? 0 : isp2 * G0 * Math.log((dryUpperKg + s2Kg) / dryUpperKg);
@@ -556,8 +800,99 @@
       propellantKg: VEHICLE.stage1.propellantKg,
       touchdownVelocity: null, touchdownDownrangeErrorM: null
     };
-    var s1Prop = VEHICLE.stage1.propellantKg;
+    var s1Prop = VEHICLE.stage1.propellantKg; // centre core (legacy booster)
     var s2Prop = VEHICLE.stage2.propellantKg;
+
+    /* ---- Falcon Heavy state ----
+     * vehicle is switchable pre-launch via command({vehicle}); the
+     * centre core reuses every legacy booster variable above, the side
+     * boosters carry their own state objects. sideProp is per side
+     * core (the two sides burn symmetrically while attached, then each
+     * core's propellantKg is authoritative). */
+    var vehicle = opts.vehicle === 'falcon-heavy' ? 'falcon-heavy' : 'falcon9';
+    function isHeavy() { return vehicle === 'falcon-heavy'; }
+    var sideProp = VEHICLE.stage1.propellantKg;
+    var sidesAttached = false;
+    var sideSepTime = null;
+    var forceSideSep = false, forceCentreMeco = false;
+    var centreThrottle = 0, sideThrottle = 0;
+    var lastMdotSide = 0, lastMdotCentre = 0;
+    // Centre landing site: Falcon 9 uses opts.landingSiteDownrangeM as
+    // before. Heavy defaults to an auto-stationed droneship (null until
+    // centre separation predicts the touchdown point) unless the user
+    // explicitly set a site in options or by command.
+    // A site of exactly 0 is the Falcon 9 RTLS default and also what
+    // runMission's merged defaults carry, so in Heavy it means "auto
+    // droneship" unless set by command after creation.
+    var centreSiteExplicit = !!(options &&
+      Object.prototype.hasOwnProperty.call(options, 'landingSiteDownrangeM') &&
+      options.landingSiteDownrangeM !== 0);
+    var centreSiteDownrangeM = (isHeavy() && !centreSiteExplicit)
+      ? null : opts.landingSiteDownrangeM;
+    var centreRecoveryMode = null; // set by refreshCentreRecoveryMode()
+    function refreshCentreRecoveryMode() {
+      if (!isHeavy()) {
+        centreRecoveryMode = Number.isFinite(centreSiteDownrangeM) &&
+          Math.abs(centreSiteDownrangeM) > 50000 ? 'droneship' : 'rtls';
+      } else if (boosterPhase === 'expendable') {
+        centreRecoveryMode = 'expendable';
+      } else if (centreSiteExplicit && Number.isFinite(centreSiteDownrangeM)) {
+        centreRecoveryMode = Math.abs(centreSiteDownrangeM) > 50000
+          ? 'droneship' : 'rtls';
+      } else if (boosterPhase === 'attached') {
+        // Predicted from the reserve the centre will hold at MECO;
+        // confirmed against actual propellant at separation, then held.
+        var expectedKg = Math.min(s1Prop, opts.stage1ReserveKg);
+        centreRecoveryMode = expectedKg >= HEAVY.centreRecoveryMinPropellantKg
+          ? 'droneship' : 'expendable';
+      }
+      return centreRecoveryMode;
+    }
+    // Per-booster asymmetry: no two cores are copy-paste. Each side
+    // booster has its own separation impulse (aft + crossrange),
+    // initial attitude offset, drag coefficient, guidance gains,
+    // flip rate and burn throttles, so their trajectories, attitudes
+    // and throttle histories diverge measurably while staying
+    // near-synchronized. Values are simulator calibrations.
+    var SIDE_CORE_ASYMMETRY = {
+      'side-left': { sepAftImpulseMps: 0.8, sepNorthImpulseMps: -0.35,
+        attitudeOffsetDeg: -1.5, cd: 1.48, gridGain: 0.55,
+        flipSlewDegS: 7.5, boostbackThrottle: 0.97, entryThrottle: 0.96 },
+      'side-right': { sepAftImpulseMps: 1.15, sepNorthImpulseMps: 0.30,
+        attitudeOffsetDeg: 1.2, cd: 1.52, gridGain: 0.65,
+        flipSlewDegS: 8.5, boostbackThrottle: 1.0, entryThrottle: 1.0 }
+    };
+    function makeSideCore(id) {
+      return {
+        asymmetry: SIDE_CORE_ASYMMETRY[id],
+        id: id, phase: 'attached',
+        pos: main.pos.slice(), vel: main.vel.slice(),
+        pitch: Math.PI / 2, desiredPitch: Math.PI / 2,
+        throttle: 0, q: 0,
+        propellantKg: VEHICLE.stage1.propellantKg,
+        landingSiteDownrangeM: HEAVY.sideLandingSiteDownrangeM[id],
+        sepTime: null, boostbackIgnited: false, entryIgnited: false,
+        landingIgnited: false, failureReason: null, returnShortfall: null,
+        returnFloorKg: null, correctionDvMps: 0, correctionStartVt: null,
+        impactCache: { t: -1, errorM: null, tGoS: null },
+        touchdownSpeed: null, touchdownVelocity: null,
+        touchdownDownrangeErrorM: null, touchdownMissM: null,
+        thermalRemaining: 1, heatLoadJm2: 0, peakHeatWm2: 0,
+        predictCache: { t: -1, alt: null, timeToIgnite: null },
+        actualThrustN: 0, massFlowKgS: 0, feltG: 1
+      };
+    }
+    var sideCores = [];
+    function initSideCores() {
+      sideCores = isHeavy()
+        ? [makeSideCore('side-left'), makeSideCore('side-right')] : [];
+      sidesAttached = isHeavy();
+      sideProp = VEHICLE.stage1.propellantKg;
+      sideSepTime = null;
+      forceSideSep = false; forceCentreMeco = false;
+    }
+    initSideCores();
+    refreshCentreRecoveryMode();
     var dragonSeparated = false, spentUpper = null;
     var secoTime = null, sepTime = null, mecoTime = null;
     var boostbackIgnited = false, entryIgnited = false, landingIgnited = false;
@@ -576,6 +911,11 @@
     var lastMdotS1 = 0;                         // kg/s, for cue timing estimates
     var lastIgniteAltM = null;                  // booster landing-burn ignition altitude
     var commandWarnings = [];                   // {t, text}, capped; surfaced in snapshot
+    var controlBooster = 'centre';              // booster the user flies in manual return
+    var controlBoosterExplicit = false;         // user named a booster to fly
+    function manualFor(id) {
+      return guidanceMode === 'manual' && controlBooster === id;
+    }
 
     function warn(text) {
       commandWarnings.push({ t: t, text: text });
@@ -597,6 +937,19 @@
     var boosterFailureReason = null;
     var boosterTumbleTimerS = 0;
     var boosterReturnShortfall = null; // boostback propellant shortfall, if any
+    var boosterReturnFloorKg = null; // entry+landing floor, sized at sep
+    var boosterCorrectionDvMps = 0, boosterCorrectionStartVt = null;
+    var boosterImpactCache = { t: -1, errorM: null, tGoS: null };
+    var boosterGridBiasMps = 0, boosterDescentPredictT = -1;
+    var boosterDescentCorrDvMps = 0, boosterDescentCorrStartVt = null;
+    // Droneship entry-burn cutoff speed: 900 m/s sheds enough
+    // downrange velocity for the grid fins and landing burn to
+    // place the core on the ship across the reserve matrix (the
+    // old 1000 m/s arrived with more horizontal speed than the
+    // landing burn could kill at the site). Adjusted in flight
+    // by predicted touchdown error, bounded 750-1350 m/s.
+    var boosterEntryCutoffMps = 900, boosterEntryPredictT = -1;
+    var boosterEntryUpBlend = 0; // 0 = fully retrograde (droneship)
     var prevDesiredQuat = null, prevDesiredOmega = [0, 0, 0];
     var lastPredictT = -1, lastIgniteAltPredictM = null;
     var lastTimeToIgniteS = null; // drag-only sim: seconds to ignition
@@ -641,6 +994,38 @@
       var applied = {};
       var notes = [];
       if (!cmd || typeof cmd !== 'object') return { applied: applied, warnings: notes };
+      if (cmd.vehicle === 'falcon9' || cmd.vehicle === 'falcon-heavy') {
+        if (phase === 'prelaunch') {
+          // Pre-launch vehicle switch: fresh cores, full propellant,
+          // throttle back to zero; the pad clock keeps running.
+          vehicle = cmd.vehicle;
+          opts.vehicle = vehicle;
+          s1Prop = VEHICLE.stage1.propellantKg;
+          s2Prop = VEHICLE.stage2.propellantKg;
+          main.throttle = 0; centreThrottle = 0; sideThrottle = 0;
+          booster.propellantKg = s1Prop; booster.throttle = 0;
+          if (isHeavy() && !centreSiteExplicit) centreSiteDownrangeM = null;
+          if (!isHeavy() && !centreSiteExplicit) {
+            centreSiteDownrangeM = opts.landingSiteDownrangeM;
+          }
+          initSideCores();
+          refreshCentreRecoveryMode();
+          applied.vehicle = vehicle;
+        } else {
+          notes.push('Vehicle switch ignored — only available before launch (phase ' + phase + ')');
+        }
+      }
+      if (cmd.controlBooster === 'side-left' ||
+          cmd.controlBooster === 'centre' ||
+          cmd.controlBooster === 'side-right') {
+        controlBooster = cmd.controlBooster;
+        controlBoosterExplicit = true;
+        applied.controlBooster = controlBooster;
+        if (!isHeavy() && controlBooster !== 'centre') {
+          notes.push('Falcon 9 has one booster — controlBooster ' +
+            controlBooster + ' has no core to fly; centre remains guided.');
+        }
+      }
       if (cmd.guidance === 'manual' || cmd.guidance === 'autopilot') {
         if (cmd.guidance !== guidanceMode) {
           guidanceMode = cmd.guidance;
@@ -691,7 +1076,19 @@
         applied.burn = burnEnabled;
       }
       if (cmd.stage) {
-        if (phase === 'ascent-s1') {
+        if (phase === 'ascent-s1' && isHeavy() && sidesAttached) {
+          // Heavy, first stage command: separate the side boosters now,
+          // with whatever propellant they hold for their return.
+          forceSideSep = true;
+          applied.stage = true;
+          notes.push('Side-booster separation commanded.');
+        } else if (phase === 'ascent-s1' && isHeavy()) {
+          // Heavy, second stage command: centre MECO now; the centre
+          // core keeps its remaining propellant for recovery.
+          forceCentreMeco = true;
+          applied.stage = true;
+          notes.push('Centre MECO commanded.');
+        } else if (phase === 'ascent-s1') {
           // Force MECO on the next step: burn down to the reserve now.
           s1Prop = Math.min(s1Prop, opts.stage1ReserveKg);
           applied.stage = true;
@@ -716,17 +1113,20 @@
         }
       }
       if (typeof cmd.dragonMassKg === 'number' && isFinite(cmd.dragonMassKg)) {
-        opts.dragonMassKg = clamp(cmd.dragonMassKg, 1000, 50000);
+        opts.dragonMassKg = clamp(cmd.dragonMassKg, 1000,
+          isHeavy() ? 100000 : 50000);
         applied.dragonMassKg = opts.dragonMassKg;
       }
       if (typeof cmd.stage1ReserveKg === 'number' && isFinite(cmd.stage1ReserveKg)) {
         opts.stage1ReserveKg = clamp(cmd.stage1ReserveKg, 0, VEHICLE.stage1.propellantKg);
         applied.stage1ReserveKg = opts.stage1ReserveKg;
       }
-      if (cmd.landingSiteDownrangeM===null){opts.landingSiteDownrangeM=null;applied.landingSiteDownrangeM=null;}
+      if (cmd.landingSiteDownrangeM===null){opts.landingSiteDownrangeM=null;centreSiteDownrangeM=null;centreSiteExplicit=true;applied.landingSiteDownrangeM=null;}
       if (typeof cmd.landingSiteDownrangeM === 'number' &&
           isFinite(cmd.landingSiteDownrangeM)) {
         opts.landingSiteDownrangeM = clamp(cmd.landingSiteDownrangeM, -1000000, 1000000);
+        centreSiteDownrangeM = opts.landingSiteDownrangeM;
+        centreSiteExplicit = true;
         applied.landingSiteDownrangeM = opts.landingSiteDownrangeM;
       }
       if (typeof cmd.landingSiteRadiusM === 'number' &&
@@ -753,6 +1153,9 @@
     function mainMass() {
       var m = opts.dragonMassKg + (dragonSeparated ? 0 : VEHICLE.stage2.dryMassKg + s2Prop);
       if (boosterPhase === 'attached') m += VEHICLE.stage1.dryMassKg + s1Prop;
+      if (isHeavy() && sidesAttached) {
+        m += 2 * (VEHICLE.stage1.dryMassKg + sideProp);
+      }
       return m;
     }
     function emit(type, pos, vel, extra) {
@@ -809,7 +1212,7 @@
         if (speed > 0) {
           var aero = Sim.aeroForces({
             body: EARTH, altitude: alt, velocityBody: [speed, 0, 0],
-            referenceArea: VEHICLE.referenceAreaM2, cd: cfg.cd
+            referenceArea: cfg.referenceAreaM2 || VEHICLE.referenceAreaM2, cd: cfg.cd
           });
           if (aero.drag > 0) {
             a = Sim.vAdd(a, Sim.vScale(vRel, -aero.drag * (air.weather?.densityMultiplier??1) / (mass * speed)));
@@ -863,9 +1266,54 @@
       var cfg = null;
 
       /* ----- phase transitions from physical state ----- */
-      if (phase === 'ascent-s1' && s1Prop <= opts.stage1ReserveKg + 1e-6) {
+      if (phase === 'ascent-s1' && isHeavy() && sidesAttached &&
+          (sideProp <= opts.stage1ReserveKg + 1e-6 || forceSideSep ||
+           s1Prop <= opts.stage1ReserveKg + 1e-6)) {
+        // Side-booster separation: physics-driven criterion — side
+        // propellant has reached the recovery reserve (or the user
+        // commanded staging).
+        sidesAttached = false; sideSepTime = t; forceSideSep = false;
+        // Each side booster gets its own separation impulse (aft and
+        // crossrange, slightly different per core) and attitude
+        // offset; the centre stack takes the momentum-conserving
+        // reaction. No two cores leave identically.
+        var sepAxis = dirOfPitch(main.pitch, d.frame);
+        var sideMassKg = VEHICLE.stage1.dryMassKg + sideProp;
+        var centreStackMassKg = mainMass();
+        var reaction = [0, 0, 0];
+        sideCores.forEach(function (core) {
+          var a = core.asymmetry;
+          core.phase = 'flip';
+          core.pos = main.pos.slice();
+          core.vel = Sim.vAdd(main.vel, Sim.vAdd(
+            Sim.vScale(sepAxis, -a.sepAftImpulseMps),
+            Sim.vScale(d.frame.north, a.sepNorthImpulseMps)));
+          reaction = Sim.vAdd(reaction, Sim.vScale(
+            Sim.vSub(core.vel, main.vel), -sideMassKg / centreStackMassKg));
+          core.pitch = main.pitch + a.attitudeOffsetDeg * DEG;
+          core.desiredPitch = core.pitch;
+          core.propellantKg = sideProp; core.throttle = 0;
+          core.sepTime = t;
+          core.returnFloorKg = recoveryFloorKg(d.speedRel);
+        });
+        main.vel = Sim.vAdd(main.vel, reaction);
+        emit('side-booster-separation', main.pos, main.vel, {
+          core: 'side-left+side-right',
+          sidePropellantKg: sideProp, centrePropellantKg: s1Prop
+        });
+        d = derived(main.pos, main.vel); mass = mainMass();
+      }
+      if (phase === 'ascent-s1' && (!isHeavy() || !sidesAttached) &&
+          (s1Prop <= opts.stage1ReserveKg + 1e-6 || forceCentreMeco)) {
         phase = 'sep-coast'; mecoTime = t; main.throttle = 0;
-        emit('meco', main.pos, main.vel, { propellantKg: s1Prop });
+        centreThrottle = 0; sideThrottle = 0; forceCentreMeco = false;
+        emit('meco', main.pos, main.vel, isHeavy()
+          ? { propellantKg: s1Prop, core: 'centre' }
+          : { propellantKg: s1Prop });
+        if (isHeavy()) {
+          emit('centre-meco', main.pos, main.vel,
+            { propellantKg: s1Prop, core: 'centre' });
+        }
       }
       if (phase === 'sep-coast' && t - mecoTime >= opts.sepCoastS) {
         // Internal separation impulse: equal and opposite momentum.
@@ -881,6 +1329,7 @@
         booster.vel=release.aft;
         booster.pitch = main.pitch;
         booster.propellantKg = s1Prop;
+        boosterReturnFloorKg = recoveryFloorKg(d.speedRel);
         boosterBody = Sim.createRigidBody({
           dryMass: VEHICLE.stage1.dryMassKg,
           propellantMass: s1Prop,
@@ -892,7 +1341,41 @@
         prevDesiredQuat = null; prevDesiredOmega = [0, 0, 0];
         boosterPhase = 'flip';
         sepTime = t; phase = 'ses-coast';
-        emit('sep', main.pos, main.vel, { separation: release });
+        if (isHeavy()) {
+          // Centre recovery decision from actual propellant aboard:
+          // enough for entry + landing burns -> droneship stationed at
+          // the forward-predicted touchdown point (unless the user set
+          // a site); too little -> expendable, ballistic impact.
+          var centreMinKg = centreRecoveryMinKg(d.speedRel);
+          if (!centreSiteExplicit && s1Prop >= centreMinKg) {
+            centreSiteDownrangeM = predictCentreTouchdownDownrange(
+              booster.pos, booster.vel, s1Prop);
+            centreRecoveryMode = 'droneship';
+          } else if (centreSiteExplicit && s1Prop >= centreMinKg) {
+            centreRecoveryMode =
+              Math.abs(centreSiteDownrangeM || 0) > 50000
+                ? 'droneship' : 'rtls';
+          } else {
+            centreRecoveryMode = 'expendable';
+            boosterPhase = 'expendable';
+            boosterFailureReason = 'Centre core expended — ' +
+              Math.round(s1Prop) + ' kg of propellant at separation is ' +
+              'below the ' + Math.round(centreMinKg) +
+              ' kg needed for entry and landing burns; it falls ballistically.';
+            warn(boosterFailureReason);
+          }
+        }
+        emit('sep', main.pos, main.vel, isHeavy()
+          ? { separation: release, core: 'centre',
+              centreRecoveryMode: centreRecoveryMode,
+              landingSiteDownrangeM: centreSiteDownrangeM }
+          : { separation: release });
+        if (isHeavy()) {
+          emit('centre-separation', main.pos, main.vel, {
+            core: 'centre', centreRecoveryMode: centreRecoveryMode,
+            landingSiteDownrangeM: centreSiteDownrangeM
+          });
+        }
         d = derived(main.pos, main.vel); mass = mainMass();
       }
       if (phase === 'ses-coast' && t - sepTime >= opts.sepCoastS + opts.sesDelayS) {
@@ -951,12 +1434,22 @@
            manualThrottle !== undefined ? manualThrottle : 1);
         main.throttle += clamp(padTarget - main.throttle, -0.8 * dt, 0.8 * dt);
         main.throttle = clamp(main.throttle, 0, 1);
-        var eng = merlinAt(0, VEHICLE.stage1.engines);
+        var eng = merlinAt(0, isHeavy() ? HEAVY.engines : VEHICLE.stage1.engines);
         var thrustN = eng.thrustN * main.throttle * opts.thrustScale;
         var weightN = mass * Sim.gravityAtAltitude(EARTH, 0);
         var mdotPad = Sim.propellantFlowRate(thrustN, eng.ispS);
-        const actualMdotPad=Math.min(mdotPad,s1Prop/dt);
-        s1Prop = Math.max(0, s1Prop - actualMdotPad * dt);
+        // All cores ramp together on the pad; the centre throttles
+        // down only after liftoff. Propellant draws per core.
+        centreThrottle = main.throttle; sideThrottle = main.throttle;
+        const actualMdotPad = isHeavy()
+          ? Math.min(mdotPad, 3 * Math.min(s1Prop, sideProp) / dt)
+          : Math.min(mdotPad, s1Prop / dt);
+        if (isHeavy()) {
+          s1Prop = Math.max(0, s1Prop - actualMdotPad / 3 * dt);
+          sideProp = Math.max(0, sideProp - actualMdotPad / 3 * dt);
+        } else {
+          s1Prop = Math.max(0, s1Prop - actualMdotPad * dt);
+        }
         main.massFlowKgS=actualMdotPad;main.actualThrustN=actualMdotPad*eng.ispS*G0;
         main.feltG=Sim.gravityAtAltitude(EARTH,0)/G0;main.forceSource='pad support';
         main.pos = sitePositionAt(t + dt, 0);
@@ -970,8 +1463,20 @@
         } else if (t > 12 && burnEnabled) {
           phase = 'aborted'; boosterPhase = 'aborted'; aborted = true; done = true;
           main.throttle = 0;main.actualThrustN=0;main.massFlowKgS=0;
+          sideCores.forEach(function (core) { core.phase = 'aborted'; core.throttle = 0; });
         }
         booster.pos = main.pos.slice(); booster.vel = main.vel.slice();
+        if (isHeavy()) {
+          booster.throttle = centreThrottle;
+          booster.propellantKg = s1Prop;
+        }
+        sideCores.forEach(function (core) {
+          if (core.phase === 'attached') {
+            core.pos = main.pos.slice(); core.vel = main.vel.slice();
+            core.pitch = main.pitch; core.throttle = sideThrottle;
+            core.propellantKg = sideProp;
+          }
+        });
         return snapshot();
       }
 
@@ -992,7 +1497,13 @@
             desiredPitch = Math.PI / 2 - pitchProgrammeDeg(d.speedRel) * DEG;
           }
           var bucket = throttleBucket(main.q, main.qRate, d.altitude);
-          var eng1b = merlinAt(d.altitude, VEHICLE.stage1.engines);
+          // G-limit against the effective engine count: with the
+          // centre throttled, Heavy thrust is (2 + factor) cores' worth.
+          var eng1b = merlinAt(d.altitude,
+            isHeavy() && sidesAttached
+              ? VEHICLE.stage1.engines *
+                (2 + centreThrottleFactorForReserve(opts.stage1ReserveKg))
+              : VEHICLE.stage1.engines);
           var gLimit = clamp(45 * mass / (eng1b.thrustN * opts.thrustScale), 0.4, 1);
           throttleTarget = Math.min(bucket, gLimit, 1);
           if (throttleOverride !== null && throttleOverride !== undefined) {
@@ -1004,17 +1515,59 @@
         var eng1 = merlinAt(d.altitude, VEHICLE.stage1.engines);
         main.throttle += clamp(throttleTarget - main.throttle, -2 * dt, 2 * dt);
         main.throttle = clamp(main.throttle, 0, 1);
-        var thrust1 = eng1.thrustN * main.throttle * opts.thrustScale;
         // Angle of attack between thrust axis and air-relative velocity.
         var axis1 = dirOfPitch(main.pitch, d.frame);
         var cosAlpha = d.speedRel > 1 ?
           clamp(Sim.vDot(axis1, d.vRel) / d.speedRel, -1, 1) : 1;
         var cd1 = 0.28 + 1.4 * (1 - cosAlpha * cosAlpha);
-        cfg = thrustConfig(axis1, thrust1, eng1.ispS,
-          Math.max(0, s1Prop - opts.stage1ReserveKg), dt, mass,
-          mass - s1Prop, cd1);
-        s1Prop = Math.max(0, s1Prop - cfg.mdot * dt);
-        lastMdotS1 = cfg.mdot;
+        if (isHeavy()) {
+          // main.throttle is the side-booster throttle. Autopilot
+          // throttles the centre to the reserve-chosen fraction of
+          // it while the sides are attached, then back to full at
+          // side separation. Manual throttle and throttle override
+          // drive every core equally — user control wins.
+          sideThrottle = main.throttle;
+          var centreProfiled = guidanceMode !== 'manual' &&
+            (throttleOverride === null || throttleOverride === undefined);
+          centreThrottle = sidesAttached && centreProfiled
+            ? Math.min(main.throttle, Math.max(
+                centreThrottleFloorForReserve(opts.stage1ReserveKg),
+                centreThrottleFactorForReserve(opts.stage1ReserveKg) *
+                  main.throttle))
+            : main.throttle;
+          var thrust1H = eng1.thrustN * opts.thrustScale *
+            (centreThrottle + (sidesAttached ? 2 * sideThrottle : 0));
+          var usableH = Math.max(0, s1Prop - opts.stage1ReserveKg) +
+            (sidesAttached
+              ? 2 * Math.max(0, sideProp - opts.stage1ReserveKg) : 0);
+          cfg = thrustConfig(axis1, thrust1H, eng1.ispS, usableH, dt, mass,
+            mass - s1Prop - (sidesAttached ? 2 * sideProp : 0), cd1);
+          // Three cores side by side: 3x frontal reference area while
+          // attached, 1x for the centre alone after side separation.
+          if (sidesAttached) cfg.referenceAreaM2 = HEAVY.attachedReferenceAreaM2;
+          var mdotCentreRaw = Sim.propellantFlowRate(
+            eng1.thrustN * centreThrottle * opts.thrustScale, eng1.ispS);
+          var mdotSideRaw = sidesAttached ? Sim.propellantFlowRate(
+            eng1.thrustN * sideThrottle * opts.thrustScale, eng1.ispS) : 0;
+          var mdotRawTotal = mdotCentreRaw + 2 * mdotSideRaw;
+          var mdotScale = mdotRawTotal > 0 ? cfg.mdot / mdotRawTotal : 0;
+          lastMdotCentre = mdotCentreRaw * mdotScale;
+          lastMdotSide = mdotSideRaw * mdotScale;
+          s1Prop = Math.max(0, s1Prop - lastMdotCentre * dt);
+          if (sidesAttached) {
+            sideProp = Math.max(0, sideProp - lastMdotSide * dt);
+          }
+          lastMdotS1 = cfg.mdot;
+        } else {
+          var thrust1 = eng1.thrustN * main.throttle * opts.thrustScale;
+          cfg = thrustConfig(axis1, thrust1, eng1.ispS,
+            Math.max(0, s1Prop - opts.stage1ReserveKg), dt, mass,
+            mass - s1Prop, cd1);
+          s1Prop = Math.max(0, s1Prop - cfg.mdot * dt);
+          lastMdotS1 = cfg.mdot;
+          centreThrottle = main.throttle; sideThrottle = 0;
+          lastMdotCentre = cfg.mdot; lastMdotSide = 0;
+        }
       } else if (phase === 'ascent-s2') {
         /* Upper-stage steering: velocity-target guidance. Desired
          * tangential velocity is circular speed at the target radius;
@@ -1037,7 +1590,8 @@
           main.throttle = clamp(main.throttle, 0, 1);
           throttle2 = main.throttle;
         } else {
-          var vrDesBase = clamp((opts.targetAltitudeM - d.altitude) / 90, 0, 550);
+          var vrDesBase = clamp((opts.targetAltitudeM - d.altitude) /
+            (isHeavy() ? HEAVY.s2VrDesDivisor : 90), 0, 550);
           var terminalFactor = clamp((vCircTarget - d.vt) / 2500, 0.12, 1);
           var vrDes = vrDesBase * terminalFactor;
           var rNow = R_EARTH + d.altitude;
@@ -1046,7 +1600,7 @@
             (Sim.gravityAtAltitude(EARTH, Math.max(0, d.altitude)) -
              d.vt * d.vt / rNow), -40, 40);
           var desiredPitch2 = clamp(Math.atan2(aDesUp, aDesEast),
-            -30 * DEG, 42 * DEG);
+            (isHeavy() ? HEAVY.s2MinPitchDeg : -30) * DEG, 42 * DEG);
           main.pitch = slewPitch(main.pitch, desiredPitch2, 5.0, dt);
           throttle2 = clamp(45 * mass / thrustMax2, 0.39, 1); // g-limit
           if (vCircTarget - d.vt < 500) throttle2 = Math.min(throttle2, 0.55);
@@ -1082,6 +1636,9 @@
         phase = 'crashed';
         done = true;
         if (boosterPhase === 'attached') boosterPhase = 'crashed';
+        sideCores.forEach(function (core) {
+          if (core.phase === 'attached') core.phase = 'crashed';
+        });
         t += dt;
         return snapshot();
       }
@@ -1107,12 +1664,40 @@
         }else stepBooster(dt);
       } else if (boosterPhase === 'attached') {
         booster.pos = main.pos.slice(); booster.vel = main.vel.slice();
-        booster.pitch = main.pitch; booster.throttle = main.throttle;
+        booster.pitch = main.pitch;
+        booster.throttle = isHeavy() ? centreThrottle : main.throttle;
         booster.propellantKg = s1Prop;
       } else if(boosterPhase==='landed'||boosterPhase==='crashed') {
         // A stationary vehicle remains fixed in the rotating Earth frame.
         advanceGroundedBooster(dt);
       }
+
+      /* ----- side boosters (Heavy): independent state machines ----- */
+      sideCores.forEach(function (core) {
+        if (core.phase === 'attached') {
+          core.pos = main.pos.slice(); core.vel = main.vel.slice();
+          core.pitch = main.pitch; core.throttle = sideThrottle;
+          core.propellantKg = sideProp;
+          core.q = main.q;
+        } else if (core.phase === 'landed' || core.phase === 'crashed') {
+          advanceGroundedCore(core, dt);
+        } else if (core.phase !== 'aborted') {
+          // Same 50 ms control bound as the centre return.
+          if (core.phase === 'entryburn' || core.phase === 'descent' ||
+              core.phase === 'landingburn') {
+            var outerT2 = t, sub2 = Math.max(1, Math.ceil(dt / 0.05 - 1e-9));
+            var h2 = dt / sub2;
+            try {
+              for (var k2 = 0; k2 < sub2; k2++) {
+                t = outerT2 + k2 * h2;
+                if (core.phase === 'landed' || core.phase === 'crashed') {
+                  advanceGroundedCore(core, h2);
+                } else stepSideCore(core, h2);
+              }
+            } finally { t = outerT2; }
+          } else stepSideCore(core, dt);
+        }
+      });
 
       t += dt;
 
@@ -1133,7 +1718,11 @@
 
       if ((dragonSeparated || phase === 'aborted') &&
           (boosterPhase === 'landed' || boosterPhase === 'crashed' ||
-           boosterPhase === 'aborted') && (!contactSession||contactSession.done)) {
+           boosterPhase === 'aborted') && (!contactSession||contactSession.done) &&
+          sideCores.every(function (core) {
+            return core.phase === 'landed' || core.phase === 'crashed' ||
+              core.phase === 'aborted';
+          })) {
         done = true;
       }
       if (t >= opts.maxTime) done = true;
@@ -1155,8 +1744,8 @@
       boosterBody.dryMass = VEHICLE.stage1.dryMassKg;
       boosterBody.propellantMass = booster.propellantKg;
       boosterBody.mass = bMass;
-      var yawDeg = guidanceMode === 'manual' ? (manualYawDeg || 0) : 0;
-      var rollDeg = guidanceMode === 'manual' ? (manualRollDeg || 0) : 0;
+      var yawDeg = manualFor('centre') ? (manualYawDeg || 0) : 0;
+      var rollDeg = manualFor('centre') ? (manualRollDeg || 0) : 0;
       var qDes = desiredBoosterQuat(desiredPitch, frame, yawDeg, rollDeg);
       // Desired angular velocity from the change in the desired
       // quaternion, low-pass filtered so a step in the commanded
@@ -1309,13 +1898,14 @@
      * so the ignition altitude adapts to the vehicle mass instead of a
      * fixed 5 km cap. Returns null when the vehicle is already past
      * the last safe altitude: ignite immediately, best effort. */
-    function predictedIgniteAlt() {
-      if (t - lastPredictT < 0.5 && lastIgniteAltPredictM !== null) {
-        return lastIgniteAltPredictM;
-      }
-      lastPredictT = t;
-      var pos = booster.pos.slice(), vel = booster.vel.slice();
-      var mass = VEHICLE.stage1.dryMassKg + booster.propellantKg;
+    // Generalised for the Heavy side cores: same prediction, any
+    // core state, per-core cache. The legacy wrapper below keeps the
+    // centre/Falcon 9 path (and its cache globals) exactly as before.
+    function predictedIgniteAltFor(pos0, vel0, propellantKg, cache) {
+      if (t - cache.t < 0.5 && cache.alt !== null) return cache.alt;
+      cache.t = t;
+      var pos = pos0.slice(), vel = vel0.slice();
+      var mass = VEHICLE.stage1.dryMassKg + propellantKg;
       var lastSafe = null, timeToIgnite = null;
       for (var i = 0; i < 150; i++) {
         var alt = altitudeOf(pos);
@@ -1338,9 +1928,19 @@
         integrate(veh, 1, thrustConfig([1, 0, 0], 0, 300, 0, 1, mass, mass, 1.5),t+i);
         pos = veh.pos; vel = veh.vel;
       }
-      lastIgniteAltPredictM = lastSafe !== null ? lastSafe + 300 : null;
-      lastTimeToIgniteS = timeToIgnite;
-      return lastIgniteAltPredictM;
+      cache.alt = lastSafe !== null ? lastSafe + 300 : null;
+      cache.timeToIgnite = timeToIgnite;
+      return cache.alt;
+    }
+    function predictedIgniteAlt() {
+      var cache = { t: lastPredictT, alt: lastIgniteAltPredictM,
+        timeToIgnite: lastTimeToIgniteS };
+      var alt = predictedIgniteAltFor(booster.pos, booster.vel,
+        booster.propellantKg, cache);
+      lastPredictT = cache.t;
+      lastIgniteAltPredictM = cache.alt;
+      lastTimeToIgniteS = cache.timeToIgnite;
+      return alt;
     }
 
     // Keep all three contact coordinates fixed in the rotating Earth frame.
@@ -1356,14 +1956,537 @@
       booster.vel=[-OMEGA*booster.pos[1],OMEGA*booster.pos[0],0];
     }
 
+    /* Forward prediction of a core's whole return from its actual
+     * state: coast, entry burn on the same ignition/cutoff criteria
+     * the guidance uses, grid-fin descent, and the landing burn
+     * under the same velocity-profile law. Used to station the
+     * droneship at the predicted touchdown point and to drive small
+     * coast correction burns when the predicted touchdown misses an
+     * RTLS site — the boostback target alone cannot account for the
+     * entry burn, drag and landing-burn travel that follow it, and
+     * those residuals are ~1 km on low-reserve missions. Steps are
+     * 0.5 s (coarser steps measurably misplace the touchdown by
+     * hundreds of metres through the entry burn), so one prediction
+     * is ~700 integrations; callers cache it (stationing once at
+     * separation, correction checks every 10-15 s of coast/descent),
+     * keeping it off the per-frame path. Terrain height is not modelled in
+     * the prediction (sites are the pad area or open ocean). */
+    function predictReturnTouchdown(pos0, vel0, prop0, siteDownrangeM,
+        mode, cd, gridGain, gridBiasMps, entryCutoffMps, entryUpBlend) {
+      var pos = pos0.slice(), vel = vel0.slice(), prop = prop0;
+      var phaseP = 'coast', entryDone = false, tau = 0;
+      var dirState = null;
+      // Thrust-direction lag: the real core slews its attitude
+      // (desired-pitch slew plus servo tracking), so thrust never
+      // points exactly where the guidance law asks. Modelling the
+      // lag keeps the prediction from crediting correction
+      // authority the vehicle does not have.
+      function lagDir(cmd, rateDegS, dtStep) {
+        if (!dirState) { dirState = cmd.slice(); return dirState; }
+        var cosA = clamp(Sim.vDot(dirState, cmd), -1, 1);
+        var angDeg = Math.acos(cosA) / DEG;
+        if (angDeg < 1e-6) return dirState;
+        var f = Math.min(1, rateDegS * dtStep / angDeg);
+        dirState = Sim.vUnit(Sim.vAdd(
+          Sim.vScale(dirState, 1 - f), Sim.vScale(cmd, f)));
+        return dirState;
+      }
+      var droneship = mode === 'droneship';
+      for (var i = 0; i < 1200; i++) {
+        var alt = altitudeOf(pos);
+        if (alt <= 0) break;
+        var dtP = 0.5;
+        var d = derived(pos, vel, t + tau);
+        var mass = VEHICLE.stage1.dryMassKg + prop;
+        var arcError = wrapPi(
+          siteAngleAt(t + tau, siteDownrangeM) - d.angle) * R_EARTH;
+        var gLocal = Sim.gravityAtAltitude(EARTH, Math.max(0, alt));
+        var cfg = null;
+        if (phaseP === 'coast' || phaseP === 'descent') {
+          var entryAlt = droneship ? 80000 : 52000;
+          if (!entryDone && d.vrRel < 0 && alt < entryAlt &&
+              d.speedRel > 700) {
+            phaseP = 'entryburn';
+          } else if (alt < 45000) {
+            phaseP = 'descent';
+          }
+        }
+        if (phaseP === 'entryburn') {
+          if ((droneship
+                ? d.speedRel <= (entryCutoffMps || 900)
+                : d.vrRel >= -420) ||
+              alt <= 12000 || prop <= 5000 ||
+              prop <= boosterLandingReserveKg(mass)) {
+            phaseP = 'descent'; entryDone = true;
+          } else {
+            var retroDir = Sim.vScale(d.vRel,
+              -1 / Math.max(1, d.speedRel));
+            var retro = droneship
+              ? Sim.vUnit(Sim.vAdd(
+                  Sim.vScale(d.frame.up, entryUpBlend || 0),
+                  Sim.vScale(retroDir, 1 - (entryUpBlend || 0))))
+              : Sim.vUnit(Sim.vAdd(Sim.vScale(d.frame.up, 0.9),
+                  Sim.vScale(d.vRel, -0.35 / Math.max(1, d.speedRel))));
+            var engP = merlinAt(alt, 3);
+            cfg = thrustConfig(lagDir(retro, 8, dtP),
+              engP.thrustN * opts.thrustScale,
+              engP.ispS, prop, dtP, mass,
+              VEHICLE.stage1.dryMassKg, cd);
+          }
+        }
+        if (phaseP === 'descent' || phaseP === 'landingburn') {
+          var engL = merlinAt(alt, 1);
+          var aMax = engL.thrustN * opts.thrustScale / mass;
+          var qP = missionPressure(pos, vel, t + tau);
+          var aDrag = qP * cd * VEHICLE.referenceAreaM2 / mass;
+          var aDragUp = d.speedRel > 1
+            ? aDrag * (-d.vrAir / d.speedRel) : 0;
+          var aDragEast = d.speedRel > 1
+            ? aDrag * (-d.vtAir / d.speedRel) : 0;
+          var profileBrake = Math.max(3, 0.8 * aMax - gLocal +
+            0.2 * aDragUp);
+          if (phaseP === 'descent' && d.vrRel < -20 && alt <= 12000) {
+            var brake = Math.max(3, 0.8 * aMax - gLocal +
+              0.45 * aDragUp);
+            var igniteAltP = ((d.vrRel * d.vrRel) / (2 * brake) * 0.98 +
+              320) * (droneship ? 1.25 : 1);
+            if (alt <= igniteAltP) {
+              phaseP = 'landingburn';
+              dirState = d.frame.up.slice();
+            }
+          }
+          if (phaseP === 'landingburn') {
+            var vrDes = -Math.sqrt(2 * profileBrake *
+              Math.max(0, alt - 2)) - 2;
+            var tGoLand = Math.max(1,
+              Math.abs(d.vrRel) / Math.max(5, profileBrake));
+            var vtCap = Math.min(45, 2.4 * tGoLand);
+            var vtDes = clamp(clamp(arcError * 0.25, -45, 45),
+              -vtCap, vtCap);
+            var aDesUp = clamp(profileBrake +
+              1.1 * (vrDes - d.vrRel), -2, aMax);
+            var aDesEast = clamp((vtDes - d.vtRel) * 1.0, -9, 9);
+            var tiltLimit = (droneship ? 0.36 : 0.6) *
+              Math.max(aDesUp + gLocal - aDragUp, 0.25 * aMax);
+            aDesEast = clamp(aDesEast, -tiltLimit, tiltLimit);
+            var thrustAccel = Sim.vAdd(
+              Sim.vScale(d.frame.up,
+                Math.max(aDesUp + gLocal - aDragUp, 0.25 * aMax)),
+              Sim.vScale(d.frame.east, aDesEast - aDragEast));
+            var aThrust = Sim.vNorm(thrustAccel);
+            var aCmd = aDesUp <= 0 ? 0
+              : clamp(aThrust, 0.4 * aMax, aMax);
+            var dirP = aThrust > 0
+              ? Sim.vScale(thrustAccel, 1 / aThrust) : d.frame.up;
+            cfg = thrustConfig(lagDir(dirP, 12, dtP), aCmd * mass,
+              engL.ispS, prop,
+              dtP, mass, VEHICLE.stage1.dryMassKg, cd);
+          }
+        }
+        if (!cfg) {
+          cfg = thrustConfig([1, 0, 0], 0, 300, 0, dtP, mass, mass, cd);
+          if ((phaseP === 'descent' || phaseP === 'coast') &&
+              alt < 45000 && d.vrRel < 0) {
+            var aGridMax = Math.min(10,
+              missionPressure(pos, vel, t + tau) * 12 * 1.2 / mass);
+            var tGoGrid = Math.max(10,
+              alt / Math.max(50, -d.vrRel) * 1.4);
+            var vtDesGrid = clamp(arcError / tGoGrid, -100, 100) +
+              (gridBiasMps || 0);
+            var aGrid = clamp(gridGain * (vtDesGrid - d.vtRel),
+              -aGridMax, aGridMax);
+            cfg.extraForce = Sim.vScale(d.frame.east, aGrid * mass);
+          }
+        }
+        var veh = { pos: pos, vel: vel };
+        integrate(veh, dtP, cfg, t + tau);
+        pos = veh.pos; vel = veh.vel;
+        prop = Math.max(0, prop - cfg.mdot * dtP);
+        tau += dtP;
+      }
+      var angle = Math.atan2(pos[1], pos[0]);
+      var downrangeM = wrapPi(angle - OMEGA * (t + tau)) * R_EARTH;
+      return {
+        downrangeM: downrangeM,
+        errorM: downrangeM - siteDownrangeM,
+        tGoS: tau,
+        propellantLeftKg: prop,
+        touchdownSpeedMps: Sim.vNorm(airRelativeVelocity(pos, vel))
+      };
+    }
+
+    /* Droneship stationing from the predicted touchdown point.
+     * The guidance inside the prediction targets the site, so
+     * iterate: guess from the ballistic fall, predict, re-station
+     * at the predicted touchdown, predict again. Converges in two
+     * passes because the grid/landing correction authority is small
+     * against the downrange distance. */
+    function predictCentreTouchdownDownrange(pos0, vel0, propellantKg) {
+      var d0 = derived(pos0, vel0);
+      var gLocal = Sim.gravityAtAltitude(EARTH,
+        Math.max(0, d0.altitude));
+      var tFall = (d0.vrRel + Math.sqrt(Math.max(0,
+        d0.vrRel * d0.vrRel + 2 * gLocal *
+        Math.max(0, d0.altitude)))) / gLocal;
+      var site = wrapPi(d0.angle - OMEGA * t) * R_EARTH +
+        d0.vtRel * tFall;
+      for (var pass = 0; pass < 6; pass++) {
+        var pred = predictReturnTouchdown(pos0, vel0, propellantKg,
+          site, 'droneship', 1.5, 0.5);
+        if (Math.abs(pred.errorM) < 50) { site = pred.downrangeM; break; }
+        site = pred.downrangeM;
+      }
+      return clamp(site, -3000000, 3000000);
+    }
+
+    function advanceGroundedCore(core, dt) {
+      var x = core.pos[0], y = core.pos[1], z = core.pos[2];
+      var c = Math.cos(OMEGA * dt), s = Math.sin(OMEGA * dt);
+      core.pos = [c * x - s * y, s * x + c * y, z];
+      core.vel = [-OMEGA * core.pos[1], OMEGA * core.pos[0], 0];
+    }
+
+    /* Side-booster return: the same guidance equations as the centre
+     * core's stepBooster (flip, boostback to the RTLS site, coast,
+     * entry burn, grid-fin descent, suicide-burn landing), in the
+     * flight plane with a slew-limited pitch instead of the centre's
+     * 6DOF attitude servo. Manual pitch drives it like the centre;
+     * manual yaw/roll remain centre-only. Landing outcome is from
+     * the integrated state at contact, never scripted. */
+    function stepSideCore(core, dt) {
+      var b = derived(core.pos, core.vel);
+      var clearance = ground(core.pos, t).clearanceM;
+      var bMass = VEHICLE.stage1.dryMassKg + core.propellantKg;
+      core.q = missionPressure(core.pos, core.vel, t);
+      var siteAngle = siteAngleAt(t, core.landingSiteDownrangeM);
+      var arcError = wrapPi(siteAngle - b.angle) * R_EARTH;
+      var gLocal = Sim.gravityAtAltitude(EARTH, Math.max(0, b.altitude));
+      var tFall = (b.vrRel + Math.sqrt(Math.max(0,
+        b.vrRel * b.vrRel + 2 * gLocal * Math.max(0, clearance)))) / gLocal;
+      var vtDesRel = clamp(1.05 * arcError / Math.max(30, tFall), -650, 650);
+      var cd = core.asymmetry.cd; // per-core drag (wind response differs)
+      core.throttle = 0;
+      var desiredPitch = core.desiredPitch;
+      var thrustN = 0, thrustIsp = 300, landingDir = null;
+      var uncontrolled = core.phase === 'uncontrolled';
+      var manualPitch = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
+      var manual = manualFor(core.id);
+      var manualThrottleScale = manual &&
+        (isHeavy() || controlBoosterExplicit) &&
+        manualThrottle !== null && manualThrottle !== undefined
+        ? manualThrottle : 1;
+      // Crossrange (north) error/velocity against this core's pad:
+      // the separation impulse and wind push it out of plane, its
+      // own fins and landing burn correct it back.
+      var sitePosNow = targetGroundPosition(t, core.landingSiteDownrangeM);
+      var northErr = Sim.vDot(Sim.vSub(sitePosNow, core.pos), b.frame.north);
+      var vnRel = Sim.vDot(airRelativeVelocity(core.pos, core.vel),
+        b.frame.north);
+
+      if (uncontrolled) {
+        desiredPitch = core.desiredPitch;
+      } else if (core.phase === 'flip' || core.phase === 'boostback') {
+        var upAngleDeg = clamp(28 - b.vrRel / 50, 8, 28);
+        var targetPitch = Math.PI - upAngleDeg * DEG;
+        if (manual) targetPitch = manualPitch;
+        desiredPitch = slewPitch(core.desiredPitch, targetPitch,
+          core.asymmetry.flipSlewDegS, dt);
+        var aligned = Math.abs(wrapPi(targetPitch - core.pitch)) < 20 * DEG;
+        if (core.phase === 'flip' && aligned && t - core.sepTime > 4) {
+          core.phase = 'boostback';
+          if (!core.boostbackIgnited) {
+            core.boostbackIgnited = true;
+            emit('boostback', core.pos, core.vel, { core: core.id });
+          }
+        }
+        if (core.phase === 'boostback') {
+          var floorKg = core.returnFloorKg !== null
+            ? core.returnFloorKg : recoveryFloorKg(b.speedRel);
+          if (b.vtRel <= vtDesRel + 20 || core.propellantKg <= floorKg) {
+            if (core.propellantKg <= floorKg &&
+                b.vtRel > vtDesRel + 100 && !core.returnShortfall) {
+              core.returnShortfall = core.id + ' boostback propellant ' +
+                'exhausted with ' + Math.round(b.vtRel - vtDesRel) +
+                ' m/s of return velocity still to kill — it cannot reach ' +
+                'the landing site.';
+              core.failureReason = core.returnShortfall;
+              warn(core.returnShortfall);
+            }
+            core.phase = 'coast';
+          } else {
+            var engB = merlinAt(b.altitude, 3);
+            core.throttle = core.asymmetry.boostbackThrottle *
+              manualThrottleScale;
+            thrustN = engB.thrustN * core.throttle * opts.thrustScale;
+            thrustIsp = engB.ispS;
+          }
+        }
+      }
+      if (core.phase === 'coast' || core.phase === 'descent') {
+        var coastTarget = manual ? manualPitch : Math.PI / 2;
+        desiredPitch = slewPitch(core.desiredPitch, coastTarget, 6, dt);
+        /* Coast correction burn: every 15 s above the entry
+         * interface, predict the whole return from the actual
+         * state; if the predicted touchdown misses the pad by
+         * more than 250 m and propellant above the entry+landing
+         * floor can fund it, burn horizontally to shift the
+         * impact point. A few m/s early is worth ~1 km at
+         * touchdown — this closes the residual the boostback
+         * target cannot see (entry burn, drag, landing travel).
+         * Manual flight is never corrected. */
+        if (core.phase === 'coast' && !manual && !uncontrolled &&
+            b.altitude > 55000) {
+          var floorKgCoast = core.returnFloorKg !== null
+            ? core.returnFloorKg : recoveryFloorKg(b.speedRel);
+          if (core.correctionDvMps === 0 &&
+              core.propellantKg > floorKgCoast + 300 &&
+              t - core.impactCache.t >= 15) {
+            var pred = predictReturnTouchdown(core.pos, core.vel,
+              core.propellantKg, core.landingSiteDownrangeM, 'rtls',
+              cd, core.asymmetry.gridGain);
+            core.impactCache = { t: t, errorM: pred.errorM,
+              tGoS: pred.tGoS };
+            if (Math.abs(pred.errorM) > 250) {
+              core.correctionDvMps = clamp(
+                -pred.errorM / Math.max(60, pred.tGoS), -40, 40);
+              core.correctionStartVt = b.vtRel;
+            }
+          }
+          if (core.correctionDvMps !== 0) {
+            var achieved = b.vtRel - core.correctionStartVt;
+            if ((core.correctionDvMps > 0 &&
+                  achieved >= core.correctionDvMps) ||
+                (core.correctionDvMps < 0 &&
+                  achieved <= core.correctionDvMps) ||
+                core.propellantKg <= floorKgCoast) {
+              core.correctionDvMps = 0;
+              core.correctionStartVt = null;
+              core.impactCache.t = t; // re-predict after settling
+            } else {
+              var corrTarget = core.correctionDvMps > 0 ? 0 : Math.PI;
+              desiredPitch = slewPitch(core.desiredPitch, corrTarget,
+                10, dt);
+              if (Math.abs(wrapPi(corrTarget - core.pitch)) <
+                  25 * DEG) {
+                var engCorr = merlinAt(b.altitude, 3);
+                core.throttle = core.asymmetry.boostbackThrottle;
+                thrustN = engCorr.thrustN * core.throttle *
+                  opts.thrustScale;
+                thrustIsp = engCorr.ispS;
+              }
+            }
+          }
+        }
+        if (b.vrRel < 0 && b.altitude < 52000 && b.speedRel > 700 &&
+            !core.entryIgnited) {
+          core.phase = 'entryburn'; core.entryIgnited = true;
+          emit('entryburn', core.pos, core.vel, { core: core.id });
+        } else if (b.altitude < 45000) {
+          core.phase = 'descent';
+        }
+      }
+      if (core.phase === 'entryburn') {
+        var retro = Sim.vUnit(Sim.vAdd(Sim.vScale(b.frame.up, 0.9),
+          Sim.vScale(b.vRel, -0.35 / Math.max(1, b.speedRel))));
+        var entryTarget = manual
+          ? manualPitch : pitchOfDir(retro, b.frame);
+        desiredPitch = slewPitch(core.desiredPitch, entryTarget, 10, dt);
+        if (b.vrRel >= -420 || b.altitude <= 12000 ||
+            core.propellantKg <= 5000 ||
+            core.propellantKg <= boosterLandingReserveKg(bMass)) {
+          core.phase = 'descent';
+        } else {
+          var engE = merlinAt(b.altitude, 3);
+          core.throttle = core.asymmetry.entryThrottle *
+            manualThrottleScale;
+          thrustN = engE.thrustN * core.throttle * opts.thrustScale;
+          thrustIsp = engE.ispS;
+        }
+      }
+      if (core.phase === 'descent' || core.phase === 'landingburn') {
+        var engL = merlinAt(b.altitude, 1);
+        var aMax = engL.thrustN * opts.thrustScale / bMass;
+        var aDrag = core.q * cd * VEHICLE.referenceAreaM2 / bMass;
+        var aDragUp = b.speedRel > 1 ? aDrag * (-b.vrAir / b.speedRel) : 0;
+        var aDragEast = b.speedRel > 1 ? aDrag * (-b.vtAir / b.speedRel) : 0;
+        var profileBrake = Math.max(3, 0.8 * aMax - gLocal + 0.2 * aDragUp);
+        var igniteAlt = predictedIgniteAltFor(core.pos, core.vel,
+          core.propellantKg, core.predictCache);
+        // Landing-burn ignition is gated to low altitude: the
+        // stopping-distance prediction alone ignites tens of km up
+        // when the entry burn was short and vr is still ~900 m/s,
+        // where drag has not yet done its work and the attitude
+        // commands of the landing law tumble the core. Drag sheds
+        // the descent to a landable speed first; the burn ignites
+        // inside 12 km when the stopping distance demands it.
+        if (core.phase === 'descent' && b.vrRel < -20 &&
+            b.altitude <= 12000 &&
+            (igniteAlt === null || b.altitude <= igniteAlt)) {
+          core.phase = 'landingburn';
+          if (!core.landingIgnited) {
+            core.landingIgnited = true;
+            emit('landingburn', core.pos, core.vel, { core: core.id });
+          }
+        }
+        if (core.phase === 'landingburn') {
+          var vrDes = -Math.sqrt(2 * profileBrake *
+            Math.max(0, clearance - 2)) - 2;
+          // Desired horizontal velocity toward the site, capped by
+          // what the remaining descent time can still kill: the old
+          // altitude fade held -45 m/s to 30 m and touched down at
+          // 35 m/s horizontal whenever the site was far away.
+          var tGoLand = Math.max(1,
+            Math.abs(b.vrRel) / Math.max(5, profileBrake));
+          var vtCap = Math.min(45, 2.4 * tGoLand);
+          var vtDes = clamp(clamp(arcError * 0.25, -45, 45),
+            -vtCap, vtCap);
+          var aDesUp = clamp(profileBrake + 1.1 * (vrDes - b.vrRel),
+            -2, aMax);
+          var aDesEast = clamp((vtDes - b.vtRel) * 1.0, -9, 9);
+          var tiltLimitS = 0.6 *
+            Math.max(aDesUp + gLocal - aDragUp, 0.25 * aMax);
+          aDesEast = clamp(aDesEast, -tiltLimitS, tiltLimitS);
+          var vtDesNorth = clamp(clamp(northErr * 0.25, -45, 45),
+            -vtCap, vtCap);
+          var aDesNorth = clamp((vtDesNorth - vnRel) * 1.0, -9, 9);
+          aDesNorth = clamp(aDesNorth, -tiltLimitS, tiltLimitS);
+          var aDragNorth = b.speedRel > 1
+            ? aDrag * (-Sim.vDot(b.vRel, b.frame.north) / b.speedRel) : 0;
+          var thrustAccel = Sim.vAdd(Sim.vAdd(
+            Sim.vScale(b.frame.up,
+              Math.max(aDesUp + gLocal - aDragUp, 0.25 * aMax)),
+            Sim.vScale(b.frame.east, aDesEast - aDragEast)),
+            Sim.vScale(b.frame.north, aDesNorth - aDragNorth));
+          var aThrust = Sim.vNorm(thrustAccel);
+          var aCmd = clamp(aThrust, 0.4 * aMax, aMax);
+          var dir = aThrust > 0 ? Sim.vScale(thrustAccel, 1 / aThrust)
+                                : b.frame.up;
+          if (aDesUp <= 0) {
+            aCmd = 0;
+            desiredPitch = core.desiredPitch;
+          } else {
+            desiredPitch = slewPitch(core.desiredPitch,
+              pitchOfDir(dir, b.frame), 30, dt);
+          }
+          if (manual) desiredPitch = manualPitch;
+          aCmd *= manualThrottleScale;
+          core.throttle = aMax > 0 ? aCmd / aMax : 0;
+          thrustN = aCmd * bMass;
+          if (!manual && aCmd > 0) landingDir = dir;
+          thrustIsp = engL.ispS;
+        }
+      }
+      core.desiredPitch = desiredPitch;
+      core.pitch = desiredPitch;
+      var thrustDir = landingDir || dirOfPitch(desiredPitch, b.frame);
+      if (manual && manualYawDeg) {
+        // Manual yaw tilts the thrust out of plane (roll about the
+        // thrust axis has no translational effect in this model).
+        thrustDir = Sim.vUnit(Sim.vAdd(thrustDir,
+          Sim.vScale(b.frame.north, Math.tan(manualYawDeg * DEG))));
+      }
+      var cfg = thrustConfig(thrustDir, thrustN, thrustIsp,
+        core.propellantKg, dt, bMass, VEHICLE.stage1.dryMassKg, cd);
+      if (!thrustN &&
+          (core.phase === 'descent' || core.phase === 'coast') &&
+          b.altitude < 45000 && b.vrRel < 0) {
+        var finAreaM2 = 12, finCl = 1.2;
+        var aGridMax = Math.min(10, core.q * finAreaM2 * finCl / bMass);
+        var tGoGrid = core.predictCache.timeToIgnite !== null
+          ? Math.max(8, core.predictCache.timeToIgnite)
+          : Math.max(10, b.altitude / Math.max(50, -b.vrRel) * 1.4);
+        var vtDesGrid = clamp(arcError / tGoGrid, -100, 100);
+        // Higher fin-guidance gain than the centre core: the side
+        // cores have no 6DOF attitude lag to destabilise. Gain is
+        // per-core (asymmetry), east and north alike.
+        var aGrid = clamp(core.asymmetry.gridGain *
+          (vtDesGrid - b.vtRel), -aGridMax, aGridMax);
+        var vtDesGridNorth = clamp(northErr / tGoGrid, -100, 100);
+        var aGridNorth = clamp(core.asymmetry.gridGain *
+          (vtDesGridNorth - vnRel), -aGridMax, aGridMax);
+        cfg.extraForce = Sim.vAdd(
+          Sim.vScale(b.frame.east, aGrid * bMass),
+          Sim.vScale(b.frame.north, aGridNorth * bMass));
+      }
+      core.propellantKg = Math.max(0, core.propellantKg - cfg.mdot * dt);
+      integrate(core, dt, cfg);
+      // Reentry heating, same Sutton-Graves model as the centre core;
+      // planar attitude, so alpha is the pitch/velocity deviation.
+      var thermalAir = airState(core.pos, core.vel, t + dt);
+      var rhoNow = Sim.airDensity(EARTH,
+        Math.max(0, altitudeOf(core.pos))) *
+        (thermalAir.weather?.densityMultiplier ?? 1);
+      var speedNow = Sim.vNorm(thermalAir.relative);
+      var heat = boosterHeatFlux(rhoNow, speedNow, 0);
+      core.peakHeatWm2 = Math.max(core.peakHeatWm2, heat);
+      if (altitudeOf(core.pos) < 120000) {
+        core.heatLoadJm2 += heat * dt;
+        core.thermalRemaining = clamp(
+          1 - core.heatLoadJm2 / BOOSTER_DAMAGE_SCALE, 0, 1);
+      }
+      if (!uncontrolled && core.thermalRemaining <= 0 &&
+          (core.phase === 'coast' || core.phase === 'descent' ||
+           core.phase === 'entryburn' || core.phase === 'landingburn')) {
+        core.phase = 'uncontrolled';
+        core.failureReason = core.id + ' thermal breakup — reentry ' +
+          'heating exceeded the thermal protection (peak ' +
+          Math.round(core.peakHeatWm2 / 1000) + ' kW/m²).';
+        emit('thermal-breakup', core.pos, core.vel,
+          { core: core.id, reason: core.failureReason });
+        warn(core.failureReason);
+      }
+      // Contact: same success criteria as the centre core.
+      if (ground(core.pos, t + dt).clearanceM <= 0 &&
+          core.phase !== 'attached') {
+        var bt = derived(core.pos, core.vel, t + dt);
+        var vTouch = airRelativeVelocity(core.pos, core.vel);
+        var speedTouch = Sim.vNorm(vTouch);
+        core.touchdownVelocity = vTouch.slice();
+        core.touchdownSpeed = speedTouch;
+        core.touchdownDownrangeErrorM =
+          wrapPi(siteAngleAt(t + dt, core.landingSiteDownrangeM) -
+            bt.angle) * R_EARTH;
+        var sitePos = targetGroundPosition(t + dt,
+          core.landingSiteDownrangeM);
+        core.touchdownMissM = Sim.vNorm(Sim.vSub(core.pos, sitePos));
+        var success = core.phase !== 'uncontrolled' && speedTouch < 5 &&
+          core.touchdownMissM <= opts.landingSiteRadiusM;
+        if (!success && !core.failureReason) {
+          core.failureReason = speedTouch >= 5
+            ? core.id + ' touchdown at ' + speedTouch.toFixed(1) +
+              ' m/s exceeded the 5 m/s limit.'
+            : core.id + ' landing error ' +
+              core.touchdownMissM.toFixed(0) + ' m exceeded the ' +
+              opts.landingSiteRadiusM + ' m landing radius.';
+        }
+        core.phase = success ? 'landed' : 'crashed';
+        core.throttle = 0;
+        var rHat = Sim.vUnit(core.pos);
+        core.pos = Sim.vScale(rHat, R_EARTH +
+          ground(core.pos, t + dt).heightM);
+        var airVel = airRelativeVelocity(core.pos, [0, 0, 0]);
+        core.vel = [-airVel[0], -airVel[1], 0];
+        core.actualThrustN = 0; core.massFlowKgS = 0;
+        events.push({
+          type: 'touchdown', t: t + dt, core: core.id,
+          altitude: altitudeOf(core.pos),
+          velocity: Sim.vNorm(core.vel),
+          touchdownSpeed: speedTouch, success: success,
+          downrangeErrorM: core.touchdownDownrangeErrorM,
+          missDistanceM: core.touchdownMissM,
+          failureReason: core.failureReason
+        });
+      }
+    }
+
     function stepBooster(dt) {
       var b = derived(booster.pos, booster.vel);
       var clearance=ground(booster.pos,t).clearanceM;
       var bMass = VEHICLE.stage1.dryMassKg + booster.propellantKg;
       booster.q = missionPressure(booster.pos, booster.vel,t);
       // Landing-site geometry in the rotating frame.
-      var targeted=Number.isFinite(opts.landingSiteDownrangeM);
-      var siteAngle = targeted?siteAngleAt(t, opts.landingSiteDownrangeM):b.angle;
+      var targeted=Number.isFinite(centreSiteDownrangeM);
+      var siteAngle = targeted?siteAngleAt(t, centreSiteDownrangeM):b.angle;
       var arcError = targeted?wrapPi(siteAngle - b.angle) * R_EARTH:0; // No target: arrest lateral velocity, not position.
       var gLocal = Sim.gravityAtAltitude(EARTH, Math.max(0, b.altitude));
       var tFall = (b.vrRel + Math.sqrt(Math.max(0,
@@ -1377,7 +2500,19 @@
       // tracks it. Manual mode drives it from the user's pitch command.
       var desiredPitch = boosterDesiredPitch;
       var thrustN = 0, thrustIsp = 300;
-      var uncontrolled = boosterPhase === 'uncontrolled';
+      // Expendable centre core (Heavy, insufficient reserve): no
+      // control burns at all, ballistic fall to impact.
+      var uncontrolled = boosterPhase === 'uncontrolled' ||
+        boosterPhase === 'expendable';
+      var droneshipRecovery = isHeavy() &&
+        centreRecoveryMode === 'droneship';
+      // Manual return control applies only to the selected booster;
+      // the others stay guided.
+      var manual = manualFor('centre');
+      var manualThrottleScale = manual &&
+        (isHeavy() || controlBoosterExplicit) &&
+        manualThrottle !== null && manualThrottle !== undefined
+        ? manualThrottle : 1;
 
       if (uncontrolled) {
         // No control, no thrust: the vehicle falls ballistically with
@@ -1386,7 +2521,11 @@
       } else if (boosterPhase === 'flip' || boosterPhase === 'boostback') {
         var upAngleDeg = clamp(28 - b.vrRel / 50, 8, 28);
         var targetPitch = Math.PI - upAngleDeg * DEG; // thrust west + up
-        if (guidanceMode === 'manual') {
+        // Heavy droneship recovery: no boostback — the ship is
+        // stationed downrange, so the centre core keeps its downrange
+        // velocity, orients engines-first, and coasts to entry.
+        if (droneshipRecovery) targetPitch = Math.PI / 2;
+        if (manual) {
           targetPitch = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
         }
         // Keep the inherited separation attitude until the independent
@@ -1397,15 +2536,23 @@
         desiredPitch = clearForFlip ? slewPitch(boosterDesiredPitch, targetPitch, 8, dt) : boosterDesiredPitch;
         var aligned = Math.abs(wrapPi(targetPitch - booster.pitch)) < 20 * DEG;
         if (boosterPhase === 'flip' && clearForFlip && aligned && t - sepTime > 4) {
-          boosterPhase = 'boostback';
-          if (!boostbackIgnited) {
-            boostbackIgnited = true;
-            emit('boostback', booster.pos, booster.vel, {});
+          if (droneshipRecovery) {
+            boosterPhase = 'coast'; // no boostback burn, see above
+          } else {
+            boosterPhase = 'boostback';
+            if (!boostbackIgnited) {
+              boostbackIgnited = true;
+              emit('boostback', booster.pos, booster.vel,
+                isHeavy() ? { core: 'centre' } : {});
+            }
           }
         }
         if (boosterPhase === 'boostback') {
-          if (b.vtRel <= vtDesRel + 20 || booster.propellantKg <= 14000) {
-            if (booster.propellantKg <= 14000 &&
+          var floorKgC = boosterReturnFloorKg !== null
+            ? boosterReturnFloorKg : recoveryFloorKg(b.speedRel);
+          if (b.vtRel <= vtDesRel + 20 ||
+              booster.propellantKg <= floorKgC) {
+            if (booster.propellantKg <= floorKgC &&
                 b.vtRel > vtDesRel + 100 && !boosterReturnShortfall) {
               // Boostback ran dry before the return velocity was killed:
               // the booster cannot reach the site. Recorded, not hidden.
@@ -1417,8 +2564,8 @@
             boosterPhase = 'coast';
           } else {
             var engB = merlinAt(b.altitude, 3);
-            booster.throttle = 1;
-            thrustN = engB.thrustN * opts.thrustScale;
+            booster.throttle = manualThrottleScale;
+            thrustN = engB.thrustN * booster.throttle * opts.thrustScale;
             thrustIsp = engB.ispS;
             cfg = thrustConfig(null, thrustN, thrustIsp,
               booster.propellantKg, dt, bMass,
@@ -1428,36 +2575,203 @@
       }
       if (boosterPhase === 'coast' || boosterPhase === 'descent') {
         var coastTarget = Math.PI / 2;
-        if (guidanceMode === 'manual') {
+        if (droneshipRecovery && b.vrRel < 0 && b.speedRel > 100) {
+          // High-energy droneship entry: fly engines-first along the
+          // velocity vector, not vertical/broadside — broadside at
+          // 3+ km/s exceeds the thermal protection.
+          coastTarget = pitchOfDir(
+            Sim.vScale(b.vRel, -1 / b.speedRel), b.frame);
+        }
+        if (manual) {
           coastTarget = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
         }
         desiredPitch = slewPitch(boosterDesiredPitch, coastTarget, 6, dt);
-        if (b.vrRel < 0 && b.altitude < 52000 && b.speedRel > 700 &&
+        /* Coast correction burn (RTLS centre / Falcon 9): same
+         * predicted-impact targeting as the side cores. The
+         * droneship centre needs none — the ship stations at the
+         * predicted touchdown point instead. */
+        if (boosterPhase === 'coast' && !manual && !uncontrolled &&
+            !droneshipRecovery && targeted && b.altitude > 55000) {
+          var floorKgCoastC = boosterReturnFloorKg !== null
+            ? boosterReturnFloorKg : recoveryFloorKg(b.speedRel);
+          if (boosterCorrectionDvMps === 0 &&
+              booster.propellantKg > floorKgCoastC + 300 &&
+              t - boosterImpactCache.t >= 15) {
+            var predC = predictReturnTouchdown(booster.pos,
+              booster.vel, booster.propellantKg,
+              centreSiteDownrangeM, 'rtls', cd, 0.5);
+            boosterImpactCache = { t: t, errorM: predC.errorM,
+              tGoS: predC.tGoS };
+            if (Math.abs(predC.errorM) > 60) {
+              boosterCorrectionDvMps = clamp(
+                -predC.errorM / Math.max(60, predC.tGoS), -40, 40);
+              boosterCorrectionStartVt = b.vtRel;
+            }
+          }
+          if (boosterCorrectionDvMps !== 0) {
+            var achievedC = b.vtRel - boosterCorrectionStartVt;
+            if ((boosterCorrectionDvMps > 0 &&
+                  achievedC >= boosterCorrectionDvMps) ||
+                (boosterCorrectionDvMps < 0 &&
+                  achievedC <= boosterCorrectionDvMps) ||
+                booster.propellantKg <= floorKgCoastC) {
+              boosterCorrectionDvMps = 0;
+              boosterCorrectionStartVt = null;
+              boosterImpactCache.t = t;
+            } else {
+              var corrTargetC = boosterCorrectionDvMps > 0
+                ? 0 : Math.PI;
+              desiredPitch = slewPitch(boosterDesiredPitch,
+                corrTargetC, 10, dt);
+              if (Math.abs(wrapPi(corrTargetC - booster.pitch)) <
+                  25 * DEG) {
+                var engCorrC = merlinAt(b.altitude, 3);
+                booster.throttle = 1;
+                thrustN = engCorrC.thrustN * opts.thrustScale;
+                thrustIsp = engCorrC.ispS;
+                cfg = thrustConfig(null, thrustN, thrustIsp,
+                  booster.propellantKg, dt, bMass,
+                  VEHICLE.stage1.dryMassKg, cd);
+              }
+            }
+          }
+        }
+        /* Descent grid-fin bias: the stationing/coast prediction
+         * cannot perfectly model entry-burn attitude lag and the
+         * landing burn, so once in descent re-predict from the
+         * actual state every 10 s and bias the grid-fin velocity
+         * target by the predicted miss over the time remaining.
+         * The fins then brake more or less to walk the touchdown
+         * point onto the site while they still have authority. */
+        if (boosterPhase === 'descent' && !manual && !uncontrolled &&
+            targeted && b.altitude > 15000 && b.altitude < 45000 &&
+            t - boosterDescentPredictT >= 10) {
+          boosterDescentPredictT = t;
+          var predD = predictReturnTouchdown(booster.pos, booster.vel,
+            booster.propellantKg, centreSiteDownrangeM,
+            droneshipRecovery ? 'droneship' : 'rtls', cd, 0.5,
+            boosterGridBiasMps);
+          boosterGridBiasMps = clamp(boosterGridBiasMps -
+            predD.errorM / Math.max(30, predD.tGoS), -60, 60);
+          /* Grid fins saturate braking a fast centre core, so a
+           * predicted miss in descent cannot always be finned
+           * away. A short horizontal correction burn (the entry
+           * burn's targeting extension) shifts the impact point;
+           * it may spend into the landing-reserve margin, which
+           * the landing burn does not fully need, but never below
+           * reserve minus 1.2 t. */
+          if (boosterDescentCorrDvMps === 0 && droneshipRecovery &&
+              booster.propellantKg < 8000 &&
+              Math.abs(predD.errorM) > 80 && b.altitude > 18000 &&
+              booster.propellantKg >
+                boosterLandingReserveKg(bMass) - 900) {
+            boosterDescentCorrDvMps = clamp(
+              -2 * predD.errorM / Math.max(30, predD.tGoS), -12, 12);
+            boosterDescentCorrStartVt = b.vtRel;
+          }
+        }
+        if (boosterPhase === 'descent' && !manual && !uncontrolled &&
+            boosterDescentCorrDvMps !== 0) {
+          var achievedD = b.vtRel - boosterDescentCorrStartVt;
+          if ((boosterDescentCorrDvMps > 0 &&
+                achievedD >= boosterDescentCorrDvMps) ||
+              (boosterDescentCorrDvMps < 0 &&
+                achievedD <= boosterDescentCorrDvMps) ||
+              b.altitude < 15000 ||
+              booster.propellantKg <=
+                boosterLandingReserveKg(bMass) - 1200) {
+            boosterDescentCorrDvMps = 0;
+            boosterDescentCorrStartVt = null;
+            boosterDescentPredictT = t;
+          } else {
+            // Burn along/against the velocity vector: the core is
+            // already engines-first, so thrust acts immediately
+            // instead of waiting for a slew to horizontal, and a
+            // single engine stretches the burn over the attitude
+            // servo's response time.
+            var corrTargetD = pitchOfDir(Sim.vScale(b.vRel,
+              (boosterDescentCorrDvMps > 0 ? 1 : -1) /
+              Math.max(1, b.speedRel)), b.frame);
+            desiredPitch = slewPitch(boosterDesiredPitch, corrTargetD,
+              10, dt);
+            if (Math.abs(wrapPi(corrTargetD - booster.pitch)) <
+                25 * DEG) {
+              var engCorrD = merlinAt(b.altitude, 1);
+              booster.throttle = 1;
+              thrustN = engCorrD.thrustN * opts.thrustScale;
+              thrustIsp = engCorrD.ispS;
+              cfg = thrustConfig(null, thrustN, thrustIsp,
+                booster.propellantKg, dt, bMass,
+                VEHICLE.stage1.dryMassKg, cd);
+            }
+          }
+        }
+        // The centre core enters far faster than an RTLS booster, so
+        // its entry burn ignites higher (80 km) to shed speed before
+        // peak heating.
+        var entryIgniteAltM = droneshipRecovery ? 80000 : 52000;
+        if (b.vrRel < 0 && b.altitude < entryIgniteAltM && b.speedRel > 700 &&
             !entryIgnited) {
           boosterPhase = 'entryburn'; entryIgnited = true;
-          emit('entryburn', booster.pos, booster.vel, {});
+          emit('entryburn', booster.pos, booster.vel,
+            isHeavy() ? { core: 'centre' } : {});
         } else if (b.altitude < 45000) {
           boosterPhase = 'descent';
         }
       }
       if (boosterPhase === 'entryburn') {
+        /* Droneship entry-burn targeting: the entry burn is the
+         * strongest targeting actuator left — shedding more or less
+         * speed moves the touchdown point kilometres. Re-predict
+         * the return every 10 s of the burn and shift the cutoff
+         * speed so the predicted touchdown walks onto the ship:
+         * predicted short (west) raises the cutoff (burn less,
+         * keep downrange velocity), predicted long lowers it.
+         * Bounded 750-1350 m/s so thermal protection still gets a
+         * real entry burn. */
+        if (droneshipRecovery && !manual && !uncontrolled &&
+            targeted && t - boosterEntryPredictT >= 10) {
+          boosterEntryPredictT = t;
+          var predE = predictReturnTouchdown(booster.pos, booster.vel,
+            booster.propellantKg, centreSiteDownrangeM, 'droneship',
+            cd, 0.5, boosterGridBiasMps, boosterEntryCutoffMps,
+            boosterEntryUpBlend);
+          boosterEntryCutoffMps = clamp(boosterEntryCutoffMps -
+            2 * predE.errorM / Math.max(30, predE.tGoS), 750, 1350);
+          // Direction targeting for the propellant-limited case,
+          // where the burn ends on the landing-reserve floor and
+          // the cutoff never binds: predicted short blends the
+          // thrust upward (shed vertical speed, preserve downrange
+          // velocity), predicted long returns to fully retrograde.
+          boosterEntryUpBlend = clamp(boosterEntryUpBlend -
+            predE.errorM / 8000, 0, 0.85);
+        }
         // Entry burn: thrust mostly up / retrograde blend, so vertical
         // speed is killed without erasing the return horizontal velocity.
-        var retro = Sim.vUnit(Sim.vAdd(Sim.vScale(b.frame.up, 0.9),
-          Sim.vScale(b.vRel, -0.35 / Math.max(1, b.speedRel))));
+        // Droneship centre: fully retrograde, shedding total speed.
+        var retro = droneshipRecovery
+          ? Sim.vUnit(Sim.vAdd(
+              Sim.vScale(b.frame.up, boosterEntryUpBlend),
+              Sim.vScale(b.vRel,
+                -(1 - boosterEntryUpBlend) / Math.max(1, b.speedRel))))
+          : Sim.vUnit(Sim.vAdd(Sim.vScale(b.frame.up, 0.9),
+              Sim.vScale(b.vRel, -0.35 / Math.max(1, b.speedRel))));
         var entryTarget = pitchOfDir(retro, b.frame);
-        if (guidanceMode === 'manual') {
+        if (manual) {
           entryTarget = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
         }
         desiredPitch = slewPitch(boosterDesiredPitch, entryTarget, 10, dt);
-        if (b.vrRel >= -420 || b.altitude <= 12000 ||
+        if ((droneshipRecovery
+              ? b.speedRel <= boosterEntryCutoffMps
+              : b.vrRel >= -420) ||
+            b.altitude <= 12000 ||
             booster.propellantKg <= 5000 ||
             booster.propellantKg <= boosterLandingReserveKg(bMass)) {
           boosterPhase = 'descent';
         } else {
           var engE = merlinAt(b.altitude, 3);
-          booster.throttle = 1;
-          thrustN = engE.thrustN * opts.thrustScale;
+          booster.throttle = manualThrottleScale;
+          thrustN = engE.thrustN * booster.throttle * opts.thrustScale;
           thrustIsp = engE.ispS;
           cfg = thrustConfig(null, thrustN, thrustIsp,
             booster.propellantKg, dt, bMass,
@@ -1480,12 +2794,18 @@
         var profileBrake = Math.max(3, 0.8 * aMax - gLocal + 0.2 * aDragUp);
         var igniteAlt = predictedIgniteAlt();
         lastIgniteAltM = igniteAlt; // cue hook: landing-burn window
+        // Droneship centre ignites higher: it still carries large
+        // horizontal velocity the landing burn must kill as well.
+        var igniteAtM = igniteAlt === null ? null
+          : igniteAlt * (droneshipRecovery ? 1.6 : 1);
         if (boosterPhase === 'descent' && b.vrRel < -20 &&
-            (igniteAlt === null || b.altitude <= igniteAlt)) {
+            b.altitude <= 12000 &&
+            (igniteAtM === null || b.altitude <= igniteAtM)) {
           boosterPhase = 'landingburn';
           if (!landingIgnited) {
             landingIgnited = true;
-            emit('landingburn', booster.pos, booster.vel, {});
+            emit('landingburn', booster.pos, booster.vel,
+              isHeavy() ? { core: 'centre' } : {});
           }
         }
         if (boosterPhase === 'landingburn') {
@@ -1497,15 +2817,32 @@
           // killing horizontal velocity matters, but so does the last
           // position error — the old 50 m fade left the booster drifting
           // at touchdown on retargeted sites.
-          var vtDes = clamp(arcError * 0.25, -45, 45) *
-            clamp(clearance / 30, 0.2, 1);
+          // Desired horizontal velocity toward the site, capped by
+          // what the remaining descent time can still kill: the old
+          // altitude fade held -45 m/s to 30 m and touched down at
+          // 35 m/s horizontal whenever the site was far away.
+          var tGoLand = Math.max(1,
+            Math.abs(b.vrRel) / Math.max(5, profileBrake));
+          var vtCap = Math.min(45, 2.4 * tGoLand);
+          var vtDes = clamp(clamp(arcError * 0.25, -45, 45),
+            -vtCap, vtCap);
           // Feedforward brakeAccel tracks the suicide-burn profile;
           // PD term corrects profile error.
           var aDesUp = clamp(profileBrake + 1.1 * (vrDes - b.vrRel),
             -2, aMax);
-          var aDesEast = clamp((vtDes - b.vtRel) * 0.5, -6, 6);
+          var aDesEast = clamp((vtDes - b.vtRel) * 1.0, -9, 9);
+          // Tilt cap: horizontal correction is limited to ~20 deg
+          // of thrust tilt against the actual vertical thrust
+          // component. Uncapped, a large horizontal error at high
+          // drag (where the vertical component collapses) commanded
+          // a near-horizontal thrust the attitude servo could not
+          // track, and the centre core tumbled in the landing burn.
+          var tiltLimit = 0.36 *
+            Math.max(aDesUp + gLocal - aDragUp, 0.25 * aMax);
+          aDesEast = clamp(aDesEast, -tiltLimit, tiltLimit);
           var thrustAccel = Sim.vAdd(
-            Sim.vScale(b.frame.up, aDesUp + gLocal - aDragUp),
+            Sim.vScale(b.frame.up,
+              Math.max(aDesUp + gLocal - aDragUp, 0.25 * aMax)),
             Sim.vScale(b.frame.east, aDesEast - aDragEast));
           var aThrust = Sim.vNorm(thrustAccel);
           var aCmd = clamp(aThrust, 0.4 * aMax, aMax);
@@ -1528,11 +2865,12 @@
             // track it; an unslewed command swings faster than the
             // vehicle can rotate and the thrust goes the wrong way.
             desiredPitch = slewPitch(boosterDesiredPitch,
-              pitchOfDir(dir, b.frame), 30, dt);
+              pitchOfDir(dir, b.frame), 20, dt);
           }
-          if (guidanceMode === 'manual') {
+          if (manual) {
             desiredPitch = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
           }
+          aCmd *= manualThrottleScale;
           booster.throttle = aMax > 0 ? aCmd / aMax : 0;
           thrustN = aCmd * bMass;
           thrustIsp = engL.ispS;
@@ -1564,8 +2902,9 @@
           var tGoGrid = lastTimeToIgniteS !== null
             ? Math.max(8, lastTimeToIgniteS)
             : Math.max(10, b.altitude / Math.max(50, -b.vrRel) * 1.4);
-          var vtDesGrid = clamp(arcError / tGoGrid, -100, 100);
-          var aGrid = clamp(0.2 * (vtDesGrid - b.vtRel), -aGridMax, aGridMax);
+          var vtDesGrid = clamp(arcError / tGoGrid, -100, 100) +
+            boosterGridBiasMps;
+          var aGrid = clamp(0.5 * (vtDesGrid - b.vtRel), -aGridMax, aGridMax);
           cfg.extraForce = Sim.vScale(b.frame.east, aGrid * bMass);
         }
       }
@@ -1654,8 +2993,8 @@
         var speedTouch = Sim.vNorm(vTouch);
         booster.touchdownVelocity = vTouch.slice();
         booster.touchdownSpeed = speedTouch;
-        booster.touchdownDownrangeErrorM = targeted?wrapPi(siteAngleAt(t + contactDt, opts.landingSiteDownrangeM) - bt.angle) * R_EARTH:null;
-        var sitePos = targeted?targetGroundPosition(t + contactDt, opts.landingSiteDownrangeM):null;
+        booster.touchdownDownrangeErrorM = targeted?wrapPi(siteAngleAt(t + contactDt, centreSiteDownrangeM) - bt.angle) * R_EARTH:null;
+        var sitePos = targeted?targetGroundPosition(t + contactDt, centreSiteDownrangeM):null;
         booster.touchdownMissM = sitePos?Sim.vNorm(Sim.vSub(booster.pos, sitePos)):null;
         booster.contact={positionM:booster.pos.slice(),velocityMps:booster.vel.slice(),downrangeM:wrapPi(bt.angle-OMEGA*(t+contactDt))*R_EARTH,targeted:targeted,terrainUnverified:true,projectedGeography:site.geo,terrainElevationM:site.elevationM,terrainSource:site.elevationM===null?null:surface.dem.source||'provided elevation grid',referenceElevationM:datum,contactAltitudeM:site.heightM,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation'};
         // Position is judged by the 3D miss distance from the site
@@ -1674,7 +3013,7 @@
           contactNormalSource=localNormal?'coarse DEM gradient':'assumed radial plane';
           booster.contact.footLoads=Object.assign(contactSession.report(),{surfaceNormalSource:contactNormalSource});
         }else booster.contact.footLoads={status:'outside-diagnostic-envelope',diagnosticOnly:true,dynamicSurvivalVerified:false};
-        var kinematicSuccess = boosterPhase !== 'uncontrolled' && speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
+        var kinematicSuccess = boosterPhase !== 'uncontrolled' && boosterPhase !== 'expendable' && speedTouch < 5 && (!targeted||booster.touchdownMissM <= opts.landingSiteRadiusM);
         var success = kinematicSuccess && stability.status!=='outside-assumed-support';
         booster.contact.kinematicSuccess=kinematicSuccess;
         // The legacy success flag means only the modeled kinematic criteria.
@@ -1727,6 +3066,11 @@
       var el = Sim.orbitalElements(main.pos, main.vel, MU, R_EARTH);
       var snap = {
         t: t, phase: phase, done: done, aborted: aborted,
+        vehicle: vehicle,
+        controlBooster: controlBooster,
+        centreRecoveryMode: refreshCentreRecoveryMode(),
+        centreThrottleFactor: isHeavy()
+          ? centreThrottleFactorForReserve(opts.stage1ReserveKg) : null,
         position: main.pos.slice(), velocity: main.vel.slice(),
         altitude: d.altitude, speed: Sim.vNorm(main.vel),
         speedRel: d.speedRel, groundSpeedMps:d.groundSpeed,weather:d.weather, vr: d.vr, vt: d.vt,
@@ -1755,7 +3099,16 @@
         dragonMassKg: opts.dragonMassKg,
         spentUpper:spentUpper?{position:spentUpper.pos.slice(),velocity:spentUpper.vel.slice(),massKg:spentUpper.mass,propellantKg:spentUpper.propellantKg}:null,
         propellant: {
+          // stage1Kg is the centre core, kept for compatibility;
+          // sideKg is per side booster (sideTotalKg both together).
           stage1Kg: boosterPhase === 'attached' ? s1Prop : booster.propellantKg,
+          centreKg: boosterPhase === 'attached' ? s1Prop : booster.propellantKg,
+          sideKg: isHeavy()
+            ? (sidesAttached ? sideProp : sideCores[0].propellantKg) : 0,
+          sideLeftKg: isHeavy() ? sideCores[0].propellantKg : 0,
+          sideRightKg: isHeavy() ? sideCores[1].propellantKg : 0,
+          sideTotalKg: isHeavy()
+            ? sideCores[0].propellantKg + sideCores[1].propellantKg : 0,
           stage2Kg: s2Prop,
           stage1Fraction: (boosterPhase === 'attached' ? s1Prop : booster.propellantKg) /
             VEHICLE.stage1.propellantKg,
@@ -1787,7 +3140,7 @@
           // physicalState is the live modeled base state, not an additional offset.
           contactMotion:contactSession?contactSession.pose():null,
           physicalState:contactSession?contactSession.worldState(Math.max(0,t-contactEpoch),booster.pos):null,
-          landingSiteDownrangeM: opts.landingSiteDownrangeM,
+          landingSiteDownrangeM: centreSiteDownrangeM,
           landingSiteRadiusM: opts.landingSiteRadiusM,
           attitude: {
             quaternion: boosterAtt.quaternion.slice(),
@@ -1814,6 +3167,76 @@
         },
         events: events.slice()
       };
+      /* Per-core state. Falcon 9: cores = [centre], mirroring the
+       * legacy booster. Heavy: [side-left, centre, side-right], each
+       * an independent state machine. pitchDeg follows the legacy
+       * convention (degrees above local horizontal; 90 = vertical).
+       * landingSite.name: 'LZ-1' | 'LZ-2' | 'droneship' | 'expended'. */
+      function enginesLitFor(corePhase, coreThrottle) {
+        if (!(coreThrottle > 0.01)) return 0;
+        if (corePhase === 'attached') return 9;
+        if (corePhase === 'boostback' || corePhase === 'entryburn') return 3;
+        if (corePhase === 'landingburn') return 1;
+        return 0;
+      }
+      var centreSiteName = centreRecoveryMode === 'droneship'
+        ? 'droneship'
+        : centreRecoveryMode === 'expendable' ? 'expended' : 'LZ-1';
+      var centreCore = {
+        id: 'centre', phase: boosterPhase,
+        position: snap.booster.position, velocity: snap.booster.velocity,
+        pitchDeg: snap.booster.pitchDeg,
+        attitudeDegFromVertical: 90 - snap.booster.pitchDeg,
+        yawDeg: manualFor('centre') ? manualYawDeg : 0,
+        rollDeg: manualFor('centre') ? manualRollDeg : 0,
+        throttle: snap.booster.throttle,
+        enginesLit: enginesLitFor(boosterPhase, snap.booster.throttle),
+        propellantKg: snap.propellant.centreKg,
+        altitude: snap.booster.altitude, speed: snap.booster.speed,
+        downrangeM: snap.booster.downrangeM,
+        landed: boosterPhase === 'landed',
+        landingSite: {
+          name: centreSiteName,
+          downrangeM: centreSiteDownrangeM,
+          radiusM: opts.landingSiteRadiusM,
+          mode: centreRecoveryMode
+        },
+        landingSiteDownrangeM: centreSiteDownrangeM,
+        touchdownSpeed: snap.booster.touchdownSpeed,
+        missDistanceM: snap.booster.missDistanceM,
+        failureReason: boosterFailureReason
+      };
+      snap.cores = isHeavy()
+        ? [sideCores[0], null, sideCores[1]].map(function (core) {
+            if (!core) return centreCore;
+            var cd2 = derived(core.pos, core.vel);
+            return {
+              id: core.id, phase: core.phase,
+              position: core.pos.slice(), velocity: core.vel.slice(),
+              pitchDeg: core.pitch / DEG,
+              attitudeDegFromVertical: 90 - core.pitch / DEG,
+              yawDeg: manualFor(core.id) ? manualYawDeg : 0,
+              rollDeg: manualFor(core.id) ? manualRollDeg : 0,
+              throttle: core.throttle,
+              enginesLit: enginesLitFor(core.phase, core.throttle),
+              propellantKg: core.propellantKg,
+              altitude: cd2.altitude, speed: Sim.vNorm(core.vel),
+              downrangeM: wrapPi(cd2.angle - OMEGA * t) * R_EARTH,
+              landed: core.phase === 'landed',
+              landingSite: {
+                name: HEAVY.sideLandingSiteName[core.id],
+                downrangeM: core.landingSiteDownrangeM,
+                radiusM: opts.landingSiteRadiusM,
+                mode: 'rtls'
+              },
+              landingSiteDownrangeM: core.landingSiteDownrangeM,
+              touchdownSpeed: core.touchdownSpeed,
+              missDistanceM: core.touchdownMissM,
+              failureReason: core.failureReason,
+              thermalRemaining: core.thermalRemaining
+            };
+          })
+        : [centreCore];
       /* Delta-v telemetry + warnings (live, every step). A shortfall is
        * a warning, never a refusal: the flight proceeds to whatever
        * physical outcome follows. */
@@ -1863,18 +3286,61 @@
        * estimated seconds-to-window for each critical moment. The cue
        * UI itself reads these; nothing here renders prompts. */
       var s1RemainingKg = Math.max(0, s1Prop - opts.stage1ReserveKg);
+      // Heavy: the next staging event is side separation while the
+      // sides are attached, centre MECO after that.
+      var sideRemainingKg = Math.max(0, sideProp - opts.stage1ReserveKg);
+      var stagingRemainingKg = isHeavy() && sidesAttached
+        ? sideRemainingKg : s1RemainingKg;
+      var stagingMdot = isHeavy() && sidesAttached
+        ? lastMdotSide : (isHeavy() ? lastMdotCentre : lastMdotS1);
       snap.cues = {
         staging: {
-          windowOpen: phase === 'ascent-s1' && s1RemainingKg < 20000,
-          secondsToWindow: phase === 'ascent-s1' && lastMdotS1 > 0
-            ? Math.max(0, (s1RemainingKg - 20000) / lastMdotS1) : null,
-          label: 'Manual staging window — MECO approaches'
+          windowOpen: phase === 'ascent-s1' && stagingRemainingKg < 20000,
+          secondsToWindow: phase === 'ascent-s1' && stagingMdot > 0
+            ? Math.max(0, (stagingRemainingKg - 20000) / stagingMdot) : null,
+          label: isHeavy() && sidesAttached
+            ? 'Manual staging window — side-booster separation approaches'
+            : 'Manual staging window — MECO approaches'
         },
         meco: {
           windowOpen: phase === 'ascent-s1' && s1RemainingKg < 20000,
-          secondsToWindow: phase === 'ascent-s1' && lastMdotS1 > 0
-            ? Math.max(0, s1RemainingKg / lastMdotS1) : null,
+          secondsToWindow: phase === 'ascent-s1' &&
+            (isHeavy() ? lastMdotCentre : lastMdotS1) > 0
+            ? Math.max(0, s1RemainingKg /
+                (isHeavy() ? lastMdotCentre : lastMdotS1)) : null,
           label: 'MECO — stage 1 propellant reserve reached'
+        },
+        sideSep: {
+          windowOpen: isHeavy() && sidesAttached &&
+            phase === 'ascent-s1' && sideRemainingKg < 20000,
+          secondsToWindow: isHeavy() && sidesAttached &&
+            phase === 'ascent-s1' && lastMdotSide > 0
+            ? Math.max(0, sideRemainingKg / lastMdotSide) : null,
+          label: 'Side-booster separation — side propellant reserve reached'
+        },
+        centreMeco: {
+          windowOpen: isHeavy() && !sidesAttached &&
+            phase === 'ascent-s1' && s1RemainingKg < 20000,
+          // While the sides are attached the centre burns throttled,
+          // then at full (side) rate after separation.
+          secondsToWindow: isHeavy() && phase === 'ascent-s1' &&
+            lastMdotCentre > 0
+            ? (sidesAttached && lastMdotSide > 0
+              ? sideRemainingKg / lastMdotSide + Math.max(0,
+                  s1RemainingKg - sideRemainingKg *
+                    lastMdotCentre / lastMdotSide) / lastMdotSide
+              : Math.max(0, s1RemainingKg / lastMdotCentre)) : null,
+          label: 'Centre MECO — centre propellant reserve reached'
+        },
+        centreRecovery: {
+          windowOpen: isHeavy() && centreRecoveryMode === 'expendable',
+          secondsToWindow: null,
+          mode: centreRecoveryMode,
+          label: centreRecoveryMode === 'expendable'
+            ? 'Centre core expended — reserve cannot fund recovery'
+            : centreRecoveryMode === 'droneship'
+              ? 'Centre core recovery — droneship downrange'
+              : 'Centre core recovery — return to launch site'
         },
         seco: {
           windowOpen: phase === 'ascent-s2' &&
@@ -1961,6 +3427,8 @@
     return {
       events: events,
       finalState: snap,
+      vehicle: snap.vehicle,
+      cores: snap.cores,
       boosterState: snap.booster,
       orbit: {
         // apoapsis/periapsis are altitudes above the surface, m.
@@ -1988,6 +3456,7 @@
 
   return {
     VEHICLE: VEHICLE,
+    HEAVY_VEHICLE: HEAVY,
     DEFAULTS: DEFAULTS,
     createMission: createMission,
     separationVelocities: separationVelocities,
@@ -1998,6 +3467,9 @@
     deltaVRequiredFromSnapshot: deltaVRequiredFromSnapshot,
     boosterHeatFlux: boosterHeatFlux,
     boosterLandingReserveKg: boosterLandingReserveKg,
+    recoveryFloorKg: recoveryFloorKg,
+    centreThrottleFactorForReserve: centreThrottleFactorForReserve,
+    centreRecoveryMinKg: centreRecoveryMinKg,
     dynamicPressure: dynamicPressure,
     assessTouchdown: assessTouchdown,
     simulateFootLoads: simulateFootLoads,

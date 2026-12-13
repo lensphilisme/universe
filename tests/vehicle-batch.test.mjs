@@ -122,3 +122,26 @@ test('hardware family batches across byte-identical geometries from different ex
   batch.restore();
  }finally{batch.dispose();}
 });
+test('extraRoots: Heavy side cores batch with the centre core',()=>{
+ const scene=new T.Scene(),root=new T.Group(),booster=new T.Group(),camera=new T.PerspectiveCamera(60,1,0.1,100);
+ scene.add(root);root.add(booster);booster.name='V26_Booster_visual_ROOT';
+ const geometry=new T.BoxGeometry();geometry.clearGroups();
+ const material=new T.MeshStandardMaterial();
+ const centre=new T.Mesh(geometry,material);centre.position.set(0,0,-10);booster.add(centre);
+ const sides=['side-left','side-right'].map((id,i)=>{
+  const core=new T.Group();core.name='Falcon Heavy '+id+' core (shared V60 booster)';
+  const mesh=new T.Mesh(geometry,material);mesh.position.set(i?4.27:-4.27,0,-10);core.add(mesh);
+  scene.add(core);return core;
+ });
+ const batch=sandbox.window.UniverseVehicleBatch.create(T,scene,root,sides);
+ try{
+  batch.prepare(camera,true);
+  const inst=scene.children.find(o=>o.isInstancedMesh);
+  assert.ok(inst,'three identical cores form one instanced group');
+  assert.equal(inst.count,3);
+  assert.equal(batch.report().savedDraws,2);
+  assert.equal(batch.report().assemblyRoots,3);
+  batch.restore();
+  assert.equal(centre.visible,true);
+ }finally{batch.dispose();}
+});

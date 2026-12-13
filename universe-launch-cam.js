@@ -290,7 +290,10 @@
       if (!tracked) return false;
       target.copy(tracked);
       if(m==='booster'&&L.s1){
-        L.s1.getWorldQuaternion(q);L.s1.getWorldPosition(target);
+        /* Falcon Heavy: follow the selected core (side-left /
+         * centre / side-right); centre is the default anchor. */
+        var anchor=(st&&st.followCore&&L.heavyAnchors&&L.heavyAnchors[st.followCore])||L.s1;
+        anchor.getWorldQuaternion(q);anchor.getWorldPosition(target);
         target.add(tmp.set(0,22.25,0).applyQuaternion(q));
       }else if(m==='dragon'&&L.s2){
         var body=L.model?.returnVisual?.body;
