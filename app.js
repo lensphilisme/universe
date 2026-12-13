@@ -5647,6 +5647,17 @@ function startPhysicalTransfer(to,opts={}){
  retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openDestinationPicker(physicalTransfer.to);};
  let propStatus=document.getElementById('physicalLaunchPropulsion');if(!propStatus){propStatus=document.createElement('span');propStatus.id='physicalLaunchPropulsion';viewCtl.append(propStatus);}
  propStatus.hidden=!initial.propulsion;
+ /* In-orbit fuel declaration (full user control during flight):
+  * declare additional propulsion-kit fuel in parking orbit or en
+  * route; mass is added honestly and burn physics stays exact. */
+ let fuelCtl=document.getElementById('physicalFuelDeclare');
+ if(!fuelCtl){fuelCtl=document.createElement('label');fuelCtl.id='physicalFuelDeclare';fuelCtl.style.cssText='display:flex;align-items:center;gap:.35rem;flex-wrap:wrap';
+  const title=document.createElement('span');title.textContent='Declare maneuver fuel (kg)';
+  const input=document.createElement('input');input.type='number';input.min='0';input.max='40000';input.step='10';input.value='0';input.id='physicalFuelKg';input.setAttribute('aria-label','Additional declared maneuver fuel in kilograms');input.style.maxWidth='min(32vw,120px)';
+  const btn=document.createElement('button');btn.type='button';btn.textContent='Declare fuel';
+  btn.onclick=()=>{const f=physicalTransfer;if(!f?.state.propulsion||f.stop)return;const added=lcDeclareTopUp(f.state.propulsion,parseFloat(input.value));if(added>0){f.departureWarning=null;if(f.parking)f.coasting=true;input.value='0';}};
+  fuelCtl.append(title,input,btn);viewCtl.append(fuelCtl);}
+ fuelCtl.style.display=initial.propulsion?'flex':'none';
  let kitCtl=document.getElementById('dragonKitControls');if(!kitCtl){kitCtl=document.createElement('div');kitCtl.id='dragonKitControls';kitCtl.style.cssText='display:flex;flex-wrap:wrap;gap:.3rem;max-width:min(85vw,620px)';viewCtl.append(kitCtl);}
  kitCtl.replaceChildren();const isKit=initial.lander?.vehicle==='dragon-x'||!!initial.returnVehicle;kitCtl.style.display=isKit?'flex':'none';
  if(isKit){const status=document.createElement('span');status.id='dragonKitCommandStatus';status.style.flexBasis='100%';status.textContent='Live vehicle controls';kitCtl.append(status);const actions=initial.lander?[['legs-deploy','Deploy legs'],['legs-retract','Retract legs'],['legs-auto','Auto legs'],['ports-open','Open TPS ports'],['ports-close','Close TPS ports'],['ports-auto','Auto ports'],['engines-arm','Arm engines'],['engines-disarm','Disarm engines']]:[['chutes-auto','Auto chutes'],['chutes-manual','Manual chutes'],['chutes-arm','Arm chutes'],['chutes-disarm','Disarm chutes'],['drogue','Deploy drogues'],['main','Deploy mains'],...(initial.returnVehicle.kitAttached?[['jettison-kit','Jettison landing kit']]:[])];
@@ -7328,6 +7339,41 @@ function lcMinimumDepartureDv(p,v,target,epoch){
  const required=Math.sqrt(Math.max(0,2*mu*(1/r-1/apo)));
  return Math.max(0,required-speed);
 }
+/* Declared maneuver-fuel plan. The declaration is honoured exactly:
+ * it is never silently capped by capsule mass (the old cap
+ * min(declared, capsuleMass-dryMass) zeroed a 10,000 kg declaration
+ * whenever capsule mass was set below the 9,500 kg dry mass, and made
+ * Mars departure mathematically impossible at any setting). Fuel
+ * beyond nominal capsule capacity is declared propulsion-kit mass:
+ * the flown capsule mass grows to dry+fuel and the Falcon must lift
+ * it — physics decides whether orbit is reached. Required Δv uses
+ * the same optimistic energy estimate as lcMinimumDepartureDv from a
+ * 200 km parking orbit, for the panel warning only. */
+function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination){
+ const dryFloor=9500,ispS=300,g0=9.80665;
+ const fuelKg=Math.max(0,Number.isFinite(declaredFuelKg)?declaredFuelKg:0);
+ const capsuleKg=Number.isFinite(capsuleMassKg)&&capsuleMassKg>0?capsuleMassKg:12519;
+ const flownMassKg=Math.max(capsuleKg,dryFloor+fuelKg);
+ const dryKg=Math.max(dryFloor,flownMassKg-fuelKg);
+ const dvMps=ispS*g0*Math.log((dryKg+fuelKg)/dryKg);
+ let requiredDvMps=0;
+ if(destination&&destination!=='earth'&&destination!=='manual'){
+  const mu=3.986004418e14,r=6571000,vc=Math.sqrt(mu/r);
+  requiredDvMps=destination==='moon'?Math.sqrt(Math.max(0,2*mu*(1/r-1/384400000)))-vc:(Math.sqrt(2)-1)*vc;
+ }
+ const requiredFuelKg=requiredDvMps>0?dryKg*(Math.exp(requiredDvMps/(ispS*g0))-1):0;
+ return{fuelKg,dryKg,flownMassKg,kitKg:Math.max(0,flownMassKg-capsuleKg),dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps};
+}
+/* In-orbit declaration: add declared kit fuel to a live propulsion
+ * state. Mass is added honestly; burn physics thereafter is exact.
+ * Never refuses a finite non-negative declaration. */
+function lcDeclareTopUp(propulsion,kg){
+ if(!propulsion)return 0;
+ const add=Math.max(0,Number.isFinite(kg)?kg:0);
+ propulsion.fuelKg=Math.max(0,propulsion.fuelKg||0)+add;
+ if(propulsion.massKg!=null)propulsion.massKg=propulsion.dryKg+propulsion.fuelKg;
+ return add;
+}
 function lcContinueDragon(st){
  const snap=st?.snap,P=window.UniversePhysics;
  if(!st?.done||snap?.phase!=='dragon-coast'||snap.aborted||!(snap.orbit?.periapsisAltitude>140000)||!P){lcSetMsg('A successful Dragon separation in a stable orbit is required.');return false;}
@@ -7340,8 +7386,9 @@ function lcContinueDragon(st){
  const north=up.clone().cross(east).normalize();
  const map=v=>up.clone().multiplyScalar(v[0]).addScaledVector(east,v[1]).addScaledVector(north,v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
- const fuel=Math.max(0,Math.min(st.declaredDragonFuel||0,(snap.dragonMassKg||12519)-P.dragonReturn.massKg));
- const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:(snap.dragonMassKg||12519)-fuel,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0}};
+ const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth');
+ const fuel=plan.fuelKg;
+ const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0}};
  const requested=st.missionDestination||'earth';
  // With no declared propellant, retain parking orbit instead of claiming
  // an unpowered interplanetary departure. No Falcon fuel is inherited.
@@ -7698,7 +7745,7 @@ function updateLaunch(dt){
      weather:qaMode?null:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7,archive:st.weatherPack,epochMs:simMs},
      targetAltitudeM:lcNumInput('lcTargetAlt',200)*1000,
      targetInclinationDeg:lcNumInput('lcTargetInc',0),
-     dragonMassKg:lcNumInput('lcPayload',12519),
+     dragonMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination')).flownMassKg,
      stage1ReserveKg:lcNumInput('lcReserve',60)*1000,
      guidance:manualGuidance?'manual':'autopilot',
      manualPitchDeg:manualGuidance?lcNumInput('lcPitch',0):null,
@@ -7965,7 +8012,30 @@ lcBind('lcAbortBtn','onclick',function(){
 });
 lcBind('lcThrottleAuto','onclick',function(){lcFlightCmd({throttleOverride:null});var th=document.getElementById('lcThrottle');if(th)th.value=100;lcSetMsg('Throttle override cleared — autopilot throttle restored.');});
 lcBind('lcContinueDragon','onclick',function(){lcContinueDragon(launchState);});
-lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}});
+/* Fuel-plan warning + live declaration. Declaration stays editable
+ * before and during flight until the parking-orbit handoff; the
+ * flown capsule mass follows dry+declared-fuel so kit mass is
+ * lifted honestly. Warn-and-allow: nothing here refuses. */
+function lcFuelPlanSync(){
+ var el=document.getElementById('lcFuelWarn');if(!el)return;
+ var dest=lcVal('lcMissionDestination')||'earth';
+ var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),dest);
+ var parts=['Declared fuel '+Math.round(plan.fuelKg).toLocaleString('en-US')+' kg → Δv '+Math.round(plan.dvMps).toLocaleString('en-US')+' m/s'];
+ if(plan.requiredDvMps>0)parts.push(dest+' departure needs ≥'+Math.round(plan.requiredDvMps).toLocaleString('en-US')+' m/s from parking orbit'+(plan.sufficient?' — sufficient':' — short: declare ≥'+Math.round(plan.requiredFuelKg).toLocaleString('en-US')+' kg, or declare more in parking orbit'));
+ if(plan.kitKg>0)parts.push('capsule mass flown '+Math.round(plan.flownMassKg).toLocaleString('en-US')+' kg including declared kit; Falcon may not reach orbit — physics decides (lower Reserve helps lift)');
+ el.textContent=parts.join('. ')+'.';
+ el.style.color=plan.requiredDvMps>0&&!plan.sufficient?'#fca5a5':'';
+}
+function lcFuelDeclarationChanged(){
+ var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'));
+ if(launchState){launchState.declaredDragonFuel=plan.fuelKg;launchState.missionDestination=lcVal('lcMissionDestination')||'earth';}
+ lcFlightCmd({dragonMassKg:plan.flownMassKg});
+ lcFuelPlanSync();
+}
+lcBind('lcDragonFuel','onchange',lcFuelDeclarationChanged);
+lcBind('lcDragonFuel','oninput',lcFuelPlanSync);
+lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}lcFuelPlanSync();});
+lcFuelPlanSync();
 lcBind('lcTargetAlt','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetAltitudeM:v*1000});});
 /* Package 2, item 9 — the pre-flight preview refreshes whenever a
    Return Lab choice changes (reference orbit until a flight exists). */
@@ -7973,7 +8043,8 @@ lcBind('lcEntryProfile','onchange',function(){lcReturnPreview();});
 lcBind('lcEntryDensity','onchange',function(){lcReturnPreview();});
 lcBind('lcEntryCondition','onchange',function(){lcReturnPreview();});
 lcBind('lcTargetInc','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetInclinationDeg:v});});
-lcBind('lcPayload','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({dragonMassKg:v});});
+lcBind('lcPayload','onchange',lcFuelDeclarationChanged);
+lcBind('lcPayload','oninput',lcFuelPlanSync);
 lcBind('lcReserve','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
 lcBind('lcLandDown','onchange',function(){var v=parseFloat(this.value);if(isFinite(v)&&!document.getElementById('lcFreeLanding')?.checked)lcFlightCmd({landingSiteDownrangeM:v*1000});});
 lcBind('lcFreeLanding','onchange',function(){const input=document.getElementById('lcLandDown'),L=lcSurf();if(input)input.disabled=this.checked;const fallback=L?Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z):0;lcFlightCmd({landingSiteDownrangeM:this.checked?null:lcNumInput('lcLandDown',fallback/1000)*1000});});
