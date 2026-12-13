@@ -290,7 +290,13 @@ async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.w
    jump ahead of idle background loads and hires promotions, while the
    existing allowed() gate (entry picker / launch asset gate) still
    holds every queued job. Callers that pass no priority keep FIFO. */
-function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];function pump(){while(running<limit&&queue.length){/* A held job (idle fill during flight) must not head-of-line block an allowed approach/hires job queued behind it. */const i=queue.findIndex(j=>allowed(j.priority));if(i<0)break;const job=queue.splice(i,1)[0];running++;Promise.resolve().then(job.start).then(v=>{completed++;job.resolve(v);},e=>{failed++;job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=BASE_TEX_PRIORITY.hires){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];
+ /* Flight recorder: every queue completion/failure is a promotion
+    event in the rolling session log (priority, decode time, image
+    size, estimated mipmapped MiB) — the approach-streaming trail
+    that precedes a phone jetsam. No-op when no recorder session. */
+ function record(job,ok,value,started){try{const img=value&&(value.image||value.source?.data),w=img?.width||0,h=img?.height||0;root.UniverseFlightRecorder?.event('queue',{priority:job.priority,ok,durationMs:Math.round(performance.now()-started),width:w||null,height:h||null,textureMiBEstimate:w&&h?Math.round(w*h*4*4/3/104857.6)/10:null,running,queued:queue.length});}catch(e){}}
+ function pump(){while(running<limit&&queue.length){/* A held job (idle fill during flight) must not head-of-line block an allowed approach/hires job queued behind it. */const i=queue.findIndex(j=>allowed(j.priority));if(i<0)break;const job=queue.splice(i,1)[0];running++;const started=performance.now();Promise.resolve().then(job.start).then(v=>{completed++;record(job,true,v,started);job.resolve(v);},e=>{failed++;record(job,false,null,started);job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=BASE_TEX_PRIORITY.hires){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
 /* Batch 7 (plan 3.3): base-texture scheduler. One real texture per body;
    this only decides WHEN each body's base map is fetched:
    - 'upfront' (Sun/Earth/Moon) loads immediately, unqueued, as before;

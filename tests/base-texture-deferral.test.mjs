@@ -237,7 +237,7 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
     'universe-observer.js', 'universe-integration.js', 'universe-cockpit.js',
     'universe-fluid.js', 'universe-missions.js', 'universe-cockpit3d.js',
     'universe-scene.js', 'universe-stream.js', 'lunx-model.js', 'universe-cabin-hero.js',
-    'universe-surface-passes.js']) {
+    'universe-surface-passes.js', 'universe-flight-recorder.js']) {
     const tag = html.indexOf(`src="${src}"`);
     assert.ok(tag > 0 && tag < boot, `${src} loads synchronously before bootstrap`);
     assert.ok(!html.includes(`<script defer src="${src}"`), `${src} is not deferred`);
@@ -246,9 +246,11 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous globals it reads at eval time.
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scripts[scripts.length - 1], 'renderer-bootstrap.js');
-  // 56 since universe-heavy.js (Falcon Heavy visuals/integration)
-  // and universe-observation.js (continuous Observation).
-  assert.equal(scripts.length, 56, 'no script added or dropped');
+  // 57 since universe-heavy.js (Falcon Heavy visuals/integration),
+  // universe-observation.js (continuous Observation) and
+  // universe-flight-recorder.js (one rolling session log; synchronous
+  // and early so it catches boot/entry errors).
+  assert.equal(scripts.length, 57, 'no script added or dropped');
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

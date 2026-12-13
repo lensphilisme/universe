@@ -2177,7 +2177,7 @@ sidePanel.addEventListener('change',function(e){
 
 /* modes — in the ONE UNIVERSE a mode is a scale + a panel, never a separate scene */
 function inSolarMode(){return mode==='solar'||mode==='spacecraft'||mode==='moons'||mode==='small'||mode==='events'||mode==='mission'||mode==='dest'||mode==='deploy'||mode==='settings'||mode==='flight'||mode==='launch'}
-function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))renderSide();return}   /* re-tapping the active mode must not reset camera, panels, or follow — it only reopens a closed side panel */
+function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))renderSide();return} try{window.UniverseFlightRecorder?.event('mode',{from:mode,to:m},true);}catch(e){}   /* re-tapping the active mode must not reset camera, panels, or follow — it only reopens a closed side panel */
  /* One-space continuity (programme item 9): a section switch used to
     drop follow, close the info card and reset the camera even when
     both sections look at the same solar-system scene (Solar System ↔
@@ -2228,6 +2228,97 @@ function setMode(m){if(m===mode){if(!sidePanel.classList.contains('show'))render
  if(_keepInfo)showInfo(_sel);
 }
 document.querySelectorAll('.mode-btn').forEach(function(b){b.onclick=function(){setMode(b.dataset.mode)}});
+
+/* ===== FLIGHT RECORDER (2026-12-12) =====
+   One rolling session log (universe-flight-recorder.js), rewritten on
+   each entry, flushed continuously so it survives an iOS tab kill.
+   This provider is the sampled state: phase, camera, residency
+   estimate, texture queue, LOD, restore state. The referenced-bytes
+   census is throttled to 30 s and node-capped so the recorder never
+   becomes the memory/CPU problem it is measuring. */
+var _frCensus={at:0,value:null};
+function flightRecorderCensus(){
+ var now=performance.now();
+ if(_frCensus.value&&now-_frCensus.at<30000)return _frCensus.value;
+ var textures=new Set(),geometries=new Set(),texBytes=0,geoBytes=0,nodes=0,seenImages=new Set();
+ var _texKeys=['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','displacementMap','envMap','lightMap'];
+ var roots=[];
+ try{var L=typeof lcSurf==='function'?lcSurf():null;if(L){if(L.lunxRoot)roots.push(L.lunxRoot);if(L.importedPad)roots.push(L.importedPad);}}catch(e){}
+ for(var r=0;r<roots.length;r++){
+  roots[r].traverse(function(o){
+   if(++nodes>6000)return;
+   if(o.geometry&&!geometries.has(o.geometry)){
+    geometries.add(o.geometry);
+    var attrs=o.geometry.attributes||{};
+    for(var k in attrs){var a=attrs[k];if(a&&a.array)geoBytes+=a.array.byteLength||0;}
+    if(o.geometry.index&&o.geometry.index.array)geoBytes+=o.geometry.index.array.byteLength||0;
+   }
+   var mats=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+   for(var mi=0;mi<mats.length;mi++){
+    var m=mats[mi];if(!m)continue;
+    /* Known texture slots only: enumerating every material key on
+       thousands of nodes made the census itself a main-thread block
+       after pad arrival (proof-drive stall, 2026-12-13). */
+    for(var _ki=0;_ki<_texKeys.length;_ki++){
+     var v=m[_texKeys[_ki]];
+     if(v&&v.isTexture&&!textures.has(v)){
+      textures.add(v);
+      /* Identical-texture sharing (iPhone fix): many Texture objects
+         share one image/source and one GPU copy — count bytes once
+         per image, or the estimate overstates residency. */
+      var imgKey=v.source||v.image;
+      if(imgKey&&!seenImages.has(imgKey)){
+       seenImages.add(imgKey);
+       if(v.mipmaps&&v.mipmaps.length){for(var mp=0;mp<v.mipmaps.length;mp++){var d=v.mipmaps[mp]&&v.mipmaps[mp].data;if(d)texBytes+=d.byteLength||d.length||0;}}
+       else{var img=v.image||(v.source&&v.source.data);if(img&&img.width&&img.height)texBytes+=img.width*img.height*4*(v.generateMipmaps===false?1:4/3);}
+      }
+     }
+    }
+   }
+  });
+ }
+ _frCensus={at:now,value:{referencedTextures:textures.size,referencedGeometries:geometries.size,
+  textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(geoBytes/104857.6)/10,censusNodes:nodes}};
+ return _frCensus.value;
+}
+if(window.UniverseFlightRecorder){
+ UniverseFlightRecorder.attachCanvas(renderer.domElement);
+ UniverseFlightRecorder.setProvider(function(){
+  var L=null;try{L=typeof lcSurf==='function'?lcSurf():null;}catch(e){}
+  var gate=document.getElementById('launchAssetGate');
+  var rb=L&&L.model&&L.model.renderBudget?L.model.renderBudget():null;
+  var census=(typeof launchActive!=='undefined'&&launchActive)?flightRecorderCensus():null;
+  var camMode=window.UniverseLaunchCam&&UniverseLaunchCam.mode?UniverseLaunchCam.mode():null;
+  var dist=null;
+  try{if(L&&L.padPos&&surfCamera)dist=Math.round(surfCamera.position.distanceTo(L.padPos));}catch(e){}
+  return {
+   phase:(gate&&gate.dataset.state&&gate.dataset.state!=='ready')?'gate:'+gate.dataset.state:
+     (typeof launchActive!=='undefined'&&launchActive)?('launch:'+((typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||'pad')):
+     surfaceActive?('surface:'+(currentSurf&&currentSurf.id)):('mode:'+mode),
+   mode:mode,surface:currentSurf&&currentSurf.id||null,
+   launchActive:typeof launchActive!=='undefined'?!!launchActive:false,
+   camera:{mode:camMode,target:camMode,distanceM:dist,fov:surfCamera?Math.round(surfCamera.fov):null,
+     position:surfCamera?surfCamera.position.toArray().map(function(v){return Math.round(v)}):null},
+   residency:Object.assign({
+     textures:renderer.info&&renderer.info.memory?renderer.info.memory.textures:null,
+     geometries:renderer.info&&renderer.info.memory?renderer.info.memory.geometries:null,
+     drawCalls:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.calls:null,
+     triangles:typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats?lastSurfaceRenderStats.triangles:null,
+     jsHeapMiB:performance.memory?Math.round(performance.memory.usedJSHeapSize/104857.6)/10:null,
+     glRenderer:(()=>{try{const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');return ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);}catch(e){return null}})()
+   },census||{}),
+   queue:window.UniverseRuntime?UniverseRuntime.report().texturePromotions:null,
+   lod:rb&&rb.sceneLod?{transitions:rb.sceneLod.visibilityTransitions,hidden:rb.sceneLod.hidden,pendingShow:rb.sceneLod.pendingShow||0,
+     managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
+   restore:rb?rb.geometryStreaming:null,
+   gpuRelease:rb?rb.gpuRelease:null,
+   quality:window.UniverseRuntime?UniverseRuntime.quality().name:null,
+   resolution:{width:renderer.domElement.width,height:renderer.domElement.height,pixelRatio:renderer.getPixelRatio()},
+   fps:typeof perfState!=='undefined'?Math.round(perfState.fps*10)/10:null
+  };
+ });
+}
+
 /* ============ ENTRY PICKER (2026-12-10) ============
    Asked on EVERY entry, remembered nowhere: Observation keeps the
    observatory exactly as it was; Simulation starts on Earth, on the
@@ -2244,6 +2335,9 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
  function choose(kind){
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
+  /* Flight recorder: one rolling log, rewritten on each entry
+     (Simulation and Observation alike). */
+  try{window.UniverseFlightRecorder?.startSession(kind);}catch(e){}
   picker.style.display='none';
   if(kind==='observation'){document.querySelectorAll('.mode-btn[data-mode="flight"],.mode-btn[data-mode="launch"]').forEach(function(b){b.hidden=true});}
   /* Batch 4 (plan 3.2): the 25.6 MiB ephemeris/SPICE caches load only
@@ -2680,7 +2774,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  try{
  var prevCamPos=animatePrevCamPos.copy(camera.position);
  if(now===undefined)now=performance.now();
- var dt=(now-lastT)/1000; lastT=now; clockRawDt=dt;
+ var dt=(now-lastT)/1000; lastT=now; clockRawDt=dt; try{window.UniverseFlightRecorder?.frame(dt*1000);}catch(e){}
  if(!(dt>0))dt=0; var rawDt=document.hidden?0:dt; if(dt>0.1)dt=0.1; frameDt=paused?0:dt;
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
@@ -7292,7 +7386,9 @@ function paintLaunchProgress(){
  get('launchProgressETA').textContent=valid&&p.done<p.total&&rate>0?'Transfer estimate: '+launchDuration((p.total-p.done)/rate)+' if remaining bytes need fetching · '+(rate/1048576).toFixed(1)+' MiB/s':valid&&pct===100?'Transfer complete — preparing model next':valid?'Transfer estimate: measuring or reading cache':'Time remaining: not yet measurable';
  get('launchProgressElapsed').textContent='Elapsed '+launchDuration((performance.now()-launchGateStart)/1000);
 }
-window.UniverseLaunchProgress=function(data){launchGateData=data;paintLaunchProgress();};
+var _frGateLabel='';
+window.UniverseLaunchProgress=function(data){launchGateData=data;paintLaunchProgress();
+ try{var lbl=(data&&data.label)||'';if(lbl&&lbl!==_frGateLabel){_frGateLabel=lbl;window.UniverseFlightRecorder?.event('gate',{label:lbl,detail:data.detail||null,done:data.done??null,total:data.total??null},true);}}catch(e){}};
 function setLaunchAssetGate(state,message){
  var el=document.getElementById('launchAssetGate');
  if(!el){
@@ -7309,6 +7405,7 @@ function setLaunchAssetGate(state,message){
  document.getElementById('launchProgressPanel').hidden=state==='error';
  for(const id of ['launchAssetRetry','launchAssetBack'])document.getElementById(id).hidden=state!=='error';
  var streamActions=document.getElementById('launchStreamActions');if(streamActions)streamActions.style.display=state==='streaming'?'flex':'none';
+ try{window.UniverseFlightRecorder?.event('gate',{state:state,message:message||null,elapsedMs:launchGateStart?Math.round(performance.now()-launchGateStart):null},true);}catch(e){}
  if(state==='ready'||state==='error'){if(launchGateTimer)clearInterval(launchGateTimer);launchGateTimer=null;if(state==='ready'){launchGateStart=0;launchGateData=null;}}
  else{paintLaunchProgress();if(!launchGateTimer)launchGateTimer=setInterval(paintLaunchProgress,1000);}
 }
@@ -7741,6 +7838,7 @@ function beginLaunchAtPad(){
  if(lcAutoLaunch&&!L.assetLoading){lcAutoLaunch=false; startLaunch()}
 }
 function exitLaunch(){
+ try{window.UniverseFlightRecorder?.event('mode',{exitLaunch:true},true);}catch(e){}
  /* Never leave a mid-flight restore overlay over the observatory. */
  if(document.getElementById('launchAssetGate')?.dataset.state==='streaming')setLaunchAssetGate('ready');
  lcAutoLaunch=false;lcSurf()?.vehicleLOD?.dispose();if(lcSurf()){lcSurf().vehicleLOD=null;lcSurf().vehicleLODFailed=false;}{const _L=lcSurf();if(_L){for(const _b of new Set([...Object.values(_L.vehicleBatches||{}),_L.vehicleBatch]))_b?.dispose();_L.vehicleBatches={};_L.vehicleBatch=null;_L.vehicleBatchKey=null;_L.vehicleBatchRoot=null;}}lcSurf()?.model?.disposeSceneryLOD?.();resetSurfaceFalcon();
@@ -8453,6 +8551,7 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
 function lcSelectCamera(mode){
  if(!window.UniverseLaunchCam)return;
  const view=mode?UniverseLaunchCam.set(mode):UniverseLaunchCam.cycle();
+ try{window.UniverseFlightRecorder?.event('camera',{mode:view,selected:true},true);}catch(e){}
  if(view==='booster')lcTrackS2=false;
  if(view==='dragon'||UniverseLaunchCam.CABIN_VIEWS.includes(view))lcTrackS2=true;
  for(const [id,name] of [['lcCamBooster','booster'],['lcCamDragon','dragon'],['lcCamScreens','screens']])document.getElementById(id)?.setAttribute('aria-pressed',String(view===name));

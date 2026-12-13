@@ -109,6 +109,23 @@
 
   function createController(T, opts) {
     opts = opts || {};
+    /* Approach upload budget (2026-12-12, iPhone 12 mini drag-zoom
+       crash): detail hidden long enough is GPU-released (coldRoots);
+       dragging closer used to unhide EVERYTHING in one frame, so
+       hundreds of geometries/textures re-uploaded at once on top of
+       pad residency and iOS jetsammed the tab. On memory-constrained
+       devices, reveals are now sequenced: largest-on-screen first,
+       a bounded batch per interval, the rest pending (still hidden,
+       never evicted while pending). Same real detail, same final
+       state — only the arrival is spread over frames. Desktop is
+       unbudgeted and unchanged. */
+    var constrained = opts.constrained !== undefined ? !!opts.constrained :
+      (typeof navigator !== 'undefined' &&
+        (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '') ||
+         (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4)));
+    var revealBudget = opts.revealBudget || (constrained ? 16 : Infinity);
+    var revealIntervalMs = opts.revealIntervalMs || 100;
+    var lastRevealAt = -Infinity, pendingShowCount = 0;
     var nowFn = opts.now || function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
     var records = []; // {o, kind, center:V3 local, radius, scaleRef, static, world:V3|null, baseVisible, hidden, range}
     var classified = false, rootsKey = null;
@@ -465,36 +482,69 @@
         } catch (e) { bayPx = Infinity; }
       }
       var hidden = { cabin: 0, merlin: 0, site: 0, detail: 0 };
+      var wantShow = [];
       for (var i = 0; i < records.length; i++) {
         var rec = records[i];
-        if (rec.o.userData && rec.o.userData.rigidBatched) { rec.coldSince = null; continue; }
-        var hide = false;
+        if (rec.o.userData && rec.o.userData.rigidBatched) { rec.coldSince = null; rec.pendingShow = false; continue; }
+        var hide = false, showScore = 0;
         if (rec.kind === 'cabin') {
-          hide = !cabinVisible;
+          hide = !cabinVisible; showScore = 1e6;
         } else if (rec.kind === 'merlin') {
-          hide = view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX);
+          hide = view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX); showScore = 1e5 + bayPx;
         } else if (rec.kind === 'site') {
           var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
           if (!ref) continue;
           var dx = cam.position.x - ref.x, dy = cam.position.y - ref.y, dz = cam.position.z - ref.z;
           var d = Math.sqrt(dx*dx + dy*dy + dz*dz);
           var lim = (rec.range || 1500)*sceneryScale;
-          hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS;
+          hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS; showScore = 1000 / (1 + d / 100);
         } else { /* detail: subpixel */
           var wc = worldCenter(rec);
           if (!wc) continue;
           var ex = cam.position.x - wc.x, ey = cam.position.y - wc.y, ez = cam.position.z - wc.z;
           var dd = Math.sqrt(ex*ex + ey*ey + ez*ez);
           var px = pixelsFor(worldRadius(rec), dd, focal);
-          hide = rec.hidden ? px < DETAIL_SHOW_PX : px < DETAIL_HIDE_PX;
+          hide = rec.hidden ? px < DETAIL_SHOW_PX : px < DETAIL_HIDE_PX; showScore = px;
         }
-        if (hide) {hidden[rec.kind]++;if(rec.coldSince===null)rec.coldSince=nowMs;}else rec.coldSince=null;
-        setHidden(rec, hide);
+        if (hide) {
+          hidden[rec.kind]++;
+          if (rec.coldSince === null) rec.coldSince = nowMs;
+          rec.pendingShow = false;
+          setHidden(rec, true);
+        } else {
+          rec.coldSince = null;
+          if (rec.hidden && revealBudget !== Infinity) {
+            /* Wanted visible but budget-held: stays hidden this
+               frame, excluded from cold eviction, revealed in
+               screen-size order by the batch below. */
+            rec.pendingShow = true;
+            rec._showScore = showScore;
+            hidden[rec.kind]++;
+            wantShow.push(rec);
+          } else {
+            rec.pendingShow = false;
+            setHidden(rec, false);
+          }
+        }
+      }
+      pendingShowCount = 0;
+      if (wantShow.length) {
+        wantShow.sort(function (a, b) { return b._showScore - a._showScore; });
+        var revealN = (nowMs - lastRevealAt >= revealIntervalMs)
+          ? Math.min(revealBudget, wantShow.length) : 0;
+        if (revealN > 0) lastRevealAt = nowMs;
+        for (var ri = 0; ri < revealN; ri++) {
+          wantShow[ri].pendingShow = false;
+          hidden[wantShow[ri].kind]--;
+          setHidden(wantShow[ri], false);
+        }
+        pendingShowCount = wantShow.length - revealN;
       }
       lastReport = {
         managed: records.length, sets: stats,
         hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2),
-        visibilityTransitions: transitions
+        visibilityTransitions: transitions, pendingShow: pendingShowCount,
+        revealBudget: revealBudget === Infinity ? null : revealBudget, constrained: constrained
       };
       return lastReport;
     }
@@ -512,7 +562,9 @@
       for (var i = 0; i < records.length; i++) {
         if (records[i].hidden) { records[i].hidden = false; transitions++; }
         records[i].coldSince = null;
+        records[i].pendingShow = false;
       }
+      pendingShowCount = 0;
     }
 
     /* Authored (base) visibility of a managed mesh, for save/restore
@@ -532,7 +584,7 @@
     return {
       classify: classify, update: update, restore: restore, report: report,
       authoredVisible: authoredVisible,
-      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
+      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&!r.pendingShow&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,
