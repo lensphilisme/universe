@@ -5781,7 +5781,7 @@ function startPhysicalTransfer(to,opts={}){
  const bodyVelocity=(id,ms)=>P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500));
  let initial;
  if(opts.launchHandoff){const h=opts.launchHandoff;initial=P.start(h.p,h.v);initial.propulsion={...h.propulsion};initial.missionElapsedOffset=h.missionElapsedOffset||0;}
- else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;initial.missionElapsedOffset=(old.state.missionElapsedOffset||0)+old.state.elapsed;if(old.state.propulsion)initial.propulsion={...old.state.propulsion};}
+ else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;initial.missionElapsedOffset=(old.state.missionElapsedOffset||0)+old.state.elapsed;if(old.state.propulsion){initial.propulsion={...old.state.propulsion};if(to==='earth'&&['lunar-orbit','arrival'].includes(initial.propulsion.guidancePhase)){initial.propulsion.returnToEarth=true;initial.propulsion.guidancePhase='return-wait';}}}
  else{const rel=P.mul(orbitDestinationDirection(simOrbit),simOrbit.orbitKm*1000),eye=P.add(fromCenter,rel),mu=P.bodies[source]?.[1];if(!mu){window.UniverseEphemeris?.release();return false;}
   const tangent=UniverseObserver.circular(mu,P.norm(rel),rel,simOrbit.orbitNormal||[0,1,0],0).v;initial=P.start(eye,P.add(bodyVelocity(source,epoch),tangent));}
  // A requested geographic site gets an actual departure-window preview
@@ -5903,6 +5903,7 @@ function startPhysicalTransfer(to,opts={}){
    const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
    if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=prop.massKg;d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
+   if(!f.deorbit&&state.propulsion?.guidancePhase==='earth-entry'){if(!state.returnVehicle)P.beginEarthReturn(state);f.deorbit={remaining:0,burned:0};}
    if(f.deorbit&&(f.to==='earth'||state.lander)){
     const previousElapsed=state.elapsed-ds,endMs=f.epoch+state.elapsed*1000,endCenter=physicalBody(f.to,endMs),end=clearance(f,state.p,endCenter,endMs),start=clearance(f,previous,center,ms);
     if(end.height<=0){
@@ -7670,8 +7671,12 @@ function lcMinimumDepartureDv(p,v,target,epoch){
  * it — physics decides whether orbit is reached. Required Δv uses
  * the same optimistic energy estimate as lcMinimumDepartureDv from a
  * 200 km parking orbit, for the panel warning only. */
-function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination){
- const dryFloor=9500,ispS=300,g0=9.80665;
+function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination,shieldId){
+ /* Heat-shield variant mass is dry mass, accounted honestly:
+  * the lunar-return shield carries 850 kg ablative vs the LEO
+  * shield's 320 kg (+530 kg dry floor). Default LEO, lighter. */
+ const shield=(window.UniversePhysics?.heatShield?UniversePhysics.heatShield(shieldId):null)||{id:'leo',ablativeKg:320,extraDryKg:0};
+ const dryFloor=9500+shield.extraDryKg,ispS=300,g0=9.80665;
  const fuelKg=Math.max(0,Number.isFinite(declaredFuelKg)?declaredFuelKg:0);
  const capsuleKg=Number.isFinite(capsuleMassKg)&&capsuleMassKg>0?capsuleMassKg:12519;
  const flownMassKg=Math.max(capsuleKg,dryFloor+fuelKg);
@@ -7694,7 +7699,7 @@ function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination){
   const ratio=Math.exp(requiredDvMps/(ispS*g0));
   requiredFuelKg=Math.ceil(ratio<=capsuleKg/dryFloor?capsuleKg*(1-1/ratio):dryFloor*(ratio-1));
  }
- return{fuelKg,dryKg,flownMassKg,kitKg:Math.max(0,flownMassKg-capsuleKg),dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps};
+ return{fuelKg,dryKg,dryFloorKg:dryFloor,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Math.max(0,flownMassKg-capsuleKg),dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps};
 }
 /* In-orbit declaration: add declared kit fuel to a live propulsion
  * state. Mass is added honestly; burn physics thereafter is exact.
@@ -7718,9 +7723,9 @@ function lcContinueDragon(st){
  const north=up.clone().cross(east).normalize();
  const map=v=>up.clone().multiplyScalar(v[0]).addScaledVector(east,v[1]).addScaledVector(north,v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
- const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth');
+ const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo');
  const fuel=plan.fuelKg;
- const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0}};
+ const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0,heatShield:plan.shield}};
  const requested=st.missionDestination||'earth';
  // With no declared propellant, retain parking orbit instead of claiming
  // an unpowered interplanetary departure. No Falcon fuel is inherited.
@@ -7767,6 +7772,7 @@ function startLaunch(){
  lcTrackS2=launchState.followCore==='dragon';
  lcHeavySync(assetL);
  launchState.declaredDragonFuel=Math.max(0,lcNumInput('lcDragonFuel',0));
+ launchState.heatShield=lcVal('lcHeatShield')||'leo';
  launchState.launchEpoch=null;
  launchState.cues=window.UniverseCues?UniverseCues.createCueEngine({
   stage:function(){lcFlightCmd({stage:true});lcSetMsg(launchState&&launchState.vehicle==='falcon-heavy'&&!launchState.sideSep?'Manual staging commanded — side boosters separate now.':'Manual staging commanded — MECO now.');},
@@ -8114,7 +8120,7 @@ function updateLaunch(dt){
      weather:qaMode?null:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7,archive:st.weatherPack,epochMs:simMs},
      targetAltitudeM:lcNumInput('lcTargetAlt',200)*1000,
      targetInclinationDeg:lcNumInput('lcTargetInc',0),
-     dragonMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination')).flownMassKg,
+     dragonMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).flownMassKg,
      stage1ReserveKg:lcNumInput('lcReserve',60)*1000,
      guidance:manualGuidance?'manual':'autopilot',
      manualPitchDeg:manualGuidance?lcNumInput('lcPitch',0):null,
@@ -8482,8 +8488,8 @@ lcBind('lcContinueDragon','onclick',function(){lcContinueDragon(launchState);});
 function lcFuelPlanSync(){
  var el=document.getElementById('lcFuelWarn');if(!el)return;
  var dest=lcVal('lcMissionDestination')||'earth';
- var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),dest);
- var parts=['Declared fuel '+Math.round(plan.fuelKg).toLocaleString('en-US')+' kg → Δv '+Math.round(plan.dvMps).toLocaleString('en-US')+' m/s'];
+ var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),dest,lcVal('lcHeatShield'));
+ var parts=['Heat shield: '+(plan.shield==='lunar'?'Lunar-return (850 kg ablative, +530 kg dry mass, ~790 MJ/m² capacity)':'LEO (320 kg ablative, ~300 MJ/m² capacity — lunar-return entry exceeds it; physics decides)'),'Declared fuel '+Math.round(plan.fuelKg).toLocaleString('en-US')+' kg → Δv '+Math.round(plan.dvMps).toLocaleString('en-US')+' m/s'];
  if(plan.requiredDvMps>0){
   /* Margin honesty (film-render finding 2026-12-12): the panel
    * requirement is a lower bound — declaring the exact minimum
@@ -8517,12 +8523,13 @@ function lcFuelPlanSync(){
   * Physics decides; nothing is refused. */
  if(dest==='moon')parts.push('Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve; 20,000 kg reaches the Moon but runs dry in capture');
  if(dest==='moon'&&lcIsHeavy())parts.push('proven Heavy Moon setting: 27,000 kg declared with Reserve ~36 t/core (171x201 km parking orbit, all three cores recovered, capture with >500 kg left)');
+ if(dest==='moon'&&lcIsHeavy())parts.push(plan.shield==='lunar'?'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: with the lunar-return shield fitted (+530 kg dry) declare ~27,500 kg with Reserve ~35 t/core (37,530 kg flown, 162x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s, shield survives with margin, parachute splashdown — proven headless; physics decides)':'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: declare ~27,500 kg with Reserve ~36 t/core (168x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s — the LEO heat shield does not survive lunar-return entry; fit the lunar-return shield above; physics decides)');
  el.textContent=parts.join('. ')+'.';
  el.style.color=(plan.requiredDvMps>0&&plan.dvMps<plan.requiredDvMps*1.05)||lift.warn||reserveWarn?'#fca5a5':'';
 }
 function lcFuelDeclarationChanged(){
- var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'));
- if(launchState){launchState.declaredDragonFuel=plan.fuelKg;launchState.missionDestination=lcVal('lcMissionDestination')||'earth';}
+ var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield'));
+ if(launchState){launchState.declaredDragonFuel=plan.fuelKg;launchState.missionDestination=lcVal('lcMissionDestination')||'earth';launchState.heatShield=plan.shield;}
  lcFlightCmd({dragonMassKg:plan.flownMassKg});
  lcFuelPlanSync();
 }
@@ -8538,6 +8545,7 @@ lcBind('lcEntryDensity','onchange',function(){lcReturnPreview();});
 lcBind('lcEntryCondition','onchange',function(){lcReturnPreview();});
 lcBind('lcTargetInc','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetInclinationDeg:v});});
 lcBind('lcPayload','onchange',lcFuelDeclarationChanged);
+lcBind('lcHeatShield','onchange',lcFuelDeclarationChanged);
 lcBind('lcPayload','oninput',lcFuelPlanSync);
 lcBind('lcReserve','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
 lcBind('lcLandDown','onchange',function(){var v=parseFloat(this.value);if(isFinite(v)&&!document.getElementById('lcFreeLanding')?.checked)lcFlightCmd({landingSiteDownrangeM:v*1000});});
