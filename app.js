@@ -1936,7 +1936,7 @@ sidePanel.addEventListener('click',function(e){var st0=e.target.closest('.sheetT
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(VERCEL_JSON).then(done,function(){if(msg)msg.textContent=VERCEL_JSON})}else if(msg){msg.textContent=VERCEL_JSON}return}
  var dl=e.target.closest('[data-dlvercel]');if(dl){try{var blob=new Blob([VERCEL_JSON],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='vercel.json';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},400)}catch(err){var m2=document.getElementById('copyMsg');if(m2)m2.textContent='Download blocked here — use Copy instead'}return}
  var sb=e.target.closest('[data-sys]');if(sb){showExoSystem(sb.dataset.sys);return}
- var ld2=e.target.closest('[data-land]');if(ld2){enterAtmosphere(ld2.dataset.land);return}
+ var ld2=e.target.closest('[data-land]');if(ld2){if(isObservation()&&observationLand(String(ld2.dataset.land).toLowerCase()))return;enterAtmosphere(ld2.dataset.land);return}
  var ft=e.target.closest('[data-flyto]');if(ft){startFlight(ft.dataset.flyto);return}
  var vg=e.target.closest('[data-voyage]');if(vg){startVoyage(vg.dataset.voyage);return}
  var ln=e.target.closest('[data-launch]');if(ln){enterLaunchPad();if(launchActive)startLaunch();else lcAutoLaunch=true;return}
@@ -2245,6 +2245,7 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
   picker.style.display='none';
+  if(kind==='observation'){document.querySelectorAll('.mode-btn[data-mode="flight"],.mode-btn[data-mode="launch"]').forEach(function(b){b.hidden=true});}
   /* Batch 4 (plan 3.2): the 25.6 MiB ephemeris/SPICE caches load only
      now that a mode has been chosen, whichever it is; until they land,
      callers use the calculated ephemeris, as they did while the old
@@ -2382,7 +2383,7 @@ function syncClockProfile(){var profile=currentClockProfile();if(profile!==clock
  document.getElementById('revBtn').disabled=locked;
  for(const e of document.querySelectorAll('.controls [data-jump],#datePick,#goDate,#nowBtn'))e.disabled=locked;
 }
-function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return false;if(!automatic){clockProfile=currentClockProfile();clockSpeeds[clockProfile]=v;}speed=v;
+function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return false;if(!automatic){clockProfile=currentClockProfile();clockSpeeds.overview=v;clockSpeeds.mission=v;} /* one shared clock: entering orbit/travel must never reset a user-set rate (owner: 1000x day/night appeared stuck) */speed=v;
  var match=null;for(var i=0;i<speedSel.options.length;i++){if(parseFloat(speedSel.options[i].value)===v){match=speedSel.options[i];break}}
  if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+'*'}
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
@@ -4581,6 +4582,7 @@ var surfFov=74;
 renderer.domElement.addEventListener('wheel',function(e){if(surfaceActive&&lcCamGround()){surfFov=Math.max(24,Math.min(90,surfFov+e.deltaY*0.03)); surfCamera.fov=surfFov; surfCamera.updateProjectionMatrix()}},{passive:true});
 function destinationCameraControl(){
  const f=physicalTransfer||simOrbit;
+ if(isObservation()&&(simOrbit||previewFlight||observerTransit)&&!surfaceActive)return observerCam;
  if(surfaceActive||!f||!(f.chase||f.cleanDragonChase||f.cabinView))return null;
  return f.cameraOrbit||(f.cameraOrbit={yaw:0,pitch:0,zoom:1});
 }
@@ -4615,6 +4617,17 @@ var travelStep=null;
 function queueTravelStep(cb){travelStep=cb;travelAnim=1}
 function clearTravelStep(){travelStep=null;travelAnim=null}
 var simLocationId='earth', simOrbit=null, destState={from:'earth',to:null,mode:'orbit',orbitKm:null};
+/* Observation continuous observer (owner 2026-12-12): free viewpoint at an
+   exact physical position; no fuel, no impact stops, no fake spacecraft. */
+var observerTransit=null, observerCam={yaw:0,pitch:0,zoom:1};
+function isObservation(){return window.UniverseEntry&&UniverseEntry.chosen==='observation'}
+function observerExactKm(from){
+ if(destinationView&&destinationView.observerKm&&(destinationView.id===from||previewFlight||simOrbit||observerTransit))return destinationView.observerKm.slice();
+ var c=bodyPositionKm(from);if(!c)return null;
+ var r=(simOrbit&&simOrbit.id===from)?simOrbit.orbitKm:(lastPickedOrbitKm[from]||UniverseRealism.orbitBounds(from).defaultKm);
+ var dir=new THREE.Vector3(...c).negate();if(dir.lengthSq()<.1)dir.set(1,.4,.2);dir.normalize();
+ return c.map((v,i)=>v+dir.toArray()[i]*r);
+}
 function surfaceGravity(id){
  var p=window.UniverseObserver?UniverseObserver.gravity(id,0):window.UniversePhysics?UniversePhysics.gravity(id,0):null;
  if(p)return p;
@@ -5053,6 +5066,15 @@ function renderDestinationFrame(){
  destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.fov=60;destinationCamera.near=Math.max(.000001,Math.min(near,5));destinationCamera.far=far;destinationCamera.position.set(0,0,0);
  destinationCamera.up.set(0,1,0);if(Math.abs(targetPoint.clone().normalize().y)>.98)destinationCamera.up.set(0,0,1);
  if(view.horizonDirection){destinationCamera.up.set(...view.offset);destinationCamera.lookAt(new THREE.Vector3(...view.horizonDirection));destinationCamera.near=Math.max(.000001,10*unit/1000);}else destinationCamera.lookAt(targetPoint);
+ if(isObservation()&&(observerCam.yaw||observerCam.pitch||observerCam.zoom!==1)&&!view.horizonDirection){
+  var lookDir=targetPoint.clone().normalize();
+  var up0=destinationCamera.up.clone().normalize();
+  lookDir.applyAxisAngle(up0,observerCam.yaw);
+  var right0=new THREE.Vector3().crossVectors(lookDir,up0).normalize();
+  if(right0.lengthSq()>.1)lookDir.applyAxisAngle(right0,observerCam.pitch);
+  destinationCamera.lookAt(lookDir.multiplyScalar(Math.max(1,targetPoint.length())));
+  destinationCamera.fov=Math.max(18,Math.min(90,60/Math.max(.35,Math.min(4,observerCam.zoom))));
+ }
  // The optional chase camera uses the existing physical spacecraft origin.
  // Shift only the eye by metres, never the vehicle's integrated trajectory.
  const transfer=physicalTransfer;
@@ -5545,9 +5567,9 @@ function bindCabinView(container,id,flightState){
 }
 function enterOrbit(id,orbitKm,phaseDeg){
  document.getElementById('physicalViewCtl').hidden=true;physicalTransfer=null;window.UniverseEphemeris?.release();var R=window.UniverseRealism,state=makeOrbitState(id,orbitKm);
- var prior=destinationView,pk=bodyPositionKm(id),axis=prior&&prior.id===id?new THREE.Vector3(...prior.offset):new THREE.Vector3(...pk).negate().normalize();
+ var prior=destinationView,pk=bodyPositionKm(id),axis=prior&&prior.observerKm&&pk?new THREE.Vector3(prior.observerKm[0]-pk[0],prior.observerKm[1]-pk[1],prior.observerKm[2]-pk[2]).normalize():prior&&prior.id===id?new THREE.Vector3(...prior.offset):new THREE.Vector3(...pk).negate().normalize();
  if(axis.lengthSq()<.1)axis.set(1,.4,.2).normalize();
- if(!prior||prior.id!==id){var side=new THREE.Vector3().crossVectors(axis,new THREE.Vector3(0,1,0)).normalize();axis.addScaledVector(side,.55).add(new THREE.Vector3(0,.45,0)).normalize();}
+ if(!prior||(!prior.observerKm&&prior.id!==id)){var side=new THREE.Vector3().crossVectors(axis,new THREE.Vector3(0,1,0)).normalize();axis.addScaledVector(side,.55).add(new THREE.Vector3(0,.45,0)).normalize();}
  const orbitTangent=new THREE.Vector3(0,1,0).cross(axis);if(orbitTangent.lengthSq()<.001)orbitTangent.set(1,0,0).cross(axis);const orbitNormal=axis.clone().cross(orbitTangent).normalize();
  simLocationId=id;lastPickedOrbitKm[id]=state.distanceKm;simOrbit={id:id,orbitKm:state.distanceKm,phaseDeg:phaseDeg,angle:0,last:performance.now(),lastEpoch:simMs,initialOffset:axis.toArray(),orbitNormal:orbitNormal.toArray(),rendezvous:state.rendezvous};
  /* FIX3 item 12 (unified) — leaving the surface for the main scene: the
@@ -5563,7 +5585,7 @@ function enterOrbit(id,orbitKm,phaseDeg){
  if(!fields){fields=document.createElement('div');fields.id='physicalSiteFields';fields.style.cssText='display:flex;gap:.3rem;flex-wrap:wrap;align-items:center';const label=document.createElement('span');label.textContent='Descent vehicle · optional coordinates';fields.append(label);const sel=document.createElement('select');sel.id='physicalVehicle';sel.setAttribute('aria-label','Powered descent vehicle');for(const [value,name] of [['dragon','Original LUNX Crew Dragon'],['generic','Separate generic test lander'],['dragon-x','Dragon X landing kit (inactive)']]){const o=document.createElement('option');o.value=value;o.textContent=name;o.disabled=value==='dragon-x';sel.append(o);}sel.value='dragon';fields.append(sel);for(const [key,min,max] of [['Lat',-90,90],['Lon',-180,180]]){const el=document.createElement('input');el.type='number';el.min=min;el.max=max;el.step='any';el.placeholder=key+'°';el.id='physicalSite'+key;el.setAttribute('aria-label','Landing target '+key);el.style.width='76px';fields.append(el);}const plane=document.createElement('input');plane.type='number';plane.min=-30;plane.max=30;plane.step='any';plane.placeholder='Plane ±°';plane.id='physicalPlaneDeg';plane.setAttribute('aria-label','Optional signed orbital plane correction in degrees before untargeted descent');plane.style.width='90px';fields.append(plane);const exp=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.id='physicalExperimental';exp.append(check,document.createTextNode('Experimental descent (allow failed fuel preview)'));fields.append(exp);deorbitButton.parentElement.insertBefore(fields,deorbitButton);}
  let orbitChase=document.getElementById('orbitCleanDragonChase');if(!orbitChase){orbitChase=document.createElement('button');orbitChase.id='orbitCleanDragonChase';orbitChase.type='button';deorbitButton.parentElement.insertBefore(orbitChase,deorbitButton);}orbitChase.textContent='Show original Dragon';orbitChase.hidden=false;orbitChase.disabled=false;orbitChase.onclick=async()=>{const orbit=simOrbit;if(!orbit)return;if(orbit.cleanDragonChase){orbit.cleanDragonChase=false;orbit.cabinView=false;const cabin=document.getElementById('orbitDragonCabin');if(cabin)cabin.textContent='Inside Crew Dragon';orbitChase.textContent='Show original Dragon';return;}orbitChase.disabled=true;orbitChase.textContent='Loading Dragon…';try{await prepareCleanDragon(p=>{if(simOrbit===orbit&&p.total)orbitChase.textContent='Loading '+Math.round(100*p.done/p.total)+'%';});if(simOrbit===orbit){orbit.cleanDragonChase=true;orbitChase.textContent='Return to observer';}}catch(e){if(simOrbit===orbit)orbitChase.textContent='Retry Dragon';console.warn(e);}finally{if(simOrbit===orbit)orbitChase.disabled=false;}};
  bindCabinView(deorbitButton.parentElement,'orbitDragonCabin',()=>simOrbit);
- fields.style.display=powered||id==='earth'?'flex':'none';const vehicleSel=document.getElementById('physicalVehicle');if(vehicleSel){const generic=vehicleSel.querySelector('option[value="generic"]');if(generic)generic.textContent=id==='earth'?'Original clean Dragon':'Generic test lander';}document.getElementById('physicalDeorbit').hidden=state.rendezvous||!UniverseObserver.body(id)?.solid||state.distanceKm<=R.BODIES[id].radiusKm+20;
+ fields.style.display=isObservation()?'none':(powered||id==='earth'?'flex':'none');if(isObservation()){deorbitButton.hidden=true;orbitChase.hidden=true;var cab=document.getElementById('orbitDragonCabin');if(cab)cab.hidden=true;var cabV=document.getElementById('orbitDragonCabinView');if(cabV)cabV.hidden=true;}const vehicleSel=document.getElementById('physicalVehicle');if(vehicleSel){const generic=vehicleSel.querySelector('option[value="generic"]');if(generic)generic.textContent=id==='earth'?'Original clean Dragon':'Generic test lander';}document.getElementById('physicalDeorbit').hidden=isObservation()||state.rendezvous||!UniverseObserver.body(id)?.solid||state.distanceKm<=R.BODIES[id].radiusKm+20;
  syncOrbitInputs(document.getElementById('orbitDistRange'),document.getElementById('orbitDistNum'),state);
  setDestinationView(id,state.distanceKm,orbitDestinationDirection(simOrbit));
  document.getElementById('travelTxt').textContent='🛰 '+R.BODIES[id].name;
@@ -5767,6 +5789,74 @@ function startPhysicalTransfer(to,opts={}){
  };
  queueTravelStep(step);return true;
 }
+
+/* Observation transit: exact start, predictive intercept of the moving
+   destination, curved true path, no fuel/impact constraints. */
+
+function observationLand(id){
+ if(!canLandOn(id))return false;
+ if(simOrbit&&simOrbit.id===id)return startPreviewDescent(id,simOrbit.orbitKm);
+ if(previewFlight&&previewFlight.id===id)return true;
+ return startObserverTransit(simLocationId===id?'earth':simLocationId,id,{mode:'land',orbitKm:UniverseRealism.orbitBounds(id).defaultKm});
+}
+function startObserverTransit(from,to,opts){
+ opts=opts||{};var R=window.UniverseRealism,O=window.UniverseObservation;
+ if(!R||!O||!R.BODIES[to]||from===to)return false;
+ closeDestinationPicker();
+ var mode=opts.mode||'orbit';
+ var orbitKm=makeOrbitState(to,isFinite(opts.orbitKm)?opts.orbitKm:R.orbitBounds(to).defaultKm).distanceKm;
+ var startKm=observerExactKm(from);if(!startKm)return false;
+ var sourceCenter=bodyPositionKm(from),targetStart=bodyPositionKm(to);if(!targetStart)return false;
+ var distKm=Math.hypot(...startKm.map((v,i)=>v-targetStart[i]));
+ var durMs=Math.max(12000,Math.min(45000,9000+5200*Math.log10(Math.max(10,distKm))));
+ var simDurMs=durMs*Math.max(1,speed)*dirSign;
+ var arrivalDir=new THREE.Vector3(...startKm.map((v,i)=>v-targetStart[i]));
+ if(arrivalDir.lengthSq()<.1)arrivalDir.set(1,.35,.3);arrivalDir.normalize();
+ var intercept=O.predictiveIntercept({startKm:startKm,epochMs:simMs,durationMs:simDurMs,
+  targetAt:function(ms){return bodyPositionKm(to,ms)},
+  arrivalOffsetKm:arrivalDir.toArray().map(v=>v*orbitKm)});
+ var plan={startKm:startKm,arrivalKm:intercept.arrivalKm,sourceCenterKm:sourceCenter,
+  targetCenterArrivalKm:intercept.targetAtArrivalKm,liftKm:Math.max(orbitKm,distKm*.08)};
+ var path=O.createTransitPlan(plan);
+ if(surfaceActive){skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');restoreSurfMode();}
+ simOrbit=null;previewFlight=null;physicalTransfer=null;simLocationId=from;
+ observerTransit={from:from,to:to,mode:mode,orbitKm:orbitKm,startKm:startKm.slice(),
+  arrivalKm:intercept.arrivalKm.slice(),targetStartKm:targetStart.slice(),
+  targetArrivalKm:intercept.targetAtArrivalKm.slice(),targetMovedKm:intercept.targetMovedKm,
+  maxDeviationKm:path.maxDeviationKm||0,t0:performance.now(),durMs:durMs,progress:0,observerKm:startKm.slice()};
+ var ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');
+ ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=true;
+ clearTravelStep();
+ var step=function(now){
+  var tr=observerTransit;if(!tr)return;
+  var k=Math.min(1,(now-tr.t0)/tr.durMs),e=k*k*(3-2*k);
+  var pos=O.transitPoint(path,e);tr.observerKm=pos.slice();tr.progress=k;
+  var center=bodyPositionKm(to),off=pos.map((v,i)=>v-center[i]),range=Math.hypot(...off);
+  setDestinationView(to,range,off,pos);
+  var moved=Math.hypot(...center.map((v,i)=>v-tr.targetStartKm[i]));
+  var _t='→ '+R.BODIES[to].name+' · '+fmtKm(range)+' · '+Math.round(k*100)+'% · destination moved '+fmtKm(moved)+' since departure';
+  if(txt._txt!==_t){txt._txt=_t;txt.textContent=_t}
+  if(k<1){queueTravelStep(step);return}
+  var done=observerTransit;observerTransit=null;simLocationId=to;
+  enterOrbit(to,done.orbitKm,0);
+  if(done.mode==='land'&&canLandOn(to))startPreviewDescent(to,done.orbitKm);
+ };
+ queueTravelStep(step);
+ return true;
+}
+window.UniverseObservationReport=function(){
+ return {chosen:window.UniverseEntry?UniverseEntry.chosen:null,speed:speed,simMs:simMs,
+  observerKm:destinationView?destinationView.observerKm:null,viewId:destinationView?destinationView.id:null,
+  rangeKm:destinationView?destinationView.rangeKm:null,offset:destinationView?destinationView.offset:null,
+  simOrbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm,angle:simOrbit.angle}:null,
+  preview:typeof previewFlightReport==='function'?previewFlightReport():null,
+  transit:observerTransit?{from:observerTransit.from,to:observerTransit.to,progress:observerTransit.progress,
+   startKm:observerTransit.startKm,arrivalKm:observerTransit.arrivalKm,observerKm:observerTransit.observerKm,
+   targetMovedKm:observerTransit.targetMovedKm,maxDeviationKm:observerTransit.maxDeviationKm}:null,
+  earthSpin:planetRecs.earth?planetRecs.earth.mesh.rotation.y:null,
+  earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon')};
+};
+
 function startRealTravel(from,to,opts){
  opts=opts||{};
  var R=window.UniverseRealism;if(!R||!R.BODIES[from]||!R.BODIES[to]||from===to)return;
@@ -5833,6 +5923,7 @@ document.getElementById('destOrbitNum').addEventListener('change',function(){
  destState.orbitKm=parseFloat(this.value);updateDestinationFooter();});
 document.getElementById('destGo').onclick=function(){
  if(!destState.to)return;
+ if(isObservation()){startObserverTransit(destState.from,destState.to,{mode:destState.mode,orbitKm:destState.orbitKm,lat:destState.lat,lon:destState.lon});return;}
  // Newtonian flight active: two-step retarget (plan, then burn)
  // instead of cinematic travel.
  if(typeof flight!=='undefined'&&flight.active&&flight.physical&&!flight.arrived&&FLIGHT_TARGETS[destState.to]){
@@ -5899,7 +5990,15 @@ var previewFlight=null,lastPickedOrbitKm={};
 function previewSite(id){
  var latEl=document.getElementById('physicalSiteLat'),lonEl=document.getElementById('physicalSiteLon');
  var lat=latEl&&latEl.value!==''?parseFloat(latEl.value):NaN,lon=lonEl&&lonEl.value!==''?parseFloat(lonEl.value):NaN;
- if(isFinite(lat)&&isFinite(lon))return {lat:Math.max(-90,Math.min(90,lat)),lon:((lon+540)%360)-180,note:'chosen coordinates'};
+ if(isFinite(lat)&&isFinite(lon)&&!isObservation())return {lat:Math.max(-90,Math.min(90,lat)),lon:((lon+540)%360)-180,note:'chosen coordinates'};
+ /* Land from the exact current position: site = sub-observer point now. */
+ if(destinationView&&destinationView.id===id&&destinationView.offset){
+  var q=canonicalBodyOrientation(id,simMs);
+  var dir=new THREE.Vector3(...destinationView.offset);
+  if(q)dir.applyQuaternion(q.clone().invert());
+  var geo=UniverseObserver.geographic(dir.normalize().toArray());
+  if(geo)return {lat:geo.lat,lon:geo.lon,note:'below your exact position'};
+ }
  var s=surfSite(id);return {lat:s.lat,lon:s.lon,note:s.note||''};
 }
 function previewSurfaceKm(f){
@@ -5945,7 +6044,7 @@ function previewTick(now){
  var surfKm=previewSurfaceKm(f),eyeKm=surfKm+0.002;
  var k=f.durMs>0?Math.min(1,(now-f.t0)/f.durMs):1,e=k*k*(3-2*k);
  var altKm;
- if(f.phase==='down')altKm=Math.exp(Math.log(Math.max(f.fromAltKm,0.002))*(1-e)+Math.log(0.002)*e);
+ if(f.phase==='down'){var rem=window.UniverseObservation?UniverseObservation.gravityDescentEase(k):(1-e);altKm=0.002+Math.max(0,f.fromAltKm-0.002)*rem;}
  else if(f.phase==='up')altKm=Math.exp(Math.log(Math.max(f.fromAltKm||0.002,0.002))*(1-e)+Math.log(Math.max(f.toAltKm,0.002))*e);
  else altKm=0.002;
  var rangeKm=surfKm+altKm;
@@ -6045,6 +6144,7 @@ function leaveSimulationToObservable(){
 }
 document.getElementById('orbitObservable').onclick=leaveSimulationToObservable;
 document.getElementById('travelCancel').onclick=function(){
+ if(observerTransit){observerTransit=null;clearTravelStep();document.getElementById('travelOv').hidden=true;return}
  if(simOrbit||physicalTransfer||previewFlight){leaveSimulationToObservable();return}
  clearTravelStep();
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
@@ -6073,7 +6173,7 @@ window.UniverseSimulation={openDestinationPicker:openDestinationPicker,startReal
  worldState:function(id,ms=simMs){const b=UniverseObserver.body(id),p=physicalBody(id,ms);if(!b||!p)return null;return {id,epochMs:ms,positionM:p,velocityMps:physicalBody(id,ms+500).map((v,i)=>v-physicalBody(id,ms-500)[i]),radiusM:b.meanRadiusM,axesM:b.axesM,mu:b.mu,orientation:canonicalBodyOrientation(id,ms)?.toArray()||null,positionSource:positionSource(id),terrain:GLOBAL_DEM_FILE[id]?'assets/terrain/'+GLOBAL_DEM_FILE[id]+'.json':null};},
  // Read-only diagnostic: real positions in km vs illustrative observatory scene units.
  coordinateAudit:function(){var ep=planetRecs.earth.tiltG.position.clone(),mp=moonRecs[0].mesh.position.clone().add(ep),mer=planetRecs.mercury.tiltG.position,venus=planetRecs.venus.tiltG.position;return {date:simMs,moonTelemetryKm:moonDistKm(),mode:currentClockProfile(),earthKm:bodyPositionKm('earth'),moonKm:bodyPositionKm('moon'),mercuryKm:bodyPositionKm('mercury'),venusKm:bodyPositionKm('venus'),earth:ep.toArray(),moon:mp.toArray(),mercury:mer.toArray(),venus:venus.toArray(),moonLocal:moonRecs[0].mesh.position.length(),webbLocal:craftRecs.jwst?craftRecs.jwst.grp.position.distanceTo(ep):null};},
- enterOrbit:enterOrbit,updateOrbitDistance:updateOrbitDistance,startPreviewDescent:startPreviewDescent,startPreviewAscent:startPreviewAscent,previewFlightReport:previewFlightReport,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,prepareDragonX:prepareDragonX,physicalTransferReport:()=>physicalTransfer?{target:physicalTransfer.to,positionM:physicalTransfer.state.p.slice(),velocityMps:physicalTransfer.state.v.slice(),elapsed:physicalTransfer.state.elapsed,coasting:physicalTransfer.coasting,stop:physicalTransfer.stop,deorbit:physicalTransfer.deorbit,air:physicalTransfer.state.air||null,returnVehicle:physicalTransfer.state.returnVehicle||null,ephemeris:physicalTransfer.ephemeris||null,landingPlan:physicalTransfer.landingPlan||null,fuelPreview:physicalTransfer.fuelPreview||null,departureAltitudeM:physicalTransfer.departureAltitudeM,contact:physicalTransfer.contact||null,lander:physicalTransfer.state.lander||null,vehicle:physicalTransfer.state.lander?(physicalTransfer.state.lander.vehicle==='dragon-x'?'LUNX Dragon X V61 (original V60 capsule with fictional landing module)':'generic powered lander (fictional; separate from Crew Dragon)'):physicalTransfer.state.returnVehicle?(physicalTransfer.state.returnVehicle.kitAttached?'Dragon X attached parachute return':'original LUNX Crew Dragon V60 return'):'physical observer',altitudeM:destinationView?(destinationView.rangeKm-(destinationView.surfaceRadiusKm||UniverseRealism.BODIES[physicalTransfer.to].radiusKm))*1000:null,demReady:!!physicalTransfer.contactDem,visual:physicalTransfer.visualReport||null,terrain:[...destinationCloseTerrain.values()].filter(x=>x.mesh.visible).map(x=>({spanM:x.data.span,vertices:x.data.n**2,lat:x.data.lat,lon:x.data.lon})),chase:!!physicalTransfer.chase}:null,
+ enterOrbit:enterOrbit,startObserverTransit:startObserverTransit,observationLand:observationLand,updateOrbitDistance:updateOrbitDistance,startPreviewDescent:startPreviewDescent,startPreviewAscent:startPreviewAscent,previewFlightReport:previewFlightReport,currentSeparation:currentSeparation,startPhysicalTransfer:startPhysicalTransfer,prepareDragonX:prepareDragonX,physicalTransferReport:()=>physicalTransfer?{target:physicalTransfer.to,positionM:physicalTransfer.state.p.slice(),velocityMps:physicalTransfer.state.v.slice(),elapsed:physicalTransfer.state.elapsed,coasting:physicalTransfer.coasting,stop:physicalTransfer.stop,deorbit:physicalTransfer.deorbit,air:physicalTransfer.state.air||null,returnVehicle:physicalTransfer.state.returnVehicle||null,ephemeris:physicalTransfer.ephemeris||null,landingPlan:physicalTransfer.landingPlan||null,fuelPreview:physicalTransfer.fuelPreview||null,departureAltitudeM:physicalTransfer.departureAltitudeM,contact:physicalTransfer.contact||null,lander:physicalTransfer.state.lander||null,vehicle:physicalTransfer.state.lander?(physicalTransfer.state.lander.vehicle==='dragon-x'?'LUNX Dragon X V61 (original V60 capsule with fictional landing module)':'generic powered lander (fictional; separate from Crew Dragon)'):physicalTransfer.state.returnVehicle?(physicalTransfer.state.returnVehicle.kitAttached?'Dragon X attached parachute return':'original LUNX Crew Dragon V60 return'):'physical observer',altitudeM:destinationView?(destinationView.rangeKm-(destinationView.surfaceRadiusKm||UniverseRealism.BODIES[physicalTransfer.to].radiusKm))*1000:null,demReady:!!physicalTransfer.contactDem,visual:physicalTransfer.visualReport||null,terrain:[...destinationCloseTerrain.values()].filter(x=>x.mesh.visible).map(x=>({spanM:x.data.span,vertices:x.data.n**2,lat:x.data.lat,lon:x.data.lon})),chase:!!physicalTransfer.chase}:null,
  bodyPositionKm:bodyPositionKm,surfaceGravity:surfaceGravity,
  landAtCoordinates:function(id,lat,lon){return landAtPlace({id:'custom',lat,lon},id);}};
 /* FIX3 item 16 — FREE LANDING ANYWHERE (Earth, Moon, Mars).
@@ -6289,7 +6389,7 @@ var dSpeedHudEl=document.getElementById('dSpeedHud');
 if(dSpeedHudEl)dSpeedHudEl.addEventListener('change',function(){descSpeed=parseFloat(this.value)||1;var dp=document.getElementById('dSpeed');if(dp)dp.value=this.value});
 var surfToggleEl=document.getElementById('surfToggle');
 if(surfToggleEl)surfToggleEl.addEventListener('click',function(){var open=document.body.classList.toggle('surf-open');surfToggleEl.textContent=open?'Hide ▴':'Details ▾';surfToggleEl.setAttribute('aria-expanded',open?'true':'false')});
-document.getElementById('landBtn').onclick=function(){if(selected)enterAtmosphere(selected.name)};
+document.getElementById('landBtn').onclick=function(){if(!selected)return;if(isObservation()&&observationLand(String(selected.name).toLowerCase()))return;enterAtmosphere(selected.name)};
 function jumpSurface(){if(!surfaceActive||exitingSurface||launchActive||currentSurf.kind==='deck'||!surfaceGravity(currentSurf.id)||!surfGrounded)return;jumpVelocity=3;surfGrounded=false;}
  document.getElementById('jumpBtn').onclick=jumpSurface;document.addEventListener('keydown',function(e){if(e.key.toLowerCase()==='j'&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||''))jumpSurface()});
  var walkBtnEl=document.getElementById('walkBtn');

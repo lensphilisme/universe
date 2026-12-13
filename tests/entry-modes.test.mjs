@@ -75,7 +75,7 @@ test('zoom-in never auto-dives or auto-lands', () => {
   // The explicit path is untouched: Land button / Surface list, gated
   // by real terrain.
   assert.match(app, /function enterAtmosphere\(name,opts\)/, 'explicit landing entry still exists');
-  assert.match(app, /document\.getElementById\('landBtn'\)\.onclick=function\(\)\{if\(selected\)enterAtmosphere\(selected\.name\)\}/, 'Land button still lands');
+  assert.match(app, /landBtn'\)\.onclick=function\(\)\{if\(!selected\)return;if\(isObservation\(\)&&observationLand/, 'Land button still lands (Observation: exact-position descent)');
   assert.match(app, /function canLandOn/, 'real-terrain gate still exists');
 });
 

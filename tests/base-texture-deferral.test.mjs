@@ -248,7 +248,7 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   assert.equal(scripts[scripts.length - 1], 'renderer-bootstrap.js');
   // 54 since universe-surface-passes.js (pass-traversal pruning,
   // read by renderSurfaceFrame every surface frame).
-  assert.equal(scripts.length, 54, 'no script added or dropped');
+  assert.equal(scripts.length, 55, 'no script added or dropped'); // +universe-observation.js (continuous Observation)
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {
