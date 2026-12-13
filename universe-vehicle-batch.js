@@ -81,7 +81,10 @@ function hardwareProxy(T,source,capacity){
  material.customProgramCacheKey=()=>source.material.customProgramCacheKey()+'-hardware';
  return {geometry,material,finish};
 }
-function create(T,scene,model){
+function create(T,scene,model,extraRoots){
+ /* extraRoots: Falcon Heavy side cores — clones sharing the centre
+  * booster's geometry/materials, batched with it so three cores do
+  * not triple the draw calls. Identical parts group across cores. */
  const groups=[],hidden=[],matrix=new T.Matrix4(),inverse=new T.Matrix4();
  let stats={groups:0,eligible:0,active:0,instances:0,savedDraws:0,candidates:0,exactDuplicateGeometries:0,assemblyRoots:0},prepared=false;
  const ids=new WeakMap();let serial=0;
@@ -90,10 +93,14 @@ function create(T,scene,model){
  function visible(o){for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;}
  function scan(){
   const map=new Map();
+  const roots=[];
   for(const name of ['V26_Booster_visual_ROOT','V26_Upper_stack_visual_ROOT']){
-   const part=model.getObjectByName(name);
-   if(part)stats.assemblyRoots++;
-   part?.traverse(o=>{
+   const part=model?.getObjectByName(name);
+   if(part){stats.assemblyRoots++;roots.push(part);}
+  }
+  for(const part of extraRoots||[])if(part){stats.assemblyRoots++;roots.push(part);}
+  for(const part of roots){
+   part.traverse(o=>{
     if(!candidate(o))return;stats.candidates++;
     const family=hardwareFamily(o);
     const k=[signature(o.geometry),family||o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask].join('|');
@@ -132,7 +139,7 @@ function create(T,scene,model){
   try{
    // The application already updates live vehicle poses. Propagate
    // matrices once before gathering the current instance transforms.
-   model.updateWorldMatrix(true,true);scene.updateWorldMatrix(true,false);
+   model?.updateWorldMatrix(true,true);for(const r of extraRoots||[])r.updateWorldMatrix(true,true);scene.updateWorldMatrix(true,false);
    camera.updateMatrixWorld();
    inverse.copy(scene.matrixWorld).invert();
    const frustum=!shadows?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;

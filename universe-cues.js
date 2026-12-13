@@ -106,7 +106,15 @@ function createCueEngine(handlers){
  var h=handlers||{};
  function fresh(id,label,actionLabel,actionId){return {id:id,label:label,detail:'',secondsToWindow:null,windowOpen:false,actionLabel:actionLabel,actionId:actionId,actionEnabled:false,state:'idle',firedAtS:null,pendingSinceS:null};}
  var cues={
-  staging:fresh('staging','Stage 1 propellant nears reserve','Stage now','stage'),
+  staging:fresh('staging','Propellant nears reserve','Stage now','stage'),
+  /* Falcon Heavy (snapshot.cues.sideSep / centreMeco /
+   * centreRecovery from universe-falcon.js): side-booster
+   * separation and centre MECO get their own advance cues, and
+   * centre-core recovery warns when the reserve cannot fund it.
+   * No stage names in any cue label. */
+  'side-sep':fresh('side-sep','Side boosters separate soon','Separate now','stage'),
+  'centre-meco':fresh('centre-meco','Centre cutoff approaches','Cut off now','stage'),
+  recovery:fresh('recovery','Centre booster recovery','Watch booster','watch'),
   'landing-burn':fresh('landing-burn','Booster landing burn approaches','Watch booster','watch'),
   drogue:fresh('drogue','Drogue window approaches','Deploy drogue','deploy'),
   main:fresh('main','Main window approaches','Deploy main','deploy'),
@@ -125,15 +133,52 @@ function createCueEngine(handlers){
  function update(falconSnap,returnSnap){
   var events=[],f=falconSnap||null,r=returnSnap||null;
   var nowS=finite(f&&f.t)?f.t:(finite(r&&r.t)?r.t:null);
-  /* --- staging: snapshot.cues seconds-to-window crosses the lead --- */
+  /* --- staging: snapshot.cues seconds-to-window crosses the lead.
+   * Falcon Heavy has its own side-sep / centre-meco cues below, so
+   * the generic staging cue stays silent there (no duplicate). --- */
   var st=cues.staging;
-  if(f&&f.cues&&f.cues.staging){
+  if(f&&f.cues&&f.cues.staging&&f.vehicle!=='falcon-heavy'){
    var sc=f.cues.staging;
    if(st.state==='idle'&&f.phase==='ascent-s1'&&finite(sc.secondsToWindow)&&sc.secondsToWindow<=LEAD_S){
     events.push(fire(st,'MECO in ~'+sc.secondsToWindow.toFixed(1)+' s — stage now to separate early, or let the autopilot stage at the reserve.',sc.secondsToWindow,false,true,nowS));
    }else if(st.state==='active'){
     st.secondsToWindow=finite(sc.secondsToWindow)?sc.secondsToWindow:null;
     if(f.phase!=='ascent-s1')events.push(close(st,'expired',nowS));
+   }
+  }
+  /* --- Falcon Heavy: side-booster separation, centre MECO,
+   * centre recovery. Windows and ETAs come from the physics cue
+   * hooks; the engine only prompts, never blocks. --- */
+  if(f&&f.vehicle==='falcon-heavy'&&f.cues){
+   var sidesAttached=Array.isArray(f.cores)&&f.cores.some(function(c){return c.id!=='centre'&&c.phase==='attached';});
+   var ss=cues['side-sep'],ssc=f.cues.sideSep;
+   if(ssc){
+    if(ss.state==='idle'&&f.phase==='ascent-s1'&&sidesAttached&&finite(ssc.secondsToWindow)&&ssc.secondsToWindow<=LEAD_S){
+     events.push(fire(ss,'Side boosters separate in ~'+ssc.secondsToWindow.toFixed(1)+' s at their recovery reserve — separate now to release them early, or let guidance do it. They fly home to LZ-1 and LZ-2.',ssc.secondsToWindow,!!ssc.windowOpen,true,nowS));
+    }else if(ss.state==='active'){
+     ss.secondsToWindow=finite(ssc.secondsToWindow)?ssc.secondsToWindow:null;
+     ss.windowOpen=!!ssc.windowOpen;
+     if(!sidesAttached||f.phase!=='ascent-s1')events.push(close(ss,'expired',nowS));
+    }
+   }
+   var cm=cues['centre-meco'],cmc=f.cues.centreMeco;
+   if(cmc){
+    if(cm.state==='idle'&&f.phase==='ascent-s1'&&!sidesAttached&&finite(cmc.secondsToWindow)&&cmc.secondsToWindow<=LEAD_S){
+     events.push(fire(cm,'Centre cutoff in ~'+cmc.secondsToWindow.toFixed(1)+' s at the recovery reserve — cut off now to separate early, or let guidance do it.',cmc.secondsToWindow,!!cmc.windowOpen,true,nowS));
+    }else if(cm.state==='active'){
+     cm.secondsToWindow=finite(cmc.secondsToWindow)?cmc.secondsToWindow:null;
+     cm.windowOpen=!!cmc.windowOpen;
+     if(f.phase!=='ascent-s1')events.push(close(cm,'expired',nowS));
+    }
+   }
+   var rc=cues.recovery,rcc=f.cues.centreRecovery;
+   if(rcc){
+    if(rc.state==='idle'&&rcc.windowOpen){
+     events.push(fire(rc,'Centre booster cannot be recovered — its reserve cannot fund the entry and landing burns, so it will be expended. The side boosters still fly home.',null,true,true,nowS));
+    }else if(rc.state==='active'){
+     var centrePhase=f.booster&&f.booster.phase;
+     if(centrePhase==='landed'||centrePhase==='crashed')events.push(close(rc,'expired',nowS));
+    }
    }
   }
   /* --- landing burn: booster nears the computed ignition altitude --- */
@@ -253,8 +298,10 @@ function createCueEngine(handlers){
   if((id==='drogue'||id==='main')){
    if(!cue.windowOpen||!cue.actionEnabled)return {ok:false,reason:'window-closed'};
    if(typeof h.deploy==='function')h.deploy(cue);
-  }else if(id==='staging'){
+  }else if(id==='staging'||id==='side-sep'||id==='centre-meco'){
    if(typeof h.stage==='function')h.stage(cue);
+  }else if(id==='recovery'){
+   if(typeof h.watchBooster==='function')h.watchBooster(cue);
   }else if(id==='landing-burn'){
    if(typeof h.watchBooster==='function')h.watchBooster(cue);
   }else if(id==='booster-heat'){

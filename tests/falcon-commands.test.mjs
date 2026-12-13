@@ -199,20 +199,20 @@ test('landing site retarget mid-flight is honoured at touchdown', () => {
 });
 
 test('landing site retarget beyond the return envelope is accepted and crashes physically', () => {
-  // A 100 km retarget is accepted, never refused — the booster steers
-  // to the new site (small downrange error) but has no propellant
-  // margin left for a soft touchdown, so it crashes there. (Package 3
-  // widened the return envelope: a 50 km retarget now lands, so the
-  // beyond-envelope case is 100 km.)
+  // A 500 km retarget is accepted, never refused — the booster
+  // steers toward the new site but cannot reach it with a soft
+  // touchdown, so it crashes short. (Predictive recovery guidance
+  // widened the return envelope again: 100-300 km retargets now
+  // land, so the beyond-envelope case is 500 km.)
   const r = runMission({
     landingSiteDownrangeM: 0,
-    script: [{ t: 100, cmd: { landingSiteDownrangeM: 100000 } }]
+    script: [{ t: 100, cmd: { landingSiteDownrangeM: 500000 } }]
   });
   const touchdown = byType(r.events, 'touchdown');
   assert.ok(touchdown, 'touchdown event emitted');
-  assert.equal(r.boosterState.landingSiteDownrangeM, 100000);
-  assert.ok(Math.abs(touchdown.downrangeErrorM) < 1000,
-    `booster did not steer to the retargeted site: error ${touchdown.downrangeErrorM} m`);
+  assert.equal(r.boosterState.landingSiteDownrangeM, 500000);
+  assert.ok(Math.abs(touchdown.downrangeErrorM) < 200000,
+    `booster did not steer toward the retargeted site: error ${touchdown.downrangeErrorM} m`);
   assert.equal(touchdown.success, false);
   assert.ok(touchdown.touchdownSpeed > 5,
     `touchdown speed ${touchdown.touchdownSpeed} m/s`);

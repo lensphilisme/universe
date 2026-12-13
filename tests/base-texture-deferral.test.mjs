@@ -246,9 +246,9 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous globals it reads at eval time.
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scripts[scripts.length - 1], 'renderer-bootstrap.js');
-  // 54 since universe-surface-passes.js (pass-traversal pruning,
-  // read by renderSurfaceFrame every surface frame).
-  assert.equal(scripts.length, 55, 'no script added or dropped'); // +universe-observation.js (continuous Observation)
+  // 56 since universe-heavy.js (Falcon Heavy visuals/integration)
+  // and universe-observation.js (continuous Observation).
+  assert.equal(scripts.length, 56, 'no script added or dropped');
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

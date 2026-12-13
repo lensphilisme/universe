@@ -949,17 +949,393 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // authored animation state remain live, even while an assembly is not
  // submitted for drawing. Only subpixel or clipped assemblies are culled.
  const renderAssemblies=[],visibilitySaved=new Map();
- function registerAssembly(o,kind){
-  if(!o)return;
+ function registerAssembly(o,kind,knownSphere=null){
+  if(!o)return null;
+  /* knownSphere ({local,radius} in o's own space) skips the
+   * Box3.setFromObject subtree walk: a Heavy side clone has the
+   * centre booster's exact local bounds, and walking ~2,000 meshes
+   * per clone at selection time is pure transient allocation on the
+   * frame the tab is already closest to OOM. */
+  if(knownSphere&&Number.isFinite(knownSphere.radius)&&knownSphere.radius>0){
+   const entry={o,kind,local:knownSphere.local.clone(),radius:knownSphere.radius,culled:false};
+   renderAssemblies.push(entry);return entry;
+  }
   const box=new T.Box3().setFromObject(o),sphere=box.getBoundingSphere(new T.Sphere());
-  if(!Number.isFinite(sphere.radius)||sphere.radius<=0)return;
+  if(!Number.isFinite(sphere.radius)||sphere.radius<=0)return null;
   const local=o.worldToLocal(sphere.center.clone()),scale=o.getWorldScale(new T.Vector3());
   const radius=sphere.radius/Math.max(scale.x,scale.y,scale.z,1e-8);
-  renderAssemblies.push({o,kind,local,radius,culled:false});
+  const entry={o,kind,local,radius,culled:false};
+  renderAssemblies.push(entry);return entry;
  }
  function collectSite(o){if(o===booster||o===upper)return;let containsVehicle=false;o.traverse(n=>{if(n===booster||n===upper)containsVehicle=true;});if(containsVehicle){for(const c of o.children)collectSite(c);}else registerAssembly(o,'site');}
  for(const c of root.children)collectSite(c);
- registerAssembly(booster,'booster');registerAssembly(upper,'upper');registerAssembly(L.importedPad,'pad');
+ const boosterAssembly=registerAssembly(booster,'booster');registerAssembly(upper,'upper');registerAssembly(L.importedPad,'pad');
+ /* Falcon Heavy side cores (universe-heavy.js): clones of the V60
+  * booster sharing its geometry/materials/textures — one GPU copy
+  * per identical image, LUNX livery included, no triple residency.
+  * Created lazily on first Heavy selection so the Falcon 9 pad
+  * arrival is byte-for-byte the old path; removed from the scene
+  * entirely on Falcon 9 so cold-geometry eviction (PR #10/#11)
+  * never sees them. Parented to the surface group, NOT the V60
+  * root, so scene LOD never misclassifies them as site dressing.
+  * Registered as 'booster' assemblies: subpixel culling, demand
+  * restore and cold eviction treat all three cores alike, and the
+  * shared geometry only evicts when every core is cold. Clip-posed
+  * transforms (legs, grid fins, gimbals) are mirrored from the
+  * original by traversal index; the rest of each clone is rigid. */
+ const heavyState={vehicle:'falcon9',cores:{},clipIndices:null,exhaustIndices:null,created:false,lodTransitions:0,lodCalls:0};
+ function ensureHeavyCores(){
+  const H=window.UniverseHeavy;
+  if(heavyState.created||!H)return heavyState.created;
+  const sourceNodes=[];booster.traverse(o=>sourceNodes.push(o));
+  const indexOf=new Map(sourceNodes.map((o,i)=>[o,i]));
+  const clipIndices=new Set();
+  try{
+   for(const clip of gltf.animations)for(const track of clip.tracks){
+    const p=T.PropertyBinding.parseTrackName(track.name),node=T.PropertyBinding.findNode(root,p.nodeName);
+    if(node&&indexOf.has(node)&&node!==booster)clipIndices.add(indexOf.get(node));
+   }
+  }catch(e){/* fail open: clones stay rigid, roots still follow physics */}
+  heavyState.clipIndices=[...clipIndices];
+  /* Per-core leg/grid-fin deployment: mirroring the centre core's
+   * clip pose would leave a side core's legs folded at its own
+   * touchdown (it lands on its own schedule). Capture the leg and
+   * fin clips' end poses so heavyFollow can pose each clone from
+   * its own core's phase/altitude, same fractions as clipFractions. */
+  heavyState.poseTracks={legs:[],fins:[]};
+  try{
+   for(const clip of gltf.animations){
+    const kind=/Landing_leg_deployment|First_stage_landing_visual/.test(clip.name)?'legs'
+      :/Grid_fin_deployment/.test(clip.name)?'fins':null;
+    if(!kind)continue;
+    for(const track of clip.tracks){
+     const p=T.PropertyBinding.parseTrackName(track.name),node=T.PropertyBinding.findNode(root,p.nodeName);
+     /* Never the booster root itself: the leg/fin clips carry a
+      * root position track (authored [35,30,0] in the V60 root),
+      * and posing it on a clone overwrote the anchor placement
+      * every heavyFollow frame — side cores displaced/floating at
+      * the authored transform despite correct initial placement
+      * (drive-measured: immediate delta 4.27 m, then [35,30,0]).
+      * Physics anchors own the clone root, exactly as follow()
+      * owns the centre root against clip root motion. */
+     if(!node||!indexOf.has(node)||node===booster)continue;
+     const size=track.values.length/Math.max(1,track.times.length);
+     if(![3,4].includes(size))continue;
+     heavyState.poseTracks[kind].push({i:indexOf.get(node),prop:p.propertyName,size,
+      from:Array.from(track.values.slice(0,size)),
+      to:Array.from(track.values.slice(track.values.length-size))});
+    }
+   }
+  }catch(e){heavyState.poseTracks={legs:[],fins:[]};}
+  heavyState.exhaustIndices=sourceNodes.map((o,i)=>({i,engine:landingExhaustEngine(o.name),authored:o.visible})).filter(q=>q.engine!==null);
+  /* Classify the centre booster first so authored visibility can be
+   * captured per clone mesh below: Object3D.clone copies EFFECTIVE
+   * visibility, so a centre detail mesh the scene LOD is currently
+   * hiding would otherwise clone as permanently invisible, and one
+   * currently shown would clone as never-gated. The clone LOD
+   * records separate authored base from LOD-hidden, exactly like
+   * the centre accessor, and start hidden wherever the centre is
+   * hidden — no full-detail first Heavy frame. */
+  try{sceneLod?.classify(L);}catch(e){/* authored capture falls back to effective */}
+  const exhaustSet=new Set(heavyState.exhaustIndices.map(q=>q.i));
+  for(const id of ['side-left','side-right']){
+   const core=H.cloneBoosterCore(booster,id);
+   if(!core)continue;
+   /* Cloning mints fresh loader-build math objects and drops the
+    * per-mesh intersectsFrustum shim LunxAssets.adopt installed on
+    * the originals; the renderer calls that method on every culled
+    * mesh. Re-home the clone exactly as adopt re-homed the source. */
+   core.root.traverse(o=>{
+    const proto=(v,C)=>{if(v&&C&&C.prototype)Object.setPrototypeOf(v,C.prototype);};
+    proto(o.position,T.Vector3);proto(o.scale,T.Vector3);
+    proto(o.quaternion,T.Quaternion);proto(o.rotation,T.Euler);
+    proto(o.matrix,T.Matrix4);proto(o.matrixWorld,T.Matrix4);
+    proto(o.normalMatrix,T.Matrix3);
+    if(o.boundingSphere){proto(o.boundingSphere,T.Sphere);proto(o.boundingSphere.center,T.Vector3);}
+    if(o.boundingBox){proto(o.boundingBox,T.Box3);proto(o.boundingBox.min,T.Vector3);proto(o.boundingBox.max,T.Vector3);}
+    if(o.isMesh&&typeof o.intersectsFrustum!=='function')o.intersectsFrustum=function(f){return f.intersectsObject(this);};
+   });
+   /* Side-core LOD records (universe-heavy.js classify/lodShouldHide
+    * mirror the centre booster's scene-LOD rules). Managed meshes
+    * get the same accessor ownership as the centre: the getter is
+    * effective visibility (authored && !LOD-hidden), the setter
+    * captures authored/batch writes into baseVisible, so vehicle
+    * batching hide/restore can never resurrect LOD-hidden detail
+    * and clip visibility writes are never lost. Exhaust nodes stay
+    * plain (per-core gating in heavyFollow owns them). */
+   core.lodRecords=[];core.merlinRecords=[];core.detailRecords=[];core.merlinHidden=null;core.visibleSync=[];core.lodHiddenTris=0;core.lodManagedTris=0;
+   for(let i=1;i<core.cloneNodes.length;i++){
+    const src=core.sourceNodes[i],dst=core.cloneNodes[i];
+    if(!src||!dst)continue;
+    const authored=sceneLod?.authoredVisible?sceneLod.authoredVisible(src):src.visible;
+    let rec=null;
+    if(dst.isMesh&&!exhaustSet.has(i)&&H.classifyBoosterMesh){
+     const fin=src.userData?.v60Finish||null;
+     let path=null;
+     if(!fin||!fin.kind){path=[];for(let p=src.parent;p&&p!==booster;p=p.parent)path.push(p.name||'');}
+     const kind=H.classifyBoosterMesh({name:src.name,path,fin,
+      materialName:Array.isArray(src.material)?'':(src.material?.name||'')});
+     const sphere=dst.geometry?.boundingSphere||
+      (dst.geometry?.computeBoundingSphere?(dst.geometry.computeBoundingSphere(),dst.geometry.boundingSphere):null);
+     if(kind&&sphere&&Number.isFinite(sphere.radius)&&sphere.radius>0){
+      const count=(dst.geometry.index?dst.geometry.index.count:
+        (dst.geometry.attributes?.position?.count||0))/3;
+      rec={o:dst,i,kind,center:sphere.center.clone(),radius:sphere.radius,
+       tris:Math.round(count*(dst.isInstancedMesh?dst.count:1)),
+       baseVisible:authored!==false,
+       hidden:authored!==false&&src.visible===false,plain:false};
+      try{
+       Object.defineProperty(dst,'visible',{configurable:true,enumerable:true,
+        get:()=>rec.baseVisible&&!rec.hidden,
+        set:v=>{rec.baseVisible=!!v;}});
+      }catch(e){rec.plain=true;dst.visible=rec.baseVisible&&!rec.hidden;}
+      core.lodRecords.push(rec);(kind==='merlin'?core.merlinRecords:core.detailRecords).push(rec);core.lodManagedTris+=rec.tris;
+      if(rec.hidden)core.lodHiddenTris+=rec.tris;
+     }
+    }
+    if(!exhaustSet.has(i))core.visibleSync.push({i,rec});
+   }
+   core.merlinHidden=core.merlinRecords.some(r=>r.hidden);
+   core.root.visible=false;
+   parent.add(core.root);
+   /* Place the clone on its anchor BEFORE it can ever render:
+    * authored booster-local placement ([35,30,0] in the V60 root)
+    * must never reach a frame — the pad screenshot showed side
+    * cores displaced/floating until the first follow frame. The
+    * root's local matrix is forced live (a frozen inherited
+    * matrixAutoUpdate=false would leave the authored matrix in
+    * place while position/quaternion changed underneath it), then
+    * follow() decomposes the anchor pose (±4.27 m, base-aligned
+    * with the centre core through the same offset b) and the
+    * matrix is composed synchronously. setHeavyVehicle repeats
+    * this before visible=true on every selection. */
+   core.root.matrixAutoUpdate=true;
+   const anchor=L.heavyAnchors?.[id];
+   if(anchor)follow(core.root,anchor,b);
+   core.root.updateMatrix();core.root.updateMatrixWorld(true);
+   freezeRigid(T,core.root,[],[core.root]);
+   core.assembly=registerAssembly(core.root,'booster',
+    boosterAssembly?{local:boosterAssembly.local,radius:boosterAssembly.radius}:null);
+   /* Engine-bay sphere in clone-root space, from the Merlin
+    * records' own spheres (no subtree Box3 walk). */
+   try{
+    let bay=null;
+    for(const rec of core.lodRecords){
+     if(rec.kind!=='merlin')continue;
+     const wc=rec.center.clone().applyMatrix4(rec.o.matrixWorld);
+     const lc=core.root.worldToLocal(wc);
+     if(!bay)bay={min:lc.clone(),max:lc.clone()};
+     else{bay.min.min(lc);bay.max.max(lc);}
+    }
+    if(bay){
+     const center=bay.min.clone().add(bay.max).multiplyScalar(.5);
+     core.bayLocal={center,radius:Math.max(.5,bay.max.clone().sub(bay.min).length()/2)};
+    }
+   }catch(e){core.bayLocal=null;}
+   heavyState.cores[id]=core;
+  }
+  heavyState.created=Object.keys(heavyState.cores).length===2;
+  /* The V60 booster visual (interstage included) stands taller than
+   * the 42.6 m real side-booster length, so a cone placed at the
+   * textbook 39.9 m base is buried inside the interstage skin
+   * (drive-found: flat black side tops, no cones). Cap the visual
+   * top instead: measure the booster box in anchor space at the
+   * pad and seat the cone over it with a small overlap. */
+  try{
+   const anchor=L.heavyAnchors?.['side-left'];
+   if(anchor&&L.heavyCones){
+    booster.updateWorldMatrix(true,true);anchor.updateWorldMatrix(true,false);
+    const box=new T.Box3().setFromObject(booster);
+    const anchorY=anchor.getWorldPosition(new T.Vector3()).y;
+    const topM=box.max.y-anchorY;
+    if(Number.isFinite(topM)&&topM>10){
+     heavyState.coneBaseM=topM-0.3;
+     for(const cone of Object.values(L.heavyCones)){
+      cone.position.y=heavyState.coneBaseM;
+      cone.userData.heavyNoseCone.baseM=heavyState.coneBaseM;
+      cone.userData.heavyNoseCone.tipM=heavyState.coneBaseM+cone.userData.heavyNoseCone.heightM;
+     }
+    }
+   }
+  }catch(e){/* textbook placement stands */}
+  return heavyState.created;
+ }
+ function setHeavyVehicle(vehicle){
+  heavyState.vehicle=vehicle==='falcon-heavy'?'falcon-heavy':'falcon9';
+  const heavy=heavyState.vehicle==='falcon-heavy';
+  if(heavy)ensureHeavyCores();
+  for(const [id,core] of Object.entries(heavyState.cores)){
+   if(heavy){
+    if(core.root.parent!==parent)parent.add(core.root);
+    /* Anchor placement before first render, every selection:
+     * anchors may have been re-stacked by a reset since the clone
+     * was created, and the authored booster-local transform must
+     * never be what the first Heavy frame draws. */
+    core.root.matrixAutoUpdate=true;
+    const anchor=L.heavyAnchors?.[id];
+    if(anchor)follow(core.root,anchor,b);
+    core.root.updateMatrix();core.root.updateMatrixWorld(true);
+    core.root.visible=true;
+   }
+   else{core.root.visible=false;core.root.removeFromParent();}
+  }
+  return heavyReport();
+ }
+ /* Per-frame side-core LOD, called from applyRenderBudget with the
+  * live camera (the same cadence and thresholds as the centre
+  * booster's scene LOD). Detail only: flips rec.hidden, never
+  * writes authored visibility except on plain-accessor fallback
+  * records. Assembly-culled or off-scene cores are skipped — the
+  * assembly budget already owns whole-core subpixel culling. */
+ const heavyLodScratch=new T.Vector3();
+ function heavyLodUpdate(cam){
+  const H=window.UniverseHeavy;
+  if(!H||heavyState.vehicle!=='falcon-heavy'||!heavyState.created||!cam?.position)return;
+  heavyState.lodCalls++;
+  const h=(productionPaging&&cam.userData?.renderViewportHeight)||
+   (typeof innerHeight==='number'?innerHeight:780);
+  const focal=h/(2*Math.tan((cam.fov||60)*Math.PI/360));
+  const view=(typeof window!=='undefined'&&window.UniverseLaunchCam&&
+   typeof window.UniverseLaunchCam.mode==='function')?
+   window.UniverseLaunchCam.mode():'ground';
+  for(const core of Object.values(heavyState.cores)){
+   if(!core.root.parent||!core.root.visible||core.assembly?.culled)continue;
+   let bayPx=Infinity,bayDistM=0;
+   if(core.bayLocal){
+    const bp=heavyLodScratch.copy(core.bayLocal.center)
+     .applyMatrix4(core.root.matrixWorld);
+    bayDistM=Math.hypot(cam.position.x-bp.x,cam.position.y-bp.y,cam.position.z-bp.z);
+    const e=core.root.matrixWorld.elements;
+    const s=Math.sqrt(Math.max(e[0]*e[0]+e[1]*e[1]+e[2]*e[2],
+     e[4]*e[4]+e[5]*e[5]+e[6]*e[6],e[8]*e[8]+e[9]*e[9]+e[10]*e[10],1e-16));
+    bayPx=H.lodPixels(core.bayLocal.radius*s,bayDistM,focal);
+   }
+   /* Merlin internals share one bay decision per core: only walk
+    * their records on a band flip, not every frame. */
+   const hideMerlin=H.lodShouldHide('merlin',
+    {hidden:core.merlinHidden===true,bayPx,bayDistM,view});
+   if(hideMerlin!==core.merlinHidden){
+    core.merlinHidden=hideMerlin;
+    for(const rec of core.merlinRecords||[]){
+     if(hideMerlin!==rec.hidden){
+      rec.hidden=hideMerlin;heavyState.lodTransitions++;
+      core.lodHiddenTris+=(hideMerlin?rec.tris:-rec.tris);
+      if(rec.plain)rec.o.visible=rec.baseVisible&&!rec.hidden;
+     }
+    }
+   }
+   for(const rec of core.detailRecords||[]){
+    const wc=heavyLodScratch.copy(rec.center).applyMatrix4(rec.o.matrixWorld);
+    const d=Math.hypot(cam.position.x-wc.x,cam.position.y-wc.y,cam.position.z-wc.z);
+    const e=rec.o.matrixWorld.elements;
+    const sc=Math.sqrt(Math.max(e[0]*e[0]+e[1]*e[1]+e[2]*e[2],
+     e[4]*e[4]+e[5]*e[5]+e[6]*e[6],e[8]*e[8]+e[9]*e[9]+e[10]*e[10],1e-16));
+    const px=H.lodPixels(rec.radius*sc,d,focal);
+    const hide=px<(rec.hidden?H.LOD.detailShowPx:H.LOD.detailHidePx);
+    if(hide!==rec.hidden){
+     rec.hidden=hide;heavyState.lodTransitions++;
+     core.lodHiddenTris+=(hide?rec.tris:-rec.tris);
+     if(rec.plain)rec.o.visible=rec.baseVisible&&!rec.hidden;
+    }
+   }
+  }
+ }
+ function heavyLodRestore(){
+  for(const core of Object.values(heavyState.cores)){
+   for(const rec of core.lodRecords||[]){
+    if(rec.hidden){rec.hidden=false;heavyState.lodTransitions++;
+     if(rec.plain)rec.o.visible=rec.baseVisible;}
+   }
+   core.lodHiddenTris=0;core.merlinHidden=false;
+  }
+ }
+ function heavyReport(includeResidency=false){
+  const H=window.UniverseHeavy;
+  const clones=Object.values(heavyState.cores).map(c=>c.root);
+  const wp=o=>{try{return o.getWorldPosition(new T.Vector3()).toArray().map(v=>+v.toFixed(2));}catch(e){return null;}};
+  const report={vehicle:heavyState.vehicle,created:heavyState.created,
+   cores:Object.fromEntries(Object.entries(heavyState.cores).map(([id,c])=>[id,{nodes:c.cloneNodes.length,inScene:!!c.root.parent,visible:c.root.visible,legFraction:c.legFraction??null,finFraction:c.finFraction??null,
+    culled:!!c.assembly?.culled,rootWorld:wp(c.root),
+    anchorWorld:L.heavyAnchors?.[id]?wp(L.heavyAnchors[id]):null,
+    lodManaged:c.lodRecords?.length||0,
+    lodMerlin:c.merlinRecords?.length||0,lodDetail:c.detailRecords?.length||0,
+    lodMerlinTris:(c.merlinRecords||[]).reduce((n,r)=>n+r.tris,0),
+    lodDetailTris:(c.detailRecords||[]).reduce((n,r)=>n+r.tris,0),
+    lodHidden:(c.lodRecords||[]).filter(r=>r.hidden).length,
+    lodManagedTris:c.lodManagedTris||0,lodHiddenTris:c.lodHiddenTris||0}])),
+   boosterWorld:wp(booster),
+   lod:{calls:heavyState.lodCalls,transitions:heavyState.lodTransitions,
+    managedTris:Object.values(heavyState.cores).reduce((n,c)=>n+(c.lodManagedTris||0),0),
+    hiddenTris:Object.values(heavyState.cores).reduce((n,c)=>n+(c.lodHiddenTris||0),0)},
+   clipMirroredNodes:heavyState.clipIndices?.length||0,coneBaseM:heavyState.coneBaseM??null};
+  if(H&&includeResidency){
+   /* Pad-arrival residency, measured with unique-resource
+    * accounting: Falcon 9 = booster+upper; Heavy adds both clones
+    * (shared, so the delta is only genuinely new resources). */
+   report.residencyFalcon9=H.residencyEstimate([booster,upper]);
+   report.residencyHeavy=H.residencyEstimate([booster,upper,...clones]);
+  }
+  return report;
+ }
+ function heavyFollow(st){
+  if(heavyState.vehicle!=='falcon-heavy'||!heavyState.created)return;
+  const H=window.UniverseHeavy;if(!H)return;
+  const snap=st?.snap||null;
+  const byId={};for(const c of snap?.cores||[])byId[c.id]=c;
+  for(const [id,core] of Object.entries(heavyState.cores)){
+   const anchor=L.heavyAnchors?.[id];
+   core.root.matrixAutoUpdate=true;
+   if(anchor)follow(core.root,anchor,b);
+   H.mirrorTransforms(core,heavyState.clipIndices);
+   /* Authored-visibility sync: clip visibility tracks pose the
+    * centre booster only. Mirror its AUTHORED visibility (not
+    * LOD-effective, not batch-hidden) onto the clone — into the
+    * LOD record's base for managed meshes, plain visible for the
+    * rest. Exhaust nodes are excluded (per-core gating below). */
+   for(const q of core.visibleSync||[]){
+    const src=core.sourceNodes[q.i];if(!src)continue;
+    const authored=sceneLod?.authoredVisible?sceneLod.authoredVisible(src):src.visible;
+    if(q.rec){if(q.rec.baseVisible!==(authored!==false)){q.rec.baseVisible=authored!==false;
+      if(q.rec.plain)q.rec.o.visible=q.rec.baseVisible&&!q.rec.hidden;}}
+    else{const dst=core.cloneNodes[q.i];
+     if(dst&&dst.visible!==(authored!==false))dst.visible=authored!==false;}
+   }
+   /* Own-core legs/fins (see poseTracks capture): legs unfold
+    * through the final 3000 m of THIS core, out on touchdown. */
+   const coreState=byId[id];
+   const legFrac=!coreState?0:(coreState.phase==='landed'||coreState.phase==='crashed')?1
+     :coreState.phase==='landingburn'?clamp01((3000-(coreState.altitude||0))/1500):0;
+   const finFrac=coreState&&['descent','entryburn','landingburn','landed','crashed'].includes(coreState.phase)?1:0;
+   core.legFraction=legFrac;core.finFraction=finFrac;
+   for(const [tracks,frac] of [[heavyState.poseTracks?.legs,legFrac],[heavyState.poseTracks?.fins,finFrac]]){
+    for(const q of tracks||[]){
+     if(q.i===0)continue; /* clone root is anchor-owned, never clip-posed */
+     const node=core.cloneNodes[q.i];if(!node)continue;
+     const target=node[q.prop];if(!target)continue;
+     if(q.size===4&&target.isQuaternion){
+      target.set(q.from[0],q.from[1],q.from[2],q.from[3])
+        .slerp(new T.Quaternion(q.to[0],q.to[1],q.to[2],q.to[3]),frac);
+     }else if(q.size===3&&target.isVector3){
+      target.set(q.from[0]+(q.to[0]-q.from[0])*frac,
+        q.from[1]+(q.to[1]-q.from[1])*frac,
+        q.from[2]+(q.to[2]-q.from[2])*frac);
+     }
+     node.updateMatrix();
+    }
+   }
+   /* Per-core exhaust gating, same rule as the centre booster:
+    * hidden when cold, when the live plume GLB carries the fire,
+    * and outer engines hidden on the centre-engine landing burn. */
+   const state=byId[id];
+   const live=L.heavyFlames?.[id]?.userData?.isFlamePlume&&L.heavyFlames[id].userData.glbLoaded;
+   const central=state?.phase==='landingburn';
+   const hide=!st||st.t<0||st.done||!(state?.throttle>.02)||live;
+   for(const q of heavyState.exhaustIndices){
+    const node=core.cloneNodes[q.i];
+    if(node)node.visible=q.authored&&!hide&&!(central&&q.engine!==1);
+   }
+  }
+ }
  function restoreVisibility(){for(const [o,v] of visibilitySaved)o.visible=v;visibilitySaved.clear();}
  let renderBudget={registered:renderAssemblies.length,culled:0,visible:renderAssemblies.length,policy:'full-resolution; subpixel and far-plane culling only'};
  /* Scene LOD (universe-scene-lod.js): visibility-gates the launch
@@ -1117,7 +1493,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
+  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;let candidate=null,bestScore=0;
@@ -1145,7 +1521,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    a.culled=hide;
    if(hide){visibilitySaved.set(o,authoredVisible(o));o.visible=false;culled++;}
   }
-  sceneLodUpdate(cam);
+  sceneLodUpdate(cam);heavyLodUpdate(cam);
   // At most one speculative assembly, held briefly to avoid cache thrash.
   const oldPrefetch=prefetchAssembly;
   if(prefetchAssembly&&(!prefetchAssembly.culled||now>=prefetchUntil))prefetchAssembly=null;
@@ -1193,7 +1569,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
    const now=performance.now(),dt=previewStamp?Math.min(.1,(now-previewStamp)/1000):0;
-   previewStamp=now;mixer.update(dt);return;
+   previewStamp=now;mixer.update(dt);heavyFollow(null);return;
   }
   if(!st&&splashRing)splashRing.visible=false;
   const fractions=clipFractions(st);
@@ -1205,7 +1581,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   for(const q of exhaustNodes){if(!st||st.t<0||st.done||!(st.sep?st.snap?.booster?.throttle>.02:st.snap?.throttle>.02)||liveExhaust||(central&&q.engine!==1)){q.prior=q.o.visible;q.o.visible=false;}}
   landingExhaustReport={landingBurn:!!central,centerEngine:1,matchedNodes:exhaustNodes.length,outerNodesHidden:central?exhaustNodes.filter(q=>q.engine!==1&&!q.o.visible).length:0};
   /* Physics driver wins over any clip root motion (see header). */
-  follow(booster,L.s1,b);follow(upper,L.s2,u);
+  follow(booster,L.s1,b);follow(upper,L.s2,u);heavyFollow(st);
   if(L.s1.userData.legs)L.s1.userData.legs.forEach(x=>x.visible=false);
   upper.visible=st?.returnSnap?true:L.s2.visible;if(stage2Visual)stage2Visual.visible=!st?.returnSnap;
   if(st&&st.returnSnap){
@@ -1219,7 +1595,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function preview(name){
   if(hasColdPayload()){streamLoading(true);geometryResidency.restoreAll().then(ok=>{streamLoading(false);if(ok)preview(name);});return false;}
-  restoreVisibility();sceneLodRestore();coldManager.update([]);
+  restoreVisibility();sceneLodRestore();heavyLodRestore();coldManager.update([]);
   mixer.stopAllAction();poseCache.reset();previewAction=null;previewStamp=0;
   if(!name){update(null);return false;}
   const clip=gltf.animations.find(c=>c.name===name);
@@ -1230,11 +1606,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,restoreInspectionDetail(){restoreVisibility();sceneLodRestore();sceneryLOD?.restore();},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
+  heavy:{setVehicle:setHeavyVehicle,report:heavyReport,vehicle:()=>heavyState.vehicle,cores:()=>heavyState.cores},
   disposeSceneryLOD(){sceneryLOD?.dispose();},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
