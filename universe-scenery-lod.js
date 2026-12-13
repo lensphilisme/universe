@@ -23,7 +23,13 @@ function eligible(o){
 function create(T,L){
  const records=[],byGeometry=new Map(),views=new Map();
  let worker=null,pending=null,disabled=false,last=0,serial=0,bytes=0,generated=0,failed=0,skipped=0,active=0,savedTriangles=0,rootKey=null;
- const maxBytes=(root.UniverseRuntime?.report().mobile?4:12)*1024*1024;
+ const mobileScenery=!!root.UniverseRuntime?.report().mobile;
+ const maxBytes=(mobileScenery?4:12)*1024*1024;
+ /* Approach transient cap: the worker payload copies position+index+
+    attributes before transfer; on mobile that copy is capped at the
+    same 4 MiB as the retained index budget, not 12 MiB, so a drag
+    toward scenery cannot stack a large transient on pad residency. */
+ const maxPayloadBytes=(mobileScenery?4:12)*1024*1024;
  const excluded=/booster|upper_stack|dragon|secondstage|hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|apron|fence|vehicle|car|truck|tree|grass|scrub/i;
  function restore(){for(const r of records)if(r.o.geometry===r.view)r.o.geometry=r.g;active=savedTriangles=0;}
  function clear(){restore();worker?.terminate();worker=null;pending=null;for(const v of views.values())v.dispose();views.clear();records.length=0;byGeometry.clear();bytes=0;rootKey=null;disabled=false;}
@@ -67,7 +73,7 @@ function create(T,L){
    }
    const g=v.g,p=g.attributes.position,position=p.array.slice(),index=g.index.array instanceof Uint16Array?g.index.array.slice():new Uint32Array(g.index.array);
    const specs=Object.entries(g.attributes).filter(([k])=>k!=='position'),weights=specs.flatMap(([k,a])=>Array(a.itemSize).fill(k.startsWith('uv')?1:k==='normal'?.5:.25)),stride=weights.length;
-   if(stride>32){v.state='skip';return;}
+   if(stride>32||(p.array.byteLength+g.index.array.byteLength+p.count*stride*4)>maxPayloadBytes){v.state='skip';return;}
    const attributes=new Float32Array(p.count*stride);
    for(let i=0;i<p.count;i++){let offset=i*stride;for(const [,a] of specs){attributes.set(a.array.subarray(i*a.itemSize,(i+1)*a.itemSize),offset);offset+=a.itemSize;}}
    v.state='pending';pending={id:++serial,v,at:performance.now()};
@@ -157,7 +163,7 @@ function createVehicle(T,model,mobile=false){
    const g=e.g,p=g.attributes.position,position=p.array.slice(),index=new Uint32Array(g.index.array);
    const specs=Object.entries(g.attributes).filter(([k])=>k!=='position');
    const weights=specs.flatMap(([k,a])=>Array(a.itemSize).fill(k.startsWith('uv')?1:k==='normal'?.5:.25)),stride=weights.length;
-   if(stride>32||(position.byteLength+index.byteLength+p.count*stride*4)>12*1024*1024){e.state='skip';return;}
+   if(stride>32||(position.byteLength+index.byteLength+p.count*stride*4)>(mobile?4:12)*1024*1024){e.state='skip';return;}
    const attributes=new Float32Array(p.count*stride);
    for(let i=0;i<p.count;i++){let offset=i*stride;for(const [,a] of specs){attributes.set(a.array.subarray(i*a.itemSize,(i+1)*a.itemSize),offset);offset+=a.itemSize;}}
    e.state='pending';pending={id:++serial,e,at:performance.now()};worker.postMessage({id:serial,position,index,attributes,stride,weights},[position.buffer,index.buffer,attributes.buffer]);

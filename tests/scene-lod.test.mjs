@@ -505,3 +505,44 @@ test('authoredVisible reports authored base for managed meshes, plain visible ot
   assert.equal(api.authoredVisible(bolt), true, 'authored base is still true (assembly save/restore)');
   assert.equal(api.authoredVisible(plain), false, 'unmanaged object reports its own visible');
 });
+
+test('constrained devices sequence approach reveals under a budget (drag-zoom crash)', () => {
+  const api = LOD.createController(T, { constrained: true, revealBudget: 2, revealIntervalMs: 100 });
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolts = [];
+  for (let i = 0; i < 6; i++) { const b = mesh('V19_fastener_10' + i, 0.05); booster.add(b); bolts.push(b); }
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  // Far: all subpixel-hidden long enough to be cold/GPU-released.
+  api.update(camAt(0, 0, 300), 'chase', new V3(0, 0, 0), 844, 0);
+  assert.ok(bolts.every((b) => !b.visible), 'all detail hidden far away');
+  // Drag closer: only the budgeted batch reveals in the first frame,
+  // the rest stay pending instead of re-uploading all at once.
+  const r1 = api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10000);
+  assert.equal(bolts.filter((b) => b.visible).length, 2, 'first reveal batch is budgeted');
+  assert.equal(r1.pendingShow, 4);
+  assert.equal(r1.revealBudget, 2);
+  // Same instant: no further reveals until the interval passes.
+  const r2 = api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10050);
+  assert.equal(bolts.filter((b) => b.visible).length, 2, 'interval gates the next batch');
+  assert.equal(r2.pendingShow, 4);
+  // Pending detail is never cold-evicted while waiting to show.
+  assert.equal(api.coldRoots(100000, 8000).filter((o) => bolts.includes(o)).length, 0);
+  // Batches continue until the same final state as unbudgeted LOD.
+  api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10100);
+  const r4 = api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10200);
+  assert.ok(bolts.every((b) => b.visible), 'all detail eventually shows — same real detail');
+  assert.equal(r4.pendingShow, 0);
+});
+
+test('desktop reveal is unbudgeted (unchanged behaviour)', () => {
+  const api = LOD.createController(T, { constrained: false });
+  const { lunxRoot, booster, pad } = launchScene();
+  const bolts = [];
+  for (let i = 0; i < 6; i++) { const b = mesh('V19_fastener_20' + i, 0.05); booster.add(b); bolts.push(b); }
+  api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
+  api.update(camAt(0, 0, 300), 'chase', new V3(0, 0, 0), 844, 0);
+  const r = api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10000);
+  assert.ok(bolts.every((b) => b.visible), 'desktop reveals immediately as before');
+  assert.equal(r.pendingShow, 0);
+  assert.equal(r.revealBudget, null);
+});

@@ -1,0 +1,442 @@
+/* universe-flight-recorder.js — one rolling diagnostic log per session.
+ *
+ * Owner request (2026-12-12): after the iPhone 12 mini kept crashing
+ * when dragging closer at the pad, he asked for "a log or something
+ * that tells what cause the crash so you can see it live for each
+ * simulation.. like just one file that rewrite on each simulation".
+ *
+ * Design: exactly one localStorage record. Each Simulation (and
+ * Observation) entry overwrites the current session in that record.
+ * The record is flushed continuously (throttled, and immediately on
+ * key events), so it survives an iOS tab jetsam: iOS kills the tab
+ * without a JS error, so the log's value is the last recorded state —
+ * phase, camera, residency, queue, frame times — in the seconds
+ * before the kill. Cause is inferred from that final state; the log
+ * says so plainly in its header.
+ *
+ * A session that ends cleanly (pagehide, tab hidden, explicit exit)
+ * is marked clean. On the next load, a previous session that did NOT
+ * exit cleanly is surfaced in-page ("Last session ended
+ * unexpectedly") with View / Copy / Download, so the owner can paste
+ * the one file to Muse. The previous unclean session is kept inside
+ * the same single record until dismissed, so starting a new session
+ * never destroys the evidence before it can be copied.
+ *
+ * No external posting. No personal data: device strings only as the
+ * browser reports them (UA, deviceMemory, DPR, viewport, renderer),
+ * no identifiers, sensitive-looking keys stripped from event data.
+ *
+ * Overhead discipline: bounded ring buffer (events + bytes), event
+ * rate cap with drop accounting, no per-frame string building (frame
+ * times are numbers in a fixed ring, summarised on snapshot), one
+ * throttled localStorage write, provider snapshots at 0.5 Hz.
+ */
+(function (root, factory) {
+  'use strict';
+  var api = factory(root);
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.UniverseFlightRecorder = api.recorder;
+  if (root) root.UniverseFlightRecorderCore = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (root) {
+  'use strict';
+
+  var STORAGE_KEY = 'universe.flightRecorder.v1';
+  var MAX_EVENTS = 500;
+  var MAX_BYTES = 200 * 1024;
+  var FLUSH_MS = 1500;
+  var SNAPSHOT_MS = 2000;
+  var SNAPSHOT_EVENT_MS = 5000;
+  var EVENT_RATE_PER_SEC = 40;
+  var CRITICAL = { session: 1, gate: 1, error: 1, context: 1, mode: 1, exit: 1, resume: 1, visibility: 1 };
+  var SENSITIVE_KEY = /token|password|passwd|secret|cookie|authorization|email|session_?id|user_?id|account/i;
+
+  function sanitize(value, depth) {
+    depth = depth || 0;
+    if (value === null || value === undefined) return null;
+    var t = typeof value;
+    if (t === 'number') return Number.isFinite(value) ? Math.round(value * 1000) / 1000 : null;
+    if (t === 'boolean') return value;
+    if (t === 'string') return value.slice(0, 300);
+    if (depth >= 3) return '[depth]';
+    if (Array.isArray(value)) return value.slice(0, 20).map(function (v) { return sanitize(v, depth + 1); });
+    if (t === 'object') {
+      var out = {}, keys = Object.keys(value).slice(0, 40);
+      for (var i = 0; i < keys.length; i++) {
+        if (SENSITIVE_KEY.test(keys[i])) continue;
+        try { out[keys[i]] = sanitize(value[keys[i]], depth + 1); } catch (e) { out[keys[i]] = '[unreadable]'; }
+      }
+      return out;
+    }
+    return String(value).slice(0, 120);
+  }
+
+  function formatLog(session) {
+    if (!session) return 'Universe flight recorder: no session recorded.\n';
+    var lines = [];
+    lines.push('UNIVERSE FLIGHT RECORDER — one rolling log, rewritten each session');
+    lines.push('Mode: ' + (session.mode || 'unknown'));
+    lines.push('Started: ' + new Date(session.startedWall).toISOString());
+    lines.push('Ended cleanly: ' + (session.cleanExit ? 'yes (' + (session.exitReason || 'clean') + ')' : 'NO — last session ended unexpectedly (tab kill / crash / power loss)'));
+    lines.push('Note: iOS kills a tab without a JS error. If this session ended unexpectedly,');
+    lines.push('the cause must be inferred from the final recorded state below (residency,');
+    lines.push('queue, camera, frame times in the seconds before the last write).');
+    lines.push('Device: ' + JSON.stringify(session.device || {}));
+    if (session.dropped) lines.push('Events dropped by rate cap: ' + session.dropped);
+    lines.push('--- events (elapsed | wall | type | data) ---');
+    (session.events || []).forEach(function (e) {
+      lines.push('[' + (e.t / 1000).toFixed(2) + 's | ' + new Date(e.wall).toISOString() + '] ' + e.type +
+        (e.data !== null && e.data !== undefined ? ' ' + JSON.stringify(e.data) : ''));
+    });
+    lines.push('--- last known state ---');
+    lines.push(JSON.stringify(session.lastState || {}, null, 1));
+    return lines.join('\n') + '\n';
+  }
+
+  function createFlightRecorder(opts) {
+    opts = opts || {};
+    var storage = opts.storage || null;
+    var key = opts.key || STORAGE_KEY;
+    var maxEvents = opts.maxEvents || MAX_EVENTS;
+    var maxBytes = opts.maxBytes || MAX_BYTES;
+    var flushMs = opts.flushMs || FLUSH_MS;
+    var snapshotMs = opts.snapshotMs || SNAPSHOT_MS;
+    var ratePerSec = opts.eventRatePerSec || EVENT_RATE_PER_SEC;
+    var nowFn = opts.now || function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
+    var wallFn = opts.wallNow || function () { return Date.now(); };
+    var setTimer = opts.setTimeout || (typeof setTimeout !== 'undefined' ? setTimeout : null);
+    var clearTimer = opts.clearTimeout || (typeof clearTimeout !== 'undefined' ? clearTimeout : null);
+    var setTick = opts.setInterval || (typeof setInterval !== 'undefined' ? setInterval : null);
+    var clearTick = opts.clearInterval || (typeof clearInterval !== 'undefined' ? clearInterval : null);
+
+    var payload = { version: 1, previousUnclean: null, current: null };
+    var session = null;
+    var startedAt = 0;
+    var provider = null;
+    var flushTimer = null, snapshotTimer = null;
+    var eventStamps = [];
+    var frameSamples = []; // ms, fixed ring
+    var longFrames = 0, frameCount = 0;
+    var lastSnapshotEventAt = 0, lastCameraKey = '', lastLodTransitions = null, lastPhase = '';
+    var storageErrors = 0;
+
+    function load() {
+      if (!storage) return;
+      try {
+        var raw = storage.getItem(key);
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.version === 1) payload = parsed;
+      } catch (e) { storageErrors++; }
+      /* A current session left by a previous page that never marked a
+         clean exit is the crash evidence: preserve it as
+         previousUnclean inside the same single record. */
+      if (payload.current && !payload.current.cleanExit) {
+        payload.previousUnclean = payload.current;
+        payload.current = null;
+      } else if (payload.current && payload.current.cleanExit) {
+        payload.current = null; // clean previous session: overwritten, as asked
+      }
+    }
+    load();
+
+    function enforceCaps() {
+      [payload.previousUnclean, payload.current].forEach(function (s) {
+        if (s && s.events && s.events.length > maxEvents) s.events.splice(0, s.events.length - maxEvents);
+      });
+      var guard = 0;
+      while (guard++ < 2000) {
+        var size;
+        try { size = JSON.stringify(payload).length; } catch (e) { return; }
+        if (size <= maxBytes) return;
+        /* Trim oldest events first; previous evidence keeps its tail
+           (the seconds before the kill matter most). */
+        var trimmed = false;
+        if (payload.current && payload.current.events.length > 20) { payload.current.events.shift(); trimmed = true; }
+        else if (payload.previousUnclean && payload.previousUnclean.events.length > 20) { payload.previousUnclean.events.shift(); trimmed = true; }
+        if (!trimmed) return;
+      }
+    }
+
+    function flush() {
+      if (flushTimer) { clearTimer && clearTimer(flushTimer); flushTimer = null; }
+      if (!storage) return false;
+      enforceCaps();
+      try { storage.setItem(key, JSON.stringify(payload)); return true; }
+      catch (e) { storageErrors++; return false; }
+    }
+    function scheduleFlush() {
+      if (flushTimer || !setTimer) return;
+      flushTimer = setTimer(function () { flushTimer = null; flush(); }, flushMs);
+      if (flushTimer && flushTimer.unref) flushTimer.unref();
+    }
+
+    function frameStats() {
+      if (!frameSamples.length) return null;
+      var sorted = frameSamples.slice().sort(function (a, b) { return a - b; });
+      var pick = function (q) { return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] * 10) / 10; };
+      return { samples: sorted.length, medianMs: pick(0.5), p95Ms: pick(0.95), maxMs: Math.round(sorted[sorted.length - 1] * 10) / 10, longFrames: longFrames, frames: frameCount };
+    }
+
+    function event(type, data, critical) {
+      if (!session) return false;
+      var now = nowFn();
+      var isCritical = critical || CRITICAL[type];
+      if (!isCritical) {
+        eventStamps = eventStamps.filter(function (t) { return now - t < 1000; });
+        if (eventStamps.length >= ratePerSec) { session.dropped = (session.dropped || 0) + 1; scheduleFlush(); return false; }
+        eventStamps.push(now);
+      }
+      session.events.push({ t: Math.round(now - startedAt), wall: wallFn(), type: String(type).slice(0, 40), data: sanitize(data) });
+      if (session.events.length > maxEvents) session.events.splice(0, session.events.length - maxEvents);
+      if (isCritical) flush(); else scheduleFlush();
+      return true;
+    }
+
+    function snapshot(reason) {
+      if (!session || !provider) return null;
+      var state;
+      try { state = provider() || {}; } catch (e) { state = { providerError: String(e && e.message || e).slice(0, 200) }; }
+      state = sanitize(state) || {};
+      state.frame = frameStats();
+      state.elapsedMs = Math.round(nowFn() - startedAt);
+      session.lastState = state;
+      var now = nowFn();
+      /* Sampled change events, never per-frame: camera target/mode or
+         a distance move >10%, phase change, LOD transition burst. */
+      var cam = state.camera || {};
+      var camKey = [cam.mode || '', cam.target || '', cam.distanceM ? Math.round(Math.log10(Math.max(1, cam.distanceM)) * 10) : ''].join('|');
+      if (camKey && camKey !== lastCameraKey) {
+        if (lastCameraKey) event('camera', cam);
+        lastCameraKey = camKey;
+      }
+      if (state.phase && state.phase !== lastPhase) {
+        if (lastPhase) event('phase', { from: lastPhase, to: state.phase });
+        lastPhase = state.phase;
+      }
+      var lodT = state.lod && state.lod.transitions;
+      if (typeof lodT === 'number') {
+        if (lastLodTransitions !== null && lodT !== lastLodTransitions)
+          event('lod', { transitionsDelta: lodT - lastLodTransitions, hidden: state.lod.hidden || null, pendingShow: state.lod.pendingShow || 0 });
+        lastLodTransitions = lodT;
+      }
+      if (reason === 'manual' || now - lastSnapshotEventAt >= SNAPSHOT_EVENT_MS) {
+        lastSnapshotEventAt = now;
+        event('snapshot', state);
+      }
+      /* Periodic snapshots only schedule the throttled write; a manual
+         snapshot (copy/view/exit) flushes immediately. Writing up to
+         200 KB to localStorage every 2 s on an iPhone would make the
+         recorder part of the jank it is measuring. */
+      if (reason === 'manual') flush(); else scheduleFlush();
+      return state;
+    }
+
+    function start(mode, device) {
+      if (session && !session.cleanExit) payload.previousUnclean = session;
+      startedAt = nowFn();
+      session = {
+        mode: mode || 'unknown', startedWall: wallFn(), cleanExit: false, exitReason: null,
+        device: sanitize(device || {}), events: [], lastState: null, dropped: 0
+      };
+      payload.current = session;
+      frameSamples = []; longFrames = 0; frameCount = 0;
+      lastSnapshotEventAt = 0; lastCameraKey = ''; lastLodTransitions = null; lastPhase = '';
+      event('session', { mode: session.mode, device: session.device }, true);
+      if (snapshotTimer && clearTick) clearTick(snapshotTimer);
+      if (setTick) {
+        snapshotTimer = setTick(function () { snapshot(); }, snapshotMs);
+        if (snapshotTimer && snapshotTimer.unref) snapshotTimer.unref();
+      }
+      flush();
+      return session;
+    }
+
+    function cleanExit(reason) {
+      if (!session) return;
+      event('exit', { reason: reason || 'clean' }, true);
+      session.cleanExit = true;
+      session.exitReason = reason || 'clean';
+      snapshot('manual');
+      flush();
+    }
+    function resume(reason) {
+      if (!session) return;
+      session.cleanExit = false;
+      session.exitReason = null;
+      event('resume', { reason: reason || 'visible' }, true);
+      flush();
+    }
+
+    return {
+      start: start,
+      event: event,
+      snapshot: snapshot,
+      flush: flush,
+      cleanExit: cleanExit,
+      resume: resume,
+      setProvider: function (fn) { provider = fn; },
+      frame: function (dtMs) {
+        if (!session || !(dtMs > 0) || dtMs > 5000) return;
+        frameCount++;
+        if (dtMs > 50) longFrames++;
+        frameSamples.push(dtMs);
+        if (frameSamples.length > 300) frameSamples.shift();
+      },
+      current: function () { return session; },
+      previousUnclean: function () { return payload.previousUnclean; },
+      clearPrevious: function () { payload.previousUnclean = null; flush(); },
+      currentLog: function () { snapshot('manual'); return formatLog(session); },
+      previousLog: function () { return formatLog(payload.previousUnclean); },
+      report: function () {
+        return {
+          active: !!session, mode: session && session.mode,
+          events: session ? session.events.length : 0,
+          dropped: session ? session.dropped || 0 : 0,
+          previousUnclean: !!payload.previousUnclean,
+          storageErrors: storageErrors,
+          frame: frameStats(),
+          lastState: session ? session.lastState : null
+        };
+      },
+      _payload: function () { return payload; }
+    };
+  }
+
+  /* ---------------- browser singleton + UI ---------------- */
+  var recorder = null;
+  function deviceInfo() {
+    var nav = root.navigator || {};
+    /* No WebGL probe here: creating a throwaway context on an
+       iPhone (tight context/memory budget) to read a renderer string
+       could itself contribute to the crash being recorded. The app
+       provider reports the real renderer's string from the existing
+       context in residency state. */
+    return {
+      userAgent: nav.userAgent || null,
+      deviceMemory: nav.deviceMemory || null,
+      hardwareConcurrency: nav.hardwareConcurrency || null,
+      dpr: root.devicePixelRatio || null,
+      viewport: root.innerWidth ? [root.innerWidth, root.innerHeight] : null,
+      renderer: null
+    };
+  }
+
+  function downloadLog(text, name) {
+    try {
+      var blob = new Blob([text], { type: 'text/plain' });
+      var url = URL.createObjectURL(blob);
+      var a = root.document.createElement('a');
+      a.href = url; a.download = name || 'universe-flight-recorder.log';
+      root.document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (e) { /* copy path remains */ }
+  }
+  function copyLog(text, btn) {
+    var done = function () { if (btn) { var old = btn.textContent; btn.textContent = 'Copied ✓'; setTimeout(function () { btn.textContent = old; }, 2000); } };
+    if (root.navigator && root.navigator.clipboard && root.navigator.clipboard.writeText) {
+      root.navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    } else fallback();
+    function fallback() {
+      try {
+        var ta = root.document.createElement('textarea');
+        ta.value = text; ta.style.cssText = 'position:fixed;inset:auto 0 0 0;height:40vh;z-index:400';
+        root.document.body.appendChild(ta); ta.select();
+        root.document.execCommand('copy'); ta.remove(); done();
+      } catch (e) { /* view path remains */ }
+    }
+  }
+
+  function installUI(rec) {
+    var doc = root.document;
+    if (!doc || !doc.body || doc.getElementById('flightRecorderUI')) return;
+    var wrap = doc.createElement('div');
+    wrap.id = 'flightRecorderUI';
+    var narrow = root.matchMedia && root.matchMedia('(max-width:700px)').matches;
+    wrap.style.cssText = 'position:fixed;left:calc(8px + env(safe-area-inset-left));bottom:calc(' + (narrow ? '104px' : '8px') + ' + env(safe-area-inset-bottom));z-index:320;font:12px/1.45 system-ui,sans-serif;color:#f4f5f7;text-shadow:0 1px 3px #000;max-width:min(92vw,430px);max-height:calc(100dvh - 120px);overflow:auto';
+    var prev = rec.previousUnclean();
+    wrap.innerHTML =
+      (prev ? '<div id="frPrev" style="background:rgba(20,8,16,.82);border:1px solid #ed89ba;border-radius:12px;padding:10px 12px;margin-bottom:8px">' +
+        '<b>Last session ended unexpectedly.</b><br><span style="color:#d8c9d4">The flight recorder kept its log. Copy it and paste it to Muse.</span>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+        '<button type="button" id="frPrevView">View log</button><button type="button" id="frPrevCopy">Copy log</button>' +
+        '<button type="button" id="frPrevDownload">Download .log</button><button type="button" id="frPrevDismiss">Dismiss</button></div></div>' : '') +
+      '<div id="frPanel" hidden style="background:rgba(5,8,14,.9);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:10px 12px;margin-bottom:8px">' +
+      '<div id="frReadout" style="white-space:pre-wrap;font-variant-numeric:tabular-nums">Recorder idle — enter Simulation or Observation.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+      '<button type="button" id="frView">View log</button><button type="button" id="frCopy">Copy log</button>' +
+      '<button type="button" id="frDownload">Download .log</button></div>' +
+      '<pre id="frLog" hidden style="max-height:38vh;overflow:auto;white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.55);border-radius:8px;padding:8px;margin:8px 0 0;font-size:10.5px"></pre></div>' +
+      '<button type="button" id="frToggle" aria-expanded="false" title="Flight recorder — session log and live residency" ' +
+      'style="min-width:44px;min-height:44px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(5,8,14,.45);color:#f4f5f7;cursor:pointer">◉ Log</button>';
+    doc.body.appendChild(wrap);
+    var panel = doc.getElementById('frPanel'), toggle = doc.getElementById('frToggle'),
+        readout = doc.getElementById('frReadout'), logEl = doc.getElementById('frLog');
+    var readoutTimer = null;
+    function showLog(text) { panel.hidden = false; logEl.hidden = false; logEl.textContent = text; toggle.setAttribute('aria-expanded', 'true'); }
+    function refreshReadout() {
+      var r = rec.report(), s = r.lastState || {}, res = s.residency || {}, q = s.queue || {}, f = r.frame || {};
+      readout.textContent = r.active
+        ? 'Recorder: ' + r.mode + ' · events ' + r.events + (r.dropped ? ' (dropped ' + r.dropped + ')' : '') +
+          '\nPhase: ' + (s.phase || '—') + ' · camera ' + ((s.camera && (s.camera.mode || s.camera.target)) || '—') +
+          (s.camera && s.camera.distanceM ? ' · ' + Math.round(s.camera.distanceM) + ' m' : '') +
+          '\nTextures ' + (res.textures != null ? res.textures : '—') + ' · geometries ' + (res.geometries != null ? res.geometries : '—') +
+          (res.textureMiBEstimate != null ? ' · referenced tex ≈' + res.textureMiBEstimate + ' MiB' : '') +
+          '\nQueue running ' + (q.running != null ? q.running : '—') + ' · waiting ' + (q.queued != null ? q.queued : '—') +
+          '\nFrame median ' + (f.medianMs != null ? f.medianMs + ' ms' : '—') + ' · p95 ' + (f.p95Ms != null ? f.p95Ms + ' ms' : '—') +
+          (r.previousUnclean ? '\nPrevious session ended unexpectedly — copy its log above.' : '')
+        : 'Recorder idle — enter Simulation or Observation.' +
+          (r.previousUnclean ? '\nPrevious session ended unexpectedly — copy its log above.' : '');
+    }
+    toggle.onclick = function () {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+      if (!panel.hidden) { rec.snapshot('manual'); refreshReadout(); readoutTimer = setInterval(refreshReadout, 1000); }
+      else if (readoutTimer) { clearInterval(readoutTimer); readoutTimer = null; }
+    };
+    doc.getElementById('frView').onclick = function () { showLog(rec.currentLog()); };
+    doc.getElementById('frCopy').onclick = function (e) { copyLog(rec.currentLog(), e.currentTarget); };
+    doc.getElementById('frDownload').onclick = function () { downloadLog(rec.currentLog()); };
+    if (prev) {
+      doc.getElementById('frPrevView').onclick = function () { showLog(rec.previousLog()); };
+      doc.getElementById('frPrevCopy').onclick = function (e) { copyLog(rec.previousLog(), e.currentTarget); };
+      doc.getElementById('frPrevDownload').onclick = function () { downloadLog(rec.previousLog(), 'universe-flight-recorder-last-session.log'); };
+      doc.getElementById('frPrevDismiss').onclick = function () {
+        rec.clearPrevious();
+        var el = doc.getElementById('frPrev'); if (el) el.remove();
+        refreshReadout();
+      };
+    }
+    rec._refreshReadout = refreshReadout;
+  }
+
+  if (root && root.document && typeof root.localStorage !== 'undefined') {
+    var storage = null;
+    try { storage = root.localStorage; storage.getItem(STORAGE_KEY); } catch (e) { storage = null; }
+    recorder = createFlightRecorder({ storage: storage });
+    recorder.deviceInfo = deviceInfo;
+    recorder.startSession = function (mode) { return recorder.start(mode, deviceInfo()); };
+    var attachedCanvases = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+    recorder.attachCanvas = function (canvas) {
+      if (!canvas || !canvas.addEventListener) return;
+      if (attachedCanvases) { if (attachedCanvases.has(canvas)) return; attachedCanvases.add(canvas); }
+      canvas.addEventListener('webglcontextlost', function () { recorder.event('context', { state: 'lost' }, true); });
+      canvas.addEventListener('webglcontextrestored', function () { recorder.event('context', { state: 'restored' }, true); });
+    };
+    root.addEventListener('error', function (e) {
+      recorder.event('error', { message: String(e.message || 'error').slice(0, 300), source: String(e.filename || '').split('/').pop(), line: e.lineno || null }, true);
+    });
+    root.addEventListener('unhandledrejection', function (e) {
+      recorder.event('error', { message: 'unhandledrejection: ' + String(e.reason && e.reason.message || e.reason).slice(0, 280) }, true);
+    });
+    root.document.addEventListener('visibilitychange', function () {
+      if (root.document.hidden) { recorder.event('visibility', { state: 'hidden' }, true); recorder.cleanExit('visibility-hidden'); }
+      else recorder.resume('visibility-visible');
+    });
+    root.addEventListener('pagehide', function () { recorder.cleanExit('pagehide'); });
+    root.addEventListener('pageshow', function (e) { if (e.persisted) recorder.resume('pageshow-bfcache'); });
+    if (root.document.body) installUI(recorder);
+    else root.document.addEventListener('DOMContentLoaded', function () { installUI(recorder); });
+  }
+
+  return { createFlightRecorder: createFlightRecorder, formatLog: formatLog, sanitize: sanitize, recorder: recorder, STORAGE_KEY: STORAGE_KEY };
+});
