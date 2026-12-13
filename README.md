@@ -1,3 +1,11 @@
+# Universe
+
+I built Universe because I wanted to fly through the real solar system, not a cartoon of it. The planets, spacecraft, stars, and deep-sky objects in here come from real data — NASA imagery, HYG star catalog, OpenNGC, CelesTrak satellite tracking with SGP4 — and the physics is computed, not faked for the camera.  Live version: https://universe-tau-one.vercel.app  It runs in the browser with Three.js and WebGL, no build step. Flight, fluid, terrain, and level-of-detail work happen in web workers so the main thread stays smooth. Python tools in `tools/` import and validate the astronomy data, and the test suite in `tests/` — over 130 files, unit and browser tests — checks the ephemeris math, rendering, and performance. When the numbers are wrong, I want a test to tell me, not a visitor.  The rest of this README is the source-tree map I keep for myself.  ---  # Universe — source tree
+
+The rest of this README is the source-tree map I keep for myself.
+
+---
+
 # Universe — source tree
 
 The Universe interactive observatory as a structured multi-file project,
