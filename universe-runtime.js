@@ -27,7 +27,20 @@ function prefetchScore(previous,pixels,now,threshold=1.25,horizon=2){
  return predicted>=threshold?predicted:0;
 }
 function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
-function deviceProfile(env=root,maxTextureSize=Infinity){
+/* Integrated-GPU desktop detection (owner desktop log 2026-12-14,
+   build entry-pad-1): Windows/Chrome on Intel UHD Graphics reported
+   deviceMemory 8 / 8 cores, so the profile read as a strong desktop
+   and NOTHING was budgeted — pad 12.55M triangles / 1365 calls /
+   7.7 fps, Merlin+site hidden 0, tiles level 13, 2250 MiB of
+   referenced textures. The unmasked renderer string is the honest
+   signal: Intel UHD/Iris/HD and AMD integrated Radeon Graphics are
+   weak desktops and get the constrained budget; discrete cards
+   (GeForce, Radeon RX, Arc) and Apple silicon stay unbudgeted. */
+function integratedGPU(renderer){
+ const s=String(renderer||'');
+ return /Intel.*(UHD|Iris|HD Graphics)|AMD Radeon\(TM\) Graphics|Radeon Vega|Mali|Adreno|PowerVR/i.test(s)&&!/Arc|GeForce|Radeon RX|RTX|GTX/i.test(s);
+}
+function deviceProfile(env=root,maxTextureSize=Infinity,rendererString=''){
  const nav=env.navigator||{},screen=env.screen||{};
  // Batch 9a: mobile needs form-factor evidence (mobile UA, iPad-style
  // MacIntel+touch, or touch on a small screen). Low deviceMemory alone
@@ -38,10 +51,11 @@ function deviceProfile(env=root,maxTextureSize=Infinity){
  const mobile=/iPhone|iPad|iPod|Android/i.test(nav.userAgent||'')||
   nav.platform==='MacIntel'&&nav.maxTouchPoints>1||nav.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=820;
  const pixels=(screen.width||0)*(screen.height||0)*(env.devicePixelRatio||1)**2;
- const weak=maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
+ const weakDesktop=!mobile&&integratedGPU(rendererString);
+ const weak=weakDesktop||maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
   !mobile&&nav.deviceMemory>0&&nav.deviceMemory<=4||
   mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4||mobile&&nav.deviceMemory===undefined;
- return {mobile,weak,pixels,webgpu:!!nav.gpu,maxTextureSize};
+ return {mobile,weak,weakDesktop,constrained:mobile||weakDesktop,renderer:rendererString||null,pixels,webgpu:!!nav.gpu,maxTextureSize};
 }
 const device=deviceProfile(),mobile=device.mobile;
 const resolution=[1,.85,.75,.65];
@@ -81,7 +95,7 @@ function createGovernor(profile,storage){
  function resolve(){
   const step=preset==='auto'?level:preset==='performance'?9:preset==='balanced'?1:0;
   const effects=presets[Math.max(0,2-step)];
-  const mobileCap=profile.mobile&&preset!=='cinematic';
+  const mobileCap=(profile.mobile||profile.weakDesktop)&&preset!=='cinematic';
   const pixels=Math.max(0,step-2);
   const scale=resolution[Math.min(3,pixels)];
   quality=Object.freeze({...effects,preset,step,scale,
@@ -114,7 +128,7 @@ function createGovernor(profile,storage){
    // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
    // healthy desktop auto all keep the full map.
    shadowSize:step>=4?1024:2048,
-   textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:profile.mobile?4096:8192),
+   textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:(profile.mobile||profile.weakDesktop)?4096:8192),
    anisotropy:step>=2?4:profile.mobile||step===1?8:16});
   return quality;
  }
@@ -200,7 +214,8 @@ let storage;try{storage=root.localStorage;}catch{}
 let budget=createGovernor(device,storage);
 function configure(renderer,preset){
  const max=renderer.capabilities?.maxTextureSize||renderer.backend?.device?.limits?.maxTextureDimension2D;
- Object.assign(device,deviceProfile(root,max));
+ let rendererString='';try{const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');rendererString=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);}catch(e){}
+ Object.assign(device,deviceProfile(root,max,rendererString));
  budget=createGovernor(device,storage);budget.setPreset(preset);return budget;
 }
 // Planetary hires texture tiers: the SAME real map at a lower tier for
@@ -487,6 +502,6 @@ function createPoseSmoother(){
   elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
  },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
 }
-const api={createGovernor,configure,deviceProfile,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createGovernor,configure,deviceProfile,integratedGPU,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

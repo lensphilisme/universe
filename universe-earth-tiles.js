@@ -36,7 +36,7 @@ async function loadTilePair(dem,imagery){
  return [d.value,i.status==='fulfilled'?i.value:null];
 }
 function mount(T,E,group,origin,texture,globalDEM){
- const mobile=root.UniverseRuntime?.report().mobile??(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
+ const mobile=(root.UniverseRuntime?.report().device?.constrained??root.UniverseRuntime?.report().mobile)??(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
  const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.DoubleSide,fog:false});
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
  /* Static local matrices: parent sits at the origin offset and each tile
@@ -86,7 +86,7 @@ function mount(T,E,group,origin,texture,globalDEM){
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
  function disposeOne(n){n.abort?.abort();if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
- function prune(n,budget){if(n.children&&tick-n.lastRefine>policy.pruneTicks){
+ function prune(n,budget){if(n.children&&tick-n.lastRefine>policy.pruneTicks&&n.mesh&&n.mesh.visible){
    /* Sequenced eviction: disposing a whole subtree at once (geometry +
     * imagery textures) is the same burst pattern as the screens/cabin
     * restore storm. Mobile disposes a few meshes per update, and the

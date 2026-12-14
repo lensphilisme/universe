@@ -183,7 +183,7 @@ test('heavy side cores and cold grace follow the same budget',()=>{
   const heavy=readFileSync(new URL('../universe-heavy.js',import.meta.url),'utf8');
   assert.match(heavy,/o\.view === 'bottom' && !_constrainedLOD/);
   const model=readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
-  assert.match(model,/coldRoots\?\.\(now,productionMobile\?2500:8000\)/);
+  assert.match(model,/coldRoots\?\.\(now,productionConstrained\?2500:8000\)/);
   assert.match(model,/lastColdView/);
   const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
   assert.match(app,/webglcontextrestored/);

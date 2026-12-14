@@ -98,6 +98,10 @@
     state.mode = m;
     state.directReport=null;
     if(isCabin(m)){state.views[m].yaw=0;state.views[m].pitch=0;}
+    /* Eye-cycle to Dragon must FRAME the capsule: a stale zoomed-out
+       distance (up to 1000 m) left an 8 m capsule invisible. */
+    if(m==='dragon'&&state.views.dragon.dist>60)state.views.dragon.dist=DEFAULTS.dragon.dist;
+    if(m==='booster'&&state.views.booster.dist>400)state.views.booster.dist=DEFAULTS.booster.dist;
     pointers={};pinchLast=0;
     setBodyClass();
     return m;
@@ -300,8 +304,23 @@
         if(body&&L.model.returnVisual.capsuleCenter)body.localToWorld(target.copy(L.model.returnVisual.capsuleCenter));
         else{L.s2.getWorldQuaternion(q);L.s2.getWorldPosition(target);target.add(tmp.set(0,20.3,0).applyQuaternion(q));}
       }
-      var off = orbitOffset(v.yaw, v.pitch, v.dist);
-      cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
+      /* Crash/splashdown end state (owner 2026-12-14): altitude 0
+         must coincide with visual ground contact — never inside
+         the globe texture. Lift target and camera radially to at
+         least the reference surface (+capsule/camera clearance)
+         in the continuous-Earth frame. */
+      var CE=(typeof UniverseContinuousEarth!=='undefined')?UniverseContinuousEarth:null;
+      if(CE&&L.continuous&&L.continuous.origin){
+        var centre=tmp.set(L.continuous.origin.x,L.continuous.origin.y-CE.R,L.continuous.origin.z).clone();
+        var lift=function(p,minAlt){var rel=p.clone().sub(centre),r=rel.length();if(r>0&&r<CE.R+minAlt)p.copy(centre).addScaledVector(rel,(CE.R+minAlt)/r);};
+        if(st&&st.done)lift(target,4);
+        var off2 = orbitOffset(v.yaw, v.pitch, v.dist);
+        cam.position.copy(target).add(tmp.set(off2[0], off2[1], off2[2]));
+        lift(cam.position,3);
+      }else{
+        var off = orbitOffset(v.yaw, v.pitch, v.dist);
+        cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
+      }
       /* A bottom view on the pad must not sink under the ground. */
       if (L.padPos && (!st?.snap || st.snap.altitude<200)) {
         var minY = L.padPos.y + 2;
