@@ -137,8 +137,25 @@
        sub-budget, screens/console first, and a wanted-but-pending
        mesh stays cold-owned until the frame it actually reveals. */
     var cabinRevealBudget = opts.cabinRevealBudget || (constrained ? 4 : Infinity);
-    var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0;
-    var revealedTotal = 0, cabinRevealedTotal = 0;
+    /* View-cycle residency (owner log 2026-12-14, session 08:14Z):
+       eye-cycling all views at the pad accumulated residency —
+       textures 131->259, geometries 460->1142, programs 73->188 —
+       and bottom view spiked to 8.41M triangles / 742 calls with
+       pendingShow 2142, because bottom view exempted ALL Merlin
+       internals from the bay-size gate and reveals were capped by
+       mesh count only (a few mega-meshes = millions of triangles).
+       Merlin gets the cabin treatment: own sub-budget, per-mesh
+       pixel tier, a visible-triangle cap, and a per-interval
+       reveal-triangle budget across every scope. Leaving a view
+       backdates exclusive-scope (cabin/Merlin) cold history so
+       the cold manager releases that view's detail in ~2 s instead
+       of the full 8 s grace the owner cycled inside of. */
+    var merlinRevealBudget = opts.merlinRevealBudget || (constrained ? 4 : Infinity);
+    var revealTriBudget = opts.revealTriBudget || (constrained ? 200000 : Infinity);
+    var merlinTriCap = opts.merlinTriCap || (constrained ? 600000 : Infinity);
+    var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0, merlinPendingCount = 0;
+    var revealedTotal = 0, cabinRevealedTotal = 0, merlinRevealedTotal = 0;
+    var lastView = null, viewSwitches = 0, contextRestores = 0;
     var nowFn = opts.now || function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
     var records = []; // {o, kind, center:V3 local, radius, scaleRef, static, world:V3|null, baseVisible, hidden, range}
     var classified = false, rootsKey = null;
@@ -198,6 +215,19 @@
       return true;
     }
 
+    /* Rendered triangles for one mesh (instancing included), from
+       the geometry the renderer will actually draw. Unknown counts
+       read 0 — the mesh-count budgets still apply. */
+    function triCount(o) {
+      var g = o && o.geometry;
+      if (!g) return 0;
+      var n = 0;
+      if (g.index && g.index.count) n = g.index.count / 3;
+      else if (g.attributes && g.attributes.position) n = (g.attributes.position.count || 0) / 3;
+      if (o.isInstancedMesh && o.count > 1) n *= o.count;
+      return Math.round(n) || 0;
+    }
+
     function localSphere(o) {
       var g = o.geometry;
       if (!g || !g.attributes || !g.attributes.position) return null;
@@ -241,7 +271,7 @@
       var s = localSphere(o);
       if (!s) return false; // fail closed: no valid sphere, never hidden
       var rec = {
-        o: o, kind: kind, range: range || 0,
+        o: o, kind: kind, range: range || 0, tris: triCount(o),
         center: s.center.clone ? s.center.clone() : { x: s.center.x, y: s.center.y, z: s.center.z },
         radius: s.radius, static: !!isStatic, world: null,
         baseVisible: o.visible !== false, hidden: false, coldSince:null,
@@ -441,7 +471,7 @@
         var rec = {
           o: o, kind: 'site', range: range, center: { x: 0, y: 0, z: 0 }, radius: 260,
           static: true, world: null, baseVisible: o.visible !== false, hidden: false,
-          padGated: true, coldSince: null
+          padGated: true, coldSince: null, tris: triCount(o)
         };
         registerRecord(rec);
       });
@@ -486,6 +516,32 @@
       if (!classified || !cam || !cam.position) return report();
       if (nowMs == null) nowMs = nowFn();
       var focal = focalPx(viewportH, cam.fov);
+      if (view !== lastView) {
+        if (lastView !== null) {
+          viewSwitches++;
+          /* View-switch release: exclusive-scope detail the new
+             view does not want (cabin outside cabin views, Merlin
+             outside bottom/close inspection) becomes cold-eligible
+             in ~2 s, not after the full grace — cycling all 11
+             views must return residency toward pad baseline
+             instead of accumulating every view's detail. Returning
+             within the window clears coldSince on reveal, so rapid
+             cycling does not thrash release/restore. */
+          if (constrained) {
+            var cabinWanted = isCabinView(view);
+            for (var vi = 0; vi < records.length; vi++) {
+              var vrec = records[vi];
+              if (!vrec.hidden) continue;
+              if ((vrec.kind === 'cabin' && !cabinWanted) ||
+                  (vrec.kind === 'merlin' && view !== 'bottom')) {
+                var backdated = nowMs - 6000;
+                if (vrec.coldSince === null || vrec.coldSince > backdated) vrec.coldSince = backdated;
+              }
+            }
+          }
+        }
+        lastView = view;
+      }
       var sceneryScale=globalThis.UniverseRuntime?.effects()?.sceneryScale||1;
       var cabinVisible = isCabinView(view);
       if (!cabinVisible) cabinVisible = cameraInCabin(cam);
@@ -536,10 +592,28 @@
              devices internals show only in bottom view or when the bay
              truly fills the screen (close inspection, bay >=140 px);
              bells/exteriors are never gated. Desktop unchanged. */
-          hide = constrained
-            ? (view !== 'bottom' && bayPx < (rec.hidden ? 170 : 140))
-            : (view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX));
-          showScore = 1e5 + bayPx;
+          if (constrained) {
+            /* Bottom view no longer exempts every internal: it
+               lowers the bay threshold (bay ~98 px in the owner
+               log) but each mesh must still span real pixels, and
+               the reveal loop caps visible Merlin triangles.
+               Genuine close inspection (bay >= 140/170 px, any
+               view) keeps full detail subject to the same cap. */
+            var bayGate = view === 'bottom' ? (rec.hidden ? 110 : 90) : (rec.hidden ? 170 : 140);
+            hide = bayPx < bayGate;
+            if (!hide) {
+              var mw = worldCenter(rec);
+              if (mw) {
+                var mdx = cam.position.x - mw.x, mdy = cam.position.y - mw.y, mdz = cam.position.z - mw.z;
+                var mpx = pixelsFor(worldRadius(rec), Math.sqrt(mdx*mdx + mdy*mdy + mdz*mdz), focal);
+                hide = rec.hidden ? mpx < 4 : mpx < 2.5;
+                showScore = 1e5 + mpx;
+              }
+            }
+          } else {
+            hide = (view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX));
+            showScore = 1e5 + bayPx;
+          }
         } else if (rec.kind === 'site') {
           var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
           if (!ref) continue;
@@ -587,27 +661,49 @@
           }
         }
       }
-      pendingShowCount = 0; cabinPendingCount = 0;
+      pendingShowCount = 0; cabinPendingCount = 0; merlinPendingCount = 0;
+      var visibleMerlinTris = 0;
+      if (constrained) {
+        for (var mi = 0; mi < records.length; mi++) {
+          if (records[mi].kind === 'merlin' && !records[mi].hidden && records[mi].baseVisible) visibleMerlinTris += records[mi].tris || 0;
+        }
+      }
       if (wantShow.length) {
         wantShow.sort(function (a, b) { return b._showScore - a._showScore; });
         var intervalOpen = nowMs - lastRevealAt >= revealIntervalMs;
         var revealCap = intervalOpen ? revealBudget : 0;
         var cabinCap = intervalOpen ? cabinRevealBudget : 0;
-        var revealed = 0, cabinRevealed = 0;
+        var merlinCap = intervalOpen ? merlinRevealBudget : 0;
+        var triCap = intervalOpen ? revealTriBudget : 0;
+        var revealed = 0, cabinRevealed = 0, merlinRevealed = 0, revealedTris = 0;
         for (var ri = 0; ri < wantShow.length; ri++) {
           var wrec = wantShow[ri];
           var isCabin = wrec.kind === 'cabin';
-          if (revealed >= revealCap || (isCabin && cabinRevealed >= cabinCap)) {
+          var isMerlin = wrec.kind === 'merlin';
+          var wtris = wrec.tris || 0;
+          /* Mesh-count caps per scope, a triangle budget per
+             interval across scopes, and a hard visible-Merlin
+             triangle ceiling: a handful of mega-meshes must never
+             again take the phone from 1.3M to 8.4M triangles in
+             one view switch. Deferred meshes stay pending and
+             cold-owned; smaller later candidates still reveal. */
+          if (revealed >= revealCap || (isCabin && cabinRevealed >= cabinCap) ||
+              (isMerlin && merlinRevealed >= merlinCap) ||
+              (revealed > 0 && revealedTris + wtris > triCap) ||
+              (isMerlin && visibleMerlinTris + wtris > merlinTriCap &&
+               !(visibleMerlinTris === 0 && bayPx >= 170))) {
             pendingShowCount++;
             if (isCabin) cabinPendingCount++;
+            if (isMerlin) merlinPendingCount++;
             continue;
           }
           wrec.pendingShow = false;
           wrec.coldSince = null;
           hidden[wrec.kind]--;
           setHidden(wrec, false);
-          revealed++; revealedTotal++;
+          revealed++; revealedTotal++; revealedTris += wtris;
           if (isCabin) { cabinRevealed++; cabinRevealedTotal++; }
+          if (isMerlin) { merlinRevealed++; merlinRevealedTotal++; visibleMerlinTris += wtris; }
         }
         if (revealed > 0) lastRevealAt = nowMs;
       }
@@ -618,7 +714,15 @@
         cabinPending: cabinPendingCount, revealedTotal: revealedTotal,
         cabinRevealedTotal: cabinRevealedTotal,
         cabinRevealBudget: cabinRevealBudget === Infinity ? null : cabinRevealBudget,
-        revealBudget: revealBudget === Infinity ? null : revealBudget, constrained: constrained
+        revealBudget: revealBudget === Infinity ? null : revealBudget, constrained: constrained,
+        viewCycle: {
+          view: view, switches: viewSwitches,
+          merlinPending: merlinPendingCount, merlinRevealedTotal: merlinRevealedTotal,
+          merlinVisibleTris: visibleMerlinTris,
+          merlinTriCap: merlinTriCap === Infinity ? null : merlinTriCap,
+          merlinRevealBudget: merlinRevealBudget === Infinity ? null : merlinRevealBudget,
+          contextRestores: contextRestores
+        }
       };
       return lastReport;
     }
@@ -655,8 +759,34 @@
       return { managed: records.length, sets: stats, hidden: { cabin: 0, merlin: 0, site: 0, detail: 0 }, cabinVisible: null, engineBayPx: null, visibilityTransitions: transitions };
     }
 
+    /* WebGL context restored (owner log 2026-12-14: lost+restored
+       at 947.5 s in chase view, tab died after): Three re-uploads
+       every visible geometry/texture on the next draw — wholesale.
+       On constrained devices, re-hide managed detail so the next
+       updates re-reveal it under the same sequenced budgets
+       (cabin/Merlin sub-budgets, triangle budget) instead of one
+       re-upload storm. Authored visibility and physics state are
+       untouched; unmanaged exterior re-uploads as before. */
+    function contextRestored(nowMs) {
+      contextRestores++;
+      if (!constrained) return 0;
+      if (nowMs == null) nowMs = nowFn();
+      var rehidden = 0;
+      for (var i = 0; i < records.length; i++) {
+        var rec = records[i];
+        if (rec.hidden || (rec.o.userData && rec.o.userData.rigidBatched)) continue;
+        rec.coldSince = nowMs;
+        rec.pendingShow = true;
+        setHidden(rec, true);
+        rehidden++;
+      }
+      lastRevealAt = -Infinity;
+      return rehidden;
+    }
+
     return {
       classify: classify, update: update, restore: restore, report: report,
+      contextRestored: contextRestored,
       authoredVisible: authoredVisible,
       /* Pending-show records stay cold-owned until revealed: they
          are still hidden, so their GPU resources must remain

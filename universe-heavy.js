@@ -375,10 +375,17 @@
   function lodShouldHide(kind, opts) {
     var o = opts || {};
     if (kind === 'merlin') {
-      if (o.view === 'bottom') return false;
+      /* View-cycle budget (owner log 2026-12-14): bottom view no
+         longer exempts every internal on constrained devices — it
+         lowers the bay gate to 90/110 px, mirroring the centre
+         booster, so cycling views cannot spike triangles or
+         accumulate residency. Desktop keeps the bottom exemption. */
+      if (o.view === 'bottom' && !_constrainedLOD) return false;
       if (!(o.bayDistM > LOD.merlinMinDistM)) return false;
       var bayPx = Number.isFinite(o.bayPx) ? o.bayPx : Infinity;
-      return bayPx < (o.hidden ? LOD.merlinShowPx : LOD.merlinHidePx);
+      var hidePx = _constrainedLOD && o.view === 'bottom' ? 90 : LOD.merlinHidePx;
+      var showPx = _constrainedLOD && o.view === 'bottom' ? 110 : LOD.merlinShowPx;
+      return bayPx < (o.hidden ? showPx : hidePx);
     }
     if (kind === 'detail') {
       var px = Number.isFinite(o.px) ? o.px : Infinity;
