@@ -504,7 +504,14 @@
           var ex = cam.position.x - wc.x, ey = cam.position.y - wc.y, ez = cam.position.z - wc.z;
           var dd = Math.sqrt(ex*ex + ey*ey + ez*ez);
           var px = pixelsFor(worldRadius(rec), dd, focal);
-          hide = rec.hidden ? px < DETAIL_SHOW_PX : px < DETAIL_HIDE_PX; showScore = px;
+          /* Constrained drag-reveal budget (owner pad drag crash
+             2026-12-13): resident textures/geometries crept for 30 s
+             of dragging as new angles revealed subpixel detail.
+             Detail under ~1 px on a 243x416 render is invisible;
+             hiding it on constrained devices caps first-upload creep
+             without touching close-up quality. Desktop unchanged. */
+          var detailScale = constrained ? 2 : 1;
+          hide = rec.hidden ? px < DETAIL_SHOW_PX * detailScale : px < DETAIL_HIDE_PX * detailScale; showScore = px;
         }
         if (hide) {
           hidden[rec.kind]++;

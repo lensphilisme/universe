@@ -844,6 +844,10 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
 };
 window.loadLunxAsset=async function(T,L,parent,file){
  if(L.model)throw Error('Reload before replacing imported asset');
+ /* Gate honesty (owner logs 2026-12-13): this binding phase ran
+    ~37 s silent on iPhone. Name each stage and yield so the gate
+    paints and the recorder flushes between stages. */
+ const stage=async label=>{try{window.UniverseLaunchProgress?.({label,detail:'Binding original materials, animations and physics.'});}catch(e){}await new Promise(r=>typeof setTimeout==='function'?setTimeout(r,0):r());};
  const gltf=file.parsedGLTF||await window.LunxAssets.load(file,T);
  const root=gltf.scene;const booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
  let towerMeshes=0,vehicleMeshes=0;root.traverse(o=>{if(o.isMesh){vehicleMeshes++;let p=o;while(p){if(/tower|strongback|crew.?access/i.test(p.name)){towerMeshes++;break;}p=p.parent;}}});
@@ -868,6 +872,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const productionMobile=!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().mobile);
  const gateQuality=window.UniverseRuntime?.effects();
  L.transmissionGate=applyTransmissionGate(root,mobile?false:gateQuality?gateQuality.transmission!==false:!productionMobile);
+ await stage('Preparing flight systems · vehicle detail');
  const stage2Visual=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));const detailReport=window.UniverseVehicleDetail?.apply(T,booster,upper,stage2Visual)||null;const cabinHeroReport=window.UniverseCabinHero?.apply(T,upper)||null;const batchStats=file.size<250*1024*1024&&typeof location!=='undefined'&&(new URLSearchParams(location.search).get('v60batch')==='1'||(mobile&&new URLSearchParams(location.search).get('v60batch')!=='0'))?await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual]):{batches:0,instances:0,savedDraws:0};// Instance only identical opaque source geometry/material in the fixed
  // site, never the booster, capsule, articulated objects or inspection meshes.
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
@@ -891,6 +896,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   * opaque list twice per frame (transmission target + main), so a
   * measured frame delta is 2x this number; gated off it is 1x. */
  batchStats.savedDrawsScope='per-opaque-pass';
+ await stage('Preparing flight systems · animations');
  const returnVisual=window.UniverseReturnVisual?.attach(T,upper)||null;const mixer=new T.AnimationMixer(root),actions={};let previewAction=null,previewStamp=0;
  /* All clips in the GLB are listed for preview (42 on the V60),
   * keeping the placeholder "Mission mode" option and never
@@ -937,6 +943,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   ...(L.legacyPad||[]),
   ...(lz?(L.legacyLanding||[]):[])
  ];
+ await stage('Preparing flight systems · releasing legacy scene');
  L.legacyDisposed=disposeLegacy(parent,legacyRoots);
  L.legacyHidden=true; /* fallback flag: V60 active, legacy released */
  /* Splashdown ring: a flat marker at the capsule's waterline, sized
@@ -1472,8 +1479,16 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(row.style)row.style.display='flex';
  }
 
+ let missionT=null;
  function coldScan(now,force=false,demanded=null){
-  if(!force&&now-lastColdScan<2000)return;
+  /* Terminal-count freeze (owner liftoff kill, 2026-12-13): no GPU
+     release/restore churn from T-10 through liftoff+10 s. The recorder
+     showed restored 1248 / residentReleased 1248 around ignition —
+     whole-scope traversals plus dispose/re-upload competing with the
+     first plume frames. Demand restores for a camera-followed cold
+     assembly still run (demanded map), eviction does not. */
+  if(missionT!==null&&missionT>=-10&&missionT<=10&&!demanded?.size)return;
+  if(!force&&now-lastColdScan<(productionMobile?5000:2000))return;
   lastColdScan=now;
   const roots=renderAssemblies.filter(a=>a!==prefetchAssembly&&a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
   stage2Cold=!!(stage2Visual&&stage2WasRetired&&stage2RetiredAt!==null&&now-stage2RetiredAt>=12000&&stage2Only.size);
@@ -1486,6 +1501,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
 
  function applyRenderBudget(cam,st){
+  missionT=st&&Number.isFinite(st.t)?st.t:null;
   if(qaResidencyHold)return;
   restoreVisibility();sceneLodRestore(true);
   // returnSnap is the physics-driven capsule-only return state already
@@ -1612,7 +1628,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
   heavy:{setVehicle:setHeavyVehicle,report:heavyReport,vehicle:()=>heavyState.vehicle,cores:()=>heavyState.cores},
-  disposeSceneryLOD(){sceneryLOD?.dispose();},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);coldManager.update([]);previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  disposeSceneryLOD(){sceneryLOD?.dispose();},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.

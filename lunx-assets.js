@@ -198,11 +198,36 @@ function vehicleAssetOrder(forced='',diagnostic=false){
 }
 let activeRenderer=null;
 function setRenderer(r){activeRenderer=r;}
+/* Module-import failure recovery (owner iPhone, 2026-12-13 19:10 EST):
+   WebKit threw "Importing a module script failed" for the launchpad
+   GLTFLoader graph and the in-page Retry failed identically in 650 ms —
+   a failed dynamic import is cached in the page's module map, so
+   retrying import() in the same page can never heal it. Name the exact
+   module, log URL + stack to the flight recorder, and recover with ONE
+   automatic fresh reload (new module map, cache revalidation, resume
+   straight into Simulation). A second failure shows the gate error and
+   the Retry button performs the same fresh reload manually. */
+const MODULE_RECOVERY_KEY='universe-module-recovery-v1';
+let moduleImportFailure=null;
+function isModuleImportError(e){return /importing a module script failed|failed to fetch dynamically imported module|error loading dynamically imported module/i.test(String(e?.message||e||''));}
+function moduleRecoveryUrl(href,stamp){const u=new URL(href);u.searchParams.set('fresh',String(stamp));u.searchParams.set('resume','simulation');return u.href;}
+function moduleRecoveryAttempted(){try{return sessionStorage.getItem(MODULE_RECOVERY_KEY)==='1';}catch{return false;}}
+function freshReloadForModule(){try{sessionStorage.setItem(MODULE_RECOVERY_KEY,'1');}catch{}location.replace(moduleRecoveryUrl(location.href,Date.now()));}
+async function importModule(spec){
+ try{return await import(spec);}
+ catch(e){
+  const url=spec.startsWith('three/addons/')?new URL('lib/three-r180/examples/jsm/'+spec.slice('three/addons/'.length),new URL('.',location.href)).href:spec;
+  moduleImportFailure={spec,url,message:String(e?.message||e)};
+  try{window.UniverseFlightRecorder?.event('module',{state:'import-failed',spec,url,message:moduleImportFailure.message,stack:String(e?.stack||'').slice(0,600)},true);}catch{}
+  const err=new Error('Module import failed: '+spec+' ('+url+') — '+moduleImportFailure.message);
+  err.moduleImportFailure=moduleImportFailure;throw err;
+ }
+}
 async function loader(){
- const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
- const {MeshoptDecoder}=await import('three/addons/libs/meshopt_decoder.module.js');
+ const {GLTFLoader}=await importModule('three/addons/loaders/GLTFLoader.js');
+ const {MeshoptDecoder}=await importModule('three/addons/libs/meshopt_decoder.module.js');
  const l=new GLTFLoader();l.setMeshoptDecoder(MeshoptDecoder);
- if(activeRenderer){const {KTX2Loader}=await import('three/addons/loaders/KTX2Loader.js');
+ if(activeRenderer){const {KTX2Loader}=await importModule('three/addons/loaders/KTX2Loader.js');
  const k=new KTX2Loader().setTranscoderPath('./lib/three-r180/examples/jsm/libs/basis/').setWorkerLimit(memoryConstrainedDevice()?1:2);
  try{if(activeRenderer.isWebGPURenderer&&k.detectSupportAsync)await k.detectSupportAsync(activeRenderer);else k.detectSupport(activeRenderer);l.setKTX2Loader(k);}catch(e){k.dispose();console.warn('KTX2 unsupported',e);}
  }
@@ -901,8 +926,14 @@ async function auto(T,L,parent,onReady){
   L.assetStorage=await cacheStorageStatus();
   status.textContent='Original LUNX V60 loaded · original launchpad'+(L.assetDownloadMetrics?.cachedBytes===L.assetDownloadMetrics?.bytes?' · local cache':'');
   window.UniverseClearLoadIssue?.('V60 model');
-  L.assetError=null;
+  L.assetError=null;moduleImportFailure=null;
+  try{sessionStorage.removeItem(MODULE_RECOVERY_KEY);}catch{}
  }catch(e){
+  if((e.moduleImportFailure||isModuleImportError(e))&&!moduleRecoveryAttempted()){
+   try{window.UniverseFlightRecorder?.event('module',{state:'fresh-reload-recovery',spec:e.moduleImportFailure?.spec||null,url:e.moduleImportFailure?.url||null},true);}catch{}
+   launchGate('loading','A launch module failed to load on this device. Reloading fresh and returning to Simulation…');
+   freshReloadForModule();return;
+  }
   L.assetError=e.message||String(e);L.assetsAttempted=false;
   if(startupJournal()?.mode!=='partitioned-gpu-candidate')startupJournal(null);
   for(const _b of new Set([...Object.values(L.vehicleBatches||{}),L.vehicleBatch]))_b?.dispose();L.vehicleBatches={};L.vehicleBatch=null;L.vehicleBatchKey=null;L.vehicleBatchRoot=null;L.model?.disposeSceneryLOD?.();if(L.lunxRoot){L.lunxRoot.removeFromParent();L.lunxRoot=null;}L.model=null;L.assetVariant=null;L.assetMode=null;L.assetAssemblies=null;L.originalAssembly=null;
@@ -915,5 +946,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();

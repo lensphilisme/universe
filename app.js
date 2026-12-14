@@ -2368,6 +2368,10 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
  var ob=document.getElementById('entryPickObservation'), sm=document.getElementById('entryPickSimulation');
  if(ob)ob.addEventListener('click',function(){choose('observation')});
  if(sm)sm.addEventListener('click',function(){choose('simulation')});
+ /* Module-import recovery reload (lunx-assets.js) returns with
+    ?resume=simulation so the owner lands back in Simulation instead
+    of the picker after the one automatic fresh reload. */
+ try{if(new URLSearchParams(location.search).get('resume')==='simulation')setTimeout(function(){choose('simulation')},0);}catch(e){}
 })();
 window.UniverseEntry=UniverseEntry;
 
@@ -2881,7 +2885,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   else controls.minDistance=2.5;
   controls.dampingFactor=1-Math.pow(0.94,Math.max(dt,0)*60); controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  if(paced)launchFrameGate?.submitted(renderer.getContext?.());
- renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&!launchState&&renderedFrames%30===0)lcSurf()?.effectWarmup?.pump();}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
+ renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&!launchState&&renderedFrames%6===0)lcSurf()?.effectWarmup?.pump();}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err);if(launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+d.textContent);}}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
    A fresnel rim of air around every world that has one — the thing you dive
@@ -7397,7 +7401,7 @@ function setLaunchAssetGate(state,message){
   el.style.cssText='position:fixed;inset:0;z-index:210;background:#090b10;display:flex;align-items:center;justify-content:center;padding:24px;color:#f4f5f7;font-family:system-ui,sans-serif';
   el.innerHTML='<div style="width:min(100%,420px);margin:auto"><div style="font-size:11px;letter-spacing:.22em;color:#ed89ba;font-weight:700">UNIVERSE / FLIGHT SYSTEM</div><h2 style="font-size:28px;line-height:1.12;margin:16px 0 10px;font-weight:650">Preparing for launch</h2><p id="launchAssetGateText" style="font-size:14px;color:#aeb5c3;line-height:1.55;overflow-wrap:anywhere"></p><div id="launchProgressPanel" style="margin:26px 0 18px;border-top:1px solid #30343f;padding-top:20px"><div style="display:flex;justify-content:space-between;gap:12px;font-size:13px;align-items:center"><span id="launchProgressPhase"></span><strong id="launchProgressCount" style="font-variant-numeric:tabular-nums;text-align:right"></strong></div><progress id="launchProgressBar" aria-label="Verified asset preparation progress" style="width:100%;height:10px;accent-color:#eb65a5;margin:13px 0"></progress><div id="launchProgressBytes" style="font-size:13px;color:#ddd;font-variant-numeric:tabular-nums"></div><div id="launchProgressCache" style="font-size:12px;color:#aeb5c3;margin-top:6px"></div><div id="launchProgressETA" style="font-size:12px;color:#aeb5c3;margin-top:14px;line-height:1.5"></div><div id="launchProgressElapsed" style="font-size:12px;color:#aeb5c3;margin-top:5px"></div></div><p style="font-size:12px;line-height:1.5;color:#858d9c">Original Falcon and tower. No substitute models.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button id="launchAssetRetry" type="button" hidden>Retry</button><button id="launchAssetBack" type="button" hidden>Return to observatory</button></div><div id="launchStreamActions" style="display:none;gap:10px;flex-wrap:wrap;margin-top:18px"><button id="launchAssetReturnFlight" type="button" style="padding:12px 18px;border-radius:999px;border:1px solid #ed89ba;background:#ed89ba;color:#160a12;font-weight:700;cursor:pointer">Return to flight</button><button id="launchAssetRestoreRetry" type="button" style="padding:12px 18px;border-radius:999px;border:1px solid #4a5163;background:transparent;color:#f4f5f7;cursor:pointer">Retry restore</button></div></div>';
   document.body.appendChild(el);
-  document.getElementById('launchAssetRetry').onclick=function(){launchGateStart=0;launchGateData=null;if(launchActive){setLaunchAssetGate('loading','Retrying original assets.');beginLaunchAtPad();}else{launchDirectEntry=true;enterLaunchPad();}};
+  document.getElementById('launchAssetRetry').onclick=function(){/* A failed dynamic import is cached in the page module map (iPhone fault 2026-12-13): in-page retry can never heal it, so Retry performs the fresh reload that bypasses module map + HTTP cache. */if(window.LunxAssets?.moduleImportFailed?.()){setLaunchAssetGate('loading','Reloading fresh to clear the failed launch module…');window.LunxAssets.freshReloadForModule();return;}launchGateStart=0;launchGateData=null;if(launchActive){setLaunchAssetGate('loading','Retrying original assets.');beginLaunchAtPad();}else{launchDirectEntry=true;enterLaunchPad();}};
   document.getElementById('launchAssetBack').onclick=function(){setLaunchAssetGate('ready');lcPending=false;launchDirectEntry=false;if(launchActive)exitLaunch();if(surfaceActive)exitSurface();setMode('solar');};
  }
  if(state==='loading'&&!launchGateStart){launchGateStart=performance.now();launchGateData=null;}
@@ -7810,7 +7814,7 @@ function finishLaunchFirstFrame(L){
   // Compile ignition-only materials while the pad is idle. Keep the
   // original material/geometry and actual scene lighting, never a fake scene.
   if(!L.effectWarmup&&window.UniverseRuntime?.createShaderWarmup){
-   const effects=[];for(const root of [L.flame,L.flame2])root?.traverse(o=>{if(o.isMesh&&o.material)effects.push(o);});
+   const effects=[];for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...Object.values(L.heavyFlames||{})])root?.traverse(o=>{if(o.isMesh&&o.material)effects.push(o);});
    effects.sort((a,b)=>Number(/exhaust gas|nozzle flame/.test(b.name))-Number(/exhaust gas|nozzle flame/.test(a.name)));
    L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,surfScene,surfCamera,effects,()=>launchActive&&lcSurf()===L&&!launchState&&!document.hidden&&!deviceBenchmark);
   }

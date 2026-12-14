@@ -268,7 +268,16 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
     compile storm behind the separation tab kill (2026-12-12).
     Intensity alone carries thrust; 0 lights nothing. */
  L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.y-=2;L.exhaust.intensity=280*thrust;L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.y-=2;L.exhaust2.intensity=100*thrust2;
- if(!st||st.t<0){if(L.fx){for(const id of ['pad','land'])if(L.fx[id]){L.fx[id].dispose();L.fx[id]=null;L.fx.releases++;}/* Pre-launch is the one moment the grid may grow back (see effectiveGrid): latch the new key now, domains are already disposed. */if(L.fx.key!==key)L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});if(ui.status.textContent!=='Fluid idle — no combustion')ui.status.textContent='Fluid idle — no combustion';return true;}
+ if(!st||st.t<0){
+  /* Countdown pre-warm (owner liftoff kill, 2026-12-13): allocate the
+     pad fluid domain, spawn its worker and compile its volume shader
+     during terminal count, not in the first ignition frame. The mesh
+     stays invisible until real density exists; no smoke is faked. */
+  if(st&&st.t>=-15){
+   if(!L.fx||L.fx.key!==key){if(L.fx){L.fx.pad?.dispose();L.fx.land?.dispose();}L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}
+   if(amount>0&&!L.fx.pad){L.fx.pad=new Volume(T,parent,L.padPos,n,extent);L.fx.allocations++;L.fxPrewarmed=true;}
+  }else if(L.fx){for(const id of ['pad','land'])if(L.fx[id]){L.fx[id].dispose();L.fx[id]=null;L.fx.releases++;}/* Pre-launch is the one moment the grid may grow back (see effectiveGrid): latch the new key now, domains are already disposed. */if(L.fx.key!==key)L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}
+  L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});if(ui.status.textContent!=='Fluid idle — no combustion')ui.status.textContent='Fluid idle — no combustion';return true;}
  if(!L.fx||L.fx.key!==key){if(L.fx){L.fx.pad?.dispose();L.fx.land?.dispose();}L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}
  const f=L.fx,pad=groundEmission(st,thrust,st?.snap?.altitude??0),land=groundEmission(st,thrust,st?.snap?.booster?.altitude??0,true);
  function pageDomain(id,pos,thrust,vent){
@@ -295,6 +304,6 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
  const status=!domains.length?'Fluid domains paged out':domains.some(v=>v.failed)?'WebGL sprite fallback':r1&&r2?(domains.some(v=>v.cpuWorker)?'Worker CPU projected volume':domains.some(v=>v.cpu)?'CPU projected volume':'WebGPU projected fluid')+' · '+domains.map(v=>v.n+'³').join(' + '):'Initializing fluid';
  if(ui.status.textContent!==status)ui.status.textContent=status;
  if(r1&&r2)L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});return r1&&r2;}
-function reset(L){if(window.UniverseLaunchCam)window.UniverseLaunchCam.reset();if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}for(const light of [L.exhaust,L.exhaust2])if(light){light.intensity=0;light.visible=false;}if(L.model)L.model.reset();}
+function reset(L){if(window.UniverseLaunchCam)window.UniverseLaunchCam.reset();if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}for(const light of [L.exhaust,L.exhaust2])if(light){light.intensity=0;light.visible=true;/* never visibility-toggle: point-light count is baked into program keys (see update) */}if(L.model)L.model.reset();}
 window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds,effectiveGrid};
 })();
