@@ -37,3 +37,14 @@ test('cloud cell budget is bounded across dateline and invalid inputs',()=>{
  assert.deepEqual(E.cloudVolumeCells(0,Math.PI,0),E.cloudVolumeCells(0,-Math.PI,0));
  assert.deepEqual(E.cloudVolumeCells(NaN,0,0),[]);
 });
+test('adaptive near plane keeps cloud/terrain depth separable at orbital altitude',()=>{
+ // near=0.3 with far=40,000 km gave ~7 km depth resolution at 193 km,
+ // the cloud-layer height: mottled in/out while dragging.
+ assert.equal(E.depthNear(0,38),0.3); // pad close-up unchanged
+ assert.equal(E.depthNear(193000,undefined),50); // orbital, no focus cap
+ assert.ok(Math.abs(E.depthNear(193000,100)-8)<1e-9); // never reaches the vehicle
+ assert.ok(Math.abs(E.depthNear(193000,0.5)-0.05)<1e-9); // cabin: centimetres
+ const res=(z,near)=>z*z/(near*2**24);
+ assert.ok(res(193000,E.depthNear(193000,100))<6500/10); // << cloud height
+ assert.ok(res(193000,0.3)>6500); // old value: resolution worse than cloud height
+});

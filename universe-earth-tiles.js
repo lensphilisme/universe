@@ -10,6 +10,19 @@ const latAt=(y,n)=>Math.atan(Math.sinh(PI*(1-2*y/n)));
 function bounds(z,x,y){const n=2**z;return {west:x/n*2*PI-PI,east:(x+1)/n*2*PI-PI,north:latAt(y,n),south:latAt(y+1,n)};}
 function tileFor(lat,lon,z){const n=2**z;lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;lat=Math.max(-MAX_LAT,Math.min(MAX_LAT,lat));return {z,x:Math.min(n-1,Math.floor((lon+PI)/(2*PI)*n)),y:Math.max(0,Math.min(n-1,Math.floor((1-Math.asinh(Math.tan(lat))/PI)*n/2)))};}
 function pixels(a){return a[0]*256+a[1]+a[2]/256-32768;}
+/* Refinement policy. On a phone at orbital altitude the old rule
+ * (screenH clamped >=720 CSS px, error>4) demanded hundreds of leaves
+ * plus retained ancestors against 112 resident slots and 1-at-a-time
+ * loading, so the surface was a permanently shifting patchwork of
+ * refinement levels while dragging (owner report 2026-12-14, black
+ * stains in/out at 193 km). Mobile now refines for the pixels actually
+ * displayed and, above 50 km, to a coarser error target the residency
+ * budget can actually complete; descent restores the fine target.
+ * Desktop policy is unchanged. */
+function refinePolicy(mobile,h,bufferHeight){
+ if(!mobile)return {screenH:Math.max(720,Math.min(1080,bufferHeight||720)),errorThreshold:4,pruneTicks:8,disposeBudget:Infinity};
+ return {screenH:Math.max(240,Math.min(480,bufferHeight||480)),errorThreshold:h>50000?12:4,pruneTicks:40,disposeBudget:4};
+}
 // Distance to a closed longitude interval on the circle, including the date line.
 function longitudeGap(lon,west,east){
  lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;
@@ -31,7 +44,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   * visibility and disposal only. Freeze at mount/build. */
  const freezeTile=o=>{if(o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
  freezeTile(parent);
- const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0};let last=0,tick=0;const requests=new Map();
+ const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0};let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Map();
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
  function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
@@ -72,13 +85,41 @@ function mount(T,E,group,origin,texture,globalDEM){
  }
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
- function dispose(n){n.abort?.abort();for(const c of n.children||[])dispose(c);if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
- function prune(n){if(n.children&&tick-n.lastRefine>8){n.children.forEach(dispose);n.children=null;}else for(const c of n.children||[])prune(c);}
+ function disposeOne(n){n.abort?.abort();if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
+ function prune(n,budget){if(n.children&&tick-n.lastRefine>policy.pruneTicks){
+   /* Sequenced eviction: disposing a whole subtree at once (geometry +
+    * imagery textures) is the same burst pattern as the screens/cabin
+    * restore storm. Mobile disposes a few meshes per update, and the
+    * parent is already visible, so the surface never holes. */
+   const stack=[...n.children];let done=true;
+   while(stack.length){const c=stack.pop();if(c.children)stack.push(...c.children);
+    if(c.mesh){if(budget.left<=0){done=false;break;}budget.left--;}
+    disposeOne(c);}
+   if(done)n.children=null;
+  }else for(const c of n.children||[])prune(c,budget);}
  function groundDistance(n,lat,lon){const b=n.b;const dx=longitudeGap(lon,b.west,b.east);const dy=Math.max(b.south-lat,0,lat-b.north);return Math.hypot(R*dy,R*dx*Math.max(.05,Math.cos(lat)));}
  function visit(n,lat,lon,h,screenH,frustum){if(!n.mesh)return;const b=n.b,ground=groundDistance(n,lat,lon),distance=Math.max(50,Math.hypot(h,ground));
-  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,inView=!frustum||frustum.intersectsObject(n.mesh),refine=inView&&n.z>=0&&n.z<maxZoom&&ground<Math.max(45000,1.3*Math.sqrt(h*(2*R+h)))&&error*screenH/distance>4;
-  n.last=tick;
-  if(refine){n.lastRefine=tick;const cs=children(n);const sorted=cs.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon));for(const c of sorted)if(!c.mesh&&!c.loading)requests.set(c,groundDistance(c,lat,lon));if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of sorted)visit(c,lat,lon,h,screenH,frustum);return;}}
+  const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,inView=!frustum||frustum.intersectsObject(n.mesh);
+  const groundCap=Math.max(45000,1.3*Math.sqrt(h*(2*R+h))),errorPx=error*screenH/distance;
+  /* Hysteresis: a tile that is refining keeps refining until the error
+   * falls well below the enter threshold or it leaves the ground cap
+   * by a margin, so dragging across the frustum/threshold edge does
+   * not toggle parent<->children (and prune/reload) every sweep. */
+  const refine=inView&&n.z>=0&&n.z<maxZoom&&ground<groundCap*(n.refining?1.15:1)&&errorPx>policy.errorThreshold*(n.refining?.6:1);
+  n.refining=refine;n.last=tick;
+  if(refine){n.lastRefine=tick;const cs=children(n);const sorted=cs.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon));
+   /* Completion-first: sibling sets that are nearly resident load
+    * before fresh fronts, so resident slots produce visible swaps
+    * instead of hidden 1-3-of-4 sets that can never show. */
+   const ready=cs.filter(c=>c.mesh).length;
+   for(const c of sorted)if(!c.mesh&&!c.loading)requests.set(c,{ground:groundDistance(c,lat,lon),ready});
+   if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of sorted)visit(c,lat,lon,h,screenH,frustum);return;}}
+  /* Display retention: resident children stay on screen through a
+   * frustum excursion within the prune grace, so dragging away and
+   * back does not swap parent<->children each sweep. Loading new
+   * refinement still requires inView above. */
+  if(n.children&&n.children.every(c=>c.mesh)&&tick-n.lastRefine<=policy.pruneTicks){
+   n.mesh.visible=false;for(const c of n.children)visit(c,lat,lon,h,screenH,frustum);return;}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.z);
  }
  function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);
@@ -93,10 +134,11 @@ function mount(T,E,group,origin,texture,globalDEM){
    frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem);
   }
   requests.clear();
-  for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,Math.max(720,Math.min(1080,innerHeight)),frustum);
-  for(const n of roots)prune(n);
+  policy=refinePolicy(mobile,h,mobile?camera.userData?.renderViewportHeight:innerHeight);
+  for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,policy.screenH,frustum);
+  const budget={left:policy.disposeBudget};for(const n of roots)prune(n,budget);
   stats.requestsQueued=requests.size;
-  for(const [n] of [...requests].sort((a,b)=>a[1]-b[1]))if(nodes.get(n.id)===n)load(n);
+  for(const [n] of [...requests].sort((a,b)=>b[1].ready-a[1].ready||a[1].ground-b[1].ground))if(nodes.get(n.id)===n)load(n);
  }
  roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
@@ -206,5 +248,5 @@ async function localImagery(lat,lon,spanM=680,n=128){
  ctx.putImageData(image,0,0);
  return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,nominalTileResolutionM:2*PI*R*Math.cos(lat0)/N,coverage:nonBlack/refs.length,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
 }
-const api={longitudeGap,loadTilePair,bounds,tileFor,pixels,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
+const api={longitudeGap,loadTilePair,bounds,tileFor,pixels,refinePolicy,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -5,3 +5,16 @@ test('EPSG:3031 projection has correct origin, standard parallel and longitude o
 
 test('longitude gaps are correct at the antimeridian',()=>{const d=Math.PI/180;assert.ok(Math.abs(T.longitudeGap(-179*d,170*d,180*d)-d)<1e-10);assert.equal(T.longitudeGap(179*d,170*d,180*d),0);assert.ok(Math.abs(T.longitudeGap(179*d,-180*d,-170*d)-d)<1e-10);});
 test('failed elevation releases independently completed imagery',async()=>{let disposed=0,closed=0;await assert.rejects(T.loadTilePair(()=>Promise.reject(Error('DEM missing')),async()=>({dispose(){disposed++},image:{close(){closed++}}})),/DEM missing/);assert.equal(disposed,1);assert.equal(closed,1);assert.deepEqual(await T.loadTilePair(async()=>42,async()=>{throw Error('image missing')}),[42,null]);});
+test('mobile orbital refinement policy fits residency; desktop unchanged',()=>{
+ // Owner black-patch report 2026-12-14 at 193 km: demand must fit the
+ // 112-resident / concurrency-1 phone budget instead of patchworking.
+ const orbital=T.refinePolicy(true,193000,416);
+ assert.equal(orbital.screenH,416);assert.equal(orbital.errorThreshold,12);
+ assert.equal(orbital.pruneTicks,40);assert.equal(orbital.disposeBudget,4);
+ const low=T.refinePolicy(true,5000,416);
+ assert.equal(low.errorThreshold,4); // descent restores fine target
+ assert.equal(T.refinePolicy(true,193000,2000).screenH,480); // never refine past displayed pixels
+ const desktop=T.refinePolicy(false,193000,768);
+ assert.deepEqual(desktop,{screenH:768,errorThreshold:4,pruneTicks:8,disposeBudget:Infinity});
+ assert.equal(T.refinePolicy(false,193000,400).screenH,720);
+});
