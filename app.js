@@ -7729,7 +7729,7 @@ function lcContinueDragon(st){
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
  const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo');
  const fuel=plan.fuelKg;
- const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0,heatShield:plan.shield}};
+ const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0,heatShield:plan.shield,lunarOrbitAltKm:st.lunarOrbitAltKm||undefined}};
  const requested=st.missionDestination||'earth';
  // With no declared propellant, retain parking orbit instead of claiming
  // an unpowered interplanetary departure. No Falcon fuel is inherited.
@@ -7777,6 +7777,7 @@ function startLaunch(){
  lcHeavySync(assetL);
  launchState.declaredDragonFuel=Math.max(0,lcNumInput('lcDragonFuel',0));
  launchState.heatShield=lcVal('lcHeatShield')||'leo';
+ launchState.lunarOrbitAltKm=parseFloat(lcVal('lcLunarOrbit'))||0;
  launchState.launchEpoch=null;
  launchState.cues=window.UniverseCues?UniverseCues.createCueEngine({
   stage:function(){lcFlightCmd({stage:true});lcSetMsg(launchState&&launchState.vehicle==='falcon-heavy'&&!launchState.sideSep?'Manual staging commanded — side boosters separate now.':'Manual staging commanded — MECO now.');},
@@ -8528,12 +8529,14 @@ function lcFuelPlanSync(){
  if(dest==='moon')parts.push('Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve; 20,000 kg reaches the Moon but runs dry in capture');
  if(dest==='moon'&&lcIsHeavy())parts.push('proven Heavy Moon setting: 27,000 kg declared with Reserve ~36 t/core (171x201 km parking orbit, all three cores recovered, capture with >500 kg left)');
  if(dest==='moon'&&lcIsHeavy())parts.push(plan.shield==='lunar'?'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: with the lunar-return shield fitted (+530 kg dry) declare ~27,500 kg with Reserve ~35 t/core (37,530 kg flown, 162x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s, shield survives with margin, parachute splashdown — proven headless; physics decides)':'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: declare ~27,500 kg with Reserve ~36 t/core (168x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s — the LEO heat shield does not survive lunar-return entry; fit the lunar-return shield above; physics decides)');
+ var lunarOrbitAlt=parseFloat(lcVal('lcLunarOrbit'))||0;
+ if(dest==='moon'&&lunarOrbitAlt>0)parts.push(lunarOrbitAlt===100?'Circular 100 km lunar orbit (Apollo-style) is NOT the fuel-optimal capture: proven headless from parking orbit, capture + circularisation + stay needs ~52,000 kg declared (2,953 kg left in a 135x179 km orbit), and TEI from 100 km needs ~1,136 m/s more, so the round trip needs ~61,000 kg declared / ~71,000 kg flown — Falcon Heavy in this model cannot lift that to orbit (50,030 kg expendable reaches 165 km periapsis with all cores crashing; recovery reserve misses orbit entirely). Elliptical capture above is the only proven recoverable round trip; circular 100 km is warn-and-allow, physics decides':'Circular '+lunarOrbitAlt.toLocaleString('en-US')+' km lunar orbit costs far more delta-v than elliptical capture (capture + circularisation + TEI from low orbit); only the 100 km case is proven headless (~61,000 kg round-trip declaration, beyond Heavy lift in this model) — elliptical capture is the only proven recoverable round trip; warn-and-allow, physics decides');
  el.textContent=parts.join('. ')+'.';
  el.style.color=(plan.requiredDvMps>0&&plan.dvMps<plan.requiredDvMps*1.05)||lift.warn||reserveWarn?'#fca5a5':'';
 }
 function lcFuelDeclarationChanged(){
  var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield'));
- if(launchState){launchState.declaredDragonFuel=plan.fuelKg;launchState.missionDestination=lcVal('lcMissionDestination')||'earth';launchState.heatShield=plan.shield;}
+ if(launchState){launchState.declaredDragonFuel=plan.fuelKg;launchState.missionDestination=lcVal('lcMissionDestination')||'earth';launchState.heatShield=plan.shield;launchState.lunarOrbitAltKm=parseFloat(lcVal('lcLunarOrbit'))||0;}
  lcFlightCmd({dragonMassKg:plan.flownMassKg});
  lcFuelPlanSync();
 }
@@ -8550,6 +8553,7 @@ lcBind('lcEntryCondition','onchange',function(){lcReturnPreview();});
 lcBind('lcTargetInc','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetInclinationDeg:v});});
 lcBind('lcPayload','onchange',lcFuelDeclarationChanged);
 lcBind('lcHeatShield','onchange',lcFuelDeclarationChanged);
+lcBind('lcLunarOrbit','onchange',lcFuelDeclarationChanged);
 lcBind('lcPayload','oninput',lcFuelPlanSync);
 lcBind('lcReserve','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
 lcBind('lcLandDown','onchange',function(){var v=parseFloat(this.value);if(isFinite(v)&&!document.getElementById('lcFreeLanding')?.checked)lcFlightCmd({landingSiteDownrangeM:v*1000});});
