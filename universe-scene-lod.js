@@ -151,6 +151,19 @@
        the cold manager releases that view's detail in ~2 s instead
        of the full 8 s grace the owner cycled inside of. */
     var merlinRevealBudget = opts.merlinRevealBudget || (constrained ? 4 : Infinity);
+    /* Cabin residency ceiling (owner log 2026-12-14, entry-pad-1):
+       cabin at 2,998,016 m revealed 883 meshes over ~34 s at
+       4/100 ms and re-revealed all 883 after the context restore,
+       yet live residency stayed tiny (23 textures / 25 geometries /
+       107k tris / 26 calls — the 1495/4905 in that log are
+       cumulative gpuRelease counters, not residency). The sequenced
+       reveal works; what was missing is a hard visible-triangle
+       ceiling like Merlin's, so a future cabin asset change cannot
+       turn the reveal into a residency storm, plus recorder fields
+       proving cabin residency directly. Cap sits well above the
+       measured 107k cabin total: no visual change today, tier-0
+       console/LCD always reveals first. Desktop unchanged. */
+    var cabinTriCap = opts.cabinTriCap || (constrained ? 300000 : Infinity);
     var revealTriBudget = opts.revealTriBudget || (constrained ? 200000 : Infinity);
     var merlinTriCap = opts.merlinTriCap || (constrained ? 600000 : Infinity);
     var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0, merlinPendingCount = 0;
@@ -662,10 +675,12 @@
         }
       }
       pendingShowCount = 0; cabinPendingCount = 0; merlinPendingCount = 0;
-      var visibleMerlinTris = 0;
+      var visibleMerlinTris = 0, visibleCabinTris = 0;
       if (constrained) {
         for (var mi = 0; mi < records.length; mi++) {
-          if (records[mi].kind === 'merlin' && !records[mi].hidden && records[mi].baseVisible) visibleMerlinTris += records[mi].tris || 0;
+          if (records[mi].hidden || !records[mi].baseVisible) continue;
+          if (records[mi].kind === 'merlin') visibleMerlinTris += records[mi].tris || 0;
+          else if (records[mi].kind === 'cabin') visibleCabinTris += records[mi].tris || 0;
         }
       }
       if (wantShow.length) {
@@ -691,7 +706,9 @@
               (isMerlin && merlinRevealed >= merlinCap) ||
               (revealed > 0 && revealedTris + wtris > triCap) ||
               (isMerlin && visibleMerlinTris + wtris > merlinTriCap &&
-               !(visibleMerlinTris === 0 && bayPx >= 170))) {
+               !(visibleMerlinTris === 0 && bayPx >= 170)) ||
+              (isCabin && (wrec.cabinTier == null ? 2 : wrec.cabinTier) > 0 &&
+               visibleCabinTris + wtris > cabinTriCap && visibleCabinTris > 0)) {
             pendingShowCount++;
             if (isCabin) cabinPendingCount++;
             if (isMerlin) merlinPendingCount++;
@@ -702,7 +719,7 @@
           hidden[wrec.kind]--;
           setHidden(wrec, false);
           revealed++; revealedTotal++; revealedTris += wtris;
-          if (isCabin) { cabinRevealed++; cabinRevealedTotal++; }
+          if (isCabin) { cabinRevealed++; cabinRevealedTotal++; visibleCabinTris += wtris; }
           if (isMerlin) { merlinRevealed++; merlinRevealedTotal++; visibleMerlinTris += wtris; }
         }
         if (revealed > 0) lastRevealAt = nowMs;
@@ -733,6 +750,25 @@
           setHidden(xrec, true);
         }
       }
+      if (constrained && visibleCabinTris > cabinTriCap) {
+        var cexcess = [];
+        for (var ci2 = 0; ci2 < records.length; ci2++) {
+          var crec = records[ci2];
+          if (crec.kind === 'cabin' && !crec.hidden && crec.baseVisible &&
+              (crec.cabinTier == null ? 2 : crec.cabinTier) > 0) cexcess.push(crec);
+        }
+        cexcess.sort(function (a, b) { return (b.tris || 0) - (a.tris || 0); });
+        for (var cj = 0; cj < cexcess.length && visibleCabinTris > cabinTriCap; cj++) {
+          var yrec = cexcess[cj];
+          if (yrec.coldSince === null) yrec.coldSince = nowMs;
+          yrec.pendingShow = true;
+          hidden.cabin++;
+          pendingShowCount++;
+          cabinPendingCount++;
+          visibleCabinTris -= yrec.tris || 0;
+          setHidden(yrec, true);
+        }
+      }
       lastReport = {
         managed: records.length, sets: stats,
         hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2),
@@ -747,6 +783,9 @@
           merlinVisibleTris: visibleMerlinTris,
           merlinTriCap: merlinTriCap === Infinity ? null : merlinTriCap,
           merlinRevealBudget: merlinRevealBudget === Infinity ? null : merlinRevealBudget,
+          cabinVisibleTris: visibleCabinTris,
+          cabinTriCap: cabinTriCap === Infinity ? null : cabinTriCap,
+          cabinRevealBudget: cabinRevealBudget === Infinity ? null : cabinRevealBudget,
           contextRestores: contextRestores
         }
       };
