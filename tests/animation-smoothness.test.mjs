@@ -64,11 +64,12 @@ test('camera-flight easing starts/ends at rest, C1 at the midpoint', () => {
   assert.ok(Math.abs(sv(0.5) - 1.5) < 0.01, 'peak rate is 1.5x mean, bounded');
 });
 
-test('mid-descent reversal ascends from the current altitude', () => {
-  assert.match(app, /f\.fromAltKm=Math\.max\(0\.002,f\.altKm\|\|0\.002\)/,
-    'ascent captures the live altitude');
-  assert.match(app, /Math\.log\(Math\.max\(f\.fromAltKm\|\|0\.002,0\.002\)\)\*\(1-e\)/,
-    'ascent interpolates from the captured altitude, not eye height');
+test('observation landing/rising teleports; no preview descent to reverse', () => {
+  // Owner 2026-12-14: preview descent/ascent deleted. Observation
+  // landing teleports to real terrain, rising teleports to picked orbit.
+  assert.doesNotMatch(app, /fromAltKm/);
+  assert.match(app, /function observationTeleportSurface\(id,site\)/);
+  assert.match(app, /enterOrbit\(cfgC\.id,makeOrbitState\(cfgC\.id,pickedC\)\.distanceKm,0\)/);
 });
 
 test('transit scene honours reduced motion like the continuous descent', () => {

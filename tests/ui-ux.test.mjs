@@ -400,20 +400,19 @@ test('panel view fix: orbit/descent/time/chrome panels hide to tabs, none overla
   assert.match(app, /rs\.setProperty\('--timeH'/);
 });
 
-test('observation descent/ascent is continuous, to the owner-picked distance', () => {
-  // Owner direction 2026-12-12: picking land must show the approach in
-  // the same view, same terrain/texture, no teleport on arrival; rising
-  // returns to the orbit distance the owner picked, not a predefined one.
-  assert.match(app, /function startPreviewDescent\(id,pickedKm\)/);
-  assert.match(app, /function startPreviewAscent\(\)/);
-  assert.match(app, /if\(!startPreviewDescent\(id,picked\)\)/);
-  // Arrival stays in the destination view; ascent ends in enterOrbit at
-  // exactly the picked distance.
-  assert.match(app, /enterOrbit\(id,picked,0\);/);
+test('observation landing teleports to real terrain; no preview descent', () => {
+  // Owner direction 2026-12-14 supersedes the 2026-12-12 continuity
+  // rule: Observation landing is an instant teleport onto real terrain,
+  // rising teleports back to the picked orbit. No descent/ascent
+  // animation or gravity-ease preview flight exists any more.
+  assert.doesNotMatch(app, /function startPreviewDescent/);
+  assert.doesNotMatch(app, /function startPreviewAscent/);
+  assert.doesNotMatch(app, /previewFlight/);
+  assert.match(app, /function observationTeleportSurface\(id,site\)/);
+  assert.match(app, /function observationTeleport\(to,opts\)/);
+  assert.match(app, /enterOrbit\(cfgC\.id,makeOrbitState\(cfgC\.id,pickedC\)\.distanceKm,0\)/);
   assert.match(app, /lastPickedOrbitKm\[id\]=state\.distanceKm/);
-  // Close terrain (same DEM) streams during preview descent too.
-  assert.match(app, /previewFlight&&previewFlight\.id===view\.id\?previewFlight\.contactDem:null/);
-  // Surface 🚀 rises continuously to the picked distance.
+  // Surface 🚀 still rises to the picked distance (teleport in Observation).
   assert.match(app, /exitSurface\(\{continuous:true\}\)/);
   assert.match(app, /opts&&opts\.continuous/);
 });

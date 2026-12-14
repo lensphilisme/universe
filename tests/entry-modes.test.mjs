@@ -203,3 +203,63 @@ test('camera-movement hitch guard: texture uploads are byte-budgeted per frame',
   assert.match(app, /pumpTextureUploads\(\);\n displayGovernor/, 'pump runs once per frame in animate');
   assert.match(app, /__fadeMats/, 'layer fade materials are cached, not traversed per frame');
 });
+
+/* --- Mode separation (owner 2026-12-14) --- */
+
+test('mode separation: entry choice is a chrome boundary both ways', () => {
+  assert.match(app, /document\.body\.classList\.add\('entry-'\+kind\)/, 'entry body class set on choose');
+  assert.match(css, /body\.entry-simulation \.top,body\.entry-simulation \.topstack/, 'Simulation hides observatory chrome');
+  assert.match(css, /body\.entry-simulation:not\(\.launch-hud-open\) \.controls\{display:none!important\}/, 'Simulation clock only via HUD bubble');
+  assert.match(css, /body\.entry-simulation \.controls \.row\.jumps\{display:none!important\}/, 'no date jumps in Simulation');
+  assert.match(css, /body\.entry-observation #launchHud/, 'Observation hides launch HUD');
+  assert.match(css, /body\.entry-observation #physicalViewCtl\{display:none!important\}/, 'Observation hides physical panel');
+  // setMode guards
+  assert.match(app, /if\(_entry==='simulation'&&m!=='launch'\)return;/, 'Simulation refuses observatory sections');
+  assert.match(app, /if\(_entry==='observation'&&\(m==='launch'\|\|m==='flight'\)\)return;/, 'Observation refuses launch/flight');
+  // Panel cleanup on section switch
+  assert.match(app, /_entry==='observation'&&\(simOrbit\|\|physicalTransfer\|\|observerTransit\)/, 'orbit/voyage panel cleaned on switch');
+  // Launch exit in Simulation returns to pad, never solar
+  assert.match(app, /lcExit'\)\.onclick=function\(\)\{exitLaunch\(\); if\(isSimulationEntry\(\)\)/, 'lcExit branches on entry');
+  assert.doesNotMatch(app, /lcExit'\)\.onclick=function\(\)\{exitLaunch\(\); if\(surfaceActive\)exitSurface\(\); setMode\('solar'\)/, 'old lcExit-to-solar is gone');
+});
+
+test('mode separation: Observation teleports or flies, no fuel, no preview descent', () => {
+  assert.match(html, /id="destTeleportMode"/, 'Teleport choice in picker');
+  assert.match(html, /id="destFlyMode"/, 'Fly choice in picker');
+  assert.match(app, /destState\.travel==='teleport'\)observationTeleport/, 'picker routes teleport');
+  assert.match(app, /else startObserverTransit\(destState\.from,destState\.to,_o\)/, 'picker routes fly to predictive voyage');
+  assert.match(app, /function observationTeleport\(to,opts\)/, 'teleport entry exists');
+  assert.match(app, /function observationTeleportSurface\(id,site\)/, 'teleport-to-surface exists');
+  assert.doesNotMatch(app, /previewFlight/, 'preview flight state deleted');
+  assert.doesNotMatch(app, /startPreviewDescent|startPreviewAscent/, 'preview descent/ascent deleted');
+  // Transit arrival land teleports onto real terrain
+  assert.match(app, /observationTeleportSurface\(to,site\);return;/, 'voyage arrival land teleports');
+  // Observation orbit creates no descent/propulsion fields
+  assert.match(app, /const _obsOrbit=isObservation\(\);/, 'orbit branches on entry');
+  assert.match(app, /Observation orbit is a view state/, 'observation orbit creates no sim fields');
+});
+
+test('mode separation: Simulation purity and per-entry clock', () => {
+  // No cinematic fallback in Simulation entry
+  assert.match(app, /if\(isSimulationEntry\(\)\)\{\s*\/\* Simulation purity/, 'destGo purity branch');
+  assert.match(app, /No powered maneuver available from the current state/, 'honest no-fuel panel');
+  // Physical transfer cannot be created in Observation
+  assert.match(app, /function startPhysicalTransfer\(to,opts=\{\}\)\{\s*if\(isObservation\(\)\)return false;/, 'transfer gated to Simulation');
+  // Per-entry clock rates
+  assert.match(app, /if\(e==='observation'\)return 'overview';if\(e==='simulation'\)return 'mission';/, 'clock profile by entry');
+  assert.match(app, /clockSpeeds\[clockProfile\]=v;/, 'manual rate belongs to its entry only');
+  assert.doesNotMatch(app, /clockSpeeds\.overview=v;clockSpeeds\.mission=v;/, 'manual rate no longer sets both profiles');
+});
+
+test('capsule separation continues in Simulation: parking/departure, never observatory', () => {
+  const cont = app.match(/function lcContinueDragon\(st\)\{([\s\S]*?)\n\}/)[1];
+  // Physical transfer (parking or departure) starts BEFORE launch scene ends
+  assert.ok(cont.indexOf('startPhysicalTransfer') < cont.indexOf('exitLaunch()'),
+    'transfer armed before exitLaunch');
+  assert.match(cont, /parking:target==='earth'/, 'parking orbit retained when departure unaffordable');
+  assert.match(cont, /departureWarning='Requested '/, 'shortfall warning recorded for the panel');
+  assert.doesNotMatch(cont, /setMode\('solar'\)/, 'never hands to observatory');
+  assert.match(cont, /document\.getElementById\('physicalViewCtl'\)\.hidden=false;/, 'physical panel stays up after separation');
+  // Auto-continue on mission done (dragon-coast) is wired
+  assert.match(app, /snap\.phase==='dragon-coast'&&!snap\.aborted&&st\.missionDestination!=='manual'/, 'auto handoff after capsule separation');
+});
