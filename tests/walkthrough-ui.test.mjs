@@ -55,3 +55,30 @@ test('phase setups open at the relevant step, once, dismissible', () => {
   assert.match(wt, /return.*step = 6/);
   assert.match(wt, /seen\[key\]/, 'once per phase');
 });
+
+test('arrival step is destination-aware, never Moon-only', () => {
+  assert.ok(!wt.includes("'Shield & Moon orbit'"), 'old Moon-only title gone');
+  for (const frag of ["arrivalTitle: 'Shield & lunar orbit'",
+    "arrivalTitle: 'Shield & Mars capture'",
+    "arrivalTitle: 'Shield & Earth orbit'",
+    "arrivalTitle: 'Arrival & shield'",
+    'function stepTitle(i)', 'destination().arrivalTitle',
+    'wtArrivalNote', 'arrivalNote.textContent = destination().note'])
+    assert.ok(wt.includes(frag), 'destination-aware: ' + frag);
+  // Honest per-destination status, no fake capability.
+  for (const frag of ['proven recoverable round trip', '~61,000 kg declared, beyond Heavy lift',
+    'capture is proven headless from transfer state', '~49,100 kg declared — beyond Heavy lift',
+    'no Mars return guidance', 'no departure or capture burn',
+    'guidance will not capture for you', 'manual arrival — guidance will not capture',
+    'no departure burn needed'])
+    assert.ok(wt.includes(frag), 'honest status: ' + frag);
+  // Lunar selector only for the Moon; summary follows destination.
+  assert.match(wt, /lcMissionDestination'\) === 'moon'/);
+  assert.match(wt, /var destName = destination\(\)\.name/);
+});
+
+test('summary judges total mission delta-v, not departure alone', () => {
+  assert.match(wt, /totalReq = p\.dest === 'moon' \? 3600 : p\.dest === 'mars' \? 5350/);
+  assert.ok(wt.includes('departure only — capture total short'));
+  assert.ok(!wt.includes("' · enough, with margin ✓'"), 'no departure-only enough claim');
+});

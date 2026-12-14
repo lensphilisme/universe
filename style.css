@@ -804,6 +804,7 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-step>button{position:relative;min-height:48px;border-radius:12px;background:#0f172a;color:#fff;border:1px solid var(--line);font-weight:700;font-size:13px;padding:8px 30px 8px 10px;cursor:pointer}
 .wt-i{position:absolute;top:0;right:0;width:26px;height:26px;border:0;background:transparent;color:#7dd3fc;font-style:italic;font-size:16px;cursor:pointer;padding:0}
 .wt-step>button .wt-i{top:6px;right:4px}
+.wt-note{grid-column:1/-1;margin:0;font-size:12.5px;line-height:1.45;color:#cbd5e1}
 #wtSummary{margin-top:9px;font-size:12.5px;color:#a5f3fc;min-height:16px}
 #wtSummary.wt-warn{color:#fca5a5}
 .wt-nav{display:flex;gap:8px;margin-top:9px}
