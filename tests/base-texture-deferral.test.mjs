@@ -246,11 +246,11 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous globals it reads at eval time.
   const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(scripts[scripts.length - 1], 'renderer-bootstrap.js');
-  // 57 since universe-heavy.js (Falcon Heavy visuals/integration),
-  // universe-observation.js (continuous Observation) and
-  // universe-flight-recorder.js (one rolling session log; synchronous
-  // and early so it catches boot/entry errors).
-  assert.equal(scripts.length, 57, 'no script added or dropped');
+  // 58 since universe-walkthrough.js (mobile step-by-step flight setup;
+  // synchronous before bootstrap so it restructures Flight control DOM
+  // before app.js binds controls by id). Was 57 with universe-heavy.js,
+  // universe-observation.js and universe-flight-recorder.js.
+  assert.equal(scripts.length, 58, 'no script added or dropped');
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {
