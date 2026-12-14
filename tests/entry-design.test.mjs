@@ -7,44 +7,44 @@ const app = read('app.js');
 const html = read('index.html');
 const css = read('style.css');
 
-/* Entry homepage + loading gate design (owner 2026-12-14): orbital front,
-   cinematic loading steps. Real assets only, honest mode wording, ring
+/* Entry homepage hero ring + loading gate (owner 2026-12-14, reference
+   design language): one enormous animated plasma ring dominates the
+   viewport, centred type, two pill choices, noise cut. Ring is canvas
+   2D — no WebGL, no image downloads. Honest mode wording; gate ring
    progress from measured bytes only — never a fake percentage. */
 
-test('entry homepage: orbital front from existing real assets only', () => {
-  assert.match(html, /class="entry-sky"/, 'orbital front layer exists');
-  assert.match(html, /class="entry-earth"/, 'Earth limb exists');
-  assert.match(html, /class="entry-orbit"/, 'orbit ring exists');
-  for (const asset of [
-    'assets/tex/earth_daymap_2k.jpg',
-    'assets/tex/earth_nightmap_2k.jpg',
-    'assets/ds/milky-way-center.jpg',
-    'assets/tex/falcon_dragon.jpg',
-  ]) {
-    assert.ok(css.includes(asset), 'entry uses existing real asset ' + asset);
-    assert.ok(existsSync(new URL('../' + asset, import.meta.url)), asset + ' exists in repo');
+test('entry homepage: single hero plasma ring, no image downloads', () => {
+  assert.match(html, /<canvas id="entryHeroCanvas" aria-hidden="true"><\/canvas>/, 'hero ring canvas exists');
+  assert.match(html, /createConicGradient/, 'blue-violet-red plasma gradient');
+  for (const stop of ['#ff5a3c', '#a855f7', '#22d3ee']) {
+    assert.ok(html.includes(stop), 'plasma stop ' + stop);
   }
-  // No new imagery is introduced: every url() in the entry/gate CSS block
-  // points at one of the four existing files above.
-  const block = css.slice(css.indexOf('Entry homepage + loading gate'),
-    css.indexOf('/* Simulation uses the actual observatory clock DOM'));
-  const urls = [...block.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
-  assert.ok(urls.length >= 4, 'entry imagery is wired');
-  for (const u of urls) assert.ok([
-    'assets/tex/earth_daymap_2k.jpg',
-    'assets/tex/earth_nightmap_2k.jpg',
-    'assets/ds/milky-way-center.jpg',
-    'assets/tex/falcon_dragon.jpg',
-  ].includes(u), 'no new/fake entry imagery: ' + u);
+  // Card clutter / Earth-limb composition is gone.
+  assert.doesNotMatch(html, /entry-choice-img|entry-earth|entry-sky/, 'no cards, no limb composition');
+  const block = css.slice(css.indexOf('Entry homepage (owner'),
+    css.indexOf('/* ==== Launch loading gate'));
+  assert.doesNotMatch(block, /url\(/, 'entry CSS downloads no imagery');
   assert.doesNotMatch(block, /backdrop-filter/, 'no backdrop blur over a live canvas');
+  // The one real asset left is the gate Earth (existing scene file).
+  assert.ok(css.includes('assets/tex/earth_daymap_2k.jpg'), 'gate Earth is the existing real map');
+  assert.ok(existsSync(new URL('../assets/tex/earth_daymap_2k.jpg', import.meta.url)));
 });
 
-test('entry homepage: honest mode wording matches mode separation', () => {
-  assert.match(html, /BYPASS · NO FUEL, NO COST/, 'Observation is the no-fuel bypass');
-  assert.match(html, /Teleport or fly anywhere/, 'Observation teleports or flies');
-  assert.match(html, /REAL PHYSICS · FUEL &amp; GUIDANCE/, 'Simulation is real physics');
-  assert.match(html, /Declare your fuel/, 'Simulation declares fuel');
-  assert.match(html, /physics decides/, 'Simulation outcome is physics');
+test('entry homepage: animation is cheap, pausable, reducible', () => {
+  assert.match(html, /Math\.min\(window\.devicePixelRatio\|\|1,innerWidth<700\?1\.5:2\)/, 'DPR capped');
+  assert.match(html, /var minGap=W<700\?33:16/, 'phone frame-throttled to ~30fps');
+  assert.match(html, /document\.hidden\|\|!picker\|\|picker\.style\.display==='none'/, 'pauses hidden/chosen');
+  assert.match(html, /prefers-reduced-motion: reduce/, 'reduced motion draws static ring');
+  assert.match(html, /if\(!reduced\)raf=requestAnimationFrame\(frame\)/, 'no animation loop when reduced');
+  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.entry-choice\{transition:none\}\}/);
+});
+
+test('entry homepage: honest pill wording matches mode separation', () => {
+  assert.match(html, /REAL DATA &middot; REAL PHYSICS/, 'eyebrow');
+  assert.match(html, /Bypass &middot; no fuel, no cost &mdash; teleport or fly anywhere/,
+    'Observation is the no-fuel bypass');
+  assert.match(html, /Real physics &middot; fuel &amp; guidance &mdash; declare your fuel, physics decides/,
+    'Simulation is real physics');
   // Wiring unchanged: same ids the choose() handler binds.
   assert.match(html, /id="entryPickObservation"/);
   assert.match(html, /id="entryPickSimulation"/);
@@ -52,17 +52,19 @@ test('entry homepage: honest mode wording matches mode separation', () => {
   assert.match(app, /getElementById\('entryPickSimulation'\)/);
 });
 
-test('entry homepage: phone fits without scroll, motion is reducible', () => {
+test('entry homepage: phone fits without scroll, pills are real targets', () => {
   assert.match(css, /#entryPicker\{position:fixed;inset:0;[^}]*overflow:hidden/, 'picker never scrolls');
-  assert.match(css, /\.entry-choices\{grid-template-columns:1fr;gap:12px\}/, 'phone stacks the choices');
-  assert.match(css, /\.entry-earth-night\{display:none\}/, 'phone skips the night-map download');
-  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.entry-sat,\.entry-earth-day\{animation:none\}/,
-    'reduced motion stops entry animation');
+  assert.match(css, /\.entry-choices\{flex-direction:column;align-items:center;gap:12px/, 'phone stacks pills');
+  assert.match(css, /\.entry-choice\{[^}]*min-height:64px/, 'pill tap target >= 56px');
   assert.match(css, /\.entry-choice:hover,\.entry-choice:focus-visible/, 'hover and keyboard focus states');
+  assert.match(css, /\.entry-foot\{position:absolute/, 'footer clear of centred content');
 });
 
-test('loading gate: orbit ring shows measured progress only', () => {
+test('loading gate: same ring, measured progress only', () => {
   assert.match(app, /id="launchRingWrap"/, 'ring exists in gate markup');
+  assert.match(app, /class="gate-halo"/, 'plasma halo harmonises gate with entry ring');
+  assert.match(app, /id="gateGrad"/, 'plasma gradient arc');
+  assert.match(css, /#launchRingArc\{[^}]*stroke:url\(#gateGrad\)/, 'arc uses plasma gradient');
   assert.match(app, /id="launchStages"/, 'named stages exist');
   assert.match(app, /function paintGateRing\(p,valid,pct\)/, 'ring painter exists');
   // Fraction comes from verified bytes or completed assemblies only.
@@ -70,7 +72,15 @@ test('loading gate: orbit ring shows measured progress only', () => {
   assert.match(app, /else if\(p\.steps&&p\.completed!==undefined\)frac=/);
   assert.match(app, /wrap\.classList\.add\('indeterminate'\)/, 'unknown progress is indeterminate, not faked');
   assert.match(css, /\.gate-ringwrap\.indeterminate svg\{animation:gateSpin/, 'indeterminate arc rotates');
-  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.gate-ringwrap\.indeterminate svg/, 'reduced motion respected');
+  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.gate-ringwrap\.indeterminate svg,\.gate-halo/, 'reduced motion respected');
+  // Animation energy is driven by the same measured fraction, smoothed
+  // by CSS transition between real updates; unknown = gentle idle.
+  assert.match(app, /wrap\.style\.setProperty\('--gate-frac',String\(frac===null\?0\.25:frac\)\)/);
+  assert.match(css, /opacity:calc\(\.45 \+ var\(--gate-frac,\.25\)\*\.55\);transition:opacity \.9s ease,filter \.9s ease/);
+  // Entry ring: continuous animation + cheap scroll/drag parallax.
+  assert.match(html, /addEventListener\('wheel'/, 'scroll parallax');
+  assert.match(html, /addEventListener\('touchmove'/, 'drag parallax');
+  assert.match(html, /px\+=\(tx-px\)\*0\.06/, 'parallax lerped smooth');
 });
 
 test('loading gate: stages map from the real loader labels', () => {
@@ -91,7 +101,8 @@ test('loading gate: stages map from the real loader labels', () => {
   assert.match(app, /Original Falcon and tower\. No substitute models\./);
 });
 
-test('initial loading veil: orbital ring, reduced-motion safe', () => {
-  assert.match(html, /id="appLoading"[^>]*><span class="ring"/, 'appLoading has the orbit ring');
+test('initial loading veil: plasma ring, reduced-motion safe', () => {
+  assert.match(html, /id="appLoading"[^>]*><span class="ring"/, 'appLoading has the ring');
+  assert.match(html, /conic-gradient\(from 0deg,#ff5a3c/, 'veil ring is the plasma ring');
   assert.match(html, /@media\(prefers-reduced-motion:reduce\)\{#appLoading \.ring\{animation:none\}\}/);
 });

@@ -4,8 +4,8 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
-<meta name="universe-build" content="2026-12-14-cabin-gate-1"/>
-<script src="universe-build.js?v=2026-12-14-cabin-gate-1"></script>
+<meta name="universe-build" content="2026-12-14-hero-ring-1"/>
+<script src="universe-build.js?v=2026-12-14-hero-ring-1"></script>
 <!-- PWA (Batch 8): manifest only, deliberately no service worker —
      see docs/pwa-and-deploy.md. Theme matches --bg in style.css. -->
 <link rel="manifest" href="manifest.webmanifest"/>
@@ -32,25 +32,104 @@
      preloaded main script can never execute before the globals it
      reads at eval time — previously that ordering held only because
      it was the slowest download. -->
-<link rel="preload" href="style.css?v=2026-12-14-cabin-gate-1" as="style">
+<link rel="preload" href="style.css?v=2026-12-14-hero-ring-1" as="style">
 <link rel="preload" href="lib/three.min.js" as="script">
-<link rel="preload" href="app.js?v=2026-12-14-cabin-gate-1" as="script">
-<link rel="stylesheet" href="style.css?v=2026-12-14-cabin-gate-1">
-<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-14-cabin-gate-1">
-<style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 70% at 50% 118%,#0b3a6e 0%,#06264e 34%,#02030a 68%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:74px;height:74px;border-radius:50%;border:1px solid rgba(125,211,252,.25);border-top-color:#7dd3fc;box-shadow:0 0 34px rgba(56,150,255,.35),inset 0 0 24px rgba(56,150,255,.18);animation:appOrbit 1.6s linear infinite;position:relative}#appLoading .ring::after{content:"";position:absolute;top:-4px;left:50%;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#e0f2fe;box-shadow:0 0 12px #7dd3fc}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
+<link rel="preload" href="app.js?v=2026-12-14-hero-ring-1" as="script">
+<link rel="stylesheet" href="style.css?v=2026-12-14-hero-ring-1">
+<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-14-hero-ring-1">
+<style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(90% 90% at 50% 50%,#050914 0%,#010208 72%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:min(72vmin,420px);height:min(72vmin,420px);border-radius:50%;background:conic-gradient(from 0deg,#ff5a3c,#ff2e63,#a855f7,#0ea5e9,#22d3ee,#2563eb,#c084fc,#ff5a3c);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);filter:drop-shadow(0 0 26px rgba(99,102,241,.65));animation:appOrbit 9s linear infinite;position:absolute;opacity:.9}#appLoading .word,#appLoading .sub{position:relative;z-index:1}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
 </head>
 <body>
 <div id="appLoading" role="status" aria-label="Loading Universe"><span class="ring" aria-hidden="true"></span><span class="word">UNIVERSE</span><span class="sub">Preparing the cosmos…</span></div>
 <div id="entryPicker" role="dialog" aria-modal="true" aria-labelledby="entryPickerTitle">
-<div class="entry-sky" aria-hidden="true"><div class="entry-stars"></div><div class="entry-orbit"><span class="entry-sat"></span></div><div class="entry-earth"><div class="entry-earth-day"></div><div class="entry-earth-night"></div><div class="entry-terminator"></div></div><div class="entry-limb"></div></div>
+<canvas id="entryHeroCanvas" aria-hidden="true"></canvas>
 <div class="entry-shell">
-<header class="entry-head"><p class="entry-kicker">THE REAL-TIME INTERACTIVE COSMOS</p><h2 id="entryPickerTitle">UNIVERSE</h2><p class="entry-sub">Real data. Real physics. Choose how you enter.</p></header>
+<header class="entry-head"><p class="entry-kicker">REAL DATA &middot; REAL PHYSICS</p><h2 id="entryPickerTitle">UNIVERSE</h2><p class="entry-sub">The real cosmos, computed live. Choose how you enter.</p></header>
 <div class="entry-choices">
-<button id="entryPickObservation" class="entry-choice entry-obs" type="button"><span class="entry-choice-img" aria-hidden="true"></span><span class="entry-choice-body"><span class="entry-choice-tag">◉ BYPASS · NO FUEL, NO COST</span><b>Observation</b><small>Teleport or fly anywhere — planets, moons, deep space. Quick viewing at real distances, land on real terrain.</small><span class="entry-choice-go">Enter the observatory <span aria-hidden="true">→</span></span></span></button>
-<button id="entryPickSimulation" class="entry-choice entry-sim" type="button"><span class="entry-choice-img" aria-hidden="true"></span><span class="entry-choice-body"><span class="entry-choice-tag">🚀 REAL PHYSICS · FUEL &amp; GUIDANCE</span><b>Simulation</b><small>Start at LC-39A next to the Falcon. Declare your fuel, fly to the Moon or Mars — physics decides.</small><span class="entry-choice-go">Begin the mission <span aria-hidden="true">→</span></span></span></button>
+<button id="entryPickObservation" class="entry-choice entry-obs" type="button"><b>Observation</b><small>Bypass &middot; no fuel, no cost &mdash; teleport or fly anywhere</small></button>
+<button id="entryPickSimulation" class="entry-choice entry-sim" type="button"><b>Simulation</b><small>Real physics &middot; fuel &amp; guidance &mdash; declare your fuel, physics decides</small></button>
 </div>
-<p class="entry-foot">Real textures &amp; terrain from NASA / scientific sources · positions computed on-device</p>
-</div></div>
+</div>
+<p class="entry-foot">Real textures &amp; terrain from NASA / scientific sources &middot; positions computed on-device</p>
+</div>
+<script>
+/* Hero ring (owner 2026-12-14, reference design language): one enormous
+   animated plasma ring dominates the viewport; everything else is cut.
+   Canvas 2D only — no WebGL, no image downloads. DPR capped, mobile
+   frame-throttled, pauses when hidden or once a mode is chosen, and
+   reduced-motion draws a single static ring. */
+(function(){
+ var cv=document.getElementById('entryHeroCanvas');if(!cv||!cv.getContext)return;
+ var ctx=cv.getContext('2d'),picker=document.getElementById('entryPicker');
+ var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+ var W=0,H=0,cx=0,cy=0,R=0,stars=[],raf=0,last=0,t0=performance.now(),px=0,py=0,tx=0,ty=0;
+ function size(){
+  var dpr=Math.min(window.devicePixelRatio||1,innerWidth<700?1.5:2);
+  W=innerWidth;H=innerHeight;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
+  cx=W/2;cy=H*0.5;R=Math.min(H*0.47,Math.max(W,H)*0.44);
+  stars=[];var n=Math.round(Math.min(190,W*H/9000));
+  for(var i=0;i<n;i++)stars.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.3+0.3,p:Math.random()*6.28,c:Math.random()<0.18?'#93c5fd':(Math.random()<0.1?'#fca5a5':'#e2e8f0')});
+ }
+ function gradient(){
+  if(!ctx.createConicGradient)return '#38bdf8';
+  var g=ctx.createConicGradient(-Math.PI/2,cx+px,cy+py);
+  g.addColorStop(0,'#ff5a3c');g.addColorStop(0.14,'#ff2e63');g.addColorStop(0.3,'#a855f7');
+  g.addColorStop(0.46,'#6366f1');g.addColorStop(0.58,'#0ea5e9');g.addColorStop(0.68,'#22d3ee');
+  g.addColorStop(0.8,'#2563eb');g.addColorStop(0.92,'#c084fc');g.addColorStop(1,'#ff5a3c');
+  return g;
+ }
+ function draw(now){
+  var t=(now-t0)/1000;
+  ctx.fillStyle='#010208';ctx.fillRect(0,0,W,H);
+  for(var i=0;i<stars.length;i++){var s=stars[i];
+   ctx.globalAlpha=reduced?0.75:0.35+0.55*Math.abs(Math.sin(t*0.7+s.p));
+   ctx.fillStyle=s.c;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,6.2832);ctx.fill();}
+  ctx.globalAlpha=1;
+  var grad=gradient(),strands=W<700?64:96,seg=170;
+  ctx.lineCap='round';
+  for(var pass=0;pass<3;pass++){
+   ctx.strokeStyle=grad;
+   ctx.lineWidth=pass===0?R*0.055:(pass===1?1.6:0.8);
+   ctx.globalAlpha=pass===0?0.05:(pass===1?0.5:0.85);
+   ctx.globalCompositeOperation=pass===0?'source-over':'lighter';
+   var count=pass===0?10:strands;
+   for(var k=0;k<count;k++){
+    var off=(k/(count-1)-0.5)*R*0.085,ph=k*1.618,fr=3+(k%5);
+    ctx.beginPath();
+    for(var j=0;j<=seg;j++){
+     var a=j/seg*6.28318;
+     var wob=Math.sin(a*fr+ph+t*0.55)*R*0.016+Math.sin(a*7-ph*2-t*0.9)*R*0.009+Math.sin(a*13+ph+t*1.4)*R*0.004;
+     var r=R+off+wob,x=cx+px+Math.cos(a)*r,y=cy+py+Math.sin(a)*r;
+     if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+   }
+  }
+  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  /* soft inner vignette so centred type stays readable over filaments */
+  var v=ctx.createRadialGradient(cx+px,cy+py,R*0.1,cx+px,cy+py,R*0.92);
+  v.addColorStop(0,'rgba(1,2,8,0.55)');v.addColorStop(0.72,'rgba(1,2,8,0.28)');v.addColorStop(1,'rgba(1,2,8,0)');
+  ctx.fillStyle=v;ctx.beginPath();ctx.arc(cx+px,cy+py,R*0.92,0,6.2832);ctx.fill();
+ }
+ function frame(now){
+  raf=requestAnimationFrame(frame);
+  if(document.hidden||!picker||picker.style.display==='none'||!document.body.contains(picker)){cancelAnimationFrame(raf);raf=0;return;}
+  var minGap=W<700?33:16; /* ~30fps phone, ~60fps desktop */
+  if(now-last<minGap)return;last=now;px+=(tx-px)*0.06;py+=(ty-py)*0.06;draw(now);
+ }
+ size();draw(performance.now());
+ if(!reduced)raf=requestAnimationFrame(frame);
+ addEventListener('resize',function(){size();draw(performance.now());});
+ if(!reduced){ /* subtle scroll/drag/pointer parallax, lerped in frame */
+  addEventListener('pointermove',function(e){tx=(e.clientX/innerWidth-0.5)*22;ty=(e.clientY/innerHeight-0.5)*16;},{passive:true});
+  addEventListener('wheel',function(e){ty=Math.max(-18,Math.min(18,ty+e.deltaY*0.02));},{passive:true});
+  addEventListener('touchmove',function(e){var t=e.touches&&e.touches[0];if(t){tx=(t.clientX/innerWidth-0.5)*22;ty=(t.clientY/innerHeight-0.5)*16;}},{passive:true});
+ }
+ document.addEventListener('visibilitychange',function(){
+  if(!document.hidden&&!reduced&&!raf&&document.body.contains(picker)&&picker.style.display!=='none')raf=requestAnimationFrame(frame);});
+})();
+</script>
 <div id="scene"></div><div id="labels"></div><div id="err"></div><div id="loadIssue" role="status"></div><script>window.__loadIssues={};window.UniverseLoadIssue=function(label,fallback){if(window.__loadIssues[label])return;window.__loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}console.warn(label+' failed',fallback||'')};</script><div id="eclipseBanner" role="status"></div>
 <div id="cinemaVeil" aria-hidden="true"></div>
 <div id="followHud" role="status"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button" aria-label="Closer" title="Closer">＋</button><button id="followWider" type="button" aria-label="Wider" title="Wider">－</button><button id="followStop" class="stop" type="button" aria-label="Stop following" title="Stop following">■</button></div>
@@ -266,61 +345,61 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/astronomy.browser.min.js"></script>
 <script src="lib/satellite.min.js"></script>
-<script src="universe-flight-recorder.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-scale.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-physics.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-sim.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-lod.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-retarget.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-runtime.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-core.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-falcon.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-flight-bridge.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-cues.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-labels.js?v=2026-12-14-cabin-gate-1"></script>
+<script src="universe-flight-recorder.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-scale.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-physics.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-sim.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-lod.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-retarget.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-runtime.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-core.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-falcon.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-flight-bridge.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-cues.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-labels.js?v=2026-12-14-hero-ring-1"></script>
 <!-- universe-gfx.js stays loaded for attachContextLossRecovery only;
      its quality table is reference-only and not applied (QUALITY_APPLIED
      is false — live presets are SETTINGS + UniverseRuntime). -->
-<script src="universe-gfx.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-human.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-env.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-cockpit.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-ephemeris.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-road-materials.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-site-grade.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-regional-tiles.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-terrain.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-earth-tiles.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-physical-atmosphere.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-continuous-earth.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-transit.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-launch-cam.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-scene-lod.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-scenery-lod.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-vehicle-batch.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-surface-passes.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="lunx-launch.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-flame.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-heavy.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-smoke-water.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-dragon-return.js?v=2026-12-14-cabin-gate-1"></script>
+<script src="universe-gfx.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-human.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-env.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-cockpit.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-ephemeris.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-road-materials.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-site-grade.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-regional-tiles.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-terrain.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-earth-tiles.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-physical-atmosphere.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-continuous-earth.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-transit.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-launch-cam.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-scene-lod.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-scenery-lod.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-vehicle-batch.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-surface-passes.js?v=2026-12-14-hero-ring-1"></script>
+<script src="lunx-launch.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-flame.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-heavy.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-smoke-water.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-dragon-return.js?v=2026-12-14-hero-ring-1"></script>
 <!-- Deferred (Batch 7): UniverseReturnPreview is read only inside
      return-lab functions in app.js, every read guarded
      (window.UniverseReturnPreview), and no other script references
      it; it has no DOM/eval side effects. Deferred execution (before
      DOMContentLoaded) is long before any return can be previewed. -->
-<script defer src="universe-return-preview.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-return-visual.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-vehicle-detail.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-cabin-hero.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="lunx-model.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="lunx-assets.js?v=2026-12-14-cabin-gate-1"></script>
+<script defer src="universe-return-preview.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-return-visual.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-vehicle-detail.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-cabin-hero.js?v=2026-12-14-hero-ring-1"></script>
+<script src="lunx-model.js?v=2026-12-14-hero-ring-1"></script>
+<script src="lunx-assets.js?v=2026-12-14-hero-ring-1"></script>
 <!-- Deferred (Batch 7): UniverseCinematic is read only inside
      launch/destination/QA functions in app.js, every read optional
      (window.UniverseCinematic?.), and no other script references it;
      it has no DOM/eval side effects. If app.js runs first, the
      guarded calls simply skip until the deferred script lands. -->
-<script defer src="universe-cinematic.js?v=2026-12-14-cabin-gate-1"></script>
+<script defer src="universe-cinematic.js?v=2026-12-14-hero-ring-1"></script>
 <!-- Minified module builds (2026-12-13 iPhone fault): the unminified
      three.webgpu.js + three.core.js graph is 3.28 MB of source for the
      launchpad GLTFLoader import alone; WebKit on iPhone 12 mini failed
@@ -330,25 +409,25 @@
      their fresh URLs also bypass any stale cached module. -->
 <script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
 <div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
-<script src="universe-scene.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-stream.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-fluid.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-cockpit3d.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-missions.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-integration.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-ui-ux.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-realism.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-descent-visual.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-observer.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-observation.js?v=2026-12-14-cabin-gate-1"></script>
-<script src="universe-walkthrough.js?v=2026-12-14-cabin-gate-1"></script>
+<script src="universe-scene.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-stream.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-fluid.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-cockpit3d.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-missions.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-integration.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-ui-ux.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-realism.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-descent-visual.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-observer.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-observation.js?v=2026-12-14-hero-ring-1"></script>
+<script src="universe-walkthrough.js?v=2026-12-14-hero-ring-1"></script>
 <script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
 <!-- Batch 7: bootstrap last. It appends app.js (preloaded above);
      running it after every synchronous script makes the eval order
      deterministic instead of download-speed-dependent. The two
      deferred scripts above may still land after app.js starts —
      both are only read through guarded optional references. -->
-<script src="renderer-bootstrap.js?v=2026-12-14-cabin-gate-1"></script>
+<script src="renderer-bootstrap.js?v=2026-12-14-hero-ring-1"></script>
 
 </body>
 </html>

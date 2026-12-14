@@ -579,89 +579,57 @@ body.launching #lcCueBanner{
 body.surfacing #loadIssue[data-scope="orbit"],body.launching #loadIssue[data-scope="orbit"]{display:none!important}
 body.surfacing #loadIssue{top:calc(8px + env(safe-area-inset-top));bottom:auto;left:auto;right:calc(8px + env(safe-area-inset-right));max-width:min(300px,calc(100vw - 16px));font-size:11px}
 
-/* ==== Entry homepage + loading gate (owner 2026-12-14): orbital front.
-   Imagery is existing real assets only (Earth day/night maps, Milky Way
-   centre, Dragon photo skin) — the same files the scene itself loads, so
-   they are cached for whichever mode is chosen. No WebGL before choice,
-   no backdrop blur, transform/opacity animation only. ==== */
-#entryPicker{position:fixed;inset:0;z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:16px;background:#02030a;overflow:hidden}
-.entry-sky{position:absolute;inset:0;pointer-events:none}
-.entry-stars{position:absolute;inset:0;background:url("assets/ds/milky-way-center.jpg") center 18%/cover no-repeat;opacity:.5;
- -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 42%,transparent 78%);mask-image:linear-gradient(180deg,#000 0%,#000 42%,transparent 78%)}
-.entry-orbit{position:absolute;left:50%;top:34%;width:min(150vw,1500px);height:min(52vw,520px);transform:translate(-50%,-50%) rotate(-11deg);
- border:1px solid rgba(125,211,252,.28);border-radius:50%;box-shadow:0 0 24px rgba(56,150,255,.12) inset}
-.entry-orbit::before{content:"";position:absolute;inset:9% 4%;border:1px dashed rgba(125,211,252,.14);border-radius:50%}
-.entry-sat{position:absolute;left:50%;top:50%;width:0;height:0;animation:entrySat 46s linear infinite}
-.entry-sat::after{content:"";position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:#e0f2fe;box-shadow:0 0 14px 3px rgba(125,211,252,.85)}
-@keyframes entrySat{from{transform:rotate(0deg) translateX(calc(min(150vw,1500px)/2))}to{transform:rotate(360deg) translateX(calc(min(150vw,1500px)/2))}}
-.entry-earth{--earth:max(760px,165vw);position:absolute;left:50%;bottom:calc(16dvh - var(--earth));width:var(--earth);height:var(--earth);
- transform:translateX(-50%);border-radius:50%;overflow:hidden;background:#06264e;
- box-shadow:0 -18px 90px rgba(56,150,255,.5),0 0 0 1px rgba(125,211,252,.35),inset 0 26px 60px rgba(186,230,253,.35),inset 0 -80px 140px rgba(2,6,23,.85)}
-.entry-earth-day,.entry-earth-night{position:absolute;left:-10%;right:-10%;top:-46%;height:152%;background-size:cover;background-position:15% 50%}
-.entry-earth-day{background-image:url("assets/tex/earth_daymap_2k.jpg");animation:entryDrift 90s ease-in-out infinite alternate}
-.entry-earth-night{background-image:url("assets/tex/earth_nightmap_2k.jpg");opacity:.92;
- -webkit-mask-image:linear-gradient(102deg,transparent 52%,#000 76%);mask-image:linear-gradient(102deg,transparent 52%,#000 76%)}
-.entry-terminator{position:absolute;inset:0;background:linear-gradient(102deg,transparent 46%,rgba(251,191,36,.14) 58%,rgba(2,6,23,.62) 82%)}
-@keyframes entryDrift{from{transform:translateX(-1.6%)}to{transform:translateX(1.6%)}}
-.entry-limb{position:absolute;left:50%;bottom:16dvh;width:max(760px,165vw);height:120px;transform:translate(-50%,50%);border-radius:50%;
- background:radial-gradient(50% 100% at 50% 0%,rgba(125,211,252,.5),rgba(56,150,255,.14) 55%,transparent 75%);filter:blur(6px)}
-.entry-shell{position:relative;z-index:1;width:min(920px,100%);max-height:100%;display:flex;flex-direction:column;align-items:center;
- padding-top:max(2dvh,env(safe-area-inset-top));box-sizing:border-box}
-.entry-head{text-align:center;margin-bottom:20px}
-.entry-kicker{margin:0 0 8px;color:#7dd3fc;font:600 11px/1.4 Inter,system-ui,sans-serif;letter-spacing:.34em;text-indent:.34em}
-#entryPicker h2{margin:0;font:900 clamp(42px,9vw,84px)/1 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.22em;text-indent:.22em;color:#f0f9ff;
- text-shadow:0 0 34px rgba(56,150,255,.65),0 2px 18px rgba(2,6,23,.9)}
-.entry-sub{margin:10px 0 0;color:#cbd5e1;font:500 clamp(14px,2.4vw,17px)/1.45 Inter,system-ui,sans-serif;text-shadow:0 1px 10px rgba(2,6,23,.95)}
-.entry-choices{display:grid;grid-template-columns:1fr 1fr;gap:16px;width:100%}
-.entry-choice{display:flex;gap:0;padding:0;overflow:hidden;text-align:left;cursor:pointer;color:#e0f2fe;
- background:rgba(6,14,30,.78);border:1px solid rgba(125,211,252,.32);border-radius:18px;
- box-shadow:0 24px 60px rgba(0,0,0,.55);font:400 15px/1.45 Inter,system-ui,sans-serif;
- transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease}
-.entry-choice:hover,.entry-choice:focus-visible{transform:translateY(-4px);border-color:#7dd3fc;box-shadow:0 30px 70px rgba(0,0,0,.6),0 0 34px rgba(56,150,255,.35);outline:none}
-.entry-choice:active{transform:translateY(-1px) scale(.995)}
-.entry-choice-img{flex:0 0 38%;min-height:168px;background-size:cover;background-position:center;transition:transform .6s ease}
-.entry-choice:hover .entry-choice-img{transform:scale(1.06)}
-.entry-obs .entry-choice-img{background-image:linear-gradient(90deg,transparent 55%,rgba(6,14,30,.9)),url("assets/ds/milky-way-center.jpg")}
-.entry-sim .entry-choice-img{background-image:linear-gradient(90deg,transparent 55%,rgba(6,14,30,.9)),url("assets/tex/falcon_dragon.jpg");background-size:cover,210% 100%;background-position:center,left center}
-.entry-choice-body{display:flex;flex-direction:column;gap:5px;padding:18px 18px 16px 6px}
-.entry-choice-tag{color:#7dd3fc;font:700 10.5px/1.3 Inter,system-ui,sans-serif;letter-spacing:.18em}
-.entry-sim .entry-choice-tag{color:#fbbf24}
-.entry-choice b{font:700 26px/1.1 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.06em;color:#f0f9ff}
-.entry-choice small{color:#a8bdd4;font-size:13.5px;line-height:1.5}
-.entry-choice-go{margin-top:auto;padding-top:8px;color:#e0f2fe;font-weight:600;font-size:14px}
-.entry-foot{margin:16px 0 0;text-align:center;color:rgba(203,213,225,.75);font:400 11.5px/1.5 Inter,system-ui,sans-serif;letter-spacing:.06em;text-shadow:0 1px 8px rgba(2,6,23,.95)}
+/* ==== Entry homepage (owner 2026-12-14, hero-ring reference): one
+   enormous animated plasma ring on black space, centred type, two pill
+   choices — card clutter cut. Ring is canvas 2D (inline in index.html):
+   no WebGL, no image downloads, DPR capped, phone frame-throttled,
+   pauses hidden/chosen, reduced-motion static. ==== */
+#entryPicker{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:#010208;overflow:hidden}
+#entryHeroCanvas{position:absolute;inset:0;pointer-events:none}
+.entry-shell{position:relative;z-index:1;width:min(760px,100%);max-height:100%;display:flex;flex-direction:column;align-items:center;text-align:center;box-sizing:border-box}
+.entry-head{text-align:center}
+.entry-kicker{margin:0 0 14px;color:rgba(226,232,240,.72);font:600 11px/1.4 Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}
+#entryPicker h2{margin:0;font:900 clamp(44px,11vw,96px)/1.02 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.14em;text-indent:.14em;color:#f8fafc;text-shadow:0 0 44px rgba(99,102,241,.55),0 2px 22px rgba(1,2,8,.95)}
+.entry-sub{margin:16px auto 0;max-width:520px;color:rgba(226,232,240,.86);font:500 clamp(14px,2.4vw,17px)/1.5 Inter,system-ui,sans-serif;text-shadow:0 1px 12px rgba(1,2,8,.95)}
+.entry-choices{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:34px;width:min(720px,100%)}
+.entry-choice{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:64px;flex:1 1 280px;max-width:350px;padding:13px 24px 12px;border-radius:999px;cursor:pointer;color:#f8fafc;background:rgba(2,6,23,.55);border:1px solid rgba(226,232,240,.45);box-shadow:0 18px 50px rgba(0,0,0,.55),inset 0 0 24px rgba(99,102,241,.12);font:400 15px/1.4 Inter,system-ui,sans-serif;transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease,background .25s ease}
+.entry-choice b{font:700 19px/1.15 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.1em}
+.entry-choice small{color:rgba(203,213,225,.82);font-size:11.5px;line-height:1.4;letter-spacing:.02em}
+.entry-obs{border-color:rgba(56,189,248,.65)}
+.entry-sim{border-color:rgba(255,90,60,.6)}
+.entry-choice:hover,.entry-choice:focus-visible{transform:translateY(-3px);background:rgba(15,23,42,.78);outline:none}
+.entry-obs:hover,.entry-obs:focus-visible{border-color:#38bdf8;box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 36px rgba(56,189,248,.45)}
+.entry-sim:hover,.entry-sim:focus-visible{border-color:#ff7a59;box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 36px rgba(255,90,60,.4)}
+.entry-choice:active{transform:translateY(-1px) scale(.99)}
+.entry-foot{position:absolute;z-index:1;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));margin:0;padding:0 16px 0 84px;text-align:center;color:rgba(203,213,225,.55);font:400 11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.06em;text-shadow:0 1px 8px rgba(1,2,8,.95);pointer-events:none}
 @media(max-width:700px){
  #entryPicker{padding:12px}
- .entry-earth-night{display:none} /* phone: skip the night-map download */
- .entry-head{margin-bottom:14px}
- .entry-choices{grid-template-columns:1fr;gap:12px}
- .entry-choice-img{flex-basis:104px;min-height:118px}
- .entry-choice-body{padding:13px 14px 12px 2px;gap:3px}
- .entry-choice b{font-size:21px}
- .entry-choice small{font-size:12.5px;line-height:1.42}
- .entry-choice-go{padding-top:5px;font-size:13px}
- .entry-foot{margin-top:12px;font-size:10.5px;padding:0 4px 0 72px}
- .entry-earth{--earth:max(620px,190vw);bottom:calc(11dvh - var(--earth))}
- .entry-limb{width:max(620px,190vw);bottom:11dvh}
- .entry-orbit{top:30%}
+ .entry-choices{flex-direction:column;align-items:center;gap:12px;margin-top:28px}
+ .entry-choice{flex:none;width:min(308px,100%);min-height:64px;padding:12px 20px 11px}
+ #entryPicker h2{font-size:clamp(40px,12.5vw,54px)}
+ .entry-sub{max-width:300px}
+ .entry-foot{display:none} /* phone: cut noise, ring owns the bottom */
 }
-@media(max-height:560px){.entry-foot{display:none}.entry-head{margin-bottom:10px}#entryPicker h2{font-size:38px}}
-@media(prefers-reduced-motion:reduce){.entry-sat,.entry-earth-day{animation:none}.entry-choice,.entry-choice-img{transition:none}}
+@media(max-height:820px){.entry-foot{display:none}}
+@media(max-height:560px){.entry-foot{display:none}.entry-choices{margin-top:20px}#entryPicker h2{font-size:38px}.entry-sub{margin-top:10px}}
+@media(prefers-reduced-motion:reduce){.entry-choice{transition:none}}
 
 /* ==== Launch loading gate: orbit ring + named stages, real progress ==== */
 #launchAssetGate{position:fixed;inset:0;z-index:210;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;
- background:radial-gradient(120% 70% at 50% 118%,#0b3a6e 0%,#06264e 34%,#02030a 68%);color:#f0f9ff;font-family:Inter,system-ui,sans-serif}
+ background:radial-gradient(90% 90% at 50% 42%,#050914 0%,#010208 74%);color:#f0f9ff;font-family:Inter,system-ui,sans-serif}
 .gate-shell{width:min(100%,460px);margin:auto;text-align:center;position:relative;z-index:1}
 .gate-kicker{font-size:11px;letter-spacing:.3em;text-indent:.3em;color:#7dd3fc;font-weight:700}
 .gate-shell h2{font:700 clamp(26px,6vw,34px)/1.12 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.08em;margin:14px 0 8px}
 #launchAssetGateText{font-size:14px;color:#a8bdd4;line-height:1.55;overflow-wrap:anywhere;margin:0}
-.gate-ringwrap{position:relative;width:172px;height:172px;margin:22px auto 6px}
+.gate-ringwrap{position:relative;width:min(62vmin,248px);height:min(62vmin,248px);margin:20px auto 6px}
+.gate-halo{position:absolute;inset:-13%;border-radius:50%;background:conic-gradient(from 0deg,#ff5a3c,#ff2e63,#a855f7,#0ea5e9,#22d3ee,#2563eb,#c084fc,#ff5a3c);-webkit-mask:radial-gradient(closest-side,transparent 76%,#000 77%,#000 90%,transparent 91%);mask:radial-gradient(closest-side,transparent 76%,#000 77%,#000 90%,transparent 91%);filter:blur(calc(9px - var(--gate-frac,.25)*5px)) drop-shadow(0 0 calc(14px + var(--gate-frac,.25)*30px) rgba(99,102,241,.65));opacity:calc(.45 + var(--gate-frac,.25)*.55);transition:opacity .9s ease,filter .9s ease;animation:gateHalo 14s linear infinite;pointer-events:none}
+@keyframes gateHalo{to{transform:rotate(360deg)}}
 .gate-ringwrap svg{width:100%;height:100%;transform:rotate(-90deg)}
 .gate-ring-track{fill:none;stroke:rgba(125,211,252,.18);stroke-width:5}
-#launchRingArc{fill:none;stroke:#38bdf8;stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 8px rgba(56,189,248,.8));transition:stroke-dashoffset .6s ease}
+#launchRingArc{fill:none;stroke:url(#gateGrad);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 10px rgba(168,85,247,.85));transition:stroke-dashoffset .6s ease}
 .gate-ringwrap.indeterminate svg{animation:gateSpin 2.6s linear infinite}
 @keyframes gateSpin{to{transform:rotate(270deg)}}
-.gate-earth{position:absolute;inset:26px;border-radius:50%;overflow:hidden;background:#06264e url("assets/tex/earth_daymap_2k.jpg") 58% 40%/cover;
+.gate-earth{position:absolute;inset:13%;border-radius:50%;overflow:hidden;background:#06264e url("assets/tex/earth_daymap_2k.jpg") 58% 40%/cover;
  box-shadow:inset 0 14px 34px rgba(186,230,253,.35),inset -34px -18px 54px rgba(2,6,23,.88),0 0 44px rgba(56,150,255,.4)}
 .gate-ring-pct{position:absolute;inset:auto 0 -8px;text-align:center;font:700 17px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.1em;color:#e0f2fe;
  text-shadow:0 1px 10px rgba(2,6,23,.95);font-variant-numeric:tabular-nums}
@@ -689,8 +657,9 @@ body.surfacing #loadIssue{top:calc(8px + env(safe-area-inset-top));bottom:auto;l
  color:#f0f9ff;font-weight:700;cursor:pointer;font-size:14px}
 .gate-actions button:hover,.gate-actions button:focus-visible{border-color:#7dd3fc;outline:none}
 #launchStreamActions{display:none}
-@media(max-height:760px){.gate-ringwrap{width:128px;height:128px;margin:14px auto 2px}.gate-earth{inset:20px}.gate-shell h2{margin:10px 0 6px}#launchStages{gap:5px 14px;margin-top:12px;padding-top:11px}.gate-note{margin-top:10px}}
-@media(prefers-reduced-motion:reduce){.gate-ringwrap.indeterminate svg,#launchStages li.active::before{animation:none}#launchRingArc{transition:none}}
+@media(max-height:760px){.gate-ringwrap{width:min(40vmin,150px);height:min(40vmin,150px);margin:10px auto 2px}.gate-earth{inset:13%}.gate-shell h2{margin:10px 0 6px}#launchStages{gap:5px 14px;margin-top:12px;padding-top:11px}.gate-note{margin-top:10px}}
+@media(max-width:700px){#launchAssetGate{padding:16px}.gate-shell h2{font-size:25px}#launchStages{padding-left:60px;font-size:11.5px;gap:5px 12px}.gate-note{margin-top:8px}}
+@media(prefers-reduced-motion:reduce){.gate-ringwrap.indeterminate svg,.gate-halo,#launchStages li.active::before{animation:none}#launchRingArc{transition:none}}
 
 /* Simulation uses the actual observatory clock DOM, never a duplicate clock.
    The existing telemetry bubble is available in all physical contexts. */
