@@ -482,8 +482,11 @@ function predictEarthReturn(s,earth,moon,dv,opts){
  let p=sub(s.p,earth.p),v=sub(s.v,earth.v||[0,0,0]);
  let fuel=prop?prop.fuelKg:0,t=0,burned=0;
  const mdot=prop?(prop.thrustN||1600)/((prop.ispS||300)*G0):0;
- const moonAt=(tt)=>{const dir=rotateAxis(unit(moonVec0),normal,rate*tt);
-  return {p:mul(dir,moonDist),v:mul(unit(cross(normal,dir)),moonDist*rate)};};
+ const moonU=unit(moonVec0),moonW=cross(normal,moonU);
+ const moonAt=(tt)=>{const c=Math.cos(rate*tt),sn=Math.sin(rate*tt);
+  const dir=add(mul(moonU,c),mul(moonW,sn));
+  return {p:mul(dir,moonDist),
+   v:mul(add(mul(moonW,c),mul(moonU,-sn)),moonDist*rate)};};
  let stage=(opts&&opts.toPerilune)?'perilune':(dv?'burn':'coast');
  let prevVrM=null,minR=Infinity,entry=null;
  for(let i=0;i<400000&&t<14*86400;i++){
@@ -528,7 +531,8 @@ function finitePropulsionCmd(s,target,points){
   (prop.guidancePhase&&prop.guidancePhase.indexOf('return-')===0)||
   prop.guidancePhase==='earth-entry'||
   (norm(sub(target.p,earth.p))<2e7&&
-   (prop.guidancePhase==='lunar-orbit'||prop.guidancePhase==='arrival')&&
+   (prop.guidancePhase==='lunar-orbit'||prop.guidancePhase==='arrival'||
+    prop.guidancePhase==='lunar-circularise')&&
    shipMoonDist0<1.2e8);
  if(norm(sub(target.p,earth.p))<2e7&&!returnMode)return null; // Earth parking target
  const mu=bodies.earth[1],rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
@@ -553,7 +557,8 @@ function finitePropulsionCmd(s,target,points){
   const rM=norm(rMVec),vM=norm(vMVec),vrM=dot(rMVec,vMVec)/Math.max(1,rM);
   const epsM=vM*vM/2-muM/rM;
   if(!prop.guidancePhase||prop.guidancePhase==='lunar-orbit'||
-     prop.guidancePhase==='arrival')prop.guidancePhase='return-wait';
+     prop.guidancePhase==='arrival'||
+     prop.guidancePhase==='lunar-circularise')prop.guidancePhase='return-wait';
   const burnTrack=(key)=>{
    const mass=prop.dryKg+prop.fuelKg;
    const dtEst=prop[key+'Last']===undefined?5:
@@ -578,41 +583,65 @@ function finitePropulsionCmd(s,target,points){
      prop._teiBurned=0;prop._teiLast=undefined;}
     else return [0,0,0];
    }else{
-    /* Window search on perilune approach. */
-    if(vrM<0&&rM<1.2e7&&(prop._retCheckAt===undefined||
-        s.elapsed-prop._retCheckAt>7200)){
+    /* Window search on perilune approach. A circular lunar
+     * orbit has no perilune to wait for: TEI from 100 km
+     * needs ~1,136 m/s of finite burn in proof (vs ~312
+     * from the elliptical capture perilune; escape alone
+     * is 675 m/s and does not reach Earth entry), so the
+     * candidate list extends and prediction burns
+     * immediately from the current position; the flown
+     * burn then starts at once, matching prediction.
+     * Predicted entry gamma target -7.1 deg circular /
+     * -6.5 deg elliptical: flown gamma runs ~0.8 deg
+     * shallower than predicted in proof, and mid-course
+     * corrections close the rest. */
+    const hMw=cross(rMVec,vMVec),
+     eMw=norm(sub(mul(cross(vMVec,hMw),1/muM),mul(rMVec,1/rM)));
+    const circularWait=epsM<0&&eMw<0.08&&rM<4e6;
+    const gammaTarget=circularWait?-7.1:-6.5;
+    if((circularWait||(vrM<0&&rM<1.2e7))&&
+        (prop._retCheckAt===undefined||
+        s.elapsed-prop._retCheckAt>(circularWait?3600:7200))){
      prop._retCheckAt=s.elapsed;
      const avail=(prop.ispS||300)*G0*
       Math.log((prop.dryKg+prop.fuelKg)/prop.dryKg);
      let best=null,lo=null,hi=null;
-     for(const dv of [140,180,220,260,290,315,330,345,360,390,420]){
+     for(const dv of circularWait?
+        [840,920,1000,1080,1160,1240]:
+        [140,180,220,260,290,315,330,345,360,390,420]){
       if(dv>avail-8)continue;
-      const pred=predictEarthReturn(s,earth,moon,dv,{toPerilune:true});
+      const pred=predictEarthReturn(s,earth,moon,dv,
+       {toPerilune:!circularWait});
       if(pred.entry){
-       const score=Math.abs(pred.entry.gammaDeg+6.5)+dv*0.002;
+       const score=Math.abs(pred.entry.gammaDeg-gammaTarget)+dv*(circularWait?0.0002:0.002);
        if(!best||score<best.score)best={dv,pred,score};
        if(!hi||dv<hi.dv)hi={dv,pred};
       }else if(!lo||dv>lo.dv)lo={dv,pred};
      }
      /* Entry corridor is only ~2 m/s wide in TEI delta-v:
       * bisect between the highest non-entry and lowest entry
-      * candidate for the -6.5 degree flight-path angle. */
+      * candidate for the target flight-path angle. */
      if(lo&&hi&&hi.dv>lo.dv){
       let a=lo.dv,b=hi.dv;
-      for(let i=0;i<9;i++){
+      for(let i=0;i<(circularWait?14:9);i++){
        const dv=(a+b)/2;
-       const pred=predictEarthReturn(s,earth,moon,dv,{toPerilune:true});
+       const pred=predictEarthReturn(s,earth,moon,dv,
+        {toPerilune:!circularWait});
        if(pred.entry){
-        const score=Math.abs(pred.entry.gammaDeg+6.5)+dv*0.002;
+        const score=Math.abs(pred.entry.gammaDeg-gammaTarget)+dv*(circularWait?0.0002:0.002);
         if(!best||score<best.score)best={dv,pred,score};
-        if(pred.entry.gammaDeg<-6.5)b=dv;else a=dv;
+        if(pred.entry.gammaDeg<gammaTarget)b=dv;else a=dv;
        }else a=dv;
       }
      }
      prop._retBest=best?{dv:best.dv,gammaDeg:best.pred.entry.gammaDeg,
       entrySpeedMps:best.pred.entry.speedMps}:null;
      if(best&&best.pred.entry.gammaDeg>-9.5&&best.pred.entry.gammaDeg<-3.5){
-      prop._teiDv=best.dv;prop.guidancePhase='return-tei-armed';
+      prop._teiDv=best.dv;
+      if(circularWait){prop.guidancePhase='return-tei';
+       prop._teiBurned=0;prop._teiLast=undefined;
+       return mul(unit(vMVec),1e6);}
+      prop.guidancePhase='return-tei-armed';
       return [0,0,0];
      }
     }
@@ -650,10 +679,12 @@ function finitePropulsionCmd(s,target,points){
       (prop._retCorrAt===undefined||s.elapsed-prop._retCorrAt>21600)){
     prop._retCorrAt=s.elapsed;
     const base=predictEarthReturn(s,earth,moon,0,{});
-    const inCorridor=(pred)=>pred.entry&&
-     pred.entry.gammaDeg>-9&&pred.entry.gammaDeg<-4.5;
+    const circCorr=prop.lunarOrbitAltKm>0;
+    const inCorridor=(pred)=>pred.entry&&(circCorr?
+     pred.entry.gammaDeg>-7.2&&pred.entry.gammaDeg<-5.7:
+     pred.entry.gammaDeg>-9&&pred.entry.gammaDeg<-4.5);
     const scoreOf=(pred)=>pred.entry?
-     Math.abs(pred.entry.gammaDeg+6.5):
+     Math.abs(pred.entry.gammaDeg+(circCorr?6.3:6.5)):
      10+Math.abs(pred.perigeeAltM-65000)/50000;
     let bestDv=0,bestScore=scoreOf(base);
     if(!inCorridor(base))for(const dv of [-12,-8,-4,-2,2,4,8,12]){
@@ -673,16 +704,35 @@ function finitePropulsionCmd(s,target,points){
    return [0,0,0];
   }
   if(prop.guidancePhase==='earth-entry'){
-   /* Apollo-style bank modulation: lift-up at bank 0 skips a
-    * shallow lunar entry back out of the atmosphere (cumulative
-    * heat on re-entry broke even the lunar shield in proof).
-    * Fly lift-down while the flight path is shallow, lift-up
-    * when steep, neutral between. Real entry guidance, and
-    * the bank rate limit in controlled() still applies. */
+   /* Apollo-style bank modulation, gentler entry (owner
+    * order 2026-12-13). Constant-bank proof sweep at
+    * 10,990 m/s: the <=7 g + shield-margin corridor is
+    * narrow and the right bank depends on entry gamma
+    * (-6.0 deg wants ~75 deg bank, -6.3 wants ~60, -6.5
+    * wants ~45; lift-up skips out and cumulative re-entry
+    * heat breaks even the lunar shield, neutral bank peaks
+    * 8-15 g). Guidance therefore latches the bank from the
+    * measured entry flight-path angle at the 120 km interface, then caps
+    * load factor by rolling toward lift-up above 6.2 g, and
+    * rolls lift-down only on a genuine skip-out trend
+    * (gamma shallower than -1.5 deg, fast, high). Proven
+    * entry-only matrix: gamma -5.7..-6.5 deg peaks
+    * 6.5-7.4 g with 13-15% lunar shield remaining. The bank
+    * rate limit in controlled() still applies. */
    const rv=s.returnVehicle;
    if(rv&&rv.phase==='capsule'){
     const gammaDeg=Math.asin(Math.max(-1,Math.min(1,vr/Math.max(1,v))))*180/Math.PI;
-    rv.bankCommandRad=v>4000?(gammaDeg>-3.25?Math.PI*0.565:gammaDeg<-8.5?0:Math.PI/2):0;
+    const altM=r-bodies.earth[0];
+    if(rv.entryBankDeg===undefined&&v>9000&&altM<122000)
+     rv.entryBankDeg=Math.max(0,Math.min(105,65+(gammaDeg+6.3)*65));
+    if(v<3500)rv.bankCommandRad=0;
+    else{
+     let bankDeg=rv.entryBankDeg===undefined?65:rv.entryBankDeg;
+     if(s.load>6.2)bankDeg=Math.max(0,bankDeg-(s.load-6.2)*35);
+     if(gammaDeg>-1.5&&v>6500&&altM>55000)
+      bankDeg=Math.min(120,bankDeg+50);
+     rv.bankCommandRad=bankDeg*Math.PI/180;
+    }
    }
    return [0,0,0];
   }
@@ -735,15 +785,24 @@ function finitePropulsionCmd(s,target,points){
     prop._corrAt=s.elapsed;
     const base=predictMoonApproach(s,earth,moon,false);
     prop._corrBaseKm=base.dist/1000;
-    if(base.err&&(base.dist>12000000||base.dist<2500000)){
-     let bestDv=0,bestDist=Math.abs(base.dist-6000000);
+    /* Aim perilune for the chosen lunar orbit: elliptical
+     * capture aims a 6,000 km miss; a circular target aims
+     * perilune near that altitude (capture/circularisation
+     * burns then work at the right radius, Oberth-cheap). */
+    const aimDist=prop.lunarOrbitAltKm>0?
+     bodies.moon[0]+Math.max(50,Math.min(2000,prop.lunarOrbitAltKm))*1000+600000
+     :6000000;
+    if(base.err&&(prop.lunarOrbitAltKm>0?
+        (base.dist>aimDist*2||base.dist<aimDist*0.7):
+        (base.dist>12000000||base.dist<2500000))){
+     let bestDv=0,bestDist=Math.abs(base.dist-aimDist);
      const tryDv=(dv)=>{const m=predictMoonApproach(s,earth,moon,
-       false,dv);const score=Math.abs(m.dist-6000000);
+       false,dv);const score=Math.abs(m.dist-aimDist);
        if(score<bestDist){bestDist=score;bestDv=dv;}};
      for(const dv of[-70,-45,-28,-16,-8,-3,3,8,16,28,45,70])tryDv(dv);
      for(const dv of[bestDv-6,bestDv-3,bestDv+3,bestDv+6])
        if(dv!==0)tryDv(dv);
-     if(bestDv!==0&&bestDist<Math.abs(base.dist-6000000)*0.8){
+     if(bestDv!==0&&bestDist<Math.abs(base.dist-aimDist)*0.8){
       prop._corrDv=bestDv;prop._corrBurned=0;prop._corrLast=undefined;
      }
     }
@@ -777,10 +836,51 @@ function finitePropulsionCmd(s,target,points){
   else if(cosNu>Math.cos(0.2))return mul(unit(vVec),-1e6);
   return [0,0,0];
  }
- if(prop.guidancePhase==='arrival'||prop.guidancePhase==='lunar-orbit'){
+ if(prop.guidancePhase==='arrival'||prop.guidancePhase==='lunar-orbit'||
+    prop.guidancePhase==='lunar-circularise'){
   const muM=bodies.moon[1],rMVec=sub(s.p,moon.p),vMVec=sub(s.v,moon.v||[0,0,0]);
   const rM=norm(rMVec),vM=norm(vMVec),epsM=vM*vM/2-muM/rM;
   const hM=cross(rMVec,vMVec),eMVec=sub(mul(cross(vMVec,hM),1/muM),mul(rMVec,1/rM)),eM=norm(eMVec);
+  /* Selectable circular lunar orbit (owner order
+   * 2026-12-13): Apollo-style altitude choice, 50-2,000 km.
+   * Velocity-target feedback after elliptical capture
+   * (below). Element-arc burns and continuous
+   * energy/angular-momentum steering were proof-tested
+   * first: arcs escaped under Earth perturbation at high
+   * apoapsis, steering burned from too far out and
+   * steered into the Moon. Circular costs real delta-v:
+   * capture + circularisation + TEI from 100 km is
+   * ~2,490 m/s after arrival vs ~490 m/s for the
+   * elliptical round trip, so the panel
+   * reprices the declaration honestly; warn-and-allow,
+   * physics decides. Default (no target) is the
+   * fuel-optimal elliptical capture, unchanged. */
+  if(prop.lunarOrbitAltKm>0&&epsM<0){
+   const rtM=bodies.moon[0]+
+    Math.max(50,Math.min(2000,prop.lunarOrbitAltKm))*1000;
+   const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
+   /* Once achieved, coast: osculating periapsis swings
+    * under Earth perturbation and chasing it burned
+    * ~294 kg/day of station-keeping in proof. */
+   if(prop._lunarOrbitAchieved&&prop.guidancePhase==='lunar-orbit')
+    return [0,0,0];
+   if(Math.abs(periM-rtM)<40000&&Math.abs(apoM-rtM)<80000&&eM<0.04){
+    prop._lunarOrbitAchieved=true;
+    prop.guidancePhase='lunar-orbit';return [0,0,0];}
+   prop.guidancePhase='lunar-circularise';
+   /* Velocity-target feedback: thrust toward local circular
+    * velocity plus a bounded radial correction toward the
+    * target radius. Robust across ship mass in proof
+    * (element-arc burns escaped under Earth perturbation
+    * at high apoapsis); the cost is honest low-thrust
+    * spiral delta-v, repriced in the panel. */
+   const tHat=unit(cross(unit(hM),unit(rMVec)));
+   const vDes=add(mul(tHat,Math.sqrt(muM/rM)),
+    mul(unit(rMVec),Math.max(-30,Math.min(30,(rtM-rM)/3000))));
+   const dvVec=sub(vDes,vMVec);
+   if(norm(dvVec)<3||rM>5e6)return [0,0,0];
+   return mul(unit(dvVec),1e6);
+  }
   if(epsM<0){
    const aM=-muM/(2*epsM),apoM=aM*(1+eM),periM=aM*(1-eM);
    if(apoM<3.5e7&&periM>bodies.moon[0]+1e5){prop.guidancePhase='lunar-orbit';return [0,0,0];}
