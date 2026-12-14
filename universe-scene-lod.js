@@ -125,7 +125,20 @@
          (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4)));
     var revealBudget = opts.revealBudget || (constrained ? 16 : Infinity);
     var revealIntervalMs = opts.revealIntervalMs || 100;
-    var lastRevealAt = -Infinity, pendingShowCount = 0;
+    /* Screens/cabin storm (owner log 2026-12-13, session 03:39Z):
+       liftoff survived, then entering the LCD/screens view at ~16 km
+       wanted all 842 cabin meshes at once. Visibility was sequenced
+       16/100 ms, but that is still ~160 cold meshes/s re-uploading
+       GPU-released geometry/textures (~3 resources each), and
+       coldSince was cleared for every wanted mesh immediately, so
+       the cold-resource manager wholesale-restored 1,267 resources
+       in one scan. fps 16.7 -> 2, tab killed in ~5 s at low render
+       load. Cabin reveals therefore get their own much smaller
+       sub-budget, screens/console first, and a wanted-but-pending
+       mesh stays cold-owned until the frame it actually reveals. */
+    var cabinRevealBudget = opts.cabinRevealBudget || (constrained ? 4 : Infinity);
+    var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0;
+    var revealedTotal = 0, cabinRevealedTotal = 0;
     var nowFn = opts.now || function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
     var records = []; // {o, kind, center:V3 local, radius, scaleRef, static, world:V3|null, baseVisible, hidden, range}
     var classified = false, rootsKey = null;
@@ -218,7 +231,7 @@
       return rec.radius * Math.sqrt(Math.max(sx, sy, sz, 1e-16));
     }
 
-    function addRecord(o, kind, range, isStatic) {
+    function addRecord(o, kind, range, isStatic, cabinTier) {
       /* A rigid-batched original is permanently replaced by its batch
          mesh: never manage it. A record would let coldRoots release
          geometry the batch still draws, and restore() could resurrect
@@ -231,7 +244,8 @@
         o: o, kind: kind, range: range || 0,
         center: s.center.clone ? s.center.clone() : { x: s.center.x, y: s.center.y, z: s.center.z },
         radius: s.radius, static: !!isStatic, world: null,
-        baseVisible: o.visible !== false, hidden: false, coldSince:null
+        baseVisible: o.visible !== false, hidden: false, coldSince:null,
+        cabinTier: cabinTier == null ? 2 : cabinTier
       };
       if (isStatic) {
         try {
@@ -288,7 +302,16 @@
         if (EFFECT_RE.test(o.name || '')) return;
         var fin = o.userData && o.userData.v60Finish;
         var inCabin = pathHas(o, CABIN_RE, root) || pathHas(o, SEAT_RE, root) || pathHas(o, CONSOLE_RE, root);
-        if (inCabin) { addRecord(o, 'cabin', 0, false); return; }
+        if (inCabin) {
+          /* Reveal order inside the cabin: flight-display console /
+             LCD screens first (the point of the screens view, never
+             subpixel-culled), then seats, then everything else by
+             size. Tier is classify-time only; nothing is retextured. */
+          var tier = (pathHas(o, CONSOLE_RE, root) ||
+            /screen|display|console|lcd|monitor/i.test(o.name || '')) ? 0
+            : pathHas(o, SEAT_RE, root) ? 1 : 2;
+          addRecord(o, 'cabin', 0, false, tier); return;
+        }
         if (fin?.bellExterior || fin?.kind === 'bell' || fin?.region === 'vacuum' || /nozzle|bell/i.test(o.name || '')) return;
         var isMerlin = false;
         /* Pipe/fastener finishes in the merlin region are engine-bay
@@ -488,7 +511,24 @@
         if (rec.o.userData && rec.o.userData.rigidBatched) { rec.coldSince = null; rec.pendingShow = false; continue; }
         var hide = false, showScore = 0;
         if (rec.kind === 'cabin') {
-          hide = !cabinVisible; showScore = 1e6;
+          hide = !cabinVisible;
+          /* Screens/console first, seats next, then largest first. */
+          showScore = 1e6 - (rec.cabinTier == null ? 2 : rec.cabinTier) * 1e4 + Math.min(rec.radius || 0, 10) * 100;
+          if (cabinVisible && constrained && (rec.cabinTier == null ? 2 : rec.cabinTier) > 0) {
+            /* Far/small cabin detail on a 243x416 render: meshes
+               spanning under ~2 CSS px are invisible; keeping them
+               hidden caps the reveal count itself (842 wanted in
+               the owner log) instead of only slowing arrival.
+               Hysteresis (show >= 3.5 px) stops drag thrash.
+               Console/LCD tier 0 is exempt — legibility is the
+               point of the screens view. Desktop unchanged. */
+            var cw = worldCenter(rec);
+            if (cw) {
+              var cdx = cam.position.x - cw.x, cdy = cam.position.y - cw.y, cdz = cam.position.z - cw.z;
+              var cpx = pixelsFor(worldRadius(rec), Math.sqrt(cdx*cdx + cdy*cdy + cdz*cdz), focal);
+              hide = rec.hidden ? cpx < 3.5 : cpx < 2;
+            }
+          }
         } else if (rec.kind === 'merlin') {
           /* Phone budget (owner logs 2026-12-13): Merlin internals are
              ~3.26M of the pad's 4.7M triangles and never hid at the
@@ -528,38 +568,56 @@
           rec.pendingShow = false;
           setHidden(rec, true);
         } else {
-          rec.coldSince = null;
           if (rec.hidden && revealBudget !== Infinity) {
-            /* Wanted visible but budget-held: stays hidden this
-               frame, excluded from cold eviction, revealed in
-               screen-size order by the batch below. */
+            /* Wanted visible but budget-held: stays hidden and
+               COLD-OWNED (coldSince kept) until the frame it
+               actually reveals. Clearing coldSince for every wanted
+               mesh at once is what made the cold-resource manager
+               wholesale-restore 1,267 cabin resources in one scan
+               (owner screens-view kill, 2026-12-13); now restores
+               spread with the reveal batches below. */
             rec.pendingShow = true;
             rec._showScore = showScore;
             hidden[rec.kind]++;
             wantShow.push(rec);
           } else {
+            rec.coldSince = null;
             rec.pendingShow = false;
             setHidden(rec, false);
           }
         }
       }
-      pendingShowCount = 0;
+      pendingShowCount = 0; cabinPendingCount = 0;
       if (wantShow.length) {
         wantShow.sort(function (a, b) { return b._showScore - a._showScore; });
-        var revealN = (nowMs - lastRevealAt >= revealIntervalMs)
-          ? Math.min(revealBudget, wantShow.length) : 0;
-        if (revealN > 0) lastRevealAt = nowMs;
-        for (var ri = 0; ri < revealN; ri++) {
-          wantShow[ri].pendingShow = false;
-          hidden[wantShow[ri].kind]--;
-          setHidden(wantShow[ri], false);
+        var intervalOpen = nowMs - lastRevealAt >= revealIntervalMs;
+        var revealCap = intervalOpen ? revealBudget : 0;
+        var cabinCap = intervalOpen ? cabinRevealBudget : 0;
+        var revealed = 0, cabinRevealed = 0;
+        for (var ri = 0; ri < wantShow.length; ri++) {
+          var wrec = wantShow[ri];
+          var isCabin = wrec.kind === 'cabin';
+          if (revealed >= revealCap || (isCabin && cabinRevealed >= cabinCap)) {
+            pendingShowCount++;
+            if (isCabin) cabinPendingCount++;
+            continue;
+          }
+          wrec.pendingShow = false;
+          wrec.coldSince = null;
+          hidden[wrec.kind]--;
+          setHidden(wrec, false);
+          revealed++; revealedTotal++;
+          if (isCabin) { cabinRevealed++; cabinRevealedTotal++; }
         }
-        pendingShowCount = wantShow.length - revealN;
+        if (revealed > 0) lastRevealAt = nowMs;
       }
       lastReport = {
         managed: records.length, sets: stats,
         hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2),
         visibilityTransitions: transitions, pendingShow: pendingShowCount,
+        cabinPending: cabinPendingCount, revealedTotal: revealedTotal,
+        cabinRevealedTotal: cabinRevealedTotal,
+        cabinRevealBudget: cabinRevealBudget === Infinity ? null : cabinRevealBudget,
         revealBudget: revealBudget === Infinity ? null : revealBudget, constrained: constrained
       };
       return lastReport;
@@ -600,7 +658,11 @@
     return {
       classify: classify, update: update, restore: restore, report: report,
       authoredVisible: authoredVisible,
-      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&!r.pendingShow&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
+      /* Pending-show records stay cold-owned until revealed: they
+         are still hidden, so their GPU resources must remain
+         released/owned by the cold manager, not wholesale-restored
+         the moment they are wanted (screens storm, 2026-12-13). */
+      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,
