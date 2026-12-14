@@ -9,6 +9,18 @@ const east=[-Math.sin(LON),Math.cos(LON),0],up=[Math.cos(LAT)*Math.cos(LON),Math
 function local(lat,lon,h=0){const p=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];return [(R+h)*dot(p,east),(R+h)*dot(p,up)-R,(R+h)*dot(p,south)];}
 function position(alt,range,dx,dz){const theta=range/R,r=R+alt;return [r*Math.sin(theta)*dx,r*Math.cos(theta)-R,r*Math.sin(theta)*dz];}
 function altitude(p){return Math.hypot(p[0],p[1]+R,p[2])-R;}
+/* Adaptive near plane. The launch camera kept near=0.3 m while this
+ * module set far=40,000 km; at 193 km altitude 24-bit depth resolution
+ * is ~7 km, the same order as the 6.5 km cloud layer height, so cloud
+ * vs terrain depth tests mottled in/out while dragging (owner report
+ * 2026-12-14). Near now scales with altitude, capped so it never
+ * reaches the focused vehicle: focusDistanceM is the camera-to-vehicle
+ * distance (small inside the cabin, where near stays centimetres). */
+function depthNear(altitudeM,focusDistanceM){
+ let near=Math.max(.3,Math.min(50,(altitudeM||0)*.002));
+ if(Number.isFinite(focusDistanceM)&&focusDistanceM>0)near=Math.min(near,Math.max(.05,focusDistanceM*.08));
+ return near;
+}
 // The simplified launch solver's co-rotating axes are pad up/east/north.
 // Map them to the same east/up/south Cartesian frame as geographic tiles.
 function returnFrame(p,seconds,datum=0){
@@ -109,6 +121,7 @@ async function attach(T,L,group,scene){
  }
  // Existing archived real cloud map, registered to the same geographic UVs as terrain.
  const cloudTex=await loadAtlas('assets/tex/earth_clouds_2k.jpg').catch(()=>null);
+ if(cloudTex){cloudTex.colorSpace=T.NoColorSpace;cloudTex.anisotropy=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);}
  /* Same archived cloud map at both segment counts; detail only. The
   * 360x180 sphere is ~130k always-drawn triangles (its bounding
   * sphere never frustum-culls). Below 25 km the disc/limb is not
@@ -123,16 +136,27 @@ async function attach(T,L,group,scene){
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(cxyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(cuv,2));g.setIndex(cidx);g.computeVertexNormals();return g;
  };
  const cloudFine=cloudGeometry(360,180);let cloudCoarse=null,cloudIsCoarse=false;
- const clouds=new T.Mesh(cloudFine,new T.MeshBasicMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide,fog:false}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);clouds.updateMatrix();clouds.matrixAutoUpdate=false; /* static local: origin set once, updates swap geometry/material only */
+ /* Lit clouds (Lambert, budget-safe): the old unlit near-white shell
+ * read as a grey daylight veil over the night side, with black
+ * clear-sky gaps — half the owner screenshot. Same real alphaMap;
+ * the terminator now applies to clouds as it does to terrain. */
+ const clouds=new T.Mesh(cloudFine,new T.MeshLambertMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.BackSide,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);clouds.updateMatrix();clouds.matrixAutoUpdate=false; /* static local: origin set once, updates swap geometry/material only */
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
  // Share the same archived high-resolution map with orbital cameras.
  root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){const assign=()=>{const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;if(old&&old!==tex)old.dispose();};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign);else assign();}});
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin,{fastLookup:!qa})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
  state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?Math.round((state.atlas.width||8192)/1024)+'K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
- state.update=(camera)=>{const p=camera.position.clone().sub(origin);const h=Math.max(0,altitude(p.toArray()));const mix=1-Math.exp(-h/14500);
+ state.update=(camera,focusDistanceM)=>{const p=camera.position.clone().sub(origin);const h=Math.max(0,altitude(p.toArray()));const mix=1-Math.exp(-h/14500);
+ const wantNear=depthNear(h,focusDistanceM);
+ if(camera.near&&Math.abs(Math.log(wantNear/camera.near))>.25){camera.near=wantNear;camera.updateProjectionMatrix();}
  const wantCoarse=cloudIsCoarse?h<30000:h<25000;
  if(wantCoarse!==cloudIsCoarse){cloudIsCoarse=wantCoarse;if(wantCoarse&&!cloudCoarse)cloudCoarse=cloudGeometry(180,90);clouds.geometry=wantCoarse?cloudCoarse:cloudFine;}
+ /* One shell side only: BackSide from beneath the layer, FrontSide
+  * from above it. DoubleSide rasterised the far side of the sphere
+  * through the depth-precision gap and bled patches at the limb. */
+ const wantSide=h>6500?T.FrontSide:T.BackSide;
+ if(clouds.material.side!==wantSide){clouds.material.side=wantSide;clouds.material.needsUpdate=true;}
  if(state.atmosphere){scene.background.setRGB(.002,.003,.008);state.atmosphere.update(camera);}else scene.background.setRGB(.42*(1-mix)+.003*mix,.65*(1-mix)+.005*mix,.9*(1-mix)+.012*mix);
  if(scene.fog){scene.fog.near=1000+h*.5;scene.fog.far=60000+h*20;const a=group.userData.sky?.sunAlt??30,day=Math.max(0,Math.min(1,(a+6)/16));scene.fog.color.setRGB(.42*day*(1-mix)+.003,.58*day*(1-mix)+.004,.76*day*(1-mix)+.008);}
  if(L.lunxSky)L.lunxSky.visible=false;state.tiles?.update(camera);
@@ -149,5 +173,5 @@ async function attach(T,L,group,scene){
  return h;};
  return state;
 }
-const api={R,local,position,altitude,sample,attach,returnFrame,oceanCutoutPlanes,cloudVolumeCells,createCloudVolume};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
+const api={R,local,position,altitude,depthNear,sample,attach,returnFrame,oceanCutoutPlanes,cloudVolumeCells,createCloudVolume};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
 })(typeof window!=='undefined'?window:globalThis);
