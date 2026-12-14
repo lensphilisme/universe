@@ -522,6 +522,424 @@ function predictEarthReturn(s,earth,moon,dv,opts){
  }
  return {perigeeAltM:minR-bodies.earth[0],entry,t,burnedDv:burned};
 }
+/* Finite-propulsion Mars guidance (owner order 2026-12-13:
+ * "Try go to mars" — headless). As shipped, the finite
+ * propulsion guidance was destination-blind: selecting Mars
+ * orbit flew the Moon departure/phasing guidance (and, in the
+ * live app, gravity points carried no body velocity far from
+ * Earth, so the Earth-relative state was heliocentric garbage;
+ * headless as-shipped attempt at the panel-minimum 18,942 kg
+ * declaration impacted Earth on day 7.9, Mars never closer
+ * than 149M km). This guidance is interplanetary, in the same
+ * spirit as the Moon guidance:
+ *  (1) departure-window search: Lambert transfers from Earth's
+ *      position at candidate escape epochs to Mars at candidate
+ *      arrival epochs (planets propagated two-body from their
+ *      current ephemeris state vectors; the live state always
+ *      integrates the real ephemeris points), priced on TOTAL
+ *      mission delta-v — departure burn from parking orbit
+ *      plus elliptical-capture burn at Mars, never departure
+ *      alone;
+ *  (2) perigee-burn escape campaign (Oberth, as for the Moon)
+ *      steered by velocity-target feedback toward the target
+ *      departure hyperbola, so the escape asymptote (v-infinity
+ *      vector) points where the Lambert solution needs it,
+ *      including the plane change the launch plane imposes;
+ *  (3) heliocentric cruise with periodic Lambert re-targeting
+ *      corrections against the moving Mars;
+ *  (4) elliptical capture at Mars (periapsis ~400 km, apoapsis
+ *      ~200,000 km radius): retrograde burns near periapsis
+ *      over successive passes, periapsis guard throughout.
+ * Warn-and-allow: insufficient declared fuel still flies the
+ * plan and runs dry wherever physics says; nothing is refused
+ * and no lift or thrust is faked. Dragon life support,
+ * radiation and power for a ~7-month cruise are NOT modelled.
+ * Returns a thrust direction, zero to coast, or null. */
+function keplerPropagate(r0,v0,mu,dt){
+ /* Two-body propagation by universal variables. Prediction
+  * only (planet positions for planning); the flown state is
+  * always integrated against the real ephemeris points. */
+ const R0=norm(r0),V02=dot(v0,v0),rv0=dot(r0,v0),sqrtMu=Math.sqrt(mu);
+ const alpha=2/R0-V02/mu;
+ let chi=sqrtMu*Math.abs(alpha)*dt;
+ if(!(chi>0))chi=sqrtMu*dt/R0;
+ const C2=z=>z>1e-6?(1-Math.cos(Math.sqrt(z)))/z:
+  z<-1e-6?(Math.cosh(Math.sqrt(-z))-1)/(-z):0.5-z/24+z*z/720;
+ const C3=z=>z>1e-6?(Math.sqrt(z)-Math.sin(Math.sqrt(z)))/(Math.sqrt(z)**3):
+  z<-1e-6?(Math.sinh(Math.sqrt(-z))-Math.sqrt(-z))/(Math.sqrt(-z)**3):
+  1/6-z/120+z*z/5040;
+ for(let i=0;i<60;i++){
+  const z=alpha*chi*chi,c2=C2(z),c3=C3(z);
+  const F=(rv0/sqrtMu)*chi*chi*c2+(1-alpha*R0)*chi**3*c3+R0*chi-sqrtMu*dt;
+  const dF=(rv0/sqrtMu)*chi*(1-z*c3)+(1-alpha*R0)*chi*chi*c2+R0;
+  const step=F/dF;chi-=step;
+  if(Math.abs(step)<1e-6)break;
+ }
+ const z=alpha*chi*chi,c2=C2(z),c3=C3(z);
+ const f=1-chi*chi*c2/R0,g=dt-chi**3*c3/sqrtMu;
+ const r=add(mul(r0,f),mul(v0,g)),R=norm(r);
+ const gdot=1-chi*chi*c2/R,fdot=sqrtMu/(R*R0)*chi*(z*c3-1);
+ const v=add(mul(r0,fdot),mul(v0,gdot));
+ return {p:r,v};
+}
+function lambertTransfer(r1,r2,tof,mu){
+ /* Short-way prograde Lambert (universal variables). Scene
+  * +y is the ecliptic pole, so prograde angular momentum has
+  * positive y; the sign of A selects that solution. */
+ const R1=norm(r1),R2=norm(r2);
+ const cosD=Math.max(-1,Math.min(1,dot(r1,r2)/(R1*R2)));
+ const cr=cross(r1,r2);
+ let A=Math.sin(Math.acos(cosD))*Math.sqrt(R1*R2/Math.max(1e-12,1-cosD));
+ if(cr[1]<0)A=-A;
+ if(Math.abs(A)<1e-9)return null;
+ const C=z=>z>1e-6?(1-Math.cos(Math.sqrt(z)))/z:
+  z<-1e-6?(Math.cosh(Math.sqrt(-z))-1)/(-z):0.5-z/24+z*z/720;
+ const S=z=>z>1e-6?(Math.sqrt(z)-Math.sin(Math.sqrt(z)))/(Math.sqrt(z)**3):
+  z<-1e-6?(Math.sinh(Math.sqrt(-z))-Math.sqrt(-z))/(Math.sqrt(-z)**3):
+  1/6-z/120+z*z/5040;
+ let z=0,y=0,x=0,dt=0;
+ for(let i=0;i<80;i++){
+  y=R1+R2+A*(z*S(z)-1)/Math.sqrt(C(z));
+  if(y<0){z+=0.1;continue;}
+  x=Math.sqrt(y/C(z));
+  dt=(x**3*S(z)+A*Math.sqrt(y))/Math.sqrt(mu);
+  if(Math.abs(dt-tof)<30)break;
+  const dz=1e-4;
+  const y2=R1+R2+A*((z+dz)*S(z+dz)-1)/Math.sqrt(C(z+dz));
+  if(y2<0){z+=0.1;continue;}
+  const x2=Math.sqrt(y2/C(z+dz));
+  const dt2=(x2**3*S(z+dz)+A*Math.sqrt(y2))/Math.sqrt(mu);
+  const deriv=(dt2-dt)/dz;
+  if(!isFinite(deriv)||deriv===0)return null;
+  z+=(tof-dt)/deriv;
+ }
+ if(Math.abs(dt-tof)>3600||!(y>0))return null;
+ const f=1-y/R1,g=A*Math.sqrt(y/mu),gdot=1-y/R2;
+ if(Math.abs(g)<1e-9)return null;
+ return {v1:mul(sub(r2,mul(r1,f)),1/g),
+  v2:mul(sub(mul(r2,gdot),r1),1/g)};
+}
+const MARS_CAPTURE={periAltM:400000,apoRadiusM:2e8};
+function marsCaptureDv(vinf){
+ const rp=bodies.mars[0]+MARS_CAPTURE.periAltM,muM=bodies.mars[1];
+ const vHyp=Math.sqrt(vinf*vinf+2*muM/rp);
+ const a=(rp+MARS_CAPTURE.apoRadiusM)/2;
+ return vHyp-Math.sqrt(muM*(2/rp-1/a));
+}
+function marsDepartureDv(vinf){
+ const r=6571000,muE=bodies.earth[1];
+ return Math.sqrt(2*muE/r+vinf*vinf)-Math.sqrt(muE/r);
+}
+/* Price a Lambert transfer on total mission delta-v. */
+function marsTransferPrice(vinfDep,vinfArr){
+ return marsDepartureDv(vinfDep)+marsCaptureDv(vinfArr);
+}
+function planMarsTransfer(s,earth,mars){
+ /* Escape-epoch / time-of-flight search over the next
+  * ~150 days of escape epochs. A ship already in parking
+  * orbit cannot wait years for a better window (drag,
+  * consumables — neither modelled, but waiting in parking
+  * orbit for the next synodic window is not a flight plan);
+  * it departs on the best transfer available now and the
+  * panel prices the window honestly. The escape campaign
+  * itself takes days of perigee burns, so the earliest
+  * escape epoch is now + campaign lead time. */
+ const muS=bodies.sun[1],prop=s.propulsion;
+ const earthV=earth.v||[0,0,0],marsV=mars.v||[0,0,0];
+ const accel=(prop.thrustN||1600)/(prop.dryKg+prop.fuelKg*0.7);
+ const leadDays=Math.max(8,Math.min(90,(4400/accel)/86400/0.028));
+ let best=null;
+ for(let escD=leadDays;escD<=leadDays+150;escD+=2){
+  const esc=keplerPropagate(earth.p,earthV,muS,escD*86400);
+  for(let tofD=140;tofD<=400;tofD+=5){
+   const arr=keplerPropagate(mars.p,marsV,muS,(escD+tofD)*86400);
+   const sol=lambertTransfer(esc.p,arr.p,tofD*86400,muS);
+   if(!sol)continue;
+   const vinfDepVec=sub(sol.v1,esc.v),vinfArrVec=sub(sol.v2,arr.v);
+   const total=marsTransferPrice(norm(vinfDepVec),norm(vinfArrVec));
+   if(!best||total<best.totalDvMps)best={
+    escapeAt:s.elapsed+escD*86400,arrivalAt:s.elapsed+(escD+tofD)*86400,
+    tofDays:tofD,vinfDepVec,vinfArrVec,
+    vinfDepMps:norm(vinfDepVec),vinfArrMps:norm(vinfArrVec),
+    departureDvMps:marsDepartureDv(norm(vinfDepVec)),
+    captureDvMps:marsCaptureDv(norm(vinfArrVec)),totalDvMps:total,
+    leadDays};
+  }
+ }
+ return best;
+}
+function marsGuidanceCmd(s,earth,mars){
+ const prop=s.propulsion,muE=bodies.earth[1],muM=bodies.mars[1],
+  muS=bodies.sun[1];
+ const earthV=earth.v||[0,0,0],marsV=mars.v||[0,0,0];
+ const rVec=sub(s.p,earth.p),vVec=sub(s.v,earthV);
+ const r=norm(rVec),v=norm(vVec);
+ const epsE=v*v/2-muE/r;
+ const rMVec=sub(s.p,mars.p),vMVec=sub(s.v,marsV);
+ const rM=norm(rMVec),vM=norm(vMVec);
+ const epsM=vM*vM/2-muM/rM;
+ const burnTrack=(key)=>{
+  const mass=prop.dryKg+prop.fuelKg;
+  const dtEst=prop[key+'Last']===undefined?5:
+   Math.max(0,Math.min(3600,s.elapsed-prop[key+'Last']));
+  prop[key+'Last']=s.elapsed;
+  prop[key+'Burned']=(prop[key+'Burned']||0)+
+   (prop.thrustN||1600)/mass*dtEst;
+  return prop[key+'Burned'];
+ };
+ if(!prop._marsPlan){
+  prop._marsPlan=planMarsTransfer(s,earth,mars);
+  if(!prop._marsPlan){prop.guidancePhase='mars-no-window';return [0,0,0];}
+  prop.guidancePhase=prop._marsPlan.escapeAt-s.elapsed>
+   prop._marsPlan.leadDays*86400+3600?'mars-wait':'mars-departure';
+ }
+ const plan=prop._marsPlan;
+ /* Arrival / capture takes precedence once inside Mars's
+  * sphere of influence, whatever the plan clock says. */
+ if(rM<8e8||prop.guidancePhase==='mars-arrival'||
+    prop.guidancePhase==='mars-orbit'){
+  const hM=cross(rMVec,vMVec);
+  const eMVec=sub(mul(cross(vMVec,hM),1/muM),mul(rMVec,1/rM));
+  const eM=norm(eMVec);
+  const periM=dot(hM,hM)/(muM*(1+eM));
+  const vrM=dot(rMVec,vMVec)/rM;
+  if(prop.guidancePhase==='mars-orbit'){
+   /* Captured: coast. No station-keeping is modelled; solar
+    * perturbation drift is whatever physics does. */
+   return [0,0,0];
+  }
+  prop.guidancePhase='mars-arrival';
+  if(epsM<0){
+   const aM=-muM/(2*epsM),apoM=aM*(1+eM);
+   if(apoM<=MARS_CAPTURE.apoRadiusM*1.05&&
+      periM>bodies.mars[0]+250000){
+    prop.guidancePhase='mars-orbit';
+    prop._marsCapture={apoRadiusM:apoM,periRadiusM:periM,
+     periodS:2*Math.PI*Math.sqrt(aM**3/muM),at:s.elapsed};
+    return [0,0,0];
+   }
+   /* Bound but apoapsis too high: trim at periapsis only,
+    * where Oberth makes the burn cheapest. */
+   const cosNuM=eM>1e-6?dot(eMVec,rMVec)/(eM*rM):1;
+   if(cosNuM>Math.cos(0.7))return mul(unit(vMVec),-1e6);
+   return [0,0,0];
+  }
+  /* Hyperbolic arrival: raise periapsis clear of the surface
+   * first (thrust away from Mars, perpendicular to velocity,
+   * as at the Moon), then capture retrograde near periapsis.
+   * Burning retrograde all the way in steers into Mars. */
+  if(periM<bodies.mars[0]+250000&&rM>bodies.mars[0]+600000){
+   const away=sub(rMVec,mul(vMVec,dot(rMVec,vMVec)/(vM*vM)));
+   if(norm(away)>1)return mul(unit(away),1e6);
+  }
+  /* Wide capture arc: at 1,600 N the capture burn takes
+   * over an hour, far longer than the periapsis passage
+   * itself, so burning only near periapsis cannot capture
+   * in one pass (proof-tested: hyperbolic escape with fuel
+   * exhausted). Periapsis guard above keeps the arc safe. */
+  if(rM<2.5e8&&Math.abs(vrM)<0.75*vM)
+   return mul(unit(vMVec),-1e6);
+  if(rM>3e8&&vrM>0){
+   /* Missed capture (ran dry or periapsis too high): fall
+    * back to cruise re-targeting rather than coast away
+    * silently. Physics decides whether a second approach
+    * is affordable. */
+   prop.guidancePhase='mars-cruise';
+   prop._marsCorrAt=undefined;
+   plan.arrivalAt=s.elapsed+60*86400;
+  }
+  return [0,0,0];
+ }
+ if(prop.guidancePhase==='mars-wait'){
+  if(s.elapsed>=plan.escapeAt-plan.leadDays*86400)
+   prop.guidancePhase='mars-departure';
+  else{
+   /* Parking-orbit station-keeping: at ~200 km the model's
+    * drag (beta 350) decays the orbit ~3 km/day and an
+    * unpowered wait re-enters inside a week (headless proof
+    * 2026-12-13). Small prograde burns hold orbital energy;
+    * the fuel is honestly burned. */
+   const epsTarget=-muE/(2*(bodies.earth[0]+230000));
+   if(epsE<epsTarget)return mul(unit(vVec),1e6);
+   return [0,0,0];
+  }
+ }
+ if(prop.guidancePhase==='mars-departure'){
+  /* Refresh the Lambert asymptote against current ephemeris
+   * state vectors every two days; escape/arrival epochs stay
+   * fixed so the campaign converges on one transfer. */
+  if(prop._marsPlanAt===undefined||s.elapsed-prop._marsPlanAt>2*86400){
+   prop._marsPlanAt=s.elapsed;
+   /* If the campaign has overrun the planned escape epoch,
+    * re-plan the whole transfer (arrival re-optimised)
+    * instead of chasing a fixed arrival with exploding
+    * v-infinity. */
+   if(s.elapsed>plan.escapeAt+2*86400){
+    const replanned=planMarsTransfer(s,earth,mars);
+    if(replanned){prop._marsPlan=replanned;
+     return marsGuidanceCmd(s,earth,mars);}
+   }
+   const escAt=Math.max(plan.escapeAt,s.elapsed);
+   const esc=keplerPropagate(earth.p,earthV,muS,escAt-s.elapsed);
+   const arr=keplerPropagate(mars.p,marsV,muS,
+    Math.max(86400,plan.arrivalAt-s.elapsed));
+   const sol=lambertTransfer(esc.p,arr.p,
+    Math.max(86400,plan.arrivalAt-escAt),muS);
+   if(sol){plan.vinfDepVec=sub(sol.v1,esc.v);
+    plan.vinfDepMps=norm(plan.vinfDepVec);
+    plan.vinfArrVec=sub(sol.v2,arr.v);
+    plan.vinfArrMps=norm(plan.vinfArrVec);}
+  }
+  const vinf=plan.vinfDepMps,vinfHat=unit(plan.vinfDepVec);
+  const h=cross(rVec,vVec),normal=unit(h);
+  const eVec=sub(mul(cross(vVec,h),1/muE),mul(rVec,1/r));
+  const e=norm(eVec),a=epsE<0?-muE/(2*epsE):Infinity;
+  const rPeri=epsE<0?a*(1-e):r;
+  const cosNu=e>1e-6?dot(eVec,rVec)/(e*r):1,vr=dot(rVec,vVec)/r;
+  /* Target hyperbola: periapsis at the current periapsis
+   * radius, asymptote along the Lambert v-infinity. */
+  if(!prop._marsRp)prop._marsRp=Math.max(rPeri,bodies.earth[0]+150000);
+  const rp=prop._marsRp;
+  const eHyp=1+rp*vinf*vinf/muE;
+  const nuInf=Math.acos(-1/eHyp);
+  const vPeriHat=rotateAxis(vinfHat,normal,-(nuInf-Math.PI/2));
+  const rPeriDir=unit(cross(vPeriHat,normal));
+  /* Escape achieved: energy at target and outbound clear of
+   * the perigee-burn zone. */
+  /* Escape only at (near) target asymptote energy: bare
+   * eps>0 proof-tested 1.4 km/s short of the Lambert
+   * v-infinity, beyond cruise-correction reach. */
+  if(epsE>0.85*vinf*vinf/2&&r>1.5e7&&vr>0){
+   prop.guidancePhase='mars-cruise';
+   prop._marsEscapeAt=s.elapsed;
+   prop._marsCorrAt=undefined;
+   return [0,0,0];
+  }
+  /* Burn only near perigee (Oberth), and never pre-perigee
+   * when periapsis has decayed toward the atmosphere. For
+   * the initial near-circular orbit, "perigee" is where the
+   * ship crosses the required periapsis direction. */
+  const align=dot(unit(rVec),rPeriDir);
+  /* Wider arc than the Moon campaign: escape energy is far
+   * larger and a narrow perigee arc stretches the campaign
+   * over months while the departure window closes. The
+   * steering feedback prices the wider arc's losses honestly
+   * in fuel burned. */
+  const arc=e<0.3?1.2:e<0.7?1.1:1.15;
+  /* Initial alignment gate is narrow: the first burns set
+   * the apsidal line, and a wide gate proof-tested at
+   * +/-63 degrees left the escape asymptote tens of degrees
+   * off, beyond cruise-correction reach. Alignment passes
+   * every parking orbit, so waiting for it is cheap. */
+  const nearPerigee=e<0.05?align>Math.cos(0.18):
+   cosNu>Math.cos(arc);
+  if(!nearPerigee)return [0,0,0];
+  if(rPeri<bodies.earth[0]+400000&&vr<0&&e>=0.05)return [0,0,0];
+  /* Prograde perigee burns (Oberth) with capped plane
+   * steering toward the target periapsis velocity direction.
+   * Full velocity-target feedback was proof-tested first: it
+   * ratcheted periapsis up from 6,571 km to >14,000 km and
+   * then gated itself off, trapping the ship in a high
+   * ellipse for months. Prograde burns keep the apsidal line
+   * set at campaign start; the perpendicular component
+   * rotates the orbit plane toward the departure asymptote
+   * plane, and residual asymptote error is closed by cruise
+   * corrections. */
+  const vHat=unit(vVec);
+  const perp=sub(vPeriHat,mul(vHat,dot(vPeriHat,vHat)));
+  const steer=add(vHat,mul(perp,0.35));
+  return mul(unit(steer),1e6);
+ }
+ /* Heliocentric cruise: periodic Lambert re-targeting
+  * against the moving Mars. Corrections keep a capture
+  * reserve; warn-and-allow if the budget cannot cover both. */
+ prop.guidancePhase='mars-cruise';
+ if(prop._marsCorrBurning){
+  if(burnTrack('_marsCorr')>=norm(prop._marsCorrDvVec||[0,0,0])){
+   prop._marsCorrBurning=false;return [0,0,0];
+  }
+  return mul(unit(prop._marsCorrDvVec),1e6);
+ }
+ if(prop._marsCorrAt===undefined||
+    s.elapsed-prop._marsCorrAt>10*86400){
+  prop._marsCorrAt=s.elapsed;
+  const availDv=(prop.ispS||300)*G0*
+   Math.log((prop.dryKg+prop.fuelKg)/prop.dryKg);
+  if(!plan._arrival0)plan._arrival0=plan.arrivalAt;
+  let best=null;
+  for(let shiftD=-10;shiftD<=10;shiftD+=5){
+   const arrAt=plan.arrivalAt+shiftD*86400;
+   if(Math.abs(arrAt-plan._arrival0)>45*86400)continue;
+   const tof=arrAt-s.elapsed;
+   if(tof<20*86400)continue;
+   const arr=keplerPropagate(mars.p,marsV,muS,tof);
+   /* Aim at a periapsis offset from Mars centre, not the
+    * centre: centre-targeting proof-tested a 70,000 km
+    * periapsis, above the capture-burn gate, and the ship
+    * sailed past. Offset perpendicular to the arrival
+    * asymptote sets the capture periapsis. */
+   const rpT=bodies.mars[0]+MARS_CAPTURE.periAltM;
+   const offDir=unit(cross(unit(plan.vinfArrVec||[1,0,0]),[0,1,0]));
+   const aim=add(arr.p,mul(offDir,rpT));
+   const sol=lambertTransfer(s.p,aim,tof,muS);
+   if(!sol)continue;
+   let dvVec=sub(sol.v1,s.v);
+   /* Closed-loop refinement: Lambert is Sun-only, but the
+    * flown ship feels Earth and Mars gravity too, so raw
+    * Lambert corrections proof-tested ~50 m/s every ten days
+    * chasing their own prediction error. Propagate the ship
+    * under Sun+Earth+Mars gravity (planets two-body from
+    * current state vectors) and iterate the correction to
+    * zero predicted miss at the aim point. */
+   const predict=(dv)=>{
+    let p=s.p.slice(),v=add(s.v,dv);
+    const steps=Math.max(20,Math.ceil(tof/21600)),h=tof/steps;
+    const grav=(pp,tt)=>{
+     const e=keplerPropagate(earth.p,earthV,muS,tt);
+     const m=keplerPropagate(mars.p,marsV,muS,tt);
+     let acc=mul(pp,-muS/(norm(pp)**3));
+     const de=sub(e.p,pp);acc=add(acc,mul(de,bodies.earth[1]/(norm(de)**3)));
+     const dm=sub(m.p,pp);acc=add(acc,mul(dm,muM/(norm(dm)**3)));
+     return acc;};
+    for(let i=0;i<steps;i++){
+     const a1=grav(p,i*h);
+     p=add(p,add(mul(v,h),mul(a1,.5*h*h)));
+     v=add(v,mul(add(a1,grav(p,(i+1)*h)),.5*h));
+    }
+    return {p,v};
+   };
+   let pred=null;
+   for(let iter=0;iter<5;iter++){
+    pred=predict(dvVec);
+    const miss=sub(pred.p,aim);
+    if(norm(miss)<200000)break;
+    dvVec=sub(dvVec,mul(miss,0.35/tof));
+   }
+   const vinfArr=pred?norm(sub(pred.v,arr.v)):norm(sub(sol.v2,arr.v));
+   if(vinfArr>12000||norm(dvVec)>6000)continue;
+   /* Penalise arrival-epoch shifts: unpenalised search
+    * proof-tested repeated ~150 m/s corrections chasing
+    * small capture savings by moving the arrival date. */
+   const cost=norm(dvVec)+marsCaptureDv(vinfArr)+Math.abs(shiftD)*15;
+   if(!best||cost<best.cost)best={dvVec,vinfArr,cost,arrAt};
+  }
+  if(best){
+   plan.arrivalAt=best.arrAt;
+   plan.vinfArrMps=best.vinfArr;
+   const reserve=marsCaptureDv(best.vinfArr)+50;
+   const budget=Math.max(0,availDv-reserve);
+   const dvMag=Math.min(norm(best.dvVec),budget);
+   prop._marsCorrDv=dvMag;
+   if(dvMag>8){
+    prop._marsCorrDvVec=mul(unit(best.dvVec),dvMag);
+    prop._marsCorrBurned=0;prop._marsCorrLast=undefined;
+    prop._marsCorrBurning=true;
+    return mul(unit(best.dvVec),1e6);
+   }
+  }
+ }
+ return [0,0,0];
+}
 function finitePropulsionCmd(s,target,points){
  const prop=s.propulsion;if(!prop||!(prop.fuelKg>0))return null;
  const earth=points.find(b=>b.id==='earth'),moon=points.find(b=>b.id==='moon');
@@ -535,6 +953,13 @@ function finitePropulsionCmd(s,target,points){
     prop.guidancePhase==='lunar-circularise')&&
    shipMoonDist0<1.2e8);
  if(norm(sub(target.p,earth.p))<2e7&&!returnMode)return null; // Earth parking target
+ /* Destination dispatch: the target point orbits the chosen
+  * destination, so the body centre nearest the target names
+  * it. Mars gets interplanetary guidance, not the Moon's. */
+ const mars=points.find(b=>b.id==='mars');
+ if(mars&&norm(sub(target.p,mars.p))<norm(sub(target.p,moon.p))&&
+    norm(sub(target.p,mars.p))<norm(sub(target.p,earth.p)))
+  return marsGuidanceCmd(s,earth,mars);
  const mu=bodies.earth[1],rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
  const r=norm(rVec),v=norm(vVec),moonVec=sub(moon.p,earth.p),moonDist=norm(moonVec);
  const shipMoonDist=norm(sub(s.p,moon.p));
@@ -965,5 +1390,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,heatShields,heatShield,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,heatShields,heatShield,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE};
 })(typeof window==='undefined'?globalThis:window);

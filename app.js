@@ -5904,6 +5904,16 @@ function startPhysicalTransfer(to,opts={}){
   while(!f.stop&&budget>1e-8&&n++<120){
    const ms=f.epoch+state.elapsed*1000,center=physicalBody(f.to,ms),vel=bodyVelocity(f.to,ms);
    const pts=physicalGravityPoints(ms,state.p);
+   /* Finite-propulsion guidance (Moon departure/return, Mars
+    * transfer) works in Earth/Moon/Mars-relative state, so
+    * those points must always carry velocity. physicalGravity
+    * Points only sets v near an atmosphere body; far from
+    * Earth the guidance read heliocentric velocity as
+    * Earth-relative and steered on garbage (headless Mars
+    * attempt 2026-12-13: Earth impact on day 7.9). */
+   if(state.propulsion)for(const pt of pts)
+    if(pt.id==='earth'||pt.id==='moon'||pt.id==='mars')
+     pt.v=bodyVelocity(pt.id,ms);
    const near=Math.min(...pts.map(x=>Math.max(0,P.norm(P.sub(x.p,state.p))-x.radius)));
    const landingPoint=state.lander?landingBody(f,pts,ms,state.p,center):null;
    const ground=landingPoint?P.landingFrame(state,landingPoint):null;
@@ -8534,6 +8544,25 @@ function lcFuelPlanSync(){
  if(dest==='moon')parts.push('Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve; 20,000 kg reaches the Moon but runs dry in capture');
  if(dest==='moon'&&lcIsHeavy())parts.push('proven Heavy Moon setting: 27,000 kg declared with Reserve ~36 t/core (171x201 km parking orbit, all three cores recovered, capture with >500 kg left)');
  if(dest==='moon'&&lcIsHeavy())parts.push(plan.shield==='lunar'?'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: with the lunar-return shield fitted (+530 kg dry) declare ~27,500 kg with Reserve ~35 t/core (37,530 kg flown, 162x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s, shield survives with margin, parachute splashdown — proven headless; physics decides)':'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: declare ~27,500 kg with Reserve ~36 t/core (168x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s — the LEO heat shield does not survive lunar-return entry; fit the lunar-return shield above; physics decides)');
+ /* Mars total-mission honesty (headless attempt 2026-12-13):
+  * guidance now flies a real Lambert departure window,
+  * perigee-burn escape campaign, cruise corrections and
+  * elliptical capture, but the energy wall is real. Ideal
+  * impulsive total (departure + elliptical capture) for the
+  * closing Dec 2026 window is ~5,350 m/s, needing ~49,100 kg
+  * declared / ~58,600 kg flown — beyond Falcon Heavy lift in
+  * this model even expendable (~55,000 kg flown maximum,
+  * ~5,170 m/s, all cores crash; all-core recovery caps at
+  * ~37,500 kg flown, ~4,040 m/s). Flown low-thrust losses
+  * add ~700-1,500 m/s over ideal in proof: the Dec 2026
+  * attempt at 45,500 kg declared exhausted its fuel in the
+  * departure campaign and missed Mars by ~103M km. The
+  * first window whose ideal total fits expendable lift is
+  * Apr 2033 (~4,720 m/s); recovery is impossible at every
+  * window this decade. Dragon life support, radiation and
+  * power for a ~7-month cruise are not modelled. */
+ if(dest==='mars')parts.push('Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg declared / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~55,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides');
+ if(dest==='mars')parts.push('first window whose ideal total fits expendable Heavy lift is Apr 2033 (~4,720 m/s ideal); core recovery is impossible at every Mars window this decade in this model. Guidance flies the Lambert window, perigee-burn escape, cruise corrections and elliptical capture (capture proven headless from transfer state); a full departure-to-capture flight at a liftable declaration is not proven. Dragon life support, radiation and power for a ~7-month cruise are not modelled');
  var lunarOrbitAlt=parseFloat(lcVal('lcLunarOrbit'))||0;
  if(dest==='moon'&&lunarOrbitAlt>0)parts.push(lunarOrbitAlt===100?'Circular 100 km lunar orbit (Apollo-style) is NOT the fuel-optimal capture: proven headless from parking orbit, capture + circularisation + stay needs ~52,000 kg declared (2,953 kg left in a 135x179 km orbit), and TEI from 100 km needs ~1,136 m/s more, so the round trip needs ~61,000 kg declared / ~71,000 kg flown — Falcon Heavy in this model cannot lift that to orbit (50,030 kg expendable reaches 165 km periapsis with all cores crashing; recovery reserve misses orbit entirely). Elliptical capture above is the only proven recoverable round trip; circular 100 km is warn-and-allow, physics decides':'Circular '+lunarOrbitAlt.toLocaleString('en-US')+' km lunar orbit costs far more delta-v than elliptical capture (capture + circularisation + TEI from low orbit); only the 100 km case is proven headless (~61,000 kg round-trip declaration, beyond Heavy lift in this model) — elliptical capture is the only proven recoverable round trip; warn-and-allow, physics decides');
  el.textContent=parts.join('. ')+'.';
