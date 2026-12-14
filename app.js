@@ -407,6 +407,8 @@ function framePos(){var a=innerWidth/innerHeight;return a<0.7?[0,720,1980]:a<1.2
 var camera=new THREE.PerspectiveCamera(fitFov(),innerWidth/innerHeight,0.05,24000);
 var _fp=framePos(); camera.position.set(_fp[0],_fp[1],_fp[2]);
 var renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true,alpha:false,stencil:false,powerPreference:'high-performance',logarithmicDepthBuffer:new URLSearchParams(location.search).get('realearth')==='1'}); displayGovernor=window.UniverseRuntime?.configure(renderer,SETTINGS.quality); renderer.setPixelRatio(Math.min(devicePixelRatio,effectivePixelCap())); renderer.setSize(innerWidth,innerHeight); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.06; container.appendChild(renderer.domElement);window.LunxAssets?.setRenderer(renderer);
+/* Context-restore sequencing (owner log 2026-12-14): after a WebGL context restore, managed detail re-reveals under the scene-LOD budgets instead of re-uploading wholesale in one frame. */
+try{renderer.domElement.addEventListener('webglcontextrestored',function(){try{var L=lcSurf();if(L&&L.model&&L.model.contextRestored)L.model.contextRestored();}catch(e){}});}catch(e){}
 var controls=new THREE.OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.dampingFactor=0.06; controls.minDistance=2.5; controls.maxDistance=12000;
 scene.add(new THREE.AmbientLight(0x334155,.55));
 var sunLight=new THREE.PointLight(0xfff2cc,3.2,0,0); scene.add(sunLight);   // decay 0: in a true-scale system a decaying point light would white-out Mercury and black-out Neptune (real sunlight falls ~6,000× across that span) — every world gets the same sun, and the distances themselves stay honest
@@ -2309,7 +2311,7 @@ if(window.UniverseFlightRecorder){
    },census||{}),
    queue:window.UniverseRuntime?UniverseRuntime.report().texturePromotions:null,
    lod:rb&&rb.sceneLod?{transitions:rb.sceneLod.visibilityTransitions,hidden:rb.sceneLod.hidden,pendingShow:rb.sceneLod.pendingShow||0,
-     cabinPending:rb.sceneLod.cabinPending||0,cabinRevealedTotal:rb.sceneLod.cabinRevealedTotal||0,
+     cabinPending:rb.sceneLod.cabinPending||0,cabinRevealedTotal:rb.sceneLod.cabinRevealedTotal||0,viewCycle:rb.sceneLod.viewCycle||null,
      managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
    restore:rb?rb.geometryStreaming:null,
    gpuRelease:rb?rb.gpuRelease:null,

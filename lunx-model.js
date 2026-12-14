@@ -1357,7 +1357,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  /* Diagnostics (exposed via sceneLodReport): how many times the LOD
     update ran and the first error it hit, if any. A silent catch that
     hides a never-running LOD is worse than the LOD failing loudly. */
- let sceneLodCalls=0,sceneLodLastError=null;
+ let sceneLodCalls=0,sceneLodLastError=null,lastColdView=null;
  function sceneLodUpdate(cam){
   if(!sceneLod)return;
   sceneLodCalls++;
@@ -1366,6 +1366,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
    var view=(typeof window!=='undefined'&&window.UniverseLaunchCam&&typeof window.UniverseLaunchCam.mode==='function')?window.UniverseLaunchCam.mode():'ground';
    const h=productionPaging&&cam?.userData?.renderViewportHeight|| (typeof innerHeight==='number'?innerHeight:780);
    sceneLod.update(cam,view,L.padPos||null,h);
+   /* Eye-view switch: run the cold scan now (empty demanded map =
+      release only, restore nothing) so the previous view's
+      exclusive detail actually leaves GPU residency instead of
+      accumulating across the cycle (owner log 2026-12-14). */
+   if(productionPaging&&productionMobile&&cam&&lastColdView!==null&&view!==lastColdView){
+    try{coldScan(performance.now(),true,new Map());}catch(e){}
+   }
+   lastColdView=view;
    if(productionPaging&&cam){const q=window.UniverseRuntime?.quality()?.name||'high';window.UniverseRoadMaterials?.updateGrassLOD?.(L,cam,h,q);if(L.assetLoading||previewAction||cam.userData?.fullSceneryQuality)sceneryLOD?.restore();else sceneryLOD?.update(cam,h,q);}
   }catch(e){if(!sceneLodLastError)sceneLodLastError=String(e&&e.message||e).slice(0,300);}
  }
@@ -1497,7 +1505,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const roots=renderAssemblies.filter(a=>a!==prefetchAssembly&&a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
   stage2Cold=!!(stage2Visual&&stage2WasRetired&&stage2RetiredAt!==null&&now-stage2RetiredAt>=12000&&stage2Only.size);
   if(stage2Cold)roots.push(stage2Visual);
-  const details=productionPaging&&!previewAction?(sceneLod?.coldRoots?.(now,8000)||[]):[];
+  /* View-cycle release (owner log 2026-12-14): mobile grace is
+     2.5 s, not 8 s — the owner cycled all 11 eye views inside the
+     old grace, so no view's detail ever released and residency
+     accumulated (textures 131->259, geometries 460->1142).
+     Exclusive-scope records are backdated on view switch by the
+     scene LOD, so they release on the next scan; returning to a
+     view within the window clears cold history on reveal. */
+  const details=productionPaging&&!previewAction?(sceneLod?.coldRoots?.(now,productionMobile?2500:8000)||[]):[];
   detailColdRoots=details.length;
   // GPU-only fine-grained paging is safe for animated interior meshes;
   // CPU eviction remains limited to validated source-addressable assemblies.
@@ -1626,7 +1641,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
