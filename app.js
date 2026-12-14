@@ -3081,7 +3081,18 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   let pruned=null;try{pruned=passCtx?UniverseSurfacePasses.prune(name,passCtx):null;}catch(e){pruned=null;}
   const flags=frozenComparison?new URLSearchParams(location.search):launchParams;
   const liveVehicle=name==='surface'&&L?.lunxRoot&&!qaMode&&!lcEl('lcClip')?.value;
-  const vehicleLOD=liveVehicle&&allowExperimentalLOD&&flags.get('vehiclelod')==='1';
+  /* Vehicle index LOD is default-on for constrained (mobile) devices:
+   * owner pad benchmark 2026-12-14 measured 16 fps / 1.62M tris with
+   * vehicleLOD null — the nine Merlin nozzle bells alone are
+   * 9 x 33,920 = 305k triangles of identical geometry drawn at
+   * ~10 px each, and draw batching (the alternative path) iterates
+   * ~6k candidates per frame to save 63 draws. Meshoptimizer index
+   * reduction is error-bounded (<=0.3 px to engage, full geometry
+   * back on close inspection, source buffers shared/untouched).
+   * Desktop keeps batching; ?vehiclelod=0 opts out, =1 forces the
+   * experimental path anywhere. */
+  const vehicleLOD=liveVehicle&&flags.get('vehiclelod')!=='0'&&
+   (flags.get('vehiclelod')==='1'||(!allowExperimentalLOD&&!frozenComparison&&!!window.UniverseRuntime?.report().mobile));
   const batching=liveVehicle&&!vehicleLOD&&flags.get('vehiclebatch')!=='0';
   if(batching&&window.UniverseVehicleBatch){
    /* Heavy side cores join the same instanced batch as the centre
@@ -3116,7 +3127,7 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    }
    if(!L.vehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot,heavyCores);L.vehicleBatchKey=batchKey;L.vehicleBatches[batchKey]=L.vehicleBatch;}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
   }
-  if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
+  if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile,()=>Object.values(L.model?.heavy?.cores?.()||{}).map(c=>c.root).filter(Boolean));}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
   try{
    if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
    if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
@@ -3127,7 +3138,10 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    const localWaterCutout=name==='surface'&&!renderer.isWebGPURenderer&&launchState?.waterVisual?.cutoutActive;
    try{if(localWaterCutout)renderer.localClippingEnabled=true;if(cabinPass)renderer.toneMappingExposure=exposure*.78;renderer.render(surfScene,surfCamera);}
    finally{if(localWaterCutout)renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=exposure;}
-  }finally{L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();pruned?.restore();}
+  }finally{/* Vehicle-LOD swaps persist between throttled evaluations
+    (universe-scenery-lod.js); restore only when this draw did not
+    run the LOD path (QA/clip/other passes see original geometry). */
+   if(!vehicleLOD)L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();pruned?.restore();}
   if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,prunedRoots:pruned?pruned.hidden:0,submitMs:performance.now()-stamp});}
  }
  function report(){if(measure)lastSurfaceRenderStats={passes,calls:passes.reduce((v,p)=>v+p.calls,0),triangles:passes.reduce((v,p)=>v+p.triangles,0),submitMs:performance.now()-start,geometries:info.memory?.geometries??null,textures:info.memory?.textures??null};}
@@ -7401,6 +7415,32 @@ function paintLaunchProgress(){
  const rate=p.networkBytes>0&&p.elapsedMs>0?p.networkBytes/(p.elapsedMs/1000):0;
  get('launchProgressETA').textContent=valid&&p.done<p.total&&rate>0?'Transfer estimate: '+launchDuration((p.total-p.done)/rate)+' if remaining bytes need fetching · '+(rate/1048576).toFixed(1)+' MiB/s':valid&&pct===100?'Transfer complete — preparing model next':valid?'Transfer estimate: measuring or reading cache':'Time remaining: not yet measurable';
  get('launchProgressElapsed').textContent='Elapsed '+launchDuration((performance.now()-launchGateStart)/1000);
+ paintGateRing(p,valid,pct);
+}
+/* Cinematic gate (owner 2026-12-14): orbit ring around the real Earth map
+   plus named stages. The ring shows ONLY measured progress — verified
+   bytes (done/total) or completed assemblies; with neither known it is an
+   indeterminate arc, never a fake percentage. Stages map from the actual
+   gate label the loader reports. */
+var GATE_STAGE_RULES=[[/terrain/i,1],[/launchpad/i,2],[/tower/i,3],[/first stage/i,4],[/upper stage|dragon/i,5],[/assembling|flight systems|final readiness|preparing/i,6],[/first frame/i,7]];
+function gateStageIndex(label){var t=String(label||'');for(var i=0;i<GATE_STAGE_RULES.length;i++)if(GATE_STAGE_RULES[i][0].test(t))return GATE_STAGE_RULES[i][1];return 0;}
+var _gateStagePainted=-1,_gateRingPainted='';
+function paintGateRing(p,valid,pct){
+ const wrap=document.getElementById('launchRingWrap'),arc=document.getElementById('launchRingArc'),pctEl=document.getElementById('launchRingPct');
+ if(!wrap||!arc)return;
+ const C=339.292; /* 2*pi*54 */
+ let frac=null;
+ if(valid)frac=Math.max(0,Math.min(1,p.done/p.total));
+ else if(p.steps&&p.completed!==undefined)frac=Math.max(0,Math.min(1,p.completed/p.steps));
+ const key=frac===null?'ind':frac.toFixed(3);
+ if(key!==_gateRingPainted){_gateRingPainted=key;
+  if(frac===null){wrap.classList.add('indeterminate');arc.style.strokeDasharray='70 '+(C-70);arc.style.strokeDashoffset='0';if(pctEl)pctEl.textContent='';}
+  else{wrap.classList.remove('indeterminate');arc.style.strokeDasharray=String(C);arc.style.strokeDashoffset=String(C*(1-frac));if(pctEl)pctEl.textContent=Math.floor(frac*100)+'%';}
+ }
+ const stage=gateStageIndex(p.label);
+ if(stage!==_gateStagePainted){_gateStagePainted=stage;
+  document.querySelectorAll('#launchStages li').forEach(function(li,i){li.classList.toggle('done',i<stage);li.classList.toggle('active',i===stage);});
+ }
 }
 var _frGateLabel='';
 window.UniverseLaunchProgress=function(data){launchGateData=data;paintLaunchProgress();
@@ -7409,8 +7449,7 @@ function setLaunchAssetGate(state,message){
  var el=document.getElementById('launchAssetGate');
  if(!el){
   el=document.createElement('section');el.id='launchAssetGate';el.setAttribute('role','status');
-  el.style.cssText='position:fixed;inset:0;z-index:210;background:#090b10;display:flex;align-items:center;justify-content:center;padding:24px;color:#f4f5f7;font-family:system-ui,sans-serif';
-  el.innerHTML='<div style="width:min(100%,420px);margin:auto"><div style="font-size:11px;letter-spacing:.22em;color:#ed89ba;font-weight:700">UNIVERSE / FLIGHT SYSTEM</div><h2 style="font-size:28px;line-height:1.12;margin:16px 0 10px;font-weight:650">Preparing for launch</h2><p id="launchAssetGateText" style="font-size:14px;color:#aeb5c3;line-height:1.55;overflow-wrap:anywhere"></p><div id="launchProgressPanel" style="margin:26px 0 18px;border-top:1px solid #30343f;padding-top:20px"><div style="display:flex;justify-content:space-between;gap:12px;font-size:13px;align-items:center"><span id="launchProgressPhase"></span><strong id="launchProgressCount" style="font-variant-numeric:tabular-nums;text-align:right"></strong></div><progress id="launchProgressBar" aria-label="Verified asset preparation progress" style="width:100%;height:10px;accent-color:#eb65a5;margin:13px 0"></progress><div id="launchProgressBytes" style="font-size:13px;color:#ddd;font-variant-numeric:tabular-nums"></div><div id="launchProgressCache" style="font-size:12px;color:#aeb5c3;margin-top:6px"></div><div id="launchProgressETA" style="font-size:12px;color:#aeb5c3;margin-top:14px;line-height:1.5"></div><div id="launchProgressElapsed" style="font-size:12px;color:#aeb5c3;margin-top:5px"></div></div><p style="font-size:12px;line-height:1.5;color:#858d9c">Original Falcon and tower. No substitute models.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button id="launchAssetRetry" type="button" hidden>Retry</button><button id="launchAssetBack" type="button" hidden>Return to observatory</button></div><div id="launchStreamActions" style="display:none;gap:10px;flex-wrap:wrap;margin-top:18px"><button id="launchAssetReturnFlight" type="button" style="padding:12px 18px;border-radius:999px;border:1px solid #ed89ba;background:#ed89ba;color:#160a12;font-weight:700;cursor:pointer">Return to flight</button><button id="launchAssetRestoreRetry" type="button" style="padding:12px 18px;border-radius:999px;border:1px solid #4a5163;background:transparent;color:#f4f5f7;cursor:pointer">Retry restore</button></div></div>';
+  el.innerHTML='<div class="gate-shell"><div class="gate-kicker">UNIVERSE · FLIGHT SYSTEM</div><h2>Preparing for launch</h2><p id="launchAssetGateText"></p><div class="gate-ringwrap indeterminate" id="launchRingWrap" aria-hidden="true"><div class="gate-earth"></div><svg viewBox="0 0 120 120"><circle class="gate-ring-track" cx="60" cy="60" r="54"></circle><circle id="launchRingArc" cx="60" cy="60" r="54"></circle></svg><div class="gate-ring-pct" id="launchRingPct"></div></div><div id="launchProgressPanel"><div class="gate-phase-row"><span id="launchProgressPhase"></span><strong id="launchProgressCount"></strong></div><progress id="launchProgressBar" aria-label="Verified asset preparation progress"></progress><div id="launchProgressBytes"></div><div id="launchProgressCache"></div><ol id="launchStages" aria-label="Preparation stages"><li>Device &amp; saved assets</li><li>Measured terrain</li><li>Launchpad</li><li>Tower &amp; launch complex</li><li>First stage</li><li>Upper stage &amp; Crew Dragon</li><li>Flight systems</li><li>First frame</li></ol><div id="launchProgressETA"></div><div id="launchProgressElapsed"></div></div><p class="gate-note">Original Falcon and tower. No substitute models.</p><div class="gate-actions"><button id="launchAssetRetry" type="button" hidden>Retry</button><button id="launchAssetBack" type="button" hidden>Return to observatory</button></div><div id="launchStreamActions" class="gate-actions"><button id="launchAssetReturnFlight" type="button">Return to flight</button><button id="launchAssetRestoreRetry" type="button">Retry restore</button></div></div>';
   document.body.appendChild(el);
   document.getElementById('launchAssetRetry').onclick=function(){/* A failed dynamic import is cached in the page module map (iPhone fault 2026-12-13): in-page retry can never heal it, so Retry performs the fresh reload that bypasses module map + HTTP cache. */if(window.LunxAssets?.moduleImportFailed?.()){setLaunchAssetGate('loading','Reloading fresh to clear the failed launch module…');window.LunxAssets.freshReloadForModule();return;}launchGateStart=0;launchGateData=null;if(launchActive){setLaunchAssetGate('loading','Retrying original assets.');beginLaunchAtPad();}else{launchDirectEntry=true;enterLaunchPad();}};
   document.getElementById('launchAssetBack').onclick=function(){setLaunchAssetGate('ready');lcPending=false;launchDirectEntry=false;if(launchActive)exitLaunch();if(surfaceActive)exitSurface();if(isSimulationEntry()){if(mode==='launch')enterLaunchPad();else setMode('launch');}else setMode('solar');};
@@ -8965,7 +9004,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
     SETTINGS.quality='auto';surfCamera.position.copy(target).add(new THREE.Vector3(95,45,100));surfCamera.lookAt(target);surfCamera.fov=52;surfCamera.layers.set(0);surfCamera.updateProjectionMatrix();surfCamera.updateMatrixWorld(true);
     L.model.updateLighting?.(surfCamera,true);
     url.searchParams.set('vehiclebatch','0');url.searchParams.set('vehiclelod','0');history.replaceState(history.state,'',url);
-    L.vehicleLOD?.dispose();L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile);L.vehicleLODFailed=false;
+    L.vehicleLOD?.dispose();L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile,()=>Object.values(L.model?.heavy?.cores?.()||{}).map(c=>c.root).filter(Boolean));L.vehicleLODFailed=false;
     const started=performance.now();let prep;
     do{
      try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,'auto');prep=L.vehicleLOD.report();}finally{L.vehicleLOD.restore();}

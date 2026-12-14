@@ -104,6 +104,32 @@ test('constrained bottom view far away: bay gate still hides internals',()=>{
   assert.ok(r.engineBayPx<90,'bay px below bottom gate, got '+r.engineBayPx);
 });
 
+test('bottom view during ascent: bay shrinking to ~18px re-hides every revealed internal (owner log 09:51Z, 11.16M tris)',()=>{
+  const api=LOD.createController(T,{constrained:true});
+  const{lunxRoot,booster,pad}=scene();
+  const inners=[];
+  for(let i=0;i<20;i++){
+    const m=mesh('V20_Merlin_'+i+'_turbopump',0.4,100000);
+    m.userData.v60Finish={kind:'engine',region:'merlin'};
+    m._bounds={min:new V3(-2.8,-0.4,-0.4),max:new V3(2.8,0.4,0.4)};
+    booster.add(m);inners.push(m);
+  }
+  api.classify({lunxRoot,importedPad:pad,padPos:new V3()});
+  // Close bottom view at the pad: sequenced reveals begin.
+  let r;
+  for(let t=0;t<=3000;t+=100)r=api.update(cam(0,0,29),'bottom',new V3(),640,t);
+  assert.ok(inners.some(m=>m.visible),'some internals revealed close-up');
+  assert.ok(r.viewCycle.merlinVisibleTris<=600000,'cap holds close-up');
+  // Ascent: bottom camera falls behind, bay spans ~18 px (owner log
+  // engineBayPx 18.62, Merlin hidden only 218/1834 on the old build).
+  // Every internal must hide in ONE update — hides are not budgeted.
+  r=api.update(cam(0,0,190),'bottom',new V3(),640,3100);
+  assert.ok(r.engineBayPx<25,'bay px small during ascent, got '+r.engineBayPx);
+  assert.ok(inners.every(m=>!m.visible),'all internals re-hidden at small bay px');
+  assert.equal(r.viewCycle.merlinVisibleTris,0,'zero visible Merlin tris during ascent');
+  assert.equal(r.hidden.merlin,20,'hidden count covers every internal');
+});
+
 test('view switch backdates exclusive-scope cold history for release',()=>{
   const api=LOD.createController(T,{constrained:true});
   const{lunxRoot,upper,pad}=scene();

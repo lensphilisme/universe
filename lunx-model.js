@@ -235,19 +235,38 @@ function disposeLegacy(parent,roots){
 
 // Release GPU allocations, not the authored CPU buffers or decoded images.
 // A resource shared with ANY node outside the cold assemblies is protected.
-function createColdResourceManager(scope,eligible){
+function createColdResourceManager(scope,eligible,opts={}){
  const released=new Set();
- const counts={geometries:0,textures:0,restored:0,retainedShared:0};
+ const counts={geometries:0,textures:0,restored:0,retainedShared:0,restoreDeferred:0};
+ /* Restore churn (owner log 2026-12-14 10:06Z: restored 2532,
+  * textures 974 across gate reloads/mission crash): a released
+  * resource whose owner merely left the cold-root set (gate reload,
+  * preview, view switch, update([])) was wholesale-"restored" —
+  * needsUpdate on ~1k textures in one scan, re-upload storm on the
+  * next draws, then re-released and restored again next cycle.
+  * Orphaned released resources now STAY released (GPU already
+  * freed, CPU data intact, reference set bounded by eligibility);
+  * only resources actually used outside the cold roots restore,
+  * capped per scan on mobile so even a genuine mass return
+  * sequences instead of storming. */
+ const restoreCap=opts.restoreCap||Infinity;
+ let restoreWindowAt=0,restoredInWindow=0;
  function update(roots){
   const cold=new Set();for(const root of roots)root.traverse(o=>cold.add(o));
   const owned={geometries:new Set(),materials:new Set(),textures:new Set()};
   const used={geometries:new Set(),materials:new Set(),textures:new Set()};
   scope.traverse(o=>collectResources(o,cold.has(o)?owned:used));
+  /* Cap is per 100 ms window, not per scan: the preview/no-snapshot
+   * path can call update([]) every frame. */
+  const nowMs=typeof performance!=='undefined'?performance.now():Date.now();
+  if(nowMs-restoreWindowAt>=100){restoreWindowAt=nowMs;restoredInWindow=0;}
+  counts.restoreDeferred=0;
   for(const resource of [...released]){
-   if(used.geometries.has(resource)||used.textures.has(resource)||(!owned.geometries.has(resource)&&!owned.textures.has(resource))){
+   if(used.geometries.has(resource)||used.textures.has(resource)){
+    if(restoredInWindow>=restoreCap){counts.restoreDeferred++;continue;}
     // Renderer recreates GPU buffers/textures on next draw using intact data.
     if(resource.isTexture)resource.needsUpdate=true;
-    released.delete(resource);counts.restored++;
+    released.delete(resource);counts.restored++;restoredInWindow++;
    }
   }
   counts.retainedShared=0;
@@ -1357,13 +1376,28 @@ window.loadLunxAsset=async function(T,L,parent,file){
  /* Diagnostics (exposed via sceneLodReport): how many times the LOD
     update ran and the first error it hit, if any. A silent catch that
     hides a never-running LOD is worse than the LOD failing loudly. */
- let sceneLodCalls=0,sceneLodLastError=null,lastColdView=null;
+ let sceneLodCalls=0,sceneLodLastError=null,lastColdView=null,sceneLodGate=null;
  function sceneLodUpdate(cam){
   if(!sceneLod)return;
-  sceneLodCalls++;
   try{
-   sceneLod.classify(L);
    var view=(typeof window!=='undefined'&&window.UniverseLaunchCam&&typeof window.UniverseLaunchCam.mode==='function')?window.UniverseLaunchCam.mode():'ground';
+   /* Static-camera throttle (owner pad benchmark 2026-12-14: submitMs
+    * 30 of a 59 ms frame): the update walks ~4,890 managed records
+    * with per-record world transforms every frame, even when the
+    * camera has not moved a millimetre at the pad. On mobile, skip
+    * while camera pose + view are unchanged and no reveal is pending,
+    * re-evaluating at 5 Hz so a departing booster still re-gates.
+    * View switches and pending reveals always run immediately. */
+   if(productionMobile&&cam?.position){
+    const now=performance.now(),p=cam.position,q=cam.quaternion;
+    const rep=sceneLod.report();
+    if(sceneLodGate&&sceneLodGate.view===view&&!(rep.pendingShow>0)&&now-sceneLodGate.at<200&&
+       Math.abs(p.x-sceneLodGate.x)<.05&&Math.abs(p.y-sceneLodGate.y)<.05&&Math.abs(p.z-sceneLodGate.z)<.05&&
+       (!q||Math.abs(q.x-sceneLodGate.qx)<.001&&Math.abs(q.y-sceneLodGate.qy)<.001&&Math.abs(q.z-sceneLodGate.qz)<.001&&Math.abs(q.w-sceneLodGate.qw)<.001))return;
+    sceneLodGate={view,at:now,x:p.x,y:p.y,z:p.z,qx:q?.x||0,qy:q?.y||0,qz:q?.z||0,qw:q?.w??1};
+   }
+   sceneLodCalls++;
+   sceneLod.classify(L);
    const h=productionPaging&&cam?.userData?.renderViewportHeight|| (typeof innerHeight==='number'?innerHeight:780);
    sceneLod.update(cam,view,L.padPos||null,h);
    /* Eye-view switch: run the cold scan now (empty demanded map =
@@ -1389,7 +1423,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
  root.traverse(o=>collectResources(o,gpuResources));
  L.importedPad?.traverse(o=>collectResources(o,gpuResources));
- const coldManager=createColdResourceManager(parent,gpuResources);
+ const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionMobile?256:Infinity});
  const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it

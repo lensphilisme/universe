@@ -222,35 +222,35 @@ test('app wiring: loadTex registers with scheduler, neutral colour, fail-open', 
 });
 
 test('script diet: preloads present, only the two provably-safe scripts deferred', () => {
-  assert.match(html, /<link rel="preload" href="style\.css" as="style">/);
+  assert.match(html, /<link rel="preload" href="style\.css\?v=[^"]+" as="style">/);
   assert.match(html, /<link rel="preload" href="lib\/three\.min\.js" as="script">/);
-  assert.match(html, /<link rel="preload" href="app\.js" as="script">/);
-  const deferred = [...html.matchAll(/<script defer src="([^"]+)"/g)].map((m) => m[1]);
+  assert.match(html, /<link rel="preload" href="app\.js\?v=[^"]+" as="script">/);
+  const deferred = [...html.matchAll(/<script defer src="([^"]+?)\?v=[^"]+"/g)].map((m) => m[1]);
   assert.deepEqual(deferred.sort(),
     ['universe-cinematic.js', 'universe-return-preview.js'],
     'only scripts with guarded optional reads and no other referents are deferred');
   // Everything app.js or another boot script reads at eval time stays
   // synchronous and ahead of the bootstrap that injects app.js.
-  const boot = html.indexOf('src="renderer-bootstrap.js"');
+  const boot = html.indexOf('src="renderer-bootstrap.js?');
   assert.ok(boot > 0);
   for (const src of ['lib/three.min.js', 'universe-runtime.js', 'universe-realism.js',
     'universe-observer.js', 'universe-integration.js', 'universe-cockpit.js',
     'universe-fluid.js', 'universe-missions.js', 'universe-cockpit3d.js',
     'universe-scene.js', 'universe-stream.js', 'lunx-model.js', 'universe-cabin-hero.js',
     'universe-surface-passes.js', 'universe-flight-recorder.js']) {
-    const tag = html.indexOf(`src="${src}"`);
+    const tag = html.indexOf(`src="${src}`);
     assert.ok(tag > 0 && tag < boot, `${src} loads synchronously before bootstrap`);
-    assert.ok(!html.includes(`<script defer src="${src}"`), `${src} is not deferred`);
+    assert.ok(!html.includes(`<script defer src="${src}`), `${src} is not deferred`);
   }
   // Bootstrap is the last script: preloaded app.js cannot outrun the
   // synchronous globals it reads at eval time.
-  const scripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1]);
+  const scripts = [...html.matchAll(/<script[^>]*src="([^"]+?)(?:\?v=[^"]+)?"/g)].map((m) => m[1]);
   assert.equal(scripts[scripts.length - 1], 'renderer-bootstrap.js');
   // 58 since universe-walkthrough.js (mobile step-by-step flight setup;
   // synchronous before bootstrap so it restructures Flight control DOM
   // before app.js binds controls by id). Was 57 with universe-heavy.js,
   // universe-observation.js and universe-flight-recorder.js.
-  assert.equal(scripts.length, 58, 'no script added or dropped');
+  assert.equal(scripts.length, 59, 'no script added or dropped'); // 59 since universe-build.js (build stamp / stale-shell self-heal, loads first)
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

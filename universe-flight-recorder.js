@@ -75,6 +75,7 @@
     var lines = [];
     lines.push('UNIVERSE FLIGHT RECORDER — one rolling log, rewritten each session');
     lines.push('Mode: ' + (session.mode || 'unknown'));
+    lines.push('Build: ' + (session.build || 'unknown (pre-stamp build)'));
     lines.push('Started: ' + new Date(session.startedWall).toISOString());
     lines.push('Ended cleanly: ' + (session.cleanExit ? 'yes (' + (session.exitReason || 'clean') + ')' : 'NO — last session ended unexpectedly (tab kill / crash / power loss)'));
     lines.push('Note: iOS kills a tab without a JS error. If this session ended unexpectedly,');
@@ -236,6 +237,10 @@
       startedAt = nowFn();
       session = {
         mode: mode || 'unknown', startedWall: wallFn(), cleanExit: false, exitReason: null,
+        /* Build stamp (2026-12-14): owner logs must prove which build
+         * ran — a stale-cache session otherwise looks like a fix that
+         * never landed. */
+        build: (root && root.UniverseBuild && root.UniverseBuild.stamp) || 'unknown (pre-stamp build)',
         device: sanitize(device || {}), events: [], lastState: null, dropped: 0
       };
       payload.current = session;

@@ -707,6 +707,32 @@
         }
         if (revealed > 0) lastRevealAt = nowMs;
       }
+      /* Cap enforcement, not just reveal gating (owner ascent log
+       * 2026-12-14 09:51Z, pre-cap build: bottom view at bay 18.6 px
+       * drew 11.16M tris, Merlin hidden only 218/1834, context lost):
+       * internals already visible before the first gated update, or
+       * revealed under a larger bay, must not stay wholesale above
+       * the ceiling. Hide largest-first until within cap (one single
+       * oversize mesh may remain — it cannot be split); cap-held
+       * meshes stay pending/cold-owned like budget-held reveals. */
+      if (constrained && visibleMerlinTris > merlinTriCap) {
+        var excess = [];
+        for (var ei = 0; ei < records.length; ei++) {
+          var erec = records[ei];
+          if (erec.kind === 'merlin' && !erec.hidden && erec.baseVisible) excess.push(erec);
+        }
+        excess.sort(function (a, b) { return (b.tris || 0) - (a.tris || 0); });
+        for (var ej = 0; ej < excess.length && visibleMerlinTris > merlinTriCap && excess.length - ej > 1; ej++) {
+          var xrec = excess[ej];
+          if (xrec.coldSince === null) xrec.coldSince = nowMs;
+          xrec.pendingShow = true;
+          hidden.merlin++;
+          pendingShowCount++;
+          merlinPendingCount++;
+          visibleMerlinTris -= xrec.tris || 0;
+          setHidden(xrec, true);
+        }
+      }
       lastReport = {
         managed: records.length, sets: stats,
         hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2),

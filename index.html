@@ -4,6 +4,8 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
+<meta name="universe-build" content="2026-12-14-entry-pad-1"/>
+<script src="universe-build.js?v=2026-12-14-entry-pad-1"></script>
 <!-- PWA (Batch 8): manifest only, deliberately no service worker —
      see docs/pwa-and-deploy.md. Theme matches --bg in style.css. -->
 <link rel="manifest" href="manifest.webmanifest"/>
@@ -30,16 +32,25 @@
      preloaded main script can never execute before the globals it
      reads at eval time — previously that ordering held only because
      it was the slowest download. -->
-<link rel="preload" href="style.css" as="style">
+<link rel="preload" href="style.css?v=2026-12-14-entry-pad-1" as="style">
 <link rel="preload" href="lib/three.min.js" as="script">
-<link rel="preload" href="app.js" as="script">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="universe-cockpit.css">
-<style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;gap:10px;background:#02030a;color:#e0f2fe;font:600 14px Inter,system-ui,sans-serif;letter-spacing:.04em}#appLoading .dot{width:10px;height:10px;border-radius:50%;background:#4ade80;box-shadow:0 0 14px #4ade80;animation:appPulse 1s ease-in-out infinite alternate}@keyframes appPulse{from{opacity:.35;transform:scale(.8)}to{opacity:1;transform:scale(1.15)}}@media(prefers-reduced-motion:reduce){#appLoading .dot{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
+<link rel="preload" href="app.js?v=2026-12-14-entry-pad-1" as="script">
+<link rel="stylesheet" href="style.css?v=2026-12-14-entry-pad-1">
+<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-14-entry-pad-1">
+<style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(120% 70% at 50% 118%,#0b3a6e 0%,#06264e 34%,#02030a 68%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:74px;height:74px;border-radius:50%;border:1px solid rgba(125,211,252,.25);border-top-color:#7dd3fc;box-shadow:0 0 34px rgba(56,150,255,.35),inset 0 0 24px rgba(56,150,255,.18);animation:appOrbit 1.6s linear infinite;position:relative}#appLoading .ring::after{content:"";position:absolute;top:-4px;left:50%;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#e0f2fe;box-shadow:0 0 12px #7dd3fc}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
 </head>
 <body>
-<div id="appLoading" role="status" aria-label="Loading Universe"><span class="dot" aria-hidden="true"></span>Loading…</div>
-<div id="entryPicker" role="dialog" aria-modal="true" aria-labelledby="entryPickerTitle"><div class="entry-card"><h2 id="entryPickerTitle">UNIVERSE</h2><p>How do you want to enter?</p><button id="entryPickObservation" type="button"><b>◉ Observation</b><small>The observatory — the Sun, planets, moons and deep space, as it was.</small></button><button id="entryPickSimulation" type="button"><b>🚀 Simulation</b><small>Start on Earth, on the ground next to the Falcon 9 at LC-39A — fly it from there.</small></button></div></div>
+<div id="appLoading" role="status" aria-label="Loading Universe"><span class="ring" aria-hidden="true"></span><span class="word">UNIVERSE</span><span class="sub">Preparing the cosmos…</span></div>
+<div id="entryPicker" role="dialog" aria-modal="true" aria-labelledby="entryPickerTitle">
+<div class="entry-sky" aria-hidden="true"><div class="entry-stars"></div><div class="entry-orbit"><span class="entry-sat"></span></div><div class="entry-earth"><div class="entry-earth-day"></div><div class="entry-earth-night"></div><div class="entry-terminator"></div></div><div class="entry-limb"></div></div>
+<div class="entry-shell">
+<header class="entry-head"><p class="entry-kicker">THE REAL-TIME INTERACTIVE COSMOS</p><h2 id="entryPickerTitle">UNIVERSE</h2><p class="entry-sub">Real data. Real physics. Choose how you enter.</p></header>
+<div class="entry-choices">
+<button id="entryPickObservation" class="entry-choice entry-obs" type="button"><span class="entry-choice-img" aria-hidden="true"></span><span class="entry-choice-body"><span class="entry-choice-tag">◉ BYPASS · NO FUEL, NO COST</span><b>Observation</b><small>Teleport or fly anywhere — planets, moons, deep space. Quick viewing at real distances, land on real terrain.</small><span class="entry-choice-go">Enter the observatory <span aria-hidden="true">→</span></span></span></button>
+<button id="entryPickSimulation" class="entry-choice entry-sim" type="button"><span class="entry-choice-img" aria-hidden="true"></span><span class="entry-choice-body"><span class="entry-choice-tag">🚀 REAL PHYSICS · FUEL &amp; GUIDANCE</span><b>Simulation</b><small>Start at LC-39A next to the Falcon. Declare your fuel, fly to the Moon or Mars — physics decides.</small><span class="entry-choice-go">Begin the mission <span aria-hidden="true">→</span></span></span></button>
+</div>
+<p class="entry-foot">Real textures &amp; terrain from NASA / scientific sources · positions computed on-device</p>
+</div></div>
 <div id="scene"></div><div id="labels"></div><div id="err"></div><div id="loadIssue" role="status"></div><script>window.__loadIssues={};window.UniverseLoadIssue=function(label,fallback){if(window.__loadIssues[label])return;window.__loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}console.warn(label+' failed',fallback||'')};</script><div id="eclipseBanner" role="status"></div>
 <div id="cinemaVeil" aria-hidden="true"></div>
 <div id="followHud" role="status"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button" aria-label="Closer" title="Closer">＋</button><button id="followWider" type="button" aria-label="Wider" title="Wider">－</button><button id="followStop" class="stop" type="button" aria-label="Stop following" title="Stop following">■</button></div>
@@ -255,61 +266,61 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/astronomy.browser.min.js"></script>
 <script src="lib/satellite.min.js"></script>
-<script src="universe-flight-recorder.js"></script>
-<script src="universe-scale.js"></script>
-<script src="universe-physics.js"></script>
-<script src="universe-sim.js"></script>
-<script src="universe-lod.js"></script>
-<script src="universe-retarget.js"></script>
-<script src="universe-runtime.js"></script>
-<script src="universe-core.js"></script>
-<script src="universe-falcon.js"></script>
-<script src="universe-flight-bridge.js"></script>
-<script src="universe-cues.js"></script>
-<script src="universe-labels.js"></script>
+<script src="universe-flight-recorder.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-scale.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-physics.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-sim.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-lod.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-retarget.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-runtime.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-core.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-falcon.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-flight-bridge.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-cues.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-labels.js?v=2026-12-14-entry-pad-1"></script>
 <!-- universe-gfx.js stays loaded for attachContextLossRecovery only;
      its quality table is reference-only and not applied (QUALITY_APPLIED
      is false — live presets are SETTINGS + UniverseRuntime). -->
-<script src="universe-gfx.js"></script>
-<script src="universe-human.js"></script>
-<script src="universe-env.js"></script>
-<script src="universe-cockpit.js"></script>
-<script src="universe-ephemeris.js"></script>
-<script src="universe-road-materials.js"></script>
-<script src="universe-site-grade.js"></script>
-<script src="universe-regional-tiles.js"></script>
-<script src="universe-terrain.js"></script>
-<script src="universe-earth-tiles.js"></script>
-<script src="universe-physical-atmosphere.js"></script>
-<script src="universe-continuous-earth.js"></script>
-<script src="universe-transit.js"></script>
-<script src="universe-launch-cam.js"></script>
-<script src="universe-scene-lod.js"></script>
-<script src="universe-scenery-lod.js"></script>
-<script src="universe-vehicle-batch.js"></script>
-<script src="universe-surface-passes.js"></script>
-<script src="lunx-launch.js"></script>
-<script src="universe-flame.js"></script>
-<script src="universe-heavy.js"></script>
-<script src="universe-smoke-water.js"></script>
-<script src="universe-dragon-return.js"></script>
+<script src="universe-gfx.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-human.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-env.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-cockpit.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-ephemeris.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-road-materials.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-site-grade.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-regional-tiles.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-terrain.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-earth-tiles.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-physical-atmosphere.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-continuous-earth.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-transit.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-launch-cam.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-scene-lod.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-scenery-lod.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-vehicle-batch.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-surface-passes.js?v=2026-12-14-entry-pad-1"></script>
+<script src="lunx-launch.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-flame.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-heavy.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-smoke-water.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-dragon-return.js?v=2026-12-14-entry-pad-1"></script>
 <!-- Deferred (Batch 7): UniverseReturnPreview is read only inside
      return-lab functions in app.js, every read guarded
      (window.UniverseReturnPreview), and no other script references
      it; it has no DOM/eval side effects. Deferred execution (before
      DOMContentLoaded) is long before any return can be previewed. -->
-<script defer src="universe-return-preview.js"></script>
-<script src="universe-return-visual.js"></script>
-<script src="universe-vehicle-detail.js"></script>
-<script src="universe-cabin-hero.js"></script>
-<script src="lunx-model.js"></script>
-<script src="lunx-assets.js"></script>
+<script defer src="universe-return-preview.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-return-visual.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-vehicle-detail.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-cabin-hero.js?v=2026-12-14-entry-pad-1"></script>
+<script src="lunx-model.js?v=2026-12-14-entry-pad-1"></script>
+<script src="lunx-assets.js?v=2026-12-14-entry-pad-1"></script>
 <!-- Deferred (Batch 7): UniverseCinematic is read only inside
      launch/destination/QA functions in app.js, every read optional
      (window.UniverseCinematic?.), and no other script references it;
      it has no DOM/eval side effects. If app.js runs first, the
      guarded calls simply skip until the deferred script lands. -->
-<script defer src="universe-cinematic.js"></script>
+<script defer src="universe-cinematic.js?v=2026-12-14-entry-pad-1"></script>
 <!-- Minified module builds (2026-12-13 iPhone fault): the unminified
      three.webgpu.js + three.core.js graph is 3.28 MB of source for the
      launchpad GLTFLoader import alone; WebKit on iPhone 12 mini failed
@@ -319,25 +330,25 @@
      their fresh URLs also bypass any stale cached module. -->
 <script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
 <div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
-<script src="universe-scene.js"></script>
-<script src="universe-stream.js"></script>
-<script src="universe-fluid.js"></script>
-<script src="universe-cockpit3d.js"></script>
-<script src="universe-missions.js"></script>
-<script src="universe-integration.js"></script>
-<script src="universe-ui-ux.js"></script>
-<script src="universe-realism.js"></script>
-<script src="universe-descent-visual.js"></script>
-<script src="universe-observer.js"></script>
-<script src="universe-observation.js"></script>
-<script src="universe-walkthrough.js"></script>
+<script src="universe-scene.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-stream.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-fluid.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-cockpit3d.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-missions.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-integration.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-ui-ux.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-realism.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-descent-visual.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-observer.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-observation.js?v=2026-12-14-entry-pad-1"></script>
+<script src="universe-walkthrough.js?v=2026-12-14-entry-pad-1"></script>
 <script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
 <!-- Batch 7: bootstrap last. It appends app.js (preloaded above);
      running it after every synchronous script makes the eval order
      deterministic instead of download-speed-dependent. The two
      deferred scripts above may still land after app.js starts —
      both are only read through guarded optional references. -->
-<script src="renderer-bootstrap.js"></script>
+<script src="renderer-bootstrap.js?v=2026-12-14-entry-pad-1"></script>
 
 </body>
 </html>
