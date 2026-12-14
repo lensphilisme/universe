@@ -836,3 +836,13 @@ body.wt-open #launchHud,body.wt-open #flightRecorderUI{display:none!important}
 #launchBtns button.icon-btn,#launchBtns summary.icon-btn{width:40px;min-height:44px}
 #wtSheet{background:rgba(5,10,22,.97)}
 body.wt-info-open #wtSheet{visibility:hidden}
+/* ===== Mode separation (owner 2026-12-14) =====
+   Entry choice is a chrome boundary. Simulation: no observatory pills,
+   clock/date bar, side/info/telemetry/legend/labels — time rate lives
+   only in the flight HUD bubble (sim-clock-context rules above), and
+   date jumps never appear. Observation: no launch/flight HUD, buttons,
+   cue banner, cockpit strip, or physical-transfer panel. */
+body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #flightHud,body.entry-simulation #labels,body.entry-simulation #eclipseBanner,body.entry-simulation #bubbleRail,body.entry-simulation #cockpitMount{display:none!important}
+body.entry-simulation:not(.launch-hud-open) .controls{display:none!important}
+body.entry-simulation .controls .row.jumps{display:none!important}
+body.entry-observation #launchHud,body.entry-observation #launchBtns,body.entry-observation #launchHudBubble,body.entry-observation #lcCueBanner,body.entry-observation #lcCockpit,body.entry-observation #physicalViewCtl{display:none!important}
