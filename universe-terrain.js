@@ -136,6 +136,70 @@ function backdropSpecs(mobile,hasHd,span){
   {key:'far',inner:340,outer:span/2,center:128,outerSeg:64,name:'Measured Cape Canaveral region',coarseCenter:32,coarseOuter:16}];
 }
 function ringTriangles(spec){const total=spec.center+2*spec.outerSeg;return 2*(total*total-spec.center*spec.center);}
+/* Regional albedo no-data repair (owner screenshot 2026-12-14: "big
+ * white stuff" over the ocean during ascent). The shipped
+ * earth-region.jpg (USGS export) carries a baked near-white no-data
+ * rectangle over the Atlantic: x>=1597/2048, y<=1551/2048 of the
+ * image. It is not a tile failure — the white is in the asset. Fill
+ * ONLY that verified-white rectangle, only if it is still white, by
+ * mirroring the real ocean pixels directly below it in the same
+ * image upward (same water, same day, no invented land, no fake
+ * texture). If a future asset fixes the export, this is a no-op. */
+function fillRegionNoData(data,w,h){
+ const x0=Math.round(w*1597/2048),y1=Math.round(h*1552/2048);
+ if(!(w>64&&h>64&&x0<w&&y1<h))return 0;
+ let white=0,total=0;
+ for(let y=8;y<y1-8;y+=16)for(let x=x0+8;x<w-8;x+=16){const k=(y*w+x)*4;total++;if(data[k]>245&&data[k+1]>245&&data[k+2]>245)white++;}
+ if(!total||white/total<0.9)return 0;
+ const srcH=h-y1,period=2*srcH;
+ for(let y=0;y<y1;y++){
+  let t=(y1-1-y)%period;if(t>=srcH)t=period-1-t;
+  let srcY=y1+t;
+  /* The source ocean patch itself carries a 1 px white export seam;
+   * never mirror that row into the fill. */
+  const sk0=(srcY*w+x0+16)*4;if(data[sk0]>245&&data[sk0+1]>245&&data[sk0+2]>245)srcY=Math.min(h-1,srcY+3);
+  for(let x=x0-4;x<w;x++){
+   const k=(y*w+x)*4,sk=(srcY*w+Math.max(x,x0))*4;
+   /* Feather the west edge against real ocean beside the no-data
+    * block (the columns immediately beside it are white edge bleed). */
+   const edge=Math.min(1,(x-(x0-4)+1)/25),lk=(y*w+x0-8)*4;
+   for(let c=0;c<3;c++)data[k+c]=Math.round(data[lk+c]*(1-edge)+data[sk+c]*edge);
+   data[k+3]=255;
+  }
+ }
+ return (w-x0)*y1;
+}
+function repairRegionAlbedo(tex){
+ try{
+  const img=tex&&tex.image;if(!img||!img.width||typeof document==='undefined')return 0;
+  const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+  const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0);
+  const d=ctx.getImageData(0,0,c.width,c.height);
+  const filled=fillRegionNoData(d.data,c.width,c.height);
+  if(!filled)return 0;
+  ctx.putImageData(d,0,0);tex.image=c;tex.needsUpdate=true;return filled;
+ }catch(e){console.warn('Regional albedo repair skipped',e.message);return 0;}
+}
+/* Square-edge fade for the regional backdrop ring: USGS regional
+ * imagery meets EOX/Blue-Marble global tiles at a hard square seam
+ * visible from ascent altitude (owner screenshot patchwork). Fade
+ * the ring's outer edge to transparent so the real global imagery
+ * beneath carries the transition. Alpha only; geometry, DEM and
+ * imagery registration unchanged. */
+function ringEdgeFade(T,mesh){
+ try{
+  const n=256,c=document.createElement('canvas');c.width=c.height=n;
+  const ctx=c.getContext('2d'),img=ctx.createImageData(n,n);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   const d=Math.min(x,y,n-1-x,n-1-y)/(n*0.06),a=Math.max(0,Math.min(1,d)),k=(y*n+x)*4;
+   img.data[k]=img.data[k+1]=img.data[k+2]=Math.round(255*a*a*(3-2*a));img.data[k+3]=255;
+  }
+  ctx.putImageData(img,0,0);
+  const alpha=new T.CanvasTexture(c);alpha.wrapS=alpha.wrapT=T.ClampToEdgeWrapping;
+  mesh.material.alphaMap=alpha;mesh.material.transparent=true;mesh.material.depthWrite=true;mesh.material.needsUpdate=true;
+  return true;
+ }catch(e){return false;}
+}
 async function backdrop(T,cfg,group){
  if(cfg.id!=='earth'||group.userData.earthBackdrop)return;
  const state={ready:false};group.userData.earthBackdrop=state;
@@ -144,14 +208,14 @@ async function backdrop(T,cfg,group){
   /* Regional backdrop is launch-site terrain: essential so the pad
    * surroundings are ready with the pad, not held behind the gate
    * and popped in after it opens. */
-  const far=await texture(T,'assets/terrain/'+d.albedo,window.UniverseRuntime?.BASE_TEX_PRIORITY.essential),hd=await siteImagery(T,group);
+  const far=await texture(T,'assets/terrain/'+d.albedo,window.UniverseRuntime?.BASE_TEX_PRIORITY.essential);repairRegionAlbedo(far);const hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
   const mobile=window.UniverseRuntime?.report().mobile??(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820);
   const specs=backdropSpecs(mobile,!!hd,d.span);
   for(const s of specs){if(s.key==='near'){s.map=hd.map;s.span=hd.span;}else{s.map=far;s.span=d.span;}}
   state.mobileBand=mobile;state.ringTriangles=specs.reduce((v,s)=>v+ringTriangles(s),0);
-  for(const s of specs)state[s.key]=makeRing(T,cfg,group,s.inner,s.outer,s.center,s.outerSeg,s.map,s.span,s.name);
+  for(const s of specs){state[s.key]=makeRing(T,cfg,group,s.inner,s.outer,s.center,s.outerSeg,s.map,s.span,s.name);if(s.key==='far')ringEdgeFade(T,state[s.key]);}
   /* Altitude band: the fine rings are ~262k always-drawn triangles.
    * Beyond a few kilometres the same surveyed DEM and the same imagery
    * are drawn from coarse rings (21.25 m spacing at the shared
@@ -172,7 +236,7 @@ async function backdrop(T,cfg,group){
     /* Same name as the fine ring: app.js hides/restores the preset
      * backdrop by exact name for custom terrain, saving each mesh's
      * prior visibility, so both bands hide and restore exactly. */
-    if(coarse&&!state[s.key+'Coarse']){state[s.key+'Coarse']=makeRing(T,cfg,group,s.inner,s.outer,s.coarseCenter,s.coarseOuter,s.map,s.span,s.name);}
+    if(coarse&&!state[s.key+'Coarse']){state[s.key+'Coarse']=makeRing(T,cfg,group,s.inner,s.outer,s.coarseCenter,s.coarseOuter,s.map,s.span,s.name);if(s.key==='far')ringEdgeFade(T,state[s.key+'Coarse']);}
     state[s.key].visible=!coarse;
     if(state[s.key+'Coarse'])state[s.key+'Coarse'].visible=coarse;
    }
@@ -437,5 +501,5 @@ function auditEdges(T,group){
  return {pairs,localPairs,outerPairs,maxGapM:maxGap,maxNormalDelta:maxNormal};
 }
 
-window.UniverseTerrain={load,sample,apply,siteImagery,localPhotoSpec,applyMicroDetail,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS,backdropSpecs,ringTriangles};
+window.UniverseTerrain={load,sample,apply,siteImagery,localPhotoSpec,applyMicroDetail,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS,backdropSpecs,ringTriangles,fillRegionNoData,repairRegionAlbedo};
 })();

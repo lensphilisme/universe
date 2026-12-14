@@ -3166,6 +3166,14 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   renderer.clearDepth?.();
   renderer.autoClear=false;surfScene.background=null;
   if(skyBorrowed.some(r=>r.obj.visible)){surfCamera.layers.set(1);draw('celestial');}
+  /* Celestial occlusion (owner screenshot 2026-12-14): borrowed Sun/Moon
+     meshes sit SKY_MESH_D (5 km) from the camera, so during ascent the
+     terrain behind them is FARTHER than 5 km and lost the depth test —
+     the Sun disc and Moon painted over the ground. They are at
+     astronomical distance: clear depth so the surface pass (terrain,
+     vehicle) occludes them wherever it covers the frame, while sky
+     pixels keep the discs. Same for the star shell/halo above. */
+  renderer.clearDepth?.();
   surfCamera.layers.set(0);draw('surface');
  }finally{surfScene.matrixWorldAutoUpdate=autoM;surfCamera.layers.mask=mask;surfScene.background=bg;renderer.autoClear=auto;report();}
 }
