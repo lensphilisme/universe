@@ -165,7 +165,7 @@ test('report censuses layers and simulates visited before/after without leaving 
 test('app wiring: module loaded, diagnostic exposed, ctx built from live roots', () => {
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /<script src="universe-surface-passes\.js"><\/script>/);
+  assert.match(html, /<script src="universe-surface-passes\.js\?v=[^"]+"><\/script>/);
   assert.match(app, /window\.UniverseSurfacePassReport=function\(\)/);
   assert.match(app, /function surfacePassCtx\(\)/);
   assert.match(app, /atmosphereMesh:\(launchActive\?lcSurf\(\)\?\.continuous\?\.atmosphere\?\.mesh:null\)/);
@@ -175,7 +175,7 @@ test('app wiring: module loaded, diagnostic exposed, ctx built from live roots',
   assert.match(app, /let passCtx=null;/);
   assert.match(app, /if\(window\.UniverseSurfacePasses\)passCtx=surfacePassCtx\(\);/);
   assert.match(app, /pruned=passCtx\?UniverseSurfacePasses\.prune\(name,passCtx\):null/);
-  assert.match(app, /\}finally\{L\?\.vehicleLOD\?\.restore\(\);L\?\.vehicleBatch\?\.restore\(\);pruned\?\.restore\(\);\}/);
+  assert.match(app, /if\(!vehicleLOD\)L\?\.vehicleLOD\?\.restore\(\);L\?\.vehicleBatch\?\.restore\(\);pruned\?\.restore\(\);/);
   assert.match(app, /prunedRoots:pruned\?pruned\.hidden:0/);
   // Layer order, clear behaviour and pass sequence unchanged.
   assert.match(app, /renderer\.autoClear=true;surfCamera\.layers\.set\(2\);draw\('atmosphere'\);/);

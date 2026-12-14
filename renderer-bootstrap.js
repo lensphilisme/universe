@@ -1,6 +1,6 @@
 // Native renderer is opt-in until device QA. WebGL stays the safe default.
 (async function(){
- const start=()=>{const s=document.createElement('script');s.src='app.js';document.body.appendChild(s);};
+ const start=()=>{const s=document.createElement('script');s.src='app.js'+(window.UniverseBuild?.stamp?'?v='+window.UniverseBuild.stamp:'');document.body.appendChild(s);};
  if(new URLSearchParams(location.search).get('renderer')!=='webgpu'||!navigator.gpu){start();return;}
  try{
  const T=await import('three/webgpu'),S=await import('three/tsl');

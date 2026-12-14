@@ -6,7 +6,7 @@ const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const html = read('index.html'), css = read('style.css'), wt = read('universe-walkthrough.js');
 
 test('walkthrough module loads before app.js bootstrap', () => {
-  assert.ok(html.includes('<script src="universe-walkthrough.js"></script>'));
+  assert.ok(/<script src="universe-walkthrough\.js\?v=[^"]+"><\/script>/.test(html));
   assert.ok(html.indexOf('universe-walkthrough.js') < html.indexOf('renderer-bootstrap.js'),
     'DOM restructuring happens before app.js binds by id');
 });

@@ -579,15 +579,118 @@ body.launching #lcCueBanner{
 body.surfacing #loadIssue[data-scope="orbit"],body.launching #loadIssue[data-scope="orbit"]{display:none!important}
 body.surfacing #loadIssue{top:calc(8px + env(safe-area-inset-top));bottom:auto;left:auto;right:calc(8px + env(safe-area-inset-right));max-width:min(300px,calc(100vw - 16px));font-size:11px}
 
-/* Recovered startup mode selection; scroll-safe on mobile. */
-#entryPicker{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:#02030a;overflow:auto}
-#entryPicker .entry-card{max-width:520px;width:100%;box-sizing:border-box;text-align:center;background:#0b1220;border:1px solid #1e293b;border-radius:18px;padding:28px 24px;box-shadow:0 24px 80px rgba(0,0,0,.6)}
-#entryPicker h2{margin:0 0 6px;font:700 30px/1.1 Inter,system-ui,sans-serif;letter-spacing:.28em;color:#e0f2fe}
-#entryPicker p{margin:0 0 18px;color:#94a3b8;font:400 15px/1.5 Inter,system-ui,sans-serif}
-#entryPicker button{display:block;width:100%;margin:0 0 10px;padding:14px 16px;text-align:left;background:#111c33;border:1px solid #334155;border-radius:12px;color:#e0f2fe;cursor:pointer;font:400 15px/1.4 Inter,system-ui,sans-serif}
-#entryPicker button:hover,#entryPicker button:focus-visible{border-color:#4ade80;background:#14243f}
-#entryPicker button b{display:block;font-size:17px;margin-bottom:2px}
-#entryPicker button small{color:#94a3b8}
+/* ==== Entry homepage + loading gate (owner 2026-12-14): orbital front.
+   Imagery is existing real assets only (Earth day/night maps, Milky Way
+   centre, Dragon photo skin) — the same files the scene itself loads, so
+   they are cached for whichever mode is chosen. No WebGL before choice,
+   no backdrop blur, transform/opacity animation only. ==== */
+#entryPicker{position:fixed;inset:0;z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:16px;background:#02030a;overflow:hidden}
+.entry-sky{position:absolute;inset:0;pointer-events:none}
+.entry-stars{position:absolute;inset:0;background:url("assets/ds/milky-way-center.jpg") center 18%/cover no-repeat;opacity:.5;
+ -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 42%,transparent 78%);mask-image:linear-gradient(180deg,#000 0%,#000 42%,transparent 78%)}
+.entry-orbit{position:absolute;left:50%;top:34%;width:min(150vw,1500px);height:min(52vw,520px);transform:translate(-50%,-50%) rotate(-11deg);
+ border:1px solid rgba(125,211,252,.28);border-radius:50%;box-shadow:0 0 24px rgba(56,150,255,.12) inset}
+.entry-orbit::before{content:"";position:absolute;inset:9% 4%;border:1px dashed rgba(125,211,252,.14);border-radius:50%}
+.entry-sat{position:absolute;left:50%;top:50%;width:0;height:0;animation:entrySat 46s linear infinite}
+.entry-sat::after{content:"";position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:#e0f2fe;box-shadow:0 0 14px 3px rgba(125,211,252,.85)}
+@keyframes entrySat{from{transform:rotate(0deg) translateX(calc(min(150vw,1500px)/2))}to{transform:rotate(360deg) translateX(calc(min(150vw,1500px)/2))}}
+.entry-earth{--earth:max(760px,165vw);position:absolute;left:50%;bottom:calc(16dvh - var(--earth));width:var(--earth);height:var(--earth);
+ transform:translateX(-50%);border-radius:50%;overflow:hidden;background:#06264e;
+ box-shadow:0 -18px 90px rgba(56,150,255,.5),0 0 0 1px rgba(125,211,252,.35),inset 0 26px 60px rgba(186,230,253,.35),inset 0 -80px 140px rgba(2,6,23,.85)}
+.entry-earth-day,.entry-earth-night{position:absolute;left:-10%;right:-10%;top:-46%;height:152%;background-size:cover;background-position:15% 50%}
+.entry-earth-day{background-image:url("assets/tex/earth_daymap_2k.jpg");animation:entryDrift 90s ease-in-out infinite alternate}
+.entry-earth-night{background-image:url("assets/tex/earth_nightmap_2k.jpg");opacity:.92;
+ -webkit-mask-image:linear-gradient(102deg,transparent 52%,#000 76%);mask-image:linear-gradient(102deg,transparent 52%,#000 76%)}
+.entry-terminator{position:absolute;inset:0;background:linear-gradient(102deg,transparent 46%,rgba(251,191,36,.14) 58%,rgba(2,6,23,.62) 82%)}
+@keyframes entryDrift{from{transform:translateX(-1.6%)}to{transform:translateX(1.6%)}}
+.entry-limb{position:absolute;left:50%;bottom:16dvh;width:max(760px,165vw);height:120px;transform:translate(-50%,50%);border-radius:50%;
+ background:radial-gradient(50% 100% at 50% 0%,rgba(125,211,252,.5),rgba(56,150,255,.14) 55%,transparent 75%);filter:blur(6px)}
+.entry-shell{position:relative;z-index:1;width:min(920px,100%);max-height:100%;display:flex;flex-direction:column;align-items:center;
+ padding-top:max(2dvh,env(safe-area-inset-top));box-sizing:border-box}
+.entry-head{text-align:center;margin-bottom:20px}
+.entry-kicker{margin:0 0 8px;color:#7dd3fc;font:600 11px/1.4 Inter,system-ui,sans-serif;letter-spacing:.34em;text-indent:.34em}
+#entryPicker h2{margin:0;font:900 clamp(42px,9vw,84px)/1 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.22em;text-indent:.22em;color:#f0f9ff;
+ text-shadow:0 0 34px rgba(56,150,255,.65),0 2px 18px rgba(2,6,23,.9)}
+.entry-sub{margin:10px 0 0;color:#cbd5e1;font:500 clamp(14px,2.4vw,17px)/1.45 Inter,system-ui,sans-serif;text-shadow:0 1px 10px rgba(2,6,23,.95)}
+.entry-choices{display:grid;grid-template-columns:1fr 1fr;gap:16px;width:100%}
+.entry-choice{display:flex;gap:0;padding:0;overflow:hidden;text-align:left;cursor:pointer;color:#e0f2fe;
+ background:rgba(6,14,30,.78);border:1px solid rgba(125,211,252,.32);border-radius:18px;
+ box-shadow:0 24px 60px rgba(0,0,0,.55);font:400 15px/1.45 Inter,system-ui,sans-serif;
+ transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease}
+.entry-choice:hover,.entry-choice:focus-visible{transform:translateY(-4px);border-color:#7dd3fc;box-shadow:0 30px 70px rgba(0,0,0,.6),0 0 34px rgba(56,150,255,.35);outline:none}
+.entry-choice:active{transform:translateY(-1px) scale(.995)}
+.entry-choice-img{flex:0 0 38%;min-height:168px;background-size:cover;background-position:center;transition:transform .6s ease}
+.entry-choice:hover .entry-choice-img{transform:scale(1.06)}
+.entry-obs .entry-choice-img{background-image:linear-gradient(90deg,transparent 55%,rgba(6,14,30,.9)),url("assets/ds/milky-way-center.jpg")}
+.entry-sim .entry-choice-img{background-image:linear-gradient(90deg,transparent 55%,rgba(6,14,30,.9)),url("assets/tex/falcon_dragon.jpg");background-size:cover,210% 100%;background-position:center,left center}
+.entry-choice-body{display:flex;flex-direction:column;gap:5px;padding:18px 18px 16px 6px}
+.entry-choice-tag{color:#7dd3fc;font:700 10.5px/1.3 Inter,system-ui,sans-serif;letter-spacing:.18em}
+.entry-sim .entry-choice-tag{color:#fbbf24}
+.entry-choice b{font:700 26px/1.1 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.06em;color:#f0f9ff}
+.entry-choice small{color:#a8bdd4;font-size:13.5px;line-height:1.5}
+.entry-choice-go{margin-top:auto;padding-top:8px;color:#e0f2fe;font-weight:600;font-size:14px}
+.entry-foot{margin:16px 0 0;text-align:center;color:rgba(203,213,225,.75);font:400 11.5px/1.5 Inter,system-ui,sans-serif;letter-spacing:.06em;text-shadow:0 1px 8px rgba(2,6,23,.95)}
+@media(max-width:700px){
+ #entryPicker{padding:12px}
+ .entry-earth-night{display:none} /* phone: skip the night-map download */
+ .entry-head{margin-bottom:14px}
+ .entry-choices{grid-template-columns:1fr;gap:12px}
+ .entry-choice-img{flex-basis:104px;min-height:118px}
+ .entry-choice-body{padding:13px 14px 12px 2px;gap:3px}
+ .entry-choice b{font-size:21px}
+ .entry-choice small{font-size:12.5px;line-height:1.42}
+ .entry-choice-go{padding-top:5px;font-size:13px}
+ .entry-foot{margin-top:12px;font-size:10.5px;padding:0 4px 0 72px}
+ .entry-earth{--earth:max(620px,190vw);bottom:calc(11dvh - var(--earth))}
+ .entry-limb{width:max(620px,190vw);bottom:11dvh}
+ .entry-orbit{top:30%}
+}
+@media(max-height:560px){.entry-foot{display:none}.entry-head{margin-bottom:10px}#entryPicker h2{font-size:38px}}
+@media(prefers-reduced-motion:reduce){.entry-sat,.entry-earth-day{animation:none}.entry-choice,.entry-choice-img{transition:none}}
+
+/* ==== Launch loading gate: orbit ring + named stages, real progress ==== */
+#launchAssetGate{position:fixed;inset:0;z-index:210;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;
+ background:radial-gradient(120% 70% at 50% 118%,#0b3a6e 0%,#06264e 34%,#02030a 68%);color:#f0f9ff;font-family:Inter,system-ui,sans-serif}
+.gate-shell{width:min(100%,460px);margin:auto;text-align:center;position:relative;z-index:1}
+.gate-kicker{font-size:11px;letter-spacing:.3em;text-indent:.3em;color:#7dd3fc;font-weight:700}
+.gate-shell h2{font:700 clamp(26px,6vw,34px)/1.12 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.08em;margin:14px 0 8px}
+#launchAssetGateText{font-size:14px;color:#a8bdd4;line-height:1.55;overflow-wrap:anywhere;margin:0}
+.gate-ringwrap{position:relative;width:172px;height:172px;margin:22px auto 6px}
+.gate-ringwrap svg{width:100%;height:100%;transform:rotate(-90deg)}
+.gate-ring-track{fill:none;stroke:rgba(125,211,252,.18);stroke-width:5}
+#launchRingArc{fill:none;stroke:#38bdf8;stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 8px rgba(56,189,248,.8));transition:stroke-dashoffset .6s ease}
+.gate-ringwrap.indeterminate svg{animation:gateSpin 2.6s linear infinite}
+@keyframes gateSpin{to{transform:rotate(270deg)}}
+.gate-earth{position:absolute;inset:26px;border-radius:50%;overflow:hidden;background:#06264e url("assets/tex/earth_daymap_2k.jpg") 58% 40%/cover;
+ box-shadow:inset 0 14px 34px rgba(186,230,253,.35),inset -34px -18px 54px rgba(2,6,23,.88),0 0 44px rgba(56,150,255,.4)}
+.gate-ring-pct{position:absolute;inset:auto 0 -8px;text-align:center;font:700 17px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.1em;color:#e0f2fe;
+ text-shadow:0 1px 10px rgba(2,6,23,.95);font-variant-numeric:tabular-nums}
+#launchProgressPanel{margin:18px 0 6px;text-align:left}
+.gate-phase-row{display:flex;justify-content:space-between;gap:12px;font-size:13.5px;align-items:center}
+#launchProgressPhase{font-weight:600}
+#launchProgressCount{font-variant-numeric:tabular-nums;text-align:right;color:#7dd3fc}
+#launchProgressBar{width:100%;height:8px;accent-color:#38bdf8;margin:11px 0}
+#launchProgressBytes{font-size:13px;color:#e2e8f0;font-variant-numeric:tabular-nums}
+#launchProgressCache{font-size:12px;color:#94a3b8;margin-top:5px}
+#launchProgressETA{font-size:12px;color:#94a3b8;margin-top:12px;line-height:1.5}
+#launchProgressElapsed{font-size:12px;color:#94a3b8;margin-top:4px;font-variant-numeric:tabular-nums}
+#launchStages{list-style:none;margin:16px 0 4px;padding:14px 0 0;border-top:1px solid rgba(125,211,252,.18);
+ display:grid;grid-template-columns:1fr 1fr;gap:7px 18px;text-align:left;font-size:12.5px;color:#64748b}
+#launchStages li{display:flex;align-items:center;gap:8px;transition:color .3s ease}
+#launchStages li::before{content:"";flex:0 0 auto;width:8px;height:8px;border-radius:50%;border:1px solid rgba(125,211,252,.45)}
+#launchStages li.active{color:#e0f2fe;font-weight:600}
+#launchStages li.active::before{background:#38bdf8;box-shadow:0 0 12px rgba(56,189,248,.9);animation:gatePulse 1.2s ease-in-out infinite alternate}
+#launchStages li.done{color:#7dd3fc}
+#launchStages li.done::before{background:#4ade80;border-color:#4ade80;box-shadow:0 0 8px rgba(74,222,128,.7)}
+@keyframes gatePulse{from{opacity:.45}to{opacity:1}}
+.gate-note{font-size:12px;line-height:1.5;color:#7c8da6;margin:14px 0 0}
+.gate-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:16px}
+.gate-actions button{padding:12px 20px;min-height:48px;border-radius:999px;border:1px solid rgba(125,211,252,.5);background:rgba(6,14,30,.8);
+ color:#f0f9ff;font-weight:700;cursor:pointer;font-size:14px}
+.gate-actions button:hover,.gate-actions button:focus-visible{border-color:#7dd3fc;outline:none}
+#launchStreamActions{display:none}
+@media(max-height:760px){.gate-ringwrap{width:128px;height:128px;margin:14px auto 2px}.gate-earth{inset:20px}.gate-shell h2{margin:10px 0 6px}#launchStages{gap:5px 14px;margin-top:12px;padding-top:11px}.gate-note{margin-top:10px}}
+@media(prefers-reduced-motion:reduce){.gate-ringwrap.indeterminate svg,#launchStages li.active::before{animation:none}#launchRingArc{transition:none}}
 
 /* Simulation uses the actual observatory clock DOM, never a duplicate clock.
    The existing telemetry bubble is available in all physical contexts. */

@@ -113,6 +113,29 @@ function makeRing(T,cfg,group,inner,outer,centerSegments,outerSegments,map,span,
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();
  const m=new T.Mesh(g,new T.MeshStandardMaterial({map,roughness:1,metalness:0}));m.name=name;m.receiveShadow=true;group.add(m);prepare(T,cfg,group,m);setMap(T,m,map,span);return m;
 }
+/* Backdrop ring densities. Desktop keeps the fine rings (262k tris).
+ * Pad benchmark 2026-12-14 (iPhone 12 mini, ground view): the fine
+ * near+far rings alone were 262,144 of 1.62M pad triangles at 16 fps,
+ * yet the near ring starts 340 m from the pad and the far ring
+ * 680 m — at phone resolution their 2.7 m / 5.3 m vertex spacing is
+ * far below one pixel. Mobile therefore builds the mid band directly
+ * (same surveyed DEM, same imagery, coarser vertex spacing only):
+ * near 24,576 + far 40,960 = 65,536 tris. The near/far shared edge
+ * still matches segment-for-segment (128 = 128); only the 340 m tile
+ * boundary is sampled at 64 segments, exactly as the existing coarse
+ * altitude band already samples it at 32. The coarse band beyond
+ * 3.5 km is unchanged. Detail only — no terrain is substituted. */
+function backdropSpecs(mobile,hasHd,span){
+ if(hasHd)return mobile?[
+  {key:'near',inner:340,outer:680,center:64,outerSeg:32,name:'HD measured near-site terrain',coarseCenter:32,coarseOuter:16},
+  {key:'far',inner:680,outer:span/2,center:128,outerSeg:32,name:'Measured Cape Canaveral region',coarseCenter:64,coarseOuter:16}]:[
+  {key:'near',inner:340,outer:680,center:128,outerSeg:64,name:'HD measured near-site terrain',coarseCenter:32,coarseOuter:16},
+  {key:'far',inner:680,outer:span/2,center:256,outerSeg:64,name:'Measured Cape Canaveral region',coarseCenter:64,coarseOuter:16}];
+ return mobile?[
+  {key:'far',inner:340,outer:span/2,center:64,outerSeg:32,name:'Measured Cape Canaveral region',coarseCenter:32,coarseOuter:16}]:[
+  {key:'far',inner:340,outer:span/2,center:128,outerSeg:64,name:'Measured Cape Canaveral region',coarseCenter:32,coarseOuter:16}];
+}
+function ringTriangles(spec){const total=spec.center+2*spec.outerSeg;return 2*(total*total-spec.center*spec.center);}
 async function backdrop(T,cfg,group){
  if(cfg.id!=='earth'||group.userData.earthBackdrop)return;
  const state={ready:false};group.userData.earthBackdrop=state;
@@ -124,10 +147,10 @@ async function backdrop(T,cfg,group){
   const far=await texture(T,'assets/terrain/'+d.albedo,window.UniverseRuntime?.BASE_TEX_PRIORITY.essential),hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
-  const specs=[];
-  if(hd){specs.push({key:'near',inner:340,outer:680,center:128,outerSeg:64,map:hd.map,span:hd.span,name:'HD measured near-site terrain',coarseCenter:32,coarseOuter:16});
-    specs.push({key:'far',inner:680,outer:d.span/2,center:256,outerSeg:64,map:far,span:d.span,name:'Measured Cape Canaveral region',coarseCenter:64,coarseOuter:16});}
-  else specs.push({key:'far',inner:340,outer:d.span/2,center:128,outerSeg:64,map:far,span:d.span,name:'Measured Cape Canaveral region',coarseCenter:32,coarseOuter:16});
+  const mobile=window.UniverseRuntime?.report().mobile??(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820);
+  const specs=backdropSpecs(mobile,!!hd,d.span);
+  for(const s of specs){if(s.key==='near'){s.map=hd.map;s.span=hd.span;}else{s.map=far;s.span=d.span;}}
+  state.mobileBand=mobile;state.ringTriangles=specs.reduce((v,s)=>v+ringTriangles(s),0);
   for(const s of specs)state[s.key]=makeRing(T,cfg,group,s.inner,s.outer,s.center,s.outerSeg,s.map,s.span,s.name);
   /* Altitude band: the fine rings are ~262k always-drawn triangles.
    * Beyond a few kilometres the same surveyed DEM and the same imagery
@@ -414,5 +437,5 @@ function auditEdges(T,group){
  return {pairs,localPairs,outerPairs,maxGapM:maxGap,maxNormalDelta:maxNormal};
 }
 
-window.UniverseTerrain={load,sample,apply,siteImagery,localPhotoSpec,applyMicroDetail,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS};
+window.UniverseTerrain={load,sample,apply,siteImagery,localPhotoSpec,applyMicroDetail,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS,backdropSpecs,ringTriangles};
 })();

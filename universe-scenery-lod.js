@@ -3,9 +3,16 @@
  * Do not apply to flight hardware, moving objects, transparent materials or QA.
  */
 (function(root){'use strict';
-function useReduced(errorPx,spanPx,distance,quality,wasReduced=false){
- if(quality==='high'||!Number.isFinite(errorPx+spanPx+distance)||distance<70||spanPx>160)return false;
- return errorPx<=(wasReduced?.65:.4)&&spanPx<=(wasReduced?160:120);
+function useReduced(errorPx,spanPx,distance,quality,wasReduced=false,mobile=false){
+ /* Mobile span relaxation (owner pad benchmark 2026-12-14): the
+  * imported-pad rigid batches are 240k pad triangles whose bounding
+  * spans exceed 120 px, so they never reduced despite a bounded
+  * silhouette error. The error term is the real guard (<=0.4 px to
+  * engage); on mobile the span cap rises so large-but-far batches
+  * reduce too. Desktop thresholds unchanged. */
+ const spanCap=mobile?(wasReduced?384:320):(wasReduced?160:120);
+ if(quality==='high'||!Number.isFinite(errorPx+spanPx+distance)||distance<(mobile?50:70)||spanPx>spanCap)return false;
+ return errorPx<=(wasReduced?.65:.4)&&spanPx<=spanCap;
 }
 function eligible(o){
  /* Rigid-batched originals are hidden permanently; recording them only
@@ -89,7 +96,7 @@ function create(T,L){
    if(r.o.geometry!==r.g&&r.o.geometry!==r.view)continue;
    let visible=true,p=r.o;while(p){if(!p.visible){visible=false;break;}p=p.parent;}
    const q=visible?projected(r,cam,focal):null;
-   const low=q&&r.v.state==='ready'&&useReduced(q.error,q.span,q.distance,quality,r.o.geometry===r.view);
+   const low=q&&r.v.state==='ready'&&useReduced(q.error,q.span,q.distance,quality,r.o.geometry===r.view,mobileScenery);
    if(low){
     if(!r.view){
      let view=views.get(r.g);
@@ -98,7 +105,7 @@ function create(T,L){
     }
     r.o.geometry=r.view;active++;savedTriangles+=(r.g.index.count-r.v.index.count)/3;
    }else if(r.view&&r.o.geometry===r.view)r.o.geometry=r.g;
-   if(q&&r.v.state==='new'&&q.distance>=70&&q.span<=120&&r.g.index.count>best){next=r.v;best=r.g.index.count;}
+   if(q&&r.v.state==='new'&&q.distance>=(mobileScenery?50:70)&&q.span<=(mobileScenery?320:120)&&r.g.index.count>best){next=r.v;best=r.g.index.count;}
   }
   if(next&&!pending&&!disabled&&typeof Worker==='function'&&bytes<maxBytes&&now-last>=400){last=now;enqueue(next);}
  }
@@ -117,7 +124,7 @@ function vehicleEligible(o){
 function vehicleReduced(errorPx,spanPx,distance,quality,wasReduced=false){
  return (quality==='auto'||quality==='performance')&&Number.isFinite(errorPx+spanPx+distance)&&distance>=40&&errorPx>=0&&spanPx>0&&errorPx<=(wasReduced?.45:.30)&&spanPx<=(wasReduced?112:90);
 }
-function createVehicle(T,model,mobile=false){
+function createVehicle(T,model,mobile=false,extraRoots=null){
  const records=[],entries=new Map(),swapped=[],center=new T.Vector3();
  const maxBytes=(mobile?4:12)*1024*1024;
  let worker=null,pending=null,serial=0,last=0,bytes=0,generated=0,failed=0,active=0,savedTriangles=0,queuedCandidates=0,disposed=false,unavailable=false;
@@ -137,7 +144,23 @@ function createVehicle(T,model,mobile=false){
   return e;
  }
  const booster=model.getObjectByName('V26_Booster_visual_ROOT');
- booster?.traverse(o=>{if(vehicleEligible(o))records.push({o,wasReduced:false});});
+ const recorded=new Set();let extraKey='',lastExtras=[];
+ function scanRecords(){
+  /* Heavy side cores are clones sharing the centre booster's
+   * geometry objects: the same reduced index serves all three
+   * cores, so their meshes join the record set when they appear
+   * (batching, which covered them before, is off when LOD is on).
+   * Rescan only when the extra-root set actually changes. */
+  let extras=[];
+  try{extras=(typeof extraRoots==='function'?extraRoots():extraRoots)||[];}catch(e){extras=[];}
+  const key=extras.map(r=>r?.uuid||'').join('|');
+  lastExtras=extras;
+  if(key===extraKey&&recorded.size)return;
+  extraKey=key;
+  const add=root=>root?.traverse(o=>{if(!recorded.has(o)&&vehicleEligible(o)){recorded.add(o);records.push({o,wasReduced:false});}});
+  add(booster);for(const r of extras)add(r);
+ }
+ scanRecords();
  function enqueue(e){
   try{
    if(!worker){
@@ -169,15 +192,31 @@ function createVehicle(T,model,mobile=false){
    e.state='pending';pending={id:++serial,e,at:performance.now()};worker.postMessage({id:serial,position,index,attributes,stride,weights},[position.buffer,index.buffer,attributes.buffer]);
   }catch(err){failed++;e.state='skip';pending=null;worker?.terminate();worker=null;unavailable=true;}
  }
+ /* Pad-fps throttle (owner benchmark 2026-12-14: 16 fps, submitMs 30
+  * of a 59 ms median frame): prepare() re-walked every eligible
+  * booster mesh and forced a full booster matrix update on EVERY
+  * surface frame, then restore() undid the swaps so the next frame
+  * paid it all again. Swaps now persist between evaluations, and
+  * re-evaluation runs only when the camera or booster actually
+  * moved (>1.5 m), quality/height changed, a simplification just
+  * landed, or 300 ms passed. Span/error bands are unchanged; a
+  * static pad camera costs one pose comparison per frame. */
+ let lastEval=null;
  function prepare(camera,h,quality,now=performance.now()){
+  if(disposed||!camera?.isPerspectiveCamera||!['auto','performance'].includes(quality)){restore();active=savedTriangles=0;lastEval=null;return;}
+  const be=booster?.matrixWorld?.elements;
+  const pose=[camera.position.x,camera.position.y,camera.position.z,be?be[12]:0,be?be[13]:0,be?be[14]:0];
+  const recordsBefore=records.length;scanRecords();
+  if(lastEval&&records.length===recordsBefore&&lastEval.quality===quality&&lastEval.h===h&&lastEval.generated===generated&&now-lastEval.at<300&&
+     pose.every((v,i)=>Math.abs(v-lastEval.pose[i])<1.5))return;
+  lastEval={quality,h,generated,at:now,pose};
   restore();active=savedTriangles=0;
-  if(disposed||!camera?.isPerspectiveCamera||!['auto','performance'].includes(quality))return;
   if(pending&&now-pending.at>10000){pending.e.state='skip';pending=null;worker?.terminate();worker=null;failed++;unavailable=true;}
   if(!booster||!records.length){queuedCandidates=0;return;}
   for(let p=booster;p;p=p.parent)if(!p.visible){queuedCandidates=0;return;}
   // Only the booster subtree participates in vehicle LOD. Do not update
   // the thousands of unrelated tower, second-stage and cabin nodes here.
-  booster.updateWorldMatrix(true,true);camera.updateMatrixWorld(true);
+  booster.updateWorldMatrix(true,true);for(const r of lastExtras)r?.updateWorldMatrix?.(true,true);camera.updateMatrixWorld(true);
   const focal=h*Math.abs(camera.projectionMatrix.elements[5])/2;
   const frameEntries=new Map();
   const candidates=new Map();let next=null,best=0;

@@ -69,7 +69,7 @@ test('escape closes topmost chrome layer; space activates focused controls', () 
 });
 
 test('ui-ux script is loaded by the page', () => {
-  assert.match(html, /<script src="universe-ui-ux\.js"><\/script>/);
+  assert.match(html, /<script src="universe-ui-ux\.js\?v=[^"]+"><\/script>/);
 });
 
 test('info close does not stop following; inspect does not lock follow', () => {
