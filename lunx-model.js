@@ -354,8 +354,14 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   for(const source of wantedImages.keys())if(usedImages.has(source)||usedData.has(source.data))wantedImages.delete(source);
   const restores=new Map();
   const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map(),compressed:new Map()});return restores.get(id);};
-  for(const [g,entry] of cold)if(!wanted.has(g))bucket(entry.assembly).geometries.set(entry.key,g);
-  for(const [source,entry] of coldImages)if(!wantedImages.has(source)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
+  /* A DEMANDED assembly's cold payload restores even if it also sits
+     under an eviction root (shared geometry: culled site subtree vs
+     the not-culled pad assembly; retired stage vs upper). Without
+     this override the payload was kept cold forever while the gate
+     waited on it — owner cabin log, gate:streaming 367 s to log
+     end with nothing loading. Undemanded payload stays kept-cold. */
+  for(const [g,entry] of cold)if(!wanted.has(g)||demanded?.has(entry.assembly))bucket(entry.assembly).geometries.set(entry.key,g);
+  for(const [source,entry] of coldImages)if(!wantedImages.has(source)||demanded?.has(entry.address.assembly)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
   for(const [id,payload] of restores){
    if(demanded&&!demanded.has(id))continue;
    if((retryAfter.get(id)||0)>Date.now())continue;
@@ -395,8 +401,14 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   }
  }
  function isCold(root){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source))found=true;});});return found;}
+ // Cold payload inside root EXCLUDING named geometry/image sets: the
+ // retired second stage's cold propulsion geometry lives inside the
+ // upper assembly, but the capsule the cabin camera sits in is
+ // resident — that cold payload must never gate/hide the capsule.
+ function coldIn(root,excludeGeometries=null,excludeImages=null){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(o.geometry&&cold.has(o.geometry)&&!(excludeGeometries&&excludeGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeImages&&excludeImages.has(source)))found=true;});});return found;}
+ function coldByAssembly(){const out={};for(const entry of cold.values()){out[entry.assembly]=(out[entry.assembly]||0)+1;}for(const entry of coldImages.values()){const id=entry.address.assembly;out[id]=(out[id]||0)+1;}return out;}
  async function restoreAll(){retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
- return {scan,isCold,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,lastError:lastRestoreError})};
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,lastError:lastRestoreError})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
@@ -1553,6 +1565,31 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(!frozen)coldManager.update([...roots,...details]);geometryResidency?.scan(frozen?[]:roots,!frozen,demanded);
  }
 
+ let streamGateInfo={waitingIds:[],inFlightIds:[],stalledIds:[],failedId:null},lastGateForceAt=-Infinity;
+ /* Gate honesty (owner log 2026-12-14, build entry-pad-1): entering
+    the cabin at 2,998,016 m raised gate:streaming at 367 s and it
+    NEVER cleared (still streaming at log end, 563 s+) with
+    restore loading=[] queued=[] failures=0 the whole time. The
+    waiting assembly's cold payload was deliberately kept cold by
+    scan() — it sits under an eviction root (culled site / retired
+    stage), so scan excludes it from restores ('wanted') — yet the
+    gate waited on it forever, covering the cabin the owner had
+    just asked for. Nothing was streaming. Rule: the overlay may
+    only block while a restore for a waiting assembly is actually
+    in flight (queued/running), or has failed and needs the
+    Return/Retry escape. Cold-but-kept-cold payload is recorded as
+    stalledIds for the recorder and never gates. A forced scan
+    first ensures a restorable payload has its chance to queue. */
+ function gateDecision(waitingIds,forceScan){
+  if(!waitingIds.length){streamGateInfo={waitingIds:[],inFlightIds:[],stalledIds:[],failedId:null};return false;}
+  let report=geometryResidency?.report();
+  const inFlight=()=>[...(report?.loading||[]),...(report?.queued||[])].filter(id=>waitingIds.includes(id));
+  if(forceScan&&!inFlight().length){forceScan();report=geometryResidency?.report();}
+  const flying=[...new Set(inFlight())];
+  const failedId=report?.lastError&&waitingIds.includes(report.lastError.assembly)?report.lastError.assembly:null;
+  streamGateInfo={waitingIds:[...waitingIds],inFlightIds:flying,stalledIds:flying.length||failedId?[]:[...waitingIds],failedId};
+  return flying.length>0||!!failedId;
+ }
  function applyRenderBudget(cam,st){
   missionT=st&&Number.isFinite(st.t)?st.t:null;
   if(qaResidencyHold)return;
@@ -1562,22 +1599,22 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const retired=!!(st?.returnSnap&&stage2Visual&&stage2Only.size);
   const retirementChanged=retired!==stage2WasRetired;
   if(retirementChanged){stage2RetiredAt=retired?performance.now():null;stage2WasRetired=retired;stage2Cold=false;lastColdScan=0;}
-  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}let waiting=false;for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;}streamLoading(waiting);renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
+  if(!cam||!st||previewAction){prefetchAssembly=null;prefetchUntil=0;for(const a of renderAssemblies)a.predictSample=null;stage2Cold=false;stage2RetiredAt=null;stage2WasRetired=false;for(const a of renderAssemblies){a.culled=false;a.coldSince=undefined;}if(!productionPaging||previewAction){detailColdRoots=0;if(coldManager.report().residentReleased)coldManager.update([]);}if(hasColdPayload()&&performance.now()-lastColdScan>=1000){lastColdScan=performance.now();geometryResidency.scan([],false);}const waitingIds=[];for(const a of renderAssemblies)if(geometryResidency?.isCold(a.o)){visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;const id=a.kind==='pad'?'site':a.kind;if(!waitingIds.includes(id))waitingIds.push(id);}streamLoading(gateDecision(waitingIds,()=>{if(hasColdPayload()){lastColdScan=performance.now();geometryResidency.scan([],false);}}),{demanded:waitingIds});renderBudget.culled=0;renderBudget.visible=renderAssemblies.length;/* The assembly budget needs st, the scene LOD does not: run it here too, so the pad (no snapshot yet / preview clip up) still gets its cabin + detail gating. */sceneLodUpdate(cam);heavyLodUpdate(cam);if(productionPaging&&!previewAction&&cam)coldScan(performance.now());return;}
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;let candidate=null,bestScore=0;
   for(const a of renderAssemblies){
    const o=a.o;
    // Whole spacecraft remain protected until physically separated.
-   if((a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&st.returnSnap)){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;a.predictSample=null;continue;}
+   if((a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&st.returnSnap)){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;a.predictSample=null;a.pixels=Infinity;continue;}
    // Authored-invisible assemblies (e.g. upper stack hidden while the
    // user follows the booster) are not demanded and must not block
    // the restore gate; effective LOD hiding still uses distance below.
-   if(!authoredVisible(o)){a.culled=true;culled++;if(a.coldSince===undefined&&(a.kind==='site'||a.kind==='pad'))a.coldSince=now;a.predictSample=null;continue;}
+   if(!authoredVisible(o)){a.culled=true;a.pixels=0;culled++;if(a.coldSince===undefined&&(a.kind==='site'||a.kind==='pad'))a.coldSince=now;a.predictSample=null;continue;}
    o.localToWorld(center.copy(a.local));o.getWorldScale(scale);
    const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
-   const pixels=2*radius*focal/Math.max(near,1);
+   const pixels=2*radius*focal/Math.max(near,1);a.pixels=pixels;
    const hide=near>(cam.far||Infinity)*1.5||pixels<(a.culled?1.25:.5);
    if(productionPaging&&a.culled&&hide&&near<=(cam.far||Infinity)*1.5){
     const score=window.UniverseRuntime?.prefetchScore(a.predictSample,pixels,now)||0;
@@ -1602,22 +1639,43 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const demanded=new Map(),assemblyId=a=>a.kind==='pad'?'site':a.kind;
   const camMode=(typeof window!=='undefined'&&window.UniverseLaunchCam?.mode)?window.UniverseLaunchCam.mode():'ground';
   const camTarget=camMode==='booster'?'booster':['dragon','cabin','screens','window-fwd','window-side'].includes(camMode)?'upper':null;
-  for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)&&!(a.kind==='upper'&&retired))demanded.set(assemblyId(a),assemblyId(a)===camTarget?20:10);
+  /* Demand = camera target, or genuinely visible-size (>=2 px).
+     A not-culled assembly whose bounding sphere is subpixel at
+     cabin distance (site/pad from 3,000 km) must not queue a
+     whole-assembly restore the owner cannot see. */
+  for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)&&!(a.kind==='upper'&&retired)&&((a.pixels??Infinity)>=2||assemblyId(a)===camTarget))demanded.set(assemblyId(a),assemblyId(a)===camTarget?20:10);
   if(prefetchAssembly)demanded.set(assemblyId(prefetchAssembly),Math.max(demanded.get(assemblyId(prefetchAssembly))||0,1));
   coldScan(now,returning||retirementChanged||oldPrefetch!==prefetchAssembly,demanded);
-  let waiting=false;const waitingIds=[];
+  const waitingIds=[];
   // A cold retired stage must not hide the still-active capsule. Only
-  // block its own display if it is actually required again.
-  for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)&&geometryResidency?.isCold(a.o)){
+  // block its own display if it is actually required again. The same
+  // exclusion applies in cabin-family views: the capsule interior is
+  // what the owner asked to see, and cold second-stage propulsion
+  // geometry inside the upper assembly must not hide/gate it.
+  const cabinFamily=['cabin','screens','window-fwd','window-side'].includes(camMode);
+  for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)){
+   const cold=a.kind==='upper'&&(retired||cabinFamily)
+    ?geometryResidency?.coldIn(a.o,stage2Only,stage2Images)
+    :geometryResidency?.isCold(a.o);
+   if(!cold)continue;
    if(a.kind==='upper'&&retired)continue;
-   visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;waiting=true;waitingIds.push(assemblyId(a));
+   visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;
+   if(((a.pixels??Infinity)>=2||assemblyId(a)===camTarget)&&!waitingIds.includes(assemblyId(a)))waitingIds.push(assemblyId(a));
   }
   const upperAssembly=renderAssemblies.find(a=>a.kind==='upper');
-  if(!retired&&upperAssembly&&!upperAssembly.culled&&authoredVisible(upperAssembly.o)&&stage2Visual&&geometryResidency?.isCold(stage2Visual)){
+  if(!retired&&!cabinFamily&&upperAssembly&&!upperAssembly.culled&&authoredVisible(upperAssembly.o)&&stage2Visual&&geometryResidency?.isCold(stage2Visual)){
    if(!visibilitySaved.has(stage2Visual))visibilitySaved.set(stage2Visual,authoredVisible(stage2Visual));
-   stage2Visual.visible=false;waiting=true;if(!waitingIds.includes('upper'))waitingIds.push('upper');
+   stage2Visual.visible=false;if(!waitingIds.includes('upper'))waitingIds.push('upper');
   }
-  streamLoading(waiting,{demanded:[...new Set(waitingIds)]});
+  /* Overlay only while a waiting restore is really in flight (or
+     failed): kept-cold payload under an eviction root never queues,
+     and gating on it trapped the cabin behind 'Restoring…' for
+     196 s+ in the owner log with nothing loading. */
+  streamLoading(gateDecision(waitingIds,()=>{
+   /* Forced scan at most every 2 s: gateDecision runs per frame,
+      and a full residency scan per frame would become the jank. */
+   if(now-lastGateForceAt>=2000){lastGateForceAt=now;coldScan(now,true,demanded);}
+  }),{demanded:waitingIds});
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
  const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
@@ -1675,7 +1733,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  L.model={
-  update,preview,restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,

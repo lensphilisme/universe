@@ -21,7 +21,13 @@ test('camera demand drives restore; invisible assemblies cannot block the gate',
   assert.match(model,/camMode==='booster'\?'booster'/);
   assert.match(model,/coldScan\(now,returning\|\|retirementChanged\|\|oldPrefetch!==prefetchAssembly,demanded\)/);
   assert.match(model,/if\(demanded&&!demanded\.has\(id\)\)continue;/);
-  assert.match(model,/!a\.culled&&authoredVisible\(a\.o\)&&geometryResidency\?\.isCold\(a\.o\)/);
+  // Cabin-gate fix 2026-12-14: waiting candidates are visible-size /
+  // camera-target assemblies; cold stage-2 payload inside upper is
+  // excluded in cabin views, and the gate only blocks while a
+  // restore is actually in flight (gateDecision).
+  assert.match(model,/for\(const a of renderAssemblies\)if\(!a\.culled&&authoredVisible\(a\.o\)\)\{/);
+  assert.match(model,/geometryResidency\?\.coldIn\(a\.o,stage2Only,stage2Images\)/);
+  assert.match(model,/streamLoading\(gateDecision\(waitingIds,/);
   assert.match(model,/upperAssembly&&!upperAssembly\.culled&&authoredVisible\(upperAssembly\.o\)/);
 });
 

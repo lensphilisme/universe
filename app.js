@@ -2325,6 +2325,7 @@ if(window.UniverseFlightRecorder){
      cabinPending:rb.sceneLod.cabinPending||0,cabinRevealedTotal:rb.sceneLod.cabinRevealedTotal||0,viewCycle:rb.sceneLod.viewCycle||null,
      managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
    restore:rb?rb.geometryStreaming:null,
+   gate:rb?rb.streamGate||null:null,
    gpuRelease:rb?rb.gpuRelease:null,
    quality:window.UniverseRuntime?UniverseRuntime.quality().name:null,
    warmup:L&&L.effectWarmup?L.effectWarmup.report():null,
@@ -8302,7 +8303,14 @@ function updateLaunch(dt){
    var bar=lcEl('launchBar');
    if(bar){var _bw='scaleX('+(Math.max(0,Math.min(1,(t+10)/610))).toFixed(3)+')';if(bar.style.transform!==_bw)bar.style.transform=_bw;}
    if(st.mission.done){st.done=true;lcAudioStop();
-    lcSetPhase(snap.aborted?'Mission aborted':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
+    /* Honest outcome copy (owner log 2026-12-14): the launch solver
+       is 'done' when Dragon has separated and every core is resolved
+       — b.phase is the CENTRE BOOSTER's outcome, not the mission's.
+       'Mission ended — crashed' fired while Dragon flew on to
+       2,998,016 m. Name the booster, state Dragon continues. */
+    var _coreName=st.vehicle==='falcon-heavy'?'Centre booster':'Booster';
+    var _coreOutcome=b.phase==='landed'?_coreName+' down — low-speed contact, safety unverified':b.phase==='crashed'?_coreName+' crashed':'Mission ended — '+b.phase;
+    lcSetPhase(snap.aborted?'Mission aborted':snap.phase==='dragon-coast'?_coreOutcome+' · Dragon continues':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
     setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');
     /* Package 2, item 9 — the return preview refreshes from the real
        orbit the moment the mission ends. */
