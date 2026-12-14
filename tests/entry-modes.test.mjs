@@ -253,9 +253,11 @@ test('mode separation: Simulation purity and per-entry clock', () => {
 
 test('capsule separation continues in Simulation: parking/departure, never observatory', () => {
   const cont = app.match(/function lcContinueDragon\(st\)\{([\s\S]*?)\n\}/)[1];
-  // Physical transfer (parking or departure) starts BEFORE launch scene ends
-  assert.ok(cont.indexOf('startPhysicalTransfer') < cont.indexOf('exitLaunch()'),
-    'transfer armed before exitLaunch');
+  // SECO continuity: handoff must never call exitLaunch (that killed
+  // the mission at orbit insertion, owner log 2026-12-14 18:53Z).
+  assert.doesNotMatch(cont, /exitLaunch\(\)/, 'handoff never exits the launch');
+  assert.match(cont, /st\.handedOff=true/, 'handoff marked on launch state');
+  assert.match(cont, /mission-orbit/, 'orbit chrome class set, launching retained');
   assert.match(cont, /parking:target==='earth'/, 'parking orbit retained when departure unaffordable');
   assert.match(cont, /departureWarning='Requested '/, 'shortfall warning recorded for the panel');
   assert.doesNotMatch(cont, /setMode\('solar'\)/, 'never hands to observatory');

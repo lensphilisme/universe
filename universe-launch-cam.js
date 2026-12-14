@@ -97,11 +97,12 @@
     if (VIEWS.indexOf(m) < 0) m = 'ground';
     state.mode = m;
     state.directReport=null;
-    if(isCabin(m)){state.views[m].yaw=0;state.views[m].pitch=0;}
-    /* Eye-cycle to Dragon must FRAME the capsule: a stale zoomed-out
-       distance (up to 1000 m) left an 8 m capsule invisible. */
+    /* Framing reset (owner logs 2026-12-14): a stale zoomed-out
+       distance left the 8 m capsule subpixel in dragon view.
+       Selecting dragon/booster reframes unless already close. */
     if(m==='dragon'&&state.views.dragon.dist>60)state.views.dragon.dist=DEFAULTS.dragon.dist;
     if(m==='booster'&&state.views.booster.dist>400)state.views.booster.dist=DEFAULTS.booster.dist;
+    if(isCabin(m)){state.views[m].yaw=0;state.views[m].pitch=0;}
     pointers={};pinchLast=0;
     setBodyClass();
     return m;
@@ -300,7 +301,9 @@
         anchor.getWorldQuaternion(q);anchor.getWorldPosition(target);
         target.add(tmp.set(0,22.25,0).applyQuaternion(q));
       }else if(m==='dragon'&&L.s2){
+        if(L.s2.updateWorldMatrix)L.s2.updateWorldMatrix(true,false);
         var body=L.model?.returnVisual?.body;
+        if(body&&body.updateWorldMatrix)body.updateWorldMatrix(true,false);
         if(body&&L.model.returnVisual.capsuleCenter)body.localToWorld(target.copy(L.model.returnVisual.capsuleCenter));
         else{L.s2.getWorldQuaternion(q);L.s2.getWorldPosition(target);target.add(tmp.set(0,20.3,0).applyQuaternion(q));}
       }

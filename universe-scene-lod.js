@@ -151,6 +151,13 @@
        the cold manager releases that view's detail in ~2 s instead
        of the full 8 s grace the owner cycled inside of. */
     var merlinRevealBudget = opts.merlinRevealBudget || (constrained ? 4 : Infinity);
+    /* Site sub-budget (owner phone log 2026-12-14 18:53Z): selecting
+       top view at ~2.3 km flipped 1,131 LOD transitions and the
+       context was lost 0.3 s later. Site scenery reveals now get the
+       cabin/Merlin treatment — own small sub-budget per interval —
+       so a view switch can never demand a scenery re-upload burst. */
+    var siteRevealBudget = opts.siteRevealBudget || (constrained ? 4 : Infinity);
+    var restoreCooldownUntil = -Infinity;
     /* Cabin residency ceiling (owner log 2026-12-14, entry-pad-1):
        cabin at 2,998,016 m revealed 883 meshes over ~34 s at
        4/100 ms and re-revealed all 883 after the context restore,
@@ -166,7 +173,7 @@
     var cabinTriCap = opts.cabinTriCap || (constrained ? 300000 : Infinity);
     var revealTriBudget = opts.revealTriBudget || (constrained ? 200000 : Infinity);
     var merlinTriCap = opts.merlinTriCap || (constrained ? 600000 : Infinity);
-    var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0, merlinPendingCount = 0;
+    var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0, merlinPendingCount = 0, sitePendingCount = 0;
     var revealedTotal = 0, cabinRevealedTotal = 0, merlinRevealedTotal = 0;
     var lastView = null, viewSwitches = 0, contextRestores = 0;
     var nowFn = opts.now || function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
@@ -674,7 +681,7 @@
           }
         }
       }
-      pendingShowCount = 0; cabinPendingCount = 0; merlinPendingCount = 0;
+      pendingShowCount = 0; cabinPendingCount = 0; merlinPendingCount = 0; sitePendingCount = 0;
       var visibleMerlinTris = 0, visibleCabinTris = 0;
       if (constrained) {
         for (var mi = 0; mi < records.length; mi++) {
@@ -689,12 +696,21 @@
         var revealCap = intervalOpen ? revealBudget : 0;
         var cabinCap = intervalOpen ? cabinRevealBudget : 0;
         var merlinCap = intervalOpen ? merlinRevealBudget : 0;
+        var siteCap = intervalOpen ? siteRevealBudget : 0;
         var triCap = intervalOpen ? revealTriBudget : 0;
-        var revealed = 0, cabinRevealed = 0, merlinRevealed = 0, revealedTris = 0;
+        /* Post-restore cooldown: the first 2 s after a context restore
+           re-reveal at a quarter rate while Three re-uploads the
+           unmanaged exterior — no second loss from our own burst. */
+        if (constrained && nowMs < restoreCooldownUntil) {
+          revealCap = Math.min(revealCap, 4);
+          triCap = Math.min(triCap, 50000);
+        }
+        var revealed = 0, cabinRevealed = 0, merlinRevealed = 0, siteRevealed = 0, revealedTris = 0;
         for (var ri = 0; ri < wantShow.length; ri++) {
           var wrec = wantShow[ri];
           var isCabin = wrec.kind === 'cabin';
           var isMerlin = wrec.kind === 'merlin';
+          var isSite = wrec.kind === 'site';
           var wtris = wrec.tris || 0;
           /* Mesh-count caps per scope, a triangle budget per
              interval across scopes, and a hard visible-Merlin
@@ -704,6 +720,7 @@
              cold-owned; smaller later candidates still reveal. */
           if (revealed >= revealCap || (isCabin && cabinRevealed >= cabinCap) ||
               (isMerlin && merlinRevealed >= merlinCap) ||
+              (isSite && siteRevealed >= siteCap) ||
               (revealed > 0 && revealedTris + wtris > triCap) ||
               (isMerlin && visibleMerlinTris + wtris > merlinTriCap &&
                !(visibleMerlinTris === 0 && bayPx >= 170)) ||
@@ -712,6 +729,7 @@
             pendingShowCount++;
             if (isCabin) cabinPendingCount++;
             if (isMerlin) merlinPendingCount++;
+            if (isSite) sitePendingCount++;
             continue;
           }
           wrec.pendingShow = false;
@@ -721,6 +739,7 @@
           revealed++; revealedTotal++; revealedTris += wtris;
           if (isCabin) { cabinRevealed++; cabinRevealedTotal++; visibleCabinTris += wtris; }
           if (isMerlin) { merlinRevealed++; merlinRevealedTotal++; visibleMerlinTris += wtris; }
+          if (isSite) siteRevealed++;
         }
         if (revealed > 0) lastRevealAt = nowMs;
       }
@@ -786,6 +805,7 @@
           cabinVisibleTris: visibleCabinTris,
           cabinTriCap: cabinTriCap === Infinity ? null : cabinTriCap,
           cabinRevealBudget: cabinRevealBudget === Infinity ? null : cabinRevealBudget,
+          sitePending: sitePendingCount,
           contextRestores: contextRestores
         }
       };
@@ -845,7 +865,12 @@
         setHidden(rec, true);
         rehidden++;
       }
-      lastRevealAt = -Infinity;
+      /* Cooldown, not immediate reveal: lastRevealAt=-Infinity let a
+         full budget batch re-upload in the same frame Three was
+         restoring the unmanaged exterior (fps 1.4 snapshot in the
+         owner log). Hold one interval, then quarter-rate for 2 s. */
+      lastRevealAt = nowMs;
+      restoreCooldownUntil = nowMs + 2000;
       return rehidden;
     }
 
