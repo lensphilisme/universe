@@ -306,7 +306,14 @@
      it has no DOM/eval side effects. If app.js runs first, the
      guarded calls simply skip until the deferred script lands. -->
 <script defer src="universe-cinematic.js"></script>
-<script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.js","three/webgpu":"./lib/three-r180/build/three.webgpu.js","three/tsl":"./lib/three-r180/build/three.tsl.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
+<!-- Minified module builds (2026-12-13 iPhone fault): the unminified
+     three.webgpu.js + three.core.js graph is 3.28 MB of source for the
+     launchpad GLTFLoader import alone; WebKit on iPhone 12 mini failed
+     that import ("Importing a module script failed", flight recorder
+     2026-12-13 19:10 EST) while residency was tiny. The .min builds are
+     the same r180 code/exports (581/581 verified) at 0.96 MB total, and
+     their fresh URLs also bypass any stale cached module. -->
+<script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
 <div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
 <script src="universe-scene.js"></script>
 <script src="universe-stream.js"></script>

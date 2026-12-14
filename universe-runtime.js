@@ -436,17 +436,26 @@ function createResolutionGovernor(){
  },get:()=>scales[tier]};
 }
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
- const unique=new Set(),queue=[],metrics={queued:0,compiled:0,failed:0,active:false,unsupported:false};
- if(renderer.isWebGPURenderer||!renderer.compileAsync||!renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile')){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
+ const unique=new Set(),queue=[],metrics={queued:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false};
+ if(renderer.isWebGPURenderer||!renderer.compile){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
+ /* iOS WebKit has no KHR_parallel_shader_compile, so the previous
+    warmup was unsupported on exactly the phone that died at liftoff
+    (owner, 2026-12-13): plume/smoke programs compiled in the first
+    ignition frame on top of pad residency. Fall back to synchronous
+    renderer.compile, ONE material per pump while the pad is idle —
+    the cost is spread over idle frames instead of the liftoff frame. */
+ metrics.parallel=!!(renderer.compileAsync&&renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile'));
  for(const o of objects){
   if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry||unique.has(o.material))continue;
-  unique.add(o.material);queue.push(o);if(queue.length>=12)break;
+  unique.add(o.material);queue.push(o);if(queue.length>=24)break;
  }
  metrics.queued=queue.length;
  return {pump(){
   if(metrics.active||!queue.length||!allowed())return;
   const o=queue.shift();metrics.queued=queue.length;metrics.active=true;
-  Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>metrics.compiled++,()=>metrics.failed++).finally(()=>metrics.active=false);
+  const done=ok=>{if(ok)metrics.compiled++;else metrics.failed++;metrics.active=false;};
+  if(metrics.parallel)Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>done(true),()=>done(false));
+  else{try{renderer.compile(o,camera,scene);done(true);}catch(e){done(false);}}
  },report:()=>({...metrics})};
 }
 // Presentation-only interpolation of a bounded set of scalar pose fields.
