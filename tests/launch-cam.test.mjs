@@ -371,18 +371,21 @@ test('apply() cabin falls back to the Stage 2 pose when the V60 cabin is absent'
   Cam.reset();
 });
 
-test('wiring: camera cycle plus independent booster, capsule, LCD, windows and zoom buttons', () => {
+test('wiring: one eye icon cycles every view; no labelled camera or zoom buttons (owner 2026-12-14)', () => {
   const html = read('index.html'), css = read('style.css'), app = read('app.js'), fx = read('lunx-launch.js');
   assert.match(html, /id="lcCamEye"[^>]*class="icon-btn"[^>]*aria-label="Camera — switch view"[^>]*>👁<\/button>/);
   assert.doesNotMatch(html, /id="lcCam"/);
   assert.doesNotMatch(html, /id="lcView"/);
   assert.doesNotMatch(html, /lcCamEye"[^>]*>[^<]*[A-Za-z]/, 'eye button carries no text');
-  for(const id of ['lcCamBooster','lcCamDragon','lcCamScreens','lcCamWindow','lcZoomIn','lcZoomOut'])assert.ok(html.includes('id="'+id+'"'),id+' direct control exists');
+  // B1/CD/LCD/window/zoom buttons removed: booster, dragon, screens and
+  // windows are stops on the eye cycle (VIEWS above), drag turns, pinch zooms.
+  for(const id of ['lcCamBooster','lcCamDragon','lcCamScreens','lcCamWindow','lcZoomIn','lcZoomOut'])assert.ok(!html.includes('id="'+id+'"'),id+' labelled button removed');
+  for(const v of ['booster','dragon','screens','window-fwd','window-side'])assert.ok(Cam.VIEWS.includes(v),v+' reachable by eye cycle');
   assert.doesNotMatch(fx, /getElementById\('lcCam'\)/);
   assert.doesNotMatch(app, /getElementById\('lcView'\)/);
   assert.doesNotMatch(app, /getElementById\('lcCam'\)/);
   assert.match(app, /getElementById\('lcCamEye'\)\.onclick=\(\)=>lcSelectCamera\(\)/);
-  assert.match(app,/getElementById\('lcCamScreens'\)\.onclick=\(\)=>lcSelectCamera\('screens'\)/);
+  assert.match(app,/getElementById\('lcCamScreens'\)\?\.addEventListener/);
   assert.match(app, /UniverseLaunchCam\.attach\(renderer\.domElement\)/);
   assert.match(app, /function lcCamGround\(\)/);
   assert.match(fx, /UniverseLaunchCam\.apply\(T,L,cam,st\)/);

@@ -8670,13 +8670,13 @@ function lcSelectCamera(mode){
  lcUserLookT=performance.now();lookDrag=null;
 }
 document.getElementById('lcCamEye').onclick=()=>lcSelectCamera();
-document.getElementById('lcCamBooster').onclick=()=>lcSelectCamera('booster');
-document.getElementById('lcCamDragon').onclick=()=>lcSelectCamera('dragon');
-document.getElementById('lcCamScreens').onclick=()=>lcSelectCamera('screens');
-document.getElementById('lcCamWindow').onclick=()=>lcSelectCamera(UniverseLaunchCam.mode()==='window-fwd'?'window-side':'window-fwd');
+document.getElementById('lcCamBooster')?.addEventListener('click',()=>lcSelectCamera('booster'));
+document.getElementById('lcCamDragon')?.addEventListener('click',()=>lcSelectCamera('dragon'));
+document.getElementById('lcCamScreens')?.addEventListener('click',()=>lcSelectCamera('screens'));
+document.getElementById('lcCamWindow')?.addEventListener('click',()=>lcSelectCamera(UniverseLaunchCam.mode()==='window-fwd'?'window-side':'window-fwd'));
 function lcZoom(scale){if(!lcCamGround())UniverseLaunchCam.zoomPinch(scale);else{surfFov=Math.max(24,Math.min(90,surfFov/scale));surfCamera.fov=surfFov;surfCamera.updateProjectionMatrix();}}
-document.getElementById('lcZoomIn').onclick=()=>lcZoom(1.25);
-document.getElementById('lcZoomOut').onclick=()=>lcZoom(.8);
+document.getElementById('lcZoomIn')?.addEventListener('click',()=>lcZoom(1.25));
+document.getElementById('lcZoomOut')?.addEventListener('click',()=>lcZoom(.8));
 /* Flight HUD bubble: the launch HUD is collapsed to one small bubble by
    default, so the screen — and the flame — stay clear. Tapping the
    bubble opens the HUD (telemetry + controls); tapping it again
