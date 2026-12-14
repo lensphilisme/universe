@@ -258,7 +258,7 @@ function groundEmission(st,thrust,altitude,landing=false){
 }
 function update(T,L,parent,dt,st,thrust,thrust2,cam){
  const ui=L.effectControls??={grid:document.getElementById('lcGrid'),extent:document.getElementById('lcDomain'),amount:document.getElementById('lcVapor'),wind:document.getElementById('lcWind'),status:document.getElementById('lcGpu')};
- const extent=Number(ui.extent.value),amount=Number(ui.amount.value),wind=Number(ui.wind.value);
+ const mobileCap=!!window.UniverseRuntime?.mobile;const extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value),amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=Number(ui.wind.value);
  const n=effectiveGrid(Number(ui.grid.value),window.UniverseRuntime?.effects()?.gridCap,L.fx?.grid,!st||st.t<0),key=n+':'+extent;
 if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsule transforms BEFORE the camera reads them — the cabin/window cameras anchor on the capsule's world boxes, and at 60x sim speed the vehicle moves ~35 scene-metres per frame, so reading before follow() puts the camera in empty sky where the capsule was. */camera(T,L,cam,st);if(L.model){L.model.updateLighting?.(cam);L.model.applyRenderBudget?.(cam,st);}cockpit(st);if(L.lunxSky){L.lunxSky.visible=true;L.lunxSky.position.copy(cam.position);L.lunxSky.material.uniforms.clock.value+=dt;L.lunxSky.material.uniforms.alt.value=cam.position.y;L.legacyClouds.forEach(o=>o.visible=false);}
  /* Exhaust lights are never visibility-toggled: three bakes the
@@ -273,9 +273,12 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
      pad fluid domain, spawn its worker and compile its volume shader
      during terminal count, not in the first ignition frame. The mesh
      stays invisible until real density exists; no smoke is faked. */
-  if(st&&st.t>=-15){
+  if(!st||st.t>=-15){
+   /* Pad-idle allocation (phone budget): previously allocation only
+      inside terminal count (startLaunch sets t=-10), so worker spawn
+      + shader compile landed at liftoff. Allocate while pad idle. */
    if(!L.fx||L.fx.key!==key){if(L.fx){L.fx.pad?.dispose();L.fx.land?.dispose();}L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}
-   if(amount>0&&!L.fx.pad){L.fx.pad=new Volume(T,parent,L.padPos,n,extent);L.fx.allocations++;L.fxPrewarmed=true;}
+   if(amount>0&&!L.fx.pad){L.fx.pad=new Volume(T,parent,L.padPos,n,extent);L.fx.allocations++;L.fxPrewarmed=true;L.fxPadMesh=L.fx.pad.mesh;}
   }else if(L.fx){for(const id of ['pad','land'])if(L.fx[id]){L.fx[id].dispose();L.fx[id]=null;L.fx.releases++;}/* Pre-launch is the one moment the grid may grow back (see effectiveGrid): latch the new key now, domains are already disposed. */if(L.fx.key!==key)L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}
   L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});if(ui.status.textContent!=='Fluid idle — no combustion')ui.status.textContent='Fluid idle — no combustion';return true;}
  if(!L.fx||L.fx.key!==key){if(L.fx){L.fx.pad?.dispose();L.fx.land?.dispose();}L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}

@@ -889,7 +889,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    * siteStatic). Wider cells trade frustum granularity — a merged
    * mesh draws when any part of its 32 m cell is on screen — for
    * fewer, larger groups; 32 m bounds that overdraw to one cell. */
-  if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?8*1024*1024:24*1024*1024,null,32);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
+  if(tier?.get('v60batch')!=='0')try{const merged=await mergeRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic,productionMobile?4*1024*1024:24*1024*1024,null,32);batchStats.batches+=merged.batches;batchStats.instances+=merged.instances;batchStats.savedDraws+=merged.savedDraws;batchStats.mergedBytes=merged.mergedBytes;}catch(e){console.warn('Static site merge unavailable',e.message);}
  }
  /* savedDraws counts draws removed from ONE opaque submission, like
   * vehicleBatch.report(). With transmission active three submits the
@@ -1487,7 +1487,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
      whole-scope traversals plus dispose/re-upload competing with the
      first plume frames. Demand restores for a camera-followed cold
      assembly still run (demanded map), eviction does not. */
-  if(missionT!==null&&missionT>=-10&&missionT<=10&&!demanded?.size)return;
+  /* Freeze hole fixed (phone budget): demanded is ALWAYS non-empty
+     at the pad, so the old guard never fired. During the window:
+     no eviction, no detail cold-release; demanded restores only. */
+  const frozen=missionT!==null&&missionT>=-10&&missionT<=10;
+  if(frozen&&!demanded?.size)return;
   if(!force&&now-lastColdScan<(productionMobile?5000:2000))return;
   lastColdScan=now;
   const roots=renderAssemblies.filter(a=>a!==prefetchAssembly&&a.coldSince!==undefined&&now-a.coldSince>=12000&&a.culled).map(a=>a.o);
@@ -1497,7 +1501,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   detailColdRoots=details.length;
   // GPU-only fine-grained paging is safe for animated interior meshes;
   // CPU eviction remains limited to validated source-addressable assemblies.
-  coldManager.update([...roots,...details]);geometryResidency?.scan(roots,true,demanded);
+  if(!frozen)coldManager.update([...roots,...details]);geometryResidency?.scan(frozen?[]:roots,!frozen,demanded);
  }
 
  function applyRenderBudget(cam,st){

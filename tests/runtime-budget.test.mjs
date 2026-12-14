@@ -13,7 +13,7 @@ test('terrain persistence exposes a bounded pending write budget',()=>{const c=R
 
 test('predictive paging requires a recent approach toward visible size',()=>{assert.ok(R.prefetchScore({pixels:.2,at:1000},.5,1500)>1.25);assert.equal(R.prefetchScore({pixels:.5,at:1000},.2,1500),0);assert.equal(R.prefetchScore({pixels:.2,at:1000},.5,5000),0);assert.equal(R.prefetchScore({pixels:.02,at:1000},.1,1500),0);assert.equal(R.prefetchScore({pixels:.4,at:1000},.5,1500),0);});
 
-test('shader warmup limits work and never overlaps compilation or runs while flying',async()=>{let calls=0,finish,allowed=false;const renderer={getContext:()=>({getExtension:()=>({})}),compile(){},compileAsync(){calls++;return new Promise(r=>finish=r);}};const objects=Array.from({length:20},()=>({material:{},geometry:{},children:[]}));const w=R.createShaderWarmup(renderer,{}, {},objects,()=>allowed);assert.equal(w.report().queued,20);w.pump();assert.equal(calls,0);allowed=true;w.pump();w.pump();await Promise.resolve();assert.equal(calls,1);finish();await new Promise(r=>setTimeout(r,0));assert.equal(w.report().compiled,1);assert.equal(w.report().queued,19);});
+test('shader warmup limits work and never overlaps compilation or runs while flying',async()=>{let calls=0,finish,allowed=false;const renderer={getContext:()=>({getExtension:()=>({})}),compile(){},compileAsync(){calls++;return new Promise(r=>finish=r);}};const objects=Array.from({length:20},(_,i)=>({material:{type:'M'+i},geometry:{},children:[]}));const w=R.createShaderWarmup(renderer,{}, {},objects,()=>allowed);assert.equal(w.report().queued,20);w.pump();assert.equal(calls,0);allowed=true;w.pump();w.pump();await Promise.resolve();assert.equal(calls,1);finish();await new Promise(r=>setTimeout(r,0));assert.equal(w.report().compiled,1);assert.equal(w.report().queued,19);});
 
 test('adaptive render resolution lowers only after sustained slow frames and recovers gradually',()=>{const g=R.createResolutionGovernor();assert.equal(g.get(),1);for(let i=0;i<=3;i++)g.sample(15,i*1000);assert.equal(g.get(),.85);for(let i=4;i<=10;i++)g.sample(15,i*1000);assert.equal(g.get(),.65);for(let i=11;i<=20;i++)g.sample(55,i*1000);assert.equal(g.get(),.75);assert.equal(g.sample(10,21000,false),1);});
 
@@ -83,7 +83,7 @@ test('one display governor respects explicit presets, loading gaps and sustained
  assert.equal(phone.setPreset('performance').name,'low');
  assert.equal(phone.get().gridCap,16);
  assert.equal(phone.setPreset('cinematic').fireSteps,28);
- assert.equal(phone.setPreset('balanced').fireSteps,18);
+ assert.equal(phone.setPreset('balanced').fireSteps,8,'mobile effect steps capped (phone budget)');
  const c=R.createGovernor({mobile:false},null);
  for(let t=0;t<1000;t+=50)c.frame(50,t,'launch');
  assert.equal(c.get().step,0);
@@ -378,11 +378,11 @@ test('device profile: low memory alone is weak, not mobile; phones/tablets uncha
   ['small touch screen, 8GB',{...desktop,deviceMemory:8,maxTouchPoints:10,hardwareConcurrency:8},{width:1280,height:720},1,16384,true,false],
   ['desktop small texture limit',{...desktop,deviceMemory:8},{width:1920,height:1080},1,4096,false,true],
   ['desktop few cores',{...desktop,deviceMemory:8,hardwareConcurrency:4},{width:1920,height:1080},1,16384,false,true],
-  ['iPhone',{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',platform:'iPhone',maxTouchPoints:5,hardwareConcurrency:6},{width:390,height:844},3,16384,true,false],
+  ['iPhone',{userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',platform:'iPhone',maxTouchPoints:5,hardwareConcurrency:6},{width:390,height:844},3,16384,true,true],
   ['Android phone 4GB',{userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 8)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:4,hardwareConcurrency:8},{width:412,height:915},2.625,16384,true,false],
   ['Android phone 4GB, many pixels',{userAgent:'Mozilla/5.0 (Linux; Android 14)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:4,hardwareConcurrency:8},{width:500,height:1000},3,16384,true,true],
   ['Android phone 2GB',{userAgent:'Mozilla/5.0 (Linux; Android 13)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:2,hardwareConcurrency:8},{width:412,height:915},2.625,16384,true,true],
-  ['iPad (MacIntel + touch)',{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',platform:'MacIntel',maxTouchPoints:5,hardwareConcurrency:8},{width:1024,height:1366},2,16384,true,false],
+  ['iPad (MacIntel + touch)',{userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',platform:'MacIntel',maxTouchPoints:5,hardwareConcurrency:8},{width:1024,height:1366},2,16384,true,true],
   ['Android tablet 4GB',{userAgent:'Mozilla/5.0 (Linux; Android 14; SM-X710)',platform:'Linux armv8l',maxTouchPoints:5,deviceMemory:4,hardwareConcurrency:8},{width:800,height:1280},2,16384,true,true],
  ];
  for(const [label,nav,screen,dpr,tex,mobile,weak] of cases){

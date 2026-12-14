@@ -27,7 +27,7 @@ function classification(name,mat=''){
 // Deterministic material maps, not AI imagery. Separate scale bands for
 // molded polymer, woven fabric, anti-slip floor and machined hardware.
 function micro(T,kind){
- const n=512,normal=new Uint8Array(n*n*4),rough=new Uint8Array(n*n*4),albedo=new Uint8Array(n*n*4),height=new Float32Array(n*n);
+ const n=(typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.deviceMemory>0&&navigator.deviceMemory<=4)))?128:512,normal=new Uint8Array(n*n*4),rough=new Uint8Array(n*n*4),albedo=new Uint8Array(n*n*4),height=new Float32Array(n*n);
  let seed=193731;for(const ch of kind)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
  const fabrics=kind==='fabric'||kind==='fabricInsert'||kind==='webbing',insert=kind==='fabricInsert',metal=kind==='metal',floor=kind==='floor',liner=kind==='liner'||kind==='panel'||kind==='utility'||kind==='windowFrame',tau=Math.PI*2;

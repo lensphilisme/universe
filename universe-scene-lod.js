@@ -490,13 +490,22 @@
         if (rec.kind === 'cabin') {
           hide = !cabinVisible; showScore = 1e6;
         } else if (rec.kind === 'merlin') {
-          hide = view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX); showScore = 1e5 + bayPx;
+          /* Phone budget (owner logs 2026-12-13): Merlin internals are
+             ~3.26M of the pad's 4.7M triangles and never hid at the
+             38 m ground view (bd>145 guard, bay 54 px). On constrained
+             devices internals show only in bottom view or when the bay
+             truly fills the screen (close inspection, bay >=140 px);
+             bells/exteriors are never gated. Desktop unchanged. */
+          hide = constrained
+            ? (view !== 'bottom' && bayPx < (rec.hidden ? 170 : 140))
+            : (view !== 'bottom' && bd > 145 && bayPx < (rec.hidden ? MERLIN_SHOW_PX : MERLIN_HIDE_PX));
+          showScore = 1e5 + bayPx;
         } else if (rec.kind === 'site') {
           var ref = rec.padGated && padPos ? padPos : worldCenter(rec);
           if (!ref) continue;
           var dx = cam.position.x - ref.x, dy = cam.position.y - ref.y, dz = cam.position.z - ref.z;
           var d = Math.sqrt(dx*dx + dy*dy + dz*dz);
-          var lim = (rec.range || 1500)*sceneryScale;
+          var lim = (rec.range || 1500)*sceneryScale*(constrained ? 0.35 : 1);
           hide = rec.hidden ? d > lim : d > lim * SITE_HYSTERESIS; showScore = 1000 / (1 + d / 100);
         } else { /* detail: subpixel */
           var wc = worldCenter(rec);
@@ -510,7 +519,7 @@
              Detail under ~1 px on a 243x416 render is invisible;
              hiding it on constrained devices caps first-upload creep
              without touching close-up quality. Desktop unchanged. */
-          var detailScale = constrained ? 2 : 1;
+          var detailScale = constrained ? 6 : 1;
           hide = rec.hidden ? px < DETAIL_SHOW_PX * detailScale : px < DETAIL_HIDE_PX * detailScale; showScore = px;
         }
         if (hide) {
@@ -591,7 +600,7 @@
     return {
       classify: classify, update: update, restore: restore, report: report,
       authoredVisible: authoredVisible,
-      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&!r.pendingShow&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site')&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
+      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&!r.pendingShow&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,
