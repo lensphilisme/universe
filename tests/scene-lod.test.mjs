@@ -510,7 +510,7 @@ test('constrained devices sequence approach reveals under a budget (drag-zoom cr
   const api = LOD.createController(T, { constrained: true, revealBudget: 2, revealIntervalMs: 100 });
   const { lunxRoot, booster, pad } = launchScene();
   const bolts = [];
-  for (let i = 0; i < 6; i++) { const b = mesh('V19_fastener_10' + i, 0.05); booster.add(b); bolts.push(b); }
+  for (let i = 0; i < 6; i++) { const b = mesh('V19_fastener_10' + i, 0.3); booster.add(b); bolts.push(b); }
   api.classify({ lunxRoot, importedPad: pad, siteGrade: null, padPos: new V3(0, 0, 0) });
   // Far: all subpixel-hidden long enough to be cold/GPU-released.
   api.update(camAt(0, 0, 300), 'chase', new V3(0, 0, 0), 844, 0);

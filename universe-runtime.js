@@ -40,7 +40,7 @@ function deviceProfile(env=root,maxTextureSize=Infinity){
  const pixels=(screen.width||0)*(screen.height||0)*(env.devicePixelRatio||1)**2;
  const weak=maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
   !mobile&&nav.deviceMemory>0&&nav.deviceMemory<=4||
-  mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4;
+  mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4||mobile&&nav.deviceMemory===undefined;
  return {mobile,weak,pixels,webgpu:!!nav.gpu,maxTextureSize};
 }
 const device=deviceProfile(),mobile=device.mobile;
@@ -85,6 +85,9 @@ function createGovernor(profile,storage){
   const pixels=Math.max(0,step-2);
   const scale=resolution[Math.min(3,pixels)];
   quality=Object.freeze({...effects,preset,step,scale,
+   // Phone budget (owner ignition death 2026-12-13): raymarch cost caps
+   // on mobile-capped presets. Straight plumes preserved; fewer steps.
+   ...(mobileCap?{fireSteps:Math.min(effects.fireSteps,8),nozzleSteps:Math.min(effects.nozzleSteps,5),smokeSteps:Math.min(effects.smokeSteps,12),fluidInterval:Math.max(effects.fluidInterval,.28)}:{}),
    launchCap:mobileCap?scale:2*scale,
    pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
    smokeStride:mobileCap?effects.waterStride:1,
@@ -436,7 +439,7 @@ function createResolutionGovernor(){
  },get:()=>scales[tier]};
 }
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
- const unique=new Set(),queue=[],metrics={queued:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false};
+ const unique=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false};
  if(renderer.isWebGPURenderer||!renderer.compile){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
  /* iOS WebKit has no KHR_parallel_shader_compile, so the previous
     warmup was unsupported on exactly the phone that died at liftoff
@@ -445,15 +448,28 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
     renderer.compile, ONE material per pump while the pad is idle —
     the cost is spread over idle frames instead of the liftoff frame. */
  metrics.parallel=!!(renderer.compileAsync&&renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile'));
+ /* Dedup by PROGRAM key, not material identity (phone budget
+    2026-12-13): 9 identical jet materials wasted 9 of the old 24
+    slots, so smoke/deluge/Heavy jets never queued. No 24 cap. */
+ const programKey=m=>[m.type,m.side,m.transparent?1:0,m.alphaTest||0,m.map?'map':'',m.vertexColors?1:0,
+   m.isShaderMaterial?(m.vertexShader?.length||0)+':'+(m.fragmentShader?.length||0):'',
+   m.defines?Object.keys(m.defines).sort().join(','):''].join('|');
  for(const o of objects){
-  if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry||unique.has(o.material))continue;
-  unique.add(o.material);queue.push(o);if(queue.length>=24)break;
+  if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry)continue;
+  const k=programKey(o.material);if(unique.has(k))continue;
+  unique.add(k);queue.push(o);
+  /* Side-flip variant: plume/fluid materials flip Front<->Back when
+     camera enters box; compile BackSide now, not mid-flight. */
+  if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<64){
+   const bk=k+'|back';if(!unique.has(bk)){unique.add(bk);
+    const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);}}
+  if(queue.length>=64)break;
  }
- metrics.queued=queue.length;
+ metrics.queued=queue.length;metrics.total=queue.length;metrics.complete=!queue.length;
  return {pump(){
   if(metrics.active||!queue.length||!allowed())return;
   const o=queue.shift();metrics.queued=queue.length;metrics.active=true;
-  const done=ok=>{if(ok)metrics.compiled++;else metrics.failed++;metrics.active=false;};
+  const done=ok=>{if(ok)metrics.compiled++;else metrics.failed++;metrics.active=false;metrics.complete=!queue.length;};
   if(metrics.parallel)Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>done(true),()=>done(false));
   else{try{renderer.compile(o,camera,scene);done(true);}catch(e){done(false);}}
  },report:()=>({...metrics})};

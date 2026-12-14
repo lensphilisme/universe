@@ -91,9 +91,9 @@ test('sharing registry persists across assembly loads (booster skin reused by up
 });
 
 test('phone scenery tiers are pinned; spacecraft maps are never capped here', () => {
-  assert.match(code, /capSceneTextures\(obj,512\)/, 'pad scenery capped at 512px on constrained devices');
-  assert.match(code, /id==='site'&&memoryConstrainedDevice\(\)\)part\.textureCap=capSceneTextures\(part\.scene,1024\)/,
-    'site/tower scenery capped at 1024px; booster/upper assemblies uncapped');
+  assert.match(code, /capSceneTextures\(obj,256\)/, 'pad scenery capped at 256px on constrained devices');
+  assert.match(code, /id==='site'&&memoryConstrainedDevice\(\)\)part\.textureCap=capSceneTextures\(part\.scene,512\)/,
+    'site/tower scenery capped at 512px; booster/upper assemblies uncapped');
   assert.doesNotMatch(code, /id==='(booster|upper)'[^;]*capSceneTextures/,
     'flown spacecraft assemblies are never texture-capped');
   assert.match(code, /if\(memoryConstrainedDevice\(\)\)g\.__sharedTextures=shareIdenticalTextures\(g\)/,

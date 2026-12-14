@@ -3,7 +3,7 @@
  * not engineering dimensions or verified SpaceX hardware. */
 (function(root){'use strict';
 function maps(T,kind){
- const n=512,r=(()=>{let s=91243;return()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);})();
+ const n=(typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.deviceMemory>0&&navigator.deviceMemory<=4)))?128:512,r=(()=>{let s=91243;return()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);})();
  const make=()=>{const c=document.createElement('canvas');c.width=c.height=n;return c;};
  const a=make(),b=make(),c=make(),ac=a.getContext('2d'),bc=b.getContext('2d'),cc=c.getContext('2d'),al=ac.createImageData(n,n),nm=bc.createImageData(n,n),rm=cc.createImageData(n,n),h=new Float32Array(n*n);
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){

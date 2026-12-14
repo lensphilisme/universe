@@ -2240,13 +2240,13 @@ var _frCensus={at:0,value:null};
 function flightRecorderCensus(){
  var now=performance.now();
  if(_frCensus.value&&now-_frCensus.at<30000)return _frCensus.value;
- var textures=new Set(),geometries=new Set(),texBytes=0,geoBytes=0,nodes=0,seenImages=new Set();
+ var textures=new Set(),geometries=new Set(),texBytes=0,geoBytes=0,nodes=0,seenImages=new Set(),_frTrunc=false;
  var _texKeys=['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','displacementMap','envMap','lightMap'];
  var roots=[];
  try{var L=typeof lcSurf==='function'?lcSurf():null;if(L){if(L.lunxRoot)roots.push(L.lunxRoot);if(L.importedPad)roots.push(L.importedPad);}}catch(e){}
  for(var r=0;r<roots.length;r++){
   roots[r].traverse(function(o){
-   if(++nodes>6000)return;
+   if(++nodes>20000){_frTrunc=true;return;}
    if(o.geometry&&!geometries.has(o.geometry)){
     geometries.add(o.geometry);
     var attrs=o.geometry.attributes||{};
@@ -2278,7 +2278,7 @@ function flightRecorderCensus(){
   });
  }
  _frCensus={at:now,value:{referencedTextures:textures.size,referencedGeometries:geometries.size,
-  textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(geoBytes/104857.6)/10,censusNodes:nodes}};
+  textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(geoBytes/104857.6)/10,censusNodes:nodes,censusTruncated:_frTrunc}};
  return _frCensus.value;
 }
 if(window.UniverseFlightRecorder){
@@ -2313,6 +2313,10 @@ if(window.UniverseFlightRecorder){
    restore:rb?rb.geometryStreaming:null,
    gpuRelease:rb?rb.gpuRelease:null,
    quality:window.UniverseRuntime?UniverseRuntime.quality().name:null,
+   warmup:L&&L.effectWarmup?L.effectWarmup.report():null,
+   programs:renderer.info&&renderer.info.programs?renderer.info.programs.length:null,
+   governor:window.UniverseRuntime?(()=>{var q=UniverseRuntime.quality();return {step:q.step,preset:q.preset,launchCap:q.launchCap,fireSteps:q.fireSteps,nozzleSteps:q.nozzleSteps,smokeSteps:q.smokeSteps,gridCap:q.gridCap};})():null,
+   fluid:L&&L.fx?{pad:!!L.fx.pad,prewarmed:!!L.fxPrewarmed,allocations:L.fx.allocations,releases:L.fx.releases}:null,
    resolution:{width:renderer.domElement.width,height:renderer.domElement.height,pixelRatio:renderer.getPixelRatio()},
    fps:typeof perfState!=='undefined'?Math.round(perfState.fps*10)/10:null
   };
@@ -2885,7 +2889,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   else controls.minDistance=2.5;
   controls.dampingFactor=1-Math.pow(0.94,Math.max(dt,0)*60); controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  if(paced)launchFrameGate?.submitted(renderer.getContext?.());
- renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&!launchState&&renderedFrames%6===0)lcSurf()?.effectWarmup?.pump();}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
+ renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&!launchState&&renderedFrames%2===0)lcSurf()?.effectWarmup?.pump();}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err);if(launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+d.textContent);}}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
    A fresnel rim of air around every world that has one — the thing you dive
@@ -7815,9 +7819,9 @@ function finishLaunchFirstFrame(L){
   // Compile ignition-only materials while the pad is idle. Keep the
   // original material/geometry and actual scene lighting, never a fake scene.
   if(!L.effectWarmup&&window.UniverseRuntime?.createShaderWarmup){
-   const effects=[];for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...Object.values(L.heavyFlames||{})])root?.traverse(o=>{if(o.isMesh&&o.material)effects.push(o);});
+   const effects=[];for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...Object.values(L.heavyFlames||{}),L.fxPadMesh])root?.traverse(o=>{if(o.isMesh&&o.material)effects.push(o);});
    effects.sort((a,b)=>Number(/exhaust gas|nozzle flame/.test(b.name))-Number(/exhaust gas|nozzle flame/.test(a.name)));
-   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,surfScene,surfCamera,effects,()=>launchActive&&lcSurf()===L&&!launchState&&!document.hidden&&!deviceBenchmark);
+   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,surfScene,surfCamera,effects,()=>launchActive&&lcSurf()===L&&(!launchState||launchState.t<-2)&&!document.hidden&&!deviceBenchmark);
   }
  }).catch(e=>{L.firstFramePending=false;setLaunchAssetGate('error',e.message||'First frame failed');}).finally(()=>L.firstFrameCompleting=false);
 }

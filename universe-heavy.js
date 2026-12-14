@@ -325,7 +325,13 @@
    * hidden at all. LOD changes rendered detail only: no geometry,
    * texture, position or physics is touched, and it adds no
    * residency (records reference the shared geometry). */
-  var LOD = {
+  var _constrainedLOD = typeof navigator !== 'undefined' &&
+    (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '') ||
+     (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
+  var LOD = _constrainedLOD ? {
+    merlinHidePx: 140, merlinShowPx: 170, merlinMinDistM: 0,
+    detailHidePx: 3, detailShowPx: 7.5
+  } : {
     merlinHidePx: 90, merlinShowPx: 110, merlinMinDistM: 45,
     detailHidePx: 0.5, detailShowPx: 1.25
   };

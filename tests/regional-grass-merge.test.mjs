@@ -209,8 +209,8 @@ test('mergeRigid: 32 m cells group what 10 m cells split; byte cap still binds',
   const c = mergeFixture([0, 15, 25], RealmFloat32Array);
   const capped = await LunxModel.mergeRigid(c.T, c.root, [], [], () => true, 1, null, 32);
   assert.equal(capped.savedDraws, 0);
-  // Site call site: 32 m cells, 8/24 MB caps, booster/upper excluded.
+  // Site call site: 32 m cells, 4/24 MB caps, booster/upper excluded.
   const src = read('lunx-model.js');
-  assert.match(src, /productionMobile\?8\*1024\*1024:24\*1024\*1024,null,32\)/);
+  assert.match(src, /productionMobile\?4\*1024\*1024:24\*1024\*1024,null,32\)/);
   assert.match(src, /p===booster\|\|p===upper\|\|p===lz/);
 });

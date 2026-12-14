@@ -17,7 +17,7 @@ test('warmup covers smoke, deluge and Heavy flames, pumped during pad idle',()=>
  const app=read('app.js');
  assert.ok(app.includes('L.smokeCloud,L.smokeCloudLZ,L.deluge'),'smoke/deluge materials warmed');
  assert.ok(app.includes('Object.values(L.heavyFlames||{})'),'Heavy flames warmed');
- assert.ok(app.includes('renderedFrames%6===0'),'warmup pumped every 6 idle frames');
+ assert.ok(app.includes('renderedFrames%2===0'),'warmup pumped every 2 idle frames');
 });
 test('fluid domain pre-warms in terminal count, exhaust lights never visibility-toggle',()=>{
  const src=read('lunx-launch.js');

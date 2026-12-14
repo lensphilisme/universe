@@ -489,11 +489,11 @@ function shareIdenticalTextures(gltf){
  const capDataMap=(holder,key)=>{
   if(!DATA_SLOTS.has(key))return;
   const tex=holder[key],src=tex?.isTexture?tex.source:null,data=src?.data;
-  if(!src||!data||cappedSources.has(src)||!Number.isFinite(data.width)||Math.max(data.width,data.height)<=2048)return;
+  if(!src||!data||cappedSources.has(src)||!Number.isFinite(data.width)||Math.max(data.width,data.height)<=512)return;
   const link=parser.associations?.get(tex),texDef=parser.json.textures?.[link?.textures];
   if(colorHashes.has(hashes[texDef?.source]))return;
   cappedSources.add(src);
-  const scale=2048/Math.max(data.width,data.height),canvas=document.createElement('canvas');
+  const scale=512/Math.max(data.width,data.height),canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.round(data.width*scale));canvas.height=Math.max(1,Math.round(data.height*scale));
   canvas.getContext('2d').drawImage(data,0,0,canvas.width,canvas.height);
   data.close?.();src.data=canvas;tex.needsUpdate=true;dataCapped++;
@@ -692,7 +692,7 @@ async function loadPartitioned(T,onProgress,gpuCandidate=false){
       spacecraft): cap site images at 1024px before the vehicle
       assemblies decode, so pad-arrival residency does not stack
       full-size scenery under the full-quality vehicle. */
-   if(id==='site'&&memoryConstrainedDevice())part.textureCap=capSceneTextures(part.scene,1024);
+   if(id==='site'&&memoryConstrainedDevice())part.textureCap=capSceneTextures(part.scene,512);
    loaded.push(part);
    onProgress?.({stage:'assembly-ready',assembly:id,completed:loaded.length,steps:3});
    // Yield to the browser after each independent decode; do not stack large
@@ -759,7 +759,7 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
 async function load(blob,T){const prepared=memoryConstrainedDevice()?await dedupeGLBImages(blob):{blob,hashes:[]};const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;shareCanonicalImages(g);if(memoryConstrainedDevice())g.__sharedTextures=shareIdenticalTextures(g);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
 async function pad(T,L,parent,blob){
  const gltf=blob?.parsedGLTF||await load(blob,T),obj=gltf.scene;obj.updateMatrixWorld(true);
- if(memoryConstrainedDevice()&&!(typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa')))L.padTextureCap=capSceneTextures(obj,512);
+ if(memoryConstrainedDevice()&&!(typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa')))L.padTextureCap=capSceneTextures(obj,256);
  const apron=obj.getObjectByName('pad_apron'),anchor=apron||obj;
  const box=new T.Box3().setFromObject(anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
  if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad apron bounds');
