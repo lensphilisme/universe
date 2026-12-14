@@ -2302,15 +2302,21 @@ if(window.UniverseFlightRecorder){
   var rb=L&&L.model&&L.model.renderBudget?L.model.renderBudget():null;
   var census=(typeof launchActive!=='undefined'&&launchActive)?flightRecorderCensus():null;
   var camMode=window.UniverseLaunchCam&&UniverseLaunchCam.mode?UniverseLaunchCam.mode():null;
-  var dist=null;
+  /* distanceM is camera-to-PAD distance (it grows to thousands of km
+     in dragon view during ascent — owner log 2026-12-14 read as the
+     camera drifting off the capsule). capsuleDistanceM is the real
+     framing distance to the Dragon anchor; padDistanceM aliases the
+     old field with honest semantics. */
+  var dist=null,capsuleDist=null;
   try{if(L&&L.padPos&&surfCamera)dist=Math.round(surfCamera.position.distanceTo(L.padPos));}catch(e){}
+  try{if(L&&L.s2&&surfCamera){var _cp=new THREE.Vector3();L.s2.getWorldPosition(_cp);capsuleDist=Math.round(surfCamera.position.distanceTo(_cp));}}catch(e){}
   return {
    phase:(gate&&gate.dataset.state&&gate.dataset.state!=='ready')?'gate:'+gate.dataset.state:
-     (typeof launchActive!=='undefined'&&launchActive)?('launch:'+((typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||'pad')):
+     (typeof launchActive!=='undefined'&&launchActive)?('launch:'+((typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch)?physicalGuidanceLabel(physicalTransfer):((typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||'pad'))):
      surfaceActive?('surface:'+(currentSurf&&currentSurf.id)):('mode:'+mode),
    mode:mode,surface:currentSurf&&currentSurf.id||null,
    launchActive:typeof launchActive!=='undefined'?!!launchActive:false,
-   camera:{mode:camMode,target:camMode,distanceM:dist,fov:surfCamera?Math.round(surfCamera.fov):null,
+   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:surfCamera?Math.round(surfCamera.fov):null,
      position:surfCamera?surfCamera.position.toArray().map(function(v){return Math.round(v)}):null},
    residency:Object.assign({
      textures:renderer.info&&renderer.info.memory?renderer.info.memory.textures:null,
@@ -7808,10 +7814,22 @@ function lcContinueDragon(st){
  const minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,epoch);
  const target=requested==='manual'||fuel<=0?'earth':requested;
  if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
- exitLaunch();skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');simLocationId='earth';
- /* Capsule separation continues in Simulation: parking orbit (or
-    departure) with the physical panel up — never observatory chrome,
-    never mode:solar. exitLaunch above only ends the launch scene. */
+ /* SECO continuity (owner phone log 2026-12-14 18:53Z, earth-white-1):
+    SECO 178.4 s -> exitLaunch 180.3 s -> launchActive:false, camera
+    reset to ground 2,789,567 m from the pad, site restore storm,
+    session dead 182 s. The mission was killed at orbit insertion by
+    the handoff itself: exitLaunch disposes vehicle LOD/batches,
+    resets the Falcon and the camera, and strips body.launching
+    (killing the walkthrough). Capsule separation is NOT an exit:
+    launchActive and body.launching stay true, the physical transfer
+    (parking orbit or armed departure) owns the view, and only an
+    explicit user exit (lcExit / mode change / asset-gate back) may
+    call exitLaunch. */
+ st.handedOff=true;st.orbitTarget=target;
+ skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');document.body.classList.add?.('mission-orbit');simLocationId='earth';
+ if(typeof lcAudioStop==='function')lcAudioStop();
+ if(typeof lcSetPhase==='function')lcSetPhase(target==='earth'?'Earth parking orbit':'Departure — '+target);
+ try{window.UniverseFlightRecorder?.event('mode',{orbitHandoff:true,target:target,requestedDestination:requested,parking:target==='earth',launchActive:true},true);}catch(e){}
  document.getElementById('travelOv').hidden=false;
  document.getElementById('physicalViewCtl').hidden=false;
  if(typeof syncClockProfile==='function')syncClockProfile();
@@ -7928,6 +7946,9 @@ function beginLaunchAtPad(){
 }
 function exitLaunch(){
  try{window.UniverseFlightRecorder?.event('mode',{exitLaunch:true},true);}catch(e){}
+ /* Explicit user exit after an orbit handoff also ends the physical
+    transfer, so no parking/departure step keeps running over the pad. */
+ if(document.body.classList.contains('mission-orbit')){document.body.classList.remove('mission-orbit');physicalTransfer=null;if(typeof clearTravelStep==='function')clearTravelStep();const _ov=document.getElementById('travelOv');if(_ov)_ov.hidden=true;const _pv=document.getElementById('physicalViewCtl');if(_pv)_pv.hidden=true;}
  /* Never leave a mid-flight restore overlay over the observatory. */
  if(document.getElementById('launchAssetGate')?.dataset.state==='streaming')setLaunchAssetGate('ready');
  lcAutoLaunch=false;lcSurf()?.vehicleLOD?.dispose();if(lcSurf()){lcSurf().vehicleLOD=null;lcSurf().vehicleLODFailed=false;}{const _L=lcSurf();if(_L){for(const _b of new Set([...Object.values(_L.vehicleBatches||{}),_L.vehicleBatch]))_b?.dispose();_L.vehicleBatches={};_L.vehicleBatch=null;_L.vehicleBatchKey=null;_L.vehicleBatchRoot=null;}}lcSurf()?.model?.disposeSceneryLOD?.();resetSurfaceFalcon();
