@@ -216,7 +216,7 @@
       var lodT = state.lod && state.lod.transitions;
       if (typeof lodT === 'number') {
         if (lastLodTransitions !== null && lodT !== lastLodTransitions)
-          event('lod', { transitionsDelta: lodT - lastLodTransitions, hidden: state.lod.hidden || null, pendingShow: state.lod.pendingShow || 0 });
+          event('lod', { transitionsDelta: lodT - lastLodTransitions, hidden: state.lod.hidden || null, pendingShow: state.lod.pendingShow || 0, cabinPending: state.lod.cabinPending || 0, cabinRevealedTotal: state.lod.cabinRevealedTotal || 0 });
         lastLodTransitions = lodT;
       }
       if (reason === 'manual' || now - lastSnapshotEventAt >= SNAPSHOT_EVENT_MS) {

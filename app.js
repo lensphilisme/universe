@@ -2309,6 +2309,7 @@ if(window.UniverseFlightRecorder){
    },census||{}),
    queue:window.UniverseRuntime?UniverseRuntime.report().texturePromotions:null,
    lod:rb&&rb.sceneLod?{transitions:rb.sceneLod.visibilityTransitions,hidden:rb.sceneLod.hidden,pendingShow:rb.sceneLod.pendingShow||0,
+     cabinPending:rb.sceneLod.cabinPending||0,cabinRevealedTotal:rb.sceneLod.cabinRevealedTotal||0,
      managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
    restore:rb?rb.geometryStreaming:null,
    gpuRelease:rb?rb.gpuRelease:null,

@@ -525,8 +525,13 @@ test('constrained devices sequence approach reveals under a budget (drag-zoom cr
   const r2 = api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10050);
   assert.equal(bolts.filter((b) => b.visible).length, 2, 'interval gates the next batch');
   assert.equal(r2.pendingShow, 4);
-  // Pending detail is never cold-evicted while waiting to show.
-  assert.equal(api.coldRoots(100000, 8000).filter((o) => bolts.includes(o)).length, 0);
+  // Pending detail stays cold-OWNED while waiting to show (screens
+  // storm fix 2026-12-13): it is still hidden, so the cold-resource
+  // manager must keep its GPU resources released/owned instead of
+  // wholesale-restoring everything the moment it is wanted. Only
+  // actually-revealed meshes leave the cold set.
+  assert.equal(api.coldRoots(100000, 8000).filter((o) => bolts.includes(o)).length, 4,
+    'pending meshes remain cold-owned until revealed');
   // Batches continue until the same final state as unbudgeted LOD.
   api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10100);
   const r4 = api.update(camAt(0, 0, 20), 'chase', new V3(0, 0, 0), 844, 10200);
@@ -545,4 +550,75 @@ test('desktop reveal is unbudgeted (unchanged behaviour)', () => {
   assert.ok(bolts.every((b) => b.visible), 'desktop reveals immediately as before');
   assert.equal(r.pendingShow, 0);
   assert.equal(r.revealBudget, null);
+});
+
+test('constrained cabin reveal is sub-budgeted, screens first (LCD storm)', () => {
+  const api = LOD.createController(T, { constrained: true });
+  const { lunxRoot, upper, pad } = launchScene();
+  const cabin = obj('DragonCabin_Interior');
+  const consoleRoot = obj('Flight_display_console');
+  const screens = [];
+  for (let i = 0; i < 3; i++) { const s = mesh('LCD_screen_' + i, 0.4); consoleRoot.add(s); screens.push(s); }
+  cabin.add(consoleRoot);
+  const rest = [];
+  for (let i = 0; i < 17; i++) { const m = mesh('Cabin_panel_' + i, 0.5); cabin.add(m); rest.push(m); }
+  upper.add(cabin);
+  api.classify({ lunxRoot, importedPad: pad });
+  api.update(camAt(0, 2, 300), 'chase', new V3(), 844, 0);
+  assert.ok(screens.every((s) => !s.visible) && rest.every((m) => !m.visible), 'cabin hidden outside');
+  // Enter screens: only the cabin sub-budget (4) reveals, LCD first.
+  const r1 = api.update(camAt(0, 2, 50), 'screens', new V3(), 844, 10000);
+  assert.equal(r1.cabinRevealBudget, 4);
+  assert.ok(screens.every((s) => s.visible), 'LCD screens reveal in the first batch');
+  assert.equal(rest.filter((m) => m.visible).length, 1, 'cabin sub-budget caps the batch at 4 total');
+  assert.equal(r1.cabinPending, 16);
+  assert.equal(r1.pendingShow, 16);
+  // Dragging inside screens at the same instant reveals nothing more.
+  const r2 = api.update(camAt(5, 2, 50), 'screens', new V3(), 844, 10050);
+  assert.equal(r2.cabinPending, 16, 'interval gates drag reveals — no burst');
+  // Pending cabin stays cold-owned; revealed cabin leaves the cold set.
+  const cold = api.coldRoots(100000, 8000);
+  assert.ok(rest.filter((m) => !m.visible).every((m) => cold.includes(m)), 'pending cabin cold-owned');
+  assert.ok(screens.every((s) => !cold.includes(s)), 'revealed screens no longer cold');
+  // Batches continue to the same final state.
+  let r;
+  for (let t = 10100; t <= 11000; t += 100) r = api.update(camAt(0, 2, 50), 'screens', new V3(), 844, t);
+  assert.ok(rest.every((m) => m.visible), 'whole cabin eventually shows — same real detail');
+  assert.equal(r.cabinPending, 0);
+  assert.equal(r.cabinRevealedTotal, 20);
+});
+
+test('constrained cabin subpixel detail stays hidden, console exempt; desktop unchanged', () => {
+  for (const constrained of [true, false]) {
+    const api = LOD.createController(T, { constrained });
+    const { lunxRoot, upper, pad } = launchScene();
+    const cabin = obj('DragonCabin_Interior');
+    const consoleRoot = obj('Flight_display_console');
+    const tinyScreen = mesh('LCD_screen_tiny', 0.01);
+    consoleRoot.add(tinyScreen); cabin.add(consoleRoot);
+    const tinyBolt = mesh('Cabin_fastener_tiny', 0.01);
+    cabin.add(tinyBolt);
+    upper.add(cabin);
+    api.classify({ lunxRoot, importedPad: pad });
+    api.update(camAt(0, 2, 300), 'chase', new V3(), 844, 0);
+    api.update(camAt(0, 2, 50), 'screens', new V3(), 844, 10000);
+    assert.equal(tinyScreen.visible, true, 'console/LCD never subpixel-culled (constrained=' + constrained + ')');
+    assert.equal(tinyBolt.visible, !constrained,
+      constrained ? 'subpixel cabin detail culled on phone' : 'desktop cabin unchanged');
+  }
+});
+
+test('desktop cabin reveal is unbudgeted (unchanged behaviour)', () => {
+  const api = LOD.createController(T, { constrained: false });
+  const { lunxRoot, upper, pad } = launchScene();
+  const cabin = obj('DragonCabin_Interior');
+  const meshes = [];
+  for (let i = 0; i < 20; i++) { const m = mesh('Cabin_panel_d' + i, 0.5); cabin.add(m); meshes.push(m); }
+  upper.add(cabin);
+  api.classify({ lunxRoot, importedPad: pad });
+  api.update(camAt(0, 2, 300), 'chase', new V3(), 844, 0);
+  const r = api.update(camAt(0, 2, 50), 'screens', new V3(), 844, 10000);
+  assert.ok(meshes.every((m) => m.visible), 'desktop cabin shows immediately as before');
+  assert.equal(r.cabinPending, 0);
+  assert.equal(r.cabinRevealBudget, null);
 });
