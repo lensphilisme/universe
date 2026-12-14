@@ -2329,6 +2329,7 @@ if(window.UniverseFlightRecorder){
    programs:renderer.info&&renderer.info.programs?renderer.info.programs.length:null,
    governor:window.UniverseRuntime?(()=>{var q=UniverseRuntime.quality();return {step:q.step,preset:q.preset,launchCap:q.launchCap,fireSteps:q.fireSteps,nozzleSteps:q.nozzleSteps,smokeSteps:q.smokeSteps,gridCap:q.gridCap};})():null,
    fluid:L&&L.fx?{pad:!!L.fx.pad,prewarmed:!!L.fxPrewarmed,allocations:L.fx.allocations,releases:L.fx.releases}:null,
+   earthTiles:L&&L.continuous&&L.continuous.tiles?{...L.continuous.tiles.stats,atlas:L.continuous.atlas?(L.continuous.atlas.high?'hi':'2K'):null}:null,
    resolution:{width:renderer.domElement.width,height:renderer.domElement.height,pixelRatio:renderer.getPixelRatio()},
    fps:typeof perfState!=='undefined'?Math.round(perfState.fps*10)/10:null
   };
@@ -8402,7 +8403,8 @@ function updateLaunch(dt){
  }
 
  if(window.Lunx){surfCamera.userData.renderViewportHeight=renderer.domElement.height;surfCamera.userData.fullSceneryQuality=SETTINGS.quality!=='auto'&&SETTINGS.quality!=='performance';var fluidReady=Lunx.update(THREE,L,surfCache.earth,dt,st,thrust,thrust2,surfCamera);if(L.continuous?.ready){
-  L.continuous.update(surfCamera);
+  const camModeNow=window.UniverseLaunchCam?.mode?.(),cabinView=window.UniverseLaunchCam?.CABIN_VIEWS?.includes(camModeNow);
+  L.continuous.update(surfCamera,cabinView?.5:(st?.trackPos?surfCamera.position.distanceTo(st.trackPos):undefined));
   const snapshot=st?.returnSnap?.weather?st.returnSnap:st?.snap;
   if(!qaMode&&snapshot?.weather?.source==='synthetic weather'){
    L.continuous.localWeatherClouds??=UniverseContinuousEarth.createCloudVolume(THREE,surfCache.earth,L.continuous.origin,dotTex,!!window.UniverseRuntime?.report().mobile);
