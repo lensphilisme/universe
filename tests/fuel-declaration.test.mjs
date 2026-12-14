@@ -32,9 +32,13 @@ test('declaration is honoured exactly, never capped by capsule mass',()=>{
   assert.equal(plan.flownMassKg,19500);
   assert.ok(Math.abs(plan.dvMps-2116)<5,`dv ${plan.dvMps}`);
   assert.equal(plan.sufficient,false);
-  // The exact stranded flight: parking orbit retained, fuel intact.
+  // The exact stranded flight: fuel intact, and (owner bug
+  // 2026-12-14) the insufficient declaration now ATTEMPTS the
+  // requested departure warn-and-allow instead of silently parking.
   assert.equal(ctx.lcContinueDragon({done:true,snap:snap(19500),missionDestination:'mars',declaredDragonFuel:10000,launchEpoch:100000}),true);
-  assert.equal(handoff.target,'earth');
+  assert.equal(handoff.target,'mars');
+  assert.equal(handoff.parking,false);
+  assert.equal(handoff.requestedDestination,'mars');
   assert.equal(handoff.launchHandoff.propulsion.fuelKg,10000);
   assert.equal(handoff.launchHandoff.propulsion.dryKg,9500);
 });
