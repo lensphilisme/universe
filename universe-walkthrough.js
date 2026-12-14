@@ -53,8 +53,8 @@
   var INFO = {
     lcVehicle: ['Pick your rocket. One booster, or three strapped together for heavy trips.',
       function () { return val('lcVehicle') === 'falcon-heavy'
-        ? 'Falcon Heavy = 3 Falcon 9 cores, 27 Merlin engines. The two side boosters land back at LZ-1/LZ-2, the centre core on a droneship. It can lift the heavy fuel load a Moon trip needs; a single Falcon 9 cannot.'
-        : 'Falcon 9 = 1 core, 9 Merlin engines, booster lands back for reuse. Enough for Earth orbit; a Moon-orbit Dragon with honest fuel is too heavy for it in this model — physics will show you.'; }],
+        ? 'Falcon Heavy = 3 Falcon 9 cores, 27 Merlin engines. The two side boosters land back at LZ-1/LZ-2, the centre core on a droneship. It can lift the heavy fuel load a Moon trip needs — and is the only vehicle here that even approaches a Mars declaration; a single Falcon 9 cannot do either.'
+        : 'Falcon 9 = 1 core, 9 Merlin engines, booster lands back for reuse. Enough for Earth orbit; a Moon- or Mars-orbit Dragon with honest fuel is too heavy for it in this model — physics will show you.'; }],
     lcFollowCore: ['Which booster you ride with and steer by hand.',
       function () { return 'Manual guidance flies the selected core; the other cores stay on guidance and land themselves. Each landing is its own physics body — never a copy-paste.'; }],
     lcGuidance: ['Autopilot flies the maths for you. Manual puts the stick in your hand.',
@@ -64,9 +64,9 @@
     lcPitch: ['How much the rocket leans over as it climbs.',
       function () { return 'A rocket goes up first, then leans sideways — orbit is falling around Earth faster than the ground curves away. At 200 km you need about ' + fmt(orbitSpeed(200)) + ' m/s sideways (v = √(μ/r)). Now: ' + fmt(num('lcPitch', 0)) + '° from vertical.'; }],
     lcMissionDestination: ['Where are we going after Earth orbit?',
-      function () { var p = fuelPlan(); return 'Every trip starts in Earth parking orbit. Leaving needs extra speed (Δv): Moon departure ≥ ' + fmt(3132) + ' m/s, Mars escape ≥ ' + fmt(3226) + ' m/s from 200 km — lower bounds, capture costs more. Your declared fuel gives ' + fmt(p.dv) + ' m/s. Mars orbit total is ~5,350 m/s ideal in the closing Dec 2026 window (~49,100 kg declared, beyond Heavy lift even expendable; capture proven headless from transfer state, full flight at a liftable declaration is not). Dragon life support, radiation and power for a ~7-month cruise are not modelled.'; }],
+      function () { var p = fuelPlan(); return 'Earth orbit: parking orbit is the destination, no departure burn. Manual: you fly arrival yourself, guidance will not capture. Every other trip starts in Earth parking orbit. Leaving needs extra speed (Δv): Moon departure ≥ ' + fmt(3132) + ' m/s, Mars escape ≥ ' + fmt(3226) + ' m/s from 200 km — lower bounds, capture costs more. Your declared fuel gives ' + fmt(p.dv) + ' m/s. Mars orbit total is ~5,350 m/s ideal in the closing Dec 2026 window (~49,100 kg declared, beyond Heavy lift even expendable; capture proven headless from transfer state, full flight at a liftable declaration is not). Dragon life support, radiation and power for a ~7-month cruise are not modelled.'; }],
     lcDragonFuel: ['This is how much fuel you promise the ship before launch.',
-      function () { var p = fuelPlan(); return 'Rocket equation: Δv = Isp·g₀·ln(m₀/m_f). Model: Isp 300 s, four 400 N Draco thrusters (1.6 kN). Declared ' + fmt(p.fuel) + ' kg on a ' + fmt(p.dry) + ' kg dry ship → Δv ' + fmt(p.dv) + ' m/s, flown mass ' + fmt(p.flown) + ' kg the Falcon must lift.' + (p.req > 0 ? ' ' + p.dest + ' departure needs ≥ ' + fmt(p.req) + ' m/s (declare ≥ ' + fmt(p.reqKg) + ' kg, plus margin — exact minimum has failed before).' : '') + ' Declared fuel is honoured exactly, never silently capped.'; }],
+      function () { var p = fuelPlan(); return 'Rocket equation: Δv = Isp·g₀·ln(m₀/m_f). Model: Isp 300 s, four 400 N Draco thrusters (1.6 kN). Declared ' + fmt(p.fuel) + ' kg on a ' + fmt(p.dry) + ' kg dry ship → Δv ' + fmt(p.dv) + ' m/s, flown mass ' + fmt(p.flown) + ' kg the Falcon must lift.' + (p.req > 0 ? ' ' + (DESTINATIONS[p.dest] || DESTINATIONS.earth).name + ' departure needs ≥ ' + fmt(p.req) + ' m/s (declare ≥ ' + fmt(p.reqKg) + ' kg, plus margin — exact minimum has failed before).' : '') + ' Declared fuel is honoured exactly, never silently capped.'; }],
     lcPayload: ['How heavy the capsule is when it leaves the ground.',
       function () { var p = fuelPlan(); return 'Heavier ship, same fuel = less Δv (rocket equation). Capsule ' + fmt(p.capsule) + ' kg; with declared fuel the flown mass is ' + fmt(p.flown) + ' kg. If the Falcon cannot lift it to orbit, physics says so — nothing is faked.'; }],
     lcTargetAlt: ['How high your parking orbit circles above Earth.',
@@ -75,19 +75,22 @@
       function () { var i = num('lcTargetInc', 0), v = orbitSpeed(num('lcTargetAlt', 200));
         return 'Tilting an orbit is expensive: Δv = 2·v·sin(Δi/2). At ' + fmt(v) + ' m/s, ' + fmt(i) + '° of tilt costs ≈ ' + fmt(2 * v * Math.sin(i * Math.PI / 360)) + ' m/s — why rockets launch toward their target plane instead of turning later.'; }],
     lcHeatShield: ['The shield that burns away so the crew does not.',
-      function () { var p = fuelPlan(); return 'Coming home from the Moon you hit air at ~11.0 km/s; kinetic energy ½mv² becomes heat. ' + (p.shield.id === 'lunar'
-        ? 'Lunar-return shield: 850 kg ablative, ~790 MJ/m² capacity, +530 kg dry mass — proven to survive lunar entry in this model.'
+      function () { var p = fuelPlan(); var where = p.dest === 'moon' ? 'Coming home from the Moon you hit air at ~11.0 km/s'
+        : p.dest === 'mars' ? 'The shield matters for coming back to Earth; no Mars return guidance is modelled yet, and a Mars return would arrive faster than a lunar one'
+        : 'Coming home from Earth orbit you hit air at ~7.8 km/s';
+        return where + '; kinetic energy ½mv² becomes heat. ' + (p.shield.id === 'lunar'
+        ? 'Lunar-return shield: 850 kg ablative, ~790 MJ/m² capacity, +530 kg dry mass — proven to survive lunar entry in this model; on an Earth-orbit or Mars flight it is mass you may not need.'
         : 'LEO shield: 320 kg ablative, ~300 MJ/m² capacity — enough from Earth orbit, NOT enough from the Moon; it breaks up, physics decides.'); }],
     lcLunarOrbit: ['The shape of your loop around the Moon.',
       function () { return 'Elliptical capture is the fuel-optimal proven round trip. A low circular orbit (100 km, Apollo-style) costs far more: capture + circularise + return needs ~61,000 kg declared in this model — beyond Heavy lift. Warn-and-allow: pick it and physics decides.'; }],
     lcReserve: ['Fuel the booster keeps in its pocket to fly home and land.',
-      function () { return 'Reserve is per core. More reserve = safer landing, less lift for the ship. Proven Heavy Moon setting: ~36 t/core with 27,000 kg declared recovers all three cores and captures. Now: ' + fmt(num('lcReserve', 60)) + ' t/core.'; }],
+      function () { return 'Reserve is per core. More reserve = safer landing, less lift for the ship. Proven Heavy Moon setting: ~36 t/core with 27,000 kg declared recovers all three cores and captures; a Mars declaration heavy enough to matter leaves no recovery margin in this model. Now: ' + fmt(num('lcReserve', 60)) + ' t/core.'; }],
     lcFreeLanding: ['Let the booster come down wherever physics takes it.',
       function () { return 'Off: guidance targets the landing zone. On: untargeted descent — watch the real trajectory, drag and landing burn decide the spot.'; }],
     lcLandDown: ['How far downrange the booster aims to land.',
       function () { return 'Downrange distance trades against reserve fuel: flying back to the launch site costs a boostback burn; landing far downrange on a droneship is cheaper. Blank = the scene landing zone.'; }],
     lcContinueDragon: ['After the booster lets go, stay with the crew capsule.',
-      function () { return 'The booster falls back and lands on its own; your camera and controls continue with Dragon and the second stage to orbit — and onward to the Moon or Mars if fuel was declared.'; }],
+      function () { return 'The booster falls back and lands on its own; your camera and controls continue with Dragon and the second stage to orbit — and onward to your chosen destination if fuel was declared.'; }],
     lcStageBtn: ['Drop the empty booster now, by hand.',
       function () { return 'Staging sheds dead mass so the second stage pushes only what matters (rocket equation again). Too early and you throw away speed; too late and you carry empties. Physics decides.'; }],
     lcAbortBtn: ['Emergency: cut thrust and pull the capsule away.',
@@ -107,7 +110,7 @@
     lcPadOffset: ['Pad height offset in the scene.',
       function () { return 'Visual seating of the pad on the terrain; physics altitude is measured from the real surface.'; }],
     lcEntryProfile: ['How steep the capsule dives back into the air.',
-      function () { return 'Shallow: longer, gentler heating, risk of skipping back out. Steep: shorter, hotter, more g. Entry speed from the Moon ~11.0 km/s vs ~7.8 km/s from Earth orbit.'; }],
+      function () { return 'Shallow: longer, gentler heating, risk of skipping back out. Steep: shorter, hotter, more g. Entry speed from the Moon ~11.0 km/s vs ~7.8 km/s from Earth orbit; Mars return entry is not modelled yet.'; }],
     lcEntryDensity: ['How thick the air is on entry day.',
       function () { return 'Drag and heating scale with air density ρ (q = ½ρv²). Thin air = deeper penetration before slowing; dense air = earlier, harder deceleration.'; }],
     lcEntryCondition: ['How worn the heat shield is.',
@@ -120,15 +123,33 @@
       function () { return 'Drogues first to stabilise, then mains — opening too fast tears canopies (dynamic pressure q = ½ρv² again). Automatic respects the limits; Hold makes you call it.'; }]
   };
 
+  /* Destination-aware arrival step (owner correction 2026-12-14:
+   * "Shield & Moon orbit" implied the Moon is the only place we can
+   * go). Step 4's name, note and controls follow the destination
+   * chosen in Step 2, with each destination's proven/honest status. */
+  var DESTINATIONS = {
+    earth: { name: 'Earth orbit', arrivalTitle: 'Shield & Earth orbit',
+      note: 'Earth orbit is the destination — no departure or capture burn. Target altitude and inclination were set in the Destination step. The LEO shield is enough for coming home; the lunar shield only adds 530 kg here.' },
+    moon: { name: 'Moon orbit', arrivalTitle: 'Shield & lunar orbit',
+      note: 'Elliptical capture is the proven recoverable round trip. A low circular orbit is warn-and-allow: capture + return needs ~61,000 kg declared, beyond Heavy lift in this model.' },
+    mars: { name: 'Mars orbit', arrivalTitle: 'Shield & Mars capture',
+      note: 'Elliptical Mars capture is proven headless from transfer state. Getting there in the closing Dec 2026 window needs ~49,100 kg declared — beyond Heavy lift; no Mars return guidance, life support, radiation or power is modelled yet.' },
+    manual: { name: 'Manual', arrivalTitle: 'Arrival & shield',
+      note: 'Manual: guidance will not capture for you — arrival is flown by hand and physics decides. The shield choice still decides whether an Earth entry survives.' }
+  };
+  function destination() { return DESTINATIONS[val('lcMissionDestination')] || DESTINATIONS.earth; }
+
   var STEPS = [
     { title: 'Rocket', ids: ['lcVehicle', 'lcFollowCore', 'lcGuidance'] },
     { title: 'Destination', ids: ['lcMissionDestination', 'lcTargetAlt', 'lcTargetInc'] },
     { title: 'Fuel', ids: ['lcDragonFuel', 'lcPayload'] },
-    { title: 'Shield & Moon orbit', ids: ['lcHeatShield', 'lcLunarOrbit'] },
+    { title: 'Arrival & shield', ids: ['lcHeatShield', 'lcLunarOrbit'] },
     { title: 'Landing', ids: ['lcReserve', 'lcLandDown', 'lcFreeLanding', 'lcContinueDragon'] },
     { title: 'Fly', ids: ['lcThrottle', 'lcPitch', 'lcStageBtn', 'lcThrottleAuto', 'lcAbortBtn'] },
     { title: 'Lab', ids: [] }
   ];
+
+  function stepTitle(i) { return i === 3 ? destination().arrivalTitle : STEPS[i].title; }
 
   function build() {
     var grid = document.querySelector('.lcFlightGrid');
@@ -169,6 +190,11 @@
       });
       return el;
     });
+    /* Arrival note: honest per-destination status inside Step 4. */
+    var arrivalNote = document.createElement('p');
+    arrivalNote.id = 'wtArrivalNote'; arrivalNote.className = 'wt-note';
+    stepEls[3].appendChild(arrivalNote);
+
     /* Lab step: the two lab panels live here, off the bottom row. */
     ['lcFx', 'lcReturnLab'].forEach(function (id) {
       var d = $(id); if (!d) return;
@@ -203,29 +229,40 @@
     var cur = 0;
     function summary() {
       var p = fuelPlan();
-      var destName = { earth: 'Earth orbit', moon: 'Moon orbit', mars: 'Mars orbit', manual: 'Manual' }[p.dest] || p.dest;
+      var destName = destination().name;
       var line = destName + ' · fuel ' + fmt(p.fuel) + ' kg → Δv ' + fmt(p.dv) + ' m/s';
-      if (p.req > 0) line += p.dv >= p.req * 1.05 ? ' · enough, with margin ✓'
-        : p.dv >= p.req ? ' · enough on paper, no margin ⚠'
-        : ' · short: declare ≥ ' + fmt(p.reqKg) + ' kg ⚠';
+      /* Judge against the TOTAL mission (departure + capture), never
+       * departure alone — Mars at 3,960 m/s clears departure yet is
+       * far short of capture, and the summary must not say "enough". */
+      var totalReq = p.dest === 'moon' ? 3600 : p.dest === 'mars' ? 5350 : 0;
+      if (totalReq > 0) line += p.dv >= totalReq * 1.05 ? ' · enough for the total, with margin ✓'
+        : p.dv >= totalReq ? ' · enough for the total on paper, no margin ⚠'
+        : p.dv >= p.req ? ' · departure only — capture total short ⚠'
+        : ' · short: declare ≥ ' + fmt(p.reqKg) + ' kg just to depart ⚠';
       line += ' · flown ' + fmt(p.flown) + ' kg';
       if (p.dest === 'mars') line += ' · Mars capture needs ~5,350 m/s total (~49,100 kg declared) — beyond Heavy lift this decade ⚠';
       if (p.dest === 'moon') line += ' · Moon orbit total ~3,600 m/s: declare ≥24,000 kg, ~27,000 kg proven';
+      if (p.dest === 'earth') line += ' · no departure burn needed';
+      if (p.dest === 'manual') line += ' · manual arrival — guidance will not capture';
       $('wtSummary').textContent = line;
-      $('wtSummary').classList.toggle('wt-warn', p.req > 0 && p.dv < p.req * 1.05);
+      $('wtSummary').classList.toggle('wt-warn', totalReq > 0 && p.dv < totalReq * 1.05);
     }
     function show(i) {
       cur = Math.max(0, Math.min(STEPS.length - 1, i));
       stepEls.forEach(function (el, j) { el.hidden = j !== cur; });
-      $('wtStepTitle').textContent = 'Step ' + (cur + 1) + ' of ' + STEPS.length + ' — ' + STEPS[cur].title;
+      $('wtStepTitle').textContent = 'Step ' + (cur + 1) + ' of ' + STEPS.length + ' — ' + stepTitle(cur);
       $('wtDots').innerHTML = STEPS.map(function (_, j) {
         return '<span class="wt-dot' + (j === cur ? ' on' : '') + '"></span>';
       }).join('');
       $('wtBack').disabled = cur === 0;
       $('wtNext').textContent = cur === STEPS.length - 1 ? 'Done ✓' : 'Next ›';
-      /* Lunar orbit choice only matters for the Moon. */
-      var lunar = $('lcLunarOrbit');
-      if (lunar && lunar.closest('label')) lunar.closest('label').style.display = val('lcMissionDestination') === 'moon' ? '' : 'none';
+      arrivalNote.textContent = destination().note;
+      /* Lunar orbit choice only matters for the Moon; other
+       * destinations get their own arrival title/note above. */
+      var lunar = $('lcLunarOrbit'), isMoon = val('lcMissionDestination') === 'moon';
+      if (lunar && lunar.closest('label')) lunar.closest('label').style.display = isMoon ? '' : 'none';
+      var shieldCtl = $('lcHeatShield');
+      if (shieldCtl && shieldCtl.closest('label')) shieldCtl.closest('label').style.gridColumn = isMoon ? '' : '1 / -1';
       summary();
     }
     function open(step) {
@@ -282,7 +319,7 @@
       var phase = (($('lcPhase') || {}).textContent || '').toLowerCase();
       var key = null, step = null;
       if (/separat|dragon-coast|parking|departure|transfer/.test(phase)) { key = 'departure'; step = 2; }
-      else if (/capture|arrival|lunar orbit|mars orbit/.test(phase)) { key = 'arrival'; step = 3; }
+      else if (/capture|arrival|orbit captured|lunar orbit|mars orbit/.test(phase)) { key = 'arrival'; step = 3; }
       else if (/entry|return|reentry|splashdown|parachute/.test(phase)) { key = 'return'; step = 6; }
       if (key && !seen[key]) { seen[key] = true; open(step); }
     }, 1000);
@@ -290,7 +327,8 @@
     window.UniverseWalkthrough = {
       open: open, close: close, show: show, summary: summary,
       step: function () { return cur; }, steps: STEPS.length,
-      infoIds: Object.keys(INFO), fuelPlan: fuelPlan
+      infoIds: Object.keys(INFO), fuelPlan: fuelPlan, stepTitle: stepTitle,
+      destination: function () { return destination().name; }
     };
     show(0);
   }
