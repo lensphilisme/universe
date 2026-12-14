@@ -2324,6 +2324,7 @@ if(window.UniverseFlightRecorder){
    lod:rb&&rb.sceneLod?{transitions:rb.sceneLod.visibilityTransitions,hidden:rb.sceneLod.hidden,pendingShow:rb.sceneLod.pendingShow||0,
      cabinPending:rb.sceneLod.cabinPending||0,cabinRevealedTotal:rb.sceneLod.cabinRevealedTotal||0,viewCycle:rb.sceneLod.viewCycle||null,
      managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
+   viewSwitch:window.__lcViewSwitch||null,
    restore:rb?rb.geometryStreaming:null,
    gate:rb?rb.streamGate||null:null,
    gpuRelease:rb?rb.gpuRelease:null,
@@ -8124,7 +8125,12 @@ function lcSeparatedStagePose(L,st,snap,b){
    L.s2.position.addScaledVector(physicalDelta,correction/gap);
   }
  }
- L.s2.visible=!!L.continuous?.ready||lcTrackS2||L.s2.position.distanceTo(surfCamera.position)<=4200;
+ /* Owner 2026-12-14: "i cant even see my crew dragon after separation".
+   The upper stack was hidden beyond 4.2 km unless explicitly tracked,
+   so chase/orbit following the booster erased the Dragon. It stays
+   visible; the assembly pixel culling in the model still protects
+   the frame when it is truly subpixel. */
+ L.s2.visible=true;
  /* Booster pitch from physics — upright when landed, tipped over
     when crashed (LunxModel.boosterPitchAngle, a pure function of
     the live booster phase and pitch). */
@@ -8670,10 +8676,15 @@ document.getElementById('lcDetails').onclick=function(){var open=document.body.c
    to the next view. No text, no view name, no list. */
 function lcSelectCamera(mode){
  if(!window.UniverseLaunchCam)return;
+ const from=UniverseLaunchCam.mode();
  const view=mode?UniverseLaunchCam.set(mode):UniverseLaunchCam.cycle();
- try{window.UniverseFlightRecorder?.event('camera',{mode:view,selected:true},true);}catch(e){}
+ window.__lcViewSwitch={from:from,to:view,at:Date.now(),sep:!!(launchState&&launchState.sep),trackS2:lcTrackS2};
+ try{window.UniverseFlightRecorder?.event('camera',{mode:view,from:from,selected:true,sep:!!(launchState&&launchState.sep)},true);}catch(e){}
  if(view==='booster')lcTrackS2=false;
  if(view==='dragon'||UniverseLaunchCam.CABIN_VIEWS.includes(view))lcTrackS2=true;
+ /* After separation the Dragon is the ship: chase/orbit/top/bottom
+    follow it unless the booster view was explicitly chosen. */
+ if(launchState&&launchState.sep&&['chase','orbit','top','bottom'].includes(view))lcTrackS2=true;
  for(const [id,name] of [['lcCamBooster','booster'],['lcCamDragon','dragon'],['lcCamScreens','screens']])document.getElementById(id)?.setAttribute('aria-pressed',String(view===name));
  document.getElementById('lcCamWindow')?.setAttribute('aria-pressed',String(view.startsWith('window-')));
  lcUserLookT=performance.now();lookDrag=null;

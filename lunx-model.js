@@ -901,6 +901,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // universe-cinematic.js reconciles this on governor step changes.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search):null;const mobile=tier?.get('launchqa')==='1'&&tier?.get('v60')==='mobile';
  const productionMobile=!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().mobile);
+ const productionConstrained=productionMobile||!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().device?.constrained);
  const gateQuality=window.UniverseRuntime?.effects();
  L.transmissionGate=applyTransmissionGate(root,mobile?false:gateQuality?gateQuality.transmission!==false:!productionMobile);
  await stage('Preparing flight systems · vehicle detail');
@@ -1383,7 +1384,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     first budget pass (the imported pad and the realism layer can
     arrive after the V60 root) and rebuilds only when a scene root
     changes identity. Never throws into the frame loop. */
- const sceneLod=(typeof window!=='undefined'&&window.UniverseSceneLOD)?window.UniverseSceneLOD.createController(T):null;
+ const sceneLod=(typeof window!=='undefined'&&window.UniverseSceneLOD)?window.UniverseSceneLOD.createController(T,{constrained:productionConstrained}):null;
  const sceneryLOD=production?(window.UniverseSceneryLOD?.create(T,L)??null):null;
  /* Diagnostics (exposed via sceneLodReport): how many times the LOD
     update ran and the first error it hit, if any. A silent catch that
@@ -1416,7 +1417,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
       release only, restore nothing) so the previous view's
       exclusive detail actually leaves GPU residency instead of
       accumulating across the cycle (owner log 2026-12-14). */
-   if(productionPaging&&productionMobile&&cam&&lastColdView!==null&&view!==lastColdView){
+   if(productionPaging&&productionConstrained&&cam&&lastColdView!==null&&view!==lastColdView){
     try{coldScan(performance.now(),true,new Map());}catch(e){}
    }
    lastColdView=view;
@@ -1435,7 +1436,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
  root.traverse(o=>collectResources(o,gpuResources));
  L.importedPad?.traverse(o=>collectResources(o,gpuResources));
- const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionMobile?256:Infinity});
+ const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?256:Infinity});
  const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it
@@ -1558,7 +1559,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
      Exclusive-scope records are backdated on view switch by the
      scene LOD, so they release on the next scan; returning to a
      view within the window clears cold history on reveal. */
-  const details=productionPaging&&!previewAction?(sceneLod?.coldRoots?.(now,productionMobile?2500:8000)||[]):[];
+  const details=productionPaging&&!previewAction?(sceneLod?.coldRoots?.(now,productionConstrained?2500:8000)||[]):[];
   detailColdRoots=details.length;
   // GPU-only fine-grained paging is safe for animated interior meshes;
   // CPU eviction remains limited to validated source-addressable assemblies.
