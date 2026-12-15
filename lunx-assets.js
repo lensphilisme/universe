@@ -17,9 +17,9 @@ const assetMetrics={},assetManifests={};
 let persistentStorageRequest=null,chunkDB=null;
 // Optional browser storage must never block verified asset loading indefinitely.
 const STORAGE_TIMEOUT_MS=15000;
-async function storageDeadline(operation){
+async function storageDeadline(operation,ms=STORAGE_TIMEOUT_MS){
  let timer;
- try{return await Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Asset storage operation timed out')),STORAGE_TIMEOUT_MS);})]);}
+ try{return await Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Asset storage operation timed out')),ms);})]);}
  finally{clearTimeout(timer);}
 }
 async function optionalStorage(operation){try{return await storageDeadline(operation);}catch{return null;}}
@@ -59,14 +59,14 @@ function openChunkDB(){
  }
  return chunkDB;
 }
-async function chunkDBOp(mode,action){
+async function chunkDBOp(mode,action,ms=STORAGE_TIMEOUT_MS){
  const db=await openChunkDB();if(!db)return null;
  return new Promise(resolve=>{
   let t,timer;const finish=value=>{clearTimeout(timer);resolve(value);};
   try{
    t=db.transaction('chunks',mode);const q=action(t.objectStore('chunks'));
    t.oncomplete=()=>finish(mode==='readonly'?q.result??null:true);t.onerror=t.onabort=()=>finish(null);
-   timer=setTimeout(()=>{try{t.abort();}catch{}finish(null);},STORAGE_TIMEOUT_MS);
+   timer=setTimeout(()=>{try{t.abort();}catch{}finish(null);},ms);
   }catch{try{t?.abort();}catch{}finish(null);}
  });
 }
@@ -284,15 +284,15 @@ async function openVerifiedRangeReader(kind){
   spans.push({p,start:end,end:end+p.size});end+=p.size;
  }
  if(end!==manifest.bytes)throw Error('Invalid verified range size');
- let store=null;try{if(globalThis.caches)store=await storageDeadline(()=>caches.open('lunx-original-chunks-v1'));}catch{}
+ let store=null;try{if(globalThis.caches)store=await storageDeadline(()=>caches.open('lunx-original-chunks-v1'),4000);}catch{}
  const held=new Map(),limit=memoryConstrainedDevice()?1:2,stats={chunkReads:0,verifiedBytes:0,requestedBytes:0,peakHeldChunks:0};
  async function chunk(p){
   if(held.has(p.sha256)){const b=held.get(p.sha256);held.delete(p.sha256);held.set(p.sha256,b);return b;}
   while(held.size>=limit)held.delete(held.keys().next().value);
   const key=new URL('assets/models/.verified/'+p.sha256,new URL('.',location.href)).href;
   let b=null;
-  if(store)try{const hit=await storageDeadline(()=>store.match(key));if(hit)b=await storageDeadline(()=>hit.blob());}catch{}
-  if(!b){const hit=await chunkDBOp('readonly',os=>os.get(p.sha256));if(hit)b=hit instanceof Blob?hit:new Blob([hit]);}
+  if(store)try{const hit=await storageDeadline(()=>store.match(key),4000);if(hit)b=await storageDeadline(()=>hit.blob(),4000);}catch{}
+  if(!b){const hit=await chunkDBOp('readonly',os=>os.get(p.sha256),4000);if(hit)b=hit instanceof Blob?hit:new Blob([hit]);}
   if(!b)throw Error('Verified range cache miss');
   if(b.size!==p.size)throw Error('Verified range chunk size mismatch');
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),v=>v.toString(16).padStart(2,'0')).join('');
@@ -338,7 +338,12 @@ async function restoreDirect(T,blob,targets,images){
   }
   jobs.push(...imageJobs.values());
   jobs.sort((a,b)=>a.offset-b.offset);
+  /* Yield between slice batches: a many-slice restore must not hold
+     the main thread through whole frames behind a live flight
+     (owner log 2026-12-14: p95 frame 848 ms at 299k triangles). */
+  let sinceYield=0,yieldAt=performance.now();
   for(const job of jobs){
+   if(++sinceYield>=16||performance.now()-yieldAt>12){sinceYield=0;await new Promise(r=>setTimeout(r,0));yieldAt=performance.now();}
    if(job.kind==='image'){
     const data=await createImageBitmap(await slice(job.d,job.d.mimeType),{premultiplyAlpha:'none',colorSpaceConversion:'none'});
     imageCache.set(job.d.offset+':'+job.d.length,data);

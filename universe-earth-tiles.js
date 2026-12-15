@@ -24,6 +24,7 @@ function refinePolicy(mobile,h,bufferHeight){
  return {screenH:Math.max(240,Math.min(480,bufferHeight||480)),errorThreshold:h>50000?12:4,pruneTicks:40,disposeBudget:4};
 }
 // Distance to a closed longitude interval on the circle, including the date line.
+const tilePressure=(requests,resident,loading,maxResident)=>requests>0&&resident+loading>=maxResident;
 function longitudeGap(lon,west,east){
  lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;
  return Math.min(...[-2*PI,0,2*PI].map(offset=>Math.max(west-(lon+offset),0,lon+offset-east)));
@@ -86,7 +87,14 @@ function mount(T,E,group,origin,texture,globalDEM){
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
  function disposeOne(n){n.abort?.abort();if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
- function prune(n,budget){if(n.children&&tick-n.lastRefine>policy.pruneTicks&&n.mesh&&n.mesh.visible){
+ function prune(n,budget,pressure){/* Residency pressure (owner log 2026-12-14 21:10Z: resident
+   112/112, requestsQueued 42, loading 0 — the queue starved behind
+   retained children for the 14 s prune grace while ascent demanded
+   new tiles): when requests wait and residency is full, retained
+   non-refining subtrees prune after a short grace, still sequenced
+   by the dispose budget and only under a visible parent. */
+  const grace=pressure&&!n.refining?4:policy.pruneTicks;
+  if(n.children&&tick-n.lastRefine>grace&&n.mesh&&n.mesh.visible){
    /* Sequenced eviction: disposing a whole subtree at once (geometry +
     * imagery textures) is the same burst pattern as the screens/cabin
     * restore storm. Mobile disposes a few meshes per update, and the
@@ -96,7 +104,7 @@ function mount(T,E,group,origin,texture,globalDEM){
     if(c.mesh){if(budget.left<=0){done=false;break;}budget.left--;}
     disposeOne(c);}
    if(done)n.children=null;
-  }else for(const c of n.children||[])prune(c,budget);}
+  }else for(const c of n.children||[])prune(c,budget,pressure);}
  function groundDistance(n,lat,lon){const b=n.b;const dx=longitudeGap(lon,b.west,b.east);const dy=Math.max(b.south-lat,0,lat-b.north);return Math.hypot(R*dy,R*dx*Math.max(.05,Math.cos(lat)));}
  function visit(n,lat,lon,h,screenH,frustum){if(!n.mesh)return;const b=n.b,ground=groundDistance(n,lat,lon),distance=Math.max(50,Math.hypot(h,ground));
   const error=R*Math.max(b.north-b.south,(b.east-b.west)*Math.cos(lat))/N,inView=!frustum||frustum.intersectsObject(n.mesh);
@@ -136,9 +144,11 @@ function mount(T,E,group,origin,texture,globalDEM){
   requests.clear();
   policy=refinePolicy(mobile,h,mobile?camera.userData?.renderViewportHeight:innerHeight);
   for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,policy.screenH,frustum);
-  const budget={left:policy.disposeBudget};for(const n of roots)prune(n,budget);
+  const pressure=tilePressure(requests.size,stats.resident,stats.loading,maxResident);
+  const budget={left:pressure?Math.max(policy.disposeBudget,8):policy.disposeBudget};for(const n of roots)prune(n,budget,pressure);
   stats.requestsQueued=requests.size;
-  for(const [n] of [...requests].sort((a,b)=>b[1].ready-a[1].ready||a[1].ground-b[1].ground))if(nodes.get(n.id)===n)load(n);
+  const concurrency=root.UniverseRuntime?.quality().tileConcurrency||4;
+  for(const [n] of [...requests].sort((a,b)=>b[1].ready-a[1].ready||a[1].ground-b[1].ground)){if(stats.loading>=concurrency||stats.resident+stats.loading>=maxResident)break;if(nodes.get(n.id)===n)load(n);}
  }
  roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
@@ -248,5 +258,5 @@ async function localImagery(lat,lon,spanM=680,n=128){
  ctx.putImageData(image,0,0);
  return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,nominalTileResolutionM:2*PI*R*Math.cos(lat0)/N,coverage:nonBlack/refs.length,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
 }
-const api={longitudeGap,loadTilePair,bounds,tileFor,pixels,refinePolicy,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
+const api={longitudeGap,loadTilePair,bounds,tileFor,pixels,refinePolicy,tilePressure,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);
