@@ -126,9 +126,9 @@ test('gate honesty: overlay only while a waiting restore is in flight or failed'
   assert.match(model,/return flying\.length>0\|\|!!failedId;/);
   assert.match(model,/streamLoading\(gateDecision\(waitingIds,/,
     'forced scan before gate decision so restorable payload can queue');
-  assert.match(model,/demanded\?\.has\(entry\.assembly\)/,
-    'demanded assembly overrides kept-cold exclusion');
-  assert.match(model,/coldIn\(a\.o,stage2Only,stage2Images\)/,
+  assert.match(model,/wantedDemand=.*>=20/,
+    'camera-target demand overrides kept-cold exclusion (priority-10 visible-size demand must not churn culled payload)');
+  assert.match(model,/coldIn\(a\.o,stage2Only,stage2Images,true\)/,
     'cold stage-2 propulsion must not hide/gate the capsule in cabin views');
   assert.match(model,/coldByAssembly/,'recorder can name which assembly is cold');
   assert.match(model,/streamGate:\{\.\.\.streamGateInfo\}/);

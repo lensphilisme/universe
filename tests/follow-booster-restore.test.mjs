@@ -26,7 +26,7 @@ test('camera demand drives restore; invisible assemblies cannot block the gate',
   // excluded in cabin views, and the gate only blocks while a
   // restore is actually in flight (gateDecision).
   assert.match(model,/for\(const a of renderAssemblies\)if\(!a\.culled&&authoredVisible\(a\.o\)\)\{/);
-  assert.match(model,/geometryResidency\?\.coldIn\(a\.o,stage2Only,stage2Images\)/);
+  assert.match(model,/geometryResidency\?\.coldIn\(a\.o,stage2Only,stage2Images,true\)/);
   assert.match(model,/streamLoading\(gateDecision\(waitingIds,/);
   assert.match(model,/upperAssembly&&!upperAssembly\.culled&&authoredVisible\(upperAssembly\.o\)/);
 });

@@ -289,7 +289,8 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // Queued (not yet running) restores are priority-ordered so a camera
  // demand — follow booster mid-flight — never waits behind a speculative
  // or invisible assembly restore queued earlier.
- const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),consecutiveFailures=new Map(),pendingSince=new Map(),restoreQueue=[];
+ const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),consecutiveFailures=new Map(),pendingSince=new Map(),restoreQueue=[],restoredAt=new Map();
+ let lastWantedGeometries=new Set(),lastWantedImages=new Set();
  let restoreRunning=false,lastRestoreError=null;
  const MAX_AUTO_RETRIES=3;
  const stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
@@ -312,8 +313,8 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
     for(const source of images.values())if(!source.data)throw Error('Missing restored image');
     for(const {source,textures} of compressed.values())if(!source.data||[...textures].some(t=>!t.mipmaps?.length))throw Error('Missing restored compressed image');
-    for(const g of geometries.values()){cold.delete(g);stats.restored++;}
-    for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);stats.imagesRestored++;}
+    for(const g of geometries.values()){cold.delete(g);restoredAt.set(g,Date.now());stats.restored++;}
+    for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);restoredAt.set(source,Date.now());stats.imagesRestored++;}
     for(const {source,textures} of compressed.values()){for(const t of textures)t.needsUpdate=true;coldImages.delete(source);stats.compressedRestored++;}
     stats.cacheBytesRead+=result?.cachedBytes||0;if(result?.selective){stats.selectiveRestores++;stats.selectivePayloadBytes+=result.payloadBytes||0;}else stats.fullAssemblyRestores++;if(result?.range){stats.rangeRestores++;stats.rangeChunkReads+=result.range.chunkReads;stats.rangeVerifiedBytes+=result.range.verifiedBytes;stats.rangeRequestedBytes+=result.range.requestedBytes;}
     retryAfter.delete(id);consecutiveFailures.delete(id);lastRestoreError=null;
@@ -352,6 +353,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   });
   for(const g of used)wanted.delete(g);
   for(const source of wantedImages.keys())if(usedImages.has(source)||usedData.has(source.data))wantedImages.delete(source);
+  lastWantedGeometries=wanted;lastWantedImages=new Set(wantedImages.keys());
   const restores=new Map();
   const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map(),compressed:new Map()});return restores.get(id);};
   /* A DEMANDED assembly's cold payload restores even if it also sits
@@ -360,8 +362,21 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
      this override the payload was kept cold forever while the gate
      waited on it — owner cabin log, gate:streaming 367 s to log
      end with nothing loading. Undemanded payload stays kept-cold. */
-  for(const [g,entry] of cold)if(!wanted.has(g)||demanded?.has(entry.assembly))bucket(entry.assembly).geometries.set(entry.key,g);
-  for(const [source,entry] of coldImages)if(!wantedImages.has(source)||demanded?.has(entry.address.assembly)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
+  /* Evict/restore churn (owner log 2026-12-14 21:10Z, fps 1.2-1.9,
+     restore loading:[site] pending 24 s): assembly-id demand is
+     coarser than assembly entries — a visible site subtree demanded
+     'site' at priority 10 while a culled site subtree's payload sat
+     under an eviction root, so scan restored exclusively-culled
+     (invisible) payload and the next scan re-evicted it, forever:
+     cache reads, image decodes and GPU re-uploads behind a live
+     ascent. Shared payload used by a visible node is already out of
+     `wanted` above and still restores. Wanted-only payload now
+     restores only for camera-target demand (priority >= 20, the
+     cabin/booster-follow case); pad/preview scans pass no roots, so
+     payload is not wanted there and restores as before. */
+  const wantedDemand=id=>(demanded?.get(id)||0)>=20;
+  for(const [g,entry] of cold)if(!wanted.has(g)||wantedDemand(entry.assembly))bucket(entry.assembly).geometries.set(entry.key,g);
+  for(const [source,entry] of coldImages)if(!wantedImages.has(source)||wantedDemand(entry.address.assembly)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
   for(const [id,payload] of restores){
    if(demanded&&!demanded.has(id))continue;
    if((retryAfter.get(id)||0)>Date.now())continue;
@@ -369,7 +384,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   }
   if(allowEviction)for(const g of wanted){
    const source=g.userData?.v60StreamSource;
-   if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||!g.attributes?.position||!allowSource(g,source))continue;
+   if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||Date.now()-(restoredAt.get(g)||0)<30000||!g.attributes?.position||!allowSource(g,source))continue;
    if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
    if(!g.boundingBox||!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))continue;
    const arrays=new Set([...Object.values(g.attributes).map(a=>a.array),g.index?.array].filter(Boolean));
@@ -379,7 +394,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   }
   if(allowEviction)for(const [source,textures] of wantedImages){
    const address=source.v60StreamSource,data=source.data;
-   if(!imageEligible.has(source)||!address||coldImages.has(source)||pending.has(address.assembly)||!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))continue;
+   if(!imageEligible.has(source)||!address||coldImages.has(source)||pending.has(address.assembly)||Date.now()-(restoredAt.get(source)||0)<30000||!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))continue;
    if(address.compressed){
     // Only page verified compressed 2D mip chains. Clones must share the
     // exact payload, and another live source must not reference its buffers.
@@ -400,15 +415,20 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
    stats.imageBytesEstimateReleased+=data.width*data.height*4;
   }
  }
- function isCold(root){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source))found=true;});});return found;}
+ /* Cold payload that sits only under a culled eviction root (last
+    scan's wanted set) must not hide/gate a visible assembly that
+    merely shares the assembly id — that hiding is what forced the
+    restore half of the churn loop. It renders as absent dressing
+    until a target/pad demand restores it. */
+ function isCold(root,excludeWanted=false){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry)&&!(excludeWanted&&lastWantedGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source)))found=true;});});return found;}
  // Cold payload inside root EXCLUDING named geometry/image sets: the
  // retired second stage's cold propulsion geometry lives inside the
  // upper assembly, but the capsule the cabin camera sits in is
  // resident — that cold payload must never gate/hide the capsule.
- function coldIn(root,excludeGeometries=null,excludeImages=null){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(o.geometry&&cold.has(o.geometry)&&!(excludeGeometries&&excludeGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeImages&&excludeImages.has(source)))found=true;});});return found;}
+ function coldIn(root,excludeGeometries=null,excludeImages=null,excludeWanted=false){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(o.geometry&&cold.has(o.geometry)&&!(excludeWanted&&lastWantedGeometries.has(o.geometry))&&!(excludeGeometries&&excludeGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source))&&!(excludeImages&&excludeImages.has(source)))found=true;});});return found;}
  function coldByAssembly(){const out={};for(const entry of cold.values()){out[entry.assembly]=(out[entry.assembly]||0)+1;}for(const entry of coldImages.values()){const id=entry.address.assembly;out[id]=(out[id]||0)+1;}return out;}
  async function restoreAll(){retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
- return {scan,isCold,coldIn,coldByAssembly,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,lastError:lastRestoreError})};
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.keys()].filter(g=>lastWantedGeometries.has(g)).length+[...coldImages.keys()].filter(src=>lastWantedImages.has(src)).length,lastError:lastRestoreError})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
@@ -1656,8 +1676,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const cabinFamily=['cabin','screens','window-fwd','window-side'].includes(camMode);
   for(const a of renderAssemblies)if(!a.culled&&authoredVisible(a.o)){
    const cold=a.kind==='upper'&&(retired||cabinFamily)
-    ?geometryResidency?.coldIn(a.o,stage2Only,stage2Images)
-    :geometryResidency?.isCold(a.o);
+    ?geometryResidency?.coldIn(a.o,stage2Only,stage2Images,true)
+    :geometryResidency?.isCold(a.o,true);
    if(!cold)continue;
    if(a.kind==='upper'&&retired)continue;
    visibilitySaved.set(a.o,authoredVisible(a.o));a.o.visible=false;
@@ -1673,9 +1693,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
      and gating on it trapped the cabin behind 'Restoring…' for
      196 s+ in the owner log with nothing loading. */
   streamLoading(gateDecision(waitingIds,()=>{
-   /* Forced scan at most every 2 s: gateDecision runs per frame,
+   /* Forced scan at most every 5 s mobile / 2 s desktop: gateDecision runs per frame,
       and a full residency scan per frame would become the jank. */
-   if(now-lastGateForceAt>=2000){lastGateForceAt=now;coldScan(now,true,demanded);}
+   if(now-lastGateForceAt>=(productionMobile?5000:2000)){lastGateForceAt=now;coldScan(now,true,demanded);}
   }),{demanded:waitingIds});
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
