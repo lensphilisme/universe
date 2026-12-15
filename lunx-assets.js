@@ -804,12 +804,28 @@ async function pad(T,L,parent,blob){
    if(/^env_dl_fence_\d+_\d+$/i.test(n)||/^perimeter-fence-panel/i.test(n))return 'fence';
    if(/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i.test(n)||/^CommonTree/i.test(n))return 'tree';
    p=p.parent;}return null;};
+  /* Perf30 batch 2: exact material dedupe for the imported pad, the
+   * same gate batch 1 used for V60 site scenery (constrained/mobile
+   * production only, never launchqa — this whole block already
+   * excludes it). Headless GLB audit: the pad authors 191 materials
+   * of which only 51 are exact-unique, and mergeRigid groups by
+   * material uuid, so identical pad materials were fragmenting merge
+   * groups and forcing per-draw state changes. Dedupe runs after
+   * site-grade dressing (road/vegetation clones already applied, so
+   * only still-identical materials canonicalise) and under the same
+   * allow() exclusion as batching: road/vehicle/hatch/effect leaves
+   * keep their authored material objects. Appearance is unchanged —
+   * signature covers type, every scalar/colour/vector prop, texture
+   * objects and defines; animated/shader/custom materials excluded
+   * inside dedupeMaterials. */
+  const padConstrained=!!(window.UniverseRuntime?.report().mobile||window.UniverseRuntime?.report().device?.constrained);
+  const materialDedupe=padConstrained&&LunxModel.dedupeMaterials?LunxModel.dedupeMaterials(T,root,[],allow):null;
   try{const inst=LunxModel.batchRigid(T,root,[],[],allow,classify),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.report().mobile?6*1024*1024:16*1024*1024,classify);
    const byKind={};for(const src of [inst.byKind,merged.byKind])for(const [k,v] of Object.entries(src||{})){const s=byKind[k]||(byKind[k]={batches:0,instances:0,savedDraws:0});s.batches+=v.batches;s.instances+=v.instances;s.savedDraws+=v.savedDraws;}
    /* savedDraws is per opaque submission, like vehicleBatch: with
     * transmission active the opaque list is submitted twice per
     * frame, so a measured frame delta is 2x this number. */
-   L.padBatchStats={batches:inst.batches+merged.batches,instances:inst.instances+merged.instances,savedDraws:inst.savedDraws+merged.savedDraws,savedDrawsScope:'per-opaque-pass',mergedBytes:merged.mergedBytes,byKind,frozenTransforms:LunxModel.freezeStaticPad(root)};
+   L.padBatchStats={batches:inst.batches+merged.batches,instances:inst.instances+merged.instances,savedDraws:inst.savedDraws+merged.savedDraws,savedDrawsScope:'per-opaque-pass',mergedBytes:merged.mergedBytes,byKind,materialDedupe,instancing:{eligibleLeaves:inst.eligibleLeaves,groups:inst.groups,unbatchedLeaves:inst.unbatchedLeaves,pairBatches:inst.pairBatches},merging:{eligibleLeaves:merged.eligibleLeaves,groups:merged.groups,unbatchedLeaves:merged.unbatchedLeaves,skippedCapChunks:merged.skippedCapChunks,skippedCapSavedDraws:merged.skippedCapSavedDraws},frozenTransforms:LunxModel.freezeStaticPad(root)};
    /* Batching replaced originals with tagged batch meshes; force scene
       LOD to reclassify even if it classified during the merge await. */
    L.siteLodRevision=(L.siteLodRevision||0)+1;

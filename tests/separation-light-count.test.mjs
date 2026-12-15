@@ -31,6 +31,7 @@ test('launch update drives exhaust intensity from thrust, never visibility', () 
     'Lunx.update never toggles exhaust light visibility');
   assert.match(launch, /L\.exhaust\.intensity=280\*thrust/,
     'booster exhaust intensity follows booster thrust');
-  assert.match(launch, /L\.exhaust2\.intensity=100\*thrust2/,
+  assert.match(launch, /singleExhaust\?100\*thrust2/, 'constrained single light sums upper thrust');
+  assert.match(launch, /L\.exhaust2\.intensity=L\.exhaust\.userData\.singleExhaust\?0:100\*thrust2/,
     'upper exhaust intensity follows upper thrust');
 });

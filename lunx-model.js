@@ -237,7 +237,7 @@ function disposeLegacy(parent,roots){
 // A resource shared with ANY node outside the cold assemblies is protected.
 function createColdResourceManager(scope,eligible,opts={}){
  const released=new Set();
- const counts={geometries:0,textures:0,restored:0,retainedShared:0,restoreDeferred:0};
+ const counts={geometries:0,textures:0,materials:0,materialsRestored:0,restored:0,retainedShared:0,restoreDeferred:0};
  /* Restore churn (owner log 2026-12-14 10:06Z: restored 2532,
   * textures 974 across gate reloads/mission crash): a released
   * resource whose owner merely left the cold-root set (gate reload,
@@ -262,16 +262,29 @@ function createColdResourceManager(scope,eligible,opts={}){
   if(nowMs-restoreWindowAt>=100){restoreWindowAt=nowMs;restoredInWindow=0;}
   counts.restoreDeferred=0;
   for(const resource of [...released]){
-   if(used.geometries.has(resource)||used.textures.has(resource)){
+   if(used.geometries.has(resource)||used.textures.has(resource)||used.materials.has(resource)){
     if(restoredInWindow>=restoreCap){counts.restoreDeferred++;continue;}
-    // Renderer recreates GPU buffers/textures on next draw using intact data.
-    if(resource.isTexture)resource.needsUpdate=true;
+    // Renderer recreates GPU buffers/textures/programs on next draw
+    // using intact CPU data. Material needsUpdate recompiles its
+    // program (disposed below); texture needsUpdate re-uploads.
+    if(resource.isTexture||resource.isMaterial)resource.needsUpdate=true;
+    if(resource.isMaterial)counts.materialsRestored++;
     released.delete(resource);counts.restored++;restoredInWindow++;
    }
   }
   counts.retainedShared=0;
-  for(const kind of ['geometries','textures'])for(const resource of owned[kind]){
-   if(!eligible[kind].has(resource)||!resource.dispose||released.has(resource))continue;
+  /* Program residency (owner log 2026-12-15 04:43Z, tab killed at
+   * 113 s ascent, no context loss): programs climbed 86 -> 311 as
+   * eye-cycling revealed view-exclusive materials, and NOTHING ever
+   * released a program — cold release disposed geometries/textures
+   * only, materials stayed alive with their compiled programs.
+   * Exclusive cold materials now dispose too (shared protected by
+   * the used set); three.js drops the program when its last
+   * material goes, and needsUpdate recompiles on return, capped by
+   * the same restore window. Constrained devices only. */
+  const kinds=opts.disposeMaterials?['geometries','textures','materials']:['geometries','textures'];
+  for(const kind of kinds)for(const resource of owned[kind]){
+   if(!eligible[kind]?.has(resource)||!resource.dispose||released.has(resource))continue;
    if(used[kind].has(resource)){counts.retainedShared++;continue;}
    if(kind==='textures'&&(resource.isRenderTargetTexture||resource.isVideoTexture||resource.isCanvasTexture||resource.isDepthTexture))continue;
    resource.dispose();released.add(resource);counts[kind]++;
@@ -339,15 +352,26 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // preview / reset). A Map<assemblyId,priority> restores ONLY demanded
  // assemblies — mid-flight, an invisible cold tower/upper stack must
  // never queue ahead of the booster the user just asked to follow.
- function scan(roots,allowEviction=true,demanded=null){
+ function scan(roots,allowEviction=true,demanded=null,opts={}){
   const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
-  const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map();
+  /* Detail-level CPU eviction (owner kill above): assembly culling
+   * is subpixel-only, so the site assembly (radius hundreds of m)
+   * never culls during ascent and its decoded images/geometry CPU
+   * payload — referenced textures 682 / ~458 MiB in the log, zero
+   * evicted — stayed resident behind a dragon view that hides 899
+   * site meshes. Scene-LOD cold detail roots may now evict CPU
+   * payload too, restricted to named assemblies (site scenery;
+   * never the flown vehicle/cabin), shared payload protected by
+   * the used sets exactly as assembly eviction. */
+  const detailNodes=new Set();for(const r of opts.detailRoots||[])r.traverse(o=>detailNodes.add(o));
+  const detailAssemblies=opts.detailAssemblies||null;
+  const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map(),assemblyWantedGeometry=new Set(),assemblyWantedImages=new Set();
   scope.traverse(o=>{
-   const isCold=coldNodes.has(o);
-   if(o.geometry)(isCold?wanted:used).add(o.geometry);
+   const isCold=coldNodes.has(o)||detailNodes.has(o);
+   if(o.geometry){(isCold?wanted:used).add(o.geometry);if(coldNodes.has(o))assemblyWantedGeometry.add(o.geometry);}
    if(imageEligible.size)imageUses(o,(source,texture)=>{
     if(texture.isCompressedTexture)for(const m of texture.mipmaps||[]){const buf=m.data?.buffer;if(!buf)continue;let owners=mipOwners.get(buf);if(!owners)mipOwners.set(buf,owners=new Set());owners.add(source);}
-    if(isCold){if(!wantedImages.has(source))wantedImages.set(source,new Set());wantedImages.get(source).add(texture);}
+    if(isCold){if(!wantedImages.has(source))wantedImages.set(source,new Set());wantedImages.get(source).add(texture);if(coldNodes.has(o))assemblyWantedImages.add(source);}
     else{usedImages.add(source);if(source.data)usedData.add(source.data);}
    });
   });
@@ -385,6 +409,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   if(allowEviction)for(const g of wanted){
    const source=g.userData?.v60StreamSource;
    if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||Date.now()-(restoredAt.get(g)||0)<30000||!g.attributes?.position||!allowSource(g,source))continue;
+   if(detailAssemblies&&!detailAssemblies.has(source.assembly)&&!assemblyWantedGeometry.has(g))continue;
    if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
    if(!g.boundingBox||!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))continue;
    const arrays=new Set([...Object.values(g.attributes).map(a=>a.array),g.index?.array].filter(Boolean));
@@ -395,6 +420,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   if(allowEviction)for(const [source,textures] of wantedImages){
    const address=source.v60StreamSource,data=source.data;
    if(!imageEligible.has(source)||!address||coldImages.has(source)||pending.has(address.assembly)||Date.now()-(restoredAt.get(source)||0)<30000||!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))continue;
+   if(detailAssemblies&&!detailAssemblies.has(address.assembly)&&!assemblyWantedImages.has(source))continue;
    if(address.compressed){
     // Only page verified compressed 2D mip chains. Clones must share the
     // exact payload, and another live source must not reference its buffers.
@@ -547,8 +573,56 @@ function rigidKindStats(stats,kind,instances){
  const k=kind||'other',s=stats.byKind[k]||(stats.byKind[k]={batches:0,instances:0,savedDraws:0});
  s.batches++;s.instances+=instances;s.savedDraws+=instances-1;
 }
+/* Exact material deduplication (30 fps programme batch 1): the GLB
+ * authors many distinct Material objects with identical parameters
+ * and (after canonical texture sharing) identical texture objects.
+ * They compile to the same program but block mergeRigid/batchRigid
+ * grouping (keyed by material uuid) and force state changes per
+ * draw. Point every eligible mesh at one canonical material per
+ * exact signature — same type, every scalar/colour/vector prop,
+ * same texture objects, same defines. Animated-target nodes and
+ * shader/custom materials are excluded; site scenery only at the
+ * call site, never the flown vehicle. */
+function materialSignature(m){
+ if(!m||m.isShaderMaterial||m.isRawShaderMaterial||m.uniforms)return null;
+ if(m.onBeforeCompile&&m.onBeforeCompile!==Object.getPrototypeOf(m).onBeforeCompile)return null;
+ const parts=[m.type];
+ for(const k of Object.keys(m).sort()){
+  if(['uuid','name','userData','version','_listeners'].includes(k))continue;
+  const v=m[k];
+  if(v==null||typeof v==='number'||typeof v==='boolean'||typeof v==='string')parts.push(k+'='+v);
+  else if(v.isTexture)parts.push(k+'=tex:'+v.uuid);
+  else if(v.isColor)parts.push(k+'=col:'+v.r+','+v.g+','+v.b);
+  else if(v.isVector2||v.isVector3||v.isVector4)parts.push(k+'=vec:'+v.toArray().join(','));
+  else if(k==='defines')parts.push(k+'='+JSON.stringify(v));
+  else return null;
+ }
+ return parts.join('|');
+}
+function dedupeMaterials(T,root,clips,allow=()=>true){
+ const stats={materials:0,canonical:0,deduped:0};
+ const targets=new Set();
+ try{for(const clip of clips||[])for(const track of clip.tracks){
+  const parsed=T.PropertyBinding.parseTrackName(track.name),node=T.PropertyBinding.findNode(root,parsed.nodeName);
+  if(node)targets.add(node);
+ }}catch(e){return stats;}
+ const canonical=new Map();
+ root.traverse(o=>{
+  if(!allow(o)||targets.has(o)||!o.isMesh||Array.isArray(o.material)||!o.material)return;
+  const sig=materialSignature(o.material);if(!sig)return;
+  stats.materials++;
+  const existing=canonical.get(sig);
+  if(existing&&existing!==o.material){o.material=existing;stats.deduped++;}
+  else if(!existing){canonical.set(sig,o.material);stats.canonical++;}
+ });
+ return stats;
+}
 function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null){
- const stats={batches:0,instances:0,savedDraws:0,byKind:{}};
+ /* Perf30 batch 2 audit counters: eligibleLeaves/groups/unbatchedLeaves
+  * name what batching could NOT take, so the recorder can attribute
+  * remaining draw calls instead of guessing. pairBatches counts the
+  * new two-instance batches below. */
+ const stats={batches:0,instances:0,savedDraws:0,byKind:{},eligibleLeaves:0,groups:0,unbatchedLeaves:0,pairBatches:0};
  if(!T.InstancedMesh||!T.PropertyBinding||!T.Matrix4||typeof root.updateWorldMatrix!=='function')return stats;
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]);
  const targets=new Set();
@@ -573,10 +647,22 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null)
   const cell=[matrix.elements[12],matrix.elements[13],matrix.elements[14]].map(v=>Math.floor(v/64)).join(',');
   const kind=classify?classify(o)||null:null;
   const k=[p.uuid,o.geometry.uuid,o.material.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,cell,kind||''].join(':');
-  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});
+  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});stats.eligibleLeaves++;
  });
+ stats.groups=sets.size;
  for(const {p,items,kind} of sets.values()){
-  if(items.length<3)continue;
+  /* Perf30 batch 2: two-instance groups batch too. The imported pad
+   * authors 118 opaque mesh+material pair groups (headless GLB audit)
+   * that previously fell through to mergeRigid, where the mobile
+   * merged-bytes cap could skip them; instancing a pair reuses the
+   * exact geometry (no duplicated bytes, unlike merging) and saves
+   * one draw per opaque pass. Guard: the batch bounding sphere spans
+   * both instances inside one 64-unit cell, so a pair whose geometry
+   * is large could draw an off-screen twin's triangles for that one
+   * saved call — pairs above 8192 vertices stay on the original path
+   * (113 of the pad's 118 pair groups are at or under it; median
+   * 112 vertices). Groups of 3+ keep the previous behaviour. */
+  if(items.length<2||(items.length===2&&(items[0].o.geometry.attributes.position?.count||0)>8192)){stats.unbatchedLeaves+=items.length;continue;}
   let mesh;
   try{
    const sample=items[0].o;
@@ -585,8 +671,8 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null)
    items.forEach(({matrix},i)=>mesh.setMatrixAt(i,matrix));mesh.instanceMatrix.needsUpdate=true;
    mesh.computeBoundingSphere?.();mesh.frustumCulled=!!mesh.boundingSphere&&Number.isFinite(mesh.boundingSphere.radius);
    p.add(mesh);tagRigidBatch(mesh,items,kind);
-   stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;rigidKindStats(stats,kind,items.length);
-  }catch(e){if(mesh){mesh.removeFromParent();mesh.dispose?.();}console.warn('V60 batch skipped',e);}
+   stats.batches++;stats.instances+=items.length;stats.savedDraws+=items.length-1;if(items.length===2)stats.pairBatches++;rigidKindStats(stats,kind,items.length);
+  }catch(e){stats.unbatchedLeaves+=items.length;if(mesh){mesh.removeFromParent();mesh.dispose?.();}console.warn('V60 batch skipped',e);}
  }
  return stats;
 }
@@ -596,7 +682,9 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null)
  * All original nodes stay in place for animation binding; only opaque
  * draw geometry is batched. */
 async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes=Infinity,classify=null,cellSize=10){
- const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0,byKind:{}};
+ /* Perf30 batch 2 audit counters, as in batchRigid: what merging
+  * could not take, and what the merged-bytes cap turned away. */
+ const stats={batches:0,instances:0,savedDraws:0,mergedBytes:0,byKind:{},eligibleLeaves:0,groups:0,unbatchedLeaves:0,skippedCapChunks:0,skippedCapSavedDraws:0};
  if(!T.PropertyBinding||!T.Matrix4||!T.Mesh||!T.BufferGeometry)return stats;
  const {mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js');
  const anchors=new Set([root,...root.children,...protectedNodes.filter(Boolean)]),targets=new Set();
@@ -617,16 +705,59 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
   const cell=[center.x,center.y,center.z].map(v=>Math.floor(v/cellSize)).join(',');
   const kind=classify?classify(o)||null:null;
   const k=[p.uuid,m.uuid,o.castShadow,o.receiveShadow,o.renderOrder,o.layers.mask,!!g.index,schema,cell,kind||''].join(':');
-  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});
+  if(!sets.has(k))sets.set(k,{p,items:[],kind});sets.get(k).items.push({o,matrix});stats.eligibleLeaves++;
  });
- // Highest draw savings first, so the limited memory budget is useful.
- const ordered=[...sets.values()].sort((a,b)=>b.items.length-a.items.length);
- for(const {p,items,kind} of ordered){
+ stats.groups=sets.size;
+ /* Perf30 batch 2 merge-cap tuning. Merging duplicates geometry
+  * bytes, so on a memory-killed phone the cap is a hard budget and
+  * the question is only how it is spent. Previously groups were
+  * ordered by leaf count alone: one group of many large leaves could
+  * spend the whole cap saving fewer draws than several groups of
+  * small leaves. Plan every chunk first (same 120k-vertex chunking,
+  * same cap, same exact merged geometry — appearance unchanged),
+  * then spend the cap by saved draws per duplicated byte. A final
+  * 1-2 leaf remainder chunk, previously dropped to individual
+  * draws, is rebalanced by moving leaves from the previous chunk
+  * when that chunk stays at 3+ and the vertex ceiling still holds. */
+ const planned=[];
+ for(const {p,items,kind} of sets.values()){
+  const chunks=[];
   for(let i=0;i<items.length;){
    let end=i,n=0;while(end<items.length&&n+items[end].o.geometry.attributes.position.count<=120000){n+=items[end++].o.geometry.attributes.position.count;}if(end===i)end++;
-   const group=items.slice(i,end);i=end;if(group.length<3)continue;
+   chunks.push(items.slice(i,end));i=end;
+  }
+  const last=chunks[chunks.length-1],prev=chunks[chunks.length-2];
+  if(last&&prev&&last.length<3){
+   while(last.length<3&&prev.length>3){
+    const moved=prev[prev.length-1];
+    const verts=last.reduce((s,{o})=>s+o.geometry.attributes.position.count,0)+moved.o.geometry.attributes.position.count;
+    if(verts>120000)break;
+    last.unshift(prev.pop());
+   }
+  }
+  for(const group of chunks){
+   if(group.length<3){stats.unbatchedLeaves+=group.length;continue;}
    const bytes=group.reduce((sum,{o})=>sum+Object.values(o.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(o.geometry.index?.count||0)*4,0);
-   if(stats.mergedBytes+bytes>maxBytes)continue;
+   planned.push({p,group,kind,bytes,saved:group.length-1});
+  }
+ }
+ /* Greedy by efficiency alone can lose a knapsack corner (one big
+  * chunk that exactly fills the cap vs one small efficient chunk
+  * that leaves the rest unspendable), so simulate both orderings —
+  * saved-per-byte and the previous largest-first — under the exact
+  * cap and execute whichever saves more draws (tie: fewer bytes).
+  * The executed plan therefore never saves less than the old
+  * ordering under the same cap, merge failures aside. */
+ const simulate=order=>{let spent=0,saved=0;const chosen=new Set();
+  for(const c of order)if(spent+c.bytes<=maxBytes){spent+=c.bytes;saved+=c.saved;chosen.add(c);}
+  return {spent,saved,chosen};};
+ const byEfficiency=simulate([...planned].sort((a,b)=>(b.saved/Math.max(b.bytes,1))-(a.saved/Math.max(a.bytes,1))||b.saved-a.saved));
+ const bySize=simulate([...planned].sort((a,b)=>b.saved-a.saved||a.bytes-b.bytes));
+ const plan=byEfficiency.saved>bySize.saved||(byEfficiency.saved===bySize.saved&&byEfficiency.spent<=bySize.spent)?byEfficiency:bySize;
+ for(const chunk of planned)if(!plan.chosen.has(chunk)){stats.skippedCapChunks++;stats.skippedCapSavedDraws+=chunk.saved;stats.unbatchedLeaves+=chunk.group.length;}
+ for(const chunk of planned){
+   if(!plan.chosen.has(chunk))continue;
+   const {p,group,kind,bytes}=chunk;
    let g,mesh;const copies=[];
    try{
     for(const {o,matrix} of group){const copy=o.geometry.clone();copy.applyMatrix4(matrix);copies.push(copy);}
@@ -635,8 +766,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
     const o=group[0].o;mesh=new T.Mesh(g,o.material);mesh.name='V60 spatial rigid batch';mesh.castShadow=o.castShadow;mesh.receiveShadow=o.receiveShadow;mesh.renderOrder=o.renderOrder;mesh.layers.mask=o.layers.mask;mesh.frustumCulled=true;
     p.add(mesh);tagRigidBatch(mesh,group,kind);
     stats.batches++;stats.instances+=group.length;stats.savedDraws+=group.length-1;stats.mergedBytes+=bytes;rigidKindStats(stats,kind,group.length);
-   }catch(e){if(mesh)mesh.removeFromParent();if(g)g.dispose();console.warn('V60 merge skipped',e);}finally{copies.forEach(c=>c.dispose());}
-  }
+   }catch(e){stats.unbatchedLeaves+=group.length;if(mesh)mesh.removeFromParent();if(g)g.dispose();console.warn('V60 merge skipped',e);}finally{copies.forEach(c=>c.dispose());}
  }
  return stats;
 }
@@ -681,7 +811,7 @@ function applyTransmissionGate(root,allowed){
  return {materials,changed,allowed:!!allowed};
 }
 
-window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
@@ -930,6 +1060,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  if(production&&typeof T.InstancedMesh==='function'){
   const siteStatic=o=>{let p=o;while(p&&p!==root){if(p===booster||p===upper||p===lz||/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section/i.test(p.name))return false;p=p.parent;}return p===root;};
+  if(productionConstrained)batchStats.materialDedupe=dedupeMaterials(T,root,gltf.animations,siteStatic);
   const inst=batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic);
   batchStats.batches+=inst.batches;batchStats.instances+=inst.instances;batchStats.savedDraws+=inst.savedDraws;
   // Bounded merging for distinct static site meshes with identical material
@@ -1456,7 +1587,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
  root.traverse(o=>collectResources(o,gpuResources));
  L.importedPad?.traverse(o=>collectResources(o,gpuResources));
- const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?256:Infinity});
+ const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?256:Infinity,disposeMaterials:productionConstrained});
  const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it
@@ -1583,7 +1714,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
   detailColdRoots=details.length;
   // GPU-only fine-grained paging is safe for animated interior meshes;
   // CPU eviction remains limited to validated source-addressable assemblies.
-  if(!frozen)coldManager.update([...roots,...details]);geometryResidency?.scan(frozen?[]:roots,!frozen,demanded);
+  if(!frozen)coldManager.update([...roots,...details]);
+  /* Detail CPU eviction only in flight past the freeze window
+   * (missionT>10): pad arrival/approach keeps site payload warm;
+   * ascent/return scenery hidden by LOD leaves CPU memory. */
+  const detailCpu=!frozen&&productionConstrained&&missionT!==null&&missionT>10?details:[];
+  geometryResidency?.scan(frozen?[]:roots,!frozen,demanded,detailCpu.length?{detailRoots:detailCpu,detailAssemblies:new Set(['site'])}:{});
  }
 
  let streamGateInfo={waitingIds:[],inFlightIds:[],stalledIds:[],failedId:null},lastGateForceAt=-Infinity;
