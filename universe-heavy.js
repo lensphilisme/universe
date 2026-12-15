@@ -136,6 +136,30 @@
     return { warn: false, text: null };
   }
 
+  /* Reserve correction decision (owner retest 2026-12-15T19:50Z:
+   * spacecraft crashed again on mission-crash-1). The first fix
+   * only corrected the exact untouched default (60) and treated a
+   * reserve touched in ANY earlier flight of the page session as
+   * explicit forever — a stale touch or a leftover 45/50 t value
+   * silently re-created the lethal plan. Explicit now means
+   * chosen during the CURRENT setup (after the previous
+   * ignition); anything above the proven 36 t/core at Moon mass
+   * is corrected unless so chosen. Warn-and-allow preserved for
+   * a truly current choice. */
+  function reserveExplicitCurrent(explicitAtMs, lastIgnitionAtMs) {
+    return Number.isFinite(explicitAtMs) && explicitAtMs > 0 &&
+      explicitAtMs > (Number(lastIgnitionAtMs) || 0);
+  }
+  function reserveCorrectionDecision(input) {
+    var inp = input || {};
+    var reserveT = Number(inp.reserveT);
+    if (!isHeavyVehicle(inp.vehicle)) return { correct: false, reason: 'not-heavy' };
+    if (!(Number(inp.flownMassKg) > 27000)) return { correct: false, reason: 'light' };
+    if (!Number.isFinite(reserveT) || reserveT <= 36) return { correct: false, reason: 'proven' };
+    if (inp.explicitCurrent) return { correct: false, reason: 'explicit-current' };
+    return { correct: true, reserveT: 36, fromT: reserveT, reason: 'stale-or-default' };
+  }
+
   /* Follow/control selection. The user flies one booster manually;
    * the others stay guided (physics command({controlBooster})).
    * Following a core never traps the camera: the selection is just
@@ -599,6 +623,8 @@
     isHeavyVehicle: isHeavyVehicle,
     plumePlan: plumePlan,
     liftWarning: liftWarning,
+    reserveExplicitCurrent: reserveExplicitCurrent,
+    reserveCorrectionDecision: reserveCorrectionDecision,
     followSelection: followSelection,
     coreLabel: coreLabel,
     padSitePositions: padSitePositions,
