@@ -8031,7 +8031,8 @@ var LC_EVENT_TEXT={
  seco:['SECO — orbit insertion','SECO. Guidance target orbit reached; the engine shuts down.'],
  landingburn:['Booster landing burn','Engines light for the landing burn, sized by altitude, velocity, thrust and mass.'],
  touchdown:['TOUCHDOWN — landed','TOUCHDOWN. Terrain contact at computed touchdown velocity.'],
- dragonsep:['Capsule separation','Separates in a stable orbit — periapsis above the atmosphere.']};
+ dragonsep:['Capsule separation','Separates in a stable orbit — periapsis above the atmosphere.'],
+ impact:['Spacecraft crashed — orbit insertion missed','The upper stage ran dry below a stable orbit, Dragon never separated, and the spacecraft fell back and impacted. Lower Reserve or declare less mass to reach parking orbit.']};
 function lcScenePos(L,altM,downM,out){
  if(L.continuous?.ready){const v=UniverseContinuousEarth.position(Math.max(0,altM),downM,L.dirH.x,L.dirH.z);return out.copy(L.padPos).add(new THREE.Vector3(...v));}
  /* continuous compression: 6 scene metres per km near the pad,
@@ -8260,6 +8261,7 @@ function updateLaunch(dt){
     * distance would silently make the centre core RTLS. */
    var _landDownRaw=lcVal('lcLandDown');
    var _heavy=st.vehicle==='falcon-heavy';
+   lcReserveDefaultCorrection(null);
    var options={
      vehicle:st.vehicle||'falcon9',
      landingSiteDownrangeM:document.getElementById('lcFreeLanding')?.checked?null:(_heavy&&!(_landDownRaw!==null&&String(_landDownRaw).trim()!==''))?0:lcNumInput('lcLandDown',sceneDown/1000)*1000,
@@ -8304,6 +8306,7 @@ function updateLaunch(dt){
    var evs=st.mission.events;
    while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
     if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
+    if(ev.type==='seco'&&ev.orbitGood===false){lcSetPhase('SECO — orbit insertion missed');lcSetMsg('Second stage shut down below a stable orbit (periapsis '+Math.round((ev.periapsisAltitude||0)/1000)+' km). Dragon cannot separate into parking orbit; the spacecraft will fall back unless declared fuel can raise periapsis.');}
     if(ev.type==='side-booster-separation'&&!st.sideSep){st.sideSep=true;lcThump();
      /* Side anchors leave the stack and fly their own physics
       * trajectories home; struts go with the separation. */
@@ -8641,6 +8644,27 @@ lcBind('lcContinueDragon','onclick',function(){lcContinueDragon(launchState);});
  * before and during flight until the parking-orbit handoff; the
  * flown capsule mass follows dry+declared-fuel so kit mass is
  * lifted honestly. Warn-and-allow: nothing here refuses. */
+var lcReserveExplicit=false;
+function lcReserveDefaultCorrection(plan){
+ /* Owner log 2026-12-15T09:18:42Z: Heavy Moon declaration at the
+  * untouched 60 t/core default reserve missed parking orbit
+  * (SECO on an empty stage, periapsis below ground), Dragon never
+  * separated and the spacecraft impacted — 'Mission ended —
+  * crashed' while the browser ran on at 30 fps. The vehicle-switch
+  * handler already corrected the default to the proven 36 t/core,
+  * but a fuel declaration made after that (or any path that left
+  * the default in place) re-created the lethal plan silently.
+  * Correct only the untouched default; an explicitly chosen
+  * reserve stays warn-and-allow, physics decides. */
+ if(!lcIsHeavy()||lcReserveExplicit)return false;
+ var resEl=document.getElementById('lcReserve');
+ if(!resEl||Number(resEl.value)!==60)return false;
+ var flown=plan?plan.flownMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).flownMassKg;
+ if(!(flown>27000))return false;
+ resEl.value='36';lcFlightCmd({stage1ReserveKg:36000});
+ lcSetMsg('Reserve set to the proven 36 t/core for this Heavy mass — 60 t/core misses parking orbit and the spacecraft falls back. Change Reserve explicitly to override; physics decides.');
+ return true;
+}
 function lcFuelPlanSync(){
  var el=document.getElementById('lcFuelWarn');if(!el)return;
  var dest=lcVal('lcMissionDestination')||'earth';
@@ -8708,6 +8732,7 @@ function lcFuelDeclarationChanged(){
  var plan=lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield'));
  if(launchState){launchState.declaredDragonFuel=plan.fuelKg;launchState.missionDestination=lcVal('lcMissionDestination')||'earth';launchState.heatShield=plan.shield;launchState.lunarOrbitAltKm=parseFloat(lcVal('lcLunarOrbit'))||0;}
  lcFlightCmd({dragonMassKg:plan.flownMassKg});
+ lcReserveDefaultCorrection(plan);
  lcFuelPlanSync();
 }
 lcBind('lcDragonFuel','onchange',lcFuelDeclarationChanged);
@@ -8725,7 +8750,7 @@ lcBind('lcPayload','onchange',lcFuelDeclarationChanged);
 lcBind('lcHeatShield','onchange',lcFuelDeclarationChanged);
 lcBind('lcLunarOrbit','onchange',lcFuelDeclarationChanged);
 lcBind('lcPayload','oninput',lcFuelPlanSync);
-lcBind('lcReserve','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
+lcBind('lcReserve','onchange',function(){lcReserveExplicit=true;var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
 lcBind('lcLandDown','onchange',function(){var v=parseFloat(this.value);if(isFinite(v)&&!document.getElementById('lcFreeLanding')?.checked)lcFlightCmd({landingSiteDownrangeM:v*1000});});
 lcBind('lcFreeLanding','onchange',function(){const input=document.getElementById('lcLandDown'),L=lcSurf();if(input)input.disabled=this.checked;const fallback=L?Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z):0;lcFlightCmd({landingSiteDownrangeM:this.checked?null:lcNumInput('lcLandDown',fallback/1000)*1000});});
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(isSimulationEntry()){/* Simulation home is the pad, never the observatory. */ if(surfaceActive&&currentSurf&&currentSurf.id==='earth')beginLaunchAtPad();else{if(surfaceActive)exitSurface();if(mode==='launch')enterLaunchPad();else setMode('launch');}}else{if(surfaceActive)exitSurface();setMode('solar');} if(typeof syncModesLabel==='function')syncModesLabel();};
