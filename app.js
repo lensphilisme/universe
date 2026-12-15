@@ -2254,6 +2254,10 @@ function flightRecorderCensus(){
  var now=performance.now();
  if(_frCensus.value&&now-_frCensus.at<30000)return _frCensus.value;
  var textures=new Set(),geometries=new Set(),texBytes=0,geoBytes=0,nodes=0,seenImages=new Set(),_frTrunc=false;
+ /* Referenced-texture breakdown (458 MiB in owner log): bucket by
+    largest dimension so the next log proves whether retention is
+    4K vehicle maps (kept, mandate) or duplicated mid-size maps. */
+ var texBuckets={le512:0,le1024:0,le2048:0,gt2048:0};
  var _texKeys=['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','displacementMap','envMap','lightMap'];
  var roots=[];
  try{var L=typeof lcSurf==='function'?lcSurf():null;if(L){if(L.lunxRoot)roots.push(L.lunxRoot);if(L.importedPad)roots.push(L.importedPad);}}catch(e){}
@@ -2282,8 +2286,12 @@ function flightRecorderCensus(){
       var imgKey=v.source||v.image;
       if(imgKey&&!seenImages.has(imgKey)){
        seenImages.add(imgKey);
-       if(v.mipmaps&&v.mipmaps.length){for(var mp=0;mp<v.mipmaps.length;mp++){var d=v.mipmaps[mp]&&v.mipmaps[mp].data;if(d)texBytes+=d.byteLength||d.length||0;}}
-       else{var img=v.image||(v.source&&v.source.data);if(img&&img.width&&img.height)texBytes+=img.width*img.height*4*(v.generateMipmaps===false?1:4/3);}
+       var _bytes=0,_img=v.image||(v.source&&v.source.data);
+       if(v.mipmaps&&v.mipmaps.length){for(var mp=0;mp<v.mipmaps.length;mp++){var d=v.mipmaps[mp]&&v.mipmaps[mp].data;if(d)_bytes+=d.byteLength||d.length||0;}}
+       else if(_img&&_img.width&&_img.height)_bytes=_img.width*_img.height*4*(v.generateMipmaps===false?1:4/3);
+       texBytes+=_bytes;
+       var _dim=_img?Math.max(_img.width||0,_img.height||0):0;
+       texBuckets[_dim<=512?'le512':_dim<=1024?'le1024':_dim<=2048?'le2048':'gt2048']+=_bytes;
       }
      }
     }
@@ -2291,7 +2299,8 @@ function flightRecorderCensus(){
   });
  }
  _frCensus={at:now,value:{referencedTextures:textures.size,referencedGeometries:geometries.size,
-  textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(geoBytes/104857.6)/10,censusNodes:nodes,censusTruncated:_frTrunc}};
+  textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(geoBytes/104857.6)/10,censusNodes:nodes,censusTruncated:_frTrunc,
+  textureMiBBySize:{le512:Math.round(texBuckets.le512/104857.6)/10,le1024:Math.round(texBuckets.le1024/104857.6)/10,le2048:Math.round(texBuckets.le2048/104857.6)/10,gt2048:Math.round(texBuckets.gt2048/104857.6)/10}}};
  return _frCensus.value;
 }
 if(window.UniverseFlightRecorder){
@@ -2349,7 +2358,15 @@ if(window.UniverseFlightRecorder){
     batchStats:L&&L.model?L.model.batchStats||null:null,
     padBatchStats:L?L.padBatchStats||null:null,
     vehicleBatch:L&&L.vehicleBatch?L.vehicleBatch.report():null,
-    vehicleLOD:L&&L.vehicleLOD?L.vehicleLOD.report():null},
+    vehicleLOD:L&&L.vehicleLOD?L.vehicleLOD.report():null,
+    /* Pass audit (next batch): prove per log whether the
+       transmission whole-opaque resubmission or a shadow pass ran
+       on the owner's device, instead of inferring from fps. */
+    passAudit:{transmissionAllowed:L&&L.transmissionGate?L.transmissionGate.allowed:null,
+     transmissionMaterials:L&&L.transmissionGate?L.transmissionGate.materials:null,
+     shadowMapEnabled:!!renderer.shadowMap?.enabled,
+     shadowType:renderer.shadowMap?renderer.shadowMap.type:null,
+     submitMs:(typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats)?Math.round(lastSurfaceRenderStats.submitMs*10)/10:null}},
    governor:window.UniverseRuntime?(()=>{var q=UniverseRuntime.quality();return {step:q.step,preset:q.preset,launchCap:q.launchCap,fireSteps:q.fireSteps,nozzleSteps:q.nozzleSteps,smokeSteps:q.smokeSteps,gridCap:q.gridCap};})():null,
    fluid:L&&L.fx?{pad:!!L.fx.pad,prewarmed:!!L.fxPrewarmed,allocations:L.fx.allocations,releases:L.fx.releases}:null,
    earthTiles:L&&L.continuous&&L.continuous.tiles?{...L.continuous.tiles.stats,atlas:L.continuous.atlas?(L.continuous.atlas.high?'hi':'2K'):null}:null,
@@ -7925,8 +7942,17 @@ function finishLaunchFirstFrame(L){
   // original material/geometry and actual scene lighting, never a fake scene.
   if(!L.effectWarmup&&window.UniverseRuntime?.createShaderWarmup){
    const effects=[];for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...Object.values(L.heavyFlames||{}),L.fxPadMesh])root?.traverse(o=>{if(o.isMesh&&o.material)effects.push(o);});
+   /* Separation-variant precompile (warp log 2026-12-15 09:10Z:
+      capsule separation + orbitHandoff reached, context lost at
+      centre separation, programs 209->304): legs/fins/interstage/
+      MVac/trunk materials first render at separation and compile
+      in a burst on top of peak residency. Queue them into the same
+      idle warmup (program-key deduped, one per pump) so separation
+      reuses compiled programs. Warmup may continue into early
+      ascent (t<90) — spread one-per-pump beats a separation burst. */
+   L.lunxRoot?.traverse(o=>{if(o.isMesh&&o.material&&/leg|fin|interstage|mvac|vacuum|nozzle|trunk|parachute|drogue|grid/i.test(o.name||''))effects.push(o);});
    effects.sort((a,b)=>Number(/exhaust gas|nozzle flame/.test(b.name))-Number(/exhaust gas|nozzle flame/.test(a.name)));
-   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,surfScene,surfCamera,effects,()=>launchActive&&lcSurf()===L&&(!launchState||launchState.t<-2)&&!document.hidden&&!deviceBenchmark);
+   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,surfScene,surfCamera,effects,()=>launchActive&&lcSurf()===L&&(!launchState||launchState.t<90)&&!document.hidden&&!deviceBenchmark);
   }
  }).catch(e=>{L.firstFramePending=false;setLaunchAssetGate('error',e.message||'First frame failed');}).finally(()=>L.firstFrameCompleting=false);
 }

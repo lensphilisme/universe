@@ -541,7 +541,20 @@
     function update(cam, view, padPos, viewportH, nowMs) {
       if (!classified || !cam || !cam.position) return report();
       if (nowMs == null) nowMs = nowFn();
-      /* Corrective: perf30 scan throttle removed, baseline scan cadence restored. */
+      /* Scan throttle (next batch, owner MAX-Q kill): the full
+         4,875-record scan + visible-tri recount ran every frame on
+         constrained devices inside a 57 ms median frame. Same-view
+         scans at most every 60 ms; view switches and pending
+         reveals scan immediately. LOD bands are distance-based and
+         hysteresis-guarded, so a <=60 ms delay changes no visible
+         detail — it only stops re-deciding the same answer. */
+      var warpRate = 1;
+      try { warpRate = Math.max(1, globalThis.UniverseSpeed?.get?.() || 1); } catch (e) {}
+      var scanInterval = warpRate > 1000 ? 250 : warpRate > 100 ? 150 : 60;
+      if (constrained && view === lastView &&
+          (pendingShowCount === 0 || warpRate > 1000) &&
+          nowMs - lastScanAt < scanInterval) { scansSkipped++; return report(); }
+      lastScanAt = nowMs; lastScanView = view;
       var focal = focalPx(viewportH, cam.fov);
       if (view !== lastView) {
         if (lastView !== null) {
