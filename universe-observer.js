@@ -26,5 +26,25 @@ function bodyFixedDirection(lat,lon){
  const a=lat*Math.PI/180,b=lon*Math.PI/180,c=Math.cos(a);
  return [Math.cos(b)*c,Math.sin(a),-Math.sin(b)*c];
 }
-const api={body,radialRadius,gravity,relative,syncPhysics,circular,worldFrame,geographic,bodyFixedDirection};root.UniverseObserver=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
+/* Truthful flight reference (owner screenshots 2026-12-15): altitude,
+ * speed and gravity must be stated against the body the ship is
+ * actually near (Earth in parking/phasing), never the destination.
+ * 'altitude ref 386.9k km' was distance-to-Moon while Earth filled
+ * the view at ~200 km. Candidates: [{id,center,velocity}] SI. */
+function flightReference(p,v,candidates){
+ let best=null;
+ for(const c of candidates||[]){
+  const b=body(c.id);if(!b||!b.mu||!c.center)continue;
+  const offset=p.map((x,i)=>x-c.center[i]),range=Math.hypot(...offset);
+  if(!range)continue;
+  const relV=v&&c.velocity?v.map((x,i)=>x-c.velocity[i]):null;
+  const entry={id:c.id,offsetM:offset,rangeM:range,altitudeM:range-b.meanRadiusM,
+   up:offset.map(x=>x/range),gravityMps2:b.mu/range**2,
+   speedRelativeMps:relV?Math.hypot(...relV):null,
+   circularSpeedMps:Math.sqrt(b.mu/range),escapeSpeedMps:Math.sqrt(2*b.mu/range)};
+  if(!best||entry.altitudeM<best.altitudeM)best=entry;
+ }
+ return best;
+}
+const api={body,radialRadius,gravity,relative,flightReference,syncPhysics,circular,worldFrame,geographic,bodyFixedDirection};root.UniverseObserver=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window==='undefined'?globalThis:window);

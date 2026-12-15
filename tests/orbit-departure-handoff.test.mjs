@@ -104,8 +104,8 @@ test('guidance phase label names the next burn / wait', () => {
   vm.runInContext(app.slice(ls, le), ctx);
   const label = (phase, extra = {}) =>
     ctx.physicalGuidanceLabel({ to: 'moon', state: { propulsion: { guidancePhase: phase } }, ...extra });
-  assert.equal(label('departure'), 'Departure burn to Moon');
-  assert.match(label('phasing'), /waiting for Moon departure window/);
+  assert.equal(label('departure'), 'Departure burns — raising apoapsis toward Moon phasing orbit');
+  assert.match(label('phasing'), /aligning plane and timing for Moon window/);
   assert.equal(label('final'), 'Final departure burn to Moon');
   assert.equal(label('lunar-orbit'), 'Lunar orbit captured');
   assert.match(label('return-wait'), /waiting for Earth return window/);

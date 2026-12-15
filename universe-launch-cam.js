@@ -306,6 +306,18 @@
         if(body&&body.updateWorldMatrix)body.updateWorldMatrix(true,false);
         if(body&&L.model.returnVisual.capsuleCenter)body.localToWorld(target.copy(L.model.returnVisual.capsuleCenter));
         else{L.s2.getWorldQuaternion(q);L.s2.getWorldPosition(target);target.add(tmp.set(0,20.3,0).applyQuaternion(q));}
+        /* Framing guard (owner 2026-12-15, T+7:29 199 km: trail only,
+           no spacecraft): the capsule anchor must agree with the
+           tracked upper-stack point. A stale return-visual body
+           matrix after separation reparenting can put the target in
+           empty sky hundreds of metres from the ship while the
+           camera faithfully frames that empty point. The capsule
+           sits within ~30 m of trackPos (s2 + 12 m); beyond 200 m
+           of disagreement, frame the s2 anchor itself. */
+        if(st&&st.trackPos&&target.distanceTo(st.trackPos)>200){
+          L.s2.getWorldQuaternion(q);L.s2.getWorldPosition(target);
+          target.add(tmp.set(0,20.3,0).applyQuaternion(q));
+        }
       }
       /* Crash/splashdown end state (owner 2026-12-14): altitude 0
          must coincide with visual ground contact — never inside

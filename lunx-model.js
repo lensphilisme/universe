@@ -1770,6 +1770,18 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const height=typeof innerHeight==='number'?Math.max(1,innerHeight):780;
   const focal=height/(2*Math.tan((cam.fov||60)*Math.PI/360));
   let culled=0;const now=performance.now();let returning=false;let candidate=null,bestScore=0;
+  /* The assembly the chosen camera frames (owner 2026-12-15: trail
+     only, no spacecraft at 199 km). Chase/orbit/top/bottom frame the
+     tracked vehicle — Dragon after separation when following it, the
+     booster otherwise — not only the named booster/dragon views.
+     The framed assembly is exempt from subpixel culling below: the
+     camera distance is clamped to <=1200 m, so it is never truly
+     subpixel, and culling it erases the ship the owner is watching. */
+  const camMode0=(typeof window!=='undefined'&&window.UniverseLaunchCam?.mode)?window.UniverseLaunchCam.mode():'ground';
+  const camTarget0=camMode0==='booster'?'booster'
+   :['dragon','cabin','screens','window-fwd','window-side'].includes(camMode0)?'upper'
+   :['chase','orbit','top','bottom'].includes(camMode0)?(st.sep&&st.followCore!=='dragon'?'booster':'upper')
+   :null;
   for(const a of renderAssemblies){
    const o=a.o;
    // Whole spacecraft remain protected until physically separated.
@@ -1782,7 +1794,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
    const pixels=2*radius*focal/Math.max(near,1);a.pixels=pixels;
-   const hide=near>(cam.far||Infinity)*1.5||pixels<(a.culled?1.25:.5);
+   const hide=near>(cam.far||Infinity)*1.5||(pixels<(a.culled?1.25:.5)&&(a.kind==='pad'?'site':a.kind)!==camTarget0);
    if(productionPaging&&a.culled&&hide&&near<=(cam.far||Infinity)*1.5){
     const score=window.UniverseRuntime?.prefetchScore(a.predictSample,pixels,now)||0;
     if(score>bestScore&&geometryResidency?.isCold(a.o)){candidate=a;bestScore=score;}
@@ -1804,8 +1816,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   // prefetch may queue a restore mid-flight. Invisible cold assemblies
   // stay cold instead of queueing ahead of the followed spacecraft.
   const demanded=new Map(),assemblyId=a=>a.kind==='pad'?'site':a.kind;
-  const camMode=(typeof window!=='undefined'&&window.UniverseLaunchCam?.mode)?window.UniverseLaunchCam.mode():'ground';
-  const camTarget=camMode==='booster'?'booster':['dragon','cabin','screens','window-fwd','window-side'].includes(camMode)?'upper':null;
+  const camMode=camMode0;
+  const camTarget=camTarget0;
   /* Demand = camera target, or genuinely visible-size (>=2 px).
      A not-culled assembly whose bounding sphere is subpixel at
      cabin distance (site/pad from 3,000 km) must not queue a

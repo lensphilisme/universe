@@ -261,7 +261,23 @@ test('capsule separation continues in Simulation: parking/departure, never obser
   assert.match(cont, /parking:target==='earth'/, 'parking orbit retained when departure unaffordable');
   assert.match(cont, /departureWarning='Requested '/, 'shortfall warning recorded for the panel');
   assert.doesNotMatch(cont, /setMode\('solar'\)/, 'never hands to observatory');
-  assert.match(cont, /document\.getElementById\('physicalViewCtl'\)\.hidden=false;/, 'physical panel stays up after separation');
+  assert.match(cont, /document\.getElementById\('physicalViewCtl'\)\.hidden=true;/, 'observatory panel removed from Simulation after separation (owner 2026-12-15)');
   // Auto-continue on mission done (dragon-coast) is wired
   assert.match(app, /snap\.phase==='dragon-coast'&&!snap\.aborted&&st\.missionDestination!=='manual'/, 'auto handoff after capsule separation');
+});
+
+test('simulation chrome purity: observatory panel removed from Simulation entirely', () => {
+  // Owner 2026-12-15 revised: panel is not part of Simulation, remove
+  // it there (Observation only) — never, HUD bubble open or closed.
+  assert.match(css, /body\.entry-simulation #physicalViewCtl,body\.entry-simulation #travelTxt,body\.entry-simulation #orbitCtl,body\.entry-simulation #travelCancel,body\.entry-simulation #physicalShow,body\.entry-simulation #orbitShow,body\.entry-simulation #physicalCameraZoom\{display:none!important\}/, 'panel/status/orbit/cancel/tabs/zoom never in Simulation');
+  assert.doesNotMatch(css, /entry-simulation\.launch-hud-open #physicalViewCtl/, 'bubble does not resurrect panel');
+  assert.doesNotMatch(app, /physicalViewCtl'\)\.hidden=false/, 'no code path unhides panel');
+  // Mission controls survive in HUD, not panel: Change destination
+  // (Moon round-trip return) + Declare maneuver fuel (kept in-orbit
+  // declaration) append to #lcMissionCtl inside #launchHud.
+  assert.match(app, /getElementById\('lcMissionCtl'\)/, 'controls target HUD container');
+  assert.match(app, /retarget\.textContent='Change destination'/, 'retarget retained in HUD');
+  assert.match(app, /title\.textContent='Declare maneuver fuel \(kg\)'/, 'fuel declaration retained in HUD');
+  assert.ok(html.indexOf('id="lcMissionCtl"')>html.indexOf('id="launchHud"')&&html.indexOf('id="lcMissionCtl"')<html.indexOf('id="launchMsg"'),'mission controls inside launch HUD');
+  assert.match(css, /body\.wt-open #launchHud/, 'walkthrough sheet yields HUD while open');
 });
