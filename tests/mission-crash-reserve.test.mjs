@@ -27,11 +27,56 @@ test('proven setting: Moon mass at 36 t/core reserve reaches parking orbit', () 
 test('untouched default reserve is corrected; explicit reserve stays warn-and-allow', () => {
   assert.match(app, /function lcReserveDefaultCorrection/);
   assert.match(app, /lcReserveExplicit=true/);
-  assert.match(app, /if\(!lcIsHeavy\(\)\|\|lcReserveExplicit\)return false/);
+  assert.match(app, /lcReserveExplicitCurrent/);
   assert.match(app, /lcReserveDefaultCorrection\(plan\)/);
   assert.match(app, /lcReserveDefaultCorrection\(null\)/);
 });
 test('failed insertion is reported honestly, not as a generic mission end', () => {
   assert.match(app, /Spacecraft crashed — orbit insertion missed/);
   assert.match(app, /SECO — orbit insertion missed/);
+});
+
+/* Owner retest 2026-12-15T19:50Z on mission-crash-1: crashed
+ * AGAIN, generic 'Mission ended — crashed', browser alive.
+ * Route integration: the first fix missed because (a) it only
+ * corrected exactly 60, and (b) lcReserveExplicit never reset —
+ * a reserve touched in an earlier flight authorised every later
+ * flight in the page session. Simulate that exact route. */
+import Heavy from '../universe-heavy.js';
+test('route: stale explicit from previous flight does not authorise next', () => {
+  const t0 = 1000000;
+  // Flight 1 setup: owner touches Reserve (explicit), ignites.
+  let explicitAt = t0, lastIgnitionAt = 0;
+  assert.equal(Heavy.reserveExplicitCurrent(explicitAt, lastIgnitionAt), true);
+  lastIgnitionAt = t0 + 1000; // ignition captures, window resets
+  // Flight 2 setup: no touch; leftover reserve 60 (or 45/50).
+  assert.equal(Heavy.reserveExplicitCurrent(explicitAt, lastIgnitionAt), false);
+  for (const reserveT of [60, 50, 45]) {
+    const d = Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 36500, reserveT, explicitCurrent: Heavy.reserveExplicitCurrent(explicitAt, lastIgnitionAt) });
+    assert.equal(d.correct, true, 'reserve ' + reserveT + ' corrected');
+    assert.equal(d.reserveT, 36);
+  }
+  // Corrected plan flies to parking orbit, Dragon separates.
+  const r = Falcon.runMission({ vehicle: 'falcon-heavy', dragonMassKg: 36500, stage1ReserveKg: 36000 });
+  assert.equal(r.finalState.phase, 'dragon-coast');
+  assert.ok(r.events.some(e => e.type === 'dragonsep'));
+});
+test('route: reserve truly chosen this setup stays warn-and-allow', () => {
+  const lastIgnitionAt = 2000000, explicitAt = lastIgnitionAt + 5000;
+  const d = Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 36500, reserveT: 60, explicitCurrent: Heavy.reserveExplicitCurrent(explicitAt, lastIgnitionAt) });
+  assert.equal(d.correct, false);
+  assert.equal(d.reason, 'explicit-current');
+});
+test('route: light mass / proven reserve / Falcon 9 untouched', () => {
+  assert.equal(Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 12519, reserveT: 60, explicitCurrent: false }).correct, false);
+  assert.equal(Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 36500, reserveT: 36, explicitCurrent: false }).correct, false);
+  assert.equal(Heavy.reserveCorrectionDecision({ vehicle: 'falcon9', flownMassKg: 36500, reserveT: 60, explicitCurrent: false }).correct, false);
+});
+test('app wiring: per-setup explicit, broad correction, honest final phase', () => {
+  assert.match(app, /reserveExplicitThisSetup/);
+  assert.match(app, /lcReserveExplicitAt=Date\.now\(\)/);
+  assert.match(app, /reserveCorrectionDecision/);
+  assert.match(app, /st\.secoMissed=true/);
+  assert.match(app, /snap\.phase==='crashed'\?\(st\.secoMissed\?'Spacecraft crashed — orbit insertion missed'/);
+  assert.match(app, /launch-plan/);
 });

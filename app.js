@@ -7446,6 +7446,15 @@ sidePanel.addEventListener('change',function(e){if(e.target.id==='flSpeed'&&flig
    strips were wrapped front/back (mirrored) to skin the cylinders.
    Sound is synthesised live with WebAudio — no audio files. */
 var launchActive=false, launchState=null, lcAudio=null, lcSoundOn=true;
+/* Reserve explicitness is per-setup, never forever (owner retest
+ * 2026-12-15T19:50Z crashed again): a reserve touched in an
+ * earlier flight must not silently authorise the next one. */
+var lcReserveExplicit=false,lcReserveExplicitAt=0,lcLastIgnitionAt=0;
+function lcReserveExplicitCurrent(){
+ var st=launchState;
+ if(st&&!st.done&&st.reserveExplicitThisSetup!==undefined)return !!st.reserveExplicitThisSetup;
+ return window.UniverseHeavy?UniverseHeavy.reserveExplicitCurrent(lcReserveExplicitAt,lcLastIgnitionAt):(lcReserveExplicit&&lcReserveExplicitAt>lcLastIgnitionAt);
+}
 var lcPending=false, lcAutoLaunch=false, lcUserLookT=0, lcTrackS2=false,launchDirectEntry=false;
 var launchGateStart=0,launchGateTimer=null,launchGateData=null;
 function launchDuration(seconds){if(!Number.isFinite(seconds))return '—';seconds=Math.max(0,Math.ceil(seconds));return seconds>=60?Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s':seconds+'s';}
@@ -7891,7 +7900,12 @@ function startLaunch(){
  if(new URLSearchParams(location.search).get('realearth')==='1'&&!assetL?.continuous?.ready){lcSetMsg('Global Earth terrain still initializing; ignition is held.');return;}
  resetSurfaceFalcon();                    // a fresh rocket on the pad for every flight
  lcAudioStart();
- launchState={t:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0};
+ /* Capture whether Reserve was truly chosen during THIS setup
+  * (after the previous ignition), then start a fresh explicit
+  * window: last flight's touch does not authorise this one. */
+ var _reserveExplicitThisSetup=window.UniverseHeavy?UniverseHeavy.reserveExplicitCurrent(lcReserveExplicitAt,lcLastIgnitionAt):(lcReserveExplicit&&lcReserveExplicitAt>lcLastIgnitionAt);
+ lcLastIgnitionAt=Date.now();
+ launchState={t:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0,reserveExplicitThisSetup:_reserveExplicitThisSetup};
  /* Package 2, item 3 — a fresh cue engine per flight. The "do it"
     inputs call the real commands; nothing here renders prompts. */
  const preparingLaunch=launchState;preparingLaunch.surfacePreparing=true;preparingLaunch.weatherEpochMs=simMs;
@@ -8276,6 +8290,7 @@ function updateLaunch(dt){
      manualPitchDeg:manualGuidance?lcNumInput('lcPitch',0):null,
      manualThrottle:manualGuidance?lcNumInput('lcThrottle',100)/100:null
    };
+   try{window.UniverseFlightRecorder?.event('launch-plan',{vehicle:options.vehicle,dragonMassKg:options.dragonMassKg,stage1ReserveKg:options.stage1ReserveKg,reserveExplicitThisSetup:!!st.reserveExplicitThisSetup,destination:lcVal('lcMissionDestination')},true);}catch(e){}
    st.mission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options):UniverseFalcon.createMission(options);
    if(st.followCore&&st.followCore!=='centre'&&st.followCore!=='dragon')lcFlightCmd({controlBooster:st.followCore});
    /* Package 2, item 7 — a new flight gets a fresh consequence engine. */
@@ -8306,7 +8321,7 @@ function updateLaunch(dt){
    var evs=st.mission.events;
    while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
     if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
-    if(ev.type==='seco'&&ev.orbitGood===false){lcSetPhase('SECO — orbit insertion missed');lcSetMsg('Second stage shut down below a stable orbit (periapsis '+Math.round((ev.periapsisAltitude||0)/1000)+' km). Dragon cannot separate into parking orbit; the spacecraft will fall back unless declared fuel can raise periapsis.');}
+    if(ev.type==='seco'&&ev.orbitGood===false){st.secoMissed=true;lcSetPhase('SECO — orbit insertion missed');lcSetMsg('Second stage shut down below a stable orbit (periapsis '+Math.round((ev.periapsisAltitude||0)/1000)+' km). Dragon cannot separate into parking orbit; the spacecraft will fall back unless declared fuel can raise periapsis.');}
     if(ev.type==='side-booster-separation'&&!st.sideSep){st.sideSep=true;lcThump();
      /* Side anchors leave the stack and fly their own physics
       * trajectories home; struts go with the separation. */
@@ -8393,7 +8408,7 @@ function updateLaunch(dt){
        2,998,016 m. Name the booster, state Dragon continues. */
     var _coreName=st.vehicle==='falcon-heavy'?'Centre booster':'Booster';
     var _coreOutcome=b.phase==='landed'?_coreName+' down — low-speed contact, safety unverified':b.phase==='crashed'?_coreName+' crashed':'Mission ended — '+b.phase;
-    lcSetPhase(snap.aborted?'Mission aborted':snap.phase==='dragon-coast'?_coreOutcome+' · Dragon continues':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
+    lcSetPhase(snap.aborted?'Mission aborted':snap.phase==='crashed'?(st.secoMissed?'Spacecraft crashed — orbit insertion missed':'Spacecraft crashed'):snap.phase==='dragon-coast'?_coreOutcome+' · Dragon continues':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
     setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');
     /* Package 2, item 9 — the return preview refreshes from the real
        orbit the moment the mission ends. */
@@ -8607,7 +8622,7 @@ lcBind('lcVehicle','onchange',function(){
   * Proven setting (headless, d3187e4): 27,000 kg Moon declaration
   * at 36 t/core reserve — 171x201 km parking orbit, all three
   * cores recovered, lunar capture with >500 kg left. */
- if(vehicle==='falcon-heavy'){var resEl=document.getElementById('lcReserve');if(resEl&&Number(resEl.value)===60){resEl.value='36';lcFlightCmd({stage1ReserveKg:36000});}}
+ if(vehicle==='falcon-heavy'){var resEl=document.getElementById('lcReserve');if(resEl&&Number(resEl.value)>36&&!lcReserveExplicitCurrent()){resEl.value='36';lcFlightCmd({stage1ReserveKg:36000});}}
  lcHeavySync(lcSurf());lcFuelPlanSync();
  lcSetMsg(vehicle==='falcon-heavy'?'Falcon Heavy on the pad — three cores, 27 Merlins. Side boosters return to LZ-1 and LZ-2, centre booster to the droneship.':'Falcon 9 on the pad — single core, booster returns to the landing zone.');
 });
@@ -8644,25 +8659,21 @@ lcBind('lcContinueDragon','onclick',function(){lcContinueDragon(launchState);});
  * before and during flight until the parking-orbit handoff; the
  * flown capsule mass follows dry+declared-fuel so kit mass is
  * lifted honestly. Warn-and-allow: nothing here refuses. */
-var lcReserveExplicit=false;
 function lcReserveDefaultCorrection(plan){
- /* Owner log 2026-12-15T09:18:42Z: Heavy Moon declaration at the
-  * untouched 60 t/core default reserve missed parking orbit
-  * (SECO on an empty stage, periapsis below ground), Dragon never
-  * separated and the spacecraft impacted — 'Mission ended —
-  * crashed' while the browser ran on at 30 fps. The vehicle-switch
-  * handler already corrected the default to the proven 36 t/core,
-  * but a fuel declaration made after that (or any path that left
-  * the default in place) re-created the lethal plan silently.
-  * Correct only the untouched default; an explicitly chosen
-  * reserve stays warn-and-allow, physics decides. */
- if(!lcIsHeavy()||lcReserveExplicit)return false;
- var resEl=document.getElementById('lcReserve');
- if(!resEl||Number(resEl.value)!==60)return false;
+ /* Owner retest 2026-12-15T19:50Z (mission-crash-1): spacecraft
+  * crashed AGAIN, same signature. First fix only corrected the
+  * exact 60 default and let a reserve touched in any earlier
+  * flight count as explicit forever. Now: any reserve above the
+  * proven 36 t/core at Heavy Moon mass is corrected unless it
+  * was truly chosen during the current setup (after the
+  * previous ignition). A current explicit choice stays
+  * warn-and-allow; physics decides. */
+ var resEl=document.getElementById('lcReserve');if(!resEl)return false;
  var flown=plan?plan.flownMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).flownMassKg;
- if(!(flown>27000))return false;
+ var decision=window.UniverseHeavy?UniverseHeavy.reserveCorrectionDecision({vehicle:lcIsHeavy()?'falcon-heavy':'falcon9',flownMassKg:flown,reserveT:Number(resEl.value),explicitCurrent:lcReserveExplicitCurrent()}):{correct:lcIsHeavy()&&flown>27000&&Number(resEl.value)>36&&!lcReserveExplicitCurrent(),fromT:Number(resEl.value)};
+ if(!decision.correct)return false;
  resEl.value='36';lcFlightCmd({stage1ReserveKg:36000});
- lcSetMsg('Reserve set to the proven 36 t/core for this Heavy mass — 60 t/core misses parking orbit and the spacecraft falls back. Change Reserve explicitly to override; physics decides.');
+ lcSetMsg('Reserve set to the proven 36 t/core for this Heavy mass — '+decision.fromT+' t/core misses parking orbit and the spacecraft falls back. Change Reserve during this setup to override; physics decides.');
  return true;
 }
 function lcFuelPlanSync(){
@@ -8737,7 +8748,7 @@ function lcFuelDeclarationChanged(){
 }
 lcBind('lcDragonFuel','onchange',lcFuelDeclarationChanged);
 lcBind('lcDragonFuel','oninput',lcFuelPlanSync);
-lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}lcFuelPlanSync();});
+lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}lcReserveDefaultCorrection(null);lcFuelPlanSync();});
 lcFuelPlanSync();
 lcBind('lcTargetAlt','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetAltitudeM:v*1000});});
 /* Package 2, item 9 — the pre-flight preview refreshes whenever a
@@ -8750,7 +8761,7 @@ lcBind('lcPayload','onchange',lcFuelDeclarationChanged);
 lcBind('lcHeatShield','onchange',lcFuelDeclarationChanged);
 lcBind('lcLunarOrbit','onchange',lcFuelDeclarationChanged);
 lcBind('lcPayload','oninput',lcFuelPlanSync);
-lcBind('lcReserve','onchange',function(){lcReserveExplicit=true;var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
+lcBind('lcReserve','onchange',function(){lcReserveExplicit=true;lcReserveExplicitAt=Date.now();if(launchState&&!launchState.done)launchState.reserveExplicitThisSetup=true;var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({stage1ReserveKg:v*1000});});
 lcBind('lcLandDown','onchange',function(){var v=parseFloat(this.value);if(isFinite(v)&&!document.getElementById('lcFreeLanding')?.checked)lcFlightCmd({landingSiteDownrangeM:v*1000});});
 lcBind('lcFreeLanding','onchange',function(){const input=document.getElementById('lcLandDown'),L=lcSurf();if(input)input.disabled=this.checked;const fallback=L?Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z):0;lcFlightCmd({landingSiteDownrangeM:this.checked?null:lcNumInput('lcLandDown',fallback/1000)*1000});});
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(isSimulationEntry()){/* Simulation home is the pad, never the observatory. */ if(surfaceActive&&currentSurf&&currentSurf.id==='earth')beginLaunchAtPad();else{if(surfaceActive)exitSurface();if(mode==='launch')enterLaunchPad();else setMode('launch');}}else{if(surfaceActive)exitSurface();setMode('solar');} if(typeof syncModesLabel==='function')syncModesLabel();};
