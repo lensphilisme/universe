@@ -82,3 +82,32 @@ test('summary judges total mission delta-v, not departure alone', () => {
   assert.ok(wt.includes('departure only — capture total short'));
   assert.ok(!wt.includes("' · enough, with margin ✓'"), 'no departure-only enough claim');
 });
+
+test('walkthrough choices are radio groups with a visible selected state', () => {
+  // Owner bug 2026-12-15: tapping e.g. Follow = Crew Dragon in the
+  // native dropdown showed no persistent selected state on the phone.
+  for (const frag of ["group.setAttribute('role', 'radiogroup')",
+    "b.setAttribute('role', 'radio')",
+    "b.setAttribute('aria-checked', 'false')",
+    "o.btn.setAttribute('aria-checked', on ? 'true' : 'false')",
+    "o.btn.classList.toggle('on', on)",
+    'wt-radio-dot', 'RADIO_SHORT', "dragon: 'Crew Dragon'",
+    'enhanceSelect(ctl)', 'syncRadios()'])
+    assert.ok(wt.includes(frag), 'radio state: ' + frag);
+  // Native select remains the source of truth app.js reads by id;
+  // a radio tap sets it and fires the events existing handlers use.
+  assert.ok(wt.includes("ctl.classList.add('wt-native-hidden')"));
+  assert.ok(wt.includes("ctl.dispatchEvent(new Event('change', { bubbles: true }))"));
+  assert.ok(wt.includes("ctl.dispatchEvent(new Event('input', { bubbles: true }))"));
+  // Programmatic reverts (vehicle locked, Falcon 9 side follow) must
+  // re-sync the pill to the value that will actually fly.
+  assert.ok(wt.includes('setTimeout(syncRadios, 0)'));
+  // Selected pill is unmistakable: accent fill/border + filled dot.
+  assert.match(css, /\.wt-radio\.on\{[^}]*border-color:var\(--accent/);
+  assert.match(css, /\.wt-radio\.on \.wt-radio-dot::after\{[^}]*background:var\(--accent/);
+  assert.match(css, /\.wt-radio\{[^}]*min-height:44px/, 'touch target');
+  assert.match(css, /\.wt-native-hidden\{[^}]*opacity:0/);
+  // Keyboard: roving tabindex + arrows.
+  assert.ok(wt.includes('o.btn.tabIndex = on ? 0 : -1'));
+  assert.ok(wt.includes("e.key === 'ArrowRight'"));
+});

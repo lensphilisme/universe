@@ -151,6 +151,104 @@
 
   function stepTitle(i) { return i === 3 ? destination().arrivalTitle : STEPS[i].title; }
 
+  /* Radio option groups (owner bug 2026-12-15): the walkthrough
+   * choices were native <select> dropdowns, so on the phone a tap
+   * gave no persistent visible "this one is selected" state — the
+   * owner could not see that e.g. Follow = Crew Dragon had taken.
+   * Every select in the sheet now also renders as a radio group:
+   * filled dot + accent border/background + bold on the chosen
+   * option, aria-checked on every option, roving tabindex and
+   * arrow-key movement. The native select stays in the DOM (hidden)
+   * as the single source of truth app.js reads by id; a radio tap
+   * sets its value and fires input+change so every existing
+   * handler runs exactly as before. Sync runs on show, after any
+   * change settles (app.js may revert a choice, e.g. vehicle locked
+   * in flight or Falcon 9 side-booster follow), and on the 1 s
+   * phase interval, so the visible state can never drift from the
+   * value that will actually fly. */
+  var RADIO_SHORT = {
+    lcVehicle: { falcon9: 'Falcon 9', 'falcon-heavy': 'Falcon Heavy' },
+    lcFollowCore: { centre: 'Centre', 'side-left': 'Left', 'side-right': 'Right', dragon: 'Crew Dragon' },
+    lcGuidance: { autopilot: 'Autopilot', manual: 'Manual' },
+    lcMissionDestination: { earth: 'Earth orbit', moon: 'Moon orbit', mars: 'Mars orbit', manual: 'Manual' },
+    lcHeatShield: { leo: 'LEO shield', lunar: 'Lunar shield' },
+    lcLunarOrbit: { 0: 'Elliptical', 100: 'Circular 100 km', 300: 'Circular 300 km', 1000: 'Circular 1,000 km', 2000: 'Circular 2,000 km' }
+  };
+  var radioGroups = []; /* {ctl, buttons:[{btn,value}]} */
+  function syncRadios() {
+    radioGroups.forEach(function (g) {
+      g.buttons.forEach(function (o) {
+        var on = g.ctl.value === o.value;
+        o.btn.classList.toggle('on', on);
+        o.btn.setAttribute('aria-checked', on ? 'true' : 'false');
+        o.btn.tabIndex = on ? 0 : -1;
+      });
+    });
+    var free = $('lcFreeLanding');
+    if (free && free.closest('label'))
+      free.closest('label').classList.toggle('wt-checked', !!free.checked);
+  }
+  function enhanceSelect(ctl) {
+    if (!ctl || ctl.tagName !== 'SELECT' || ctl.dataset.wtRadio) return;
+    var host = ctl.closest('label') || ctl.parentElement;
+    if (!host) return;
+    ctl.dataset.wtRadio = '1';
+    var group = document.createElement('div');
+    group.className = 'wt-radios';
+    group.setAttribute('role', 'radiogroup');
+    var labelText = '';
+    host.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) labelText += n.textContent;
+    });
+    group.setAttribute('aria-label', labelText.trim() || ctl.id);
+    group.dataset.for = ctl.id;
+    var entry = { ctl: ctl, buttons: [] };
+    Array.prototype.forEach.call(ctl.options, function (opt) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wt-radio';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', 'false');
+      b.dataset.value = opt.value;
+      b.title = opt.textContent;
+      b.setAttribute('aria-label', opt.textContent);
+      if (opt.disabled) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
+      var short = (RADIO_SHORT[ctl.id] || {})[opt.value];
+      b.innerHTML = '<span class="wt-radio-dot" aria-hidden="true"></span><span></span>';
+      b.lastChild.textContent = short || opt.textContent;
+      b.addEventListener('click', function () {
+        if (opt.disabled) return;
+        if (ctl.value !== opt.value) {
+          ctl.value = opt.value;
+          ctl.dispatchEvent(new Event('input', { bubbles: true }));
+          ctl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        syncRadios();
+        /* app.js handlers may revert the value during change;
+         * re-sync after they settle so the pill shows truth. */
+        setTimeout(syncRadios, 0);
+      });
+      b.addEventListener('keydown', function (e) {
+        var idx = entry.buttons.findIndex(function (o) { return o.btn === b; });
+        var next = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % entry.buttons.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + entry.buttons.length) % entry.buttons.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = entry.buttons.length - 1;
+        if (next === null) return;
+        e.preventDefault();
+        var target = entry.buttons[next];
+        if (target && !target.btn.disabled) { target.btn.focus(); target.btn.click(); }
+      });
+      group.appendChild(b);
+      entry.buttons.push({ btn: b, value: opt.value });
+    });
+    host.appendChild(group);
+    ctl.classList.add('wt-native-hidden');
+    ctl.setAttribute('aria-hidden', 'true');
+    ctl.tabIndex = -1;
+    radioGroups.push(entry);
+  }
+
   function build() {
     var grid = document.querySelector('.lcFlightGrid');
     if (!grid || $('wtSheet')) return;
@@ -187,6 +285,7 @@
         var host = ctl.closest('label') || ctl;
         el.appendChild(host);
         addInfo(host, id);
+        enhanceSelect(ctl);
       });
       return el;
     });
@@ -202,6 +301,7 @@
       d.querySelectorAll('label').forEach(function (label) {
         var ctl = label.querySelector('select,input');
         if (ctl && INFO[ctl.id]) addInfo(label, ctl.id);
+        if (ctl) enhanceSelect(ctl);
       });
     });
 
@@ -257,6 +357,7 @@
       $('wtBack').disabled = cur === 0;
       $('wtNext').textContent = cur === STEPS.length - 1 ? 'Done ✓' : 'Next ›';
       arrivalNote.textContent = destination().note;
+      syncRadios();
       /* Lunar orbit choice only matters for the Moon; other
        * destinations get their own arrival title/note above. */
       var lunar = $('lcLunarOrbit'), isMoon = val('lcMissionDestination') === 'moon';
@@ -277,8 +378,8 @@
     $('wtBack').onclick = function () { show(cur - 1); };
     $('wtNext').onclick = function () { cur === STEPS.length - 1 ? close() : show(cur + 1); };
     $('wtClose').onclick = close;
-    sheet.addEventListener('input', summary);
-    sheet.addEventListener('change', function () { show(cur); });
+    sheet.addEventListener('input', function () { summary(); syncRadios(); });
+    sheet.addEventListener('change', function () { show(cur); setTimeout(syncRadios, 0); });
 
     /* The ✈️ flight-control icon opens the walkthrough instead of the
      * old scrolling panel. The details element stays for app wiring;
@@ -312,6 +413,7 @@
      * phase, always dismissible, never traps (✕ always visible). */
     var seen = {}, wasLaunching = false;
     setInterval(function () {
+      syncRadios();
       var launching = document.body.classList.contains('launching');
       if (launching && !wasLaunching) { seen = {}; open(0); }
       if (!launching) { wasLaunching = false; return; }
@@ -328,7 +430,17 @@
       open: open, close: close, show: show, summary: summary,
       step: function () { return cur; }, steps: STEPS.length,
       infoIds: Object.keys(INFO), fuelPlan: fuelPlan, stepTitle: stepTitle,
-      destination: function () { return destination().name; }
+      destination: function () { return destination().name; },
+      syncRadios: syncRadios,
+      radioGroups: function () {
+        return radioGroups.map(function (g) {
+          return { id: g.ctl.id, value: g.ctl.value,
+            options: g.buttons.map(function (o) {
+              return { value: o.value, checked: o.btn.getAttribute('aria-checked') === 'true',
+                on: o.btn.classList.contains('on') };
+            }) };
+        });
+      }
     };
     show(0);
   }
