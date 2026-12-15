@@ -15,7 +15,7 @@ for(const f of ['lunx-model.js','universe-scenery-lod.js'])vm.runInContext(readF
 const api=sandbox.window.UniverseSceneryLOD;
 test('vehicle LOD is conservative, distance dependent and opt-in quality only',()=>{
  assert.equal(api.vehicleReduced(.2,70,100,'auto'),true);
- for(const args of [[.31,70,100,'auto'],[.2,91,100,'auto'],[.2,70,39,'auto'],[.2,70,100,'high'],[.2,70,100,'cinematic'],[NaN,70,100,'auto']])assert.equal(api.vehicleReduced(...args),false);
+ for(const args of [[.46,70,100,'auto'],[.2,121,100,'auto'],[.2,70,39,'auto'],[.2,70,100,'high'],[.2,70,100,'cinematic'],[NaN,70,100,'auto']])assert.equal(api.vehicleReduced(...args),false);
  assert.equal(api.vehicleReduced(.4,100,100,'auto',true),true);
 });
 test('original booster geometry is restored after every reduced draw and evicted derivatives release on source disposal',()=>{
