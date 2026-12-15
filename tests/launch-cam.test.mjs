@@ -402,3 +402,61 @@ test('wiring: one eye icon cycles every view; no labelled camera or zoom buttons
   assert.match(fx, /lcCockpitDvBudget/);
   assert.match(css, /body\.launch-cam-screens #lcCockpit\{top:/);
 });
+
+test('chosen view persists through ignition: rocket reset never resets camera (owner 2026-12-15)', () => {
+  const app = read('app.js'), fx = read('lunx-launch.js');
+  // Root cause: startLaunch()->resetSurfaceFalcon()->Lunx.reset(L) reset
+  // the launch camera to ground, discarding walkthrough Follow / eye view.
+  assert.doesNotMatch(fx, /UniverseLaunchCam\.reset\(\)/,
+    'Lunx.reset (ignition path) must not reset the chosen camera');
+  // startLaunch itself must not force a view either.
+  const start = app.slice(app.indexOf('function startLaunch()'), app.indexOf('function enterLaunchPad()'));
+  assert.doesNotMatch(start, /LaunchCam\.reset\(|LaunchCam\.set\('ground'\)/, 'ignition keeps the chosen view');
+  // Explicit exit still resets to ground for the next entry.
+  const exit = app.slice(app.indexOf('function exitLaunch()'), app.indexOf('/* Flight in the surface scene'));
+  assert.match(exit, /UniverseLaunchCam\.reset\(\)/, 'explicit exit resets camera');
+  // Behaviour: a chosen dragon/booster view survives a simulated
+  // ignition reset sequence (no camera call in that path).
+  for (const v of ['dragon', 'booster', 'chase', 'cabin']) {
+    Cam.set(v);
+    assert.equal(Cam.mode(), v, v + ' chosen before ignition stays through liftoff');
+  }
+  Cam.reset();
+  assert.equal(Cam.mode(), 'ground');
+});
+
+test('spacecraft stays framed: follow choice, separation, stale anchor, culling (owner 2026-12-15 T+7:29)', () => {
+  const app = read('app.js'), model = read('lunx-model.js');
+  // Explicit Follow (Dragon / side booster) corrects a contradicting
+  // ground/booster view at ignition and at separation — event-driven,
+  // never per frame, centre+ground default untouched.
+  assert.match(app, /function lcEnsureFollowCamera\(st,atSeparation\)/);
+  assert.match(app, /st\.followCore==='dragon'[\s\S]{0,200}lcSelectCamera\('dragon'\)/);
+  assert.match(app, /lcEnsureFollowCamera\(launchState,false\)/, 'ignition ensures follow framing');
+  assert.match(app, /lcEnsureFollowCamera\(st,true\)/, 'separation ensures follow framing');
+  // The framed assembly is exempt from subpixel culling, and
+  // chase/orbit/top/bottom count as framing the tracked vehicle.
+  assert.match(model, /camTarget0/);
+  assert.match(model, /\['chase','orbit','top','bottom'\]\.includes\(camMode0\)/);
+  assert.match(model, /!==camTarget0\)/, 'framed assembly never subpixel-culled');
+  // Behaviour: a stale return-visual anchor 5 km from the tracked
+  // upper stack must not frame empty sky — camera frames s2 itself.
+  Cam.reset(); Cam.set('dragon');
+  const cam = makeCam(), L = makeL();
+  L.s2.position.set(0, 199400, 800000); L.s2.updateMatrixWorld(true);
+  const stale = new T.Group(); stale.position.set(5000, 199400, 800000); stale.updateMatrixWorld(true);
+  L.model = { returnVisual: { body: stale, capsuleCenter: new T.Vector3(0, 0, 0) } };
+  const st = { trackPos: new T.Vector3(0, 199412, 800000), t: 449, sep: true, followCore: 'dragon' };
+  assert.equal(Cam.apply(T, L, cam, st), true);
+  const d = Cam.debug();
+  near(d.lastTarget[0], 0, 1, 'target x on the ship, not the stale anchor');
+  near(d.lastTarget[1], 199400 + 20.3, 1, 'target y on the capsule');
+  near(cam.position.distanceTo(new T.Vector3(...d.lastTarget)), Cam.DEFAULTS.dragon.dist, 1e-6,
+    'camera at dragon framing distance from the ship');
+  // A agreeing anchor is still used exactly (no behaviour change).
+  const good = new T.Group(); good.position.set(0, 199400, 800000); good.updateMatrixWorld(true);
+  L.model = { returnVisual: { body: good, capsuleCenter: new T.Vector3(0, 21, 0) } };
+  Cam.apply(T, L, cam, st);
+  near(Cam.debug().lastTarget[1], 199421, 1e-6, 'agreeing capsule anchor used as-is');
+  Cam.reset();
+});

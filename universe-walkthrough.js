@@ -184,6 +184,12 @@
         o.btn.tabIndex = on ? 0 : -1;
       });
     });
+    var cont = $('lcContinueDragon');
+    if (cont) {
+      var armed = window.__lcContinueArmed !== false;
+      cont.setAttribute('aria-pressed', armed ? 'true' : 'false');
+      cont.classList.toggle('on', armed);
+    }
     var free = $('lcFreeLanding');
     if (free && free.closest('label'))
       free.closest('label').classList.toggle('wt-checked', !!free.checked);
@@ -366,12 +372,21 @@
       if (shieldCtl && shieldCtl.closest('label')) shieldCtl.closest('label').style.gridColumn = isMoon ? '' : '1 / -1';
       summary();
     }
+    /* Owner bug 2026-12-15: after tapping Done, the sheet redisplayed
+     * mid-flight several times (separation opened the Fuel step over
+     * the ascent, then arrival and return opened theirs). Done — and
+     * ✕, and toggling the ✈ icon shut — dismisses the walkthrough for
+     * the whole flight. It reopens only on the user's own tap, or as
+     * fresh prelaunch setup when Simulation is entered again. No
+     * flight phase ever redisplays it. */
+    var dismissedForFlight = false;
     function open(step) {
       sheet.hidden = false;
       document.body.classList.add('wt-open');
       show(typeof step === 'number' ? step : cur);
     }
     function close() {
+      dismissedForFlight = true;
       sheet.hidden = true; card.hidden = true; document.body.classList.remove('wt-info-open');
       document.body.classList.remove('wt-open');
     }
@@ -408,22 +423,18 @@
       syncDots();
     }
 
-    /* Phase walkthrough: setup opens at the relevant step as the
-     * flight reaches it — pad, departure, arrival, return. Once per
-     * phase, always dismissible, never traps (✕ always visible). */
-    var seen = {}, wasLaunching = false;
+    /* Prelaunch setup only: entering Simulation opens step 1 once.
+     * Flight phases (separation, parking/departure, capture, entry)
+     * never reopen or step-jump the sheet mid-flight — the owner
+     * reaches departure/arrival setup with the ✈ icon when he wants
+     * it. Leaving and re-entering Simulation is a fresh setup, so
+     * the dismissal resets there and only there. */
+    var wasLaunching = false;
     setInterval(function () {
       syncRadios();
       var launching = document.body.classList.contains('launching');
-      if (launching && !wasLaunching) { seen = {}; open(0); }
-      if (!launching) { wasLaunching = false; return; }
-      wasLaunching = true;
-      var phase = (($('lcPhase') || {}).textContent || '').toLowerCase();
-      var key = null, step = null;
-      if (/separat|dragon-coast|parking|departure|transfer/.test(phase)) { key = 'departure'; step = 2; }
-      else if (/capture|arrival|orbit captured|lunar orbit|mars orbit/.test(phase)) { key = 'arrival'; step = 3; }
-      else if (/entry|return|reentry|splashdown|parachute/.test(phase)) { key = 'return'; step = 6; }
-      if (key && !seen[key]) { seen[key] = true; open(step); }
+      if (launching && !wasLaunching) { dismissedForFlight = false; open(0); }
+      wasLaunching = launching;
     }, 1000);
 
     window.UniverseWalkthrough = {
@@ -431,6 +442,8 @@
       step: function () { return cur; }, steps: STEPS.length,
       infoIds: Object.keys(INFO), fuelPlan: fuelPlan, stepTitle: stepTitle,
       destination: function () { return destination().name; },
+      dismissedForFlight: function () { return dismissedForFlight; },
+      isOpen: function () { return !sheet.hidden; },
       syncRadios: syncRadios,
       radioGroups: function () {
         return radioGroups.map(function (g) {

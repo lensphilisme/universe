@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import '../universe-physics.js';
+
+const P = globalThis.UniversePhysics;
+const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+/* Owner flight 2026-12-15: departure burn, then 'Phasing orbit
+ * — waiting for Moon departure window' from December into
+ * February. Root causes: (1) prediction rotated the Moon inside
+ * the ship's orbital plane, hiding the parking-plane vs
+ * lunar-plane mismatch; (2) phasing was passive — perigee
+ * passages sample Moon phase in ~32-degree steps, so the
+ * <16,000 km window could take months; (3) no plane-change
+ * burn existed at all. Headless before fix, 10-degree plane:
+ * phasing until day 173, final burn, 52,827 km miss, stuck in
+ * 'arrival'. Guidance now: honest Moon-plane prediction,
+ * node-gated departure burns (apsidal line in Moon plane),
+ * apoapsis predictive plane/apsidal alignment
+ * burns, period-adjust rescue after 60 days phasing, missed-arrival
+ * re-phase. */
+
+function chain(inclDeg, moonPhase, fuelKg) {
+  const muE = P.bodies.earth[1], muM = P.bodies.moon[1];
+  const md = 384400000, rate = Math.sqrt(muE / md ** 3);
+  const moonAt = (t) => {
+    const a = moonPhase + rate * t;
+    return { id: 'moon',
+      p: [md * Math.cos(a), md * Math.sin(a), 0],
+      v: [-md * rate * Math.sin(a), md * rate * Math.cos(a), 0],
+      mu: muM, radius: P.bodies.moon[0] };
+  };
+  const r0 = 6571000, vc = Math.sqrt(muE / r0);
+  const i = inclDeg * Math.PI / 180;
+  const s = P.start([r0, 0, 0], [0, vc * Math.cos(i), vc * Math.sin(i)]);
+  s.propulsion = { dryKg: 9500, fuelKg, ispS: 300, thrustN: 1600,
+    usedDeltaVMps: 0 };
+  let t = 0, minMoon = Infinity, minEarthAlt = Infinity;
+  const phases = new Set();
+  while (t < 100 * 86400) {
+    const moon = moonAt(t);
+    const earth = { id: 'earth', p: [0, 0, 0], v: [0, 0, 0],
+      mu: muE, radius: P.bodies.earth[0] };
+    const dt = P.norm(P.sub(s.p, moon.p)) < 8e7 ? 10
+      : P.norm(s.p) < 3e7 ? 5 : 60;
+    P.step(s, dt, { p: moon.p, v: moon.v }, [earth, moon], P.G0, 30000);
+    t += dt;
+    minMoon = Math.min(minMoon, P.norm(P.sub(s.p, moon.p)));
+    minEarthAlt = Math.min(minEarthAlt,
+      P.norm(s.p) - P.bodies.earth[0]);
+    if (s.propulsion.guidancePhase) phases.add(s.propulsion.guidancePhase);
+    if (s.propulsion.guidancePhase === 'lunar-orbit') break;
+    if (s.propulsion.fuelKg <= 0) break;
+  }
+  return { s, t, minMoon, minEarthAlt, phases };
+}
+
+test('inclined parking plane (20 deg) reaches Moon arrival at 32,000 kg, no months-long phasing', () => {
+  const r = chain(20, 2.5, 32000);
+  assert.ok(['arrival', 'lunar-orbit'].includes(
+    r.s.propulsion.guidancePhase),
+    `ended ${r.s.propulsion.guidancePhase} at ${(r.t / 86400).toFixed(1)}d`);
+  assert.ok(r.t < 60 * 86400,
+    `arrival day ${(r.t / 86400).toFixed(1)} (was phasing into month 3+)`);
+  assert.ok(r.minMoon < 20000000,
+    `closest Moon approach ${Math.round(r.minMoon / 1000)} km`);
+  assert.ok(r.minEarthAlt > 100000, 'no Earth impact');
+  assert.ok(r.minMoon > P.bodies.moon[0], 'no lunar impact');
+  for (const ph of ['departure', 'phasing', 'final', 'transfer', 'arrival'])
+    assert.ok(r.phases.has(ph), `phase ${ph} flown`);
+});
+
+test('HUD names bodies and stale launch overlay leaves mission-orbit', () => {
+  assert.match(app, /altitude above '\+refName/); /* scale-truth nearest-body HUD supersedes destination-altitude label */
+  assert.match(app, /flightReference\(state\.p,state\.v/);
+  assert.match(app, /speed rel '\+refName/);
+  assert.doesNotMatch(app, /' · altitude ref '/);
+  assert.match(css,
+    /body\.mission-orbit #launchHud,body\.mission-orbit #launchHudBubble\{display:none!important\}/);
+  assert.match(app, /aligning plane and timing for/);
+  assert.match(app, /up to ~32,000 kg when the parking-orbit plane is inclined/);
+});

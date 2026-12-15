@@ -247,3 +247,31 @@ test('attached Dragon X completes numerical Earth recovery with mass-dependent d
  while(P.norm(st.p)>b[0]&&n++<100000&&!st.returnVehicle.failure){const air=P.atmosphericFlow(st.p,st.v,[point]),dt=air?.rho>1e-8?.05:.5,thrust=Math.min(P.G0,rem/dt);P.controlled(st,dt,[point],P.mul(P.unit(st.v),-thrust));rem-=thrust*dt;}
  assert.equal(st.returnVehicle.phase,'main');assert.equal(st.returnVehicle.massKg,11700);assert.ok(P.norm(st.p)<=b[0]);assert.ok(P.norm(st.v)>8.2&&P.norm(st.v)<12);assert.ok(st.returnVehicle.shieldRemaining>0);
 });
+
+test('flight reference is nearest body, not destination (owner 2026-12-15)',()=>{
+ // Ship 201.6 km above Earth, Moon 386.9k km away: altitude/speed/
+ // gravity/up must read Earth, distance-to-Moon stays separate.
+ const er=O.body('earth').meanRadiusM,ship=[er+201600,0,0];
+ const vCirc=Math.sqrt(O.body('earth').mu/(er+201600));
+ const ref=O.flightReference(ship,[0,vCirc,0],[
+  {id:'earth',center:[0,0,0],velocity:[0,0,0]},
+  {id:'moon',center:[386900000+O.body('moon').meanRadiusM,0,0],velocity:[0,1022,0]}]);
+ assert.equal(ref.id,'earth');
+ assert.ok(Math.abs(ref.altitudeM-201600)<1);
+ assert.ok(Math.abs(ref.speedRelativeMps-vCirc)<1e-6);
+ assert.ok(Math.abs(ref.circularSpeedMps-vCirc)<1e-6);
+ assert.ok(ref.gravityMps2>9&&ref.gravityMps2<9.5);
+ assert.deepEqual(ref.up,[1,0,0]);
+ // Near the Moon the reference flips to the Moon.
+ const mr=O.body('moon').meanRadiusM;
+ const ref2=O.flightReference([mr+100000,0,0],[0,1600,0],[
+  {id:'earth',center:[384400000,0,0],velocity:[0,0,0]},
+  {id:'moon',center:[0,0,0],velocity:[0,0,0]}]);
+ assert.equal(ref2.id,'moon');assert.ok(Math.abs(ref2.altitudeM-100000)<1);
+ // Wiring: HUD never prints destination distance as altitude again.
+ const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ assert.ok(!app.includes("' · altitude ref '"));
+ assert.match(app,/altitude above '\+refName/);
+ assert.match(app,/speed rel '\+refName/);
+ assert.match(app,/distance to '\+R\.BODIES\[f\.to\]\.name/);
+});

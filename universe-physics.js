@@ -397,12 +397,17 @@ function coast(s,dt,points){if(s.propulsion){s.propulsion.actualThrustN=0;s.prop
  * burns need the panel's ~3.14 km/s.
  * The departure takes weeks and the Moon moves ~13 deg/day, so
  * phasing is closed-loop, never a fixed offset: (1) perigee
- * burns raise apoapsis to a ~140,000 km phasing ellipse;
- * (2) the ship waits in that ellipse (perigee-maintenance burns
- * at apoapsis against lunar perturbation) while guidance
- * predicts, at each perigee approach, whether the final burn
- * plus transfer coast would meet the moving Moon; (3) only
- * then the final perigee burn raises apoapsis to the Moon;
+ * burns (gated to Moon-plane node crossings while the ellipse
+ * forms, so the apsidal line lies in the Moon plane) raise
+ * apoapsis to a ~140,000 km phasing ellipse; (2) in that
+ * ellipse guidance aligns the orbit plane with the Moon's
+ * (normal-thrust burns at node crossings near apoapsis, where
+ * speed is ~0.27 km/s) and actively adjusts the phasing
+ * period with a predictive perigee burn so the next orbit's
+ * final burn meets the moving Moon — passive waiting sampled
+ * Moon phase in ~32-degree steps and took months in the
+ * owner's 2026-12-15 flight; (3) then the final perigee burn
+ * raises apoapsis to the Moon;
  * (4) transfer correction burns fix residual timing error;
  * (5) perilune raise + retrograde capture into lunar orbit.
  * Periapsis guard throughout: burns after perigee passage when
@@ -418,6 +423,22 @@ function perigeeBurnNow(e,cosNu,rPeri,vr){
  if(rPeri<bodies.earth[0]+400000&&vr<0)return false;
  return true;
 }
+/* Perigee-maintenance burn, budget-capped per apoapsis pass:
+ * uncapped arc burns raised perigee to 1.7M km altitude in
+ * proof, wasting Oberth and capture/return fuel. */
+function maintenanceCmd(prop,s,vVec){
+ const mass=prop.dryKg+prop.fuelKg;
+ const fresh=prop._maintLast===undefined||
+  s.elapsed-prop._maintLast>3600;
+ if(fresh)prop._maintBurned=0;
+ const dtEst=fresh?5:
+  Math.max(0,Math.min(3600,s.elapsed-prop._maintLast));
+ prop._maintLast=s.elapsed;
+ prop._maintBurned=(prop._maintBurned||0)+
+  (prop.thrustN||1600)/mass*dtEst;
+ if(prop._maintBurned>=9999)return null;
+ return mul(unit(vVec),1e6);
+}
 function moonRateOf(earth,moon,moonDist){
  return moon.v?norm(sub(moon.v,earth.v||[0,0,0]))/moonDist
   :Math.sqrt(bodies.earth[1]/(moonDist*moonDist*moonDist));
@@ -426,35 +447,46 @@ function moonRateOf(earth,moon,moonDist){
  * energy, then coast to closest Moon approach. Moon modelled
  * circular at its current distance/rate (prediction only; the
  * live state always integrates the real ephemeris points). */
-function predictMoonApproach(s,earth,moon,finalBurn,dvAlong=0){
+function predictMoonApproach(s,earth,moon,finalBurn,dvAlong=0,opts){
  const mu=bodies.earth[1],muM=bodies.moon[1],prop=s.propulsion;
  const rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
  const normal=unit(cross(rVec,vVec));
  const moonVec0=sub(moon.p,earth.p),moonDist=norm(moonVec0);
  const rate=moonRateOf(earth,moon,moonDist);
+ /* Honest geometry (owner flight 2026-12-15): the Moon must be
+  * propagated in ITS OWN orbital plane, not rotated inside the
+  * ship's plane. The old prediction assumed the Moon would meet
+  * the ship in-plane, so a parking orbit inclined to the Moon's
+  * plane (LC-39A eastward launch vs the lunar plane) predicted
+  * a 14,000 km intercept and actually missed by 53,000 km, then
+  * re-phased for months. */
+ const moonVel0=sub(moon.v||[0,0,0],earth.v||[0,0,0]);
+ const moonNormal=norm(moonVel0)>1?unit(cross(moonVec0,moonVel0)):normal;
+ const finalDelayS=(opts&&opts.finalDelayS)||0;
  let p=rVec.slice(),v=vVec.slice(),fuel=prop?prop.fuelKg:0,t=0;
  if(dvAlong)v=add(v,mul(unit(v),dvAlong));
  const mdot=prop?(prop.thrustN||1600)/((prop.ispS||300)*G0):0;
  let done=!finalBurn,best={dist:Infinity,err:null,moonDir:null,
    moonVelDir:null,t:0};
- for(let i=0;i<600000&&t<16*86400;i++){
-  const moonDir=rotateAxis(unit(moonVec0),normal,rate*t);
+ const horizonS=(opts&&opts.horizonS)||16*86400;
+ for(let i=0;i<900000&&t<horizonS;i++){
+  const moonDir=rotateAxis(unit(moonVec0),moonNormal,rate*t);
   const moonP=mul(moonDir,moonDist);
   const r=norm(p),sp=norm(v),h=cross(p,v);
   const eVec=sub(mul(cross(v,h),1/mu),mul(p,1/r)),e=norm(eVec);
   const eps=sp*sp/2-mu/r,a=eps<0?-mu/(2*eps):Infinity;
   const rPeri=eps<0?a*(1-e):r;
   if(r<bodies.earth[0]+80000){best.dist=Math.max(best.dist,1e12);break;}
-  if(!done&&eps>=-mu/(rPeri+0.98*moonDist))done=true;
+  if(!done&&t>=finalDelayS&&eps>=-mu/(rPeri+0.98*moonDist))done=true;
   const md=norm(sub(p,moonP));
   if(done&&md<best.dist)best={dist:md,err:sub(p,moonP),moonDir,
-    moonVelDir:unit(cross(normal,moonDir)),t};
+    moonVelDir:unit(cross(moonNormal,moonDir)),t};
   if(done&&(md<3e6||(best.dist<3e8&&md>best.dist+5e7&&t>best.t+86400)))break;
   if(!done&&fuel<=0)break;
   const dt=md<8e7?10:r<3e7?5:60;
   const cosNu=e>1e-6?dot(eVec,p)/(e*r):1,vr=dot(p,v)/r;
   let thrustAcc=[0,0,0];
-  if(!done&&fuel>0&&perigeeBurnNow(e,cosNu,rPeri,vr)){
+  if(!done&&t>=finalDelayS&&fuel>0&&perigeeBurnNow(e,cosNu,rPeri,vr)){
    thrustAcc=mul(unit(v),(prop.thrustN||1600)/(prop.dryKg+fuel));
    fuel=Math.max(0,fuel-mdot*dt);
   }
@@ -1163,17 +1195,160 @@ function finitePropulsionCmd(s,target,points){
   }
   return [0,0,0];
  }
+ /* Moon-plane geometry shared by departure/phasing. The
+  * parking orbit plane is generally inclined to the Moon's
+  * plane; an intercept is only possible once the ship's plane
+  * is rotated into the Moon's, and that rotation is only
+  * possible around a radius vector lying IN the Moon plane
+  * (the node line). So departure perigee burns are gated to
+  * node crossings: the ellipse's apsidal line then lies in
+  * the Moon plane, apoapsis sits on the node line, and the
+  * phasing plane-change burn at apoapsis can actually align
+  * the planes. Phasing apoapsis is raised to ~260,000 km
+  * (was 140,000) so apoapsis speed is ~0.27 km/s and a
+  * 20-degree plane change costs ~90 m/s, not ~170; the extra
+  * departure energy is repaid by a smaller final burn. */
+ const _moonVelVec=sub(moon.v||[0,0,0],earth.v||[0,0,0]);
+ const _moonNormal=norm(_moonVelVec)>1?
+  unit(cross(moonVec,_moonVelVec)):null;
+ const _shipNormal=unit(h);
+ let _planeAngle=0;
+ if(_moonNormal){
+  const d=Math.max(-1,Math.min(1,dot(_shipNormal,_moonNormal)));
+  _planeAngle=Math.acos(Math.abs(d));
+  prop._planeAngleDeg=_planeAngle*180/Math.PI;
+ }
  if(!prop.guidancePhase)prop.guidancePhase=
    eps>=epsTarget?'transfer':rApo>bodies.earth[0]+1.4e8?'phasing':'departure';
  if(prop.guidancePhase==='departure'){
-  if(rApo>bodies.earth[0]+1.4e8)prop.guidancePhase='phasing';
-  else if(perigeeBurnNow(e,cosNu,rPeri,vr))
-    return mul(unit(vVec),1e6); // perigee burn, prograde
-  else return [0,0,0];
+  /* Low declaration: enter phasing at the old 140,000 km
+   * apoapsis rather than spending the capture reserve
+   * reaching 260,000 km (20,000 kg proof: perigee decayed
+   * into Earth at apoapsis 246,000 km with 495 kg left). */
+  if(rApo>bodies.earth[0]+1.4e8||
+     (rApo>bodies.earth[0]+1.4e8&&prop.fuelKg<1600)){
+   prop.guidancePhase='phasing';prop._phasingSince=s.elapsed;}
+  /* Perigee guard during departure: at apoapsis above ~150,000
+   * km lunar perturbation decays perigee below the surface
+   * within one orbit (proof: Earth impact ~day 17 raising
+   * toward the 260,000 km phasing apoapsis). A prograde burn
+   * at apoapsis raises perigee cheaply — same maintenance the
+   * phasing phase already flew, now also in departure. */
+  else if(rApo>2e8&&rPeri<bodies.earth[0]+280000&&cosNu<-Math.cos(0.25)&&
+      prop.fuelKg>250)return maintenanceCmd(prop,s,vVec)||[0,0,0];
+  else{
+   /* Node-gated perigee burns throughout departure: burn
+    * prograde only near a Moon-plane node crossing on the
+    * perigee side, so the apsidal line stays on the node line
+    * and apoapsis sits in the Moon plane for the phasing
+    * plane-change burn. Gating only while the ellipse formed
+    * let lunar perturbation drift the apsidal line off-node;
+    * then no node crossing occurred at large r and plane
+    * alignment never fired (proof: phasing 140 days, plane
+    * angle growing). Burning at the node near perigee also
+    * pulls a drifted perigee back toward the node. */
+   const nodeArc=!_moonNormal||_planeAngle<=0.05||
+    Math.abs(dot(unit(rVec),_moonNormal))<0.15;
+   const perigeeSide=_planeAngle<=0.05||e<0.1||dot(rVec,eVec)>0;
+   if(nodeArc&&perigeeSide&&
+      (perigeeBurnNow(e,cosNu,rPeri,vr)||
+       (_planeAngle>0.05&&e>=0.1&&r<3e7&&cosNu>0.5)))
+    return mul(unit(vVec),1e6); // perigee/node burn, prograde
+   return [0,0,0];
+  }
  }
  if(prop.guidancePhase==='phasing'){
   if(eps>=epsTarget)prop.guidancePhase='transfer';
   else{
+   /* Active phasing (owner flight 2026-12-15: passive waiting
+    * held the ship in the phasing ellipse from December into
+    * February). Two real problems, two real burns:
+    * (1) PLANE: the parking orbit is inclined to the Moon's
+    * orbital plane and nothing ever aligned it, so the
+    * intercept geometry could miss by tens of thousands of km
+    * forever. At phasing apoapsis the ship moves only
+    * ~0.5 km/s, so rotating the plane there costs ~0.25 km/s
+    * for 30 degrees — cheap, unlike parking orbit. Burn
+    * toward the Moon-plane projection of the velocity.
+    * (2) PERIOD: perigee passages sample the Moon's phase in
+    * ~32-degree steps (2.4-day ellipse vs 13 deg/day Moon),
+    * so a passive wait for a <16,000 km window can take
+    * months. Search a small perigee period-adjust burn whose
+    * predicted NEXT-orbit final burn meets the Moon, and fly
+    * it. That is what a phasing orbit is for. */
+   if(prop._phasingSince===undefined)prop._phasingSince=s.elapsed;
+   const moonNormal=_moonNormal,shipNormal=_shipNormal;
+   const planeAngle=_planeAngle;
+   if(prop._phaseAdjustDv){
+    /* Accumulate burned dv only while actually burning:
+     * counting coast time cleared the adjust burn before
+     * perigee ever arrived (proof: adjMiss 2,993 km repeated
+     * for weeks, fuel frozen, final never triggered). */
+    if(!perigeeBurnNow(e,cosNu,rPeri,vr)){
+     prop._phaseAdjustLast=undefined;return [0,0,0];}
+    const mass=prop.dryKg+prop.fuelKg;
+    const dtEst=prop._phaseAdjustLast===undefined?5:
+     Math.max(0,Math.min(3600,s.elapsed-prop._phaseAdjustLast));
+    prop._phaseAdjustLast=s.elapsed;
+    prop._phaseAdjustBurned=(prop._phaseAdjustBurned||0)+
+     (prop.thrustN||1600)/mass*dtEst;
+    if(prop._phaseAdjustBurned>=Math.abs(prop._phaseAdjustDv))
+     prop._phaseAdjustDv=0;
+    else return mul(unit(vVec),Math.sign(prop._phaseAdjustDv)*1e6);
+   }
+   /* Plane + apsidal alignment by predictive search at
+    * apoapsis. Fixed-direction burns proof-failed three ways:
+    * velocity steering fought natural turning (2,400 kg,
+    * angle worse); normal thrust at apoapsis stuck at the
+    * apoapsis direction's off-plane angle (1,700 kg, stuck
+    * 11 degrees); node-gated burns never fired when the
+    * apsidal line sat off-node (phasing 140 days). So: at
+    * apoapsis, simulate candidate 30 m/s burns (normal,
+    * radial, prograde, both signs) one phasing period ahead
+    * under Earth+Moon gravity, score plane angle plus
+    * apoapsis off-plane angle, and fly the best. Closed-loop,
+    * geometry-agnostic, budget-capped per pass. */
+   if(prop._alignDir){
+    const mass=prop.dryKg+prop.fuelKg;
+    const dtEst=prop._alignLast===undefined?5:
+     Math.max(0,Math.min(3600,s.elapsed-prop._alignLast));
+    prop._alignLast=s.elapsed;
+    prop._alignBurned=(prop._alignBurned||0)+
+     (prop.thrustN||1600)/mass*dtEst;
+    if(prop._alignBurned>=60)prop._alignDir=null;
+    else return mul(prop._alignDir,1e6);
+   }
+   if(moonNormal&&planeAngle>0.05&&r>0.9*rApo&&
+      cosNu<-Math.cos(0.15)&&prop.fuelKg>650&&eps<0&&
+      !prop._alignChecked){
+    prop._alignChecked=true;
+    const score=(dvVec)=>{
+     /* Osculating elements immediately after the candidate
+      * burn: scoring one period later drowned the burn's
+      * effect in lunar-perturbation swing (proof: no candidate
+      * ever beat base by the threshold, alignment never fired). */
+     const vv=add(vVec,dvVec),hh=cross(rVec,vv);
+     const ev=sub(mul(cross(vv,hh),1/mu),mul(rVec,1/r));
+     const d=Math.max(-1,Math.min(1,
+      dot(unit(hh),moonNormal)));
+     const apoOff=norm(ev)>1e-6?
+      Math.abs(dot(unit(ev),moonNormal)):0;
+     return Math.acos(Math.abs(d))+0.25*apoOff;
+    };
+    const base=score([0,0,0]);
+    let bestDir=null,bestScore=base,bestBasis=null;
+    const cands=[shipNormal,mul(shipNormal,-1),
+     unit(rVec),mul(unit(rVec),-1),
+     unit(vVec),mul(unit(vVec),-1)];
+    cands.forEach((dir,idx)=>{
+     const sc=score(mul(dir,60));
+     if(sc<bestScore-0.01){bestScore=sc;bestDir=dir;bestBasis=idx;}
+    });
+    prop._alignScore=bestScore;prop._alignBase=base;
+    if(bestDir){prop._alignDir=bestDir;prop._alignBurned=0;
+     prop._alignLast=undefined;return mul(bestDir,1e6);}
+   }
+   if(r<8e7)prop._alignChecked=false;
    /* Perigee maintenance: lunar perturbation decays perigee
     * over successive phasing orbits; a prograde burn at
     * apoapsis raises it cheaply. Keep final-burn fuel. */
@@ -1184,6 +1359,22 @@ function finitePropulsionCmd(s,target,points){
     const pred=predictMoonApproach(s,earth,moon,true);
     prop._phaseMissKm=pred.dist/1000;
     if(pred.dist<1.6e7)prop.guidancePhase='final';
+    else if(prop.fuelKg>350&&planeAngle<0.1&&eps<0&&
+     s.elapsed-(prop._phasingSince??s.elapsed)>60*86400){
+     const period=2*Math.PI*Math.sqrt(a*a*a/mu);
+     let bestDv=0,bestDist=pred.dist;
+     for(const dv of(prop.fuelKg>1400?[-80,-55,-40,-25,-15,-8,-4,4,8,15,25,40,55,80]:[-15,-8,-4,4,8,15]))
+      for(const orbits of[1,2]){
+       const m=predictMoonApproach(s,earth,moon,true,dv,
+        {finalDelayS:Math.max(0,orbits*period-3600),horizonS:24*86400});
+       if(m.dist<bestDist){bestDist=m.dist;bestDv=dv;}
+      }
+     prop._phaseAdjustMissKm=bestDist/1000;
+     if(bestDv!==0&&bestDist<8e6){
+      prop._phaseAdjustDv=bestDv;prop._phaseAdjustBurned=0;
+      prop._phaseAdjustLast=undefined;
+     }
+    }
    }
    if(r>3e7)prop._phaseChecked=false;
    if(prop.guidancePhase==='phasing')return [0,0,0];
@@ -1246,7 +1437,7 @@ function finitePropulsionCmd(s,target,points){
     * drop apoapsis at perigee and re-phase rather than coast
     * into a perturbed perigee. */
    if(r<1.6e8&&vr<0&&shipMoonDist>1.2e8&&s.elapsed-prop._transferAt>3*86400){
-    prop.guidancePhase=rApo>bodies.earth[0]+2.2e8?'rephase':'phasing';
+    prop.guidancePhase=rApo>bodies.earth[0]+3.2e8?'rephase':'phasing';
     prop._transferAt=undefined;
     return [0,0,0];
    }
@@ -1257,7 +1448,7 @@ function finitePropulsionCmd(s,target,points){
   if(rPeri<bodies.earth[0]+170000){
    prop.guidancePhase='phasing';
    if(vr<0&&r<6e7)return mul(unit(vVec),1e6);
-  }else if(rApo<=bodies.earth[0]+1.7e8)prop.guidancePhase='phasing';
+  }else if(rApo<=bodies.earth[0]+2.9e8)prop.guidancePhase='phasing';
   else if(cosNu>Math.cos(0.2))return mul(unit(vVec),-1e6);
   return [0,0,0];
  }
@@ -1266,6 +1457,16 @@ function finitePropulsionCmd(s,target,points){
   const muM=bodies.moon[1],rMVec=sub(s.p,moon.p),vMVec=sub(s.v,moon.v||[0,0,0]);
   const rM=norm(rMVec),vM=norm(vMVec),epsM=vM*vM/2-muM/rM;
   const hM=cross(rMVec,vMVec),eMVec=sub(mul(cross(vMVec,hM),1/muM),mul(rMVec,1/rM)),eM=norm(eMVec);
+  /* Missed intercept must not stick in 'arrival' forever
+   * (headless incl-10 case: closest approach 52,827 km, then
+   * months labelled arrival). Receding, unbound and far from
+   * the Moon means the intercept failed — re-phase honestly. */
+  if(prop.guidancePhase==='arrival'&&epsM>0&&rM>1.2e8&&
+     dot(rMVec,vMVec)>0){
+   prop.guidancePhase=rApo>bodies.earth[0]+3.2e8?'rephase':'phasing';
+   prop._transferAt=undefined;prop._phaseChecked=false;
+   return [0,0,0];
+  }
   /* Selectable circular lunar orbit (owner order
    * 2026-12-13): Apollo-style altitude choice, 50-2,000 km.
    * Velocity-target feedback after elliptical capture

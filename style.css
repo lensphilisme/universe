@@ -243,6 +243,11 @@ body.launching #launchHud{display:block}
 /* Orbit handoff: mission continues in parking/departure — pad-only
    controls (ignition, skip, eye cycle, lab) leave; exit/details stay. */
 body.mission-orbit #lcIgnite,body.mission-orbit #lcSkip,body.mission-orbit #lcCamEye,body.mission-orbit #lcFx{display:none!important}
+/* The launch HUD stops updating at handoff (frozen T+11:29 /
+   201.6 km / 26.3k km/h in owner screenshots 2026-12-15) and
+   overlapped the live transfer readout — the transfer HUD owns
+   mission-orbit, so the stale launch overlay leaves with the pad. */
+body.mission-orbit #launchHud,body.mission-orbit #launchHudBubble{display:none!important}
 #launchHud h3{font-family:Orbitron,sans-serif;margin:0 0 3px;font-size:16px}
 #launchHud .lphase{color:var(--accent2);font-weight:800;font-size:13px;margin:2px 0 6px}
 #launchTel{display:grid;grid-template-columns:1fr;gap:5px 12px;margin:8px 0}
@@ -876,7 +881,10 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-step select,.wt-step input[type=number]{min-height:44px;font-size:16px;padding:8px;width:100%;background:#0f172a;color:#fff;border:1px solid var(--line);border-radius:10px}
 .wt-step input[type=range]{min-height:44px;width:100%}
 .wt-step input[type=checkbox]{width:24px;height:24px}
-.wt-step>button{position:relative;min-height:48px;border-radius:12px;background:#0f172a;color:#fff;border:1px solid var(--line);font-weight:700;font-size:13px;padding:8px 30px 8px 10px;cursor:pointer}
+.wt-step>button{position:relative;min-height:48px;border-radius:12px;background:#0f172a;color:#94a3b8;border:1px solid var(--line);font-weight:600;font-size:13px;padding:8px 30px 8px 10px;cursor:pointer}
+.wt-step>button[aria-pressed=true]{background:var(--accent,#38bdf8);color:#082f49;border-color:var(--accent,#38bdf8);font-weight:900;box-shadow:0 0 0 2px rgba(56,189,248,.45)}
+.wt-step>button[aria-pressed=true]::before{content:"\2713 ";font-weight:900}
+.wt-step>button:active{background:rgba(56,189,248,.35);color:#fff}
 /* Radio option groups (owner bug 2026-12-15): every walkthrough
    choice shows its selected state persistently — filled dot,
    accent border/background, bold white text. The native select
@@ -887,12 +895,12 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-radios{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;min-width:0}
 .wt-radio{display:flex;align-items:center;gap:7px;min-width:0;min-height:44px;padding:7px 9px;border-radius:10px;background:#0f172a;color:#94a3b8;border:1px solid var(--line);font-size:12.5px;font-weight:600;text-align:left;cursor:pointer;line-height:1.2}
 .wt-radio-dot{flex:0 0 auto;width:16px;height:16px;border-radius:50%;border:2px solid #475569;position:relative}
-.wt-radio.on{background:rgba(56,189,248,.18);border-color:var(--accent,#38bdf8);color:#fff;font-weight:800;box-shadow:0 0 0 1px var(--accent,#38bdf8) inset}
-.wt-radio.on .wt-radio-dot{border-color:var(--accent,#38bdf8)}
-.wt-radio.on .wt-radio-dot::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent,#38bdf8)}
+.wt-radio.on{background:var(--accent,#38bdf8);border-color:var(--accent,#38bdf8);color:#082f49;font-weight:900;box-shadow:0 0 0 2px rgba(56,189,248,.45)}
+.wt-radio.on .wt-radio-dot{border-color:#082f49;background:#082f49}
+.wt-radio.on .wt-radio-dot::after{content:"\2713";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--accent,#38bdf8);font-size:11px;font-weight:900;line-height:1}
 .wt-radio:focus-visible{outline:2px solid var(--accent,#38bdf8);outline-offset:2px}
 .wt-radio:disabled{opacity:.35;cursor:default}
-.wt-step label.wt-checked{color:#fff;font-weight:700}
+.wt-step label.wt-checked{color:#082f49;font-weight:900;background:var(--accent,#38bdf8);border-radius:10px;padding:6px 26px 6px 8px}
 .wt-step input[type=checkbox]{accent-color:var(--accent,#38bdf8)}
 .wt-i{position:absolute;top:0;right:0;width:26px;height:26px;border:0;background:transparent;color:#7dd3fc;font-style:italic;font-size:16px;cursor:pointer;padding:0}
 .wt-step>button .wt-i{top:6px;right:4px}
@@ -938,3 +946,20 @@ body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation
 body.entry-simulation:not(.launch-hud-open) .controls{display:none!important}
 body.entry-simulation .controls .row.jumps{display:none!important}
 body.entry-observation #launchHud,body.entry-observation #launchBtns,body.entry-observation #launchHudBubble,body.entry-observation #lcCueBanner,body.entry-observation #lcCockpit,body.entry-observation #physicalViewCtl{display:none!important}
+
+/* ===== Simulation chrome purity (owner 2026-12-15, revised) =====
+   Owner directive: the physical-transfer panel is not part of the
+   Simulation — remove it there entirely, Observation only. It never
+   shows in Simulation, HUD bubble open or closed, together with the
+   observatory status line, orbit panel, travel cancel, panel
+   show-tabs and zoom buttons. The flight controls it carried
+   (Change destination for Moon round-trip return, Declare maneuver
+   fuel — owner's kept in-orbit declaration, kit/bank/camera) now
+   live in #lcMissionCtl inside the transparent launch HUD, reached
+   by deliberately opening the HUD bubble; destination/fuel setup
+   presentation remains the prelaunch walkthrough. */
+body.entry-simulation #physicalViewCtl,body.entry-simulation #travelTxt,body.entry-simulation #orbitCtl,body.entry-simulation #travelCancel,body.entry-simulation #physicalShow,body.entry-simulation #orbitShow,body.entry-simulation #physicalCameraZoom{display:none!important}
+#lcMissionCtl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:12px}
+#lcMissionCtl:empty{display:none}
+#lcMissionCtl button{min-height:44px;padding:7px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(8,12,28,.55);color:#fff;font-size:12px;font-weight:700;cursor:pointer}
+#lcMissionCtl input{min-height:44px;background:rgba(8,12,28,.55);color:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px}

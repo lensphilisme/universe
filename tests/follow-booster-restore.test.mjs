@@ -18,7 +18,7 @@ test('mid-flight restore overlay always offers a working return to flight',()=>{
 
 test('camera demand drives restore; invisible assemblies cannot block the gate',()=>{
   assert.match(model,/const demanded=new Map\(\)/);
-  assert.match(model,/camMode==='booster'\?'booster'/);
+  assert.match(model,/camMode0==='booster'\?'booster'/);
   assert.match(model,/coldScan\(now,returning\|\|retirementChanged\|\|oldPrefetch!==prefetchAssembly,demanded\)/);
   assert.match(model,/if\(demanded&&!demanded\.has\(id\)\)continue;/);
   // Cabin-gate fix 2026-12-14: waiting candidates are visible-size /

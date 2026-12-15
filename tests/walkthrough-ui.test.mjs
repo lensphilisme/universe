@@ -49,11 +49,18 @@ test('sheet fits a phone with no scroll and never traps the user', () => {
   assert.match(css, /#flightRecorderUI\{bottom:calc\(116px/, 'Log bubble clear of HUD data');
 });
 
-test('phase setups open at the relevant step, once, dismissible', () => {
-  assert.match(wt, /departure.*step = 2/);
-  assert.match(wt, /arrival.*step = 3/);
-  assert.match(wt, /return.*step = 6/);
-  assert.match(wt, /seen\[key\]/, 'once per phase');
+test('Done dismisses for the flight; no phase redisplay mid-flight', () => {
+  // Owner bug 2026-12-15: after Done, separation reopened the Fuel
+  // step over the ascent, then arrival/return reopened theirs.
+  assert.ok(!/separat\|dragon-coast/.test(wt), 'no separation phase trigger');
+  assert.ok(!/seen\[key\]/.test(wt), 'no per-phase auto-open bookkeeping');
+  assert.match(wt, /dismissedForFlight = true/, 'close() dismisses for the flight');
+  // The only automatic open left is fresh prelaunch setup on
+  // entering Simulation, which also resets the dismissal.
+  assert.match(wt, /launching && !wasLaunching\) \{ dismissedForFlight = false; open\(0\); \}/);
+  assert.equal((wt.match(/\bopen\(/g) || []).length, 3,
+    'open() callers: entry setup, ✈ user tap, definition only');
+  assert.match(wt, /sheet\.hidden \? open\(\) : close\(\)/, '✈ icon is the user-tap reopen');
 });
 
 test('arrival step is destination-aware, never Moon-only', () => {
@@ -104,10 +111,25 @@ test('walkthrough choices are radio groups with a visible selected state', () =>
   assert.ok(wt.includes('setTimeout(syncRadios, 0)'));
   // Selected pill is unmistakable: accent fill/border + filled dot.
   assert.match(css, /\.wt-radio\.on\{[^}]*border-color:var\(--accent/);
-  assert.match(css, /\.wt-radio\.on \.wt-radio-dot::after\{[^}]*background:var\(--accent/);
+  assert.match(css, /\.wt-radio\.on \.wt-radio-dot::after\{[^}]*content:/);
   assert.match(css, /\.wt-radio\{[^}]*min-height:44px/, 'touch target');
   assert.match(css, /\.wt-native-hidden\{[^}]*opacity:0/);
   // Keyboard: roving tabindex + arrows.
   assert.ok(wt.includes('o.btn.tabIndex = on ? 0 : -1'));
   assert.ok(wt.includes("e.key === 'ArrowRight'"));
+});
+
+test('selected state is felt: solid fill, check, bold, aria-pressed toggle', () => {
+  // Owner screenshot 2026-12-15: 'Continue with Crew Dragon after
+  // separation' did not feel selected when tapped.
+  const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  assert.ok(app.includes('window.__lcContinueArmed=true'), 'continue choice armed by default');
+  assert.ok(app.includes("b.setAttribute('aria-pressed'"), 'aria-pressed synced');
+  assert.ok(app.includes('window.__lcContinueArmed!==false'), 'auto handoff honours the choice');
+  assert.ok(wt.includes("cont.setAttribute('aria-pressed'"), 'walkthrough syncs toggle');
+  assert.match(css, /\.wt-radio\.on\{[^}]*background:var\(--accent/, 'radio solid accent fill');
+  assert.match(css, /\.wt-radio\.on\{[^}]*font-weight:900/, 'radio bold');
+  assert.match(css, /\.wt-step>button\[aria-pressed=true\]\{[^}]*background:var\(--accent/, 'toggle solid fill');
+  assert.match(css, /\.wt-step>button\[aria-pressed=true\]::before\{[^}]*content:/, 'toggle check mark');
+  assert.match(css, /\.wt-step>button\{[^}]*color:#94a3b8/, 'unselected muted');
 });
