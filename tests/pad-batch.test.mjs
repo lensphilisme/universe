@@ -76,7 +76,7 @@ test('batchRigid without classify leaves siteKind unset and groups under other',
   assert.equal(batch.userData.siteKind, undefined);
 });
 
-test('groups below three leaves are neither batched nor tagged', () => {
+test('pair groups batch (perf30 batch 2); singletons are neither batched nor tagged', () => {
   const { root, site } = padScene();
   const geometry = new T.PlaneGeometry(1, 1);
   const material = new T.MeshStandardMaterial();
@@ -85,11 +85,19 @@ test('groups below three leaves are neither batched nor tagged', () => {
     const m = new T.Mesh(geometry, material); m.position.set(i, 0, 0); site.add(m); leaves.push(m);
   }
   const stats = LunxModel.batchRigid(T, root, [], [], () => true, classify);
-  assert.equal(stats.batches, 0);
+  assert.equal(stats.batches, 1);
+  assert.equal(stats.pairBatches, 1);
+  assert.equal(stats.savedDraws, 1);
   for (const m of leaves) {
-    assert.equal(m.visible, true);
-    assert.equal(m.userData.rigidBatched, undefined);
+    assert.equal(m.visible, false);
+    assert.equal(m.userData.rigidBatched, true);
   }
+  const lone = padScene();
+  const single = new T.Mesh(geometry, material); lone.site.add(single);
+  const loneStats = LunxModel.batchRigid(T, lone.root, [], [], () => true, classify);
+  assert.equal(loneStats.batches, 0);
+  assert.equal(single.visible, true);
+  assert.equal(single.userData.rigidBatched, undefined);
 });
 
 test('enhance dedupes material clones by source and class', () => {

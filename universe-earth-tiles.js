@@ -37,7 +37,7 @@ async function loadTilePair(dem,imagery){
  return [d.value,i.status==='fulfilled'?i.value:null];
 }
 function mount(T,E,group,origin,texture,globalDEM){
- const mobile=(root.UniverseRuntime?.report().device?.constrained??root.UniverseRuntime?.report().mobile)??(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
+ const mobile=(root.UniverseRuntime?.report().device?.constrained??root.UniverseRuntime?.report().mobile)??(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?96:224,N=32;
  const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.DoubleSide,fog:false});
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
  /* Static local matrices: parent sits at the origin offset and each tile

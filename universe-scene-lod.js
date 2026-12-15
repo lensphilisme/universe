@@ -173,6 +173,10 @@
     var cabinTriCap = opts.cabinTriCap || (constrained ? 300000 : Infinity);
     var revealTriBudget = opts.revealTriBudget || (constrained ? 200000 : Infinity);
     var merlinTriCap = opts.merlinTriCap || (constrained ? 600000 : Infinity);
+    /* Perf30 batch4: per-view visible-triangle ceilings for site/detail like Merlin/cabin. Caps above measured pad site/detail totals; reveal beyond cap defers smallest-score first (wantShow sorted), desktop uncapped. */
+    var siteTriCap = opts.siteTriCap || (constrained ? 700000 : Infinity);
+    var detailTriCap = opts.detailTriCap || (constrained ? 500000 : Infinity);
+    var lastScanAt=-Infinity,lastScanView=null,lastScanPos=null,scansSkipped=0;
     var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0, merlinPendingCount = 0, sitePendingCount = 0;
     var revealedTotal = 0, cabinRevealedTotal = 0, merlinRevealedTotal = 0;
     var lastView = null, viewSwitches = 0, contextRestores = 0;
@@ -535,6 +539,9 @@
     function update(cam, view, padPos, viewportH, nowMs) {
       if (!classified || !cam || !cam.position) return report();
       if (nowMs == null) nowMs = nowFn();
+      /* Perf30 batch5 traversal freeze: full record scan (4890 records phone) at most ~12Hz on constrained when view unchanged, camera moved <2m and no reveals pending. View switch / larger move / pending reveal always scans; bands have hysteresis so 80ms cannot flip visible detail. */
+      if(constrained&&lastReport&&view===lastScanView&&pendingShowCount===0&&nowMs-lastScanAt<80&&lastScanPos&&Math.hypot(cam.position.x-lastScanPos[0],cam.position.y-lastScanPos[1],cam.position.z-lastScanPos[2])<2){scansSkipped++;return lastReport;}
+      lastScanAt=nowMs;lastScanView=view;lastScanPos=[cam.position.x,cam.position.y,cam.position.z];
       var focal = focalPx(viewportH, cam.fov);
       if (view !== lastView) {
         if (lastView !== null) {
@@ -653,7 +660,7 @@
              Detail under ~1 px on a 243x416 render is invisible;
              hiding it on constrained devices caps first-upload creep
              without touching close-up quality. Desktop unchanged. */
-          var detailScale = constrained ? 6 : 1;
+          var detailScale = constrained ? 10 : 1;
           hide = rec.hidden ? px < DETAIL_SHOW_PX * detailScale : px < DETAIL_HIDE_PX * detailScale; showScore = px;
         }
         if (hide) {
@@ -682,12 +689,14 @@
         }
       }
       pendingShowCount = 0; cabinPendingCount = 0; merlinPendingCount = 0; sitePendingCount = 0;
-      var visibleMerlinTris = 0, visibleCabinTris = 0;
+      var visibleMerlinTris = 0, visibleCabinTris = 0, visibleSiteTris=0, visibleDetailTris=0;
       if (constrained) {
         for (var mi = 0; mi < records.length; mi++) {
           if (records[mi].hidden || !records[mi].baseVisible) continue;
           if (records[mi].kind === 'merlin') visibleMerlinTris += records[mi].tris || 0;
           else if (records[mi].kind === 'cabin') visibleCabinTris += records[mi].tris || 0;
+          else if (records[mi].kind === 'site') visibleSiteTris += records[mi].tris || 0;
+          else if (records[mi].kind === 'detail') visibleDetailTris += records[mi].tris || 0;
         }
       }
       if (wantShow.length) {
@@ -725,7 +734,9 @@
               (isMerlin && visibleMerlinTris + wtris > merlinTriCap &&
                !(visibleMerlinTris === 0 && bayPx >= 170)) ||
               (isCabin && (wrec.cabinTier == null ? 2 : wrec.cabinTier) > 0 &&
-               visibleCabinTris + wtris > cabinTriCap && visibleCabinTris > 0)) {
+               visibleCabinTris + wtris > cabinTriCap && visibleCabinTris > 0) ||
+              (isSite && visibleSiteTris + wtris > siteTriCap && visibleSiteTris > 0) ||
+              (wrec.kind==='detail' && visibleDetailTris + wtris > detailTriCap && visibleDetailTris > 0)) {
             pendingShowCount++;
             if (isCabin) cabinPendingCount++;
             if (isMerlin) merlinPendingCount++;
@@ -739,7 +750,7 @@
           revealed++; revealedTotal++; revealedTris += wtris;
           if (isCabin) { cabinRevealed++; cabinRevealedTotal++; visibleCabinTris += wtris; }
           if (isMerlin) { merlinRevealed++; merlinRevealedTotal++; visibleMerlinTris += wtris; }
-          if (isSite) siteRevealed++;
+          if (isSite) {siteRevealed++; visibleSiteTris+=wtris;} if(wrec.kind==='detail')visibleDetailTris+=wtris;
         }
         if (revealed > 0) lastRevealAt = nowMs;
       }
@@ -805,7 +816,7 @@
           cabinVisibleTris: visibleCabinTris,
           cabinTriCap: cabinTriCap === Infinity ? null : cabinTriCap,
           cabinRevealBudget: cabinRevealBudget === Infinity ? null : cabinRevealBudget,
-          sitePending: sitePendingCount,
+          sitePending: sitePendingCount, siteVisibleTris:visibleSiteTris, siteTriCap:siteTriCap===Infinity?null:siteTriCap, detailVisibleTris:visibleDetailTris, detailTriCap:detailTriCap===Infinity?null:detailTriCap, scansSkipped:scansSkipped,
           contextRestores: contextRestores
         }
       };

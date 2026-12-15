@@ -267,7 +267,7 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
     ignition overlapping boostback, seconds after separation — the
     compile storm behind the separation tab kill (2026-12-12).
     Intensity alone carries thrust; 0 lights nothing. */
- L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.y-=2;L.exhaust.intensity=280*thrust;L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.y-=2;L.exhaust2.intensity=100*thrust2;
+ L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.y-=2;L.exhaust.intensity=280*thrust+(L.exhaust.userData.singleExhaust?100*thrust2:0);if(L.exhaust2){L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.y-=2;L.exhaust2.intensity=L.exhaust.userData.singleExhaust?0:100*thrust2;}
  if(!st||st.t<0){
   /* Countdown pre-warm (owner liftoff kill, 2026-12-13): allocate the
      pad fluid domain, spawn its worker and compile its volume shader
