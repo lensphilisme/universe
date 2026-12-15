@@ -475,10 +475,10 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
   unique.add(k);queue.push(o);
   /* Side-flip variant: plume/fluid materials flip Front<->Back when
      camera enters box; compile BackSide now, not mid-flight. */
-  if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<64){
+  if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<128){
    const bk=k+'|back';if(!unique.has(bk)){unique.add(bk);
     const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);}}
-  if(queue.length>=64)break;
+  if(queue.length>=128)break; /* separation variants included (next batch) */
  }
  metrics.queued=queue.length;metrics.total=queue.length;metrics.complete=!queue.length;
  return {pump(){

@@ -1060,7 +1060,16 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  if(production&&typeof T.InstancedMesh==='function'){
   const siteStatic=o=>{let p=o;while(p&&p!==root){if(p===booster||p===upper||p===lz||/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section/i.test(p.name))return false;p=p.parent;}return p===root;};
-  if(productionConstrained)batchStats.materialDedupe=dedupeMaterials(T,root,gltf.animations,siteStatic);
+  if(productionConstrained){batchStats.materialDedupe=dedupeMaterials(T,root,gltf.animations,siteStatic);
+   /* Vehicle exterior exact-material dedupe (programs 212 in owner
+      corrective log): identical signature => identical program and
+      sampling, so canonicalising cannot change a pixel; it removes
+      per-draw state changes and lets batching group. Cabin/interior,
+      engine internals, glazing, hatch/arm and animated targets are
+      excluded — anything mutated per-mesh later stays distinct.
+      No material is disposed: zero churn. */
+   const vehicleStatic=o=>{let p=o,veh=false;while(p&&p!==root){if(p===booster||p===upper)veh=true;if(/cabin|interior|seat|console|window|glass|hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|merlin|engine/i.test(p.name))return false;p=p.parent;}return veh&&p===root;};
+   batchStats.vehicleMaterialDedupe=dedupeMaterials(T,root,gltf.animations,vehicleStatic);}
   const inst=batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic);
   batchStats.batches+=inst.batches;batchStats.instances+=inst.instances;batchStats.savedDraws+=inst.savedDraws;
   // Bounded merging for distinct static site meshes with identical material

@@ -11,12 +11,12 @@ test('corrective: site/detail tri caps and scan throttle removed, recorder field
  const s=read('universe-scene-lod.js');
  assert.match(s,/siteTriCap = opts\.siteTriCap \|\| Infinity/);
  assert.match(s,/detailTriCap = opts\.detailTriCap \|\| Infinity/);
- assert.ok(!s.includes('scansSkipped++'),'scan throttle gone');
+ assert.match(s,/scanInterval/,'warp-aware scan throttle (next batch)');
  assert.match(s,/siteVisibleTris/);});
 test('corrective: both exhaust lights restored, no single-light sum',()=>{
  assert.ok(!read('app.js').includes('singleExhaust'));
  assert.match(read('app.js'),/g\.add\(exhaust,exhaust2\)/);
  assert.match(read('lunx-launch.js'),/L\.exhaust2\.intensity=100\*thrust2/);});
 test('one stamp everywhere',()=>{
- assert.match(read('universe-build.js'),/2026-12-15-perf30-corrective-1/);
+ assert.match(read('universe-build.js'),/2026-12-15-perf30-next-1/);
  assert.ok(!read('index.html').includes('perf30-all-1'));});

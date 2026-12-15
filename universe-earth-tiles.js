@@ -21,10 +21,33 @@ function pixels(a){return a[0]*256+a[1]+a[2]/256-32768;}
  * Desktop policy is unchanged. */
 function refinePolicy(mobile,h,bufferHeight){
  if(!mobile)return {screenH:Math.max(720,Math.min(1080,bufferHeight||720)),errorThreshold:4,pruneTicks:8,disposeBudget:Infinity};
- return {screenH:Math.max(240,Math.min(480,bufferHeight||480)),errorThreshold:h>50000?12:4,pruneTicks:40,disposeBudget:4};
+ /* Altitude tiers (owner MAX-Q kill 2026-12-15: at 28 km the h<50 km
+   fine target demanded deep refinement against 112 slots, queue 38,
+   loading 0, fps 3.6-4.2 p95 255 ms, tab killed). Error is in
+   displayed pixels, so coarsening with altitude keeps the same
+   on-screen terrain error the residency budget can complete;
+   descent restores the fine target. Realism is distance-scaled
+   detail only, never different terrain. */
+ return {screenH:Math.max(240,Math.min(480,bufferHeight||480)),errorThreshold:h>50000?12:h>15000?8:h>6000?6:4,pruneTicks:40,disposeBudget:4};
 }
 // Distance to a closed longitude interval on the circle, including the date line.
 const tilePressure=(requests,resident,loading,maxResident)=>requests>0&&resident+loading>=maxResident;
+/* Warp-aware budgets (owner 2026-12-15: speeding to 10k/s likely
+   contributed to the MAX-Q kill — at 10,000x the camera crosses
+   tile bands thousands of times faster than loads complete, so
+   demand rate, not steady-state detail, blows the memory ceiling).
+   High warp coarsens the displayed-pixel error target, caps load
+   concurrency and per-tick builds, and sheds farthest requests
+   beyond a small admission cap. Residency ceiling (112 mobile)
+   is warp-invariant; dropping warp restores full refinement.
+   Detail is distance/time-scaled only — same real terrain. */
+function warpBudget(warp){
+ const w=Math.max(1,Number(warp)||1);
+ if(w<=10)return {warp:w,errorScale:1,concurrency:Infinity,buildPerTick:Infinity,admission:Infinity};
+ if(w<=100)return {warp:w,errorScale:1.5,concurrency:2,buildPerTick:2,admission:24};
+ if(w<=1000)return {warp:w,errorScale:2.5,concurrency:1,buildPerTick:1,admission:12};
+ return {warp:w,errorScale:4,concurrency:1,buildPerTick:1,admission:6};
+}
 function longitudeGap(lon,west,east){
  lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;
  return Math.min(...[-2*PI,0,2*PI].map(offset=>Math.max(west-(lon+offset),0,lon+offset-east)));
@@ -45,7 +68,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   * visibility and disposal only. Freeze at mount/build. */
  const freezeTile=o=>{if(o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
  freezeTile(parent);
- const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0};let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Map();
+ const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0,buildQueued:0,evictedIncomplete:0,requestsShed:0,warp:1};let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Map();const buildQueue=[];
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
  function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
@@ -80,8 +103,12 @@ function mount(T,E,group,origin,texture,globalDEM){
   const timeout=setTimeout(()=>abort.abort(),15000);
   loadTilePair(()=>fetchDEM(n,abort.signal),()=>fetchImagery(n,abort.signal).catch(e=>{if(!abort.signal.aborted)stats.imageryFailures++;return null;})).then(([d,image])=>{
    if(abort.signal.aborted||nodes.get(n.id)!==n){releaseTileImage(image);stats.abandoned++;return;}
-   try{geom(n,d,image);}catch(e){releaseTileImage(image);throw e;}
-   stats.loaded++;if(image)stats.imageryLoaded++;
+   /* Build stagger: geometry construction (33x33 vertices +
+      computeVertexNormals) + imagery upload landing in the load
+      completion callback put multi-ms blocks inside ascent frames
+      (p95 255 ms at MAX-Q). Queue builds; update() drains a bounded
+      number per tick. Parent stays visible meanwhile: no hole. */
+   buildQueue.push({n,d,image});stats.buildQueued=buildQueue.length;
   }).catch(()=>{if(!abort.signal.aborted){n.failedAt=Date.now();stats.failures++;}}).finally(()=>{clearTimeout(timeout);n.abort=null;n.loading=false;stats.loading--;});
  }
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
@@ -94,6 +121,20 @@ function mount(T,E,group,origin,texture,globalDEM){
    non-refining subtrees prune after a short grace, still sequenced
    by the dispose budget and only under a visible parent. */
   const grace=pressure&&!n.refining?4:policy.pruneTicks;
+  /* Incomplete-set pressure eviction: a partially resident sibling
+     set (1-3 of 4) can never display (parent stays visible) yet
+     holds resident slots the queue starves behind (112/112,
+     queue 38, loading 0 at MAX-Q). Under pressure, dispose partial
+     sets farthest-first via the same sequenced budget; complete
+     sets and the visible parent are untouched. */
+  if(pressure&&n.children&&n.mesh&&n.mesh.visible&&tick-n.lastRefine>2){
+   const partial=n.children.filter(c=>c.mesh);
+   if(partial.length&&partial.length<4){
+    for(const c of partial){if(budget.left<=0)break;budget.left--;disposeOne(c);stats.evictedIncomplete++;}
+    if(!n.children.some(c=>c.mesh||c.loading))n.children=null;
+    return;
+   }
+  }
   if(n.children&&tick-n.lastRefine>grace&&n.mesh&&n.mesh.visible){
    /* Sequenced eviction: disposing a whole subtree at once (geometry +
     * imagery textures) is the same burst pattern as the screens/cabin
@@ -130,7 +171,11 @@ function mount(T,E,group,origin,texture,globalDEM){
    n.mesh.visible=false;for(const c of n.children)visit(c,lat,lon,h,screenH,frustum);return;}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.z);
  }
- function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);
+ function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;
+  for(let bi=0;bi<Math.min(mobile?2:8,warpBudget(root.UniverseSpeed?.get?.()).buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();
+   if(nodes.get(job.n.id)!==job.n||job.n.mesh){releaseTileImage(job.image);stats.abandoned++;}
+   else{try{geom(job.n,job.d,job.image);stats.loaded++;if(job.image)stats.imageryLoaded++;}catch(e){releaseTileImage(job.image);stats.failures++;}}}
+  stats.buildQueued=buildQueue.length;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);
   // Rotate tangent frame back to geocentric coordinates.
   const e=[-Math.sin(lon0),Math.cos(lon0),0],u=[Math.cos(lat0)*Math.cos(lon0),Math.cos(lat0)*Math.sin(lon0),Math.sin(lat0)],s=[Math.sin(lat0)*Math.cos(lon0),Math.sin(lat0)*Math.sin(lon0),-Math.cos(lat0)];
   const q=e.map((x,i)=>x*v[0]+u[i]*v[1]+s[i]*v[2]),lat=Math.asin(q[2]/r),lon=Math.atan2(q[1],q[0]);
@@ -143,12 +188,25 @@ function mount(T,E,group,origin,texture,globalDEM){
   }
   requests.clear();
   policy=refinePolicy(mobile,h,mobile?camera.userData?.renderViewportHeight:innerHeight);
+  const wb=warpBudget(root.UniverseSpeed?.get?.());stats.warp=wb.warp;
+  if(mobile)policy={...policy,errorThreshold:policy.errorThreshold*wb.errorScale};
   for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,policy.screenH,frustum);
   const pressure=tilePressure(requests.size,stats.resident,stats.loading,maxResident);
   const budget={left:pressure?Math.max(policy.disposeBudget,8):policy.disposeBudget};for(const n of roots)prune(n,budget,pressure);
-  stats.requestsQueued=requests.size;
-  const concurrency=root.UniverseRuntime?.quality().tileConcurrency||4;
-  for(const [n] of [...requests].sort((a,b)=>b[1].ready-a[1].ready||a[1].ground-b[1].ground)){if(stats.loading>=concurrency||stats.resident+stats.loading>=maxResident)break;if(nodes.get(n.id)===n)load(n);}
+  /* Queue shedding: admit only the nearest/most-complete requests
+     up to the warp admission cap; the rest are dropped this tick
+     (re-requested next tick if still wanted) instead of queueing
+     unbounded demand behind a full residency. */
+  const sorted=[...requests].sort((a,b)=>b[1].ready-a[1].ready||a[1].ground-b[1].ground);
+  /* Normal-ascent admission cap too (real-time log 2026-12-15
+     09:05Z, no warp/drag: queue 34, loading 0, resident 112/112,
+     median frame 66->138 ms, killed 224 s): unbounded queued
+     demand behind full residency is churn with no visible gain. */
+  const admitted=sorted.slice(0,Math.min(wb.admission,mobile?12:Infinity));
+  stats.requestsShed+=sorted.length-admitted.length;
+  stats.requestsQueued=admitted.length;
+  const concurrency=Math.min(root.UniverseRuntime?.quality().tileConcurrency||4,wb.concurrency);
+  for(const [n] of admitted){if(stats.loading>=concurrency||stats.resident+stats.loading>=maxResident)break;if(nodes.get(n.id)===n)load(n);}
  }
  roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
@@ -258,5 +316,5 @@ async function localImagery(lat,lon,spanM=680,n=128){
  ctx.putImageData(image,0,0);
  return {canvas,lat,lon,spanM,n,zoom,tileCount:keys.size,nativeResolutionM:10,nominalTileResolutionM:2*PI*R*Math.cos(lat0)/N,coverage:nonBlack/refs.length,source:'Sentinel-2 cloudless 2016 by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0',sourceUrl:'https://s2maps.eu/'};
 }
-const api={longitudeGap,loadTilePair,bounds,tileFor,pixels,refinePolicy,tilePressure,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
+const api={longitudeGap,loadTilePair,bounds,tileFor,pixels,refinePolicy,tilePressure,warpBudget,mount,localPatch,localImagery,antarcticXY};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseEarthTiles=api;
 })(typeof window!=='undefined'?window:globalThis);
