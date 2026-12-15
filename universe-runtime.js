@@ -58,7 +58,7 @@ function deviceProfile(env=root,maxTextureSize=Infinity,rendererString=''){
  return {mobile,weak,weakDesktop,constrained:mobile||weakDesktop,renderer:rendererString||null,pixels,webgpu:!!nav.gpu,maxTextureSize};
 }
 const device=deviceProfile(),mobile=device.mobile;
-const resolution=[1,.85,.75,.65,.5];
+const resolution=[1,.85,.75,.65];
 // The old controller / resolution factories remain for standalone callers.
 // Only this ladder owns the running application's quality.
 function createGovernor(profile,storage){
@@ -97,13 +97,13 @@ function createGovernor(profile,storage){
   const effects=presets[Math.max(0,2-step)];
   const mobileCap=(profile.mobile||profile.weakDesktop)&&preset!=='cinematic';
   const pixels=Math.max(0,step-2);
-  const scale=mobileCap&&step>=8?.5:resolution[Math.min(3,pixels)]; // 30fps floor: deepest steps trade pixels, never realism content
+  const scale=resolution[Math.min(3,pixels)]; // corrective: 0.65 floor restored (0.5 read cartoon, owner verdict)
   quality=Object.freeze({...effects,preset,step,scale,
    // Phone budget (owner ignition death 2026-12-13): raymarch cost caps
    // on mobile-capped presets. Straight plumes preserved; fewer steps.
    ...(mobileCap?{fireSteps:Math.min(effects.fireSteps,8),nozzleSteps:Math.min(effects.nozzleSteps,5),smokeSteps:Math.min(effects.smokeSteps,12),fluidInterval:Math.max(effects.fluidInterval,.28)}:{}),
    launchCap:mobileCap?scale:2*scale,
-   pixelCap:mobileCap?(step>=8?.5:[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]):2*scale,
+   pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
    smokeStride:mobileCap?effects.waterStride:1,
    // Mobile caps the fluid grid at 16 in every preset except cinematic
    // (mobileCap is false there, so cinematic keeps the full 48); desktop
@@ -128,7 +128,7 @@ function createGovernor(profile,storage){
    // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
    // healthy desktop auto all keep the full map.
    shadowSize:step>=4?1024:2048,
-   textureLimit:Math.min(profile.maxTextureSize||Infinity,step>=9?2048:(profile.mobile||profile.weakDesktop)?4096:8192),
+   textureLimit:Math.min(profile.maxTextureSize||Infinity,(profile.mobile||profile.weakDesktop)?4096:8192), // corrective+4K mandate: phone hires tier stays 4K at every governor step (was 2048 at step>=9)
    anisotropy:step>=2?4:profile.mobile||step===1?8:16});
   return quality;
  }

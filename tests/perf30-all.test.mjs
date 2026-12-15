@@ -7,13 +7,16 @@ test('benchmark gate passes only measured >=30fps stages',()=>{
  assert.equal(good.pass,true);assert.equal(good.stages.pad.maxPrograms,120);
  const bad=ctx.UniverseBenchmark.score([{stage:'pad',fps:15,frameMs:66}]);
  assert.equal(bad.pass,false);assert.equal(ctx.UniverseBenchmark.score([]).pass,false);});
-test('site/detail tri caps + scan throttle pinned',()=>{
+test('corrective: site/detail tri caps and scan throttle removed, recorder fields kept',()=>{
  const s=read('universe-scene-lod.js');
- assert.match(s,/siteTriCap.*700000/);assert.match(s,/detailTriCap.*500000/);
- assert.match(s,/scansSkipped/);assert.match(s,/siteVisibleTris/);});
-test('single exhaust light constrained, summed intensity',()=>{
- assert.match(read('app.js'),/singleExhaust/);
- assert.match(read('lunx-launch.js'),/singleExhaust\?100\*thrust2/);});
+ assert.match(s,/siteTriCap = opts\.siteTriCap \|\| Infinity/);
+ assert.match(s,/detailTriCap = opts\.detailTriCap \|\| Infinity/);
+ assert.ok(!s.includes('scansSkipped++'),'scan throttle gone');
+ assert.match(s,/siteVisibleTris/);});
+test('corrective: both exhaust lights restored, no single-light sum',()=>{
+ assert.ok(!read('app.js').includes('singleExhaust'));
+ assert.match(read('app.js'),/g\.add\(exhaust,exhaust2\)/);
+ assert.match(read('lunx-launch.js'),/L\.exhaust2\.intensity=100\*thrust2/);});
 test('one stamp everywhere',()=>{
- assert.match(read('universe-build.js'),/2026-12-15-perf30-all-1/);
- assert.ok(!read('index.html').includes('perf30-batch1'));});
+ assert.match(read('universe-build.js'),/2026-12-15-perf30-corrective-1/);
+ assert.ok(!read('index.html').includes('perf30-all-1'));});

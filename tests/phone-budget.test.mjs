@@ -8,7 +8,7 @@ test('phone budget: constrained Merlin internals hidden at pad, bottom view gate
   // View-cycle budget (2026-12-14): bottom view lowers the bay gate
   // to 90/110 instead of exempting every internal (8.41M-tri spike).
   assert.match(s,/view === 'bottom' \? \(rec\.hidden \? 110 : 90\) : \(rec\.hidden \? 170 : 140\)/);
-  assert.match(s,/detailScale = constrained \? 10 : 1/);
+  assert.match(s,/detailScale = constrained \? 6 : 1/);
   assert.match(s,/constrained \? 0\.35 : 1/);
   assert.match(s,/constrained&&r\.kind==='detail'/);
 });

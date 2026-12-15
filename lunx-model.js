@@ -1587,7 +1587,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
  root.traverse(o=>collectResources(o,gpuResources));
  L.importedPad?.traverse(o=>collectResources(o,gpuResources));
- const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?256:Infinity,disposeMaterials:productionConstrained});
+ const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?256:Infinity}); /* corrective: material dispose off — 2547 disposed/1981 restored = recompile storm, programs still 273 */
  const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it
@@ -1715,11 +1715,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
   // GPU-only fine-grained paging is safe for animated interior meshes;
   // CPU eviction remains limited to validated source-addressable assemblies.
   if(!frozen)coldManager.update([...roots,...details]);
-  /* Detail CPU eviction only in flight past the freeze window
-   * (missionT>10): pad arrival/approach keeps site payload warm;
-   * ascent/return scenery hidden by LOD leaves CPU memory. */
-  const detailCpu=!frozen&&productionConstrained&&missionT!==null&&missionT>10?details:[];
-  geometryResidency?.scan(frozen?[]:roots,!frozen,demanded,detailCpu.length?{detailRoots:detailCpu,detailAssemblies:new Set(['site'])}:{});
+  /* Corrective: detail CPU eviction off in production. Owner log:
+   * wantedCold 578 site payload evicted in flight while assembly
+   * demand still wanted it, and scan traversed ~4704 detail roots
+   * per update — ascent median 148ms vs 58ms baseline. Assembly
+   * eviction (pre-perf30) unchanged. */
+  geometryResidency?.scan(frozen?[]:roots,!frozen,demanded);
  }
 
  let streamGateInfo={waitingIds:[],inFlightIds:[],stalledIds:[],failedId:null},lastGateForceAt=-Infinity;

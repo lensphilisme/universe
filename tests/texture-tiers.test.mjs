@@ -61,10 +61,10 @@ test('governor textureLimit values feed selection per device class', () => {
   const phone = R.createGovernor({ mobile: true, maxTextureSize: 16384 }, null);
   assert.equal(phone.get().textureLimit, 4096);
   assert.equal(phone.setPreset('cinematic').textureLimit, 4096, 'cinematic phone keeps the 4K texture ceiling');
-  assert.equal(phone.setPreset('performance').textureLimit, 2048);
+  assert.equal(phone.setPreset('performance').textureLimit, 4096, 'phone 4K tier at deepest step');
   const desktop = R.createGovernor({ mobile: false, maxTextureSize: 16384 }, null);
   assert.equal(desktop.get().textureLimit, 8192);
-  assert.equal(desktop.setPreset('performance').textureLimit, 2048);
+  assert.equal(desktop.setPreset('performance').textureLimit, 8192, 'desktop hires unchanged');
 });
 
 test('selectTextureTier picks highest tier <= limit, smallest (never 8K) below 4096', () => {

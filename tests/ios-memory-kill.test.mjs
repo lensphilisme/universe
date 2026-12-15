@@ -135,17 +135,18 @@ test('exact material dedupe: identical site materials canonicalise, animated/sha
   assert.notEqual(a.material, c.material, 'different roughness stays distinct');
 });
 
-test('batch-1 wiring pins: flight-only detail CPU eviction, MSAA, governor floor, tile cap', () => {
+test('corrective wiring: realism restored, churn paths off, dedupe kept', () => {
   const model = readFileSync(new URL('../lunx-model.js', import.meta.url), 'utf8');
-  assert.match(model, /detailCpu=!frozen&&productionConstrained&&missionT!==null&&missionT>10/);
-  assert.match(model, /disposeMaterials:productionConstrained/);
+  assert.ok(!model.includes('detailCpu='), 'detail CPU eviction off in production');
+  assert.ok(!model.includes('disposeMaterials:productionConstrained'), 'material dispose off');
   assert.match(model, /dedupeMaterials\(T,root,gltf\.animations,siteStatic\)/);
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  assert.match(app, /antialias:!\(window\.UniverseRuntime\?\.report\(\)\.device\?\.constrained/);
+  assert.match(app, /antialias:true/);
   const runtime = readFileSync(new URL('../universe-runtime.js', import.meta.url), 'utf8');
-  assert.match(runtime, /mobileCap&&step>=8\?\.5/);
+  assert.ok(!runtime.includes('step>=8?.5'), '0.5 pixel floor removed');
+  assert.match(runtime, /resolution=\[1,\.85,\.75,\.65\]/);
   const tiles = readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8');
-  assert.match(tiles, /maxResident=mobile\?96:224/);
+  assert.match(tiles, /maxResident=mobile\?112:224/);
   const lod = readFileSync(new URL('../universe-scene-lod.js', import.meta.url), 'utf8');
-  assert.match(lod, /detailScale = constrained \? 10 : 1/);
+  assert.match(lod, /detailScale = constrained \? 6 : 1/);
 });

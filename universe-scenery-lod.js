@@ -122,7 +122,7 @@ function vehicleEligible(o){
  return Object.entries(g.attributes).every(([k,v])=>['position','normal','uv','uv1','uv2','uv3','color','tangent'].includes(k)&&!v.isInterleavedBufferAttribute&&!v.isInstancedBufferAttribute&&!v.isFloat16BufferAttribute&&!v.normalized&&v.array?.constructor?.name==='Float32Array'&&v.count===p.count);
 }
 function vehicleReduced(errorPx,spanPx,distance,quality,wasReduced=false){
- return (quality==='auto'||quality==='performance')&&Number.isFinite(errorPx+spanPx+distance)&&distance>=40&&errorPx>=0&&spanPx>0&&errorPx<=(wasReduced?.45:.30)&&spanPx<=(wasReduced?112:90);
+ return (quality==='auto'||quality==='performance')&&Number.isFinite(errorPx+spanPx+distance)&&distance>=40&&errorPx>=0&&spanPx>0&&errorPx<=(wasReduced?.60:.45)&&spanPx<=(wasReduced?150:120); // corrective perf: simplification error stays subpixel (<0.5px show), wider span band cuts vertex load invisibly
 }
 function createVehicle(T,model,mobile=false,extraRoots=null){
  const records=[],entries=new Map(),swapped=[],center=new T.Vector3();

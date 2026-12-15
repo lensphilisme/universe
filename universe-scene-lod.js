@@ -173,9 +173,11 @@
     var cabinTriCap = opts.cabinTriCap || (constrained ? 300000 : Infinity);
     var revealTriBudget = opts.revealTriBudget || (constrained ? 200000 : Infinity);
     var merlinTriCap = opts.merlinTriCap || (constrained ? 600000 : Infinity);
-    /* Perf30 batch4: per-view visible-triangle ceilings for site/detail like Merlin/cabin. Caps above measured pad site/detail totals; reveal beyond cap defers smallest-score first (wantShow sorted), desktop uncapped. */
-    var siteTriCap = opts.siteTriCap || (constrained ? 700000 : Infinity);
-    var detailTriCap = opts.detailTriCap || (constrained ? 500000 : Infinity);
+    /* Corrective: perf30 site/detail tri caps removed — they deferred
+     * real detail into a cartoon read (owner verdict) for no fps win.
+     * Merlin/cabin caps (pre-perf30, proven) stay. Recorder fields kept. */
+    var siteTriCap = opts.siteTriCap || Infinity;
+    var detailTriCap = opts.detailTriCap || Infinity;
     var lastScanAt=-Infinity,lastScanView=null,lastScanPos=null,scansSkipped=0;
     var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0, merlinPendingCount = 0, sitePendingCount = 0;
     var revealedTotal = 0, cabinRevealedTotal = 0, merlinRevealedTotal = 0;
@@ -539,9 +541,7 @@
     function update(cam, view, padPos, viewportH, nowMs) {
       if (!classified || !cam || !cam.position) return report();
       if (nowMs == null) nowMs = nowFn();
-      /* Perf30 batch5 traversal freeze: full record scan (4890 records phone) at most ~12Hz on constrained when view unchanged, camera moved <2m and no reveals pending. View switch / larger move / pending reveal always scans; bands have hysteresis so 80ms cannot flip visible detail. */
-      if(constrained&&lastReport&&view===lastScanView&&pendingShowCount===0&&nowMs-lastScanAt<80&&lastScanPos&&Math.hypot(cam.position.x-lastScanPos[0],cam.position.y-lastScanPos[1],cam.position.z-lastScanPos[2])<2){scansSkipped++;return lastReport;}
-      lastScanAt=nowMs;lastScanView=view;lastScanPos=[cam.position.x,cam.position.y,cam.position.z];
+      /* Corrective: perf30 scan throttle removed, baseline scan cadence restored. */
       var focal = focalPx(viewportH, cam.fov);
       if (view !== lastView) {
         if (lastView !== null) {
@@ -660,7 +660,7 @@
              Detail under ~1 px on a 243x416 render is invisible;
              hiding it on constrained devices caps first-upload creep
              without touching close-up quality. Desktop unchanged. */
-          var detailScale = constrained ? 10 : 1;
+          var detailScale = constrained ? 6 : 1;
           hide = rec.hidden ? px < DETAIL_SHOW_PX * detailScale : px < DETAIL_HIDE_PX * detailScale; showScore = px;
         }
         if (hide) {
