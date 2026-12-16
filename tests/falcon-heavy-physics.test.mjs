@@ -104,7 +104,7 @@ test('separation sequence is physics-driven and in order', () => {
 });
 
 test('all three cores recover independently: LZ-1, droneship, LZ-2', () => {
-  const m = createMission({ vehicle: 'falcon-heavy', dragonMassKg: MOON_SHIP_KG });
+  const m = createMission({ vehicle: 'falcon-heavy', dragonMassKg: MOON_SHIP_KG, stage1ReserveKg: 30000 });
   const phasesSeen = { 'side-left': new Set(), centre: new Set(), 'side-right': new Set() };
   let snap;
   for (let i = 0; i < 12000 && !m.done; i++) {
@@ -188,7 +188,7 @@ test('Falcon 9 default is unchanged', () => {
   assert.equal(f9.finalState.propellant.sideKg, 0);
   const meco = byType(f9.events, 'meco');
   assert.ok(Math.abs(meco.t - 136) < 2, `F9 MECO t=${meco.t}`);
-  assert.ok(Math.abs(f9.orbit.periapsis - 164623) < 3000, /* anticipate-4 pressure-ratio Merlin */
+  assert.ok(Math.abs(f9.orbit.periapsis - 185724) < 3000, /* US76 + LC-39A recalibration */
     `F9 periapsis ${f9.orbit.periapsis}`);
   assert.equal(f9.boosterState.phase, 'landed');
   assert.equal(f9.success.overall, true);

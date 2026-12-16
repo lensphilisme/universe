@@ -72,8 +72,8 @@
     lcTargetAlt: ['How high your parking orbit circles above Earth.',
       function () { var a = num('lcTargetAlt', 200); return 'Circular orbit speed v = √(μ/r), μ = 3.986×10¹⁴ m³/s². At ' + fmt(a) + ' km: r = ' + fmt(6371 + a) + ' km, v = ' + fmt(orbitSpeed(a)) + ' m/s, one lap ≈ ' + (2 * Math.PI * (6371 + a) / (orbitSpeed(a) / 1000) / 60).toFixed(1) + ' minutes.'; }],
     lcTargetInc: ['How tilted your orbit ring is versus the equator.',
-      function () { var i = num('lcTargetInc', 0), v = orbitSpeed(num('lcTargetAlt', 200));
-        return 'Tilting an orbit is expensive: Δv = 2·v·sin(Δi/2). At ' + fmt(v) + ' m/s, ' + fmt(i) + '° of tilt costs ≈ ' + fmt(2 * v * Math.sin(i * Math.PI / 360)) + ' m/s — why rockets launch toward their target plane instead of turning later.'; }],
+      function () { var i = num('lcTargetInc', 28.6084), v = orbitSpeed(num('lcTargetAlt', 200));
+        return 'LC-39A sits at 28.6° latitude, so Earth rotation already gives ≈408 m/s east and a due-east launch (azimuth 90°) flies a 28.6° inclination — the minimum directly reachable. Launch azimuth sets inclination: cos(i) = cos(lat)·sin(azimuth); ISS 51.6° needs azimuth ≈45.0°. Below 28.6° needs an expensive plane change Δv = 2·v·sin(Δi/2) (≈' + fmt(2 * v * Math.sin(Math.max(0, 28.6084 - i) * Math.PI / 360)) + ' m/s for ' + fmt(i) + '°). The parking-orbit plane is inclined to the Moon plane, so phasing/plane-alignment burns are part of the Moon budget.'; }],
     lcHeatShield: ['The shield that burns away so the crew does not.',
       function () { var p = fuelPlan(); var where = p.dest === 'moon' ? 'Coming home from the Moon you hit air at ~11.0 km/s'
         : p.dest === 'mars' ? 'The shield matters for coming back to Earth; no Mars return guidance is modelled yet, and a Mars return would arrive faster than a lunar one'
@@ -84,7 +84,7 @@
     lcLunarOrbit: ['The shape of your loop around the Moon.',
       function () { return 'Elliptical capture is the fuel-optimal proven round trip. A low circular orbit (100 km, Apollo-style) costs far more: capture + circularise + return needs ~61,000 kg declared in this model — beyond Heavy lift. Warn-and-allow: pick it and physics decides.'; }],
     lcReserve: ['Fuel the booster keeps in its pocket to fly home and land.',
-      function () { return 'Reserve is per core. More reserve = safer landing, less lift for the ship. Proven Heavy Moon setting: ~36 t/core with 27,000 kg declared recovers all three cores and captures; a Mars declaration heavy enough to matter leaves no recovery margin in this model. Now: ' + fmt(num('lcReserve', 60)) + ' t/core.'; }],
+      function () { return 'Reserve is per core. More reserve = safer landing, less lift for the ship. Proven Heavy Moon setting: ~30 t/core with 27,000 kg declared recovers all three cores and captures; a Mars declaration heavy enough to matter leaves no recovery margin in this model. Now: ' + fmt(num('lcReserve', 60)) + ' t/core.'; }],
     lcFreeLanding: ['Let the booster come down wherever physics takes it.',
       function () { return 'Off: guidance targets the landing zone. On: untargeted descent — watch the real trajectory, drag and landing burn decide the spot.'; }],
     lcLandDown: ['How far downrange the booster aims to land.',

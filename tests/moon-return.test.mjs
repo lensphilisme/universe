@@ -30,12 +30,12 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1],
  * burns prograde at perilune, corrects predictively, and hands
  * over to the Dragon entry model at 250 km.
  * Round-trip declaration is 27,500 kg (37,000 kg flown) at
- * 36 t/core reserve: 27,000 kg captures but its remaining
+ * 30 t/core reserve: 27,000 kg captures but its remaining
  * ~300 m/s cannot fund the ~312 m/s TEI plus corrections. */
 
 test('Heavy round-trip mass: 37,000 kg flown orbits, all cores recover', () => {
   const m = Falcon.runMission(
-    { vehicle: 'falcon-heavy', dragonMassKg: 37000, stage1ReserveKg: 36000 });
+    { vehicle: 'falcon-heavy', dragonMassKg: 37000, stage1ReserveKg: 30000 });
   assert.ok(m.orbit.periapsisAltitude > 150000,
     `periapsis ${m.orbit.periapsisAltitude}`);
   assert.deepEqual(m.cores.map((c) => c.phase),
@@ -130,5 +130,5 @@ test('Moon round trip: capture, one orbit, TEI window, Earth entry', () => {
     s.propulsion.usedDeltaVMps < 4200,
     `total delta-v ${Math.round(s.propulsion.usedDeltaVMps)} m/s`);
   assert.match(app, /Moon ROUND TRIP/);
-  assert.match(app, /declare ~27,500 kg with Reserve ~36 t\/core/);
+  assert.match(app, /declare ~27,500 kg with Reserve ~30 t\/core/);
 });

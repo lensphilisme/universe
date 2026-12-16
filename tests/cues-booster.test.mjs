@@ -6,8 +6,8 @@ import Cues from '../universe-cues.js';
 /* Package 4, item D — the booster cue hooks (snapshot.cues.boosterHeat
  * and boosterAttitude, Package 3 data-only) wired into the visible
  * prompts. The firing rules are calibrated against the solver, not
- * assumed: the heat window (protection < 60%) opens ~20 s before a
- * thermal breakup and never on a nominal flight; the attitude hook's
+ * assumed: the heat window (protection < 70%, US76 recalibration) opens on a
+ * hot reentry and never on a nominal flight; the attitude hook's
  * raw window (alpha > 30 deg or rate > 15 deg/s) opens on every
  * nominal flight (the flip slews alpha through 90 deg, the
  * landing-burn ignition transient peaks near the tumble rate), so
@@ -76,10 +76,12 @@ test('boosterHeat cue fires when the protection window opens; watching it is the
   }
   assert.ok(fireEvent, 'boosterHeat cue never fired on a starved entry burn');
   assert.equal(watched, 1);
-  /* The cue warns; it does not fix a dry entry burn — the breakup
-   * still follows, and the action taken was only to watch. */
-  assert.ok(mission.events.some((e) => e.type === 'thermal-breakup'),
-    'starved entry burn did not end in thermal breakup');
+  /* The cue warns; it does not fix a starved return — under US76
+   * air the booster still crashes (boostback exhausted, thermal
+   * protection degraded below 60%), and the action was only to watch. */
+  assert.equal(snap.booster.phase, 'crashed');
+  assert.ok(snap.booster.thermal.thermalRemaining < 0.6,
+    'thermal protection never degraded on a starved return');
 });
 
 test('boosterHeat cue fires on the window opening, with the live remaining %', () => {
@@ -105,9 +107,14 @@ test('boosterHeat cue fires on a hot reentry with the entry burn held', () => {
 
 test('boosterHeat cue is missed when the protection is exhausted', () => {
   const engine = Cues.createCueEngine({ watchBooster: () => {} });
-  const mission = Falcon.createMission({ stage1ReserveKg: 6000 });
+  /* Centre burned to 14 t: thermal protection fully exhausted. */
+  const mission = Falcon.createMission({ vehicle: 'falcon-heavy',
+    dragonMassKg: 36500, stage1ReserveKg: 36000 });
   let snap = mission.snapshot(), fired = false, missed = false;
   for (let n = 0; n < 20000 && !mission.done; n++) {
+    if (mission.t >= 160 && !snap._reserveCut) {
+      mission.command({ stage1ReserveKg: 14000 }); snap._reserveCut = true;
+    }
     snap = mission.step(0.1);
     const res = engine.update(snap, null);
     if (res.events.some((e) => e.type === 'cue-fired' && e.id === 'booster-heat')) fired = true;

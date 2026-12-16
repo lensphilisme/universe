@@ -89,20 +89,28 @@ test('malformed underground or non-finite epoch states are rejected, snapshots i
  assert.equal(m.snapshot().events.at(-1).type,'impact');
 });
 
-test('launch-anchored geography uses the physical Earth rotation, not launch-plane longitude',()=>{
+test('ECI geography: latitude from polar axis, longitude rotates with Earth',()=>{
+ /* Solver frame is true ECI: +Z north polar axis, +X the LC-39A
+  * meridian at t=0. [R,0,0] is the equator point on that
+  * meridian: latitude 0, longitude = frame longitude. */
  const frame={latitudeDeg:28.6084,longitudeDeg:-80.6043},p=[D.R,0,0];
  const a=D.projectedGeography(p,0,frame);
- assert.ok(Math.abs(a.latitudeDeg-frame.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(a.latitudeDeg)<1e-9);
  assert.ok(Math.abs(a.longitudeDeg-frame.longitudeDeg)<1e-9);
  const b=D.projectedGeography(p,Math.PI/2/7.292115e-5,frame);
  assert.ok(Math.abs(b.latitudeDeg)<1e-9);
  assert.ok(Math.abs(b.longitudeDeg-(a.longitudeDeg-90))<1e-9);
  const fixed=D.projectedGeography([0,D.R,0],Math.PI/2/7.292115e-5,frame);
- assert.ok(Math.abs(fixed.latitudeDeg-a.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(fixed.latitudeDeg)<1e-9);
  assert.ok(Math.abs(fixed.longitudeDeg-a.longitudeDeg)<1e-9);
  const q=D.projectedGeography([0,D.R,0],0,frame);
  assert.ok(Math.abs(q.latitudeDeg)<1e-9);
  assert.ok(Math.abs(q.longitudeDeg-(frame.longitudeDeg+90))<1e-9);
+ const pad=D.projectedGeography(
+   [D.R*Math.cos(frame.latitudeDeg*Math.PI/180),0,
+    D.R*Math.sin(frame.latitudeDeg*Math.PI/180)],0,frame);
+ assert.ok(Math.abs(pad.latitudeDeg-frame.latitudeDeg)<1e-9);
+ assert.ok(Math.abs(pad.longitudeDeg-frame.longitudeDeg)<1e-9);
 });
 test('coarse elevation contact resolves the crossing above sea level',()=>{
  const surface={frame:{latitudeDeg:0,longitudeDeg:0},dem:{width:2,height:2,heights:[1000,1000,1000,1000],source:'synthetic fixture'}};
@@ -377,7 +385,9 @@ test('published Florida soundings supply Cape winds only inside their coverage',
  const archive=JSON.parse(data),frame={latitudeDeg:28.6084,longitudeDeg:-80.6043};
  function at(hour,height){
   const weather=D.createAtmosphericWeather({enabled:true,archive,frame,epochMs:Date.UTC(2026,5,21,hour)});
-  return weather.sample([D.R+height,0,0],0);
+  /* ECI position above LC-39A: latitude from the polar axis. */
+  const phi=frame.latitudeDeg*Math.PI/180;
+  return weather.sample([(D.R+height)*Math.cos(phi),0,(D.R+height)*Math.sin(phi)],0);
  }
  assert.equal(at(0,1000).stationId,'USM00072210');
  assert.equal(at(12,1000).localObservationVerified,false);
@@ -387,5 +397,5 @@ test('published Florida soundings supply Cape winds only inside their coverage',
  assert.equal(at(12,40000).source,'synthetic weather');
  // In the overlap region, the closer Jacksonville noon sounding ends below this altitude.
  const noon=D.createAtmosphericWeather({enabled:true,archive,frame:{latitudeDeg:29.7,longitudeDeg:-82.0},epochMs:Date.UTC(2026,5,21,12)});
- assert.equal(noon.sample([D.R+33200,0,0],0).stationId,'USM00072210');
+ assert.equal(noon.sample([(D.R+33200)*Math.cos(29.7*Math.PI/180),0,(D.R+33200)*Math.sin(29.7*Math.PI/180)],0).stationId,'USM00072210');
 });

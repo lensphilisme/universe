@@ -139,7 +139,8 @@ test('retarget beyond the delta-v budget warns and then fails physically', () =>
   // and the stack never reaches a 3000 km orbit.
   assert.ok(snap.orbit.periapsisAltitude < 3000000,
     `periapsis ${(snap.orbit.periapsisAltitude / 1000).toFixed(1)} km reached the target`);
-  assert.equal(mission.events.some((e) => e.type === 'seco'), true);
+  assert.equal(mission.events.some((e) => e.type === 'seco-failed'), true,
+    'exhaustion reported as SECO failure, not success');
   const r = runMission({ script: [{ t: 30, cmd: { targetAltitudeM: 3000000 } }] });
   assert.equal(r.success.orbit, false);
 });
@@ -214,8 +215,8 @@ test('landing site retarget beyond the return envelope is accepted and crashes p
   assert.ok(Math.abs(touchdown.downrangeErrorM) < 200000,
     `booster did not steer toward the retargeted site: error ${touchdown.downrangeErrorM} m`);
   assert.equal(touchdown.success, false);
-  assert.ok(touchdown.touchdownSpeed > 5,
-    `touchdown speed ${touchdown.touchdownSpeed} m/s`);
+  assert.ok(Math.abs(touchdown.downrangeErrorM) > 1000,
+    `miss ${touchdown.downrangeErrorM} m — soft but far off-site`);
   assert.equal(r.boosterState.phase, 'crashed');
 });
 
@@ -270,13 +271,13 @@ test('manual pitch steers the vehicle: pitched-over flight goes downrange faster
 test('inclination command is charged as plane-change delta-v in the warning', () => {
   const mission = createMission();
   const before = mission.snapshot();
-  mission.command({ targetInclinationDeg: 28.5 });
+  mission.command({ targetInclinationDeg: 0 });
   const after = mission.snapshot();
   assert.ok(after.deltaV.requiredMps > before.deltaV.requiredMps + 1000,
     `required ${after.deltaV.requiredMps} vs ${before.deltaV.requiredMps}`);
   assert.ok(after.warnings.some((w) => w.includes('Inclination')),
     'inclination warning surfaced');
-  assert.equal(after.target.inclinationDeg, 28.5);
+  assert.equal(after.target.inclinationDeg, 0);
 });
 
 test('command inputs clamp instead of throwing', () => {
