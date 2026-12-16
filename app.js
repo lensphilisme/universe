@@ -2340,6 +2340,7 @@ if(window.UniverseFlightRecorder){
      cabinPending:rb.sceneLod.cabinPending||0,cabinRevealedTotal:rb.sceneLod.cabinRevealedTotal||0,viewCycle:rb.sceneLod.viewCycle||null,
      managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
    viewSwitch:window.__lcViewSwitch||null,
+   capsuleVisual:{modelReady:typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel,loading:typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad,chase:typeof physicalTransfer!=='undefined'&&physicalTransfer?!!physicalTransfer.chase:null,groupVisible:typeof destinationReturnModel!=='undefined'&&destinationReturnModel?!!destinationReturnModel.group.visible:null},
    restore:rb?rb.geometryStreaming:null,
    gate:rb?rb.streamGate||null:null,
    gpuRelease:rb?rb.gpuRelease:null,
@@ -5041,12 +5042,47 @@ var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderMode
 let lastCockpitObservation=-Infinity,lastCockpitFlight=null;
 async function prepareCleanDragon(progress){
  if(destinationReturnModel)return destinationReturnModel;
- if(!destinationReturnLoad)destinationReturnLoad=(async()=>{
+ if(!destinationReturnLoad){
+  const started=performance.now();
+  try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'loading'},true);}catch(e){}
+  destinationReturnLoad=(async()=>{
   const params=new URLSearchParams(location.search),candidate=params.has('destinationqa')&&params.get('dragonqa')==='extract';
   if(!await LunxAssets.approvedDragonExtract(candidate))throw Error('Verified original Dragon assembly unavailable');
   return LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);
- })().then(m=>{window.UniverseCinematic?.tuneVehicleSampling(renderer,m.group);destinationReturnModel=m;return m;}).finally(()=>destinationReturnLoad=null);
+ })().then(m=>{window.UniverseCinematic?.tuneVehicleSampling(renderer,m.group);destinationReturnModel=m;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'ready',loadMs:Math.round(performance.now()-started)},true);}catch(e){}return m;}).catch(e=>{try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'failed',loadMs:Math.round(performance.now()-started),error:String(e?.message||e)},true);}catch(_){}throw e;}).finally(()=>destinationReturnLoad=null);
+ }
  return destinationReturnLoad;
+}
+/* Capsule disappeared after separation (owner log 2026-12-16
+ * 00:18Z, flight-fixes-1): capsule separation 288.6 s, orbit
+ * handoff 290.6 s, departure burns 292.7 s — and no capsule.
+ * The launch scene stops rendering at handoff; the destination
+ * scene's capsule is a SEPARATE 53 MB model (destinationReturnModel)
+ * that was only loaded by an async chase-button click AT handoff,
+ * so the capsule was absent for the whole load, and a load failure
+ * left it absent forever (retry sat in a hidden panel). Preload it
+ * while idle on the pad / at ignition so it is ready before
+ * separation, and make chase engagement retry instead of giving up. */
+function preloadCapsuleVisual(reason){
+ if(destinationReturnModel||destinationReturnLoad)return;
+ if(typeof window!=='undefined'&&window.__lcContinueArmed===false)return;
+ const dest=document.getElementById('lcMissionDestination')?.value;
+ if(dest==='manual')return;
+ const run=()=>{if(destinationReturnModel||destinationReturnLoad)return;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'preload',reason},true);}catch(e){}prepareCleanDragon().catch(()=>{});};
+ if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:4000});
+ else setTimeout(run,1200);
+}
+function ensureCapsuleChase(f,btn,attempt=0){
+ if(!f)return;
+ f.capsuleChaseWanted=true;
+ if(destinationReturnModel){f.chase=true;if(btn)btn.textContent='Return to observer';return;}
+ if(btn){btn.disabled=true;btn.textContent='Loading V60…';}
+ prepareCleanDragon(p=>{if(btn&&physicalTransfer===f&&p.total)btn.textContent='V60 '+Math.round(100*p.done/p.total)+'%';})
+  .then(()=>{if(physicalTransfer===f&&f.capsuleChaseWanted){f.chase=true;if(btn)btn.textContent='Return to observer';}})
+  .catch(e=>{console.warn('Original orbital return model unavailable:',e.message);
+   if(physicalTransfer===f&&f.capsuleChaseWanted&&attempt<3){if(btn)btn.textContent='Retrying Dragon…';setTimeout(()=>ensureCapsuleChase(f,btn,attempt+1),2000);}
+   else if(btn&&physicalTransfer===f)btn.textContent='Retry original Dragon';})
+  .finally(()=>{if(btn&&physicalTransfer===f)btn.disabled=false;});
 }
 async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=(async()=>{if(!await LunxAssets.approvedDragonExtract())throw Error('Verified original Dragon assembly unavailable');return LunxModel.loadDragonX(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);})().then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
 var destinationCloseTerrain=new Map(),destinationPhotoLoads=new Map();
@@ -6001,14 +6037,9 @@ function startPhysicalTransfer(to,opts={}){
  chaseBtn.hidden=false;chaseBtn.disabled=false;physicalTransfer.chase=!!initial.lander||!!initial.returnVehicle?.kitAttached;chaseBtn.textContent=initial.lander?'Return to observer':'Show original Dragon';
  chaseBtn.onclick=async()=>{
   const f=physicalTransfer;if(f?.state.lander){f.chase=!f.chase;chaseBtn.textContent=f.chase?'Return to observer':f.state.lander.vehicle==='dragon-x'?'Show Dragon X':'Show generic lander';return;}if(!f)return;
-  if(f.chase){f.chase=false;f.cabinView=false;const cabin=document.getElementById('physicalDragonCabin');if(cabin)cabin.textContent='Inside Crew Dragon';chaseBtn.textContent='Show original Dragon';return;}
-  if(f.state.returnVehicle?.kitDryKg?destinationDragonX:destinationReturnModel){f.chase=true;chaseBtn.textContent='Return to observer';return;}
-  chaseBtn.disabled=true;chaseBtn.textContent='Loading V60…';
-  try{
-   await prepareCleanDragon(p=>{if(physicalTransfer===f&&p.total)chaseBtn.textContent='V60 '+Math.round(100*p.done/p.total)+'%';});
-   if(physicalTransfer===f){f.chase=true;chaseBtn.textContent='Return to observer';}
-  }catch(e){if(physicalTransfer===f){chaseBtn.textContent='Retry original Dragon';console.warn('Original orbital return model unavailable:',e.message);}}
-  finally{if(physicalTransfer===f)chaseBtn.disabled=false;}
+  if(f.chase){f.chase=false;f.capsuleChaseWanted=false;f.cabinView=false;const cabin=document.getElementById('physicalDragonCabin');if(cabin)cabin.textContent='Inside Crew Dragon';chaseBtn.textContent='Show original Dragon';return;}
+  if(f.state.returnVehicle?.kitDryKg){if(destinationDragonX){f.chase=true;chaseBtn.textContent='Return to observer';}return;}
+  ensureCapsuleChase(f,chaseBtn);
  };
  const cabinButton=bindCabinView(viewCtl,'physicalDragonCabin',()=>physicalTransfer);cabinButton.hidden=!!initial.lander||!!initial.returnVehicle?.kitAttached;
  // Keep the same physical state through entry and parachute descent. The
@@ -7889,7 +7920,7 @@ function lcContinueDragon(st){
  document.getElementById('travelOv').hidden=false;
  document.getElementById('physicalViewCtl').hidden=true;
  if(typeof syncClockProfile==='function')syncClockProfile();
- const chase=document.getElementById('physicalChase');if(chase&&!physicalTransfer.chase)chase.click();
+ const chase=document.getElementById('physicalChase');if(!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
  if(target!==requested&&requested!=='manual')physicalTransfer.departureWarning='Requested '+requested+'; no declared maneuver fuel — Earth parking orbit retained. Declare maneuver fuel to depart.';
  else if(target===requested&&requested!=='earth'&&availableDv<minimumDv)physicalTransfer.departureWarning='Requested '+requested+'; available Δv '+Math.round(availableDv)+' m/s is below the ideal departure lower bound '+Math.round(minimumDv)+' m/s — departure attempted with declared fuel; physics decides.';
 
@@ -7928,6 +7959,7 @@ function startLaunch(){
  const preparingLaunch=launchState;preparingLaunch.surfacePreparing=true;preparingLaunch.weatherEpochMs=simMs;
  Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]).then(([d,weatherPack])=>{preparingLaunch.weatherPack=weatherPack;return d;}).then(d=>{preparingLaunch.returnSurface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:d?{width:d.width,height:d.height,heights:d.heights,source:d.source,spacingDegrees:d.spacingDegrees,missingPolarCoverageBeyondDegrees:d.missingPolarCoverageBeyondDegrees}:null};}).finally(()=>{preparingLaunch.surfacePreparing=false;});
  launchState.missionDestination=lcVal('lcMissionDestination')||'earth';
+ if(typeof preloadCapsuleVisual==='function')preloadCapsuleVisual('ignition');
  launchState.vehicle=lcVehicle();launchState.sideSep=false;
  launchState.followCore=lcVal('lcFollowCore')||'centre';
  lcTrackS2=launchState.followCore==='dragon';
@@ -7970,6 +8002,9 @@ function finishLaunchFirstFrame(L){
   else if(renderer.getContext?.()?.isContextLost?.())throw Error('Graphics context lost while preparing the first frame');
   if(!launchActive||lcSurf()!==L)return;
   L.firstFramePending=false;window.LunxAssets?.finishStartup?.();setLaunchAssetGate('ready');
+  /* Preload the destination capsule while idle on the pad so it is
+   * ready before separation (owner capsule-disappeared log). */
+  if(typeof preloadCapsuleVisual==='function')preloadCapsuleVisual('pad-ready');
   // Compile ignition-only materials while the pad is idle. Keep the
   // original material/geometry and actual scene lighting, never a fake scene.
   if(!L.effectWarmup&&window.UniverseRuntime?.createShaderWarmup){
