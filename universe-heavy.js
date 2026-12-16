@@ -143,7 +143,7 @@
    * explicit forever — a stale touch or a leftover 45/50 t value
    * silently re-created the lethal plan. Explicit now means
    * chosen during the CURRENT setup (after the previous
-   * ignition); anything above the proven 36 t/core at Moon mass
+   * ignition); anything above the proven 30 t/core at Moon mass
    * is corrected unless so chosen. Warn-and-allow preserved for
    * a truly current choice. */
   function reserveExplicitCurrent(explicitAtMs, lastIgnitionAtMs) {
@@ -155,9 +155,9 @@
     var reserveT = Number(inp.reserveT);
     if (!isHeavyVehicle(inp.vehicle)) return { correct: false, reason: 'not-heavy' };
     if (!(Number(inp.flownMassKg) > 27000)) return { correct: false, reason: 'light' };
-    if (!Number.isFinite(reserveT) || reserveT <= 36) return { correct: false, reason: 'proven' };
+    if (!Number.isFinite(reserveT) || reserveT <= 30) return { correct: false, reason: 'proven' };
     if (inp.explicitCurrent) return { correct: false, reason: 'explicit-current' };
-    return { correct: true, reserveT: 36, fromT: reserveT, reason: 'stale-or-default' };
+    return { correct: true, reserveT: 30, fromT: reserveT, reason: 'stale-or-default' };
   }
 
   /* Follow/control selection. The user flies one booster manually;

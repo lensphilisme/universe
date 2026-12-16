@@ -166,7 +166,7 @@ test('window pricing: Dec 2026 total exceeds expendable lift, 2035 fits ideal', 
 
 test('Heavy lift wall: expendable maximum and recovery maximum', () => {
   const expendable = Falcon.runMission({ vehicle: 'falcon-heavy',
-    dragonMassKg: 55000, stage1ReserveKg: 0 });
+    dragonMassKg: 50000, stage1ReserveKg: 0 /* US76+LC-39A expendable wall ~50 t */ });
   assert.ok(expendable.orbit.periapsisAltitude > 140000);
   assert.deepEqual(expendable.cores.map(c => c.phase),
     ['crashed', 'crashed', 'crashed']);
@@ -175,7 +175,7 @@ test('Heavy lift wall: expendable maximum and recovery maximum', () => {
   assert.ok(tooHeavy.orbit.periapsisAltitude < 140000,
     'ideal Dec 2026 Mars mass does not reach stable orbit');
   const recovery = Falcon.runMission({ vehicle: 'falcon-heavy',
-    dragonMassKg: 37500, stage1ReserveKg: 35000 });
+    dragonMassKg: 37500, stage1ReserveKg: 30000 });
   assert.ok(recovery.orbit.periapsisAltitude > 150000);
   assert.deepEqual(recovery.cores.map(c => c.phase),
     ['landed', 'landed', 'landed']);

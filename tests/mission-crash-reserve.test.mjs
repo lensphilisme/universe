@@ -18,8 +18,8 @@ test('reproduction: Moon mass at 60 t/core reserve impacts, no Dragon separation
   assert.ok(!r.events.some(e => e.type === 'dragonsep'));
   assert.deepEqual(r.cores.map(c => c.phase), ['landed', 'crashed', 'landed']);
 });
-test('proven setting: Moon mass at 36 t/core reserve reaches parking orbit', () => {
-  const r = Falcon.runMission({ vehicle: 'falcon-heavy', dragonMassKg: 36500, stage1ReserveKg: 36000 });
+test('proven setting: Moon mass at 30 t/core reserve reaches parking orbit', () => {
+  const r = Falcon.runMission({ vehicle: 'falcon-heavy', dragonMassKg: 36500, stage1ReserveKg: 30000 });
   assert.equal(r.finalState.phase, 'dragon-coast');
   assert.ok(r.orbit.periapsisAltitude > 150000);
   assert.deepEqual(r.cores.map(c => c.phase), ['landed', 'landed', 'landed']);
@@ -33,7 +33,7 @@ test('untouched default reserve is corrected; explicit reserve stays warn-and-al
 });
 test('failed insertion is reported honestly, not as a generic mission end', () => {
   assert.match(app, /Spacecraft crashed — orbit insertion missed/);
-  assert.match(app, /SECO — orbit insertion missed/);
+  assert.match(app, /SECO failed — orbit insertion missed/);
 });
 
 /* Owner retest 2026-12-15T19:50Z on mission-crash-1: crashed
@@ -54,10 +54,10 @@ test('route: stale explicit from previous flight does not authorise next', () =>
   for (const reserveT of [60, 50, 45]) {
     const d = Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 36500, reserveT, explicitCurrent: Heavy.reserveExplicitCurrent(explicitAt, lastIgnitionAt) });
     assert.equal(d.correct, true, 'reserve ' + reserveT + ' corrected');
-    assert.equal(d.reserveT, 36);
+    assert.equal(d.reserveT, 30);
   }
   // Corrected plan flies to parking orbit, Dragon separates.
-  const r = Falcon.runMission({ vehicle: 'falcon-heavy', dragonMassKg: 36500, stage1ReserveKg: 36000 });
+  const r = Falcon.runMission({ vehicle: 'falcon-heavy', dragonMassKg: 36500, stage1ReserveKg: 30000 });
   assert.equal(r.finalState.phase, 'dragon-coast');
   assert.ok(r.events.some(e => e.type === 'dragonsep'));
 });
@@ -69,7 +69,7 @@ test('route: reserve truly chosen this setup stays warn-and-allow', () => {
 });
 test('route: light mass / proven reserve / Falcon 9 untouched', () => {
   assert.equal(Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 12519, reserveT: 60, explicitCurrent: false }).correct, false);
-  assert.equal(Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 36500, reserveT: 36, explicitCurrent: false }).correct, false);
+  assert.equal(Heavy.reserveCorrectionDecision({ vehicle: 'falcon-heavy', flownMassKg: 36500, reserveT: 30, explicitCurrent: false }).correct, false);
   assert.equal(Heavy.reserveCorrectionDecision({ vehicle: 'falcon9', flownMassKg: 36500, reserveT: 60, explicitCurrent: false }).correct, false);
 });
 test('app wiring: per-setup explicit, broad correction, honest final phase', () => {

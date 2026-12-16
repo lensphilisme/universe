@@ -187,6 +187,22 @@
   }
 
   function falconDeltaV(snap, vehicle, attached) {
+    /* One honest delta-v model (M9): the Falcon solver's own
+     * snapshot numbers (effective stage-1 Isp, Heavy three-core
+     * budget, loss-inclusive requirement) are the single source
+     * for panel, walkthrough and cockpit. The duplicate below
+     * (single-core, vacuum Isp) is only a fallback for snapshots
+     * that carry no deltaV. */
+    if (snap && snap.deltaV &&
+        num(snap.deltaV.remainingMps) !== null &&
+        num(snap.deltaV.budgetMps) !== null) {
+      return {
+        remainingMps: snap.deltaV.remainingMps,
+        budgetMps: snap.deltaV.budgetMps,
+        requiredMps: num(snap.deltaV.requiredMps),
+        usedMps: snap.deltaV.budgetMps - snap.deltaV.remainingMps
+      };
+    }
     var dragonKg = num(vehicle.dragonMassKg);
     var s2DryKg = num(vehicle.stage2.dryMassKg);
     var s2CapKg = num(vehicle.stage2.propellantKg);

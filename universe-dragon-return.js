@@ -14,16 +14,17 @@ function density(h){const km=Math.max(0,h/1000);for(let i=1;i<layers.length;i++)
 function heatIndicator(rho,speed){return 1.7415e-4*Math.sqrt(Math.max(0,rho)/1.8)*Math.max(0,speed)**3;}
 const profiles={shallow:65000,nominal:25000,steep:-90000};
 const wrapDeg=d=>((d+180)%360+360)%360-180;
-// Rotate within the solver's launch frame first, then anchor its fixed
-// coordinates to geographic up/east/north. A co-rotating pad stays fixed.
-// This is a projection of the simplified dynamics, not a true ECI solution.
+// Solver frame is true ECI: +Z north polar axis, +X the equator point
+// on the frame longitude meridian at t=0, +Y east of it. Latitude is
+// asin(z/r); longitude is the frame longitude plus the inertial
+// longitude minus Earth rotation since t=0. A co-rotating pad at the
+// frame latitude/longitude stays fixed.
 function projectedGeography(p,seconds,frame){
  if(!frame||!Number.isFinite(frame.latitudeDeg)||Math.abs(frame.latitudeDeg)>90||!Number.isFinite(frame.longitudeDeg))return null;
- const lat=frame.latitudeDeg*Math.PI/180,lon=frame.longitudeDeg*Math.PI/180;
- const c=Math.cos(lat),s=Math.sin(lat),cl=Math.cos(lon),sl=Math.sin(lon);
- const spin=(frame.rotationRateRadS??W)*seconds,cs=Math.cos(spin),ss=Math.sin(spin),u=cs*p[0]+ss*p[1],e=-ss*p[0]+cs*p[1];
- const x=u*c*cl-e*sl-p[2]*s*cl,y=u*c*sl+e*cl-p[2]*s*sl,z=u*s+p[2]*c;
- return {latitudeDeg:Math.atan2(z,Math.hypot(x,y))*180/Math.PI,longitudeDeg:wrapDeg(Math.atan2(y,x)*180/Math.PI)};
+ const r=norm(p);if(!(r>0))return null;
+ const spin=(frame.rotationRateRadS??W)*seconds;
+ return {latitudeDeg:Math.asin(clamp(p[2]/r,-1,1))*180/Math.PI,
+  longitudeDeg:wrapDeg(frame.longitudeDeg+(Math.atan2(p[1],p[0])-spin)*180/Math.PI)};
 }
 function terrainAt(dem,geo){
  if(!geo||!dem||!Array.isArray(dem.heights)||!Number.isInteger(dem.width)||!Number.isInteger(dem.height)||dem.width<2||dem.height<2||dem.heights.length!==dem.width*dem.height)return null;
@@ -238,9 +239,13 @@ function createArchivedWeather(pack,frame,epochMs){
   const a=levels[i-1],b=levels[i],q=clamp((height-a.altitudeM)/(b.altitudeM-a.altitudeM));
   const u=a.eastMps+(b.eastMps-a.eastMps)*q,v=a.northMps+(b.northMps-a.northMps)*q;
   const ge=[-Math.sin(lon),Math.cos(lon),0],gn=[-Math.sin(lat)*Math.cos(lon),-Math.sin(lat)*Math.sin(lon),Math.cos(lat)];
-  const earthWind=add(scale(ge,u),scale(gn,v)),x=dot(earthWind,padUp),y=dot(earthWind,padEast),z=dot(earthWind,padNorth);
-  const spin=(frame.rotationRateRadS??W)*seconds,c=Math.cos(spin),sn=Math.sin(spin);
-  return {eastMps:u,northMps:v,densityMultiplier:1,windMps:[c*x-sn*y,sn*x+c*y,z],source:radiosonde?'archived radiosonde profile':'archived forecast profile',dataset:pack.source,stationId:radiosonde?best.stationId??null:null,profileTimeMs:best.timeMs,profileLatitudeDeg:best.latitudeDeg,profileLongitudeDeg:best.longitudeDeg,observed:radiosonde,localObservationVerified:false};
+  const earthWind=add(scale(ge,u),scale(gn,v));
+  // Geographic ECI -> solver ECI: rotate about the polar axis by
+  // minus the frame longitude (solver +X is that meridian at t=0).
+  const cl=Math.cos(lon0),sl=Math.sin(lon0);
+  const windMps=[cl*earthWind[0]+sl*earthWind[1],
+   -sl*earthWind[0]+cl*earthWind[1],earthWind[2]];
+  return {eastMps:u,northMps:v,densityMultiplier:1,windMps,source:radiosonde?'archived radiosonde profile':'archived forecast profile',dataset:pack.source,stationId:radiosonde?best.stationId??null:null,profileTimeMs:best.timeMs,profileLatitudeDeg:best.latitudeDeg,profileLongitudeDeg:best.longitudeDeg,observed:radiosonde,localObservationVerified:false};
  }
  return {sample};
 }

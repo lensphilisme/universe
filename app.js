@@ -8312,10 +8312,11 @@ function lcAudioStart(){
 function lcAudioSet(level,freq){if(lcAudio&&lcSoundOn){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(level,t,0.12); lcAudio.filter.frequency.setTargetAtTime(freq||420,t,0.2)}}
 function lcAudioStop(){if(lcAudio){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(0,t,0.15)}}
 function lcThump(){if(!lcAudio||!lcSoundOn)return; var ctx=lcAudio.ctx,o=ctx.createOscillator(),gn=ctx.createGain(); o.type='sine'; o.frequency.setValueAtTime(90,ctx.currentTime); o.frequency.exponentialRampToValueAtTime(34,ctx.currentTime+0.35); gn.gain.setValueAtTime(0.5,ctx.currentTime); gn.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.4); o.connect(gn); gn.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.45)}
-// Map the planar launch solver's inertial coordinates into the existing
-// canonical world basis at ignition. This preserves both vector norms,
-// radial/tangential velocity and orbital energy; launch latitude and east
-// set the plane. It is not yet a full geographic 3D ascent solution.
+// Map the launch solver's ECI coordinates (Z = north polar axis,
+// X = LC-39A meridian at ignition, Y = east of it) into the
+// canonical world basis at ignition: X = cos(lat)*up -
+// sin(lat)*north, Y = east, Z = sin(lat)*up + cos(lat)*north.
+// Orthonormal, so norms, energy and inclination are preserved.
 function lcMinimumDepartureDv(p,v,target,epoch){
  if(target==='earth'||target==='manual')return 0;
  const P=UniversePhysics,center=physicalBody('earth',epoch),bodyV=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500)),r=P.norm(P.sub(p,center)),speed=P.norm(P.sub(v,bodyV)),mu=P.bodies.earth[1];
@@ -8387,7 +8388,7 @@ function lcContinueDragon(st){
  const up=new THREE.Vector3(Math.cos(lat)*Math.cos(lon),Math.sin(lat),-Math.cos(lat)*Math.sin(lon)).applyQuaternion(q);
  const east=new THREE.Vector3(-Math.sin(lon),0,-Math.cos(lon)).applyQuaternion(q);
  const north=up.clone().cross(east).normalize();
- const map=v=>up.clone().multiplyScalar(v[0]).addScaledVector(east,v[1]).addScaledVector(north,v[2]).toArray();
+ const map=v=>up.clone().multiplyScalar(Math.cos(lat)*v[0]+Math.sin(lat)*v[2]).addScaledVector(east,v[1]).addScaledVector(north,-Math.sin(lat)*v[0]+Math.cos(lat)*v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
  const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo');
  const fuel=plan.fuelKg;
@@ -8627,6 +8628,7 @@ var LC_EVENT_TEXT={
  boostback:['Boostback burn','Three Merlins relight — the boostback burn aims it home.'],
  entryburn:['Booster entry burn','Entry burn: engines cushion the descent through the upper atmosphere.'],
  seco:['SECO — orbit insertion','SECO. Guidance target orbit reached; the engine shuts down.'],
+ 'seco-failed':['SECO FAILED — propellant exhausted','Second stage ran dry short of the target orbit. This is a failed insertion, not a successful SECO; physics decides what happens next.'],
  landingburn:['Booster landing burn','Engines light for the landing burn, sized by altitude, velocity, thrust and mass.'],
  touchdown:['TOUCHDOWN — landed','TOUCHDOWN. Terrain contact at computed touchdown velocity.'],
  dragonsep:['Capsule separation','Separates in a stable orbit — periapsis above the atmosphere.'],
@@ -8867,7 +8869,7 @@ function updateLaunch(dt){
      surface:st.returnSurface,
      weather:qaMode?null:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7,archive:st.weatherPack,epochMs:simMs},
      targetAltitudeM:lcNumInput('lcTargetAlt',200)*1000,
-     targetInclinationDeg:lcNumInput('lcTargetInc',0),
+     targetInclinationDeg:lcNumInput('lcTargetInc',28.6084),
      dragonMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).flownMassKg,
      stage1ReserveKg:lcNumInput('lcReserve',60)*1000,
      guidance:manualGuidance?'manual':'autopilot',
@@ -8905,7 +8907,7 @@ function updateLaunch(dt){
    var evs=st.mission.events;
    while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
     if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
-    if(ev.type==='seco'&&ev.orbitGood===false){st.secoMissed=true;lcSetPhase('SECO — orbit insertion missed');lcSetMsg('Second stage shut down below a stable orbit (periapsis '+Math.round((ev.periapsisAltitude||0)/1000)+' km). Dragon cannot separate into parking orbit; the spacecraft will fall back unless declared fuel can raise periapsis.');}
+    if(ev.type==='seco-failed'||(ev.type==='seco'&&ev.orbitGood===false)){st.secoMissed=true;lcSetPhase('SECO failed — orbit insertion missed');lcSetMsg((ev.reason||'Second stage propellant exhausted short of the target orbit')+' Periapsis '+Math.round((ev.periapsisAltitude||0)/1000)+' km, apoapsis '+Math.round((ev.apoapsisAltitude||0)/1000)+' km. Physics decides what happens next.');}
     if(ev.type==='side-booster-separation'&&!st.sideSep){st.sideSep=true;lcThump();
      /* Side anchors leave the stack and fly their own physics
       * trajectories home; struts go with the separation. */
@@ -9223,9 +9225,9 @@ lcBind('lcVehicle','onchange',function(){
  /* Heavy Moon-mass missions need the lower reserve (see fuel
   * warning); set it when the user has not changed the default.
   * Proven setting (headless, d3187e4): 27,000 kg Moon declaration
-  * at 36 t/core reserve — 171x201 km parking orbit, all three
+  * at 30 t/core reserve — 178x204 km parking orbit, all three
   * cores recovered, lunar capture with >500 kg left. */
- if(vehicle==='falcon-heavy'){var resEl=document.getElementById('lcReserve');if(resEl&&Number(resEl.value)>36&&!lcReserveExplicitCurrent()){resEl.value='36';lcFlightCmd({stage1ReserveKg:36000});}}
+ if(vehicle==='falcon-heavy'){var resEl=document.getElementById('lcReserve');if(resEl&&Number(resEl.value)>30&&!lcReserveExplicitCurrent()){resEl.value='30';lcFlightCmd({stage1ReserveKg:30000});}}
  lcHeavySync(lcSurf());lcFuelPlanSync();
  lcSetMsg(vehicle==='falcon-heavy'?'Falcon Heavy on the pad — three cores, 27 Merlins. Side boosters return to LZ-1 and LZ-2, centre booster to the droneship.':'Falcon 9 on the pad — single core, booster returns to the landing zone.');
 });
@@ -9276,16 +9278,16 @@ function lcReserveDefaultCorrection(plan){
   * crashed AGAIN, same signature. First fix only corrected the
   * exact 60 default and let a reserve touched in any earlier
   * flight count as explicit forever. Now: any reserve above the
-  * proven 36 t/core at Heavy Moon mass is corrected unless it
+  * proven 30 t/core at Heavy Moon mass is corrected unless it
   * was truly chosen during the current setup (after the
   * previous ignition). A current explicit choice stays
   * warn-and-allow; physics decides. */
  var resEl=document.getElementById('lcReserve');if(!resEl)return false;
  var flown=plan?plan.flownMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).flownMassKg;
- var decision=window.UniverseHeavy?UniverseHeavy.reserveCorrectionDecision({vehicle:lcIsHeavy()?'falcon-heavy':'falcon9',flownMassKg:flown,reserveT:Number(resEl.value),explicitCurrent:lcReserveExplicitCurrent()}):{correct:lcIsHeavy()&&flown>27000&&Number(resEl.value)>36&&!lcReserveExplicitCurrent(),fromT:Number(resEl.value)};
+ var decision=window.UniverseHeavy?UniverseHeavy.reserveCorrectionDecision({vehicle:lcIsHeavy()?'falcon-heavy':'falcon9',flownMassKg:flown,reserveT:Number(resEl.value),explicitCurrent:lcReserveExplicitCurrent()}):{correct:lcIsHeavy()&&flown>27000&&Number(resEl.value)>30&&!lcReserveExplicitCurrent(),fromT:Number(resEl.value)};
  if(!decision.correct)return false;
- resEl.value='36';lcFlightCmd({stage1ReserveKg:36000});
- lcSetMsg('Reserve set to the proven 36 t/core for this Heavy mass — '+decision.fromT+' t/core misses parking orbit and the spacecraft falls back. Change Reserve during this setup to override; physics decides.');
+ resEl.value='30';lcFlightCmd({stage1ReserveKg:30000});
+ lcSetMsg('Reserve set to the proven 30 t/core for this Heavy mass — '+decision.fromT+' t/core misses parking orbit and the spacecraft falls back. Change Reserve during this setup to override; physics decides.');
  return true;
 }
 function lcFuelPlanSync(){
@@ -9308,25 +9310,25 @@ function lcFuelPlanSync(){
  var lift=window.UniverseHeavy?UniverseHeavy.liftWarning({vehicle:lcIsHeavy()?'falcon-heavy':'falcon9',flownMassKg:plan.flownMassKg,kitKg:plan.kitKg}):{warn:plan.kitKg>0,text:plan.kitKg>0?'capsule mass flown '+Math.round(plan.flownMassKg).toLocaleString('en-US')+' kg including declared kit; Falcon may not reach orbit — physics decides (lower Reserve helps lift)':null};
  if(lift.text)parts.push(lift.text);
  /* Reserve guidance (proven headless, d3187e4): the Moon ship
-  * (27,000 kg declared, 36,500 kg flown) at 36 t/core reserve
-  * reaches 171x201 km parking orbit, recovers all three cores
-  * (misses 3/3/1 m) and captures at the Moon with >500 kg left;
+  * (27,000 kg declared, 36,500 kg flown) at 30 t/core reserve
+  * reaches 178x204 km parking orbit at 28.6° inclination,
+  * recovers all three cores and captures at the Moon;
   * 55.9 t/core honestly misses stable orbit at this mass.
   * Warn-and-allow: guide the reserve, never refuse. */
  var reserveT=lcNumInput('lcReserve',60);
- var reserveWarn=lcIsHeavy()&&plan.flownMassKg>27000&&reserveT>36;
- if(reserveWarn)parts.push('Reserve '+reserveT+' t/core is too high for this Heavy mass — set Reserve to ~36 t/core (proven in the model: 27,000 kg Moon declaration, 171x201 km parking orbit, all three cores recovered, lunar capture with >500 kg left); higher reserve may miss stable orbit — physics decides');
+ var reserveWarn=lcIsHeavy()&&plan.flownMassKg>27000&&reserveT>30;
+ if(reserveWarn)parts.push('Reserve '+reserveT+' t/core is too high for this Heavy mass — set Reserve to ~30 t/core (proven in the model: 27,000 kg Moon declaration, 178x204 km parking orbit at 28.6° inclination, all three cores recovered, lunar capture); higher reserve may miss stable orbit — physics decides');
  /* Total-mission honesty (headless proof 2026-12-12): departure
   * lower bound alone does not insert into lunar orbit. Modelled
   * total (perigee-burn departure + phasing + corrections +
   * capture at 1,600 N) is ~3,600 m/s over 5-10 weeks; 20,000 kg
   * (3,334 m/s) reaches the Moon and exhausts fuel in capture,
-  * 24,000 kg captures with little left, 27,000 kg at 36 t/core
-  * reserve captures with >500 kg left and all cores recovered.
+  * 24,000 kg captures with little left, 27,000 kg at 30 t/core
+  * reserve captures and all cores recovered.
   * Physics decides; nothing is refused. */
  if(dest==='moon')parts.push('Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve, up to ~32,000 kg when the parking-orbit plane is inclined to the Moon plane (plane alignment burns at phasing apoapsis); 20,000 kg reaches the Moon but runs dry in capture');
- if(dest==='moon'&&lcIsHeavy())parts.push('proven Heavy Moon setting: 27,000 kg declared with Reserve ~36 t/core (171x201 km parking orbit, all three cores recovered, capture with >500 kg left)');
- if(dest==='moon'&&lcIsHeavy())parts.push(plan.shield==='lunar'?'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: with the lunar-return shield fitted (+530 kg dry) declare ~27,500 kg with Reserve ~35 t/core (37,530 kg flown, 162x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s, shield survives with margin, parachute splashdown — proven headless; physics decides)':'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: declare ~27,500 kg with Reserve ~36 t/core (168x201 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s — the LEO heat shield does not survive lunar-return entry; fit the lunar-return shield above; physics decides)');
+ if(dest==='moon'&&lcIsHeavy())parts.push('proven Heavy Moon setting: 27,000 kg declared with Reserve ~30 t/core (178x204 km parking orbit at 28.6° inclination from LC-39A, all three cores recovered, capture; the inclined parking plane costs phasing/plane-alignment burns already in the ~3,600 m/s total)');
+ if(dest==='moon'&&lcIsHeavy())parts.push(plan.shield==='lunar'?'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: with the lunar-return shield fitted (+530 kg dry) declare ~27,500 kg with Reserve ~30 t/core (37,530 kg flown, 180x203 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s, shield survives with margin, parachute splashdown — proven headless; physics decides)':'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: declare ~27,500 kg with Reserve ~30 t/core (182x203 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s — the LEO heat shield does not survive lunar-return entry; fit the lunar-return shield above; physics decides)');
  /* Mars total-mission honesty (headless attempt 2026-12-13):
   * guidance now flies a real Lambert departure window,
   * perigee-burn escape campaign, cruise corrections and
@@ -9334,7 +9336,7 @@ function lcFuelPlanSync(){
   * impulsive total (departure + elliptical capture) for the
   * closing Dec 2026 window is ~5,350 m/s, needing ~49,100 kg
   * declared / ~58,600 kg flown — beyond Falcon Heavy lift in
-  * this model even expendable (~55,000 kg flown maximum,
+  * this model even expendable (~50,000 kg flown maximum,
   * ~5,170 m/s, all cores crash; all-core recovery caps at
   * ~37,500 kg flown, ~4,040 m/s). Flown low-thrust losses
   * add ~700-1,500 m/s over ideal in proof: the Dec 2026
@@ -9344,7 +9346,7 @@ function lcFuelPlanSync(){
   * Apr 2033 (~4,720 m/s); recovery is impossible at every
   * window this decade. Dragon life support, radiation and
   * power for a ~7-month cruise are not modelled. */
- if(dest==='mars')parts.push('Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg declared / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~55,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides');
+ if(dest==='mars')parts.push('Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg declared / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~50,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides');
  if(dest==='mars')parts.push('first window whose ideal total fits expendable Heavy lift is Apr 2033 (~4,720 m/s ideal); core recovery is impossible at every Mars window this decade in this model. Guidance flies the Lambert window, perigee-burn escape, cruise corrections and elliptical capture (capture proven headless from transfer state); a full departure-to-capture flight at a liftable declaration is not proven. Dragon life support, radiation and power for a ~7-month cruise are not modelled');
  var lunarOrbitAlt=parseFloat(lcVal('lcLunarOrbit'))||0;
  if(dest==='moon'&&lunarOrbitAlt>0)parts.push(lunarOrbitAlt===100?'Circular 100 km lunar orbit (Apollo-style) is NOT the fuel-optimal capture: proven headless from parking orbit, capture + circularisation + stay needs ~52,000 kg declared (1,365 kg left in a 134x177 km orbit), and TEI from 100 km needs ~1,136 m/s more, so the round trip needs ~61,000 kg declared / ~71,000 kg flown — Falcon Heavy in this model cannot lift that to orbit (50,030 kg expendable reaches 165 km periapsis with all cores crashing; recovery reserve misses orbit entirely). Elliptical capture above is the only proven recoverable round trip; circular 100 km is warn-and-allow, physics decides':'Circular '+lunarOrbitAlt.toLocaleString('en-US')+' km lunar orbit costs far more delta-v than elliptical capture (capture + circularisation + TEI from low orbit); only the 100 km case is proven headless (~61,000 kg round-trip declaration, beyond Heavy lift in this model) — elliptical capture is the only proven recoverable round trip; warn-and-allow, physics decides');

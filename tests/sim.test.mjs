@@ -160,9 +160,9 @@ test('rocket equation and propellant bookkeeping', () => {
   near(Sim.propellantFlowRate(10000, 300), 3.399, 0.001);
 });
 
-test('aerodynamics: exponential density (US76 recalibration deferred), drag opposes motion, lift at alpha', () => {
+test('aerodynamics: US76 density (same air as capsule), drag opposes motion, lift at alpha', () => {
   near(Sim.airDensity('earth', 0), 1.225, 1e-12);
-  near(Sim.airDensity('earth', 8500), 1.225 / Math.E, 1e-9);
+  near(Sim.airDensity('earth', 8500), 0.48665882152051126, 1e-12); /* US76 log-interpolated */
   near(Sim.airPressureRatio('earth', 10000), .2615, 1e-9); /* US76 pressure, not density ratio */
   assert.equal(Sim.airDensity('moon', 0), 0);
   const aero = Sim.aeroForces({

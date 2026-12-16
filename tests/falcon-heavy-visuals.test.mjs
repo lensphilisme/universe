@@ -231,10 +231,10 @@ test('fuel warning is vehicle-aware: Moon declaration on Heavy does not warn fal
   assert.match(app, /declare ~10% above minimum/);
   assert.match(app, /sufficient with margin/);
   // Reserve guidance matches the proven setting (d3187e4):
-  // 27,000 kg Moon declaration at 36 t/core, not the stale 55.9.
-  assert.match(app, /resEl\.value='36';lcFlightCmd\(\{stage1ReserveKg:36000\}\)/);
-  assert.match(app, /reserveT>36/);
-  assert.match(app, /171x201 km parking orbit, all three cores recovered/);
+  // 27,000 kg Moon declaration at 30 t/core, not the stale 55.9.
+  assert.match(app, /resEl\.value='30';lcFlightCmd\(\{stage1ReserveKg:30000\}\)/);
+  assert.match(app, /reserveT>30/);
+  assert.match(app, /178x204 km parking orbit at 28.6° inclination, all three cores recovered/);
   assert.ok(!/set Reserve to ~55\.9/.test(app), 'no stale 55.9 guidance');
 });
 

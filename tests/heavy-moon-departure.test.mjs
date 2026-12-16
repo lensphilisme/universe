@@ -14,12 +14,13 @@ const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
  * orbited but every core crashed. Recovery guidance is now
  * budgeted from the actual state (adaptive centre throttle-down,
  * entry+landing boostback floor, predictive touchdown targeting),
- * and 36 t/core reaches parking orbit with all three cores
- * recovered. Panel guidance in app.js must say ~36 t/core. */
+ * and 30 t/core reaches parking orbit with all three cores
+ * recovered (US76 + LC-39A recalibration). Panel guidance in
+ * app.js must say ~30 t/core. */
 
-test('Heavy Moon mass: 36 t reserve orbits and recovers, 55.9 t does not', () => {
+test('Heavy Moon mass: 30 t reserve orbits and recovers, 55.9 t does not', () => {
   const good = Falcon.runMission(
-    { vehicle: 'falcon-heavy', dragonMassKg: 36500, stage1ReserveKg: 36000 });
+    { vehicle: 'falcon-heavy', dragonMassKg: 36500, stage1ReserveKg: 30000 });
   assert.ok(good.orbit.periapsisAltitude > 150000,
     `periapsis ${good.orbit.periapsisAltitude}`);
   assert.ok(good.orbit.apoapsisAltitude > 190000 &&

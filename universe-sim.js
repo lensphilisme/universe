@@ -20,8 +20,8 @@
  * (Earth 1.08262668e-3, Mars 1.96045e-3, Jupiter 1.4736e-2,
  * Saturn 1.629e-2, Moon 2.0327e-4, Sun 2.2e-7 approx.).
  *
- * Limits: Newtonian gravity (point mass + optional J2), exponential
- * atmosphere, diagonal inertia tensor, constant coefficients of
+ * Limits: Newtonian gravity (point mass + optional J2), US76 Earth
+ * atmosphere (exponential for other bodies), diagonal inertia tensor, constant coefficients of
  * lift/drag/side force supplied by the caller. This is an educational
  * simulation core, not certified guidance.
  */
@@ -171,15 +171,15 @@
     if (!(r > 0)) return [0, 0, 0];
     return vScale(position, -mu / (r * r * r));
   }
-  // Earth density: single exponential rho0*exp(-h/8500) is 1.95x
-  // US76 at 30 km, 3.33x at 50 km, 17x at 100 km (anticipate-4 math
-  // audit) while the capsule solver uses the US76 table — booster
-  // and capsule fly through different air. Switching this function
-  // to US76 was tried in anticipate-4 and broke calibrated recovery
-  // (Heavy centre miss 44 m, Falcon 9 RTLS threshold 40->45 t,
-  // 90 t reserve tumble, thermal-cue calibration): guidance/thermal
-  // recalibration to US76 is recorded deferred work, not silently
-  // shipped broken. Pressure ratio below already uses US76.
+  // Earth density: US Standard Atmosphere 1976 samples (kg/m^3,
+  // geometric m) — the same table the capsule solver flies
+  // (universe-physics.js earthDensity), log-interpolated. Booster,
+  // ascent stack and capsule now share one air (anticipate-4 math
+  // audit M3: the old single exponential rho0*exp(-h/8500) was
+  // 1.95x US76 at 30 km, 17x at 100 km). Other bodies keep their
+  // exponential scale-height model (no standard-atmosphere table
+  // is claimed for them).
+  var EARTH_DENSITY_US76 = [[0,1.225],[10000,.4135],[20000,.08891],[30000,.01841],[40000,.003996],[50000,.001027],[60000,.0003097],[70000,.00008283],[80000,.00001846],[90000,.000003416],[100000,5.604e-7],[120000,2.222e-8],[150000,2.076e-9],[200000,2.541e-10],[300000,1.916e-11],[400000,2.803e-12],[600000,1.137e-13],[1000000,3.019e-15]];
   var EARTH_PRESSURE_RATIO = [[0,1],[10000,.2615],[20000,.05403],[30000,.01170],[40000,.002871],[50000,.0007976],[60000,.0002196],[70000,.00005215],[80000,.00001052],[90000,.000001832],[100000,3.201e-7],[120000,2.538e-8]];
   function logTable(table, h) {
     h = Math.max(0, h || 0);
@@ -193,6 +193,7 @@
   function airDensity(body, altitude) {
     var b = bodyOf(body);
     if (!b.rho0 || !b.scaleHeight) return 0;
+    if (b === BODIES.earth) return logTable(EARTH_DENSITY_US76, altitude);
     return b.rho0 * Math.exp(-Math.max(0, altitude || 0) / b.scaleHeight);
   }
   // Ambient pressure / sea-level pressure (US76), for Merlin
@@ -406,7 +407,7 @@
   }
 
   /* ---------------- aerodynamics ----------------
-   * Exponential atmosphere, dynamic pressure q = 1/2 rho v^2.
+   * US76 Earth atmosphere, dynamic pressure q = 1/2 rho v^2.
    * Drag opposes the air-relative velocity; lift acts perpendicular to
    * it toward body +Z; side force perpendicular toward body +Y.
    *   alpha = atan2(-vz, vx)   (nose-up positive)

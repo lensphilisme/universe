@@ -11,9 +11,12 @@ import Falcon from '../universe-falcon.js';
 const { runMission, recoveryFloorKg, centreThrottleFactorForReserve,
   centreRecoveryMinKg } = Falcon;
 
-test('Moon ship at 36 t/core reserve: parking orbit, all cores recovered', () => {
+test('Moon ship at 30 t/core reserve: parking orbit, all cores recovered', () => {
+  /* US76 + LC-39A recalibration: proven setting is now 30 t/core
+   * (178x204 km, 28.6 deg inclination); 36 t/core exhausts S2
+   * short of the 200 km target (SECO failure, honest). */
   const r = runMission({ vehicle: 'falcon-heavy', dragonMassKg: 36500,
-    stage1ReserveKg: 36000 });
+    stage1ReserveKg: 30000 });
   assert.ok(r.orbit.periapsisAltitude > 150000,
     `periapsis ${Math.round(r.orbit.periapsisAltitude / 1000)} km`);
   assert.ok(r.orbit.apoapsisAltitude < 250000,
@@ -31,9 +34,9 @@ test('Moon ship at 36 t/core reserve: parking orbit, all cores recovered', () =>
   }
 });
 
-test('Moon ship at 35 t/core reserve also orbits and recovers', () => {
-  const r = runMission({ vehicle: 'falcon-heavy', dragonMassKg: 36500,
-    stage1ReserveKg: 35000 });
+test('Moon round-trip mass at 30 t/core reserve also orbits and recovers', () => {
+  const r = runMission({ vehicle: 'falcon-heavy', dragonMassKg: 37530,
+    stage1ReserveKg: 30000 });
   assert.ok(r.orbit.periapsisAltitude > 150000);
   assert.deepEqual(r.cores.map((c) => c.phase),
     ['landed', 'landed', 'landed']);
@@ -84,12 +87,12 @@ test('boostback floor is an entry+landing budget, not a fixed 14 t', () => {
 test('centre expendable only below the thermal recovery minimum', () => {
   assert.ok(centreRecoveryMinKg(3900) >= 17000 &&
     centreRecoveryMinKg(3900) <= 19000);
-  // Centre burned down to 22 t after side separation: recovered.
-  // anticipate-4: 18 t (thermal minimum) now misses by 16 m under
-  // US76 pressure-ratio thrust; landing guidance margin deferred.
+  // Centre burned down to 18 t (the thermal recovery minimum)
+  // after side separation: recovered under US76 recalibrated
+  // guidance (velocity-aligned descent, predictive targeting).
   const recovered = runMission({ vehicle: 'falcon-heavy',
     dragonMassKg: 36500, stage1ReserveKg: 36000,
-    script: [{ t: 160, cmd: { stage1ReserveKg: 22000 } }] });
+    script: [{ t: 160, cmd: { stage1ReserveKg: 18000 } }] });
   assert.equal(recovered.finalState.centreRecoveryMode, 'droneship');
   assert.equal(recovered.cores[1].phase, 'landed');
   assert.equal(recovered.cores[0].phase, 'landed');

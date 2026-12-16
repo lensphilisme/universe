@@ -93,10 +93,10 @@ test('lunar entry: LEO shield breaks up, lunar shield splashes down', () => {
 
 test('Heavy lifts lunar-shield round-trip mass, all cores recover', () => {
   // 27,500 kg declared + 10,030 kg dry (lunar shield) = 37,530 kg
-  // flown; reserve 35 t/core (36 t/core periapsis drops to ~74 km
-  // at this mass — panel states 35).
+  // flown; reserve 30 t/core (US76 + LC-39A recalibration:
+  // 180x203 km, all cores recovered — panel states 30).
   const m = Falcon.runMission({ vehicle: 'falcon-heavy',
-    dragonMassKg: 37530, stage1ReserveKg: 35000 });
+    dragonMassKg: 37530, stage1ReserveKg: 30000 });
   assert.ok(m.orbit.periapsisAltitude > 150000,
     `periapsis ${Math.round(m.orbit.periapsisAltitude / 1000)} km`);
   assert.deepEqual(m.cores.map((c) => c.phase),
