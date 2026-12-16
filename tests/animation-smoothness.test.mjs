@@ -77,9 +77,10 @@ test('transit scene honours reduced motion like the continuous descent', () => {
     'reduced-motion pace gives the same 2.5 s as preview descent');
 });
 
-test('fallback exit climb increments scale with real tick dt', () => {
-  assert.match(app, /tickScale=Math\.min\(4,Math\.max\(0,\(nowC-climbLast\)\/50\)\)/);
-  assert.match(app, /surfCamera\.position\.y\+= \(2\.2\+k\*7\)\*tickScale/);
+test('exit is clean: no atmosphere climb/entry animation anywhere', () => {
+  assert.doesNotMatch(app, /UniverseTransit\.start/);
+  assert.doesNotMatch(app, /climbLast|surfCamera\.position\.y\+= \(2\.2/);
+  assert.match(app, /Clean exit \(owner\): no atmosphere-entry\/climb animation/);
 });
 
 test('UI animation cost: no layout-property transitions, no backdrop blur', () => {

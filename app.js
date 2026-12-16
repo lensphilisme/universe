@@ -4448,20 +4448,7 @@ if(new URLSearchParams(location.search).has('surfaceqa'))window.UniverseSurfaceC
    standing on the surface; both controls stay in sync. */
 var descSpeed=1;
 function tripMul(){return (SETTINGS.flight>0?SETTINGS.flight:1)/descSpeed}
-function showAtmoEntry(cfg,done){
- if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'down',descSpeed,done))return;
- var ov=document.getElementById('atmoEntry'), list=document.getElementById('atmoLayers');
- document.getElementById('atmoTitle').textContent=(cfg.kind==='deck'?'Descending into ':'Entering the atmosphere of ')+cfg.name;
- list.innerHTML='';
- var items=cfg.layers.map(function(L){var d=document.createElement('div'); d.className='atmo-layer'; d.textContent=L; list.appendChild(d); return d});
- ov.classList.add('show');
- var stepMs=(reducedMotion?70:430)/descSpeed, i=0;
- var iv=setInterval(function(){
-  if(i>0)items[i-1].classList.add('done');
-  if(i<items.length){items[i].classList.add('on'); i++}
-  else{clearInterval(iv); veilEl.classList.add('on'); setTimeout(function(){ov.classList.remove('show'); done(); veilEl.classList.remove('on')},reducedMotion?60:320)}
- },stepMs);
-}
+function showAtmoEntry(cfg,done){/* Atmosphere-entry animation removed everywhere (owner): land/teleport directly, no transit scene. */done();}
 var surfReturnMode='solar',terrainEntryPending=false;
 function enterAtmosphere(name,opts){
  /* FIX3 item 16 — ORBIT ONLY where there is no real ground DEM: a body
@@ -4685,37 +4672,14 @@ function exitSurface(opts){
  exitingSurface=true;
  if(launchActive)exitLaunch();          // leaving the ground ends any launch in progress — HUD, sound and fog go with it
  var cfg=currentSurf, reg=REG[lastSurfKey];
- /* FIX3 item 12 (unified) — the exit flight renders the main scene, so the
-    borrowed meshes go back before the transit starts (the planet you are
-    leaving must be there to fly away from). */
  skyReturnAll();
- if(window.UniverseTransit&&UniverseTransit.start(THREE,cfg,TEX[cfg.id],TEX_CLOUDS,'up',descSpeed,function(){surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud));}}))return;
- var ov=document.getElementById('atmoEntry'), list=document.getElementById('atmoLayers');
- document.getElementById('atmoTitle').textContent='Leaving '+cfg.name+' — climbing back to orbit';
- var layers=cfg.layers.slice().reverse();
- list.innerHTML='';
- var items=layers.map(function(L){var d=document.createElement('div'); d.className='atmo-layer'; d.textContent=L.replace(/^Touchdown.*$/,'Surface — engines lit, climbing away').replace(/^Station-keeping.*$/,'Cloud deck — climbing away'); list.appendChild(d); return d});
- var alt=document.createElement('div'); alt.className='atmo-layer on'; alt.style.marginTop='10px'; list.appendChild(alt);
- setTimeout(function(){ov.classList.add('show')},reducedMotion?30:500);
- var t0=performance.now(), total=(reducedMotion?500:2400)/descSpeed, maxAlt=cfg.id==='earth'?400:(cfg.kind==='deck'?300:180);
- var climbLast=t0;
- var climb=setInterval(function(){
-  var nowC=performance.now(), tickScale=Math.min(4,Math.max(0,(nowC-climbLast)/50)); climbLast=nowC;
-  var k=Math.min(1,(nowC-t0)/total), e=k*k*(3-2*k);
-  surfCamera.position.y+= (2.2+k*7)*tickScale;              // the ground falls away beneath you (dt-scaled: a throttled/janky timer must not change climb height)
-  surfPitchT=Math.min(0.9,surfPitchT+0.004*tickScale);
-  var idx=Math.min(items.length-1,Math.floor(e*items.length));
-  items.forEach(function(it,j){it.classList.toggle('on',j===idx); it.classList.toggle('done',j<idx)});
-  alt.textContent='Altitude ≈ '+Math.round(maxAlt*e).toLocaleString('en-US')+' km · '+(k>=1?'orbit reached':(cfg.kind==='deck'?'rising through the cloud decks':'rising through the sky'));
-  if(k>=1){clearInterval(climb); veilEl.classList.add('on');
-   setTimeout(function(){ov.classList.remove('show'); veilEl.classList.remove('on');
-    /* FIX3 item 12 (unified) — meshes back before the main scene resumes. */
-    skyReturnAll();
-    surfaceActive=false; currentSurf=null; exitingSurface=false;
-    document.body.classList.remove('surfacing'); document.body.classList.remove('surf-open'); controls.enabled=true; restoreSurfMode();
-    if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud))}
-   },reducedMotion?60:300)}
- },50);
+ /* Clean exit (owner): no atmosphere-entry/climb animation in any
+    mode — leave instantly, restore mode, inspect body if known. */
+ surfaceActive=false;currentSurf=null;exitingSurface=false;
+ document.body.classList.remove('surfacing','surf-open');
+ document.getElementById('atmoEntry')?.classList.remove('show');
+ controls.enabled=true;restoreSurfMode();
+ if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud));}
 }
 /* ============ BODY COLLISION ============
    The camera must never pass through a world and come out the other side.
@@ -5944,6 +5908,7 @@ function physicalGuidanceLabel(f){
   case 'return-wait':return 'Lunar orbit — waiting for Earth return window';
   case 'return-tei-armed':return 'Return burn armed — next perilune';
   case 'return-tei':return 'Trans-Earth injection burn';
+  case 'return-deorbit':return 'Return to Earth — deorbit burn';
   case 'return-coast':return 'Return coast to Earth';
   case 'return-correction':return 'Return correction burn';
   case 'earth-entry':return 'Earth entry';
@@ -5967,7 +5932,7 @@ function startPhysicalTransfer(to,opts={}){
  const bodyVelocity=(id,ms)=>P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500));
  let initial;
  if(opts.launchHandoff){const h=opts.launchHandoff;initial=P.start(h.p,h.v);initial.propulsion={...h.propulsion};initial.missionElapsedOffset=h.missionElapsedOffset||0;}
- else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;initial.missionElapsedOffset=(old.state.missionElapsedOffset||0)+old.state.elapsed;if(old.state.propulsion){initial.propulsion={...old.state.propulsion};if(to==='earth'&&['lunar-orbit','arrival'].includes(initial.propulsion.guidancePhase)){initial.propulsion.returnToEarth=true;initial.propulsion.guidancePhase='return-wait';}}}
+ else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;initial.missionElapsedOffset=(old.state.missionElapsedOffset||0)+old.state.elapsed;if(old.state.propulsion){initial.propulsion={...old.state.propulsion};if(to==='earth'&&initial.propulsion.guidancePhase&&!initial.propulsion.guidancePhase.startsWith('return-')&&initial.propulsion.guidancePhase!=='earth-entry'){initial.propulsion.returnToEarth=true;initial.propulsion.guidancePhase=['lunar-orbit','arrival','lunar-circularise'].includes(initial.propulsion.guidancePhase)?'return-wait':'return-deorbit';initial.propulsion._marsPlan=null;}}}
  else{const rel=P.mul(orbitDestinationDirection(simOrbit),simOrbit.orbitKm*1000),eye=P.add(fromCenter,rel),mu=P.bodies[source]?.[1];if(!mu){window.UniverseEphemeris?.release();return false;}
   const tangent=UniverseObserver.circular(mu,P.norm(rel),rel,simOrbit.orbitNormal||[0,1,0],0).v;initial=P.start(eye,P.add(bodyVelocity(source,epoch),tangent));}
  // A requested geographic site gets an actual departure-window preview
@@ -8636,7 +8601,7 @@ document.getElementById('lcAsset').onchange=async function(){if(!qaMode){this.va
    things that cannot start are a return with no flight state at all,
    or one asked for while the Falcon is still flying (sequencing: the
    return loop only runs after mission end). */
-document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(!st||!st.done){lcSetMsg('Still flying — the return starts when the mission ends.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,weather:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const [dem,weatherPack]=await Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]);if(launchState!==st||!launchActive)return;options.weather.archive=weatherPack;options.weather.epochMs=simMs-(st.snap?.t||0)*1000;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
+document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(physicalTransfer&&!physicalTransfer.stop&&physicalTransfer.state.propulsion){if(physicalTransfer.to==='earth'&&physicalTransfer.state.propulsion.returnToEarth){lcSetMsg('Return to Earth already in progress — watch the phase counter.');return;}const ok=startPhysicalTransfer('earth',{});lcSetMsg(ok?'Return to Earth commanded — deorbit guidance armed, physics decides.':'Return could not start from the current state — trajectory preserved.');return;}if(!st||!st.done){lcSetMsg('Still flying — the return starts after orbit insertion.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,weather:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const [dem,weatherPack]=await Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]);if(launchState!==st||!launchActive)return;options.weather.archive=weatherPack;options.weather.epochMs=simMs-(st.snap?.t||0)*1000;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
 document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
 document.getElementById('lcIgnite').onclick=function(){startLaunch();if(!launchState)return; this.textContent='🔥'; this.classList.add('flying'); this.setAttribute('aria-label','Flying — tap to restart'); this.title='Flying — tap to restart'};
 /* Flight control panel (Package 1): autopilot/manual switch, throttle,
