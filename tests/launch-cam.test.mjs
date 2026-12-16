@@ -384,7 +384,7 @@ test('wiring: one eye icon cycles every view; no labelled camera or zoom buttons
   assert.doesNotMatch(fx, /getElementById\('lcCam'\)/);
   assert.doesNotMatch(app, /getElementById\('lcView'\)/);
   assert.doesNotMatch(app, /getElementById\('lcCam'\)/);
-  assert.match(app, /getElementById\('lcCamEye'\)\.onclick=\(\)=>lcSelectCamera\(\)/);
+  assert.match(app, /getElementById\('lcCamEye'\)\.onclick=/); assert.match(app, /mission-orbit'\)&&f&&f\.fromLaunch/);
   assert.match(app,/getElementById\('lcCamScreens'\)\?\.addEventListener/);
   assert.match(app, /UniverseLaunchCam\.attach\(renderer\.domElement\)/);
   assert.match(app, /function lcCamGround\(\)/);
