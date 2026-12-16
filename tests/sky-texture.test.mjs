@@ -47,7 +47,7 @@ test('activateSurface borrows the Sun and every sky body; exitSurface returns th
   assert.match(app, /var o=b\.target\?skyRealObj\(b\.target\):null;/);
   assert.match(app, /b\.extF=\(b\.target==='saturn'\)\?2\.404:1;/);
   // Return before the exit transit starts (the planet must be there to fly away from).
-  assert.match(app, /skyReturnAll\(\);\s*\n if\(window\.UniverseTransit&&UniverseTransit\.start/);
+  assert.match(app, /skyReturnAll\(\);\s*\n \/\* Clean exit \(owner\): no atmosphere-entry\/climb animation/); assert.doesNotMatch(app,/UniverseTransit\.start/);
   // Every surface->main-scene transition returns the borrowed meshes
   // (enterOrbit, travel arrival, leave-the-sim) — the render loop's
   // launch/main-scene lines are NOT touched (labels tests assert them).

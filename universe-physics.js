@@ -1016,6 +1016,15 @@ function finitePropulsionCmd(s,target,points){
   if(!prop.guidancePhase||prop.guidancePhase==='lunar-orbit'||
      prop.guidancePhase==='arrival'||
      prop.guidancePhase==='lunar-circularise')prop.guidancePhase='return-wait';
+  if(prop.guidancePhase==='return-deorbit'){
+   /* Abort return from Earth departure/phasing/parking: retrograde
+      burn near apoapsis (most perigee drop per m/s) until perigee
+      is inside the entry corridor, then coast to entry. */
+   const periAlt=rPeri-bodies.earth[0];
+   if(periAlt<70000){prop.guidancePhase='return-coast';return [0,0,0];}
+   if(vr<200)return mul(unit(vVec),-1e6);
+   return [0,0,0];
+  }
   const burnTrack=(key)=>{
    const mass=prop.dryKg+prop.fuelKg;
    const dtEst=prop[key+'Last']===undefined?5:
