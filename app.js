@@ -2249,6 +2249,44 @@ document.querySelectorAll('.mode-btn').forEach(function(b){b.onclick=function(){
    estimate, texture queue, LOD, restore state. The referenced-bytes
    census is throttled to 30 s and node-capped so the recorder never
    becomes the memory/CPU problem it is measuring. */
+/* Predictive resilience watchdog (owner mandate 2026-12-15:
+   anticipate failure, do not keep crashing). Samples the same
+   state the recorder snapshots, scores the known kill signatures
+   (universe-anticipate.js), records `anticipation` events with
+   reasons BEFORE the fatal job stacks, and publishes the held
+   admission level the tile/LOD/texture systems shed by. It only
+   defers/sheds non-essential work — never resolution, texture
+   tier or realism. */
+var anticipateWatchdog=window.UniverseAnticipate?UniverseAnticipate.createWatchdog({
+ record:function(type,data){try{window.UniverseFlightRecorder?.event(type,data,true);}catch(e){}}
+}):null;
+var anticipateResumeAt=null;
+document.addEventListener('visibilitychange',function(){if(!document.hidden)anticipateResumeAt=performance.now();});
+function anticipateState(extra){
+ var last=null;try{last=window.UniverseFlightRecorder?.report?.().lastState||null;}catch(e){}
+ var state=Object.assign({},last||{});
+ state.mobile=!!window.UniverseRuntime?.report?.().mobile;
+ state.hidden=!!document.hidden;
+ state.airborne=!!((typeof launchState!=='undefined'&&launchState&&launchState.t>=0)||(typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch));
+ state.capsuleReady=typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel;
+ state.capsuleLoading=typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad;
+ state.sinceResumeMs=anticipateResumeAt==null?null:Math.round(performance.now()-anticipateResumeAt);
+ state.warp=typeof speed!=='undefined'?speed:state.warp;
+ return Object.assign(state,extra||{});
+}
+function anticipateSample(state){
+ if(!anticipateWatchdog)return null;
+ var r=anticipateWatchdog.sample(state);
+ window.__anticipateLevel=r.level;
+ window.__anticipateAdmission=r.admission;
+ return {level:r.level,sampledLevel:r.sampledLevel,score:r.score,reasons:r.reasons,actions:r.actions};
+}
+function anticipatePreflight(moment){
+ if(!window.UniverseAnticipate)return null;
+ var pf=UniverseAnticipate.preflight(anticipateState(),moment);
+ try{window.UniverseFlightRecorder?.event('anticipation-preflight',pf,true);}catch(e){}
+ return pf;
+}
 var _frCensus={at:0,value:null};
 function flightRecorderCensus(){
  var now=performance.now();
@@ -2319,7 +2357,7 @@ if(window.UniverseFlightRecorder){
   var dist=null,capsuleDist=null;
   try{if(L&&L.padPos&&surfCamera)dist=Math.round(surfCamera.position.distanceTo(L.padPos));}catch(e){}
   try{if(L&&L.s2&&surfCamera){var _cp=new THREE.Vector3();L.s2.getWorldPosition(_cp);capsuleDist=Math.round(surfCamera.position.distanceTo(_cp));}}catch(e){}
-  return {
+  var snapshotState={
    phase:(gate&&gate.dataset.state&&gate.dataset.state!=='ready')?'gate:'+gate.dataset.state:
      (typeof launchActive!=='undefined'&&launchActive)?('launch:'+((typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch)?physicalGuidanceLabel(physicalTransfer):((typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||'pad'))):
      surfaceActive?('surface:'+(currentSurf&&currentSurf.id)):('mode:'+mode),
@@ -2374,6 +2412,17 @@ if(window.UniverseFlightRecorder){
    resolution:{width:renderer.domElement.width,height:renderer.domElement.height,pixelRatio:renderer.getPixelRatio()},
    fps:typeof perfState!=='undefined'?Math.round(perfState.fps*10)/10:null
   };
+  /* Watchdog samples the snapshot it just built (0.5 Hz, no new
+   * loop): anticipation level/reasons ride every snapshot, and a
+   * level rise records an `anticipation` event with the actions
+   * taken before the next heavy job can stack. */
+  snapshotState.anticipation=anticipateSample(Object.assign({},snapshotState,{
+   mobile:!!window.UniverseRuntime?.report?.().mobile,hidden:!!document.hidden,
+   airborne:!!((typeof launchState!=='undefined'&&launchState&&launchState.t>=0)||(typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch)),
+   capsuleReady:snapshotState.capsuleVisual.modelReady,capsuleLoading:snapshotState.capsuleVisual.loading,
+   sinceResumeMs:anticipateResumeAt==null?null:Math.round(performance.now()-anticipateResumeAt)
+  }));
+  return snapshotState;
  });
 }
 
@@ -5049,24 +5098,53 @@ function preloadCapsuleVisual(reason){
   * Desktop preloads idle as before (proven capsule-visible-1).
   * No quality cut: same model, same textures, later start. */
  const mobile=!!window.UniverseRuntime?.report?.().mobile;
- if(mobile&&reason!=='separation'){
-  if(capsulePreloadDeferred)return;
-  capsulePreloadDeferred=true;
-  try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'deferred',reason},true);}catch(e){}
-  const check=()=>{
-   if(destinationReturnModel||destinationReturnLoad){capsulePreloadDeferred=false;return;}
-   if(typeof launchState!=='undefined'&&launchState&&launchState.t>=0){capsulePreloadDeferred=false;return;} /* airborne: separation trigger owns it */
+ if(mobile){
+  /* Anticipation (owner mandate 2026-12-15): the separation
+   * backstop itself was the kill point twice (239 s / 243 s,
+   * warp 10,000x, duplicate parse stacked on separation). The
+   * load now starts ONLY in a proven window — pad idle (queue
+   * running==0; queued 19 are held jobs that never drain in
+   * Simulation, warmup complete, visible) or the post-handoff
+   * settle window — and the guard records why it deferred
+   * before the failure point. Survival first; chase engages
+   * when the model lands. */
+  if(capsulePreloadDeferred){
+   /* Deferred loop already running: with anticipation it owns the
+    * settle window; without the module, legacy separation backstop. */
+   if(reason==='separation'&&!window.UniverseAnticipate)run();
+   return;
+  }
+  const decision=()=>{
+   if(window.UniverseAnticipate&&typeof anticipateState==='function'){
+    const q=window.UniverseRuntime?.report?.().texturePromotions;
+    const warm=(typeof lcSurf==='function'&&lcSurf()?.effectWarmup?.report?.())||null;
+    return UniverseAnticipate.heavyLoadDecision(anticipateState({
+     queue:q,warmup:warm,
+     phase:(typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||(typeof physicalTransfer!=='undefined'&&physicalTransfer?'departure':'pad')
+    }),'capsule');
+   }
+   /* Module unavailable: capsule-memory-2 behaviour, never worse. */
    const q=window.UniverseRuntime?.report?.().texturePromotions;
    const warm=(typeof lcSurf==='function'&&lcSurf()?.effectWarmup?.report?.())||null;
-   const queueIdle=!q||(q.running||0)===0; /* queued count is held jobs (promotionAllowed blocks planet/idle priorities in Simulation) that never drain on the pad — owner log capsule-memory-1: running 0, queued 19, warm complete from 45 s, preload never fired until separation. running is the true idle signal. */
-   const warmIdle=!warm||warm.complete;
-   if(queueIdle&&warmIdle&&!document.hidden){run();return;}
-   setTimeout(check,2500);
+   const airborne=typeof launchState!=='undefined'&&launchState&&launchState.t>=0;
+   const idle=!airborne&&(!q||(q.running||0)===0)&&(!warm||warm.complete)&&!document.hidden;
+   return {allow:idle||reason==='separation',reason:idle?'proven-idle-window':'legacy-separation-backstop',retryMs:2500};
   };
-  setTimeout(check,2500);
+  const first=decision();
+  if(first.allow){run();return;}
+  capsulePreloadDeferred=true;
+  try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'deferred',reason},true);}catch(e){}
+  try{window.UniverseFlightRecorder?.event('anticipation',{action:'defer-capsule-load',reason:first.reason,level:first.level||null,trigger:reason},true);}catch(e){}
+  const check=()=>{
+   if(destinationReturnModel||destinationReturnLoad){capsulePreloadDeferred=false;return;}
+   const d=decision();
+   if(d.allow){try{window.UniverseFlightRecorder?.event('anticipation',{action:'capsule-load-window',reason:d.reason,trigger:reason},true);}catch(e){}run();return;}
+   setTimeout(check,d.retryMs||2500);
+  };
+  setTimeout(check,first.retryMs||2500);
   return;
  }
- if(reason==='separation'){run();return;} /* backstop: start now, capsule separation follows */
+ if(reason==='separation'){run();return;} /* desktop backstop: proven route */
  if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:4000});
  else setTimeout(run,1200);
 }
@@ -5074,6 +5152,19 @@ function ensureCapsuleChase(f,btn,attempt=0){
  if(!f)return;
  f.capsuleChaseWanted=true;
  if(destinationReturnModel){f.chase=true;if(btn)btn.textContent='Return to observer';return;}
+ /* Anticipation: handoff is a burst moment; on mobile do not
+  * stack the duplicate parse on it. Wait for the settle window
+  * (bounded retries, chase engages on arrival) instead of the
+  * proven handoff/separation kill. */
+ if(window.UniverseAnticipate&&typeof anticipateState==='function'&&window.UniverseRuntime?.report?.().mobile&&!destinationReturnLoad){
+  const d=UniverseAnticipate.heavyLoadDecision(anticipateState({phase:'departure'}),'capsule');
+  if(!d.allow&&attempt<24){
+   try{window.UniverseFlightRecorder?.event('anticipation',{action:'defer-capsule-chase-load',reason:d.reason,level:d.level,attempt},true);}catch(e){}
+   if(btn)btn.textContent='Dragon when safe…';
+   setTimeout(()=>{if(physicalTransfer===f&&f.capsuleChaseWanted)ensureCapsuleChase(f,btn,attempt+1);},d.retryMs||2500);
+   return;
+  }
+ }
  if(btn){btn.disabled=true;btn.textContent='Loading V60…';}
  prepareCleanDragon(p=>{if(btn&&physicalTransfer===f&&p.total)btn.textContent='V60 '+Math.round(100*p.done/p.total)+'%';})
   .then(()=>{if(physicalTransfer===f&&f.capsuleChaseWanted){f.chase=true;if(btn)btn.textContent='Return to observer';}})
@@ -7922,6 +8013,7 @@ function lcContinueDragon(st){
  document.getElementById('travelOv').hidden=false;
  document.getElementById('physicalViewCtl').hidden=true;
  if(typeof syncClockProfile==='function')syncClockProfile();
+ if(typeof anticipatePreflight==='function')anticipatePreflight('handoff');
  const chase=document.getElementById('physicalChase');if(!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
  if(target!==requested&&requested!=='manual')physicalTransfer.departureWarning='Requested '+requested+'; no declared maneuver fuel — Earth parking orbit retained. Declare maneuver fuel to depart.';
  else if(target===requested&&requested!=='earth'&&availableDv<minimumDv)physicalTransfer.departureWarning='Requested '+requested+'; available Δv '+Math.round(availableDv)+' m/s is below the ideal departure lower bound '+Math.round(minimumDv)+' m/s — departure attempted with declared fuel; physics decides.';
@@ -7961,6 +8053,7 @@ function startLaunch(){
  const preparingLaunch=launchState;preparingLaunch.surfacePreparing=true;preparingLaunch.weatherEpochMs=simMs;
  Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]).then(([d,weatherPack])=>{preparingLaunch.weatherPack=weatherPack;return d;}).then(d=>{preparingLaunch.returnSurface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:d?{width:d.width,height:d.height,heights:d.heights,source:d.source,spacingDegrees:d.spacingDegrees,missingPolarCoverageBeyondDegrees:d.missingPolarCoverageBeyondDegrees}:null};}).finally(()=>{preparingLaunch.surfacePreparing=false;});
  launchState.missionDestination=lcVal('lcMissionDestination')||'earth';
+ if(typeof anticipatePreflight==='function')anticipatePreflight('ignition');
  if(typeof preloadCapsuleVisual==='function')preloadCapsuleVisual('ignition');
  launchState.vehicle=lcVehicle();launchState.sideSep=false;
  launchState.followCore=lcVal('lcFollowCore')||'centre';
@@ -8388,6 +8481,7 @@ function updateLaunch(dt){
       * past the gate queue/warmup (pad tab-kill regression); start
       * the duplicate capsule load now, as site/booster residency
       * evicts and before capsule separation. No-op if ready. */
+     if(typeof anticipatePreflight==='function')anticipatePreflight('separation');
      if(typeof preloadCapsuleVisual==='function')preloadCapsuleVisual('separation');
      // Capture the actual stacked anchor before reparenting. Both solver
      // trajectories start at the same reference point, not at each mesh base.

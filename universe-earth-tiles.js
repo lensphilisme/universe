@@ -202,7 +202,11 @@ function mount(T,E,group,origin,texture,globalDEM){
      09:05Z, no warp/drag: queue 34, loading 0, resident 112/112,
      median frame 66->138 ms, killed 224 s): unbounded queued
      demand behind full residency is churn with no visible gain. */
-  const admitted=sorted.slice(0,Math.min(wb.admission,mobile?12:Infinity));
+  /* Anticipation shed: under watchdog pressure/critical, farthest
+   * tile requests are shed first (detail by distance; nearest
+   * detail and residency ceiling unchanged, no texture cut). */
+  const anticipateAdmission=root.__anticipateAdmission?.tileAdmission;
+  const admitted=sorted.slice(0,Math.min(wb.admission,mobile?12:Infinity,Number.isFinite(anticipateAdmission)?anticipateAdmission:Infinity));
   stats.requestsShed+=sorted.length-admitted.length;
   stats.requestsQueued=admitted.length;
   const concurrency=Math.min(root.UniverseRuntime?.quality().tileConcurrency||4,wb.concurrency);
