@@ -5027,12 +5027,46 @@ async function prepareCleanDragon(progress){
  * left it absent forever (retry sat in a hidden panel). Preload it
  * while idle on the pad / at ignition so it is ready before
  * separation, and make chase engagement retry instead of giving up. */
+let capsulePreloadDeferred=false;
 function preloadCapsuleVisual(reason){
  if(destinationReturnModel||destinationReturnLoad)return;
  if(typeof window!=='undefined'&&window.__lcContinueArmed===false)return;
  const dest=document.getElementById('lcMissionDestination')?.value;
  if(dest==='manual')return;
- const run=()=>{if(destinationReturnModel||destinationReturnLoad)return;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'preload',reason},true);}catch(e){}prepareCleanDragon().catch(()=>{});};
+ const run=()=>{capsulePreloadDeferred=false;if(destinationReturnModel||destinationReturnLoad)return;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'preload',reason},true);}catch(e){}prepareCleanDragon().catch(()=>{});};
+ /* Pad tab-kill regression (owner log 2026-12-16 02:04Z,
+  * return-button-2, iPhone): session died on the pad at 43 s with
+  * capsule preload loading, texture queue 20 waiting, shader
+  * warmup 3/15, 458 MiB referenced textures, fps 1. The pad
+  * preload stacked a duplicate 53 MB capsule parse on top of the
+  * gate queue/warmup at peak pad residency — a while ago (before
+  * capsule-visible) the pad survived because no preload ran.
+  * On mobile, defer the duplicate load until the texture queue
+  * has drained AND shader warmup is complete while still on the
+  * pad; if liftoff comes first, the centre-separation trigger
+  * starts it as site/booster residency is evicting, still before
+  * capsule separation, and ensureCapsuleChase retries at handoff.
+  * Desktop preloads idle as before (proven capsule-visible-1).
+  * No quality cut: same model, same textures, later start. */
+ const mobile=!!window.UniverseRuntime?.report?.().mobile;
+ if(mobile&&reason!=='separation'){
+  if(capsulePreloadDeferred)return;
+  capsulePreloadDeferred=true;
+  try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'deferred',reason},true);}catch(e){}
+  const check=()=>{
+   if(destinationReturnModel||destinationReturnLoad){capsulePreloadDeferred=false;return;}
+   if(typeof launchState!=='undefined'&&launchState&&launchState.t>=0){capsulePreloadDeferred=false;return;} /* airborne: separation trigger owns it */
+   const q=window.UniverseRuntime?.report?.().texturePromotions;
+   const warm=(typeof lcSurf==='function'&&lcSurf()?.effectWarmup?.report?.())||null;
+   const queueIdle=!q||((q.running||0)+(q.queued||0)===0);
+   const warmIdle=!warm||warm.complete;
+   if(queueIdle&&warmIdle&&!document.hidden){run();return;}
+   setTimeout(check,2500);
+  };
+  setTimeout(check,2500);
+  return;
+ }
+ if(reason==='separation'){run();return;} /* backstop: start now, capsule separation follows */
  if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:4000});
  else setTimeout(run,1200);
 }
@@ -8350,6 +8384,11 @@ function updateLaunch(dt){
      for(var _sid of ['side-left','side-right'])if(L.heavyAnchors&&L.heavyAnchors[_sid])_grp.attach(L.heavyAnchors[_sid]);
      if(L.heavyStruts)L.heavyStruts.visible=false;}
     if(ev.type==='sep'&&!st.sep){st.sep=true;lcThump();
+     /* Mobile capsule preload backstop: pad preload was deferred
+      * past the gate queue/warmup (pad tab-kill regression); start
+      * the duplicate capsule load now, as site/booster residency
+      * evicts and before capsule separation. No-op if ready. */
+     if(typeof preloadCapsuleVisual==='function')preloadCapsuleVisual('separation');
      // Capture the actual stacked anchor before reparenting. Both solver
      // trajectories start at the same reference point, not at each mesh base.
      st.upperAnchor=L.s2.position.clone();
