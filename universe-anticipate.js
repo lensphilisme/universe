@@ -805,6 +805,116 @@
     };
   }
 
+  /* Polish41 wake lock: a WebGL canvas does not hold the display
+   * awake like video, so OS auto-lock hid/froze the tab during
+   * hands-off motion (ascent, warp cruise, return, voyage) —
+   * polish37 recovered after; this prevents it. Hold ONLY while
+   * hands-off motion runs (caller computes want), never
+   * entry/pad/idle/paused. Injected navigator/document; no path
+   * throws or rejects unhandled: API absent -> no-op; request
+   * rejects -> counted, retry once per retryMs; system release ->
+   * re-acquire when visible; want flips mid-request -> late
+   * sentinel released; release() rejects -> swallowed. */
+  function createWakeLockGuard(opts) {
+    opts = opts || {};
+    var nav = opts.navigator || null;
+    var doc = opts.document || null;
+    var record = opts.record || function () {};
+    var nowFn = opts.now || function () {
+      return typeof performance !== 'undefined' ? performance.now() : Date.now();
+    };
+    var retryMs = Math.max(1000, num(opts.retryMs, 30000));
+    var supported = !!(nav && nav.wakeLock &&
+      typeof nav.wakeLock.request === 'function');
+    var want = false, sentinel = null, pending = false;
+    var acquisitions = 0, releases = 0, systemReleases = 0, failures = 0;
+    var lastFailAt = -Infinity, unsupportedRecorded = false, lastReason = '';
+
+    function safeRecord(state, reason, extra) {
+      try {
+        record('wakelock', Object.assign(
+          { state: state, reason: reason || lastReason }, extra || {}));
+      } catch (e) { /* recording must never break the guard */ }
+    }
+    function dropSentinel(s, countAs) {
+      if (sentinel === s) sentinel = null;
+      if (countAs === 'release') releases++;
+      try {
+        var p = s && s.release && s.release();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch (e) { /* already released by the system */ }
+    }
+    function acquire() {
+      pending = true;
+      var req;
+      try { req = nav.wakeLock.request('screen'); }
+      catch (e) { req = Promise.reject(e); }
+      Promise.resolve(req).then(function (s) {
+        pending = false;
+        if (!s) { failures++; lastFailAt = nowFn(); return; }
+        if (!want || (doc && doc.hidden)) { dropSentinel(s, 'release'); return; }
+        sentinel = s;
+        acquisitions++;
+        if (typeof s.addEventListener === 'function') {
+          s.addEventListener('release', function () {
+            /* sentinel===s here = system took it (manual release
+             * clears sentinel before calling release()). */
+            if (sentinel !== s) return;
+            sentinel = null;
+            systemReleases++;
+            safeRecord('system-released');
+          });
+        }
+        safeRecord('acquired');
+      }, function (e) {
+        pending = false;
+        failures++;
+        lastFailAt = nowFn();
+        safeRecord('failed', lastReason,
+          { error: String(e && e.name || e || 'rejected').slice(0, 80) });
+      });
+    }
+    function sync(nextWant, reason) {
+      want = !!nextWant;
+      if (reason) lastReason = String(reason);
+      if (!supported) {
+        if (want && !unsupportedRecorded) {
+          unsupportedRecorded = true;
+          safeRecord('unsupported');
+        }
+        return false;
+      }
+      /* Stale sentinel.released: never trust it as held. */
+      if (sentinel && sentinel.released) {
+        sentinel = null;
+        systemReleases++;
+        safeRecord('system-released');
+      }
+      if (!want) {
+        if (sentinel) { dropSentinel(sentinel, 'release'); safeRecord('released'); }
+        return false;
+      }
+      if (sentinel || pending) return !!sentinel;
+      if (doc && doc.hidden) return false;
+      if (nowFn() - lastFailAt < retryMs) return false;
+      acquire();
+      return false;
+    }
+    return {
+      sync: sync,
+      release: function (reason) { return sync(false, reason || 'release'); },
+      supported: function () { return supported; },
+      held: function () { return !!sentinel && !sentinel.released; },
+      report: function () {
+        return { supported: supported, want: want,
+          held: !!sentinel && !sentinel.released, pending: pending,
+          acquisitions: acquisitions, releases: releases,
+          systemReleases: systemReleases, failures: failures,
+          reason: lastReason };
+      }
+    };
+  }
+
   var api = {
     LEVELS: LEVELS, signals: signals, assess: assess, idleWindow: idleWindow,
     heavyLoadDecision: heavyLoadDecision, destinationActivationBudget: destinationActivationBudget, preflight: preflight,
@@ -815,6 +925,7 @@
     createHeavyWindow: createHeavyWindow, destinationPrebuildIds: destinationPrebuildIds,
     MAX_FRAME_CREDIT_MS: MAX_FRAME_CREDIT_MS, frameCredit: frameCredit,
     createInterruptionGuard: createInterruptionGuard,
+    createWakeLockGuard: createWakeLockGuard,
     tileAdmissionDecision: tileAdmissionDecision, heavyAdmissionDecision: heavyAdmissionDecision
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
