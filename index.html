@@ -4,8 +4,61 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
-<meta name="universe-build" content="2026-12-16-anticipate-7"/>
-<script src="universe-build.js?v=2026-12-16-anticipate-7"></script>
+<meta name="universe-build" content="2026-12-16-takeover-1"/>
+<script>
+/* Entry watchdog (polish36): installed before every shell resource.
+   Picker pills were dead until app.js evaluated (~4.35 MiB sync
+   shell): a 404/throw/WebGL failure/stall left dead buttons, no
+   message, no escape. This counts REAL load/error events of the
+   declared shell resources (denominator test-pinned), drives the
+   hero ring's rise + status line, records an early tap as pending
+   choice, and surfaces failure/20s-stall with Reload/Keep-waiting.
+   ready() from app.js clears everything. Never blocks entry. */
+(function(){
+ var TOTAL=68,loaded=0,seen=[],ready=false,failed=null,pending=null,lastProgress=Date.now(),stallShown=false;
+ window.__entryFrac=0;window.__entryPendingChoice=null;
+ function frac(){return ready?1:Math.min(0.99,loaded/TOTAL);}
+ function el(id){return document.getElementById(id);}
+ function paint(){window.__entryFrac=frac();var s=el('entryLoadStatus');if(!s)return;
+  var msg='',btns=false;
+  if(ready)msg='';
+  else if(failed){msg=failed+' — Universe may not start. Reload to try again, or keep waiting.';btns=true;}
+  else if(stallShown){msg='Loading has stalled — no new resources for 20 seconds. Check the connection, reload, or keep waiting.';btns=true;}
+  else if(pending)msg=(pending==='simulation'?'Simulation':'Observation')+' chosen — finishing loading ('+loaded+' of '+TOTAL+' resources)…';
+  else msg='Loading Universe — '+loaded+' of '+TOTAL+' resources…';
+  s.textContent=msg;s.hidden=!msg;
+  var r=el('entryLoadReload'),w=el('entryLoadWait');if(r)r.hidden=!btns;if(w)w.hidden=!btns;}
+ function note(t,ok){if(ready||!t||t===window||t===document)return;
+  if(t.tagName!=='SCRIPT'&&t.tagName!=='LINK')return;
+  var url=t.src||t.href||'';if(!url||url.indexOf(location.origin)!==0)return;
+  if(t.tagName==='LINK'&&!/stylesheet|preload/.test(t.rel||''))return;
+  if(seen.indexOf(t)>=0)return;seen.push(t);loaded++;lastProgress=Date.now();stallShown=false;
+  if(!ok&&!failed)failed='A required file failed to load ('+url.split('/').pop().split('?')[0]+')';
+  paint();}
+ document.addEventListener('load',function(e){note(e.target,true);},true);
+ document.addEventListener('error',function(e){
+  if(e.target&&e.target!==window&&(e.target.tagName==='SCRIPT'||e.target.tagName==='LINK')){note(e.target,false);return;}
+  if(!ready&&e.message&&!/ResizeObserver/.test(e.message)&&!failed){failed='Universe hit an error while loading ('+String(e.message).slice(0,120)+')';paint();}},true);
+ document.addEventListener('click',function(e){if(ready)return;
+  var b=e.target&&e.target.closest?e.target.closest('#entryPickObservation,#entryPickSimulation'):null;if(!b)return;
+  pending=b.id==='entryPickSimulation'?'simulation':'observation';window.__entryPendingChoice=pending;
+  var ob=el('entryPickObservation'),sm=el('entryPickSimulation');
+  if(ob)ob.setAttribute('aria-pressed',pending==='observation'?'true':'false');
+  if(sm)sm.setAttribute('aria-pressed',pending==='simulation'?'true':'false');paint();},true);
+ function bind(){var r=el('entryLoadReload'),w=el('entryLoadWait');
+  if(r&&!r.dataset.bound){r.dataset.bound='1';r.addEventListener('click',function(){location.reload();});}
+  if(w&&!w.dataset.bound){w.dataset.bound='1';w.addEventListener('click',function(){failed=null;stallShown=false;lastProgress=Date.now();paint();});}
+  paint();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
+ var timer=setInterval(function(){if(ready){clearInterval(timer);return;}
+  if(!failed&&!stallShown&&Date.now()-lastProgress>20000){stallShown=true;paint();}},1000);
+ window.UniverseEntryWatch={
+  ready:function(){ready=true;failed=null;stallShown=false;window.__entryFrac=1;paint();},
+  fail:function(m){if(ready)return;failed=String(m||'Universe failed to start');bind();paint();},
+  report:function(){return{loaded:loaded,total:TOTAL,frac:frac(),ready:ready,failed:failed,pending:pending};}};
+})();
+</script>
+<script src="universe-build.js?v=2026-12-16-takeover-1"></script>
 <!-- PWA (Batch 8): manifest only, deliberately no service worker —
      see docs/pwa-and-deploy.md. Theme matches --bg in style.css. -->
 <link rel="manifest" href="manifest.webmanifest"/>
@@ -32,11 +85,11 @@
      preloaded main script can never execute before the globals it
      reads at eval time — previously that ordering held only because
      it was the slowest download. -->
-<link rel="preload" href="style.css?v=2026-12-16-anticipate-7" as="style">
+<link rel="preload" href="style.css?v=2026-12-16-takeover-1" as="style">
 <link rel="preload" href="lib/three.min.js" as="script">
-<link rel="preload" href="app.js?v=2026-12-16-anticipate-7" as="script">
-<link rel="stylesheet" href="style.css?v=2026-12-16-anticipate-7">
-<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-16-anticipate-7">
+<link rel="preload" href="app.js?v=2026-12-16-takeover-1" as="script">
+<link rel="stylesheet" href="style.css?v=2026-12-16-takeover-1">
+<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-16-takeover-1">
 <style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(90% 90% at 50% 50%,#050914 0%,#010208 72%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:min(72vmin,420px);height:min(72vmin,420px);border-radius:50%;background:conic-gradient(from 0deg,#ff5a3c,#ff2e63,#a855f7,#0ea5e9,#22d3ee,#2563eb,#c084fc,#ff5a3c);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);filter:drop-shadow(0 0 26px rgba(99,102,241,.65));animation:appOrbit 9s linear infinite;position:absolute;opacity:.9}#appLoading .word,#appLoading .sub{position:relative;z-index:1}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
 </head>
 <body>
@@ -46,9 +99,11 @@
 <div class="entry-shell">
 <header class="entry-head"><p class="entry-kicker">REAL DATA &middot; REAL PHYSICS</p><h2 id="entryPickerTitle">UNIVERSE</h2><p class="entry-sub">The real cosmos, computed live. Choose how you enter.</p></header>
 <div class="entry-choices">
-<button id="entryPickObservation" class="entry-choice entry-obs" type="button"><b>Observation</b><small>Bypass &middot; no fuel, no cost &mdash; teleport or fly anywhere</small></button>
-<button id="entryPickSimulation" class="entry-choice entry-sim" type="button"><b>Simulation</b><small>Real physics &middot; fuel &amp; guidance &mdash; declare your fuel, physics decides</small></button>
+<button id="entryPickObservation" class="entry-choice entry-obs" type="button" aria-pressed="false"><b>Observation</b><small>Bypass &middot; no fuel, no cost &mdash; teleport or fly anywhere</small></button>
+<button id="entryPickSimulation" class="entry-choice entry-sim" type="button" aria-pressed="false"><b>Simulation</b><small>Real physics &middot; fuel &amp; guidance &mdash; declare your fuel, physics decides</small></button>
 </div>
+<p id="entryLoadStatus" class="entry-load-status" role="status" aria-live="polite"></p>
+<div class="entry-load-actions"><button id="entryLoadReload" type="button" hidden>Reload Universe</button><button id="entryLoadWait" type="button" hidden>Keep waiting</button></div>
 </div>
 <p class="entry-foot">Real textures &amp; terrain from NASA / scientific sources &middot; positions computed on-device</p>
 </div>
@@ -73,7 +128,7 @@
  }
  function gradient(){
   if(!ctx.createConicGradient)return '#38bdf8';
-  var g=ctx.createConicGradient(-Math.PI/2,cx+px,cy+py);
+  var g=ctx.createConicGradient(-Math.PI/2,cx+px,cy+py-(window.__entryFrac||0)*H*0.055);
   g.addColorStop(0,'#ff5a3c');g.addColorStop(0.14,'#ff2e63');g.addColorStop(0.3,'#a855f7');
   g.addColorStop(0.46,'#6366f1');g.addColorStop(0.58,'#0ea5e9');g.addColorStop(0.68,'#22d3ee');
   g.addColorStop(0.8,'#2563eb');g.addColorStop(0.92,'#c084fc');g.addColorStop(1,'#ff5a3c');
@@ -81,6 +136,9 @@
  }
  function draw(now){
   var t=(now-t0)/1000;
+  /* Polish36: ring rises with REAL measured shell progress
+     (watchdog load-event fraction; 0 until resources land). */
+  var rise=(window.__entryFrac||0)*H*0.055;
   ctx.fillStyle='#010208';ctx.fillRect(0,0,W,H);
   for(var i=0;i<stars.length;i++){var s=stars[i];
    ctx.globalAlpha=reduced?0.75:0.35+0.55*Math.abs(Math.sin(t*0.7+s.p));
@@ -100,7 +158,7 @@
     for(var j=0;j<=seg;j++){
      var a=j/seg*6.28318;
      var wob=Math.sin(a*fr+ph+t*0.55)*R*0.016+Math.sin(a*7-ph*2-t*0.9)*R*0.009+Math.sin(a*13+ph+t*1.4)*R*0.004;
-     var r=R+off+wob,x=cx+px+Math.cos(a)*r,y=cy+py+Math.sin(a)*r;
+     var r=R+off+wob,x=cx+px+Math.cos(a)*r,y=cy+py-rise+Math.sin(a)*r;
      if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
     }
     ctx.stroke();
@@ -108,9 +166,9 @@
   }
   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
   /* soft inner vignette so centred type stays readable over filaments */
-  var v=ctx.createRadialGradient(cx+px,cy+py,R*0.1,cx+px,cy+py,R*0.92);
+  var v=ctx.createRadialGradient(cx+px,cy+py-rise,R*0.1,cx+px,cy+py-rise,R*0.92);
   v.addColorStop(0,'rgba(1,2,8,0.55)');v.addColorStop(0.72,'rgba(1,2,8,0.28)');v.addColorStop(1,'rgba(1,2,8,0)');
-  ctx.fillStyle=v;ctx.beginPath();ctx.arc(cx+px,cy+py,R*0.92,0,6.2832);ctx.fill();
+  ctx.fillStyle=v;ctx.beginPath();ctx.arc(cx+px,cy+py-rise,R*0.92,0,6.2832);ctx.fill();
  }
  function frame(now){
   raf=requestAnimationFrame(frame);
@@ -143,24 +201,24 @@
 <div class="topstack" id="topstack">
 <button id="modesToggle" class="modes-toggle" type="button" aria-expanded="false" aria-controls="modesNav"><span id="modesToggleTxt">☀ Solar System</span><span class="mt-chev" aria-hidden="true">▾</span></button>
 <nav class="modes" id="modesNav" aria-label="Universe sections">
-  <button class="mode-btn active" data-mode="solar">☀ Solar System</button>
-  <button class="mode-btn" data-mode="spacecraft">🛰 Spacecraft</button>
-  <button class="mode-btn" data-mode="moons">🌙 Moons</button>
-  <button class="mode-btn" data-mode="small" title="Asteroids &amp; comets">☄ Small bodies</button>
-  <button class="mode-btn" data-mode="exo">🪐 Exoplanets</button>
-  <button class="mode-btn" data-mode="stars" title="Nearby stars">★ Stars</button>
-  <button class="mode-btn" data-mode="deep">✦ Deep Space</button>
-  <button class="mode-btn" data-mode="milkyway">🌌 Milky Way</button>
-  <button class="mode-btn" data-mode="interstellar">✦ Interstellar</button>
-  <button class="mode-btn" data-mode="cosmic">🕸 Cosmic Web</button>
-  <button class="mode-btn" data-mode="events">📅 Events</button>
-  <button class="mode-btn" data-mode="mission" title="Mission Control">🎛 Mission</button>
-  <button class="mode-btn" data-mode="dest">🚀 Destinations</button>
-  <button class="mode-btn" data-mode="surface" title="Surface — stand on a world">🚶 Surface</button>
-  <button class="mode-btn" data-mode="flight" title="Fly a spacecraft">🛸 Flight</button>
-  <button class="mode-btn" data-mode="launch" title="Launch — Falcon 9">🚀 Launch</button>
-  <button class="mode-btn" data-mode="deploy" title="Deploy — Static / Vercel">🌐 Deploy</button>
-  <button class="mode-btn" data-mode="settings">⚙ Settings</button>
+  <button class="mode-btn active" data-mode="solar" aria-pressed="true">☀ Solar System</button>
+  <button class="mode-btn" data-mode="spacecraft" aria-pressed="false">🛰 Spacecraft</button>
+  <button class="mode-btn" data-mode="moons" aria-pressed="false">🌙 Moons</button>
+  <button class="mode-btn" data-mode="small" aria-pressed="false" title="Asteroids &amp; comets">☄ Small bodies</button>
+  <button class="mode-btn" data-mode="exo" aria-pressed="false">🪐 Exoplanets</button>
+  <button class="mode-btn" data-mode="stars" aria-pressed="false" title="Nearby stars">★ Stars</button>
+  <button class="mode-btn" data-mode="deep" aria-pressed="false">✦ Deep Space</button>
+  <button class="mode-btn" data-mode="milkyway" aria-pressed="false">🌌 Milky Way</button>
+  <button class="mode-btn" data-mode="interstellar" aria-pressed="false">✦ Interstellar</button>
+  <button class="mode-btn" data-mode="cosmic" aria-pressed="false">🕸 Cosmic Web</button>
+  <button class="mode-btn" data-mode="events" aria-pressed="false">📅 Events</button>
+  <button class="mode-btn" data-mode="mission" aria-pressed="false" title="Mission Control">🎛 Mission</button>
+  <button class="mode-btn" data-mode="dest" aria-pressed="false">🚀 Destinations</button>
+  <button class="mode-btn" data-mode="surface" aria-pressed="false" title="Surface — stand on a world">🚶 Surface</button>
+  <button class="mode-btn" data-mode="flight" aria-pressed="false" title="Fly a spacecraft">🛸 Flight</button>
+  <button class="mode-btn" data-mode="launch" aria-pressed="false" title="Launch — Falcon 9 / Falcon Heavy">🚀 Launch</button>
+  <button class="mode-btn" data-mode="deploy" aria-pressed="false" title="Deploy — Static / Vercel">🌐 Deploy</button>
+  <button class="mode-btn" data-mode="settings" aria-pressed="false">⚙ Settings</button>
 </nav>
 
 
@@ -220,7 +278,7 @@
   <div class="dest-head"><strong>🧭 Where to go</strong><span id="destFrom"></span><button id="destClose" type="button" aria-label="Close destination picker">✕</button></div>
   <div id="destList"></div>
   <div id="destFooter">
-    <div id="destSelected">Pick a destination</div>
+    <div id="destSelected" aria-live="polite">Pick a destination</div>
     <div class="dest-mode" role="group" aria-label="Arrival mode">
       <button id="destLandMode" type="button">🌍 Land</button>
       <button id="destOrbitMode" type="button">🛰 Orbit</button>
@@ -242,11 +300,11 @@
     <button id="destGo" type="button" disabled>→ Go</button>
   </div>
 </section>
-<section id="transitHud" hidden aria-live="off"><div id="transitMetrics"></div><div id="transitPhysics"></div></section><div id="atmoEntry" aria-hidden="true"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
+<section id="transitHud" hidden aria-live="off"><div id="transitMetrics"></div><div id="transitPhysics"></div></section><div id="atmoEntry" role="status"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
 
 <button id="launchHudBubble" type="button" aria-label="Flight data — show HUD" title="Flight data" aria-expanded="false">🎛️</button>
 <div id="launchHud">
-  <div class="lphase" id="lcPhase">On the pad</div>
+  <div class="lphase" id="lcPhase" aria-live="polite">On the pad</div>
   <div class="lmini"><span id="lcClockM">T−00:10</span><span id="lcAltM">0.0 km</span><span id="lcVelM">0 km/h</span></div>
   <div id="launchBarWrap"><div id="launchBar"></div></div>
   <dl id="launchTel">
@@ -269,7 +327,7 @@
      full on its own row, the cue detail (previously tooltip-only, so
      unreachable on touch) is a visible wrapped block under it, and the
      action button sits on its own row below. Nothing ellipsises. -->
-<div id="lcCueBanner" hidden><div class="lcCueHead"><span id="lcCueText"></span><button id="lcCueDismiss" type="button" aria-label="Dismiss cue">✕</button></div><div id="lcCueDetail"></div><button id="lcCueAction" type="button"></button></div>
+<div id="lcCueBanner" hidden><span id="lcCueAnnounce" class="sr-only" role="alert"></span><div class="lcCueHead"><span id="lcCueText"></span><button id="lcCueDismiss" type="button" aria-label="Dismiss cue">✕</button></div><div id="lcCueDetail"></div><button id="lcCueAction" type="button">Cue action</button></div>
 <section id="lcCockpit" hidden aria-label="Simulated cockpit telemetry">
 <div class="lcCpHead"><strong>FLIGHT DATA</strong><small>SIMULATED</small></div>
 <div class="lcCpClock"><span id="lcCockpitClock">T−00:10</span><span id="lcCockpitPhase">On the pad</span></div>
@@ -277,7 +335,7 @@
 </section>
 <div id="launchBtns">
   <button id="lcIgnite" type="button" class="icon-btn" style="background:var(--accent);color:#082f49;border-color:var(--accent)" aria-label="Ignition" title="Ignition">🔥</button><button id="lcDragonReturn" type="button" class="icon-btn" aria-label="Return" title="Return — physics-driven educational return after orbit">🐉</button>
-  <button id="lcSound" type="button" class="icon-btn" aria-label="Sound on" title="Sound on">🔊</button>
+  <button id="lcSound" type="button" class="icon-btn" aria-label="Sound on" aria-pressed="true" title="Sound on">🔊</button>
   <button id="lcSkip" type="button" class="icon-btn" aria-label="Next event" title="Next event">⏭</button>
   <button id="lcDetails" type="button" class="icon-btn" aria-label="Telemetry" title="Telemetry" aria-expanded="false">📊 ▾</button>
 <!-- Package C — the camera switcher is one eye-icon button: each tap cycles to the next view (ground → top → bottom → chase → orbit → cabin → screens → window → ground). No text, no view name, no list. No zoom or rotate buttons: drag the screen to turn, pinch or scroll to zoom. -->
@@ -288,7 +346,7 @@
 <label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120">120 m</option><option value="180">180 m</option><option value="220" selected>220 m</option><option value="280">280 m</option><option value="360">360 m</option></select></label>
 <label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
 <label>Pad width (m) <input id="lcPadScale" type="range" min="25" max="200" step="5" value="75"></label><label>Pad elevation offset (m) <input id="lcPadOffset" type="range" min="-20" max="20" step=".5" value="0"></label><label class="lcAsset">Original animation preview <select id="lcClip"><option value="">Mission mode</option></select></label><label class="lcAsset" style="display:none">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset" style="display:none">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original full-resolution LUNX V60 required</small><small id="lcGpu">Starting fluid</small><button id="lcBenchmark" type="button">Measure device FPS (15 s)</button><small id="lcBenchmarkStatus" role="status">Actual device rendering performance</small><button id="lcBenchmarkCopy" type="button" hidden>Copy performance report</button><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
-<details id="lcFlightLab"><summary class="icon-btn" aria-label="Flight control" title="Flight control">✈️</summary><div class="lcFlightGrid"><label>Vehicle<select id="lcVehicle"><option value="falcon9" selected>Falcon 9</option><option value="falcon-heavy">Falcon Heavy</option></select></label><label>Follow / fly booster<select id="lcFollowCore"><option value="centre" selected>Centre booster</option><option value="side-left">Left booster</option><option value="side-right">Right booster</option><option value="dragon">Crew Dragon</option></select></label><small>Falcon Heavy: three cores, side boosters return to LZ-1 / LZ-2, centre booster to the droneship. Vehicle can be switched on the pad, not in flight. Manual guidance flies the selected booster; the others stay guided.</small><label>Guidance<select id="lcGuidance"><option value="autopilot" selected>Autopilot</option><option value="manual">Manual</option></select></label><label>Throttle<input id="lcThrottle" type="range" min="0" max="100" step="1" value="100"></label><label>Pitch from vertical (°)<input id="lcPitch" type="range" min="-30" max="120" step="1" value="0"></label><button type="button" id="lcStageBtn">Stage now</button><button type="button" id="lcAbortBtn" aria-label="Abort" title="Abort — cut thrust, start abort sequence">🛑</button><button type="button" id="lcThrottleAuto">Auto throttle</button><label>Mission destination<select id="lcMissionDestination"><option value="earth">Earth orbit</option><option value="moon">Moon orbit</option><option value="mars">Mars orbit</option><option value="manual">Manual / remain in launch view</option></select></label><label>Declared Dragon maneuver fuel (kg)<input id="lcDragonFuel" type="number" min="0" max="65000" step="10" value="0"></label><small>Earth parking orbit first. Other destinations use finite propulsion, not the discarded Falcon stage. Fuel must be declared; no fuel is assumed, and declared fuel is honoured exactly — never silently capped. Fuel beyond the capsule's nominal capacity is declared propulsion-kit mass the Falcon must lift; physics decides whether it reaches orbit. You may also declare more fuel in parking orbit. Provisional model: 300 s assumed Isp, four 400 N Draco thrusters (1.6 kN assumed effective axial thrust). Landing is a separate vehicle decision.</small><small id="lcFuelWarn"></small><button type="button" id="lcContinueDragon">Continue with Crew Dragon after separation</button><label>Target orbit (km)<input id="lcTargetAlt" type="number" min="100" max="100000" step="10" value="200"></label><label>Inclination (°)<input id="lcTargetInc" type="number" min="0" max="180" step="0.1" value="28.6084"></label><label>Heat shield<select id="lcHeatShield"><option value="leo" selected>LEO shield (320 kg ablative)</option><option value="lunar">Lunar-return shield (850 kg ablative, +530 kg dry)</option></select></label><label>Lunar orbit<select id="lcLunarOrbit"><option value="0" selected>Elliptical capture (fuel-optimal, proven round trip)</option><option value="100">Circular 100 km (Apollo-style)</option><option value="300">Circular 300 km</option><option value="1000">Circular 1,000 km</option><option value="2000">Circular 2,000 km</option></select></label><label>Capsule mass (kg)<input id="lcPayload" type="number" min="1000" max="50000" step="1" value="12519"></label><label>Reserve (t)<input id="lcReserve" type="number" min="0" max="395" step="1" value="60"></label><label><input id="lcFreeLanding" type="checkbox"> Untargeted booster descent</label><label>Landing downrange (km)<input id="lcLandDown" type="number" min="-1000" max="1000" step="1" placeholder="scene LZ"></label><small id="lcDvWarn"></small><small id="lcMissionWarn"></small><small>Manual guidance: pitch and throttle are yours — the physics decides the outcome, including a crash. The throttle slider drives manual throttle, or overrides autopilot throttle. Retargets warn when the delta-v budget cannot afford them; nothing is ever refused.</small></div></details>
+<details id="lcFlightLab"><summary class="icon-btn" aria-label="Flight control" title="Flight control">✈️</summary><div class="lcFlightGrid"><label>Vehicle<select id="lcVehicle"><option value="falcon9" selected>Falcon 9</option><option value="falcon-heavy">Falcon Heavy</option></select></label><label>Follow / fly booster<select id="lcFollowCore"><option value="centre" selected>Centre booster</option><option value="side-left">Left booster</option><option value="side-right">Right booster</option><option value="dragon">Crew Dragon</option></select></label><small>Falcon Heavy: three cores, side boosters return to LZ-1 / LZ-2, centre booster to the droneship. Vehicle can be switched on the pad, not in flight. Manual guidance flies the selected booster; the others stay guided.</small><label>Spacecraft<select id="lcSpacecraft"><option value="crew-dragon" selected>Crew Dragon (real)</option><option value="dragon-sm">Dragon + service module (modelled kit)</option><option value="orion-esm">Orion + ESM (real)</option></select></label><label>Guidance<select id="lcGuidance"><option value="autopilot" selected>Autopilot</option><option value="manual">Manual</option></select></label><label>Throttle<input id="lcThrottle" type="range" min="0" max="100" step="1" value="100"></label><label>Pitch from vertical (°)<input id="lcPitch" type="range" min="-30" max="120" step="1" value="0"></label><button type="button" id="lcStageBtn">Stage now</button><button type="button" id="lcAbortBtn" aria-label="Abort" title="Abort — cut thrust, start abort sequence">🛑</button><button type="button" id="lcThrottleAuto">Auto throttle</button><label>Mission destination<select id="lcMissionDestination"><option value="earth">Earth orbit</option><option value="moon">Moon orbit</option><option value="mars">Mars orbit</option><option value="manual">Manual / remain in launch view</option></select></label><label>Declared Dragon maneuver fuel (kg)<input id="lcDragonFuel" type="number" min="0" max="65000" step="10" value="0"></label><small>Earth parking orbit first. Other destinations use finite propulsion, not the discarded Falcon stage. Fuel must be declared; no fuel is assumed, and declared fuel is honoured exactly — never silently capped. Fuel beyond the capsule's nominal capacity is declared propulsion-kit mass the Falcon must lift; physics decides whether it reaches orbit. You may also declare more fuel in parking orbit. Provisional model: 300 s assumed Isp, four 400 N Draco thrusters (1.6 kN assumed effective axial thrust). Landing is a separate vehicle decision.</small><small id="lcFuelWarn"></small><button type="button" id="lcContinueDragon">Continue with Crew Dragon after separation</button><label>Target orbit (km)<input id="lcTargetAlt" type="number" min="100" max="100000" step="10" value="200"></label><label>Inclination (°)<input id="lcTargetInc" type="number" min="0" max="180" step="0.1" value="28.6084"></label><label>Heat shield<select id="lcHeatShield"><option value="leo" selected>LEO shield (320 kg ablative)</option><option value="lunar">Lunar-return shield (850 kg ablative, +530 kg dry)</option></select></label><label>Lunar orbit<select id="lcLunarOrbit"><option value="0" selected>Elliptical capture (fuel-optimal, proven round trip)</option><option value="100">Circular 100 km (Apollo-style)</option><option value="300">Circular 300 km</option><option value="1000">Circular 1,000 km</option><option value="2000">Circular 2,000 km</option></select></label><label>Capsule mass (kg)<input id="lcPayload" type="number" min="1000" max="50000" step="1" value="12519"></label><label>Reserve (t)<input id="lcReserve" type="number" min="0" max="395" step="1" value="60"></label><label><input id="lcFreeLanding" type="checkbox"> Untargeted booster descent</label><label>Landing downrange (km)<input id="lcLandDown" type="number" min="-1000" max="1000" step="1" placeholder="scene LZ"></label><small id="lcDvWarn"></small><small id="lcMissionWarn"></small><small>Manual guidance: pitch and throttle are yours — the physics decides the outcome, including a crash. The throttle slider drives manual throttle, or overrides autopilot throttle. Retargets warn when the delta-v budget cannot afford them; nothing is ever refused.</small></div></details>
 <details id="lcReturnLab"><summary class="icon-btn" aria-label="Return lab" title="Return lab">🛬</summary><div class="lcReturnGrid"><label>Entry profile<select id="lcEntryProfile"><option value="nominal">Nominal</option><option value="shallow">Shallow</option><option value="steep">Steep</option></select></label><label>Atmosphere<select id="lcEntryDensity"><option value="1">Standard</option><option value=".75">Thin</option><option value="1.35">Dense</option></select></label><label>Simulated shield<select id="lcEntryCondition"><option value="new">Nominal</option><option value="worn">Worn</option><option value="fragile">Fragile</option></select></label><label>Lift / bank<select id="lcEntryBank"><option value="0">Lift up</option><option value="-90">Crossrange left</option><option value="-60">Bank left 60°</option><option value="60">Bank right 60°</option><option value="90">Crossrange right</option><option value="180">Lift down</option></select></label><label><input id="lcReturnBurn" type="checkbox" checked> Enable deorbit thrust</label><label>Chute logic<select id="lcChuteMode"><option value="auto">Automatic</option><option value="hold">Hold</option></select></label><button type="button" id="lcChuteRequest" disabled>Request chute (sim)</button><small id="lcReturnPreview"></small><small id="lcReturnStatus">Plan a return after orbital insertion.</small><small>Educational simulation. Heating and failure limits are approximations, not spacecraft operating limits.</small></div></details>
   <button id="lcExit" type="button" class="icon-btn" aria-label="Leave launch" title="Leave launch">✕</button>
 </div>
@@ -309,7 +367,7 @@
         <option value="1000">1k×</option><option value="10000">10k×</option><option value="86400" selected>1d/s</option>
         <option value="604800">7d/s</option><option value="2592000">30d/s</option>
       </select></label>
-    <input type="number" id="speedCustom" placeholder="×" min="0" step="any" title="Custom speed multiplier"/>
+    <input type="number" id="speedCustom" placeholder="×" min="0" step="any" title="Custom speed multiplier" aria-label="Custom speed multiplier"/>
     <span class="simclock" id="speedEffective" hidden></span>
     <span class="simclock" id="simClock">—</span>
     <span class="simclock" id="elapsedCtr" style="display:none"></span>
@@ -318,9 +376,9 @@
     <button id="timeToggle" type="button" aria-expanded="false" aria-label="Time jumps and date" title="Time jumps &amp; date">⏱ ▾</button>
   </div>
   <div class="row jumps">
-    <button data-jump="-31557600">−1y</button><button data-jump="-2592000">−30d</button><button data-jump="-86400">−1d</button>
-    <button data-jump="86400">+1d</button><button data-jump="2592000">+30d</button><button data-jump="31557600">+1y</button><button data-jump="3155760000">+100y</button>
-    <input type="datetime-local" id="datePick" step="60"/>
+    <button data-jump="-31557600" aria-label="Back 1 year">−1y</button><button data-jump="-2592000" aria-label="Back 30 days">−30d</button><button data-jump="-86400" aria-label="Back 1 day">−1d</button>
+    <button data-jump="86400" aria-label="Forward 1 day">+1d</button><button data-jump="2592000" aria-label="Forward 30 days">+30d</button><button data-jump="31557600" aria-label="Forward 1 year">+1y</button><button data-jump="3155760000" aria-label="Forward 100 years">+100y</button>
+    <input type="datetime-local" id="datePick" step="60" aria-label="Jump to date and time"/>
     <button id="goDate" aria-label="Go to date" title="Go to date">→</button>
     <button id="nowBtn">Now</button>
   </div>
@@ -346,63 +404,63 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/astronomy.browser.min.js"></script>
 <script src="lib/satellite.min.js"></script>
-<script src="universe-flight-recorder.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-benchmark.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-scale.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-physics.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-sim.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-lod.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-retarget.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-runtime.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-anticipate.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-core.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-falcon.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-flight-bridge.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-cues.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-labels.js?v=2026-12-16-anticipate-7"></script>
+<script src="universe-flight-recorder.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-benchmark.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-scale.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-physics.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-sim.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-lod.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-retarget.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-runtime.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-anticipate.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-core.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-falcon.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-flight-bridge.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-cues.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-labels.js?v=2026-12-16-takeover-1"></script>
 <!-- universe-gfx.js stays loaded for attachContextLossRecovery only;
      its quality table is reference-only and not applied (QUALITY_APPLIED
      is false — live presets are SETTINGS + UniverseRuntime). -->
-<script src="universe-gfx.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-human.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-env.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-cockpit.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-ephemeris.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-road-materials.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-site-grade.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-regional-tiles.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-terrain.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-earth-tiles.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-physical-atmosphere.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-continuous-earth.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-transit.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-launch-cam.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-scene-lod.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-scenery-lod.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-vehicle-batch.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-surface-passes.js?v=2026-12-16-anticipate-7"></script>
-<script src="lunx-launch.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-flame.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-heavy.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-smoke-water.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-dragon-return.js?v=2026-12-16-anticipate-7"></script>
+<script src="universe-gfx.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-human.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-env.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-cockpit.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-ephemeris.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-road-materials.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-site-grade.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-regional-tiles.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-terrain.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-earth-tiles.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-physical-atmosphere.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-continuous-earth.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-transit.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-launch-cam.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-scene-lod.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-scenery-lod.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-vehicle-batch.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-surface-passes.js?v=2026-12-16-takeover-1"></script>
+<script src="lunx-launch.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-flame.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-heavy.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-smoke-water.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-dragon-return.js?v=2026-12-16-takeover-1"></script>
 <!-- Deferred (Batch 7): UniverseReturnPreview is read only inside
      return-lab functions in app.js, every read guarded
      (window.UniverseReturnPreview), and no other script references
      it; it has no DOM/eval side effects. Deferred execution (before
      DOMContentLoaded) is long before any return can be previewed. -->
-<script defer src="universe-return-preview.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-return-visual.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-vehicle-detail.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-cabin-hero.js?v=2026-12-16-anticipate-7"></script>
-<script src="lunx-model.js?v=2026-12-16-anticipate-7"></script>
-<script src="lunx-assets.js?v=2026-12-16-anticipate-7"></script>
+<script defer src="universe-return-preview.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-return-visual.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-vehicle-detail.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-cabin-hero.js?v=2026-12-16-takeover-1"></script>
+<script src="lunx-model.js?v=2026-12-16-takeover-1"></script>
+<script src="lunx-assets.js?v=2026-12-16-takeover-1"></script>
 <!-- Deferred (Batch 7): UniverseCinematic is read only inside
      launch/destination/QA functions in app.js, every read optional
      (window.UniverseCinematic?.), and no other script references it;
      it has no DOM/eval side effects. If app.js runs first, the
      guarded calls simply skip until the deferred script lands. -->
-<script defer src="universe-cinematic.js?v=2026-12-16-anticipate-7"></script>
+<script defer src="universe-cinematic.js?v=2026-12-16-takeover-1"></script>
 <!-- Minified module builds (2026-12-13 iPhone fault): the unminified
      three.webgpu.js + three.core.js graph is 3.28 MB of source for the
      launchpad GLTFLoader import alone; WebKit on iPhone 12 mini failed
@@ -412,25 +470,26 @@
      their fresh URLs also bypass any stale cached module. -->
 <script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
 <div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
-<script src="universe-scene.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-stream.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-fluid.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-cockpit3d.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-missions.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-integration.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-ui-ux.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-realism.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-descent-visual.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-observer.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-observation.js?v=2026-12-16-anticipate-7"></script>
-<script src="universe-walkthrough.js?v=2026-12-16-anticipate-7"></script>
+<script src="universe-scene.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-stream.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-fluid.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-cockpit3d.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-missions.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-integration.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-ui-ux.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-realism.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-descent-visual.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-observer.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-observation.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-vehicles.js?v=2026-12-16-takeover-1"></script>
+<script src="universe-walkthrough.js?v=2026-12-16-takeover-1"></script>
 <script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
 <!-- Batch 7: bootstrap last. It appends app.js (preloaded above);
      running it after every synchronous script makes the eval order
      deterministic instead of download-speed-dependent. The two
      deferred scripts above may still land after app.js starts —
      both are only read through guarded optional references. -->
-<script src="renderer-bootstrap.js?v=2026-12-16-anticipate-7"></script>
+<script src="renderer-bootstrap.js?v=2026-12-16-takeover-1"></script>
 
 </body>
 </html>

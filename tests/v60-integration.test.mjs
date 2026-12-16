@@ -219,6 +219,17 @@ test('clipFractions: legs follow booster altitude during the landing burn',()=>{
  assert.equal(at('landingburn',1500)['V26_Landing_leg_deployment'],1);
  assert.equal(at('landingburn',0)['V26_Landing_leg_deployment'],1);
  assert.equal(at('descent',500)['V26_Landing_leg_deployment'],0);
+ /* Polish29: with a live descent rate, legs deploy on predicted
+  * time to touchdown (start 12 s out, full 6 s out), not altitude:
+  * at 1500 m falling 100 m/s they are still stowed (15 s out),
+  * at 600 m / 100 m/s fully out (6 s out). */
+ const atVr=(alt,vr)=>f({t:525,sep:true,
+  snap:{phase:'ascent-s2',throttle:1,altitude:alt,position:[6571000,0,0],
+   booster:{phase:'landingburn',throttle:1,altitude:alt,vrRel:vr,position:[6571000,30,0]},events:[]},
+  mission:{events:[{type:'landingburn',t:520}]}});
+ assert.equal(atVr(1500,-100)['V26_Landing_leg_deployment'],0);
+ assert.equal(atVr(900,-100)['V26_Landing_leg_deployment'],0.5);
+ assert.equal(atVr(600,-100)['V26_Landing_leg_deployment'],1);
  assert.equal(at('landed',0)['V26_Landing_leg_deployment'],1);
  assert.equal(at('crashed',0)['V26_Landing_leg_deployment'],1);
 });

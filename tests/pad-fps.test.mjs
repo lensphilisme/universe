@@ -109,7 +109,10 @@ test('vehicle LOD records Heavy side-core clones sharing centre geometry',()=>{
 test('vehicle LOD is default-on for mobile in app.js, opt-out flag preserved, QA frozen path untouched',()=>{
  const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
  assert.match(app,/flags\.get\('vehiclelod'\)!=='0'/);
- assert.match(app,/!frozenComparison&&!!window\.UniverseRuntime\?\.report\(\)\.mobile/);
+ // Polish5: same mobile boolean read directly (report() built a
+ // nested object graph per frame just to reach .mobile).
+ assert.match(app,/const runtimeMobile=!!window\.UniverseRuntime\?\.mobile;/);
+ assert.match(app,/!allowExperimentalLOD&&!frozenComparison&&runtimeMobile/);
  // Persistent swaps: restore only when the draw did not run LOD.
  assert.match(app,/if\(!vehicleLOD\)L\?\.vehicleLOD\?\.restore\(\)/);
 });

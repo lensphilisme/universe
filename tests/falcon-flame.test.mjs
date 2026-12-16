@@ -93,8 +93,14 @@ test('flameProfile: the bright core lengthens and the plume widens as the rocket
   assert.ok(high.coreLengthM > climb.coreLengthM, 'core keeps lengthening as the air thins');
   assert.ok(high.lengthM > sea.lengthM * 1.3, `total trail ${sea.lengthM} -> ${high.lengthM} m`);
   assert.ok(high.widthM > sea.widthM * 1.5, `width ${sea.widthM} -> ${high.widthM} m as the plume expands`);
-  assert.ok(high.diamondSpacingM > sea.diamondSpacingM,
-    `diamond spacing ${sea.diamondSpacingM} -> ${high.diamondSpacingM} m — diamonds spread with altitude`);
+  // Polish29: shock-cell spacing grows with sqrt(pe/pa) while
+  // diamonds exist, then they fade out in thin air (no shock cells
+  // in free expansion) — at 40 km there are none left to space.
+  const mid = flameProfile({ throttle: 1, engines: 9, altitudeM: 12000 });
+  assert.ok(mid.diamondSpacingM > sea.diamondSpacingM,
+    `diamond spacing ${sea.diamondSpacingM} -> ${mid.diamondSpacingM} m by 12 km — cells spread as the plume underexpands`);
+  assert.equal(high.machDiamonds, 0,
+    'no Mach diamonds at 40 km — smooth vacuum expansion');
 });
 
 test('flameProfile: the plume expands with altitude (vacuum)', () => {

@@ -13,7 +13,8 @@
  *   - 23 moons: cached NASA/JPL Horizons state vectors
  *     (assets/data/ephemeris/*.json, hourly, JD 2461335.5-2461515.5 TDB =
  *     2026-10-22..2027-04-20 UTC) interpolated by universe-ephemeris.js
- *     (cubic Hermite on position+velocity, UTC->TDB approx +69.184 s).
+ *     (cubic Hermite on position+velocity, UTC->TDB via the leap table,
+ *     +69.184 s in the cache window; polish17).
  *
  * Independent references (not derived from the code under test):
  *   [1] NASA APOD 2025-01-04 / timeanddate perihelion-aphelion table:
@@ -394,7 +395,8 @@ test('universe-ephemeris.js: Hermite interpolation, axes, coverage window', asyn
     'report() reflects the fully loaded caches');
 
   const io = JSON.parse(fs.readFileSync(path.join(EPH_DIR, 'io.json'), 'utf8'));
-  // Module maps UTC ms -> JD(TDB) with +69.184 s; invert to hit a row node.
+  // Module maps UTC ms -> JD(TDB) with TT-UTC (69.184 s in this
+  // window, leap-table exact since polish17); invert to hit a row node.
   const msAtJD = (jd) => (jd - 2440587.5) * 86400000 - 69184;
   const row = io.rows[1000];
   const atNode = Eph.get('io', msAtJD(row[0]));

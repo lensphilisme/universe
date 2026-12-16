@@ -108,7 +108,7 @@ test('dead quality system neutralised: marked unapplied, never stored', () => {
 test('WebGPU bootstrap: flags match WebGL, fallback intact', () => {
   const boot = read('renderer-bootstrap.js');
   assert.match(boot, /new T\.WebGPURenderer\(\{antialias:true,alpha:false,stencil:false,powerPreference:'high-performance'\}\)/);
-  assert.match(boot, /renderer'\)!=='webgpu'\|\|!navigator\.gpu\)\{start\(\);return;\}/,
+  assert.match(boot, /renderer'\)!=='webgpu'\|\|!navigator\.gpu\)\{clearTimeout\(gpuDeadline\);start\(\);return;\}/, /* polish36: bounded WebGPU attempt, same WebGL default */
     'opt-in gate unchanged');
   assert.match(boot, /catch\(e\)\{[^}]*webgl-fallback/,
     'init failure still falls back to WebGL');
@@ -131,7 +131,9 @@ test('telemetry honesty: MeasureFPS duration up to 300s, per-phase samples', () 
   assert.match(app, /phaseSamples:Object\.fromEntries/);
   // renderPerformance sums all surface passes, labelled by scope;
   // renderer.info alone would be last-pass only.
-  assert.match(app, /calls:passes\.reduce\(\(v,p\)=>v\+p\.calls,0\)/);
+  // Polish5: same all-passes sum, loop instead of reduce closures.
+  assert.match(app, /calls\+=passes\[i\]\.calls;triangles\+=passes\[i\]\.triangles;/);
+  assert.match(app, /lastSurfaceRenderStats=\{passes,calls,triangles,/);
   assert.match(app, /drawCalls:lastSurfaceRenderStats\?\.calls\?\?renderer\.info/);
   assert.match(app, /scope:lastSurfaceRenderStats\?'all-surface-passes':'last-pass'/);
 });

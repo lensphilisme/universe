@@ -126,10 +126,17 @@ function clipFractions(st){
  /* Grid fins: deployed from the descent on — a discrete state, not a
   * timed ramp. There is no fin-angle state in the solver. */
  const finsDeployed=boosterPhase==='descent'||boosterPhase==='entryburn'||boosterPhase==='landingburn'||landed;
- /* Landing legs: unfold as the booster descends through the final
-  * 3000 m (the same threshold app.js uses to show the legacy legs),
-  * fully out by 1500 m; out on touchdown. */
- const landing=landed?1:boosterPhase==='landingburn'?clamp01((3000-(booster&&Number.isFinite(booster.altitude)?booster.altitude:0))/1500):0;
+ /* Landing legs (polish29): deploy on predicted time to touchdown
+  * from the live descent rate — start ~12 s out, fully out ~6 s
+  * out, as on the real vehicle (legs deploy seconds before
+  * touchdown, not kilometres up). The old altitude ramp (start
+  * 3000 m, full 1500 m) remains only as the fallback when the
+  * snapshot carries no radial velocity. Out on touchdown. */
+ const legAlt=booster&&Number.isFinite(booster.altitude)?booster.altitude:0;
+ const legVr=booster&&Number.isFinite(booster.vrRel)?booster.vrRel:null;
+ const legTgo=legVr!==null&&legVr<-2?legAlt/Math.max(2,-legVr):null;
+ const landing=landed?1:boosterPhase==='landingburn'
+  ?(legTgo!==null?clamp01((12-legTgo)/6):clamp01((3000-legAlt)/1500)):0;
  /* Liftoff: the clip completes once the vehicle has risen 100 m —
   * about T+7 s at the nominal climb, but driven by live altitude. */
  const liftoff=snap?clamp01((snap.altitude||0)/100):0;
@@ -233,6 +240,22 @@ function disposeLegacy(parent,roots){
  return stats;
 }
 
+/* Polish23 central admission for restore work: geometry-package
+ * restores (whole-assembly reload/parse) and cold-resource
+ * restores (needsUpdate re-upload/recompile) were serialised
+ * only against themselves — a view-cycle restore could stack on
+ * the capsule parse, destination building, or 1,436 undrained
+ * evictions. Constrained profile only (finite budgets are the
+ * constrained signal at both call sites); desktop unchanged. */
+function heavyAdmissionHeld(){
+ if(typeof window==='undefined')return null;
+ try{
+  const holder=(typeof window.__heavyHolder==='function'?window.__heavyHolder():window.__heavyHolderKind)||null;
+  if(holder)return holder;
+  if(window.__evictionPending&&window.__evictionPending()>0)return 'eviction-drain';
+ }catch(e){}
+ return null;
+}
 // Release GPU allocations, not the authored CPU buffers or decoded images.
 // A resource shared with ANY node outside the cold assemblies is protected.
 function createColdResourceManager(scope,eligible,opts={}){
@@ -291,7 +314,13 @@ function createColdResourceManager(scope,eligible,opts={}){
   const nowMs=typeof performance!=='undefined'?performance.now():Date.now();
   if(nowMs-restoreWindowAt>=100){restoreWindowAt=nowMs;restoredInWindow=0;}
   counts.restoreDeferred=0;
-  for(const resource of [...released]){
+  /* Polish23: no re-upload/recompile restore while a heavy job
+   * holds the window or evictions are undrained (constrained
+   * only). Resources stay released; the next cold scan / view
+   * update retries — disposal enqueue below still runs, it IS
+   * the drain. */
+  const restoreHeld=restoreCap!==Infinity?heavyAdmissionHeld():null;
+  for(const resource of restoreHeld?[]:[...released]){
    if(used.geometries.has(resource)||used.textures.has(resource)||used.materials.has(resource)){
     if(restoredInWindow>=restoreCap){counts.restoreDeferred++;continue;}
     // Renderer recreates GPU buffers/textures/programs on next draw
@@ -369,8 +398,25 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  }
  const MAX_AUTO_RETRIES=3;
  const stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
+ let restoreHeldSince=0,restoreRetryTimer=null;
  function pumpRestores(){
   if(restoreRunning)return;
+  if(restoreQueue.length&&evictBudget!==Infinity){
+   const held=heavyAdmissionHeld();
+   if(held){
+    if(!restoreHeldSince)restoreHeldSince=Date.now();
+    /* Escape: holder max-hold + auto-draining evictions bound
+     * this normally; 180 s cap so a demanded assembly restore
+     * can never wait forever behind a stuck gate. */
+    if(Date.now()-restoreHeldSince<180000){
+     if(!restoreRetryTimer&&typeof setTimeout==='function')
+      restoreRetryTimer=setTimeout(()=>{restoreRetryTimer=null;pumpRestores();},500);
+     return;
+    }
+    try{window.UniverseFlightRecorder?.event('anticipation',{action:'geometry-restore-escape',held,heldMs:Date.now()-restoreHeldSince},true);}catch(e){}
+   }
+   restoreHeldSince=0;
+  }
   restoreQueue.sort((a,b)=>b.priority-a.priority);
   const job=restoreQueue.shift();if(!job)return;
   restoreRunning=true;

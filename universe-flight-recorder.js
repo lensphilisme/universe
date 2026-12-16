@@ -47,7 +47,7 @@
   var SNAPSHOT_MS = 2000;
   var SNAPSHOT_EVENT_MS = 5000;
   var EVENT_RATE_PER_SEC = 40;
-  var CRITICAL = { session: 1, gate: 1, error: 1, context: 1, mode: 1, exit: 1, resume: 1, visibility: 1 };
+  var CRITICAL = { session: 1, gate: 1, error: 1, context: 1, mode: 1, exit: 1, resume: 1, visibility: 1, interruption: 1, 'clock-gap': 1 };
   var SENSITIVE_KEY = /token|password|passwd|secret|cookie|authorization|email|session_?id|user_?id|account/i;
 
   function sanitize(value, depth) {
@@ -84,7 +84,7 @@
     lines.push('Device: ' + JSON.stringify(session.device || {}));
     if (session.dropped) lines.push('Events dropped by rate cap: ' + session.dropped);
     lines.push('--- events (elapsed | wall | type | data) ---');
-    (session.events || []).forEach(function (e) {
+    (Array.isArray(session.events) ? session.events : []).forEach(function (e) {
       lines.push('[' + (e.t / 1000).toFixed(2) + 's | ' + new Date(e.wall).toISOString() + '] ' + e.type +
         (e.data !== null && e.data !== undefined ? ' ' + JSON.stringify(e.data) : ''));
     });
@@ -115,19 +115,57 @@
     var provider = null;
     var flushTimer = null, snapshotTimer = null;
     var eventStamps = [];
-    var frameSamples = []; // ms, fixed ring
+    /* Frame times in a fixed 300-slot ring with a write head: the
+       old push+shift() memmoved 300 numbers on EVERY frame once the
+       ring filled. frameFilled counts valid slots before it wraps. */
+    var frameSamples = new Array(300), frameHead = 0, frameFilled = 0;
     var longFrames = 0, frameCount = 0;
     var lastSnapshotEventAt = 0, lastCameraKey = '', lastLodTransitions = null, lastPhase = '';
     var storageErrors = 0;
 
+    /* Polish37 snapshot integrity: checksum-sealed flush; load
+       verifies version+shape+checksum. Corrupt = honest fresh
+       start; legacy unsealed valid record kept as evidence. */
+    var corruptSnapshotsDiscarded = 0;
+    function checksumOf(text) {
+      var h = 0x811c9dc5;
+      for (var i = 0; i < text.length; i++) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      return ('0000000' + h.toString(16)).slice(-8);
+    }
+    function validSession(sess) {
+      if (sess === null || sess === undefined) return true;
+      if (typeof sess !== 'object' || Array.isArray(sess)) return false;
+      if (typeof sess.mode !== 'string' || !Number.isFinite(sess.startedWall)) return false;
+      if (!Array.isArray(sess.events)) return false;
+      for (var i = 0; i < sess.events.length; i++) {
+        var e = sess.events[i];
+        if (!e || typeof e !== 'object' || !Number.isFinite(e.t) ||
+            typeof e.type !== 'string') return false;
+      }
+      return true;
+    }
     function load() {
       if (!storage) return;
       try {
         var raw = storage.getItem(key);
         if (!raw) return;
         var parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 1) payload = parsed;
-      } catch (e) { storageErrors++; }
+        var ok = parsed && parsed.version === 1 &&
+          validSession(parsed.current) && validSession(parsed.previousUnclean);
+        if (ok && parsed.checksum !== undefined) {
+          var body = {};
+          Object.keys(parsed).forEach(function (k) {
+            if (k !== 'checksum') body[k] = parsed[k];
+          });
+          ok = typeof parsed.checksum === 'string' &&
+            checksumOf(JSON.stringify(body)) === parsed.checksum;
+        }
+        if (ok) payload = parsed;
+        else { corruptSnapshotsDiscarded++; storageErrors++; }
+      } catch (e) { corruptSnapshotsDiscarded++; storageErrors++; }
       /* A current session left by a previous page that never marked a
          clean exit is the crash evidence: preserve it as
          previousUnclean inside the same single record. */
@@ -140,29 +178,61 @@
     }
     load();
 
+    /* Returns the serialized payload for flush() to write, or null
+       when serialization itself fails. Polish5: the old version
+       re-stringified the whole payload (up to 200 KB) once per
+       trimmed event, then flush() stringified it again — with the
+       payload near the cap (the normal state minutes into a flight,
+       snapshot events landing every 5 s) each 1.5 s flush became an
+       O(events x bytes) main-thread hitch, the recorder causing the
+       jank it measures. Now: stringify once; if over cap, drop the
+       oldest events in ONE splice per session, sizing only the
+       dropped events, then stringify the result once more. Same
+       retention policy: current session trims first, both keep
+       their newest 20 events (the seconds before the kill). */
     function enforceCaps() {
-      [payload.previousUnclean, payload.current].forEach(function (s) {
+      var sessions = [payload.previousUnclean, payload.current];
+      for (var i = 0; i < sessions.length; i++) {
+        var s = sessions[i];
         if (s && s.events && s.events.length > maxEvents) s.events.splice(0, s.events.length - maxEvents);
-      });
-      var guard = 0;
-      while (guard++ < 2000) {
-        var size;
-        try { size = JSON.stringify(payload).length; } catch (e) { return; }
-        if (size <= maxBytes) return;
-        /* Trim oldest events first; previous evidence keeps its tail
-           (the seconds before the kill matter most). */
-        var trimmed = false;
-        if (payload.current && payload.current.events.length > 20) { payload.current.events.shift(); trimmed = true; }
-        else if (payload.previousUnclean && payload.previousUnclean.events.length > 20) { payload.previousUnclean.events.shift(); trimmed = true; }
-        if (!trimmed) return;
       }
+      var serialized;
+      try { serialized = JSON.stringify(payload); } catch (e) { return null; }
+      var excess = serialized.length - maxBytes;
+      if (excess <= 0) return seal(serialized);
+      var order = [payload.current, payload.previousUnclean];
+      for (var j = 0; j < order.length && excess > 0; j++) {
+        var sess = order[j];
+        if (!sess || !sess.events || sess.events.length <= 20) continue;
+        var drop = 0;
+        while (excess > 0 && sess.events.length - drop > 20) {
+          /* +1 for the array comma each event carries. */
+          try { excess -= JSON.stringify(sess.events[drop]).length + 1; } catch (e) { excess = 0; }
+          drop++;
+        }
+        if (drop) sess.events.splice(0, drop);
+      }
+      try { return seal(JSON.stringify(payload)); } catch (e) { return null; }
+    }
+    /* Seal the exact serialized body: checksum is appended as the
+       last key, so load can strip it and re-hash the same bytes. */
+    function seal(body) {
+      try {
+        var obj = JSON.parse(body);
+        delete obj.checksum;
+        var clean = JSON.stringify(obj);
+        obj.checksum = checksumOf(clean);
+        payload.checksum = obj.checksum;
+        return JSON.stringify(obj);
+      } catch (e) { return body; }
     }
 
     function flush() {
       if (flushTimer) { clearTimer && clearTimer(flushTimer); flushTimer = null; }
       if (!storage) return false;
-      enforceCaps();
-      try { storage.setItem(key, JSON.stringify(payload)); return true; }
+      var serialized = enforceCaps();
+      if (serialized === null) { storageErrors++; return false; }
+      try { storage.setItem(key, serialized); return true; }
       catch (e) { storageErrors++; return false; }
     }
     function scheduleFlush() {
@@ -172,8 +242,8 @@
     }
 
     function frameStats() {
-      if (!frameSamples.length) return null;
-      var sorted = frameSamples.slice().sort(function (a, b) { return a - b; });
+      if (!frameFilled) return null;
+      var sorted = frameSamples.slice(0, frameFilled).sort(function (a, b) { return a - b; });
       var pick = function (q) { return Math.round(sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] * 10) / 10; };
       return { samples: sorted.length, medianMs: pick(0.5), p95Ms: pick(0.95), maxMs: Math.round(sorted[sorted.length - 1] * 10) / 10, longFrames: longFrames, frames: frameCount };
     }
@@ -183,7 +253,11 @@
       var now = nowFn();
       var isCritical = critical || CRITICAL[type];
       if (!isCritical) {
-        eventStamps = eventStamps.filter(function (t) { return now - t < 1000; });
+        /* In-place compaction: filter() allocated a fresh array and
+           closure for every non-critical event. */
+        var keep = 0;
+        for (var si = 0; si < eventStamps.length; si++) if (now - eventStamps[si] < 1000) eventStamps[keep++] = eventStamps[si];
+        eventStamps.length = keep;
         if (eventStamps.length >= ratePerSec) { session.dropped = (session.dropped || 0) + 1; scheduleFlush(); return false; }
         eventStamps.push(now);
       }
@@ -244,7 +318,7 @@
         device: sanitize(device || {}), events: [], lastState: null, dropped: 0
       };
       payload.current = session;
-      frameSamples = []; longFrames = 0; frameCount = 0;
+      frameHead = 0; frameFilled = 0; longFrames = 0; frameCount = 0;
       lastSnapshotEventAt = 0; lastCameraKey = ''; lastLodTransitions = null; lastPhase = '';
       event('session', { mode: session.mode, device: session.device }, true);
       if (snapshotTimer && clearTick) clearTick(snapshotTimer);
@@ -284,8 +358,9 @@
         if (!session || !(dtMs > 0) || dtMs > 5000) return;
         frameCount++;
         if (dtMs > 50) longFrames++;
-        frameSamples.push(dtMs);
-        if (frameSamples.length > 300) frameSamples.shift();
+        frameSamples[frameHead] = dtMs;
+        frameHead = frameHead + 1 === frameSamples.length ? 0 : frameHead + 1;
+        if (frameFilled < frameSamples.length) frameFilled++;
       },
       current: function () { return session; },
       previousUnclean: function () { return payload.previousUnclean; },
@@ -299,6 +374,7 @@
           dropped: session ? session.dropped || 0 : 0,
           previousUnclean: !!payload.previousUnclean,
           storageErrors: storageErrors,
+          corruptSnapshotsDiscarded: corruptSnapshotsDiscarded,
           frame: frameStats(),
           lastState: session ? session.lastState : null
         };
@@ -392,6 +468,14 @@
         : 'Recorder idle — enter Simulation or Observation.' +
           (r.previousUnclean ? '\nPrevious session ended unexpectedly — copy its log above.' : '');
     }
+    doc.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !panel.hidden) {
+        panel.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+        if (readoutTimer) { clearInterval(readoutTimer); readoutTimer = null; }
+        toggle.focus();
+      }
+    });
     toggle.onclick = function () {
       panel.hidden = !panel.hidden;
       toggle.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
@@ -409,6 +493,7 @@
         rec.clearPrevious();
         var el = doc.getElementById('frPrev'); if (el) el.remove();
         refreshReadout();
+        toggle.focus();
       };
     }
     rec._refreshReadout = refreshReadout;

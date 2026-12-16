@@ -88,8 +88,10 @@ test('predictive intercept with fixed duration and vector offset is exact', () =
 test('predictive intercept rejects unusable input', () => {
   const { targetAt, epochMs, startKm } = earthMoonSetup();
   assert.throws(() => Obs.predictiveIntercept({ startKm, epochMs, durationMs: 1 }), TypeError);
+  /* polish38: negative duration is now valid (reverse timelapse
+     arrival epoch is earlier); NaN still throws. */
   assert.throws(() => Obs.predictiveIntercept(
-    { startKm, epochMs, durationMs: -1, targetAt }), RangeError);
+    { startKm, epochMs, durationMs: NaN, targetAt }), RangeError);
   assert.throws(() => Obs.predictiveIntercept(
     { epochMs, durationMs: 1, targetAt, arrivalOffsetKm: 7000 }), TypeError);
 });

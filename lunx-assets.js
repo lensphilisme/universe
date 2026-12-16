@@ -211,7 +211,9 @@ const MODULE_RECOVERY_KEY='universe-module-recovery-v1';
 let moduleImportFailure=null;
 function isModuleImportError(e){return /importing a module script failed|failed to fetch dynamically imported module|error loading dynamically imported module/i.test(String(e?.message||e||''));}
 function moduleRecoveryUrl(href,stamp){const u=new URL(href);u.searchParams.set('fresh',String(stamp));u.searchParams.set('resume','simulation');return u.href;}
-function moduleRecoveryAttempted(){try{return sessionStorage.getItem(MODULE_RECOVERY_KEY)==='1';}catch{return false;}}
+function moduleRecoveryAttempted(){try{if(sessionStorage.getItem(MODULE_RECOVERY_KEY)==='1')return true;}catch{}
+ /* Polish36: storage-free loop guard via recovery URL params. */
+ try{const q=new URLSearchParams(location.search);return q.has('fresh')&&q.get('resume')==='simulation';}catch{return false;}}
 function freshReloadForModule(){try{sessionStorage.setItem(MODULE_RECOVERY_KEY,'1');}catch{}location.replace(moduleRecoveryUrl(location.href,Date.now()));}
 async function importModule(spec){
  try{return await import(spec);}
@@ -868,7 +870,7 @@ function launchGate(state,message){
  const el=document.getElementById('launchAssetGate');if(!el)return;
  el.dataset.state=state;el.style.display=state==='ready'?'none':'flex';
  document.getElementById('launchAssetGateText').textContent=message||'';
- for(const id of ['launchAssetRetry','launchAssetBack'])document.getElementById(id).hidden=state!=='error';
+ document.getElementById('launchAssetRetry').hidden=state!=='error';document.getElementById('launchAssetBack').hidden=!(state==='error'||state==='loading'); /* polish36 escape */
 }
 async function auto(T,L,parent,onReady){
  if(L.assetLoading)return;
@@ -967,5 +969,5 @@ async function auto(T,L,parent,onReady){
   if(!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
 })();

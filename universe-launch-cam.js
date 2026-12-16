@@ -74,7 +74,59 @@
   };
   var DIST_LIMITS = { top: [40, 600], bottom: [30, 500], chase: [15, 400], orbit: [60, 1200], booster: [12, 2000], dragon: [7, 1000] };
   var FOV_LIMITS = [24, 100];
-  var ORBIT_PITCH_LIMIT = 1.53, CABIN_PITCH_LIMIT = 1.2;
+  /* Polish39: orbit drag pitch was 1.53 rad = 87.7 deg, past the
+     owner's +-83 deg destination-drag limit and close enough to the
+     vehicle axis that a close booster/chase camera could sit inside
+     the airframe. 1.45 rad = 83.1 deg everywhere an orbit camera is
+     dragged; top/bottom defaults (77.3 deg) are unchanged. */
+  var ORBIT_PITCH_LIMIT = 1.45, CABIN_PITCH_LIMIT = 1.2;
+  /* Destination (post-handoff) eye cycle: every destination view is
+     reachable from the one eye icon, in the same relative order as
+     the launch cycle — observer (ground equivalent), capsule chase
+     (dragon equivalent), then the four cabin stops. */
+  var DESTINATION_VIEWS = ['observer', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side'];
+  function destinationEyeNext(current) {
+    var i = DESTINATION_VIEWS.indexOf(current);
+    return DESTINATION_VIEWS[(i < 0 ? 0 : i + 1) % DESTINATION_VIEWS.length];
+  }
+  /* Destination zoom semantics, one rule for every view: pinch out /
+     wheel up decreases zoom and zooms IN. Chase zoom multiplies the
+     camera offset distance, cabin/observer zoom multiplies the
+     field of view — so the limits differ per kind, and each kind's
+     limits are exactly the range its clamp can express (no dead
+     pinch travel past saturation: observer 60*zoom spans the full
+     18..90 deg clamp, cabin spans 24..100 at any base fov 55..70). */
+  var DESTINATION_ZOOM_LIMITS = { chase: [0.65, 20], cabin: [0.24, 1.82], observer: [0.3, 1.5] };
+  function destinationZoomLimits(kind) { return DESTINATION_ZOOM_LIMITS[kind] || DESTINATION_ZOOM_LIMITS.chase; }
+  function observerFov(zoom) { return clamp(60 * (zoom > 0 ? zoom : 1), 18, 90); }
+  /* Handoff mapping (polish39): the view the owner chose before
+     SECO is the view after handoff, translated to the destination
+     scene's equivalents — never a forced capsule chase. Cabin stops
+     stay cabin stops (same mode, head yaw/pitch carried), external
+     orbit stops stay an external capsule chase (drag yaw/pitch
+     carried, distance carried as zoom matched on angular size:
+     destination chase base offset is 8.57 m at 43 deg fov vs the
+     launch orbit camera at 60 deg, so zoom = dist * tan(21.5) /
+     tan(30) / 8.57, clamped to the chase zoom limits), and ground
+     stays the observer eye at the ship. */
+  function handoffView(launchMode, viewState) {
+    var v = viewState || {};
+    if (isCabin(launchMode)) {
+      return { kind: 'cabin', cabinMode: launchMode, chase: true, cabinView: true,
+        cabinOrbit: { yaw: v.yaw || 0, pitch: clamp(v.pitch || 0, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT),
+          zoom: clamp((v.fov || DEFAULTS[launchMode].fov) / DEFAULTS[launchMode].fov,
+            DESTINATION_ZOOM_LIMITS.cabin[0], DESTINATION_ZOOM_LIMITS.cabin[1]) } };
+    }
+    if (isOrbit(launchMode)) {
+      var dist = v.dist > 0 ? v.dist : DEFAULTS[launchMode].dist;
+      return { kind: 'dragon', cabinMode: null, chase: true, cabinView: false,
+        cameraOrbit: { yaw: v.yaw || 0, pitch: clamp(v.pitch || 0, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT),
+          zoom: clamp(dist * Math.tan(21.5 * Math.PI / 180) / Math.tan(30 * Math.PI / 180) / 8.57,
+            DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1]) } };
+    }
+    return { kind: 'observer', cabinMode: null, chase: false, cabinView: false,
+      lookOrbit: { yaw: 0, pitch: 0, zoom: 1 } };
+  }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function freshViews() {
@@ -102,7 +154,9 @@
        Selecting dragon/booster reframes unless already close. */
     if(m==='dragon'&&state.views.dragon.dist>60)state.views.dragon.dist=DEFAULTS.dragon.dist;
     if(m==='booster'&&state.views.booster.dist>400)state.views.booster.dist=DEFAULTS.booster.dist;
-    if(isCabin(m)){state.views[m].yaw=0;state.views[m].pitch=0;}
+    /* Polish39: cabin head yaw/pitch/fov are the owner's, per view —
+       cycling away and back must not snap the head to centre. The
+       first entry still starts centred (freshViews defaults). */
     pointers={};pinchLast=0;
     setBodyClass();
     return m;
@@ -336,8 +390,40 @@
         var off = orbitOffset(v.yaw, v.pitch, v.dist);
         cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
       }
-      /* A bottom view on the pad must not sink under the ground. */
-      if (L.padPos && (!st?.snap || st.snap.altitude<200)) {
+      /* Vehicle collision (polish39): at the +-83 deg pitch limit a
+         close camera's offset is nearly along the vehicle axis —
+         booster at its 12 m minimum sits 1.5 m off-axis, inside the
+         1.85 m-radius airframe; chase at 15 m sits 1.8 m off-axis
+         beside the stack. Push the camera radially out of the
+         airframe cylinder (axis from the tracked assembly) so no
+         drag/zoom combination puts the eye inside the vehicle.
+         Only the radial component changes; framing distance grows
+         by at most the push. */
+      var axisObj = m === 'booster' ? (L.s1 || L.falcon) : (L.s2 || L.falcon);
+      if (axisObj && axisObj.getWorldQuaternion) {
+        axisObj.getWorldQuaternion(q);
+        var axis = tmp.set(0, 1, 0).applyQuaternion(q).clone();
+        var rel = cam.position.clone().sub(target);
+        var axial = rel.dot(axis);
+        var halfLen = m === 'booster' ? 24 : m === 'dragon' ? 8 : 40;
+        var minRadial = m === 'booster' || m === 'dragon' ? 3 : 4;
+        if (Math.abs(axial) < halfLen) {
+          var radial = rel.addScaledVector(axis, -axial);
+          var rl = radial.length();
+          if (rl < minRadial) {
+            if (rl < 1e-6) radial.set(1, 0, 0).addScaledVector(axis, -axis.x).normalize();
+            else radial.multiplyScalar(1 / rl);
+            cam.position.copy(target).addScaledVector(axis, axial).addScaledVector(radial, minRadial);
+          }
+        }
+      }
+      /* A bottom view must not sink under the ground — on the pad,
+         and (polish39) while following a landing booster, whose
+         camera can be at terrain height while the upper-stack
+         snapshot altitude that used to gate this clamp is still
+         kilometres up. Scene y below pad level is underground
+         everywhere in the flat launch scene. */
+      if (L.padPos) {
         var minY = L.padPos.y + 2;
         if (cam.position.y < minY) cam.position.y = minY;
       }
@@ -495,10 +581,20 @@
   return {
     VIEWS: VIEWS, ORBIT_VIEWS: ORBIT_VIEWS, CABIN_VIEWS: CABIN_VIEWS,
     DEFAULTS: DEFAULTS, DIST_LIMITS: DIST_LIMITS, FOV_LIMITS: FOV_LIMITS,
+    ORBIT_PITCH_LIMIT: ORBIT_PITCH_LIMIT, CABIN_PITCH_LIMIT: CABIN_PITCH_LIMIT,
+    DESTINATION_VIEWS: DESTINATION_VIEWS, destinationEyeNext: destinationEyeNext,
+    DESTINATION_ZOOM_LIMITS: DESTINATION_ZOOM_LIMITS,
+    destinationZoomLimits: destinationZoomLimits, observerFov: observerFov,
+    handoffView: handoffView,
     clamp: clamp, next: next, mode: mode, set: set, cycle: cycle,
     reset: reset, cockpitPanelOn: cockpitPanelOn,
     drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch, setDist: setDist,
     orbitOffset: orbitOffset, cabinAnchors: cabinAnchors,
-    apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect
+    apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect,
+    /* Polish37: blur/hidden/context-loss can swallow pointerup —
+       clear every tracked pointer so the next move cannot drag
+       the camera with no finger down. */
+    clearPointers: function () { pointers = {}; pinchLast = 0; },
+    pointerCount: function () { return Object.keys(pointers).length; }
   };
 });

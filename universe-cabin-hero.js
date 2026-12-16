@@ -506,6 +506,14 @@ function bakeCabinOcclusion(T,cabin,options={}){
  if(!report.receivers)atlas.dispose();else report.meanVisibility=Math.min(1,sum/report.vertices);
  return report;
 }
+const PANEL_VARIANTS=16;
+function panelVariant(t,hashName){
+ const cache=t._panelVariants||(t._panelVariants=new Map());
+ const bucket=hashName%PANEL_VARIANTS;
+ let variant=cache.get(bucket);
+ if(!variant){variant={};for(const prop of ['map','normalMap','roughnessMap']){const tex=t[prop].clone();tex.offset.set(((bucket*613)%991)/991,(((bucket*389)+197)%983)/983);tex.rotation=(bucket%4)*Math.PI/2;tex.center.set(.5,.5);tex.needsUpdate=true;variant[prop]=tex;}cache.set(bucket,variant);}
+ return variant;
+}
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
@@ -542,7 +550,11 @@ function apply(T,upper){
     if(wallFinish){
      // Different sample phase/orientation for every panel. The same transform
      // is applied to all three maps; original UV/geometry stays intact.
-     for(const prop of ['map','normalMap','roughnessMap']){const tex=t[prop].clone();tex.offset.set((hashName%991)/991,((hashName>>>10)%983)/983);tex.rotation=((hashName>>>21)%4)*Math.PI/2;tex.center.set(.5,.5);tex.needsUpdate=true;n[prop]=tex;}
+     /* Polish4: quantise panel phase to 16 shared variants per
+        texture set instead of 3 fresh GPU texture clones per panel
+        (same maps/resolution/variation classes, bounded copies). */
+     const variant=panelVariant(t,hashName);
+     for(const prop of ['map','normalMap','roughnessMap'])n[prop]=variant[prop];
      report.design.panelFinishes++;
     }
    }
@@ -999,5 +1011,5 @@ function applyDirectCamera(T,upper,cam,mode){
  cam.fov=p.fov;
  return {mode,baseFov:p.fov,target,visible:p.visible,total:p.total,meshes:p.meshes,localEye:p.eye.toArray(),localTarget:p.target.toArray(),normal:p.normal.toArray()};
 }
-root.UniverseCabinHero={apply,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera,balanceCabinLighting,CABIN_LIGHTING,bakeCabinOcclusion};
+root.UniverseCabinHero={apply,panelVariant,PANEL_VARIANTS,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera,balanceCabinLighting,CABIN_LIGHTING,bakeCabinOcclusion};
 })(typeof window!=='undefined'?window:globalThis);

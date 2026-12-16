@@ -182,6 +182,8 @@
       if (!el) return;
       el.setAttribute('title', 'Tap to dismiss');
       el.setAttribute('tabindex', '0');
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-label', 'Dismiss message');
       el.addEventListener('click', function () {
         el.style.display = 'none';
         if (document.activeElement === el) focusLandmark();
@@ -414,7 +416,53 @@
       });
     }
 
-    window.UniverseUIUX = { version: 5, panelHide: true, legendCollapsible: !!legend,
+    /* Polish40: the entry picker and launch gate are aria-modal, but
+       every chrome control behind them stayed tabbable (tab walked the
+       invisible observatory behind the ring). Inert the background
+       while either modal is visible; the flight recorder stays live
+       (its pill sits above both overlays by design, z 320). */
+    function modalUp() {
+      var picker = document.getElementById('entryPicker');
+      if (picker && picker.style.display !== 'none') return picker;
+      var gate = document.getElementById('launchAssetGate');
+      if (gate && gate.style.display !== 'none' && gate.style.display !== '') return gate;
+      return null;
+    }
+    function syncModalInert() {
+      var modal = modalUp();
+      Array.prototype.forEach.call(document.body.children, function (el) {
+        if (el === modal || el.id === 'flightRecorderUI' ||
+            el.tagName === 'SCRIPT') {
+          if (el.inert) el.inert = false;
+          return;
+        }
+        var want = !!modal;
+        if (!!el.inert !== want) el.inert = want;
+      });
+    }
+    syncModalInert();
+    if (window.MutationObserver) {
+      var modalObs = new MutationObserver(syncModalInert);
+      modalObs.observe(document.body, { childList: true });
+      ['entryPicker', 'launchAssetGate'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) modalObs.observe(el, { attributes: true, attributeFilter: ['style'] });
+      });
+      /* The gate element is created by app.js after this module runs;
+         watch for its arrival once, then observe its style. */
+      var gateWatch = new MutationObserver(function () {
+        var gate = document.getElementById('launchAssetGate');
+        if (gate) {
+          modalObs.observe(gate, { attributes: true, attributeFilter: ['style'] });
+          gateWatch.disconnect();
+          syncModalInert();
+        }
+      });
+      gateWatch.observe(document.body, { childList: true });
+    }
+
+    window.UniverseUIUX = { version: 6, panelHide: true, legendCollapsible: !!legend,
+      syncModalInert: syncModalInert,
       bubbles: true, closeBubbles: closeBubbles, syncBubbles: syncBubbles };
   });
 })();

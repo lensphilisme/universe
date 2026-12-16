@@ -20,6 +20,19 @@ function detailNormalClone(cache,src,normalMap,anisotropy){
  if(!t){t=src.clone();t.anisotropy=anisotropy;if(normalMap){t.repeat.copy(normalMap.repeat);t.offset.copy(normalMap.offset);t.rotation=normalMap.rotation;}t.needsUpdate=true;cache.set(key,t);}
  return t;
 }
+/* Polish33: a shadow map whose light is not casting (governor off,
+   mode exit, destination handoff) is invisible residency — three
+   keeps the target until dispose(). Disposal is self-healing: if
+   the light casts again, WebGLShadowMap reallocates at mapSize on
+   the next render, so releasing never changes a visible frame. */
+function disposeShadowMap(shadow){
+ if(!shadow)return false;
+ let freed=false;
+ if(shadow.map){shadow.map.dispose();shadow.map=null;freed=true;}
+ if(shadow.mapPass){shadow.mapPass.dispose();shadow.mapPass=null;freed=true;}
+ if(freed)shadow.needsUpdate=true;
+ return freed;
+}
 const VEHICLE_ROOT_RE=/V26_Booster_visual_ROOT|V26_Upper_stack_visual_ROOT/;
 function isVehicleMesh(o){for(let p=o;p;p=p.parent)if(VEHICLE_ROOT_RE.test(p.name||''))return true;return false;}
 async function apply(T,renderer,scene,group,L){
@@ -34,9 +47,14 @@ async function apply(T,renderer,scene,group,L){
  for(const o of meshes){const value=isVehicleMesh(o)?anis:padAnis;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m)continue;if(!seenMaterials.has(m)){seenMaterials.add(m);for(const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap'])if(m[k]&&!seenTextures.has(m[k])){seenTextures.add(m[k]);m[k].anisotropy=value;m[k].needsUpdate=true;}}if(m.isMeshStandardMaterial||m.isMeshPhysicalMaterial){if(!o.userData.v60Finish)m.envMapIntensity=.85;m.needsUpdate=true;}}}
  try{
   const {RGBELoader}=await import('three/addons/loaders/RGBELoader.js');
-  const hdr=await new RGBELoader().loadAsync('assets/lighting/launch-day.hdr');
+  /* Polish23: HDR decode + PMREM through the bounded queue, not
+   * parallel with whatever heavy job is running. */
+  const hdr=await (window.UniverseRuntime?UniverseRuntime.queueTexture(()=>new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'),UniverseRuntime.BASE_TEX_PRIORITY.hires):new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'));
   hdr.mapping=T.EquirectangularReflectionMapping;
   if(renderer.isWebGPURenderer)scene.environment=hdr;
+  /* Polish33: live() may already hold the PMREM of this same HDR
+     (1536x2048 HalfFloat = 24 MiB); share it instead of a second. */
+  else if(L.liveSiteEnv){scene.environment=L.liveSiteEnv.texture;L.cinematicEnv=L.liveSiteEnv;}
   else{const pmrem=new T.PMREMGenerator(renderer);const map=pmrem.fromEquirectangular(hdr);scene.environment=map.texture;L.cinematicEnv=map;pmrem.dispose();}
   if(new URLSearchParams(location.search).get('realearth')!=='1'){scene.background=hdr;scene.backgroundIntensity=.8;scene.backgroundBlurriness=0;L.cinematicSky=hdr;L.lunxSky.visible=false;const disc=group.getObjectByName('Surface sun sprite');if(disc)disc.visible=false;}else if(!renderer.isWebGPURenderer)hdr.dispose();
   scene.environmentIntensity=.48;
@@ -54,8 +72,10 @@ async function apply(T,renderer,scene,group,L){
  // Genuine 4K photo-based microdetail for selected unbranded surfaces.
  // Keep original albedo, decals, metallic masks and geometry unchanged.
  try{
-  const load=async name=>{const t=await new Promise((ok,bad)=>new T.TextureLoader().load('assets/lighting/detail/'+name,ok,undefined,bad));t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=padAnis;t.needsUpdate=true;return t;};
-  const [steel,concrete]=await Promise.all([load('steel-normal.jpg'),load('concrete-normal.jpg')]);let applied=0;const done=new Set();
+  const load=async name=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/lighting/detail/'+name,ok,undefined,bad));const t=await (window.UniverseRuntime?UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.hires):run());t.flipY=false;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=padAnis;t.needsUpdate=true;return t;};
+  /* Polish23: two 4K detail decodes sequential through the queue
+   * (was Promise.all parallel, outside every gate). */
+  const steel=await load('steel-normal.jpg'),concrete=await load('concrete-normal.jpg');let applied=0;const done=new Set();
   /* Share one clone per (source, repeat, offset, rotation,
      anisotropy): each clone is a separate GPU texture upload of the
      same 4096x4096 image (~85 MiB with mips), so per-material clones
@@ -132,6 +152,10 @@ function reconcileTransmission(renderer,L){
  const allowed=q.transmission!==false;
  const scale=allowed?(q.transmissionScale??1):1;
  if('transmissionResolutionScale' in renderer&&renderer.transmissionResolutionScale!==scale)renderer.transmissionResolutionScale=scale;
+ /* Polish33 census: three retains the transmission target after the
+    gate closes; remember its last allowed size so the recorder can
+    keep counting it instead of reading zero. */
+ if(allowed&&renderer.domElement?.width>0)L.transmissionTargetEstimate={width:renderer.domElement.width,height:renderer.domElement.height,scale};
  if(st.transmissionAllowed===allowed)return;
  st.transmissionAllowed=allowed;
  const gate=window.LunxModel?.applyTransmissionGate;
@@ -166,15 +190,20 @@ async function live(T,renderer,scene,group,L){
   sun.castShadow=st.applied.shadows;sun.position.copy(L.padPos).add(new T.Vector3(-90,140,80));sun.target.position.copy(L.padPos).lerp(L.lzPos,.35);if(st.added)group.add(sun.target);
   sun.shadow.mapSize.set(size,size);Object.assign(sun.shadow.camera,{left:-140,right:140,top:140,bottom:-140,near:1,far:450});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00009;sun.shadow.normalBias=.035*2048/size;sun.shadow.radius=2;
   applyCasters(st,size);
+  /* Shadows off at entry (performance/deep auto): a map retained
+     from an earlier session is never sampled — release it. */
+  if(!st.applied.shadows)disposeShadowMap(sun.shadow);
  }
  try{
+  /* Polish33: reuse the QA cinematic PMREM of the same HDR if held. */
+  if(!L.liveSiteEnv&&L.cinematicEnv)L.liveSiteEnv=L.cinematicEnv;
   if(!L.liveSiteEnv){
    const {RGBELoader}=await import('three/addons/loaders/RGBELoader.js');
-   const hdr=await new RGBELoader().loadAsync('assets/lighting/launch-day.hdr');hdr.mapping=T.EquirectangularReflectionMapping;
+   const hdr=await (window.UniverseRuntime?UniverseRuntime.queueTexture(()=>new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'),UniverseRuntime.BASE_TEX_PRIORITY.hires):new RGBELoader().loadAsync('assets/lighting/launch-day.hdr'));hdr.mapping=T.EquirectangularReflectionMapping;
    if(renderer.isWebGPURenderer)L.liveSiteEnv={texture:hdr};
    else{const pmrem=new T.PMREMGenerator(renderer);try{L.liveSiteEnv=pmrem.fromEquirectangular(hdr);}finally{pmrem.dispose();hdr.dispose();}}
   }
-  if(L.liveSiteLighting!==st)return;
+  if(L.liveSiteLighting!==st){/* Exited mid-load: do not retain the env endLive already passed. */if(L.liveSiteEnv&&L.liveSiteEnv!==L.cinematicEnv){if(L.liveSiteEnv.dispose)L.liveSiteEnv.dispose();else L.liveSiteEnv.texture?.dispose?.();L.liveSiteEnv=null;}return;}
   scene.environment=L.liveSiteEnv.texture;scene.environmentIntensity=.42;
  }catch(e){console.warn('Live site reflection fallback',e.message);}
 }
@@ -193,6 +222,11 @@ function updateLiveShadows(renderer,L,now,auto,moving){
  const q=window.UniverseRuntime?.effects();
  const wantShadows=q?q.shadows:true,wantSize=q?.shadowSize??2048;
  if(st.applied?.shadows!==wantShadows){st.sun.castShadow=wantShadows;shadow.needsUpdate=true;}
+ /* Polish33: governor shadows off (step>=8/performance) previously
+    kept the 2048/1024 map resident (32/8 MiB) unsampled for the
+    rest of the flight. Release on the off state; re-enable
+    reallocates lazily at the first shadow render. */
+ if(!wantShadows)disposeShadowMap(shadow);
  if(st.applied?.size!==wantSize){
   shadow.mapSize.set(wantSize,wantSize);
   if(shadow.map){shadow.map.dispose();shadow.map=null;}
@@ -200,7 +234,7 @@ function updateLiveShadows(renderer,L,now,auto,moving){
   if(st.casters)applyCasters(st,wantSize);
   shadow.needsUpdate=true;
  }
- st.applied={shadows:wantShadows,size:wantSize};
+ if(st.applied){st.applied.shadows=wantShadows;st.applied.size=wantSize;}else st.applied={shadows:wantShadows,size:wantSize};
  if(!wantShadows||!st.shadowCadence||renderer.isWebGPURenderer||!renderer.shadowMap?.enabled)return;
  // The light direction changes with the real sky. Refresh immediately
  // on a meaningful change, then use the cadence for animated casters.
@@ -222,9 +256,28 @@ function endLive(renderer,scene,L){
  if(st.sun){st.sun.position.copy(st.position);st.sun.target.position.copy(st.target);st.sun.castShadow=st.cast;
   if(st.sun.shadow){const shadow=st.sun.shadow,prior=st.shadowState;
    shadow.autoUpdate=st.shadowAuto;
-   if(prior){if(shadow.mapSize.x!==prior.mapSize[0]||shadow.mapSize.y!==prior.mapSize[1]){if(shadow.map){shadow.map.dispose();shadow.map=null;}shadow.mapSize.set(prior.mapSize[0],prior.mapSize[1]);}shadow.bias=prior.bias;shadow.normalBias=prior.normalBias;shadow.radius=prior.radius;Object.assign(shadow.camera,prior.camera);shadow.camera.updateProjectionMatrix();}
+   /* Polish33: always release the map on mode exit (was only when
+      the restored size differed, so a same-size prior retained
+      32 MiB through Observation). Re-entry reallocates lazily. */
+   disposeShadowMap(shadow);
+   if(prior){if(shadow.mapSize.x!==prior.mapSize[0]||shadow.mapSize.y!==prior.mapSize[1])shadow.mapSize.set(prior.mapSize[0],prior.mapSize[1]);shadow.bias=prior.bias;shadow.normalBias=prior.normalBias;shadow.radius=prior.radius;Object.assign(shadow.camera,prior.camera);shadow.camera.updateProjectionMatrix();}
    shadow.needsUpdate=true;}
   if(st.added)st.sun.target.removeFromParent();}
+ /* Polish33: the live PMREM (24 MiB) was retained after exit for
+    instant re-entry, resident through Observation/destination
+    where surfScene never renders. Release it; re-entry reloads
+    through the polish23 queue exactly as first entry did. A
+    shared QA cinematicEnv is not ours to dispose. */
+ if(L.liveSiteEnv){if(L.liveSiteEnv!==L.cinematicEnv){if(L.liveSiteEnv.dispose)L.liveSiteEnv.dispose();else L.liveSiteEnv.texture?.dispose?.();}L.liveSiteEnv=null;}
+}
+/* Polish33 handoff release: after orbit handoff the surface scene
+   stops rendering for the whole destination flight, but the pad
+   shadow map (32 MiB desktop) stayed resident. Release only the
+   map — castShadow/applied state untouched, so if the surface
+   renders again three reallocates before sampling it. */
+function releaseLiveShadowMap(L){
+ const shadow=L?.liveSiteLighting?.sun?.shadow;
+ return disposeShadowMap(shadow);
 }
 // A low-resolution, linear-radiance approximation of the actual target
 // body's illuminated disk. No launch-site HDR or camera-fixed studio lights
@@ -262,9 +315,12 @@ function orbitalEnvironment(T,renderer,id,dir,sun,radiusRatio,solar){
  orbitalCache.set(renderer,{id,dir:[...dir],sun:[...sun],radiusRatio,solar,texture,source,target});
  return texture;
 }
+/* Polish33 census reach: the retained orbital PMREM target lives in
+   this WeakMap, invisible to the recorder census roots. */
+function orbitalEnvironmentTarget(renderer){return orbitalCache.get(renderer)?.target||null;}
 function tuneVehicleSampling(renderer,root){
  const anis=Math.min(16,renderer.capabilities?.getMaxAnisotropy?.()||8),seen=new Set();
  root?.traverse(o=>{if(!o.isMesh)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||seen.has(m))continue;seen.add(m);for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','transmissionMap','thicknessMap'])if(m[key]){m[key].anisotropy=anis;m[key].needsUpdate=true;}}});
 }
-window.UniverseCinematic={apply,live,updateLiveShadows,endLive,reconcileTransmission,orbitalEnvironment,planetRadiance,tuneVehicleSampling,shadowCaster,detailNormalClone};
+window.UniverseCinematic={apply,live,updateLiveShadows,endLive,releaseLiveShadowMap,reconcileTransmission,orbitalEnvironment,orbitalEnvironmentTarget,planetRadiance,tuneVehicleSampling,shadowCaster,detailNormalClone,disposeShadowMap};
 })();

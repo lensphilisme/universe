@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-16-anticipate-7/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-16-takeover-1/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
@@ -142,12 +142,12 @@ test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths'
 /* Route replay through the actual app.js capsule wiring with the
  * anticipate module present, as on the owner's phone. */
 function harness({ queue, warmup, phase }) {
-  const start = app.indexOf('async function prepareCleanDragon');
+  const start = app.indexOf('async function waitHeavyWindow'); /* central heavy gate included in route */
   const end = app.indexOf('async function prepareDragonX', start);
   const events = [], timers = [];
   let loads = 0;
   const ctx = vm.createContext({ console, performance, URLSearchParams,
-    setTimeout: (fn) => { timers.push(fn); return timers.length; } });
+    setTimeout: (fn) => { timers.push(fn); return timers.length; }, setInterval: () => 0, clearInterval: () => {} });
   ctx.window = ctx; ctx.self = ctx;
   Object.assign(ctx, {
     destinationReturnModel: null, destinationReturnLoad: null,
@@ -163,7 +163,8 @@ function harness({ queue, warmup, phase }) {
     lcSurf: () => ({ effectWarmup: { report: () => warmup } }),
     LunxAssets: { approvedDragonExtract: async () => true, DRAGON_SOURCE: { isolated: 'x' } },
     LunxModel: { loadPhysicalReturn: async () => { loads++; return { group: { visible: false } }; } },
-    THREE: {},
+    THREE: {}, heavyWindow: A.createHeavyWindow(),
+    programSample: () => null, anticipateSample: () => null,
   });
   ctx.anticipateState = (extra) => Object.assign({
     mobile: true, hidden: false, airborne: true, warp: 10000, fps: 15.2,
@@ -292,7 +293,7 @@ const anticipate3State = { mobile: true, airborne: true, phase: 'launch:Booster 
 test('anticipate-3: handoff plan stages release before activation, capsule kept', () => {
   const plan = A.handoffPlan(anticipate3State);
   assert.equal(plan.staged, true);
-  assert.deepEqual(plan.steps, ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
+  assert.deepEqual(plan.steps, ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
   assert.ok(plan.release.includes('site') && plan.release.includes('stage2'));
   assert.deepEqual(plan.keep, ['capsule-visual']);
   assert.equal(A.handoffPlan({ ...anticipate3State, mobile: false }).staged, false, 'desktop proven route synchronous');
@@ -308,7 +309,7 @@ test('anticipate-3: wantedCold site stops scoring after handoff', () => {
 
 test('anticipate-3 wiring: staged steps in order, sample between, release before transfer', () => {
   const fn = app.slice(app.indexOf('function lcContinueDragon'), app.indexOf('async function lcLoadWeatherPack'));
-  const order = ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']
+  const order = ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']
     .map(n => fn.indexOf("name:'" + n + "'"));
   assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), 'steps ordered: ' + order);
   assert.ok(fn.indexOf("anticipatePreflight('handoff')") < fn.indexOf('startPhysicalTransfer(target'), 'release precedes activation');

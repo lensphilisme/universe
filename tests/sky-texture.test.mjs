@@ -58,14 +58,16 @@ test('activateSurface borrows the Sun and every sky body; exitSurface returns th
 });
 
 test('updatePositions never resets a borrowed mesh position or scale', () => {
-  assert.match(app, /if\(!skyBorrowedHas\(rec\.mesh\)\)rec\.mesh\.scale\.setScalar/);
+  assert.match(app, /var borrowed=skyBorrowedHas\(rec\.mesh\)/); /* polish24: hoisted once per body */
+  assert.match(app, /if\(!borrowed\)rec\.mesh\.scale\.setScalar/);
   assert.match(app, /if\(!skyBorrowedHas\(sun\)\)sun\.scale\.setScalar/);
   // Moons (reconciled 2026-12-09 under option A): a single guard block
   // covers every position/scale write — the sim branch (true LOCAL_K
   // distance/radius) and the observatory branch (compact UScale radius),
   // both fed by moonOffsetKm's real direction (SPICE/GeoVector/mean orbit).
-  assert.match(app, /if\(!skyBorrowedHas\(mr\.mesh\)\)\{\n\s*if\(simTrueScaleActive\(\)\)\{/);
-  assert.match(app, /mr\.mesh\.scale\.setScalar\(\(\(UniverseRealism\.BODIES\[mr\.mn\.n\.toLowerCase\(\)\]\?\.radiusKm\|\|mr\.mn\.d\/2\)\*LOCAL_K\)\/mr\.r\);/);
+  assert.match(app, /borrowedM=skyBorrowedHas\(mr\.mesh\)/); /* polish24 hoist */
+  assert.match(app, /if\(!borrowedM\)\{\n\s*if\(sim\)\{/);
+  assert.match(app, /mr\.mesh\.scale\.setScalar\(\(\(UniverseRealism\.BODIES\[mr\.id\]\?\.radiusKm\|\|mr\.mn\.d\/2\)\*LOCAL_K\)\/mr\.r\);/);
   assert.match(app, /mr\.mesh\.position\.set\(offset\[0\],offset\[1\],offset\[2\]\)\.multiplyScalar\(LOCAL_K\);/);
   assert.match(app, /var radius=Math\.max\(mr\.minD,UScale\.overviewRadius\(km,mr\.minD\)\+\(mr\.dVis-mr\.nominalRadius\)\);/);
   assert.match(app, /mr\.mesh\.position\.set\(offset\[0\],offset\[1\],offset\[2\]\)\.normalize\(\)\.multiplyScalar\(radius\);/);
@@ -75,7 +77,9 @@ test('updatePositions never resets a borrowed mesh position or scale', () => {
   assert.doesNotMatch(app, /mr\.mesh\.position\.copy\(ep/);
   assert.doesNotMatch(app, /mr\.mesh\.position\.set\(Math\.cos\(ang\)\*mr\.dVis/);
   // The spin still updates (the face shown stays the face the globe shows).
-  assert.match(app, /rec\.mesh\.rotation\.y=\(d\*24\/rec\.el\.rotH\)\*Math\.PI\*2/);
+  // Polish13: rotation.y is the IAU prime-meridian angle W, the same
+  // phase the canonical/surface-sky basis uses — not catalogue phase.
+  assert.match(app, /rec\.mesh\.rotation\.y=primeMeridianDeg\(id,d,ttSec\)\*D2R/);
 });
 
 test('surfSkyCompute places borrowed meshes at true angular size', () => {
@@ -92,7 +96,7 @@ test('surfSkyCompute places borrowed meshes at true angular size', () => {
   assert.match(app, /sky\.sun\.scale\.setScalar\(SKY_MESH_D\*Math\.sin\(angUse\/2\)\/6\);/);
   // Below the horizon, the borrowed mesh is hidden, never rendered.
   assert.match(app, /b\.mesh\.visible=ab\.alt\+ang\/2>0;/);
-  assert.match(app, /sky\.sun\.visible=aa\.alt\+angD\/2>0;/);
+  assert.match(app, /sky\.sun\.visible=aa\.alt\+angD\/2>0&&cfg\.id!=='venus';/); /* polish28: no sharp disc through Venus cloud deck */
 });
 
 test('borrowed globes have independent illumination in a depth-preserving render pass', () => {
@@ -147,14 +151,23 @@ test('borrowed sky globes are oriented in the surface frame, pole correct', () =
   assert.match(app, /surfSkyOrient\(b\.mesh,cfg\.id,b\.target,ms\);/);
   assert.match(app, /surfSkyOrient\(sky\.sun,cfg\.id,'sun',ms\);/);
   // updatePositions must not overwrite the borrowed attitude each frame.
-  assert.match(app, /!skyBorrowedHas\(rec\.mesh\)\)\{rec\.mesh\.rotation\.y=/);
+  assert.match(app, /&&!borrowed\)\{rec\.mesh\.rotation\.y=/); /* polish24 hoisted guard, same condition */
   assert.match(app, /if\(!skyBorrowedHas\(sun\)\)sun\.rotation\.y=/);
-  assert.match(app, /if\(!skyBorrowedHas\(mr\.mesh\)\)mr\.mesh\.rotation\.y=/);
-  // Giant planets + Sun have IAU WGCCRE body-fixed bases.
-  assert.match(app, /jupiter:\{a0:268\.057,d0:64\.495,w0:284\.95,rate:870\.536\}/);
-  assert.match(app, /saturn:\{a0:40\.589,d0:83\.537,w0:38\.90,rate:810\.7939024\}/);
-  assert.match(app, /uranus:\{a0:257\.311,d0:-15\.175,w0:203\.81,rate:-501\.1600928\}/);
-  assert.match(app, /neptune:\{a0:299\.36,d0:43\.46,w0:249\.978,rate:541\.1397757\}/);
+  // Polish11: moon spin is a block (synchronous triaxial yaw lock);
+  // the borrowed-attitude guard is the block condition.
+  assert.match(app, /if\(!borrowedM\)\{/); /* polish24 hoisted guard */
+  // Giant planets + Sun have IAU WGCCRE body-fixed bases. Polish12:
+  // poles live in the single SPIN_POLE table (values pinned there and
+  // in polish12 tests). Polish14: those are series BASE coefficients;
+  // poleAtDeg evaluates the series and SURF_SPIN carries no a0/d0 copy.
+  assert.match(app, /jupiter:\{a0:268\.056595,d0:64\.495303\}/);
+  assert.match(app, /saturn:\{a0:40\.589,d0:83\.537\}/);
+  assert.match(app, /uranus:\{a0:257\.311,d0:-15\.175\}/);
+  assert.match(app, /neptune:\{a0:299\.36,d0:43\.46\}/);
+  assert.match(app, /jupiter:\{w0:284\.95,rate:870\.536\}/);
+  assert.match(app, /neptune:\{w0:249\.978,rate:541\.1397757\}/);
+  assert.match(app, /var pp2=poleAtDeg\(id,d\),P2=surfPoleVec\(pp2\)/,
+    'canonical basis pole is the series pole at the epoch');
   // Report carries the physical sub-observer point + rendered pole.
   assert.match(app, /physSubLatDeg:/);
   assert.match(app, /poleAltDeg:/);

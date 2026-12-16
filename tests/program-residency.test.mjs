@@ -62,21 +62,21 @@ test('heavy window: destination building and capsule preload never overlap', () 
   assert.equal(w2.holder(), null, 'stale holder expires');
   assert.equal(w2.acquire('capsule-preload'), true);
   assert.match(app, /defer-'\+heavyWindow\.holder\(\)\+'-building/, 'capsule decision names the holder');
-  assert.match(app, /defer-capsule-preload-building/, 'destination defers behind capsule');
-  assert.match(app, /heavyWindow\.release\('destination-building'\)/);
-  assert.match(app, /heavyWindow\?\.release\('capsule-preload'\)/);
+  assert.match(app, /defer-'\+\(\(heavyWindow&&heavyWindow\.holder\(\)\)\|\|'capsule-preload'\)\+'-building/, 'destination defers behind any heavy holder, named');
+  assert.match(app, /releaseHeavyWindow\('destination-building'\)/, 'residency sampled before release');
+  assert.match(app, /releaseHeavyWindow\('capsule-preload'\)/, 'capsule release samples first');
 });
 
 test('destination prebuild ids: only chosen flight, Moon change prebuilds Moon', () => {
-  const valid = ['earth', 'moon', 'mars', 'venus'];
-  assert.deepEqual(A.destinationPrebuildIds('earth', [], valid), ['earth']);
-  assert.deepEqual(A.destinationPrebuildIds('moon', [], valid), ['earth', 'moon']);
+  const valid = ['earth', 'sun', 'moon', 'mars', 'venus'];
+  assert.deepEqual(A.destinationPrebuildIds('earth', [], valid), ['earth', 'sun']); /* polish8: Sun drawn every destination frame */
+  assert.deepEqual(A.destinationPrebuildIds('moon', [], valid), ['earth', 'sun', 'moon']);
   /* Anticipate-6 signature: earth prebuilt at pad-ready, Moon
    * chosen later — exactly Moon remains, not earth again. */
-  assert.deepEqual(A.destinationPrebuildIds('moon', ['earth'], valid), ['moon']);
-  assert.deepEqual(A.destinationPrebuildIds('moon', ['earth', 'moon'], valid), []);
+  assert.deepEqual(A.destinationPrebuildIds('moon', ['earth', 'sun'], valid), ['moon']);
+  assert.deepEqual(A.destinationPrebuildIds('moon', ['earth', 'sun', 'moon'], valid), []);
   assert.deepEqual(A.destinationPrebuildIds('manual', [], valid), [], 'manual: no destination compile');
-  assert.deepEqual(A.destinationPrebuildIds('mars', ['earth'], valid), ['mars']);
+  assert.deepEqual(A.destinationPrebuildIds('mars', ['earth', 'sun'], valid), ['mars']);
   assert.match(app, /destinationPrebuildIds\(dest,\[\.\.\.destinationPrebuilt\]/);
   const onchange = app.slice(app.indexOf("lcBind('lcMissionDestination'"));
   assert.match(onchange.slice(0, 900), /prebuildDestinationAtPadIdle\(\)/, 'pad destination change retriggers prebuild');
@@ -128,7 +128,7 @@ test('destination compile: needed objects only, deduped keys, relief progress, b
 
 test('departure-ui staged sub-steps: hud, panel, controls separate frames', () => {
   const plan = A.handoffPlan({ mobile: true });
-  assert.deepEqual(plan.steps.slice(3),
+  assert.deepEqual(plan.steps.slice(4),
     ['departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
   const fn = app.slice(app.indexOf('function lcContinueDragon'),
     app.indexOf('async function lcLoadWeatherPack'));

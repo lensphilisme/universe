@@ -151,6 +151,29 @@ function textureSet(T,kind){
  const tex=(data,color=false)=>{const t=new T.DataTexture(data,n,n,T.RGBAFormat);t.wrapS=t.wrapT=T.RepeatWrapping;const repeat=kind==='solar'||kind==='ablator'?1:kind==='tank'?4:2;t.repeat.set(repeat,repeat);t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=8;if(color)t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;return t;};
  return {map:tex(a,true),normalMap:tex(nm),roughnessMap:tex(r)};
 }
+/* Polish4 texture dedupe: per-panel roughness offsets used to clone
+   the roughness texture for EVERY tank/ceramic/weld mesh. A clone
+   shares the CPU image but uploads its own GL copy (128px phone /
+   512px desktop, mipmapped), so hundreds of panels meant hundreds of
+   duplicate GPU textures of one noise map — invisible to the old
+   source-deduped census. Quantise the phase to 16 shared variants per
+   texture set: same map, same resolution, same per-panel variation
+   classes (colour step + shader finish noise still vary per panel),
+   at most 16 GPU copies per kind instead of one per mesh. */
+const ROUGHNESS_VARIANTS=16;
+function roughnessVariant(maps,h){
+ const cache=maps._roughnessVariants||(maps._roughnessVariants=new Map());
+ const bucket=h%ROUGHNESS_VARIANTS;
+ let tex=cache.get(bucket);
+ if(!tex){tex=maps.roughnessMap.clone();tex.offset.set(((bucket*613)%997)/997,(((bucket*389)+197)%991)/991);tex.needsUpdate=true;cache.set(bucket,tex);}
+ return tex;
+}
+/* Polish5: v60Hash was fract(sin(dot(...))*43758) — 8 sin() per
+   v60Noise call, 2-4 calls per fragment on every finished vehicle
+   pixel (16-32 sin/fragment). The sin-free hash below has the
+   same [0,1) distribution and the noise frequencies/amplitudes are
+   untouched; only the grain realisation changes. Program key
+   bumped to v60-finish-6 so no stale program is reused. */
 // Non-repeating 3D finish layered on authored maps, in mesh coordinates.
 // Heat staining is visual only and never driven by unverified flight loads.
 function shaderFinish(T,m,kind,bounds,section=null){
@@ -164,7 +187,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
   old.call(this,shader,renderer);
   shader.uniforms.v60FinishMin={value:min};shader.uniforms.v60FinishSize={value:size};if(section){shader.uniforms.v60SectionMatrix={value:section.matrix};shader.uniforms.v60SectionY={value:section.y};shader.uniforms.v60SectionCenter={value:section.center};}
   shader.vertexShader='varying vec3 v60FinishPosition;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nv60FinishPosition=position;');
-  shader.fragmentShader='varying vec3 v60FinishPosition;\nuniform vec3 v60FinishMin;\nuniform vec3 v60FinishSize;\nfloat v60Hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}\nfloat v60Noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(mix(v60Hash(i),v60Hash(i+vec3(1,0,0)),f.x),mix(v60Hash(i+vec3(0,1,0)),v60Hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(v60Hash(i+vec3(0,0,1)),v60Hash(i+vec3(1,0,1)),f.x),mix(v60Hash(i+vec3(0,1,1)),v60Hash(i+vec3(1,1,1)),f.x),f.y),f.z);}\n'+shader.fragmentShader;
+  shader.fragmentShader='varying vec3 v60FinishPosition;\nuniform vec3 v60FinishMin;\nuniform vec3 v60FinishSize;\nfloat v60Hash(vec3 p){vec3 q=fract(p*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\nfloat v60Noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(mix(v60Hash(i),v60Hash(i+vec3(1,0,0)),f.x),mix(v60Hash(i+vec3(0,1,0)),v60Hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(v60Hash(i+vec3(0,0,1)),v60Hash(i+vec3(1,0,1)),f.x),mix(v60Hash(i+vec3(0,1,1)),v60Hash(i+vec3(1,1,1)),f.x),f.y),f.z);}\n'+shader.fragmentShader;
   let layer='\nvec3 v60P=(v60FinishPosition-v60FinishMin)/v60FinishSize; float v60N=v60Noise(v60P*vec3(9.0,17.0,9.0))*0.65+v60Noise(v60P*43.0)*0.35; diffuseColor.rgb*=1.0-'+strength.toFixed(3)+'*(0.25+v60N);'+(heat?'\nfloat v60H=smoothstep(0.28,0.85,v60N); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.12,0.91,0.73),v60H*0.42);':'');
   if(section){
    // Lower original shell is a merged mesh. Preserve all painted artwork;
@@ -183,7 +206,7 @@ function shaderFinish(T,m,kind,bounds,section=null){
   }
   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
  };
- m.customProgramCacheKey=()=> 'v60-finish-5-'+kind+(section?'-merged-shell':'');
+ m.customProgramCacheKey=()=> 'v60-finish-6-'+kind+(section?'-merged-shell':'');
 }
 // Cosmetic collars around actual straight cylindrical tube sections only.
 // No plumbing topology, moving hinge, or engine geometry is redesigned.
@@ -780,7 +803,7 @@ function apply(T,booster,upper,stage2,options={}){
     // Vary finish per original panel without touching the authored artwork.
     let h=0;for(const ch of o.name)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;
     m.color.multiplyScalar(.96+(h%9)*.005);
-    if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));const rr=maps.roughnessMap.clone();rr.offset.set((h%997)/997,((h>>>10)%991)/991);rr.needsUpdate=true;m.roughnessMap=rr;m.roughness=1;}
+    if(o.geometry.attributes.uv){const maps=textures[kind]||(textures[kind]=textureSet(T,kind));m.roughnessMap=roughnessVariant(maps,h);m.roughness=1;}
    }
    if(kind==='vacuum'){m.roughness=.77;m.metalness=.32;m.envMapIntensity=.24;m.metalnessMap=null;if('clearcoat'in m)m.clearcoat=0;}
    if(kind==='engine'||kind==='pipe'||kind==='fastener'){
@@ -821,5 +844,5 @@ function ensureCapsuleShield(T,section){
  if(section?.root?.getObjectByName('V60_visual_heatshield_surface'))return {created:false,existing:true};
  return visualShield(T,section,textureSet(T,'ablator'));
 }
-root.UniverseVehicleDetail={apply,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
+root.UniverseVehicleDetail={apply,roughnessVariant,ROUGHNESS_VARIANTS,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
 })(typeof window!=='undefined'?window:globalThis);

@@ -120,63 +120,70 @@
     return out;
   }
 
-  function keepSets(ctx) {
-    var sky = ctx.sky || {};
-    var atmo = [sky.dome, sky.stars, sky.sunHalo, ctx.atmosphereMesh].filter(Boolean);
-    return {
-      atmosphere: atmo,
-      celestial: sky.globeSun ? [sky.globeSun] : [],
-      borrowed: (ctx.borrowed || []).filter(Boolean)
-    };
-  }
-
   /* Roots to hide for one pass. Pure: reads visibility/masks,
-     changes nothing. Returns [] when a guard fails open. */
+     changes nothing. Returns [] when a guard fails open.
+     Polish5: this runs 3x per rendered frame inside the measured
+     submitMs. The old version built keep-set objects/arrays with
+     filter/concat/forEach closures per pass; this is the same
+     contributor logic as flat loops with one result array. Only
+     currently-visible roots are ever listed, which is what lets
+     prune() restore by setting visible=true (below). */
   function hideList(pass, ctx) {
     if (!ctx || !ctx.scene || !ctx.group) return [];
     if ((ctx.scene.children || []).indexOf(ctx.group) < 0) return [];
-    var keep = keepSets(ctx);
+    var sky = ctx.sky || {};
     var groupKids = ctx.group.children || [];
+    var borrowed = ctx.borrowed || [];
     var hide = [];
+    var i, o;
     function add(o) { if (o && o.visible !== false && hide.indexOf(o) < 0) hide.push(o); }
     if (pass === 'atmosphere') {
-      if (!keep.atmosphere.length) return [];
-      keep.borrowed.forEach(add);
-      groupKids.forEach(function (o) {
-        if (keep.atmosphere.indexOf(o) >= 0) return;
-        if (maskOf(o) & LAYER_BIT.atmosphere) return; // unlisted layer-2 root: keep
+      var dome = sky.dome, stars = sky.stars, halo = sky.sunHalo, atmoMesh = ctx.atmosphereMesh;
+      if (!dome && !stars && !halo && !atmoMesh) return [];
+      for (i = 0; i < borrowed.length; i++) add(borrowed[i]);
+      for (i = 0; i < groupKids.length; i++) {
+        o = groupKids[i];
+        if (o === dome || o === stars || o === halo || o === atmoMesh) continue;
+        if (maskOf(o) & LAYER_BIT.atmosphere) continue; // unlisted layer-2 root: keep
         add(o);
-      });
+      }
     } else if (pass === 'celestial') {
-      var sun = keep.celestial[0];
+      var sun = sky.globeSun;
       if (!sun || !(maskOf(sun) & LAYER_BIT.celestial)) return [];
-      groupKids.forEach(function (o) {
-        if (o === sun) return;
-        if (maskOf(o) & LAYER_BIT.celestial) return; // unlisted layer-1 root: keep
+      for (i = 0; i < groupKids.length; i++) {
+        o = groupKids[i];
+        if (o === sun) continue;
+        if (maskOf(o) & LAYER_BIT.celestial) continue; // unlisted layer-1 root: keep
         add(o);
-      });
+      }
     } else if (pass === 'surface') {
-      keep.borrowed.concat(keep.atmosphere, keep.celestial).forEach(function (o) {
-        if (maskOf(o) & LAYER_BIT.surface) return; // gained layer 0: it contributes, keep
-        add(o);
-      });
+      for (i = 0; i < borrowed.length; i++) {
+        o = borrowed[i];
+        if (o && !(maskOf(o) & LAYER_BIT.surface)) add(o);
+      }
+      var roots = [sky.dome, sky.stars, sky.sunHalo, ctx.atmosphereMesh, sky.globeSun];
+      for (i = 0; i < roots.length; i++) {
+        o = roots[i];
+        if (o && !(maskOf(o) & LAYER_BIT.surface)) add(o); // gained layer 0: it contributes, keep
+      }
     }
     return hide;
   }
 
   /* Hide the pass's non-contributors; returns an idempotent
-     restore() that puts back the exact previous visibility. */
+     restore(). hideList only lists roots that are currently
+     visible, so the exact previous visibility of every hidden
+     root is "visible" — no per-root saved-pair array per pass. */
   function prune(pass, ctx) {
     var hide = hideList(pass, ctx);
-    var saved = hide.map(function (o) { return [o, o.visible]; });
-    hide.forEach(function (o) { o.visible = false; });
+    for (var i = 0; i < hide.length; i++) hide[i].visible = false;
     var done = false;
     return {
       hidden: hide.length,
       restore: function () {
         if (done) return;
         done = true;
-        for (var i = saved.length - 1; i >= 0; i--) saved[i][0].visible = saved[i][1];
+        for (var i = hide.length - 1; i >= 0; i--) hide[i].visible = true;
       }
     };
   }

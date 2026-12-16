@@ -86,8 +86,11 @@ test('scheduler: upfront loads immediately, planets queue, deferred wait', async
   assert.deepEqual([...loads].sort(), [...UPFRONT, ...PLANETS].sort(),
     'only upfront + planet bases fetched at registration');
   assert.ok(!loads.some((k) => DEFERRED.includes(k)), 'no deferred fetch at boot');
-  assert.deepEqual(queued, PLANETS.map(() => R.BASE_TEX_PRIORITY.planet),
-    'planets enter the texture queue at planet priority');
+  /* Polish23: upfront bases queue too (upfront priority, counted
+   * as queue load, serialised on mobile) ahead of planets. */
+  assert.deepEqual(queued, [...UPFRONT.map(() => R.BASE_TEX_PRIORITY.upfront),
+    ...PLANETS.map(() => R.BASE_TEX_PRIORITY.planet)],
+    'upfront then planets enter the texture queue at their priorities');
   const report = scheduler.report();
   assert.equal(report.waiting, 23);
   assert.equal(report.loaded, 10);
@@ -206,8 +209,8 @@ test('app wiring: loadTex registers with scheduler, neutral colour, fail-open', 
     'queued/deferred bodies render in uniform catalogue colour until the real map lands');
   assert.match(app, /mat\.map=t;mat\.color\.set\(0xffffff\);/,
     'catalogue tint resets when the real texture applies');
-  assert.match(app, /if\(mat\.map\)\{t\.dispose\(\);/,
-    'a late base load never downgrades a hires map already applied');
+  assert.match(app, /if\(mat\.map&&mat\.map!==t\)\{releaseSharedTexture\(t,'globe:'\+key\);/,
+    'a late base load never downgrades a hires map already applied (polish32: release ref, shared map survives)');
   assert.match(app, /loadBaseTex\(key,mat\)\.catch\(function\(\)\{baseTexFinalFailure\(key\);\}\);/,
     'fail-open direct load without the scheduler');
   assert.match(app, /reportLoadIssue\('Texture','measured imagery unavailable for '\+key\+'; neutral reference surface'\)/,
@@ -250,7 +253,7 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous before bootstrap so it restructures Flight control DOM
   // before app.js binds controls by id). Was 57 with universe-heavy.js,
   // universe-observation.js and universe-flight-recorder.js.
-  assert.equal(scripts.length, 61, 'no script added or dropped'); // 61 since universe-anticipate.js (predictive resilience watchdog, synchronous before app.js reads it); 60 since universe-benchmark.js
+  assert.equal(scripts.length, 62, 'no script added or dropped'); // 61 since universe-anticipate.js (predictive resilience watchdog, synchronous before app.js reads it); 60 since universe-benchmark.js
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {
@@ -273,6 +276,6 @@ test('moon hires replacement disposes only the tagged base map, never LOD st.low
   // that tag for the same body; an untagged map (LOD st.low cache or an
   // already-landed hires) is never disposed, and an equal-width hires
   // already in place is kept instead of replaced.
-  assert.match(app, /if\(old&&old!==t&&old\.userData&&old\.userData\.baseTexKey===k\)old\.dispose\(\);/);
-  assert.match(app, /old\.image\.width===t\.image\.width&&\(!old\.userData\|\|old\.userData\.baseTexKey!==k\)\)\{t\.dispose\(\);return;\}/);
+  assert.match(app, /if\(old&&old!==t&&old\.userData&&old\.userData\.baseTexKey===k\)releaseSharedTexture\(old,'globe:'\+k\);/); /* polish32: release, never dispose a shared map */
+  assert.match(app, /old\.image\.width===t\.image\.width&&\(!old\.userData\|\|old\.userData\.baseTexKey!==k\)\)\{releaseSharedTexture\(t,'globe:'\+k\);return;\}/); /* polish32 */
 });

@@ -27,7 +27,7 @@ test('mobile pad preload defers past queue/warmup; separation backstop wired', (
 });
 
 function harness({ mobile, queue, warmup }) {
-  const start = app.indexOf('async function prepareCleanDragon');
+  const start = app.indexOf('async function waitHeavyWindow'); /* central heavy gate included */
   const end = app.indexOf('async function prepareDragonX', start);
   assert.ok(start >= 0 && end > start);
   const events = [];

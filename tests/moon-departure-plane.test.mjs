@@ -80,5 +80,10 @@ test('HUD names bodies and launch HUD stays live in mission-orbit', () => {
   assert.doesNotMatch(css,
     /body\.mission-orbit #launchHud[^{]*\{display:none/); /* HUD stays after handoff, fed live */
   assert.match(app, /aligning plane and timing for/);
-  assert.match(app, /up to ~32,000 kg when the parking-orbit plane is inclined/);
+  // polish27: 32,000 kg works from parking orbit (test above) but
+  // Falcon Heavy cannot lift that declaration to parking orbit
+  // (periapsis -4,402 km at 30 t/core), so the panel must not
+  // recommend declaring it; it now says so plainly.
+  assert.doesNotMatch(app, /up to ~32,000 kg when the parking-orbit plane is inclined/);
+  assert.match(app, /32,000 kg declared is too heavy to reach parking orbit/);
 });

@@ -17,8 +17,10 @@ const ROWS = [[2440587.5, 100, 200, 300, 0, 0, 0], [2440588.5, 100, 200, 300, 0,
 // Linear-motion rows for the Hermite midpoint check (1 km/s along x).
 const LINEAR = [[2440587.5, 0, 0, 0, 1, 0, 0], [2440588.5, 86400, 0, 0, 1, 0, 0]];
 
-// get() at ms=0 lands 69.184 s into the first interval, so constant rows
-// come back within float noise of [100, 300, -200], not bit-exact.
+// get() at ms=0 lands TT-UTC(1970) ~ 40.2 s into the first interval
+// (polish17 leap-table conversion; it was a fixed 69.184 s), so
+// constant rows come back within float noise of [100, 300, -200],
+// not bit-exact.
 function nearVec(actual, expected, msg) {
   assert.ok(actual, msg);
   expected.forEach((v, i) =>
@@ -88,8 +90,12 @@ test('deferred: start() loads SPICE first, then legacy and Voyager, idempotently
   assert.equal(E.started(), true);
   assert.equal(calls[0], 'assets/data/spice/manifest.json',
     'SPICE (the primary source) is initiated first');
-  assert.ok(calls.includes('assets/data/ephemeris/manifest.json'));
-  assert.ok(calls.includes('assets/data/ephemeris/voyager-manifest.json'));
+  /* Polish23: caches sequence one at a time — legacy/Voyager do
+   * not initiate until SPICE has landed (was all three parallel). */
+  assert.ok(!calls.includes('assets/data/ephemeris/manifest.json'),
+    'legacy held until SPICE lands');
+  assert.ok(!calls.includes('assets/data/ephemeris/voyager-manifest.json'),
+    'Voyager held until legacy lands');
 
   const report = await first;
   assert.deepEqual({ ...report }, {
@@ -100,14 +106,23 @@ test('deferred: start() loads SPICE first, then legacy and Voyager, idempotently
   assert.equal(E.voyagerLoaded(), 2);
   assert.equal(E.spiceLoaded(), 2);
   assert.ok(E.spiceSource(), 'SPICE source manifest retained');
+  const order = ['assets/data/spice/manifest.json',
+    'assets/data/ephemeris/manifest.json',
+    'assets/data/ephemeris/voyager-manifest.json'].map((u) => calls.indexOf(u));
+  assert.ok(order[0] < order[1] && order[1] < order[2],
+    'manifest initiation order SPICE -> legacy -> Voyager: ' + order);
 
   // Interpolation works once loaded, for every cache.
   nearVec(E.get('spice-moon', 0), [100, 300, -200], 'spice-moon');
   nearVec(E.get('io', 0), [100, 300, -200], 'io');
   nearVec(E.get('voyager1', 0), [100, 300, -200], 'voyager1');
   // Hermite midpoint of the linear rows: t=0.5 day at 1 km/s -> x=43200 km.
-  // (ms chosen so the UTC->TDB offset lands exactly mid-interval.)
-  const mid = E.get('spice-earth', 43200000 - 69184);
+  // (ms chosen so the UTC->TDB offset lands exactly mid-interval;
+  // polish17: the offset is the leap-table TT-UTC at that epoch,
+  // ~40.2 s in 1970, not the fixed 69.184 s of the 2017+ era.)
+  const ttOff = ms => E.ttMinusClockSec((ms - Date.UTC(2000, 0, 1, 12)) / 86400000) * 1000;
+  const midMs = 43200000 - ttOff(43200000 - ttOff(43200000)); /* iterate: DeltaT varies with epoch */
+  const mid = E.get('spice-earth', midMs);
   assert.ok(Math.abs(mid[0] - 43200) < 1e-6, `midpoint x ${mid[0]}`);
   assert.ok(Math.abs(mid[1]) < 1e-9 && Math.abs(mid[2]) < 1e-9, 'midpoint stays on axis');
 
@@ -176,20 +191,24 @@ test('deferred: cache failures keep their load-issue reporting and start() still
 });
 
 test('deferred: entry choice and picker-skipping paths trigger start()', () => {
-  // Both picker choices funnel through choose(), which starts the load
-  // before the simulation branch — so Observation and Simulation both get it.
+  // Observation starts in choose() immediately. Simulation defers to
+  // launch-gate-ready (polish36 entry sequencing: ephemeris must not
+  // stack on terrain+model load; pad is interactive before ignition
+  // can pin a source) — both choices still get the load.
   const chooseBody = app.match(/function choose\(kind\)\{([\s\S]*?)\n \}/)[1];
   assert.match(chooseBody, /window\.UniverseEphemeris\?\.start\?\.\(\)/,
-    'choose() triggers ephemeris start');
-  assert.ok(chooseBody.indexOf('UniverseEphemeris') < chooseBody.indexOf("kind==='simulation'"),
-    'start is not gated on the simulation branch');
+    'choose() triggers ephemeris start for Observation');
+  assert.match(chooseBody, /kind==='simulation'\)\{window\.__entryLoadsPending=true;\}/,
+    'Simulation defers ephemeris to gate-ready');
+  assert.match(app, /__entryLoadsPending&&window\.UniverseEntry&&UniverseEntry\.chosen==='simulation'[\s\S]*?UniverseEphemeris\?\.start/,
+    'gate-ready starts the deferred Simulation ephemeris');
   // QA/deep-link URLs that remove the picker have already entered.
   assert.match(app, /\['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'\]/,
     'picker-skipping QA params are the known capture paths');
   assert.match(app,
-    /picker\.remove\(\);window\.UniverseEphemeris\?\.start\?\.\(\);return;\}/,
+    /picker\.remove\(\);window\.UniverseEntryWatch\?\.ready\(\);window\.UniverseEphemeris\?\.start\?\.\(\);window\.__releaseBootQueues\?\.\('qa'\);return;\}/,
     'picker-skipping QA paths trigger ephemeris start');
-  assert.match(app, /if\(!picker\)\{window\.UniverseEphemeris\?\.start\?\.\(\);return;\}/,
+  assert.match(app, /if\(!picker\)\{window\.UniverseEntryWatch\?\.ready\(\);window\.UniverseEphemeris\?\.start\?\.\(\);window\.__releaseBootQueues\?\.\('qa'\);return;\}/,
     'a missing picker (already entered) triggers ephemeris start');
   // Telemetry reports the deferred state honestly (not started / 0 bodies
   // before a choice, real counts after).

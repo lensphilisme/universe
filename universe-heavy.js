@@ -96,33 +96,32 @@
   }
 
   /* Vehicle-aware lift warning for the fuel panel. Returns
-   * {warn:boolean, text:string|null}. Falcon 9: declared kit mass
-   * beyond the capsule warns as before (the modelled Falcon 9 lifts
-   * ~18 t of declared kit at most; 22.8 t is the quoted LEO limit).
-   * Heavy: the physics model demonstrably lifts the 27,550 kg Moon
-   * ship to parking orbit and demonstrably fails at 60,000 kg
-   * (tests/falcon-heavy-physics.test.mjs), so the warning only
-   * appears above a conservative 45,000 kg flown mass — a Moon
-   * declaration on Heavy must not warn falsely. */
-  var HEAVY_LIFT_WARN_KG = 45000;
+   * {warn:boolean, text:string|null}. Polish27 ascent matrix:
+   * the heaviest proven recoverable Crew Dragon ship is 38,030 kg
+   * flown (28,000 kg declared); 42,030 kg flown (32,000 kg
+   * declared) cannot reach parking orbit at all, and 60,000 kg
+   * demonstrably fails. The old 45 t assurance therefore claimed
+   * lift for masses physics refuses — assurance now stops at the
+   * proven flown mass, and only at the proven Reserve 30. */
+  var HEAVY_PROVEN_FLOWN_KG = 38030;
   function liftWarning(input) {
     var inp = input || {};
     var flown = Number(inp.flownMassKg) || 0;
     var kit = Number(inp.kitKg) || 0;
     if (isHeavyVehicle(inp.vehicle)) {
-      if (flown > HEAVY_LIFT_WARN_KG) {
+      if (flown > HEAVY_PROVEN_FLOWN_KG) {
         return { warn: true, text: 'capsule mass flown ' +
           Math.round(flown).toLocaleString('en-US') +
-          ' kg including declared kit; even Heavy may not reach ' +
-          'orbit at this mass in the model (60,000 kg does not) — ' +
-          'physics decides' };
+          ' kg including declared kit; beyond the heaviest proven ' +
+          'recoverable ship (38,030 kg flown) — 42,030 kg flown ' +
+          'cannot reach parking orbit in the model, physics decides' };
       }
       if (kit > 0) {
         return { warn: false, text: 'capsule mass flown ' +
           Math.round(flown).toLocaleString('en-US') +
           ' kg including declared kit; Heavy lifts this mass to ' +
-          'parking orbit in the model (the 27,550 kg Moon ship ' +
-          'reaches orbit; 60,000 kg does not)' };
+          'parking orbit in the model at Reserve 30 t/core (the ' +
+          '37,530 kg flown round-trip Moon ship reaches orbit)' };
       }
       return { warn: false, text: null };
     }
@@ -619,7 +618,7 @@
 
   var api = {
     DIMS: DIMS, CORE_IDS: CORE_IDS, VEHICLES: VEHICLES,
-    HEAVY_LIFT_WARN_KG: HEAVY_LIFT_WARN_KG,
+    HEAVY_PROVEN_FLOWN_KG: HEAVY_PROVEN_FLOWN_KG,
     isHeavyVehicle: isHeavyVehicle,
     plumePlan: plumePlan,
     liftWarning: liftWarning,

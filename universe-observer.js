@@ -3,7 +3,14 @@
  * Newtonian gravity uses the same GM/radius catalogue in flight and on foot. */
 (function(root){'use strict';
 const gas=new Set(['jupiter','saturn','uranus','neptune']);
-function body(id){const b=root.UniverseRealism?.BODIES[id];if(!b)return null;const a=(b.equatorialRadiusKm||b.radiusKm)*1000,c=(b.polarRadiusKm||b.radiusKm)*1000;return {id,meanRadiusM:b.radiusKm*1000,axesM:[a,c,a],mu:b.muKm3S2==null?null:b.muKm3S2*1e9,reference:gas.has(id)?'cloud-top reference ellipsoid':id==='phobos'?'measured shape':'reference ellipsoid',solid:!gas.has(id)&&b.kind!=='spacecraft'&&b.kind!=='star'};}
+function body(id){const b=root.UniverseRealism?.BODIES[id];if(!b)return null;const a=(b.equatorialRadiusKm||b.radiusKm)*1000,c=(b.polarRadiusKm||b.radiusKm)*1000;
+/* Triaxial bodies (Haumea, Deimos, Amalthea, Proteus): axesM is
+   [a,c,b] in the mesh/clearance frame (x=a long, y=c polar, z=b).
+   The old [a,c,a] overstated the z radius by a/b — 36% on Haumea,
+   71% on Amalthea — so radialRadius/clearance disagreed with the
+   rendered ellipsoid along that axis. */
+const axesM=b.axesKm?[b.axesKm[0]*1000,b.axesKm[2]*1000,b.axesKm[1]*1000]:[a,c,a];
+return {id,meanRadiusM:b.radiusKm*1000,axesM,mu:b.muKm3S2==null?null:b.muKm3S2*1e9,reference:gas.has(id)?'cloud-top reference ellipsoid':id==='phobos'?'measured shape':b.axesKm?'measured triaxial ellipsoid':'reference ellipsoid',solid:!gas.has(id)&&b.kind!=='spacecraft'&&b.kind!=='star'};}
 function radialRadius(id,direction){const b=body(id);if(!b)return null;const n=Math.hypot(...direction);if(!n)return null;return n/Math.sqrt(direction.reduce((s,x,i)=>s+x*x/(b.axesM[i]**2),0));}
 function gravity(id,altitudeM){const b=body(id);return b?.mu?b.mu/(b.meanRadiusM+Math.max(0,altitudeM))**2:null;}
 function relative(id,p,center){const offset=p.map((x,i)=>x-center[i]),range=Math.hypot(...offset),b=body(id);if(!b||!range)return null;return {id,offsetM:offset,rangeM:range,meanAltitudeM:range-b.meanRadiusM,gravityMps2:b.mu?b.mu/range**2:null,acceleration:b.mu?offset.map(x=>-b.mu*x/range**3):[0,0,0],reference:b.reference};}

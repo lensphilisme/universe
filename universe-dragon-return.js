@@ -6,7 +6,29 @@
  * References: NASA Demo-2 return overview; US Standard Atmosphere 1976.
  */
 (function(root){'use strict';
-const R=6371000,MU=3.986004418e14,W=7.292115e-5,MASS=9500,G=9.80665;
+const R=6371000,MU=3.986004418e14,W=7.292115e-5,G=9.80665;
+/* ONE capsule vehicle parameter block (M12): identical to
+ * UniversePhysics.dragonVehicle (loaded first in the app, so
+ * read from there when present; the literal below is the
+ * standalone copy, pinned equal by test). Sourced Crew Dragon
+ * values: 3.7 m diameter, CdA 14.0 m2 (beta 679 kg/m2),
+ * L/D 0.24, drogue CdA 62 m2 (terminal ~53 m/s at main
+ * deployment, NASA Crew-2), main CdA 3400 m2 (four Mk3 mains,
+ * splashdown ~6.7 m/s at 9,500 kg), NASA deployment gates
+ * drogues 18,000 ft / mains 6,000 ft. */
+const VEHICLE=root.UniversePhysics?.dragonVehicle||Object.freeze({
+ massKg:9500,diameterM:3.7,referenceAreaM2:Math.PI*1.85*1.85,
+ capsuleCd:1.3,capsuleCdA:14.0,liftToDrag:.24,
+ drogueCdA:62,mainCdA:3400,
+ drogueDeployAltM:5486,drogueMaxSpeedMps:180,drogueMaxQM2:12000,
+ mainDeployAltM:1829,mainMaxSpeedMps:80,mainMaxQM2:3500,
+ drogueReefS:5,mainReefS:12,maxBankRateRadS:Math.PI/12,
+ betaKgM2:9500/14.0,splashSpeedMps:Math.sqrt(2*9500*9.80665/(1.225*3400))});
+const MASS=VEHICLE.massKg;
+/* Shield energy capacity (M12): LEO shield 320 kg ablative x
+ * 10 MJ/kg effective heat of ablation / 10.75 m2 shield area,
+ * the same energy balance as UniversePhysics.heatShields.leo. */
+const SHIELD_CAPACITY_JM2=320*1.0e7/(Math.PI*1.85*1.85);
 const norm=v=>Math.hypot(...v),scale=(v,s)=>v.map(x=>x*s),add=(a,b)=>a.map((x,i)=>x+b[i]),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),unit=v=>scale(v,1/Math.max(1e-12,norm(v)));
 const layers=[[0,1.225],[10,.4135],[20,.08891],[30,.01841],[40,.003996],[50,.001027],[60,.0003097],[70,.0000828],[80,.00001846],[90,.000003416],[100,5.6e-7],[110,9.7e-8],[120,2.2e-8],[150,2.1e-9],[200,2.8e-10],[300,2.4e-11],[400,3.7e-12],[600,1.5e-13],[1000,3e-15]];
@@ -27,7 +49,7 @@ function projectedGeography(p,seconds,frame){
   longitudeDeg:wrapDeg(frame.longitudeDeg+(Math.atan2(p[1],p[0])-spin)*180/Math.PI)};
 }
 function terrainAt(dem,geo){
- if(!geo||!dem||!Array.isArray(dem.heights)||!Number.isInteger(dem.width)||!Number.isInteger(dem.height)||dem.width<2||dem.height<2||dem.heights.length!==dem.width*dem.height)return null;
+ if(!geo||!dem||!(Array.isArray(dem.heights)||ArrayBuffer.isView(dem.heights))||!Number.isInteger(dem.width)||!Number.isInteger(dem.height)||dem.width<2||dem.height<2||dem.heights.length!==dem.width*dem.height)return null;
  if(Math.abs(geo.latitudeDeg)>(dem.missingPolarCoverageBeyondDegrees??90))return null;
  const w=dem.width,h=dem.height,periodic=Math.abs(w*dem.spacingDegrees-360)<1e-8,u=(wrapDeg(geo.longitudeDeg)+180)/360*(periodic?w:w-1),v=(90-geo.latitudeDeg)/180*(h-1);
  const i=Math.floor(u),j=Math.min(h-2,Math.floor(v)),a=u-i,b=v-j;
@@ -315,11 +337,11 @@ function create(initial,opts={}){
  function groundRelative(p,v){const vr=[v[0]+W*p[1],v[1]-W*p[0],v[2]];return {vr,speed:norm(vr)};}
  function relative(p,v,at=t){const ground=groundRelative(p,v),w=weather.sample(p,epoch+at);const vr=add(ground.vr,scale(w.windMps,-1));return {vr,speed:norm(vr),weather:w};}
  function emit(type){events.push({type,t,altitude:norm(p)-R,clearanceM:Math.max(0,ground(p,t).clearanceM),speed:contact?groundRelative(p,v).speed:relative(p,v).speed});}
- function area(at){if(failure==='thermal-breakup')return 14;if(chuteFailed)return 14;if(mainAt!==null)return 135+2165*clamp((at-mainAt)/8);if(drogueAt!==null)return 14+121*clamp((at-drogueAt)/3);return 14;}
+ function area(at){if(failure==='thermal-breakup')return VEHICLE.capsuleCdA;if(chuteFailed)return VEHICLE.capsuleCdA;if(mainAt!==null)return VEHICLE.drogueCdA+(VEHICLE.mainCdA-VEHICLE.drogueCdA)*clamp((at-mainAt)/VEHICLE.mainReefS);if(drogueAt!==null)return VEHICLE.capsuleCdA+(VEHICLE.drogueCdA-VEHICLE.capsuleCdA)*clamp((at-drogueAt)/VEHICLE.drogueReefS);return VEHICLE.capsuleCdA;}
  function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed,weather:w}=relative(p,v,at),d=.5*rhoAt(h,w)*area(at)*speed*speed/mass(),flow=unit(vr),gravity=scale(p,-MU/rr**3),drag=scale(flow,-d);
   const liftDir=unit(add(unit(p),scale(flow,-dot(unit(p),flow))));
   const bankRad=bank*Math.PI/180,banked=add(scale(liftDir,Math.cos(bankRad)),scale(cross(flow,liftDir),Math.sin(bankRad)));
-  const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*.14):[0,0,0];
+  const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*VEHICLE.liftToDrag):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,a=relative(p,v),ground=groundRelative(p,v),rho=rhoAt(h,a.weather),q=.5*rho*a.speed*a.speed;if(waterSession)return {h,speed:ground.speed,vr:ground.vr,weather:a.weather,groundSpeed:ground.speed,rho,q:0,heat:0,g:waterSession.report().currentSpecificForceG};return {h,speed:a.speed,vr:a.vr,weather:a.weather,groundSpeed:ground.speed,rho,q,heat:heatIndicator(rho,a.speed),g:q*area(t)/mass()/G};}
  function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
@@ -332,7 +354,11 @@ function create(initial,opts={}){
   const absorbed=h*.72,radiated=.82*5.670374419e-8*(temp**4-290**4),conducted=14*(temp-290);
   temp=clamp(temp+(absorbed-radiated-conducted)*dt/26000,180,3500);peakTemp=Math.max(peakTemp,temp);
   stain=clamp(stain+(1-stain)*(1-Math.exp(-(h/1.35e8)*dt*(.3+.7*clamp((temp-350)/650)))));
-  if(entryAt!==null){damage+=dt*(h/3.4e8+Math.max(0,temp-1750)/250000+Math.max(0,h-8e5)/3e8+Math.max(0,m1.g-8)/6000);shieldRemaining=clamp(condition-damage);}
+  /* Energy-balance ablation (M12): consumed fraction =
+   * integrated stagnation flux / shield capacity, excess flux
+   * above the 12 MW/m2 PICA-class rating at 4x rate — the
+   * same law as UniversePhysics.returnThermal. */
+  if(entryAt!==null){damage+=dt*(h+3*Math.max(0,h-1.2e7))/SHIELD_CAPACITY_JM2;shieldRemaining=clamp(condition-damage);}
   const targetGlow=clamp((Math.log10(Math.max(1,h))-4.0)/1.9)*clamp((m1.speed-800)/4500);
   glow+=(targetGlow-glow)*(1-Math.exp(-dt/1.8));
   if(entryAt!==null&&shieldRemaining<=0&&failure!=='thermal-breakup'){failure='thermal-breakup';failedAt=t;phase='breakup';emit('thermal-breakup');}
@@ -406,10 +432,10 @@ function create(initial,opts={}){
   const acceleration=(p,v,at)=>add(accel(p,v,at),burnAccel);
   if(entryAt===null&&m0.h<=120000&&descending){phase='entry';entryAt=t;emit('entry');}
   if(failure!=='thermal-breakup'&&!chuteFailed&&descending){
-   if(commandChute){commandChute=false;if(drogueAt===null){if(clearance<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(clearance<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}else failChute();}}
+   if(commandChute){commandChute=false;if(drogueAt===null){if(clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(clearance<=VEHICLE.mainDeployAltM&&m0.speed<=55){mainAt=t;phase='main';emit('main');}else failChute();}}
    if(chuteMode==='auto'){
-    if(drogueAt===null&&clearance<=5486.4&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
-    if(drogueAt!==null&&mainAt===null&&clearance<=1828.8&&m0.speed<=55){mainAt=t;phase='main';emit('main');}
+    if(drogueAt===null&&clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
+    if(drogueAt!==null&&mainAt===null&&clearance<=VEHICLE.mainDeployAltM&&m0.speed<=55){mainAt=t;phase='main';emit('main');}
    }
    if(mainAt===null&&clearance<150)failChute();
   }else commandChute=false;
@@ -432,5 +458,5 @@ function create(initial,opts={}){
  }
  return {step,snapshot,controls,get done(){return done;}};
 }
-const api={create,R,MU,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface,splashDisturbance,concentrateOceanMesh,createAtmosphericWeather,createArchivedWeather};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
+const api={create,R,MU,VEHICLE,SHIELD_CAPACITY_JM2,density,heatIndicator,projectedGeography,terrainAt,classifySurface,waterEntry,createWaterEntry,flotationEquilibrium,createOceanField,writeOceanSurface,splashDisturbance,concentrateOceanMesh,createAtmosphericWeather,createArchivedWeather};if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseDragonReturn=api;
 })(typeof window!=='undefined'?window:globalThis);

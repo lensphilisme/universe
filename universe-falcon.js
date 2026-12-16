@@ -202,6 +202,15 @@
       thrustVacuumN: 981000, ispVacuumS: 348
     },
     dragonMassKg: 12519,
+    // Published dimensions (polish29 audit; SpaceX Falcon 9 /
+    // Crew Dragon pages + commonly published stage lengths). The
+    // 70 m height is the fairing configuration; with Crew Dragon
+    // the stack is ~65 m (42.6 + 13.8 + 8.1 minus overlaps). The
+    // authored V60 geometry differs — measured in polish29.md.
+    dimensions: {
+      diameterM: 3.7, stage1LengthM: 42.6, stage2LengthM: 13.8,
+      dragonLengthM: 8.1, fairingConfigHeightM: 70
+    },
     // Propellant held back at MECO for boostback + entry + landing burns.
     stage1ReserveKg: 60000
   };
@@ -294,7 +303,9 @@
    * nominal return tracks its guidance within a few degrees and stays
    * thermally safe, while a commanded bad rotation or a steep, fast,
    * broadside reentry can genuinely exceed them. */
-  var BOOSTER_LENGTH_M = 41, BOOSTER_RADIUS_M = 1.85;
+  // Published first-stage length incl. interstage 42.6 m (polish29
+  // audit: was 41 m, -3.8%, understating inertia and the TVC lever).
+  var BOOSTER_LENGTH_M = 42.6, BOOSTER_RADIUS_M = 1.85;
   var RCS_MAX_TORQUE_NM = [5e5, 4e6, 4e6]; // per-axis: [roll(X), yaw(Y), pitch(Z)]
   var TVC_GIMBAL_MAX_RAD = 6 * DEG;        // Merlin gimbal limit
   var TVC_LEVER_M = BOOSTER_LENGTH_M / 2;   // engine station from the CG
@@ -516,9 +527,18 @@
    * and steering losses for the remaining ascent, plus the
    * plane-change cost of any inclination the launch azimuth
    * cannot fly directly from LC-39A latitude. At the pad it reads
-   * ~9.2 km/s for a 200 km target — what the vehicle actually
-   * flies — not the 7.6 km/s energy-only figure. A shortfall is a
-   * warning, never a refusal. */
+   * ~9.17 km/s for a Heavy Moon-mass ship and ~9.23 km/s for a
+   * default Falcon 9 to a 200 km target — what the vehicle
+   * actually flies (polish27 loss audit: flown thrust delta-v
+   * 9,178 / 9,285 m/s) — not the 7.6 km/s energy-only figure.
+   * The loss coefficients are calibrated against flown ascent
+   * integrals so the pad affordable/shortfall sign matches the
+   * flown matrix: at 37,530 kg flown, reserve 30/32 t/core reads
+   * affordable and orbits, 34/35/36 reads shortfall and misses
+   * (periapsis 100/4/-82 km). Before polish27 the model read
+   * 9,007 m/s required for every vehicle and called the failing
+   * 34-36 t/core cells affordable. A shortfall is a warning,
+   * never a refusal. */
   function stage1EffectiveIspS(altitudeM) {
     // Burn-weighted Merlin Isp for the propellant still to burn
     // from this altitude: pressure-ratio interpolation averaged
@@ -534,8 +554,11 @@
    * the same interval (Max-Q bucket scales all cores together and
    * cancels in this approximation; the 55% bucket floor is ignored).
    * The side cores (dry + reserve) are then dropped and burn B spends
-   * the centre usable propellant alone under the upper stack. The
-   * remaining figure is continuous at side separation by construction:
+   * the centre usable propellant alone under the upper stack. Burn B
+   * runs above ~56 km, so it is priced at vacuum Isp (311 s); burn A
+   * at the burn-weighted effective Isp. Pricing both at 300 s
+   * understated Heavy capability by ~90 m/s (polish27 audit).
+   * The remaining figure is continuous at side separation by construction:
    * with side usable = 0, burn A vanishes and burn B is exactly the
    * post-separation centre-only figure. */
   function heavyDeltaVFromSnapshot(snap, dragonKg, s2Kg, reserveKg) {
@@ -562,7 +585,8 @@
       var massBStart = massAEnd - 2 * (s1DryKg + (sideKg - sideBurnA));
       var centreBurnB = centreUsable - centreBurnA;
       if (centreBurnB > 0 && massBStart - centreBurnB > 0) {
-        dv += ispB * G0 * Math.log(massBStart / (massBStart - centreBurnB));
+        dv += VEHICLE.stage1.ispVacuumS * G0 *
+          Math.log(massBStart / (massBStart - centreBurnB));
       }
       return dv;
     }
@@ -597,7 +621,10 @@
       var massCentre = s1DryKg + centreOnlyKg + dryUpperKg + s2Kg;
       var usableCentre = Math.max(0, centreOnlyKg - reserveKg);
       if (usableCentre > 0) {
-        remaining += isp1 * G0 *
+        // Centre alone above side-separation altitude: vacuum Isp,
+        // matching burn B above so remaining is continuous at
+        // separation.
+        remaining += VEHICLE.stage1.ispVacuumS * G0 *
           Math.log(massCentre / (massCentre - usableCentre));
       }
     }
@@ -693,20 +720,38 @@
       var vNeed = Math.sqrt(Math.max(0, 2 * (epsTarget + MU / r)));
       vgo = Math.max(0, vNeed - (snap.speed || 0));
     }
-    // Remaining ascent losses. Gravity: radial gravity integral
-    // over the estimated remaining burn, relieved by centrifugal
-    // acceleration as horizontal velocity builds. Drag: only in
-    // the lower atmosphere. Steering: a small fraction of vgo.
+    // Remaining ascent losses, calibrated against flown ascent
+    // integrals (polish27: Heavy Moon mass gravity ~1,011 m/s,
+    // drag ~14 m/s, steering/turning ~788 m/s of 9,178 m/s thrust
+    // delta-v; Falcon 9 default 1,045 / 39 / 850 of 9,285).
+    // Losses scale with the speed fraction still to gain, not
+    // vgo: early ascent gains mostly vertical speed while the
+    // vgo vector barely shrinks, so a vgo-scaled model understated
+    // the pad requirement by ~170-280 m/s and overstated it
+    // mid-ascent (a false 229 m/s shortfall warning on the proven
+    // Heavy flight). Gravity: relieved by centrifugal
+    // acceleration as horizontal velocity builds and by altitude.
+    // Drag: only in the lower atmosphere, and small — the old
+    // 150 m/s term was ~10x the flown Heavy drag loss. Steering:
+    // vehicle- and payload-dependent; a heavier ship burns longer
+    // at lower acceleration and turns its velocity vector over a
+    // longer arc (~5.6 m/s per tonne of flown capsule mass), and
+    // the single-core Falcon 9 profile steers more than Heavy's.
     var alt = Math.max(0, snap.altitude || 0);
     var vhNow = typeof snap.vt === 'number' ? snap.vt : 0;
     var fracLeft = clamp(vgo / 8000, 0, 1);
-    var gravityLoss = 1220 * Math.pow(fracLeft, 0.85) *
+    var speedNow = typeof snap.speed === 'number' ? snap.speed : 0;
+    var fracSpeed = clamp((vCirc - speedNow) / vCirc, 0, 1);
+    var gravityLoss = 1359 * Math.pow(fracSpeed, 0.7) *
       clamp(1 - 0.35 * Math.max(0, vhNow) / vCirc, 0.45, 1) *
-      Math.exp(-alt / 20000);
+      Math.exp(-alt / 6000);
     if (snap.phase === 'ascent-s2') gravityLoss *= 0.42;
     var dragLoss = alt < 60000
-      ? 150 * (1 - alt / 60000) * fracLeft : 0;
-    var steeringLoss = 70 * fracLeft;
+      ? 40 * (1 - alt / 60000) * fracLeft : 0;
+    var payloadT = (typeof snap.dragonMassKg === 'number'
+      ? snap.dragonMassKg : VEHICLE.dragonMassKg) / 1000;
+    var steeringLoss = ((snap.vehicle === 'falcon-heavy' ? 8 : 210) +
+      5.6 * payloadT) * fracSpeed;
     return vgo + gravityLoss + dragLoss + steeringLoss + planeChange;
   }
 
@@ -3971,6 +4016,8 @@
     centreThrottleFactorForReserve: centreThrottleFactorForReserve,
     centreRecoveryMinKg: centreRecoveryMinKg,
     dynamicPressure: dynamicPressure,
+    merlinAt: merlinAt,
+    BOOSTER_LENGTH_M: BOOSTER_LENGTH_M,
     assessTouchdown: assessTouchdown,
     simulateFootLoads: simulateFootLoads,
     createFootContact: createFootContact

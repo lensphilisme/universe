@@ -619,6 +619,13 @@ body.surfacing #loadIssue{top:calc(8px + env(safe-area-inset-top));bottom:auto;l
 @media(max-height:820px){.entry-foot{display:none}}
 @media(max-height:560px){.entry-foot{display:none}.entry-choices{margin-top:20px}#entryPicker h2{font-size:38px}.entry-sub{margin-top:10px}}
 @media(prefers-reduced-motion:reduce){.entry-choice{transition:none}}
+/* Polish36 entry watchdog status/escapes/pending choice. */
+.entry-load-status{margin:18px auto 0;max-width:520px;color:rgba(186,230,253,.85);font:500 12.5px/1.5 Inter,system-ui,sans-serif;text-shadow:0 1px 10px rgba(1,2,8,.95);font-variant-numeric:tabular-nums}
+.entry-load-status[hidden]{display:none}
+.entry-load-actions{display:flex;gap:10px;justify-content:center;margin-top:12px}
+.entry-load-actions button{padding:11px 20px;min-height:44px;border-radius:999px;border:1px solid rgba(125,211,252,.55);background:rgba(6,14,30,.85);color:#f0f9ff;font:700 13.5px Inter,system-ui,sans-serif;cursor:pointer}
+.entry-load-actions button[hidden]{display:none}
+.entry-choice[aria-pressed="true"]{background:rgba(14,42,72,.92);border-color:#7dd3fc;box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 36px rgba(56,189,248,.5)}
 
 /* ==== Launch loading gate: orbit ring + named stages, real progress ==== */
 #launchAssetGate{position:fixed;inset:0;z-index:210;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;
@@ -967,3 +974,153 @@ body.entry-simulation #physicalViewCtl,body.entry-simulation #travelTxt,body.ent
 #launchBtns>*{pointer-events:auto}
 #launchHud{pointer-events:none}
 #launchHud button,#launchHud input,#launchHud select,#launchHud a,#launchHud details{pointer-events:auto}
+
+/* ==== Polish40 UI/touch/accessibility audit fixes ====
+   Audit found (quantified in polish40.md): a 40px desktop floor with
+   several sub-44 targets even on touch (walkthrough close 40, info
+   close 36, info i 26, launch icons 40 wide, unstyled lat/lon inputs
+   ~21px, recorder inner buttons 38), the cue banner sliding under
+   the HUD bubble, transparent HUD boxes swallowing scene drag,
+   legend/hint/gate-stage text below AA over bright backgrounds,
+   entry/gate/walkthrough clipping at landscape + 200% zoom, and the
+   in-app Reduce-motion toggle not stopping CSS pulses. Layout only:
+   no control behaviour, no quality cut, owner design language kept
+   (transparent HUD, bubble collapse, bottom walkthrough). */
+
+/* 44px floor for every interactive element, every pointer type.
+   Chrome heights are live-measured (--topH/--ctlH), so panels follow. */
+button,select,summary{min-height:44px}
+input[type=number],input[type=datetime-local],input[type=search],
+input[type=text],input[type=file],input[type=range]{min-height:44px}
+.mode-btn,.sc,.chip,.controls button,.controls select,.controls input,
+.side .item,.presetRow button,.searchres button,.sheetTgl,#surfToggle,
+#followHud button,#flightHud button,.setrow select,#telemetry h4,
+#lcCueBanner button,#controlsHide,.info .actions button{min-height:44px}
+#controlsHide,.info .actions button,#lcCueBanner button,
+.controls .row.jumps button{min-width:44px}
+.searchbar .clearBtn{width:44px;height:44px;min-height:44px;top:0;right:0}
+.tgl{width:56px;height:44px;min-height:44px}
+.tgl::after{top:11px}
+.tgl[aria-checked="true"]::after{transform:translateX(28px)}
+.setrow input[type=range]{min-height:44px}
+#lcReturnLab select,#lcFlightLab select,#lcFlightLab input,
+#lcReturnLab #lcChuteRequest,#lcFlightLab button{min-height:44px}
+#lcFx select,#lcFx input{min-height:44px;width:100%}
+#lcFx input[type=file]{font-size:16px}
+#physicalViewCtl select{min-height:44px;background:#0f172a;color:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 10px;font-size:16px;font-weight:700}
+/* Lat/lon inputs were unstyled browser defaults (~21px, 13px font:
+   sub-target and iOS focus-zoom). Same in picker and surface bar. */
+#destLat,#destLon,#surfPlaces input[type=number]{min-height:44px;width:72px;background:#020617;color:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 8px;font-size:16px}
+#flightRecorderUI button{min-height:44px;padding:8px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(5,8,14,.55);color:#f4f5f7;cursor:pointer}
+#err,#loadIssue{min-height:44px}
+/* Inline links get a 44px hit area without growing the line. */
+.info .src a,#lcFx small a{display:inline-block;padding:13px 4px;margin:-13px 0}
+/* Checkbox glyph stays 24px; its label is the 44px target. */
+.wt-step label:has(>input[type=checkbox]),#lcReturnLab label:has(>input[type=checkbox]){min-height:44px;justify-content:center;cursor:pointer}
+
+/* Launch icon row: 8 icons once the labs move into the walkthrough.
+   8x44 + 7x1 gap = 359px fits the 375px phone (container 367px);
+   the old 40px width was the only sub-44 dimension left in flight. */
+#launchBtns{width:min(760px,calc(100vw - 8px))}
+#launchBtns button.icon-btn,#launchBtns summary.icon-btn{width:44px;min-width:44px;min-height:44px}
+@media(max-width:700px){#launchBtns{gap:1px}}
+/* 200% zoom / very narrow: wrap to two rows instead of clipping the
+   exit icon off both edges; the sheet docks above both rows. */
+@media(max-width:366px){
+ #launchBtns{flex-wrap:wrap}
+ body.wt-open #wtSheet,body.wt-info-open #wtInfo{bottom:calc(118px + env(safe-area-inset-bottom))}
+}
+
+/* Walkthrough close/info targets; the i glyph keeps its 26px visual
+   with a 44px hit area (inset -9px), so step height is unchanged. */
+#wtClose,#wtInfoClose{width:44px;height:44px;min-width:44px;min-height:44px;flex:none}
+#wtInfo{padding-right:56px}
+.wt-i{width:26px;height:26px;min-height:26px}
+.wt-i::after{content:'';position:absolute;inset:-9px}
+.wt-btnwrap{position:relative;min-width:0}
+.wt-step .wt-btnwrap>button{width:100%;height:100%;position:relative;min-height:48px;border-radius:12px;background:#0f172a;color:#94a3b8;border:1px solid var(--line);font-weight:600;font-size:13px;padding:8px 30px 8px 10px;cursor:pointer}
+.wt-step .wt-btnwrap>button[aria-pressed=true]{background:var(--accent,#38bdf8);color:#082f49;border-color:var(--accent,#38bdf8);font-weight:900;box-shadow:0 0 0 2px rgba(56,189,248,.45)}
+.wt-step .wt-btnwrap>button[aria-pressed=true]::before{content:"\2713 ";font-weight:900}
+.wt-radio:disabled,.dest-mode button:disabled{opacity:.45}
+.wt-radio span{overflow-wrap:anywhere}
+
+/* Cue banner docked under the HUD bubble, never beneath it: the
+   dismiss button was partially covered at phone and desktop. */
+body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc(64px + env(safe-area-inset-right))}
+@media(max-width:700px),(max-height:500px){
+ body.launching #lcCueBanner{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));top:calc(64px + env(safe-area-inset-top))}
+}
+/* Phone sheets own the bottom: rail and recorder pill yield instead
+   of printing over sheet text/actions. Launch HUD text clears the
+   recorder pill in its bottom-left corner. */
+@media(max-width:700px){
+ body:has(.side.show) #bubbleRail,body:has(.info.show) #bubbleRail{display:none}
+ body:has(.side.show) #flightRecorderUI,body:has(.info.show) #flightRecorderUI,
+ body:has(#destPicker:not([hidden])) #flightRecorderUI{display:none!important}
+ body.launching.launch-hud-open #launchHud{padding-left:96px}
+}
+
+/* Transparent HUDs must not swallow scene drag: only their controls
+   take pointers (same rule the launch HUD already had). */
+#followHud,#flightHud{pointer-events:none}
+#followHud button,#flightHud button{pointer-events:auto}
+#hint,#fpsBadge,#eclipseBanner{pointer-events:none}
+#fpsBadge{bottom:calc(var(--ctlH,84px) + 78px)} /* clear of the 62px legend strip + its toggle */
+.legend{pointer-events:none}
+.legend .legendTgl{pointer-events:auto}
+.legend.open{pointer-events:auto}
+
+/* Contrast over bright Earth/white: panels already pass AA (muted
+   7.5:1 on the .9 panel over white); the transparent HUDs keep no
+   background (owner rule) and get a stronger dark halo instead.
+   Legend/hint/gate-stage/atmo text raised to AA. */
+#launchHud,#lcCueBanner,#followHud,#flightHud,#transitHud,#lcCockpit,
+#travelTxt,.atmo-card{text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.9),0 0 16px rgba(0,0,0,.75)}
+.legend{background:rgba(2,6,23,.85)}
+.hint{background:rgba(2,6,23,.8)}
+#launchStages li{color:#7c8da6}
+.atmo-layer{color:#cbd5e1;opacity:.65}
+.dest-item[aria-pressed=true]{background:rgba(14,116,144,.65);border-color:var(--accent)}
+.dest-item[aria-pressed=true] b::before{content:"\2713 ";font-weight:900}
+.dest-item b,.side .item b,.side .item small,.searchres button{overflow-wrap:anywhere}
+
+/* Focus ring visible on bright backgrounds too: amber outline plus
+   a dark halo (invisible on the dark UI, decisive over white). */
+:focus-visible{outline:3px solid var(--accent2);outline-offset:2px;box-shadow:0 0 0 6px rgba(2,6,23,.85)}
+.entry-choice:focus-visible{outline:3px solid var(--accent2);outline-offset:3px}
+.gate-actions button:focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
+
+/* Landscape phone + 200% zoom: overlays scroll internally instead of
+   clipping their actions off-screen. Normal phone steps keep the
+   owner's zero-scroll sheet (max-height only bites when content
+   genuinely exceeds the viewport, e.g. an opened lab grid). */
+#wtSheet,#wtInfo{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));padding-bottom:10px;max-height:calc(100dvh - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
+@media(min-width:701px){#wtSheet,#wtInfo{left:auto;right:calc(16px + env(safe-area-inset-right))}}
+#entryPicker{overflow-y:auto;overscroll-behavior:contain;align-items:flex-start}
+.entry-shell{margin:auto}
+#launchAssetGate{overflow-y:auto;overscroll-behavior:contain;align-items:flex-start;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.controls{width:min(940px,calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+#surfHud{left:calc(12px + env(safe-area-inset-left))}
+#launchHud{left:calc(12px + env(safe-area-inset-left))}
+@media(max-width:700px){#surfHud{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right))}#launchHud{left:calc(8px + env(safe-area-inset-left))}}
+
+/* Reduced motion: OS preference AND the in-app Settings toggle
+   (body.reduce-motion, synced in app.js) stop every CSS pulse,
+   spin and transition. No animation here exceeds 1 Hz opacity
+   pulsing, so there is no strobe risk to begin with. */
+@media(prefers-reduced-motion:reduce){
+ .motion .dot,#followHud .pulse,#flightHud .pulse,#telemetry h4 .tdot,
+ #lcCueBanner,#lcIgnite.flying,.gate-halo,.gate-ringwrap.indeterminate svg,
+ #launchStages li.active::before{animation:none}
+ .entry-choice,#cinemaVeil,.tgl::after,.atmo-layer,#flightHud #flHudBar,
+ #launchRingArc,.gate-halo,#launchStages li{transition:none}
+}
+body.reduce-motion .motion .dot,body.reduce-motion #followHud .pulse,
+body.reduce-motion #flightHud .pulse,body.reduce-motion #telemetry h4 .tdot,
+body.reduce-motion #lcCueBanner,body.reduce-motion #lcIgnite.flying,
+body.reduce-motion .gate-halo,body.reduce-motion .gate-ringwrap.indeterminate svg,
+body.reduce-motion #launchStages li.active::before{animation:none}
+body.reduce-motion .entry-choice,body.reduce-motion #cinemaVeil,
+body.reduce-motion .tgl::after,body.reduce-motion .atmo-layer,
+body.reduce-motion #flightHud #flHudBar,body.reduce-motion #launchRingArc,
+body.reduce-motion .gate-halo,body.reduce-motion #launchStages li{transition:none}

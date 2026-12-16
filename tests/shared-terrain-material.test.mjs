@@ -19,11 +19,11 @@ test('registered photograph metadata is identical across ground and descent; Mar
  assert.match(descent,/UniverseTerrain\.localPhotoSpec\(id,survey\)/);
 });
 test('terrain completion waits for the actual local image and the LOD uses shared geographic UV coordinates',()=>{
- assert.match(terrain,/const tex=await texture\(T,'assets\/terrain\/'\+\(spec\?\.image\|\|dem\.albedo\)\)/);
+ assert.match(terrain,/const photoPath='assets\/terrain\/'\+\(spec\?\.image\|\|dem\.albedo\);/); /* polish32: registered photo acquired shared with descent patch */
  assert.ok(terrain.indexOf("imageryStatus={state:'ready',registered")<terrain.indexOf('group.userData.demApplied=true'));
  assert.match(terrain,/setMap\(T,ground,tex,spec\.span\)/);
  assert.match(terrain,/surfaceGeo\(cfg\.id,dem\.latitude,dem\.longitude,x,z\)/);
- assert.match(terrain,/mat\.map=map\.clone\(\)/);
+ assert.match(terrain,/mat\.map=map;/); // polish4: shared globe atlas object, no clone GPU copy
  assert.match(terrain,/mesh\.geometry\.setAttribute\('uv1',uv\)/);
  assert.match(terrain,/tex\.channel=1/);
 });
