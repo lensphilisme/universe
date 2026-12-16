@@ -39,7 +39,7 @@ test('Dragon visibility/tracking pins (owner 2026-12-14)',()=>{
 test('constrained plumbing: scene LOD, tiles, restore cap; tile prune parent guard',()=>{
  const lunx=readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
  assert.ok(lunx.includes('createController(T,{constrained:productionConstrained})'));
- assert.ok(lunx.includes('restoreCap:productionConstrained?256:Infinity'));
+ assert.ok(lunx.includes('restoreCap:productionConstrained?32:Infinity'));
  const tiles=readFileSync(new URL('../universe-earth-tiles.js',import.meta.url),'utf8');
  assert.ok(tiles.includes('device?.constrained'),'weak desktop tile caps (level/resident)');
  assert.ok(tiles.includes('n.mesh&&n.mesh.visible'),'prune never holes: parent visible first');

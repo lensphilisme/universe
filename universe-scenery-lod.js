@@ -78,9 +78,11 @@ function create(T,L){
      v.index=new T.BufferAttribute(m.indices,1);v.error=m.error;v.state='ready';bytes+=m.indices.byteLength;generated++;
     };
    }
-   const g=v.g,p=g.attributes.position,position=p.array.slice(),index=g.index.array instanceof Uint16Array?g.index.array.slice():new Uint32Array(g.index.array);
+   const g=v.g,p=g.attributes.position;
    const specs=Object.entries(g.attributes).filter(([k])=>k!=='position'),weights=specs.flatMap(([k,a])=>Array(a.itemSize).fill(k.startsWith('uv')?1:k==='normal'?.5:.25)),stride=weights.length;
-   if(stride>32||(p.array.byteLength+g.index.array.byteLength+p.count*stride*4)>maxPayloadBytes){v.state='skip';return;}
+   /* anticipate-4 audit: payload cap BEFORE copying position/index. */
+   if(stride>32||(p.array.byteLength+g.index.count*4+p.count*stride*4)>maxPayloadBytes){v.state='skip';return;}
+   const position=p.array.slice(),index=g.index.array instanceof Uint16Array?g.index.array.slice():new Uint32Array(g.index.array);
    const attributes=new Float32Array(p.count*stride);
    for(let i=0;i<p.count;i++){let offset=i*stride;for(const [,a] of specs){attributes.set(a.array.subarray(i*a.itemSize,(i+1)*a.itemSize),offset);offset+=a.itemSize;}}
    v.state='pending';pending={id:++serial,v,at:performance.now()};
@@ -183,10 +185,12 @@ function createVehicle(T,model,mobile=false,extraRoots=null){
      e.view=view;e.error=m.error;e.bytes=indices.byteLength;bytes+=e.bytes;generated++;e.state='ready';
     };
    }
-   const g=e.g,p=g.attributes.position,position=p.array.slice(),index=new Uint32Array(g.index.array);
+   const g=e.g,p=g.attributes.position;
    const specs=Object.entries(g.attributes).filter(([k])=>k!=='position');
    const weights=specs.flatMap(([k,a])=>Array(a.itemSize).fill(k.startsWith('uv')?1:k==='normal'?.5:.25)),stride=weights.length;
-   if(stride>32||(position.byteLength+index.byteLength+p.count*stride*4)>(mobile?4:12)*1024*1024){e.state='skip';return;}
+   /* anticipate-4 audit: payload cap BEFORE copying position/index. */
+   if(stride>32||(p.array.byteLength+g.index.count*4+p.count*stride*4)>(mobile?4:12)*1024*1024){e.state='skip';return;}
+   const position=p.array.slice(),index=new Uint32Array(g.index.array);
    const attributes=new Float32Array(p.count*stride);
    for(let i=0;i<p.count;i++){let offset=i*stride;for(const [,a] of specs){attributes.set(a.array.subarray(i*a.itemSize,(i+1)*a.itemSize),offset);offset+=a.itemSize;}}
    e.state='pending';pending={id:++serial,e,at:performance.now()};worker.postMessage({id:serial,position,index,attributes,stride,weights},[position.buffer,index.buffer,attributes.buffer]);

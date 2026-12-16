@@ -103,9 +103,9 @@
   var OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
 
   /* Sutton-Graves stagnation-point heating q = k sqrt(rho/Rn) v^3,
-   * k in SI (q W/m^2, rho kg/m^3, Rn m, v m/s). Earth-air 1.83e-4 and
+   * k in SI (q W/m^2, rho kg/m^3, Rn m, v m/s). Earth-air 1.7415e-4 and
    * Mars/Venus CO2 1.90e-4, matching universe-env.js. */
-  var SUTTON_GRAVES_K = { earth: 1.83e-4, mars: 1.90e-4, venus: 1.90e-4 };
+  var SUTTON_GRAVES_K = { earth: 1.7415e-4, mars: 1.9027e-4, venus: 1.90e-4 };
 
   /* ---------------- small helpers ---------------- */
   function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }

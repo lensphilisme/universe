@@ -13,7 +13,7 @@ test('module publishes UniverseHuman with cited constants', () => {
   assert.equal(H.constants.C_LIGHT, 299792458);
   assert.equal(H.SURFACE_GRAVITY_MS2.moon, 1.62);
   assert.equal(H.SURFACE_GRAVITY_MS2.mars, 3.71);
-  assert.equal(H.SUTTON_GRAVES_K.earth, 1.83e-4);
+  assert.equal(H.SUTTON_GRAVES_K.earth, 1.7415e-4);
 });
 
 test('load factor: rest is 1 g, free fall is 0 g, thrust adds', () => {
@@ -382,8 +382,8 @@ test('Sutton-Graves heating hook and peak over samples', () => {
   // Matches universe-env.js: rho 0.001, v 7800, Rn 1 -> ~2.75 MW/m^2.
   const q = H.suttonGravesHeating(
     { densityKgM3: 0.001, velocityMs: 7800, noseRadiusM: 1 });
-  near(q.heatFluxMWm2, 2.75, 0.05, 'orbital-entry heat flux');
-  assert.equal(q.coefficient, 1.83e-4);
+  near(q.heatFluxMWm2, 2.61, 0.05, 'orbital-entry heat flux');
+  assert.equal(q.coefficient, 1.7415e-4);
   assert.equal(H.suttonGravesHeating(
     { densityKgM3: 0, velocityMs: 7800 }).heatFluxWm2, 0);
   const peak = H.reentryHeatingPeak([

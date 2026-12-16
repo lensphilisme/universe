@@ -45,7 +45,7 @@
     mercury: { radius: 2439700,   mu: 2.2032e13,        rho0: 0,       scaleHeight: 0,     j2: 6.0e-5 },
     venus:   { radius: 6051800,   mu: 3.24859e14,       rho0: 65,      scaleHeight: 15900, j2: -4.458e-6 },
     earth:   { radius: 6371000,   mu: 3.986004418e14,   rho0: 1.225,   scaleHeight: 8500,  j2: 1.08262668e-3 },
-    moon:    { radius: 1737400,   mu: 4.9048695e12,     rho0: 0,       scaleHeight: 0,     j2: 2.0327e-4 },
+    moon:    { radius: 1737400,   mu: 4.902800118e12,     rho0: 0,       scaleHeight: 0,     j2: 2.0327e-4 },
     mars:    { radius: 3389500,   mu: 4.282837e13,      rho0: 0.015,   scaleHeight: 11000, j2: 1.96045e-3 },
     jupiter: { radius: 69911000,  mu: 1.26686534e17,    rho0: 0.16,    scaleHeight: 27000, j2: 1.4736e-2 },
     saturn:  { radius: 58232000,  mu: 3.7931187e16,     rho0: 0.19,    scaleHeight: 59500, j2: 1.629e-2 },
@@ -171,11 +171,37 @@
     if (!(r > 0)) return [0, 0, 0];
     return vScale(position, -mu / (r * r * r));
   }
-  // Exponential atmosphere: rho(h) = rho0 exp(-h / H)
+  // Earth density: single exponential rho0*exp(-h/8500) is 1.95x
+  // US76 at 30 km, 3.33x at 50 km, 17x at 100 km (anticipate-4 math
+  // audit) while the capsule solver uses the US76 table — booster
+  // and capsule fly through different air. Switching this function
+  // to US76 was tried in anticipate-4 and broke calibrated recovery
+  // (Heavy centre miss 44 m, Falcon 9 RTLS threshold 40->45 t,
+  // 90 t reserve tumble, thermal-cue calibration): guidance/thermal
+  // recalibration to US76 is recorded deferred work, not silently
+  // shipped broken. Pressure ratio below already uses US76.
+  var EARTH_PRESSURE_RATIO = [[0,1],[10000,.2615],[20000,.05403],[30000,.01170],[40000,.002871],[50000,.0007976],[60000,.0002196],[70000,.00005215],[80000,.00001052],[90000,.000001832],[100000,3.201e-7],[120000,2.538e-8]];
+  function logTable(table, h) {
+    h = Math.max(0, h || 0);
+    for (var i = 1; i < table.length; i++) {
+      var a = table[i-1], z = table[i];
+      if (h <= z[0]) return a[1] * Math.exp(Math.log(z[1]/a[1]) * (h-a[0])/(z[0]-a[0]));
+    }
+    var last = table[table.length-1];
+    return last[1] * Math.exp(-(h-last[0]) / 120000);
+  }
   function airDensity(body, altitude) {
     var b = bodyOf(body);
     if (!b.rho0 || !b.scaleHeight) return 0;
     return b.rho0 * Math.exp(-Math.max(0, altitude || 0) / b.scaleHeight);
+  }
+  // Ambient pressure / sea-level pressure (US76), for Merlin
+  // thrust/Isp interpolation: pressure ratio, not density ratio.
+  function airPressureRatio(body, altitude) {
+    var b = bodyOf(body);
+    if (!b.rho0) return 0;
+    if (b === BODIES.earth) return Math.min(1, logTable(EARTH_PRESSURE_RATIO, altitude));
+    return Math.exp(-Math.max(0, altitude || 0) / b.scaleHeight);
   }
   // Ballistic jump from takeoff speed v0 under constant g:
   // height = v0^2 / (2g), hang time = 2 v0 / g.
@@ -813,7 +839,7 @@
     quatRotate: quatRotate, quatDerivative: quatDerivative,
     createFixedStepper: createFixedStepper,
     gravityAtAltitude: gravityAtAltitude, surfaceGravity: surfaceGravity,
-    gravityAccel: gravityAccel, airDensity: airDensity,
+    gravityAccel: gravityAccel, airDensity: airDensity, airPressureRatio: airPressureRatio,
     ballisticJump: ballisticJump,
     j2Accel: j2Accel, gravityAccelWithJ2: gravityAccelWithJ2,
     j2NodalRegression: j2NodalRegression,

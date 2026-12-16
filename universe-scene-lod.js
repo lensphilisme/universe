@@ -557,9 +557,13 @@
        * so this sheds churn, not visible detail. */
       var anticipateScan = globalThis.__anticipateAdmission?.scanIntervalMs;
       if (Number.isFinite(anticipateScan)) scanInterval = Math.max(scanInterval, anticipateScan);
+      /* anticipate-4 audit: pending reveals used to defeat this
+         throttle — full 4,875-record scan + recount + sort EVERY
+         frame for ~20 s of cabin reveal. Reveal cadence is
+         100 ms; scanning faster only re-decides the same answer.
+         View switches (view!==lastView) still scan immediately. */
       if (constrained && view === lastView &&
-          (pendingShowCount === 0 || warpRate > 1000) &&
-          nowMs - lastScanAt < scanInterval) { scansSkipped++; return report(); }
+          nowMs - lastScanAt < Math.max(scanInterval, pendingShowCount > 0 ? 100 : 0)) { scansSkipped++; return report(); }
       lastScanAt = nowMs; lastScanView = view;
       var focal = focalPx(viewportH, cam.fov);
       if (view !== lastView) {

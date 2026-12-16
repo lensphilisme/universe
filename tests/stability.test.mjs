@@ -251,9 +251,11 @@ test('Falcon event times: baseline table and dt-refinement convergence', () => {
   // predictor's time-to-ignition, so the booster reaches the ignition
   // altitude ~2 s sooner.
   const baseline = {
-    liftoff: 0.9, maxq: 60.0, meco: 136.0, sep: 139.1, boostback: 154.6,
-    entryburn: 429.8, seco: 473.3, landingburn: 517.6, touchdown: 535.1,
-    dragonsep: 593.3,
+    /* anticipate-4: Merlin thrust/Isp now interpolate on US76
+     * pressure ratio, not density ratio; event times shifted <1 s. */
+    liftoff: 0.9, maxq: 59.9, meco: 136.2, sep: 139.3, boostback: 154.9,
+    entryburn: 430.5, seco: 473.4, landingburn: 518.3, touchdown: 535.7,
+    dragonsep: 593.4,
   };
   const base = Falcon.runMission({ dt: 0.1 });
   const fine = Falcon.runMission({ dt: 0.05 });

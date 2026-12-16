@@ -2,7 +2,7 @@
 (function(root){'use strict';
 const G0=9.80665,C=299792458,AU=149597870700;
 const bodies={
- sun:[695700000,1.32712440018e20,0,0],mercury:[2439700,2.2032e13,0,0],venus:[6051800,3.24859e14,65,15900],earth:[6371000,3.986004418e14,1.225,8500],moon:[1737400,4.9048695e12,0,0],mars:[3389500,4.282837e13,.015,11000],jupiter:[69911000,1.26686534e17,.16,27000],saturn:[58232000,3.7931187e16,.19,59500],uranus:[25362000,5.793939e15,.42,27700],neptune:[24622000,6.836529e15,.45,19700],io:[1821600,5.959916e12,0,0],europa:[1560800,3.202739e12,0,0],ganymede:[2634100,9.887834e12,0,0],callisto:[2410300,7.179289e12,0,0],titan:[2574730,8.978138e12,5.3,40000],enceladus:[252100,7.21037e9,0,0],triton:[1353400,1.4276e12,0,0],pluto:[1188300,8.696e11,0.00001,50000],charon:[606000,1.0588e11,0,0]};
+ sun:[695700000,1.32712440018e20,0,0],mercury:[2439700,2.2032e13,0,0],venus:[6051800,3.24859e14,65,15900],earth:[6371000,3.986004418e14,1.225,8500],moon:[1737400,4.902800118e12,0,0],mars:[3389500,4.282837e13,.015,11000],jupiter:[69911000,1.26686534e17,.16,27000],saturn:[58232000,3.7931187e16,.19,59500],uranus:[25362000,5.793939e15,.42,27700],neptune:[24622000,6.836529e15,.45,19700],io:[1821600,5.959916e12,0,0],europa:[1560800,3.202739e12,0,0],ganymede:[2634100,9.887834e12,0,0],callisto:[2410300,7.179289e12,0,0],titan:[2574730,8.978138e12,5.3,40000],enceladus:[252100,7.21037e9,0,0],triton:[1353400,1.4276e12,0,0],pluto:[1188300,8.696e11,0.00001,50000],charon:[606000,1.0588e11,0,0]};
 const add=(a,b)=>a.map((x,i)=>x+b[i]),sub=(a,b)=>a.map((x,i)=>x-b[i]),mul=(a,s)=>a.map(x=>x*s),norm=a=>Math.hypot(...a),unit=a=>mul(a,1/Math.max(1e-20,norm(a))),dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
 function gravity(id,h){const b=bodies[id];return b?b[1]/Math.pow(b[0]+Math.max(0,h),2):null}
 // Representative US Standard Atmosphere density samples (kg/m³, geometric m).
@@ -10,7 +10,7 @@ function gravity(id,h){const b=bodies[id];return b?b[1]/Math.pow(b[0]+Math.max(0
 const earthDensity=[[0,1.225],[10000,.4135],[20000,.08891],[30000,.01841],[40000,.003996],[50000,.001027],[60000,.0003097],[70000,.00008283],[80000,.00001846],[90000,.000003416],[100000,5.604e-7],[120000,2.222e-8],[150000,2.076e-9],[200000,2.541e-10],[300000,1.916e-11],[400000,2.803e-12],[600000,1.137e-13],[1000000,3.019e-15]];
 function density(id,h){const b=bodies[id];if(!b||!b[2])return 0;h=Math.max(0,h);if(id==='earth'){for(let i=1;i<earthDensity.length;i++){const [a,r]=earthDensity[i-1],[z,s]=earthDensity[i];if(h<=z)return r*Math.exp(Math.log(s/r)*(h-a)/(z-a));}return earthDensity.at(-1)[1]*Math.exp(-(h-1000000)/120000);}return b[2]*Math.exp(-h/b[3]);}
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-function atmosphericFlow(p,v,points,beta=350){let best=null;for(const b of points){if(!b.id||!bodies[b.id]?.[2]||!b.v)continue;const r=sub(p,b.p),h=norm(r)-(b.referenceRadius||b.radius),rho=density(b.id,h);if(rho<1e-18||best&&rho<=best.rho)continue;const wind=add(b.v,cross(b.omega||[0,0,0],r)),relative=sub(v,wind),speed=norm(relative);best={id:b.id,h,rho,wind,relative,up:unit(r),speed,q:.5*rho*speed*speed,drag:.5*rho*speed*speed/beta,heat:1.83e-4*Math.sqrt(rho/.8)*speed**3};}return best;}
+function atmosphericFlow(p,v,points,beta=350){let best=null;for(const b of points){if(!b.id||!bodies[b.id]?.[2]||!b.v)continue;const r=sub(p,b.p),h=norm(r)-(b.referenceRadius||b.radius),rho=density(b.id,h);if(rho<1e-18||best&&rho<=best.rho)continue;const wind=add(b.v,cross(b.omega||[0,0,0],r)),relative=sub(v,wind),speed=norm(relative);best={id:b.id,h,rho,wind,relative,up:unit(r),speed,q:.5*rho*speed*speed,drag:.5*rho*speed*speed/beta,heat:(b.id==='mars'?1.9027e-4:1.7415e-4)*Math.sqrt(rho/1.8)*speed**3 /* Sutton-Graves, NASA k_Earth=1.7415e-4, k_Mars=1.9027e-4, R_n=1.8 m everywhere */};}return best;}
 // Operator-split gravity/thrust and quadratic drag. Drag integration is analytic
 // over the frozen local density, avoiding an unstable velocity sign reversal.
 // Educational Dragon-like Earth return only. Effective CdA and mass are
@@ -122,7 +122,7 @@ function returnThermal(r,heat,speed,g,dt,elapsed){
  r.glow+=(target-r.glow)*(1-Math.exp(-dt/1.8));
  if(r.shieldRemaining<=0&&!r.failure){r.failure='thermal-breakup';r.failedAt=elapsed;r.phase='breakup';}
 }
-function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule'||!Number.isFinite(degrees))return false;r.bankCommandRad=Math.max(-90,Math.min(90,degrees))*Math.PI/180;return true;}
+function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule'||!Number.isFinite(degrees))return false;r.bankCommandRad=Math.max(-120,Math.min(120,degrees))*Math.PI/180 /* guidance commands to 120 deg lift-down recovery */;return true;}
 // Independent discarded-kit trajectory. No thrust or artificial following.
 // CdA is an illustrative proxy; impact uses spherical reference surfaces.
 function advanceSeparatedKit(s,dt,points){
@@ -151,7 +151,7 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  if(rv?.phase==='capsule'&&air.id==='earth'&&air.speed>500){const dir=liftDirection(air,rv.bankRad),fade=Math.min(1,(air.speed-500)/1000),angle=dragonReturn.liftToDrag*fade*Math.log(1/scale);if(norm(dir)>.5)relative=add(mul(relative,Math.cos(angle)),mul(dir,norm(relative)*Math.sin(angle)));}
  const out=add(air.wind,relative);aeroImpulse=add(aeroImpulse,sub(out,v));return out;}
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
- s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat*Math.sqrt(.8/1.8):0;rv.heatLoadJm2+=heat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,heat,s.air?.speed||0,s.load,dt,s.elapsed);if(rv.kitAttached){for(const k of ['condition','shieldRemaining','temperatureK','peakTemperatureK','damage','stain','glow','heatLoadJm2','peakHeatWm2','peakG','failure','failedAt'])rv.kitThermal[k]=rv[k];}}updateDragonXThermal(s,dt);s.arrived=false;return s;
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0; /* Sutton-Graves invalid at orbital trickle; no shield damage in orbit */rv.heatLoadJm2+=doseHeat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed);if(rv.kitAttached){for(const k of ['condition','shieldRemaining','temperatureK','peakTemperatureK','damage','stain','glow','heatLoadJm2','peakHeatWm2','peakG','failure','failedAt'])rv.kitThermal[k]=rv[k];}}updateDragonXThermal(s,dt);s.arrived=false;return s;
 }
 
 // Fictional generic powered lander; not Dragon. Parameters are simulator
@@ -233,7 +233,7 @@ function dragonXThermalState(condition=1){
  return {condition:c,shieldRemaining:c,temperatureK:290,peakTemperatureK:290,damage:0,stain:0,glow:0,heatLoadJm2:0,peakHeatWm2:0,peakG:0,failure:null,failedAt:null,phase:'protected',portFraction:0,entryLock:false,engineInhibited:true};
 }
 function dragonXInterlock(l,air,dt,request){
- const t=l.tps||(l.tps=dragonXThermalState()),heat=(air?.heat||0)*Math.sqrt(.8/1.8),q=air?.q||0;
+ const t=l.tps||(l.tps=dragonXThermalState()),heat=(air?.heat||0),q=air?.q||0;
  if(heat>35000||q>8000)t.entryLock=true;else if(heat<25000&&q<6000)t.entryLock=false;
  const open=(l.autoPorts===false?!!l.portsCommanded:request)&&!t.entryLock&&!t.failure;
  t.portFraction=Math.max(0,Math.min(1,t.portFraction+(open?dt/2:-dt/2)));
@@ -244,7 +244,7 @@ function dragonXInterlock(l,air,dt,request){
 }
 function updateDragonXThermal(s,dt){
  const l=s.lander;if(l?.vehicle!=='dragon-x'||!l.tps)return;
- const t=l.tps,air=s.air,heat=(air?.heat||0)*Math.sqrt(.8/1.8);
+ const t=l.tps,air=s.air,heat=(air?.heat||0);
  t.heatLoadJm2+=heat*dt;t.peakHeatWm2=Math.max(t.peakHeatWm2,heat);t.peakG=Math.max(t.peakG,s.load);
  returnThermal(t,heat*(1+2*t.portFraction*(t.entryLock?1:0)),air?.speed||0,s.load,dt,s.elapsed);
 }
@@ -364,7 +364,7 @@ function planLandingWindow(id,r,v,omega,target,limit=G0,vehicle='generic'){
  return {...best,status:best.estimatedMissM<12000?'candidate window':'outside terminal reach',periodS:period,searchOrbits:3,model:'two-body spherical preview; actual terrain and perturbations may shift approach'};
 }
 function retrogradeDeltaV(mu,r,periapsis){if(!(mu>0&&r>periapsis&&periapsis>0))return null;return Math.sqrt(mu/r)-Math.sqrt(mu*(2/r-2/(r+periapsis)));}
-function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?1.83e-4*Math.sqrt(rho/.8)*v*v*v:0};}
+function atmosphere(id,h,v,beta=350){const rho=density(id,h),drag=rho*v*v/(2*beta);return {rho,drag,q:.5*rho*v*v,g:gravity(id,h),load:drag/G0,heat:rho>0?(id==='mars'?1.9027e-4:1.7415e-4)*Math.sqrt(rho/1.8)*v*v*v:0};}
 function field(p,points){let a=[0,0,0];for(const b of points){const delta=sub(b.p,p),r=Math.max(b.radius||1,norm(delta));a=add(a,mul(delta,b.mu/(r*r*r)));}return a;}
 function start(p,v){return {p:p.slice(),v:v.slice(),elapsed:0,proper:0,load:0,distance:0,arrived:false};}
 /* Circular-orbit velocity at radius vector rVec around a body of mu,
@@ -431,7 +431,7 @@ function maintenanceCmd(prop,s,vVec){
  const fresh=prop._maintLast===undefined||
   s.elapsed-prop._maintLast>3600;
  if(fresh)prop._maintBurned=0;
- const dtEst=fresh?5:
+ const dtEst=fresh?0: /* no free 5 s credit */
   Math.max(0,Math.min(3600,s.elapsed-prop._maintLast));
  prop._maintLast=s.elapsed;
  prop._maintBurned=(prop._maintBurned||0)+
@@ -447,12 +447,30 @@ function moonRateOf(earth,moon,moonDist){
  * energy, then coast to closest Moon approach. Moon modelled
  * circular at its current distance/rate (prediction only; the
  * live state always integrates the real ephemeris points). */
+function moonPredictor(earth,moon){
+ /* anticipate-4 math audit: circular-Moon prediction erred median
+  * 22,377 km at 5 d vs DE440 (Moon e~0.055, radial motion ignored).
+  * Propagate the Moon state by two-body Kepler (mu_E+mu_M), cached
+  * hourly with linear interpolation (<0.5 km interp error), so
+  * candidate searches stay cheap. Prediction only; live flight
+  * integrates ephemeris points. */
+ const mu=bodies.earth[1]+bodies.moon[1];
+ const p0=sub(moon.p,earth.p),v0=sub(moon.v||[0,0,0],earth.v||[0,0,0]);
+ const dist0=norm(p0),cache=new Map();
+ const atHour=(h)=>{let st=cache.get(h);if(!st){st=norm(v0)>1?keplerPropagate(p0,v0,mu,h*3600):{p:p0,v:v0};cache.set(h,st);}return st;};
+ let lastH=-1,lastA=null,lastB=null;
+ return {dist0,at(t){const h=Math.floor(t/3600),f=t/3600-h;
+  if(h!==lastH){lastH=h;lastA=atHour(h);lastB=atHour(h+1);}
+  const a=lastA,b=lastB;
+  return {p:[a.p[0]+(b.p[0]-a.p[0])*f,a.p[1]+(b.p[1]-a.p[1])*f,a.p[2]+(b.p[2]-a.p[2])*f],
+          v:[a.v[0]+(b.v[0]-a.v[0])*f,a.v[1]+(b.v[1]-a.v[1])*f,a.v[2]+(b.v[2]-a.v[2])*f]};}};
+}
 function predictMoonApproach(s,earth,moon,finalBurn,dvAlong=0,opts){
  const mu=bodies.earth[1],muM=bodies.moon[1],prop=s.propulsion;
  const rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
  const normal=unit(cross(rVec,vVec));
  const moonVec0=sub(moon.p,earth.p),moonDist=norm(moonVec0);
- const rate=moonRateOf(earth,moon,moonDist);
+ const moonPred=moonPredictor(earth,moon);
  /* Honest geometry (owner flight 2026-12-15): the Moon must be
   * propagated in ITS OWN orbital plane, not rotated inside the
   * ship's plane. The old prediction assumed the Moon would meet
@@ -470,8 +488,7 @@ function predictMoonApproach(s,earth,moon,finalBurn,dvAlong=0,opts){
    moonVelDir:null,t:0};
  const horizonS=(opts&&opts.horizonS)||16*86400;
  for(let i=0;i<900000&&t<horizonS;i++){
-  const moonDir=rotateAxis(unit(moonVec0),moonNormal,rate*t);
-  const moonP=mul(moonDir,moonDist);
+  const moonState=moonPred.at(t),moonP=moonState.p,moonDir=unit(moonP);
   const r=norm(p),sp=norm(v),h=cross(p,v);
   const eVec=sub(mul(cross(v,h),1/mu),mul(p,1/r)),e=norm(eVec);
   const eps=sp*sp/2-mu/r,a=eps<0?-mu/(2*eps):Infinity;
@@ -480,7 +497,7 @@ function predictMoonApproach(s,earth,moon,finalBurn,dvAlong=0,opts){
   if(!done&&t>=finalDelayS&&eps>=-mu/(rPeri+0.98*moonDist))done=true;
   const md=norm(sub(p,moonP));
   if(done&&md<best.dist)best={dist:md,err:sub(p,moonP),moonDir,
-    moonVelDir:unit(cross(moonNormal,moonDir)),t};
+    moonVelDir:unit(moonState.v),t};
   if(done&&(md<3e6||(best.dist<3e8&&md>best.dist+5e7&&t>best.t+86400)))break;
   if(!done&&fuel<=0)break;
   const dt=md<8e7?10:r<3e7?5:60;
@@ -509,16 +526,11 @@ function predictEarthReturn(s,earth,moon,dv,opts){
  const mu=bodies.earth[1],muM=bodies.moon[1],prop=s.propulsion;
  const moonVec0=sub(moon.p,earth.p),moonDist=norm(moonVec0);
  const moonVel0=sub(moon.v||[0,0,0],earth.v||[0,0,0]);
- const normal=unit(cross(moonVec0,moonVel0));
- const rate=moonRateOf(earth,moon,moonDist);
+ const moonPred=moonPredictor(earth,moon);
  let p=sub(s.p,earth.p),v=sub(s.v,earth.v||[0,0,0]);
  let fuel=prop?prop.fuelKg:0,t=0,burned=0;
  const mdot=prop?(prop.thrustN||1600)/((prop.ispS||300)*G0):0;
- const moonU=unit(moonVec0),moonW=cross(normal,moonU);
- const moonAt=(tt)=>{const c=Math.cos(rate*tt),sn=Math.sin(rate*tt);
-  const dir=add(mul(moonU,c),mul(moonW,sn));
-  return {p:mul(dir,moonDist),
-   v:mul(add(mul(moonW,c),mul(moonU,-sn)),moonDist*rate)};};
+ const moonAt=(tt)=>moonPred.at(tt);
  let stage=(opts&&opts.toPerilune)?'perilune':(dv?'burn':'coast');
  let prevVrM=null,minR=Infinity,entry=null;
  for(let i=0;i<400000&&t<14*86400;i++){
@@ -712,7 +724,7 @@ function marsGuidanceCmd(s,earth,mars){
  const epsM=vM*vM/2-muM/rM;
  const burnTrack=(key)=>{
   const mass=prop.dryKg+prop.fuelKg;
-  const dtEst=prop[key+'Last']===undefined?5:
+  const dtEst=prop[key+'Last']===undefined?0: /* no free 5 s credit */
    Math.max(0,Math.min(3600,s.elapsed-prop[key+'Last']));
   prop[key+'Last']=s.elapsed;
   prop[key+'Burned']=(prop[key+'Burned']||0)+
@@ -1027,7 +1039,7 @@ function finitePropulsionCmd(s,target,points){
   }
   const burnTrack=(key)=>{
    const mass=prop.dryKg+prop.fuelKg;
-   const dtEst=prop[key+'Last']===undefined?5:
+   const dtEst=prop[key+'Last']===undefined?0: /* no free 5 s credit */
     Math.max(0,Math.min(3600,s.elapsed-prop[key+'Last']));
    prop[key+'Last']=s.elapsed;
    prop[key+'Burned']=(prop[key+'Burned']||0)+(prop.thrustN||1600)/mass*dtEst;
@@ -1296,7 +1308,7 @@ function finitePropulsionCmd(s,target,points){
     if(!perigeeBurnNow(e,cosNu,rPeri,vr)){
      prop._phaseAdjustLast=undefined;return [0,0,0];}
     const mass=prop.dryKg+prop.fuelKg;
-    const dtEst=prop._phaseAdjustLast===undefined?5:
+    const dtEst=prop._phaseAdjustLast===undefined?0: /* no free 5 s credit */
      Math.max(0,Math.min(3600,s.elapsed-prop._phaseAdjustLast));
     prop._phaseAdjustLast=s.elapsed;
     prop._phaseAdjustBurned=(prop._phaseAdjustBurned||0)+
@@ -1319,7 +1331,7 @@ function finitePropulsionCmd(s,target,points){
     * geometry-agnostic, budget-capped per pass. */
    if(prop._alignDir){
     const mass=prop.dryKg+prop.fuelKg;
-    const dtEst=prop._alignLast===undefined?5:
+    const dtEst=prop._alignLast===undefined?0: /* no free 5 s credit */
      Math.max(0,Math.min(3600,s.elapsed-prop._alignLast));
     prop._alignLast=s.elapsed;
     prop._alignBurned=(prop._alignBurned||0)+
@@ -1419,7 +1431,7 @@ function finitePropulsionCmd(s,target,points){
      :6000000;
     if(base.err&&(prop.lunarOrbitAltKm>0?
         (base.dist>aimDist*2||base.dist<aimDist*0.7):
-        (base.dist>12000000||base.dist<2500000))){
+        (base.dist>8000000||base.dist<2500000) /* anticipate-4: aim 6,000 km; 12,000 km trigger let a 10,341 km predicted miss arrive 15 Mm out, capture +957 kg */)){
      let bestDv=0,bestDist=Math.abs(base.dist-aimDist);
      const tryDv=(dv)=>{const m=predictMoonApproach(s,earth,moon,
        false,dv);const score=Math.abs(m.dist-aimDist);
@@ -1434,7 +1446,7 @@ function finitePropulsionCmd(s,target,points){
    }
    if(prop._corrDv){
     const mass=prop.dryKg+prop.fuelKg;
-    const dtEst=prop._corrLast===undefined?5:
+    const dtEst=prop._corrLast===undefined?0: /* no free 5 s credit */
       Math.max(0,Math.min(3600,s.elapsed-prop._corrLast));
     prop._corrLast=s.elapsed;
     prop._corrBurned=(prop._corrBurned||0)+
@@ -1503,6 +1515,15 @@ function finitePropulsionCmd(s,target,points){
     prop._lunarOrbitAchieved=true;
     prop.guidancePhase='lunar-orbit';return [0,0,0];}
    prop.guidancePhase='lunar-circularise';
+   /* Perilune guard (anticipate-4 audit P2-4): velocity-target
+    * feedback alone spiralled periapsis 104 km BELOW the surface
+    * in proof after the Kepler-predictor correction. If periapsis
+    * is under target and we are still far out, raise perilune
+    * first (thrust away, perpendicular to velocity). */
+   if(periM<rtM-20000&&rM>rtM+300000){
+    const away=sub(rMVec,mul(vMVec,dot(rMVec,vMVec)/(vM*vM)));
+    if(norm(away)>1)return mul(unit(away),1e6);
+   }
    /* Velocity-target feedback: thrust toward local circular
     * velocity plus a bounded radial correction toward the
     * target radius. Robust across ship mass in proof
@@ -1600,5 +1621,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,heatShields,heatShield,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,heatShields,heatShield,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn,predictMoonApproach,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE};
 })(typeof window==='undefined'?globalThis:window);
