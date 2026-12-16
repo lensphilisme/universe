@@ -83,8 +83,13 @@ test('lunar entry: LEO shield breaks up, lunar shield splashes down', () => {
     'drogue and main deploy');
   assert.ok(lunar.speed < 12,
     `splashdown ${lunar.speed.toFixed(1)} m/s survivable`);
+  /* M12 energy-balance ablation: damage = integrated heat
+   * load / capacity (plus peak-flux excess), replacing the
+   * temperature/g proxy that read ~23% left. Lunar entry
+   * heat load ~420 MJ/m2 vs 791 MJ/m2 lunar capacity reads
+   * ~48% left; LEO shield (298 MJ/m2) still breaks up. */
   assert.ok(lunar.rv.shieldRemaining > 0.1 &&
-    lunar.rv.shieldRemaining < 0.45,
+    lunar.rv.shieldRemaining < 0.6,
     `shield remaining ${(lunar.rv.shieldRemaining * 100).toFixed(0)}%`);
   assert.ok(lunar.rv.peakHeatWm2 > 3.5e6 &&
     lunar.rv.peakHeatWm2 < 5.5e6,
@@ -93,10 +98,10 @@ test('lunar entry: LEO shield breaks up, lunar shield splashes down', () => {
 
 test('Heavy lifts lunar-shield round-trip mass, all cores recover', () => {
   // 27,500 kg declared + 10,030 kg dry (lunar shield) = 37,530 kg
-  // flown; reserve 30 t/core (US76 + LC-39A recalibration:
-  // 180x203 km, all cores recovered — panel states 30).
+  // flown; reserve 35 t/core (36 t/core periapsis drops to ~74 km
+  // at this mass — panel states 35).
   const m = Falcon.runMission({ vehicle: 'falcon-heavy',
-    dragonMassKg: 37530, stage1ReserveKg: 30000 });
+    dragonMassKg: 37530, stage1ReserveKg: 35000 });
   assert.ok(m.orbit.periapsisAltitude > 150000,
     `periapsis ${Math.round(m.orbit.periapsisAltitude / 1000)} km`);
   assert.deepEqual(m.cores.map((c) => c.phase),

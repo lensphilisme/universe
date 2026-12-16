@@ -116,13 +116,25 @@ function pin(){if(!pinned)pinned={spice:new Map(spiceData),legacy:new Map(data),
 function release(){pinned=null;}
 function pinnedInfo(){return pinned?{spiceBodies:pinned.spice.size,cachedBodies:pinned.legacy.size,source:pinned.source?'SPICE snapshot':'calculated / available cache snapshot'}:null;}
 
-function get(key,ms){const rows=pinned?(pinned.spice.get(key)||pinned.legacy.get(key)):(spiceData.get(key)||data.get(key));if(!rows)return null;
+function hermite(key,ms){const rows=pinned?(pinned.spice.get(key)||pinned.legacy.get(key)):(spiceData.get(key)||data.get(key));if(!rows)return null;
  // UTC to TDB approximation (leap seconds plus TT offset; millisecond periodic TDB term ignored).
  const day=ms/86400000+69.184/86400,offset=row=>day-(row[0]-2440587.5);if(offset(rows[0])<0||offset(rows[rows.length-1])>0)return null;
  let lo=0,hi=rows.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(offset(rows[m])>=0)lo=m;else hi=m;}
  const a=rows[lo],b=rows[hi],t=offset(a)/(b[0]-a[0]),dt=(b[0]-a[0])*86400,h00=2*t*t*t-3*t*t+1,h10=t*t*t-2*t*t+t,h01=-2*t*t*t+3*t*t,h11=t*t*t-t*t;
- const p=[1,2,3].map(i=>h00*a[i]+h10*dt*a[i+3]+h01*b[i]+h11*dt*b[i+3]);return [p[0],p[2],-p[1]];
+ const p=[1,2,3].map(i=>h00*a[i]+h10*dt*a[i+3]+h01*b[i]+h11*dt*b[i+3]);
+ /* Rate (M15): analytic derivative of the same Hermite cubic,
+  * km/s — the ephemeris fallback previously carried position
+  * only, so velocities came from finite differences of a
+  * position-only source. dh/dt with t = tau/dt. */
+ const d00=6*t*t-6*t,d10=3*t*t-4*t+1,d01=-6*t*t+6*t,d11=3*t*t-2*t;
+ const v=[1,2,3].map(i=>(d00*a[i]+d01*b[i])/dt+d10*a[i+3]+d11*b[i+3]);
+ return {p:[p[0],p[2],-p[1]],v:[v[0],v[2],-v[1]]};
 }
+function get(key,ms){const st=hermite(key,ms);return st?st.p:null;}
+/* Position (km) + velocity (km/s), scene axes, or null when the
+ * cache has no row for the epoch (caller uses its calculated
+ * fallback, whose rate is then finite-differenced). */
+function getState(key,ms){return hermite(key,ms);}
 
 const loaded=()=>[...data.keys()].filter(k=>!/^voyager[12]$/.test(k)).length;
 const voyagerLoaded=()=>[...data.keys()].filter(k=>/^voyager[12]$/.test(k)).length;
@@ -132,6 +144,6 @@ function report(){
   source:spiceSource?'SPICE':'calculated / available cache',
   pinned:!!pinned};
 }
-window.UniverseEphemeris={get,pin,release,pinnedInfo,start,started:()=>started,report,
+window.UniverseEphemeris={get,getState,pin,release,pinnedInfo,start,started:()=>started,report,
  loaded,voyagerLoaded,spiceLoaded:()=>spiceData.size,spiceSource:()=>spiceSource};
 })();

@@ -40,8 +40,8 @@ function elements(s, moon) {
  * shield margin preserved (~10%).
  *
  * Circular 100 km: capture + circularisation + stay proven
- * from parking orbit at 52,000 kg declared (1,365 kg left after anticipate-4 predictor/guard,
- * 135x179 km orbit); TEI from 100 km needs ~1,136 m/s and
+ * from parking orbit at 52,000 kg declared (2,789 kg left after deferred-orbital substep body-advance fix,
+ * 136x180 km orbit); TEI+correction from 100 km needs ~1,151 m/s and
  * return splashdown is proven from the circular state.
  * The full round trip needs ~61,000 kg declared / ~71,000 kg
  * flown, which Falcon Heavy in this model cannot lift to
@@ -150,7 +150,7 @@ test('circular 100 km: capture and stay at 52,000 kg declared', () => {
     `periapsis alt ${Math.round((el.peri - RM) / 1000)} km`);
   assert.ok(Math.abs(el.apo - (RM + 100000)) < 100000,
     `apoapsis alt ${Math.round((el.apo - RM) / 1000)} km`);
-  assert.ok(s.propulsion.fuelKg > 1000, /* anticipate-4: Kepler predictor + perilune guard, 1,365 kg left */
+  assert.ok(s.propulsion.fuelKg > 1000, /* deferred-orbital: 2,789 kg left */
     `fuel at capture ${Math.round(s.propulsion.fuelKg)} kg`);
   // One day stay: radius stays in the low-orbit band, no
   // station-keeping burn chasing osculating elements.
@@ -212,7 +212,7 @@ test('return from circular 100 km: TEI, entry, splashdown', () => {
     entryState.speed < 11500,
     `entry speed ${Math.round(entryState?.speed || 0)} m/s`);
   assert.equal(s.returnVehicle.failure, null, 'capsule survives');
-  assert.ok(s.returnVehicle.peakG < 9, /* anticipate-4: 8.4 g after Kepler predictor; shield survives, TEI corridor retune recorded */
+  assert.ok(s.returnVehicle.peakG < 7.5, /* deferred-orbital: substep body advance + bisected correction to gamma -6.3 deg target, flown -6.1 deg, peak 6.2 g, shield 47%, splash 7.2 m/s */
     `peak ${s.returnVehicle.peakG.toFixed(1)} g`);
   assert.ok(s.returnVehicle.shieldRemaining > 0.03,
     `shield ${(s.returnVehicle.shieldRemaining * 100).toFixed(0)}%`);
@@ -224,4 +224,43 @@ test('return from circular 100 km: TEI, entry, splashdown', () => {
     `${s.returnVehicle.peakG.toFixed(1)} g, shield ` +
     `${(s.returnVehicle.shieldRemaining * 100).toFixed(0)}% left, ` +
     `splashdown ${P.norm(s.v).toFixed(1)} m/s`);
+});
+
+test('circular return cadence: coarse 60 s caller steps still enter', () => {
+  /* Regression pin: step() substepping once froze body points
+   * for the whole caller step, so at 10-60 s cadence the TEI
+   * beside the moving Moon diverged ~2 m/s effective and the
+   * capsule skipped out at 232 km perigee (497.8 m/s at the
+   * 60-day clock expiry), while dt=2 s entered cleanly.
+   * Substeps now advance points/target by their offset. */
+  const moon0 = moonAt(0), rt = RM + 100000, vc = Math.sqrt(muM / rt);
+  const s = P.start(P.add(moon0.p, [rt, 0, 0]),
+    P.add(moon0.v, [0, vc, 0]));
+  s.propulsion = { dryKg: 10030, fuelKg: 6000, ispS: 300,
+    thrustN: 1600, usedDeltaVMps: 0, heatShield: 'lunar',
+    lunarOrbitAltKm: 100, guidancePhase: 'lunar-orbit',
+    _lunarOrbitAchieved: true, returnToEarth: true };
+  const target = { p: [RE + 400000, 0, 0],
+    v: [0, Math.sqrt(muE / (RE + 400000)), 0] };
+  let t = 0;
+  while (t < 10 * 86400) {
+    const moon = moonAt(t), alt = P.norm(s.p) - RE;
+    const dt = alt < 200000 ? 0.1 : 60;
+    P.step(s, dt, target, [earth, moon], P.G0, 30000);
+    t += dt;
+    if (P.norm(s.p) <= RE + 10) break;
+  }
+  assert.equal(s.returnVehicle?.failure, null, 'capsule survives');
+  assert.ok(s.returnVehicle.peakG < 7.5,
+    `peak ${s.returnVehicle.peakG.toFixed(1)} g`);
+  assert.ok(s.returnVehicle.shieldRemaining > 0.03,
+    `shield ${(s.returnVehicle.shieldRemaining * 100).toFixed(0)}%`);
+  assert.ok(P.norm(s.v) < 12,
+    `splashdown ${P.norm(s.v).toFixed(1)} m/s`);
+  console.log(`circular return dt60: dv ` +
+    `${Math.round(s.propulsion.usedDeltaVMps)} m/s, peak ` +
+    `${s.returnVehicle.peakG.toFixed(1)} g, shield ` +
+    `${(s.returnVehicle.shieldRemaining * 100).toFixed(0)}% left, ` +
+    `splashdown ${P.norm(s.v).toFixed(1)} m/s, fuel ` +
+    `${Math.round(s.propulsion.fuelKg)} kg left`);
 });
