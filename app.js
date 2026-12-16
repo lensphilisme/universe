@@ -2270,6 +2270,7 @@ function anticipateState(extra){
  state.airborne=!!((typeof launchState!=='undefined'&&launchState&&launchState.t>=0)||(typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch));
  state.capsuleReady=typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel;
  state.capsuleLoading=typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad;
+ state.handedOff=!!(typeof launchState!=='undefined'&&launchState&&launchState.handedOff); /* anticipate-3: retired site cold payload is not wanted work */
  state.sinceResumeMs=anticipateResumeAt==null?null:Math.round(performance.now()-anticipateResumeAt);
  state.warp=typeof speed!=='undefined'?speed:state.warp;
  return Object.assign(state,extra||{});
@@ -2300,7 +2301,9 @@ function anticipateShed(moment){
    target=Math.min(target==null?84:target,84);
   if(L&&L.continuous&&L.continuous.tiles&&L.continuous.tiles.shedResident&&target!=null)
    out.tiles=L.continuous.tiles.shedResident(target,64);
-  if((moment==='handoff'||moment==='separation')&&L&&L.model&&L.model.releaseFarResidency)
+  if(moment==='handoff'&&L&&L.model&&L.model.releaseLaunchResidency)
+   out.farResidency=L.model.releaseLaunchResidency(moment); /* anticipate-3: site/boosters/stage2/detail released BEFORE destination activation, capsule visual kept */
+  else if((moment==='handoff'||moment==='separation')&&L&&L.model&&L.model.releaseFarResidency)
    out.farResidency=L.model.releaseFarResidency(moment);
  }catch(e){out.error=String(e&&e.message||e);}
  try{window.UniverseFlightRecorder?.event('anticipation-shed',out,true);}catch(e){}
@@ -2313,6 +2316,25 @@ function anticipatePreflight(moment){
  if(shed)pf.shed=shed;
  try{window.UniverseFlightRecorder?.event('anticipation-preflight',pf,true);}catch(e){}
  return pf;
+}
+/* anticipate-3 staged handoff: one step per frame on mobile,
+ * watchdog sample between steps, so release / transfer / chase /
+ * UI never stack in the single frame that killed the tab at
+ * orbitHandoff (owner log 04:21Z, tiles already shed to 76).
+ * Desktop runs the same steps synchronously (proven route). */
+function anticipateStageHandoff(steps){
+ var plan=window.UniverseAnticipate?UniverseAnticipate.handoffPlan(anticipateState()):{staged:false};
+ var i=0;
+ function run(){
+  if(i>=steps.length)return;
+  var step=steps[i++];
+  try{window.UniverseFlightRecorder?.event('anticipation-stage',{step:step.name,index:i,total:steps.length,staged:plan.staged},true);}catch(e){}
+  if(step.run()===false)return; /* aborted (transfer unavailable) */
+  try{anticipateSample(anticipateState());}catch(e){}
+  if(i<steps.length){if(plan.staged)setTimeout(run,16); /* next frame; single-rAF-chain rule: no new rAF site */else run();}
+ }
+ run();
+ return plan.staged;
 }
 var _frCensus={at:0,value:null};
 function flightRecorderCensus(){
@@ -8020,31 +8042,40 @@ function lcContinueDragon(st){
  const availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);
  const minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,epoch);
  const target=requested==='manual'||fuel<=0?'earth':requested;
- if(typeof anticipatePreflight==='function')anticipatePreflight('handoff'); /* shed resident tiles/site BEFORE transfer stacks (anticipate-2) */
- if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
- /* SECO continuity (owner phone log 2026-12-14 18:53Z, earth-white-1):
-    SECO 178.4 s -> exitLaunch 180.3 s -> launchActive:false, camera
-    reset to ground 2,789,567 m from the pad, site restore storm,
-    session dead 182 s. The mission was killed at orbit insertion by
-    the handoff itself: exitLaunch disposes vehicle LOD/batches,
-    resets the Falcon and the camera, and strips body.launching
-    (killing the walkthrough). Capsule separation is NOT an exit:
-    launchActive and body.launching stay true, the physical transfer
-    (parking orbit or armed departure) owns the view, and only an
-    explicit user exit (lcExit / mode change / asset-gate back) may
-    call exitLaunch. */
- st.handedOff=true;st.orbitTarget=target;
- skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');document.body.classList.add?.('mission-orbit');simLocationId='earth';
- if(typeof lcAudioStop==='function')lcAudioStop();
- if(typeof lcSetPhase==='function')lcSetPhase(target==='earth'?'Earth parking orbit':'Departure — '+target);
- try{window.UniverseFlightRecorder?.event('mode',{orbitHandoff:true,target:target,requestedDestination:requested,parking:target==='earth',launchActive:true},true);}catch(e){}
- document.getElementById('travelOv').hidden=false;
- document.getElementById('physicalViewCtl').hidden=true;
- if(typeof syncClockProfile==='function')syncClockProfile();
- const chase=document.getElementById('physicalChase');if(!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
- if(target!==requested&&requested!=='manual')physicalTransfer.departureWarning='Requested '+requested+'; no declared maneuver fuel — Earth parking orbit retained. Declare maneuver fuel to depart.';
- else if(target===requested&&requested!=='earth'&&availableDv<minimumDv)physicalTransfer.departureWarning='Requested '+requested+'; available Δv '+Math.round(availableDv)+' m/s is below the ideal departure lower bound '+Math.round(minimumDv)+' m/s — departure attempted with declared fuel; physics decides.';
-
+ if(st.handoffStaging)return true; /* anticipate-3: staged handoff already running, never stack a second */
+ st.handoffStaging=true;
+ /* anticipate-3 (owner log 04:21Z): shed worked, capsule ready,
+  * SECO reached, tab died in the orbitHandoff instant — release,
+  * transfer activation, chase engage and UI all stacked in one
+  * frame on 458 MiB / 162 programs. Stage them one per frame on
+  * mobile with a watchdog sample between; launch residency is
+  * released BEFORE the destination activates. */
+ const _stage=(typeof anticipateStageHandoff==='function')?anticipateStageHandoff:(steps=>{for(const stp of steps)if(stp.run()===false)break;});
+ _stage([
+  {name:'release-launch-residency',run(){if(typeof anticipatePreflight==='function')anticipatePreflight('handoff');}},
+  {name:'activate-transfer',run(){
+   if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
+   /* SECO continuity: capsule separation is NOT an exit —
+      launchActive/body.launching stay, transfer owns the view. */
+   st.handedOff=true;st.orbitTarget=target;
+   skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');document.body.classList.add?.('mission-orbit');simLocationId='earth';
+   if(typeof lcAudioStop==='function')lcAudioStop();
+   if(typeof lcSetPhase==='function')lcSetPhase(target==='earth'?'Earth parking orbit':'Departure — '+target);
+   try{window.UniverseFlightRecorder?.event('mode',{orbitHandoff:true,target:target,requestedDestination:requested,parking:target==='earth',launchActive:true},true);}catch(e){}
+  }},
+  {name:'engage-chase',run(){
+   const chase=document.getElementById('physicalChase');if(physicalTransfer&&!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
+  }},
+  {name:'departure-ui',run(){
+   st.handoffStaging=false;
+   document.getElementById('travelOv').hidden=false;
+   document.getElementById('physicalViewCtl').hidden=true;
+   if(typeof syncClockProfile==='function')syncClockProfile();
+   if(!physicalTransfer)return;
+   if(target!==requested&&requested!=='manual')physicalTransfer.departureWarning='Requested '+requested+'; no declared maneuver fuel — Earth parking orbit retained. Declare maneuver fuel to depart.';
+   else if(target===requested&&requested!=='earth'&&availableDv<minimumDv)physicalTransfer.departureWarning='Requested '+requested+'; available Δv '+Math.round(availableDv)+' m/s is below the ideal departure lower bound '+Math.round(minimumDv)+' m/s — departure attempted with declared fuel; physics decides.';
+  }}
+ ]);
  return true;
 }
 // Date-specific same-origin data packs, optional and bounded. Browser

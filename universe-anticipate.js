@@ -63,7 +63,11 @@
       tilesCap: num(tiles.cap || s.tilesCap, 112),
       tilesLoading: num(tiles.loading),
       pendingShow: num(lod.pendingShow != null ? lod.pendingShow : s.pendingShow),
-      wantedCold: num(restore.wantedCold != null ? restore.wantedCold : s.wantedCold),
+      /* anticipate-3: after handoff, cold site/booster payload is
+       * retired launch residency, not wanted work — it must not
+       * score pressure or queue a restore behind departure. */
+      wantedCold: s.handedOff ? 0 : num(restore.wantedCold != null ? restore.wantedCold : s.wantedCold),
+      handedOff: !!s.handedOff,
       capsuleReady: !!(s.capsuleReady != null ? s.capsuleReady : cap.modelReady),
       capsuleLoading: !!(s.capsuleLoading != null ? s.capsuleLoading : cap.loading),
       airborne: !!s.airborne,
@@ -277,10 +281,30 @@
     };
   }
 
+  /* Staged handoff plan (anticipate-3, owner log 04:21Z: shed
+   * worked — tiles 84 separation / 76 handoff, capsule ready,
+   * SECO — then tab died in the same instant as orbitHandoff).
+   * The remaining burst was everything lcContinueDragon did in
+   * one frame: shed + transfer activation + chase engage + UI.
+   * On mobile the steps run one per frame with a watchdog
+   * sample between each; launch residency is released BEFORE
+   * the destination scene activates. Desktop keeps the proven
+   * synchronous route. */
+  function handoffPlan(state) {
+    var g = signals(state);
+    return {
+      staged: !!g.mobile,
+      steps: ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui'],
+      frameGap: g.mobile ? 1 : 0,
+      keep: ['capsule-visual'],
+      release: ['site', 'pad', 'booster', 'stage2', 'detail-cold']
+    };
+  }
+
   var api = {
     LEVELS: LEVELS, signals: signals, assess: assess, idleWindow: idleWindow,
     heavyLoadDecision: heavyLoadDecision, preflight: preflight,
-    admission: admission, residentTarget: residentTarget, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase
+    admission: admission, residentTarget: residentTarget, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase, handoffPlan: handoffPlan
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.UniverseAnticipate = api;
