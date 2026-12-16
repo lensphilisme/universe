@@ -143,6 +143,30 @@ function effectiveGrid(requested,cap,current,prelaunch){
  if(!Number.isFinite(current)||current<=0||target<=current)return target;
  return prelaunch?target:current;
 }
+/* Governor shrink deferral (deferred-crash item 11): a grid/
+ * extent change mid-flight used to dispose BOTH fluid domains
+ * and recreate them in that frame. Shrinks (and any key
+ * change) now wait for the next phase boundary — separation,
+ * boostback, entry burn, landing burn, touchdown, done — or
+ * pre-launch. The current domains keep flying meanwhile;
+ * quality is never cut mid-phase to save a frame. */
+function fluidGridDecision({requestedKey,currentKey,airborne,phase,lastPhase,done}={}){
+ if(!currentKey||requestedKey===currentKey)return {apply:true,reason:'same-key'};
+ if(!airborne||done)return {apply:true,reason:done?'done':'prelaunch'};
+ if(phase&&lastPhase&&phase!==lastPhase)return {apply:true,reason:'phase-boundary-'+phase};
+ return {apply:false,reason:'defer-to-phase-boundary',pendingKey:requestedKey};
+}
+/* Landing-domain prewarm (item 11): allocate/spawn/compile
+ * the landing fluid domain during descent — boostback,
+ * entry burn, or below 30 km after separation — instead of
+ * in the landing-burn frame itself. */
+function landingPrewarmDecision(st){
+ if(!st||st.t<0||st.done||!st.sep)return false;
+ const phase=st.snap?.booster?.phase||'';
+ if(['boostback','entryburn','descent','landingburn'].includes(phase))return true;
+ const alt=st.snap?.booster?.altitude;
+ return Number.isFinite(alt)&&alt<30000&&phase!=='landed'&&phase!=='crashed';
+}
 let devicePromise;
 function device(){return devicePromise||(devicePromise=(async()=>{if(!navigator.gpu)throw Error('WebGPU unavailable');const a=await navigator.gpu.requestAdapter();if(!a)throw Error('No GPU adapter');return a.requestDevice();})());}
 class Volume{
@@ -258,8 +282,17 @@ function groundEmission(st,thrust,altitude,landing=false){
 }
 function update(T,L,parent,dt,st,thrust,thrust2,cam){
  const ui=L.effectControls??={grid:document.getElementById('lcGrid'),extent:document.getElementById('lcDomain'),amount:document.getElementById('lcVapor'),wind:document.getElementById('lcWind'),status:document.getElementById('lcGpu')};
- const mobileCap=!!window.UniverseRuntime?.mobile;const extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value),amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=Number(ui.wind.value);
- const n=effectiveGrid(Number(ui.grid.value),window.UniverseRuntime?.effects()?.gridCap,L.fx?.grid,!st||st.t<0),key=n+':'+extent;
+ const mobileCap=!!window.UniverseRuntime?.mobile;let extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value);const amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=Number(ui.wind.value);
+ let n=effectiveGrid(Number(ui.grid.value),window.UniverseRuntime?.effects()?.gridCap,L.fx?.grid,!st||st.t<0),key=n+':'+extent;
+ const fxPhase=st?.snap?.booster?.phase||(st?.sep?'separated':st&&st.t>=0?'ascent':'pad');
+ if(L.fx&&key!==L.fx.key){
+  const decision=fluidGridDecision({requestedKey:key,currentKey:L.fx.key,airborne:!!(st&&st.t>=0),phase:fxPhase,lastPhase:L.fxPhaseSeen,done:!!st?.done});
+  if(!decision.apply){
+   if(L.fxPendingKey!==key){L.fxPendingKey=key;try{window.UniverseFlightRecorder?.event('fluid-grid-deferred',{from:L.fx.key,to:key,phase:fxPhase},true);}catch(e){}}
+   n=L.fx.grid;extent=Number(L.fx.key.split(':')[1])||extent;key=L.fx.key;
+  }else if(L.fxPendingKey){L.fxPendingKey=null;try{window.UniverseFlightRecorder?.event('fluid-grid-applied',{key,reason:decision.reason,phase:fxPhase},true);}catch(e){}}
+ }
+ L.fxPhaseSeen=fxPhase;
 if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsule transforms BEFORE the camera reads them — the cabin/window cameras anchor on the capsule's world boxes, and at 60x sim speed the vehicle moves ~35 scene-metres per frame, so reading before follow() puts the camera in empty sky where the capsule was. */camera(T,L,cam,st);if(L.model){L.model.updateLighting?.(cam);L.model.applyRenderBudget?.(cam,st);}cockpit(st);if(L.lunxSky){L.lunxSky.visible=true;L.lunxSky.position.copy(cam.position);L.lunxSky.material.uniforms.clock.value+=dt;L.lunxSky.material.uniforms.alt.value=cam.position.y;L.legacyClouds.forEach(o=>o.visible=false);}
  /* Exhaust lights are never visibility-toggled: three bakes the
     point-light count into every lit program's cache key, so a toggle
@@ -283,10 +316,20 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
   L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});if(ui.status.textContent!=='Fluid idle — no combustion')ui.status.textContent='Fluid idle — no combustion';return true;}
  if(!L.fx||L.fx.key!==key){if(L.fx){L.fx.pad?.dispose();L.fx.land?.dispose();}L.fx={key,grid:n,pad:null,land:null,idle:{pad:0,land:0},allocations:0,releases:0};}
  const f=L.fx,pad=groundEmission(st,thrust,st?.snap?.altitude??0),land=groundEmission(st,thrust,st?.snap?.booster?.altitude??0,true);
+ if(amount>0&&!f.land&&landingPrewarmDecision(st)){
+  f.land=new Volume(T,parent,L.lzPos,n,Math.min(extent,120));
+  f.allocations++;L.fxLandPrewarmed=true;L.fxLandMesh=f.land.mesh;
+  try{window.UniverseFlightRecorder?.event('fluid-prewarm',{domain:'land',phase:fxPhase,grid:n},true);}catch(e){}
+ }
  function pageDomain(id,pos,thrust,vent){
   const active=amount>0&&(thrust>0||vent>0),world=parent.localToWorld(pos.clone()),distance=cam.getWorldPosition(new T.Vector3()).distanceTo(world);
   f.idle[id]=active?0:f.idle[id]+Math.max(0,dt);
-  const action=window.UniverseRuntime?.volumeResidency({active,visible:!!f[id]?.mesh.visible,distance,extent,idle:f.idle[id]})||'retain';
+  let action=window.UniverseRuntime?.volumeResidency({active,visible:!!f[id]?.mesh.visible,distance,extent,idle:f.idle[id]})||'retain';
+  /* A prewarmed landing domain is retained through descent
+   * until touchdown/done — releasing it for idleness would
+   * recreate it in the landing-burn frame it was prewarmed
+   * to protect. */
+  if(id==='land'&&L.fxLandPrewarmed&&!st.done&&st.snap?.booster?.phase!=='landed')action='retain';
   if(action==='release'&&f[id]){f[id].dispose();f[id]=null;f.releases++;}
   if(active&&!f[id]){f[id]=new Volume(T,parent,pos,n,id==='pad'?extent:Math.min(extent,120));f.allocations++;}
   // Analytical smoke stays available if a retired domain is revisited.
@@ -308,5 +351,5 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
  if(ui.status.textContent!==status)ui.status.textContent=status;
  if(r1&&r2)L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});return r1&&r2;}
 function reset(L){/* Owner 2026-12-15: chosen camera (walkthrough Follow / eye cycle) must persist through countdown and liftoff. resetSurfaceFalcon() calls this at ignition, so it must NOT reset the launch camera to ground; explicit exitLaunch() owns that reset. */if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}for(const light of [L.exhaust,L.exhaust2])if(light){light.intensity=0;light.visible=true;/* never visibility-toggle: point-light count is baked into program keys (see update) */}if(L.model)L.model.reset();}
-window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds,effectiveGrid};
+window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds,effectiveGrid,fluidGridDecision,landingPrewarmDecision};
 })();

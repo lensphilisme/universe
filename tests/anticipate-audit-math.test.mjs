@@ -77,7 +77,7 @@ test('crash audit: separation release queues zero restores', () => {
 
 test('crash audit: tile shed budget, warmup pump, preview deferral', () => {
   assert.match(app, /shedResident\(target,window\.UniverseRuntime\?\.report\?\.\(\)\.mobile\?16:64\)/);
-  assert.match(app, /launchState\.t<90\)&&window\.__anticipateLevel!=='pressure'/);
+  assert.match(app, /launchState\.t<90\|\|Date\.now\(\)<\(window\.__contextRestoreUntil\|\|0\)\)&&window\.__anticipateLevel!=='pressure'/); /* item 14: warmup also pumps during context-restore staging */
   assert.match(app, /setTimeout\(\(\)=>\{if\(launchState===st\)lcReturnPreview\(\);\},300\)/);
 });
 

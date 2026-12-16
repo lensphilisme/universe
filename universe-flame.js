@@ -1053,11 +1053,15 @@ function createPlume(T, opts) {
   ring.visible = false;
   var ringNodes = [];
   var ringTex = glowTexture(T);
+  /* Shared ring material (deferred-crash item 12): all eight
+   * octaweb nodes carry identical opacity every frame, so one
+   * material/program serves the ring instead of eight. */
+  var ringMaterial = new T.SpriteMaterial({
+    map: ringTex, color: 0xfff2c0, transparent: true, opacity: 0,
+    depthWrite: false, blending: T.AdditiveBlending
+  });
   for (var ri = 0; ri < 8; ri++) {
-    var node = new T.Sprite(new T.SpriteMaterial({
-      map: ringTex, color: 0xfff2c0, transparent: true, opacity: 0,
-      depthWrite: false, blending: T.AdditiveBlending
-    }));
+    var node = new T.Sprite(ringMaterial);
     node.name = 'flame plume octaweb node';
     node.frustumCulled = false;
     var ra = (ri / 8) * Math.PI * 2;

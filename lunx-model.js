@@ -251,11 +251,40 @@ function createColdResourceManager(scope,eligible,opts={}){
   * sequences instead of storming. */
  const restoreCap=opts.restoreCap||Infinity;
  let restoreWindowAt=0,restoredInWindow=0;
+ /* Budgeted dispose queue (deferred-crash item 2): handoff
+  * release used to dispose every exclusive cold geometry/
+  * texture in the single coldScan that separation/handoff
+  * stacked on. Eligible resources now enqueue and dispose at
+  * most disposeBudget per pump (one pump per frame via the
+  * scheduler, plus explicit model.pumpDisposeQueues()), with
+  * a recorder event on enqueue/drain. A resource that is used
+  * again before its turn is cancelled, never disposed under
+  * the camera. Default Infinity keeps desktop/QA synchronous. */
+ const disposeBudget=opts.disposeBudget>0?opts.disposeBudget:Infinity;
+ const disposeQueue=[],disposeQueued=new Set();
+ let disposeScheduled=false,disposeCancelled=0,lastUsed=null;
+ function recordDispose(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'cold-resources',action,queued:disposeQueue.length,disposeBudget:disposeBudget===Infinity?null:disposeBudget,...extra},true);}catch(e){}}
+ function pumpDispose(){
+  let ran=0;
+  while(disposeQueue.length&&ran<disposeBudget){
+   const {resource,kind}=disposeQueue.shift();disposeQueued.delete(resource);
+   if(lastUsed&&lastUsed[kind].has(resource)){disposeCancelled++;continue;}
+   if(released.has(resource))continue;
+   resource.dispose();released.add(resource);counts[kind]++;ran++;
+  }
+  if(!disposeQueue.length&&ran)recordDispose('drained',{cancelled:disposeCancelled});
+  if(disposeQueue.length&&!disposeScheduled&&typeof setTimeout==='function'){
+   disposeScheduled=true;
+   setTimeout(()=>{disposeScheduled=false;pumpDispose();},16);
+  }
+  return ran;
+ }
  function update(roots){
   const cold=new Set();for(const root of roots)root.traverse(o=>cold.add(o));
   const owned={geometries:new Set(),materials:new Set(),textures:new Set()};
   const used={geometries:new Set(),materials:new Set(),textures:new Set()};
   scope.traverse(o=>collectResources(o,cold.has(o)?owned:used));
+  lastUsed=used;
   /* Cap is per 100 ms window, not per scan: the preview/no-snapshot
    * path can call update([]) every frame. */
   const nowMs=typeof performance!=='undefined'?performance.now():Date.now();
@@ -283,20 +312,23 @@ function createColdResourceManager(scope,eligible,opts={}){
    * material goes, and needsUpdate recompiles on return, capped by
    * the same restore window. Constrained devices only. */
   const kinds=opts.disposeMaterials?['geometries','textures','materials']:['geometries','textures'];
+  let enqueued=0;
   for(const kind of kinds)for(const resource of owned[kind]){
-   if(!eligible[kind]?.has(resource)||!resource.dispose||released.has(resource))continue;
+   if(!eligible[kind]?.has(resource)||!resource.dispose||released.has(resource)||disposeQueued.has(resource))continue;
    if(used[kind].has(resource)){counts.retainedShared++;continue;}
    if(kind==='textures'&&(resource.isRenderTargetTexture||resource.isVideoTexture||resource.isCanvasTexture||resource.isDepthTexture))continue;
-   resource.dispose();released.add(resource);counts[kind]++;
+   disposeQueue.push({resource,kind});disposeQueued.add(resource);enqueued++;
   }
-  return {...counts,residentReleased:released.size};
+  if(enqueued&&disposeBudget!==Infinity)recordDispose('enqueue',{added:enqueued});
+  pumpDispose();
+  return {...counts,residentReleased:released.size,disposeQueued:disposeQueue.length,disposeCancelled};
  }
- return {update,report:()=>({...counts,residentReleased:released.size})};
+ return {update,pumpDispose,report:()=>({...counts,residentReleased:released.size,disposeQueued:disposeQueue.length,disposeCancelled,disposeBudget:disposeBudget===Infinity?null:disposeBudget})};
 }
 // CPU geometry residency: only immutable, source-addressable, ordinary
 // geometry from streamed packages is eligible. Object identities, bounds,
 // authored poses, textures, material refinements and physics remain live.
-function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>source.assembly!=='upper',imageEligible=new Set()){
+function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>source.assembly!=='upper',imageEligible=new Set(),opts={}){
  // Serialize whole-package decodes: returning to the pad must not parse the
  // booster, upper stack and tower concurrently on a memory-limited device.
  // Queued (not yet running) restores are priority-ordered so a camera
@@ -306,6 +338,34 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  let lastWantedGeometries=new Set(),lastWantedImages=new Set();
  const retiredAssemblies=new Set(); /* anticipate-3: launch residency retired at handoff — never counted wanted, never restored */
  let restoreRunning=false,lastRestoreError=null;
+ /* Budgeted eviction queue (deferred-crash item 2): CPU
+  * payload eviction (dispose + drop attribute/image arrays)
+  * enqueues and runs at most evictBudget per pump/frame
+  * instead of unbounded in the handoff coldScan. A payload
+  * wanted again before its turn cancels. Recorder events on
+  * enqueue/drain. Default Infinity: desktop/QA synchronous. */
+ const evictBudget=opts.evictBudget>0?opts.evictBudget:Infinity;
+ const evictQueue=[],evictQueued=new Set();
+ let evictScheduled=false,evictCancelled=0;
+ function recordEvict(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'geometry-eviction',action,queued:evictQueue.length,evictBudget:evictBudget===Infinity?null:evictBudget,...extra},true);}catch(e){}}
+ function pumpEvict(){
+  let ran=0;
+  while(evictQueue.length&&ran<evictBudget){
+   const job=evictQueue.shift();evictQueued.delete(job.key);
+   if(job.stillWanted&&!job.stillWanted()){evictCancelled++;continue;}
+   job.run();ran++;
+  }
+  if(!evictQueue.length&&ran)recordEvict('drained',{cancelled:evictCancelled});
+  if(evictQueue.length&&!evictScheduled&&typeof setTimeout==='function'){
+   evictScheduled=true;
+   setTimeout(()=>{evictScheduled=false;pumpEvict();},16);
+  }
+  return ran;
+ }
+ function enqueueEvict(key,run,stillWanted){
+  if(evictQueued.has(key))return false;
+  evictQueue.push({key,run,stillWanted});evictQueued.add(key);return true;
+ }
  const MAX_AUTO_RETRIES=3;
  const stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
  function pumpRestores(){
@@ -404,44 +464,56 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   for(const [source,entry] of coldImages)if(!wantedImages.has(source)||wantedDemand(entry.address.assembly)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
   for(const [id,payload] of restores){
    if(retiredAssemblies.has(id))continue; /* anticipate-3: retired site/booster cold payload stays cold after handoff */
+   /* Suppress restore+compile bursts under pressure: site/pad
+    * payload never restores into pressure/critical ascent. */
+   if((id==='site'||id==='pad')&&typeof window!=='undefined'&&(window.__anticipateLevel==='pressure'||window.__anticipateLevel==='critical'))continue;
    if(demanded&&!demanded.has(id))continue;
    if((retryAfter.get(id)||0)>Date.now())continue;
    enqueueRestore(id,payload,demanded?(demanded.get(id)||0):1);
   }
+  let evictEnqueued=0;
   if(allowEviction)for(const g of wanted){
    const source=g.userData?.v60StreamSource;
    if(!source||!eligible.has(g)||cold.has(g)||pending.has(source.assembly)||Date.now()-(restoredAt.get(g)||0)<30000||!g.attributes?.position||!allowSource(g,source))continue;
    if(detailAssemblies&&!detailAssemblies.has(source.assembly)&&!assemblyWantedGeometry.has(g))continue;
-   if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
-   if(!g.boundingBox||!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))continue;
-   const arrays=new Set([...Object.values(g.attributes).map(a=>a.array),g.index?.array].filter(Boolean));
-   const bytes=[...arrays].reduce((n,a)=>n+a.byteLength,0);
-   g.dispose();g.attributes={};g.index=null;
-   cold.set(g,source);stats.evicted++;stats.bytesReleased+=bytes;
+   if(enqueueEvict(g,()=>{
+    if(cold.has(g)||pending.has(source.assembly)||!g.attributes?.position)return;
+    if(!g.boundingBox)g.computeBoundingBox();if(!g.boundingSphere)g.computeBoundingSphere();
+    if(!g.boundingBox||!g.boundingSphere||!Number.isFinite(g.boundingSphere.radius))return;
+    const arrays=new Set([...Object.values(g.attributes).map(a=>a.array),g.index?.array].filter(Boolean));
+    const bytes=[...arrays].reduce((n,a)=>n+a.byteLength,0);
+    g.dispose();g.attributes={};g.index=null;
+    cold.set(g,source);stats.evicted++;stats.bytesReleased+=bytes;
+   },()=>lastWantedGeometries.has(g)))evictEnqueued++;
   }
   if(allowEviction)for(const [source,textures] of wantedImages){
    const address=source.v60StreamSource,data=source.data;
    if(!imageEligible.has(source)||!address||coldImages.has(source)||pending.has(address.assembly)||Date.now()-(restoredAt.get(source)||0)<30000||!data||!Number.isFinite(data.width)||!Number.isFinite(data.height))continue;
    if(detailAssemblies&&!detailAssemblies.has(address.assembly)&&!assemblyWantedImages.has(source))continue;
+   if(enqueueEvict(source,()=>{
+   if(coldImages.has(source)||pending.has(address.assembly)||!source.data)return;
    if(address.compressed){
     // Only page verified compressed 2D mip chains. Clones must share the
     // exact payload, and another live source must not reference its buffers.
     const all=[...textures],first=all[0],mips=first?.mipmaps;
     const layout=window.LunxAssets?.compressedTextureLayout;
-    if(!mips?.length||!layout||all.some(t=>layout(t)!==address.layout||t.mipmaps.some((m,i)=>m.data!==mips[i].data)))continue;
+    if(!mips?.length||!layout||all.some(t=>layout(t)!==address.layout||t.mipmaps.some((m,i)=>m.data!==mips[i].data)))return;
     const buffers=new Set(mips.map(m=>m.data.buffer));
-    if([...buffers].some(b=>mipOwners.get(b)?.size!==1))continue;
+    if([...buffers].some(b=>mipOwners.get(b)?.size!==1))return;
     const released=[...buffers].reduce((n,b)=>n+b.byteLength,0);
     for(const t of all){t.dispose?.();t.mipmaps=[];}
     source.data=null;coldImages.set(source,{address,textures});
-    stats.compressedEvicted++;stats.compressedBytesReleased+=released;continue;
+    stats.compressedEvicted++;stats.compressedBytesReleased+=released;return;
    }
    // Do not close an ImageBitmap: another source may reference the same image.
    // Dropping this exclusive source's decoded reference makes it collectable.
    for(const t of textures)t.dispose?.();
    source.data=null;coldImages.set(source,{address,textures});stats.imagesEvicted++;
    stats.imageBytesEstimateReleased+=data.width*data.height*4;
+   },()=>lastWantedImages.has(source)))evictEnqueued++;
   }
+  if(evictEnqueued&&evictBudget!==Infinity)recordEvict('enqueue',{added:evictEnqueued});
+  pumpEvict();
  }
  /* Cold payload that sits only under a culled eviction root (last
     scan's wanted set) must not hide/gate a visible assembly that
@@ -455,11 +527,11 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // resident — that cold payload must never gate/hide the capsule.
  function coldIn(root,excludeGeometries=null,excludeImages=null,excludeWanted=false){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(o.geometry&&cold.has(o.geometry)&&!(excludeWanted&&lastWantedGeometries.has(o.geometry))&&!(excludeGeometries&&excludeGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source))&&!(excludeImages&&excludeImages.has(source)))found=true;});});return found;}
  function coldByAssembly(){const out={};for(const entry of cold.values()){out[entry.assembly]=(out[entry.assembly]||0)+1;}for(const entry of coldImages.values()){const id=entry.address.assembly;out[id]=(out[id]||0)+1;}return out;}
- async function restoreAll(){retiredAssemblies.clear();retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
+ async function restoreAll(){evictQueue.length=0;evictQueued.clear();retiredAssemblies.clear();retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
  function retireAssemblies(ids){for(const id of ids||[])retiredAssemblies.add(id);
    for(let i=restoreQueue.length-1;i>=0;i--)if(retiredAssemblies.has(restoreQueue[i].id)){const j=restoreQueue.splice(i,1)[0];pending.delete(j.id);pendingSince.delete(j.id);}
    return [...retiredAssemblies];}
- return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.entries()].filter(([g,e])=>lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly)).length+[...coldImages.entries()].filter(([src,e])=>lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly)).length,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,pumpEvict,report:()=>({...stats,evictQueued:evictQueue.length,evictCancelled,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.entries()].filter(([g,e])=>lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly)).length+[...coldImages.entries()].filter(([src,e])=>lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly)).length,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
@@ -1606,7 +1678,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
  root.traverse(o=>collectResources(o,gpuResources));
  L.importedPad?.traverse(o=>collectResources(o,gpuResources));
- const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?32:Infinity /* anticipate-4 audit: 256 restores/100ms = re-upload storm; 32 spreads same return */}); /* corrective: material dispose off — 2547 disposed/1981 restored = recompile storm, programs still 273 */
+ const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?32:Infinity,disposeBudget:productionConstrained?48:Infinity /* deferred-crash item 2: handoff dispose budgeted per frame, recorder dispose-queue */}); /* corrective: material dispose off — 2547 disposed/1981 restored = recompile storm, programs still 273 */
  const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it
@@ -1644,7 +1716,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // propulsion-only policy, so Dragon, heatshield and parachutes stay intact.
  const streamImages=new Set(stage2Images);
  for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource&&['site','booster'].includes(s.v60StreamSource.assembly))streamImages.add(s);}
- const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images,compressed)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images,compressed),stage2Policy,streamImages):null;
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images,compressed)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images,compressed),stage2Policy,streamImages,{evictBudget:productionConstrained?48:Infinity}):null;
  const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
@@ -1929,6 +2001,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
   heavy:{setVehicle:setHeavyVehicle,report:heavyReport,vehicle:()=>heavyState.vehicle,cores:()=>heavyState.cores},
   disposeSceneryLOD(){sceneryLOD?.dispose();},
+  pumpDisposeQueues(){const a=coldManager.pumpDispose();const b=geometryResidency?.pumpEvict?.()||0;return {disposed:a,evicted:b,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},
   /* anticipate-2: after separation/handoff the site and landed
    * boosters are far/subpixel; release their GPU/CPU residency
    * immediately instead of waiting out the 12 s cold grace
@@ -1937,10 +2010,17 @@ window.loadLunxAsset=async function(T,L,parent,file){
    * anything the camera can still see stays resident, and the
    * existing cold-restore path brings it back on demand. */
   releaseFarResidency(moment){const now=performance.now();let released=0;
+   /* Owner log 2026-12-16 05:57Z: wantedCold 922 appeared at
+    * separation and grew to 1343 through landing (fps 1.6-4,
+    * programs 169->198) because site cold payload stayed
+    * "wanted" and kept restoring/compiling mid-ascent. Retire
+    * site/pad wantedCold from separation onward; booster
+    * landing variants stay wanted until handoff. */
+   const retired=moment==='separation'&&geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','pad']):[];
    for(const a of renderAssemblies){if((a.kind==='site'||a.kind==='pad'||a.kind==='booster')&&a.culled){a.coldSince=now-12001;released++;}}
    if(stage2WasRetired&&stage2RetiredAt!==null)stage2RetiredAt=now-12001;
    lastColdScan=0;coldScan(now,true,new Map()); /* anticipate-4 audit: demanded=null queued restore-all at separation; release-only */
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,restoresQueued:0};},
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,restoresQueued:0,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},
   /* anticipate-3: at handoff the destination capsule visual is
    * already resident and owns the view; launch-scene residency
    * (site/pad/boosters, retired stage 2, detail cold payload)
@@ -1955,7 +2035,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    if(stage2Visual&&stage2Only.size){stage2WasRetired=true;stage2RetiredAt=now-12001;}
    const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','booster']):[];
    lastColdScan=0;coldScan(now,true,new Map());
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual'};},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
