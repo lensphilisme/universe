@@ -52,7 +52,7 @@ test('post-handoff settle window: departure, queue idle, warp 10,000x, healthy f
   const state = { mobile: true, airborne: true, phase: 'Departure — moon', warp: 10000, fps: 30,
     residency: { textureMiBEstimate: 347 }, programs: 198,
     queue: { running: 0, queued: 19 }, warmup: { complete: true },
-    earthTiles: { resident: 112 } };
+    earthTiles: { resident: 64 } }; /* anticipate-2: resident shed before handoff, settle is watch */
   const d = A.heavyLoadDecision(state, 'capsule');
   assert.equal(d.allow, true);
   assert.equal(d.reason, 'post-handoff-settle-window');
@@ -88,7 +88,7 @@ test('preflight at ignition/separation names unmet checks and actions before the
   const byName = Object.fromEntries(pf.checks.map(c => [c.name, c]));
   assert.equal(byName['capsule-ready'].action, 'load-in-pad-idle-window');
   assert.equal(byName['queue-idle'].ok, false);
-  assert.equal(byName['tiles-below-cap'].action, 'shed-far-detail-admission');
+  assert.equal(byName['tiles-below-cap'].action, 'shed-resident-tiles-before-transfer');
   const sep = A.preflight({ ...state, airborne: true }, 'separation');
   assert.match(sep.checks.find(c => c.name === 'capsule-ready').action, /never-stack-on-separation/);
 });
@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-15-anticipate-1/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-15-anticipate-2/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
@@ -184,10 +184,98 @@ test('route: separation trigger on phone defers instead of stacking the fatal pa
   h.ctx.launchTelemetry.phase = 'Departure — moon';
   h.ctx.anticipateState = (extra) => Object.assign({
     mobile: true, hidden: false, airborne: true, warp: 10000, fps: 30,
-    programs: 198, residency: { textureMiBEstimate: 347 }, earthTiles: { resident: 112 },
+    programs: 198, residency: { textureMiBEstimate: 347 }, earthTiles: { resident: 64 },
   }, extra || {});
   h.flush();
   await new Promise(r => setTimeout(r, 10));
   assert.equal(h.loads(), 1, 'load runs in post-handoff settle window');
   assert.ok(h.events.some(([t, d]) => t === 'anticipation' && d.action === 'capsule-load-window'));
+});
+
+/* ---- anticipate-2: owner log 2026-12-16 03:43Z replay ----
+ * Watchdog fired watch/pressure/critical, capsule ready on pad,
+ * SECO/handoff 129.9 s, tab died tiles 110/112 programs 161
+ * tex 458 warp 10000. Admission shed never reduced resident. */
+const handoffState = { mobile: true, airborne: true, phase: 'launch:Booster landing burn',
+  warp: 10000, fps: 20.4, programs: 161, residency: { textureMiBEstimate: 458.3 },
+  queue: { running: 0, queued: 19 }, warmup: { complete: true },
+  earthTiles: { resident: 110, cap: 112 }, capsuleReady: true };
+
+test('anticipate-2 handoff state: resident target shrinks below 110 before transfer', () => {
+  const a = A.assess(handoffState);
+  assert.ok(['pressure', 'critical'].includes(a.level), a.level);
+  const target = A.residentTarget(handoffState);
+  assert.ok(target <= 84, 'target ' + target + ' must shed resident, not just admission');
+  assert.equal(A.admission(handoffState).residentTarget, target);
+  const pf = A.preflight(handoffState, 'handoff');
+  const chk = pf.checks.find(c => c.name === 'tiles-below-safe-target');
+  assert.equal(chk.ok, false);
+  assert.equal(chk.action, 'shed-resident-tiles-before-transfer');
+});
+
+test('anticipate-2 capsule: pressure state at pad-ready does NOT start parse (calm/watch only)', () => {
+  // 46.1 s owner state: queue running, warmup incomplete, 458 MiB.
+  const padReady = { mobile: true, airborne: false, phase: 'launch:On the pad', warp: 1, fps: 15.1,
+    programs: 70, residency: { textureMiBEstimate: 458.3 },
+    queue: { running: 1, queued: 22 }, warmup: { complete: false }, earthTiles: { resident: 19 } };
+  assert.equal(A.heavyLoadDecision(padReady, 'capsule').allow, false);
+  // Even with queue/warmup clear, pressure (tiles+programs+tex) blocks.
+  const pressurePad = { ...padReady, queue: { running: 0, queued: 19 }, warmup: { complete: true },
+    programs: 161, earthTiles: { resident: 110, cap: 112 }, fps: 20 };
+  assert.equal(A.assess(pressurePad).level, 'pressure');
+  assert.equal(A.heavyLoadDecision(pressurePad, 'capsule').allow, false);
+  // Watch (458 MiB alone, idle) still loads — proven pad window kept.
+  const watchPad = { ...pressurePad, programs: 80, earthTiles: { resident: 82 }, fps: 25.6 };
+  assert.equal(A.assess(watchPad).level, 'watch');
+  assert.equal(A.heavyLoadDecision(watchPad, 'capsule').allow, true);
+});
+
+test('anticipate-2 tiles: shedResident evicts farthest subtrees to target, near kept, parent covers', async () => {
+  const Tiles = require('../universe-earth-tiles.js');
+  // Minimal THREE stub sufficient for mount(): meshes/geometries/materials.
+  class V3 { constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z;}
+    clone(){return new V3(this.x,this.y,this.z);} copy(v){this.x=v.x;this.y=v.y;this.z=v.z;return this;}
+    sub(v){return new V3(this.x-v.x,this.y-v.y,this.z-v.z);} set(x,y,z){this.x=x;this.y=y;this.z=z;return this;} }
+  class Obj { constructor(){this.children=[];this.visible=true;this.position=new V3();this.matrixAutoUpdate=true;}
+    add(c){this.children.push(c);c.parent=this;} removeFromParent(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);}
+    updateMatrix(){} updateMatrixWorld(){} updateWorldMatrix(){} }
+  class Mesh extends Obj { constructor(g,m){super();this.geometry=g;this.material=m;this.isMesh=true;} }
+  class Geo { setAttribute(){} setIndex(){} computeVertexNormals(){} computeBoundingSphere(){} dispose(){this.disposed=true;} }
+  const T = { Group: Obj, Mesh, BufferGeometry: Geo, Float32BufferAttribute: class { constructor(a,n){this.array=a;} },
+    MeshStandardMaterial: class { constructor(o){Object.assign(this,o);} dispose(){} },
+    Vector3: V3, DoubleSide: 2, SRGBColorSpace: 'srgb' };
+  globalThis.UniverseRuntime = { report: () => ({ mobile: true, device: { constrained: true } }),
+    quality: () => ({ tileConcurrency: 4, anisotropy: 4 }),
+    terrainFetch: async () => ({ ok: true, blob: async () => ({}) }),
+    decodePixels: async () => new Uint8ClampedArray(256 * 256 * 4) };
+  const E = { local: (lat, lon, h) => [Math.cos(lat)*Math.sin(lon)*6371000, Math.sin(lat)*6371000, Math.cos(lat)*Math.cos(lon)*6371000],
+              sample: () => 0 };
+  const tiles = Tiles.mount(T, E, new Obj(), new V3(), {}, null);
+  // Drive refinement near pad so resident grows, then shed to 64.
+  const cam = { position: new V3(0, 200000, 0), userData: {}, projectionMatrix: null, matrixWorldInverse: null };
+  const realPerf = globalThis.performance; let fakeNow = 0;
+  globalThis.performance = { now: () => fakeNow };
+  try {
+    for (let i = 0; i < 80 && tiles.stats.resident < 38; i++) {
+      fakeNow += 400; tiles.update(cam);
+      await new Promise(r => setTimeout(r, 5)); // let stubbed loads land in build queue
+    }
+  } finally { globalThis.performance = realPerf; }
+  const before = tiles.stats.resident;
+  assert.ok(before > 24, 'resident grew to ' + before);
+  const r = tiles.shedResident(24, 500);
+  assert.ok(r.after <= 24, 'resident dropped ' + r.before + ' -> ' + r.after + ' before handoff');
+  assert.ok(r.evicted > 0);
+  assert.equal(tiles.stats.shedEvicted, r.evicted);
+  delete globalThis.UniverseRuntime;
+});
+
+test('anticipate-2 wiring: handoff sheds BEFORE startPhysicalTransfer; far residency release exists', () => {
+  const shedAt = app.indexOf("anticipatePreflight('handoff'); /* shed resident");
+  const transferAt = app.indexOf('if(!startPhysicalTransfer(target,');
+  assert.ok(shedAt > 0 && transferAt > shedAt, 'shed must precede transfer');
+  assert.match(app, /function anticipateShed\(moment\)/);
+  assert.match(app, /anticipation-shed/);
+  assert.match(readFileSync('lunx-model.js', 'utf8'), /releaseFarResidency/);
+  assert.match(readFileSync('universe-earth-tiles.js', 'utf8'), /shedResident\(anticipateTarget\)/);
 });

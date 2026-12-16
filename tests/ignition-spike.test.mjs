@@ -33,7 +33,7 @@ test('GPU release/restore churn freezes T-10 through liftoff+10 s',()=>{
 });
 test('model reset at ignition does not restore all GPU-released detail',()=>{
  const src=read('lunx-model.js');
- const reset=src.slice(src.indexOf('disposeSceneryLOD()'));
+ const reset=src.slice(src.indexOf('reset(){streamLoading(false)'));
  assert.ok(reset.slice(0,700).includes('No coldManager.update([]) here'),'no mass restore in reset');
 });
 test('flight-systems gate phase names stages and yields',()=>{

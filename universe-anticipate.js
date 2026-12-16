@@ -110,7 +110,7 @@
     var level = score >= 5 ? 'critical' : score >= 3 ? 'pressure' : score >= 1 ? 'watch' : 'calm';
     var actions = [];
     if (level === 'pressure' || level === 'critical') {
-      actions.push('defer-heavy-loads', 'shed-far-detail', 'coalesce-restore-compile', 'hold-planet-idle-textures');
+      actions.push('defer-heavy-loads', 'shed-far-detail', 'shed-resident-tiles', 'coalesce-restore-compile', 'hold-planet-idle-textures');
     }
     if (level === 'critical') actions.push('warp-admission-minimum', 'no-new-programs');
     return { level: level, score: score, reasons: reasons, actions: actions, signals: g };
@@ -145,7 +145,13 @@
     if (!g.mobile && kind === 'capsule') {
       return { allow: true, reason: 'desktop-proven-route', level: a.level, retryMs: 0 };
     }
-    if (idle.idle && a.level !== 'critical') {
+    /* anticipate-2: calm/watch ONLY. Owner log 03:43Z: capsule
+     * preload started at pad-ready (46.1 s) while queue ran and
+     * warmup was incomplete; watchdog hit pressure/critical
+     * seconds later and fps collapsed to 0.5. A heavy parse may
+     * not start into pressure even if the instantaneous idle
+     * signals look clear — it waits for calm/watch. */
+    if (idle.idle && (a.level === 'calm' || a.level === 'watch')) {
       return { allow: true, reason: 'proven-idle-window', level: a.level, retryMs: 0 };
     }
     /* Post-handoff settle window for the capsule only: airborne is
@@ -155,6 +161,7 @@
     if (kind === 'capsule' && g.airborne && !g.hidden && !isBurstPhase(g.phase) &&
         g.queueRunning === 0 && g.warmComplete &&
         (g.warp <= 10000 || (g.fps != null && g.fps >= 20)) &&
+        (a.level === 'calm' || a.level === 'watch') &&
         !(g.fps != null && g.fps > 0 && g.fps < 10)) {
       return { allow: true, reason: 'post-handoff-settle-window', level: a.level, retryMs: 0 };
     }
@@ -177,7 +184,8 @@
       moment === 'ignition' ? 'load-in-pad-idle-window' : 'defer-to-settle-window-never-stack-on-separation');
     check('queue-idle', g.queueRunning === 0, 'defer-heavy-loads');
     check('warmup-complete', g.warmComplete, 'coalesce-compile-one-per-pump');
-    check('tiles-below-cap', !(g.tilesCap && g.tilesResident + g.tilesLoading >= g.tilesCap), 'shed-far-detail-admission');
+    check('tiles-below-cap', !(g.tilesCap && g.tilesResident + g.tilesLoading >= g.tilesCap), 'shed-resident-tiles-before-transfer');
+    check('tiles-below-safe-target', g.tilesResident <= residentTarget(state), 'shed-resident-tiles-before-transfer');
     check('warp-survivable', g.warp <= 10000 || (g.fps != null && g.fps >= 20), 'warp-admission-minimum');
     check('visible', !g.hidden, 'wait-for-resume-settle');
     return { moment: moment, level: a.level, score: a.score, reasons: a.reasons, checks: checks,
@@ -188,6 +196,20 @@
    * capped (warn-and-allow), but non-essential admission shrinks
    * as warp and pressure rise — farthest tile/detail requests are
    * shed first (detail by distance), nearest detail always kept. */
+  /* Safe resident-tile target (anticipate-2, owner log
+   * 2026-12-16 03:43Z): admission shedding alone never reduced
+   * resident tiles — they sat at 110/112 through handoff and the
+   * tab died. Under pressure the resident set itself must shrink
+   * to ~75% of cap, under critical to ~57%, farthest first,
+   * nearest detail kept. Calm/watch: full cap, no eviction. */
+  function residentTarget(state) {
+    var g = signals(state), a = assess(state);
+    if (!g.mobile) return Infinity;
+    if (a.level === 'critical') return Math.floor(g.tilesCap * 0.57);
+    if (a.level === 'pressure') return Math.floor(g.tilesCap * 0.75);
+    return g.tilesCap;
+  }
+
   function admission(state) {
     var g = signals(state), a = assess(state);
     var tileAdmission = g.warp > 1000 ? 6 : g.warp > 100 ? 12 : g.warp > 10 ? 24 : 12;
@@ -198,7 +220,8 @@
       tileAdmission: g.mobile ? tileAdmission : Infinity,
       scanIntervalMs: a.level === 'critical' ? 500 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60,
       holdPlanetIdle: a.level === 'pressure' || a.level === 'critical',
-      deferHeavy: a.level === 'pressure' || a.level === 'critical'
+      deferHeavy: a.level === 'pressure' || a.level === 'critical',
+      residentTarget: residentTarget(state)
     };
   }
 
@@ -230,8 +253,8 @@
       var adm = admission(state);
       /* The held level (hysteresis) governs shedding, not the
        * instantaneous sample, until recovery is proven. */
-      if (LEVELS[levelIdx] === 'critical') { adm.tileAdmission = Math.min(adm.tileAdmission, 3); adm.holdPlanetIdle = true; adm.deferHeavy = true; }
-      else if (LEVELS[levelIdx] === 'pressure') { adm.tileAdmission = Math.min(adm.tileAdmission, 6); adm.holdPlanetIdle = true; adm.deferHeavy = true; }
+      if (LEVELS[levelIdx] === 'critical') { adm.tileAdmission = Math.min(adm.tileAdmission, 3); adm.holdPlanetIdle = true; adm.deferHeavy = true; adm.residentTarget = Math.min(adm.residentTarget, Math.floor((a.signals.tilesCap || 112) * 0.57)); }
+      else if (LEVELS[levelIdx] === 'pressure') { adm.tileAdmission = Math.min(adm.tileAdmission, 6); adm.holdPlanetIdle = true; adm.deferHeavy = true; adm.residentTarget = Math.min(adm.residentTarget, Math.floor((a.signals.tilesCap || 112) * 0.75)); }
       adm.level = LEVELS[levelIdx];
       return { level: LEVELS[levelIdx], sampledLevel: a.level, score: a.score, reasons: a.reasons, actions: a.actions, admission: adm };
     }
@@ -257,7 +280,7 @@
   var api = {
     LEVELS: LEVELS, signals: signals, assess: assess, idleWindow: idleWindow,
     heavyLoadDecision: heavyLoadDecision, preflight: preflight,
-    admission: admission, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase
+    admission: admission, residentTarget: residentTarget, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.UniverseAnticipate = api;
