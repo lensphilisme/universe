@@ -2324,7 +2324,7 @@ if(window.UniverseFlightRecorder){
      (typeof launchActive!=='undefined'&&launchActive)?('launch:'+((typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch)?physicalGuidanceLabel(physicalTransfer):((typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||'pad'))):
      surfaceActive?('surface:'+(currentSurf&&currentSurf.id)):('mode:'+mode),
    mode:mode,surface:currentSurf&&currentSurf.id||null,
-   launchActive:typeof launchActive!=='undefined'?!!launchActive:false,
+   launchActive:typeof launchActive!=='undefined'?!!launchActive:false,paused:!!paused,warp:speed, /* pause freezes sim time; render/recorder continue so drag still works — log now says so */
    camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:surfCamera?Math.round(surfCamera.fov):null,
      position:surfCamera?surfCamera.position.toArray().map(function(v){return Math.round(v)}):null},
    residency:Object.assign({
@@ -4831,7 +4831,7 @@ function destinationCameraControl(){
 function changeDestinationCameraZoom(factor){const c=destinationCameraControl();if(c)c.zoom=Math.max(.65,Math.min(20,c.zoom*factor));}
 const dcPointers=new Map();let dcPinch=0;
 renderer.domElement.addEventListener('pointerdown',e=>{if(!destinationCameraControl())return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);try{renderer.domElement.setPointerCapture(e.pointerId);}catch{}if(dcPointers.size===2){const [a,b]=dcPointers.values();dcPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
-renderer.domElement.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);c.pitch=Math.max(-1.2,Math.min(1.2,c.pitch+(e.clientY-old[1])*.005));}});
+renderer.domElement.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);c.pitch=Math.max(-1.45,Math.min(1.45,c.pitch+(e.clientY-old[1])*.005)) /* owner: drag felt stuck — pitch was clamped at 69deg; yaw already wraps full 360 */;}});
 for(const name of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});
 renderer.domElement.addEventListener('wheel',e=>{if(destinationCameraControl()){e.preventDefault();changeDestinationCameraZoom(Math.exp(e.deltaY*.001));}},{passive:false});
 var pinchD=0;
@@ -6143,6 +6143,9 @@ function startPhysicalTransfer(to,opts={}){
   const refName=ref?R.BODIES[ref.id].name:'';
   const truth=ref?(' · altitude above '+refName+' '+fmtKm(Math.max(0,ref.altitudeM/1000))+' · speed rel '+refName+' '+(ref.speedRelativeMps/1000).toFixed(2)+' km/s (circular here '+(ref.circularSpeedMps/1000).toFixed(2)+' km/s)'+(ref.id!==f.to?' · distance to '+R.BODIES[f.to].name+' '+fmtKm(range/1000):'')+' · '+ref.gravityMps2.toPrecision(3)+' m/s² gravity'):'';
   if(ref&&typeof launchTelemetry!=='undefined'){launchTelemetry.alt=(Math.max(0,ref.altitudeM)/1000).toFixed(1)+' km';launchTelemetry.vel=Math.round(ref.speedRelativeMps*3.6).toLocaleString('en-US')+' km/h';for(const[id,key]of[['lcAlt','alt'],['lcAltM','alt'],['lcVel','vel'],['lcVelM','vel']])setTel(id,launchTelemetry[key]);}
+  /* HUD counter stays live after handoff: phase + mission clock fed
+     by the transfer step (owner 2026-12-15 — counter vanished). */
+  if(f.fromLaunch&&typeof launchTelemetry!=='undefined'){const met=Math.max(0,state.elapsed),d=Math.floor(met/86400),h=Math.floor(met%86400/3600),m=Math.floor(met%3600/60),sec=Math.floor(met%60);launchTelemetry.clock='T+'+(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');launchTelemetry.phase=f.stop||physicalGuidanceLabel(f);for(const[id,key]of[['lcClock','clock'],['lcClockM','clock']])setTel(id,launchTelemetry[key]);const ph=document.getElementById('lcPhase');if(ph){ph.hidden=false;ph.textContent=launchTelemetry.phase;}}
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),v=new THREE.Vector3(...P.sub(state.v,bodyVelocity(f.to,simMs))).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
   const air=state.air,rv=state.returnVehicle,lander=state.lander;
   bankCtl.style.display=rv?.phase==='capsule'&&!f.stop?'flex':'none';
@@ -8869,7 +8872,7 @@ function lcSelectCamera(mode){
  document.getElementById('lcCamWindow')?.setAttribute('aria-pressed',String(view.startsWith('window-')));
  lcUserLookT=performance.now();lookDrag=null;
 }
-document.getElementById('lcCamEye').onclick=()=>lcSelectCamera();
+document.getElementById('lcCamEye').onclick=()=>{const f=(typeof physicalTransfer!=='undefined')?physicalTransfer:null;if(document.body.classList.contains('mission-orbit')&&f&&f.fromLaunch){/* After handoff the eye cycles destination views: observer -> capsule chase -> cabin -> observer. */const chaseBtn=document.getElementById('physicalChase'),cabinBtn=document.getElementById('physicalDragonCabin');if(f.cabinView){f.cabinView=false;f.chase=false;f.capsuleChaseWanted=false;if(cabinBtn)cabinBtn.textContent='Inside Crew Dragon';if(chaseBtn)chaseBtn.textContent='Show original Dragon';}else if(f.chase){if(cabinBtn&&!cabinBtn.hidden)cabinBtn.click();else{f.chase=false;f.capsuleChaseWanted=false;if(chaseBtn)chaseBtn.textContent='Show original Dragon';}}else if(chaseBtn)chaseBtn.click();try{window.UniverseFlightRecorder?.event('camera',{mode:f.cabinView?'cabin':f.chase?'dragon':'observer',missionOrbit:true},true);}catch(e){}return;}lcSelectCamera();};
 document.getElementById('lcCamBooster')?.addEventListener('click',()=>lcSelectCamera('booster'));
 document.getElementById('lcCamDragon')?.addEventListener('click',()=>lcSelectCamera('dragon'));
 document.getElementById('lcCamScreens')?.addEventListener('click',()=>lcSelectCamera('screens'));

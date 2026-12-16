@@ -241,13 +241,11 @@ body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfa
 #launchHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(350px,calc(100vw - 24px));background:transparent;border:0;border-radius:0;padding:13px 15px;display:none;max-height:52dvh;overflow-y:auto;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 body.launching #launchHud{display:block}
 /* Orbit handoff: mission continues in parking/departure — pad-only
-   controls (ignition, skip, eye cycle, lab) leave; exit/details stay. */
-body.mission-orbit #lcIgnite,body.mission-orbit #lcSkip,body.mission-orbit #lcCamEye,body.mission-orbit #lcFx{display:none!important}
-/* The launch HUD stops updating at handoff (frozen T+11:29 /
-   201.6 km / 26.3k km/h in owner screenshots 2026-12-15) and
-   overlapped the live transfer readout — the transfer HUD owns
-   mission-orbit, so the stale launch overlay leaves with the pad. */
-body.mission-orbit #launchHud,body.mission-orbit #launchHudBubble{display:none!important}
+   controls (ignition, skip, lab) leave; the HUD counter, bubble,
+   eye camera and bottom bar stay for the whole flight (owner
+   2026-12-15: after handoff only an icon row remained). The HUD
+   telemetry is fed live by the transfer step, never frozen. */
+body.mission-orbit #lcIgnite,body.mission-orbit #lcSkip,body.mission-orbit #lcFx{display:none!important}
 #launchHud h3{font-family:Orbitron,sans-serif;margin:0 0 3px;font-size:16px}
 #launchHud .lphase{color:var(--accent2);font-weight:800;font-size:13px;margin:2px 0 6px}
 #launchTel{display:grid;grid-template-columns:1fr;gap:5px 12px;margin:8px 0}
@@ -282,7 +280,7 @@ body:not(.launching) #lcCueBanner{display:none}
 #lcCueAction{background:#f59e0b;border-color:#f59e0b;color:#451a03;font-weight:800}
 #lcCueAction:disabled{opacity:.45}
 @keyframes lcCuePulse{0%,100%{opacity:1}50%{opacity:.8}}
-#launchBtns{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;display:none;gap:7px;flex-wrap:wrap;justify-content:center;width:min(760px,calc(100vw - 16px))}
+#launchBtns{pointer-events:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;display:none;gap:7px;flex-wrap:wrap;justify-content:center;width:min(760px,calc(100vw - 16px))}
 body.launching #launchBtns{display:flex}
 /* Flight HUD bubble: by default the launch HUD is collapsed to one small
    bubble in the top-right corner, so the screen — and the flame below
@@ -963,3 +961,9 @@ body.entry-simulation #physicalViewCtl,body.entry-simulation #travelTxt,body.ent
 #lcMissionCtl:empty{display:none}
 #lcMissionCtl button{min-height:44px;padding:7px 12px;border-radius:12px;border:1px solid var(--line);background:rgba(8,12,28,.55);color:#fff;font-size:12px;font-weight:700;cursor:pointer}
 #lcMissionCtl input{min-height:44px;background:rgba(8,12,28,.55);color:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+
+/* Drag must pass through HUD/bar gaps (owner: Earth behind bottom
+   buttons, drag blocked by the row). Only controls take pointers. */
+#launchBtns>*{pointer-events:auto}
+#launchHud{pointer-events:none}
+#launchHud button,#launchHud input,#launchHud select,#launchHud a,#launchHud details{pointer-events:auto}

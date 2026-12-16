@@ -72,13 +72,13 @@ test('inclined parking plane (20 deg) reaches Moon arrival at 32,000 kg, no mont
     assert.ok(r.phases.has(ph), `phase ${ph} flown`);
 });
 
-test('HUD names bodies and stale launch overlay leaves mission-orbit', () => {
+test('HUD names bodies and launch HUD stays live in mission-orbit', () => {
   assert.match(app, /altitude above '\+refName/); /* scale-truth nearest-body HUD supersedes destination-altitude label */
   assert.match(app, /flightReference\(state\.p,state\.v/);
   assert.match(app, /speed rel '\+refName/);
   assert.doesNotMatch(app, /' · altitude ref '/);
-  assert.match(css,
-    /body\.mission-orbit #launchHud,body\.mission-orbit #launchHudBubble\{display:none!important\}/);
+  assert.doesNotMatch(css,
+    /body\.mission-orbit #launchHud[^{]*\{display:none/); /* HUD stays after handoff, fed live */
   assert.match(app, /aligning plane and timing for/);
   assert.match(app, /up to ~32,000 kg when the parking-orbit plane is inclined/);
 });
