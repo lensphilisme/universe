@@ -173,6 +173,7 @@ class Volume{
  constructor(T,parent,pos,n,extent){this.T=T;this.n=n;this.extent=extent;this.origin=pos.clone().add(new T.Vector3(-extent/2,-2,-extent/2));this.data=new Uint8Array(n**3);this.epoch=0;this.acc=0;this.time=0;this.ready=false;this.busy=false;this.dead=false;this.failed=false;
  const tex=this.tex=new T.Data3DTexture(this.data,n,n,n);tex.format=T.RedFormat;tex.minFilter=tex.magFilter=T.LinearFilter;tex.unpackAlignment=1;tex.needsUpdate=true;
  this.mat=new T.ShaderMaterial({glslVersion:T.GLSL3,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:T.FrontSide,uniforms:{vol:{value:tex},eye:{value:new T.Vector3()},glow:{value:new T.Vector3()},power:{value:0},samples:{value:56},densityMin:{value:new T.Vector3(0,0,0)},densityMax:{value:new T.Vector3(1,1,1)},adaptiveSteps:{value:0},flatLighting:{value:0}}});
+ this.mat.userData.sideFlip=true; /* update() flips Front<->Back inside the domain box */
  this.mesh=new T.Mesh(new T.BoxGeometry(1,1,1),this.mat);this.mesh.scale.setScalar(extent);this.mesh.position.copy(this.origin).addScalar(extent/2);this.mesh.visible=false;this.mesh.renderOrder=5;parent.add(this.mesh);this.init().catch(e=>{console.warn('LUNX WebGPU unavailable; trying CPU volume',e);this.release();this.initCPU();});}
  async init(){
   const d=this.d=await device();if(this.dead)return;

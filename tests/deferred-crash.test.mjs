@@ -210,7 +210,7 @@ test('item 11: landing domain prewarms in descent; governor shrink waits for pha
 
 /* ---- Item 12: plume materials shared/precompiled both sides ---- */
 
-test('item 12: warmup precompiles BOTH sides, dedupes shared programs, enqueue for late materials', () => {
+test('item 12: warmup precompiles BOTH sides only for side-flip materials, dedupes shared programs', () => {
   const compiled = [];
   const renderer = { compile(o) { compiled.push(o.material.side); },
     getContext: () => ({ getExtension: () => null }) };
@@ -220,11 +220,12 @@ test('item 12: warmup precompiles BOTH sides, dedupes shared programs, enqueue f
   const jet = (mat) => ({ isMesh: true, material: mat, geometry: { attributes: { position: {}, aParcel: {} } },
     children: [], clone() { return { ...this, material: this.material }; } });
   const jets = Array.from({ length: 9 }, () => jet(jetMat()));
+  jets.forEach((j) => { j.material.userData = { sideFlip: true }; });
   const w = R.createShaderWarmup(renderer, {}, {}, jets, () => true);
-  assert.equal(w.report().queued, 2, '9 identical jets = 1 front + 1 back program, not 18');
+  assert.equal(w.report().queued, 2, '9 identical side-flip jets = 1 front + 1 back program, not 18');
   w.pump(); w.pump();
   assert.deepEqual(compiled.sort(), [0, 2], 'FrontSide AND BackSide precompiled in warmup');
-  const late = jet({ ...jetMat(), fragmentShader: 'x'.repeat(99) });
+  const late = jet({ ...jetMat(), fragmentShader: 'x'.repeat(99), userData: { sideFlip: true } });
   assert.equal(w.enqueue([late]), 2, 'late-attached plume material enqueues both sides');
   assert.equal(w.enqueue([late]), 0, 'already-queued program deduped');
   assert.ok(w.enqueue([late], { force: true }) >= 1, 'context-restore force re-queue');

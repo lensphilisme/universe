@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-16-anticipate-6/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-16-anticipate-7/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
@@ -292,7 +292,7 @@ const anticipate3State = { mobile: true, airborne: true, phase: 'launch:Booster 
 test('anticipate-3: handoff plan stages release before activation, capsule kept', () => {
   const plan = A.handoffPlan(anticipate3State);
   assert.equal(plan.staged, true);
-  assert.deepEqual(plan.steps, ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui']);
+  assert.deepEqual(plan.steps, ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']);
   assert.ok(plan.release.includes('site') && plan.release.includes('stage2'));
   assert.deepEqual(plan.keep, ['capsule-visual']);
   assert.equal(A.handoffPlan({ ...anticipate3State, mobile: false }).staged, false, 'desktop proven route synchronous');
@@ -308,7 +308,7 @@ test('anticipate-3: wantedCold site stops scoring after handoff', () => {
 
 test('anticipate-3 wiring: staged steps in order, sample between, release before transfer', () => {
   const fn = app.slice(app.indexOf('function lcContinueDragon'), app.indexOf('async function lcLoadWeatherPack'));
-  const order = ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui']
+  const order = ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls']
     .map(n => fn.indexOf("name:'" + n + "'"));
   assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), 'steps ordered: ' + order);
   assert.ok(fn.indexOf("anticipatePreflight('handoff')") < fn.indexOf('startPhysicalTransfer(target'), 'release precedes activation');

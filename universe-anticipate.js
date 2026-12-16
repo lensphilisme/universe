@@ -304,7 +304,8 @@
     var g = signals(state);
     return {
       staged: !!g.mobile,
-      steps: ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui'],
+      steps: ['release-launch-residency', 'activate-transfer', 'engage-chase',
+        'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls'],
       frameGap: g.mobile ? 1 : 0,
       keep: ['capsule-visual'],
       release: ['site', 'pad', 'booster', 'stage2', 'detail-cold']
@@ -503,13 +504,100 @@
     };
   }
 
+
+  /* ---- Program residency (owner log 2026-12-16 anticipate-6):
+   * programs 89 -> 94 destination ready, then 132 -> 172 on the
+   * pad before launch with no source named, pad fps 9-19, died
+   * after engage-chase before departure-ui. The ledger diffs
+   * renderer program cache keys between samples so every jump
+   * is attributed to the job that was running (warmup /
+   * destination-compile / capsule / view-restore / handoff
+   * step), and releases count negative. Pure: keys in, report
+   * out; the app supplies renderer.info.programs cacheKeys. */
+  function createProgramLedger() {
+    var seen = {}, bySource = {}, releasedBySource = {}, total = 0, jumps = [];
+    function sample(source, keys) {
+      source = String(source || 'render');
+      var now = {}, added = 0, removed = 0;
+      (keys || []).forEach(function (k) { now[String(k)] = true; });
+      Object.keys(now).forEach(function (k) { if (!seen[k]) added++; });
+      Object.keys(seen).forEach(function (k) { if (!now[k]) removed++; });
+      seen = now; total = Object.keys(now).length;
+      if (added) bySource[source] = (bySource[source] || 0) + added;
+      if (removed) releasedBySource[source] = (releasedBySource[source] || 0) + removed;
+      if (added || removed) {
+        jumps.push({ source: source, added: added, removed: removed, total: total });
+        if (jumps.length > 24) jumps.shift();
+      }
+      return { source: source, added: added, removed: removed, total: total };
+    }
+    function report() {
+      return { total: total, programsBySource: Object.assign({}, bySource),
+        releasedBySource: Object.assign({}, releasedBySource),
+        lastJump: jumps.length ? Object.assign({}, jumps[jumps.length - 1]) : null,
+        jumps: jumps.slice() };
+    }
+    return { sample: sample, report: report };
+  }
+
+  /* Strict heavy-window sequencing: destination building and
+   * capsule preload must never overlap (anticipate-6: building
+   * 48->147 s overlapped capsule preload 48->83 s; each alone
+   * is a proven pad load, together they starved compile chunks
+   * for ~100 s). One holder at a time; same-kind re-entry is
+   * counted so staged sub-steps of one job do not deadlock. */
+  function createHeavyWindow(opts) {
+    opts = opts || {};
+    var nowFn = opts.now || function () { return Date.now(); };
+    var ttlMs = opts.ttlMs > 0 ? opts.ttlMs : 240000;
+    var holder = null, depth = 0, since = 0;
+    function expire() {
+      if (holder && nowFn() - since > ttlMs) { holder = null; depth = 0; }
+    }
+    return {
+      acquire: function (kind) {
+        expire();
+        if (holder === kind) { depth++; return true; }
+        if (holder) return false;
+        holder = kind; depth = 1; since = nowFn(); return true;
+      },
+      release: function (kind) {
+        if (holder !== kind) return false;
+        if (--depth <= 0) { holder = null; depth = 0; }
+        return true;
+      },
+      holder: function () { expire(); return holder; },
+      busyWith: function (kind) { expire(); return !!holder && holder !== kind; }
+    };
+  }
+
+  /* Only the bodies the chosen flight actually renders in the
+   * destination scene: Earth parking (every handoff passes
+   * through it) plus the selected destination. Manual stays in
+   * the launch view: nothing. Already-prebuilt ids drop out,
+   * so a destination change on the pad prebuilds exactly the
+   * newly chosen body (anticipate-6: Moon chosen after the
+   * Earth-only prebuild, Moon first-compiled at handoff). */
+  function destinationPrebuildIds(selected, prebuilt, valid) {
+    if (!selected || selected === 'manual') return [];
+    var want = ['earth', selected], out = [];
+    want.forEach(function (id) {
+      if (out.indexOf(id) >= 0) return;
+      if (valid && valid.indexOf(id) < 0) return;
+      if (prebuilt && prebuilt.indexOf(id) >= 0) return;
+      out.push(id);
+    });
+    return out;
+  }
+
   var api = {
     LEVELS: LEVELS, signals: signals, assess: assess, idleWindow: idleWindow,
     heavyLoadDecision: heavyLoadDecision, destinationActivationBudget: destinationActivationBudget, preflight: preflight,
     admission: admission, residentTarget: residentTarget, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase, handoffPlan: handoffPlan,
     createBudgetQueue: createBudgetQueue, runStaged: runStaged,
     createTimeSlicer: createTimeSlicer, runChunked: runChunked,
-    createExactCache: createExactCache
+    createExactCache: createExactCache, createProgramLedger: createProgramLedger,
+    createHeavyWindow: createHeavyWindow, destinationPrebuildIds: destinationPrebuildIds
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.UniverseAnticipate = api;

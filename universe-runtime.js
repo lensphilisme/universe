@@ -458,8 +458,14 @@ function createResolutionGovernor(){
   return scales[tier];
  },get:()=>scales[tier]};
 }
+function shaderProgramKey(o,m){return [o.isPoints?'points':o.isSprite?'sprite':'mesh',
+  m.type,m.side,m.transparent?1:0,m.alphaTest||0,m.blending,m.depthWrite?1:0,m.depthTest?1:0,m.fog?1:0,
+  m.map?'map':'',m.alphaMap?'alpha':'',m.normalMap?'normal':'',m.vertexColors?1:0,m.flatShading?1:0,
+  o.geometry?.attributes?Object.keys(o.geometry.attributes).sort().join(','):'',
+  m.isShaderMaterial?(m.vertexShader?.length||0)+':'+(m.fragmentShader?.length||0):'',
+  m.defines?Object.keys(m.defines).sort().join(','):''].join('|');}
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
- const unique=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false};
+ const unique=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false,backSideVariants:0,speculativeSkipped:0};
  if(renderer.isWebGPURenderer||!renderer.compile){metrics.unsupported=true;return {pump(){},enqueue(){return 0;},report:()=>({...metrics})};}
  /* iOS WebKit has no KHR_parallel_shader_compile, so the previous
     warmup was unsupported on exactly the phone that died at liftoff
@@ -476,12 +482,7 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
   * geometry attributes (jet aParcel vs cone uv) — so shared
   * plume programs compile once and no distinct variant is
   * skipped by an approximate key to compile mid-flight. */
- const programKey=(o,m)=>[o.isPoints?'points':o.isSprite?'sprite':'mesh',
-   m.type,m.side,m.transparent?1:0,m.alphaTest||0,m.blending,m.depthWrite?1:0,m.depthTest?1:0,m.fog?1:0,
-   m.map?'map':'',m.alphaMap?'alpha':'',m.normalMap?'normal':'',m.vertexColors?1:0,m.flatShading?1:0,
-   o.geometry?.attributes?Object.keys(o.geometry.attributes).sort().join(','):'',
-   m.isShaderMaterial?(m.vertexShader?.length||0)+':'+(m.fragmentShader?.length||0):'',
-   m.defines?Object.keys(m.defines).sort().join(','):''].join('|');
+ const programKey=shaderProgramKey;
  function addObjects(list,force){
   let added=0;
   for(const o of list||[]){
@@ -489,14 +490,21 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
    const k=programKey(o,o.material);
    if(unique.has(k)&&!force)continue;
    if(!unique.has(k)||force){unique.add(k);queue.push(o);added++;}
-   /* Side-flip variant (item 12): plume/fluid volume materials
-    * flip Front<->Back when the camera enters the jet/domain
-    * box; BOTH sides precompile in warmup, never first-compile
-    * inside the plume at landing/separation. */
+   /* Side-flip variant (item 12, narrowed program-residency):
+    * ONLY materials that actually flip side at runtime (flame
+    * plume universe-flame, fluid volume lunx-launch — marked
+    * userData.sideFlip) precompile both sides. Every other
+    * ShaderMaterial got a speculative BackSide clone that
+    * first-use never needed: on the owner's phone warmup
+    * alone was 66->89 programs before launch. Needed-only;
+    * an unmarked material that ever flips compiles that one
+    * program at first use, attributed by the ledger. */
+   const flips=!!(o.userData?.sideFlip||o.material.userData?.sideFlip);
    if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<256){
-    const bk=k+'|back';
-    if(!unique.has(bk)||force){unique.add(bk);
-     const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);added++;}}
+    if(!flips)metrics.speculativeSkipped++;
+    else{const bk=k+'|back';
+    if(!unique.has(bk)||force){unique.add(bk);metrics.backSideVariants++;
+     const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);added++;}}}
    if(queue.length>=256)break;
   }
   metrics.queued=queue.length;metrics.total+=added;metrics.complete=!queue.length;
@@ -524,6 +532,6 @@ function createPoseSmoother(){
   elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
  },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
 }
-const api={createGovernor,configure,deviceProfile,integratedGPU,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createGovernor,configure,deviceProfile,integratedGPU,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,shaderProgramKey,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

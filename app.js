@@ -2360,6 +2360,17 @@ function anticipateShed(moment){
    out.farResidency=L.model.releaseLaunchResidency(moment); /* anticipate-3: site/boosters/stage2/detail released BEFORE destination activation, capsule visual kept */
   else if((moment==='handoff'||moment==='separation')&&L&&L.model&&L.model.releaseFarResidency)
    out.farResidency=L.model.releaseFarResidency(moment);
+  /* Pad-only effect programs (deluge, pad fluid volume) are
+   * dead after liftoff: dispose their materials through the
+   * budgeted queue at separation/handoff so programs drop
+   * before departure; return-to-pad re-enqueues warmup
+   * (resetSurfaceFalcon) and recompiles staged at pad idle. */
+  if((moment==='separation'||moment==='handoff')&&L){
+   var padMats=new Set();
+   for(var root of [L.deluge,L.fxPadMesh])root?.traverse(o=>{var ms=Array.isArray(o.material)?o.material:o.material?[o.material]:[];for(var m of ms)padMats.add(m);});
+   out.padEffectMaterialsQueued=queueDisposeBatch([...padMats]);window.__padProgramsReleased=true;
+   programSample('pad-effect-release');
+  }
  }catch(e){out.error=String(e&&e.message||e);}
  try{window.UniverseFlightRecorder?.event('anticipation-shed',out,true);}catch(e){}
  return out;
@@ -2397,6 +2408,19 @@ function anticipateNextFrame(fn){
  var f=(typeof renderedFrames!=='undefined')?renderedFrames:0,t0=performance.now();
  (function poll(){if(((typeof renderedFrames!=='undefined')&&renderedFrames>f)||performance.now()-t0>3000)fn();else setTimeout(poll,16);})();
 }
+/* Program residency ledger + strict heavy window
+ * (anticipate-6 log): every program jump is attributed to the
+ * job running when it appeared, and destination building /
+ * capsule preload can never overlap again. */
+var programLedger=(window.UniverseAnticipate&&UniverseAnticipate.createProgramLedger)?UniverseAnticipate.createProgramLedger():null;
+var heavyWindow=(window.UniverseAnticipate&&UniverseAnticipate.createHeavyWindow)?UniverseAnticipate.createHeavyWindow():null;
+function programSample(source){
+ if(!programLedger||!renderer.info?.programs)return null;
+ var keys=renderer.info.programs.map(function(pr){return pr.cacheKey||String(pr.id);});
+ var r=programLedger.sample(source||(heavyWindow&&heavyWindow.holder())||'render',keys);
+ if(r.added>=8||r.removed>=8){try{window.UniverseFlightRecorder?.event('programs',r,true);}catch(e){}}
+ return r;
+}
 function anticipateStageHandoff(steps){
  var plan=window.UniverseAnticipate?UniverseAnticipate.handoffPlan(anticipateState()):{staged:false};
  var i=0;
@@ -2405,6 +2429,7 @@ function anticipateStageHandoff(steps){
   var step=steps[i++];
   try{window.UniverseFlightRecorder?.event('anticipation-stage',{step:step.name,index:i,total:steps.length,staged:plan.staged},true);}catch(e){}
   if(step.run()===false)return; /* aborted (transfer unavailable) */
+  try{programSample('handoff:'+step.name);}catch(e){}
   try{anticipateSample(anticipateState());}catch(e){}
   if(i<steps.length){if(plan.staged)anticipateNextFrame(run); /* next RENDERED frame; single-rAF-chain rule: no new rAF site */else run();}
  }
@@ -2537,6 +2562,7 @@ if(window.UniverseFlightRecorder){
    quality:window.UniverseRuntime?UniverseRuntime.quality().name:null,
    warmup:L&&L.effectWarmup?L.effectWarmup.report():null,
    programs:renderer.info&&renderer.info.programs?renderer.info.programs.length:null,
+   programsBySource:(function(){try{programSample();return programLedger?programLedger.report():null;}catch(e){return null;}})(),
    destinationPrecompile:(typeof window!=='undefined'&&window.__destinationPrecompile)||null,
    /* Perf30 batch 2 draw-call audit: the recorder previously carried
     * only total calls/triangles, so a phone log could not attribute
@@ -3150,7 +3176,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   else controls.minDistance=2.5;
   controls.dampingFactor=1-Math.pow(0.94,Math.max(dt,0)*60); controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  if(paced)launchFrameGate?.submitted(renderer.getContext?.());
- renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&(!launchState||launchState.t<90||Date.now()<(window.__contextRestoreUntil||0))&&window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical'&&renderedFrames%2===0)lcSurf()?.effectWarmup?.pump(); /* anticipate-4 audit: warmup allowed t<90 but pump stopped at ignition; item 14: also during context-restore staging */
+ renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&(!launchState||launchState.t<90||Date.now()<(window.__contextRestoreUntil||0))&&window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical'&&renderedFrames%2===0)(function(){var _w=lcSurf()?.effectWarmup;if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');})(); /* anticipate-4 audit: warmup allowed t<90 but pump stopped at ignition; item 14: also during context-restore staging */
  if(launchActive&&renderedFrames%2===0)lcSurf()?.model?.pumpDisposeQueues?.(); /* item 2: budgeted dispose/evict, one pump per frame */}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err);if(launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+d.textContent);}}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -5270,7 +5296,11 @@ function preloadCapsuleVisual(reason){
  if(typeof window!=='undefined'&&window.__lcContinueArmed===false)return;
  const dest=document.getElementById('lcMissionDestination')?.value;
  if(dest==='manual')return;
- const run=()=>{capsulePreloadDeferred=false;if(destinationReturnModel||destinationReturnLoad)return;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'preload',reason},true);}catch(e){}prepareCleanDragon().catch(()=>{});};
+ const run=()=>{capsulePreloadDeferred=false;if(destinationReturnModel||destinationReturnLoad)return;
+  /* Strict sequence: never overlap destination building. */
+  if(typeof heavyWindow!=='undefined'&&heavyWindow&&!heavyWindow.acquire('capsule-preload')){capsulePreloadDeferred=true;setTimeout(()=>{capsulePreloadDeferred=false;preloadCapsuleVisual(reason);},2500);return;}
+  try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'preload',reason},true);}catch(e){}
+  prepareCleanDragon().catch(()=>{}).finally(()=>{if(typeof heavyWindow!=='undefined')heavyWindow?.release('capsule-preload');if(typeof programSample==='function')programSample('capsule-preload');});};
  /* Pad tab-kill regression (owner log 2026-12-16 02:04Z,
   * return-button-2, iPhone): session died on the pad at 43 s with
   * capsule preload loading, texture queue 20 waiting, shader
@@ -5303,6 +5333,8 @@ function preloadCapsuleVisual(reason){
    return;
   }
   const decision=()=>{
+   if(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.busyWith('capsule-preload'))
+    return {allow:false,reason:'defer-'+heavyWindow.holder()+'-building',level:'watch',retryMs:2500};
    if(window.UniverseAnticipate&&typeof anticipateState==='function'){
     const q=window.UniverseRuntime?.report?.().texturePromotions;
     const warm=(typeof lcSurf==='function'&&lcSurf()?.effectWarmup?.report?.())||{complete:false};
@@ -5607,8 +5639,12 @@ function destinationPrecompileReport(state,extra){
 function prebuildDestinationAtPadIdle(){
  if(qaMode||!launchActive)return false;
  var dest=document.getElementById('lcMissionDestination')?.value;
- var ids=[...new Set(['earth',dest].filter(id=>id&&id!=='manual'&&window.UniverseRealism?.BODIES[id]))]
-  .filter(id=>!destinationPrebuilt.has(id));
+ /* Needed-only: Earth parking + chosen destination, nothing
+  * speculative; a pad destination change re-enters here and
+  * prebuilds exactly the newly chosen body. */
+ var ids=(window.UniverseAnticipate&&UniverseAnticipate.destinationPrebuildIds)
+  ?UniverseAnticipate.destinationPrebuildIds(dest,[...destinationPrebuilt],Object.keys(window.UniverseRealism?.BODIES||{}))
+  :[...new Set(['earth',dest].filter(id=>id&&id!=='manual'&&window.UniverseRealism?.BODIES[id]))].filter(id=>!destinationPrebuilt.has(id));
  if(!ids.length){destinationPrecompileReport('ready');return true;}
  if(window.UniverseAnticipate&&typeof anticipateState==='function'&&window.UniverseRuntime?.report?.().mobile){
   /* Fresh sample, calm/watch only, queue truly idle, warmup
@@ -5626,7 +5662,17 @@ function prebuildDestinationAtPadIdle(){
    return false;
   }
  }
+ /* Strict sequence: capsule preload and destination building
+  * never overlap (anticipate-6 overlap starved compile ~100 s). */
+ if(destinationReturnLoad||(heavyWindow&&heavyWindow.busyWith('destination-building'))){
+  destinationPrebuildAttempts++;
+  destinationPrecompileReport('deferred',{reason:'defer-capsule-preload-building',ids:ids});
+  setTimeout(function(){if(launchActive&&!(typeof launchState!=='undefined'&&launchState&&launchState.t>=0))prebuildDestinationAtPadIdle();},2500);
+  return false;
+ }
+ if(heavyWindow)heavyWindow.acquire('destination-building');
  var programsBefore=renderer.info?.programs?.length??null;
+ var buildStartedAt=performance.now();
  destinationPrecompileReport('building',{ids:ids,programsBefore:programsBefore});
  var steps=[{name:'destination-scene',run(){
    ensureDestinationScene();
@@ -5662,31 +5708,72 @@ function prebuildDestinationAtPadIdle(){
   * handoff first frame compiles ~zero new programs. Relief/
   * detail are async: wait (bounded) for them before compiling. */
  steps.push({name:'destination-compile',run(){
-  var waitTries=0;
-  (function waitReady(){
-   var reliefPending=ids.some(id=>['earth','moon','mars'].includes(id)&&destinationRelief.has(id)&&!destinationTerrainReady.has(id));
-   if(reliefPending&&waitTries++<40&&launchActive){setTimeout(waitReady,500);return;}
+  /* Needed-only compile (program residency): objects for the
+   * chosen ids + stars + Earth cloud only — never every body
+   * ever copied into the destination scene — deduped by
+   * program key so identical variants compile once. Relief
+   * still building no longer blocks the whole compile for
+   * ~100 s (anticipate-6: hidden-tab throttling + capsule
+   * overlap): ready objects compile in staged chunks now,
+   * progress is recorded while relief finishes, and the
+   * relief mesh compiles in its own chunk when it lands.
+   * The heavy window is held until ready, so capsule preload
+   * cannot stack on top. */
+  var compiledKeys=new Set(),objectsCompiled=0,reliefWaitStarted=performance.now(),lastProgressAt=0;
+  function neededObjects(){
    var objects=[];
-   destinationScene.traverse(o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)objects.push(o);});
-   /* Relief/detail meshes may not be attached yet: add explicitly. */
-   for(const id of ids){var t=destinationTerrainReady.get(id);if(t&&t.mesh&&!objects.includes(t.mesh))objects.push(t.mesh);}
+   var add=function(o){if(o&&o.material&&o.geometry&&!objects.includes(o))objects.push(o);};
+   if(destinationStars)destinationStars.traverse(add);
+   for(const id of ids){
+    var rec=destinationMeshes.get(id);if(rec)rec.mesh.traverse(add);
+    var atmo=destinationAtmospheres.get(id);if(atmo)add(atmo.mesh);
+    var t=destinationTerrainReady.get(id);if(t&&t.mesh)add(t.mesh);
+   }
+   if(ids.includes('earth')&&typeof planetRecs!=='undefined'&&planetRecs.earth?.clouds)add(planetRecs.earth.clouds);
+   return objects;
+  }
+  function compileChunk(objects,label,done){
+   var fresh=[];
+   for(const obj of objects){
+    var mats=Array.isArray(obj.material)?obj.material:[obj.material];
+    var key=mats.map(function(m){return window.UniverseRuntime?.shaderProgramKey?UniverseRuntime.shaderProgramKey(obj,m):m.type;}).join('+');
+    if(compiledKeys.has(key))continue;
+    compiledKeys.add(key);fresh.push(obj);
+   }
    var compileSteps=[];
-   for(var i=0;i<objects.length;i+=4){
-    (function(chunk,idx){compileSteps.push({name:'destination-compile-chunk-'+idx,run(){
+   for(var i=0;i<fresh.length;i+=4){
+    (function(chunk,idx){compileSteps.push({name:label+'-chunk-'+idx,run(){
      for(const obj of chunk){try{
       if(renderer.compileAsync&&renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile'))renderer.compileAsync(obj,destinationCamera,destinationScene).catch(()=>{});
       else if(renderer.compile)renderer.compile(obj,destinationCamera,destinationScene);
+      objectsCompiled++;
      }catch(e){}}
-    }});})(objects.slice(i,i+4),i/4);
+     programSample('destination-compile');
+    }});})(fresh.slice(i,i+4),i/4);
    }
-   compileSteps.push({name:'destination-precompile-ready',run(){
-    for(const id of ids)destinationPrebuilt.add(id);
-    destinationPrebuildAttempts=0;
-    destinationPrecompileReport('ready',{ids:ids,objectsCompiled:objects.length,programsBefore:programsBefore,
-     programsAfter:renderer.info?.programs?.length??null});
-   }});
+   compileSteps.push({name:label+'-done',run(){if(done)done();}});
    anticipateStaged('destination-precompile',compileSteps,()=>launchActive);
-  })();
+  }
+  function finish(reliefLate){
+   for(const id of ids)destinationPrebuilt.add(id);
+   destinationPrebuildAttempts=0;
+   if(heavyWindow)heavyWindow.release('destination-building');
+   programSample('destination-compile');
+   destinationPrecompileReport('ready',{ids:ids,objectsCompiled:objectsCompiled,programsBefore:programsBefore,
+    programsAfter:renderer.info?.programs?.length??null,buildMs:Math.round(performance.now()-buildStartedAt),
+    reliefLate:!!reliefLate,programsBySource:programLedger?programLedger.report().programsBySource:null});
+  }
+  compileChunk(neededObjects(),'destination-compile',function(){
+   (function waitRelief(){
+    var pending=ids.filter(id=>['earth','moon','mars'].includes(id)&&destinationRelief.has(id)&&!destinationTerrainReady.has(id));
+    if(!pending.length){compileChunk(neededObjects(),'destination-relief-compile',function(){finish(false);});return;}
+    var waitedMs=Math.round(performance.now()-reliefWaitStarted);
+    if(waitedMs-lastProgressAt>=5000){lastProgressAt=waitedMs;
+     destinationPrecompileReport('building',{ids:ids,phase:'relief',reliefPending:pending,waitedMs:waitedMs,objectsCompiled:objectsCompiled});}
+    if(waitedMs>30000||!launchActive){finish(true);return;} /* bounded: relief compiles on activation, staged */
+    setTimeout(waitRelief,500);
+   })();
+  });
  }});
  anticipateStaged('destination-prebuild',steps,()=>launchActive);
  return true;
@@ -8145,6 +8232,10 @@ function lcDroneshipStation(L,snap){
 function resetSurfaceFalcon(){
  launchState?.mission?.dispose?.();launchState?.returnMission?.dispose?.();lcDisposeWaterSurface(launchState);
  var L=lcSurf(); if(!L)return;
+ /* Return to pad: pad-only/site programs released at
+  * separation/handoff recompile staged, one per warmup pump
+  * at pad idle — never in the first return frame. */
+ if(L.effectWarmup&&L.effectWarmupObjects&&window.__padProgramsReleased){window.__padProgramsReleased=false;L.effectWarmup.enqueue(L.effectWarmupObjects,{force:true});}
  L.continuous?.localWeatherClouds?.hide();
  if(L.s1.parent!==L.falcon)L.falcon.add(L.s1);
  if(L.s2.parent!==L.falcon)L.falcon.add(L.s2);
@@ -8428,14 +8519,25 @@ function lcContinueDragon(st){
   {name:'engage-chase',run(){
    const chase=document.getElementById('physicalChase');if(physicalTransfer&&!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
   }},
-  {name:'departure-ui',run(){
-   st.handoffStaging=false;
+  /* Departure UI split across frames (anticipate-6: died after
+   * engage-chase, before the single departure-ui step; HUD +
+   * panel + controls + clock sync stacked in that frame).
+   * Each sub-step is its own rendered frame with a watchdog
+   * sample between (anticipateStageHandoff), so the gap from
+   * engage-chase is bounded and the recorder names the exact
+   * sub-step reached. */
+  {name:'departure-ui-hud',run(){
    document.getElementById('travelOv').hidden=false;
+  }},
+  {name:'departure-ui-panel',run(){
    document.getElementById('physicalViewCtl').hidden=true;
-   if(typeof syncClockProfile==='function')syncClockProfile();
    if(!physicalTransfer)return;
    if(target!==requested&&requested!=='manual')physicalTransfer.departureWarning='Requested '+requested+'; no declared maneuver fuel — Earth parking orbit retained. Declare maneuver fuel to depart.';
    else if(target===requested&&requested!=='earth'&&availableDv<minimumDv)physicalTransfer.departureWarning='Requested '+requested+'; available Δv '+Math.round(availableDv)+' m/s is below the ideal departure lower bound '+Math.round(minimumDv)+' m/s — departure attempted with declared fuel; physics decides.';
+  }},
+  {name:'departure-ui-controls',run(){
+   st.handoffStaging=false;
+   if(typeof syncClockProfile==='function')syncClockProfile();
   }}
  ]);
  return true;
@@ -8539,7 +8641,12 @@ function createEffectWarmup(L){
   // Compile ignition-only materials while the pad is idle. Keep the
   // original material/geometry and actual scene lighting, never a fake scene.
   if(!L.effectWarmup&&window.UniverseRuntime?.createShaderWarmup){
-   const effects=[];for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...Object.values(L.heavyFlames||{}),L.fxPadMesh,L.fxLandMesh])root?.traverse(o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)effects.push(o);});
+   const effects=[];
+   /* Needed-only for the chosen vehicle: Heavy side flames
+    * compile only when Heavy is selected (switching to Heavy
+    * on the pad enqueues them then, see lcVehicle onchange). */
+   const heavyChosen=(typeof lcVehicle==='function'&&lcVehicle()==='falcon-heavy');
+   for(const root of [L.flame,L.flame2,L.smokeCloud,L.smokeCloudLZ,L.deluge,...(L.smoke||[]),...(heavyChosen?Object.values(L.heavyFlames||{}):[]),L.fxPadMesh,L.fxLandMesh])root?.traverse(o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)effects.push(o);});
    /* Separation-variant precompile (warp log 2026-12-15 09:10Z:
       capsule separation + orbitHandoff reached, context lost at
       centre separation, programs 209->304): legs/fins/interstage/
@@ -9229,6 +9336,7 @@ lcBind('lcVehicle','onchange',function(){
   * cores recovered, lunar capture with >500 kg left. */
  if(vehicle==='falcon-heavy'){var resEl=document.getElementById('lcReserve');if(resEl&&Number(resEl.value)>30&&!lcReserveExplicitCurrent()){resEl.value='30';lcFlightCmd({stage1ReserveKg:30000});}}
  lcHeavySync(lcSurf());lcFuelPlanSync();
+ if(vehicle==='falcon-heavy'){var _L=lcSurf();if(_L&&_L.effectWarmup&&_L.heavyFlames){var _objs=[];for(var _r of Object.values(_L.heavyFlames))_r?.traverse(o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)_objs.push(o);});_L.effectWarmup.enqueue(_objs);if(_L.effectWarmupObjects)_L.effectWarmupObjects.push(..._objs);}}
  lcSetMsg(vehicle==='falcon-heavy'?'Falcon Heavy on the pad — three cores, 27 Merlins. Side boosters return to LZ-1 and LZ-2, centre booster to the droneship.':'Falcon 9 on the pad — single core, booster returns to the landing zone.');
 });
 /* Follow / fly booster: manual guidance flies the selected
@@ -9362,7 +9470,12 @@ function lcFuelDeclarationChanged(){
 }
 lcBind('lcDragonFuel','onchange',lcFuelDeclarationChanged);
 lcBind('lcDragonFuel','oninput',lcFuelPlanSync);
-lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}lcReserveDefaultCorrection(null);lcFuelPlanSync();});
+lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}lcReserveDefaultCorrection(null);lcFuelPlanSync();
+ /* Program residency: destination chosen after the pad
+  * prebuild (anticipate-6 Earth-only, Moon flown) must
+  * prebuild the newly chosen body while still on the pad,
+  * sequenced behind capsule preload by the heavy window. */
+ if(launchActive&&!(launchState&&launchState.t>=0)&&typeof prebuildDestinationAtPadIdle==='function')prebuildDestinationAtPadIdle();});
 lcFuelPlanSync();
 lcBind('lcTargetAlt','onchange',function(){var v=parseFloat(this.value);if(isFinite(v))lcFlightCmd({targetAltitudeM:v*1000});});
 /* Package 2, item 9 — the pre-flight preview refreshes whenever a
