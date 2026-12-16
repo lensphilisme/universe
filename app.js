@@ -955,6 +955,12 @@ var interruptionGuard=window.UniverseAnticipate?UniverseAnticipate.createInterru
  record:function(type,data){try{window.UniverseFlightRecorder?.event(type,Object.assign({phase:interruptionPhase()},data),true);}catch(e){}}
 }):null;
 window.__interruptionGuard=interruptionGuard;
+/* Polish41: wake lock while hands-off motion runs (see anticipate). */
+var wakeLockGuard=window.UniverseAnticipate?UniverseAnticipate.createWakeLockGuard({
+ navigator:typeof navigator!=='undefined'?navigator:null,document:document,
+ record:function(type,data){try{window.UniverseFlightRecorder?.event(type,Object.assign({phase:interruptionPhase()},data),true);}catch(e){}}
+}):null;
+window.__wakeLockGuard=wakeLockGuard;
 function interruptionPhase(){
  try{
   if(typeof launchActive!=='undefined'&&launchActive)return (typeof launchState!=='undefined'&&launchState&&launchState.snap&&launchState.snap.phase)||'launch';
@@ -4028,7 +4034,7 @@ function syncClockProfile(){var profile=currentClockProfile();if(profile!==clock
   * that changes only on profile flips. */
  var changed=_clockPhysical!==physical;
  if(changed){_clockPhysical=physical;document.body.classList.toggle('sim-clock-context',physical);}
- if(changed){body.classList.remove('launch-hud-open');lcHudBubbleSync();}
+ if(changed){document.body.classList.remove('launch-hud-open');lcHudBubbleSync();}
  // An active integrated flight cannot rewind or jump epochs without restoring its state.
  var locked=!!(physicalTransfer||(flight?.active&&flight.physical&&!flight.arrived)||(launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done))));
  if(locked&&dirSign<0){dirSign=1;syncMotionUI();syncClockUI();}
@@ -4320,7 +4326,7 @@ var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
 var frameRequest=0,pageSuspended=false;
 var animatePrevCamPos=new THREE.Vector3();
 var launchFrameGate=window.UniverseRuntime?.createGPUFrameGate();
-window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();interruptionBegin('pagehide');});
+window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();wakeLockGuard?.release('pagehide');interruptionBegin('pagehide');});
 window.addEventListener('pageshow',(e)=>{interruptionEnd('pagehide');if(pageSuspended){pageSuspended=false;lastT=performance.now();displayGovernor?.reset(lastT);frameRequest=requestAnimationFrame(animate);try{window.UniverseFlightRecorder?.event('interruption',{state:'pageshow',persisted:!!(e&&e.persisted),phase:interruptionPhase()},true);}catch(err){}}});
 function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame(animate);if(qaFrozen||document.hidden)return;
  /* WebGPU loss has no restore event: poll flag, hold same pause. */
@@ -4336,6 +4342,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  window.UniverseLaunchPhase=(launchActive&&launchState&&launchState.snap)?launchState.snap.phase:null;
  window.UniverseTextureHold=!!(launchActive||surfaceActive||simOrbit||travelAnim||physicalTransfer||flight.active||window.UniverseTransit?.active());
  window.UniverseLaunchHold=!!launchActive;
+ if(wakeLockGuard){var wakeWant=!!window.UniverseEntry?.chosen&&!paused&&!document.hidden&&((launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done)))||physicalTransfer||observerTransit||travelAnim||(flight.active&&!flight.arrived)||(typeof voyage!=='undefined'&&voyage.active)||window.UniverseTransit?.active());wakeLockGuard.sync(wakeWant,wakeWant?'hands-off-motion':'idle');}
  pumpTextureUploads();
  displayGovernor?.raf(now);
  const paced=!qaMode&&launchActive&&(SETTINGS.quality==='auto'||SETTINGS.quality==='performance')&&!renderer.isWebGPURenderer;

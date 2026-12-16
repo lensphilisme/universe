@@ -496,5 +496,8 @@ test('beginning at the pad does not force-close a HUD the user opened while load
   assert.ok(begin, 'beginLaunchAtPad found');
   assert.doesNotMatch(begin, /classList\.remove\('launch-hud-open'\)/);
   // Collapsed-by-default still comes from the clock-context change.
-  assert.match(app, /if\(changed\)\{body\.classList\.remove\('launch-hud-open'\);lcHudBubbleSync\(\);\}/);
+  // (document.body: bare `body` was the takeover-1 entry crash on the
+  // owner's phone — this pin previously matched the buggy text while
+  // no test executed the route; tests/entry-clock-profile.test.mjs does.)
+  assert.match(app, /if\(changed\)\{document\.body\.classList\.remove\('launch-hud-open'\);lcHudBubbleSync\(\);\}/);
 });
