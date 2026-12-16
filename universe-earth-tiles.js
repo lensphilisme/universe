@@ -68,7 +68,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   * visibility and disposal only. Freeze at mount/build. */
  const freezeTile=o=>{if(o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
  freezeTile(parent);
- const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0,buildQueued:0,evictedIncomplete:0,requestsShed:0,warp:1};let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Map();const buildQueue=[];
+ const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0,buildQueued:0,evictedIncomplete:0,requestsShed:0,warp:1,shedEvicted:0,residentTarget:null};let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Map();const buildQueue=[];
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
  function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
@@ -171,6 +171,41 @@ function mount(T,E,group,origin,texture,globalDEM){
    n.mesh.visible=false;for(const c of n.children)visit(c,lat,lon,h,screenH,frustum);return;}
   for(const c of n.children||[])hide(c);n.mesh.visible=true;stats.visible++;stats.level=Math.max(stats.level,n.z);
  }
+ let lastLat=lat0,lastLon=lon0;
+ /* anticipate-2 proactive resident reduction (owner log
+  * 2026-12-16 03:43Z): admission shedding never reduced the
+  * resident set — 110/112 tiles rode through handoff and the
+  * tab died. Evict farthest resident subtrees (parent mesh
+  * stays/becomes visible, so no hole; nearest detail kept,
+  * same textures/terrain, detail by distance only) until
+  * resident <= target. Sequenced budget per call so disposal
+  * itself is not a burst. */
+ function shedResident(target,budget){
+  if(!mobile||!Number.isFinite(target)||stats.resident<=target)return {before:stats.resident,after:stats.resident,evicted:0};
+  const before=stats.resident;let left=budget==null?24:budget,evicted=0;
+  const count=n=>{let c=n.mesh?1:0;for(const k of n.children||[])c+=count(k);return c;};
+  const disposeSubtree=n=>{for(const k of n.children||[])disposeSubtree(k);n.children=null;
+   if(n.mesh||n.loading){disposeOne(n);evicted++;}else nodes.delete(n.id);};
+  while(stats.resident>target&&left>0){
+   /* Candidate: a node with resident children and its own mesh
+    * (parent can cover), farthest + deepest first. Hidden
+    * retained children go before visible far detail. */
+   let best=null,bestKey=null;
+   const walk=n=>{if(n.children&&n.mesh&&n.children.some(c=>c.mesh||c.loading)){
+      const hidden=n.mesh.visible?0:1,key=[hidden,groundDistance(n,lastLat,lastLon),n.z];
+      if(!bestKey||key[0]>bestKey[0]||(key[0]===bestKey[0]&&(key[1]>bestKey[1]||(key[1]===bestKey[1]&&key[2]>bestKey[2])))){best=n;bestKey=key;}}
+     for(const c of n.children||[])walk(c);};
+   for(const r of roots)walk(r);
+   if(!best)break;
+   const sub=best.children.reduce((a,c)=>a+count(c),0);
+   if(sub>left&&evicted>0)break;
+   left-=Math.max(1,sub);
+   for(const c of best.children)disposeSubtree(c);
+   best.children=null;best.refining=false;best.mesh.visible=true;
+  }
+  stats.shedEvicted+=evicted;stats.residentTarget=target;
+  return {before,after:stats.resident,evicted};
+ }
  function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;
   for(let bi=0;bi<Math.min(mobile?2:8,warpBudget(root.UniverseSpeed?.get?.()).buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();
    if(nodes.get(job.n.id)!==job.n||job.n.mesh){releaseTileImage(job.image);stats.abandoned++;}
@@ -191,6 +226,12 @@ function mount(T,E,group,origin,texture,globalDEM){
   const wb=warpBudget(root.UniverseSpeed?.get?.());stats.warp=wb.warp;
   if(mobile)policy={...policy,errorThreshold:policy.errorThreshold*wb.errorScale};
   for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,policy.screenH,frustum);
+  lastLat=lat;lastLon=lon;
+  /* Proactive shed BEFORE admission: watchdog resident target
+   * (pressure 75% / critical 57% of cap) shrinks the resident
+   * set itself, farthest first, ahead of burst/handoff. */
+  const anticipateTarget=root.__anticipateAdmission?.residentTarget;
+  if(Number.isFinite(anticipateTarget))shedResident(anticipateTarget);
   const pressure=tilePressure(requests.size,stats.resident,stats.loading,maxResident);
   const budget={left:pressure?Math.max(policy.disposeBudget,8):policy.disposeBudget};for(const n of roots)prune(n,budget,pressure);
   /* Queue shedding: admit only the nearest/most-complete requests
@@ -210,9 +251,9 @@ function mount(T,E,group,origin,texture,globalDEM){
   stats.requestsShed+=sorted.length-admitted.length;
   stats.requestsQueued=admitted.length;
   const concurrency=Math.min(root.UniverseRuntime?.quality().tileConcurrency||4,wb.concurrency);
-  for(const [n] of admitted){if(stats.loading>=concurrency||stats.resident+stats.loading>=maxResident)break;if(nodes.get(n.id)===n)load(n);}
+  for(const [n] of admitted){if(stats.loading>=concurrency||stats.resident+stats.loading>=Math.min(maxResident,Number.isFinite(anticipateTarget)?anticipateTarget:maxResident))break;if(nodes.get(n.id)===n)load(n);}
  }
- roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
+ roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,shedResident,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
 
 // Bounded, georeferenced near-site sampling for arbitrary Earth landings.

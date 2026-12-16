@@ -2281,9 +2281,36 @@ function anticipateSample(state){
  window.__anticipateAdmission=r.admission;
  return {level:r.level,sampledLevel:r.sampledLevel,score:r.score,reasons:r.reasons,actions:r.actions};
 }
+function anticipateShed(moment){
+ /* anticipate-2: preflight ACTS before the burst/transfer, it
+  * does not just record. Owner log 03:43Z died at handoff with
+  * tiles 110/112 because admission shedding never shrank the
+  * resident set. Shed farthest resident tiles to the watchdog
+  * safe target and release far site/booster residency NOW,
+  * before separation/handoff stacks its own work. */
+ var out={moment:moment,tiles:null,farResidency:null};
+ try{
+  var L=(typeof lcSurf==='function')?lcSurf():null;
+  var adm=window.__anticipateAdmission;
+  var target=(adm&&Number.isFinite(adm.residentTarget))?adm.residentTarget:null;
+  if(target==null&&window.UniverseAnticipate)target=UniverseAnticipate.residentTarget(anticipateState());
+  /* Burst moments shed to at most the pressure target even if
+   * the last sample was watch: handoff itself is the load. */
+  if((moment==='handoff'||moment==='separation')&&window.UniverseRuntime?.report?.().mobile)
+   target=Math.min(target==null?84:target,84);
+  if(L&&L.continuous&&L.continuous.tiles&&L.continuous.tiles.shedResident&&target!=null)
+   out.tiles=L.continuous.tiles.shedResident(target,64);
+  if((moment==='handoff'||moment==='separation')&&L&&L.model&&L.model.releaseFarResidency)
+   out.farResidency=L.model.releaseFarResidency(moment);
+ }catch(e){out.error=String(e&&e.message||e);}
+ try{window.UniverseFlightRecorder?.event('anticipation-shed',out,true);}catch(e){}
+ return out;
+}
 function anticipatePreflight(moment){
  if(!window.UniverseAnticipate)return null;
+ var shed=(moment==='handoff'||moment==='separation')?anticipateShed(moment):null;
  var pf=UniverseAnticipate.preflight(anticipateState(),moment);
+ if(shed)pf.shed=shed;
  try{window.UniverseFlightRecorder?.event('anticipation-preflight',pf,true);}catch(e){}
  return pf;
 }
@@ -7993,6 +8020,7 @@ function lcContinueDragon(st){
  const availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);
  const minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,epoch);
  const target=requested==='manual'||fuel<=0?'earth':requested;
+ if(typeof anticipatePreflight==='function')anticipatePreflight('handoff'); /* shed resident tiles/site BEFORE transfer stacks (anticipate-2) */
  if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
  /* SECO continuity (owner phone log 2026-12-14 18:53Z, earth-white-1):
     SECO 178.4 s -> exitLaunch 180.3 s -> launchActive:false, camera
@@ -8013,7 +8041,6 @@ function lcContinueDragon(st){
  document.getElementById('travelOv').hidden=false;
  document.getElementById('physicalViewCtl').hidden=true;
  if(typeof syncClockProfile==='function')syncClockProfile();
- if(typeof anticipatePreflight==='function')anticipatePreflight('handoff');
  const chase=document.getElementById('physicalChase');if(!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
  if(target!==requested&&requested!=='manual')physicalTransfer.departureWarning='Requested '+requested+'; no declared maneuver fuel — Earth parking orbit retained. Declare maneuver fuel to depart.';
  else if(target===requested&&requested!=='earth'&&availableDv<minimumDv)physicalTransfer.departureWarning='Requested '+requested+'; available Δv '+Math.round(availableDv)+' m/s is below the ideal departure lower bound '+Math.round(minimumDv)+' m/s — departure attempted with declared fuel; physics decides.';

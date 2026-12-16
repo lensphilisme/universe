@@ -129,7 +129,7 @@ test('tile residency pressure: full residency + waiting requests pressure-prunes
   const src = readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8');
   assert.match(src, /pressure&&!n\.refining\?4:policy\.pruneTicks/,
     'pressure shortens grace only for non-refining subtrees');
-  assert.match(src, /stats\.loading>=concurrency\|\|stats\.resident\+stats\.loading>=maxResident\)break/,
+  assert.match(src, /stats\.loading>=concurrency\|\|stats\.resident\+stats\.loading>=Math\.min\(maxResident/,
     'load attempts stop at concurrency/residency caps');
 });
 

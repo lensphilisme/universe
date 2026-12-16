@@ -1918,7 +1918,19 @@ window.loadLunxAsset=async function(T,L,parent,file){
   legacyDisposed:L.legacyDisposed,
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
   heavy:{setVehicle:setHeavyVehicle,report:heavyReport,vehicle:()=>heavyState.vehicle,cores:()=>heavyState.cores},
-  disposeSceneryLOD(){sceneryLOD?.dispose();},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+  disposeSceneryLOD(){sceneryLOD?.dispose();},
+  /* anticipate-2: after separation/handoff the site and landed
+   * boosters are far/subpixel; release their GPU/CPU residency
+   * immediately instead of waiting out the 12 s cold grace
+   * while handoff stacks its own work (owner handoff kill,
+   * tiles 110/112, programs 161). Culled assemblies only —
+   * anything the camera can still see stays resident, and the
+   * existing cold-restore path brings it back on demand. */
+  releaseFarResidency(moment){const now=performance.now();let released=0;
+   for(const a of renderAssemblies){if((a.kind==='site'||a.kind==='pad'||a.kind==='booster')&&a.culled){a.coldSince=now-12001;released++;}}
+   if(stage2WasRetired&&stage2RetiredAt!==null)stage2RetiredAt=now-12001;
+   lastColdScan=0;coldScan(now,true);
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired};},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
