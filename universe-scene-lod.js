@@ -551,6 +551,12 @@
       var warpRate = 1;
       try { warpRate = Math.max(1, globalThis.UniverseSpeed?.get?.() || 1); } catch (e) {}
       var scanInterval = warpRate > 1000 ? 250 : warpRate > 100 ? 150 : 60;
+      /* Anticipation: under watchdog pressure the full-record scan
+       * coalesces to a longer interval (view switches still scan
+       * immediately below); detail bands are hysteresis-guarded,
+       * so this sheds churn, not visible detail. */
+      var anticipateScan = globalThis.__anticipateAdmission?.scanIntervalMs;
+      if (Number.isFinite(anticipateScan)) scanInterval = Math.max(scanInterval, anticipateScan);
       if (constrained && view === lastView &&
           (pendingShowCount === 0 || warpRate > 1000) &&
           nowMs - lastScanAt < scanInterval) { scansSkipped++; return report(); }

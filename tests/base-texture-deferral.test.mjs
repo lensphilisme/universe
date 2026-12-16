@@ -250,7 +250,7 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous before bootstrap so it restructures Flight control DOM
   // before app.js binds controls by id). Was 57 with universe-heavy.js,
   // universe-observation.js and universe-flight-recorder.js.
-  assert.equal(scripts.length, 60, 'no script added or dropped'); // 60 since universe-benchmark.js (build stamp / stale-shell self-heal, loads first)
+  assert.equal(scripts.length, 61, 'no script added or dropped'); // 61 since universe-anticipate.js (predictive resilience watchdog, synchronous before app.js reads it); 60 since universe-benchmark.js
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

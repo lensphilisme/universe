@@ -72,7 +72,7 @@ test('mobile: no capsule load while queue/warmup busy on pad; loads once idle', 
   assert.equal(h.loads(), 1, 'preload runs once running==0 + warm complete despite stale queued 19, before separation');
 });
 
-test('mobile: liftoff before idle hands over to separation trigger, which loads immediately', async () => {
+test('mobile legacy fallback (no anticipate module): separation trigger loads', async () => {
   const h = harness({ mobile: true, queue: { running: 1, queued: 20 }, warmup: { complete: false } });
   h.ctx.preloadCapsuleVisual('pad-ready');
   h.ctx.launchState = { t: 5 };
