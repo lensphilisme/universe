@@ -630,12 +630,12 @@ function listWeatherBodies() { return Object.keys(BODY_WEATHER); }
  * ===================================================================== */
 
 /* Stagnation-point convective heating q = k * sqrt(rho / R_n) * v^3.
- * k for Earth air is 1.83e-4 in SI (q in W/m^2, rho in kg/m^3, R_n in m,
+ * k for Earth air is 1.7415e-4 in SI (q in W/m^2, rho in kg/m^3, R_n in m,
  * v in m/s) — the same constant universe-physics.js uses with R_n=0.8 m.
  * Mars/Venus CO2 values are the published Sutton-Graves constants;
  * other bodies need an explicit coefficient. Radiative heating, ablation
  * and real-gas chemistry are not included. */
-var SUTTON_GRAVES_K = { earth: 1.83e-4, mars: 1.90e-4, venus: 1.90e-4 };
+var SUTTON_GRAVES_K = { earth: 1.7415e-4, mars: 1.9027e-4, venus: 1.90e-4 };
 function suttonGravesHeating(options) {
   var o = opts(options);
   var rho = Math.max(0, num(o.densityKgM3, 0));

@@ -95,7 +95,7 @@ function physicalReturnSnapshot(s){
  const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
  const drogueFraction=r.phase==='main'?1:r.phase==='drogue'?smooth(r.phaseTime/5):0;
  const mainFraction=r.phase==='main'?smooth(r.phaseTime/12):0;
- return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0)*Math.sqrt(.8/1.8),heatLoadJm2:r.heatLoadJm2||0,
+ return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
   speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt};
 }
 function clipFractions(st){
@@ -1583,7 +1583,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
       exclusive detail actually leaves GPU residency instead of
       accumulating across the cycle (owner log 2026-12-14). */
    if(productionPaging&&productionConstrained&&cam&&lastColdView!==null&&view!==lastColdView){
-    try{coldScan(performance.now(),true,new Map());}catch(e){}
+    /* anticipate-4 audit: forced cold scan (two whole-scope
+       traversals + unbounded dispose) ran IN the eye-tap reveal
+       frame, every tap. Defer+coalesce to 400 ms after the LAST
+       switch; rapid cycling collapses to one scan. */
+    if(window.__anticipateColdScanTimer)clearTimeout(window.__anticipateColdScanTimer);
+    window.__anticipateColdScanTimer=setTimeout(()=>{window.__anticipateColdScanTimer=null;try{coldScan(performance.now(),true,new Map());}catch(e){}},400);
    }
    lastColdView=view;
    if(productionPaging&&cam){const q=window.UniverseRuntime?.quality()?.name||'high';window.UniverseRoadMaterials?.updateGrassLOD?.(L,cam,h,q);if(L.assetLoading||previewAction||cam.userData?.fullSceneryQuality)sceneryLOD?.restore();else sceneryLOD?.update(cam,h,q);}
@@ -1601,7 +1606,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
  root.traverse(o=>collectResources(o,gpuResources));
  L.importedPad?.traverse(o=>collectResources(o,gpuResources));
- const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?256:Infinity}); /* corrective: material dispose off — 2547 disposed/1981 restored = recompile storm, programs still 273 */
+ const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?32:Infinity /* anticipate-4 audit: 256 restores/100ms = re-upload storm; 32 spreads same return */}); /* corrective: material dispose off — 2547 disposed/1981 restored = recompile storm, programs still 273 */
  const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it
@@ -1934,8 +1939,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   releaseFarResidency(moment){const now=performance.now();let released=0;
    for(const a of renderAssemblies){if((a.kind==='site'||a.kind==='pad'||a.kind==='booster')&&a.culled){a.coldSince=now-12001;released++;}}
    if(stage2WasRetired&&stage2RetiredAt!==null)stage2RetiredAt=now-12001;
-   lastColdScan=0;coldScan(now,true);
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired};},
+   lastColdScan=0;coldScan(now,true,new Map()); /* anticipate-4 audit: demanded=null queued restore-all at separation; release-only */
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,restoresQueued:0};},
   /* anticipate-3: at handoff the destination capsule visual is
    * already resident and owns the view; launch-scene residency
    * (site/pad/boosters, retired stage 2, detail cold payload)

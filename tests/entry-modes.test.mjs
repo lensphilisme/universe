@@ -244,7 +244,7 @@ test('mode separation: Simulation purity and per-entry clock', () => {
   assert.match(app, /if\(isSimulationEntry\(\)\)\{\s*\/\* Simulation purity/, 'destGo purity branch');
   assert.match(app, /No powered maneuver available from the current state/, 'honest no-fuel panel');
   // Physical transfer cannot be created in Observation
-  assert.match(app, /function startPhysicalTransfer\(to,opts=\{\}\)\{\s*if\(isObservation\(\)\)return false;/, 'transfer gated to Simulation');
+  assert.match(app, /function startPhysicalTransfer\(to,opts=\{\}\)\{[\s\S]{0,200}if\(isObservation\(\)\)return false;/, 'transfer gated to Simulation');
   // Per-entry clock rates
   assert.match(app, /if\(e==='observation'\)return 'overview';if\(e==='simulation'\)return 'mission';/, 'clock profile by entry');
   assert.match(app, /clockSpeeds\[clockProfile\]=v;/, 'manual rate belongs to its entry only');

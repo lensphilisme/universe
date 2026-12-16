@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-15-anticipate-3/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-15-anticipate-4/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
@@ -324,4 +324,24 @@ test('anticipate-3 wiring: staged steps in order, sample between, release before
   assert.match(lunx, /retireAssemblies\(\['site','booster'\]\)/);
   assert.match(lunx, /retiredAssemblies\.has\(id\)\)continue/);
   assert.match(lunx, /!retiredAssemblies\.has\(e\.assembly\)/);
+});
+
+/* anticipate-4 proactive code audit (owner: inspect code and
+ * anticipate early, do not wait for the failure log). */
+test('anticipate-4 audit: every transition preflights, warp/view signals fed', () => {
+  assert.match(app, /function anticipateTransition\(moment\)/);
+  for (const m of ['observation-teleport','observation-fly','exit-launch','destination-change','return','warp-jump'])
+    assert.ok(app.includes("'"+m+"'"), m);
+  assert.match(app, /state\.viewSwitchesRecent=/);
+  assert.match(app, /state\.gateStalledMs=/);
+  assert.match(app, /__anticipateViewSwitches/);
+  assert.match(app, /__anticipateLevel==='critical'\)&&bytes>budget/);
+});
+test('anticipate-4 audit: cold scan deferred/coalesced, restore cap spread, pending scan throttled', () => {
+  const lunx = readFileSync('lunx-model.js','utf8');
+  assert.match(lunx, /__anticipateColdScanTimer=setTimeout/);
+  assert.match(lunx, /restoreCap:productionConstrained\?32/);
+  const lod = readFileSync('universe-scene-lod.js','utf8');
+  assert.match(lod, /pendingShowCount > 0 \? 100 : 0/);
+  assert.doesNotMatch(lod, /pendingShowCount === 0 \|\| warpRate > 1000/);
 });

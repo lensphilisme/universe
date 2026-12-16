@@ -226,7 +226,7 @@ test('per-body weather: published values for all ten bodies', () => {
 test('Sutton-Graves entry heating: known value and scaling', () => {
   const q = E.suttonGravesHeating(
     { densityKgM3: 0.001, velocityMs: 7800, noseRadiusM: 1 });
-  near(q.heatFluxMWm2, 2.75, 0.05, 'orbital-entry heat flux');
+  near(q.heatFluxMWm2, 2.61, 0.05, 'orbital-entry heat flux'); /* NASA k=1.7415e-4 */
   const faster = E.suttonGravesHeating(
     { densityKgM3: 0.001, velocityMs: 15600, noseRadiusM: 1 });
   near(faster.heatFluxWm2 / q.heatFluxWm2, 8, 1e-9, 'v^3 scaling');

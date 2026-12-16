@@ -281,7 +281,7 @@
   // error over ~2.5° banged the actuators and rang the vehicle into a
   // spin. ωn 1.5 keeps the servo linear to ~10° of error.)
   var TUMBLE_OMEGA_RAD_S = 0.5; // loss-of-control spin rate (rad/s)
-  var BOOSTER_HEAT_COEFF = 1.83e-4; // Sutton-Graves coefficient (Dragon return)
+  var BOOSTER_HEAT_COEFF = 1.7415e-4; // Sutton-Graves Earth coefficient (NASA), R_n=1.8 m
   var BOOSTER_DAMAGE_SCALE = 1.5e7; // J/m^2 per unit thermal damage
   var BOOSTER_TEMP_LIMIT_K = 900;   // aluminium-structure temperature proxy
 
@@ -398,10 +398,9 @@
     return 0.5 * rho * v * v;
   }
   // Merlin thrust/Isp interpolate sea-level -> vacuum with ambient
-  // pressure ratio (approximated by density ratio of the exponential
-  // atmosphere).
+  // pressure ratio (US76 pressure table, anticipate-4 math audit).
   function merlinAt(altitude, engines) {
-    var pRatio = clamp(Sim.airDensity(EARTH, Math.max(0, altitude)) / EARTH.rho0, 0, 1);
+    var pRatio = clamp(Sim.airPressureRatio ? Sim.airPressureRatio(EARTH, Math.max(0, altitude)) : Sim.airDensity(EARTH, Math.max(0, altitude)) / EARTH.rho0, 0, 1);
     var s1 = VEHICLE.stage1;
     return {
       thrustN: engines * (s1.thrustVacuumPerEngineN -
@@ -978,6 +977,7 @@
       return Sim.quatNormalize(q);
     }
     function quatAngleAxis(q) {
+      if (q[3] < 0) q = [-q[0], -q[1], -q[2], -q[3]]; // shortest arc, no unwinding
       var w = clamp(q[3], -1, 1);
       var angle = 2 * Math.acos(w);
       var s = Math.sqrt(Math.max(0, 1 - w * w));
@@ -1809,7 +1809,7 @@
       var crossMag = Sim.vNorm(cross);
       var sinTilt = clamp(crossMag, 0, 1);
       var tiltAxis = crossMag > 1e-9 ? Sim.vScale(cross, 1 / crossMag) : [0, 1, 0];
-      var tiltDeg = Math.asin(sinTilt) / DEG;
+      var tiltDeg = Math.acos(clamp(Sim.vDot(fwd, vHat), -1, 1)) / DEG; // [0,180]: nose-first is 180, not 0
       var aero = Sim.aeroForces({
         body: EARTH, altitude: Math.max(0, altitudeOf(booster.pos)),
         velocityBody: vBody, referenceArea: VEHICLE.referenceAreaM2, cd: 1.5

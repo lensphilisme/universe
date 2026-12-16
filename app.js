@@ -504,7 +504,7 @@ function pumpTextureUploads(){
  while(pendingTextureUploads.length){
   var job=pendingTextureUploads[0],bytes=(job.texture.image?.width||0)*(job.texture.image?.height||0)*4;
   if(spent>0&&spent+bytes>budget)break;
-  if(sepWindow&&bytes>budget)break;
+  if((sepWindow||window.__anticipateLevel==='critical')&&bytes>budget)break; /* anticipate-4: oversize upload waits for calm, not only sep window */
   pendingTextureUploads.shift();spent+=bytes;job.onLoad(job.texture);
  }
 }
@@ -2272,6 +2272,10 @@ function anticipateState(extra){
  state.capsuleLoading=typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad;
  state.handedOff=!!(typeof launchState!=='undefined'&&launchState&&launchState.handedOff); /* anticipate-3: retired site cold payload is not wanted work */
  state.sinceResumeMs=anticipateResumeAt==null?null:Math.round(performance.now()-anticipateResumeAt);
+ /* anticipate-4 audit: these signals were scored but never fed. */
+ state.viewSwitchesRecent=(window.__anticipateViewSwitches||[]).filter(function(t){return performance.now()-t<10000;}).length;
+ var _gate=document.getElementById('launchAssetGate');
+ state.gateStalledMs=(_gate&&(_gate.dataset.state==='loading'||_gate.dataset.state==='streaming')&&window.__anticipateGateSince)?Math.round(performance.now()-window.__anticipateGateSince):0;
  state.warp=typeof speed!=='undefined'?speed:state.warp;
  return Object.assign(state,extra||{});
 }
@@ -2297,10 +2301,10 @@ function anticipateShed(moment){
   if(target==null&&window.UniverseAnticipate)target=UniverseAnticipate.residentTarget(anticipateState());
   /* Burst moments shed to at most the pressure target even if
    * the last sample was watch: handoff itself is the load. */
-  if((moment==='handoff'||moment==='separation')&&window.UniverseRuntime?.report?.().mobile)
+  if(window.UniverseRuntime?.report?.().mobile)
    target=Math.min(target==null?84:target,84);
   if(L&&L.continuous&&L.continuous.tiles&&L.continuous.tiles.shedResident&&target!=null)
-   out.tiles=L.continuous.tiles.shedResident(target,64);
+   out.tiles=L.continuous.tiles.shedResident(target,window.UniverseRuntime?.report?.().mobile?16:64); /* anticipate-4: disposal burst budget */
   if(moment==='handoff'&&L&&L.model&&L.model.releaseLaunchResidency)
    out.farResidency=L.model.releaseLaunchResidency(moment); /* anticipate-3: site/boosters/stage2/detail released BEFORE destination activation, capsule visual kept */
   else if((moment==='handoff'||moment==='separation')&&L&&L.model&&L.model.releaseFarResidency)
@@ -2317,6 +2321,18 @@ function anticipatePreflight(moment){
  try{window.UniverseFlightRecorder?.event('anticipation-preflight',pf,true);}catch(e){}
  return pf;
 }
+/* anticipate-4 audit: EVERY transition preflights+sheds before
+ * its burst, not only separation/handoff (owner: inspect code
+ * and anticipate early, do not wait for the log). */
+function anticipateTransition(moment){
+ try{
+  var pf=anticipatePreflight(moment);
+  if(window.UniverseRuntime?.report?.().mobile&&(pf&&(pf.level==='pressure'||pf.level==='critical')))anticipateShed(moment);
+  anticipateSample(anticipateState());
+  return pf;
+ }catch(e){return null;}
+}
+window.__anticipateTransition=anticipateTransition;
 /* anticipate-3 staged handoff: one step per frame on mobile,
  * watchdog sample between steps, so release / transfer / chase /
  * UI never stack in the single frame that killed the tab at
@@ -2648,7 +2664,7 @@ function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return fals
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
  speedSel.value=match.value;
  syncMotionUI();syncClockUI();
- document.dispatchEvent(new CustomEvent('universe-speed',{detail:{speed:speed,label:speedLabel()}}));return true}
+ document.dispatchEvent(new CustomEvent('universe-speed',{detail:{speed:speed,label:speedLabel()}}));try{if(typeof anticipateSample==='function')anticipateSample(anticipateState({warp:v}));if(v>10000&&typeof anticipateShed==='function')anticipateShed('warp-jump');}catch(e){}return true}
 window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel,simDt:function(dt){return paused?0:dt*speed*dirSign}};
 /* One speed control, one space: panels that used to carry their own rate
    select now show a read-only readout fed by the shared clock's event. */
@@ -3046,7 +3062,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   else controls.minDistance=2.5;
   controls.dampingFactor=1-Math.pow(0.94,Math.max(dt,0)*60); controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  if(paced)launchFrameGate?.submitted(renderer.getContext?.());
- renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&!launchState&&renderedFrames%2===0)lcSurf()?.effectWarmup?.pump();}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
+ renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&(!launchState||launchState.t<90)&&window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical'&&renderedFrames%2===0)lcSurf()?.effectWarmup?.pump(); /* anticipate-4 audit: warmup allowed t<90 but pump stopped at ignition */}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err);if(launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+d.textContent);}}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
    A fresnel rim of air around every world that has one — the thing you dive
@@ -6090,6 +6106,7 @@ function physicalGuidanceLabel(f){
  }
 }
 function startPhysicalTransfer(to,opts={}){
+ if(!opts.launchHandoff){try{anticipateTransition(to==='earth'?'return':'destination-change');}catch(e){}}
  if(isObservation())return false; /* physics belongs to Simulation */
  if(!simOrbit&&!physicalTransfer&&!opts.launchHandoff)return false;
  const P=UniversePhysics,R=UniverseRealism,b=R.BODIES[to],source=opts.launchHandoff?'earth':simOrbit?.id||physicalTransfer?.to;
@@ -6167,7 +6184,7 @@ function startPhysicalTransfer(to,opts={}){
  for(const [action,label] of actions){const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.dataset.action=action;btn.onclick=()=>{const f=physicalTransfer;if(!f||f.stop)return;const ok=f.state.lander?P.commandDragonX(f.state,action):P.commandDragonReturn(f.state,action);status.textContent=ok?label+' · accepted':label+' · blocked by current flight conditions';if(action==='jettison-kit'&&ok)btn.disabled=true;};kitCtl.append(btn);}}
 
  let bankCtl=document.getElementById('physicalBankCtl');
- if(!bankCtl){bankCtl=document.createElement('label');bankCtl.id='physicalBankCtl';bankCtl.style.cssText='display:flex;align-items:center;gap:.35rem;flex-wrap:wrap';const title=document.createElement('span');title.textContent='Entry bank';const input=document.createElement('input');input.type='range';input.min='-90';input.max='90';input.step='5';input.value='0';input.id='physicalBank';input.setAttribute('aria-label','Entry bank angle in degrees');input.style.maxWidth='min(36vw,140px)';const readout=document.createElement('span');readout.id='physicalBankReadout';readout.textContent='0°';const reset=document.createElement('button');reset.type='button';reset.textContent='Lift up';input.oninput=()=>{const f=physicalTransfer;if(f&&!f.stop)UniversePhysics.commandReturnBank(f.state,Number(input.value));};reset.onclick=()=>{input.value='0';input.oninput();};bankCtl.append(title,input,readout,reset);viewCtl.append(bankCtl);}
+ if(!bankCtl){bankCtl=document.createElement('label');bankCtl.id='physicalBankCtl';bankCtl.style.cssText='display:flex;align-items:center;gap:.35rem;flex-wrap:wrap';const title=document.createElement('span');title.textContent='Entry bank';const input=document.createElement('input');input.type='range';input.min='-120';input.max='120';input.step='5';input.value='0';input.id='physicalBank';input.setAttribute('aria-label','Entry bank angle in degrees');input.style.maxWidth='min(36vw,140px)';const readout=document.createElement('span');readout.id='physicalBankReadout';readout.textContent='0°';const reset=document.createElement('button');reset.type='button';reset.textContent='Lift up';input.oninput=()=>{const f=physicalTransfer;if(f&&!f.stop)UniversePhysics.commandReturnBank(f.state,Number(input.value));};reset.onclick=()=>{input.value='0';input.oninput();};bankCtl.append(title,input,readout,reset);viewCtl.append(bankCtl);}
  bankCtl.style.display=initial.returnVehicle?'flex':'none';document.getElementById('physicalBank').value='0';
  let cameraZoom=document.getElementById('physicalCameraZoom');
  if(!cameraZoom){cameraZoom=document.createElement('span');cameraZoom.id='physicalCameraZoom';for(const [label,factor] of [['+',.8],['−',1.25]]){const button=document.createElement('button');button.type='button';button.textContent=label;button.setAttribute('aria-label',label==='+'?'Zoom in':'Zoom out');button.onclick=()=>changeDestinationCameraZoom(factor);cameraZoom.append(button);}viewCtl.append(cameraZoom);}
@@ -6241,7 +6258,7 @@ function startPhysicalTransfer(to,opts={}){
    const flow=P.atmosphericFlow(state.p,state.v,pts),waiting=state.lander?.phase==='await-window'&&state.elapsed<state.lander.departureWaitS,ds=Math.min(budget,waiting?2:fast?(P.norm(P.sub(state.p,pts.find(x=>x.id==='moon')?.p||state.p))<8e7?PT_FAST.dsNearMoon:P.norm(P.sub(state.p,pts.find(x=>x.id==='earth')?.p||state.p))<3e7?PT_FAST.dsNearEarth:PT_FAST.dsFar):near<2e7?.5:near<1e9?5:60,fast&&['departure','phasing','final','rephase'].includes(state.propulsion?.guidancePhase)?10:Infinity,flow&&flow.rho>1e-8?.05:Infinity,ground?(waiting?Math.max(1e-8,state.lander.departureWaitS-state.elapsed):ground.height<1000?.05:.25):Infinity);const previous=state.p.slice(),previousV=state.v.slice(),previousProper=state.proper,previousDistance=state.distance;
    const orbit=UniverseObserver.circular(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed);
    const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
-   if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=prop.massKg;d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
+   if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=prop.massKg;d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else if(state.propulsion?.guidancePhase==='earth-entry'&&state.returnVehicle?.phase==='capsule'){f.coasting=true;P.step(state,ds,target,pts,limit,cruise);} /* anticipate-4 math audit: bank guidance must run during entry; deorbit flag is contact bookkeeping, not guidance off */else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
    if(!f.deorbit&&state.propulsion?.guidancePhase==='earth-entry'){if(!state.returnVehicle)P.beginEarthReturn(state);f.deorbit={remaining:0,burned:0};}
    if(f.deorbit&&(f.to==='earth'||state.lander)){
@@ -6289,7 +6306,7 @@ function startPhysicalTransfer(to,opts={}){
   const air=state.air,rv=state.returnVehicle,lander=state.lander;
   bankCtl.style.display=rv?.phase==='capsule'&&!f.stop?'flex':'none';
   if(rv)document.getElementById('physicalBankReadout').textContent=(rv.bankRad*180/Math.PI).toFixed(0)+'° actual';
-  txt.textContent=f.stop||((state.propulsion&&!f.deorbit?physicalGuidanceLabel(f):f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near ')+R.BODIES[f.to].name:f.coasting?'Coasting near '+R.BODIES[f.to].name:limit===0?'Free fall toward '+R.BODIES[f.to].name:'Physical transfer to '+R.BODIES[f.to].name)+truth+' · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(rv?' · '+(rv.kitAttached?'kit attached · ':'')+Math.round(rv.massKg||P.dragonReturn.massKg)+' kg · '+rv.phase+' · peak '+rv.peakG.toFixed(2)+' g'+(air?.id==='earth'?' · heat '+(air.heat*Math.sqrt(.8/1.8)/1000).toFixed(1)+' kW/m² · shield '+Math.round(rv.shieldRemaining*100)+'% · '+Math.round(rv.temperatureK)+' K proxy':''):'')+(lander?' · '+(lander.vehicle==='dragon-x'?'Dragon X V61 · legs '+Math.round((lander.legFraction||0)*100)+'% · '+(lander.tps?.phase||'protected')+' · TPS '+Math.round((lander.tps?.shieldRemaining??1)*100)+'%':'generic lander')+' '+lander.phase+' · fuel '+Math.round(lander.fuelKg)+' kg · thrust '+(lander.thrustN/1000).toFixed(1)+' kN'+(lander.windowAborted?' · '+lander.windowAborted:'')+(lander.phase==='plane-change'?' · remaining plane error '+((lander.planeErrorRad||0)/D2R).toFixed(2)+'°':lander.phase==='await-window'?' · departure in '+Math.ceil(Math.max(0,lander.departureWaitS-state.elapsed))+' s · preview miss '+fmtKm(f.landingPlan.estimatedMissM/1000):lander.targetErrorM!=null?' · target '+fmtKm(lander.targetErrorM/1000)+' · '+lander.targetStatus:''):'')+' · time ×'+f.appliedWarp.toFixed(0));
+  txt.textContent=f.stop||((state.propulsion&&!f.deorbit?physicalGuidanceLabel(f):f.deorbit?(f.deorbit.remaining>0&&!f.coasting?'Retrograde burn above ':'Physical descent near ')+R.BODIES[f.to].name:f.coasting?'Coasting near '+R.BODIES[f.to].name:limit===0?'Free fall toward '+R.BODIES[f.to].name:'Physical transfer to '+R.BODIES[f.to].name)+truth+' · '+state.load.toFixed(2)+' g felt'+(air&&air.rho>1e-12?' · aero '+(air.speed/1000).toFixed(2)+' km/s · '+(air.q/1000).toFixed(3)+' kPa':'')+(rv?' · '+(rv.kitAttached?'kit attached · ':'')+Math.round(rv.massKg||P.dragonReturn.massKg)+' kg · '+rv.phase+' · peak '+rv.peakG.toFixed(2)+' g'+(air?.id==='earth'?' · heat '+(air.heat/1000).toFixed(1)+' kW/m² · shield '+Math.round(rv.shieldRemaining*100)+'% · '+Math.round(rv.temperatureK)+' K proxy':''):'')+(lander?' · '+(lander.vehicle==='dragon-x'?'Dragon X V61 · legs '+Math.round((lander.legFraction||0)*100)+'% · '+(lander.tps?.phase||'protected')+' · TPS '+Math.round((lander.tps?.shieldRemaining??1)*100)+'%':'generic lander')+' '+lander.phase+' · fuel '+Math.round(lander.fuelKg)+' kg · thrust '+(lander.thrustN/1000).toFixed(1)+' kN'+(lander.windowAborted?' · '+lander.windowAborted:'')+(lander.phase==='plane-change'?' · remaining plane error '+((lander.planeErrorRad||0)/D2R).toFixed(2)+'°':lander.phase==='await-window'?' · departure in '+Math.ceil(Math.max(0,lander.departureWaitS-state.elapsed))+' s · preview miss '+fmtKm(f.landingPlan.estimatedMissM/1000):lander.targetErrorM!=null?' · target '+fmtKm(lander.targetErrorM/1000)+' · '+lander.targetStatus:''):'')+' · time ×'+f.appliedWarp.toFixed(0));
   if(qaBudget===undefined)queueTravelStep(step);
  }
  if(new URLSearchParams(location.search).has('destinationqa'))window.UniversePhysicalAdvance=function(seconds){
@@ -6318,6 +6335,7 @@ function observationTeleportSurface(id,site){
  return true;
 }
 function observationTeleport(to,opts){
+ try{anticipateTransition('observation-teleport');}catch(e){}
  /* Observation bypass (owner 2026-12-14): from anywhere, teleport to
     orbit at the picked real distance or to surface real terrain. No
     fuel, no mass, no cost, no propulsion/descent state created. */
@@ -6339,6 +6357,7 @@ function observationLand(id){
  return startObserverTransit(simLocationId===id?'earth':simLocationId,id,{mode:'land',orbitKm:UniverseRealism.orbitBounds(id).defaultKm});
 }
 function startObserverTransit(from,to,opts){
+ try{anticipateTransition('observation-fly');}catch(e){}
  opts=opts||{};var R=window.UniverseRealism,O=window.UniverseObservation;
  if(!R||!O||!R.BODIES[to]||from===to)return false;
  closeDestinationPicker();
@@ -8204,6 +8223,7 @@ function beginLaunchAtPad(){
  if(lcAutoLaunch&&!L.assetLoading){lcAutoLaunch=false; startLaunch()}
 }
 function exitLaunch(){
+ try{anticipateTransition('exit-launch');}catch(e){}
  try{window.UniverseFlightRecorder?.event('mode',{exitLaunch:true},true);}catch(e){}
  /* Explicit user exit after an orbit handoff also ends the physical
     transfer, so no parking/departure step keeps running over the pad. */
@@ -8628,7 +8648,7 @@ function updateLaunch(dt){
     setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');
     /* Package 2, item 9 — the return preview refreshes from the real
        orbit the moment the mission ends. */
-    if(!st.previewShown){st.previewShown=true;lcReturnPreview();}
+    if(!st.previewShown){st.previewShown=true;setTimeout(()=>{if(launchState===st)lcReturnPreview();},300);} /* anticipate-4 audit: 40k-step preview off mission-done/handoff frame */
     if(snap.phase==='dragon-coast'&&!snap.aborted&&st.missionDestination!=='manual'&&!qaMode&&window.__lcContinueArmed!==false){
      // Finish the recovery solver first; then transfer the actual orbital
      // state, never a freshly invented circular orbit.
@@ -8960,7 +8980,7 @@ function lcFuelPlanSync(){
  if(dest==='mars')parts.push('Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg declared / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~55,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides');
  if(dest==='mars')parts.push('first window whose ideal total fits expendable Heavy lift is Apr 2033 (~4,720 m/s ideal); core recovery is impossible at every Mars window this decade in this model. Guidance flies the Lambert window, perigee-burn escape, cruise corrections and elliptical capture (capture proven headless from transfer state); a full departure-to-capture flight at a liftable declaration is not proven. Dragon life support, radiation and power for a ~7-month cruise are not modelled');
  var lunarOrbitAlt=parseFloat(lcVal('lcLunarOrbit'))||0;
- if(dest==='moon'&&lunarOrbitAlt>0)parts.push(lunarOrbitAlt===100?'Circular 100 km lunar orbit (Apollo-style) is NOT the fuel-optimal capture: proven headless from parking orbit, capture + circularisation + stay needs ~52,000 kg declared (2,953 kg left in a 135x179 km orbit), and TEI from 100 km needs ~1,136 m/s more, so the round trip needs ~61,000 kg declared / ~71,000 kg flown — Falcon Heavy in this model cannot lift that to orbit (50,030 kg expendable reaches 165 km periapsis with all cores crashing; recovery reserve misses orbit entirely). Elliptical capture above is the only proven recoverable round trip; circular 100 km is warn-and-allow, physics decides':'Circular '+lunarOrbitAlt.toLocaleString('en-US')+' km lunar orbit costs far more delta-v than elliptical capture (capture + circularisation + TEI from low orbit); only the 100 km case is proven headless (~61,000 kg round-trip declaration, beyond Heavy lift in this model) — elliptical capture is the only proven recoverable round trip; warn-and-allow, physics decides');
+ if(dest==='moon'&&lunarOrbitAlt>0)parts.push(lunarOrbitAlt===100?'Circular 100 km lunar orbit (Apollo-style) is NOT the fuel-optimal capture: proven headless from parking orbit, capture + circularisation + stay needs ~52,000 kg declared (1,365 kg left in a 134x177 km orbit), and TEI from 100 km needs ~1,136 m/s more, so the round trip needs ~61,000 kg declared / ~71,000 kg flown — Falcon Heavy in this model cannot lift that to orbit (50,030 kg expendable reaches 165 km periapsis with all cores crashing; recovery reserve misses orbit entirely). Elliptical capture above is the only proven recoverable round trip; circular 100 km is warn-and-allow, physics decides':'Circular '+lunarOrbitAlt.toLocaleString('en-US')+' km lunar orbit costs far more delta-v than elliptical capture (capture + circularisation + TEI from low orbit); only the 100 km case is proven headless (~61,000 kg round-trip declaration, beyond Heavy lift in this model) — elliptical capture is the only proven recoverable round trip; warn-and-allow, physics decides');
  el.textContent=parts.join('. ')+'.';
  el.style.color=(plan.requiredDvMps>0&&plan.dvMps<plan.requiredDvMps*1.05)||lift.warn||reserveWarn?'#fca5a5':'';
 }
@@ -9017,7 +9037,7 @@ function lcSelectCamera(mode){
  if(!window.UniverseLaunchCam)return;
  const from=UniverseLaunchCam.mode();
  const view=mode?UniverseLaunchCam.set(mode):UniverseLaunchCam.cycle();
- window.__lcViewSwitch={from:from,to:view,at:Date.now(),sep:!!(launchState&&launchState.sep),trackS2:lcTrackS2};
+ window.__lcViewSwitch={from:from,to:view,at:Date.now(),sep:!!(launchState&&launchState.sep),trackS2:lcTrackS2};(window.__anticipateViewSwitches=window.__anticipateViewSwitches||[]).push(performance.now());try{anticipateSample(anticipateState());}catch(e){}
  try{window.UniverseFlightRecorder?.event('camera',{mode:view,from:from,selected:true,sep:!!(launchState&&launchState.sep)},true);}catch(e){}
  if(view==='booster')lcTrackS2=false;
  if(view==='dragon'||UniverseLaunchCam.CABIN_VIEWS.includes(view))lcTrackS2=true;

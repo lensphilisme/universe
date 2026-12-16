@@ -11,7 +11,7 @@ const norm=v=>Math.hypot(...v),scale=(v,s)=>v.map(x=>x*s),add=(a,b)=>a.map((x,i)
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),unit=v=>scale(v,1/Math.max(1e-12,norm(v)));
 const layers=[[0,1.225],[10,.4135],[20,.08891],[30,.01841],[40,.003996],[50,.001027],[60,.0003097],[70,.0000828],[80,.00001846],[90,.000003416],[100,5.6e-7],[110,9.7e-8],[120,2.2e-8],[150,2.1e-9],[200,2.8e-10],[300,2.4e-11],[400,3.7e-12],[600,1.5e-13],[1000,3e-15]];
 function density(h){const km=Math.max(0,h/1000);for(let i=1;i<layers.length;i++){const [b,y]=layers[i];if(km<=b){const [a,x]=layers[i-1];return Math.exp(Math.log(x)+(km-a)/(b-a)*Math.log(y/x));}}return layers.at(-1)[1]*Math.exp(-(km-1000)/150);}
-function heatIndicator(rho,speed){return 1.83e-4*Math.sqrt(Math.max(0,rho)/1.8)*Math.max(0,speed)**3;}
+function heatIndicator(rho,speed){return 1.7415e-4*Math.sqrt(Math.max(0,rho)/1.8)*Math.max(0,speed)**3;}
 const profiles={shallow:65000,nominal:25000,steep:-90000};
 const wrapDeg=d=>((d+180)%360+360)%360-180;
 // Rotate within the solver's launch frame first, then anchor its fixed

@@ -31,7 +31,7 @@ test('tile builds stagger and incomplete sets evict under pressure', () => {
 test('scene LOD scan throttles same-view constrained, view switch immediate', () => {
   const src = readFileSync(new URL('../universe-scene-lod.js', import.meta.url), 'utf8');
   assert.match(src, /view === lastView &&/);
-  assert.match(src, /nowMs - lastScanAt < scanInterval/);
+  assert.match(src, /nowMs - lastScanAt < Math\.max\(scanInterval, pendingShowCount > 0 \? 100 : 0\)/);
 });
 
 test('vehicle exterior exact-material dedupe excludes cabin/engine/glazing', () => {
