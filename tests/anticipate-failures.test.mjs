@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-15-anticipate-2/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-15-anticipate-3/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
@@ -271,11 +271,57 @@ test('anticipate-2 tiles: shedResident evicts farthest subtrees to target, near 
 });
 
 test('anticipate-2 wiring: handoff sheds BEFORE startPhysicalTransfer; far residency release exists', () => {
-  const shedAt = app.indexOf("anticipatePreflight('handoff'); /* shed resident");
+  const shedAt = app.indexOf("anticipatePreflight('handoff')");
   const transferAt = app.indexOf('if(!startPhysicalTransfer(target,');
   assert.ok(shedAt > 0 && transferAt > shedAt, 'shed must precede transfer');
   assert.match(app, /function anticipateShed\(moment\)/);
   assert.match(app, /anticipation-shed/);
   assert.match(readFileSync('lunx-model.js', 'utf8'), /releaseFarResidency/);
   assert.match(readFileSync('universe-earth-tiles.js', 'utf8'), /shedResident\(anticipateTarget\)/);
+});
+
+/* ---- anticipate-3: owner log 2026-12-16 04:21Z replay ----
+ * Shed worked (tiles 84 separation / 76 handoff), capsule ready,
+ * SECO, died immediately at orbitHandoff 138.58 s.
+ * wantedCold 922 site, programs 162, referenced tex 458 MiB. */
+const anticipate3State = { mobile: true, airborne: true, phase: 'launch:Booster landing burn',
+  warp: 10000, fps: 15, programs: 162, residency: { textureMiBEstimate: 458.3 },
+  queue: { running: 0, queued: 19 }, warmup: { complete: true },
+  earthTiles: { resident: 76, cap: 112 }, restore: { wantedCold: 922 }, capsuleReady: true };
+
+test('anticipate-3: handoff plan stages release before activation, capsule kept', () => {
+  const plan = A.handoffPlan(anticipate3State);
+  assert.equal(plan.staged, true);
+  assert.deepEqual(plan.steps, ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui']);
+  assert.ok(plan.release.includes('site') && plan.release.includes('stage2'));
+  assert.deepEqual(plan.keep, ['capsule-visual']);
+  assert.equal(A.handoffPlan({ ...anticipate3State, mobile: false }).staged, false, 'desktop proven route synchronous');
+});
+
+test('anticipate-3: wantedCold site stops scoring after handoff', () => {
+  const before = A.assess(anticipate3State);
+  assert.ok(before.reasons.includes('wantedCold-922'));
+  const after = A.assess({ ...anticipate3State, handedOff: true });
+  assert.ok(!after.reasons.some(r => r.startsWith('wantedCold')), after.reasons.join(','));
+  assert.ok(after.score < before.score);
+});
+
+test('anticipate-3 wiring: staged steps in order, sample between, release before transfer', () => {
+  const fn = app.slice(app.indexOf('function lcContinueDragon'), app.indexOf('async function lcLoadWeatherPack'));
+  const order = ['release-launch-residency', 'activate-transfer', 'engage-chase', 'departure-ui']
+    .map(n => fn.indexOf("name:'" + n + "'"));
+  assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), 'steps ordered: ' + order);
+  assert.ok(fn.indexOf("anticipatePreflight('handoff')") < fn.indexOf('startPhysicalTransfer(target'), 'release precedes activation');
+  assert.ok(fn.indexOf('startPhysicalTransfer(target') < fn.indexOf('ensureCapsuleChase(physicalTransfer'), 'chase after activation, separate frame');
+  assert.match(app, /function anticipateStageHandoff\(steps\)/);
+  assert.match(app, /setTimeout\(run,16\)/);
+  assert.match(app, /anticipation-stage/);
+  assert.match(app, /anticipateSample\(anticipateState\(\)\)/);
+  assert.match(app, /releaseLaunchResidency\(moment\)/);
+  assert.match(app, /state\.handedOff=/);
+  const lunx = readFileSync('lunx-model.js', 'utf8');
+  assert.match(lunx, /releaseLaunchResidency\(moment\)/);
+  assert.match(lunx, /retireAssemblies\(\['site','booster'\]\)/);
+  assert.match(lunx, /retiredAssemblies\.has\(id\)\)continue/);
+  assert.match(lunx, /!retiredAssemblies\.has\(e\.assembly\)/);
 });

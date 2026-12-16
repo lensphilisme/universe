@@ -304,6 +304,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // or invisible assembly restore queued earlier.
  const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),consecutiveFailures=new Map(),pendingSince=new Map(),restoreQueue=[],restoredAt=new Map();
  let lastWantedGeometries=new Set(),lastWantedImages=new Set();
+ const retiredAssemblies=new Set(); /* anticipate-3: launch residency retired at handoff — never counted wanted, never restored */
  let restoreRunning=false,lastRestoreError=null;
  const MAX_AUTO_RETRIES=3;
  const stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
@@ -402,6 +403,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   for(const [g,entry] of cold)if(!wanted.has(g)||wantedDemand(entry.assembly))bucket(entry.assembly).geometries.set(entry.key,g);
   for(const [source,entry] of coldImages)if(!wantedImages.has(source)||wantedDemand(entry.address.assembly)){const b=bucket(entry.address.assembly);if(entry.address.compressed)b.compressed.set(entry.address.key,{source,textures:entry.textures});else b.images.set(entry.address.key,source);}
   for(const [id,payload] of restores){
+   if(retiredAssemblies.has(id))continue; /* anticipate-3: retired site/booster cold payload stays cold after handoff */
    if(demanded&&!demanded.has(id))continue;
    if((retryAfter.get(id)||0)>Date.now())continue;
    enqueueRestore(id,payload,demanded?(demanded.get(id)||0):1);
@@ -453,8 +455,11 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // resident — that cold payload must never gate/hide the capsule.
  function coldIn(root,excludeGeometries=null,excludeImages=null,excludeWanted=false){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(o.geometry&&cold.has(o.geometry)&&!(excludeWanted&&lastWantedGeometries.has(o.geometry))&&!(excludeGeometries&&excludeGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source))&&!(excludeImages&&excludeImages.has(source)))found=true;});});return found;}
  function coldByAssembly(){const out={};for(const entry of cold.values()){out[entry.assembly]=(out[entry.assembly]||0)+1;}for(const entry of coldImages.values()){const id=entry.address.assembly;out[id]=(out[id]||0)+1;}return out;}
- async function restoreAll(){retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
- return {scan,isCold,coldIn,coldByAssembly,restoreAll,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.keys()].filter(g=>lastWantedGeometries.has(g)).length+[...coldImages.keys()].filter(src=>lastWantedImages.has(src)).length,lastError:lastRestoreError})};
+ async function restoreAll(){retiredAssemblies.clear();retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
+ function retireAssemblies(ids){for(const id of ids||[])retiredAssemblies.add(id);
+   for(let i=restoreQueue.length-1;i>=0;i--)if(retiredAssemblies.has(restoreQueue[i].id)){const j=restoreQueue.splice(i,1)[0];pending.delete(j.id);pendingSince.delete(j.id);}
+   return [...retiredAssemblies];}
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,report:()=>({...stats,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.entries()].filter(([g,e])=>lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly)).length+[...coldImages.entries()].filter(([src,e])=>lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly)).length,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
@@ -1930,7 +1935,22 @@ window.loadLunxAsset=async function(T,L,parent,file){
    for(const a of renderAssemblies){if((a.kind==='site'||a.kind==='pad'||a.kind==='booster')&&a.culled){a.coldSince=now-12001;released++;}}
    if(stage2WasRetired&&stage2RetiredAt!==null)stage2RetiredAt=now-12001;
    lastColdScan=0;coldScan(now,true);
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired};},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired};},
+  /* anticipate-3: at handoff the destination capsule visual is
+   * already resident and owns the view; launch-scene residency
+   * (site/pad/boosters, retired stage 2, detail cold payload)
+   * is dead weight stacked under destination activation.
+   * Release it BEFORE transfer activates — culled or not, the
+   * camera is 2,600 km away — and retire site/booster cold
+   * payload so wantedCold (922 in owner log) neither counts
+   * nor restores behind departure. Capsule/upper kept. Cold
+   * restore on explicit return-to-pad (reset/restoreAll). */
+  releaseLaunchResidency(moment){const now=performance.now();let released=0;
+   for(const a of renderAssemblies){if(a.kind==='site'||a.kind==='pad'||a.kind==='booster'){a.culled=true;a.coldSince=now-12001;if(a.o)a.o.visible=false;released++;}}
+   if(stage2Visual&&stage2Only.size){stage2WasRetired=true;stage2RetiredAt=now-12001;}
+   const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','booster']):[];
+   lastColdScan=0;coldScan(now,true,new Map());
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual'};},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
