@@ -184,7 +184,7 @@ test('item 4: chunked build yields between chunks and covers every vertex exactl
   assert.match(app, /function prebuildDestinationAtPadIdle\(\)/);
   assert.match(app, /destination-prebuild/);
   assert.match(app, /destinationActivationBudget/, 'non-target body copies budgeted on first frames');
-  assert.match(app, /destStageFrames>=3/, 'atmosphere staged after target frame');
+  assert.match(app, /destStageFrames>=\(destBudget\.atmosphereFrame\|\|1\)/, 'atmosphere staged after target frame (budget frame 3 unprebuilt)');
   assert.match(app, /runChunked|runChunks\(p\.count/, 'relief DEM chunked');
 });
 
@@ -320,7 +320,7 @@ test('item 13: both workers dead -> sliced bounded replay, busy meanwhile, exact
 
 test('item 14: context restore stages re-upload — quarter texture budget, decode hold, warmup re-queue', () => {
   assert.match(app, /context-restore-staged/);
-  assert.match(app, /__contextRestoreUntil=Date\.now\(\)\+4000/);
+  assert.match(app, /__contextRestoreUntil=performance\.now\(\)\+4000/);
   assert.match(app, /restoring\?4:1/, 'texture upload byte budget quartered during restore');
   assert.match(app, /sepWindow\|\|restoring/, 'oversize upload held during restore');
   assert.match(app, /effectWarmup\.enqueue\(L\.effectWarmupObjects,\{force:true\}\)/, 'programs re-queue one-per-pump');
@@ -344,7 +344,7 @@ test('item 15: surface teleport staged; gate capsule/warmup/prebuild separated; 
   assert.match(app, /observatoryHiresPending\.push/, 'hires identity retained for budgeted restore');
   assert.match(app, /function restoreObservatoryHires\(\)/);
   assert.match(app, /pendingTextureUploads\.push\(\{texture:e\.tex/, 'hires reassigns through byte-budget pump');
-  assert.match(app, /queueDispose\(hiresTex\)/, 'observatory eviction dispose budgeted');
+  assert.match(app, /releaseSharedTexture\(hiresTex,'globe:'\+key,true\)/, 'observatory eviction dispose budgeted (polish32: at zero refs)');
   assert.match(app, /queueDisposeBatch\(\[\.\.\.geos\]\)/, 'surface group eviction dispose budgeted');
   /* Staged runner itself: one step per tick, abort on supersede. */
   const scheduled = [];
@@ -377,7 +377,9 @@ test('item 15: surface teleport staged; gate capsule/warmup/prebuild separated; 
  * job 23.7 s. Stage steps 3/4 fired same rendered frame. */
 
 test('priority: destination activation program budget — prebuilt compiles ~zero, unprebuilt 1 body/frame', () => {
-  assert.deepEqual(A.destinationActivationBudget({ mobile: true, prebuilt: true }).maxNewProgramsPerFrame, 0);
+  /* Polish8: prebuilt proves target/Earth/Sun only; new non-target copies stay 1/frame, detail/atmo frame 1. */
+  const pb = A.destinationActivationBudget({ mobile: true, prebuilt: true });
+  assert.equal(pb.newBodiesPerFrame, 1); assert.equal(pb.detailFrame, 1); assert.equal(pb.atmosphereFrame, 1);
   const b = A.destinationActivationBudget({ mobile: true, prebuilt: false });
   assert.equal(b.newBodiesPerFrame, 1);
   assert.ok(b.maxNewProgramsPerFrame <= 2);

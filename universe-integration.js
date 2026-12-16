@@ -406,9 +406,13 @@
     if (!host || !window.UniverseCockpit) return;
     /* Only wired controls get hooks: time scale drives the real bottom
        speed control (the app's speed lives in a closure, not on window).
-       Abort/autopilot/sound/velocity have no app API yet, so their
-       buttons render disabled instead of pretending to work. */
+       Abort/autopilot/velocity have no app API yet, so their
+       buttons render disabled instead of pretending to work. Sound
+       is wired (polish35) to the launch sound toggle. */
     var cockpit = window.UniverseCockpit.mount(host, {
+      onSound: function () {
+        return window.__lcSoundToggle ? window.__lcSoundToggle() : false;
+      },
       onTimeScale: function (scale) {
         if (!(scale > 0)) return false;
         if (window.UniverseSpeed) return window.UniverseSpeed.set(scale);
@@ -623,7 +627,7 @@
           selectTextureTier: function (entry) {
             return window.UniverseRuntime ? UniverseRuntime.selectTextureTier(entry) : null;
           },
-          loadTexture: function (url, onLoad, onError) {
+          loadTexture: function (url, onLoad, onError, body, role) {
             try {
               if (typeof THREE === 'undefined' || !THREE.TextureLoader) {
                 if (onError) onError(new Error('no THREE'));
@@ -639,11 +643,32 @@
                  hires at hires priority, the low-tier restore at
                  approach priority (it replaces a just-disposed hires
                  map, so it must not wait behind idle fill). Upload
-                 already releases via UniverseQueueTextureUpload. */
+                 already releases via UniverseQueueTextureUpload.
+                 Polish32: acquire shared by URL under the globe
+                 owner — the low restore reuses the base-map object
+                 (no reload beside the continuous/surface copies)
+                 and the hires map is the same object destination
+                 detail / continuous Earth hold. */
               var prio=/\/hires\//.test(url)?(window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.hires:30):(window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.approach:1);
-              if(window.UniverseRuntime)UniverseRuntime.queueTexture(()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject)),prio).then(done,onError);
-              else loader.load(url,done,undefined,onError);
+              var run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
+              var load=()=>window.UniverseRuntime?UniverseRuntime.queueTexture(run,prio):run();
+              if(window.UniverseRuntime&&UniverseRuntime.sharedTextures&&body&&body.id)
+                UniverseRuntime.sharedTextures.acquire(url,'globe:'+body.id,load).then(done,onError);
+              else load().then(done,onError);
             } catch (e) { if (onError) onError(e); }
+          },
+          disposeTexture: function (tex, body, role) {
+            /* Polish32: release the globe ref; dispose only at zero
+               refs so continuous/surface/destination consumers keep
+               their bound texture. Band-drop exception: the hires
+               map may already be bound on the globe material via
+               promoteHiTex (same shared object, same globe owner) —
+               releasing then would dispose a bound texture, so the
+               globe ref stays with the material binding. */
+            if(role==='high-band-drop'&&body&&body.material&&body.material.map===tex)return;
+            if(window.UniverseRuntime&&UniverseRuntime.sharedTextures&&body&&body.id)
+              UniverseRuntime.sharedTextures.release(tex,'globe:'+body.id);
+            else if(tex&&tex.dispose)tex.dispose();
           },
           fetchJson: function (url, onOk, onErr) {
             try {

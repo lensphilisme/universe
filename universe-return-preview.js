@@ -25,7 +25,7 @@ var OUTCOME_LABELS={
 };
 function fmtDuration(s){
  if(!Number.isFinite(s))return '?';
- var m=Math.floor(s/60),ss=Math.round(s%60);
+ var total=Math.round(s),m=Math.floor(total/60),ss=total%60;
  return m>0?m+'m '+String(ss).padStart(2,'0')+'s':ss+'s';
 }
 function predictReturn(solver,initial,opts){

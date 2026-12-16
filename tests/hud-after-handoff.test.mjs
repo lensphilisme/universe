@@ -18,12 +18,15 @@ test('mission-orbit keeps HUD, bubble and eye; pad-only controls leave', () => {
 test('transfer step feeds HUD phase and mission clock live', () => {
   assert.match(app, /launchTelemetry\.phase=f\.stop\|\|physicalGuidanceLabel\(f\)/);
   assert.match(app, /\['lcClock','clock'\],\['lcClockM','clock'\]/);
-  assert.match(app, /getElementById\('lcPhase'\)/);
+  // Polish39: phase popup once per change for 2 s, not rewritten
+  // every frame (which pinned the phase name after handoff).
+  assert.match(app, /f\._phaseShown!==launchTelemetry\.phase/);
+  assert.match(app, /lcSetPhase\(launchTelemetry\.phase\)/);
 });
 
 test('eye cycles destination views after handoff', () => {
   assert.match(app, /mission-orbit'\)&&f&&f\.fromLaunch/);
-  assert.match(app, /observer -> capsule chase -> cabin -> observer/);
+  assert.match(app, /observer -> capsule chase -> cabin -> screens -> window-fwd -> window-side -> observer/);
 });
 
 test('drag pitch not stuck at 69 degrees; pause state recorded', () => {

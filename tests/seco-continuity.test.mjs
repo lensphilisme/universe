@@ -82,14 +82,15 @@ test('SECO handoff: Moon departure armed, launchActive stays true', () => {
 test('every exitLaunch caller is an explicit user exit', () => {
   const callers = [...app.matchAll(/exitLaunch\(\)/g)].map(m => m.index);
   // Definition itself is `function exitLaunch(){`, not a call.
-  assert.equal(callers.length, 5, 'four call sites + definition, all explicit exits');
+  assert.equal(callers.length, 6, 'five call sites + definition, all explicit exits (polish36: gate cancel-to-entry is the fifth)');
   const cont = app.match(/function lcContinueDragon\(st\)\{([\s\S]*?)\n\}/)[1];
   assert.doesNotMatch(cont, /exitLaunch\(\)/);
   // Explicit exits: setMode away from launch, exitSurface, asset-gate
   // back, lcExit button. Each is a user action, never a flight event.
   assert.match(app, /if\(m==='launch'\)\{enterLaunchPad\(\)\} else if\(typeof launchActive!=='undefined'&&launchActive\)\{exitLaunch\(\)\}/);
   assert.match(app, /if\(launchActive\)exitLaunch\(\);\s+\/\/ leaving the ground/);
-  assert.match(app, /launchAssetBack'\)\.onclick=function\(\)\{[^}]*exitLaunch\(\)/);
+  assert.match(app, /function returnToEntryPicker\(\)\{[\s\S]*?if\(launchActive\)exitLaunch\(\);/,
+    'gate back cancels to entry (explicit user exit)');
   assert.match(app, /lcExit'\)\.onclick=function\(\)\{exitLaunch\(\);/);
   // Explicit exit after handoff also ends the physical transfer.
   assert.match(app, /mission-orbit'\)\)\{document\.body\.classList\.remove\('mission-orbit'\);physicalTransfer=null;/);

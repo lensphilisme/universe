@@ -6,7 +6,11 @@ function dir(lat,lon){const a=lat*rad,b=(lon+180)*rad;return [-Math.cos(b)*Math.
 function geo(p){return {lat:Math.asin(clamp(p[1],-1,1))/rad,lon:((Math.atan2(p[2],-p[0])/rad+360)%360)-180};}
 function surface(id,dem,lat,lon){
  const R=root.UniverseRealism,b=R.BODIES[id],u=dir(lat,lon),eq=(b.equatorialRadiusKm||b.radiusKm)*1000,pol=(b.polarRadiusKm||b.radiusKm)*1000;
- const r=1/Math.sqrt((u[0]**2+u[2]**2)/eq**2+u[1]**2/pol**2),raw=R.sampleGlobalDem(dem,lat,lon);
+ /* Triaxial datum [a,c,b] on (x,y,z), same frame as clearance:
+    an oblate formula would put the contact surface up to a/b too
+    far out along z on Haumea/Amalthea-class bodies. */
+ const r=b.axesKm?1/Math.sqrt((u[0]/(b.axesKm[0]*1000))**2+(u[1]/(b.axesKm[2]*1000))**2+(u[2]/(b.axesKm[1]*1000))**2)
+  :1/Math.sqrt((u[0]**2+u[2]**2)/eq**2+u[1]**2/pol**2),raw=R.sampleGlobalDem(dem,lat,lon);
  if(!Number.isFinite(raw))return null;
  const h=id==='earth'?Math.max(0,raw):raw;return u.map(v=>v*(r+h));
 }
@@ -41,12 +45,32 @@ function makeTerrain(T,data,sourceMaterial){
  // Retain the actual measured global albedo; avoid a glossy or emissive
  // cloned globe material at metre-scale magnification.
  const m=new T.MeshLambertMaterial({color:0xffffff,side:T.FrontSide,toneMapped:true,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
- let sourceMap=null;
+ let sourceMap=null,boundShared=false,boundId=null;
+ /* Polish32: the patch used to CLONE the globe/destination atlas —
+  * a second full GPU copy of the same hires map (42.7 MiB at the
+  * phone tier) that polish4 removed from the surface ground but
+  * missed here. A registry-shared atlas is now bound directly
+  * under a descent ref (wrapS Repeat is a no-op for globe UVs in
+  * [0,1], polish4 precedent); an unregistered map keeps the legacy
+  * clone, whose disposal this patch owns outright. */
+ function releaseBoundMap(){
+  if(!m.map)return;
+  if(boundShared)root.UniverseRuntime?.sharedTextures?.release(m.map,'descent:'+boundId);
+  else if(m.map.userData?.sharedPhotoDescent)root.UniverseRuntime?.sharedTextures?.release(m.map,'descent-photo:'+m.map.userData.sharedPhotoDescent);
+  else if(m.map!==sourceMap)m.map.dispose();
+  m.map=null;boundShared=false;boundId=null;
+ }
  function syncMaterial(id,currentMaterial=sourceMaterial){
   // The destination material can be replaced when the native atlas arrives.
   // Keep the original UV convention and refresh already-resident patches.
   const incoming=currentMaterial.map;
-  if(incoming!==sourceMap){if(m.map&&m.map!==sourceMap)m.map.dispose();sourceMap=incoming;m.map=incoming?incoming.clone():null;if(m.map){m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}m.needsUpdate=true;}
+  if(incoming!==sourceMap){
+   releaseBoundMap();sourceMap=incoming;
+   if(incoming&&root.UniverseRuntime?.sharedTextures?.hold(incoming,'descent:'+id)){m.map=incoming;boundShared=true;boundId=id;}
+   else m.map=incoming?incoming.clone():null;
+   if(m.map){m.map.wrapS=T.RepeatWrapping;m.map.needsUpdate=true;}
+   m.needsUpdate=true;
+  }
   // Earth imagery already includes natural albedo; avoid an extra 62%
   // attenuation unique to the local patch. Keep other bodies unchanged.
   if(m.color){if(m.map)m.color.copy(currentMaterial.color).multiplyScalar(id==='earth'?1:.38);else m.color.set(id==='mars'?0x8d6550:0x777674).multiplyScalar(.6);}
@@ -54,7 +78,7 @@ function makeTerrain(T,data,sourceMaterial){
  }
  m.map=null;syncMaterial('moon');
  const mesh=new T.Mesh(g,m);mesh.name='Measured curved near-ground patch';mesh.frustumCulled=false;mesh.receiveShadow=true;
- return {mesh,data,syncMaterial,dispose(){g.dispose();if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.dispose();mesh.removeFromParent();}};
+ return {mesh,data,syncMaterial,releaseBoundMap,dispose(){g.dispose();releaseBoundMap();m.dispose();mesh.removeFromParent();}};
 }
 
 async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
@@ -65,9 +89,15 @@ async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
  for(let j=0;j<data.n;j++)for(let i=0;i<data.n;i++){const k=(j*data.n+i)*2;data.uv[k]=i/(data.n-1);data.uv[k+1]=1-j/(data.n-1);}
  const patch=makeTerrain(T,data,sourceMaterial),m=patch.mesh.material;
  try{
-  const tex=await (root.UniverseRuntime?root.UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)),root.UniverseRuntime.BASE_TEX_PRIORITY.approach):new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)));
-  tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
-  if(m.map&&m.map!==sourceMaterial.map)m.map.dispose();m.map=tex;m.color?.setScalar(.38);m.vertexColors=false;
+  /* Polish32: same registered photo file the surface ground binds
+   * — one shared GPU copy between descent patch and surface cache. */
+  const loadPhoto=()=>root.UniverseRuntime?root.UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)),root.UniverseRuntime.BASE_TEX_PRIORITY.approach):new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad));
+  const tex=root.UniverseRuntime?.sharedTextures
+   ?await root.UniverseRuntime.sharedTextures.acquire('assets/terrain/'+image,'descent-photo:'+id,loadPhoto)
+   :await loadPhoto();
+  tex.userData=Object.assign({},tex.userData,{sharedPhotoDescent:id});
+  tex.colorSpace=T.SRGBColorSpace;if((tex.anisotropy||1)<8)tex.anisotropy=8;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
+  patch.releaseBoundMap();m.map=tex;m.color?.setScalar(.38);m.vertexColors=false;
   // Feather only the edge of the registered photographic crop. No texture
   // repetition or invented survey features outside the observed footprint.
   const n=64,mask=new Uint8Array(n*n*4);for(let y=0;y<n;y++)for(let x=0;x<n;x++){const edge=Math.min(x,y,n-1-x,n-1-y)/(n-1),a=Math.round(255*clamp(edge/.09,0,1)),k=(y*n+x)*4;mask[k]=mask[k+1]=mask[k+2]=a;mask[k+3]=255;}

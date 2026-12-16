@@ -83,8 +83,13 @@ test('lunar entry: LEO shield breaks up, lunar shield splashes down', () => {
     'drogue and main deploy');
   assert.ok(lunar.speed < 12,
     `splashdown ${lunar.speed.toFixed(1)} m/s survivable`);
+  /* M12 energy-balance ablation: damage = integrated heat
+   * load / capacity (plus peak-flux excess), replacing the
+   * temperature/g proxy that read ~23% left. Lunar entry
+   * heat load ~420 MJ/m2 vs 791 MJ/m2 lunar capacity reads
+   * ~48% left; LEO shield (298 MJ/m2) still breaks up. */
   assert.ok(lunar.rv.shieldRemaining > 0.1 &&
-    lunar.rv.shieldRemaining < 0.45,
+    lunar.rv.shieldRemaining < 0.6,
     `shield remaining ${(lunar.rv.shieldRemaining * 100).toFixed(0)}%`);
   assert.ok(lunar.rv.peakHeatWm2 > 3.5e6 &&
     lunar.rv.peakHeatWm2 < 5.5e6,

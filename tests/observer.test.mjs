@@ -245,7 +245,21 @@ test('attached Dragon X completes numerical Earth recovery with mass-dependent d
  const b=P.bodies.earth,R=b[0]+400000,point={id:'earth',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0],omega:[0,0,0]},st=P.beginDragonXReturn(P.start([R,0,0],[0,Math.sqrt(b[1]/R),0]),0);
  let rem=P.retrogradeDeltaV(b[1],R,b[0]-10000),n=0;
  while(P.norm(st.p)>b[0]&&n++<100000&&!st.returnVehicle.failure){const air=P.atmosphericFlow(st.p,st.v,[point]),dt=air?.rho>1e-8?.05:.5,thrust=Math.min(P.G0,rem/dt);P.controlled(st,dt,[point],P.mul(P.unit(st.v),-thrust));rem-=thrust*dt;}
- assert.equal(st.returnVehicle.phase,'main');assert.equal(st.returnVehicle.massKg,11700);assert.ok(P.norm(st.p)<=b[0]);assert.ok(P.norm(st.v)>8.2&&P.norm(st.v)<12);assert.ok(st.returnVehicle.shieldRemaining>0);
+ assert.equal(st.returnVehicle.phase,'main');assert.equal(st.returnVehicle.massKg,11700);assert.ok(P.norm(st.p)<=b[0]);
+ /* Terminal speed under the same four mains is analytic:
+  * v_t=sqrt(2*m*g/(rho0*CdA)). M12 resized mainCdA
+  * 2300->3400 m2 for NASA's ~6.7 m/s splashdown at the
+  * 9,500 kg capsule mass, so the attached 11,700 kg stack
+  * must touch down at sqrt(2*11700*9.80665/(1.225*3400))
+  * =7.43 m/s — faster than capsule-only (mass-dependent
+  * drag), not the pre-M12 >8.2 m/s floor the smaller
+  * canopies produced. Tight band around the derived
+  * value, not a loosened one. */
+ const vTerm=Math.sqrt(2*11700*P.G0/(1.225*P.dragonVehicle.mainCdA));
+ assert.ok(Math.abs(P.norm(st.v)-vTerm)<0.25,`touchdown ${P.norm(st.v).toFixed(2)} vs terminal ${vTerm.toFixed(2)} m/s`);
+ assert.ok(P.norm(st.v)>P.dragonVehicle.splashSpeedMps,'attached kit descends faster than capsule alone');
+ assert.equal(st.returnVehicle.cdA,P.dragonVehicle.mainCdA);
+ assert.ok(st.returnVehicle.shieldRemaining>0);
 });
 
 test('flight reference is nearest body, not destination (owner 2026-12-15)',()=>{

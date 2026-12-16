@@ -37,11 +37,24 @@ function exactGeometry(a,b){
 // (identical attributes, bounds and shader-finish uniforms), so the
 // batch key uses material+kind and lets the exact proof protect it.
 // Per-instance colour/roughness still ride the hardwareFinish stream.
+/* Polish5: prepare() runs per frame and called hardwareFamily()
+   (string split) and candidate() (ancestor walk + regex +
+   batchEligible's Object.keys) for every batched item, plus
+   revision() (Object.entries + sort + map/join) per group — pure
+   submitMs CPU on desktop, where batching is the live path.
+   Family parsing is cached per material and validated against the
+   raw authored string, so a post-scan kind change still rejects
+   (pinned by test). */
+const familyCache=new WeakMap();
 function hardwareFamily(o){
  const family=o.material.userData?.v60Hardware;
  if(!family)return null;
+ const hit=familyCache.get(o.material);
+ if(hit&&hit.raw===family)return hit.parsed;
  const parts=String(family).split(':');
- return parts.length>=2?parts[0]+':'+parts[1]:family;
+ const parsed=parts.length>=2?parts[0]+':'+parts[1]:family;
+ familyCache.set(o.material,{raw:family,parsed});
+ return parsed;
 }
 function candidate(o){
  if(!root.LunxModel?.batchEligible(o)||o.isInstancedMesh||o.material.wireframe||o.material.vertexColors&&o.geometry.attributes.color?.itemSize===4)return false;
@@ -89,7 +102,32 @@ function create(T,scene,model,extraRoots){
  let stats={groups:0,eligible:0,active:0,instances:0,savedDraws:0,candidates:0,exactDuplicateGeometries:0,assemblyRoots:0},prepared=false;
  const ids=new WeakMap();let serial=0;
  function token(a){if(!ids.has(a))ids.set(a,++serial);return ids.get(a);}
- function revision(g){const a=streams(g);return a?a.map(([k,v])=>[k,token(v),token(v.array),v.version,v.itemSize,v.normalized,v.gpuType].join(':')).join('|'):null;}
+ /* Revision string cached per geometry: recomputed only when an
+    attribute/index identity or version actually changes (cold
+    restore swaps identities; in-place edits bump version). The
+    validation walk is identity compares, no entries/sort/strings
+    on the unchanged path. */
+ const revisionCache=new WeakMap();
+ function revision(g){
+  const hit=revisionCache.get(g);
+  if(hit){
+   if(hit.index!==g.index||hit.indexVersion!==(g.index?g.index.version:0))return recomputeRevision(g);
+   const attrs=g.attributes;let n=0;
+   for(const k in attrs){n++;const e=hit.byName[k];if(!e||e.attr!==attrs[k]||e.array!==attrs[k].array||e.version!==attrs[k].version)return recomputeRevision(g);}
+   if(n!==hit.count)return recomputeRevision(g);
+   return hit.rev;
+  }
+  return recomputeRevision(g);
+ }
+ function recomputeRevision(g){
+  const a=streams(g);
+  const rev=a?a.map(([k,v])=>[k,token(v),token(v.array),v.version,v.itemSize,v.normalized,v.gpuType].join(':')).join('|'):null;
+  const byName={};let count=0;
+  for(const k in g.attributes){byName[k]={attr:g.attributes[k],array:g.attributes[k].array,version:g.attributes[k].version};count++;}
+  revisionCache.set(g,{index:g.index,indexVersion:g.index?g.index.version:0,byName,count,rev});
+  return rev;
+ }
+ let frustumScratch=null,projScratch=null; // lazy: shadow path never builds a frustum
  function visible(o){for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;}
  function scan(){
   const map=new Map();
@@ -142,7 +180,8 @@ function create(T,scene,model,extraRoots){
    model?.updateWorldMatrix(true,true);for(const r of extraRoots||[])r.updateWorldMatrix(true,true);scene.updateWorldMatrix(true,false);
    camera.updateMatrixWorld();
    inverse.copy(scene.matrixWorld).invert();
-   const frustum=!shadows?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
+   if(!shadows&&!frustumScratch){frustumScratch=new T.Frustum();projScratch=new T.Matrix4();}
+   const frustum=!shadows?frustumScratch.setFromProjectionMatrix(projScratch.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem):null;
    for(const group of groups){
     const {items,mesh,pairs,proxy,family,source,used}=group;
     if(proxy){
@@ -159,7 +198,17 @@ function create(T,scene,model,extraRoots){
      if(!o.layers.test(camera.layers)){reject.layer++;continue;}
      if(proxy?hardwareFamily(o)!==family:o.material!==mesh.material){reject.material++;continue;}
      if(!o.geometry.attributes.position?.array||o.geometry.index&&!o.geometry.index.array||!mesh.geometry.attributes.position?.array||mesh.geometry.index&&!mesh.geometry.index.array){reject.unavailable++;continue;}
-     if(!candidate(o)){reject.ineligible++;continue;}
+     /* Dynamic eligibility only (Polish5): scan() already proved
+        candidate() — name/ancestor ownership, mesh kind, morphs,
+        onBeforeRender. Those cannot change without reparenting or
+        renaming flight hardware mid-flight. What CAN change under
+        a live batch is rechecked here every frame: material
+        transparency/transmission (governor gate), wireframe,
+        children appearing, custom depth materials, and a geometry
+        swap to a partial draw range / multi-group layout (the
+        exact-geometry proof below covers byte changes). */
+     const om=o.material,og=o.geometry;
+     if(!om||Array.isArray(om)||om.transparent||om.transmission>0||om.alphaTest>0||om.isShaderMaterial||om.isRawShaderMaterial||om.wireframe||o.children?.length||o.morphTargetInfluences||o.customDepthMaterial||o.customDistanceMaterial||og.groups?.length>1||og.drawRange&&(og.drawRange.start!==0||og.drawRange.count<(og.index?.count??og.attributes.position?.count??0))){reject.ineligible++;continue;}
      if(o.geometry!==source){
       const current=revision(o.geometry);
       if(!sourceRevision||!current){reject.changed++;continue;}
@@ -174,7 +223,8 @@ function create(T,scene,model,extraRoots){
      if(o.castShadow!==mesh.castShadow||o.receiveShadow!==mesh.receiveShadow||o.renderOrder!==mesh.renderOrder||o.layers.mask!==mesh.layers.mask){reject.flags++;continue;}
      if(frustum&&o.frustumCulled&&!frustum.intersectsObject(o)){reject.frustum++;continue;}
      matrix.copy(inverse).multiply(o.matrixWorld);
-     if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite)){reject.transform++;continue;}
+     let finite=true;for(let ei=0;ei<16;ei++)if(!Number.isFinite(matrix.elements[ei])){finite=false;break;}
+     if(!(matrix.determinant()>0)||!finite){reject.transform++;continue;}
      // Three's instanced normal transform assumes orthogonal basis vectors.
      // Nested nonuniform scales and rotations can introduce shear, which
      // requires the original mesh's inverse-transpose normal matrix.

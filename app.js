@@ -4,49 +4,507 @@ window.addEventListener('error',function(e){var d=document.getElementById('err')
 "use strict";
 /* ================= DATA — real published values =================
    Planetary elements: JPL "Keplerian Elements for Approximate Positions of the Major Planets"
-   (Standish, epoch J2000). a=AU, e, I=inclination, L0=mean longitude at J2000,
-   lp=longitude of perihelion, om=longitude of ascending node. Period in days.
-   Dwarf-planet elements: JPL Small-Body Database (approximate, J2000). */
+   (Standish, epoch J2000, Table 1 full precision + rates per Julian century;
+   polish18 — the rounded no-rate set put the elements fallback 79k-2.5M km
+   from the SPICE vectors, Mercury 79k km at 2026). a=AU, e, I=inclination,
+   L0=mean longitude at J2000, lp=longitude of perihelion, om=longitude of
+   ascending node, rates=[da,de,dI,dL,dlp,dom]/century. Period in days.
+   t2=[a,e,I,L,lp,om,da,de,dI,dL,dlp,dom] is the Table 2a set, plus
+   [b,c,s,f] Table 2b terms for Jupiter-Neptune only (the inner four
+   have no 2b terms in the published recipe; their rows stop at 12).
+   Polish19/20: all eight planets carry Standish Table 2a (elements,
+   rates and the b/c/s/f mean-anomaly terms, valid 3000 BC-3000 AD),
+   used ONLY outside Table 1's 1800-2050 interval — the 2b terms belong
+   to the 2a element set, and adding them to Table 1 would inject
+   0.4-1 deg of error (Uranus fallback 48M km from SPICE at 2026).
+   Inside 1800-2050 Table 1 stays (its nominal longitude errors beat
+   Table 2's for every planet); outside it Table 1 is extrapolated
+   past its fit — degrees for the outer planets (Saturn 115M km from
+   Astronomy Engine at year 1000), and for Mars 374k km at year 3000
+   / 605k km at 1000 BC vs Table 2a's 182k km both times (the other
+   inner planets differ by only thousands of km either way at those
+   epochs; Table 2a is the published 3000 BC-3000 AD recipe and its
+   nominal errors are the ceiling). Earth's row is the Earth-Moon
+   barycentre in BOTH tables, as published.
+   Switching tables at the boundary jumps by the Table 2 fit error
+   there (1.3k km Mercury to 12.8M km Uranus at 1800) — SPICE
+   (2025-2031) and Astronomy Engine are the primary paths, so the jump
+   is visible only if both are unavailable. Pluto was removed from the
+   Standish tables; it keeps its DWARFS row (SPICE primary).
+   Dwarf-planet elements (polish18): Ceres/Haumea/Makemake/Eris are JPL
+   Small-Body Database osculating elements at epoch JD 2461200.5 TDB
+   (2026-06-08), converted to this table's form (lp=om+w, L back-propagated
+   to J2000 at the SBDB mean motion). The previous rounded set had mean
+   longitudes wrong by 7.7 deg (Ceres) to 116 deg (Eris): Eris was drawn at
+   66.3 AU instead of 95.4 AU, Haumea at 34.7 instead of 49.7 AU. Pluto
+   keeps its Standish row (SPICE is primary 2025-2031). */
 var PLANETS=[
- {id:'mercury',name:'Mercury',a:0.38709927,e:0.20563593,I:7.005,L:252.251,lp:77.458,om:48.331,period:87.969,rotH:4222.6,tilt:0.03,diam:'4,879 km',mass:'3.30×10²³ kg',grav:'3.7 m/s²',temp:'167 °C mean',atmo:'Trace exosphere (O₂, Na, H)',moons:0,color:0x9ca3af,vr:0.9,fact:'The fastest planet — it races around the Sun in 88 days, yet its surface swings from 430 °C by day to −180 °C at night. Its orbit is the most eccentric of any planet (e = 0.206).'},
- {id:'venus',name:'Venus',a:0.72333566,e:0.00677672,I:3.395,L:181.980,lp:131.602,om:76.680,period:224.701,rotH:-5832.6,tilt:177.36,diam:'12,104 km',mass:'4.87×10²⁴ kg',grav:'8.9 m/s²',temp:'465 °C',atmo:'96.5% CO₂, thick H₂SO₄ clouds',moons:0,color:0xf59e0b,vr:1.45,fact:'The hottest planet. A crushing CO₂ atmosphere traps heat at 465 °C, and Venus spins backwards (retrograde) so slowly that its sidereal day, 243 Earth days, is longer than its year.'},
- {id:'earth',name:'Earth',a:1.00000261,e:0.01671123,I:0.000,L:100.465,lp:102.938,om:0,period:365.256,rotH:23.9345,tilt:23.44,diam:'12,742 km',mass:'5.97×10²⁴ kg',grav:'9.8 m/s²',temp:'15 °C mean',atmo:'78% N₂, 21% O₂',moons:1,color:0x3b82f6,vr:1.55,fact:'Our home — the only known planet with liquid-water oceans, breathable air and life. Its 23.44° axial tilt, shown in the scene, drives the seasons as it orbits.'},
- {id:'mars',name:'Mars',a:1.52371034,e:0.09339410,I:1.850,L:-4.553,lp:-23.944,om:49.560,period:686.980,rotH:24.6229,tilt:25.19,diam:'6,779 km',mass:'6.42×10²³ kg',grav:'3.7 m/s²',temp:'−63 °C mean',atmo:'95% CO₂, thin',moons:2,color:0xea580c,vr:1.15,fact:'Home to Olympus Mons, the tallest volcano in the solar system — nearly three times Everest. Its two small moons, Phobos and Deimos, are captured in the scene with their real periods.'},
- {id:'jupiter',name:'Jupiter',a:5.20288700,e:0.04838624,I:1.304,L:34.396,lp:14.728,om:100.474,period:4332.589,rotH:9.925,tilt:3.13,diam:'139,820 km',mass:'1.90×10²⁷ kg',grav:'24.8 m/s²',temp:'−110 °C cloud tops',atmo:'90% H₂, 10% He',moons:95,color:0xd6b48a,vr:4.1,fact:'The giant. Its Great Red Spot is a storm wider than Earth that has raged for centuries. It rotates in under 10 hours — the fastest spin of any planet — and hosts 95 known moons.'},
- {id:'saturn',name:'Saturn',a:9.53667594,e:0.05386179,I:2.486,L:49.954,lp:92.599,om:113.662,period:10759.22,rotH:10.656,tilt:26.73,diam:'116,460 km',mass:'5.68×10²⁶ kg',grav:'10.4 m/s²',temp:'−140 °C cloud tops',atmo:'96% H₂, 3% He',moons:274,color:0xe7d8a8,vr:3.5,rings:true,fact:'Famous for rings of ice and rock spanning 280,000 km, yet in places only about 10 metres thick. Saturn has 274 known moons — more than any other planet.'},
- {id:'uranus',name:'Uranus',a:19.18916464,e:0.04725744,I:0.773,L:313.238,lp:170.954,om:74.017,period:30688.5,rotH:-17.24,tilt:97.77,diam:'50,724 km',mass:'8.68×10²⁵ kg',grav:'8.9 m/s²',temp:'−195 °C',atmo:'83% H₂, 15% He, 2% CH₄',moons:28,color:0x67e8f9,vr:2.35,rings:true,thin:true,fact:'An ice giant tipped on its side — it rolls around the Sun at a 97.77° tilt with retrograde rotation, so its poles take turns facing the Sun for 21 years at a time.'},
- {id:'neptune',name:'Neptune',a:30.06992276,e:0.00859048,I:1.770,L:-55.120,lp:44.965,om:131.784,period:60182,rotH:16.11,tilt:28.32,diam:'49,244 km',mass:'1.02×10²⁶ kg',grav:'11.2 m/s²',temp:'−200 °C',atmo:'80% H₂, 19% He, 1% CH₄',moons:16,color:0x2563eb,vr:2.25,fact:'The windiest planet, with storms up to 2,100 km/h. It was found by mathematics — predicted from wobbles in Uranus’s orbit before anyone saw it (1846).'}];
+ {id:'mercury',name:'Mercury',a:0.38709927,e:0.20563593,I:7.00497902,L:252.25032350,lp:77.45779628,om:48.33076593,period:87.969,rates:[0.00000037,0.00001906,-0.00594749,149472.67411175,0.16047689,-0.12534081],t2:[0.38709843,0.20563661,7.00559432,252.25166724,77.45771895,48.33961819,0.00000000,0.00002123,-0.00590158,149472.67486623,0.15940013,-0.12214182],rotH:1407.51,tilt:0.03,rotLabel:'58.65 days sidereal (solar day 176 days)',diam:'4,879 km',mass:'3.30×10²³ kg',grav:'3.7 m/s²',temp:'167 °C mean',atmo:'Trace exosphere (O₂, Na, H)',moons:0,color:0x9ca3af,vr:0.9,fact:'The fastest planet — it races around the Sun in 88 days, yet its surface swings from 430 °C by day to −180 °C at night. Its orbit is the most eccentric of any planet (e = 0.206). It spins once in 58.65 days — exactly 3 rotations per 2 orbits — so one solar day, sunrise to sunrise, lasts 176 Earth days.'},
+ {id:'venus',name:'Venus',a:0.72333566,e:0.00677672,I:3.39467605,L:181.97909950,lp:131.60246718,om:76.67984255,period:224.701,rates:[0.00000390,-0.00004107,-0.00078890,58517.81538729,0.00268329,-0.27769418],t2:[0.72332102,0.00676399,3.39777545,181.97970850,131.76755713,76.67261496,-0.00000026,-0.00005107,0.00043494,58517.81560260,0.05679648,-0.27274174],rotH:-5832.6,tilt:177.36,diam:'12,104 km',mass:'4.87×10²⁴ kg',grav:'8.9 m/s²',temp:'465 °C',atmo:'96.5% CO₂, thick H₂SO₄ clouds',moons:0,color:0xf59e0b,vr:1.45,fact:'The hottest planet. A crushing CO₂ atmosphere traps heat at 465 °C, and Venus spins backwards (retrograde) so slowly that its sidereal day, 243 Earth days, is longer than its year.'},
+ {id:'earth',name:'Earth',a:1.00000261,e:0.01671123,I:-0.00001531,L:100.46457166,lp:102.93768193,om:0,period:365.256,rates:[0.00000562,-0.00004392,-0.01294668,35999.37244981,0.32327364,0],t2:[1.00000018,0.01673163,-0.00054346,100.46691572,102.93005885,-5.11260389,-0.00000003,-0.00003661,-0.01337178,35999.37306329,0.31795260,-0.24123856],rotH:23.9345,tilt:23.44,diam:'12,742 km',mass:'5.97×10²⁴ kg',grav:'9.8 m/s²',temp:'15 °C mean',atmo:'78% N₂, 21% O₂',moons:1,color:0x3b82f6,vr:1.55,fact:'Our home — the only known planet with liquid-water oceans, breathable air and life. Its 23.44° axial tilt, shown in the scene, drives the seasons as it orbits. The axis itself slowly precesses — one full circle in about 25,800 years — with a small 18.6-year nutation nod from the Moon; both are in the drawn pole (IERS CIP), so the north pole has moved about 0.15° since J2000. The drawn rotation also follows UT1, Earth’s own clock, not just UTC: leap seconds keep the two within 0.9 s, and that difference is in the meridian. The pole itself wobbles against the crust — polar motion, about 0.36 arcsec (11 m) today from the annual plus 435-day Chandler wobble — and that wobble is in the drawn frame too.'},
+ {id:'mars',name:'Mars',a:1.52371034,e:0.09339410,I:1.84969142,L:-4.55343205,lp:-23.94362959,om:49.55953891,period:686.980,rates:[0.00001847,0.00007882,-0.00813131,19140.30268499,0.44441088,-0.29257343],t2:[1.52371243,0.09336511,1.85181869,-4.56813164,-23.91744784,49.71320984,0.00000097,0.00009149,-0.00724757,19140.29934243,0.45223625,-0.26852431],rotH:24.6229,tilt:25.19,diam:'6,779 km',mass:'6.42×10²³ kg',grav:'3.7 m/s²',temp:'−63 °C mean',atmo:'95% CO₂, thin',moons:2,color:0xea580c,vr:1.15,fact:'Home to Olympus Mons, the tallest volcano in the solar system — about two and a half times Everest’s height above sea level. Its two small moons, Phobos and Deimos, are captured in the scene with their real periods.'},
+ {id:'jupiter',name:'Jupiter',a:5.20288700,e:0.04838624,I:1.30439695,L:34.39644051,lp:14.72847983,om:100.47390909,period:4332.589,rates:[-0.00011607,-0.00013253,-0.00183714,3034.74612775,0.21252668,0.20469106],t2:[5.20248019,0.04853590,1.29861416,34.33479152,14.27495244,100.29282654,-0.00002864,0.00018026,-0.00322699,3034.90371757,0.18199196,0.13024619,-0.00012452,0.06064060,-0.35635438,38.35125000],rotH:9.925,tilt:3.13,diam:'139,820 km',mass:'1.90×10²⁷ kg',grav:'24.8 m/s²',temp:'−110 °C cloud tops',atmo:'90% H₂, 10% He',moons:115,color:0xd6b48a,vr:4.1,fact:'The giant. Its Great Red Spot is a storm wider than Earth that has raged for centuries. It rotates in under 10 hours — the fastest spin of any planet — and hosts 115 known moons.'},
+ {id:'saturn',name:'Saturn',a:9.53667594,e:0.05386179,I:2.48599187,L:49.95424423,lp:92.59887831,om:113.66242448,period:10759.22,rates:[-0.00125060,-0.00050991,0.00193609,1222.49362201,-0.41897216,-0.28867794],t2:[9.54149883,0.05550825,2.49424102,50.07571329,92.86136063,113.63998702,-0.00003065,-0.00032044,0.00451969,1222.11494724,0.54179478,-0.25015002,0.00025899,-0.13434469,0.87320147,38.35125000],rotH:10.656,tilt:26.73,diam:'116,460 km',mass:'5.68×10²⁶ kg',grav:'10.4 m/s²',temp:'−140 °C cloud tops',atmo:'96% H₂, 3% He',moons:293,color:0xe7d8a8,vr:3.5,rings:true,fact:'Famous for rings of ice and rock spanning 280,000 km, yet in places only about 10 metres thick. Saturn has 293 known moons — more than any other planet.'},
+ {id:'uranus',name:'Uranus',a:19.18916464,e:0.04725744,I:0.77263783,L:313.23810451,lp:170.95427630,om:74.01692503,period:30688.5,rates:[-0.00196176,-0.00004397,-0.00242939,428.48202785,0.40805281,0.04240589],t2:[19.18797948,0.04685740,0.77298127,314.20276625,172.43404441,73.96250215,-0.00020455,-0.00001550,-0.00180155,428.49512595,0.09266985,0.05739699,0.00058331,-0.97731848,0.17689245,7.67025000],rotH:-17.24,tilt:97.77,diam:'50,724 km',mass:'8.68×10²⁵ kg',grav:'8.9 m/s²',temp:'−195 °C',atmo:'83% H₂, 15% He, 2% CH₄',moons:29,color:0x67e8f9,vr:2.35,rings:true,thin:true,fact:'An ice giant tipped on its side — it rolls around the Sun at a 97.77° tilt with retrograde rotation, so its poles take turns facing the Sun for 21 years at a time.'},
+ {id:'neptune',name:'Neptune',a:30.06992276,e:0.00859048,I:1.77004347,L:-55.12002969,lp:44.96476227,om:131.78422574,period:60182,rates:[0.00026291,0.00005105,0.00035372,218.45945325,-0.32241464,-0.00508664],t2:[30.06952752,0.00895439,1.77005520,304.22289287,46.68158724,131.78635853,0.00006447,0.00000818,0.00022400,218.46515314,0.01009938,-0.00606302,-0.00041348,0.68346318,-0.10162547,7.67025000],rotH:16.11,tilt:28.32,diam:'49,244 km',mass:'1.02×10²⁶ kg',grav:'11.2 m/s²',temp:'−200 °C',atmo:'80% H₂, 19% He, 1% CH₄',moons:16,color:0x2563eb,vr:2.25,fact:'The windiest planet, with storms up to 2,100 km/h. It was found by mathematics — predicted from wobbles in Uranus’s orbit before anyone saw it (1846).'}];
+/* Spin poles (polish12 audit): ONE pole table for every body, used by
+   the observatory spin group, SURF_SPIN (destination canonical
+   orientation + surface sky) and skyPoleApp, so the three views can
+   no longer disagree about where an axis points. a0/d0 are the BASE
+   coefficients of the IAU pole series (WGCCRE 2015 Tables 1-3 unless
+   noted; Earth's (0,90) is the J2000 mean pole only — poleAtDeg
+   special-cases it to the IERS CIP, polish15) — poleAtDeg(id,d)
+   below adds the linear T terms and the
+   nutation/precession series, so the tables alone are NOT the pole
+   at any epoch (polish14: Triton's base (299.36, 41.17) sits 20.9 deg
+   from its true pole; Miranda's base 4.3 deg; the Moon's 1.6 deg).
+   Before polish12 only Haumea had its pole vector; every other planet/dwarf used
+   Euler rotation.z = tilt magnitude, which puts the pole in the app
+   X-Y plane at the wrong azimuth (Earth's pole ~33 deg from truth),
+   the Sun spun at d*0.09 rad/day (69.8 d, no tilt), moons spun at a
+   generic d*0.5 rad/day about ecliptic north, and Makemake/Eris had
+   no SURF_SPIN entry at all (surface-sky basis fell back to the
+   celestial pole at rate 0).
+   Haumea: dynamically determined from the satellite orbits, HST-only
+   fit (Proudfoot et al. 2024, PSJ 5, 69) — obliquity 87.1 deg to its
+   orbit, 76.8 deg to the ecliptic. The occultation ring pole
+   (285.1, -10.6; Ortiz et al. 2017) lies 2.3 deg away (~2 sigma);
+   the ring is drawn in the equatorial plane, so that offset is a
+   disclosed limit, not modelled. Prime-meridian phase is a
+   convention (w0=0): no resolved surface exists to register.
+   Eris: pole NOT directly measured — assumed aligned with Dysnomia's
+   orbit pole (RA 36.17, Dec 44.51; Holler et al. 2021, Icarus 355,
+   114130), the standard assumption for the double-synchronous
+   system: obliquity 78.29 deg to Eris's orbit, 61.59 deg to the
+   ecliptic. Makemake: pole unmeasured and only weakly constrained
+   (if aligned with MK2's orbit, ecliptic inclination 63-87 deg with
+   a prograde/retrograde mirror ambiguity; Parker et al. 2016) — the
+   entry below is a DISCLOSED PLACEHOLDER at ecliptic north
+   (RA 270, Dec 66.5607), exactly like Nereid's placeholder sphere:
+   no pole is invented, and the panel says so.
+   Polish13 (prime-meridian phase / IAU W audit): Pluto's pole was
+   the pre-2006 north-of-invariable pole (313.02, 9.09) with
+   W = 236.77 - 56.3623195d. Dwarf planets use the IAU POSITIVE
+   pole (WGCCRE 2015 Table 3): Pluto/Charon (132.993, -6.163),
+   W = 302.695 + 56.3625225d, prime meridian = mean sub-Charon
+   meridian. The old pole is 177.1 deg from the positive pole, so
+   the map was drawn upside down (Sputnik Planitia, site lat +20,
+   sat in the southern hemisphere of the drawn frame) and the
+   drawn ecliptic tilt was 64.4 deg (112.8 deg for the positive
+   pole; obliquity to orbit 119.5 deg, not the old panel 122.5).
+   Mercury's pole moves to the MESSENGER/WGCCRE 2015 value
+   (281.0103, 61.4155). */
+var SPIN_POLE={
+ sun:{a0:286.13,d0:63.87},mercury:{a0:281.0103,d0:61.4155},venus:{a0:272.76,d0:67.16},
+ earth:{a0:0,d0:90},mars:{a0:317.269202,d0:54.432516},jupiter:{a0:268.056595,d0:64.495303},
+ saturn:{a0:40.589,d0:83.537},uranus:{a0:257.311,d0:-15.175},neptune:{a0:299.36,d0:43.46},
+ ceres:{a0:291.42744,d0:66.76033},pluto:{a0:132.993,d0:-6.163},haumea:{a0:282.9,d0:-9.7},
+ makemake:{a0:270,d0:66.560719},eris:{a0:36.17,d0:44.51}};
+var HAUMEA_POLE=SPIN_POLE.haumea;
+/* Moon spin poles (IAU WGCCRE 2015 Table 2 base coefficients; the
+   nutation/precession series are in poleAtDeg — polish14). Titan was
+   the superseded (36.41, 83.94); WGCCRE 2015 gives (39.4827, 83.4279), 0.61 deg
+   away. Charon shares Pluto's positive pole (Table 3), not the old
+   north-of-invariable pole. Amalthea (268.05, 64.49) was
+   missing and fell back to Jupiter's pole; Nereid has NO entry — its
+   pole is unknown (Grav et al. 2003), so it uses Neptune's as a
+   disclosed placeholder via poleAtDeg, never as a measured pole. */
+var MOON_POLE={
+ moon:{a0:269.9949,d0:66.5392},phobos:{a0:317.67071657,d0:52.88627266},deimos:{a0:316.65705808,d0:53.50992033},
+ io:{a0:268.05,d0:64.50},europa:{a0:268.08,d0:64.51},ganymede:{a0:268.20,d0:64.57},callisto:{a0:268.72,d0:64.83},amalthea:{a0:268.05,d0:64.49},
+ mimas:{a0:40.66,d0:83.52},enceladus:{a0:40.66,d0:83.52},tethys:{a0:40.66,d0:83.52},dione:{a0:40.66,d0:83.52},
+ rhea:{a0:40.38,d0:83.55},titan:{a0:39.4827,d0:83.4279},iapetus:{a0:318.16,d0:75.03},
+ miranda:{a0:257.43,d0:-15.08},ariel:{a0:257.43,d0:-15.10},umbriel:{a0:257.43,d0:-15.10},titania:{a0:257.43,d0:-15.10},oberon:{a0:257.43,d0:-15.10},
+ triton:{a0:299.36,d0:41.17},proteus:{a0:299.27,d0:42.91},charon:{a0:132.993,d0:-6.163}};
+/* Polish14 — pole nutation/precession. poleAtDeg(id,d,out) evaluates
+   the full IAU WGCCRE 2015 alpha0/delta0 series (Archinal et al.
+   2018, Tables 1-2; T = Julian centuries, d = days since J2000):
+   linear precession terms plus every published periodic term, for
+   every planet and moon that has one. Before this batch the BASE
+   coefficients were drawn as the pole at all epochs, which is wrong
+   by the series amplitude: Triton 20.9 deg (its pole precesses about
+   Neptune's on the N7 = 177.85 + 52.316T argument, ~688 yr period,
+   staying 22.66 deg from Neptune's pole), Miranda 4.26 deg, Deimos
+   1.80, the Moon 1.56, Mimas 1.60, Tethys 1.07, Phobos 1.06,
+   Neptune/Proteus ~0.5, Europa 0.46, Iapetus 0.42 at 2026 (its
+   linear term is -3.949T/-1.143T, 1.5 deg/century). Mars's table
+   entry was the J2000-evaluated pole (317.681, 52.886); the series
+   base is (317.269202, 54.432516) + 0.419057 sin(...) /
+   + 1.591274 cos(...), so Mars was right at J2000 and drifts
+   0.09 deg/century from truth. The Moon's series is the IAU 2009
+   mean-Earth/polar-axis expression (WGCCRE 2015 Sect. 3 removed the
+   closed form in favour of a libration ephemeris; the 2009 series,
+   as carried by NAIF pck00010, is the disclosed approximation —
+   its pole circles the ecliptic pole at 1.54 deg with the 18.6 yr
+   nodal period). Earth was left in the GMST frame by polish14
+   (WGCCRE 2015 removed the Earth expressions and refers to IERS);
+   polish15 models it properly — earthFrameEq below (IERS CIP +
+   GAST), so poleAtDeg('earth') is the CIP, 0.151 deg from the
+   J2000 pole at 2026. Sun/Venus/Uranus/dwarfs/Titan/Charon have constant
+   published poles; Nereid's placeholder follows Neptune's pole.
+   One evaluator for every view: surfBasis (canonical/destination/
+   surface sky/physics omega), the observatory spin groups, the
+   synchronous-moon frames and skyPoleApp all read poleAtDeg, so no
+   view can draw a different north. out is caller-owned: no
+   per-frame allocation. */
+var _poleTmp=[0,0];
+function _sinD(x){return Math.sin((x%360)*D2R)}
+function _cosD(x){return Math.cos((x%360)*D2R)}
+/* Polish15 — Earth IERS CIP/GAST frame. Before this batch Earth was
+   the degenerate GMST frame: pole fixed at the J2000 pole (RA 0,
+   Dec 90) and prime meridian at RA = GMST in J2000 coordinates.
+   That is wrong by the accumulated precession: at 2026 the true
+   pole (CIP, Celestial Intermediate Pole) sits 0.151 deg from the
+   J2000 pole and the Greenwich meridian direction is 0.346 deg
+   from the old GMST direction (the mean equinox of date has
+   precessed that far in RA) — the terminator and every surface
+   point's inertial direction were off by ~1.4 minutes of time,
+   growing 0.013 deg/yr. earthFrameEq(d,out) is the one evaluator:
+   it returns the body-fixed basis {X = Greenwich meridian,
+   Y = 90 deg east, Z = ITRS pole} as a flat [X,Y,Z] array in GCRS
+   (J2000 equatorial) coordinates, from the IAU 2006 precession
+   angles (zeta_A/theta_A/z_A, Capitaine et al. P03), IAU 2000
+   nutation truncated to its two largest terms (dpsi = -17.20
+   sin Omega - 1.32 sin 2L_sun, deps = 9.20 cos Omega + 0.20
+   cos 2L_sun arcsec; omitted terms < ~0.3 arcsec), mean obliquity
+   eps_A, and GAST = GMST + dpsi cos eps_A (equation of the
+   equinoxes; complementary terms < 0.1 arcsec omitted). The
+   basis is the rows of the nutation-precession matrix NP:
+   the CIP is its third row, X_TIRS = cos(GAST)*row0 +
+   sin(GAST)*row1 — that intermediate (TIRS) basis is then rotated
+   by polar motion (polish17, polarMotionArcsec below) into the
+   ITRS basis geographic coordinates actually live in: the CIP
+   sits (xp, -yp) from the ITRS pole (xp along the Greenwich
+   meridian, yp along 90 deg west), so Z = normalize(-xp X_TIRS +
+   yp Y_TIRS + CIP), X = normalize(X_TIRS + xp CIP), Y = Z x X,
+   exact orthonormal. Before polish17 the drawn pole was the CIP
+   itself, 0.36 arcsec (~11 m at the surface) from the geographic
+   pole the texture/lat-lon are registered to.
+   poleAtDeg('earth') reads Z as RA/Dec, primeMeridianDeg('earth')
+   reads W off X in the (Q,P,QxP) triad, and surfBasis('earth')
+   returns the basis itself — one frame, no view can drift.
+   Not modelled (disclosed): the TIO locator s' (~47 microarcsec),
+   GCRS/J2000 frame bias (~0.02 arcsec), and polar-motion
+   residuals beyond the Bulletin A annual+Chandler model (below).
+   UT1-UTC is modelled
+   since polish16 (below): the sim clock is UTC, GAST is evaluated
+   at UT1 = UTC + (UT1-UTC), and the precession/nutation arguments
+   at TT = UTC + 32.184 + (TAI-UTC). Cached on exact d (per-frame
+   pole+W+basis share one evaluation); out is caller-owned, no
+   per-frame allocation. */
+var _earthFrameCache=[0,0,0,0,0,0,0,0,0],_earthFrameCacheD=null,_earthFrameTmp=[0,0,0,0,0,0,0,0,0];
+/* Polish16 — time scales. The sim clock (simMs, and every d =
+   (ms-J2000)/86400000 derived from it) is UTC. Three scales were
+   conflated before this batch: WGCCRE pole/W series and IAU
+   precession/nutation are functions of TT/TDB (epoch JD 2451545.0
+   TDB), while Earth rotation (GMST/GAST) is a function of UT1.
+   Taking the UTC clock as both misphased every prime meridian by
+   rate x (TT-UTC) — Jupiter 0.70 deg, Phobos 0.90 deg, Mars
+   0.28 deg at the current TT-UTC = 69.184 s — and Greenwich by
+   (UT1-UTC) x 15 arcsec/s (up to 13.5 arcsec in the leap-second
+   era; -0.10 s = -1.5 arcsec on 2026-12-16, IERS Bulletin A).
+   Model, all disclosed approximations, no EOP feed:
+   - TAI-UTC: exact leap-second table 1972-2017 (37 s since
+     2017-01-01; IERS announced no leap at end-2026). No future
+     leap is assumed, so UT1-UTC drifts past -0.9 s in prediction.
+   - DeltaT = TT-UT1: linear interpolation of observed Jan-1
+     anchors 1972-2026 (Astronomical Almanac / IERS via USNO
+     ser7 deltat.data; seasonal wiggle ~0.03 s not modelled),
+     plus the Bulletin A 2026-12-16 value (UT1-UTC = -0.1015 s)
+     and a 2027-01-01 prediction anchor. Before 1972 the clock
+     reading is taken as UT1 (pre-1972 UTC was UT2-based) and
+     DeltaT follows the Espenak & Meeus polynomials; after 2027
+     DeltaT is extrapolated at 0.25 s/yr + tidal quadratic —
+     a prediction, growing uncertain, not a measurement.
+   UT1-UTC = 32.184 + (TAI-UTC) - DeltaT then carries the leap
+   jumps exactly while DeltaT stays smooth. Cached on exact d:
+   pole/W/basis calls in one frame share one evaluation. */
+var _LEAP_D=[-10045.5,-9861.5,-9496.5,-9131.5,-8766.5,-8400.5,-8035.5,-7670.5,-7305.5,-6758.5,-6393.5,-6028.5,-5297.5,-4383.5,-3652.5,-3287.5,-2740.5,-2375.5,-2010.5,-1461.5,-914.5,-365.5,2191.5,3287.5,4564.5,5659.5,6209.5]; /* d (UTC days since J2000) at which TAI-UTC becomes 11,12,...,37 */
+var _DT_D=[-10227.5,-9861.5,-9496.5,-9131.5,-8766.5,-8400.5,-8035.5,-7670.5,-7305.5,-6939.5,-6574.5,-6209.5,-5844.5,-5478.5,-5113.5,-4748.5,-4383.5,-4017.5,-3652.5,-3287.5,-2922.5,-2556.5,-2191.5,-1826.5,-1461.5,-1095.5,-730.5,-365.5,-0.5,365.5,730.5,1095.5,1460.5,1826.5,2191.5,2556.5,2921.5,3287.5,3652.5,4017.5,4382.5,4748.5,5113.5,5478.5,5843.5,6209.5,6574.5,6939.5,7304.5,7670.5,8035.5,8400.5,8765.5,9131.5,9496.5,9845.5,9861.5];
+var _DT_V=[42.23,43.37,44.49,45.48,46.46,47.52,48.53,49.59,50.54,51.38,52.17,52.96,53.79,54.34,54.87,55.32,55.82,56.30,56.86,57.57,58.31,59.12,59.99,60.78,61.63,62.30,62.97,63.47,63.8285,64.0908,64.2998,64.4734,64.5736,64.6876,64.8452,65.1464,65.4573,65.7768,66.0699,66.3246,66.6030,66.9069,67.2810,67.6439,68.1024,68.5927,68.9676,69.2202,69.3612,69.3594,69.2945,69.2039,69.1752,69.1377,69.1099,69.2855,69.30]; /* DeltaT Jan-1 anchors 1972..2026, then 2026-12-16 (Bulletin A) + 2027-01-01 prediction */
+function taiMinusUtcSec(d){var v=10;for(var i=0;i<_LEAP_D.length;i++){if(d<_LEAP_D[i])break;v=11+i;}return v;}
+function deltaTSec(d){
+ if(d<_DT_D[0]){var y=2000+(d+0.5)/365.25,t;
+  if(y<1900){var u=(y-1820)/100;return -20+32*u*u;}
+  if(y<1920){t=y-1900;return -2.79+1.494119*t-0.0598939*t*t+0.0061966*t*t*t-0.000197*t*t*t*t;}
+  if(y<1941){t=y-1920;return 21.20+0.84493*t-0.076100*t*t+0.0020936*t*t*t;}
+  if(y<1961){t=y-1950;return 29.07+0.407*t-t*t/233+t*t*t/2547;}
+  t=y-1975;return 45.45+1.067*t-t*t/260-t*t*t/718;}
+ if(d>=_DT_D[_DT_D.length-1]){var yr=(d-_DT_D[_DT_D.length-1])/365.25;
+  return 69.30+0.25*yr+0.0031*yr*yr;} /* prediction: no future leap assumed */
+ var lo=0,hi=_DT_D.length-1;while(hi-lo>1){var mid=(lo+hi)>>1;if(d>=_DT_D[mid])lo=mid;else hi=mid;}
+ return _DT_V[lo]+(_DT_V[hi]-_DT_V[lo])*(d-_DT_D[lo])/(_DT_D[hi]-_DT_D[lo]);
+}
+var _ttCacheD=null,_ttCacheV=0,_ut1CacheD=null,_ut1CacheV=0;
+function ttMinusClockSec(d){ /* TT - clock(UTC), seconds; pre-1972 clock is UT1 */
+ if(d===_ttCacheD)return _ttCacheV;
+ _ttCacheV=d<_DT_D[0]?deltaTSec(d):32.184+taiMinusUtcSec(d);_ttCacheD=d;return _ttCacheV;}
+function ut1MinusClockSec(d){ /* UT1 - clock(UTC), seconds */
+ if(d===_ut1CacheD)return _ut1CacheV;
+ _ut1CacheV=d<_DT_D[0]?0:32.184+taiMinusUtcSec(d)-deltaTSec(d);_ut1CacheD=d;return _ut1CacheV;}
+/* Polish17 — polar motion xp/yp (arcsec), no EOP feed: the IERS
+   Bulletin A prediction formula (Vol. XXXIX No. 046, 12 Nov 2026:
+   annual A = 2pi(MJD-61356)/365.25, Chandler C = 2pi(MJD-61356)/435,
+   constants 0.1607/0.3712) plus the IERS secular mean-pole drift
+   (2018 update: +1.677/+3.460 mas/yr, linear fit to C01 1900-2015)
+   so epochs far from the anchor keep the right trend. d = 9811.5 is
+   MJD 61356 00:00 UTC in sim-clock days. At the anchor the model
+   gives (0.1266, 0.3251) vs Bulletin A observed (0.12414, 0.32322);
+   on 2026-12-16 (0.0952, 0.3503) vs its prediction table
+   (0.0922, 0.3484) — the bulletin warns the formula does not
+   reproduce its table exactly. Chandler amplitude/phase are
+   excitation-driven and decorrelate over years, so far from the
+   2026 anchor the residual grows to ~0.1 arcsec — disclosed, and
+   still well under the 0.36 arcsec offset of modelling no polar
+   motion at all. out is caller-owned. */
+var _pmTmp=[0,0];
+function polarMotionArcsec(d,out){
+ out=out||_pmTmp;
+ var dd=d-9811.5,yr=dd/365.25,A=2*Math.PI*yr,C=2*Math.PI*dd/435;
+ out[0]=0.1607+0.001677*yr-0.0219*Math.cos(A)-0.1023*Math.sin(A)
+   -0.0122*Math.cos(C)+0.0420*Math.sin(C);
+ out[1]=0.3712+0.003460*yr-0.0881*Math.cos(A)+0.0171*Math.sin(A)
+   +0.0420*Math.cos(C)+0.0122*Math.sin(C);
+ return out;
+}
+function gmstDeg(d){var T=d/36525,g=(280.46061837+360.98564736629*d+0.000387933*T*T-T*T*T/38710000)%360;return g<0?g+360:g;}
+function earthFrameEq(d,out){
+ out=out||_earthFrameTmp;
+ if(d!==_earthFrameCacheD){
+  var T=(d+ttMinusClockSec(d)/86400)/36525,AS=D2R/3600,T2=T*T,T3=T2*T,T4=T3*T,T5=T4*T; /* polish16: precession/nutation in TT */
+  var zeta=(2.650545+2306.083227*T+0.2988499*T2+0.01801828*T3-0.000005971*T4-0.0000003173*T5)*AS;
+  var theta=(2004.191903*T-0.4294934*T2-0.04182264*T3-0.000007089*T4-0.0000001274*T5)*AS;
+  var zA=(-2.650545+2306.077181*T+1.0927348*T2+0.01826837*T3-0.000028596*T4-0.0000002904*T5)*AS;
+  var eps=(84381.406-46.836769*T-0.0001831*T2+0.00200340*T3-0.000000576*T4-0.0000000434*T5)*AS;
+  var om=(125.04452-1934.136261*T)*D2R,ls2=(560.933+72001.5396*T)*D2R /* 2L_sun */;
+  var dpsi=(-17.20*Math.sin(om)-1.32*Math.sin(ls2))*AS;
+  var deps=(9.20*Math.cos(om)+0.20*Math.cos(ls2))*AS,epst=eps+deps;
+  var gast=(gmstDeg(d+ut1MinusClockSec(d)/86400)+dpsi*Math.cos(eps)/D2R)*D2R; /* polish16: GMST at UT1, not UTC */
+  var cz=Math.cos(zeta),sz=Math.sin(zeta),ct=Math.cos(theta),st=Math.sin(theta),
+      czz=Math.cos(zA),szz=Math.sin(zA);
+  /* P rows (GCRS -> mean of date, passive R3(-zA)R2(theta)R3(-zeta)) */
+  var p00=czz*ct*cz-szz*sz,p01=-czz*ct*sz-szz*cz,p02=-czz*st,
+      p10=szz*ct*cz+czz*sz,p11=-szz*ct*sz+czz*cz,p12=-szz*st,
+      p20=st*cz,p21=-st*sz,p22=ct;
+  /* N rows (mean -> true of date, R1(-eps-deps)R3(-dpsi)R1(eps)) */
+  var cp=Math.cos(dpsi),sp=Math.sin(dpsi),ce=Math.cos(eps),se=Math.sin(eps),
+      cet=Math.cos(epst),set=Math.sin(epst);
+  var n00=cp,n01=-sp*ce,n02=-sp*se,
+      n10=sp*cet,n11=cp*ce*cet+se*set,n12=cp*se*cet-ce*set,
+      n20=sp*set,n21=cp*ce*set-se*cet,n22=cp*se*set+ce*cet;
+  /* M = N P rows; CIP = M row 2, X_TIRS = cos/sin(GAST) mix of
+     rows 0/1, Y_TIRS = CIP x X_TIRS. Polish17: rotate TIRS -> ITRS
+     by polar motion (xp toward Greenwich, yp toward 90 deg west,
+     so CIP = xp X - yp Y + Z in ITRS coordinates): geographic
+     lat/lon and the texture register to the ITRS pole, not the CIP. */
+  var m00=n00*p00+n01*p10+n02*p20,m01=n00*p01+n01*p11+n02*p21,m02=n00*p02+n01*p12+n02*p22,
+      m10=n10*p00+n11*p10+n12*p20,m11=n10*p01+n11*p11+n12*p21,m12=n10*p02+n11*p12+n12*p22,
+      cg=Math.cos(gast),sg=Math.sin(gast),f=_earthFrameCache;
+  var tx=cg*m00+sg*m10,ty=cg*m01+sg*m11,tz=cg*m02+sg*m12,
+      cx=n20*p00+n21*p10+n22*p20,cy=n20*p01+n21*p11+n22*p21,cz2=n20*p02+n21*p12+n22*p22,
+      ux=cy*tz-cz2*ty,uy=cz2*tx-cx*tz,uz=cx*ty-cy*tx; /* Y_TIRS = CIP x X_TIRS */
+  var pm=polarMotionArcsec(d),px=pm[0]*AS,py=pm[1]*AS,
+      nz=1/Math.sqrt(1+px*px+py*py),nx=1/Math.sqrt(1+px*px);
+  f[6]=(-px*tx+py*ux+cx)*nz;f[7]=(-px*ty+py*uy+cy)*nz;f[8]=(-px*tz+py*uz+cz2)*nz;
+  f[0]=(tx+px*cx)*nx;f[1]=(ty+px*cy)*nx;f[2]=(tz+px*cz2)*nx;
+  f[3]=f[7]*f[2]-f[8]*f[1];f[4]=f[8]*f[0]-f[6]*f[2];f[5]=f[6]*f[1]-f[7]*f[0];
+  _earthFrameCacheD=d;
+ }
+ for(var i=0;i<9;i++)out[i]=_earthFrameCache[i];
+ return out;
+}
+function poleAtDeg(id,d,out,ttSec){
+ out=out||_poleTmp;
+ if(id==='earth'){var ef=earthFrameEq(d); /* polish15/17: ITRS-pole RA/Dec from the IERS frame (CIP + polar motion), not the J2000 pole */
+  out[0]=((Math.atan2(ef[7],ef[6])/D2R)+360)%360;
+  out[1]=Math.asin(Math.max(-1,Math.min(1,ef[8])))/D2R;return out;}
+ if(id==='nereid')return poleAtDeg('neptune',d,out); /* disclosed placeholder pole follows Neptune's */
+ var base=SPIN_POLE[id]||MOON_POLE[id];
+ if(!base){out[0]=0;out[1]=90;return out;}
+ var a=base.a0,dec=base.d0,T=(d+(ttSec===undefined?ttMinusClockSec(d):ttSec)/86400)/36525; /* polish16: WGCCRE series argument is TDB; d is the UTC clock */
+ switch(id){
+  case 'mercury': a-=0.0328*T; dec-=0.0049*T; break;
+  case 'mars':
+   a+=-0.10927547*T+0.000068*_sinD(198.991226+19139.4819985*T)
+     +0.000238*_sinD(226.292679+38280.8511281*T)
+     +0.000052*_sinD(249.663391+57420.7251593*T)
+     +0.000009*_sinD(266.183510+76560.6367950*T)
+     +0.419057*_sinD(79.398797+0.5042615*T);
+   dec+=-0.05827105*T+0.000051*_cosD(122.433576+19139.9407476*T)
+     +0.000141*_cosD(43.058401+38280.8753272*T)
+     +0.000031*_cosD(57.663379+57420.7517205*T)
+     +0.000005*_cosD(79.476401+76560.6495004*T)
+     +1.591274*_cosD(166.325722+0.5042615*T);
+   break;
+  case 'jupiter': {
+   var Ja=99.360714+4850.4046*T,Jb=175.895369+1191.9605*T,
+       Jc=300.323162+262.5475*T,Jd=114.012305+6070.2476*T,
+       Je=49.511251+64.3000*T;
+   a+=-0.006499*T+0.000117*_sinD(Ja)+0.000938*_sinD(Jb)
+     +0.001432*_sinD(Jc)+0.000030*_sinD(Jd)+0.002150*_sinD(Je);
+   dec+=0.002413*T+0.000050*_cosD(Ja)+0.000404*_cosD(Jb)
+     +0.000617*_cosD(Jc)-0.000013*_cosD(Jd)+0.000926*_cosD(Je);
+   break; }
+  case 'saturn': a-=0.036*T; dec-=0.004*T; break;
+  case 'neptune': { var N=357.85+52.316*T;
+   a+=0.70*_sinD(N); dec-=0.51*_cosD(N); break; }
+  case 'moon': {
+   /* IAU 2009 ME series (pck00010 BODY301): E1..E13 arguments in
+      deg/century; only the non-zero coefficients are written. */
+   var E1=125.045-1935.5364525*T,E2=250.089-3871.072905*T,
+       E3=260.008+475263.3328725*T,E4=176.625+487269.629985*T,
+       E6=311.589+964468.49931*T,E7=134.963+477198.869325*T,
+       E10=15.134-5806.6093575*T,E13=25.053+473327.79642*T;
+   a+=0.0031*T-3.8787*_sinD(E1)-0.1204*_sinD(E2)+0.0700*_sinD(E3)
+     -0.0172*_sinD(E4)+0.0072*_sinD(E6)-0.0052*_sinD(E10)
+     +0.0043*_sinD(E13);
+   dec+=0.0130*T+1.5419*_cosD(E1)+0.0239*_cosD(E2)-0.0278*_cosD(E3)
+     +0.0068*_cosD(E4)-0.0029*_cosD(E6)+0.0009*_cosD(E7)
+     +0.0008*_cosD(E10)-0.0009*_cosD(E13);
+   break; }
+  case 'phobos': {
+   var M1=190.72646643+15917.10818695*T,M2=21.46892470+31834.27934054*T,
+       M3=332.86082793+19139.89694742*T,M4=394.93256437+38280.79631835*T;
+   a+=-0.10844326*T-1.78428399*_sinD(M1)+0.02212824*_sinD(M2)
+     -0.01028251*_sinD(M3)-0.00475595*_sinD(M4);
+   dec+=-0.06134706*T-1.07516537*_cosD(M1)+0.00668626*_cosD(M2)
+     -0.00648740*_cosD(M3)+0.00281576*_cosD(M4);
+   break; }
+  case 'deimos': {
+   var M6=121.46893664+660.22803474*T,M7=231.05028581+660.99123540*T,
+       M8=251.37314025+1320.50145245*T,M9=217.98635955+38279.96125550*T,
+       M10=196.19729402+19139.83628608*T;
+   a+=-0.10518014*T+3.09217726*_sinD(M6)+0.22980637*_sinD(M7)
+     +0.06418655*_sinD(M8)+0.02533537*_sinD(M9)+0.00778695*_sinD(M10);
+   dec+=-0.05979094*T+1.83936004*_cosD(M6)+0.14325320*_cosD(M7)
+     +0.01911409*_cosD(M8)-0.01482590*_cosD(M9)+0.00192430*_cosD(M10);
+   break; }
+  case 'amalthea': { var J1=73.32+91472.9*T;
+   a+=-0.009*T-0.84*_sinD(J1)+0.01*_sinD(2*J1);
+   dec+=0.003*T-0.36*_cosD(J1); break; }
+  case 'io': { var J3=283.90+4850.7*T,J4=355.80+1191.3*T;
+   a+=-0.009*T+0.094*_sinD(J3)+0.024*_sinD(J4);
+   dec+=0.003*T+0.040*_cosD(J3)+0.011*_cosD(J4); break; }
+  case 'europa': {
+   var J4e=355.80+1191.3*T,J5=119.90+262.1*T,
+       J6=229.80+64.3*T,J7=352.25+2382.6*T;
+   a+=-0.009*T+1.086*_sinD(J4e)+0.060*_sinD(J5)+0.015*_sinD(J6)+0.009*_sinD(J7);
+   dec+=0.003*T+0.468*_cosD(J4e)+0.026*_cosD(J5)+0.007*_cosD(J6)+0.002*_cosD(J7);
+   break; }
+  case 'ganymede': {
+   var J4g=355.80+1191.3*T,J5g=119.90+262.1*T,J6g=229.80+64.3*T;
+   a+=-0.009*T-0.037*_sinD(J4g)+0.431*_sinD(J5g)+0.091*_sinD(J6g);
+   dec+=0.003*T-0.016*_cosD(J4g)+0.186*_cosD(J5g)+0.039*_cosD(J6g);
+   break; }
+  case 'callisto': {
+   var J5c=119.90+262.1*T,J6c=229.80+64.3*T,J8=113.35+6070.0*T;
+   a+=-0.009*T-0.068*_sinD(J5c)+0.590*_sinD(J6c)+0.010*_sinD(J8);
+   dec+=0.003*T-0.029*_cosD(J5c)+0.254*_cosD(J6c)-0.004*_cosD(J8);
+   break; }
+  case 'mimas': { var S3=177.40-36505.5*T;
+   a+=-0.036*T+13.56*_sinD(S3); dec+=-0.004*T-1.53*_cosD(S3); break; }
+  case 'enceladus': case 'dione':
+   a-=0.036*T; dec-=0.004*T; break;
+  case 'tethys': { var S4=300.00-7225.9*T;
+   a+=-0.036*T+9.66*_sinD(S4); dec+=-0.004*T-1.09*_cosD(S4); break; }
+  case 'rhea': { var S6=345.20-1016.3*T;
+   a+=-0.036*T+3.10*_sinD(S6); dec+=-0.004*T-0.35*_cosD(S6); break; }
+  case 'iapetus': a-=3.949*T; dec-=1.143*T; break;
+  case 'miranda': { var U11=102.23-2024.22*T;
+   a+=4.41*_sinD(U11)-0.04*_sinD(2*U11);
+   dec+=4.25*_cosD(U11)-0.02*_cosD(2*U11); break; }
+  case 'ariel': { var U13=304.01-51.94*T;
+   a+=0.29*_sinD(U13); dec+=0.28*_cosD(U13); break; }
+  case 'umbriel': { var U14=308.71-93.17*T;
+   a+=0.21*_sinD(U14); dec+=0.20*_cosD(U14); break; }
+  case 'titania': { var U15=340.82-75.32*T;
+   a+=0.29*_sinD(U15); dec+=0.28*_cosD(U15); break; }
+  case 'oberon': { var U16=259.14-504.81*T;
+   a+=0.16*_sinD(U16); dec+=0.16*_cosD(U16); break; }
+  case 'proteus': { var Np=357.85+52.316*T,N6=142.61+2824.6*T;
+   a+=0.70*_sinD(Np)-0.05*_sinD(N6);
+   dec+=-0.51*_cosD(Np)-0.04*_cosD(N6); break; }
+  case 'triton': { var N7=177.85+52.316*T;
+   a+=-32.35*_sinD(N7)-6.28*_sinD(2*N7)-2.08*_sinD(3*N7)
+     -0.74*_sinD(4*N7)-0.28*_sinD(5*N7)-0.11*_sinD(6*N7)
+     -0.07*_sinD(7*N7)-0.02*_sinD(8*N7)-0.01*_sinD(9*N7);
+   dec+=22.55*_cosD(N7)+2.10*_cosD(2*N7)+0.55*_cosD(3*N7)
+     +0.16*_cosD(4*N7)+0.05*_cosD(5*N7)+0.02*_cosD(6*N7)
+     +0.01*_cosD(7*N7);
+   break; }
+ }
+ out[0]=a; out[1]=dec; return out;
+}
+/* Pole (RA/Dec deg, poleAtDeg output) -> app-frame unit vector:
+   equatorial -> ecliptic -> app [x, z_ecl, -y_ecl]. D2R/CEPS/SEPS
+   are read at call time (defined below, before any builder runs).
+   out is caller-owned when given (per-frame path). */
+function spinPoleAppVec(pole,out){
+ var a=pole[0]*D2R,d=pole[1]*D2R;
+ var ex=Math.cos(d)*Math.cos(a),ey=Math.cos(d)*Math.sin(a),ez=Math.sin(d);
+ var ye=ey*CEPS+ez*SEPS,ze=-ey*SEPS+ez*CEPS;
+ out=out||[0,0,0]; out[0]=ex; out[1]=ze; out[2]=-ye; return out;
+}
+/* Polish13: the IAU node Q in the app frame. W is measured eastward
+   along the equator from Q (RA a0+90 on the ICRF equator) to the
+   prime meridian, so the canonical prime-meridian direction is
+   X = Q cos W + (P x Q) sin W (surfBasis). A spin group whose basis
+   columns are (Q, P, Q x P) therefore makes mesh.rotation.y = W
+   reproduce the canonical orientation exactly: Ry(W) sends mesh +X
+   (texture longitude 0) to Q cos W - (Q x P) sin W = X, mesh +Y to
+   the pole P, mesh -Z (east) to P x X. Before this, spinG used
+   setFromUnitVectors(Y, P) — the minimal rotation, whose azimuth
+   about P is arbitrary — and rotation.y was catalogue phase
+   (d*24/rotH, zero at J2000), so the observatory/sim face differed
+   from the destination/surface-sky canonical face by up to 163 deg
+   (Uranus; Earth 75 deg, Mars 150 deg at 2026-12-16).
+   Polish14: pole is poleAtDeg(id,d) and the group quaternion is
+   rewritten per frame into the caller's quaternion (temps are
+   module-level, no per-frame allocation), so the drawn north
+   precesses/nutates with the canonical basis. */
+var _basisQ=new THREE.Vector3(),_basisP=new THREE.Vector3(),
+    _basisZ=new THREE.Vector3(),_basisM=new THREE.Matrix4(),
+    _poleAppTmp=[0,0,0];
+function spinBasisQuat(pole,out){
+ var a=pole[0]*D2R;
+ _basisQ.set(-Math.sin(a),-Math.cos(a)*SEPS,-Math.cos(a)*CEPS);
+ spinPoleAppVec(pole,_poleAppTmp);
+ _basisP.set(_poleAppTmp[0],_poleAppTmp[1],_poleAppTmp[2]);
+ _basisZ.crossVectors(_basisQ,_basisP);
+ out=out||new THREE.Quaternion();
+ return out.setFromRotationMatrix(_basisM.makeBasis(_basisQ,_basisP,_basisZ));
+}
 var DWARFS=[
- {id:'ceres',name:'Ceres',a:2.767,e:0.0758,I:10.59,L:153.6,lp:153.4,om:80.3,period:1681.6,rotH:9.07,tilt:4,diam:'940 km',mass:'9.38×10²⁰ kg',grav:'0.27 m/s²',temp:'−105 °C mean',atmo:'Trace water vapour',moons:0,color:0xa8a29e,vr:0.55,fact:'The largest object in the asteroid belt and the only dwarf planet in the inner solar system. NASA’s Dawn spacecraft orbited it in 2015 and found bright salt deposits in Occator Crater.'},
- {id:'pluto',name:'Pluto',a:39.482,e:0.2488,I:17.16,L:238.929,lp:224.069,om:110.299,period:90560,rotH:-153.3,tilt:122.5,diam:'2,377 km',mass:'1.30×10²² kg',grav:'0.62 m/s²',temp:'−229 °C mean',atmo:'Thin N₂, CH₄, CO',moons:5,color:0xd6c3a3,vr:0.7,fact:'A Kuiper Belt world with a heart-shaped nitrogen glacier, Sputnik Planitia. New Horizons flew past in 2015. Its large moon Charon is half its size — they orbit a point in space between them.'},
- {id:'haumea',name:'Haumea',a:43.13,e:0.196,I:28.21,L:203.0,lp:238.6,om:121.8,period:103400,rotH:3.915,tilt:0,diam:'≈1,632 km (elongated)',mass:'4.0×10²¹ kg',grav:'≈0.4 m/s²',temp:'−241 °C',atmo:'None known',moons:2,color:0xe7e5e4,vr:0.5,fact:'One of the fastest-spinning large bodies known — a 3.9-hour day has stretched it into a rugby-ball shape. It has a ring and two moons, Hiʻiaka and Namaka.'},
- {id:'makemake',name:'Makemake',a:45.43,e:0.162,I:28.98,L:164.0,lp:294.8,om:79.4,period:111900,rotH:22.48,tilt:0,diam:'1,430 km',mass:'≈3×10²¹ kg',grav:'≈0.4 m/s²',temp:'−239 °C',atmo:'Possible thin N₂ (seasonal)',moons:1,color:0xd97706,vr:0.5,fact:'A red, methane-covered Kuiper Belt dwarf planet, discovered in 2005 — one of the discoveries that led to Pluto’s reclassification. It has one known moon, MK2.'},
- {id:'eris',name:'Eris',a:67.78,e:0.436,I:43.89,L:196.0,lp:151.3,om:36.0,period:203600,rotH:25.9,tilt:0,diam:'2,326 km',mass:'1.66×10²² kg',grav:'0.67 m/s²',temp:'−231 °C mean',atmo:'Possible thin N₂ (seasonal)',moons:1,color:0xd4d4d8,vr:0.55,fact:'The most massive dwarf planet — slightly heavier than Pluto. Its 2005 discovery triggered the IAU vote that reclassified Pluto. Its moon is Dysnomia.'}];
+ {id:'ceres',name:'Ceres',a:2.76555260,e:0.07969230,I:10.58802780,L:158.745540,lp:153.542841,om:80.248626820432,period:1679.8531,rotH:9.07,tilt:4,diam:'940 km',mass:'9.38×10²⁰ kg',grav:'0.28 m/s²',temp:'−105 °C mean',atmo:'Trace water vapour',moons:0,color:0xa8a29e,vr:0.55,fact:'The largest object in the asteroid belt and the only dwarf planet in the inner solar system. NASA’s Dawn spacecraft orbited it in 2015 and found bright salt deposits in Occator Crater.'},
+ {id:'pluto',name:'Pluto',a:39.482,e:0.2488,I:17.16,L:238.929,lp:224.069,om:110.299,period:90560,rotH:153.293,tilt:119.51,rotLabel:'6.387 days (retrograde to orbit; IAU positive-pole system)',diam:'2,377 km',mass:'1.30×10²² kg',grav:'0.62 m/s²',temp:'−229 °C mean',atmo:'Thin N₂, CH₄, CO',moons:5,color:0xd6c3a3,vr:0.7,fact:'A Kuiper Belt world with a heart-shaped nitrogen glacier, Sputnik Planitia. New Horizons flew past in 2015. Its large moon Charon is half its size — they orbit a point in space between them. Its IAU positive pole (RA 132.993°, Dec −6.163°) tips it 119.5° to its orbit, and its prime meridian is the mean sub-Charon meridian, so Sputnik Planitia sits near longitude 180° on the anti-Charon face.'},
+ {id:'haumea',name:'Haumea',a:43.06029024,e:0.19444301,I:28.20847393,L:192.007688,lp:362.476603,om:121.78605613294,period:103208.1173,rotH:3.915,tilt:76.8,tiltLabel:'76.8° to ecliptic (87.1° to orbit)',diam:'2,322 × 1,704 × 1,026 km (triaxial)',mass:'4.0×10²¹ kg',grav:'≈0.4 m/s²',temp:'−241 °C',atmo:'None known',moons:2,color:0xe7e5e4,vr:0.5,rings:true,fact:'One of the fastest-spinning large bodies known — a 3.915-hour day has stretched it into a triaxial rugby ball, semi-axes 1,161 × 852 × 513 km measured by the 2017 stellar occultation (Ortiz et al., Nature). Its spin pole (RA 282.9°, Dec −9.7°, from the satellite orbits — Proudfoot et al. 2024) tips it 87° to its orbit, so the ring and rugby-ball equator stand nearly edge-on to the ecliptic. It has a narrow ring at 2,287 km and two moons, Hiʻiaka and Namaka. No resolved surface imagery exists, so the globe is uniform catalogue colour in its measured shape.'},
+ {id:'makemake',name:'Makemake',a:45.57093317,e:0.15888900,I:29.02785604,L:155.390329,lp:376.387107,om:79.294833820941,period:112364.8069,rotH:22.8266,tilt:0,rotLabel:'22.83 h (double-peaked; 11.41 h single-peak alias)',tiltLabel:'Unknown — likely 63–87° to ecliptic if aligned with MK2’s orbit; placeholder axis shown',diam:'1,434 × ~1,420 km (equatorial × polar)',mass:'≈3×10²¹ kg',grav:'≈0.4 m/s²',temp:'−239 °C',atmo:'Possible thin N₂ (seasonal)',moons:1,color:0xd97706,vr:0.5,fact:'A red, methane-covered Kuiper Belt dwarf planet, discovered in 2005 — one of the discoveries that led to Pluto’s reclassification. The 2011 stellar occultation shows it nearly spherical: equatorial diameter 1,434 km, polar about 1,420 km (flattening ~1%). It has one known moon, MK2. Its day is 22.8266 h in the double-peaked light-curve solution (Hromakina et al. 2019; the 11.4133 h single-peak alias is not excluded). Its spin pole has never been measured — MK2’s near-edge-on orbit implies a high tilt, 63–87° to the ecliptic if the axis aligns with the moon’s orbit (Parker et al. 2016), with a mirror ambiguity — so the axis drawn here is a disclosed ecliptic-north placeholder, not a measurement. No resolved surface imagery exists, so the globe is uniform catalogue colour.'},
+ {id:'eris',name:'Eris',a:67.93394688,e:0.43823853,I:43.92582795,L:21.578056,lp:186.799694,om:36.004770444172,period:204516.6629,rotH:378.861576,tilt:78.3,rotLabel:'15.786 days (synchronous with Dysnomia)',tiltLabel:'≈78.3° to orbit (assumed — Dysnomia orbit pole; 61.6° to ecliptic)',diam:'2,326 km',mass:'1.66×10²² kg',grav:'0.82 m/s²',temp:'−231 °C mean',atmo:'Possible thin N₂ (seasonal)',moons:1,color:0xd4d4d8,vr:0.55,fact:'The most massive dwarf planet — slightly heavier than Pluto. Its 2005 discovery triggered the IAU vote that reclassified Pluto. The 2010 stellar occultation measured it close to spherical, 2,326 ± 12 km across (Sicardy et al. 2011) — the sphere here is the measured shape. Its moon is Dysnomia, and Eris is tidally locked to it: one rotation takes 15.786 days, the same as Dysnomia’s orbit (Szakáts et al. 2023; Bernstein et al. 2023) — a double-synchronous pair like Pluto–Charon, not the ~26 h day once quoted. Eris passed aphelion in 1977 and is now about 95 AU from the Sun — the most distant dwarf planet in the scene, over twice the current distance of Pluto. Its pole is assumed aligned with Dysnomia’s orbit pole (RA 36.17°, Dec 44.51°; Holler et al. 2021), tipping it ≈78° to its orbit. No resolved surface imagery exists, so the globe is uniform catalogue colour.'}];
 /* Moons: real diameters (km), orbital periods (days) and semi-major axes (km). Phase at J2000 approximate. */
 var MOONS=[
- {n:'Moon',p:'earth',d:3474,per:27.3217,dist:384400,c:0xd1d5db,f:'Earth’s only natural satellite. It stabilises our axial tilt, drives the tides, and is drifting away at 3.8 cm per year. Its phase in Mission Control is computed from the simulation clock.'},
+ {n:'Moon',p:'earth',d:3474,per:27.3217,dist:384400,c:0xd1d5db,f:'Earth’s only natural satellite. It stabilises our axial tilt, drives the tides, and is drifting away at 3.8 cm per year. It rotates once per orbit, keeping the same face to Earth on average — but not exactly: libration rocks that face by up to ±7.9° in longitude and ±6.7° in latitude over each month (its spin is steady while its orbital speed and tilt vary), so over time we see 59% of its surface. Watch the limb features rock as you warp time.'},
  {n:'Phobos',p:'mars',d:22,per:0.3187,dist:9376,c:0xb45309,f:'A lumpy, cratered moon orbiting Mars faster than the planet rotates — it rises in the west. Tides are slowly dragging it inward; it will one day shatter into a ring.'},
- {n:'Deimos',p:'mars',d:12,per:1.2624,dist:23463,c:0xd6d3d1,f:'The smaller, smoother outer moon of Mars, coated in dust that fills its craters. Named for the Greek god of dread, brother of Phobos (fear).'},
+ {n:'Deimos',p:'mars',d:12.5,dims:'16.1 × 11.8 × 10.2 km (triaxial)',per:1.2624,dist:23463,c:0xd6d3d1,f:'The smaller, smoother outer moon of Mars, coated in dust that fills its craters. A triaxial ellipsoid 16.1 × 11.8 × 10.2 km (spacecraft shape model), long axis pointing at Mars. Named for the Greek god of dread, brother of Phobos (fear).'},
  {n:'Io',p:'jupiter',d:3643,per:1.7691,dist:421700,c:0xfde047,f:'The most volcanically active body in the solar system — over 400 volcanoes driven by tidal squeezing from Jupiter, Europa and Ganymede.'},
- {n:'Europa',p:'jupiter',d:3122,per:3.5512,dist:671034,c:0xe0f2fe,f:'An ice shell hides a global saltwater ocean holding perhaps twice Earth’s water. NASA’s Europa Clipper, launched 14 Oct 2024, arrives in 2030 to investigate its habitability.'},
+ {n:'Europa',p:'jupiter',d:3122,per:3.5512,dist:671034,c:0xe0f2fe,f:'An ice shell hides a global saltwater ocean holding perhaps twice Earth’s water. NASA’s Europa Clipper, launched 14 Oct 2024, arrives in 2030 to investigate its habitability. Its eccentric orbit (e = 0.009) swings its distance from Jupiter between 665k and 677k km and rocks its locked face by ±1.1° — both in the drawn orbit outside the cached Horizons window too.'},
  {n:'Ganymede',p:'jupiter',d:5268,per:7.1546,dist:1070412,c:0xa8a29e,f:'The largest moon in the solar system — bigger than Mercury — and the only moon with its own internal magnetic field. It also hides a deep subsurface ocean.'},
- {n:'Callisto',p:'jupiter',d:4821,per:16.689,dist:1882709,c:0x78716c,f:'The most heavily cratered body known: an ancient, unchanged surface of dark ice and rock some 4 billion years old.'},
- {n:'Amalthea',p:'jupiter',d:167,per:0.4982,dist:181400,c:0xdc2626,f:'A small, deep-red irregular moon inside Io’s orbit, dusted by material blasted off Io. It gives Jupiter’s faint inner ring its dust.'},
- {n:'Mimas',p:'saturn',d:396,per:0.9424,dist:185539,c:0xd6d3d1,f:'Dominated by the Herschel crater, a third of its diameter — an impact that nearly shattered it. Nicknamed the “Death Star” moon.'},
+ {n:'Callisto',p:'jupiter',d:4821,per:16.689,dist:1882709,c:0x78716c,f:'The most heavily cratered body known: an ancient, unchanged surface of dark ice and rock some 4 billion years old. Its orbit is eccentric (e = 0.007), so its distance from Jupiter swings from 1.869M to 1.896M km each 16.7-day orbit — that swing is in the drawn orbit outside the cached Horizons window too, not a circle at the mean distance.'},
+ {n:'Amalthea',p:'jupiter',d:167,per:0.4982,dist:181400,c:0xdc2626,dims:'250 × 146 × 128 km (triaxial)',f:'A small, deep-red irregular moon inside Io’s orbit, dusted by material blasted off Io. A triaxial ellipsoid 250 × 146 × 128 km (Galileo imaging), long axis pointing at Jupiter. It gives Jupiter’s faint inner ring its dust. No complete map exists, so the globe is uniform catalogue colour in its measured shape.'},
+ {n:'Mimas',p:'saturn',d:396,per:0.9424,dist:185539,c:0xd6d3d1,f:'Dominated by the Herschel crater, a third of its diameter — an impact that nearly shattered it. Nicknamed the “Death Star” moon. Its eccentric orbit (e = 0.018) swings its distance from Saturn between 183k and 189k km and rocks its locked face by ±2.4° each 22.6-hour orbit — in the drawn orbit outside the cached Horizons window too.'},
  {n:'Enceladus',p:'saturn',d:504,per:1.3702,dist:237948,c:0xf0f9ff,f:'A brilliant white ice moon spraying salty ocean water into space from south-pole geysers — the source of Saturn’s E ring, and a prime place to search for life.'},
  {n:'Tethys',p:'saturn',d:1062,per:1.8880,dist:294619,c:0xe7e5e4,f:'An almost pure water-ice moon scarred by the Odysseus crater and the enormous Ithaca Chasma canyon system.'},
  {n:'Dione',p:'saturn',d:1123,per:2.7369,dist:377396,c:0xd6d3d1,f:'An icy moon with wispy fractures on its trailing hemisphere and a possible thin oxygen exosphere, observed by Cassini.'},
  {n:'Rhea',p:'saturn',d:1527,per:4.5182,dist:527108,c:0xccc7c0,f:'Saturn’s second-largest moon — a dirty snowball of ice and rock with a heavily cratered surface.'},
- {n:'Titan',p:'saturn',d:5150,per:15.945,dist:1221870,c:0xf59e0b,f:'Larger than Mercury, with a thick nitrogen atmosphere, rain, rivers and lakes of liquid methane. NASA’s Dragonfly rotorcraft will fly there in the 2030s.'},
- {n:'Iapetus',p:'saturn',d:1436,per:79.321,dist:3560820,c:0xa8a29e,f:'A two-tone moon: one hemisphere as dark as coal, the other bright as snow, split by an equatorial ridge 13 km high — a “walnut” world.'},
- {n:'Miranda',p:'uranus',d:472,per:1.4135,dist:129390,c:0xbae6fd,f:'Has the tallest known cliff in the solar system, Verona Rupes (~20 km), and a patchwork surface suggesting it was once shattered and reassembled.'},
+ {n:'Titan',p:'saturn',d:5150,per:15.945,dist:1221870,c:0xf59e0b,f:'Larger than Mercury, with a thick nitrogen atmosphere, rain, rivers and lakes of liquid methane. NASA’s Dragonfly rotorcraft will fly there in the 2030s. It keeps the same face to Saturn on average, but libration rocks that face by ±3.3° in longitude each 16-day orbit — its spin is steady while its orbital speed varies on its eccentric (e = 0.029) orbit. Warp time and watch the limb features rock. The same eccentricity swings its distance from 1.19M to 1.26M km each orbit — in the drawn orbit outside the cached Horizons window too, not a circle at the mean distance.'},
+ {n:'Iapetus',p:'saturn',d:1436,per:79.321,dist:3560820,c:0xa8a29e,f:'A two-tone moon: one hemisphere as dark as coal, the other bright as snow, split by an equatorial ridge 13 km high — a “walnut” world. Its orbit is eccentric (e = 0.030) and tilted far out of Saturn’s equatorial plane, so its distance swings from 3.46M to 3.67M km each 79-day orbit — that swing is in the drawn orbit outside the cached Horizons window too, not a circle at the mean distance.'},
+ {n:'Miranda',p:'uranus',d:472,per:1.4135,dist:129900,c:0xbae6fd,f:'Has the tallest known cliff in the solar system, Verona Rupes (~20 km), and a patchwork surface suggesting it was once shattered and reassembled.'},
  {n:'Ariel',p:'uranus',d:1158,per:2.5204,dist:191020,c:0xe0f2fe,f:'The brightest Uranian moon, with young, smooth plains and huge fault canyons suggesting past internal activity.'},
  {n:'Umbriel',p:'uranus',d:1169,per:4.1442,dist:266300,c:0x78716c,f:'The darkest of Uranus’s major moons, with one puzzling bright ring on its surface — the Wunda crater.'},
  {n:'Titania',p:'uranus',d:1578,per:8.7059,dist:435910,c:0xd6c3a3,f:'The largest moon of Uranus, cut by the Messina Chasma, a canyon system longer than the Grand Canyon.'},
  {n:'Oberon',p:'uranus',d:1523,per:13.4632,dist:583520,c:0xb45309,f:'The outermost major Uranian moon — old, red and cratered, with a mountain rising ~6 km from one crater floor.'},
- {n:'Proteus',p:'neptune',d:420,per:1.1223,dist:117647,c:0xa8a29e,f:'A dark, irregular moon — the largest body known that gravity has not pulled into a sphere. Seen only by Voyager 2 in 1989.'},
- {n:'Triton',p:'neptune',d:2707,per:-5.8769,dist:354760,c:0xfbcfe8,f:'A captured Kuiper Belt world orbiting Neptune backwards (retrograde). It has nitrogen geysers and, at −235 °C, the coldest measured surface in the solar system.'},
- {n:'Nereid',p:'neptune',d:340,per:360.14,dist:5513400,c:0xd4d4d8,f:'Has one of the most eccentric orbits of any moon (e ≈ 0.75) — likely a captured object, swinging from 1.4M to 9.6M km from Neptune.'},
+ {n:'Proteus',p:'neptune',d:420,dims:'440 × 416 × 404 km (triaxial)',per:1.1223,dist:117647,c:0xa8a29e,f:'A dark, irregular moon — the largest body known that gravity has not pulled into a sphere. Drawn as its measured triaxial ellipsoid 440 × 416 × 404 km; the real body is boxier still, with flat facets. Seen only by Voyager 2 in 1989.'},
+ {n:'Triton',p:'neptune',d:2707,per:-5.8769,dist:354760,c:0xfbcfe8,f:'A captured Kuiper Belt world orbiting Neptune backwards (retrograde). It has nitrogen geysers and, at −235 °C, the coldest measured surface in the solar system. Its spin axis precesses around Neptune’s pole once every ~688 years, so its poles take turns facing the Sun for centuries at a time — watch its north pole swing as you warp time.'},
+ {n:'Nereid',p:'neptune',d:340,per:360.14,dist:5513400,c:0xd4d4d8,f:'Has one of the most eccentric orbits of any moon (e ≈ 0.75) — likely a captured object, swinging from 1.4M to 9.6M km from Neptune — that swing is in the drawn orbit outside the cached Horizons window too, on a real eccentric Kepler ellipse (e = 0.746), not a circle at the mean distance. Its shape is unknown — Voyager 2 could not resolve it and light curves only cap the elongation at 1.3:1 — so the sphere is a disclosed placeholder at the measured mean size, not a measured shape.'},
  {n:'Charon',p:'pluto',d:1212,per:6.3872,dist:19591,c:0xd6d3d1,f:'Half Pluto’s size. The pair are tidally locked and orbit a point in space between them — a true double world, imaged by New Horizons in 2015.'}];
 /* Spacecraft POSITION DATA — calculated from documented reference data, never live
    telemetry. Voyagers/New Horizons: heliocentric distance at refEpoch + measured
@@ -60,13 +518,13 @@ var CRAFT=[
  {id:'iss',name:'International Space Station',kind:'earth',perMin:92.9,orbKm:6779,alt:'408 km altitude · 51.6° inclination',launch:'20 Nov 1998 (first module)',status:'Active — crewed',color:0xf8fafc,f:'The largest structure humans have put in space, continuously occupied since November 2000. It circles Earth every ~93 minutes. Position here is propagated by SGP4 (satellite.js) from real CelesTrak two-line elements — refreshed from CelesTrak when the network allows, seeded from a bundled TLE otherwise; if no TLE loads it falls back to period propagation.',src:'NASA ISS mission page · CelesTrak TLEs'},
  {id:'hubble',name:'Hubble Space Telescope',kind:'earth',perMin:95.4,orbKm:6906,alt:'535 km altitude',launch:'24 Apr 1990',status:'Active',color:0x93c5fd,f:'Three decades of landmark astronomy from low Earth orbit, serviced five times by astronauts. Propagated by SGP4 from its CelesTrak TLE (catalogue 20580) when that element set loads; otherwise from its real ~95-minute period.',src:'NASA Hubble mission page · CelesTrak TLEs'},
  {id:'jwst',name:'James Webb Space Telescope',kind:'l2',launch:'25 Dec 2021',status:'Active — Sun–Earth L2 halo orbit',color:0xfbbf24,f:'Webb orbits the Sun–Earth Lagrange point 2, about 1.5 million km beyond Earth, shielded by its tennis-court-sized sunshield. Shown at the L2 point relative to Earth’s calculated position.',src:'NASA Webb mission page'},
- {id:'parker',name:'Parker Solar Probe',kind:'sunorbit',a:0.388,e:0.88,period:88,launch:'12 Aug 2018',status:'Active — closest spacecraft to the Sun',color:0xfb923c,f:'In December 2024 Parker made the closest approach to the Sun ever — 6.1 million km — at 692,000 km/h, the fastest human-made object. Shown on a Keplerian ellipse matching its real orbit (period 88 days).',src:'NASA Parker Solar Probe'},
+ {id:'parker',name:'Parker Solar Probe',kind:'sunorbit',a:0.388,e:0.88,period:88,launch:'12 Aug 2018',status:'Active — closest spacecraft to the Sun',color:0xfb923c,f:'In December 2024 Parker made the closest approach to the Sun ever — 6.1 million km above the Sun’s surface — at 692,000 km/h, the fastest human-made object. Shown on a Keplerian ellipse matching its real orbit (period 88 days).',src:'NASA Parker Solar Probe'},
  {id:'juno',name:'Juno',kind:'jupiter',per:53,launch:'5 Aug 2011',status:'Active — extended mission at Jupiter',color:0xe7d8a8,f:'Juno has orbited Jupiter since 2016 on a long polar orbit, probing its gravity, magnetic field and deep atmosphere, and flying by Ganymede, Europa and Io.',src:'NASA Juno mission page'},
- {id:'voyager1',name:'Voyager 1',kind:'escape',refAU:172.59,refDate:'2026-12-08',auPerYr:3.57,lon:255,lat:33,launch:'5 Sep 1977',status:'Active — interstellar space (since 2012)',color:0x4ade80,f:'The most distant human-made object. It crossed into interstellar space in August 2012 and still returns data on a signal weaker than a watch battery, taking ~24 hours one-way. Distance calculated from JPL’s reference distance and velocity — not live telemetry.',src:'NASA Voyager mission status'},
- {id:'voyager2',name:'Voyager 2',kind:'escape',refAU:144.68,refDate:'2026-12-08',auPerYr:3.18,lon:290,lat:-33,launch:'20 Aug 1977',status:'Active — interstellar space (since 2018)',color:0x4ade80,f:'The only spacecraft to visit Uranus and Neptune. It entered interstellar space in November 2018 and still studies the heliosphere boundary. Distance calculated from JPL reference values — not live telemetry.',src:'NASA Voyager mission status'},
- {id:'newhorizons',name:'New Horizons',kind:'escape',refAU:66.25,refDate:'2026-12-08',auPerYr:2.86,lon:287,lat:-4,launch:'19 Jan 2006',status:'Active — Kuiper Belt extended mission',color:0xf0abfc,f:'Flew past Pluto in July 2015 and the Kuiper Belt object Arrokoth in 2019 — the most distant object ever explored up close. Distance calculated from mission reference values — not live telemetry.',src:'NASA New Horizons'},
- {id:'perseverance',name:'Perseverance rover',kind:'mars',launch:'30 Jul 2020 · landed 18 Feb 2021',status:'Active — Jezero Crater, Mars',color:0xfb923c,f:'NASA’s Mars 2020 rover is caching rock samples in Jezero Crater and carried the Ingenuity helicopter. Shown riding on Mars at its calculated position.',src:'NASA Mars 2020'},
- {id:'curiosity',name:'Curiosity rover',kind:'mars',off:[ -1.0,0.7,-0.6],launch:'26 Nov 2011 · landed 6 Aug 2012',status:'Active — Gale Crater, Mars',color:0xfacc15,f:'The car-sized rover that found ancient lakebeds and organic molecules in Gale Crater, still climbing Mount Sharp after more than a decade. Shown riding on Mars at its calculated position, offset from Perseverance (Jezero vs Gale).',src:'NASA Mars Science Laboratory'},
+ {id:'voyager1',name:'Voyager 1',kind:'escape',refAU:172.5801,refDate:'2026-12-08',auPerYr:3.56109,lon:256.7892,lat:35.1596,velAUyr:[-0.436487,-2.871321,2.073905],launch:'5 Sep 1977',status:'Active — interstellar space (since 2012)',color:0x4ade80,f:'The most distant human-made object. It crossed into interstellar space in August 2012 and still returns data on a signal weaker than a watch battery, taking ~24 hours one-way. Distance calculated from JPL’s reference distance and velocity — not live telemetry.',src:'NASA Voyager mission status'},
+ {id:'voyager2',name:'Voyager 2',kind:'escape',refAU:144.6765,refDate:'2026-12-08',auPerYr:3.17429,lon:290.7308,lat:-38.5426,velAUyr:[0.886719,-1.970299,-2.387055],launch:'20 Aug 1977',status:'Active — interstellar space (since 2018)',color:0x4ade80,f:'The only spacecraft to visit Uranus and Neptune. It entered interstellar space in November 2018 and still studies the heliosphere boundary. Distance calculated from JPL reference values — not live telemetry.',src:'NASA Voyager mission status'},
+ {id:'newhorizons',name:'New Horizons',kind:'escape',refAU:66.25,refDate:'2026-12-08',auPerYr:2.86,lon:288.55,lat:2.0,velAUyr:[0.910,-2.709,0.100],launch:'19 Jan 2006',status:'Active — Kuiper Belt extended mission',color:0xf0abfc,f:'Flew past Pluto in July 2015 and the Kuiper Belt object Arrokoth in 2019 — the most distant object ever explored up close. Distance calculated from mission reference values — not live telemetry.',src:'NASA New Horizons'},
+ {id:'perseverance',name:'Perseverance rover',kind:'mars',lat:18.4447,lon:77.4508,launch:'30 Jul 2020 · landed 18 Feb 2021',status:'Active — Jezero Crater, Mars',color:0xfb923c,f:'NASA’s Mars 2020 rover is caching rock samples in Jezero Crater and carried the Ingenuity helicopter. Shown riding on Mars at Jezero Crater (18.44° N, 77.45° E), rotating with the surface.',src:'NASA Mars 2020'},
+ {id:'curiosity',name:'Curiosity rover',kind:'mars',lat:-4.6,lon:137.4,launch:'26 Nov 2011 · landed 6 Aug 2012',status:'Active — Gale Crater, Mars',color:0xfacc15,f:'The car-sized rover that found ancient lakebeds and organic molecules in Gale Crater, still climbing Mount Sharp after more than a decade. Shown riding on Mars at Gale Crater (4.6° S, 137.4° E), rotating with the surface — Jezero and Gale are ~60° of longitude apart, so the two rovers are never on the same face.',src:'NASA Mars Science Laboratory'},
  {id:'mro',name:'Mars Reconnaissance Orbiter',kind:'marsorbit',perH:1.87,orbKm:3690,launch:'12 Aug 2005',status:'Active — Mars polar orbit',color:0x93c5fd,f:'NASA’s powerful Mars orbiter images the surface at ~30 cm/pixel with HiRISE and relays data for the rovers. Shown circling Mars at its real ~112-minute orbital period — propagated, not live tracking.',src:'NASA MRO mission page'},
  {id:'maven',name:'MAVEN',kind:'marsorbit',perH:4.5,orbKm:6465,launch:'18 Nov 2013',status:'Active — Mars elliptical orbit',color:0xa5b4fc,f:'MAVEN studies how Mars lost its atmosphere to space, dipping into the upper atmosphere on a real 4.5-hour elliptical orbit. Shown circling Mars at that period — propagated, not live tracking.',src:'NASA MAVEN mission page'},
  {id:'odyssey',name:'Mars Odyssey',kind:'marsorbit',perH:1.97,orbKm:3790,launch:'7 Apr 2001',status:'Active — longest-serving Mars orbiter',color:0x86efac,f:'The longest continuously active spacecraft around another planet, mapping Mars since 2001 on a ~2-hour polar orbit. Shown circling Mars at that period — propagated, not live tracking.',src:'NASA Mars Odyssey mission page'},
@@ -76,7 +534,10 @@ var CRAFT=[
 /* fix3 — numeric diameter from a REG diam string ('12,742 km',
    '≈1,632 km (elongated)'). Used for true proportional radii of moons
    and dwarf planets in the simulation. */
-function numDiamKm(el){return parseFloat(String(el.diam||'').replace(/[^\d.]/g,''))||0;}
+function numDiamKm(el){/* Polish24: catalogue diam strings never change;
+   the regex parse ran per planet per frame. Cache on the element. */
+ if(el._diamKm===undefined)el._diamKm=parseFloat(String(el.diam||'').replace(/[^\d.]/g,''))||0;
+ return el._diamKm;}
 /* fix3 — dwarf-planet ids (Ceres, Pluto, Haumea, Makemake, Eris). */
 var DWARF_IDS={}; DWARFS.forEach(function(e){DWARF_IDS[e.id]=1;});
 var CRAFT_SIZE_M={iss:109,hubble:13.2,jwst:21.2,parker:4.5,juno:20,voyager1:13,voyager2:13,newhorizons:2.1,perseverance:3,curiosity:3,mro:13.6,maven:11.4,odyssey:6,clipper:30,lucy:14.5};
@@ -89,7 +550,7 @@ function craftData(id){for(var i=0;i<CRAFT.length;i++)if(CRAFT[i].id===id)return
    so search and the Destinations list can still open it. */
 function craftDataUd(cr){
  var extra=[['3D model','No 3D model — removed 2026-12-10. Position data is kept for a future new 3D satellite.']];
- if(cr.kind==='escape'){extra=[['Distance from Sun','Calculated below'],['Reference',fmtAU(cr.refAU)+' AU on '+cr.refDate],['Velocity',(cr.auPerYr*4.74047).toFixed(2)+' km/s ('+cr.auPerYr+' AU/yr)'],['Direction','Ecliptic lon '+cr.lon+'°, lat '+cr.lat+'° (approx.)']]}
+ if(cr.kind==='escape'){extra=[['Distance from Sun','Calculated below'],['Reference',fmtAU(cr.refAU)+' AU on '+cr.refDate],['Velocity',(Math.hypot(...(cr.velAUyr||[cr.auPerYr,0,0]))*4.74047).toFixed(2)+' km/s total · radial '+cr.auPerYr+' AU/yr'],['Direction','Ecliptic lon '+cr.lon+'°, lat '+cr.lat+'° (approx.)']]}
  if(cr.kind==='earth'){extra=[['Orbit',cr.alt],['Orbital period',cr.perMin+' minutes']]}
  if(cr.kind==='marsorbit'){extra=[['Orbit','Mars · ~'+Math.round(cr.perH*60)+' min period'],['Position status','Propagated at real period — phase approximate']]}
  if(cr.kind==='cruise'){extra=[['Cruise window',cr.launchDate+' → '+cr.arrivalDate],['Target',cr.target==='jupiterL4'?'Jupiter L4 Trojan cloud':'Jupiter system'],['Position status','ILLUSTRATIVE interpolation between real endpoint positions — not an ephemeris']]}
@@ -116,28 +577,31 @@ var EVENTS=[
  {d:'2027-08-02',n:'Total solar eclipse — “Eclipse of the Century”',t:'Eclipse',f:'Totality up to 6m 23s — the longest until 2114 — crossing Egypt (Luxor) and the Red Sea. Date from NASA’s eclipse catalogue.'}];
 /* Exoplanets — NASA Exoplanet Archive confirmed values. */
 var EXO=[
- {n:'Proxima Centauri b',host:'Proxima Centauri',dist:'4.25 ly',per:'11.19 days',rad:'1.07 R⊕',mass:'1.07 M⊕ (minimum)',yr:2016,method:'Radial velocity',hz:'Habitable zone',f:'The nearest exoplanet, around the nearest star. A rocky world in its star’s habitable zone, bathed in flares from its red dwarf sun.'},
- {n:'TRAPPIST-1 e',host:'TRAPPIST-1',dist:'39.5 ly',per:'6.10 days',rad:'0.92 R⊕',mass:'0.69 M⊕',yr:2017,method:'Transit',hz:'Habitable zone',f:'The most Earth-like of seven Earth-sized planets around an ultra-cool dwarf. The full system is modelled in 3D in this section — visit it below.'},
+ {n:'Proxima Centauri b',host:'Proxima Centauri',dist:'4.25 ly',per:'11.19 days',rad:'— (not transiting; model estimate ~1.07 R⊕)',mass:'1.07 M⊕ (minimum)',yr:2016,method:'Radial velocity',hz:'Habitable zone',f:'The nearest exoplanet, around the nearest star. A rocky world in its star’s habitable zone, bathed in flares from its red dwarf sun.'},
+ {n:'TRAPPIST-1 e',host:'TRAPPIST-1',dist:'40.7 ly',per:'6.10 days',rad:'0.92 R⊕',mass:'0.69 M⊕',yr:2017,method:'Transit',hz:'Habitable zone',f:'The most Earth-like of seven Earth-sized planets around an ultra-cool dwarf. The full system is modelled in 3D in this section — visit it below.'},
  {n:'Kepler-186 f',host:'Kepler-186',dist:'582 ly',per:'129.9 days',rad:'1.17 R⊕',mass:'≈1.4 M⊕ (model estimate)',yr:2014,method:'Transit',hz:'Habitable zone',f:'The first Earth-sized planet found in another star’s habitable zone.'},
  {n:'Kepler-452 b',host:'Kepler-452',dist:'1,400 ly',per:'384.8 days',rad:'1.63 R⊕',mass:'≈5 M⊕ (model estimate)',yr:2015,method:'Transit',hz:'Habitable zone',f:'A possible rocky “cousin” of Earth orbiting a Sun-like star on a near-Earth year.'},
  {n:'51 Pegasi b',host:'51 Pegasi',dist:'50.9 ly',per:'4.23 days',rad:'— (gas giant, not transiting)',mass:'0.46 M♃ (minimum)',yr:1995,method:'Radial velocity',hz:'—',f:'The first exoplanet found around a Sun-like star — a “hot Jupiter” that rewrote planet science and won the 2019 Nobel Prize in Physics.'},
  {n:'HD 209458 b',host:'HD 209458',dist:'159 ly',per:'3.52 days',rad:'1.38 R♃',mass:'0.69 M♃',yr:1999,method:'Transit',hz:'—',f:'The first planet seen transiting its star, and the first with an atmosphere detected — its evaporating hydrogen tail was measured by Hubble.'},
  {n:'Ross 128 b',host:'Ross 128',dist:'11.03 ly',per:'9.87 days',rad:'— (not transiting)',mass:'1.35 M⊕ (minimum)',yr:2017,method:'Radial velocity',hz:'Habitable zone',f:'A temperate, roughly Earth-mass world around one of the quietest, nearest red dwarfs — among the best nearby targets in the search for life.'},
- {n:'LHS 1140 b',host:'LHS 1140',dist:'48.8 ly',per:'24.74 days',rad:'1.73 R⊕',mass:'≈6.4 M⊕',yr:2017,method:'Transit',hz:'Habitable zone',f:'A dense super-Earth in its star’s habitable zone — one of the best rocky worlds for atmospheric study with JWST.'},
+ {n:'LHS 1140 b',host:'LHS 1140',dist:'48.8 ly',per:'24.74 days',rad:'1.73 R⊕',mass:'5.60 M⊕',yr:2017,method:'Transit',hz:'Habitable zone',f:'A dense super-Earth in its star’s habitable zone — one of the best rocky worlds for atmospheric study with JWST.'},
  {n:'Epsilon Eridani b',host:'Epsilon Eridani',dist:'10.47 ly',per:'6.85 years',rad:'— (not transiting)',mass:'0.78 M♃',yr:2000,method:'Radial velocity',hz:'—',f:'A Jupiter-like giant around one of the nearest Sun-like stars, seen in fiction for decades before its real detection — the star also hosts dusty debris discs imaged by Spitzer and Herschel.'}];
-var TRAPPIST=[['b',1.511,0.79,'1.37 M⊕'],['c',2.421,1.10,'1.31 M⊕'],['d',4.050,0.78,'0.39 M⊕'],['e',6.101,0.92,'0.69 M⊕'],['f',9.207,1.05,'1.04 M⊕'],['g',12.354,1.13,'1.32 M⊕'],['h',18.767,0.77,'0.33 M⊕']];
+/* Polish38: TRAPPIST-1 b radius was 0.79 Re (planet d's value copied);
+   archive/Agol+2021 is 1.12 Re. Tuples now [letter, period d, radius Re,
+   mass, semi-major axis AU, eccentricity] (Agol et al. 2021). */
+var TRAPPIST=[['b',1.511,1.12,'1.37 M⊕',0.01154,0.004],['c',2.421,1.10,'1.31 M⊕',0.01580,0.002],['d',4.050,0.79,'0.39 M⊕',0.02227,0.006],['e',6.101,0.92,'0.69 M⊕',0.02925,0.007],['f',9.207,1.05,'1.04 M⊕',0.03849,0.009],['g',12.352,1.13,'1.32 M⊕',0.04683,0.004],['h',18.773,0.76,'0.33 M⊕',0.06189,0.004]];
 /* Deep-space objects — catalogue positions/distances (NASA/ESA). */
 var DEEP=[
- {n:'Andromeda Galaxy (M31)',t:'Galaxy',dist:'2.54 million ly',c:'#bfdbfe',s:150,f:'Our nearest large galactic neighbour — over a trillion stars, on a slow collision course with the Milky Way in ~4.5 billion years.'},
- {n:'Triangulum Galaxy (M33)',t:'Galaxy',dist:'2.73 million ly',c:'#fbcfe8',s:100,f:'The third member of the Local Group, a spiral galaxy visible to the naked eye under truly dark skies.'},
- {n:'Large Magellanic Cloud',t:'Dwarf galaxy',dist:'163,000 ly',c:'#a7f3d0',s:110,f:'A satellite galaxy of the Milky Way and the site of Supernova 1987A, the nearest observed supernova of the telescope age.'},
- {n:'Orion Nebula (M42)',t:'Star-forming nebula',dist:'1,344 ly',c:'#7dd3fc',s:80,f:'A stellar nursery visible to the naked eye in Orion’s sword, imaged in detail by Hubble and Webb.'},
- {n:'Eagle Nebula (M16)',t:'Star-forming nebula',dist:'≈5,700 ly',c:'#f0abfc',s:70,f:'Home of the “Pillars of Creation”, columns of gas and dust forming new stars.'},
- {n:'Crab Nebula (M1)',t:'Supernova remnant',dist:'6,500 ly',c:'#fde68a',s:64,f:'The wreckage of a supernova recorded by Chinese astronomers in 1054, with a pulsar spinning 30 times a second at its heart.'},
- {n:'Ring Nebula (M57)',t:'Planetary nebula',dist:'2,300 ly',c:'#4ade80',s:56,f:'The glowing shell cast off by a dying Sun-like star — a preview of our own Sun’s fate in ~5 billion years.'},
- {n:'Pleiades (M45)',t:'Open cluster',dist:'444 ly',c:'#93c5fd',s:60,f:'A young cluster of hot blue stars, the “Seven Sisters”, still wrapped in reflection nebulosity.'},
- {n:'Omega Centauri',t:'Globular cluster',dist:'15,800 ly',c:'#fef3c7',s:66,f:'The Milky Way’s largest globular cluster — some 10 million stars, likely the stripped core of a dwarf galaxy.'},
- {n:'Sagittarius A*',t:'Supermassive black hole',dist:'26,670 ly',c:'#fb923c',s:58,f:'The 4.3-million-solar-mass black hole at the Milky Way’s centre, imaged directly by the Event Horizon Telescope in 2022. Shown as a scientific visualisation.'}];
+ {n:'Andromeda Galaxy (M31)',ra:0.712,dec:41.27,t:'Galaxy',dist:'2.54 million ly',c:'#bfdbfe',s:150,f:'Our nearest large galactic neighbour — over a trillion stars, on a slow collision course with the Milky Way in ~4.5 billion years.'},
+ {n:'Triangulum Galaxy (M33)',ra:1.564,dec:30.66,t:'Galaxy',dist:'2.73 million ly',c:'#fbcfe8',s:100,f:'The third member of the Local Group, a spiral galaxy visible to the naked eye under truly dark skies.'},
+ {n:'Large Magellanic Cloud',ra:5.392,dec:-69.76,t:'Dwarf galaxy',dist:'163,000 ly',c:'#a7f3d0',s:110,f:'A satellite galaxy of the Milky Way and the site of Supernova 1987A, the nearest observed supernova of the telescope age.'},
+ {n:'Orion Nebula (M42)',ra:5.588,dec:-5.39,t:'Star-forming nebula',dist:'1,344 ly',c:'#7dd3fc',s:80,f:'A stellar nursery visible to the naked eye in Orion’s sword, imaged in detail by Hubble and Webb.'},
+ {n:'Eagle Nebula (M16)',ra:18.313,dec:-13.81,t:'Star-forming nebula',dist:'≈5,700 ly',c:'#f0abfc',s:70,f:'Home of the “Pillars of Creation”, columns of gas and dust forming new stars.'},
+ {n:'Crab Nebula (M1)',ra:5.575,dec:22.01,t:'Supernova remnant',dist:'6,500 ly',c:'#fde68a',s:64,f:'The wreckage of a supernova recorded by Chinese astronomers in 1054, with a pulsar spinning 30 times a second at its heart.'},
+ {n:'Ring Nebula (M57)',ra:18.893,dec:33.03,t:'Planetary nebula',dist:'2,300 ly',c:'#4ade80',s:56,f:'The glowing shell cast off by a dying Sun-like star — a preview of our own Sun’s fate in ~5 billion years.'},
+ {n:'Pleiades (M45)',ra:3.79,dec:24.12,t:'Open cluster',dist:'444 ly',c:'#93c5fd',s:60,f:'A young cluster of hot blue stars, the “Seven Sisters”, still wrapped in reflection nebulosity.'},
+ {n:'Omega Centauri',ra:13.447,dec:-47.48,t:'Globular cluster',dist:'15,800 ly',c:'#fef3c7',s:66,f:'The Milky Way’s largest globular cluster — some 10 million stars, likely the stripped core of a dwarf galaxy.'},
+ {n:'Sagittarius A*',ra:17.761,dec:-29.008,t:'Supermassive black hole',dist:'26,670 ly',c:'#fb923c',s:58,f:'The 4.3-million-solar-mass black hole at the Milky Way’s centre, imaged directly by the Event Horizon Telescope in 2022. Shown as a scientific visualisation.'}];
 /* ===== PHASE 4 DATA — deep-sky metadata, extra catalogue objects, nearby stars,
    visitable exoplanet systems, and large-scale structures.
    Distances/periods/radii/masses: NASA Exoplanet Archive, Messier/NGC catalogues,
@@ -156,21 +620,21 @@ var DEEP_META={
  'Omega Centauri':{cat:'Clusters',con:'Centaurus',cat2:'NGC 5139 · globular cluster',img:'assets/ds/omega-centauri.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> Omega Centauri in infrared — NASA Spitzer/WISE (false-colour infrared).'},
  'Sagittarius A*':{cat:'Black holes',con:'Sagittarius',cat2:'4.3 million M☉ · Event Horizon Telescope, 2022',imgKind:'SCIENTIFIC VISUALISATION',imgCap:'<b>Scientific visualisation:</b> the glowing ring in this scene is an artist-style rendering. The real EHT image (2022) is a radio-interferometry reconstruction of the same kind as M87* — it is not a visible-light photograph.'}};
 var DEEPX=[
- {n:'Tarantula Nebula (30 Doradus)',t:'Star-forming nebula',dist:'160,000 ly',c:'#f0abfc',s:78,cat:'Star-forming regions',con:'Dorado (inside the LMC)',cat2:'NGC 2070',img:'assets/ds/tarantula-nebula.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the Tarantula Nebula — NASA/JPL (PIA05062, public domain).',f:'The largest, most violent star-forming region in the Local Group — if it sat where Orion does, it would cast shadows at night. Its heart, cluster R136, holds some of the most massive stars known, and Supernova 1987A exploded on its outskirts.'},
- {n:'Carina Nebula — Cosmic Cliffs',t:'Star-forming nebula',dist:'7,600 ly',c:'#fda4af',s:76,cat:'Star-forming regions',con:'Carina',cat2:'NGC 3372',img:'assets/ds/carina-nebula.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the “Cosmic Cliffs” of the Carina Nebula — JWST NIRCam, July 2022 (NASA/STScI, public domain).',f:'A 7-light-year-high cliff of gas at the edge of a star-forming cavity in NGC 3372, revealed in infrared by JWST in 2022 — newborn stars and jets invisible to Hubble pour out of the dust.'},
- {n:'Helix Nebula (NGC 7293)',t:'Planetary nebula',dist:'655 ly',c:'#4ade80',s:60,cat:'Nebulae & remnants',con:'Aquarius',cat2:'NGC 7293 · Caldwell 63',img:'assets/ds/helix-nebula.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the Helix Nebula, NGC 7293 — NASA/JPL (PIA15658, public domain).',f:'One of the nearest planetary nebulae — the discarded envelope of a dying Sun-like star, nicknamed the “Eye of God”. Its central white dwarf will cool for billions of years.'},
- {n:'Veil Nebula (NGC 6960)',t:'Supernova remnant',dist:'2,400 ly',c:'#7dd3fc',s:64,cat:'Nebulae & remnants',con:'Cygnus',cat2:'NGC 6960 · the Cygnus Loop',f:'The expanding wreckage of a star about 20 times the Sun’s mass that exploded 10,000–20,000 years ago. The whole Cygnus Loop spans some 110 light-years — six full Moons across in our sky.'},
- {n:'Horsehead Nebula (B33)',t:'Dark nebula',dist:'1,375 ly',c:'#a8a29e',s:54,cat:'Nebulae & remnants',con:'Orion',cat2:'Barnard 33',f:'A cold cloud of dust silhouetted against the glowing hydrogen of IC 434 — one of the most recognisable shapes in astronomy, first photographed in 1888.'},
- {n:'47 Tucanae',t:'Globular cluster',dist:'13,000 ly',c:'#fef3c7',s:62,cat:'Clusters',con:'Tucana',cat2:'NGC 104',f:'The second-brightest globular cluster in the sky — several million ancient stars packed into a ball 120 light-years wide, orbiting the Milky Way’s halo.'},
- {n:'Great Hercules Cluster (M13)',t:'Globular cluster',dist:'22,200 ly',c:'#fde68a',s:60,cat:'Clusters',con:'Hercules',cat2:'Messier 13 · NGC 6205',f:'Some 300,000 stars in a sphere 145 light-years across. In 1974 the Arecibo radio message — a pictogram from humanity — was beamed toward M13; it will arrive in about 22,000 years.'},
- {n:'Hyades',t:'Open cluster',dist:'153 ly',c:'#93c5fd',s:52,cat:'Clusters',con:'Taurus',cat2:'Caldwell 41 · nearest open cluster',f:'The nearest open cluster to Earth — the V-shaped face of Taurus the Bull, some 625 million years old and slowly dissolving into the galactic field.'},
- {n:'Whirlpool Galaxy (M51)',t:'Galaxy',dist:'23 million ly',c:'#bfdbfe',s:120,cat:'Galaxies',con:'Canes Venatici',cat2:'Messier 51 · NGC 5194',img:'assets/ds/whirlpool-galaxy.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the Whirlpool Galaxy — NASA/JPL (PIA04230, public domain).',f:'The classic grand-design spiral, its arms lit by waves of star formation triggered by its small companion NGC 5195 swinging past. Its spiral structure was the first ever seen, sketched by Lord Rosse in 1845.'},
- {n:'Sombrero Galaxy (M104)',t:'Galaxy',dist:'29 million ly',c:'#e7e5e4',s:105,cat:'Galaxies',con:'Virgo',cat2:'Messier 104 · NGC 4594',f:'A bright nucleus and a vast dust lane seen nearly edge-on. Its central black hole, about a billion solar masses, is among the largest in the nearby universe.'},
- {n:'Centaurus A (NGC 5128)',t:'Active galaxy',dist:'12 million ly',c:'#fed7aa',s:100,cat:'Galaxies',con:'Centaurus',cat2:'NGC 5128 · nearest active galaxy',f:'The nearest active galaxy — a giant elliptical that swallowed a spiral, now firing relativistic jets from its central black hole and glowing across the whole spectrum, from radio to gamma rays.'},
- {n:'Small Magellanic Cloud',t:'Dwarf galaxy',dist:'200,000 ly',c:'#a7f3d0',s:95,cat:'Galaxies',con:'Tucana',cat2:'NGC 292 · satellite galaxy',f:'A dwarf irregular galaxy orbiting the Milky Way alongside its larger sibling the LMC, being slowly torn apart by tides — its stripped gas forms the Magellanic Stream trailing across the southern sky.'},
- {n:'M87 — Virgo A',t:'Elliptical galaxy',dist:'53.5 million ly',c:'#fde68a',s:115,cat:'Galaxies',con:'Virgo',cat2:'Messier 87 · NGC 4486',img:'assets/ds/m87-galaxy.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> galaxy M87 in infrared — NASA Spitzer (false-colour infrared). Its central black hole, M87*, was imaged directly by the Event Horizon Telescope in 2019.',f:'A supergiant elliptical at the heart of the Virgo Cluster, famous for its 5,000-light-year plasma jet. Its black hole M87* (6.5 billion solar masses) was the first black hole ever imaged, in 2019.'},
- {n:'M87* — black hole',t:'Supermassive black hole',dist:'53.5 million ly',c:'#fb923c',s:56,cat:'Black holes',con:'Virgo (centre of M87)',cat2:'Event Horizon Telescope, 2019',imgKind:'ACTUAL IMAGERY — radio reconstruction',imgCap:'<b>Actual data image, honestly described:</b> the famous orange ring of M87* is a reconstruction from radio interferometry (Event Horizon Telescope, 2019) — real observations, but not a visible-light photograph. The marker in this scene is a stylised glow.',f:'The first black hole humanity ever imaged: 6.5 billion solar masses, 55 million light-years away, its shadow ringed by superheated gas glowing in radio light. The 2019 EHT image confirmed Einstein’s predictions about black-hole shadows.'},
- {n:'Cygnus X-1',t:'Stellar-mass black hole',dist:'6,070 ly',c:'#fb923c',s:48,cat:'Black holes',con:'Cygnus',cat2:'First widely accepted black hole (1971)',imgKind:'SCIENTIFIC VISUALISATION',imgCap:'<b>Scientific visualisation:</b> no telescope can photograph this system’s disk and jets directly at this scale — the scene marker and any artist views are visualisations built from X-ray and radio measurements.',f:'A ~21-solar-mass black hole stripping gas from a blue supergiant companion — the first object widely accepted as a black hole. Stephen Hawking famously bet against it, then conceded in 1990.'}];
+ {n:'Tarantula Nebula (30 Doradus)',ra:5.644,dec:-69.1,t:'Star-forming nebula',dist:'160,000 ly',c:'#f0abfc',s:78,cat:'Star-forming regions',con:'Dorado (inside the LMC)',cat2:'NGC 2070',img:'assets/ds/tarantula-nebula.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the Tarantula Nebula — NASA/JPL (PIA05062, public domain).',f:'The largest, most violent star-forming region in the Local Group — if it sat where Orion does, it would cast shadows at night. Its heart, cluster R136, holds some of the most massive stars known, and Supernova 1987A exploded on its outskirts.'},
+ {n:'Carina Nebula — Cosmic Cliffs',ra:10.73,dec:-59.87,t:'Star-forming nebula',dist:'7,600 ly',c:'#fda4af',s:76,cat:'Star-forming regions',con:'Carina',cat2:'NGC 3372',img:'assets/ds/carina-nebula.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the “Cosmic Cliffs” of the Carina Nebula — JWST NIRCam, July 2022 (NASA/STScI, public domain).',f:'A 7-light-year-high cliff of gas at the edge of a star-forming cavity in NGC 3372, revealed in infrared by JWST in 2022 — newborn stars and jets invisible to Hubble pour out of the dust.'},
+ {n:'Helix Nebula (NGC 7293)',ra:22.494,dec:-20.84,t:'Planetary nebula',dist:'655 ly',c:'#4ade80',s:60,cat:'Nebulae & remnants',con:'Aquarius',cat2:'NGC 7293 · Caldwell 63',img:'assets/ds/helix-nebula.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the Helix Nebula, NGC 7293 — NASA/JPL (PIA15658, public domain).',f:'One of the nearest planetary nebulae — the discarded envelope of a dying Sun-like star, nicknamed the “Eye of God”. Its central white dwarf will cool for billions of years.'},
+ {n:'Veil Nebula (NGC 6960)',ra:20.761,dec:30.72,t:'Supernova remnant',dist:'2,400 ly',c:'#7dd3fc',s:64,cat:'Nebulae & remnants',con:'Cygnus',cat2:'NGC 6960 · the Cygnus Loop',f:'The expanding wreckage of a star about 20 times the Sun’s mass that exploded 10,000–20,000 years ago. The whole Cygnus Loop spans some 110 light-years — six full Moons across in our sky.'},
+ {n:'Horsehead Nebula (B33)',ra:5.683,dec:-2.46,t:'Dark nebula',dist:'1,375 ly',c:'#a8a29e',s:54,cat:'Nebulae & remnants',con:'Orion',cat2:'Barnard 33',f:'A cold cloud of dust silhouetted against the glowing hydrogen of IC 434 — one of the most recognisable shapes in astronomy, first photographed in 1888.'},
+ {n:'47 Tucanae',ra:0.401,dec:-72.08,t:'Globular cluster',dist:'13,000 ly',c:'#fef3c7',s:62,cat:'Clusters',con:'Tucana',cat2:'NGC 104',f:'The second-brightest globular cluster in the sky — several million ancient stars packed into a ball 120 light-years wide, orbiting the Milky Way’s halo.'},
+ {n:'Great Hercules Cluster (M13)',ra:16.695,dec:36.46,t:'Globular cluster',dist:'22,200 ly',c:'#fde68a',s:60,cat:'Clusters',con:'Hercules',cat2:'Messier 13 · NGC 6205',f:'Some 300,000 stars in a sphere 145 light-years across. In 1974 the Arecibo radio message — a pictogram from humanity — was beamed toward M13; it will arrive in about 22,000 years.'},
+ {n:'Hyades',ra:4.45,dec:15.87,t:'Open cluster',dist:'153 ly',c:'#93c5fd',s:52,cat:'Clusters',con:'Taurus',cat2:'Caldwell 41 · nearest open cluster',f:'The nearest open cluster to Earth — the V-shaped face of Taurus the Bull, some 625 million years old and slowly dissolving into the galactic field.'},
+ {n:'Whirlpool Galaxy (M51)',ra:13.498,dec:47.2,t:'Galaxy',dist:'23 million ly',c:'#bfdbfe',s:120,cat:'Galaxies',con:'Canes Venatici',cat2:'Messier 51 · NGC 5194',img:'assets/ds/whirlpool-galaxy.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> the Whirlpool Galaxy — NASA/JPL (PIA04230, public domain).',f:'The classic grand-design spiral, its arms lit by waves of star formation triggered by its small companion NGC 5195 swinging past. Its spiral structure was the first ever seen, sketched by Lord Rosse in 1845.'},
+ {n:'Sombrero Galaxy (M104)',ra:12.667,dec:-11.62,t:'Galaxy',dist:'29 million ly',c:'#e7e5e4',s:105,cat:'Galaxies',con:'Virgo',cat2:'Messier 104 · NGC 4594',f:'A bright nucleus and a vast dust lane seen nearly edge-on. Its central black hole, about a billion solar masses, is among the largest in the nearby universe.'},
+ {n:'Centaurus A (NGC 5128)',ra:13.425,dec:-43.02,t:'Active galaxy',dist:'12 million ly',c:'#fed7aa',s:100,cat:'Galaxies',con:'Centaurus',cat2:'NGC 5128 · nearest active galaxy',f:'The nearest active galaxy — a giant elliptical that swallowed a spiral, now firing relativistic jets from its central black hole and glowing across the whole spectrum, from radio to gamma rays.'},
+ {n:'Small Magellanic Cloud',ra:0.878,dec:-72.83,t:'Dwarf galaxy',dist:'200,000 ly',c:'#a7f3d0',s:95,cat:'Galaxies',con:'Tucana',cat2:'NGC 292 · satellite galaxy',f:'A dwarf irregular galaxy orbiting the Milky Way alongside its larger sibling the LMC, being slowly torn apart by tides — its stripped gas forms the Magellanic Stream trailing across the southern sky.'},
+ {n:'M87 — Virgo A',ra:12.514,dec:12.39,t:'Elliptical galaxy',dist:'53.5 million ly',c:'#fde68a',s:115,cat:'Galaxies',con:'Virgo',cat2:'Messier 87 · NGC 4486',img:'assets/ds/m87-galaxy.jpg',imgKind:'ACTUAL IMAGERY',imgCap:'<b>Actual imagery:</b> galaxy M87 in infrared — NASA Spitzer (false-colour infrared). Its central black hole, M87*, was imaged directly by the Event Horizon Telescope in 2019.',f:'A supergiant elliptical at the heart of the Virgo Cluster, famous for its 5,000-light-year plasma jet. Its black hole M87* (6.5 billion solar masses) was the first black hole ever imaged, in 2019.'},
+ {n:'M87* — black hole',ra:12.514,dec:12.39,t:'Supermassive black hole',dist:'53.5 million ly',c:'#fb923c',s:56,cat:'Black holes',con:'Virgo (centre of M87)',cat2:'Event Horizon Telescope, 2019',imgKind:'ACTUAL IMAGERY — radio reconstruction',imgCap:'<b>Actual data image, honestly described:</b> the famous orange ring of M87* is a reconstruction from radio interferometry (Event Horizon Telescope, 2019) — real observations, but not a visible-light photograph. The marker in this scene is a stylised glow.',f:'The first black hole humanity ever imaged: 6.5 billion solar masses, 53.5 million light-years away, its shadow ringed by superheated gas glowing in radio light. The 2019 EHT image confirmed Einstein’s predictions about black-hole shadows.'},
+ {n:'Cygnus X-1',ra:19.973,dec:35.2,t:'Stellar-mass black hole',dist:'6,070 ly',c:'#fb923c',s:48,cat:'Black holes',con:'Cygnus',cat2:'First widely accepted black hole (1971)',imgKind:'SCIENTIFIC VISUALISATION',imgCap:'<b>Scientific visualisation:</b> no telescope can photograph this system’s disk and jets directly at this scale — the scene marker and any artist views are visualisations built from X-ray and radio measurements.',f:'A ~21-solar-mass black hole stripping gas from a blue supergiant companion — the first object widely accepted as a black hole. Stephen Hawking famously bet against it, then conceded in 1990.'}];
 DEEP=DEEP.concat(DEEPX);
 /* Nearby stars — real catalogue values (distances: parallax, Gaia/Hipparcos class;
    positions plotted from real RA/Dec at LOGARITHMIC distance — see Nearby Stars panel). */
@@ -196,32 +660,32 @@ var NEARBY_STARS=[
    (Tau Ceti entries are explicitly CANDIDATES). Spacing in the 3D view is
    illustrative/log-spaced; periods, radii, masses, methods and years are real. */
 var EXO_SYSTEMS=[
- {id:'proxima',host:'Proxima Centauri',sp:'M5.5V red dwarf',dist:'4.2465 ly',ra:14.495,dec:-62.68,col:0xf87171,starR:1.5,planets:[
-  {n:'Proxima Centauri d',per:5.122,radRe:0.69,rad:'0.69 R⊕',mass:'0.26 M⊕ (minimum)',hz:'No — too hot, inside the habitable zone',method:'Radial velocity',yr:2022},
-  {n:'Proxima Centauri b',per:11.186,radRe:1.07,rad:'1.07 R⊕',mass:'1.07 M⊕ (minimum)',hz:'Yes',method:'Radial velocity',yr:2016},
+ {id:'proxima',host:'Proxima Centauri',sp:'M5.5V red dwarf',dist:'4.2465 ly',ra:14.495,dec:-62.68,col:0xf87171,starR:1.5,hostMass:0.1221,lum:0.00155,planets:[
+  {n:'Proxima Centauri d',per:5.122,radRe:0.69,rad:'— (not transiting; model estimate ~0.69 R⊕)',mass:'0.26 M⊕ (minimum)',hz:'No — too hot, inside the habitable zone',method:'Radial velocity',yr:2022},
+  {n:'Proxima Centauri b',per:11.186,ecc:0.08,radRe:1.07,rad:'— (not transiting; model estimate ~1.07 R⊕)',mass:'1.07 M⊕ (minimum)',hz:'Yes',method:'Radial velocity',yr:2016},
   {n:'Proxima Centauri c',per:1928,radRe:2.4,rad:'— (not transiting)',mass:'7.0 M⊕ (minimum)',hz:'No — far beyond the habitable zone',method:'Radial velocity',yr:2020}]},
- {id:'kepler186',host:'Kepler-186',sp:'M1V red dwarf',dist:'582 ly',ra:19.910,dec:43.955,col:0xfb923c,starR:1.7,planets:[
+ {id:'kepler186',host:'Kepler-186',sp:'M1V red dwarf',dist:'582 ly',ra:19.910,dec:43.955,col:0xfb923c,starR:1.7,hostMass:0.478,lum:0.041,planets:[
   {n:'Kepler-186 b',per:3.884,radRe:1.08,rad:'1.08 R⊕',mass:'—',hz:'No — too hot',method:'Transit',yr:2014},
   {n:'Kepler-186 c',per:7.267,radRe:1.25,rad:'1.25 R⊕',mass:'—',hz:'No — too hot',method:'Transit',yr:2014},
   {n:'Kepler-186 d',per:13.343,radRe:1.40,rad:'1.40 R⊕',mass:'—',hz:'No — too hot',method:'Transit',yr:2014},
   {n:'Kepler-186 e',per:22.407,radRe:1.27,rad:'1.27 R⊕',mass:'—',hz:'No — inner edge, likely too hot',method:'Transit',yr:2014},
   {n:'Kepler-186 f',per:129.9,radRe:1.17,rad:'1.17 R⊕',mass:'≈1.4 M⊕ (model estimate)',hz:'Yes',method:'Transit',yr:2014}]},
- {id:'kepler452',host:'Kepler-452',sp:'G2V — Sun-like',dist:'1,400 ly',ra:19.734,dec:44.85,col:0xfde68a,starR:2.6,planets:[
+ {id:'kepler452',host:'Kepler-452',sp:'G2V — Sun-like',dist:'1,400 ly',ra:19.734,dec:44.85,col:0xfde68a,starR:2.6,hostMass:1.037,lum:1.20,planets:[
   {n:'Kepler-452 b',per:384.8,radRe:1.63,rad:'1.63 R⊕',mass:'≈5 M⊕ (model estimate)',hz:'Yes',method:'Transit',yr:2015}]},
- {id:'hd209458',host:'HD 209458',sp:'G0V',dist:'159 ly',ra:22.053,dec:18.885,col:0xfef9c3,starR:2.6,planets:[
+ {id:'hd209458',host:'HD 209458',sp:'G0V',dist:'159 ly',ra:22.053,dec:18.885,col:0xfef9c3,starR:2.6,hostMass:1.148,lum:1.76,planets:[
   {n:'HD 209458 b',per:3.524,radRe:4,rad:'1.38 R♃',mass:'0.69 M♃',hz:'No — hot Jupiter',method:'Transit',yr:1999}]},
- {id:'peg51',host:'51 Pegasi',sp:'G2V — Sun-like',dist:'50.9 ly',ra:22.958,dec:20.768,col:0xfde68a,starR:2.6,planets:[
-  {n:'51 Pegasi b',per:4.23,radRe:3.4,rad:'— (not transiting)',mass:'0.46 M♃ (minimum)',hz:'No — hot Jupiter',method:'Radial velocity',yr:1995}]},
- {id:'epseri',host:'Epsilon Eridani',sp:'K2V orange dwarf',dist:'10.47 ly',ra:3.550,dec:-9.46,col:0xfdba74,starR:2.0,planets:[
-  {n:'Epsilon Eridani b',per:2502,radRe:3.6,rad:'— (not transiting)',mass:'0.78 M♃',hz:'No — cold giant',method:'Radial velocity',yr:2000}]},
- {id:'ross128',host:'Ross 128',sp:'M4V red dwarf',dist:'11.03 ly',ra:11.793,dec:0.80,col:0xf87171,starR:1.5,planets:[
-  {n:'Ross 128 b',per:9.866,radRe:1.1,rad:'— (not transiting)',mass:'1.35 M⊕ (minimum)',hz:'Yes',method:'Radial velocity',yr:2017}]},
- {id:'lhs1140',host:'LHS 1140',sp:'M4.5V red dwarf',dist:'48.8 ly',ra:11.798,dec:-15.337,col:0xf87171,starR:1.5,planets:[
+ {id:'peg51',host:'51 Pegasi',sp:'G2V — Sun-like',dist:'50.9 ly',ra:22.958,dec:20.768,col:0xfde68a,starR:2.6,hostMass:1.11,lum:1.36,planets:[
+  {n:'51 Pegasi b',per:4.23,ecc:0.013,radRe:3.4,rad:'— (not transiting)',mass:'0.46 M♃ (minimum)',hz:'No — hot Jupiter',method:'Radial velocity',yr:1995}]},
+ {id:'epseri',host:'Epsilon Eridani',sp:'K2V orange dwarf',dist:'10.47 ly',ra:3.550,dec:-9.46,col:0xfdba74,starR:2.0,hostMass:0.82,lum:0.34,planets:[
+  {n:'Epsilon Eridani b',per:2502,ecc:0.70,radRe:3.6,rad:'— (not transiting)',mass:'0.78 M♃',hz:'No — cold giant',method:'Radial velocity',yr:2000}]},
+ {id:'ross128',host:'Ross 128',sp:'M4V red dwarf',dist:'11.03 ly',ra:11.793,dec:0.80,col:0xf87171,starR:1.5,hostMass:0.168,lum:0.00362,planets:[
+  {n:'Ross 128 b',per:9.866,radRe:1.1,rad:'— (not transiting)',mass:'1.35 M⊕ (minimum)',hz:'Near inner edge — ≈1.4× Earth starlight',method:'Radial velocity',yr:2017}]},
+ {id:'lhs1140',host:'LHS 1140',sp:'M4.5V red dwarf',dist:'48.8 ly',ra:11.798,dec:-15.337,col:0xf87171,starR:1.5,hostMass:0.184,lum:0.0038,planets:[
   {n:'LHS 1140 c',per:3.778,radRe:1.28,rad:'1.28 R⊕',mass:'≈2.0 M⊕',hz:'No — too hot',method:'Transit',yr:2018},
-  {n:'LHS 1140 b',per:24.736,radRe:1.73,rad:'1.73 R⊕',mass:'≈6.4 M⊕',hz:'Yes',method:'Transit',yr:2017}]},
- {id:'tauceti',host:'Tau Ceti',sp:'G8V — Sun-like',dist:'11.91 ly',ra:1.734,dec:-15.94,col:0xfde68a,starR:2.4,candidate:true,planets:[
-  {n:'Tau Ceti e (candidate)',per:163,radRe:1.6,rad:'— (not transiting)',mass:'4.3 M⊕ (minimum)',hz:'Yes — inner edge',method:'Radial velocity',yr:2012,status:'CANDIDATE — unconfirmed'},
-  {n:'Tau Ceti f (candidate)',per:636,radRe:1.8,rad:'— (not transiting)',mass:'6.7 M⊕ (minimum)',hz:'Yes — outer region',method:'Radial velocity',yr:2012,status:'CANDIDATE — unconfirmed'}]}];
+  {n:'LHS 1140 b',per:24.736,radRe:1.73,rad:'1.73 R⊕',mass:'5.60 M⊕',hz:'Yes',method:'Transit',yr:2017}]},
+ {id:'tauceti',host:'Tau Ceti',sp:'G8V — Sun-like',dist:'11.91 ly',ra:1.734,dec:-15.94,col:0xfde68a,starR:2.4,candidate:true,hostMass:0.783,lum:0.488,planets:[
+  {n:'Tau Ceti e (candidate)',per:163,radRe:1.6,rad:'— (not transiting)',mass:'4.3 M⊕ (minimum)',hz:'Inner edge — ≈1.7× Earth starlight, likely too hot',method:'Radial velocity',yr:2012,status:'CANDIDATE — unconfirmed'},
+  {n:'Tau Ceti f (candidate)',per:636,radRe:1.8,rad:'— (not transiting)',mass:'6.7 M⊕ (minimum)',hz:'Outer region — ≈0.27× Earth starlight',method:'Radial velocity',yr:2012,status:'CANDIDATE — unconfirmed'}]}];
 /* Large-scale structures — real catalogue distances; directions in the scene are
    SCHEMATIC and distances LOGARITHMIC (see Cosmic Web panel). Never to scale. */
 var COSMIC=[
@@ -231,7 +695,7 @@ var COSMIC=[
  {n:'Coma Cluster',t:'Galaxy cluster',dist:'321 million ly',dMly:321,c:'#a5b4fc',s:78,f:'Over 1,000 galaxies — and the place dark matter was first inferred: in 1933 Fritz Zwicky found its galaxies moving far too fast for its visible mass, and named the missing mass “dunkle Materie”.'},
  {n:'CfA2 Great Wall',t:'Galaxy filament / wall',dist:'~600 million ly away',dMly:600,c:'#7dd3fc',s:88,f:'One of the first great walls found (1989) — a sheet of galaxies some 750 million light-years long and 200 million wide, discovered by Geller & Huchra at Harvard’s Center for Astrophysics.'},
  {n:'Shapley Supercluster',t:'Supercluster',dist:'~650 million ly',dMly:650,c:'#fda4af',s:92,f:'The largest concentration of galaxies in the nearby universe — dozens of clusters totalling ~10¹⁶ solar masses, a major contributor to our Local Group’s motion through space.'},
- {n:'Laniakea Supercluster',t:'Supercluster — our home',dist:'~520 million ly across',dMly:250,c:'#4ade80',s:96,f:'Our home supercluster, defined in 2014 (Tully et al.): ~100,000 galaxies flowing toward the Great Attractor like rivers in a watershed. “Laniakea” is Hawaiian for “immeasurable heaven”. The marker is placed at its rough centre of mass.'},
+ {n:'Laniakea Supercluster',t:'Supercluster — our home',dist:'centre ~250 million ly · ~520 million ly across',dMly:250,c:'#4ade80',s:96,f:'Our home supercluster, defined in 2014 (Tully et al.): ~100,000 galaxies flowing toward the Great Attractor like rivers in a watershed. “Laniakea” is Hawaiian for “immeasurable heaven”. The marker is placed at its rough centre of mass.'},
  {n:'Boötes Void',t:'Cosmic void',dist:'centre ~700 million ly',dMly:700,c:'#64748b',s:110,f:'One of the largest known voids — a near-empty bubble ~330 million light-years across containing only ~60 known galaxies where thousands would be expected. Nicknamed “the Great Nothing”.'}];
 var DESTS=[
  {n:'The Moon',go:'Moon',f:'Earth’s companion — walk the geometry of phases and eclipses from the clock.'},
@@ -243,7 +707,7 @@ var DESTS=[
  {n:'Halley’s Comet',go:'Halley',f:'The most famous comet — next perihelion 28 July 2061. Jump the clock to meet it.'},
  {n:'Voyager 1',go:'Voyager 1',f:'Ride along with the farthest human-made object, ~173 AU out and still talking.'},
  {n:'Interstellar space',go:'Voyager 1',f:'Zoom out to the heliosphere: the bubble wrapped around the real solar system, both Voyagers outside it, the Oort cloud beyond.'},
- {n:'TRAPPIST-1 system',go:'TRAPPIST-1 e',f:'Seven Earth-sized worlds around one small star, 39.5 light-years away.'},
+ {n:'TRAPPIST-1 system',go:'TRAPPIST-1 e',f:'Seven Earth-sized worlds around one small star, 40.7 light-years away (Gaia parallax).'},
  {n:'Andromeda Galaxy',go:'Andromeda Galaxy (M31)',f:'A trillion stars, 2.5 million light-years away — and coming closer.'}];
 
 /* ================= SIMULATION CLOCK (single source of truth) ================= */
@@ -259,7 +723,7 @@ var speed=86400, paused=false, dirSign=1;
 var clockProfile='overview',clockSpeeds={overview:86400,mission:1};
 var J2000=Date.UTC(2000,0,1,12,0,0);
 /* ===== Phase 5: settings & performance (persisted in this browser) ===== */
-var SETTINGS={quality:'auto',pixelCap:2,stars:true,nebula:true,orbits:true,labels:true,fpsMeter:false,flight:1}; // flight: 0.6 quick · 1 standard · 1.6 leisurely
+var SETTINGS={quality:'auto',pixelCap:2,stars:true,orbits:true,labels:true,fpsMeter:false,flight:1}; // flight: 0.6 quick · 1 standard · 1.6 leisurely
 var perfState={fps:60,frames:0,acc:0};
 const launchParams=new URLSearchParams(location.search);
 var displayGovernor;
@@ -270,11 +734,12 @@ try{var savedSettings=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'null');
  if(savedSettings&&typeof savedSettings==='object'){
   if(['auto','cinematic','balanced','performance'].indexOf(savedSettings.quality)>=0)SETTINGS.quality=savedSettings.quality;
   if([1,1.5,2].indexOf(savedSettings.pixelCap)>=0)SETTINGS.pixelCap=savedSettings.pixelCap;
-  ['stars','nebula','orbits','labels','fpsMeter'].forEach(function(k){if(typeof savedSettings[k]==='boolean')SETTINGS[k]=savedSettings[k]});
+  ['stars','orbits','labels','fpsMeter'].forEach(function(k){if(typeof savedSettings[k]==='boolean')SETTINGS[k]=savedSettings[k]});
   if([0,0.6,1,1.6].indexOf(savedSettings.flight)>=0)SETTINGS.flight=savedSettings.flight;
   if(typeof savedSettings.reducedMotion==='boolean'){reducedMotionSaved=savedSettings.reducedMotion;reducedMotion=reducedMotionSaved}
  }}catch(e){}
-function saveSettings(){try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({quality:SETTINGS.quality,pixelCap:SETTINGS.pixelCap,stars:SETTINGS.stars,nebula:SETTINGS.nebula,orbits:SETTINGS.orbits,labels:SETTINGS.labels,fpsMeter:SETTINGS.fpsMeter,flight:SETTINGS.flight,reducedMotion:reducedMotionSaved}))}catch(e){}}
+function syncReduceMotionClass(){try{document.body.classList.toggle('reduce-motion',!!reducedMotion)}catch(e){}}
+function saveSettings(){try{localStorage.setItem(SETTINGS_KEY,JSON.stringify({quality:SETTINGS.quality,pixelCap:SETTINGS.pixelCap,stars:SETTINGS.stars,orbits:SETTINGS.orbits,labels:SETTINGS.labels,fpsMeter:SETTINGS.fpsMeter,flight:SETTINGS.flight,reducedMotion:reducedMotionSaved}))}catch(e){}}
 function simDays(){return (simMs-J2000)/86400000}
 function fmtAU(x){return x<10?x.toFixed(2):x<100?x.toFixed(1):compactNum(Math.round(x))}
 function compactNum(n){var a=Math.abs(n);function trim(v){return (Math.round(v*10)/10).toString().replace(/\.0$/,'')}if(a>=999950000)return trim(n/1e9)+'B';if(a>=999950)return trim(n/1e6)+'M';if(a>=1e3)return trim(n/1e3)+'k';return trim(n)}
@@ -348,52 +813,94 @@ function focusDist(ud){var t=(ud&&ud.type)||'',n=(ud&&ud.name)||'';
    keplerPos / keplerAU try this first for the 8 planets and fall back to
    the JPL Keplerian elements below when the library is absent — dwarf
    planets, Halley and Parker keep the elements (Astronomy Engine has no
-   VSOP87 series for them). */
+   VSOP87 series for them).
+   Polish17 — position time argument is TT/TDB on every path. The sim
+   clock d is UTC (polish16); orbital elements (epoch JD 2451545.0 TDB,
+   asteroid L back-propagated to that epoch by the importer) and VSOP87
+   are functions of TT, so evaluating them at d put Mercury 0.0033 deg
+   (Earth 0.00079 deg) behind its TT position at TT-UTC = 69.184 s.
+   Astronomy Engine is not exempt: handed a UTC Date it converts with
+   its own Espenak-Meeus DeltaT model, which reads 75.64 s at
+   2026-12-16 vs the real DeltaT 69.29 s — a 6.5 s systematic in every
+   HelioVector/GeoVector position. astroTimeTT therefore hands it an
+   AstroTime built from exact TT (FromTerrestrialTime), bypassing its
+   DeltaT model for positions. (Its eclipse/season/phase searches
+   still use that model — seconds-level, disclosed in polish17.md.)
+   The SPICE/Horizons cache path (keplerAU) converts UTC->TDB inside
+   universe-ephemeris.js, leap-table exact since polish17. */
 var ASTRO_BODY={mercury:'Mercury',venus:'Venus',earth:'Earth',mars:'Mars',jupiter:'Jupiter',saturn:'Saturn',uranus:'Uranus',neptune:'Neptune'};
 var EPS_A=23.439281*Math.PI/180, CEPS=Math.cos(EPS_A), SEPS=Math.sin(EPS_A);
-function astroDate(d){return new Date(J2000+d*86400000)}
-function astroAU(bodyName,date){
+function astroTimeTT(d){ /* d = UTC clock days since J2000 -> AE time at exact TT */
+ var dTT=d+ttMinusClockSec(d)/86400;
+ if(typeof Astronomy!=='undefined'&&Astronomy.AstroTime&&Astronomy.AstroTime.FromTerrestrialTime)
+  return Astronomy.AstroTime.FromTerrestrialTime(dTT);
+ return new Date(J2000+d*86400000);
+}
+function astroAU(bodyName,d){
  if(typeof Astronomy==='undefined')return null;
- try{var v=Astronomy.HelioVector(bodyName,date);if(!v)return null;
+ try{var v=Astronomy.HelioVector(bodyName,astroTimeTT(d));if(!v)return null;
   var ye=v.y*CEPS+v.z*SEPS, ze=-v.y*SEPS+v.z*CEPS;
   return new THREE.Vector3(v.x,ze,-ye);}catch(e){return null}
 }
-function keplerPos(el,d){
- if(el&&ASTRO_BODY[el.id]){var av=astroAU(ASTRO_BODY[el.id],astroDate(d));if(av)return av.multiplyScalar(20)}
- var n=360/el.period;                                        // mean motion deg/day
- var M=((el.L-el.lp)+n*d)%360; if(M<0)M+=360; M*=D2R;
- var e=el.e, E=M; for(var i=0;i<6;i++){E=E-(E-e*Math.sin(E)-M)/(1-e*Math.cos(E))}
- var xp=el.a*(Math.cos(E)-e), yp=el.a*Math.sqrt(1-e*e)*Math.sin(E);
- var w=(el.lp-el.om)*D2R, om=el.om*D2R, I=el.I*D2R;
+/* Elements-only position, AU, scene axes — ONE evaluator for the
+ * drawn (keplerPos) and physics (keplerAU) paths, which previously
+ * carried two copies of this maths that could drift apart.
+ * Polish19/20: every planet switches to its Standish Table 2a
+ * elements outside Table 1's 1800-2050 fit interval (T in
+ * [-2, 0.5] centuries past J2000); inside it Table 1 is the more
+ * accurate fit and stays. Jupiter-Neptune additionally carry the
+ * Table 2b mean-anomaly terms (M += b*T^2 + c*cos(f*T) +
+ * s*sin(f*T), f*T in degrees) — the inner four have none in the
+ * published recipe, so their t2 rows stop at 12 entries and the
+ * length guard below is what keeps 2b outer-only. The 2b terms
+ * must never be added to Table 1 elements. */
+function elementsAU(el,d){
+ var n=360/el.period,dTT=d+ttMinusClockSec(d)/86400; /* polish17: elements epoch is TDB, d is the UTC clock */
+ var T=dTT/36525,t2=(el.t2&&(T<-2||T>0.5))?el.t2:null;
+ var a0=t2?t2[0]:el.a,e0=t2?t2[1]:el.e,I0=t2?t2[2]:el.I,
+     L0=t2?t2[3]:el.L,lp0=t2?t2[4]:el.lp,om0=t2?t2[5]:el.om,
+     rt=t2?t2.slice(6,12):el.rates;
+ var a=a0+(rt?rt[0]*T:0),e=e0+(rt?rt[1]*T:0),
+     lp=lp0+(rt?rt[4]*T:0),omv=om0+(rt?rt[5]*T:0);
+ var Mdeg=(rt?L0+rt[3]*T:L0+n*dTT)-lp;
+ if(t2&&t2.length>12)Mdeg+=t2[12]*T*T+t2[13]*Math.cos(t2[15]*T*D2R)+t2[14]*Math.sin(t2[15]*T*D2R);
+ var M=Mdeg%360; if(M<0)M+=360; M*=D2R;
+ var E=M; for(var i=0;i<50;i++){var dE=-(E-e*Math.sin(E)-M)/(1-e*Math.cos(E));E+=dE;if(Math.abs(dE)<1e-13)break} /* polish18: iterate to convergence (Halley e=0.967 needed 8; fixed 6 left 2.8e-6 rad) */
+ var xp=a*(Math.cos(E)-e), yp=a*Math.sqrt(1-e*e)*Math.sin(E);
+ var w=(lp-omv)*D2R, om=omv*D2R, I=(I0+(rt?rt[2]*T:0))*D2R;
  var cw=Math.cos(w),sw=Math.sin(w),co=Math.cos(om),so=Math.sin(om),ci=Math.cos(I),si=Math.sin(I);
  var x=(cw*co-sw*so*ci)*xp+(-sw*co-cw*so*ci)*yp;
  var y=(cw*so+sw*co*ci)*xp+(-sw*so+cw*co*ci)*yp;
  var z=(sw*si)*xp+(cw*si)*yp;
- var s=dispDist(el.a)/el.a;
- return new THREE.Vector3(x*s, z*s*0.999, -y*s);            // ecliptic -> scene (y-up)
+ return new THREE.Vector3(x,z,-y);            // ecliptic -> scene (y-up)
+}
+function keplerPos(el,d){
+ /* Polish18: the drawn position takes the same source order as
+  * keplerAU (SPICE cache, then Astronomy Engine, then elements).
+  * Before, keplerPos skipped SPICE, so the drawn planet sat at the
+  * AE position while physics/telemetry used SPICE — 334,000 km
+  * apart for Neptune, 86,000 km Uranus, 70,000 km Saturn at
+  * 2026-12-16, and Pluto (elements only) 1.68M km from its SPICE
+  * position. The ecliptic z was also flattened by a 0.999 factor
+  * (up to ~7,000 km for Mercury) for no stated reason; gone. */
+ var sp=el&&el.id&&window.UniverseEphemeris?.get('spice-'+el.id,J2000+d*86400000);
+ if(sp)return new THREE.Vector3(sp[0]/AU_KM*20,sp[1]/AU_KM*20,sp[2]/AU_KM*20);
+ if(el&&ASTRO_BODY[el.id]){var av=astroAU(ASTRO_BODY[el.id],d);if(av)return av.multiplyScalar(20)}
+ return elementsAU(el,d).multiplyScalar(20); /* dispDist: 1 AU = 20 units */
 }
 /* Real heliocentric position in AU — NO display compression. This is what the
    telemetry panel reports, so distances on screen readouts are true values. */
 var AU_KM=UScale.AU_KM;
 function keplerAU(el,d){
- var sp=el&&window.UniverseEphemeris?.get('spice-'+el.id,J2000+d*86400000);if(sp)return new THREE.Vector3(...sp).multiplyScalar(1/AU_KM);
- if(el&&ASTRO_BODY[el.id]){var av=astroAU(ASTRO_BODY[el.id],astroDate(d));if(av)return av}
- var n=360/el.period;
- var M=((el.L-el.lp)+n*d)%360; if(M<0)M+=360; M*=D2R;
- var e=el.e, E=M; for(var i=0;i<6;i++){E=E-(E-e*Math.sin(E)-M)/(1-e*Math.cos(E))}
- var xp=el.a*(Math.cos(E)-e), yp=el.a*Math.sqrt(1-e*e)*Math.sin(E);
- var w=(el.lp-el.om)*D2R, om=el.om*D2R, I=el.I*D2R;
- var cw=Math.cos(w),sw=Math.sin(w),co=Math.cos(om),so=Math.sin(om),ci=Math.cos(I),si=Math.sin(I);
- var x=(cw*co-sw*so*ci)*xp+(-sw*co-cw*so*ci)*yp;
- var y=(cw*so+sw*co*ci)*xp+(-sw*so+cw*co*ci)*yp;
- var z=(sw*si)*xp+(cw*si)*yp;
- return new THREE.Vector3(x,z,-y);
+ var sp=el&&window.UniverseEphemeris?.get('spice-'+el.id,J2000+d*86400000);if(sp)return new THREE.Vector3(...sp).multiplyScalar(1/AU_KM); /* cache converts UTC ms -> JD TDB internally */
+ if(el&&ASTRO_BODY[el.id]){var av=astroAU(ASTRO_BODY[el.id],d);if(av)return av}
+ return elementsAU(el,d);
 }
 function fmtKm(km){if(km>=1e9)return compactNum(km/1e9)+'B km';if(km>=1e6)return compactNum(km/1e6)+'M km';if(km<1)return Math.round(km*1000)+' m';if(km<10)return km.toFixed(1)+' km';return compactNum(Math.round(km))+' km'}
-function fmtLight(km){var s=km/299792.458;if(s<120)return s.toFixed(1)+' ls';if(s<7200)return (s/60).toFixed(1)+' lm';if(s<172800)return (s/3600).toFixed(1)+' lh';return (s/86400).toFixed(2)+' ld'}
+function fmtLight(km){var s=km/299792.458;if(s<120)return s.toFixed(1)+' light-seconds';if(s<7200)return (s/60).toFixed(1)+' light-minutes';if(s<172800)return (s/3600).toFixed(1)+' light-hours';return (s/86400).toFixed(2)+' light-days'}
 var orbitLines=[];
 function orbitPoints(el,parent){
- var pts=[],save={a:el.a,e:el.e,I:el.I,L:el.L,lp:el.lp,om:el.om,period:el.period,id:el.id};
+ var pts=[],save={a:el.a,e:el.e,I:el.I,L:el.L,lp:el.lp,om:el.om,period:el.period,id:el.id,rates:el.rates}; /* polish19: t2 deliberately not copied — the orbit line is the single Table 1 ellipse; copying it would switch element sets mid-ellipse at the 1800/2050 boundary for the long-period planets */
  for(var k=0;k<=180;k++){var dd=k/180*el.period;var p=keplerPos(save,dd-el.period*((el.L-el.lp)/360));pts.push(p)}
  var l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x334155,transparent:true,opacity:0.5}));
  (parent||scene).add(l); orbitLines.push(l); return l;
@@ -406,7 +913,7 @@ function fitFov(){var a=innerWidth/innerHeight;return a<0.7?80:a<1.2?66:55}
 function framePos(){var a=innerWidth/innerHeight;return a<0.7?[0,720,1980]:a<1.2?[0,560,1640]:[0,470,1420]}
 var camera=new THREE.PerspectiveCamera(fitFov(),innerWidth/innerHeight,0.05,24000);
 var _fp=framePos(); camera.position.set(_fp[0],_fp[1],_fp[2]);
-var renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true /* corrective: MSAA restored, perf30-off made edges cartoon at 0.5 ratio */,alpha:false,stencil:false,powerPreference:'high-performance',logarithmicDepthBuffer:new URLSearchParams(location.search).get('realearth')==='1'}); displayGovernor=window.UniverseRuntime?.configure(renderer,SETTINGS.quality); renderer.setPixelRatio(Math.min(devicePixelRatio,effectivePixelCap())); renderer.setSize(innerWidth,innerHeight); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.06; container.appendChild(renderer.domElement);window.LunxAssets?.setRenderer(renderer);
+var renderer;try{renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true /* corrective: MSAA restored, perf30-off made edges cartoon at 0.5 ratio */,alpha:false,stencil:false,powerPreference:'high-performance',logarithmicDepthBuffer:new URLSearchParams(location.search).get('realearth')==='1'});}catch(_glErr){window.UniverseEntryWatch?.fail('WebGL could not start on this device ('+(_glErr&&_glErr.message||_glErr)+'). Universe needs WebGL to render.');throw _glErr;} displayGovernor=window.UniverseRuntime?.configure(renderer,SETTINGS.quality); renderer.setPixelRatio(Math.min(devicePixelRatio,effectivePixelCap())); renderer.setSize(innerWidth,innerHeight); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.06; container.appendChild(renderer.domElement);window.LunxAssets?.setRenderer(renderer);
 /* Context-restore sequencing (owner log 2026-12-14): after a WebGL context restore, managed detail re-reveals under the scene-LOD budgets instead of re-uploading wholesale in one frame. */
 try{renderer.domElement.addEventListener('webglcontextrestored',function(){
  /* Staged context-restore re-upload (deferred-crash item
@@ -420,7 +927,12 @@ try{renderer.domElement.addEventListener('webglcontextrestored',function(){
   * the one-per-pump warmup instead of recompiling in the
   * restore frame. Recorder proves the staging fired. */
  try{
-  window.__contextRestoreUntil=Date.now()+4000;
+  /* Monotonic deadline: clock change cannot move the window. */
+  window.__contextRestoreUntil=performance.now()+4000;
+  interruptionEnd('context-lost');
+  hideInterruptionOverlay();
+  if(typeof lastT!=='undefined')lastT=performance.now();
+  if(window.__resizeDeferred){window.__resizeDeferred=false;try{resizeViewport();}catch(e){}}
   var L=(typeof lcSurf==='function')?lcSurf():null;
   var rehidden=(L&&L.model&&L.model.contextRestored)?L.model.contextRestored():0;
   if(typeof destinationActivation!=='undefined')destinationActivation={id:null,frames:0};
@@ -431,24 +943,138 @@ try{renderer.domElement.addEventListener('webglcontextrestored',function(){
   try{window.UniverseFlightRecorder?.event('context-restore-staged',{rehidden:rehidden,warmupRequeued:requeued,windowMs:4000},true);}catch(e){}
  }catch(e){}
 });}catch(e){}
+
+/* ===== Polish37 interruption/recovery =====
+ * One held pause for every interruption (hidden/frozen/pagehide/
+ * context-lost/WebGPU-lost): animate credits no clock while held,
+ * state preserved, resume bounded to the 100 ms frame credit.
+ * Overlay always escapable (Keep waiting / Restart, flight-lost
+ * stated); it never traps a live flight because the flight is
+ * paused while it is up. Before: visible context loss flew blind. */
+var interruptionGuard=window.UniverseAnticipate?UniverseAnticipate.createInterruptionGuard({
+ record:function(type,data){try{window.UniverseFlightRecorder?.event(type,Object.assign({phase:interruptionPhase()},data),true);}catch(e){}}
+}):null;
+window.__interruptionGuard=interruptionGuard;
+function interruptionPhase(){
+ try{
+  if(typeof launchActive!=='undefined'&&launchActive)return (typeof launchState!=='undefined'&&launchState&&launchState.snap&&launchState.snap.phase)||'launch';
+  if(typeof physicalTransfer!=='undefined'&&physicalTransfer)return 'destination-transfer';
+  if(typeof simOrbit!=='undefined'&&simOrbit)return 'orbit';
+  if(typeof surfaceActive!=='undefined'&&surfaceActive)return 'surface';
+  if(typeof observerTransit!=='undefined'&&observerTransit)return 'observation-transit';
+  if(!window.UniverseEntry?.chosen)return 'entry';
+  return window.UniverseEntry.chosen;
+ }catch(e){return 'unknown';}
+}
+/* Stuck-input clearing: cancel/blur can swallow pointerup/keyup. */
+function clearStuckInputs(){
+ try{downPos=null;}catch(e){}
+ try{lookDrag=null;}catch(e){}
+ try{pinchD=0;}catch(e){}
+ try{walking=false;}catch(e){}
+ try{dcPointers.clear();dcPinch=0;}catch(e){}
+ try{window.UniverseLaunchCam?.clearPointers?.();}catch(e){}
+}
+var interruptionOverlayEl=null,interruptionOverlayTimer=null;
+function showInterruptionOverlay(reason){
+ try{
+  if(!interruptionOverlayEl){
+   var el=document.createElement('div');el.id='interruptionOverlay';
+   el.setAttribute('role','alertdialog');el.setAttribute('aria-live','assertive');
+   el.style.cssText='position:fixed;inset:0;z-index:390;display:flex;align-items:center;justify-content:center;background:rgba(2,4,10,.72);padding:20px;box-sizing:border-box';
+   el.innerHTML='<div style="max-width:430px;background:rgba(8,12,22,.96);border:1px solid rgba(255,255,255,.3);border-radius:16px;padding:20px;color:#f4f5f7;font:15px/1.5 system-ui,sans-serif;text-align:center">'
+    +'<div id="interruptionTitle" style="font-size:18px;font-weight:700;margin-bottom:8px">Graphics interrupted</div>'
+    +'<div id="interruptionBody"></div>'
+    +'<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px">'
+    +'<button type="button" id="interruptionWait" style="min-height:48px;padding:10px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.08);color:#f4f5f7;font-size:15px">Keep waiting — flight held</button>'
+    +'<button type="button" id="interruptionRestart" style="min-height:48px;padding:10px 18px;border-radius:999px;border:1px solid rgba(237,137,186,.7);background:rgba(237,137,186,.14);color:#f4f5f7;font-size:15px">Restart Universe (flight lost)</button>'
+    +'</div></div>';
+   document.body.appendChild(el);interruptionOverlayEl=el;
+   el.querySelector('#interruptionWait').onclick=function(){
+    el.style.display='none';
+    /* Still lost after another 20 s: say so again, once per wait. */
+    if(interruptionOverlayTimer)clearTimeout(interruptionOverlayTimer);
+    interruptionOverlayTimer=setTimeout(function(){
+     if(interruptionGuard&&(interruptionGuard.has('context-lost')||interruptionGuard.has('webgpu-lost')))
+      showInterruptionOverlay(interruptionGuard.has('webgpu-lost')?'webgpu-lost':'context-lost');
+    },20000);
+   };
+   el.querySelector('#interruptionRestart').onclick=function(){
+    try{window.UniverseFlightRecorder?.event('interruption',{state:'restart-chosen',reason:reason,phase:interruptionPhase()},true);}catch(e){}
+    if(window.UniverseGPU?.deviceLost){var u=new URL(location.href);u.searchParams.set('renderer','webgl');location.assign(u.href);}
+    else location.reload();
+   };
+  }
+  var body=interruptionOverlayEl.querySelector('#interruptionBody');
+  var title=interruptionOverlayEl.querySelector('#interruptionTitle');
+  if(reason==='webgpu-lost'){
+   title.textContent='Graphics device lost';
+   body.textContent='The WebGPU device was lost and cannot render this session. Your flight is paused and held in memory, but it cannot continue here. Restarting switches to WebGL and starts fresh — the current flight will be lost.';
+  }else{
+   title.textContent='Graphics context lost';
+   body.textContent='The browser took the graphics context (GPU reset or memory pressure). Your flight is paused exactly where it is — no time is passing and nothing is flying blind. Waiting usually restores it; the scene then re-uploads in stages. Restarting starts fresh and loses the current flight.';
+  }
+  interruptionOverlayEl.style.display='flex';
+ }catch(e){}
+}
+function hideInterruptionOverlay(){
+ if(interruptionOverlayTimer){clearTimeout(interruptionOverlayTimer);interruptionOverlayTimer=null;}
+ if(interruptionOverlayEl)interruptionOverlayEl.style.display='none';
+}
+function interruptionBegin(reason){
+ clearStuckInputs();
+ try{lcAudioStop();}catch(e){}
+ var changed=interruptionGuard?interruptionGuard.begin(reason):false;
+ if(reason==='context-lost'||reason==='webgpu-lost')showInterruptionOverlay(reason);
+ return changed;
+}
+function interruptionEnd(reason){
+ var duration=interruptionGuard?interruptionGuard.end(reason):null;
+ if(typeof lastT!=='undefined')lastT=performance.now();
+ /* Audio resume rule: visible + sound on + launch live. */
+ try{if(!document.hidden&&typeof lcSoundOn!=='undefined'&&lcSoundOn&&typeof launchActive!=='undefined'&&launchActive&&typeof lcAudioEngine!=='undefined'&&lcAudioEngine)lcAudioEngine.resume();}catch(e){}
+ return duration;
+}
+/* preventDefault allows webglcontextrestored; staged re-upload above. */
+try{renderer.domElement.addEventListener('webglcontextlost',function(e){
+ try{e.preventDefault();}catch(err){}
+ interruptionBegin('context-lost');
+});}catch(e){}
 var controls=new THREE.OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.dampingFactor=0.06; controls.minDistance=2.5; controls.maxDistance=12000;
-scene.add(new THREE.AmbientLight(0x334155,.55));
-var sunLight=new THREE.PointLight(0xfff2cc,3.2,0,0); scene.add(sunLight);   // decay 0: in a true-scale system a decaying point light would white-out Mercury and black-out Neptune (real sunlight falls ~6,000× across that span) — every world gets the same sun, and the distances themselves stay honest
-var fill=new THREE.DirectionalLight(0x93c5fd,0.35); fill.position.set(-40,30,-50); scene.add(fill);
+/* Polish25: ambient is a disclosed visibility floor (0.25/3.2 = 8% of
+   noon), not physical night light — real night sides are near black
+   apart from city lights/earthshine. The old fixed-direction fill
+   light (0.35 from (-40,30,-50) for every body at every date) is
+   deleted: it lit night sides from a direction no sun occupies and
+   drew a second, false terminator. Eclipse/transit shadows now
+   multiply indirect light too, so an umbra is dark despite the floor. */
+scene.add(new THREE.AmbientLight(0x334155,.25));
+var sunLight=new THREE.PointLight(0xfff2cc,3.2,0,0); scene.add(sunLight);   // decay 0: exposure-normalised per body (real sunlight falls ~6,000x Mercury->Neptune; destination capsule lighting does apply 1/r^2). Direction/terminator/shadows are corrected to true geometry in the body shader (polish25, universe-env.js)
 
 function canvasTex(w,h,draw){var c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);var t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
-function noiseOn(ctx,w,h,colors,n,s,a){for(var i=0;i<n;i++){ctx.globalAlpha=a*(0.4+Math.random()*0.6);ctx.fillStyle=colors[i%colors.length];var x=Math.random()*w,y=Math.random()*h,r=s*(0.3+Math.random());ctx.beginPath();ctx.ellipse(x,y,r,r*(0.4+Math.random()*0.6),Math.random()*3,0,7);ctx.fill()}ctx.globalAlpha=1}
-function craterField(x,w,h,n,rMax,a){for(var i=0;i<n;i++){var cx=Math.random()*w,cy=h*0.06+Math.random()*h*0.88,r=1.5+Math.random()*rMax;x.globalAlpha=a*(0.5+Math.random()*0.5);x.strokeStyle='rgba(20,16,12,0.55)';x.lineWidth=Math.max(1,r*0.22);x.beginPath();x.arc(cx,cy,r,0,7);x.stroke();x.globalAlpha=a*0.5;x.fillStyle='rgba(255,255,255,0.20)';x.beginPath();x.arc(cx-r*0.25,cy-r*0.25,r*0.8,0,7);x.fill()}x.globalAlpha=1}
-function blob(x,cx,cy,r,col,a){x.globalAlpha=a;x.fillStyle=col;for(var i=0;i<7;i++){x.beginPath();x.ellipse(cx+(Math.random()-0.5)*r,cy+(Math.random()-0.5)*r*0.5,r*(0.4+Math.random()*0.5),r*(0.25+Math.random()*0.35),Math.random()*3,0,7);x.fill()}x.globalAlpha=1}
 /* No procedural painters (2026-12-10): the procedural texture painters
    and the moon painter are DELETED. Every globe texture is a real measured
    image (loadTex below); a body with no measured imagery renders in its
-   uniform catalogue colour, never a painted substitute. The canvas helpers
-   above (noiseOn, blob, craterField) stay — they are still used by the 2D
-   disc icons (discTex), not by terrain. */
+   uniform catalogue colour, never a painted substitute. Polish4 deleted
+   the last painted disc branches (discTex moon/earth/jupiter/saturn/…)
+   and their noiseOn/blob/craterField helpers: the only discTex caller
+   left is the Sun forward-scatter halo, an atmospheric effect. Every
+   body in a surface sky is the borrowed real globe mesh wearing the
+   exact globe texture — Jupiter from Ganymede/Europa included. */
 function softDot(){return canvasTex(64,64,function(x){var g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(0.35,'rgba(255,255,255,.8)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64)})}
 var dotTex=softDot();
-function galaxyTex(color){return canvasTex(256,256,function(x){x.translate(128,128);for(var a=0;a<3;a++){for(var i=0;i<220;i++){var t=i/220*Math.PI*4+a*2.1,r=8+t*16;x.save();x.rotate(t+a);x.globalAlpha=0.5*(1-i/260);x.fillStyle=color;x.beginPath();x.ellipse(r,0,7,3,0,0,7);x.fill();x.restore()}}})}
+/* No painted galaxy/nebula sprites (polish10 audit): galaxyTex painted
+ * a three-arm spiral that stood in for every galaxy without a bundled
+ * photo (Triangulum, LMC/SMC, Sombrero, Centaurus A…), for cosmic-web
+ * clusters/filaments (wrong morphology entirely) and for the
+ * speculative multiverse bubbles, and showed during photo load /
+ * after a failed load — invented structure presented as the object,
+ * the same fake deleted for globes (2026-12-10) and rings (polish6).
+ * Markers are now the honest navigation glow (dotTex, as nebulae
+ * already were) until the object's real telescope photo replaces it;
+ * no photo bundled = marker, disclosed in the panel. The three
+ * decorative nebula glows (arbitrary positions, no object) are
+ * deleted with their settings toggle. */
 /* REAL TEXTURES — the 2K set surveyed 2026-12-06: Solar System Scope
    (CC BY 4.0, credit in every planet panel) for the Sun & planets, and the
    real NASA LRO LROC colour map (public domain, SVS CGI Moon Kit) for the
@@ -468,7 +1094,12 @@ function galaxyTex(color){return canvasTex(256,256,function(x){x.translate(128,1
    the hires file streaming in on approach exactly as before. Bodies
    with NO resolved surface data anywhere (Haumea, Makemake, Eris,
    Amalthea, Nereid) have NO entry here: buildBody/moon build render
-   them in uniform catalogue colour instead of a painted stand-in. */
+   them in uniform catalogue colour instead of a painted stand-in.
+   Polish7 (2026-12-16): Earth/Moon base maps are now 2048px downscales
+   of their own hires source (NASA Blue Marble / LROC CGI Moon Kit), not
+   a different map/grade — promotion to hires no longer changes the
+   globe's look, and the shared ground atlas follows one source at
+   every tier. Same dimensions, same filenames. */
 var BASE='assets/tex/';
 var TEX={sun:BASE+'sun_2k.jpg',mercury:BASE+'mercury_2k.jpg',venus:BASE+'venus_atmosphere_2k.jpg',earth:BASE+'earth_daymap_2k.jpg',mars:BASE+'mars_2k.jpg',jupiter:BASE+'jupiter_2k.jpg',saturn:BASE+'saturn_2k.jpg',uranus:BASE+'uranus_2k.jpg',neptune:BASE+'neptune_2k.jpg',moon:BASE+'moon_lroc_2k.jpg',
 ceres:BASE+'ceres_2k.jpg',pluto:BASE+'pluto_2k.jpg',
@@ -512,7 +1143,24 @@ function loadTexHiAllowed(key){
 var pendingTextureUploads=[];
 function pumpTextureUploads(){
  if(!pendingTextureUploads.length)return;
- var restoring=window.__contextRestoreUntil&&Date.now()<window.__contextRestoreUntil;
+ /* Polish23: GPU upload is admission too. On mobile an upload
+  * never lands on top of a heavy-window holder (destination-
+  * building exempt: it awaits its own detail/cloud uploads) or
+  * an undrained eviction backlog. Escape: held >60 s proceeds
+  * one frame's budget and records — the upload queue must never
+  * become the gate that traps a flight (road-materials and
+  * destination detail await this pump). */
+ if(window.UniverseRuntime?.mobile){
+  var _holder=window.__heavyHolder?window.__heavyHolder():null;
+  var _evict=0;try{_evict=window.__evictionPending?window.__evictionPending():0;}catch(e){}
+  if((_holder&&_holder!=='destination-building')||_evict>0){
+   if(!window.__textureUploadHeldSince)window.__textureUploadHeldSince=performance.now();
+   if(performance.now()-window.__textureUploadHeldSince<60000)return;
+   try{window.UniverseFlightRecorder?.event('anticipation',{action:'texture-upload-escape',holder:_holder,evictionPending:_evict,heldMs:Math.round(performance.now()-window.__textureUploadHeldSince)},true);}catch(e){}
+  }
+  window.__textureUploadHeldSince=null;
+ }
+ var restoring=window.__contextRestoreUntil&&performance.now()<window.__contextRestoreUntil;
  var budget=(window.UniverseRuntime?.mobile?16:32)*1048576/(restoring?4:1),spent=0;
  /* Separation window guard (2026-12-12 tab kill): one texture bigger
     than the whole frame budget — the 8192x4096 Earth atlas is
@@ -537,6 +1185,39 @@ function queuePlanetTexture(url,onLoad,onError,priority){
  const task=window.UniverseRuntime?UniverseRuntime.queueTexture(run,priority):run();
  task.then(function(texture){pendingTextureUploads.push({texture:texture,onLoad:onLoad});},
   onError||(()=>reportLoadIssue('Hi-res texture','standard texture in use')));
+}
+/* Polish32 shared textures (registry in universe-runtime.js): one
+ * GPU texture per image URL, reference-counted by consumer owner.
+ * acquireSharedTexture(url, owner, priority) decodes through the
+ * same bounded queue + priority the caller used before; a second
+ * consumer of the same URL adds no fetch/decode/upload. Assignment
+ * (the upload trigger) stays with each caller under its existing
+ * budget. releaseSharedTexture replaces tex.dispose() at every
+ * swap/evict site for a possibly-shared map: disposal happens only
+ * when the last owner releases, through queueDispose when the site
+ * was budgeted. Fail-open without the runtime: private load and
+ * direct dispose, exactly as before. Sampling: consumers raise
+ * anisotropy to the max wanted, never lower a shared texture. */
+function acquireSharedTexture(url,owner,priority,alreadyQueued){
+ const run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
+ /* alreadyQueued: the caller already holds a texture-queue slot
+  * (base-texture scheduler job) — nesting a second queue job inside
+  * it would deadlock the mobile limit-1 queue. The scheduler job
+  * IS this load's admission, exactly as the direct loader was. */
+ const load=()=>(window.UniverseRuntime&&!alreadyQueued)?UniverseRuntime.queueTexture(run,priority):run();
+ if(window.UniverseRuntime?.sharedTextures)return UniverseRuntime.sharedTextures.acquire(url,owner,load);
+ return load();
+}
+function releaseSharedTexture(tex,owner,budgeted){
+ if(!tex)return;
+ if(window.UniverseRuntime?.sharedTextures){UniverseRuntime.sharedTextures.release(tex,owner,budgeted?queueDispose:null);return;}
+ if(budgeted)queueDispose(tex);else tex.dispose();
+}
+function holdSharedTexture(tex,owner){
+ return !!(window.UniverseRuntime?.sharedTextures&&UniverseRuntime.sharedTextures.hold(tex,owner));
+}
+function raiseAnisotropy(tex,want){
+ if(tex&&want&&(tex.anisotropy||1)<want){tex.anisotropy=want;tex.needsUpdate=true;}
 }
 /* iOS startup-memory guard: large observatory-only imagery uses the same
    real image at a phone-sized tier and, via queuePlanetTexture above, is
@@ -591,8 +1272,24 @@ var baseTexMats={};
    so planets the LOD loop already upgraded are untouched. Same
    real map, approach timing only. */
 var hiRecheckPending={};
+/* Polish31: one hires-manifest fetch per session. Promotion, moon
+ * hires and destination detail each fetched+parsed the same 4,145 B
+ * manifest per body; the shared promise keeps one copy. A failure
+ * clears the cache so a later approach retries. */
+var hiresManifestPromise=null;
+function loadHiresManifest(){
+ if(!hiresManifestPromise)hiresManifestPromise=fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).catch(function(e){hiresManifestPromise=null;throw e;});
+ return hiresManifestPromise;
+}
 function promoteHiTex(key,mat){
- fetch('assets/tex/hires/manifest.json').then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;if(mat.map&&mat.map.image&&mat.map.image.width>=tier.width)return;queuePlanetTexture('assets/tex/hires/'+tier.file,function(hi){hi.colorSpace=THREE.SRGBColorSpace;hi.anisotropy=governorAnisotropy(1);var old=mat.map;if(old&&old.image&&old.image.width>=hi.image.width){hi.dispose();return;}mat.map=hi;mat.color.set(0xffffff);mat.needsUpdate=true;if(old&&old!==hi)old.dispose()})}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')});
+ /* Polish32: loadHiresManifest resolves the parsed manifest (polish31
+  * shared fetch); the old .ok/.json() double-parse threw on every
+  * call, silently killing this promotion path (the LOD loop still
+  * promoted). The hires map is acquired shared by URL — globe, LOD
+  * loop, destination detail and continuous Earth hold one GPU copy
+  * between them — and the replaced base map is released, not
+  * disposed, so a continuous/surface consumer keeps its texture. */
+ loadHiresManifest().then(function(m){if(!m[key])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[key],{renderer:renderer}):m[key];if(!tier||tier.exceedsHardware)return;if(mat.map&&mat.map.image&&mat.map.image.width>=tier.width)return;acquireSharedTexture('assets/tex/hires/'+tier.file,'globe:'+key).then(function(hi){pendingTextureUploads.push({texture:hi,onLoad:function(){hi.colorSpace=THREE.SRGBColorSpace;raiseAnisotropy(hi,governorAnisotropy(1));var old=mat.map;if(old&&old!==hi&&old.image&&hi.image&&old.image.width>=hi.image.width){releaseSharedTexture(hi,'globe:'+key);return;}mat.map=hi;mat.color.set(0xffffff);mat.needsUpdate=true;if(old&&old!==hi)releaseSharedTexture(old,'globe:'+key);}});});}).catch(function(){reportLoadIssue('Hi-res texture','standard texture in use')});
 }
 function scheduleHiRecheck(key,mat){
  if(hiRecheckPending[key])return;hiRecheckPending[key]=true;
@@ -604,24 +1301,33 @@ function scheduleHiRecheck(key,mat){
  })();
 }
 function loadBaseTex(key,mat){
- return new Promise(function(resolve,reject){
-  loader.load(TEX[key],function(t){
-   t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);
+ /* Polish32: base maps are acquired shared by URL (owner
+  * 'globe:<key>'). The Earth daymap is the same object the
+  * continuous-Earth atlas binds at the pad — one fetch, one decode,
+  * one GPU texture (was two of each, 10.7 MiB duplicate) — and the
+  * LOD low-tier restore re-acquires this object instead of
+  * reloading the file. alreadyQueued: this runs inside the
+  * scheduler's texture-queue job, which is the admission slot. */
+ return acquireSharedTexture(TEX[key],'globe:'+key,undefined,true).then(function(t){
+   t.colorSpace=THREE.SRGBColorSpace;raiseAnisotropy(t,governorAnisotropy(1));
    /* A hires map (LOD loop / moon hires loader) or the LOD low tier
       may have landed while this base load was queued: keep the real
-      texture already on the globe, never downgrade it to the 2K map. */
-   if(mat.map){t.dispose();mat.color.set(0xffffff);mat.needsUpdate=true;resolve();return;}
+      texture already on the globe, never downgrade it to the 2K map.
+      Release the globe ref only — another consumer (continuous
+      Earth, surface ground) may still bind this texture. */
+   if(mat.map&&mat.map!==t){releaseSharedTexture(t,'globe:'+key);mat.color.set(0xffffff);mat.needsUpdate=true;return;}
    /* Assignment is the GPU upload trigger: release it under the
       same per-frame byte budget as every other texture (this path
       used to assign directly, so several 2K base maps decoding
       together uploaded in one frame, picker included). */
+   return new Promise(function(resolve){
    pendingTextureUploads.push({texture:t,onLoad:function(){
-   if(mat.map&&mat.map!==t){t.dispose();mat.color.set(0xffffff);mat.needsUpdate=true;resolve();return;}
+   if(mat.map&&mat.map!==t){releaseSharedTexture(t,'globe:'+key);mat.color.set(0xffffff);mat.needsUpdate=true;resolve();return;}
    t.userData=Object.assign({},t.userData,{baseTexKey:key}); /* ownership tag: only a tagged base map may be disposed by a later hires replacement (never the LOD controller's st.low cache) */
    mat.map=t;mat.color.set(0xffffff);mat.needsUpdate=true;resolve();
    if(loadTexHiAllowed(key))promoteHiTex(key,mat);else scheduleHiRecheck(key,mat);
    }});
-  },undefined,reject);
+   });
  });
 }
 function baseTexFinalFailure(key){
@@ -712,10 +1418,10 @@ function evictObservatoryBaseTextures(){
    if(!observatoryHiresPending.some(function(e){return e.tex===hiresTex;}))
     observatoryHiresPending.push({key:key,mat:mat,tex:hiresTex});
    mat.map=null;mat.color.set(baseTexNeutral(key));mat.needsUpdate=true;
-   queueDispose(hiresTex);n++;return;
+   releaseSharedTexture(hiresTex,'globe:'+key,true);n++;return; /* Polish32: budgeted dispose only at zero refs — destination/descent may still bind this hires map */
   }
   if(!baseTexScheduler.evict(key))return;
-  var old=mat.map;mat.map=null;mat.color.set(baseTexNeutral(key));mat.needsUpdate=true;queueDispose(old);n++;
+  var old=mat.map;mat.map=null;mat.color.set(baseTexNeutral(key));mat.needsUpdate=true;releaseSharedTexture(old,'globe:'+key,true);n++; /* Polish32: shared base map survives eviction while another consumer binds it */
  });
  if(n&&!baseTexTimer)baseTexTimer=setInterval(baseTexTick,500);
  if(n)try{window.UniverseFlightRecorder?.event('observatory-eviction',{evicted:n,hiresPending:observatoryHiresPending.length},true);}catch(e){}
@@ -729,8 +1435,11 @@ function restoreObservatoryHires(){
  if(!observatoryHiresPending.length)return 0;
  var pending=observatoryHiresPending;observatoryHiresPending=[];
  pending.forEach(function(e){
+  /* Polish32: re-register the retained identity so later acquires
+   * share it instead of loading a duplicate beside it. */
+  if(window.UniverseRuntime?.sharedTextures&&!UniverseRuntime.sharedTextures.hold(e.tex,'globe:'+e.key))UniverseRuntime.sharedTextures.adopt(e.tex,e.tex.image?.src,'globe:'+e.key);
   pendingTextureUploads.push({texture:e.tex,onLoad:function(){
-   if(e.mat.map&&e.mat.map!==e.tex)return; /* a newer real map landed meanwhile */
+   if(e.mat.map&&e.mat.map!==e.tex){releaseSharedTexture(e.tex,'globe:'+e.key);return;} /* a newer real map landed meanwhile: drop the restored ref */
    e.mat.map=e.tex;e.mat.color.set(0xffffff);e.mat.needsUpdate=true;
   }});
  });
@@ -745,7 +1454,7 @@ window.UniverseBaseTextures={
  tick:baseTexTick
 };
 
-/* starfield + Milky Way band + nebula glows */
+/* starfield + Milky Way band */
 /* No procedural starfield (2026-12-10): the random-points starfield and
    the random Milky Way band that used to sit here are DELETED. The sky is
    the real HYG catalogue (below) and the real NASA Milky Way imagery —
@@ -759,10 +1468,12 @@ window.UniverseBaseTextures={
 var realStars=null,simulationSky=null,skyCatalogue=null,skyMap=null;
 var skyInstances=new Set();
 function bvColor(bv,out){
- var stops=[[-0.4,0x9db4ff],[0.0,0xcfe0ff],[0.35,0xffffff],[0.65,0xfff0c8],[1.0,0xffd9a0],[1.5,0xffb27a],[2.0,0xff8a66]];
- if(bv==null)bv=0.4;
- for(var i=1;i<stops.length;i++){if(bv<=stops[i][0]){var f=(bv-stops[i-1][0])/(stops[i][0]-stops[i-1][0]);out.set(stops[i-1][1]).lerp(new THREE.Color(stops[i][1]),Math.max(0,Math.min(1,f)));return out}}
- out.set(stops[stops.length-1][1]);return out;
+ /* Polish28: B-V -> temperature (Ballesteros) -> Planckian RGB in
+    universe-env.js. The old painted stops clamped at B-V 2.0, so the
+    catalogue's reddest stars (B-V to 3.33) rendered the same orange
+    as B-V 2; they are ~2400 K and now render deep red. */
+ var rgb=window.UniverseEnv?UniverseEnv.bvToRgb(bv==null?0.4:bv):[1,1,1];
+ out.setRGB(rgb[0],rgb[1],rgb[2]);return out;
 }
 // J2000 standard equatorial Cartesian axes. Never use the previous
 // reflected x,declination,y convention with the topocentric quaternion.
@@ -778,7 +1489,7 @@ function makeCatalogueBins(arr){
   bin.p.push(...d.map(v=>v*11000));bvColor(bv,c);
   // Flux is logarithmic; a display shoulder compresses its huge dynamic
   // range. Pixel footprint is a PSF, not the star's physical angular disc.
-  const b=Math.min(2.4,Math.max(.10,Math.pow(magnitudeFlux(mag),.28)*1.65)); // display-referred, compressed human dark-adapted flux
+  const b=window.UniverseEnv?UniverseEnv.starDisplayBrightness(mag):1; // Pogson flux^0.4 display shoulder (polish28): Sirius:mag6.5 = 19:1 displayed vs 1500:1 true, was 7.7:1
   bin.c.push(c.r*b,c.g*b,c.b*b);bin.n++;
  }
  return bins.map(b=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(b.c,3));return {g,n:b.n};});
@@ -800,17 +1511,63 @@ function fillSimulationSky(root){
 function makeSimulationSky(){
  const root=new THREE.Group();root.name='J2000 measured celestial sky';root.userData.opacity=1;skyInstances.add(root);fillSimulationSky(root);return root;
 }
-function setSkyOpacity(root,op){if(!root)return;root.userData.opacity=op;for(const p of root.children)if(p.material)p.material.opacity=op*(p.isMesh?(root.userData.isSurfStars?.045:.38):1);root.visible=op>0;}
-function orientAppSky(root,eye){if(!root)return;root.position.copy(eye);root.rotation.set(23.4392911*Math.PI/180-Math.PI/2,0,0);}
-fetch('assets/data/stars.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{
+function setSkyOpacity(root,op,opts){
+ if(!root)return;root.userData.opacity=op;
+ /* Polish28: twilight reveals bright stars first. With opts
+    ({sunAltDeg,kind} or {limitingMag}) each magnitude bin fades by
+    its own visibility at the current limiting magnitude, and the
+    Milky Way map (faint structure) comes last. Without opts (space:
+    observatory/sim) every bin is full, as before. */
+ var mLim=null;
+ if(opts&&window.UniverseEnv)mLim=(opts.limitingMag!=null)?opts.limitingMag:UniverseEnv.limitingMagnitude(opts.sunAltDeg,opts.kind);
+ for(const p of root.children){if(!p.material)continue;
+  var f=1;
+  if(mLim!=null&&window.UniverseEnv){
+   if(p.isMesh)f=UniverseEnv.starVisibility(5.5,mLim);
+   else{var bi=parseInt((p.name||'').replace(/\D/g,''),10);f=UniverseEnv.starVisibility(UniverseEnv.STAR_BIN_MAG[isNaN(bi)?4:bi],mLim);}
+  }
+  p.material.opacity=op*f*(p.isMesh?(root.userData.isSurfStars?.045:.38):1);}
+ root.visible=op>0;
+}
+function orientAppSky(root,eye){if(!root)return;root.position.copy(eye);
+ /* Polish38: equatorial catalogue -> scene (x,z_ecl,-y_ecl) is
+    Rx(-90deg-eps); the old Rx(eps-90deg) rotated the HYG sky 46.9deg
+    against the planets. Surface sky (surfStarQuat) untouched. */
+ root.rotation.set(-Math.PI/2-23.4392911*Math.PI/180,0,0);}
+/* Polish23 boot admission: catalogue/shape fetches (stars,
+ * asteroids, Phobos shape, deep-sky) used to fetch+parse+build
+ * geometry in parallel at script eval. They now run one at a
+ * time in registration order; same data, sequenced. */
+var bootLoadChain=Promise.resolve();
+function bootLoad(fn){bootLoadChain=bootLoadChain.then(fn,fn);return bootLoadChain;}
+/* Polish31 mode residency: measured asteroids (376,254 B) and the
+ * OpenNGC deep-sky shell (70,042 B) are Observation-only — a
+ * Simulation session can never render them (mode separation), yet
+ * both fetched+parsed+built geometry at script eval, before the
+ * entry choice, competing with the pad load. They now queue behind
+ * the Observation choice (QA/no-picker paths release immediately,
+ * fail-open). The Phobos measured shape (1,584,321 B) IS reachable
+ * in Simulation (destination/surface sky), so it queues behind
+ * either entry choice instead of the picker. Stars/Milky Way stay
+ * eager: both modes draw that sky. */
+var observatoryBootQueue=[],entryBootQueue=[],observatoryBootReleased=false,entryBootReleased=false;
+function observatoryBootLoad(fn){if(observatoryBootReleased)return bootLoad(fn);observatoryBootQueue.push(fn);return bootLoadChain;}
+function entryBootLoad(fn){if(entryBootReleased)return bootLoad(fn);entryBootQueue.push(fn);return bootLoadChain;}
+function releaseBootQueues(kind){
+ if(kind==='observation'||kind==='qa'){observatoryBootReleased=true;observatoryBootQueue.splice(0).forEach(function(fn){bootLoad(fn);});}
+ entryBootReleased=true;entryBootQueue.splice(0).forEach(function(fn){bootLoad(fn);});
+}
+window.__releaseBootQueues=releaseBootQueues;
+bootLoad(function(){return fetch('assets/data/stars.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(data=>{
  if(!Array.isArray(data.stars)||!data.stars.length)throw Error('Empty HYG catalogue');
  skyCatalogue=data.stars;skyBins=makeCatalogueBins(skyCatalogue);
  simulationSky=makeSimulationSky();scene.add(simulationSky);realStars=simulationSky;
  skyInstances.forEach(fillSimulationSky);
-}).catch(()=>reportLoadIssue('Star catalogue','measured sky unavailable'));
+}).catch(()=>reportLoadIssue('Star catalogue','measured sky unavailable'));});
 queuePlanetTexture('assets/tex/sky/nasa-milkyway-2020.jpg',t=>{capStartupTexture(t,2048);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.repeat.x=-1;t.offset.x=1;skyMap=t;skyInstances.forEach(fillSimulationSky);},()=>console.warn('NASA faint-star sky asset unavailable; catalogue only'));
-var nebulaSprites=[];
-[['#7dd3fc',-6240,1680,-8640,1200],['#f0abfc',7440,-1080,-9600,1360],['#fbbf24',-1440,-2160,10320,1040]].forEach(function(n){var m=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:n[0],transparent:true,opacity:0.13,depthWrite:false,blending:THREE.AdditiveBlending}));m.position.set(n[1],n[2],n[3]);m.scale.setScalar(n[4]);scene.add(m);nebulaSprites.push(m)});
+/* Decorative nebula glows deleted (polish10): three huge coloured
+ * sprites at arbitrary positions represented no object. Real nebulae
+ * are the DEEP catalogue markers/photos and the OpenNGC shell. */
 
 /* ================= REGISTRY ================= */
 var REG={};        // name -> {obj3d, data}
@@ -824,24 +1581,78 @@ var SRC_SS='<br>Source: position — <a href="https://github.com/cosinekitty/ast
 var solarGroup=new THREE.Group(); scene.add(solarGroup);
 // Measured radar models are observatory-only, not fabricated flight targets.
 var measuredAsteroidRecs=[];
-fetch('assets/shape/asteroids.json').then(r=>r.ok?r.json():[]).then(rows=>{if(!Array.isArray(rows))return;for(const d of rows){const p=d.positions,ix=d.indices,e=d.orbit;if(!Array.isArray(p)||!Array.isArray(ix)||p.length%3||ix.length%3||!p.every(Number.isFinite)||!ix.every(i=>Number.isInteger(i)&&i>=0&&i<p.length/3)||!e||!['a','e','I','L','lp','om','period'].every(k=>Number.isFinite(e[k]))||e.e<0||e.e>=1||e.period<=0)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals();g.computeBoundingSphere();const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x8f8982,roughness:.92,metalness:0}));mesh.scale.setScalar(.65);mesh.visible=!simTrueScaleActive();solarGroup.add(mesh);const ud={name:d.name,type:'Asteroid · measured shape',fact:'NASA JPL radar-derived shape, with unmeasured albedo represented by neutral gray. Position is propagated from dated JPL osculating elements (two-body approximation); display size exaggerated for inspection. Not a physical flight destination.',grid:[['Geometry',String(ix.length/3)+' measured-model triangles'],['Orbit epoch',String(e.epoch)+' JD TDB'],['Semimajor axis',e.a.toFixed(4)+' AU'],['Eccentricity',e.e.toFixed(5)],['Position','Approximate two-body orbit'],['Texture','No resolved albedo supplied']],src:'<a href="https://echo.jpl.nasa.gov/asteroids/shapes/shapes.html" target="_blank" rel="noopener">JPL radar shape models</a> · <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">JPL Small-Body Database</a>'};register(d.name,mesh,ud);measuredAsteroidRecs.push({mesh,el:e,name:d.name});}if(mode==='small')renderSide();}).catch(e=>console.warn('Measured asteroid catalog unavailable',e));
+observatoryBootLoad(function(){return fetch('assets/shape/asteroids.json').then(r=>r.ok?r.json():[]).then(rows=>{if(!Array.isArray(rows))return;for(const d of rows){const p=d.positions,ix=d.indices,e=d.orbit;if(!Array.isArray(p)||!Array.isArray(ix)||p.length%3||ix.length%3||!p.every(Number.isFinite)||!ix.every(i=>Number.isInteger(i)&&i>=0&&i<p.length/3)||!e||!['a','e','I','L','lp','om','period'].every(k=>Number.isFinite(e[k]))||e.e<0||e.e>=1||e.period<=0)continue;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals();g.computeBoundingSphere();const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x8f8982,roughness:.92,metalness:0}));mesh.scale.setScalar(.65);mesh.visible=!simTrueScaleActive();solarGroup.add(mesh);const ud={name:d.name,type:'Asteroid · measured shape',fact:'NASA JPL radar-derived shape, with unmeasured albedo represented by neutral gray. Position is propagated from dated JPL osculating elements (two-body approximation); display size exaggerated for inspection. Not a physical flight destination.',grid:[['Geometry',String(ix.length/3)+' measured-model triangles'],['Orbit epoch',String(e.epoch)+' JD TDB'],['Semimajor axis',e.a.toFixed(4)+' AU'],['Eccentricity',e.e.toFixed(5)],['Position','Approximate two-body orbit'],['Texture','No resolved albedo supplied']],src:'<a href="https://echo.jpl.nasa.gov/asteroids/shapes/shapes.html" target="_blank" rel="noopener">JPL radar shape models</a> · <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">JPL Small-Body Database</a>'};register(d.name,mesh,ud);measuredAsteroidRecs.push({mesh,el:e,name:d.name});}if(mode==='small')renderSide();}).catch(e=>console.warn('Measured asteroid catalog unavailable',e));});
 var sunMat=new THREE.MeshBasicMaterial({color:0xffffff}); loadTex('sun',sunMat);
-var sun=new THREE.Mesh(new THREE.SphereGeometry(6,48,48),sunMat); solarGroup.add(sun);
-register('Sun',sun,{name:'Sun',type:'Star · G2V',fact:'The Sun holds 99.86% of all mass in the solar system. Its light takes 8 minutes 20 seconds to reach Earth — the scene’s point light sits at its centre, so every planet’s day/night terminator is geometrically real for the simulation date.',grid:[['Diameter','1.3927M km'],['Mass','1.989×10³⁰ kg'],['Surface temp','5,505 °C'],['Core temp','15M °C'],['Rotation','~27 days (equator)'],['Age','4.6 billion years'],['Planets','8 + 5 dwarf planets'],['Light to Earth','8 min 20 s']],src:'Source: <a href="https://science.nasa.gov/sun/" target="_blank" rel="noopener">NASA Sun facts</a>.'});
+/* Polish28 limb darkening: the real disc edge is dimmer and redder
+   than the centre (green limb/centre ~0.37, blue ~0.25, red ~0.45;
+   quadratic coefficients in universe-env.js). A uniform textured
+   sphere read as a flat sticker at true angular size. One patched
+   MeshBasicMaterial variant (+1 program, Sun pixels only, ~10
+   fragment flops); every view that borrows this mesh — observatory,
+   sim, surface sky — gets the same profile. */
+sunMat.onBeforeCompile=function(shader){
+ shader.vertexShader=shader.vertexShader
+  .replace('#include <common>','#include <common>\nvarying vec3 vLimbN;varying vec3 vLimbV;')
+  .replace('#include <begin_vertex>','#include <begin_vertex>\nvLimbN=normalize(mat3(modelMatrix)*normal);vLimbV=normalize(cameraPosition-(modelMatrix*vec4(position,1.0)).xyz);');
+ shader.fragmentShader=shader.fragmentShader
+  .replace('#include <common>','#include <common>\nvarying vec3 vLimbN;varying vec3 vLimbV;')
+  .replace('#include <color_fragment>','#include <color_fragment>\n{float mu=clamp(dot(normalize(vLimbN),normalize(vLimbV)),0.0,1.0);float x=1.0-mu;diffuseColor.rgb*=vec3(1.0-0.25*x-0.30*x*x,1.0-0.28*x-0.35*x*x,1.0-0.34*x-0.41*x*x);}');
+};
+sunMat.customProgramCacheKey=function(){return 'polish28-limb-v1';};
+var sun=new THREE.Mesh(new THREE.SphereGeometry(6,48,48),sunMat);
+/* Polish12: the Sun gets its real axis too — a pole-aligned group
+   (IAU pole RA 286.13, Dec 63.87; 7.25 deg to the ecliptic) so
+   sun.rotation.y spins about the true axis at the Carrington
+   sidereal rate, instead of d*0.09 rad/day about ecliptic north.
+   Polish13: the group basis is (Q, P, Q x P), so rotation.y = W
+   (Carrington prime meridian, W0 84.176) is the canonical phase,
+   not zero-at-J2000 in an arbitrary azimuth. */
+var sunG=new THREE.Group();spinBasisQuat(poleAtDeg('sun',simDays()),sunG.quaternion);sunG.add(sun);solarGroup.add(sunG);
+register('Sun',sun,{name:'Sun',type:'Star · G2V',fact:'The Sun holds 99.86% of all mass in the solar system. Its light takes 8 minutes 20 seconds to reach Earth — the scene’s point light sits at its centre, so every planet’s day/night terminator is geometrically real for the simulation date.',grid:[['Diameter','1.3914M km'],['Mass','1.989×10³⁰ kg'],['Surface temp','5,505 °C'],['Core temp','15M °C'],['Rotation','25.38 days sidereal (Carrington; ~27 days synodic at equator)'],['Axial tilt','7.25° to ecliptic'],['Age','4.6 billion years'],['Planets','8 + 5 dwarf planets'],['Light to Earth','8 min 20 s']],src:'Source: <a href="https://science.nasa.gov/sun/" target="_blank" rel="noopener">NASA Sun facts</a>.'});
 var sunGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xfbbf24,transparent:true,opacity:0.85,depthWrite:false,blending:THREE.AdditiveBlending})); sunGlow.scale.setScalar(15); solarGroup.add(sunGlow);
 
 var planetRecs={};   // id -> {el, mesh, tiltGroup, moons:[]}
 function buildBody(el,isDwarf){
  var mat=new THREE.MeshStandardMaterial({roughness:0.85,metalness:0.05,color:0xffffff});
+ /* Polish25: disc terminator + analytic eclipse/transit/ring shadows
+    (universe-env.js). Patched at creation: same program count. */
+ var shadowUniforms=window.UniverseEnv?UniverseEnv.patchBodyMaterial(mat,{THREE:THREE}):null;
+ if(shadowUniforms){var _br=window.UniverseRealism?.BODIES[el.id]?.radiusKm||numDiamKm(el)/2;
+  shadowUniforms.uKmPerLocalUnit.value=_br/el.vr;
+  var _ringKm={saturn:[66900,140000,.95],uranus:[37850,51149,.35],haumea:[2252,2322,.5]}[el.id];
+  if(_ringKm){shadowUniforms.uRingInnerKm.value=_ringKm[0];shadowUniforms.uRingOuterKm.value=_ringKm[1];shadowUniforms.uRingOpacity.value=_ringKm[2];}
+  /* Polish28: city lights burn only on the night side (Earth);
+     Mercury's regolith opposition surge B0=0.9. Atmosphere bodies 0. */
+  if(el.id==='earth')shadowUniforms.uNightEmissive.value=1;
+  if(el.id==='mercury')shadowUniforms.uOpposition.value=0.9;}
  if(TEX[el.id])loadTex(el.id,mat); else {mat.color.set(el.color||0x9ca3af);
   /* fix3 catalogue audit: no resolved surface data exists anywhere for
      Haumea, Makemake and Eris (never visited, no resolved imaging), so
      there is NO painted texture for them — a uniform globe in the
      body's measured catalogue colour, not a procedural stand-in. */}
  var tiltG=new THREE.Group(); var mesh=new THREE.Mesh(new THREE.SphereGeometry(el.vr,128,96),mat);
- var physical=window.UniverseRealism?.BODIES[el.id];if(physical?.equatorialRadiusKm)mesh.geometry.scale(physical.equatorialRadiusKm/physical.radiusKm,physical.polarRadiusKm/physical.radiusKm,physical.equatorialRadiusKm/physical.radiusKm);
+ var physical=window.UniverseRealism?.BODIES[el.id];if(physical?.axesKm)mesh.geometry.scale(physical.axesKm[0]/physical.radiusKm,physical.axesKm[2]/physical.radiusKm,physical.axesKm[1]/physical.radiusKm); /* triaxial: x=a longest, y=c polar (spin axis), z=b */else if(physical?.equatorialRadiusKm)mesh.geometry.scale(physical.equatorialRadiusKm/physical.radiusKm,physical.polarRadiusKm/physical.radiusKm,physical.equatorialRadiusKm/physical.radiusKm);
+ mesh.userData.visRadiusFactor=physical?.axesKm?Math.max(...physical.axesKm)/physical.radiusKm:physical?.equatorialRadiusKm?physical.equatorialRadiusKm/physical.radiusKm:1; /* zoom/collision floor clears the long axis (Haumea a/R=1.456) */
  mesh.rotation.order='ZYX';
- mesh.rotation.z=el.tilt*D2R; tiltG.add(mesh); solarGroup.add(tiltG);
+ /* Polish12: align a spin subgroup's +Y (the mesh spin axis; ring and
+    cloud children stay in the equatorial plane) to the body's true
+    pole vector from SPIN_POLE — measured IAU pole, Eris's assumed
+    Dysnomia-orbit pole, or Makemake's disclosed placeholder. The
+    subgroup sits INSIDE tiltG so moon holders (children of tiltG,
+    positioned in the app frame) are not rotated with the globe.
+    Euler rotation.z = tilt magnitude alone can only tilt a pole
+    inside the app X-Y plane, at the wrong azimuth for every body.
+    Polish13: the subgroup basis is the full IAU (Q, P, Q x P)
+    triad (spinBasisQuat), not the minimal Y->P rotation, so
+    mesh.rotation.y = W registers the prime meridian to the same
+    canonical face the destination view and surface sky show.
+    Polish14: the triad pole is poleAtDeg(el.id,d), rewritten per
+    frame in updatePositions — the drawn north precesses/nutates
+    (Neptune's ringless equator and Saturn's rings follow it). */
+ var spinG=new THREE.Group();
+ spinBasisQuat(poleAtDeg(el.id,simDays()),spinG.quaternion);
+ mesh.rotation.z=0;
+ spinG.add(mesh); tiltG.add(spinG); solarGroup.add(tiltG);
  orbitPoints(el,solarGroup);
  /* atmosphere glow shell — every world with a real atmosphere gets a fresnel
     rim of air (exaggerated thickness, real presence). It is shown ONLY in
@@ -849,16 +1660,17 @@ function buildBody(el,isDwarf){
     observatory it is hidden entirely — no glowy atmosphere on any planet. */
  var atmoHex={venus:0xf5c15c,earth:0x4aa3ff,mars:0xe07a4a,jupiter:0xd6b48a,saturn:0xe7d8a8,uranus:0x67e8f9,neptune:0x3b82f6,pluto:0x93c5fd}[el.id];
  if(atmoHex&&el.atmo&&el.atmo.indexOf('None')!==0)addAtmoShell(mesh,el.vr,atmoHex,(el.id==='mars'||el.id==='pluto')?0.34:0.8);
- var ud={name:el.name,type:isDwarf?'Dwarf planet':'Planet',fact:el.fact,grid:[['Diameter',el.diam],['Mass',el.mass],['Gravity',el.grav],['Avg. temperature',el.temp],['Distance from Sun',el.a.toFixed(3)+' AU'],['Orbital period',(el.period<1000?el.period.toFixed(1)+' days':(el.period/365.25).toFixed(2)+' years')],['Rotation period',(Math.abs(el.rotH)>48?(Math.abs(el.rotH)/24).toFixed(1)+' days '+(el.rotH<0?'(retrograde)':'') : el.rotH.toFixed(2)+' h'+(el.rotH<0?' (retrograde)':''))],['Axial tilt',el.tilt+'°'],['Eccentricity',el.e.toFixed(3)],['Inclination',el.I.toFixed(2)+'°'],['Known moons',String(el.moons)],['Atmosphere',el.atmo]],src:SRC_SS};
+ var ud={name:el.name,type:isDwarf?'Dwarf planet':'Planet',fact:el.fact,grid:[['Diameter',el.diam],['Mass',el.mass],['Gravity',el.grav],['Avg. temperature',el.temp],['Semi-major axis',el.a.toFixed(3)+' AU (mean orbit size, not today’s distance)'],['Orbital period',(el.period<1000?el.period.toFixed(1)+' days':(el.period/365.25).toFixed(2)+' years')],['Rotation period',el.rotLabel||(Math.abs(el.rotH)>48?(Math.abs(el.rotH)/24).toFixed(1)+' days '+(el.rotH<0?'(retrograde)':'') : el.rotH.toFixed(2)+' h'+(el.rotH<0?' (retrograde)':''))],['Axial tilt',el.tiltLabel||el.tilt+'°'],['Eccentricity',el.e.toFixed(3)],['Inclination',el.I.toFixed(2)+'°'],['Known moons',String(el.moons)],['Atmosphere',el.atmo]],src:SRC_SS};
  register(el.name,mesh,ud);
- var rec={el:el,mesh:mesh,tiltG:tiltG,moons:[]}; planetRecs[el.id]=rec;
+ var rec={el:el,mesh:mesh,tiltG:tiltG,spinG:spinG,moons:[],shadowUniforms:shadowUniforms}; planetRecs[el.id]=rec; /* polish14: no spinQuat clone — the live spinG quaternion is the triad (rovers read it) */
  if(el.id==='earth'){
   /* real clouds (Solar System Scope 2K, CC BY 4.0): white cloud on black,
      so the same image drives the alphaMap — cloud where it is white, clear
      sky where it is black. Real night lights ride the surface material as
      an emissive map, so city lights glow on the night side. */
   var cloudMat=new THREE.MeshStandardMaterial({color:0xffffff,transparent:true,depthWrite:false,roughness:1,metalness:0});
-  queuePlanetTexture(TEX_CLOUDS,function(t){t.colorSpace=THREE.NoColorSpace;t.anisotropy=governorAnisotropy(16);if(!cloudMat.alphaMap||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else t.dispose();},function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;});
+  if(window.UniverseEnv&&rec.shadowUniforms)UniverseEnv.patchBodyMaterial(cloudMat,{THREE:THREE,uniforms:rec.shadowUniforms}); /* polish25: Moon shadow + disc terminator on the cloud deck too (shared uniforms) */
+  acquireSharedTexture(TEX_CLOUDS,'globe:earth-clouds').then(function(t){pendingTextureUploads.push({texture:t,onLoad:function(){t.colorSpace=THREE.NoColorSpace;raiseAnisotropy(t,governorAnisotropy(16));if(!cloudMat.alphaMap||cloudMat.alphaMap===t||cloudMat.alphaMap.image?.width<=t.image.width){cloudMat.alphaMap=t;cloudMat.needsUpdate=true;if(clouds)clouds.visible=true;}else releaseSharedTexture(t,'globe:earth-clouds');}});},function(){/* No fake clouds (2026-12-10): the painted cloud fallback is deleted — if the real cloud texture fails, the cloud layer hides and says so. */console.warn('Real Earth clouds unavailable — clouds hidden');if(clouds&&!cloudMat.alphaMap)clouds.visible=false;}); /* Polish32: same 2K cloud object the continuous-Earth shell binds (was a second 10.7 MiB GPU copy until the hires atlas replaced both) */
   var cloudGeo=new THREE.SphereGeometry(el.vr,128,96);cloudGeo.scale((6378.137+12)/6371,(6356.752+12)/6371,(6378.137+12)/6371);var clouds=new THREE.Mesh(cloudGeo,cloudMat);mesh.add(clouds);rec.clouds=clouds;
   queuePlanetTexture(TEX_NIGHT,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);mat.emissiveMap=t;mat.emissive=new THREE.Color(0xcf9a4a);mat.emissiveIntensity=0.85;mat.needsUpdate=true},function(){});}
  if(el.rings){/* Ring radii in units of the planet's own radius (vr). Saturn:
@@ -871,17 +1683,50 @@ function buildBody(el,isDwarf){
     is anchored to them, so the strip's transparent lead-in stays the faint
     D ring and its opaque body stays the main rings. ringOuter moves with
     the outer edge so the inner moons still orbit clear of the rings. */
-  var rInF=el.id==='saturn'?1.149:1.4,rOutF=el.id==='saturn'?2.404:(el.thin?1.9:2.35);
-  rec.ringOuter=el.vr*rOutF;var rc=canvasTex(512,32,function(x,w,h){for(var k=0;k<90;k++){x.globalAlpha=0.12+Math.random()*0.6;x.fillStyle=['#e7d8a8','#c2a86b','#fff7ed'][k%3];x.fillRect(Math.random()*w,0,2+Math.random()*7,h)}});
-  var ring=new THREE.Mesh(new THREE.RingGeometry(el.vr*rInF,el.vr*rOutF,96),new THREE.MeshBasicMaterial({map:rc,side:THREE.DoubleSide,transparent:true,opacity:el.thin?0.4:0.95}));
-  ring.rotation.x=Math.PI/2+ (el.id==='uranus'?0.0:0.12); ring.rotation.z=el.tilt*D2R*0.4; mesh.add(ring); ring.position.set(0,0,0);
+  /* Polish6: NO painted ring canvas. Saturn's ring used to start life
+     wearing a random-streak canvas texture (replaced by the real SSS
+     strip when it loaded; left painted if the load failed), and
+     Uranus wore that canvas permanently — a procedural stand-in of
+     exactly the kind deleted for globes. Saturn now starts as a
+     uniform annulus and the real strip replaces it on load (failure
+     leaves the uniform annulus); Uranus, which has no real ring
+     strip on file, keeps a uniform dark annulus — the ring-system
+     equivalent of a uniform catalogue colour. Radii are the real
+     ones: Saturn D-ring inner 66,900 km (1.149 R) to outer
+     140,000 km (2.404 R); Uranus main rings ~37,850 km (1.481 R)
+     to the epsilon-ring outer edge 51,149 km (2.001 R),
+     R = 25,559 km equatorial. The ring lies in the equatorial
+     plane exactly (rotation.x = PI/2, no extra tilt): it is a
+     child of the globe mesh, whose pole is +Y, so any added
+     rotation.z / x-offset tilted the rings out of the equator —
+     Uranus by 39 degrees — in the observatory, the destination
+     view and the surface sky alike. Axial tilt comes from the mesh. */
+  var rInF=el.id==='saturn'?1.149:el.id==='haumea'?(2287-35)/797.5:1.481,rOutF=el.id==='saturn'?2.404:el.id==='haumea'?(2287+35)/797.5:2.001; /* Haumea ring radius 2,287 km, width 70 km, opacity 0.5 (Ortiz et al. 2017), factors vs volume-equivalent radius */
+  rec.ringOuter=el.vr*rOutF;
+  /* Polish25: rings are lit matter, not emissive paint. The old
+     MeshBasicMaterial shone at full brightness on the night side, at
+     equinox, and inside the planet's shadow. Standard material +
+     the same analytic shadow patch: lambert dot with the ring-plane
+     normal gives the real sun-elevation darkening (equinox rings go
+     dark), and the occluder loop casts the planet's (and moons')
+     shadow across the annulus. Same variant count as the basic
+     material it replaces (map/no-map, transparent, double-sided). */
+  var ringMat=new THREE.MeshStandardMaterial({color:el.id==='saturn'?0xd8c49a:el.id==='haumea'?0xe7e5e4:0x9fb4bc,roughness:1,metalness:0,side:THREE.DoubleSide,transparent:true,opacity:el.id==='haumea'?0.5:el.thin?0.35:0.95});
+  var ringUniforms=window.UniverseEnv?UniverseEnv.patchBodyMaterial(ringMat,{THREE:THREE}):null;
+  if(ringUniforms)ringUniforms.uKmPerLocalUnit.value=(window.UniverseRealism?.BODIES[el.id]?.radiusKm||numDiamKm(el)/2)/el.vr;
+  rec.ringUniforms=ringUniforms;
+  var ring=new THREE.Mesh(new THREE.RingGeometry(el.vr*rInF,el.vr*rOutF,96),ringMat);
+  ring.rotation.x=Math.PI/2; mesh.add(ring); ring.position.set(0,0,0);
   ring.geometry.translate(0,0,0);
   /* Saturn wears its REAL ring texture (Solar System Scope ring strip with
      alpha, CC BY 4.0): RingGeometry UVs are planar, so remap them radially
      — u = fractional radius across the ring — and sample the strip. */
   if(el.id==='saturn'){var rg=ring.geometry,rp=rg.attributes.position,ruv=rg.attributes.uv,rv3=new THREE.Vector3(),rIn=el.vr*rInF,rOut=el.vr*rOutF;
    for(var ri=0;ri<rp.count;ri++){rv3.fromBufferAttribute(rp,ri);ruv.setXY(ri,Math.max(0,Math.min(1,(rv3.length()-rIn)/(rOut-rIn))),0.5)}
-   queuePlanetTexture(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);ring.material.map=t;ring.material.needsUpdate=true},function(){},window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.planet:10)}}
+   queuePlanetTexture(TEX_RING,function(t){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=governorAnisotropy(1);ring.material.map=t;ring.material.needsUpdate=true;
+   /* polish25: the same real strip's alpha is the ring-shadow opacity
+      profile on Saturn itself (Cassini division lets sunlight through) */
+   if(rec.shadowUniforms){rec.shadowUniforms.uRingAlphaMap.value=t;rec.shadowUniforms.uRingAlphaTex.value=1;}},function(){},window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.planet:10)}}
  return rec;
 }
 PLANETS.forEach(function(p){buildBody(p,false)});
@@ -892,7 +1737,7 @@ var moonRecs=[];
 var measuredShapes=new Map();
 function attachMeasuredMoonShape(id,mesh,r){
  if(id!=='phobos')return;
- fetch('assets/shape/phobos.json').then(res=>{if(!res.ok)throw Error('Measured shape not installed');return res.json();}).then(d=>{
+ entryBootLoad(function(){return fetch('assets/shape/phobos.json').then(res=>{if(!res.ok)throw Error('Measured shape not installed');return res.json();}).then(d=>{
   if(d.id!==id||d.positions.length%3||d.indices.length%3||!d.positions.every(Number.isFinite)||!d.indices.every(i=>Number.isInteger(i)&&i>=0&&i<d.positions.length/3))throw Error('Invalid measured shape');
   const g=new THREE.BufferGeometry(),p=d.positions.map(v=>v*r);g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setIndex(d.indices);g.computeVertexNormals();
   // Use the actual irregular shape, with its existing spacecraft map projected
@@ -904,7 +1749,7 @@ function attachMeasuredMoonShape(id,mesh,r){
   ng.computeBoundingSphere();const old=mesh.geometry;mesh.geometry=ng;g.dispose();old.dispose();
   if(mesh.material.map){mesh.material.map.wrapS=THREE.RepeatWrapping;mesh.material.map.needsUpdate=true;}
   mesh.userData.measuredShape={source:d.source,triangles:d.indices.length/3,sourceRadiusKm:d.volumeRadiusKm,textureRegistration:'approximate'};measuredShapes.set(id,mesh.userData.measuredShape);
- }).catch(err=>console.warn(id,err.message));
+ }).catch(err=>console.warn(id,err.message));});
 }
 MOONS.forEach(function(mn,idx){
  var parent=planetRecs[mn.p]; if(!parent)return;
@@ -914,6 +1759,13 @@ MOONS.forEach(function(mn,idx){
     Phobos/Deimos visible dots; the 0.85 cap shrinks the big moons.) */
  var _pd=numDiamKm(parent.el); var trueR=_pd?(mn.d/_pd)*parent.el.vr:r;
  var mat=new THREE.MeshStandardMaterial({roughness:0.95,metalness:0});
+ var moonShadowUniforms=window.UniverseEnv?UniverseEnv.patchBodyMaterial(mat,{THREE:THREE}):null; /* polish25 */
+ if(moonShadowUniforms){moonShadowUniforms.uKmPerLocalUnit.value=(window.UniverseRealism?.BODIES[mn.n.toLowerCase()]?.radiusKm||mn.d/2)/r;
+  /* Total lunar eclipse is copper, not black: sunlight refracted
+     through Earth's terminator ring. Geometry (where/when) is exact;
+     this residual is a disclosed calibrated floor, Danjon-bright end. */
+  if(mn.n==='Moon'){moonShadowUniforms.uUmbraGlow.value.set(0.30,0.07,0.02);moonShadowUniforms.uOpposition.value=1.6;}
+  else if(mn.n!=='Titan')moonShadowUniforms.uOpposition.value=0.6; /* polish28 regolith class value; Titan's haze hides its surface */}
  /* fix3 catalogue audit: ONE real texture per moon, used everywhere —
     the 2K map above (real spacecraft mosaic) is the base at every
     distance; the hires mosaic streams in on approach exactly as before.
@@ -922,7 +1774,8 @@ MOONS.forEach(function(mn,idx){
  var _mid=mn.n.toLowerCase();
  if(TEX[_mid])loadTex(_mid,mat); else mat.color.set(mn.c);
  var mesh=new THREE.Mesh(new THREE.SphereGeometry(r,_mid==='moon'?128:48,_mid==='moon'?96:32),mat);
- var bodyAxes=UniverseRealism.BODIES[_mid];if(bodyAxes?.equatorialRadiusKm)mesh.geometry.scale(bodyAxes.equatorialRadiusKm/bodyAxes.radiusKm,bodyAxes.polarRadiusKm/bodyAxes.radiusKm,bodyAxes.equatorialRadiusKm/bodyAxes.radiusKm);
+ var bodyAxes=UniverseRealism.BODIES[_mid];if(bodyAxes?.axesKm)mesh.geometry.scale(bodyAxes.axesKm[0]/bodyAxes.radiusKm,bodyAxes.axesKm[2]/bodyAxes.radiusKm,bodyAxes.axesKm[1]/bodyAxes.radiusKm);else if(bodyAxes?.equatorialRadiusKm)mesh.geometry.scale(bodyAxes.equatorialRadiusKm/bodyAxes.radiusKm,bodyAxes.polarRadiusKm/bodyAxes.radiusKm,bodyAxes.equatorialRadiusKm/bodyAxes.radiusKm);
+ mesh.userData.visRadiusFactor=bodyAxes?.axesKm?Math.max(...bodyAxes.axesKm)/bodyAxes.radiusKm:bodyAxes?.equatorialRadiusKm?bodyAxes.equatorialRadiusKm/bodyAxes.radiusKm:1; /* polish11: moon builder never set this — zoom/collision floor used the mean radius and cut through Amalthea's long axis (a/R=1.50) */
  attachMeasuredMoonShape(_mid,mesh,r);
  var holder=new THREE.Group(); parent.tiltG.add(holder); holder.add(mesh);
  var nominal=localOrbitR(parent.el.vr,mn.dist),dVis=nominal;
@@ -951,14 +1804,14 @@ MOONS.forEach(function(mn,idx){
   (function attempt(){
    if(!window.UniverseLODSource){if(++tries<12){setTimeout(attempt,500);return;}}
    if(!loadTexHiAllowed(k)){if(++tries<900){setTimeout(attempt,2000);}return;}
-   fetch('assets/tex/hires/manifest.json').then(r=>r.json()).then(m=>{if(!m[k])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[k],{renderer:renderer}):m[k];if(!tier||tier.exceedsHardware)return;queuePlanetTexture('assets/tex/hires/'+tier.file,t=>{t.colorSpace=THREE.SRGBColorSpace;var old=material.map;if(old&&old!==t&&old.image&&t.image&&old.image.width===t.image.width&&(!old.userData||old.userData.baseTexKey!==k)){t.dispose();return;}material.map=t;material.color.set(0xffffff);material.needsUpdate=true;if(old&&old!==t&&old.userData&&old.userData.baseTexKey===k)old.dispose();})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
+   loadHiresManifest().then(m=>{if(!m[k])return;var tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(m[k],{renderer:renderer}):m[k];if(!tier||tier.exceedsHardware)return;acquireSharedTexture('assets/tex/hires/'+tier.file,'globe:'+k).then(t=>{pendingTextureUploads.push({texture:t,onLoad:function(){t.colorSpace=THREE.SRGBColorSpace;var old=material.map;if(old&&old!==t&&old.image&&t.image&&old.image.width===t.image.width&&(!old.userData||old.userData.baseTexKey!==k)){releaseSharedTexture(t,'globe:'+k);return;}material.map=t;material.color.set(0xffffff);material.needsUpdate=true;if(old&&old!==t&&old.userData&&old.userData.baseTexKey===k)releaseSharedTexture(old,'globe:'+k);}});})}).catch(()=>reportLoadIssue('Hi-res moon texture','standard texture in use'));
   })();
  })(mn.n.toLowerCase(),mat);}
  if(mn.n==='Titan')addAtmoShell(mesh,r,0xf59e0b,0.85);
  if(mn.n==='Triton')addAtmoShell(mesh,r,0xf9a8d4,0.3);
- var ud={name:mn.n,type:'Moon of '+parent.el.name,fact:mn.f,grid:[['Parent planet',parent.el.name],['Diameter',mn.d.toLocaleString('en-US')+' km'],['Orbital period',Math.abs(mn.per).toFixed(mn.per<10?3:2)+' days'+(mn.per<0?' (retrograde)':'')],['Distance from parent',mn.dist.toLocaleString('en-US')+' km'],['Position status',mn.n==='Moon'?'Real — Astronomy Engine GeoVector, LROC texture (NASA)':'Calculated — mean orbit']],src:'Source: <a href="https://science.nasa.gov/solar-system/moons/" target="_blank" rel="noopener">NASA planetary satellite data</a>. Moon longitudes are propagated from mean orbital periods for the simulation date (approximate phase) — local orbit radii and body sizes are illustrative in the Observatory. Simulation distances use physical kilometre coordinates, independent of the drawing.'};
+ var ud={name:mn.n,type:'Moon of '+parent.el.name,fact:mn.f,grid:[['Parent planet',parent.el.name],['Diameter',mn.dims||mn.d.toLocaleString('en-US')+' km'],['Orbital period',Math.abs(mn.per).toFixed(mn.per<10?3:2)+' days'+(mn.per<0?' (retrograde)':'')],['Distance from parent',mn.dist.toLocaleString('en-US')+' km'],['Rotation',mn.n==='Nereid'?'11.594 h — NOT synchronous; pole unknown (Neptune’s shown as placeholder)':mn.n==='Moon'?'27.32 days synchronous — libration ±7.9° lon / ±6.7° lat (59% of the surface seen over a month)':'Synchronous — same face to '+parent.el.name+' on average; libration rocks it (steady spin vs varying orbital speed/tilt)'],['Position status',mn.n==='Moon'?'Real — Astronomy Engine GeoVector, LROC texture (NASA)':'Calculated — eccentric Kepler orbit']],src:'Source: <a href="https://science.nasa.gov/solar-system/moons/" target="_blank" rel="noopener">NASA planetary satellite data</a>. Moon positions use cached JPL Horizons vectors in their window and their real eccentric Kepler orbits outside it, periapsis–apoapsis swings included for every moon (Nereid 1.4M–9.6M km, Titan 1.19M–1.26M km, Iapetus 3.46M–3.67M km, Callisto 1.869M–1.896M km, Europa 665k–677k km), each orbit plane and periapsis precessing at its measured secular rate (Amalthea’s plane turns full circle in ~144 days under Jupiter’s oblateness, Triton’s in ~688 years); faces spin on the tabulated IAU W series so libration is real — local orbit radii and body sizes are illustrative in the Observatory. Simulation distances use physical kilometre coordinates, independent of the drawing.'};
  register(mn.n,mesh,ud);
- var rec={mn:mn,mesh:mesh,holder:holder,dVis:dVis,r:r,trueR:trueR,nominalRadius:UScale.overviewRadius(mn.dist,minD),minD:minD,phase:(idx*2.399)%(Math.PI*2)}; moonRecs.push(rec); parent.moons.push(rec);
+ var rec={mn:mn,id:_mid,mesh:mesh,holder:holder,dVis:dVis,r:r,trueR:trueR,shadowUniforms:moonShadowUniforms,nominalRadius:UScale.overviewRadius(mn.dist,minD),minD:minD,phase:(idx*2.399)%(Math.PI*2),poleApp:spinPoleAppVec(poleAtDeg(_mid,simDays())),spinQuat:spinBasisQuat(poleAtDeg(_mid,simDays()))}; /* polish12: true spin pole in app frame; Nereid has no measured pole, so Neptune's is the disclosed placeholder. Polish13: spinQuat is the (Q,P,QxP) triad so Nereid's rotation.y = W matches its canonical phase. Polish14: poleApp/spinQuat are rewritten per frame from poleAtDeg — Triton's drawn north was 20.9 deg off, Miranda's 4.3 deg */ moonRecs.push(rec); parent.moons.push(rec);
 });
 /* keep each moon system ordered & separated: no two moons share an orbit shell */
 Object.keys(planetRecs).forEach(function(pid){var ms=planetRecs[pid].moons.slice().sort(function(a,b){return a.mn.dist-b.mn.dist});
@@ -969,12 +1822,22 @@ var beltPts=[];   // fix3: handles so the sim can hide these schematic dots
 (function(){function belt(n,r0,r1,y,c,size,op){var g=new THREE.BufferGeometry(),pos=new Float32Array(n*3);for(var i=0;i<n;i++){var a=Math.random()*Math.PI*2,r=r0+Math.random()*(r1-r0);pos.set([Math.cos(a)*r,(Math.random()-0.5)*y,Math.sin(a)*r],i*3)}g.setAttribute('position',new THREE.BufferAttribute(pos,3));var p=new THREE.Points(g,new THREE.PointsMaterial({size:size,color:c,map:dotTex,transparent:true,opacity:op,depthWrite:false}));solarGroup.add(p);beltPts.push(p)}
  belt(2200,dispDist(2.2),dispDist(3.2),2.2,0xa8a29e,0.55,0.8);
  belt(1500,dispDist(35),dispDist(48),7,0x94a3b8,0.7,0.5);})();
-/* Halley's Comet — real elements: a 17.83 AU, e 0.967, i 162.3 (retrograde), period 75.3 yr, perihelion 1986-02-09 */
-var HALLEY={a:17.83,e:0.967,I:162.26,L:170.0,lp:293.0,om:58.42,period:27510};
+/* Halley's Comet — JPL Small-Body Database elements (epoch JD 2449400.5
+   TDB): q 0.58597811 AU, e 0.96714291, i 162.26269, w 111.33249,
+   om 58.42008, Tp 1986-02-05.89532 TDB; a=q/(1-e), period=a^1.5 yr,
+   lp=om+w, L from Tp at J2000 (polish18). The old set had lp=293
+   (om+w is 169.75) and L=170, which put Halley 5.7 AU from the Sun
+   in Dec 2026, inbound near perihelion, instead of 34.9 AU outbound
+   past its Dec 2023 aphelion. Two-body propagation of these elements
+   reads r=34.92 AU, RA 124.50 deg, Dec +2.49 deg on 2026-12-16 vs
+   the Horizons-class ephemeris r=35.00 AU, RA 124.52, Dec +2.52;
+   planetary perturbations (next perihelion 2061-07-28, not the
+   two-body date) remain unmodelled. */
+var HALLEY={a:17.834145,e:0.96714291,I:162.26269,L:236.200968,lp:169.75257,om:58.42008,period:27509.13};
 orbitPoints(HALLEY,solarGroup);
 var halleyMesh=new THREE.Mesh(new THREE.SphereGeometry(0.42,16,16),new THREE.MeshBasicMaterial({color:0xe0f2fe}));
 var halleyTail=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0x7dd3fc,transparent:true,opacity:0.5,depthWrite:false,blending:THREE.AdditiveBlending})); halleyTail.scale.set(7,2.2,1); halleyMesh.add(halleyTail); solarGroup.add(halleyMesh);
-register('Halley',halleyMesh,{name:"Halley's Comet",type:'Comet · 1P/Halley',fact:'The most famous comet in history, recorded since 240 BC. Its orbit is retrograde and wildly eccentric (e = 0.967): it dives inside Venus’s orbit, then sails out beyond Neptune. Last perihelion 9 Feb 1986; next 28 Jul 2061 — jump the clock there to meet it near the Sun.',grid:[['Orbital period','75.3 years'],['Perihelion','0.586 AU'],['Aphelion','35.1 AU'],['Eccentricity','0.967'],['Nucleus','15 × 8 km'],['Last perihelion','9 Feb 1986'],['Next perihelion','28 Jul 2061']],src:'Source: <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">JPL Small-Body Database</a>. Position calculated from orbital elements for the simulation date.'});
+register('Halley',halleyMesh,{name:"Halley's Comet",type:'Comet · 1P/Halley',fact:'The most famous comet in history, recorded since 240 BC. Its orbit is retrograde and wildly eccentric (e = 0.967): it dives inside Venus’s orbit, then sails out beyond Neptune. Last perihelion 9 Feb 1986; next 28 Jul 2061 — jump the clock there to meet it near the Sun. Right now it is the opposite extreme: about 35 AU from the Sun, just past its December 2023 aphelion and farther out than Neptune, falling back in at under 1 km/s.',grid:[['Orbital period','75.3 years'],['Perihelion','0.586 AU'],['Aphelion','35.1 AU'],['Eccentricity','0.967'],['Nucleus','15 × 8 km'],['Last perihelion','9 Feb 1986'],['Next perihelion','28 Jul 2061']],src:'Source: <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">JPL Small-Body Database</a>. Position calculated from orbital elements for the simulation date.'});
 
 /* ============ PHASE 2: ECLIPSE GEOMETRY (shadow cones + Sun–Earth–Moon line) ============
    Cones are real geometry, not decoration: Earth's shadow points exactly anti-sunward from
@@ -985,8 +1848,21 @@ function shadowCone(rTop,rBottom,opacity){
  var m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:opacity,side:THREE.DoubleSide,depthWrite:false}));
  m.visible=false; solarGroup.add(m); return m;
 }
-var earthShadow=shadowCone(0.28,1,0.42), moonShadow=shadowCone(0.06,1,0.34);
+/* Polish25: cone taper is the real umbra geometry of the DRAWN discs
+   (Sun mesh radius 6 units, body drawn radius, scene distance): the
+   umbra cone runs to its apex R*dist/(6-R) — Earth 6.97 units, past
+   the Moon's drawn 3.41 — instead of the old fixed 11*R length with
+   a 0.28 end radius (17.1 units long, taper unrelated to any disc).
+   Penumbra cones widen at the drawn-disc penumbra rate; their fixed
+   end ratios (1.83 Earth, 2.28 Moon) are the penumbra radius at the
+   Earth-Moon scene gap over the body radius, good to ~5% as that
+   gap varies. The shadow ON the bodies is computed in true km in
+   the body shader; these cones are the observatory diagram of it,
+   hidden in the simulation where no diagram belongs. */
+var earthShadow=shadowCone(0.001,1,0.38), moonShadow=shadowCone(0.001,1,0.34);
+var earthPenumbra=shadowCone(1.83,1,0.10), moonPenumbra=shadowCone(2.28,1,0.08);
 earthShadow.frustumCulled=false; moonShadow.frustumCulled=false;
+earthPenumbra.frustumCulled=false; moonPenumbra.frustumCulled=false;
 var alignGeo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()]);
 var alignLine=new THREE.Line(alignGeo,new THREE.LineBasicMaterial({color:0xfbbf24,transparent:true,opacity:0.55}));
 alignLine.frustumCulled=false;
@@ -1025,16 +1901,22 @@ function eclipseState(){
 }
 function updateEclipseGeometry(){
  var st=eclipseState();
- var showCones=!!st.active||mode==='events';
+ var showCones=(!!st.active||mode==='events')&&!simTrueScaleActive();
  var ep=planetRecs.earth.tiltG.position;
  var mp=tmpV2.copy(ep).add(moonRecs[0].mesh.position);   // Moon world pos (tiltG has no rotation)
  var antiSun=ep.clone().normalize();
  earthShadow.visible=showCones; moonShadow.visible=showCones; alignLine.visible=showCones;
+ earthPenumbra.visible=showCones; moonPenumbra.visible=showCones;
  if(showCones){
-  var eR=planetRecs.earth.el.vr, len=eR*11;
-  earthShadow.position.copy(ep); earthShadow.quaternion.setFromUnitVectors(YAXIS,antiSun); earthShadow.scale.set(eR,len,eR);
+  var eR=planetRecs.earth.el.vr, sunR=6, gap=ep.distanceTo(mp);
+  /* umbra apex length from drawn-disc geometry: R*dist/(sunR-R) */
+  var eApex=eR*ep.length()/Math.max(0.1,sunR-eR);
+  earthShadow.position.copy(ep); earthShadow.quaternion.setFromUnitVectors(YAXIS,antiSun); earthShadow.scale.set(eR,eApex,eR);
+  earthPenumbra.position.copy(ep); earthPenumbra.quaternion.copy(earthShadow.quaternion); earthPenumbra.scale.set(eR,gap,eR);
   var mDir=mp.clone().normalize(), mR=Math.max(0.11,(3474/12742)*3.4);
-  moonShadow.position.copy(mp); moonShadow.quaternion.setFromUnitVectors(YAXIS,mDir); moonShadow.scale.set(mR,ep.distanceTo(mp)+eR*2,mR);   // the cone spans the real Earth–Moon gap in the scene, so the Moon's shadow can actually fall on Earth
+  var mApex=mR*mp.length()/Math.max(0.1,sunR-mR);
+  moonShadow.position.copy(mp); moonShadow.quaternion.setFromUnitVectors(YAXIS,mDir); moonShadow.scale.set(mR,mApex,mR);
+  moonPenumbra.position.copy(mp); moonPenumbra.quaternion.copy(moonShadow.quaternion); moonPenumbra.scale.set(mR,gap,mR);
   var pos=alignGeo.attributes.position; pos.setXYZ(0,0,0,0); pos.setXYZ(1,ep.x,ep.y,ep.z); pos.setXYZ(2,mp.x,mp.y,mp.z); pos.needsUpdate=true;
  }
  return st;
@@ -1162,24 +2044,24 @@ var exoGroup=new THREE.Group(); scene.add(exoGroup);
 var exoSysGroups={}, exoSysHosts={}, exoSysPlanets={}, currentExoSys='trappist';
 var exoRecs=[];
 (function(){
- var trapHome=new THREE.Group(); trapHome.position.copy(radecVec(23.098,-5.043,uniLy(39.46))); exoGroup.add(trapHome); exoSysGroups.trappist=trapHome;
- /* ONE UNIVERSE: TRAPPIST-1 sits at its real place — 39.46 ly from the Sun in its
+ var trapHome=new THREE.Group(); trapHome.position.copy(radecVec(23.108,-5.043,uniLy(40.66))); exoGroup.add(trapHome); exoSysGroups.trappist=trapHome;
+ /* ONE UNIVERSE: TRAPPIST-1 sits at its real place — 40.66 ly from the Sun (Gaia 12.467 pc) in its
     real RA/Dec direction (RA 23h 06m, Dec −05° 02′, J2000) — not in a private diorama.
     Its own starlight (a point light at the star) lights its planets. */
  var trapLight=new THREE.PointLight(0xffc7a3,1200,0,1.55); trapHome.add(trapLight);
  var trapPlanets=new THREE.Group(); trapPlanets.visible=false; trapHome.add(trapPlanets); exoSysPlanets.trappist=trapPlanets;
  var star=new THREE.Mesh(new THREE.SphereGeometry(3,32,32),new THREE.MeshBasicMaterial({color:0xfb7185})); trapHome.add(star);
  var sg=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xfb7185,transparent:true,opacity:0.7,depthWrite:false,blending:THREE.AdditiveBlending})); sg.scale.setScalar(16); trapHome.add(sg);
- register('TRAPPIST-1',star,{name:'TRAPPIST-1',sysId:'trappist',type:'Star · ultra-cool red dwarf',fact:'A red dwarf only slightly larger than Jupiter, 39.5 light-years away in Aquarius, hosting seven Earth-sized planets — more than any other known system of its kind. Planet distances here are illustrative (log-spaced); periods and radii are the real NASA Exoplanet Archive values.',grid:[['Distance','39.5 ly'],['Direction','RA 23h 06m · Dec −05° 02′ (J2000) — the system sits at its real place in the one scene'],['Planets','7 confirmed'],['Spectral type','M8V'],['Discovered','2016–2017 (transit)']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'});
+ register('TRAPPIST-1',star,{name:'TRAPPIST-1',sysId:'trappist',type:'Star · ultra-cool red dwarf',fact:'A red dwarf only slightly larger than Jupiter, 40.7 light-years away in Aquarius (Gaia parallax 12.467 pc; older 39.5 ly was pre-Gaia), hosting seven Earth-sized planets — more than any other known system of its kind. Planet distances here are illustrative (log-spaced); periods and radii are the real NASA Exoplanet Archive values.',grid:[['Distance','40.7 ly (12.467 pc, Gaia)'],['Luminosity','0.00055 L☉'],['Mass / radius','0.0898 M☉ · 0.119 R☉'],['Direction','RA 23h 06m · Dec −05° 02′ (J2000) — the system sits at its real place in the one scene'],['Planets','7 confirmed'],['Spectral type','M8V'],['Discovered','2016–2017 (transit)']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'});
  TRAPPIST.forEach(function(tp,i){
   var d=8+i*5.2, r=0.55+tp[2]*0.55;
   var m=new THREE.Mesh(new THREE.SphereGeometry(r,24,24),new THREE.MeshStandardMaterial({color:0x88817a,roughness:0.8}));
-  var pts=[];for(var k=0;k<=90;k++){var a=k/90*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a)*d,0,Math.sin(a)*d))}
+  var pts=[];for(var k=0;k<=90;k++){var a=k/90*Math.PI*2;pts.push(new THREE.Vector3((Math.cos(a)-tp[5])*d,0,Math.sin(a)*Math.sqrt(1-tp[5]*tp[5])*d))}
   trapPlanets.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x475569,transparent:true,opacity:0.6})));
   trapPlanets.add(m);
   var ex=EXO[1];
-  var ud={name:'TRAPPIST-1 '+tp[0],type:'Exoplanet · TRAPPIST-1 system',sysId:'trappist',fact:tp[0]==='e'?ex.f:'One of seven Earth-sized worlds around TRAPPIST-1. Real period, radius and mass shown; its spacing in this view is illustrative so the whole system fits on screen.',grid:[['Host star','TRAPPIST-1'],['Distance from Earth','39.5 ly'],['Orbital period',tp[1]+' days'],['Radius',tp[2]+' R⊕'],['Mass',tp[3]],['Discovery','2017 · Transit'],['Habitable zone',(tp[0]==='d'||tp[0]==='e'||tp[0]==='f')?'Yes (conservative/optimistic)':'No']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'};
-  ud.grid.push(['Atmospheric evidence',tp[0]==='b'||tp[0]==='c'?'No thick atmosphere detected; bare rock compatible':tp[0]==='d'||tp[0]==='e'?'Thick hydrogen atmosphere ruled out; other scenarios unresolved':'Unconstrained']);ud.grid.push(['Rendered appearance','Neutral illustrative albedo; no measured surface map or claimed atmosphere']);ud.src+=' <a href="https://science.nasa.gov/mission/webb/science-overview/science-explainers/what-is-webb-revealing-about-the-trappist-1-system/" target="_blank" rel="noopener">NASA Webb atmospheric constraints</a>.';register('TRAPPIST-1 '+tp[0],m,ud); exoRecs.push({mesh:m,d:d,per:tp[1],phase:i*1.7});
+  var ud={name:'TRAPPIST-1 '+tp[0],type:'Exoplanet · TRAPPIST-1 system',sysId:'trappist',fact:tp[0]==='e'?ex.f:'One of seven Earth-sized worlds around TRAPPIST-1. Real period, radius and mass shown; its spacing in this view is illustrative so the whole system fits on screen.',grid:[['Host star','TRAPPIST-1'],['Distance from Earth','40.7 ly'],['Orbital period',tp[1]+' days'],['Semi-major axis',tp[4]+' AU'],['Eccentricity','≈'+tp[5]+' (TTV)'],['Starlight',(0.000552/(tp[4]*tp[4])).toFixed(2)+'× Earth'],['Radius',tp[2]+' R⊕'],['Mass',tp[3]],['Discovery','2017 · Transit'],['Habitable zone',(tp[0]==='e'||tp[0]==='f')?'Yes — conservative habitable zone':tp[0]==='g'?'Yes — outer habitable zone':tp[0]==='d'?'Inner edge — optimistic zone only, likely too hot':'No']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'};
+  ud.grid.push(['Atmospheric evidence',tp[0]==='b'||tp[0]==='c'?'No thick atmosphere detected; bare rock compatible':tp[0]==='d'||tp[0]==='e'?'Thick hydrogen atmosphere ruled out; other scenarios unresolved':'Unconstrained']);ud.grid.push(['Rendered appearance','Neutral illustrative albedo; no measured surface map or claimed atmosphere']);ud.src+=' <a href="https://science.nasa.gov/mission/webb/science-overview/science-explainers/what-is-webb-revealing-about-the-trappist-1-system/" target="_blank" rel="noopener">NASA Webb atmospheric constraints</a>.';register('TRAPPIST-1 '+tp[0],m,ud); exoRecs.push({mesh:m,d:d,per:tp[1],phase:i*1.7,ecc:tp[5]});
  });
  /* No separate Proxima diorama: the EXO_SYSTEMS builder below builds the full
     Proxima system (d, b, c) at Proxima's real position among the nearby stars —
@@ -1189,13 +2071,14 @@ var exoRecs=[];
 /* ================= DEEP SPACE & MILKY WAY ================= */
 var deepGroup=new THREE.Group(); scene.add(deepGroup);
 DEEP.forEach(function(dobj,i){
- var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:dobj.t.indexOf('Galaxy')>=0||dobj.t.indexOf('galaxy')>=0?galaxyTex(dobj.c):dotTex,color:dobj.c,transparent:true,opacity:0.95,depthWrite:false,blending:THREE.AdditiveBlending}));
+ var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:dobj.c,transparent:true,opacity:0.95,depthWrite:false,blending:THREE.AdditiveBlending})); /* navigation glow until the real photo below replaces it; never a painted spiral */
  /* ONE UNIVERSE: each marker sits at the object's REAL catalogue distance from
-    the Sun on the unified log scale (uniLy). Directions are schematic (golden-
-    angle spread) except Sagittarius A*, which uses its true RA/Dec — the Milky
-    Way disc in this same scene is centred exactly there. */
+    the Sun on the unified log scale (uniLy) in its REAL catalogue RA/Dec
+    direction (polish38: was a golden-angle schematic spread — Andromeda
+    sat ~90deg from its true sky position while its panel claimed the
+    scene was one universe; every DEEP entry now carries J2000 RA/Dec). */
  var R=uniLy(parseLy(dobj.dist)), dpos;
- if(dobj.n.indexOf('Sagittarius A*')===0){dpos=radecVec(17.761,-29.028,R)}
+ if(isFinite(dobj.ra)&&isFinite(dobj.dec)){dpos=radecVec(dobj.ra,dobj.dec,R)}
  else{var da=i*2.399, de2=Math.sin(i*1.7)*0.55; dpos=new THREE.Vector3(Math.cos(da)*Math.cos(de2)*R,Math.sin(de2)*R,Math.sin(da)*Math.cos(de2)*R)}
  sp.position.copy(dpos); sp.scale.setScalar(dobj.s); deepGroup.add(sp);
  var dm=DEEP_META[dobj.n]||dobj;
@@ -1206,7 +2089,7 @@ DEEP.forEach(function(dobj,i){
     reference reels (glowing spirals and nebulae), not as a glowing dot. */
  if(dm.img){sp.scale.setScalar(dobj.s*1.8);queuePlanetTexture(dm.img,function(t){capStartupTexture(t,1024);t.colorSpace=THREE.SRGBColorSpace;sp.material.map=t;sp.material.color.set(0xffffff);sp.material.needsUpdate=true},function(){},window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.idle:20)}
  var rep=dm.img?'Actual telescope imagery — shown in this panel':(dm.imgKind&&dm.imgKind.indexOf('VISUALISATION')>=0)?'Scientific visualisation — no direct image exists; the marker is illustrative':(dm.imgKind?'Actual data image (radio reconstruction) — see caption':'Catalogue object — stylised navigation marker; no photo bundled for this object');
- var ud={name:dobj.n,type:'Deep space · '+dobj.t,fact:dobj.f,img:dm.img||null,imgCap:dm.imgCap||null,grid:[['Type',dobj.t],['Category',dm.cat||'—'],['Catalogue',dm.cat2||'—'],['Constellation',dm.con||'—'],['Distance',dobj.dist],['Imagery',dm.imgKind||'—'],['Representation',rep]],src:'Sources: Messier/NGC catalogues & <a href="https://science.nasa.gov/image-detail/" target="_blank" rel="noopener">NASA/ESA object pages</a>; imagery via the <a href="https://images.nasa.gov/" target="_blank" rel="noopener">NASA Image Library</a>. In the one universe, this marker sits at the object’s <b>real catalogue distance</b> from the Sun on the unified logarithmic scale; its direction is schematic, except Sagittarius A*, plotted at its true RA/Dec where the Milky Way disc is centred.'};
+ var ud={name:dobj.n,type:'Deep space · '+dobj.t,fact:dobj.f,img:dm.img||null,imgCap:dm.imgCap||null,grid:[['Type',dobj.t],['Category',dm.cat||'—'],['Catalogue',dm.cat2||'—'],['Constellation',dm.con||'—'],['Distance',dobj.dist],['Direction',isFinite(dobj.ra)?('RA '+dobj.ra.toFixed(3)+'h · Dec '+(dobj.dec>=0?'+':'')+dobj.dec.toFixed(2)+'° (J2000) — real catalogue direction, log distance'):'schematic'],['Imagery',dm.imgKind||'—'],['Representation',rep]],src:'Sources: Messier/NGC catalogues & <a href="https://science.nasa.gov/image-detail/" target="_blank" rel="noopener">NASA/ESA object pages</a>; imagery via the <a href="https://images.nasa.gov/" target="_blank" rel="noopener">NASA Image Library</a>. In the one universe, this marker sits at the object’s <b>real catalogue distance</b> from the Sun on the unified logarithmic scale; its direction is its real catalogue RA/Dec (J2000); the marker disc is a navigation glow, not the object’s true angular size (the Ring Nebula is ~1.4 arcmin across in reality).'};
  sp.userData=ud; ud.obj=sp; REG[dobj.n.toLowerCase()]={obj:sp,ud:ud}; pickables.push(sp);
  var el=document.createElement('div');el.className='label';el.textContent=dobj.n;labelsEl.appendChild(el);labelItems.push({obj:sp,el:el,name:dobj.n,ud:ud,deep:true});
 });
@@ -1218,18 +2101,19 @@ DEEP.forEach(function(dobj,i){
    chart radius, NOT a distance (the catalogue carries no distances) —
    the panel says so plainly. It lives in deepGroup, so the scale-layer
    fades govern it exactly like the curated markers. */
-fetch('assets/data/deepsky.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(function(data){
+observatoryBootLoad(function(){return fetch('assets/data/deepsky.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(function(data){
  var objs=data.objects||[]; if(!objs.length)return;
- var N=objs.length,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color(),R=11800;
+ var N=objs.length,pos=new Float32Array(N*3),col=new Float32Array(N*3),c=new THREE.Color(),R=5850; /* polish38: chart radius inside the observable-edge shell (uniLy(4.65e10)=6517); 11800 put the catalogue beyond the edge + multiverse bubbles on the ladder */
  var typeCol={G:0xbfdbfe,Gx:0xbfdbfe,E:0xfde68a,R:0xfde68a,Nb:0x7dd3fc,PN:0x4ade80,OCl:0x93c5fd,GCl:0xfef3c7,Cl:0x93c5fd};
- for(var i=0;i<N;i++){var o=objs[i],ra=o.ra_deg*Math.PI/180,dc=o.dec_deg*Math.PI/180;
-  pos.set([R*Math.cos(dc)*Math.cos(ra),R*Math.sin(dc),R*Math.cos(dc)*Math.sin(ra)],i*3);
+ for(var i=0;i<N;i++){var o=objs[i];
+  var _dp=radecVec(o.ra_deg/15,o.dec_deg,R); /* polish38: true RA/Dec in scene frame (was mirrored) */
+  pos.set([_dp.x,_dp.y,_dp.z],i*3);
   c.set(typeCol[o.type]||0xa5b4fc);
   var b=o.mag!=null?Math.max(0.25,Math.min(1.1,1.15-0.09*o.mag)):0.5;
   col.set([c.r*b,c.g*b,c.b*b],i*3)}
  var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('color',new THREE.BufferAttribute(col,3));
  var dp=new THREE.Points(g,new THREE.PointsMaterial({size:2.2,sizeAttenuation:false,map:dotTex,vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0.7}));deepGroup.add(dp);freezeObsNode(dp);
-}).catch(function(){reportLoadIssue('Deep-sky catalogue','catalogue points unavailable')});
+}).catch(function(){reportLoadIssue('Deep-sky catalogue','catalogue points unavailable')});});
 var GALC=null,GALN=null;   // galactic centre position + disc normal, exposed by the builder below so the Milky Way view can frame the disc itself
 var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
 (function(){
@@ -1238,7 +2122,7 @@ var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
  // Illustrative four-arm barred spiral, deterministic geometry. This is
  // NOT a measured external photograph of our Galaxy.
  for(var i=0;i<N;i++){
-  var arm=i%4,t=Math.pow(rnd(),.85),ang=arm*Math.PI/2+t*4.8+(rnd()-.5)*(.22+.30*t),r=14+t*300,y=(rnd()-.5)*(12*(1-t)+2);
+  var arm=i%4,t=Math.pow(rnd(),.85),ang=arm*Math.PI/2+t*4.8+(rnd()-.5)*(.22+.30*t),r=14+t*236, /* polish38: disc max r=250 local vs Sun-centre 134.2 = ratio 1.86, the real ~50k ly stellar radius / 26,670 ly Sun-centre (was 314/134=2.34) */y=(rnd()-.5)*(12*(1-t)+2);
   if(i<N*.12){r=55*Math.pow(rnd(),1.8);ang=rnd()*Math.PI*2;y=(rnd()-.5)*22*(1-r/60);}
   var xx=Math.cos(ang)*r,zz=Math.sin(ang)*r;if(i<N*.12)zz*=.48;
   pos.set([xx,y,zz],i*3);c.set(r<65?0xffe1aa:t<.65?0xf0f4ff:0x9ebcff);
@@ -1254,10 +2138,20 @@ var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
     zoom in from the galaxy and you arrive at the actual solar system, planets
     and all. The galactic centre sits at Sagittarius A*'s real direction and
     log distance — the same point the Deep Space Sgr A* marker occupies. */
- var gcPos=radecVec(17.761,-29.028,uniLy(26670));
+ var gcPos=radecVec(17.761,-29.008,uniLy(26670));
  var sunLocal=new THREE.Vector3(120,0,60), mwS=gcPos.length()/sunLocal.length();
  milkyGroup.scale.setScalar(mwS);
- milkyGroup.quaternion.setFromUnitVectors(sunLocal.clone().normalize(),gcPos.clone().negate().normalize());
+ /* Polish38: disc oriented by Sun point (->origin) AND normal
+    (->north galactic pole RA 12h51.4m Dec +27.13deg); the old minimal
+    rotation left the normal 46.1deg from the true NGP. R = F * E^T. */
+ var _gcDir=gcPos.clone().normalize();
+ var _ngp=radecVec(12.857,27.128,1).normalize();
+ _ngp.addScaledVector(_gcDir,-_ngp.dot(_gcDir)).normalize();
+ var _e1=sunLocal.clone().normalize(),_e2=new THREE.Vector3(0,1,0),_e3=new THREE.Vector3().crossVectors(_e1,_e2).normalize();
+ _e2=new THREE.Vector3().crossVectors(_e3,_e1).normalize();
+ var _f1=_gcDir.clone().negate(),_f2=_ngp,_f3=new THREE.Vector3().crossVectors(_f1,_f2).normalize();
+ var _mF=new THREE.Matrix4().makeBasis(_f1,_f2,_f3),_mE=new THREE.Matrix4().makeBasis(_e1,_e2,_e3);
+ milkyGroup.quaternion.setFromRotationMatrix(_mF.multiply(_mE.transpose()));
  milkyGroup.position.copy(gcPos);
  GALC=gcPos.clone(); GALN=new THREE.Vector3(0,1,0).applyQuaternion(milkyGroup.quaternion);
  var sgrUd=(REG['sagittarius a*']||{}).ud; if(sgrUd){core.userData=sgrUd;pickables.push(core)}   // tapping the galactic-centre glow opens Sagittarius A* — the same object the Deep Space marker shows, at the same point
@@ -1266,7 +2160,14 @@ var milkyGroup=new THREE.Group(); scene.add(milkyGroup);
 
 /* ================= PHASE 4: NEARBY STARS (logarithmic distance, real RA/Dec directions) ================= */
 var starsGroup=new THREE.Group(); scene.add(starsGroup);
-function radecVec(raH,decDeg,r){var ra=raH/24*Math.PI*2, dc=decDeg*D2R;return new THREE.Vector3(r*Math.cos(dc)*Math.cos(ra),r*Math.sin(dc),r*Math.cos(dc)*Math.sin(ra))}
+function radecVec(raH,decDeg,r){
+ /* Polish38: RA/Dec -> scene (x,z_ecl,-y_ecl), the planet frame.
+    The old (x,sinDec,+cosDec sinRA) was mirrored: Sgr A* sat 144.7deg,
+    Sirius 118.9deg, Proxima 54.0deg from their true directions. */
+ var ra=raH/24*Math.PI*2, dc=decDeg*D2R;
+ var xe=Math.cos(dc)*Math.cos(ra), ye=Math.cos(dc)*Math.sin(ra), ze=Math.sin(dc);
+ var yEcl=ye*CEPS+ze*SEPS, zEcl=-ye*SEPS+ze*CEPS;
+ return new THREE.Vector3(r*xe,r*zEcl,-r*yEcl)}
 (function(){
  /* ONE UNIVERSE: no fake Sun at the centre of this view — the centre IS the
     real Sun and its real solar system (same scene, same origin). Every star
@@ -1280,7 +2181,7 @@ function radecVec(raH,decDeg,r){var ra=raH/24*Math.PI*2, dc=decDeg*D2R;return ne
   mesh.position.copy(pos);
   var glow=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:col,transparent:true,opacity:0.75,depthWrite:false,blending:THREE.AdditiveBlending})); glow.scale.setScalar(st.sz*17); mesh.add(glow);
   starsGroup.add(mesh);
-  var ud={name:st.n,type:'Nearby star',fact:st.f,grid:[['Distance from Sun',st.d+' ly ('+(st.d*0.3066).toFixed(2)+' pc)'],['Spectral type',st.sp],['Constellation',st.con],['Position','RA '+(st.ra*15).toFixed(1)+'° · Dec '+(st.dec>=0?'+':'')+st.dec+'° (J2000)'],['Known planets',st.pl],['View scale','LOGARITHMIC distance — direction real (RA/Dec)']],src:'Sources: <a href="https://simbad.cds.unistra.fr/simbad/" target="_blank" rel="noopener">SIMBAD</a> / Gaia-class parallaxes; planets: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a> (candidates labelled as candidates).'};
+  var ud={name:st.n,type:'Nearby star',fact:st.f,grid:[['Distance from Sun',st.d+' ly ('+(st.d*0.3066).toFixed(2)+' pc)'],['Spectral type',st.sp],['Constellation',st.con],['Position','RA '+(st.ra*15).toFixed(1)+'° · Dec '+(st.dec>=0?'+':'')+st.dec+'° (J2000)'],['Known planets',st.pl],['View scale','LOGARITHMIC distance — direction real (RA/Dec); disc is an enlarged marker, not true angular size'+(st.off?'; companion separation enlarged for visibility':'')]],src:'Sources: <a href="https://simbad.cds.unistra.fr/simbad/" target="_blank" rel="noopener">SIMBAD</a> / Gaia-class parallaxes; planets: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a> (candidates labelled as candidates).'};
   register(st.n,mesh,ud);
   /* register() tags labels as solar by default — retag the label item just added for the stars view */
   labelItems[labelItems.length-1].stars=true;
@@ -1358,7 +2259,8 @@ function updateLayerFades(dt){
     HYG star points live in the scene itself, not in these groups, and stay.
     The fade is INSTANT in the sim (not lerped): under a starved frame loop
     the lerp would leave the markers half-visible for minutes. */
- if(simTrueScaleActive()){T.stars=0;T.deep=0;T.milky=0;T.cosmic=0;layerCur.stars=0;layerCur.deep=0;layerCur.milky=0;layerCur.cosmic=0;}
+ var _simTS=simTrueScaleActive();
+ if(_simTS){T.stars=0;T.deep=0;T.milky=0;T.cosmic=0;layerCur.stars=0;layerCur.deep=0;layerCur.milky=0;layerCur.cosmic=0;}
  T.cosmic*=webD;
  /* THE CIRCLE: a fresnel bubble seen from deep inside draws one big rim
     ring across the screen — the "weird circle" hanging over the solar
@@ -1370,7 +2272,7 @@ function updateLayerFades(dt){
     Interstellar framing (~3,000) is outside both, so the bubble is there
     in full. The observable-edge shell likewise only forms as the camera
     crosses out through it (~6,250–6,950). */
- for(var hs=0;hs<helioShells.length;hs++){var hsh=helioShells[hs];hsh.mat.uniforms.a.value=(mode==='interstellar'&&!simTrueScaleActive()?hsh.base:0)*sstep(hsh.r*0.85,hsh.r*1.15,camR)}
+ for(var hs=0;hs<helioShells.length;hs++){var hsh=helioShells[hs];hsh.mat.uniforms.a.value=(mode==='interstellar'&&!_simTS?hsh.base:0)*sstep(hsh.r*0.85,hsh.r*1.15,camR)}
  if(edgeShellMat)edgeShellMat.userData.__bA=0.10*sstep(6250,6950,camR);
  var k=dampK(2.45,dt);
  layerCur.stars+=(T.stars-layerCur.stars)*k; layerCur.deep+=(T.deep-layerCur.deep)*k;
@@ -1390,7 +2292,7 @@ var cosmicGroup=new THREE.Group(); scene.add(cosmicGroup);
     info entry lives in the catalogue — see the Cosmic Web panel.) */
  COSMIC.forEach(function(cx,i){
   var ang=i*2.399, r=uniLy(cx.dMly*1e6);
-  var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:cx.t.indexOf('void')>=0?dotTex:galaxyTex(cx.c),color:cx.c,transparent:true,opacity:cx.t.indexOf('void')>=0?0.4:0.95,depthWrite:false,blending:THREE.AdditiveBlending}));
+  var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:cx.c,transparent:true,opacity:cx.t.indexOf('void')>=0?0.4:0.95,depthWrite:false,blending:THREE.AdditiveBlending})); /* map marker glow; a cluster is not a painted spiral galaxy */
   sp.position.set(Math.cos(ang)*r,Math.sin(i*1.7)*22,Math.sin(ang)*r); sp.scale.setScalar(cx.s); cosmicGroup.add(sp);
   var ud={name:cx.n,type:'Large-scale structure · '+cx.t,fact:cx.f,grid:[['Type',cx.t],['Distance',cx.dist],['View scale','LOGARITHMIC distance · SCHEMATIC direction'],['Representation','Illustrative map marker — real distance in this panel']],src:'Sources: published cluster/supercluster catalogues (NASA/IPAC Extragalactic Database class data). This view is a labelled schematic map — it never claims true scale or true direction.'};
   sp.userData=ud; ud.obj=sp; REG[cx.n.toLowerCase()]={obj:sp,ud:ud}; pickables.push(sp);
@@ -1408,7 +2310,7 @@ var cosmicGroup=new THREE.Group(); scene.add(cosmicGroup);
   var seed=987123; function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
   var centres=[];
   COSMIC.forEach(function(cx,i){var ang=i*2.399,r=uniLy(cx.dMly*1e6);centres.push(new THREE.Vector3(Math.cos(ang)*r,Math.sin(i*1.7)*22,Math.sin(ang)*r))});
-  for(var ci=0;ci<16;ci++){var th=rnd()*Math.PI*2,ph=Math.acos(2*rnd()-1),rr=4300+rnd()*1900;centres.push(new THREE.Vector3(rr*Math.sin(ph)*Math.cos(th),rr*Math.cos(ph)*0.7,rr*Math.sin(ph)*Math.sin(th)))}
+  for(var ci=0;ci<16;ci++){var th=rnd()*Math.PI*2,ph=Math.acos(2*rnd()-1),rr=5650+rnd()*450; /* polish38: web filler on the ladder shell the catalogued structures occupy (uniLy 53.8M-700M ly = 5775-6061); 4300-6200 spanned 63 ly to 2.5B ly */centres.push(new THREE.Vector3(rr*Math.sin(ph)*Math.cos(th),rr*Math.cos(ph)*0.7,rr*Math.sin(ph)*Math.sin(th)))}
   var voidPos=centres[7];   // COSMIC[7] is the Boötes Void — keep its hole empty
   var nodes=[];
   centres.forEach(function(c){var n=6+Math.floor(rnd()*5);for(var k=0;k<n;k++)nodes.push(new THREE.Vector3(c.x+(rnd()-0.5)*130,c.y+(rnd()-0.5)*70,c.z+(rnd()-0.5)*130))});
@@ -1425,7 +2327,7 @@ var cosmicGroup=new THREE.Group(); scene.add(cosmicGroup);
   segs.forEach(function(s){for(var k=0,steps=Math.max(22,Math.min(180,Math.ceil(s[0].distanceTo(s[1])/12)));k<steps;k++){var t=k/steps;
    var pv=new THREE.Vector3(s[0].x+(s[1].x-s[0].x)*t+(rnd()-0.5)*16,s[0].y+(s[1].y-s[0].y)*t+(rnd()-0.5)*16,s[0].z+(s[1].z-s[0].z)*t+(rnd()-0.5)*16);
    if(pv.distanceTo(voidPos)<110)continue; pp.push(pv.x,pv.y,pv.z); var u=rnd(); tc.copy(u<0.45?cA:u<0.75?cB:cC); pc.push(tc.r,tc.g,tc.b)}});
-  for(var f=0;f<700;f++){var th2=rnd()*Math.PI*2,ph2=Math.acos(2*rnd()-1),rr2=380+rnd()*500;
+  for(var f=0;f<700;f++){var th2=rnd()*Math.PI*2,ph2=Math.acos(2*rnd()-1),rr2=5600+rnd()*500; /* polish38: field-galaxy filler was at scene r 380-880 (inside Neptune's orbit radius on the true scale) */
    var fv=new THREE.Vector3(rr2*Math.sin(ph2)*Math.cos(th2),rr2*Math.cos(ph2)*0.7,rr2*Math.sin(ph2)*Math.sin(th2));
    if(fv.distanceTo(voidPos)<110)continue; pp.push(fv.x,fv.y,fv.z); tc.copy(cA).multiplyScalar(0.55); pc.push(tc.r,tc.g,tc.b)}
   var pg=new THREE.BufferGeometry(); pg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pp),3)); pg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(pc),3));
@@ -1464,7 +2366,7 @@ var cosmicGroup=new THREE.Group(); scene.add(cosmicGroup);
    btc.copy(brnd()<0.7?bc1:bc2); bpc.push(btc.r,btc.g,btc.b)}});
   var bpg=new THREE.BufferGeometry(); bpg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(bp),3)); bpg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(bpc),3));
   bg.add(new THREE.Points(bpg,new THREE.PointsMaterial({size:2.7,map:dotTex,vertexColors:true,transparent:true,opacity:0.92,blending:THREE.AdditiveBlending,depthWrite:false})));
-  var bsp=new THREE.Sprite(new THREE.SpriteMaterial({map:galaxyTex('#ffffff'),color:MV_COLS[mi],transparent:true,opacity:0.85,depthWrite:false,blending:THREE.AdditiveBlending}));
+  var bsp=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:MV_COLS[mi],transparent:true,opacity:0.85,depthWrite:false,blending:THREE.AdditiveBlending})); /* speculative bubble centre glow; no painted galaxy */
   bsp.scale.setScalar(br*0.5); bg.add(bsp);
   var bud={name:mi===0?'Multiverse — hypothetical bubble universes':'Bubble universe '+(mi+1)+' — speculative',view:'cosmic',type:'Beyond the observable universe · SPECULATIVE',fact:mvFact,grid:mvGrid,src:mvSrc};
   register(bud.name,bsp,bud);
@@ -1484,7 +2386,12 @@ var cosmicGroup=new THREE.Group(); scene.add(cosmicGroup);
    log light-year scale in its real direction. */
 var ismPts=null, ismBase=null, ismPhase=null, ISM_N=420;
 var oortPts=null, oortMk=null, proximaMk=null, proximaLine=null;   // fix3: sim hides these schematic markers
-var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
+/* Polish38: interstellar wind motion direction from the measured
+   upstream direction (IBEX ISN helium: flow FROM ecliptic lon 255.59deg,
+   lat +5.14deg at ~25.9 km/s), so particles move toward lon 75.59deg,
+   lat -5.14deg. The old arbitrary (0.83,-0.14,0.42) pointed ~102deg
+   away from the real stream. Scene axes (x, z_ecl, -y_ecl). */
+var ISM_DIR=(function(){var lo=75.59*D2R,la=-5.14*D2R;return new THREE.Vector3(Math.cos(la)*Math.cos(lo),Math.sin(la),-Math.cos(la)*Math.sin(lo))})();
 (function(){
  function shell(r,color,op,name,ud){var m=bubbleShell(r,color,op*2.8);solarGroup.add(m);helioShells.push({mat:m.material,base:op*2.8,r:r,mesh:m});register(name,m,ud);labelItems[labelItems.length-1].inter=true;   // smooth fresnel bubble — the old wireframe sphere was the green grid cage in the user's screenshot; updateLayerFades distance-gates it so its rim never rings the solar system from inside
   var pi=pickables.indexOf(m);if(pi>=0)pickables.splice(pi,1);return m}   // shells are scenery — never block clicks to the Voyagers inside them
@@ -1492,7 +2399,7 @@ var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
  shell(dispDist(120),0x4ade80,0.22,'Heliopause (120 AU)',{name:'Heliopause (120 AU)',view:'interstellar',type:'Interstellar · the edge of the Sun’s bubble',fact:'The true border of interstellar space: beyond it, the solar wind stops and the plasma, particles and magnetic field are those of the local interstellar medium. Voyager 1 crossed on 25 Aug 2012 — the first human-made object in interstellar space. Its plasma instrument had failed, so the crossing was proven by a solar eruption’s ripples and galactic cosmic rays, not a direct wind reading. In this one universe the shell wraps the actual solar system — zoom in through it and the real planets are inside, and both Voyagers fly outside it.',grid:[['Voyager 1 crossing','25 Aug 2012 · ~121.6 AU'],['Voyager 2 crossing','5 Nov 2018 · ~119 AU'],['Beyond it','Interstellar medium — other stars’ winds'],['View scale','Same one scene — the Solar System’s true proportional AU scale (1 AU = 20 units); the real planets orbit inside this shell, both Voyagers outside it']],src:'Source: <a href="https://science.nasa.gov/mission/voyager/" target="_blank" rel="noopener">NASA Voyager mission</a>.'});
  /* Oort cloud — a spherical shell of icy bodies, ~2,000 to ~100,000 AU */
  var N=2600,opos=new Float32Array(N*3);
- for(var i=0;i<N;i++){var th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1),rr=oortR(2000)+Math.random()*(oortR(100000)-oortR(2000));opos.set([rr*Math.sin(ph)*Math.cos(th),rr*Math.cos(ph)*0.82,rr*Math.sin(ph)*Math.sin(th)],i*3)}
+ for(var i=0;i<N;i++){var th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1),rr=oortR(2000)+Math.random()*(oortR(100000)-oortR(2000));opos.set([rr*Math.sin(ph)*Math.cos(th),rr*Math.cos(ph) /* polish38: spherical shell; the 0.82 y-flattening was an undisclosed fake shape */,rr*Math.sin(ph)*Math.sin(th)],i*3)}
  var og=new THREE.BufferGeometry(); og.setAttribute('position',new THREE.BufferAttribute(opos,3));
  oortPts=new THREE.Points(og,new THREE.PointsMaterial({size:1.6,map:dotTex,color:0xbae6fd,transparent:true,opacity:0.65,depthWrite:false})); solarGroup.add(oortPts);
  var omk=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTexC,color:0xbae6fd,transparent:true,opacity:0.8,depthWrite:false})); omk.scale.setScalar(7); omk.position.set(oortR(10000),26,0); solarGroup.add(omk); oortMk=omk;
@@ -1513,10 +2420,15 @@ var ISM_DIR=new THREE.Vector3(0.83,-0.14,0.42).normalize();
  register('Proxima Centauri — 4.24 ly this way',pm,{name:'Proxima Centauri — 4.24 ly this way',view:'interstellar',type:'Interstellar · nearest star',fact:'The nearest star to the Sun: 4.2465 light-years — 268,000 AU — in this real direction (RA 14h 29m, Dec −62° 41′). On the unified log scale it sits just beyond the Oort cloud’s shell — exactly where the Nearby Stars view and the Proxima exoplanet system place it, because it is the same point in the same universe. At Voyager 1’s speed, the trip would take ~73,000 years.',grid:[['Distance','4.2465 ly · 268,000 AU'],['Direction','Real RA / Dec (J2000)'],['At Voyager 1 speed','~73,000 years'],['View scale','Unified LOGARITHMIC ly scale — the one scene scale beyond the planets']],src:'Sources: <a href="https://simbad.cds.unistra.fr/simbad/" target="_blank" rel="noopener">SIMBAD</a> parallax; <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'});
  labelItems[labelItems.length-1].inter=true;
 })();
+var _ismDrift=null;
 function updateInterstellar(){
  /* only the interstellar wind animates here now — the Voyagers are flown by
     the main spacecraft engine in the same group */
- if(ismPts&&ismPts.visible){var pa=ismPts.geometry.attributes.position;var drift=(visT*38)%1400;
+ if(ismPts&&ismPts.visible){var drift=(visT*38)%1400;
+  /* Polish24: paused (visT frozen) rewrote 420 points and re-uploaded
+   * the buffer every frame with identical values. */
+  if(drift===_ismDrift)return;_ismDrift=drift;
+  var pa=ismPts.geometry.attributes.position;
   for(var i=0;i<ISM_N;i++){var off=((ismPhase[i]+drift)%1400)-700;pa.setXYZ(i,ismBase[i*3]+ISM_DIR.x*off,ismBase[i*3+1]+ISM_DIR.y*off,ismBase[i*3+2]+ISM_DIR.z*off)}
   pa.needsUpdate=true}
 }
@@ -1541,24 +2453,39 @@ EXO_SYSTEMS.forEach(function(sys){
  var scol=new THREE.Color(sys.col);
  var star=new THREE.Mesh(new THREE.SphereGeometry(sys.starR,28,28),new THREE.MeshBasicMaterial({color:scol})); grp.add(star);
  var sg=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:scol,transparent:true,opacity:0.7,depthWrite:false,blending:THREE.AdditiveBlending})); sg.scale.setScalar(sys.starR*5.5); grp.add(sg);
- var hud={name:sys.host,type:'Star · '+sys.sp,sysId:sys.id,fact:'Host star of the '+sys.host+' system, '+sys.dist+' from Earth. '+(sys.candidate?'Its planets are radial-velocity CANDIDATES — reported signals, not yet confirmed; they are labelled as candidates everywhere in this app.':'All planets here are confirmed entries in the NASA Exoplanet Archive.')+' In the one universe it sits at its real distance (log scale) and real RA/Dec direction from the Sun, among the nearby stars; planet spacing inside the system is illustrative (log-spaced) so the whole system fits on screen — periods, radii and masses are the real archive values.',grid:[['Distance from Earth',sys.dist],['Direction','RA/Dec (J2000) — placed at its real direction from the Sun'],['Spectral type',sys.sp],['Planets shown',sys.planets.length+(sys.candidate?' (candidates)':' confirmed')],['Catalogue','NASA Exoplanet Archive'],['View scale','Illustrative spacing inside the system · real periods & sizes (relative)']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'};
+ var hud={name:sys.host,type:'Star · '+sys.sp,sysId:sys.id,fact:'Host star of the '+sys.host+' system, '+sys.dist+' from Earth. '+(sys.candidate?'Its planets are radial-velocity CANDIDATES — reported signals, not yet confirmed; they are labelled as candidates everywhere in this app.':'All planets here are confirmed entries in the NASA Exoplanet Archive.')+' In the one universe it sits at its real distance (log scale) and real RA/Dec direction from the Sun, among the nearby stars; planet spacing inside the system is illustrative (log-spaced) so the whole system fits on screen — periods, radii and masses are the real archive values.',grid:[['Distance from Earth',sys.dist],['Direction','RA/Dec (J2000) — placed at its real direction from the Sun'],['Spectral type',sys.sp],['Mass / luminosity',sys.hostMass+' M☉ · ≈'+sys.lum+' L☉'],['Planets shown',sys.planets.length+(sys.candidate?' (candidates)':' confirmed')],['Catalogue','NASA Exoplanet Archive'],['View scale','Illustrative spacing inside the system · real periods & sizes (relative)']],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'};
  register(sys.host,star,hud); exoSysHosts[sys.id]=hud;
  sys.planets.forEach(function(pl,i){
   var d=7.5+i*5.4+Math.log10(pl.per+1)*2.2, rVis=0.45+Math.min(pl.radRe||2,4)*0.42;
   var m=new THREE.Mesh(new THREE.SphereGeometry(rVis,24,24),new THREE.MeshStandardMaterial({color:pl.hz.includes('giant')||pl.hz.includes('Jupiter')?0xb8aa98:0x88817a,roughness:0.85}));
-  var pts=[];for(var k=0;k<=90;k++){var a=k/90*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a)*d,0,Math.sin(a)*d))}
+  /* Polish38: eccentric ellipse with the star at the focus where e is
+     published (Epsilon Eridani b e=0.70 was drawn as a circle — its
+     star distance really swings ~1.0-5.7 AU). Display semi-major axis
+     stays log-spaced illustrative; shape/phase are Keplerian. */
+  var _ecc=pl.ecc||0,pts=[];for(var k=0;k<=90;k++){var a=k/90*Math.PI*2;pts.push(new THREE.Vector3((Math.cos(a)-_ecc)*d,0,Math.sin(a)*Math.sqrt(1-_ecc*_ecc)*d))}
   planetsG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x475569,transparent:true,opacity:0.6})));
   planetsG.add(m);
   var perStr=pl.per<1000?pl.per+' days':(pl.per/365.25).toFixed(2)+' years ('+pl.per.toLocaleString('en-US')+' days)';
-  var pud={name:pl.n,type:'Exoplanet · '+sys.host+' system',sysId:sys.id,fact:(pl.status?pl.status+'. ':'')+'A '+(pl.hz.indexOf('Yes')===0?'habitable-zone':'catalogued')+' world around '+sys.host+', '+sys.dist+' away. Values below are the NASA Exoplanet Archive figures'+(pl.mass.indexOf('minimum')>=0?' — “minimum” masses come from radial velocity, which measures mass × sin(inclination)':'')+'.',grid:[['Host star',sys.host],['Distance from Earth',sys.dist],['Orbital period',perStr],['Radius',pl.rad],['Mass',pl.mass],['Discovery',pl.yr+' · '+pl.method],['Habitable zone',pl.hz]].concat(pl.status?[['Status',pl.status]]:[]),src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>. Position in this system view is illustrative; orbital period is real and drives its motion here.'};
-  var giant=pl.hz.includes('giant')||pl.hz.includes('Jupiter');/* No atmosphere glow (2026-12-10): the illustrative gas-giant rim that used to be drawn here is deleted — no fake halo on any exoplanet. */pud.grid.push(['Atmospheric evidence',pl.n==='HD 209458 b'?'Atmosphere detected; optical appearance not resolved':giant?'Gas giant atmosphere inferred; optical appearance not resolved':'Unconstrained; no atmosphere assumed in rendering']);pud.grid.push(['Rendering','Illustrative neutral albedo and host-star illumination; not measured surface imagery']);register(pl.n,m,pud); exoRecs.push({mesh:m,d:d,per:pl.per,phase:i*1.9+sys.id.length});
+  var pud={name:pl.n,type:'Exoplanet · '+sys.host+' system',sysId:sys.id,fact:(pl.status?pl.status+'. ':'')+'A '+(pl.hz.indexOf('Yes')===0?'habitable-zone':'catalogued')+' world around '+sys.host+', '+sys.dist+' away. Values below are the NASA Exoplanet Archive figures'+(pl.mass.indexOf('minimum')>=0?' — “minimum” masses come from radial velocity, which measures mass × sin(inclination)':'')+'.',grid:[['Host star',sys.host],['Distance from Earth',sys.dist],['Orbital period',perStr],['Semi-major axis','≈'+Math.pow(sys.hostMass*Math.pow(pl.per/365.25,2),1/3).toFixed(3)+' AU (Kepler III from period + host mass)'],['Starlight','≈'+(sys.lum/Math.pow(Math.pow(sys.hostMass*Math.pow(pl.per/365.25,2),1/3),2)).toFixed(2)+'× Earth'],['Eccentricity',pl.ecc!=null?('≈'+pl.ecc+' — drawn as a Kepler ellipse'):'not well constrained — drawn circular'],['Orbit plane','Illustrative (true inclination mostly unknown; transiting systems are edge-on to us)'],['Radius',pl.rad],['Mass',pl.mass],['Discovery',pl.yr+' · '+pl.method],['Habitable zone',pl.hz]].concat(pl.status?[['Status',pl.status]]:[]),src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>. Position in this system view is illustrative; orbital period is real and drives its motion here.'};
+  var giant=pl.hz.includes('giant')||pl.hz.includes('Jupiter');/* No atmosphere glow (2026-12-10): the illustrative gas-giant rim that used to be drawn here is deleted — no fake halo on any exoplanet. */pud.grid.push(['Atmospheric evidence',pl.n==='HD 209458 b'?'Atmosphere detected; optical appearance not resolved':giant?'Gas giant atmosphere inferred; optical appearance not resolved':'Unconstrained; no atmosphere assumed in rendering']);pud.grid.push(['Rendering','Illustrative neutral albedo and host-star illumination; not measured surface imagery']);register(pl.n,m,pud); exoRecs.push({mesh:m,d:d,per:pl.per,phase:i*1.9+sys.id.length,ecc:pl.ecc||0});
  });
 });
 exoSysHosts.trappist=REG['trappist-1'].ud;
 
 /* ================= POSITION ENGINE ================= */
 var tmpV=new THREE.Vector3(), tmpV2=new THREE.Vector3();
-function craftAU(cr,d){var measured=voyagerVector(cr.id,d==null?simMs:J2000+d*86400000);if(measured)return Math.hypot(...measured)/AU_KM;var yrs=((d==null?simMs:J2000+d*86400000)-(cr._refMs??(cr._refMs=Date.parse(cr.refDate))))/(365.25*86400000);return cr.refAU+cr.auPerYr*yrs}
+/* Polish38: escape fallback propagates the full state vector
+   (velAUyr from the Horizons cache state), not fixed direction +
+   linear radius (drifted ~3.4 AU V1 / ~6.7 AU V2 per decade outside
+   the cache). NH direction refit lon 288.55 lat +2.00 (was 287/-4,
+   ~7 AU error); NH velocity radial-only, disclosed. */
+function escapePosAU(cr,ms){var yrs=(ms-(cr._refMs??(cr._refMs=Date.parse(cr.refDate))))/(365.25*86400000);
+ var lo=cr.lon*D2R,la=cr.lat*D2R,v=cr.velAUyr||[0,0,0];
+ var x=cr.refAU*Math.cos(la)*Math.cos(lo)+v[0]*yrs,
+     y=cr.refAU*Math.cos(la)*Math.sin(lo)+v[1]*yrs,
+     z=cr.refAU*Math.sin(la)+v[2]*yrs;
+ return new THREE.Vector3(x,z,-y)} /* ecliptic -> scene axes */
+function craftAU(cr,d){var ms=d==null?simMs:J2000+d*86400000;var measured=voyagerVector(cr.id,ms);if(measured)return Math.hypot(...measured)/AU_KM;return escapePosAU(cr,ms).length()}
 /* ================= fix3 — TRUE ANGULAR SIZE IN THE SIMULATION (2026-12-08) ===
    Governing rule: in the real simulation every object is as it is in real
    life — true size, true distance, true brightness, true visibility from
@@ -1582,8 +2509,7 @@ function craftAU(cr,d){var measured=voyagerVector(cr.id,d==null?simMs:J2000+d*86
      at the approved minimum bright point (~1.5 px); its additive glow sprite
      is observatory-only.
    - log-scale schematic layers (nearby-star markers, deep-sky markers,
-     Milky Way disc, cosmic web, exoplanet systems), the decorative nebula
-     glows, the asteroid-belt dots, the ISM drift points, the Oort shell +
+     Milky Way disc, cosmic web, exoplanet systems), the asteroid-belt dots, the ISM drift points, the Oort shell +
      marker, the Proxima marker + guide line, and the orbit path lines are
      all hidden. The real HYG star catalogue (true positions, magnitude-scaled
      brightness, ~1 px point sources) stays, as does the surface sky, which
@@ -1608,35 +2534,47 @@ function simCraftTheta(cr){
  }
  return null;
 }
+var _atmoShellKey=null;
 function applyTrueScaleSim(){
  var sim=simTrueScaleActive();
  if(exoGroup)exoGroup.visible=!sim;
  if(simulationSky){orientAppSky(simulationSky,camera.position);setSkyOpacity(simulationSky,SETTINGS.stars&&SETTINGS.quality!=='performance'?1:0);}
- nebulaSprites.forEach(function(m){m.visible=!sim;});
- beltPts.forEach(function(p){p.visible=!sim;});
+ for(var bi=0;bi<beltPts.length;bi++)beltPts[bi].visible=!sim;
  if(ismPts)ismPts.visible=!sim;
  if(oortPts)oortPts.visible=!sim;
  if(oortMk)oortMk.visible=!sim;
  if(proximaMk)proximaMk.visible=!sim;
  if(proximaLine)proximaLine.visible=!sim;
- orbitLines.forEach(function(l){l.visible=SETTINGS.orbits&&!sim;});
+ for(var oi=0;oi<orbitLines.length;oi++)orbitLines[oi].visible=SETTINGS.orbits&&!sim;
  if(halleyMesh)halleyMesh.visible=!sim||halleyMesh.position.length()<60;   // 60 units = 3 AU: no coma beyond that
  if(shipGroup&&shipGroup.userData.ring)shipGroup.userData.ring.visible=!sim;
- Object.keys(planetRecs).forEach(function(id){var m=planetRecs[id].mesh; if(!m)return;
-  m.children.forEach(function(ch){if(!ch.userData.atmoShell)return;
+ /* Polish24: the atmosphere-shell walk (37 bodies x children, with
+  * uniform writes) depends only on `sim` and the child census —
+  * shells are added at build time and nothing else writes their
+  * visible/scale/uniform. Re-apply only when the key changes; the
+  * cheap visibility writes above stay per-frame because
+  * applySettings also writes orbit-line visibility. */
+ var planetIds=Object.keys(planetRecs),childCount=0;
+ for(var pi=0;pi<planetIds.length;pi++){var pm=planetRecs[planetIds[pi]].mesh;if(pm)childCount+=pm.children.length;}
+ for(var mi=0;mi<moonRecs.length;mi++)if(moonRecs[mi].mesh)childCount+=moonRecs[mi].mesh.children.length;
+ var shellKey=(sim?1:0)+'|'+planetIds.length+'|'+moonRecs.length+'|'+childCount;
+ if(shellKey===_atmoShellKey)return;
+ _atmoShellKey=shellKey;
+ for(var pj=0;pj<planetIds.length;pj++){var m=planetRecs[planetIds[pj]].mesh; if(!m)continue;
+  for(var ci=0;ci<m.children.length;ci++){var ch=m.children[ci];if(!ch.userData.atmoShell)continue;
    /* Glowy atmosphere (2026-12-10): the halo shell is NEVER shown in the
       observatory — only the simulation keeps it, shrunk to a true thin
       limb. In observation mode every planet shows its bare globe. */
    ch.visible=sim;
    if(sim){ch.scale.setScalar(1.04/1.28); ch.material.uniforms.a.value=(ch.userData.baseA||0.8)*0.4;}
    else{ch.scale.setScalar(1); ch.material.uniforms.a.value=ch.userData.baseA||0.8;}
-  });});
- moonRecs.forEach(function(mr){var m=mr.mesh; if(!m)return;
-  m.children.forEach(function(ch){if(!ch.userData.atmoShell)return;
-   ch.visible=sim;
-   if(sim){ch.scale.setScalar(1.04/1.28); ch.material.uniforms.a.value=(ch.userData.baseA||0.8)*0.4;}
-   else{ch.scale.setScalar(1); ch.material.uniforms.a.value=ch.userData.baseA||0.8;}
-  });});
+  }}
+ for(var mj=0;mj<moonRecs.length;mj++){var mm=moonRecs[mj].mesh; if(!mm)continue;
+  for(var cj=0;cj<mm.children.length;cj++){var ch2=mm.children[cj];if(!ch2.userData.atmoShell)continue;
+   ch2.visible=sim;
+   if(sim){ch2.scale.setScalar(1.04/1.28); ch2.material.uniforms.a.value=(ch2.userData.baseA||0.8)*0.4;}
+   else{ch2.scale.setScalar(1); ch2.material.uniforms.a.value=ch2.userData.baseA||0.8;}
+  }}
 }
 /* fix3 — live diagnostic hook for verification drives (read-only). app.js
    runs inside an IIFE, so no top-level binding reaches window; this hook is
@@ -1648,7 +2586,7 @@ window.UniverseTrueScaleDiag=function(){
   ismVisible:ismPts?ismPts.visible:null,oortVisible:oortPts?oortPts.visible:null,oortMkVisible:oortMk?oortMk.visible:null,
   proximaVisible:proximaMk?proximaMk.visible:null,beltVisible:beltPts.map(function(p){return p.visible;}),
   orbitLinesVisible:orbitLines.filter(function(l){return l.visible;}).length,
-  nebulaVisible:nebulaSprites.map(function(m){return m.visible;}),halleyVisible:halleyMesh.visible,
+  nebulaVisible:[], /* decorative nebula glows deleted polish10 */halleyVisible:halleyMesh.visible,
   labelsVisible:0,infoPanelShown:false,craft:{}};
  try{out.labelsVisible=[...document.querySelectorAll('#labels .label')].filter(function(e){return e.style.display!=='none';}).length;
  out.infoPanelShown=!!(document.getElementById('infoPanel')&&document.getElementById('infoPanel').classList.contains('show'));}catch(e){}
@@ -1665,12 +2603,98 @@ window.UniverseTrueScaleDiag=function(){
  if(typeof shipGroup!=='undefined'&&shipGroup){var v=new THREE.Vector3();shipGroup.getWorldPosition(v);var cd=camera.position.distanceTo(v);v.project(camera);out.ship={visible:shipGroup.visible,camDist:+cd.toFixed(2),ndc:[+v.x.toFixed(2),+v.y.toFixed(2),+v.z.toFixed(2)]};}
  return out;
 };
+/* Polish12 moon-spin temps (reused every frame, no allocation). */
+var _YAXIS=new THREE.Vector3(0,1,0),_spinX=new THREE.Vector3(),_spinY=new THREE.Vector3(),_spinZ=new THREE.Vector3(),_spinV=new THREE.Vector3(),_spinM=new THREE.Matrix4(),_spinQ=new THREE.Quaternion(),_spinQ2=new THREE.Quaternion();
+/* ===== Polish25 shadow/eclipse uniform feed =====
+   Centres are true heliocentric km in app axes: planets from the
+   drawn tiltG position (scene units x AU_KM/20, the same ephemeris
+   source that placed the mesh), moons from parent centre + the
+   moonOffsetKm vector already solved this frame. No extra ephemeris
+   work (polish24 memo untouched); candidate gating is ~150 cheap
+   cone tests per frame, allocation-free after the first build. */
+var shadowEntries=null,shadowEntryById=null;
+var _shQ=new THREE.Quaternion(),_shM4=new THREE.Matrix4(),_shRx=new THREE.Matrix4().makeRotationX(Math.PI/2);
+function buildShadowEntries(){
+ shadowEntries=[];shadowEntryById={};
+ Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id];
+  var e={id:id,kind:'planet',rec:rec,centreKm:[0,0,0],radiusKm:window.UniverseRealism?.BODIES[id]?.radiusKm||numDiamKm(rec.el)/2,uniforms:rec.shadowUniforms,candidates:[]};
+  shadowEntries.push(e);shadowEntryById[id]=e;
+  if(rec.ringUniforms){var re={id:id+'-ring',kind:'ring',rec:rec,centreKm:e.centreKm,radiusKm:e.radiusKm,uniforms:rec.ringUniforms,candidates:[]};
+   shadowEntries.push(re);e.ringEntry=re;}});
+ moonRecs.forEach(function(mr){
+  var e={id:mr.id,kind:'moon',mr:mr,parentId:mr.mn.p,centreKm:[0,0,0],radiusKm:window.UniverseRealism?.BODIES[mr.id]?.radiusKm||mr.mn.d/2,uniforms:mr.shadowUniforms,candidates:[]};
+  shadowEntries.push(e);shadowEntryById[mr.id]=e;});
+ shadowEntries.forEach(function(e){
+  if(e.kind==='planet'){moonRecs.forEach(function(mr){if(mr.mn.p===e.id)e.candidates.push(shadowEntryById[mr.id]);});}
+  else if(e.kind==='moon'){var parent=shadowEntryById[e.parentId];if(parent)e.candidates.push(parent);
+   moonRecs.forEach(function(mr){if(mr.mn.p===e.parentId&&mr.id!==e.id)e.candidates.push(shadowEntryById[mr.id]);});}
+  else if(e.kind==='ring'){var host=shadowEntryById[e.rec.el.id];e.candidates.push(host);
+   moonRecs.forEach(function(mr){if(mr.mn.p===e.rec.el.id)e.candidates.push(shadowEntryById[mr.id]);});}});
+}
+function shadowPlanetFrameM4(rec){
+ _shQ.copy(rec.spinG.quaternion).multiply(_spinQ2.setFromAxisAngle(_YAXIS,(rec._shadowW||0)*D2R));
+ return _shM4.makeRotationFromQuaternion(_shQ);
+}
+function updateShadowUniforms(){
+ if(!window.UniverseEnv)return;
+ if(!shadowEntries)buildShadowEntries();
+ var kmPerUnit=AU_KM/20,i,e,u;
+ for(i=0;i<shadowEntries.length;i++){e=shadowEntries[i];
+  if(e.kind==='planet'){var pos=e.rec.tiltG.position;e.centreKm[0]=pos.x*kmPerUnit;e.centreKm[1]=pos.y*kmPerUnit;e.centreKm[2]=pos.z*kmPerUnit;}}
+ for(i=0;i<shadowEntries.length;i++){e=shadowEntries[i];
+  if(e.kind==='moon'){var pc=shadowEntryById[e.parentId].centreKm;
+   e.centreKm[0]=pc[0]+(e.mr._ox||0);e.centreKm[1]=pc[1]+(e.mr._oy||0);e.centreKm[2]=pc[2]+(e.mr._oz||0);}}
+ for(i=0;i<shadowEntries.length;i++){e=shadowEntries[i];u=e.uniforms;if(!u)continue;
+  var cx=e.centreKm[0],cy=e.centreKm[1],cz=e.centreKm[2];
+  var dist=Math.hypot(cx,cy,cz)||1;
+  u.uBodyCentreKm.value.set(cx,cy,cz);
+  u.uSunDirWorld.value.set(-cx/dist,-cy/dist,-cz/dist);
+  u.uSunDiscSin.value=695700/dist;
+  var active=e.candidates.length?UniverseEnv.shadowOccludersFor(e,e.candidates,UniverseEnv.SHADOW_MAX_OCCLUDERS):[];
+  var vecs=u.uOccluders.value;
+  for(var j=0;j<vecs.length;j++){
+   if(j<active.length)vecs[j].set(active[j].centreKm[0],active[j].centreKm[1],active[j].centreKm[2],active[j].radiusKm);
+   else vecs[j].set(0,0,0,0);}
+  var ringOn=u.uRingOuterKm.value>0;
+  u.uShadowActive.value=(active.length||ringOn)?1:0;
+  if(active.length||ringOn||(u.uNightEmissive&&u.uNightEmissive.value>0)){
+   if(e.kind==='moon'){_shQ.copy(e.mr.spinQuat).multiply(_spinQ2.setFromAxisAngle(_YAXIS,(e.mr._shadowW||0)*D2R));
+    _shM4.makeRotationFromQuaternion(_shQ);u.uBodyFrame.value.setFromMatrix4(_shM4);}
+   else{var m4=shadowPlanetFrameM4(e.rec);
+    if(ringOn)u.uRingNormal.value.set(m4.elements[4],m4.elements[5],m4.elements[6]);
+    if(e.kind==='ring')m4.multiply(_shRx);
+    u.uBodyFrame.value.setFromMatrix4(m4);}}}
+}
+/* Family ids whose shadows can reach a point near focusId (itself,
+   parent, moons/siblings). Interplanetary shadows cannot occur —
+   cone lengths vs closest approaches are in polish25.md. */
+function shadowFamilyIds(id){
+ if(!shadowEntries)buildShadowEntries();
+ var e=shadowEntryById[id];if(!e)return [id];
+ var ids=[id];e.candidates.forEach(function(c){ids.push(c.id);});
+ return ids;
+}
+/* Exact shadow factor at a km point near focusId, from fresh
+   ephemeris centres (spacecraft / surface observer). */
+function shadowFactorAtKm(pointKm,focusId){
+ if(!window.UniverseEnv||!pointKm)return 1;
+ var bodies=[];
+ shadowFamilyIds(focusId).forEach(function(id){
+  var c=bodyPositionKm(id);if(!c)return;
+  var r=window.UniverseRealism?.BODIES[id]?.radiusKm;if(!(r>0))return;
+  bodies.push({id:id,centreKm:c,radiusKm:r});});
+ return UniverseEnv.pointShadowFactor(pointKm,bodies,null);
+}
 function updatePositions(){
  const surfaceOnly=!qaMode&&surfaceActive&&launchActive;
  applyTrueScaleSim();   // fix3: sim gating runs every frame; observatory state is restored, not clobbered
  var d=simDays();
- for(const a of measuredAsteroidRecs){a.mesh.visible=!simTrueScaleActive();if(!surfaceOnly)a.mesh.position.copy(keplerPos(a.el,d));}
- Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id];var p=keplerPos(rec.el,d);rec.tiltG.position.copy(p);
+ /* Polish24: simTrueScaleActive()/skyBorrowedHas()/ttMinusClockSec(d)
+  * were re-evaluated per body (37+ times a frame) for values that
+  * cannot change inside this call. Hoist/compute once, pass down. */
+ var sim=simTrueScaleActive(),ttSec=ttMinusClockSec(d);
+ for(const a of measuredAsteroidRecs){a.mesh.visible=!sim;if(!surfaceOnly)a.mesh.position.copy(keplerPos(a.el,d));}
+ Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id];var p=keplerPos(rec.el,d);rec.tiltG.position.copy(p);var borrowed=skyBorrowedHas(rec.mesh);
   /* fix3 catalogue audit (2026-12-09, parent direction — overrides the
      fix3 true-angular-size "navigation scale" call): in the sim EVERY
      planet renders at its TRUE LOCAL_K radius (radius_km x 3e-5), the
@@ -1686,27 +2710,44 @@ function updatePositions(){
   /* FIX3 item 12 (unified) — a borrowed mesh keeps the scale surfSkyCompute
      set for its true angular size in the surface scene; updatePositions
      must not reset it (rotation.y below still updates — that is the spin). */
-  if(!skyBorrowedHas(rec.mesh))rec.mesh.scale.setScalar(simTrueScaleActive()?((UniverseRealism.BODIES[id]?.radiusKm||_dk/2)*LOCAL_K)/rec.el.vr:1);
+  if(!borrowed)rec.mesh.scale.setScalar(sim?((UniverseRealism.BODIES[id]?.radiusKm||_dk/2)*LOCAL_K)/rec.el.vr:1);
   /* while the Falcon is on the pad, Earth's spin is held so the launch site
      stays fixed on the ground it stands on; everything else keeps moving */
   /* Borrowed sky globes keep the surface-scene attitude surfSkyOrient
      set; writing the observatory spin here would undo it every frame. */
-  if(!(id==='earth'&&launchActive)&&!skyBorrowedHas(rec.mesh)){rec.mesh.rotation.y=(d*24/rec.el.rotH)*Math.PI*2; if(rec.clouds)rec.clouds.rotation.y=(d*24/rec.el.rotH)*0.55+0.4;}});
- if(!skyBorrowedHas(sun))sun.rotation.y=d*0.09;
+  /* Polish13: rotation.y is the IAU prime-meridian angle W itself
+     (primeMeridianDeg: W0 + rate*d + periodic terms; Earth CIP/GAST W, polish15),
+     in the (Q,P,QxP) spin group — the same face canonicalBody-
+     Orientation and the surface sky show, at the IAU longitude-system
+     rate (Neptune included), not catalogue phase zero at J2000 in an
+     arbitrary azimuth. Clouds are a child of the mesh: the old
+     relative spin (0.55 x Earth rate + 0.4) added to the mesh spin,
+     so the cloud snapshot lapped the continents at 198 deg/day.
+     The snapshot has no epoch to register real weather to, so it
+     now rides locked to the surface it was photographed over. */
+  /* Polish14: rewrite the (Q,P,QxP) triad from poleAtDeg every frame
+     (module temps, no allocation) so the observatory north is the
+     canonical north at this epoch — Neptune/Proteus/Triton system
+     and Saturn's ring plane included. Borrowed meshes are not
+     children of spinG, so a surface-sky borrow is untouched. */
+  spinBasisQuat(poleAtDeg(id,d,null,ttSec),rec.spinG.quaternion);
+  if(!(id==='earth'&&launchActive)&&!borrowed){rec.mesh.rotation.y=primeMeridianDeg(id,d,ttSec)*D2R;rec._shadowW=rec.mesh.rotation.y/D2R; if(rec.clouds)rec.clouds.rotation.y=0;}
+  else rec._shadowW=primeMeridianDeg(id,d,ttSec); /* polish25: canonical W for the shadow frame, stored even when borrowed/held */});
+ if(!skyBorrowedHas(sun))sun.rotation.y=primeMeridianDeg('sun',d,ttSec)*D2R; /* Carrington W = 84.176 + 14.1844d about the true pole in sunG — polish12 fixed the rate/axis, polish13 the phase (was zero at J2000) */
  /* fix3 — the Sun in the simulation: its TRUE angular size from the camera
     (0.53 deg from Earth), floored at the approved minimum bright point
     (~1.5 px diameter) so it stays a bright point from Triton/Pluto; the
     additive glow sprite is observatory-only. 1 scene unit = 1/20 AU. */
- if(simTrueScaleActive()){
+ if(sim){
   sun.getWorldPosition(tmpV);
   var dSun=camera.position.distanceTo(tmpV);
-  var sunDistKm=Math.max(696001,dSun*(AU_KM/20));
-  var sunTrueR=dSun*Math.tan(Math.asin(696000/sunDistKm));
+  var sunDistKm=Math.max(695701,dSun*(AU_KM/20));
+  var sunTrueR=dSun*Math.tan(Math.asin(695700/sunDistKm));
   var sunMinR=0; // no artificial minimum geometric size in real Simulation
   /* FIX3 item 12 (unified) — the borrowed Sun keeps surfSkyCompute's scale. */
   if(!skyBorrowedHas(sun))sun.scale.setScalar(Math.max(sunTrueR,sunMinR)/6);
   sunGlow.visible=false;
- } else { if(!skyBorrowedHas(sun))sun.scale.setScalar(1); sunGlow.visible=!['deep','milkyway','cosmic'].includes(mode); }
+ } else { if(!skyBorrowedHas(sun))sun.scale.setScalar(1); sunGlow.visible=!(mode==='deep'||mode==='milkyway'||mode==='cosmic'); }
  moonRecs.forEach(function(mr){
   /* fix3 catalogue audit (2026-12-09, parent direction — reverses the
      fix3 true-angular-size call): in the sim a moon renders at its TRUE
@@ -1717,11 +2758,12 @@ function updatePositions(){
      Outside the sim the observatory keeps the floored/capped radii. */
   /* FIX3 item 12 (unified) — a borrowed moon keeps surfSkyCompute's
      position and scale; its spin (rotation.y) still updates below. */
-  var offset=moonOffsetKm(mr,simMs),km=Math.hypot(...offset);
-  if(!skyBorrowedHas(mr.mesh)){
-   if(simTrueScaleActive()){
+  var offset=moonOffsetKm(mr,simMs),km=Math.hypot(offset[0],offset[1],offset[2]),borrowedM=skyBorrowedHas(mr.mesh);
+  mr._ox=offset[0];mr._oy=offset[1];mr._oz=offset[2]; /* polish25: heliocentric shadow centre = parent centre + this offset */
+  if(!borrowedM){
+   if(sim){
     /* SIM — true LOCAL_K distance and true LOCAL_K radius (option A). */
-    mr.mesh.scale.setScalar(((UniverseRealism.BODIES[mr.mn.n.toLowerCase()]?.radiusKm||mr.mn.d/2)*LOCAL_K)/mr.r);
+    mr.mesh.scale.setScalar(((UniverseRealism.BODIES[mr.id]?.radiusKm||mr.mn.d/2)*LOCAL_K)/mr.r);
     mr.mesh.position.set(offset[0],offset[1],offset[2]).multiplyScalar(LOCAL_K);
    }else{
     /* OBSERVATORY — compact UScale radius, real direction. */
@@ -1730,7 +2772,35 @@ function updatePositions(){
     mr.mesh.position.set(offset[0],offset[1],offset[2]).normalize().multiplyScalar(radius);
    }
   }
-  if(!skyBorrowedHas(mr.mesh))mr.mesh.rotation.y=d*(mr.mn.n.toLowerCase()==='moon'?Math.PI*2/27.3217:.5);});
+  { /* polish25: spinQuat + W update even when borrowed (the borrowed
+       globe's shadow frame is canonical, not the sky attitude); the
+       mesh quaternion write below stays unborrowed-only. */
+   var _mid2=mr.id;
+   /* Polish12 spin audit: every moon here except Nereid is a
+      synchronous rotator, but the mesh spun at a generic d*0.5
+      rad/day (12.57 d period) about ecliptic north — textured faces
+      tumbled past the parent and poles sat up to ~98 deg wrong
+      (Uranian moons). Now the body-fixed basis is built each frame
+      exactly as canonical/surface-sky build it: Z = the moon's true
+      pole at this epoch (poleAtDeg, polish14), X = sub-parent meridian (same face to the parent,
+      triaxial long axis on the parent line), Y = Z x X; mesh-local
+      columns X, Z, -Y. Temps are module-level, no per-frame alloc.
+      Polish15: the Moon leaves the sub-parent construction — that
+      locked the sub-Earth point to lon 0 by construction, deleting
+      libration (real amplitude +-7.9 deg lon / +-6.7 deg lat).
+      Polish16: the other 22 synchronous moons leave it too, on
+      their tabulated WGCCRE W series (Titan/Iapetus +-3.3 deg). */
+   /* Polish16: EVERY moon spins steadily on its tabulated W in
+      the (Q,P,QxP) triad — Nereid free (11.594 h, disclosed
+      placeholder pole), the Moon and the 22 synchronous moons
+      with libration against the live parent direction. The
+      sub-parent construction that pinned the synchronous face
+      to longitude exactly 0 is deleted. */
+   spinBasisQuat(poleAtDeg(_mid2,d,null,ttSec),mr.spinQuat); /* polish14/15/16: triad pole at this epoch (Nereid: Neptune placeholder) */
+   if(!borrowedM){mr.mesh.quaternion.copy(mr.spinQuat).multiply(_spinQ2.setFromAxisAngle(_YAXIS,primeMeridianDeg(_mid2,d,ttSec)*D2R));mr._shadowW=2*Math.atan2(_spinQ2.y,_spinQ2.w)/D2R;} /* polish13/15/16: (Q,P,QxP) triad + W, same phase as canonical; polish25 _shadowW recovered mod 360 */
+   else mr._shadowW=primeMeridianDeg(_mid2,d,ttSec);
+  }});
+ updateShadowUniforms(); /* polish25 */
  var hp=keplerPos(HALLEY,d); halleyMesh.position.copy(hp);
  if(halleyMesh.position.length()<8.2)halleyMesh.position.setLength(8.2);   // perihelion 0.586 AU would otherwise dive inside the Sun mesh — clamped outside it, real value in its panel
  /* spacecraft */
@@ -1746,8 +2816,13 @@ function updatePositions(){
       the display path outside the Sun + model + margin. Real values stay in its panel. */
    if(R.grp.position.length()<7.0)R.grp.position.setLength(7.0);}
   else if(cr.kind==='jupiter'){var ang2=(d/cr.per)*Math.PI*2;var jr=localOrbitR(planetRecs.jupiter.el.vr,75692);R.grp.position.copy(jupP).add(orbitOffset(jr,ang2,Math.asin(.33)));}   // Juno: real perijove orbit radius ~75,700 km on the same proportional rate
-  else if(cr.kind==='mars'){var off=cr.off||[0.9,0.85,0.5];var ov=tmpV.set(off[0],off[1],off[2]).normalize().multiplyScalar(planetRecs.mars.el.vr+0.02);
-   R.grp.position.copy(marsP).add(ov); R.grp.quaternion.setFromUnitVectors(YAXIS,ov.clone().normalize());}
+  else if(cr.kind==='mars'){/* Polish13: rovers ride the rotating surface at their real lat/lon (Jezero/Gale). The old fixed inertial offset meant Mars spun out from under them — each rover hovered over a different longitude every sol. Local dir is bodyFixedDirection (lon east = -Z); attitude is Mars's canonical (Q,P,QxP) x Ry(W), allocation-free via the spin temps. */
+   var _la=cr.lat*D2R,_lo=cr.lon*D2R;
+   _spinV.set(Math.cos(_lo)*Math.cos(_la),Math.sin(_la),-Math.sin(_lo)*Math.cos(_la));
+   _spinQ.copy(planetRecs.mars.spinG.quaternion).multiply(_spinQ2.setFromAxisAngle(_YAXIS,primeMeridianDeg('mars',d,ttSec)*D2R)); /* polish14: live triad incl. Mars pole series */
+   _spinV.applyQuaternion(_spinQ);
+   R.grp.position.copy(marsP).addScaledVector(_spinV,planetRecs.mars.el.vr+0.02);
+   R.grp.quaternion.setFromUnitVectors(YAXIS,_spinV);}
   else if(cr.kind==='marsorbit'){var perD=cr.perH/24;var ph=(cr.id==='maven'?1.9:cr.id==='odyssey'?4.0:0);var ang3=ph+(d/perD)*Math.PI*2;var rr3=cr._orbR;
    R.grp.position.copy(marsP).add(orbitOffset(rr3,ang3,Math.asin(.85)));}
   else if(cr.kind==='cruise'){var _lMs=cr._launchMs??(cr._launchMs=Date.parse(cr.launchDate)),_aMs=cr._arrivalMs??(cr._arrivalMs=Date.parse(cr.arrivalDate));var f=(simMs-_lMs)/(_aMs-_lMs);f=Math.max(0,Math.min(1,f));
@@ -1758,7 +2833,7 @@ function updatePositions(){
      true angular size from the camera (or not at all when sub-pixel); its
      locator reticle never shows in the sim. Outside the sim the observatory
      keeps its enlarged models, reticles and slow tumble. */
-  if(simTrueScaleActive()){
+  if(sim){
    if(R.grp.userData.ring)R.grp.userData.ring.visible=false;
    var th=simCraftTheta(cr);
    if(th==null||th<simPixelAngle()){R.grp.visible=false; if(R.grp.userData.hit)R.grp.userData.hit.visible=false;}
@@ -1779,7 +2854,12 @@ function updatePositions(){
    if(cr.kind!=='mars')R.grp.rotation.y=(cr.id.length*1.37)+(d*0.3)%(Math.PI*2);
   }
  });
- if(!surfaceOnly)exoRecs.forEach(function(x){var ang=x.phase+(d/x.per)*Math.PI*2;if(x.parent){x.mesh.position.set(Math.cos(ang)*x.d,0,Math.sin(ang)*x.d)}else{x.mesh.position.set(Math.cos(ang)*x.d,0,Math.sin(ang)*x.d)}});
+ if(!surfaceOnly)exoRecs.forEach(function(x){var M=x.phase+(d/x.per)*Math.PI*2,e=x.ecc||0,E=M;
+  /* polish38: Kepler equation (4 Newton steps, bounded, ~30 planets)
+     so eccentric planets speed up at periapsis instead of sweeping a
+     circle at constant rate. e=0 reduces to the old circle exactly. */
+  for(var _i=0;_i<4;_i++)E-=(E-e*Math.sin(E)-M)/(1-e*Math.cos(E));
+  x.mesh.position.set((Math.cos(E)-e)*x.d,0,Math.sin(E)*Math.sqrt(1-e*e)*x.d)});
  // These are observatory-only mesh effects. The surface sky computes
  // actual body directions from bodyPositionKm at the live simulation date.
  if(!surfaceOnly){updateEclipseGeometry();updateInterstellar();}
@@ -1792,11 +2872,11 @@ function updatePositions(){
 var telElCache={};
 function setTel(id,v){var e=telElCache[id];if(!e||!e.isConnected){e=document.getElementById(id);if(e)telElCache[id]=e;}if(e&&e.textContent!==v)e.textContent=v}
 function voyagerVector(id,ms){return /^voyager[12]$/.test(id)?window.UniverseEphemeris?.get(id,ms)||null:null;}
-function dirvOf(cr,ms=simMs){var v=voyagerVector(cr.id,ms);if(v)return new THREE.Vector3(...v).normalize();return new THREE.Vector3(Math.cos(cr.lat*D2R)*Math.cos(cr.lon*D2R),Math.sin(cr.lat*D2R),-Math.cos(cr.lat*D2R)*Math.sin(cr.lon*D2R))}   /* scene axes are (x, z_ecl, -y_ecl) like keplerAU: the minus sign is what makes this ecliptic longitude +lon instead of -lon */
+function dirvOf(cr,ms=simMs){var v=voyagerVector(cr.id,ms);if(v)return new THREE.Vector3(...v).normalize();return escapePosAU(cr,ms).normalize()}   /* scene axes are (x, z_ecl, -y_ecl) like keplerAU: the minus sign is what makes this ecliptic longitude +lon instead of -lon */
 function moonDistKm(){
  // Use precisely the same cached/analytical vector as navigation and the
  // displayed Moon, including the same out-of-cache fallback.
- var mr=moonRecs.find(x=>x.mn.n.toLowerCase()==='moon');
+ var mr=moonRecById('moon');
  return mr?Math.hypot(...moonOffsetKm(mr,simMs)):384400;
 }
 function updateTelemetry(){
@@ -1806,7 +2886,7 @@ function updateTelemetry(){
  setTel('telES',esAU.toFixed(3)+' AU · '+fmtLight(esAU*AU_KM));
  setTel('telEM',emAU.toFixed(2)+' AU · '+fmtLight(emAU*AU_KM));
  setTel('telMoon','≈'+fmtKm(mdKm)+' · '+fmtLight(mdKm));
- setTel('telISS',SGP.issAlt!=null?(SGP.issAlt.toFixed(0)+' km · '+SGP.issVel.toFixed(2)+' km/s'):'408 km · 7.66 km/s');
+ setTel('telISS',SGP.issAlt!=null?(SGP.issAlt.toFixed(0)+' km · '+SGP.issVel.toFixed(2)+' km/s'):'≈408 km · ≈7.66 km/s (nominal — no TLE loaded)');
  var v1=craftData('voyager1'), v2=craftData('voyager2'), a1=craftAU(v1), a2=craftAU(v2);
  var v1e=dirvOf(v1).multiplyScalar(a1).distanceTo(eAU);
  setTel('telV1',fmtAU(a1)+' AU · '+fmtLight(a1*AU_KM));
@@ -1816,7 +2896,7 @@ function updateTelemetry(){
  if(selected&&selected.name){selK=selected.name+' → Earth';
   if(selected.craft){var cr=selected.craft;
    if(cr.kind==='escape'){var au=craftAU(cr);var dd2=dirvOf(cr).multiplyScalar(au).distanceTo(eAU);selTxt=fmtKm(dd2*AU_KM)+' · '+fmtLight(dd2*AU_KM)}
-   else if(cr.kind==='earth')selTxt=(cr.id==='iss'&&SGP.issAlt!=null)?('SGP4 · '+SGP.issAlt.toFixed(0)+' km altitude · CelesTrak TLE'):(cr.id==='hubble'?'535 km altitude':'408 km altitude');
+   else if(cr.kind==='earth')selTxt=(cr.id==='iss'&&SGP.issAlt!=null)?('SGP4 · '+SGP.issAlt.toFixed(0)+' km altitude · CelesTrak TLE'):(cr.id==='hubble'?'≈535 km altitude (model orbit, not live)':'≈408 km altitude (nominal — no TLE loaded)');
    else if(cr.kind==='l2')selTxt='≈1.5M km (Sun–Earth L2)';
    else if(cr.kind==='mars'||cr.kind==='marsorbit')selTxt=fmtKm(emAU*AU_KM)+' (at Mars)';
    else if(cr.kind==='jupiter')selTxt=fmtKm(eAU.distanceTo(keplerAU(planetRecs.jupiter.el,d))*AU_KM)+' (at Jupiter)';
@@ -1824,7 +2904,9 @@ function updateTelemetry(){
   else{var found=false;
    Object.keys(planetRecs).forEach(function(pid){if(planetRecs[pid].el.name===selected.name){var pd=keplerAU(planetRecs[pid].el,d).distanceTo(eAU);selTxt=pid==='earth'?'you are here':fmtKm(pd*AU_KM)+' · '+pd.toFixed(2)+' AU';found=true}});
    if(!found){for(var mi=0;mi<MOONS.length;mi++){if(MOONS[mi].n===selected.name){var par=planetRecs[MOONS[mi].p];var pd2=keplerAU(par.el,d).distanceTo(eAU)*AU_KM;selTxt='≈'+fmtKm(pd2)+' via '+par.el.name;found=true;break}}}
-   if(!found&&selected.name.indexOf('Sun')===0)selTxt=fmtKm(esAU*AU_KM)+' · 1 AU region';
+   if(!found&&selected.name.indexOf('Sun')===0){selTxt=fmtKm(esAU*AU_KM)+' · '+esAU.toFixed(3)+' AU';found=true}
+   if(!found){var _dr=(selected.grid||[]).find(function(r){return /^Distance/.test(r[0])});
+     selTxt=_dr?(_dr[1]+' (catalogue) · light-travel time equals the distance in years'):'catalogue object — distance in its panel'}
   }}
  setTel('telSel',selTxt);
  setTel('telSelK',selK);
@@ -1897,7 +2979,7 @@ function showInfo(ud){selected=ud;document.getElementById('infoType').textConten
  if(!simViewActive()){infoPanel.classList.add('show');armSheet(infoPanel);if(window.innerWidth<=700)sidePanel.classList.remove('show')}
  var flyB=document.getElementById('flyBtn'), folB=document.getElementById('followBtn'), hasObj=!!ud.obj;
  flyB.disabled=!hasObj; folB.disabled=!hasObj;
- flyB.textContent=hasObj?'🎬 Fly to':'Fly to — catalogue only';
+ flyB.textContent=hasObj?'🎬 Fly to':'Fly to — catalogue only';flyB.setAttribute('aria-label',hasObj?'Fly to '+ud.name:'Fly to — catalogue only');folB.setAttribute('aria-pressed',following===ud.obj?'true':'false');
  folB.textContent=hasObj?((following===ud.obj)?'● Following — stop':'Follow'):'Follow — catalogue only';
  flyB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to fly to';
  folB.title=hasObj?'':'Catalogue entry — there is no 3D object in the scene to follow';
@@ -1962,7 +3044,7 @@ document.getElementById('flyBtn').onclick=function(){if(!selected||!selected.obj
    the user stops it explicitly (follow HUD, Follow button, F, or Esc). */
 document.getElementById('closeInfo').onclick=function(){infoPanel.classList.remove('show')};
 document.getElementById('infoTgl').onclick=function(){var mn=infoPanel.classList.toggle('min');sheetMinState[infoPanel.id]=mn;this.textContent=mn?'Show ▾':'Hide ▴';this.setAttribute('aria-expanded',mn?'false':'true')};
-var CATALOG={};EXO.forEach(function(x){if(!REG[x.n.toLowerCase()])CATALOG[x.n.toLowerCase()]={name:x.n,type:'Exoplanet · catalogue entry',fact:x.f+' (Catalogue entry — this system is not modelled in 3D in this view.)',grid:[['Host star',x.host],['Distance from Earth',x.dist],['Orbital period',x.per],['Radius',x.rad],['Discovered',x.yr+' · '+x.method],['Habitable zone',x.hz]],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'}});
+var CATALOG={};EXO.forEach(function(x){if(!REG[x.n.toLowerCase()])CATALOG[x.n.toLowerCase()]={name:x.n,type:'Exoplanet · catalogue entry',fact:x.f+' (Catalogue entry — this system is not modelled in 3D in this view.)',grid:[['Host star',x.host],['Distance from Earth',x.dist],['Orbital period',x.per],['Radius',x.rad],['Mass',x.mass],['Discovered',x.yr+' · '+x.method],['Habitable zone',x.hz]],src:'Source: <a href="https://exoplanetarchive.ipac.caltech.edu/" target="_blank" rel="noopener">NASA Exoplanet Archive</a>.'}});
 CRAFT.forEach(function(cr){var r=craftRecs[cr.id];if(r&&r.dataOnly)CATALOG[cr.name.toLowerCase()]=r.ud;});
 CRAFT_CATALOG.forEach(function(x){CATALOG[x.name.toLowerCase()]={name:x.name,type:'Spacecraft · catalogue entry',fact:x.f,grid:[['Launched',x.launch],['Status',x.status],['Position status','Catalogue entry — no position invented']],src:'Source: '+x.src+' (NASA mission pages).'}});
  /* Data-only spacecraft (2026-12-10): every CRAFT entry without a 3D model
@@ -2029,16 +3111,16 @@ function renderSide(){
   '<div class="grp">Interstellar voyages — feel the light-years</div>'+
   '<div class="setrow"><label>Warp speed<small>Fictional faster-than-light travel. At 1 ly/s, Proxima takes 4.2 s and Andromeda takes about 29 days. Choose a custom rate to go faster.</small></label><select id="voySpeed"><option value="0.01">0.01 ly/s</option><option value="1" selected>1 ly/s</option><option value="100">100 ly/s</option><option value="10000">10k ly/s</option><option value="1000000">1M ly/s</option></select><input id="voySpeedCustom" type="number" min="0.000000001" step="any" placeholder="Custom fictional ly/s"></div>'+
   '<button class="item" data-voyage="proxima"><b>✦ Proxima Centauri</b><small>4.24 ly · 268,000 AU · the nearest star there is</small></button>'+
-  '<button class="item" data-voyage="trappist"><b>✦ TRAPPIST-1</b><small>39.5 ly · seven Earth-sized worlds</small></button>'+
+  '<button class="item" data-voyage="trappist"><b>✦ TRAPPIST-1</b><small>40.7 ly · seven Earth-sized worlds</small></button>'+
   '<button class="item" data-voyage="galcentre"><b>✦ The Galactic Centre</b><small>≈26,000 ly · Sagittarius A*, the Milky Way’s black hole</small></button>'+
   '<button class="item" data-voyage="andromeda"><b>✦ Andromeda Galaxy</b><small>2.537 million ly · the far shore of the Local Group</small></button>'+
   '<button class="item" data-voyage="edge"><b>✦ Edge of the observable universe</b><small>46.5 billion ly · nothing real lies beyond this in any data we have</small></button>'+
-  '<p class="sub">Flight paths are smooth illustrative arcs between the bodies’ real calculated positions; every range readout is computed from the same JPL elements as the 3D scene — calculated, honestly labelled, never a fake live feed. Voyages animate the whole way — no teleporting: the range counts down at your chosen speed the entire trip.</p>');return}
+  '<p class="sub">Flight paths are smooth illustrative arcs between the bodies’ real calculated positions; every range readout is computed from the same JPL elements as the 3D scene — calculated, honestly labelled, never a fake live feed. Voyage ranges count down at your chosen fictional speed the entire trip (no hidden compression); arrival hands you to the real object.</p>');return}
  if(mode==='launch'){
-  sideHTML('🚀 Launch — Falcon 9, from Earth land','The Falcon stands on the land itself — the same walkable Earth ground as the Surface section, at LC-39A under a blue sky, with grass and trees around the pad. That is where launches happen: on Earth, inside the atmosphere, watched from the ground — not out on the orbital globe among the other planets. You stand on the ground nearby (walk closer if you like, scroll or pinch to zoom in on the rocket), and the flight is the real profile, : ignition and liftoff, Max-Q, MECO, stage separation high in the sky, the booster’s flip and boostback, SECO — Stage 2 and Dragon climb away into the blue until they are gone from sight, the way a real launch leaves them — and the booster flies itself home and lands on the landing zone a short walk from the pad. The rocket wears its real skin — photo textures built from NASA and US Space Force photographs of actual Falcon 9s (the SAOCOM 1B vehicle and Crew-3’s Dragon), soot, panel lines, raceway, NASA worm and all. Engine sound is synthesised live (WebAudio) — rumble, crackle and all.',
-  '<button class="item" data-launch="1"><b>🔥 IGNITION — launch Falcon 9</b><small>T−10 s countdown, full ascent, stage separation, booster recovery</small></button>'+
+  sideHTML('🚀 Launch — Falcon 9 / Falcon Heavy, from Earth land','The Falcon stands on the land itself — the same walkable Earth ground as the Surface section, at LC-39A under a blue sky, with grass and trees around the pad. That is where launches happen: on Earth, inside the atmosphere, watched from the ground — not out on the orbital globe among the other planets. You stand on the ground nearby (walk closer if you like, scroll or pinch to zoom in on the rocket), and the flight is the real profile, : ignition and liftoff, Max-Q, MECO, stage separation high in the sky, the booster’s flip and boostback, SECO — Stage 2 and Dragon climb away into the blue until they are gone from sight, the way a real launch leaves them — and the booster flies itself home and lands on the landing zone a short walk from the pad. The rocket wears its real skin — photo textures built from NASA and US Space Force photographs of actual Falcon 9s (the SAOCOM 1B vehicle and Crew-3’s Dragon), soot, panel lines, raceway, NASA worm and all. Engine sound is synthesised live (WebAudio) and driven by the flight physics — thrust, air density, distance and the speed of sound decide what reaches your ears, so the ground hears liftoff late and orbit is silent outside the cabin.',
+  '<button class="item" data-launch="1"><b>🔥 IGNITION — launch</b><small>T−10 s countdown, full ascent, stage separation, booster recovery</small></button>'+
   '<button class="item" data-launchpad="1"><b>🏗 Just show me the pad</b><small>Stand on the land next to the rocket first — walk up to it, scroll to zoom in close</small></button>'+
-  '<div class="grp">The vehicle — SpaceX published figures</div>'+
+  '<div class="grp">Falcon 9 — SpaceX published figures (Falcon Heavy is three of these cores; pick the vehicle in Flight control)</div>'+
   '<p class="sub">Height 70 m · diameter 3.7 m · mass 549 t at liftoff · Stage 1: 9 × Merlin 1D, 7,607 kN sea-level thrust · Stage 2: 1 × Merlin Vacuum, 981 kN · Payload to LEO 22,800 kg. First flown 4 Jun 2010; the booster’s first successful landing was 21 Dec 2015 (Orbcomm OG2), the first drone-ship landing 8 Apr 2016 (CRS-8). Starship and Artemis’s SLS are different vehicles — this pass perfects Falcon 9 first, as asked.</p>'+
   '<div class="grp">What to watch for</div>'+
   '<p class="sub">T+~72 s: Max-Q, the peak aerodynamic pressure. T+~2:35 (real time): MECO — watch the booster separate, flip end-over-end and light three engines for the boostback burn while the second stage lights its single vacuum Merlin and flies on. The booster then falls back, relights for entry, and lands on its legs with a final single-engine burn. Telemetry (altitude, velocity, downrange, fuel) is integrated from the real flight profile, .</p>');return}
@@ -2048,13 +3130,13 @@ function renderSide(){
   '<div class="grp">Catalogue — no invented position</div>'+CRAFT_CATALOG.map(function(x){return itemBtn(x.name,x.launch+' · '+x.status,'CAT')}).join(''));return}
  if(mode==='moons'){var byP={};MOONS.forEach(function(m){(byP[m.p]=byP[m.p]||[]).push(m)});
   var h='';Object.keys(byP).forEach(function(pid){var pn=planetRecs[pid].el.name;h+='<div class="grp">'+pn+'</div>'+byP[pid].map(function(m){return itemBtn(m.n,'⌀ '+compactNum(m.d)+' km · '+Math.abs(m.per)+'d · '+compactNum(m.dist)+' km')}).join('')});
-  sideHTML('🌙 Moons — real satellite systems','27 major moons with real diameters, periods and distances — moons stay near their parent in the Observatory, with illustrative orbit sizes. In Simulation, travel uses actual kilometre distances and physical time. Tap any moon to fly to it.',h);return}
+  sideHTML('🌙 Moons — real satellite systems',MOONS.length+' major moons with real diameters, periods and distances — moons stay near their parent in the Observatory, with illustrative orbit sizes. In Simulation, travel uses actual kilometre distances and physical time. Tap any moon to fly to it.',h);return}
  if(mode==='small'){sideHTML('☄ Asteroids & Comets','Small bodies with real orbital elements. The belt between Mars and Jupiter holds millions of rocks; Ceres is its largest resident.',
   measuredAsteroidRecs.map(a=>itemBtn(a.name,'JPL radar shape · approximate dated orbit')).join('')+itemBtn('Ceres','Dwarf planet · a 2.767 AU · period 4.6 yr')+itemBtn("Halley's Comet",'1P/Halley · period 75.3 yr · next perihelion 2061')+itemBtn('Pluto','Kuiper Belt dwarf planet · a 39.5 AU')+itemBtn('Eris','Scattered disc · a 67.8 AU · most massive dwarf planet')+'<p class="sub">Also in scene: main asteroid belt (2.2–3.2 AU) and Kuiper Belt (35–48 AU) particle fields.</p>');return}
  if(mode==='exo'){var sysBtn=function(id,name,small){return '<button class="item" data-sys="'+id+'"><b>🚀 Visit '+name+'</b><small>'+small+'</small></button>'};
   sideHTML('🪐 Exoplanets — Phase 4: visit real systems','<b>'+(EXO_SYSTEMS.length+1)+' systems you can fly to</b>, built from the NASA Exoplanet Archive: host star, confirmed planets, real orbital periods, radii and masses. Each system sits in the one universe at its host star’s real distance and RA/Dec direction from the Sun; spacing inside a system is illustrative (log-spaced); every number is the archive value. Tau Ceti’s planets are unconfirmed CANDIDATES and are labelled as such.',
   '<div class="grp">Visit a system (3D)</div>'+
-  sysBtn('trappist','TRAPPIST-1','39.5 ly · 7 Earth-sized planets · 3 in the habitable zone')+
+  sysBtn('trappist','TRAPPIST-1','40.7 ly · 7 Earth-sized planets · 3 in the habitable zone')+
   EXO_SYSTEMS.map(function(s){return sysBtn(s.id,s.host,s.dist+' · '+s.sp+' · '+s.planets.length+' planet'+(s.planets.length>1?'s':'')+(s.candidate?' · CANDIDATES':' confirmed'))}).join('')+
   '<div class="grp">Catalogue highlights — tap to fly there</div>'+
   EXO.map(function(x){return itemBtn(x.n,'Host '+x.host+' · '+x.dist+' · period '+x.per+' · '+x.rad+' · mass '+x.mass+' · found '+x.yr+' by '+x.method.toLowerCase()+' · '+x.hz)}).join(''));return}
@@ -2065,7 +3147,7 @@ function renderSide(){
  if(mode==='deep'){var cats=['Galaxies','Star-forming regions','Nebulae & remnants','Clusters','Black holes'];var dh='';
   cats.forEach(function(cat){var items=DEEP.filter(function(x){return (DEEP_META[x.n]||x).cat===cat});if(!items.length)return;
    dh+='<div class="grp">'+cat+'</div>'+items.map(function(x){var m=DEEP_META[x.n]||x;var pill=m.img?'REAL PHOTO':(m.imgKind&&m.imgKind.indexOf('VISUALISATION')>=0)?'VISUALISATION':(m.imgKind?'DATA IMAGE':null);return itemBtn(x.n,x.t+' · '+(m.cat2||'')+' · '+x.dist,pill)}).join('')});
-  sideHTML('✦ Deep Space — Phase 4','<b>'+DEEP.length+' catalogued objects</b>: galaxies, star-forming regions, nebulae, supernova remnants, clusters and black-hole environments. Objects marked <b>REAL PHOTO</b> show actual NASA telescope imagery (Hubble, JWST, Spitzer, GALEX) in their panels, captioned with the instrument. Black holes without a direct image are marked <b>VISUALISATION</b>. Scene markers sit at their <b>real catalogue distances</b> on the unified log scale, in the same scene as the solar system and the stars (directions schematic; Sagittarius A* exact, at the galactic centre). Behind them glows the full <b>OpenNGC catalogue — 496 objects</b> (CC BY-SA 4.0) plotted at their real RA/Dec as a direction shell: directions real, shell radius a chart — that catalogue carries no distances, so none are invented for it.',dh);return}
+  sideHTML('✦ Deep Space — Phase 4','<b>'+DEEP.length+' catalogued objects</b>: galaxies, star-forming regions, nebulae, supernova remnants, clusters and black-hole environments. Objects marked <b>REAL PHOTO</b> show actual NASA telescope imagery (Hubble, JWST, Spitzer, GALEX) in their panels, captioned with the instrument. Black holes without a direct image are marked <b>VISUALISATION</b>. Scene markers sit at their <b>real catalogue distances</b> on the unified log scale and in their <b>real RA/Dec directions</b>, in the same scene as the solar system and the stars (marker discs are navigation glows, not true angular sizes). Behind them glows the full <b>OpenNGC catalogue — 496 objects</b> (CC BY-SA 4.0) plotted at their real RA/Dec as a direction shell: directions real, shell radius a chart — that catalogue carries no distances, so none are invented for it.',dh);return}
  if(mode==='interstellar'){sideHTML('✦ Interstellar Space — the bubble around the real solar system','No separate diorama, no second Sun: the heliosphere below is wrapped around the actual solar system in the same scene — the planets orbit inside the bubble and both Voyagers fly outside it. The Sun blows this bubble into the interstellar medium; two human-made objects have crossed out of it and are still flying. Shells use the Solar System’s own true proportional AU scale (1 AU = 20 units); beyond them the unified log scale continues to the Oort cloud and Proxima. Real, live-computed distances are in the <b>Telemetry panel</b>.',
   '<button class="item" data-go="Sun"><b>☀ The Sun — centre of the heliosphere</b><small>The one real Sun · the whole solar system is inside its bubble</small></button>'+
   itemBtn('Termination shock (94 AU)','Where the solar wind slows · Voyager 1 crossed Dec 2004')+
@@ -2081,7 +3163,7 @@ function renderSide(){
   itemBtn('Edge of the observable universe','≈93 billion ly across · everything real in this app is inside this one shell')+
   itemBtn('Multiverse — hypothetical bubble universes','SPECULATIVE · no evidence · six bubbles beyond the edge, each with its own web inside')+
   '<p class="sub">The way back down is the same universe, not another view: Cosmic Web → Milky Way → Nearby Stars → Interstellar → Solar System. Use the modes row, or just keep zooming in.</p>');return}
- if(mode==='milkyway'){sideHTML('🌌 The Milky Way — with the real Sun inside it','Our galaxy — a structural visualisation (we cannot photograph it from out here). There is no marker Sun in this disc: the disc is drawn around the ONE real Sun at its true location, ~26,000 ly from the centre in the Orion Arm, so zooming into the disc’s Sun point arrives at the actual solar system. One galactic year ≈ 230M years.','<button class="item" data-go="Sun"><b>☀ The Sun — fly into the disc</b><small>Orion Arm · ~26,000 ly from the centre · the real solar system is there</small></button><button class="item" data-go="Sagittarius A*"><b>🕳 Sagittarius A* — the galactic centre</b><small>4.3M-solar-mass black hole · the disc is centred on this exact point</small></button><p class="sub">Galaxy diameter ~105,700 ly · 100–400 billion stars. Spiral structure and star counts: NASA — the Milky Way.</p>');return}
+ if(mode==='milkyway'){sideHTML('🌌 The Milky Way — with the real Sun inside it','Our galaxy — a structural visualisation (we cannot photograph it from out here). There is no marker Sun in this disc: the disc is drawn around the ONE real Sun at its true location, ~26,000 ly from the centre in the Orion Arm, so zooming into the disc’s Sun point arrives at the actual solar system. One galactic year ≈ 230M years.','<button class="item" data-go="Sun"><b>☀ The Sun — fly into the disc</b><small>Orion Arm · ~26,000 ly from the centre · the real solar system is there</small></button><button class="item" data-go="Sagittarius A*"><b>🕳 Sagittarius A* — the galactic centre</b><small>4.3M-solar-mass black hole · the disc is centred on this exact point</small></button><p class="sub">Galaxy diameter ~105,700 ly · 100–400 billion stars. The disc is a structural visualisation: its plane is the real galactic plane (normal at the north galactic pole) and the Sun sits at its real ~26,670 ly from the centre, but spiral-arm detail is illustrative and the disc extent cannot follow the logarithmic distance ladder — it fades out before the cosmic-web view. Spiral structure and star counts: NASA — the Milky Way.</p>');return}
  if(mode==='events'){var now=simMs;var sg=sunGeometry(),mp0=moonPhase(),es0=eclipseState();
   var h='<div class="grp">Right now in the simulation</div><p class="sub">Season: <b>'+sg.season+'</b> · solar declination '+sg.dec.toFixed(1)+'° (from Earth’s real 23.44° tilt and its calculated position). Moon: '+mp0.name+', '+Math.round(mp0.illum*100)+'% lit — phase &amp; position from Astronomy Engine.'+(sg.nextEv?' Next season marker: <b>'+sg.nextEv.name+'</b>, '+new Date(sg.nextEv.ms).toISOString().slice(0,10)+' (exact instant from Astronomy Engine Seasons).':'')+(es0.next?' Next eclipse: <b>'+es0.next.n+'</b>, '+es0.next.d+'.':'')+(es0.active?' <b style="color:var(--gold)">ECLIPSE WINDOW ACTIVE — '+es0.active.n+'.</b> The shadow cones and Sun–Earth–Moon line are drawn in the scene.':'')+'</p>';
   h+=EVENTS.slice().sort(function(a,b){return Date.parse(a.d)-Date.parse(b.d)}).map(function(ev){var past=Date.parse(ev.d)<now;return '<button class="item" data-event="'+ev.d+'"><b>'+ev.n+(past?'':'<span class="pill cat">UPCOMING</span>')+'</b><small>'+ev.d+' · '+ev.t+' — '+ev.f+'</small></button>'}).join('');
@@ -2124,9 +3206,9 @@ function renderMission(){
  '<div class="grp">Eclipses (Phase 2)</div><p class="sub">'+(es.active?'<b style="color:var(--gold)">ECLIPSE WINDOW ACTIVE: '+es.active.n+' ('+es.active.d+').</b> Shadow cones are drawn in the scene.':es.next?'Next eclipse: <b>'+es.next.n+'</b> — '+es.next.d+'. Jump to it from the Events tab and the shadow geometry appears.':'No catalogued eclipse ahead in the loaded list.')+'</p>'+
  (cp?'<div class="grp">Closest planetary pairing — next 12 months (Phase 2)</div><p class="sub"><b>'+cp.a+' & '+cp.b+'</b> come within '+cp.ang.toFixed(1)+'° of each other as seen from Earth, around '+fmtShortDate(cp.when.getTime())+'. Found by scanning the real Keplerian positions every 5 sim-days — a computed conjunction search, not a copied table.</p>':'')+
  '<div class="grp">Spacecraft — position data (Phase 3)</div><p class="sub">'+CRAFT.length+' missions with calculated positions — Earth orbiters, Mars rovers & orbiters, Jupiter & cruise craft, and the escaping Voyagers — plus '+CRAFT_CATALOG.length+' catalogue missions listed without invented positions (Psyche, OSIRIS-APEX). No 3D satellite models are shown any more: the only spacecraft models in the scene are the two Mars rovers, riding on Mars. The ISS and the other orbiters keep their position data for a future new 3D satellite. Open the Spacecraft tab for the full list.</p>'+
- '<div class="grp">The Moon right now (simulated)</div><p class="sub">'+mp.name+' · '+Math.round(mp.illum*100)+'% illuminated · age '+mp.age.toFixed(1)+' days. Computed from the synodic month (29.53059 d) and the known new moon of 6 Jan 2000.</p>'+
- '<div class="grp">Voyager 1</div><p class="sub">'+fmtAU(au1)+' AU from the Sun ('+(au1*149.6).toFixed(0)+'M km) · light-time ≈ '+(au1*0.0057755).toFixed(1)+' days one way · status: interstellar, still transmitting. Calculated from JPL reference distance (172.59 AU, 8 Dec 2026) + 3.57 AU/yr — <b>not</b> live telemetry.</p>'+
- '<div class="grp">ISS</div><p class="sub">Period 92.9 min · ~408 km · ~16 orbits and 16 sunrises per day. Propagated by SGP4 from its real CelesTrak TLE (satellite.js) — watch the Telemetry panel for its live-computed altitude &amp; velocity. The station has no 3D model in the scene any more; only its position data is kept.</p>'+
+ '<div class="grp">The Moon right now (simulated)</div><p class="sub">'+mp.name+' · '+Math.round(mp.illum*100)+'% illuminated · age '+mp.age.toFixed(1)+' days. Phase angle computed for the simulation date (Astronomy Engine), with the synodic-month estimate (29.53059 d from the new moon of 6 Jan 2000) only as fallback.</p>'+
+ '<div class="grp">Voyager 1</div><p class="sub">'+fmtAU(au1)+' AU from the Sun ('+(au1*149.6).toFixed(0)+'M km) · light-time ≈ '+(au1*0.0057755).toFixed(1)+' days one way · status: interstellar, still transmitting. Calculated from the cached JPL Horizons vector fit (172.58 AU, 8 Dec 2026) + 3.561 AU/yr — <b>not</b> live telemetry.</p>'+
+ '<div class="grp">ISS</div><p class="sub">Period ~92.9 min · ~408 km · about 15–16 orbits and sunrises per day (1,440 ÷ 92.9 ≈ 15.5). Propagated by SGP4 from its real CelesTrak TLE (satellite.js) — watch the Telemetry panel for its live-computed altitude &amp; velocity. The station has no 3D model in the scene any more; only its position data is kept.</p>'+
  '<div class="grp">Live distance telemetry</div><p class="sub">The <b>Telemetry panel</b> recomputes real distances from this same clock as time flows: ISS altitude, Moon range (perigee↔apogee over the 27.55-day anomalistic month), Earth–Sun and Earth–Mars in AU/km/light-time, both Voyagers from the Sun and from Earth, and the distance from Earth to whatever you select. All calculated from JPL elements — honestly labelled, never a fake live feed.</p>'+
  '<div class="grp">Proportional distances, no collisions</div><p class="sub">Distances are proportional at every level: planets at 1 AU = 20 units, and moons on one shared rate for their real kilometres — the Moon orbits ~11.5 units out from Earth’s centre, Webb’s calculated position sits ~3.9× farther than the Moon at L2, Iapetus roams ~2.9× farther from Saturn than Titan. Orbit radii are floored at planet radius + clearance so nothing ever touches its planet: the rovers sit ON the surface, Saturn’s moons orbit OUTSIDE the rings, and Halley’s Comet is clamped outside the Sun mesh at perihelion. No 3D satellite models are shown any more — the orbiters keep only their calculated positions. Only body and model sizes are enlarged — never distances.</p>'+
  (upcoming?'<div class="grp">Next event</div><p class="sub">'+upcoming.n+' — '+fmtShortDate(Date.parse(upcoming.d))+'</p>':'')+
@@ -2149,12 +3231,12 @@ function syncDisplayScale(){
  if(Math.abs(renderer.getPixelRatio()-ratio)>.001)renderer.setPixelRatio(ratio);
 }
 function applySettings(){
+ syncReduceMotionClass();
  var q=SETTINGS.quality;
  displayGovernor?.setPreset(qaMode?'cinematic':q,performance.now());
  syncDisplayScale();
  var starsOn=SETTINGS.stars&&q!=='performance';
  if(realStars)setSkyOpacity(realStars,starsOn?1:0);
- nebulaSprites.forEach(function(s){s.visible=SETTINGS.nebula&&q!=='performance'});
  orbitLines.forEach(function(l){l.visible=SETTINGS.orbits});
  labelsOn=SETTINGS.labels; labelsEl.style.display=labelsOn?'':'none';
  var lb=document.getElementById('labelsBtn'); if(lb){lb.textContent=labelsOn?'🏷':'🚫🏷';lb.setAttribute('aria-label','Labels '+(labelsOn?'on':'off'));lb.setAttribute('aria-pressed',labelsOn?'true':'false')}
@@ -2176,7 +3258,7 @@ function renderSettings(){
   else if(active.dataset&&active.dataset.preset)focusSel='[data-preset="'+active.dataset.preset+'"]';
   else if(active.classList&&active.classList.contains('sheetTgl'))focusSel='.sheetTgl';
  }
- var preset=function(id,name,sub){return '<button type="button" data-preset="'+id+'" class="'+(q===id?'active':'')+'">'+name+'<small>'+sub+'</small></button>'};
+ var preset=function(id,name,sub){return '<button type="button" data-preset="'+id+'" aria-pressed="'+(q===id?'true':'false')+'" class="'+(q===id?'active':'')+'">'+name+'<small>'+sub+'</small></button>'};
  sideHTML('⚙ Settings & Performance','Applied instantly and saved in this browser for your next visit. Current rendering: <b id="setFps">'+Math.round(perfState.fps)+' FPS</b> · DPR cap '+effectivePixelCap()+'×'+(' · '+(displayGovernor?.get().name||q)+' effects'),
  '<div class="grp">Quality preset</div><div class="presetRow">'+
  preset('auto','Auto (recommended)','Adapts resolution if the frame rate drops')+
@@ -2185,7 +3267,6 @@ function renderSettings(){
  preset('performance','Performance','Lowest load — phones & older laptops')+'</div>'+
  '<div class="grp">Scene</div>'+
  tglRow('stars','Starfield & Milky Way band','The real HYG sky — 8,920 stars at true RA/Dec, coloured by B−V',q==='performance')+
- tglRow('nebula','Nebula glows','Soft colour glows behind the system',q==='performance')+
  tglRow('orbits','Orbit paths','Orbit lines for planets, dwarfs & Halley — planets sampled from VSOP87')+
  tglRow('labels','Object labels','Name tags that track bodies on screen')+
  '<div class="grp">Camera</div>'+
@@ -2203,10 +3284,10 @@ function renderSettings(){
 }
 sidePanel.addEventListener('click',function(e){
  var t=e.target.closest('[data-set]'); if(t){var k=t.dataset.set;
-  if(k==='rm'){reducedMotion=!reducedMotion;reducedMotionSaved=reducedMotion;t.setAttribute('aria-checked',String(reducedMotion));saveSettings();return}
+  if(k==='rm'){reducedMotion=!reducedMotion;reducedMotionSaved=reducedMotion;t.setAttribute('aria-checked',String(reducedMotion));syncReduceMotionClass();saveSettings();return}
   SETTINGS[k]=!SETTINGS[k]; t.setAttribute('aria-checked',String(SETTINGS[k])); applySettings(); saveSettings(); return}
  var p=e.target.closest('[data-preset]'); if(p){var id=p.dataset.preset; SETTINGS.quality=id;
-  if(id==='cinematic'){SETTINGS.pixelCap=2;SETTINGS.stars=true;SETTINGS.nebula=true}
+  if(id==='cinematic'){SETTINGS.pixelCap=2;SETTINGS.stars=true}
   if(id==='balanced'){SETTINGS.pixelCap=1.5}
   if(id==='performance'){SETTINGS.pixelCap=1}
   if(id==='auto'){SETTINGS.pixelCap=2}
@@ -2253,7 +3334,7 @@ function setMode(m){
     old reset behaviour. Selection itself was never cleared. */
  var _prevMode=mode,_prevSolar=inSolarMode(),_sel=selected,_fol=following,_infoOpen=infoPanel.classList.contains('show');
  var _dom=!_sel?null:_sel.sysId?'exo':(_sel.type||'').indexOf('Nearby star')===0?'stars':(_sel.type||'').indexOf('Deep space')===0?'deep':((_sel.type||'').indexOf('Large-scale')===0||(_sel.type||'').indexOf('Beyond the observable')===0)?'cosmic':(_sel.type||'').indexOf('Interstellar')===0?'interstellar':'solar';
- mode=m;camera.far=m==='milkyway'?65000:24000;controls.maxDistance=m==='milkyway'?40000:12000;camera.updateProjectionMatrix();syncClockProfile();document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===m)});
+ mode=m;camera.far=m==='milkyway'?65000:24000;controls.maxDistance=m==='milkyway'?40000:12000;camera.updateProjectionMatrix();syncClockProfile();document.querySelectorAll('.mode-btn').forEach(function(b){var _on=b.dataset.mode===m;b.classList.toggle('active',_on);b.setAttribute('aria-pressed',_on?'true':'false')});
  var inSolar=inSolarMode();
  /* Nothing is shown or hidden: the solar system, heliosphere, stars, exoplanet
     systems, Milky Way, deep sky and cosmic web all live in the single scene at
@@ -2261,7 +3342,7 @@ function setMode(m){
     side panel and chooses which labels are drawn. */
  /* Distances visibility is owned by the right-side bubble (body.dist-open). */
  document.getElementById('modeBadge').firstChild.textContent=(m==='solar'?'◉ OBSERVATORY':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
- var L={solar:'<b>Observable Solar System</b><br>Sun · 8 planets · 5 dwarf planets · 27 major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters use compact illustrative spacing in this Observatory. Enter Simulation for physical distances, apparent size, gravity and travel time. Real distances stream in the telemetry panel.',
+ var L={solar:'<b>Observable Solar System</b><br>Sun · 8 planets · 5 dwarf planets · '+MOONS.length+' major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters use compact illustrative spacing in this Observatory. Enter Simulation for physical distances, apparent size, gravity and travel time. Real distances stream in the telemetry panel.',
  spacecraft:'<b>Spacecraft</b><br>Every mission’s calculated position — the ISS and Hubble from real SGP4 TLEs, the Voyagers from JPL reference distances, the Mars rovers riding on Mars itself. No 3D satellite models are shown any more; the only spacecraft models in the scene are the two Mars rovers. Tap one for its position data.',
  deploy:'<b>Deploy</b><br>Static multi-file site — GitHub Pages or Vercel, no backend.',
  moons:'<b>Moons</b><br>Every major moon orbits its real parent with its real period. Pick from the list or tap a moon in the scene.',
@@ -2278,7 +3359,7 @@ function setMode(m){
  settings:'<b>Settings</b><br>Quality, camera flights, follow behaviour and performance — applied instantly and saved in this browser for your next visit.',
  surface:'<b>Surface</b><br>Pick a world and stand on it: real terrain underfoot, its real sky overhead, and the Sun, its moons and its parent planet at their true apparent sizes — the ground-level view, not a telescope view. Gas giants have no ground: you descend into their cloud decks instead.',
  flight:'<b>Fly a Spacecraft</b><br>Pick a destination and launch: the target keeps moving on its real orbit while you fly, and the console counts down the REAL distance in kilometres, calculated from the same JPL positions as the scene.',
- launch:'<b>Launch — Falcon 9, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised engine sound, Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, .'};
+ launch:'<b>Launch — Falcon 9 / Falcon Heavy, from Earth land</b><br>You are standing on the ground at LC-39A — the same walkable Earth land as the Surface section, inside the atmosphere under a blue sky. The Falcon on its pad is skinned in textures built from real NASA / US Space Force Falcon 9 photographs. Ignition with live-synthesised, physics-driven engine sound (density, distance, delay and vacuum all count), Max-Q, MECO, stage separation, boostback, SECO — and the booster lands itself on the landing zone on the same ground, a short walk away. Telemetry is the real flight profile, .'};
  legendEl.innerHTML='<b>'+(L[m]||L.solar).replace(/<[^>]+>/g,'').split('—')[0].split(':')[0].trim()+'</b>';
  hintEl.textContent=(m==='exo'||m==='deep'||m==='milkyway'||m==='stars'||m==='cosmic'||m==='interstellar')?'Drag to orbit — tap a marker to inspect it':'Drag to orbit — tap any body to inspect it';
  var _keepFollow=!!(_fol&&_dom==='solar'&&_prevSolar&&inSolar&&m!=='launch'&&m!=='flight'&&_prevMode!=='launch'&&_prevMode!=='flight');
@@ -2350,10 +3431,17 @@ function anticipateShed(moment){
   var adm=window.__anticipateAdmission;
   var target=(adm&&Number.isFinite(adm.residentTarget))?adm.residentTarget:null;
   if(target==null&&window.UniverseAnticipate)target=UniverseAnticipate.residentTarget(anticipateState());
-  /* Burst moments shed to at most the pressure target even if
-   * the last sample was watch: handoff itself is the load. */
-  if(window.UniverseRuntime?.report?.().mobile)
-   target=Math.min(target==null?84:target,84);
+  /* Burst moments shed to the CRITICAL target even if the last
+   * sample was watch: handoff itself is the load, and release
+   * queues ~1,436 budgeted evictions (anticipate-7 owner log:
+   * dispose 904 + evict 532 undrained, tiles 76 above the old
+   * 84 cap so no shed fired, died in activate-transfer).
+   * 76 -> 63 is an actual shed; the drain step repeats it
+   * per frame until resident <= 63. */
+  if(window.UniverseRuntime?.report?.().mobile){
+   target=Math.min(target==null?63:target,63);
+   if(adm&&Number.isFinite(adm.residentTarget))adm.residentTarget=Math.min(adm.residentTarget,63);
+  }
   if(L&&L.continuous&&L.continuous.tiles&&L.continuous.tiles.shedResident&&target!=null)
    out.tiles=L.continuous.tiles.shedResident(target,window.UniverseRuntime?.report?.().mobile?16:64); /* anticipate-4: disposal burst budget */
   if(moment==='handoff'&&L&&L.model&&L.model.releaseLaunchResidency)
@@ -2414,6 +3502,11 @@ function anticipateNextFrame(fn){
  * capsule preload can never overlap again. */
 var programLedger=(window.UniverseAnticipate&&UniverseAnticipate.createProgramLedger)?UniverseAnticipate.createProgramLedger():null;
 var heavyWindow=(window.UniverseAnticipate&&UniverseAnticipate.createHeavyWindow)?UniverseAnticipate.createHeavyWindow():null;
+/* Polish23: publish the holder so every admission site (texture
+ * queue, earth tiles, regional tiles, geometry restore, upload
+ * pump) consults the same central gate instead of only the
+ * capsule/destination/compile jobs that acquire it. */
+window.__heavyHolder=function(){try{return heavyWindow?heavyWindow.holder():null;}catch(e){return null;}};
 function programSample(source){
  if(!programLedger||!renderer.info?.programs)return null;
  var keys=renderer.info.programs.map(function(pr){return pr.cacheKey||String(pr.id);});
@@ -2426,7 +3519,33 @@ function anticipateStageHandoff(steps){
  var i=0;
  function run(){
   if(i>=steps.length)return;
-  var step=steps[i++];
+  var step=steps[i];
+  /* Drain gate (anticipate-7 owner log): release-launch-residency
+   * queues dispose 904 + evict 532; activate-transfer ran next
+   * frame on top of 1,436 undrained evictions and the tab died
+   * before engage-chase. A step with waitUntil() does not run
+   * until its pending count drains to zero: each poll pumps the
+   * budgeted queues (and the step's own pump, e.g. tile shed)
+   * one chunk, then waits a rendered frame. Bounded: after
+   * maxWaitMs it proceeds and records the timeout rather than
+   * hanging the handoff forever. */
+  if(step.waitUntil){
+   var waitStarted=step._waitStarted||(step._waitStarted=performance.now());
+   var pending=0;
+   try{if(step.pump)step.pump();pending=step.waitUntil()||0;}catch(e){}
+   var waitedMs=Math.round(performance.now()-waitStarted);
+   if(pending>0&&waitedMs<(step.maxWaitMs||60000)){
+    if(!step._waitRecorded||waitedMs-step._waitRecorded>=5000){
+     step._waitRecorded=waitedMs;
+     try{window.UniverseFlightRecorder?.event('anticipation-stage-wait',{step:step.name,pending:pending,waitedMs:waitedMs},true);}catch(e){}
+    }
+    if(plan.staged)anticipateNextFrame(run);else setTimeout(run,16);
+    return;
+   }
+   if(pending>0)try{window.UniverseFlightRecorder?.event('anticipation-stage-wait',{step:step.name,pending:pending,waitedMs:waitedMs,timeout:true},true);}catch(e){}
+   else if(step._waitRecorded)try{window.UniverseFlightRecorder?.event('anticipation-stage-wait',{step:step.name,pending:0,waitedMs:waitedMs,drained:true},true);}catch(e){}
+  }
+  i++;
   try{window.UniverseFlightRecorder?.event('anticipation-stage',{step:step.name,index:i,total:steps.length,staged:plan.staged},true);}catch(e){}
   if(step.run()===false)return; /* aborted (transfer unavailable) */
   try{programSample('handoff:'+step.name);}catch(e){}
@@ -2441,13 +3560,13 @@ function anticipateStageHandoff(steps){
  * frame on mobile, budgeted dispose queue for surface/
  * destination/observatory eviction, guidance time-slicer.
  * Desktop/QA keep the proven synchronous route. */
-function anticipateStaged(label,steps,shouldContinue){
+function anticipateStaged(label,steps,shouldContinue,onAbort){
  var staged=!!(window.UniverseRuntime?.report?.().mobile&&!qaMode);
  if(window.UniverseAnticipate&&UniverseAnticipate.runStaged)
-  return UniverseAnticipate.runStaged(steps,{staged:staged,label:label,shouldContinue:shouldContinue,
+  return UniverseAnticipate.runStaged(steps,{staged:staged,label:label,shouldContinue:shouldContinue,onAbort:onAbort,
    schedule:function(fn){anticipateNextFrame(fn);},
    record:function(type,data){try{window.UniverseFlightRecorder?.event(type,data,true);}catch(e){}}});
- for(var i=0;i<steps.length;i++){if(shouldContinue&&!shouldContinue())break;if(steps[i].run()===false)break;}
+ for(var i=0;i<steps.length;i++){if(shouldContinue&&!shouldContinue()){if(onAbort)onAbort();break;}if(steps[i].run()===false){if(onAbort)onAbort();break;}}
  return {staged:false,done:true};
 }
 var appDisposeQueue=(window.UniverseAnticipate&&UniverseAnticipate.createBudgetQueue)?UniverseAnticipate.createBudgetQueue({
@@ -2464,57 +3583,189 @@ function queueDisposeBatch(resources){
  var n=0;for(var i=0;i<resources.length;i++)if(queueDispose(resources[i]))n++;
  return n;
 }
+/* Queued budgeted evictions across every queue (app dispose +
+ * cold-resource dispose + geometry evict), draining one chunk
+ * of each first. Tile admission and the handoff drain gate
+ * read this: new residency never stacks on undrained eviction
+ * (anticipate-7: 904 + 532 undrained at activate-transfer). */
+window.__evictionPending=function(){
+ var n=0;
+ try{if(appDisposeQueue){appDisposeQueue.pump();n+=appDisposeQueue.size();}}catch(e){}
+ try{var L=(typeof lcSurf==='function')?lcSurf():null;var q=L&&L.model&&L.model.pumpDisposeQueues?L.model.pumpDisposeQueues():null;
+  if(q)n+=(q.disposeQueued||0)+(q.evictQueued||0);}catch(e){}
+ window.__evictionPendingCount=n;
+ return n;
+};
 var _frCensus={at:0,value:null};
 function flightRecorderCensus(){
  var now=performance.now();
  if(_frCensus.value&&now-_frCensus.at<30000)return _frCensus.value;
- var textures=new Set(),geometries=new Set(),texBytes=0,geoBytes=0,nodes=0,seenImages=new Set(),_frTrunc=false;
+ var textures=new Set(),geometries=new Set(),materials=new Set(),visited=new Set();
+ var texBytes=0,geoBytes=0,nodes=0,seenImages=new Set(),dupTexBytes=0,_frTrunc=false,seenAttrArrays=new Set(),dupGeoBytes=0;
+ /* Polish32 honest-complete census: shadow maps, render targets
+  * (incl. the drawing buffer) and CPU-side decoded images were
+  * excluded, so residency understated what iOS holds — a 4096
+  * shadow map alone is 128 MiB at 8 B/px. Byte arithmetic lives in
+  * universe-runtime.js (pure, headless-tested); existing fields
+  * keep their exact semantics so anticipation calibration and
+  * log-to-log comparison survive, the new buckets add beside them. */
+ var shadowBytes=0,shadowMaps=0,seenShadowMaps=new Set(),cpuBytes=0,seenCpuImages=new Set();
+ var _UR=(typeof window!=='undefined'&&window.UniverseRuntime)||null;
+ var _rtBytes=(_UR&&_UR.renderTargetBytes)||function(){return 0;};
+ var _shadowBytes=(_UR&&_UR.shadowMapBytes)||function(){return 0;};
+ var _cpuBytes=(_UR&&_UR.cpuImageBytes)||function(){return 0;};
  /* Referenced-texture breakdown (458 MiB in owner log): bucket by
     largest dimension so the next log proves whether retention is
     4K vehicle maps (kept, mandate) or duplicated mid-size maps. */
  var texBuckets={le512:0,le1024:0,le2048:0,gt2048:0};
- var _texKeys=['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','displacementMap','envMap','lightMap'];
- var roots=[];
- try{var L=typeof lcSurf==='function'?lcSurf():null;if(L){if(L.lunxRoot)roots.push(L.lunxRoot);if(L.importedPad)roots.push(L.importedPad);}}catch(e){}
- for(var r=0;r<roots.length;r++){
-  roots[r].traverse(function(o){
-   if(++nodes>20000){_frTrunc=true;return;}
-   if(o.geometry&&!geometries.has(o.geometry)){
-    geometries.add(o.geometry);
-    var attrs=o.geometry.attributes||{};
-    for(var k in attrs){var a=attrs[k];if(a&&a.array)geoBytes+=a.array.byteLength||0;}
-    if(o.geometry.index&&o.geometry.index.array)geoBytes+=o.geometry.index.array.byteLength||0;
-   }
-   var mats=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
-   for(var mi=0;mi<mats.length;mi++){
-    var m=mats[mi];if(!m)continue;
-    /* Known texture slots only: enumerating every material key on
-       thousands of nodes made the census itself a main-thread block
-       after pad arrival (proof-drive stall, 2026-12-13). */
-    for(var _ki=0;_ki<_texKeys.length;_ki++){
-     var v=m[_texKeys[_ki]];
-     if(v&&v.isTexture&&!textures.has(v)){
-      textures.add(v);
-      /* Identical-texture sharing (iPhone fix): many Texture objects
-         share one image/source and one GPU copy — count bytes once
-         per image, or the estimate overstates residency. */
-      var imgKey=v.source||v.image;
-      if(imgKey&&!seenImages.has(imgKey)){
-       seenImages.add(imgKey);
-       var _bytes=0,_img=v.image||(v.source&&v.source.data);
-       if(v.mipmaps&&v.mipmaps.length){for(var mp=0;mp<v.mipmaps.length;mp++){var d=v.mipmaps[mp]&&v.mipmaps[mp].data;if(d)_bytes+=d.byteLength||d.length||0;}}
-       else if(_img&&_img.width&&_img.height)_bytes=_img.width*_img.height*4*(v.generateMipmaps===false?1:4/3);
-       texBytes+=_bytes;
-       var _dim=_img?Math.max(_img.width||0,_img.height||0):0;
-       texBuckets[_dim<=512?'le512':_dim<=1024?'le1024':_dim<=2048?'le2048':'gt2048']+=_bytes;
-      }
-     }
-    }
-   }
-  });
+ var _texKeys=['map','matcap','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','displacementMap','envMap','lightMap','clearcoatMap','clearcoatNormalMap','clearcoatRoughnessMap','iridescenceMap','iridescenceThicknessMap','sheenColorMap','sheenRoughnessMap','specularMap','specularColorMap','specularIntensityMap','transmissionMap','thicknessMap','gradientMap'];
+ function censusTexture(v){
+  if(!v||!v.isTexture||textures.has(v))return;
+  textures.add(v);
+  /* Polish4 census honesty: count bytes per Texture object (one
+     GL texture each, clones included); bytes beyond the first
+     texture per source are duplicateTextureMiBEstimate. */
+  /* Polish31 census honesty: two TextureLoader loads of the same file
+     (Earth daymap: globe + continuous atlas) have distinct source
+     objects, so identity keying missed that duplicate entirely. Key
+     by image URL when there is one; canvas/data textures keep
+     identity. */
+  var _img=v.image||(v.source&&v.source.data),_bytes=0,_dim=0;
+  var imgKey=(_img&&_img.src)||v.source||v.image;
+  if(v.mipmaps&&v.mipmaps.length){for(var mp=0;mp<v.mipmaps.length;mp++){var d=v.mipmaps[mp]&&v.mipmaps[mp].data;if(d){_bytes+=d.byteLength||d.length||0;_dim=Math.max(_dim,v.mipmaps[mp].width||0);}}}
+  else if(Array.isArray(v.images)&&v.images.length){for(var im=0;im<v.images.length;im++){var ci=v.images[im];if(ci&&ci.width&&ci.height){_bytes+=ci.width*ci.height*4*(v.generateMipmaps===false?1:4/3);_dim=Math.max(_dim,ci.width,ci.height);}}}
+  else if(_img&&_img.width&&_img.height){_bytes=_img.width*_img.height*4*(v.generateMipmaps===false?1:4/3);_dim=Math.max(_img.width,_img.height);}
+  texBytes+=_bytes;
+  if(imgKey){if(seenImages.has(imgKey))dupTexBytes+=_bytes;else seenImages.add(imgKey);}
+  /* CPU-side decoded image behind this texture, once per image
+   * URL/object (a shared texture's image is one CPU copy). */
+  var cpuKey=(_img&&_img.src)||_img;
+  if(cpuKey&&!seenCpuImages.has(cpuKey)){seenCpuImages.add(cpuKey);cpuBytes+=_cpuBytes(v);}
+  texBuckets[_dim<=512?'le512':_dim<=1024?'le1024':_dim<=2048?'le2048':'gt2048']+=_bytes;
  }
- _frCensus={at:now,value:{referencedTextures:textures.size,referencedGeometries:geometries.size,
-  textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(geoBytes/104857.6)/10,censusNodes:nodes,censusTruncated:_frTrunc,
+ /* Polish8 honest census scope: vehicle+pad alone missed the
+  * duplicate capsule, destination bodies/relief/detail and
+  * atmosphere lookup textures (uniforms) — the residency that
+  * stacks at handoff. Destination scene + capsule group join
+  * the roots; visited-object/material dedupe keeps the widened
+  * census cheaper than the old per-node slot rescan.
+  * Polish9: observatory + surface residency were still out of
+  * scope, so textureMiBEstimate understated what iOS actually
+  * holds during a flight (every globe/hires map, surface tiles
+  * and ground, cached surface groups). Roots now run in three
+  * phases — flight (vehicle+pad+destination+capsule, the scope
+  * anticipation thresholds were calibrated on), observatory
+  * (the main scene), surface (surfScene + every cached surface
+  * group incl. tile shells) — with shared objects/textures
+  * counted once, in the first phase that reaches them. The
+  * flight subtotal is reported separately so anticipation keeps
+  * its calibrated signal while the log finally shows the total
+  * and each phase's incremental residency for recalibration. */
+ var flightRoots=[],observatoryRoots=[],surfaceRoots=[];
+ try{var L=typeof lcSurf==='function'?lcSurf():null;if(L){if(L.lunxRoot)flightRoots.push(L.lunxRoot);if(L.importedPad)flightRoots.push(L.importedPad);}}catch(e){}
+ try{if(typeof destinationScene!=='undefined'&&destinationScene)flightRoots.push(destinationScene);}catch(e){}
+ try{if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel&&destinationReturnModel.group)flightRoots.push(destinationReturnModel.group);}catch(e){}
+ try{if(typeof destinationDragonX!=='undefined'&&destinationDragonX&&destinationDragonX.group)flightRoots.push(destinationDragonX.group);}catch(e){}
+ try{if(typeof destinationLanderModel!=='undefined'&&destinationLanderModel&&destinationLanderModel.group)flightRoots.push(destinationLanderModel.group);}catch(e){}
+ try{if(typeof scene!=='undefined'&&scene)observatoryRoots.push(scene);}catch(e){}
+ try{if(typeof surfScene!=='undefined'&&surfScene)surfaceRoots.push(surfScene);}catch(e){}
+ try{if(typeof surfCache!=='undefined'&&surfCache)for(var _sk in surfCache)if(surfCache[_sk])surfaceRoots.push(surfCache[_sk]);}catch(e){}
+ var roots=flightRoots.concat(observatoryRoots,surfaceRoots);
+ var phaseMarks=[];
+ function censusPhase(phaseRoots,envScene){
+  try{if(envScene&&envScene.environment)censusTexture(envScene.environment);}catch(e){}
+  var stack=phaseRoots.slice();
+  while(stack.length){
+  var o=stack.pop();
+  if(!o||visited.has(o))continue;
+  visited.add(o);
+  if(++nodes>60000){_frTrunc=true;break;}
+  if(o.isLight&&o.shadow&&o.shadow.map&&!seenShadowMaps.has(o.shadow.map)){seenShadowMaps.add(o.shadow.map);shadowMaps++;shadowBytes+=_shadowBytes(o.shadow);}
+  if(o.children)for(var ci2=o.children.length-1;ci2>=0;ci2--)stack.push(o.children[ci2]);
+  if(o.geometry&&!geometries.has(o.geometry)){
+   geometries.add(o.geometry);
+   /* Polish31 census honesty: shared attribute/index arrays (relief
+    * topology, sky bins) were counted once per geometry. Count each
+    * backing array once; repeats are duplicateGeometryMiBEstimate,
+    * the geometry twin of duplicateTextureMiBEstimate. */
+   var attrs=o.geometry.attributes||{};
+   var countAttr=function(a){if(!a||!a.array)return;var bytes=a.array.byteLength||0;if(seenAttrArrays.has(a.array)){dupGeoBytes+=bytes;return;}seenAttrArrays.add(a.array);geoBytes+=bytes;};
+   for(var k in attrs)countAttr(attrs[k]);
+   countAttr(o.geometry.index);
+   var morph=o.geometry.morphAttributes||{};
+   for(var mk in morph)for(var mi2=0;mi2<morph[mk].length;mi2++)countAttr(morph[mk][mi2]);
+  }
+  if(o.isInstancedMesh){if(o.instanceMatrix&&o.instanceMatrix.array)geoBytes+=o.instanceMatrix.array.byteLength||0;if(o.instanceColor&&o.instanceColor.array)geoBytes+=o.instanceColor.array.byteLength||0;}
+  var mats=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
+  for(var mi=0;mi<mats.length;mi++){
+   var m=mats[mi];if(!m||materials.has(m))continue;materials.add(m);
+   /* Known texture slots + shader uniforms only: enumerating
+      every material key on thousands of nodes made the census
+      itself a main-thread block (proof-drive stall 2026-12-13). */
+   for(var _ki=0;_ki<_texKeys.length;_ki++)censusTexture(m[_texKeys[_ki]]);
+   if(m.uniforms)for(var _uk in m.uniforms){var _uv=m.uniforms[_uk]&&m.uniforms[_uk].value;if(Array.isArray(_uv))_uv.forEach(censusTexture);else censusTexture(_uv);}
+  }
+  }
+  phaseMarks.push({texBytes:texBytes,geoBytes:geoBytes,nodes:nodes});
+ }
+ censusPhase(flightRoots,(typeof destinationScene!=='undefined')?destinationScene:null);
+ censusPhase(observatoryRoots,(typeof scene!=='undefined')?scene:null);
+ censusPhase(surfaceRoots,(typeof surfScene!=='undefined')?surfScene:null);
+ var _mib=function(b){return Math.round(b/104857.6)/10;};
+ /* Render targets not reachable as material textures: the drawing
+  * buffer (RGBA8 + packed depth/stencil, 8 B/px at live canvas
+  * size) and retained PMREM environment targets whose texture is
+  * not already counted above (assigned scene.environment textures
+  * are). Transient targets (warmup/cabin probe) are disposed
+  * before any census and correctly absent. */
+ var drawingBufferBytes=0,renderTargetBytes=0;
+ try{var _db=renderer.domElement;if(_db&&_db.width>0&&_db.height>0)drawingBufferBytes=_db.width*_db.height*8;}catch(e){}
+ renderTargetBytes+=drawingBufferBytes;
+ try{
+  var _envHolders=[];
+  var _L=typeof lcSurf==='function'?lcSurf():null;
+  if(_L){if(_L.cinematicEnv)_envHolders.push(_L.cinematicEnv);if(_L.liveSiteEnv)_envHolders.push(_L.liveSiteEnv);}
+  var _curRT=renderer.getRenderTarget?renderer.getRenderTarget():null;
+  if(_curRT)_envHolders.push(_curRT);
+  /* Polish33: retained orbital PMREM (WeakMap in cinematic) joins. */
+  try{var _orb=window.UniverseCinematic?.orbitalEnvironmentTarget?.(renderer);if(_orb)_envHolders.push(_orb);}catch(e){}
+  var _seenRT=new Set();
+  _envHolders.forEach(function(rt){
+   if(!rt||_seenRT.has(rt))return;_seenRT.add(rt);
+   if(rt.texture&&textures.has(rt.texture))return; /* already in textureMiBEstimate */
+   renderTargetBytes+=_rtBytes(rt);
+  });
+ }catch(e){}
+ /* Polish33: three's transmission target is private per-camera
+    state, unreachable as an object; estimate it from the drawing
+    buffer x governor scale when the gate allows the pass (it is
+    allocated on the first transmissive frame and retained after,
+    so this is a floor once allowed, 0 before). MSAA extra is the
+    multisample renderbuffer residency above the 8 B/px already
+    counted in drawingBufferBytes, SAMPLES read live. */
+ var transmissionBytes=0,msaaExtraBytes=0,drawingSamples=0;
+ try{
+  var _db2=renderer.domElement,_gate=(typeof lcSurf==='function'&&lcSurf())?lcSurf().transmissionGate:null;
+  var _tEst=(typeof lcSurf==='function'&&lcSurf())?lcSurf().transmissionTargetEstimate:null;
+  if(_UR&&_UR.transmissionTargetBytes){if(_db2&&_gate&&_gate.allowed)transmissionBytes=_UR.transmissionTargetBytes(_db2.width,_db2.height,_gate.scale);else if(_tEst)transmissionBytes=_UR.transmissionTargetBytes(_tEst.width,_tEst.height,_tEst.scale);}
+  var _gl=renderer.getContext?renderer.getContext():null;
+  if(_gl&&_db2&&_UR&&_UR.drawingBufferBytes){drawingSamples=_gl.getParameter(0x80A9)||0;msaaExtraBytes=Math.max(0,_UR.drawingBufferBytes(_db2.width,_db2.height,drawingSamples)-drawingBufferBytes);}
+ }catch(e){}
+ _frCensus={at:now,value:{referencedTextures:textures.size,uniqueTextureImages:seenImages.size,duplicateTextureMiBEstimate:Math.round(dupTexBytes/104857.6)/10,duplicateGeometryMiBEstimate:Math.round(dupGeoBytes/104857.6)/10,referencedGeometries:geometries.size,referencedMaterials:materials.size,
+  textureMiBEstimate:Math.round(texBytes/104857.6)/10,geometryMiBEstimate:Math.round(geoBytes/104857.6)/10,censusNodes:nodes,censusTruncated:_frTrunc,censusRoots:roots.length,
+  censusFlightTextureMiBEstimate:_mib(phaseMarks[0].texBytes),
+  censusObservatoryTextureMiBEstimate:_mib(phaseMarks[1].texBytes-phaseMarks[0].texBytes),
+  censusSurfaceTextureMiBEstimate:_mib(phaseMarks[2].texBytes-phaseMarks[1].texBytes),
+  censusFlightGeometryMiBEstimate:_mib(phaseMarks[0].geoBytes),
+  censusObservatoryGeometryMiBEstimate:_mib(phaseMarks[1].geoBytes-phaseMarks[0].geoBytes),
+  censusSurfaceGeometryMiBEstimate:_mib(phaseMarks[2].geoBytes-phaseMarks[1].geoBytes),
+  censusNodesByScope:{flight:phaseMarks[0].nodes,observatory:phaseMarks[1].nodes-phaseMarks[0].nodes,surface:phaseMarks[2].nodes-phaseMarks[1].nodes},
+  shadowMaps:shadowMaps,shadowMapMiBEstimate:_mib(shadowBytes),
+  renderTargetMiBEstimate:_mib(renderTargetBytes),drawingBufferMiBEstimate:_mib(drawingBufferBytes),
+  transmissionTargetMiBEstimate:_mib(transmissionBytes),msaaExtraMiBEstimate:_mib(msaaExtraBytes),drawingBufferSamples:drawingSamples,
+  cpuImageMiBEstimate:_mib(cpuBytes),
+  residencyTotalMiBEstimate:_mib(texBytes+geoBytes+shadowBytes+renderTargetBytes+cpuBytes+transmissionBytes+msaaExtraBytes),
+  censusScope:'vehicle+pad+destination+capsule+observatory+surface+cached-surfaces+shadow-maps+render-targets+drawing-buffer+cpu-images+transmission-target+msaa-renderbuffers (shared counted once, flight first; cpu images are a decoded-retention upper bound; msaa/transmission are allocation estimates, tile GPUs may hold less)',
   textureMiBBySize:{le512:Math.round(texBuckets.le512/104857.6)/10,le1024:Math.round(texBuckets.le1024/104857.6)/10,le2048:Math.round(texBuckets.le2048/104857.6)/10,gt2048:Math.round(texBuckets.gt2048/104857.6)/10}}};
  return _frCensus.value;
 }
@@ -2524,7 +3775,7 @@ if(window.UniverseFlightRecorder){
   var L=null;try{L=typeof lcSurf==='function'?lcSurf():null;}catch(e){}
   var gate=document.getElementById('launchAssetGate');
   var rb=L&&L.model&&L.model.renderBudget?L.model.renderBudget():null;
-  var census=(typeof launchActive!=='undefined'&&launchActive)?flightRecorderCensus():null;
+  var census=((typeof launchActive!=='undefined'&&launchActive)||(typeof surfaceActive!=='undefined'&&surfaceActive))?flightRecorderCensus():null; /* polish9: surface residency censused on surfaces too, not only in flight (cached 30 s) */
   var camMode=window.UniverseLaunchCam&&UniverseLaunchCam.mode?UniverseLaunchCam.mode():null;
   /* distanceM is camera-to-PAD distance (it grows to thousands of km
      in dragon view during ascent — owner log 2026-12-14 read as the
@@ -2562,7 +3813,7 @@ if(window.UniverseFlightRecorder){
    quality:window.UniverseRuntime?UniverseRuntime.quality().name:null,
    warmup:L&&L.effectWarmup?L.effectWarmup.report():null,
    programs:renderer.info&&renderer.info.programs?renderer.info.programs.length:null,
-   programsBySource:(function(){try{programSample();return programLedger?programLedger.report():null;}catch(e){return null;}})(),
+   programsBySource:(function(){try{programSample('snapshot-unattributed');return programLedger?programLedger.report():null;}catch(e){return null;}})(), /* polish8: catch-all sample labelled honestly, not credited to render/heavy holder */
    destinationPrecompile:(typeof window!=='undefined'&&window.__destinationPrecompile)||null,
    /* Perf30 batch 2 draw-call audit: the recorder previously carried
     * only total calls/triangles, so a phone log could not attribute
@@ -2588,6 +3839,8 @@ if(window.UniverseFlightRecorder){
    governor:window.UniverseRuntime?(()=>{var q=UniverseRuntime.quality();return {step:q.step,preset:q.preset,launchCap:q.launchCap,fireSteps:q.fireSteps,nozzleSteps:q.nozzleSteps,smokeSteps:q.smokeSteps,gridCap:q.gridCap};})():null,
    fluid:L&&L.fx?{pad:!!L.fx.pad,prewarmed:!!L.fxPrewarmed,allocations:L.fx.allocations,releases:L.fx.releases}:null,
    earthTiles:L&&L.continuous&&L.continuous.tiles?{...L.continuous.tiles.stats,atlas:L.continuous.atlas?(L.continuous.atlas.high?'hi':'2K'):null}:null,
+   evictionPending:(typeof appDisposeQueue!=='undefined'&&appDisposeQueue?appDisposeQueue.size():0)+(rb&&rb.gpuRelease?rb.gpuRelease.disposeQueued||0:0)+(rb&&rb.restore?rb.restore.evictQueued||0:0),
+   heavyWindow:(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.report)?heavyWindow.report():null,
    resolution:{width:renderer.domElement.width,height:renderer.domElement.height,pixelRatio:renderer.getPixelRatio()},
    fps:typeof perfState!=='undefined'?Math.round(perfState.fps*10)/10:null
   };
@@ -2615,9 +3868,9 @@ if(window.UniverseFlightRecorder){
 var UniverseEntry={chosen:null,choose:function(kind){}};
 (function(){
  var picker=document.getElementById('entryPicker');
- if(!picker){window.UniverseEphemeris?.start?.();return;}
+ if(!picker){window.UniverseEntryWatch?.ready();window.UniverseEphemeris?.start?.();window.__releaseBootQueues?.('qa');return;}
  var params=new URLSearchParams(location.search);
- if(['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'].some(function(k){return params.has(k)})){picker.remove();window.UniverseEphemeris?.start?.();return;}
+ if(['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'].some(function(k){return params.has(k)})){picker.remove();window.UniverseEntryWatch?.ready();window.UniverseEphemeris?.start?.();window.__releaseBootQueues?.('qa');return;}
  function choose(kind){
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
@@ -2632,7 +3885,9 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
      now that a mode has been chosen, whichever it is; until they land,
      callers use the calculated ephemeris, as they did while the old
      script-eval downloads were in flight. */
-  window.UniverseEphemeris?.start?.();
+  /* Polish36: Simulation ephemeris/Phobos start at gate-ready, not stacked on terrain+models (polish23). */
+  if(kind==='simulation'){window.__entryLoadsPending=true;}
+  else{window.UniverseEphemeris?.start?.();window.__releaseBootQueues?.(kind);}
   if(kind==='simulation'){
    /* Daylight launch (2026-12-10): the observatory clock runs at 1 day/sec,
       so the pad inherits whatever time of day the picker was open long
@@ -2646,7 +3901,9 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
    setLaunchAssetGate('loading','Checking this device and preparing your simulation.');
    window.UniverseLaunchProgress({label:'Starting simulator',detail:'Checking saved assets and launch requirements.'});
    // Paint the real loading panel before synchronous surface/renderer setup.
+   var _gen=window.__launchEntryGen||0;
    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if((window.__launchEntryGen||0)!==_gen)return; /* cancelled back to entry */
     try{window.LunxAssets?.requestPersistence?.();setMode('launch');}
     catch(e){lcPending=false;setLaunchAssetGate('error',e.message||String(e));}
    }));
@@ -2656,6 +3913,9 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
  var ob=document.getElementById('entryPickObservation'), sm=document.getElementById('entryPickSimulation');
  if(ob)ob.addEventListener('click',function(){choose('observation')});
  if(sm)sm.addEventListener('click',function(){choose('simulation')});
+ /* Polish36: interactive — clear watchdog, honour early tap. */
+ window.UniverseEntryWatch?.ready();
+ if(window.__entryPendingChoice&&!UniverseEntry.chosen){var _pending=window.__entryPendingChoice;window.__entryPendingChoice=null;setTimeout(function(){choose(_pending)},0);}
  /* Module-import recovery reload (lunx-assets.js) returns with
     ?resume=simulation so the owner lands back in Simulation instead
     of the picker after the one automatic fresh reload. */
@@ -2668,7 +3928,7 @@ window.UniverseEntry=UniverseEntry;
 var searchInput=document.getElementById('searchInput'), searchRes=document.getElementById('searchRes'), searchBar=document.getElementById('searchBar');
 var searchItems=[], searchActive=-1;
 function searchGroup(ud){var t=ud.type;if(t.indexOf('Interstellar')===0)return 'Interstellar';if(t.indexOf('Moon')===0)return 'Moons';if(t==='Spacecraft'||t.indexOf('Spacecraft')===0)return 'Spacecraft';if(t.indexOf('Nearby star')===0)return 'Nearby stars';if(t.indexOf('Large-scale')===0)return 'Cosmic web';if(t.indexOf('Exoplanet')===0||t.indexOf('Star')===0)return 'Stars & exoplanets';if(t.indexOf('Deep space')===0)return 'Deep space';if(t.indexOf('Comet')===0||t.indexOf('Asteroid')===0)return 'Small bodies';return 'Sun, planets & dwarfs'}
-function closeSearch(){searchRes.classList.remove('show');searchInput.setAttribute('aria-expanded','false');searchItems=[];searchActive=-1}
+function closeSearch(){searchRes.classList.remove('show');searchInput.setAttribute('aria-expanded','false');searchInput.removeAttribute('aria-activedescendant');searchItems=[];searchActive=-1}
 function gotoSearchResult(it){
  closeSearch(); searchInput.value=''; searchBar.classList.remove('hasq'); searchInput.blur();
  if(it.cat){showInfo(it.cat);return}
@@ -2714,13 +3974,13 @@ function runSearch(){
  if(!scored.length){searchRes.innerHTML='<button disabled>No match — try Europa, Voyager 1, Titan…</button>';searchRes.classList.add('show');searchInput.setAttribute('aria-expanded','true');return}
  var lastGrp='';
  scored.forEach(function(s){if(s.grp!==lastGrp){lastGrp=s.grp;var h=document.createElement('div');h.className='grp-h';h.textContent=s.grp;searchRes.appendChild(h)}
-  var b=document.createElement('button');b.setAttribute('role','option');var nm=s.reg?s.reg.ud.name:s.cat.name, ty=s.reg?s.reg.ud.type:s.cat.type;
+  var b=document.createElement('button');b.setAttribute('role','option');b.id='searchOpt'+searchItems.length;b.tabIndex=-1;b.setAttribute('aria-selected','false');var nm=s.reg?s.reg.ud.name:s.cat.name, ty=s.reg?s.reg.ud.type:s.cat.type;
   b.innerHTML=nm+'<small>'+ty+(s.cat?' · catalogue only':'')+'</small>';
   var item={reg:s.reg,cat:s.cat,btn:b}; searchItems.push(item);
   b.onclick=function(){gotoSearchResult(item)}; searchRes.appendChild(b)});
  searchRes.classList.add('show'); searchInput.setAttribute('aria-expanded','true');
 }
-function markActive(){searchItems.forEach(function(it,i){it.btn.classList.toggle('active',i===searchActive);if(i===searchActive)it.btn.scrollIntoView({block:'nearest'})})}
+function markActive(){searchItems.forEach(function(it,i){it.btn.classList.toggle('active',i===searchActive);it.btn.setAttribute('aria-selected',i===searchActive?'true':'false');if(i===searchActive){it.btn.scrollIntoView({block:'nearest'});searchInput.setAttribute('aria-activedescendant',it.btn.id)}});if(searchActive<0)searchInput.removeAttribute('aria-activedescendant')}
 searchInput.addEventListener('input',runSearch);
 searchInput.addEventListener('keydown',function(e){
  if(e.key==='ArrowDown'){e.preventDefault();if(searchItems.length){searchActive=Math.min(searchItems.length-1,searchActive+1);markActive()}}
@@ -2761,10 +4021,13 @@ var speedSel=document.getElementById('speedSel');
    Simulation physics and Simulation warp never hijacks the observatory
    clock. No entry (QA drives): state-based as before. */
 function currentClockProfile(){var e=window.UniverseEntry&&window.UniverseEntry.chosen;if(e==='observation')return 'overview';if(e==='simulation')return 'mission';return (surfaceActive||launchActive||mode==='surface'||mode==='launch'||mode==='flight'||simOrbit||physicalTransfer||travelAnim||flight?.active||voyage?.active)?'mission':'overview'}
+var _clockPhysical=null,_travelOvEl=null;
 function syncClockProfile(){var profile=currentClockProfile();if(profile!==clockProfile){clockProfile=profile;setSpeed(clockSpeeds[profile],true);}
  var physical=profile==='mission';
- var body=document.body,changed=body.classList.contains('sim-clock-context')!==physical;
- body.classList.toggle('sim-clock-context',physical);
+ /* Polish24: classList.contains+toggle ran every frame for a state
+  * that changes only on profile flips. */
+ var changed=_clockPhysical!==physical;
+ if(changed){_clockPhysical=physical;document.body.classList.toggle('sim-clock-context',physical);}
  if(changed){body.classList.remove('launch-hud-open');lcHudBubbleSync();}
  // An active integrated flight cannot rewind or jump epochs without restoring its state.
  var locked=!!(physicalTransfer||(flight?.active&&flight.physical&&!flight.arrived)||(launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done))));
@@ -2785,7 +4048,7 @@ window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel
 document.addEventListener('universe-speed',function(e){var r=document.getElementById('flightWarpReadout');if(r)r.textContent=e.detail.label});
 speedSel.onchange=function(){document.getElementById('speedCustom').value='';setSpeed(parseFloat(speedSel.value))};
 document.getElementById('speedCustom').addEventListener('change',function(e){setSpeed(parseFloat(e.target.value))});
-document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}});
+document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!e.repeat&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}}); /* polish37: held Space auto-repeat must not flip pause repeatedly */
 document.querySelectorAll('[data-jump]').forEach(function(b){b.onclick=function(){simMs+=parseFloat(b.dataset.jump)*1000;syncClockUI()}});
 document.getElementById('goDate').onclick=function(){var v=document.getElementById('datePick').value;if(v){simMs=Date.parse(v);syncClockUI()}};
 document.getElementById('nowBtn').onclick=function(){simMs=Date.now();syncClockUI()};
@@ -2998,7 +4261,7 @@ function updateSiteTags(){
  tags.forEach(function(s){if(s.visible)s.visible=false;s.userData._culled=true});
  /* Debug snapshot rebuilt only when its inputs change — this ran every
     surface frame, allocating an object + array + per-tag objects. */
- var _offKey=tags.map(function(s){return s.userData._tagOff?1:0}).join('');
+ var _offKey='';for(var _ti=0;_ti<tags.length;_ti++)_offKey+=tags[_ti].userData._tagOff?'1':'0';
  if(window.UniverseLabelCull?.surface!==currentSurf.id||window.UniverseLabelCull?.labelsOn!==labelsOn||window.UniverseLabelCull?._offKey!==_offKey||!window.UniverseLabelCull?.simNoLabels)
   window.UniverseLabelCull={surface:currentSurf.id,labelsOn:labelsOn,simNoLabels:true,_offKey:_offKey,
    tags:tags.map(function(s){return{visible:false,culled:true,off:!!s.userData._tagOff}})};
@@ -3038,7 +4301,18 @@ var lastT=performance.now(), visT=0, uiTick=0, renderedFrames=0;
 var hiddenObservatoryFrames=0,observatoryLayersParked=false,lastParkedPositionsAt=-Infinity;
 // The observer's astronomical clock follows visible wall time, not the
 // tiny physics/controls step. No catch-up jump when returning from a hidden tab.
-document.addEventListener('visibilitychange',function(){lastT=performance.now();displayGovernor?.reset(lastT);});
+/* Polish37 lifecycle hold/release; lastT resets per transition. */
+document.addEventListener('visibilitychange',function(){
+ lastT=performance.now();displayGovernor?.reset(lastT);
+ if(document.hidden)interruptionBegin('hidden');
+ else interruptionEnd('hidden');
+});
+document.addEventListener('freeze',function(){interruptionBegin('frozen');});
+document.addEventListener('resume',function(){lastT=performance.now();displayGovernor?.reset(lastT);interruptionEnd('frozen');});
+window.addEventListener('blur',function(){clearStuckInputs();});
+window.addEventListener('pointercancel',function(){clearStuckInputs();});
+window.addEventListener('touchcancel',function(){clearStuckInputs();},{passive:true});
+window.addEventListener('lostpointercapture',function(){clearStuckInputs();});
 var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
 // Keep at most two submitted launch frames in flight on constrained WebGL
 // devices: one serialised CPU submit against GPU execution (frame time =
@@ -3046,9 +4320,13 @@ var qaMode=new URLSearchParams(location.search).has('launchqa'),qaFrozen=false;
 var frameRequest=0,pageSuspended=false;
 var animatePrevCamPos=new THREE.Vector3();
 var launchFrameGate=window.UniverseRuntime?.createGPUFrameGate();
-window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();});
-window.addEventListener('pageshow',()=>{if(pageSuspended){pageSuspended=false;lastT=performance.now();frameRequest=requestAnimationFrame(animate);}});
+window.addEventListener('pagehide',()=>{pageSuspended=true;cancelAnimationFrame(frameRequest);frameRequest=0;launchFrameGate?.reset();interruptionBegin('pagehide');});
+window.addEventListener('pageshow',(e)=>{interruptionEnd('pagehide');if(pageSuspended){pageSuspended=false;lastT=performance.now();displayGovernor?.reset(lastT);frameRequest=requestAnimationFrame(animate);try{window.UniverseFlightRecorder?.event('interruption',{state:'pageshow',persisted:!!(e&&e.persisted),phase:interruptionPhase()},true);}catch(err){}}});
 function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame(animate);if(qaFrozen||document.hidden)return;
+ /* WebGPU loss has no restore event: poll flag, hold same pause. */
+ if(window.UniverseGPU?.deviceLost&&interruptionGuard&&!interruptionGuard.has('webgpu-lost'))interruptionBegin('webgpu-lost');
+ /* Held: credit nothing, render nothing, keep lastT fresh. */
+ if(interruptionGuard&&interruptionGuard.active()){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
  // The entry picker owns the display until a choice is made. Rendering the
  // full observatory behind it only spends phone GPU/memory before entry.
  if(!window.UniverseEntry?.chosen&&document.getElementById('entryPicker')){lastT=now??performance.now();displayGovernor?.reset(lastT);return;}
@@ -3069,15 +4347,20 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  try{
  var prevCamPos=animatePrevCamPos.copy(camera.position);
  if(now===undefined)now=performance.now();
- var dt=(now-lastT)/1000; lastT=now; clockRawDt=dt; try{window.UniverseFlightRecorder?.frame(dt*1000);}catch(e){}
- if(!(dt>0))dt=0; var rawDt=document.hidden?0:dt; if(dt>0.1)dt=0.1; frameDt=paused?0:dt;
+ /* Polish37: one 100 ms credit for every clock; rawDt is the true
+  * gap for governor/perf only. >1 s gaps recorded, remainder discarded. */
+ var gapMs=now-lastT; lastT=now;
+ var credit=window.UniverseAnticipate?UniverseAnticipate.frameCredit(gapMs):{gapMs:Math.max(0,gapMs),creditMs:Math.min(Math.max(0,gapMs),100),discardedMs:Math.max(0,gapMs-100),notableGap:gapMs>1000};
+ var dt=credit.creditMs/1000; clockRawDt=credit.gapMs/1000; try{window.UniverseFlightRecorder?.frame(credit.gapMs);}catch(e){}
+ if(credit.notableGap){try{window.UniverseFlightRecorder?.event('clock-gap',{gapMs:Math.round(credit.gapMs),creditedMs:credit.creditMs,discardedMs:Math.round(credit.discardedMs),phase:interruptionPhase()},true);}catch(e){}}
+ var rawDt=document.hidden?0:credit.gapMs/1000; frameDt=paused?0:dt;
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
  if(!paused){if(assetParityEpoch===null&&!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived)){
   var poweredLaunch=launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done));
-  simMs+=(poweredLaunch?launchClockStep(dt):Math.min(rawDt,2)*speed*dirSign)*1000;
+  simMs+=(poweredLaunch?launchClockStep(dt):dt*speed*dirSign)*1000; /* polish37: credited dt only — warp never catches up across an interruption */
  } visT+=dt;
-  sunGlow.scale.setScalar(15+Math.sin(visT*1.4)*0.7);}
+  /* Polish28: glare does not pulse — the old sin() breathing of the glow sprite was invented motion. Static disclosed glare, observatory only. */}
  const surfaceOnly=!qaMode&&surfaceActive&&launchActive;
  /* Observatory parking, same pattern as updateLayerFades below: while
     the launch surface owns the display, the observatory scene is not
@@ -3166,7 +4449,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  }
  updateVoyage(paused?0:dt);
  if(travelStep){var _ts=travelStep;travelStep=null;_ts(now)}
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,Math.min(rawDt,2))){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if((simOrbit||travelAnim)&&destinationView&&!document.getElementById('travelOv').hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ if(window.UniverseTransit&&UniverseTransit.frame(renderer,frameDt)){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if((simOrbit||travelAnim)&&destinationView&&!(_travelOvEl||(_travelOvEl=document.getElementById('travelOv'))).hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
  else{
   /* Zooming in NEVER auto-lands (2026-12-10): the zoom floor hugs a followed
@@ -3176,7 +4459,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   else controls.minDistance=2.5;
   controls.dampingFactor=1-Math.pow(0.94,Math.max(dt,0)*60); controls.update(); if(!approachViewOn)enforceBodyCollisions(prevCamPos); /* fix3 item 15: the approach camera sits at SI-true distance just outside the true-scale globe; the collision spheres use observatory radii (Moon 0.85) and would push it out to 0.88 units */ updateLabels(); updateGlobeDem(); if(simulationSky)orientAppSky(simulationSky,camera.position); renderer.render(scene,camera)}
  if(paced)launchFrameGate?.submitted(renderer.getContext?.());
- renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&(!launchState||launchState.t<90||Date.now()<(window.__contextRestoreUntil||0))&&window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical'&&renderedFrames%2===0)(function(){var _w=lcSurf()?.effectWarmup;if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');})(); /* anticipate-4 audit: warmup allowed t<90 but pump stopped at ignition; item 14: also during context-restore staging */
+ renderedFrames++;if(!qaMode){sampleDeviceBenchmark(performance.now());if(launchActive&&(!launchState||launchState.t<90||performance.now()<(window.__contextRestoreUntil||0))&&window.__anticipateLevel!=='pressure'&&window.__anticipateLevel!=='critical'&&!(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.holder())&&renderedFrames%2===0)(function(){var _w=lcSurf()?.effectWarmup; /* takeover-seq: shader warmup compile never overlaps destination-building/capsule parse */if(!_w)return;var _c=_w.report().compiled;_w.pump();if(_w.report().compiled!==_c)programSample('warmup');})(); /* anticipate-4 audit: warmup allowed t<90 but pump stopped at ignition; item 14: also during context-restore staging */
  if(launchActive&&renderedFrames%2===0)lcSurf()?.model?.pumpDisposeQueues?.(); /* item 2: budgeted dispose/evict, one pump per frame */}uiTick+=rawDt; if(uiTick>0.25){uiTick=0;syncClockUI();measureLabelClear();updateTelemetry();updateFlightUI()}
  }catch(err){var d=document.getElementById('err');d.style.display='block';d.textContent=String(err&&err.message||err);if(launchActive&&lcSurf()?.firstFramePending){lcSurf().firstFramePending=false;setLaunchAssetGate('error','First frame failed: '+d.textContent);}}}
 /* ================= ATMOSPHERE GLOW SHELLS =================
@@ -3184,13 +4467,18 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
    through on the way down. Thickness is exaggerated (real air is a film:
    Earth's Kármán line is 0.8% of its radius); presence and colour are real. */
 function addAtmoShell(parentMesh,r,hex,alpha){
- var mat=new THREE.ShaderMaterial({uniforms:{c:{value:new THREE.Color(hex)},a:{value:alpha}},
-  vertexShader:'varying vec3 vN;void main(){vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-  fragmentShader:'varying vec3 vN;uniform vec3 c;uniform float a;void main(){float i=pow(0.62-dot(vN,vec3(0.0,0.0,1.0)),3.0);gl_FragColor=vec4(c,1.0)*i*a;}',
+ /* Polish25: the limb shell used to glow equally on the night side.
+    Sunlit factor from the true sun direction (shared uniform with
+    the body material); the +-0.28 smoothstep width is the horizon
+    dip seen from the shell top, acos(R/1.04R) = 16 deg in the sim. */
+ var sunDirU=parentMesh.material?.userData?.shadowUniforms?.uSunDirWorld||{value:new THREE.Vector3(1,0,0)};
+ var mat=new THREE.ShaderMaterial({uniforms:{c:{value:new THREE.Color(hex)},a:{value:alpha},uSunDirWorld:sunDirU},
+  vertexShader:'varying vec3 vN;varying vec3 vWN;void main(){vN=normalize(normalMatrix*normal);vWN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:'varying vec3 vN;varying vec3 vWN;uniform vec3 c;uniform float a;uniform vec3 uSunDirWorld;void main(){float i=pow(0.62-dot(vN,vec3(0.0,0.0,1.0)),3.0);float sunlit=smoothstep(-0.28,0.28,dot(normalize(vWN),uSunDirWorld));gl_FragColor=vec4(c,1.0)*i*a*sunlit;}',
   transparent:true,blending:THREE.AdditiveBlending,side:THREE.BackSide,depthWrite:false});
  var sh=new THREE.Mesh(new THREE.SphereGeometry(r*1.28,36,36),mat); sh.raycast=function(){}; sh.userData.atmoShell=true; sh.userData.baseA=alpha; parentMesh.add(sh); return sh;   // fix3: tagged so the sim can shrink the shell to a true thin limb; the observatory hides it outright (applyTrueScaleSim)
 }
-function visRadius(o){if(!o)return 3;var g=o.geometry;if(g&&g.parameters&&typeof g.parameters.radius==='number')return g.parameters.radius;return 3}
+function visRadius(o){if(!o)return 3;var g=o.geometry;if(g&&g.parameters&&typeof g.parameters.radius==='number')return g.parameters.radius*(o.userData?.visRadiusFactor||1);return 3}
 
 /* ================= SURFACE MODE — stand on a world =================
    A first-person ground scene per world: REAL SURVEYED terrain from the
@@ -3209,6 +4497,11 @@ function vhash(x,z){var s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.flo
 function vnoise(x,z){var xi=Math.floor(x),zi=Math.floor(z),xf=x-xi,zf=z-zi;var u=xf*xf*(3-2*xf),v=zf*zf*(3-2*zf);return vhash(xi,zi)*(1-u)*(1-v)+vhash(xi+1,zi)*u*(1-v)+vhash(xi,zi+1)*(1-u)*v+vhash(xi+1,zi+1)*u*v}
 function mix3(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t]}
 function dirYP(yaw,pitch){return new THREE.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))}
+var _dirYPTmp=null;
+function dirYPTemp(yaw,pitch){/* Polish24: per-frame sky re-anchor
+   allocated a Vector3 per body; callers copy out immediately. */
+ if(!_dirYPTmp)_dirYPTmp=new THREE.Vector3();
+ return _dirYPTmp.set(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));}
 function surfBaseHeight(cfg,x,z){if(cfg.realDem&&window.UniverseTerrain)return UniverseTerrain.rawHeight(cfg,x,z);/* No fake terrain (2026-12-10): without a real DEM there is no ground at
    all — the mesh stays flat and surface entry is refused (see
    enterAtmosphere). The old procedural height function is deleted. */
@@ -3227,42 +4520,14 @@ function surfHeight(cfg,x,z){
  if(cfg.id==='earth'&&cfg.siteGrade?.ready)h=UniverseSiteGrade.height(cfg.siteGrade.zones,x,z,h);
  return h}
 function discTex(kind){
- return canvasTex(256,256,function(x,w,h){x.clearRect(0,0,w,h);var cx=128,cy=128;
-  function disc(r,fill){x.beginPath();x.arc(cx,cy,r,0,7);x.fillStyle=fill;x.fill()}
-  if(kind==='sun'){var g=x.createRadialGradient(cx,cy,10,cx,cy,126);g.addColorStop(0,'#fffbe6');g.addColorStop(0.32,'#fde68a');g.addColorStop(0.6,'rgba(251,191,36,0.5)');g.addColorStop(1,'rgba(251,191,36,0)');x.fillStyle=g;x.fillRect(0,0,w,h);disc(50,'#fff7d6')}
-  /* FIX3 — the Sun split in two, so the disc is the disc and the glow is
-     the glow. 'sunDisc' is a SHARP bright disc filling 240/256 of the quad
-     (a hard edge with 3% antialiasing): the sprite quad is sized to the
-     Sun's TRUE angular diameter (clamped to the approved ~4 px minimum),
-     so the disc now renders at its true size instead of as a 100/256
-     bright core lost inside an amber halo the same colour as the sky.
-     'sunHalo' is ONLY forward-scattered light — a soft radial falloff
-     with no edge and no disc in it — the dusty-air brightening around
-     the Sun, never a bigger disc. Airless worlds get no halo at all. */
-  else if(kind==='sunDisc'){var g2=x.createRadialGradient(cx,cy,0,cx,cy,120);g2.addColorStop(0,'#fffdf2');g2.addColorStop(0.82,'#fff3c4');g2.addColorStop(0.96,'#ffe9a8');g2.addColorStop(1,'rgba(255,233,168,0)');x.fillStyle=g2;x.beginPath();x.arc(cx,cy,120,0,7);x.fill()}
-  else if(kind==='sunHalo'){var g3=x.createRadialGradient(cx,cy,0,cx,cy,128);g3.addColorStop(0,'rgba(255,238,196,0.55)');g3.addColorStop(0.25,'rgba(255,222,150,0.28)');g3.addColorStop(0.6,'rgba(255,200,110,0.08)');g3.addColorStop(1,'rgba(255,200,110,0)');x.fillStyle=g3;x.fillRect(0,0,w,h)}
-  else if(kind==='moon'){disc(120,'#c9ccd1');craterField(x,w,h,240,16,0.5)}
-  else if(kind==='earth'){disc(120,'#1d4ed8');blob(x,88,100,36,'#2f7a3d',0.95);blob(x,162,142,44,'#3d7a44',0.95);blob(x,118,182,27,'#8a7a3a',0.9);noiseOn(x,w,h,['#ffffff'],90,26,0.35)}
-  else if(kind==='jupiter'){x.save();x.beginPath();x.arc(cx,cy,120,0,7);x.clip();var pal=['#c8a165','#e8d5b5','#a67c52','#e3cfa3','#b98a5a','#f0e3c8'];for(var i=0;i<12;i++){x.fillStyle=pal[i%pal.length];x.fillRect(0,i*22,256,24)}x.globalAlpha=0.85;x.fillStyle='#c1440e';x.beginPath();x.ellipse(160,150,30,12,0,0,7);x.fill();x.restore()}
-  else if(kind==='saturn'){x.save();x.translate(cx,cy);x.rotate(-0.28);x.globalAlpha=0.9;x.strokeStyle='#d9c48c';x.lineWidth=10;x.beginPath();x.ellipse(0,0,123,34,0,0,7);x.stroke();x.restore();disc(53,'#e7d8a8');x.save();x.beginPath();x.arc(cx,cy,53,0,7);x.clip();noiseOn(x,w,h,['#d9c48c'],60,20,0.3);x.restore()}
-  /* Saturn sky texture: the disc is 53/128 of the half-width (41.4% of the
-     ring span) and the ring's outer edge sits at the canvas edge — the true
-     58,232/140,000 km = 41.6%. The sprite is sized to the ring span (see
-     surfSkyCompute), so disc and rings both render at true angular size.
-     The old texture had the disc at 74/128 (58% of the quad) with the ring
-     packed around it, so from Enceladus the disc rendered at ~51% and the
-     rings at ~38% of their true span. */
-/* Saturn disc texture: the banding noise is clipped to the disc — unclipped,
-   the speckles scatter over the whole canvas and, at the huge angular sizes
-   Saturn reaches from its moons (27 deg from Enceladus), they read as grey
-   blobs floating in the sky around the planet. */
-  else if(kind==='neptune'){disc(120,'#2563eb');x.save();x.beginPath();x.arc(cx,cy,120,0,7);x.clip();noiseOn(x,w,h,['#3b82f6','#1e40af','#e0f2fe'],80,30,0.4);x.restore()}
-/* Neptune disc texture: same clip as Saturn — the banding noise is kept on
-   the disc only, so no speckles float in the sky around it at the 8 deg size
-   it reaches from Triton. */
-  else if(kind==='mars'){disc(120,'#c1552b');blob(x,96,90,40,'#8a3a1c',0.8);blob(x,170,170,48,'#a34a26',0.8);blob(x,128,34,20,'#e8dcc8',0.9);noiseOn(x,w,h,['#7a2f16'],70,22,0.3)}
-  else if(kind==='uranus'){disc(120,'#9fd8e8');noiseOn(x,w,h,['#c4ecf5','#7cc4da'],50,20,0.25)}
-  else{disc(120,'#b8a89a');craterField(x,w,h,160,14,0.45)}})}
+ /* Polish4: only the Sun forward-scatter halo remains — a soft radial
+    falloff with no edge and no disc in it, the dusty-air brightening
+    around the Sun, never a bigger disc. Airless worlds get no halo.
+    All painted planet/moon discs are deleted; surface skies borrow
+    the real globe meshes (FIX3 below), so Jupiter in Ganymede's sky
+    wears the exact same texture object as the Jupiter globe. */
+ return canvasTex(256,256,function(x,w,h){x.clearRect(0,0,w,h);
+  if(kind==='sunHalo'){var g3=x.createRadialGradient(128,128,0,128,128,128);g3.addColorStop(0,'rgba(255,238,196,0.55)');g3.addColorStop(0.25,'rgba(255,222,150,0.28)');g3.addColorStop(0.6,'rgba(255,200,110,0.08)');g3.addColorStop(1,'rgba(255,200,110,0)');x.fillStyle=g3;x.fillRect(0,0,w,h)}})}
 /* ===== FIX3 (item 12, UNIFIED 2026-12-09) — ONE REAL OBJECT, TWO VIEWS =====
    REDIRECT (user, 2026-12-08 20:26 EST): "you already have the real globe
    objects etc in the observable universe why not use them in the real
@@ -3322,16 +4587,38 @@ var lastSurfaceRenderStats=null;
 /* Pass-traversal pruning context (universe-surface-passes.js): the
    contributor roots for each layer pass. Read fresh every frame —
    borrowed globes and the continuous atmosphere come and go. */
+/* Scratch ctx reused every frame (Polish5): both callers
+   (renderSurfaceFrame, UniverseSurfacePassReport) consume it
+   synchronously and store nothing, so one object + one borrowed
+   array refilled in place replaces two allocations per frame.
+   Roots are still read fresh on every call. */
+var _surfacePassCtx={scene:null,group:null,sky:null,atmosphereMesh:null,borrowed:[],lastStats:null};
 function surfacePassCtx(){
  var group=currentSurf?surfCache[currentSurf.id]:null;
- return {scene:surfScene,group:group,sky:group?.userData.sky||null,
-  atmosphereMesh:(launchActive?lcSurf()?.continuous?.atmosphere?.mesh:null)||null,
-  borrowed:skyBorrowed.map(function(r){return r.obj}),lastStats:lastSurfaceRenderStats};
+ var ctx=_surfacePassCtx;
+ ctx.scene=surfScene;ctx.group=group;ctx.sky=group?.userData.sky||null;
+ ctx.atmosphereMesh=(launchActive?lcSurf()?.continuous?.atmosphere?.mesh:null)||null;
+ ctx.borrowed.length=skyBorrowed.length;
+ for(var i=0;i<skyBorrowed.length;i++)ctx.borrowed[i]=skyBorrowed[i].obj;
+ ctx.lastStats=lastSurfaceRenderStats;
+ return ctx;
 }
 function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
- if(launchActive&&!qaMode&&!frozenComparison){const L=lcSurf();window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance'||SETTINGS.quality==='balanced',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||lcEl('lcClip')?.value));}
+ /* Polish5 submitMs audit: everything draw() needs that cannot
+    change between the three passes is read ONCE here instead of
+    per pass — lcSurf(), the lcClip DOM lookup, URL flag reads,
+    and especially UniverseRuntime.report(), which builds a nested
+    quality/governor/device/cache object graph and was being built
+    every frame just to read .mobile (the runtime exports the
+    boolean directly). Same values, same decisions. */
+ const L=launchActive?lcSurf():null;
+ const clipValue=launchActive?lcEl('lcClip')?.value:null;
+ const flags=frozenComparison?new URLSearchParams(location.search):launchParams;
+ const vehicleLODAllowed=flags.get('vehiclelod')!=='0',vehicleLODForced=flags.get('vehiclelod')==='1',batchAllowed=flags.get('vehiclebatch')!=='0';
+ const runtimeMobile=!!window.UniverseRuntime?.mobile;
+ if(launchActive&&!qaMode&&!frozenComparison){window.UniverseCinematic?.updateLiveShadows?.(renderer,L,performance.now(),SETTINGS.quality==='auto'||SETTINGS.quality==='performance'||SETTINGS.quality==='balanced',!!(launchState&&!launchState.done||launchState?.returnMission&&!launchState.returnMission.done||clipValue));}
  var sky=currentSurf&&surfCache[currentSurf.id]?.userData.sky;
- const launchAtmosphere=launchActive&&lcSurf()?.continuous?.atmosphere;
+ const launchAtmosphere=launchActive&&L?.continuous?.atmosphere;
  const info=renderer.info,measure=launchActive&&!qaMode&&!renderer.isWebGPURenderer&&info?.render;
  const passes=[],start=performance.now();
  /* Traversal pruning (universe-surface-passes.js): in the 3-pass
@@ -3345,10 +4632,9 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
  // Read each render pass immediately: WebGLRenderer resets info on
  // every render by default. Preserve that renderer behavior.
  function draw(name){
-  const stamp=performance.now();const L=launchActive?lcSurf():null;
+  const stamp=performance.now();
   let pruned=null;try{pruned=passCtx?UniverseSurfacePasses.prune(name,passCtx):null;}catch(e){pruned=null;}
-  const flags=frozenComparison?new URLSearchParams(location.search):launchParams;
-  const liveVehicle=name==='surface'&&L?.lunxRoot&&!qaMode&&!lcEl('lcClip')?.value;
+  const liveVehicle=name==='surface'&&L?.lunxRoot&&!qaMode&&!clipValue;
   /* Vehicle index LOD is default-on for constrained (mobile) devices:
    * owner pad benchmark 2026-12-14 measured 16 fps / 1.62M tris with
    * vehicleLOD null — the nine Merlin nozzle bells alone are
@@ -3359,9 +4645,9 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    * back on close inspection, source buffers shared/untouched).
    * Desktop keeps batching; ?vehiclelod=0 opts out, =1 forces the
    * experimental path anywhere. */
-  const vehicleLOD=liveVehicle&&flags.get('vehiclelod')!=='0'&&
-   (flags.get('vehiclelod')==='1'||(!allowExperimentalLOD&&!frozenComparison&&!!window.UniverseRuntime?.report().mobile));
-  const batching=liveVehicle&&!vehicleLOD&&flags.get('vehiclebatch')!=='0';
+  const vehicleLOD=liveVehicle&&vehicleLODAllowed&&
+   (vehicleLODForced||(!allowExperimentalLOD&&!frozenComparison&&runtimeMobile));
+  const batching=liveVehicle&&!vehicleLOD&&batchAllowed;
   if(batching&&window.UniverseVehicleBatch){
    /* Heavy side cores join the same instanced batch as the centre
     * core (shared geometry/material), so three cores do not triple
@@ -3379,8 +4665,12 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
     * the already-compiled programs and the shared attributes stay
     * GPU-resident. Cache is keyed to the model root identity so an
     * asset reload can never resurrect a stale batch. */
-   const heavyCores=L.heavyVehicle==='falcon-heavy'?Object.values(L.model?.heavy?.cores?.()||{}).map(c=>c.root).filter(Boolean):[];
-   const batchKey=heavyCores.length===2?'heavy':'falcon9';
+   /* Count side-core roots without building value/root arrays
+      every frame; the array itself is only needed on the frame a
+      batch is actually created (below). */
+   let heavyCoreCount=0;
+   if(L.heavyVehicle==='falcon-heavy'){const cores=L.model?.heavy?.cores?.()||{};for(const id in cores)if(cores[id]?.root)heavyCoreCount++;}
+   const batchKey=heavyCoreCount===2?'heavy':'falcon9';
    if(L.vehicleBatchRoot&&L.vehicleBatchRoot!==L.lunxRoot){
     for(const cached of Object.values(L.vehicleBatches||{}))cached?.dispose();
     L.vehicleBatches={};L.vehicleBatch=null;L.vehicleBatchKey=null;
@@ -3393,9 +4683,9 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    if(!L.vehicleBatch&&L.vehicleBatches[batchKey]){
     L.vehicleBatch=L.vehicleBatches[batchKey];L.vehicleBatchKey=batchKey;
    }
-   if(!L.vehicleBatch)try{L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot,heavyCores);L.vehicleBatchKey=batchKey;L.vehicleBatches[batchKey]=L.vehicleBatch;}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
+   if(!L.vehicleBatch)try{const heavyCores=heavyCoreCount?Object.values(L.model?.heavy?.cores?.()||{}).map(c=>c.root).filter(Boolean):[];L.vehicleBatch=UniverseVehicleBatch.create(THREE,surfScene,L.lunxRoot,heavyCores);L.vehicleBatchKey=batchKey;L.vehicleBatches[batchKey]=L.vehicleBatch;}catch(e){console.warn('Vehicle draw batching unavailable',e.message);}
   }
-  if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,!!window.UniverseRuntime?.report().mobile,()=>Object.values(L.model?.heavy?.cores?.()||{}).map(c=>c.root).filter(Boolean));}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
+  if(vehicleLOD&&!L.vehicleLOD&&!L.vehicleLODFailed&&window.UniverseSceneryLOD?.createVehicle)try{L.vehicleLOD=UniverseSceneryLOD.createVehicle(THREE,L.lunxRoot,runtimeMobile,()=>Object.values(L.model?.heavy?.cores?.()||{}).map(c=>c.root).filter(Boolean));}catch(e){console.warn('Experimental vehicle LOD unavailable',e.message);}
   try{
    if(vehicleLOD&&L.vehicleLOD)try{L.vehicleLOD.prepare(surfCamera,renderer.domElement.height,SETTINGS.quality);}catch(e){L.vehicleLOD.restore();L.vehicleLOD.dispose();L.vehicleLOD=null;L.vehicleLODFailed=true;console.warn('Vehicle LOD fell back to original geometry',e.message);}
    if(batching)L.vehicleBatch?.prepare(surfCamera,!!renderer.shadowMap?.enabled);
@@ -3412,7 +4702,7 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    if(!vehicleLOD)L?.vehicleLOD?.restore();L?.vehicleBatch?.restore();pruned?.restore();}
   if(measure){const r=info.render;passes.push({name,calls:r.calls,triangles:r.triangles,lines:r.lines,points:r.points,prunedRoots:pruned?pruned.hidden:0,submitMs:performance.now()-stamp});}
  }
- function report(){if(measure)lastSurfaceRenderStats={passes,calls:passes.reduce((v,p)=>v+p.calls,0),triangles:passes.reduce((v,p)=>v+p.triangles,0),submitMs:performance.now()-start,geometries:info.memory?.geometries??null,textures:info.memory?.textures??null};}
+ function report(){if(!measure)return;let calls=0,triangles=0;for(let i=0;i<passes.length;i++){calls+=passes[i].calls;triangles+=passes[i].triangles;}lastSurfaceRenderStats={passes,calls,triangles,submitMs:performance.now()-start,geometries:info.memory?.geometries??null,textures:info.memory?.textures??null};}
  if((!sky||!skyBorrowed.length)&&!launchAtmosphere){draw('surface');report();return;}
  var mask=surfCamera.layers.mask,bg=surfScene.background,auto=renderer.autoClear;
  if(window.UniverseSurfacePasses)passCtx=surfacePassCtx();
@@ -3432,7 +4722,8 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
   // The atmosphere pass is a background, not a full-screen overlay on the rocket.
   renderer.clearDepth?.();
   renderer.autoClear=false;surfScene.background=null;
-  if(skyBorrowed.some(r=>r.obj.visible)){surfCamera.layers.set(1);draw('celestial');}
+  let borrowedVisible=false;for(let i=0;i<skyBorrowed.length;i++)if(skyBorrowed[i].obj.visible){borrowedVisible=true;break;}
+  if(borrowedVisible){surfCamera.layers.set(1);draw('celestial');}
   /* Celestial occlusion (owner screenshot 2026-12-14): borrowed Sun/Moon
      meshes sit SKY_MESH_D (5 km) from the camera, so during ascent the
      terrain behind them is FARTHER than 5 km and lost the depth test —
@@ -3481,7 +4772,7 @@ function skyReturnObj(obj){
   if(rec.parent)rec.parent.add(obj);
   return;}
 }
-function skyReturnAll(){if(!skyBorrowed||!skyBorrowed.length)return;while(skyBorrowed.length)skyReturnObj(skyBorrowed[0].obj);}
+function skyReturnAll(){sunMat.color.setRGB(1,1,1); /* polish28: extinction tint is surface-local */if(!skyBorrowed||!skyBorrowed.length)return;while(skyBorrowed.length)skyReturnObj(skyBorrowed[0].obj);}
 /* The real globe object for a sky target id: the Sun mesh, a planet mesh,
    or a moon mesh — the same object the observatory renders. */
 function skyRealObj(target){
@@ -3498,38 +4789,29 @@ function skyMeshGeoR(obj,target){
  if(typeof moonRecs!=='undefined')for(var i=0;i<moonRecs.length;i++)if(moonRecs[i].mn.n.toLowerCase()===target)return moonRecs[i].r;
  return 1;
 }
-/* Sub-observer point (texture lon/lat of the hemisphere facing the
-   observer) from the app's OWN globe-spin model: planets/dwarfs spin at
-   mesh.rotation.y = 2*PI*d*24/rotH with rotation.z = tilt (updatePositions);
-   moon meshes spin at rotation.y = d*0.5 with no tilt. The direction is
-   the parent->observer vector in the app frame, run through the inverse of
-   that rotation. extraSpin applies an additional Ry(-extra) after the mesh
-   inverse — the Earth cloud sphere's own spin. */
+/* Sub-observer point (lon/lat of the hemisphere facing the observer)
+   from the canonical body-fixed basis (surfBasis: IAU pole + W, or
+   the synchronous sub-parent frame for moons) — the same basis the
+   borrowed globe is oriented with, so the diagnostic states the face
+   actually shown. Before polish12 this re-derived a tilt-magnitude
+   observatory model (moons at d*0.5) that no view used any more. */
 function skySubPoint(observerId,target,ms,extraSpin){
- var d=(ms-J2000)/86400000,theta,tilt,rec=planetRecs[target];
- if(rec){theta=(d*24/rec.el.rotH)*Math.PI*2;tilt=(rec.el.tilt||0)*D2R;}
- else{theta=d*(target==='moon'?Math.PI*2/27.3217:.5);tilt=0;}
- var v=surfBodyVec(observerId,target,ms);
- if(!v)return null;
+ var basis=(typeof surfBasis==='function')?surfBasis(target,ms):null;
+ var v=surfBodyVec(target,observerId,ms);
+ if(!basis||!v)return null;
  var l=Math.hypot(v[0],v[1],v[2]);if(!(l>0))return null;
- var vx=-v[0]/l,vy=-v[1]/l,vz=-v[2]/l;
- var ct=Math.cos(theta),st=Math.sin(theta);
- var x1=vx*ct-vz*st,y1=vy,z1=vx*st+vz*ct;
- var ci=Math.cos(tilt),si=Math.sin(tilt);
- var x2=x1*ci+y1*si,y2=-x1*si+y1*ci,z2=z1;
- if(extraSpin){var ce=Math.cos(extraSpin),se=Math.sin(extraSpin);
-  var x3=x2*ce-z2*se,z3=x2*se+z2*ce;x2=x3;z2=z3;}
- var lat=Math.asin(Math.max(-1,Math.min(1,y2)))*180/Math.PI;
- var lon=(((Math.atan2(z2,-x2)/(2*Math.PI)-0.5)*360+540)%360)-180;
- return {lon:lon,lat:lat};
+ var dir=surfAppToEq([v[0]/l,v[1]/l,v[2]/l]);
+ var lat=Math.asin(Math.max(-1,Math.min(1,s3dot(dir,basis.Z))))*180/Math.PI;
+ var lon=Math.atan2(s3dot(dir,basis.Y),s3dot(dir,basis.X))*180/Math.PI;
+ if(extraSpin)lon-=extraSpin*180/Math.PI;
+ return {lon:((lon+540)%360)-180,lat:lat};
 }
-/* The parent's north-pole direction in the app frame (same spin model). */
+/* The body's north-pole direction in the app frame at ms
+   (poleAtDeg series; Nereid follows Neptune's placeholder pole).
+   Polish14: ms was accepted and ignored — the base coefficients
+   were returned at every epoch. */
 function skyPoleApp(target,ms){
- var d=(ms-J2000)/86400000,theta,tilt,rec=planetRecs[target];
- if(rec){theta=(d*24/rec.el.rotH)*Math.PI*2;tilt=(rec.el.tilt||0)*D2R;}
- else{theta=d*(target==='moon'?Math.PI*2/27.3217:.5);tilt=0;}
- var sx=-Math.sin(tilt),cy=Math.cos(tilt),ct=Math.cos(theta),st=Math.sin(theta);
- return [sx*ct,cy,-sx*st];
+ return spinPoleAppVec(poleAtDeg(target,((ms==null?simMs:ms)-J2000)/86400000));
 }
 var EARTH_PAD={x:16,z:-34}, EARTH_LZ={x:78,z:128};   // LC-39A and its landing zone, on the walkable Earth land (surface-scene metres)
 var SURF={
@@ -3558,9 +4840,9 @@ var SURF={
   layers:['Upper haze — above 70 km','Cloud decks — 50–70 km: concentrated sulphuric acid','Below the clouds — pressure climbing past 90 bar, temperature past 400 °C','Touchdown — standing on Venus'],
   skyBodies:[]},
  titan:{name:'Titan',sky:0xcc8a3a,fog:0xc07f33,fogFar:150,hemiSky:0xd9a860,hemiGnd:0x4a3418,hemiI:0.85,sunCol:0xffd9a0,sunI:1.5,sunYaw:1.8,sunPitch:0.3,sunSize:8,startX:-28,startZ:15,startYaw:2.05,seed:14,ground:{low:[0.36,0.26,0.15],mid:[0.48,0.36,0.20],high:[0.62,0.52,0.36],amp:5,freq:0.017},scatter:'ice',
-  sub:'Orange smog, water-ice bedrock hard as stone, and rain, rivers and lakes of liquid methane. From this landing site Saturn never rises — Huygens came down on Titan’s far side from Saturn — so the sky holds only haze, the Sun and the stars.',
+  sub:'Orange smog, water-ice bedrock hard as stone, and rain, rivers and lakes of liquid methane. From this surveyed site Saturn never rises — it sits on Titan’s far side from Saturn, the same anti-Saturn hemisphere Huygens came down on — so the sky holds only haze, the Sun and the stars.',
   facts:[['Gravity','1.35 m/s² — with wings strapped on, you could fly here'],['Temperature','−179 °C'],['Atmosphere','95% N₂ · 1.5 bar — thicker than Earth’s'],['Sky','Orange photochemical haze']],
-  dists:['Saturn: 1,221,870 km away, ~5.5° wide — eleven times wider than our Moon looks from Earth — but it never rises from Huygens’ site: this is Titan’s anti-Saturn hemisphere, so Saturn stays below your horizon. Fly toward it and you will meet it in space.','The Sun: 1.43 billion km (9.58 AU). Its disc is a mere 0.055° — sunlight here is 1% of Earth’s, a permanent deep twilight by human standards.'],
+  dists:['Saturn: 1,221,870 km away, ~5.5° wide — eleven times wider than our Moon looks from Earth — but it never rises from this site: this is Titan’s anti-Saturn hemisphere (the hemisphere Huygens landed on), so Saturn stays below your horizon. Fly toward it and you will meet it in space.','The Sun: 1.43 billion km (9.58 AU). Its disc is a mere 0.055° — sunlight here is 1% of Earth’s, a permanent deep twilight by human standards.'],
   layers:['Haze layers — out to ~600 km: thicker than Earth’s whole atmosphere','Stratosphere — orange smog made by sunlight breaking methane','Near the surface — 1.5 bar of nitrogen, denser than Earth air','Touchdown — standing on Titan'],
   skyBodies:[{tex:'saturn',size:70,yaw:0.9,pitch:0.42,label:'🪐 Saturn'}]},
  europa:{name:'Europa',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xa8c4de,hemiGnd:0x20242c,hemiI:0.55,sunCol:0xfff6e0,sunI:2.4,sunYaw:2.2,sunPitch:0.35,sunSize:9,startYaw:0.8,seed:19,ground:{low:[0.52,0.58,0.68],mid:[0.80,0.85,0.92],high:[1,1,1],amp:1.7,freq:0.03,crack:[0.55,0.36,0.22]},scatter:'ice',stars:true,
@@ -3572,18 +4854,18 @@ var SURF={
   skyBodies:[{tex:'jupiter',size:150,yaw:0.8,pitch:0.5,label:'Jupiter'}]},
  enceladus:{name:'Enceladus',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xbcd2e8,hemiGnd:0x232830,hemiI:0.55,sunCol:0xfff6e0,sunI:2.4,sunYaw:2.6,sunPitch:0.3,sunSize:8,startYaw:1.4,seed:23,ground:{low:[0.88,0.92,0.97],mid:[0.94,0.97,1.0],high:[1,1,1],amp:1.3,freq:0.028},scatter:'ice',stars:true,plumes:true,
   sub:'The whitest world known — fresh ice falling from its own geysers keeps it mirror-bright. Saturn occupies a huge swath of sky, and vents near the south pole spray an ocean into space.',
-  facts:[['Gravity','0.113 m/s² — a good jump would take minutes to land'],['Temperature','−201 °C mean'],['Atmosphere','None (local plume gas only)'],['Famous for','Ocean geysers feeding Saturn’s E ring']],
+  facts:[['Gravity','0.113 m/s² — a 3 m/s jump stays airborne about a minute'],['Temperature','−201 °C mean'],['Atmosphere','None (local plume gas only)'],['Famous for','Ocean geysers feeding Saturn’s E ring']],
   dists:['Saturn: 237,948 km away, spanning ~28° — a wall of banded gold filling the sky.','The Sun: 1.43 billion km (9.58 AU) — sunlight at 1% strength.'],
   layers:['No atmosphere — straight down to the ice','The plume zone — geyser jets rise hundreds of kilometres','Touchdown — standing on Enceladus'],
   skyBodies:[{tex:'saturn',size:330,yaw:1.4,pitch:0.55,label:'🪐 Saturn'}]},
  triton:{name:'Triton',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xd8b8c4,hemiGnd:0x2a2026,hemiI:0.5,sunCol:0xffffff,sunI:2.2,sunYaw:2.9,sunPitch:0.8,sunSize:7,startYaw:0.7,seed:29,ground:{low:[0.38,0.26,0.24],mid:[0.66,0.50,0.46],high:[0.93,0.83,0.79],amp:2.6,freq:0.022},scatter:'ice',stars:true,
   sub:'Pink nitrogen frost on the coldest measured surface in the solar system. Neptune glows blue high in the sky; the Sun is a brilliant star that gives almost no warmth. Underfoot: the cantaloupe terrain, dimpled nitrogen ice mapped by Voyager 2.',
-  facts:[['Gravity','0.78 m/s²'],['Temperature','−235 °C — coldest surface ever measured'],['Atmosphere','Thin N₂ · ~0.0014 bar'],['Oddity','A captured Kuiper Belt world orbiting backwards']],
+  facts:[['Gravity','0.78 m/s²'],['Temperature','−235 °C — coldest surface ever measured'],['Atmosphere','Thin N₂ · ~14 microbar (1.4 Pa, ~1/70,000 of Earth sea-level pressure)'],['Oddity','A captured Kuiper Belt world orbiting backwards']],
   dists:['Neptune: 354,760 km away, spanning ~8° of sky.','The Sun: 4.50 billion km (30.1 AU) — sunlight here is ~900× weaker than on Earth; noon feels like deep twilight.'],
   layers:['Thin nitrogen exosphere — barely an atmosphere at all','Nitrogen geyser zone — dark plumes stain the pink ice','Touchdown — standing on Triton'],
   skyBodies:[{tex:'neptune',size:100,yaw:0.7,pitch:0.48,label:'Neptune'}]},
  pluto:{name:'Pluto',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0xcbb59a,hemiGnd:0x241c14,hemiI:0.5,sunCol:0xffffff,sunI:2.2,sunYaw:3.4,sunPitch:0.75,sunSize:6,startYaw:2.0,seed:31,ground:{low:[0.42,0.32,0.20],mid:[0.60,0.46,0.30],high:[0.80,0.70,0.54],amp:3.2,freq:0.02},scatter:'rocks',rockCol:0xa8845c,stars:true,
-  sub:'A dim, rust-and-cream world of nitrogen glaciers. The Sun is a dazzling star that lights the ground about as well as a full Moon lights Earth. Charon — half Pluto’s size — is locked face to face with Pluto, but from Sputnik Planitia it never rises: this glacier sits on Pluto’s far side from Charon, so Charon stays below your horizon.',
+  sub:'A dim, rust-and-cream world of nitrogen glaciers. The Sun is a dazzling star, but its light here is roughly 1,600 times dimmer than noon on Earth — a deep twilight, still far brighter than full moonlight on Earth. Charon — half Pluto’s size — is locked face to face with Pluto, but from Sputnik Planitia it never rises: this glacier sits on Pluto’s far side from Charon, so Charon stays below your horizon.',
   facts:[['Gravity','0.62 m/s²'],['Temperature','−229 °C mean'],['Atmosphere','Thin N₂, CH₄, CO — freezes out as Pluto cools'],['Famous for','Sputnik Planitia, the heart-shaped glacier']],
   dists:['Charon: just 19,591 km away, 3.5° wide — seven times wider than our Moon from Earth — but it never rises from Sputnik Planitia: this site is on Pluto’s anti-Charon hemisphere, so Charon stays below the horizon here. It hangs fixed in the sky only on Pluto’s Charon-facing side. Fly toward it and you will meet it in space.','The Sun: 5.9 billion km (39.5 AU) — a point of light ~1,600× dimmer than from Earth.'],
   layers:['Seasonal nitrogen atmosphere — thin and freezing out','Above the heart glacier — Sputnik Planitia','Touchdown — standing on Pluto'],
@@ -3596,7 +4878,7 @@ var SURF={
   skyBodies:[]},
  saturn:{name:'Saturn',kind:'deck',sky:0xe7d8a8,fog:0xdcc794,fogFar:140,hemiSky:0xf5eeda,hemiGnd:0x8a744a,hemiI:1.0,sunCol:0xfff3d6,sunI:1.9,sunYaw:0.9,sunPitch:0.55,sunSize:7,startYaw:2.0,seed:41,ground:{low:[0.72,0.62,0.38],mid:[0.85,0.76,0.52],high:[0.96,0.90,0.72],amp:2.4,freq:0.008},scatter:null,
   sub:'Pale gold cloud tops under a thin bright line — the rings, seen edge-on from within the system, crossing the whole sky. Like Jupiter, Saturn has no surface: the clouds go down forever.',
-  facts:[['Gravity','10.4 m/s² at the cloud tops'],['Temperature','−140 °C at the cloud tops'],['Atmosphere','96% H₂ · 3% He — bottomless'],['The rings','280,000 km wide, ~10 m thick — edge-on above you']],
+  facts:[['Gravity','10.4 m/s² at the cloud tops'],['Temperature','−140 °C at the cloud tops'],['Atmosphere','96% H₂ · 3% He — bottomless'],['The rings','Spanning 280,000 km across, ~10 m thick in places — edge-on above you']],
   dists:['The Sun: 1.43 billion km (9.58 AU), disc 0.055° — sunlight at 1% of Earth’s.','The rings from here: you drift beneath their plane; they cross the sky as a hairline of light, and their shadows band the clouds.'],
   layers:['Upper atmosphere — hydrogen and helium','Ammonia cloud deck','The 1-bar level — drifting with the gold cloud tops','Station-keeping in the clouds of Saturn'],
   skyBodies:[]},
@@ -3615,12 +4897,12 @@ var SURF={
  mercury:{name:'Mercury',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0x9a938a,hemiGnd:0x1c1a17,hemiI:0.5,sunCol:0xffffff,sunI:3.2,sunYaw:0.5,sunPitch:0.42,sunSize:18,startYaw:1.3,seed:53,ground:{low:[0.26,0.25,0.24],mid:[0.42,0.40,0.38],high:[0.58,0.56,0.53],amp:3.0,freq:0.02},scatter:'rocks',rockCol:0x8a8580,stars:true,
   sub:'The closest world to the Sun: a cratered, iron-hearted rock whose sky stays black at noon — there is essentially no air to scatter the light — while the ground under the Sun bakes at 430 °C.',
   facts:[['Gravity','3.7 m/s²'],['Temperature','167 °C mean · 430 °C by day · −180 °C by night'],['Atmosphere','Trace exosphere (O₂, Na, K) — effectively vacuum'],['Sky','Black, day and night']],
-  dists:['The Sun: 57.9 million km away (0.387 AU) — its disc spans ≈1.38°, nearly three times wider than from Earth, and sunlight here is up to 11× stronger.','A single solar day on Mercury — sunrise to sunrise — lasts 176 Earth days: two full Mercurian years.'],
+  dists:['The Sun: 57.9 million km away (0.387 AU) — its disc spans ≈1.38° at mean distance, nearly three times wider than from Earth; sunlight averages ~6.7× Earth’s and reaches ~11× at perihelion.','A single solar day on Mercury — sunrise to sunrise — lasts 176 Earth days: two full Mercurian years.'],
   layers:['No atmosphere to cross — only a trace exosphere of stray atoms','Descending straight to the cratered surface','Touchdown — standing on Mercury'],
   skyBodies:[]},
  ceres:{name:'Ceres',sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0x9a938a,hemiGnd:0x1c1a17,hemiI:0.5,sunCol:0xffffff,sunI:2.6,sunYaw:0.5,sunPitch:0.45,sunSize:6,startYaw:1.3,seed:59,ground:{low:[0.30,0.27,0.23],mid:[0.45,0.41,0.36],high:[0.62,0.58,0.52],amp:3.0,freq:0.02},scatter:'rocks',rockCol:0x8a7f72,stars:true,
   sub:'Occator crater, Dawn terrain.',
-  facts:[['Gravity','0.27 m/s²'],['Temperature','−105 °C mean'],['Atmosphere','Trace water vapour'],['Sky','Black']],
+  facts:[['Gravity','0.28 m/s²'],['Temperature','−105 °C mean'],['Atmosphere','Trace water vapour'],['Sky','Black']],
   dists:[],layers:['Touchdown — standing on Ceres'],skyBodies:[]}
 };
 Object.keys(SURF).forEach(function(k){SURF[k].id=k});
@@ -3683,7 +4965,7 @@ var FREE_LAND_SPOTS={
   {id:'tycho',name:'Tycho crater',lat:-43.3,lon:-11.4},
   {id:'spa',name:'South Pole–Aitken basin',lat:-53,lon:169},
   {id:'aristarchus',name:'Aristarchus plateau',lat:23.7,lon:-47.4}],
- mars:[{id:'preset',name:'Jezero Crater',lat:18.38,lon:77.58,preset:true},
+ mars:[{id:'preset',name:'Jezero Crater',lat:18.4447,lon:77.4508,preset:true},
   {id:'olympus',name:'Olympus Mons',lat:18.65,lon:-133.8},
   {id:'valles',name:'Valles Marineris',lat:-13.5,lon:-65},
   {id:'gale',name:'Gale Crater floor',lat:-4.6,lon:137.4},
@@ -3757,13 +5039,20 @@ function buildSurfSkyDome(cfg,g){
   'void main(){vec3 d=normalize(vDir);float el=asin(clamp(d.y,-1.,1.));',
   ' vec3 col=mix(uHor,uZen,pow(clamp(el/1.5708,0.,1.),0.55));',
   ' col=mix(col,uHor*0.82,(1.-smoothstep(-0.12,0.,el)));',
-  ' float mu=max(dot(d,normalize(uSunDir)),0.);',
-  ' col+=uHaloCol*(pow(mu,6.)*0.28+pow(mu,32.)*0.30)*uHalo;',
-  ' col=mix(col,uNightCol,uNight);',' vec3 tc=mix(vec3(0.85,0.16,0.018),vec3(0.025,0.22,0.72),uMars);',' float glow=pow(mu,mix(6.,18.,uMars))*uTwilight*max(uMars,uEarth);',' col=mix(col,tc,clamp(glow*0.96,0.,1.));',
+  /* Polish5 fragment cost (fullscreen dome under the physical
+     atmosphere): uSunDir is unit length by construction (dirYP
+     and the (0,1,0) init), so no per-fragment normalize; integer
+     powers are exact multiplies instead of pow(); the 0.001
+     dither uses a sin-free hash (same amplitude/distribution,
+     different grain). Gradient, halo and twilight maths unchanged. */
+  ' float mu=max(dot(d,uSunDir),0.);float mu2=mu*mu,mu6=mu2*mu2*mu2,mu32=mu6*mu6*mu6*mu6*mu6*mu2;',
+  ' col+=uHaloCol*(mu6*0.28+mu32*0.30)*uHalo;',
+  ' col=mix(col,uNightCol,uNight);',' vec3 tc=mix(vec3(0.85,0.16,0.018),vec3(0.025,0.22,0.72),uMars);',' float glow=(uMars>.5?mu6*mu6*mu6:mu6)*uTwilight*max(uMars,uEarth);',' col=mix(col,tc,clamp(glow*0.96,0.,1.));',
   ' col*=1.-uDarken;',
-  ' float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);',
+  ' vec2 hp=fract(gl_FragCoord.xy*vec2(0.1031,0.1030));hp+=dot(hp,hp.yx+33.33);float n=fract((hp.x+hp.y)*hp.x);',
   ' col=max(vec3(0.),col+(n-0.5)*0.001*(1.-uNight));',
   ' gl_FragColor=vec4(col*(1.-uAirless),1.);','#include <colorspace_fragment>','}'].join('\n')});
+ mat.userData.baseZen=new THREE.Color(p.zen);mat.userData.baseHor=new THREE.Color(p.hor); /* polish28: tint factors scale these per Sun elevation */
  var dome=new THREE.Mesh(new THREE.SphereGeometry(9000,48,32),mat);
  dome.name='Surface sky dome (gradient + haze)';dome.userData.isSky=true;
  dome.renderOrder=-100;dome.frustumCulled=false;g.add(dome);
@@ -3849,11 +5138,11 @@ function buildSurfaceGroup(cfg){
   if(b.tex==='moon')tgt=(cfg.id==='mars')?'phobos':(cfg.id==='earth'?'moon':null);
   _skyBodies.push({mesh:null,target:tgt,tex:b.tex,cfgBody:b,geoR:0,extF:1});});
  if(sunHalo)sunHalo.layers.set(2);
- g.userData.sky={sun:null,sunHalo:sunHalo,dome:_skyDome,haloBase:_skyP.halo,sunLight:dl,globeSun:globeSun,bodies:_skyBodies,stars:null,sunAlt:null,last:null,extraBuilt:false};
+ g.userData.sky={sun:null,sunHalo:sunHalo,dome:_skyDome,haloBase:_skyP.halo,sunLight:dl,globeSun:globeSun,bodies:_skyBodies,stars:null,sunAlt:null,last:null,extraBuilt:false,extraMs:null};
  if(cfg.id==='earth')g.userData.sky.isEarth=true;
  g.traverse(function(o){if(o.userData&&o.userData.isSurfStars)g.userData.sky.stars=o;});
  var drift=[];
- if(cfg.clouds){for(var ci=0;ci<14;ci++){var cs=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xffffff,transparent:true,opacity:0.35,depthWrite:false})); cs.userData.isSky=true; cs.position.set((R1(ci+400)-0.5)*700,55+R1(ci+430)*50,(R1(ci+460)-0.5)*700); var csc=90+R1(ci+480)*130; cs.scale.set(csc,csc*0.36,1); g.add(cs); drift.push(cs)}}
+ /* Polish28 fake removal: 14 hash-placed soft-dot sprites stood in for Earth surface clouds — invented weather at invented positions. Deleted; the real cloud layer is the measured texture on the globe/continuous Earth, and the surface sky is clear until real local cloud data exists. */
  if(cfg.plumes){for(var pi2=0;pi2<6;pi2++){var ps=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,color:0xeaf6ff,transparent:true,opacity:0.30,depthWrite:false})); var pa2=R1(pi2+500)*6.283,pd=90+R1(pi2+520)*70,px=Math.cos(pa2)*pd,pz=Math.sin(pa2)*pd; ps.position.set(px,surfHeight(cfg,px,pz)+16,pz); ps.scale.set(16,42,1); g.add(ps); drift.push(ps)}}
  /* ===== Distinct ground truth per world — no two terrains alike =====
     Each world gets the features its real surface is known for, placed on the
@@ -3891,7 +5180,7 @@ function buildSurfaceGroup(cfg){
   var pv=rover(1.15);pv.position.set(15,surfHeight(cfg,15,-11),-11);pv.rotation.y=-0.7;g.add(pv);
   var pvT=tagSprite('PERSEVERANCE · Jezero Crater','#fdba74');pvT.position.set(15,surfHeight(cfg,15,-11)+5.6,-11);g.add(pvT);
   var cu=rover(0.95);cu.position.set(-24,surfHeight(cfg,-24,18),18);cu.rotation.y=1.9;g.add(cu);
-  var cuT=tagSprite('CURIOSITY · Gale Crater','#fdba74');cuT.position.set(-24,surfHeight(cfg,-24,18)+5,18);g.add(cuT);
+  var cuT=tagSprite('CURIOSITY · at Gale Crater, shown here for scale','#fdba74');cuT.position.set(-24,surfHeight(cfg,-24,18)+5,18);g.add(cuT);
   /* FIX3 (user correction 2026-12-08): NO procedural dune ridges here.
      Nine smooth single-colour flattened spheres used to sit on this
      ground as "wind-carved dune ridges" — generic illustration, and in
@@ -3936,7 +5225,7 @@ function buildSurfaceGroup(cfg){
      (-72, 38) on the surveyed Titan ground. It used to be anchored to
      the (removed) invented methane lake at cfg.lake.x-20, cfg.lake.z+8. */
   hy.position.set(-72,surfHeight(cfg,-72,38),38);g.add(hy);
-  var hyT=tagSprite('HUYGENS PROBE · landed 14 Jan 2005','#fcd34d');hyT.position.set(-72,surfHeight(cfg,-72,38)+4.2,38);g.add(hyT)}
+  var hyT=tagSprite('HUYGENS PROBE · landed 10.2°S 167.6°E, shown for scale','#fcd34d');hyT.position.set(-72,surfHeight(cfg,-72,38)+4.2,38);g.add(hyT)}
  if(cfg.id==='europa'){
   /* FIX3 catalogue audit (2026-12-09): NO generic ice rafts here.
      Fourteen tilted boxes used to sit on this ground as "chaos terrain"
@@ -4098,11 +5387,13 @@ function buildSurfaceGroup(cfg){
    Frames: bodyPositionKm returns heliocentric vectors in the app frame
    (X = ecliptic x, Y = ecliptic north, Z = -ecliptic y). surfAppToEq
    rotates those into J2000 equatorial. The local frame is built from the
-   IAU pole (right ascension/declination of the body's north pole) and
-   prime-meridian angle W (Archinal et al., IAU WGCCRE 2009); synchronously
-   rotating moons use their parent's pole with the sub-parent meridian as
-   longitude 0, which is exact for a locked moon up to libration (a few
-   degrees). The surface scene's own convention is -Z = local north,
+   IAU pole series (right ascension/declination of the body's north
+   pole at the epoch, poleAtDeg) and prime-meridian angle W (Archinal
+   et al., IAU WGCCRE 2015; Earth: IERS CIP/GAST, polish15);
+   synchronously rotating moons use their own pole series and
+   tabulated W series, so libration about the mean sub-parent
+   meridian is real for the Moon (polish15) and every synchronous
+   moon (polish16). The surface scene's own convention is -Z = local north,
    +X = local east, +Y = up, so scene yaw = -azimuth, pitch = altitude.
    Landing sites are real places where the scene already models one
    (LC-39A, Apollo 11, Jezero, Huygens, Occator, Sputnik Planitia); other
@@ -4115,15 +5406,19 @@ function buildSurfaceGroup(cfg){
 var SURF_SITE={
  earth:{lat:28.6084,lon:-80.6043,note:'LC-39A, Kennedy Space Center'},
  moon:{lat:0.6741,lon:23.4731,note:'Apollo 11 landing site, Mare Tranquillitatis'},
- mars:{lat:18.38,lon:77.58,note:'Jezero Crater (Perseverance)'},
- mercury:{lat:0,lon:0,note:'no defined site — equator / prime meridian'},
- venus:{lat:0,lon:0,note:'no defined site — equator / prime meridian'},
- titan:{lat:-10.2,lon:167.6,note:'Huygens landing site (approx)'},
+ mars:{lat:18.4447,lon:77.4508,note:'Jezero Crater (Perseverance; MOLA DEM / HiRISE crop centre)'},
+ mercury:{lat:0,lon:180,note:'equatorial terrain (MESSENGER DEM crop centre)'},
+ venus:{lat:65,lon:3.3,note:'Maxwell Montes (Magellan DEM crop centre)'},
+ titan:{lat:20,lon:180,note:'equatorial terrain (Cassini topography crop centre; anti-Saturn hemisphere, like the Huygens site — the DISR mosaic is reference imagery only, not this ground)'},
  europa:{lat:-25.2,lon:88.6,note:'Pwyll crater (USGS Galileo DTM)'},
- enceladus:{lat:-75,lon:0,note:'south-polar tiger-stripe terrain'},
+ enceladus:{lat:-55,lon:0,note:'south-polar terrain (Cassini DEM crop centre)'},
+ mimas:{lat:-1.4,lon:-111,note:'Herschel crater (SPC shape-model crop centre)'},
+ tethys:{lat:32,lon:-129,note:'Odysseus crater (SPC shape-model crop centre)'},
+ dione:{lat:0,lon:180,note:'equatorial terrain (SPC shape-model crop centre)'},
+ rhea:{lat:0,lon:180,note:'equatorial terrain (SPC shape-model crop centre)'},
  triton:{lat:20,lon:32,note:'cantaloupe terrain (Schenk et al. 2021 merged DEM)'},
  pluto:{lat:20,lon:180,note:'Sputnik Planitia (approx)'},
- ceres:{lat:19.9,lon:238.9,note:'Occator crater (approx)'}
+ ceres:{lat:19.8,lon:238.8,note:'Occator crater (Dawn shape-model crop centre)'}
 };
 /* FIX3 item 16 — FREE LANDING ANYWHERE: the preset sites in SURF_SITE
    stay frozen, but a landing the user chooses (lat/lon, or a named spot)
@@ -4155,57 +5450,134 @@ function surfSite(id){var c=SURF_CUSTOM_SITE[id];if(c)return c;return SURF_SITE[
    follows the data: Europa now stands in Pwyll crater (USGS Galileo
    DTM), Triton on the cantaloupe terrain at 20 N, 32 E (Schenk merged
    DEM). The freeze below still blocks any runtime move; a future site
-   change needs a source edit with the same justification recorded here. */
+   change needs a source edit with the same justification recorded here.
+   Polish6 (2026-12-16) applied the same rule to every landable body:
+   the sky site IS the DEM crop centre (assets/terrain/<id>.json
+   latitude/longitude) for all 15 REAL_TERRAIN bodies. Before this,
+   Mercury/Venus stood on DEM crops at lon 180 (Venus: Maxwell Montes
+   at 65 N) while the sky was computed for equator/prime meridian,
+   Titan's sky was computed for the Huygens site (-10.2, 167.6) while
+   the ground was the equatorial crop at (20, 180), Enceladus' sky
+   sat 20 degrees of latitude from its DEM, and Mimas/Tethys/Dione/
+   Rhea had no site at all (equator/prime fallback) while their DEMs
+   are Herschel/Odysseus/anti-Saturn crops — the Sun, parent planet
+   and stars were placed for a place the user was not standing.
+   Titan at lon 180 is still the anti-Saturn hemisphere, so Saturn
+   still never rises there, exactly as at the Huygens site.
+   Polish7 (2026-12-16) corrected three DEM longitude labels themselves
+   (DEM json and this table together, heights untouched) while registering
+   the ground atlas against named features in the actual maps: Herschel
+   is at 111.8 W and Odysseus at 128.9 W, so their east-positive site
+   longitudes are -111/-129, not +111/+129 (the west-positive catalogue
+   values had been used as east angles — sky and atlas sampling stood
+   on the opposite side of each moon from the crater underfoot); and
+   Maxwell Montes is at 65.2 N, 3.3 E, not lon 180 (the DEM heights,
+   mean 7.4 km / max 11.6 km, are the Ishtar highlands; at 65 N, 180 E
+   Venus is polar plain). Europa/Ceres labels were already east-positive
+   (Pwyll 88.6 E, Occator 238.8 E) and are unchanged. */
 Object.keys(SURF_SITE).forEach(function(k){Object.freeze(SURF_SITE[k]);});
 Object.freeze(SURF_SITE);
-/* IAU WGCCRE 2009 pole (a0/d0, deg) and prime meridian W0 (deg at J2000)
-   with rotation rate (deg/day). Earth is special: its pole is the
-   degenerate IAU case, so it uses the GMST frame directly (surfBasis).
-   Moons marked sync:* are tidally locked; their frame is derived from the
-   live parent direction instead of a tabulated W0. */
+/* IAU WGCCRE 2015 prime meridian W0 (deg at J2000) with rotation
+   rate (deg/day); the pole comes from poleAtDeg (full alpha0/delta0
+   series, polish14) — no a0/d0 copy here to drift from it. Earth is
+   special: WGCCRE refers it to IERS, so it uses the CIP/GAST frame
+   directly (earthFrameEq, polish15).
+   Moons marked sync:* are tidally locked; their 0 deg meridian is by
+   definition the mean sub-parent meridian (WGCCRE Table 2 footnotes:
+   Europa's Cilix crater defines 182 deg, Ganymede's Anat 128 deg,
+   Callisto's Saga 326 deg — each offset so 0 faces the parent).
+   Polish16: they carry their tabulated WGCCRE 2015 W0 + rate (and
+   the periodic W terms in primeMeridianDeg), spinning steadily in
+   the (Q,P,QxP) triad like the Moon (polish15), so optical
+   libration against the live parent direction is real — Titan
+   +-3.3 deg lon, Iapetus +-3.3, Mimas +-2.4, Europa +-1.1,
+   Tethys +-0.8 lat — instead of the sub-parent lock that pinned
+   sub-parent longitude to exactly 0. The tabulated W0 values have
+   drifted against the modern ephemeris (mean sub-parent longitude
+   +8.65 deg for Mimas, -4.50 Enceladus, +4.54 Amalthea over the
+   cached Horizons window 2026-09..2027-03), so each w0 below is
+   the WGCCRE value plus that measured mean offset (fit constant,
+   disclosed per entry): the mean face stays registered to the
+   parent as the longitude system defines it, and the libration
+   rock about that mean is the tabulated series'. Rate drift since
+   the calibration window is not modelled. Pluto's w0 carries
+   Charon's +1.51 offset so the double-synchronous pair stays
+   registered to each other. */
 var SURF_SPIN={
- /* IAU WGCCRE 2015 rotational elements (pole RA/Dec J2000, W0 + rate*d).
-    Without these the giant planets had no body-fixed basis, so a borrowed
-    sky globe kept its observatory-frame spin and its pole pointed the
-    wrong way in a surface sky (Earth-from-Moon report, 2026-12-12). */
- sun:{a0:286.13,d0:63.87,w0:84.176,rate:14.1844},
- jupiter:{a0:268.057,d0:64.495,w0:284.95,rate:870.536},
- saturn:{a0:40.589,d0:83.537,w0:38.90,rate:810.7939024},
- uranus:{a0:257.311,d0:-15.175,w0:203.81,rate:-501.1600928},
- neptune:{a0:299.36,d0:43.46,w0:249.978,rate:541.1397757},
- mars:{a0:317.681,d0:52.886,w0:176.901,rate:350.891983},
- mercury:{a0:281.01,d0:61.45,w0:329.55,rate:6.1385025},
- venus:{a0:272.76,d0:67.16,w0:160.2,rate:-1.4813688},
- ceres:{a0:291.42744,d0:66.76033,w0:170.65,rate:952.15327},
- pluto:{a0:313.02,d0:9.09,w0:236.77,rate:-56.3623195},
- moon:{sync:'earth'},phobos:{sync:'mars'},deimos:{sync:'mars'},
- io:{sync:'jupiter'},europa:{sync:'jupiter'},ganymede:{sync:'jupiter'},callisto:{sync:'jupiter'},amalthea:{sync:'jupiter'},
- mimas:{sync:'saturn'},enceladus:{sync:'saturn'},tethys:{sync:'saturn'},dione:{sync:'saturn'},rhea:{sync:'saturn'},titan:{sync:'saturn'},iapetus:{sync:'saturn'},
- miranda:{sync:'uranus'},ariel:{sync:'uranus'},umbriel:{sync:'uranus'},titania:{sync:'uranus'},oberon:{sync:'uranus'},
- triton:{sync:'neptune'},proteus:{sync:'neptune'},nereid:{sync:'neptune'},charon:{sync:'pluto'}
+ /* IAU WGCCRE 2015 rotational elements (W0 + rate*d; pole series
+    in poleAtDeg — one evaluator, no drift). Without these the
+    giant planets had no body-fixed basis, so a borrowed sky globe
+    kept its observatory-frame spin and its pole pointed the wrong
+    way in a surface sky (Earth-from-Moon report, 2026-12-12).
+    Polish12 adds the three bodies that had NO entry (Makemake, Eris)
+    or a wrong one (Nereid was listed synchronous; it spins in
+    11.594 h). Rates are 8640/rotH except where the IAU longitude
+    system defines its own (Neptune's IAU rate implies 15.966 h vs
+    the 16.11 h magnetic period; Saturn/Uranus interior periods have
+    since been refined — the IAU W system is kept so map longitudes
+    stay registered; see polish12.md).
+    Polish13 W audit against WGCCRE 2015 Tables 1-3: Mercury
+    329.55/6.1385025 was the 2009 value (2015 MESSENGER:
+    329.5988/6.1385108 + libration series); Mars 176.901 was the
+    superseded 1997 value (2015: 176.049863 + 350.891982443297d
+    + 0.584542 sin(95.391654+0.5042615T), i.e. W=176.632 at J2000,
+    Viking 1 fixed at 47.95137 W); Ceres paired the Dawn-final pole
+    with the interim W0 170.65 (final: 170.309, Kait crater at 0,
+    rate 952.1532635); Pluto was the pre-2006 system (see SPIN_POLE
+    note). Sun/Venus/Jupiter/Saturn/Uranus/Neptune W0+rate verified
+    unchanged; Neptune's -0.48 sin N term is in primeMeridianDeg. */
+ sun:{w0:84.176,rate:14.1844},
+ jupiter:{w0:284.95,rate:870.536},
+ saturn:{w0:38.90,rate:810.7939024},
+ uranus:{w0:203.81,rate:-501.1600928},
+ neptune:{w0:249.978,rate:541.1397757}, /* -0.48 sin(357.85+52.316T) in primeMeridianDeg */
+ mars:{w0:176.049863,rate:350.891982443297}, /* +0.584542 sin(95.391654+0.5042615T) in primeMeridianDeg */
+ mercury:{w0:329.5988,rate:6.1385108}, /* + libration series in primeMeridianDeg; 20 deg meridian = Hun Kal */
+ venus:{w0:160.2,rate:-1.4813688},
+ ceres:{w0:170.309,rate:952.1532635}, /* Dawn final (dawn_ceres_v06): Kait crater defines 0 deg; interim W0 was 170.65 */
+ haumea:{w0:0,rate:2206.704}, /* measured pole (Proudfoot+2024); rate=8640/3.915341h; w0 phase conventional — no resolved surface to register */
+ pluto:{w0:304.20,rate:56.3625225}, /* WGCCRE 2015 Table 3 positive pole; 0 deg = mean sub-Charon meridian; w0 = tabulated 302.695 + 1.51 polish16 phase calibration (Charon's measured mean offset, so the pair stays registered) */
+ makemake:{w0:0,rate:378.5058}, /* rate=8640/22.8266h double-peaked (Hromakina+2019; 11.4133h alias not excluded); pole is the disclosed ecliptic-north placeholder — true pole unmeasured, likely 63-87 deg to ecliptic; w0 conventional */
+ eris:{w0:0,rate:22.8052}, /* synchronous: rate=360/15.785899d (Szakats+2023); pole assumed = Dysnomia orbit pole (Holler+2021); w0 conventional — Dysnomia is not in the scene to register the locked face */
+ nereid:{w0:0,rate:745.213}, /* NOT synchronous: rate=8640/11.594h (Kiss+2016 Kepler); pole unknown, Neptune's is a disclosed placeholder */
+ moon:{w0:38.3213,rate:13.17635815}, /* IAU 2009 ME (pck00010 BODY301): W series + E1..E13 terms in primeMeridianDeg — libration is the rock of this steady spin against Earth's varying direction; 0 deg = mean sub-Earth meridian */
+ /* polish16: w0 = WGCCRE 2015 Table 2/3 W0 + measured mean
+    sub-parent-longitude offset vs cached Horizons vectors
+    (2026-09..2027-03 fit; offset in each comment), rate and
+    periodic W terms tabulated (primeMeridianDeg). sync: names
+    the parent the moon is locked to; it no longer locks the
+    frame — libration about the mean is real. */
+ phobos:{w0:35.18,rate:1128.84475928,sync:'mars'}, /* 34.996+0.18 */
+ deimos:{w0:79.41,rate:285.16188899,sync:'mars'}, /* 79.399+0.01 */
+ io:{w0:200.00,rate:203.4889538,sync:'jupiter'}, /* 200.39-0.39 */
+ europa:{w0:34.53,rate:101.3747235,sync:'jupiter'}, /* 36.022-1.49 */
+ ganymede:{w0:41.62,rate:50.3176081,sync:'jupiter'}, /* 44.064-2.44 */
+ callisto:{w0:260.36,rate:21.5710715,sync:'jupiter'}, /* 259.51+0.85 */
+ amalthea:{w0:236.21,rate:722.6314560,sync:'jupiter'}, /* 231.67+4.54 */
+ mimas:{w0:342.11,rate:381.9945550,sync:'saturn'}, /* 333.46+8.65 */
+ enceladus:{w0:1.82,rate:262.7318996,sync:'saturn'}, /* 6.32-4.50 */
+ tethys:{w0:8.18,rate:190.6979085,sync:'saturn'}, /* 8.95-0.77 */
+ dione:{w0:356.87,rate:131.5349316,sync:'saturn'}, /* 357.6-0.73 */
+ rhea:{w0:232.38,rate:79.6900478,sync:'saturn'}, /* 235.16-2.79 */
+ titan:{w0:188.66,rate:22.5769768,sync:'saturn'}, /* 186.5855+2.07 */
+ iapetus:{w0:352.50,rate:4.5379572,sync:'saturn'}, /* 355.2-2.70 */
+ miranda:{w0:31.38,rate:-254.6906892,sync:'uranus'}, /* 30.70+0.68 */
+ ariel:{w0:157.12,rate:-142.8356681,sync:'uranus'}, /* 156.22+0.90 */
+ umbriel:{w0:108.98,rate:-86.8688923,sync:'uranus'}, /* 108.05+0.93 */
+ titania:{w0:78.64,rate:-41.3514316,sync:'uranus'}, /* 77.74+0.90 */
+ oberon:{w0:7.59,rate:-26.7394932,sync:'uranus'}, /* 6.77+0.82 */
+ triton:{w0:299.29,rate:-61.2572637,sync:'neptune'}, /* 296.53+2.76 */
+ proteus:{w0:96.26,rate:320.7654228,sync:'neptune'}, /* 93.38+2.88 */
+ charon:{w0:124.20,rate:56.3625225,sync:'pluto'} /* 122.695+1.51 */
 };
-var SURF_POLE={
- earth:{a0:0,d0:90},jupiter:{a0:268.056,d0:64.495},saturn:{a0:40.589,d0:83.537},
- mars:{a0:317.681,d0:52.886},neptune:{a0:299.36,d0:43.46},uranus:{a0:257.311,d0:-15.175},
- pluto:{a0:313.02,d0:9.09}
-};
-/* A moon's own spin pole (IAU/SPICE PCK, NAIF pck00007 — IAU 1994/1997).
-   Using the PARENT's pole here was the first version's bug: the Moon's pole
-   is 23 deg from Earth's, so Earth sat at latitude 26.5 deg in the Moon
-   frame instead of ~0 (caught by moonEarthCheck). A moon's pole is close
-   to — but not the same as — its parent's; Iapetus (318.16, 75.03) is
-   15 deg from Saturn's pole, and Triton (299.36, 41.17) is not Neptune's.
-   Moons with no entry fall back to the parent's pole (error < ~1 deg for
-   the Jovian/Saturnian regulars; Nereid has no IAU pole — its rotation
-   is not synchronous — so Neptune's pole is a documented approximation). */
-var SURF_MOON_POLE={
- moon:{a0:269.9949,d0:66.5392},phobos:{a0:317.68,d0:52.90},deimos:{a0:316.65,d0:53.52},
- io:{a0:268.05,d0:64.50},europa:{a0:268.08,d0:64.51},ganymede:{a0:268.20,d0:64.57},callisto:{a0:268.72,d0:64.83},
- mimas:{a0:40.66,d0:83.52},enceladus:{a0:40.66,d0:83.52},tethys:{a0:40.66,d0:83.52},dione:{a0:40.66,d0:83.52},
- rhea:{a0:40.38,d0:83.55},titan:{a0:36.41,d0:83.94},iapetus:{a0:318.16,d0:75.03},
- miranda:{a0:257.43,d0:-15.10},ariel:{a0:257.43,d0:-15.10},umbriel:{a0:257.43,d0:-15.10},titania:{a0:257.43,d0:-15.10},oberon:{a0:257.43,d0:-15.08},
- triton:{a0:299.36,d0:41.17},proteus:{a0:299.27,d0:42.91},charon:{a0:313.02,d0:9.09}
-};
+/* Polish14: SURF_POLE/SURF_MOON_POLE copies deleted — surfBasis
+   reads poleAtDeg(id,d) directly (a moon's OWN pole series, not its
+   parent's: the Moon's pole is 23 deg from Earth's, Iapetus's
+   ~15 deg from Saturn's, Triton's 22.66 deg from Neptune's and
+   precessing around it; Nereid follows Neptune's as the disclosed
+   placeholder). Using the parent's pole was the first version's
+   bug (Earth sat at latitude 26.5 deg in the Moon frame instead of
+   ~0, caught by moonEarthCheck). */
 var SURF_NIGHT_BG={earth:0x0a1626,mars:0x140d08,venus:0x241a08,titan:0x1d1204};
 function s01(x){return Math.max(0,Math.min(1,x));}
 function s3dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
@@ -4219,8 +5591,118 @@ function s3norm(a){var l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2
 function surfAppToEq(v){
  return [v[0],(-v[2])*CEPS-v[1]*SEPS,(-v[2])*SEPS+v[1]*CEPS];
 }
-function surfPoleVec(p){var a=p.a0*D2R,d=p.d0*D2R;return [Math.cos(d)*Math.cos(a),Math.cos(d)*Math.sin(a),Math.sin(d)];}
-function surfGMST(ms){var d=(ms-J2000)/86400000,T=d/36525,g=280.46061837+360.98564736629*d+0.000387933*T*T-T*T*T/38710000;g%=360;if(g<0)g+=360;return g*D2R;}
+function surfPoleVec(p){var a=p[0]*D2R,d=p[1]*D2R;return [Math.cos(d)*Math.cos(a),Math.cos(d)*Math.sin(a),Math.sin(d)];} /* p = poleAtDeg output [alpha0,delta0] deg */
+function surfGMST(ms){var d=(ms-J2000)/86400000;return gmstDeg(d+ut1MinusClockSec(d)/86400)*D2R;} /* polish15/16: one GMST formula, evaluated at UT1 */
+/* Polish13: THE prime-meridian angle W (deg) for every non-sync body,
+   d = days since J2000 — one function for the observatory spin
+   (rotation.y in the (Q,P,QxP) group), surfBasis (destination
+   canonical + surface sky) and the Mars rovers, so no view can show
+   a different face. Earth (polish15): W is read off the IERS
+   CIP/GAST basis (earthFrameEq) in its (Q,P,QxP) triad —
+   cos W = X.Q, sin W = X.(P x Q) — so triad+W reconstructs the
+   Greenwich meridian exactly; it is no longer GMST-90 (that was
+   the J2000-pole frame, 0.93 deg off in W at 2026, and near J2000
+   the CIP RA swings as the pole passes within nutation amplitude
+   of the J2000 pole — W compensates, the combined attitude is
+   continuous). Periodic terms are the WGCCRE 2015 series with
+   amplitude >= 0.01 deg: Mercury's libration (M1..M5, 88-day
+   period), Mars's dominant nutation term (the <0.0002 deg terms
+   are omitted), Neptune's -0.48 sin N, and (polish15) the Moon's
+   full IAU 2009 E1..E13 series — the 3.5610 sin E1 term is the
+   nodal libration of the prime meridian itself.
+   The pole paired with W is poleAtDeg(id,d) (full alpha0/delta0
+   nutation/precession series, polish14; Earth: ITRS pole,
+   polish15/17).
+   Polish16: sync moons carry their tabulated W0/rate/periodic
+   terms (WGCCRE Table 2; the large slow terms — Mimas -44.85
+   sin S5, Triton +22.25 sin N7, Phobos +1.143 sin M5 — are the
+   nodal/physical libration of the meridian itself and pair with
+   the pole series), so libration against the live parent is
+   real. d is the UTC clock; W is evaluated at TT (polish16
+   time scales), as the tables' epoch is JD 2451545.0 TDB. */
+function primeMeridianDeg(id,d,ttSec){
+ if(id==='earth'){var ef=earthFrameEq(d),al=Math.atan2(ef[7],ef[6]),
+   qx=-Math.sin(al),qy=Math.cos(al),
+   px=ef[7]*0-ef[8]*qy,py=ef[8]*qx-ef[6]*0,pz=ef[6]*qy-ef[7]*qx;
+  var wE=Math.atan2(ef[0]*px+ef[1]*py+ef[2]*pz,ef[0]*qx+ef[1]*qy)/D2R;
+  return ((wE%360)+360)%360;}
+ var sp=(typeof SURF_SPIN!=='undefined')?SURF_SPIN[id]:null;
+ if(!sp)return 0;
+ var dTT=d+(ttSec===undefined?ttMinusClockSec(d):ttSec)/86400; /* polish16: W argument is TDB */
+ var w=sp.w0+sp.rate*dTT,T=dTT/36525;
+ if(id==='mercury'){
+  w+=0.01067257*Math.sin((174.7910857+4.092335*dTT)*D2R)
+    -0.00112309*Math.sin((349.5821714+8.184670*dTT)*D2R)
+    -0.00011040*Math.sin((164.3732571+12.277005*dTT)*D2R)
+    -0.00002539*Math.sin((339.1643429+16.369340*dTT)*D2R)
+    -0.00000571*Math.sin((153.9554286+20.461675*dTT)*D2R);
+ }else if(id==='mars'){
+  w+=0.584542*Math.sin((95.391654+0.5042615*T)*D2R);
+ }else if(id==='neptune'){
+  w-=0.48*Math.sin((357.85+52.316*T)*D2R);
+ }else if(id==='moon'){
+  /* IAU 2009 ME prime meridian (pck00010 BODY301_NUT_PREC_PM):
+     E1..E13 arguments as in poleAtDeg's Moon pole series. The
+     -1.4e-12 d^2 term is <0.0002 deg over +-1000 yr, omitted. */
+  w+=3.5610*_sinD(125.045-1935.5364525*T)+0.1208*_sinD(250.089-3871.072905*T)
+    -0.0642*_sinD(260.008+475263.3328725*T)+0.0158*_sinD(176.625+487269.629985*T)
+    +0.0252*_sinD(357.529+35999.0509575*T)-0.0066*_sinD(311.589+964468.49931*T)
+    -0.0047*_sinD(134.963+477198.869325*T)-0.0046*_sinD(276.617+12006.300765*T)
+    +0.0028*_sinD(34.226+63863.5132425*T)+0.0052*_sinD(15.134-5806.6093575*T)
+    +0.0040*_sinD(119.743+131.84064*T)+0.0019*_sinD(239.961+6003.1503825*T)
+    -0.0044*_sinD(25.053+473327.79642*T);
+ }else if(id==='phobos'){
+  /* WGCCRE 2015 Table 2: W quadratic term + M1..M5 series
+     (M5 is the fast physical-libration argument). */
+  w+=12.72192797*T*T+1.42421769*_sinD(190.72646643+15917.10818695*T)
+    -0.02273783*_sinD(21.46892470+31834.27934054*T)
+    +0.00410711*_sinD(332.86082793+19139.89694742*T)
+    +0.00631964*_sinD(394.93256437+38280.79631835*T)
+    +1.143*_sinD(189.63271560+41215158.18420050*T+12.71192322*T*T);
+ }else if(id==='deimos'){
+  w+=-2.73954829*_sinD(121.46893664+660.22803474*T)
+    -0.39968606*_sinD(231.05028581+660.99123540*T)
+    -0.06563259*_sinD(251.37314025+1320.50145245*T)
+    -0.02912940*_sinD(217.98635955+38279.96125550*T)
+    +0.01699160*_sinD(196.19729402+19139.83628608*T);
+ }else if(id==='amalthea'){var J1=73.32+91472.9*T;
+  w+=0.76*_sinD(J1)-0.01*_sinD(2*J1);
+ }else if(id==='io'){
+  w+=-0.085*_sinD(283.90+4850.7*T)-0.022*_sinD(355.80+1191.3*T);
+ }else if(id==='europa'){
+  w+=-0.980*_sinD(355.80+1191.3*T)-0.054*_sinD(119.90+262.1*T)
+    -0.014*_sinD(229.80+64.3*T)-0.008*_sinD(352.25+2382.6*T);
+ }else if(id==='ganymede'){
+  w+=0.033*_sinD(355.80+1191.3*T)-0.389*_sinD(119.90+262.1*T)
+    -0.082*_sinD(229.80+64.3*T);
+ }else if(id==='callisto'){
+  w+=0.061*_sinD(119.90+262.1*T)-0.533*_sinD(229.80+64.3*T)
+    -0.009*_sinD(113.35+6070.0*T);
+ }else if(id==='mimas'){
+  w+=-13.48*_sinD(177.40-36505.5*T)-44.85*_sinD(316.45+506.2*T);
+ }else if(id==='tethys'){
+  w+=-9.60*_sinD(300.00-7225.9*T)+2.23*_sinD(316.45+506.2*T);
+ }else if(id==='rhea'){
+  w+=-3.08*_sinD(345.20-1016.3*T);
+ }else if(id==='miranda'){var U11=102.23-2024.22*T,U12=316.41+2863.96*T;
+  w+=-1.27*_sinD(U12)+0.15*_sinD(2*U12)+1.15*_sinD(U11)-0.09*_sinD(2*U11);
+ }else if(id==='ariel'){
+  w+=0.05*_sinD(316.41+2863.96*T)+0.08*_sinD(304.01-51.94*T);
+ }else if(id==='umbriel'){
+  w+=-0.09*_sinD(316.41+2863.96*T)+0.06*_sinD(308.71-93.17*T);
+ }else if(id==='titania'){
+  w+=0.08*_sinD(340.82-75.32*T);
+ }else if(id==='oberon'){
+  w+=0.04*_sinD(259.14-504.81*T);
+ }else if(id==='proteus'){
+  w+=-0.48*_sinD(357.85+52.316*T)+0.04*_sinD(142.61+2824.6*T);
+ }else if(id==='triton'){var N7=177.85+52.316*T;
+  w+=22.25*_sinD(N7)+6.73*_sinD(2*N7)+2.05*_sinD(3*N7)+0.74*_sinD(4*N7)
+    +0.28*_sinD(5*N7)+0.11*_sinD(6*N7)+0.05*_sinD(7*N7)+0.02*_sinD(8*N7)
+    +0.01*_sinD(9*N7);
+ }
+ return ((w%360)+360)%360; /* keep trig arguments small at large |d| */
+}
 function surfBodyVec(fromId,toId,ms){
  var pf=bodyPositionKm(fromId,ms),pt=bodyPositionKm(toId,ms);
  if(!pf||!pt)return null;
@@ -4241,18 +5723,15 @@ function surfRaDec(raDeg,decDeg){var ra=raDeg*D2R,dc=decDeg*D2R;return [Math.cos
 function surfBasis(id,ms){
  var d=(ms-J2000)/86400000,sp=SURF_SPIN[id];
  if(id==='earth'){
-  var g=surfGMST(ms);
-  return {X:[Math.cos(g),Math.sin(g),0],Y:[-Math.sin(g),Math.cos(g),0],Z:[0,0,1]};
+  var ef=earthFrameEq(d); /* polish15/17: IERS CIP/GAST + polar-motion (ITRS) basis (was J2000 pole + GMST meridian) */
+  return {X:[ef[0],ef[1],ef[2]],Y:[ef[3],ef[4],ef[5]],Z:[ef[6],ef[7],ef[8]]};
  }
- if(sp&&sp.sync){
-  var pp=SURF_MOON_POLE[id]||SURF_POLE[sp.sync]||SURF_POLE.earth,P=surfPoleVec(pp);
-  var upar=surfBodyDir(id,sp.sync,ms);if(!upar)return null;
-  var X=s3norm(s3sub(upar,s3scale(P,s3dot(upar,P))));
-  if(!isFinite(X[0]+X[1]+X[2]))return null;
-  return {X:X,Y:s3cross(P,X),Z:P};
- }
- var pole=surfPoleVec(sp||{a0:0,d0:90}),P2=pole;
- var a0=(sp?sp.a0:0)*D2R,Q=[-Math.sin(a0),Math.cos(a0),0],W=((sp?sp.w0:0)+(sp?sp.rate:0)*d)*D2R;
+ /* polish16: sync moons take the generic pole + W branch below —
+    the sub-parent lock (X = live parent direction, sub-parent
+    longitude exactly 0) is deleted, so libration is real in the
+    canonical/destination/surface-sky basis too. */
+ var pp2=poleAtDeg(id,d),P2=surfPoleVec(pp2);
+ var a0=pp2[0]*D2R,Q=[-Math.sin(a0),Math.cos(a0),0],W=primeMeridianDeg(id,d)*D2R; /* polish13: W0+rate*d+periodic terms, same function the observatory spin uses; polish14: Q from the pole RA at this epoch */
  var PxQ=s3cross(P2,Q),cw=Math.cos(W),sw=Math.sin(W);
  var X2=[Q[0]*cw+PxQ[0]*sw,Q[1]*cw+PxQ[1]*sw,Q[2]*cw+PxQ[2]*sw];
  return {X:X2,Y:s3cross(P2,X2),Z:P2};
@@ -4322,37 +5801,90 @@ function surfSkyPoleReport(observerId,targetId,ms,dirEq){
    procedural layer was fogged out entirely at 9000+ m. */
 function surfRealStars(cfg){var pts=makeSimulationSky();pts.userData.isSurfStars=true;pts.layers.set(2);pts.traverse(o=>o.layers.set(2));setSkyOpacity(pts,0);return pts;}
 /* Extra bodies that have no fixed skyBodies entry: Deimos for Mars, and
-   ephemeris-backed sibling moons for moon surfaces (cap 2, only if the
-   disc resolves to more than 0.05 deg). Sprites reuse the grey moon disc. */
-function surfSkyAddExtras(cfg,ms){
+   sibling moons for moon surfaces (cap 2, only if the disc resolves
+   to more than 0.05 deg).
+   Polish9 vanishing audit: candidates required a cached ephemeris
+   vector, so outside the ~180-day cache window every sibling moon
+   vanished — while surfSkyCompute itself positions bodies through
+   bodyPositionKm, which already falls back to the calculated mean
+   moon orbit (moonOffsetKm) exactly as it does for the parent.
+   The gate was the only thing missing. Selection was also frozen
+   at first entry (extraBuilt once per cached surface group): enter
+   when a sibling is far/small and it never appeared, however close
+   it later came under time warp. Now candidates rank on the same
+   position source the sky renders from (cached ephemeris when
+   present, mean orbit otherwise — positionSource() says which in
+   the sky report), and the cap-2 set re-ranks when sim time moves
+   an hour, with hysteresis so near-equal discs do not swap
+   borrowed globes back and forth. */
+function surfSkyRefreshExtras(cfg,ms){
  var g=surfCache[cfg.id];if(!g||!g.userData.sky)return;
  var sky=g.userData.sky,R=window.UniverseRealism;
- function addMoon(target){
-  if(!R||!R.BODIES[target])return;
+ sky.extraBuilt=true;sky.extraMs=ms;
+ function addMoon(target,fixed){
+  if(!R||!R.BODIES[target])return null;
+  if(sky.bodies.some(function(b){return b.target===target}))return null;
   /* FIX3 item 12 (unified) — no sprite: borrow the real moon mesh. */
   var o=skyRealObj(target);
   if(o)skyBorrowObj(o);
-  sky.bodies.push({mesh:o||null,target:target,tex:'moon',cfgBody:null,geoR:o?skyMeshGeoR(o,target):0,extF:1});
+  var entry={mesh:o||null,target:target,tex:'moon',cfgBody:null,geoR:o?skyMeshGeoR(o,target):0,extF:1,extra:true,extraFixed:!!fixed};
+  sky.bodies.push(entry);return entry;
  }
- if(cfg.id==='mars'){addMoon('deimos');return;}
+ if(cfg.id==='mars'){addMoon('deimos',true);return;}
  var parent=R&&R.BODIES[cfg.id]&&R.BODIES[cfg.id].parent;
  if(!parent||parent==='sun')return;
+ /* Sibling distance from parent-relative offsets: the parent
+  * position cancels, so this is surfBodyDist without re-solving
+  * the planet ephemeris per candidate on every re-rank. */
+ var selfRec=(typeof moonRecs!=='undefined')?moonRecs.find(function(x){return x.mn.n.toLowerCase()===cfg.id}):null;
+ var selfOff=selfRec?moonOffsetKm(selfRec,ms):null;
  var cands=[];
  (typeof MOONS!=='undefined'?MOONS:[]).forEach(function(mn){
   var key=mn.n.toLowerCase();
   if(mn.p!==parent||key===cfg.id)return;
   if(!R.BODIES[key])return;
-  var dist=surfBodyDist(cfg.id,key,ms);if(!dist)return;
-  var ang=2*Math.atan(R.BODIES[key].radiusKm/dist)*180/Math.PI;
-  if(ang>0.05&&window.UniverseEphemeris&&window.UniverseEphemeris.get(key,ms))cands.push({key:key,ang:ang});
+  var dist=null,rec=(typeof moonRecs!=='undefined')?moonRecs.find(function(x){return x.mn.n.toLowerCase()===key}):null;
+  if(rec&&selfOff){var off=moonOffsetKm(rec,ms);dist=Math.hypot(off[0]-selfOff[0],off[1]-selfOff[1],off[2]-selfOff[2]);}
+  else dist=surfBodyDist(cfg.id,key,ms);
+  if(!dist)return;
+  var ang=2*Math.asin(Math.min(1,R.BODIES[key].radiusKm/dist))*180/Math.PI;
+  if(ang>0.05)cands.push({key:key,ang:ang});
  });
  cands.sort(function(a,b){return b.ang-a.ang;});
- cands.slice(0,2).forEach(function(c){addMoon(c.key);});
+ var desired=cands.slice(0,2),desiredKeys={};
+ desired.forEach(function(c){desiredKeys[c.key]=c;});
+ var incumbents=sky.bodies.filter(function(b){return b.extra&&!b.extraFixed;});
+ /* Hysteresis: an incumbent stays unless a challenger that would
+  * replace it is >25% larger in disc, or it fell below the
+  * 0.05 deg floor (absent from cands). */
+ incumbents.forEach(function(b){
+  if(desiredKeys[b.target])return;
+  var mine=cands.find(function(c){return c.key===b.target});
+  if(!mine||!desired.length)return;
+  var weakest=desired[desired.length-1];
+  if(mine.ang>=0.8*weakest.ang&&!incumbents.some(function(x){return x.target===weakest.key})){
+   desired[desired.length-1]=mine;desiredKeys={};desired.forEach(function(c){desiredKeys[c.key]=c;});
+  }
+ });
+ /* Drop extras no longer desired: return the borrowed globe to
+  * the observatory exactly as skyReturnAll would on exit. */
+ sky.bodies=sky.bodies.filter(function(b){
+  if(!b.extra||b.extraFixed||desiredKeys[b.target])return true;
+  if(b.mesh)skyReturnObj(b.mesh);
+  return false;
+ });
+ desired.forEach(function(c){
+  var entry=sky.bodies.find(function(b){return b.target===c.key});
+  if(!entry)addMoon(c.key,false);
+  else if(!entry.mesh){var o=skyRealObj(c.key);if(o){skyBorrowObj(o);entry.mesh=o;entry.geoR=skyMeshGeoR(o,c.key);}}
+  else skyBorrowObj(entry.mesh); /* no-op if already borrowed */
+ });
 }
+function surfSkyAddExtras(cfg,ms){surfSkyRefreshExtras(cfg,ms);}
 function surfSkyCompute(cfg,ms){
  var g=surfCache[cfg.id];if(!g||!g.userData.sky)return;
  var sky=g.userData.sky,R=window.UniverseRealism,rep={sun:null,bodies:{}};
- if(!sky.extraBuilt){sky.extraBuilt=true;surfSkyAddExtras(cfg,ms);}
+ if(!sky.extraBuilt||sky.extraMs==null||Math.abs(ms-sky.extraMs)>=3600000)surfSkyRefreshExtras(cfg,ms); /* polish9: re-rank sibling cap-2 hourly in sim time, never frozen at entry */
  var airless=(cfg.sky===0x01020a);
  /* --- Sun: real direction, true apparent size, CLAMPED to a visible point ---
     The Sun's TRUE disc is below one screen pixel from Triton (0.018 deg)
@@ -4376,7 +5908,7 @@ function surfSkyCompute(cfg,ms){
   if(aa){
    aa=skyTopocentric(aa,sunDist,R?.BODIES[cfg.id]?.radiusKm||0);sunDist=aa.dist;
    var sd=dirYP(-aa.az,aa.alt);
-   var angD=2*Math.atan(696000/Math.max(1,sunDist));
+   var angD=2*Math.asin(Math.min(1,695700/Math.max(1,sunDist))); /* asin, like every other sky body: atan understates a close disc */
    var scTrue=2*9600*Math.tan(angD/2);
    var sc=Math.max(scTrue,sunMinScale); /* Sun clamp: never below ~1.5 px bright core */
    /* FIX3 item 12 (unified) — the borrowed real Sun mesh, placed at the
@@ -4389,7 +5921,7 @@ function surfSkyCompute(cfg,ms){
        module note: a 1/sin(ang/2) distance puts a big body at eye height). */
     sky.sun.position.copy(sd.clone().multiplyScalar(SKY_MESH_D)).add(surfCamera.position);
     sky.sun.scale.setScalar(SKY_MESH_D*Math.sin(angUse/2)/6);
-    sky.sun.visible=aa.alt+angD/2>0;
+    sky.sun.visible=aa.alt+angD/2>0&&cfg.id!=='venus'; /* polish28: Venus cloud deck is unbroken — no sharp disc from the surface, only the diffuse halo (diffuseSun flag was set but never honoured) */
     surfSkyOrient(sky.sun,cfg.id,'sun',ms);
     sunVis=sky.sun.visible;
    }
@@ -4400,17 +5932,29 @@ function surfSkyCompute(cfg,ms){
    // The globe's own terminator is still determined by the actual solar direction.
    if(sky.globeSun){sky.globeSun.position.copy(sd).multiplyScalar(120);sky.globeSun.intensity=3.0;}
    var dayF=s01((aa.altDeg+6)/12);
+   /* Polish25: eclipse darkening at the observer's actual surface
+      point (site lat/lon through the canonical orientation), from
+      exact disc geometry over the family occluders. Direct sun
+      scales by the factor; sky bounce keeps a 5% horizon-glow floor
+      in totality. The borrowed Sun/Moon discs already occlude each
+      other geometrically; this darkens ground, dome and halo. */
+   var eclipseF=1;
+   try{var _centre=bodyPositionKm(cfg.id,ms),_site=surfSite(cfg.id),_rad=R?.BODIES[cfg.id]?.radiusKm,_q=canonicalBodyOrientation(cfg.id,ms);
+    if(_centre&&_rad&&_q){var _la=_site.lat*D2R,_lo=_site.lon*D2R;
+     var _up=new THREE.Vector3(Math.cos(_la)*Math.cos(_lo),Math.sin(_la),-Math.cos(_la)*Math.sin(_lo)).applyQuaternion(_q);
+     eclipseF=shadowFactorAtKm(_centre.map((v,i)=>v+_up.getComponent(i)*_rad),cfg.id);}}catch(e){}
+   sky.eclipseFactor=eclipseF;rep.sun.eclipseFactor=+eclipseF.toFixed(4);
    if(sky.sunLight&&!launchActive){
     sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
-    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3);
+    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3)*eclipseF;
     // Ambient is local sky/terrain bounce, not permanent artificial daylight.
     // Approximate indirect lighting: no atmospheric fill in lunar vacuum.
-    const bounce=airless?(aa.altDeg>0?.035:.0006):(.002+.998*s01((aa.altDeg+16)/24));
+    const bounce=(airless?(aa.altDeg>0?.035:.0006):(.002+.998*s01((aa.altDeg+16)/24)))*(.05+.95*eclipseF);
     for(const light of g.children)if(light.userData.skyBase!=null)light.intensity=light.userData.skyBase*bounce;
    }else if(sky.sunLight){
     sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
-    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3);
-    const bounce=.035+.965*s01((aa.altDeg+12)/20);
+    sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3)*eclipseF;
+    const bounce=(.035+.965*s01((aa.altDeg+12)/20))*(.05+.95*eclipseF);
     for(const light of g.children)if(light.userData.skyBase!=null)light.intensity=light.userData.skyBase*bounce;
    }
    if(g.userData.launch&&g.userData.launch.lunxSky)g.userData.launch.lunxSky.material.uniforms.sun.value.copy(sd);
@@ -4419,14 +5963,27 @@ function surfSkyCompute(cfg,ms){
       halo sprite sits on it at 2.5x the disc's true size, fading with
       daylight (dayF) and vanishing at night. The disc itself is untouched
       here — its size stays max(true, clamp), never enlarged by the halo. */
-   if(sky.dome){sky.dome.material.uniforms.uSunDir.value.copy(sd);sky.dome.material.uniforms.uHalo.value=(sky.haloBase||0)*dayF;}
-   if(sky.sunHalo){sky.sunHalo.position.copy(sd.clone().multiplyScalar(9600)).add(surfCamera.position);var _hs=sc*2.5;sky.sunHalo.scale.set(_hs,_hs,1);sky.sunHalo.visible=sunVis;sky.sunHalo.material.opacity=(sky.haloBase||0)*0.4*dayF*(cfg.id==='mars'?1-0.95*s01((12-aa.altDeg)/12):1);}
+   if(sky.dome){sky.dome.material.uniforms.uSunDir.value.copy(sd);sky.dome.material.uniforms.uHalo.value=(sky.haloBase||0)*dayF*eclipseF;if(!launchActive)sky.dome.material.uniforms.uDarken.value=(1-eclipseF)*0.92;
+    /* Polish28 Rayleigh/dust extinction tint: dome zenith/horizon,
+       Sun disc and halo redden and darken as the Sun sinks, from
+       exp(-tau*airmass) per channel (universe-env.js). Airless
+       worlds keep a white Sun — no air, no reddening. The borrowed
+       Sun material colour is restored white on skyReturnAll. */
+    if(window.UniverseEnv&&!airless){
+     var tint=UniverseEnv.skyTintFactors(aa.altDeg,cfg.id),dm=sky.dome.material;
+     if(dm.userData.baseZen){dm.uniforms.uZen.value.copy(dm.userData.baseZen).multiply(new THREE.Color(tint.zen[0],tint.zen[1],tint.zen[2]));dm.uniforms.uHor.value.copy(dm.userData.baseHor).multiply(new THREE.Color(tint.hor[0],tint.hor[1],tint.hor[2]));}
+     var sunBright=Math.max(0.35,Math.sqrt(tint.sunBrightness));
+     sunMat.color.setRGB(tint.sun[0]*sunBright,tint.sun[1]*sunBright,tint.sun[2]*sunBright);
+     if(sky.sunHalo)sky.sunHalo.material.color.setRGB(tint.sun[0],tint.sun[1],tint.sun[2]);
+    }else sunMat.color.setRGB(1,1,1);
+   }
+   if(sky.sunHalo){sky.sunHalo.position.copy(sd.clone().multiplyScalar(9600)).add(surfCamera.position);var _hs=sc*2.5;sky.sunHalo.scale.set(_hs,_hs,1);sky.sunHalo.visible=sunVis;sky.sunHalo.material.opacity=(sky.haloBase||0)*0.4*dayF*eclipseF*(cfg.id==='mars'?1-0.95*s01((12-aa.altDeg)/12):1);}
    /* Night darkening for worlds with air (not during a launch — the
       launch keeps its existing day lighting; the sky blackening with
       altitude is owned by updateLaunchAltSky). */
    if(!airless&&!launchActive){
     if(!sky.dayBgC){sky.dayBgC=new THREE.Color(cfg.sky);sky.nightBgC=new THREE.Color(SURF_NIGHT_BG[cfg.id]||0x05070d);}
-    var nf=s01((-aa.altDeg+1)/(cfg.id==='mars'?19:17));if(sky.dome)sky.dome.material.uniforms.uTwilight.value=s01(1-Math.abs(aa.altDeg)/12);
+    var nf=s01((-aa.altDeg+1)/19); /* polish28: full dark at astronomical night -18 deg (was -16 on Earth) */if(sky.dome)sky.dome.material.uniforms.uTwilight.value=s01(1-Math.abs(aa.altDeg)/12);
     surfScene.background.lerpColors(sky.dayBgC,sky.nightBgC,nf);
     if(surfScene.fog&&sky.dome)surfScene.fog.color.copy(sky.dome.material.uniforms.uHor.value).multiplyScalar(1-nf);
     if(sky.dome)sky.dome.material.uniforms.uNight.value=nf;
@@ -4465,7 +6022,7 @@ function surfSkyCompute(cfg,ms){
   var sub=skySubPoint(cfg.id,b.target,ms,0);
   rep.bodies[b.target]={altDeg:+ab.altDeg.toFixed(2),azDeg:+ab.azDeg.toFixed(2),angularDeg:+(ang*180/Math.PI).toFixed(3),distKm:Math.round(dist),visible:b.mesh.visible,yaw:-ab.az,pitch:ab.alt,
    /* FIX3 item 12 (unified) — the sky object IS the globe mesh. */
-   tex:'mesh:'+b.target,illuminatedFraction:skyIlluminatedFraction(cfg.id,b.target,ms),globeSunIntensity:sky.globeSun?.intensity||0,
+   tex:'mesh:'+b.target,positionSource:(typeof positionSource==='function')?positionSource(b.target):null,illuminatedFraction:skyIlluminatedFraction(cfg.id,b.target,ms),globeSunIntensity:sky.globeSun?.intensity||0,
    subLonDeg:sub?+sub.lon.toFixed(2):null,subLatDeg:sub?+sub.lat.toFixed(2):null,
    ...(surfSkyPoleReport(cfg.id,b.target,ms,dir)||{}),
    ringOpenDeg:b.target==='saturn'&&sub?+Math.abs(sub.lat).toFixed(2):null};
@@ -4486,18 +6043,20 @@ function updateSurfSky(cfg){
  if(need){surfSkyLastId=cfg.id;surfSkyLastMs=ms;surfSkyCompute(cfg,ms);}
  // Sky parallax from walking a few metres is imperceptible at astronomical
  // distances. Re-anchor to the eye every frame, even with time paused.
- if(sky.last){if(sky.sun&&sky.last.sun)sky.sun.position.copy(dirYP(sky.last.sun.yaw,sky.last.sun.pitch).multiplyScalar(SKY_MESH_D)).add(surfCamera.position);
-  for(const body of sky.bodies){const p=sky.last.bodies[body.target];if(body.mesh&&p)body.mesh.position.copy(dirYP(p.yaw,p.pitch).multiplyScalar(SKY_MESH_D)).add(surfCamera.position);}}
+ if(sky.last){if(sky.sun&&sky.last.sun)sky.sun.position.copy(dirYPTemp(sky.last.sun.yaw,sky.last.sun.pitch).multiplyScalar(SKY_MESH_D)).add(surfCamera.position);
+  for(const body of sky.bodies){const p=sky.last.bodies[body.target];if(body.mesh&&p)body.mesh.position.copy(dirYPTemp(p.yaw,p.pitch).multiplyScalar(SKY_MESH_D)).add(surfCamera.position);}}
  if(sky.stars){
   sky.stars.position.copy(surfCamera.position);
   if(!launchActive){
-   var op;
-   if(cfg.id==='venus')op=0; /* Venus only: the unbroken acid-cloud deck hides every star, day and night — the real HYG layer stays built but is never shown from this surface */
-   else if(cfg.sky===0x01020a)op=sky.sunAlt==null?0:0.06+0.94*s01((-sky.sunAlt-1)/8); /* vacuum is black; eye adaptation suppresses daytime stars */
-   else if(sky.sunAlt==null)op=0;
-   else if(cfg.id==='titan')op=0; // thick haze approximation
-    else op=s01((-sky.sunAlt-4)/(cfg.id==='mars'?16:14))*(cfg.id==='mars'?.9:1);
-   setSkyOpacity(sky.stars,SETTINGS.stars?op:0);
+   /* Polish28: per-magnitude twilight — bright stars first, faint
+      catalogue last, from the limiting-magnitude curve in
+      universe-env.js. The old uniform opacity showed mag 6.5 at the
+      same moment as Sirius and held a 6% all-star floor at lunar
+      noon. Venus/Titan haze still hides every star. */
+   var op=1,kind=cfg.sky===0x01020a?'airless':(cfg.id==='mars'?'mars':'earth');
+   if(cfg.id==='venus'||cfg.id==='titan'||sky.sunAlt==null)op=0;
+   else if(cfg.id==='mars')op=.9;
+   setSkyOpacity(sky.stars,SETTINGS.stars?op:0,{sunAltDeg:sky.sunAlt==null?-90:sky.sunAlt,kind:kind});
   }
   /* during a launch the launch hook owns star opacity (altitude-driven) */
  }
@@ -4526,10 +6085,13 @@ function updateLaunchAltSky(L,st){
      night formula there. The altitude fade alone would leave a night
      launch starless (dome black, stars 0, unlit ground — a blank frame).
      By day the night term is 0, so the ascent fade is unchanged. */
-  var nightOp=sky.sunAlt==null?0:s01((-sky.sunAlt-4)/14);
-  setSkyOpacity(sky.stars,SETTINGS.stars?Math.max(nightOp,s01((h-25000)/55000)):0);sky.stars.position.copy(surfCamera.position);}
+  /* Polish28: limiting magnitude is whichever is deeper — twilight
+     at the pad or altitude thinning (full catalogue by ~80 km,
+     black sky by ~97 km: bg mix 0.979, dome darkened likewise). */
+  var mLim=window.UniverseEnv?Math.max(UniverseEnv.limitingMagnitude(sky.sunAlt==null?90:sky.sunAlt,'earth'),-2+8.5*s01((h-25000)/55000)):6.5;
+  setSkyOpacity(sky.stars,SETTINGS.stars?1:0,{limitingMag:mLim});sky.stars.position.copy(surfCamera.position);}
  if(L.continuous&&L.continuous.ready){
-  if(sky?.last?.sun){const q=sky.last.sun;L.continuous.atmosphere?.setSun(dirYP(q.yaw,q.pitch));}
+  if(sky?.last?.sun){const q=sky.last.sun;L.continuous.atmosphere?.setSun(dirYPTemp(q.yaw,q.pitch));}
   if(L.lunxSky)L.lunxSky.visible=false; /* the dome must not re-blue the sky */
   /* FIX3 — the surface gradient dome must not re-blue the sky either: the
      continuous globe + physical atmosphere own the sky up here. */
@@ -4541,7 +6103,7 @@ function updateLaunchAltSky(L,st){
  if(bg){var m=1-Math.exp(-h/25000);bg.setRGB(0.53*(1-m)+0.002*m,0.71*(1-m)+0.003*m,0.90*(1-m)+0.008*m);
   /* FIX3 — the gradient dome blackens with true altitude exactly like the
      background does, so the climb out of the atmosphere reads the same. */
-  if(sky&&sky.dome)sky.dome.material.uniforms.uDarken.value=m;}
+  if(sky&&sky.dome)sky.dome.material.uniforms.uDarken.value=1-(1-m)*(sky.eclipseFactor==null?1:sky.eclipseFactor); /* polish25: altitude + eclipse darken compose */}
  if(surfScene.fog)surfScene.fog.color.copy(surfScene.background);
 }
 /* Debug / verification API for the real sky (read-only state + aiming). */
@@ -4605,7 +6167,7 @@ window.UniverseSurfSky={
   return {ok:true,aimed:what,yaw:+t.yaw.toFixed(3),pitch:+t.pitch.toFixed(3),altDeg:+(t.pitch*180/Math.PI).toFixed(1)};
  },
  crossCheckSun:function(){
-  /* Earth only: my IAU/GMST Sun alt/az vs Astronomy Engine's Horizon. */
+  /* Earth only: my IERS CIP/GAST Sun alt/az vs Astronomy Engine's Horizon. */
   if(typeof Astronomy==='undefined')return {ok:false,reason:'no Astronomy Engine'};
   try{
    var date=new Date(simMs),obs=new Astronomy.Observer(surfSite('earth').lat,surfSite('earth').lon,0);
@@ -4619,9 +6181,11 @@ window.UniverseSurfSky={
   }catch(e){return {ok:false,reason:String(e)};}
  },
  moonEarthCheck:function(){
-  /* The Moon keeps one face to Earth: in Moon body-fixed coords the Earth
-     direction must sit near lon 0, lat 0 (libration +-7 deg). If the frame
-     math were rotated, this would read ~90 or ~180 deg instead. */
+  /* The Moon keeps one face to Earth on average: in Moon body-fixed
+     coords the Earth direction is the libration point — lon within
+     +-7.9 deg, lat within +-6.7 deg of (0,0), wandering monthly
+     (polish15: it used to read lon exactly 0 by construction). If
+     the frame math were rotated, this would read ~90 or ~180 deg. */
   var dir=surfBodyDir('moon','earth',simMs),b=surfBasis('moon',simMs);
   if(!dir||!b)return {ok:false,reason:'no vector/basis'};
   var vbf=[s3dot(dir,b.X),s3dot(dir,b.Y),s3dot(dir,b.Z)];
@@ -4776,10 +6340,21 @@ var surfCacheOrder=[],SURF_CACHE_KEEP=3;
 function disposeSurfGroup(id,grp){
  grp.removeFromParent();
  var geos=new Set(),mats=new Set(),texs=new Set();
- var ownTex=function(t){if(t&&t!==dotTex&&t!==skyMap)texs.add(t);};
+ var _photoReleased=new Set();
+ var ownTex=function(t){
+  if(t&&t.userData?.sharedPhoto){if(!_photoReleased.has(t)){_photoReleased.add(t);releaseSharedTexture(t,'surface-photo:'+t.userData.sharedPhoto,true);}return;}
+  if(t&&t!==dotTex&&t!==skyMap&&!t.userData?.sharedGlobeAtlas)texs.add(t);
+ };
  ownTex(grp.userData.presetGround&&grp.userData.presetGround.map);
  ownTex(grp.userData.customImageryTexture);
  ownTex(grp.userData.presetAtlasTexture);
+ /* Polish32: borrowed globe atlases are not disposed here (tag
+  * guard), but this group's registry refs must release or the
+  * atlas could never dispose after the globe lets go. Budgeted:
+  * disposal at zero refs still drains through the queue. */
+ if(grp.userData.presetAtlasTexture?.userData?.sharedGlobeAtlas)releaseSharedTexture(grp.userData.presetAtlasTexture,'surface-preset:'+id,true);
+ if(grp.userData.customImageryTexture?.userData?.sharedGlobeAtlas)releaseSharedTexture(grp.userData.customImageryTexture,'surface-custom:'+id,true);
+ grp.userData.terrainTiles?.releaseAtlas?.();
  grp.traverse(function(o){
   if(o.userData&&o.userData.isSurfStars)skyInstances.delete(o);
   var inStars=false;for(var q=o;q;q=q.parent)if(q.userData&&q.userData.isSurfStars){inStars=true;break;}
@@ -4819,6 +6394,10 @@ function activateSurface(cfg){
  {name:'surface-attach',run(){
  _surfStarted=true;
  currentSurf=cfg; surfaceActive=true; camAnim=null; controls.enabled=false;surfSkyLastId=null;
+ /* The preset ground samples this body's registered atlas (polish7);
+    a deferred base map must start loading on entry, not wait for the
+    observatory LOD poller to notice the surface band. Idempotent. */
+ window.UniverseBaseTextures?.trigger(cfg.id);
  surfCacheOrder=surfCacheOrder.filter(function(x){return x!==cfg.id;});surfCacheOrder.push(cfg.id);
  /* FIX3 item 12 (unified) — clean slate: any meshes borrowed by a previous
     surface go back before this scene is cleared, or the clear would
@@ -4913,7 +6492,7 @@ function prepExitFlight(reg){
  if(off.lengthSq()<1e-8)off.set(0,1,0);
  if(off.length()<trig)camera.position.copy(tmpV).addScaledVector(off.normalize(),trig);
 }
-function restoreSurfMode(){if(mode==='surface'||mode==='launch'){mode=isSimulationEntry()?'launch':(surfReturnMode||'solar');document.querySelectorAll('.mode-btn').forEach(function(b){b.classList.toggle('active',b.dataset.mode===mode)});if(typeof syncModesLabel==='function')syncModesLabel();}}
+function restoreSurfMode(){if(mode==='surface'||mode==='launch'){mode=isSimulationEntry()?'launch':(surfReturnMode||'solar');document.querySelectorAll('.mode-btn').forEach(function(b){var _on=b.dataset.mode===mode;b.classList.toggle('active',_on);b.setAttribute('aria-pressed',_on?'true':'false')});if(typeof syncModesLabel==='function')syncModesLabel();}}
 function exitSurface(opts){
  if(!surfaceActive||exitingSurface)return;
  /* Continuous ascent (owner 2026-12-12): the 🚀 back-to-orbit button
@@ -4960,7 +6539,7 @@ var diveTmp=new THREE.Vector3();
 var solidBodies=null;
 function buildSolidBodies(){
  solidBodies=[{obj:sun,r:6,name:'Sun'}];
- Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id]; solidBodies.push({obj:rec.mesh,r:rec.el.vr,name:rec.el.name})});
+ Object.keys(planetRecs).forEach(function(id){var rec=planetRecs[id]; solidBodies.push({obj:rec.mesh,r:visRadius(rec.mesh),name:rec.el.name})}); /* visRadius clears the long axis (Haumea 1.456x vr); vr alone let the camera enter the tip */
  moonRecs.forEach(function(mr){solidBodies.push({obj:mr.mesh,r:visRadius(mr.mesh),name:mr.mn.n})});
  /* No craft collision spheres (2026-12-10): the satellites are gone and the
     rovers ride inside Mars's own sphere. */
@@ -4988,13 +6567,19 @@ function updateSurface(dt){
  if(!currentSurf)return;
  surfCache[currentSurf.id]?.userData.regionalTiles?.update?.(surfCamera);
  const terrainLOD=surfCache[currentSurf.id]?.userData.terrainTiles;
- terrainLOD?.setAtlas?.(skyRealObj(currentSurf.id)?.material?.map);
  syncRegisteredSurfaceAtlas(currentSurf);
+ /* Tile shell samples the registered ground atlas when one is live
+    (Venus: the surface map, never the cloud-deck globe); while a
+    ground-only atlas is still loading the shell keeps its surveyed
+    vertex colours rather than borrowing the wrong globe. */
+ const _regEntry=registeredSurfaceAtlasManifest?.bodies?.[currentSurf.id];
+ const _regTex=surfCache[currentSurf.id]?.userData.registeredAtlasTexture;
+ if(_regTex||!_regEntry?.groundAtlasFile)terrainLOD?.setAtlas?.(_regTex||skyRealObj(currentSurf.id)?.material?.map);
  surfCache[currentSurf.id]?.userData.terrainTiles?.update?.(surfCamera);
  surfSimS+=dt; /* fix3 item 15 — accumulated surface sim-time, so a live drive can measure walk speed and jump hang time in sim-seconds: wall time is frame-rate dependent under SwiftShader (dt is clamped to 0.1 s/frame), so a 5 s wall walk is only ~0.5 sim-seconds there */
  var k=dampK(4.2,dt); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
  var gNum=surfaceGravity(currentSurf.id)||9.80665;
- var prevTerrY=surfHeight(currentSurf,surfPos.x,surfPos.z);
+ var prevTerrY=surfHeight(currentSurf,surfPos.x,surfPos.z),prevSurfX=surfPos.x,prevSurfZ=surfPos.z;
  if(walking&&!exitingSurface){/* FIX3 item 15 — stride and step-bob follow
     Froude similarity (UniverseHuman.jumpWalkComparison: comfortable walk
     speed scales as sqrt(g), step rate as sqrt(g), bob higher in low g), so
@@ -5009,7 +6594,8 @@ function updateSurface(dt){
   walkBobT=(walkBobT||0)+dt*(4+6*gR); walkBob=Math.sin(walkBobT)*0.09*Math.pow(9.80665/Math.max(0.003,gNum),0.25)}
  else walkBob=(walkBob||0)*Math.exp(-6.32*dt);
  if(!exitingSurface){
-  var terrY=surfHeight(currentSurf,surfPos.x,surfPos.z);
+  /* Polish24: identical DEM sample when the walker did not move. */
+  var terrY=(surfPos.x===prevSurfX&&surfPos.z===prevSurfZ)?prevTerrY:surfHeight(currentSurf,surfPos.x,surfPos.z);
   if(currentSurf.kind!=='deck'&&surfGrounded&&prevTerrY-terrY>0.4){
    /* Ground fell away: become airborne and fall under this body's gravity
       instead of snapping down or floating. */
@@ -5049,16 +6635,33 @@ window.addEventListener('pointermove',function(e){if(lookDrag&&surfaceActive){if
    a lander — the close look the orbital zoom used to deny you */
 var surfFov=74;
 renderer.domElement.addEventListener('wheel',function(e){if(surfaceActive&&lcCamGround()){surfFov=Math.max(24,Math.min(90,surfFov+e.deltaY*0.03)); surfCamera.fov=surfFov; surfCamera.updateProjectionMatrix()}},{passive:true});
-function destinationCameraControl(){
+/* Polish39 camera audit: one drag/pinch state per destination view
+   kind — chase offset, cabin head, and observer look no longer share
+   (and reset) one cameraOrbit, and the Simulation observer eye can
+   drag/pinch at all (it was dead: only chase/cabin returned a
+   control, so after handoff the observer stop ignored the screen).
+   Zoom limits are per kind from UniverseLaunchCam so pinch travel
+   never saturates into a dead zone. */
+function destinationCameraKind(){
  const f=physicalTransfer||simOrbit;
- if(isObservation()&&(simOrbit||observerTransit)&&!surfaceActive)return observerCam;
- if(surfaceActive||!f||!(f.chase||f.cleanDragonChase||f.cabinView))return null;
- return f.cameraOrbit||(f.cameraOrbit={yaw:0,pitch:0,zoom:1});
+ if(isObservation()&&(simOrbit||observerTransit)&&!surfaceActive)return 'observer';
+ if(surfaceActive||!f)return null;
+ if(f.cabinView)return 'cabin';
+ if(f.chase||f.cleanDragonChase)return 'chase';
+ return 'observer';
 }
-function changeDestinationCameraZoom(factor){const c=destinationCameraControl();if(c)c.zoom=Math.max(.65,Math.min(20,c.zoom*factor));}
+function destinationCameraControl(){
+ const kind=destinationCameraKind();if(!kind)return null;
+ const f=physicalTransfer||simOrbit;
+ if(isObservation()&&(simOrbit||observerTransit))return observerCam;
+ if(kind==='cabin')return f.cabinOrbit||(f.cabinOrbit={yaw:0,pitch:0,zoom:1});
+ if(kind==='chase')return f.cameraOrbit||(f.cameraOrbit={yaw:0,pitch:0,zoom:1});
+ return f.lookOrbit||(f.lookOrbit={yaw:0,pitch:0,zoom:1});
+}
+function changeDestinationCameraZoom(factor){const c=destinationCameraControl();if(!c)return;const lim=window.UniverseLaunchCam?UniverseLaunchCam.destinationZoomLimits(destinationCameraKind()):[.65,20];c.zoom=Math.max(lim[0],Math.min(lim[1],c.zoom*factor));}
 const dcPointers=new Map();let dcPinch=0;
 renderer.domElement.addEventListener('pointerdown',e=>{if(!destinationCameraControl())return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);try{renderer.domElement.setPointerCapture(e.pointerId);}catch{}if(dcPointers.size===2){const [a,b]=dcPointers.values();dcPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
-renderer.domElement.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);c.pitch=Math.max(-1.45,Math.min(1.45,c.pitch+(e.clientY-old[1])*.005)) /* owner: drag felt stuck — pitch was clamped at 69deg; yaw already wraps full 360 */;}});
+renderer.domElement.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);/* Polish39: pitch sign by kind — chase is an orbit camera (drag down, camera rises, as launch orbit), cabin/observer are a head (drag down, look down, as ground/cabin). The old single sign made observer/cabin yaw head-look but pitch grab-the-world. */const _ps=destinationCameraKind()==='chase'?1:-1;c.pitch=Math.max(-1.45,Math.min(1.45,c.pitch+_ps*(e.clientY-old[1])*.005)) /* owner: drag felt stuck — pitch was clamped at 69deg (83.1deg now); yaw already wraps full 360 */;}});
 for(const name of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});
 renderer.domElement.addEventListener('wheel',e=>{if(destinationCameraControl()){e.preventDefault();changeDestinationCameraZoom(Math.exp(e.deltaY*.001));}},{passive:false});
 var pinchD=0;
@@ -5067,6 +6670,8 @@ renderer.domElement.addEventListener('touchmove',function(e){if(surfaceActive&&l
  pinchD=d}},{passive:true});
 renderer.domElement.addEventListener('touchend',function(){pinchD=0},{passive:true});
 window.addEventListener('pointerup',function(){lookDrag=null});
+['pointercancel','lostpointercapture'].forEach(function(ev){window.addEventListener(ev,function(){lookDrag=null;pinchD=0;});});
+renderer.domElement.addEventListener('touchcancel',function(){pinchD=0;lookDrag=null;},{passive:true});
 document.getElementById('surfExit').onclick=function(){exitSurface({continuous:true});};
 /* ===== Realism: observable vs simulation =====
    Observable (◎) = instant overview. Simulation = standing, travelling or
@@ -5104,24 +6709,153 @@ function surfaceGravity(id){
  var b=window.UniverseRealism&&UniverseRealism.BODIES[id];
  return b?b.gravity:null;
 }
+/* Polish19/20/21 — eccentric Kepler fallback outside the cached
+   Horizons window, for every moon in the scene except Earth's
+   (Astronomy Engine). Polish16's fallback was a mean-longitude
+   circle at the catalogue distance: radius frozen, so the
+   periapsis-apoapsis swing and the equation-of-centre speed
+   variation behind each moon's libration vanished outside the
+   cache. Nereid (e ~ 0.75) got a real Kepler ellipse in polish19,
+   Titan/Iapetus (e ~ 0.03) in polish20; polish21 generalises
+   data-driven to all 22 synchronous moons — every one has cached
+   Horizons vectors in-repo (assets/data/ephemeris/, 180 d hourly,
+   2026-10-22..2027-04-20), so none is left on the circle.
+   Each row is [a km, e, I deg, node deg, omega deg, M0 deg,
+   mean motion deg/day, node rate deg/day, apsidal rate deg/day,
+   precession axis (ecliptic unit vector)]: osculating elements
+   from the cache midpoint state (JD 2461425.5 TDB = 9880.5 d TT
+   past J2000, ecliptic J2000, parent+moon GM from the
+   universe-ephemeris MOON_MU registry). Mean motion is the
+   moon's tabulated WGCCRE W rate magnitude (the SURF_SPIN rate,
+   pinned equal in tests) so orbit mean longitude and steady
+   spin stay locked and libration is the true-vs-mean longitude
+   rock; M advances around the orbit's own angular-momentum
+   direction, so for the negative-W moons (Miranda..Oberon,
+   Triton; I > 90 deg) the ecliptic longitude still decreases at
+   the signed W rate. Nereid is not synchronous: its mean motion
+   is the published JPL mean period (360.133039 d, NEP105).
+   Polish22 adds secular precession, which polish21's fixed
+   ellipse lacked: the orbit plane rotates about the row's
+   precession axis (the parent spin axis blended with the solar
+   torque axis — the Laplace pole; fitted Laplace axes for
+   Phobos/Proteus, Jupiter's pole for Callisto) at the node
+   rate, and periapsis rotates about the orbit normal at the
+   apsidal rate. Rates are fitted from the cached vectors where
+   the 180 d arc supports it (node angle and eccentricity-vector
+   slopes), else J2+solar secular theory; per-moon sources and
+   fit-vs-theory disagreements (Laplace-resonance Io/Europa/
+   Ganymede periapses regress ~0.73/0.75/0.13 deg/day against
+   J2 theory, Enceladus follows the Dione resonance, Proteus
+   sits near its Laplace plane so J2-about-Neptune's-pole fails)
+   are in polish22.md. Mean-longitude lock bookkeeping: with
+   s = sign(axis . orbit normal), M advances at
+   n - s*nodeRate - apsidalRate, so node + s*(omega + M) — the
+   mean longitude about the precession axis — advances at
+   exactly s*n, the W rate; precession rotates node/periapsis
+   without dragging the mean face. Against held-out cache rows
+   (every 24th, midpoint excluded): Amalthea mean 2,520 -> 82 km
+   (now well under the old circle's 917), Europa 5,376 -> 659,
+   Mimas 4,941 -> 900, Io 1,678 -> 483, Phobos 84 -> 8, Triton
+   171 -> 115 (still above the circle's 83: precession removes
+   its plane error, cross-track rms 3.4 km, but the osculating
+   a/e carry a forced-eccentricity bias the circle's catalogue
+   distance avoided — numbers in polish22.md). Periodic terms
+   (resonant e/I oscillation) remain unmodelled, so a residual
+   floor and slow phase/plane degradation over years-decades
+   remain, bounded on the real ellipse at any epoch. */
+var ECC_FALLBACK={
+ phobos:[9379.2292,0.01482891,25.857437,84.345414,321.985706,242.578691,1128.84475928,-0.4390243,0.8734489,0.445868,-0.055786,0.893359],
+ deimos:[23458.2873,0.00037934,24.086943,81.707938,40.269581,0.605859,285.16188899,-0.01954447,0.03992997,0.413199,-0.037287,0.909877],
+ io:[422036.7313,0.00462181,2.235046,338.297891,328.598427,43.931291,203.4889538,-0.1835638,-0.5496811,-0.014599,-0.035806,0.999252],
+ europa:[671321.6274,0.00892625,2.048967,326.34618,151.789948,207.609671,101.3747235,-0.03590509,-0.7106368,-0.014573,-0.035741,0.999255],
+ ganymede:[1070480.0113,0.00275419,2.34508,339.015029,349.28791,254.815034,50.3176081,-0.008733613,-0.1219146,-0.014305,-0.035085,0.999282],
+ callisto:[1882583.9748,0.00725184,1.952267,336.774545,33.54271,81.836399,21.5710715,-0.002175403,0.003933257,-0.014602,-0.035813,0.999252],
+ amalthea:[181996.7671,0.00636431,2.535706,342.565257,133.053494,18.918572,722.631456,-2.505669,5.017873,-0.014602,-0.035813,0.999252],
+ mimas:[186006.1028,0.0175001,29.516907,168.308572,271.225795,224.40698,381.994555,-0.9994347,2.007166,0.085479,0.462441,0.88252],
+ enceladus:[238413.02,0.00393602,28.046424,169.542238,211.164411,253.267344,262.7318996,-0.4231978,0.7587082,0.085478,0.462439,0.882521],
+ tethys:[294971.6485,0.00117182,28.526984,171.597725,94.851334,4.512343,190.6979085,-0.1981685,0.3888946,0.085477,0.462433,0.882524],
+ dione:[377652.7751,0.00205462,28.026922,169.557448,266.125285,261.708579,131.5349316,-0.08140828,0.1707428,0.085474,0.462414,0.882535],
+ rhea:[527233.5477,0.00087858,28.284233,169.942345,148.808377,280.532996,79.6900478,-0.02884268,0.05090342,0.085451,0.462294,0.8826],
+ titan:[1221950.7182,0.02879602,27.704,169.081497,178.60304,21.201275,22.5769768,-0.001373233,0.002963605,0.083673,0.452674,0.887742],
+ iapetus:[3563996.5134,0.02967516,16.967825,138.866513,233.046904,42.644929,4.5379572,-0.0002036075,0.0003867123,0.012831,0.069417,0.997505],
+ miranda:[129871.24,0.00157648,97.568906,163.183803,63.431462,331.105099,254.6906892,-0.05542614,0.1105793,0.212,0.967989,-0.134364],
+ ariel:[190949.0121,0.00044812,97.719099,167.666137,252.226682,33.453171,142.8356681,-0.03093367,0.02566833,0.211999,0.967988,-0.13437],
+ umbriel:[266007.0077,0.00348236,97.715487,167.725659,71.333657,242.764149,86.8688923,-0.007945532,0.008043773,0.211998,0.967984,-0.134402],
+ titania:[436299.3255,0.00087117,97.761693,167.644251,256.288784,352.889959,41.3514316,0.01940286,0.001422259,0.211986,0.967928,-0.134825],
+ oberon:[583663.4325,0.0021796,97.905825,167.707688,219.638631,87.299068,26.7394932,-0.002909918,0.0005125752,0.211941,0.96772,-0.136378],
+ proteus:[117649.677,0.00048319,29.044262,48.733039,37.077024,97.804144,320.7654228,-0.08697259,0.1635613,0.365494,-0.320128,0.874032],
+ triton:[354693.7179,0.00016969,129.118872,222.939336,34.257423,138.396279,61.2572637,0.001433315,0.002464174,0.355821,-0.306757,0.882775],
+ nereid:[5515878.3433,0.74614159,5.021063,319.212503,296.824143,13.974866,360/360.133039,-0.00004056509,0.00008060379,0.004048,-0.003489,0.999986],
+ charon:[19594.7108,0.00019218,112.887761,227.393098,158.342325,132.892099,56.3625225,0,0,-0.677968,0.624498,-0.387766]};
 function moonOffsetKm(mr,ms){
- var id=mr.mn.n.toLowerCase(),measured=window.UniverseEphemeris?.get(id==='moon'?'spice-moon':id,ms);
- if(measured&&measured.length===3&&measured.every(Number.isFinite))return Array.from(measured);
+ var id=mr.id||mr.mn.n.toLowerCase(),measured=window.UniverseEphemeris?.get(id==='moon'?'spice-moon':id,ms);
+ if(measured&&measured.length===3&&Number.isFinite(measured[0])&&Number.isFinite(measured[1])&&Number.isFinite(measured[2]))return [measured[0],measured[1],measured[2]];
  if(id==='moon')try{
-  var gv=Astronomy.GeoVector('Moon',new Date(ms),false);
+  var gv=Astronomy.GeoVector('Moon',astroTimeTT((ms-J2000)/86400000),false); /* polish17: exact TT, not AE's DeltaT model (6.5 s = 6.6 km of lunar motion in 2026) */
   var y=gv.y*CEPS+gv.z*SEPS,z=-gv.y*SEPS+gv.z*CEPS;
   return [gv.x*AU_KM,z*AU_KM,-y*AU_KM];
  }catch(e){}
+ /* Polish21/22: every moon but Earth's rides its ECC_FALLBACK
+    eccentric Kepler ellipse outside the cache (table above),
+    its node and periapsis precessing secularly (polish22);
+    the polish16 mean-longitude circle below remains only as a
+    guard for a moon with no table row. */
+ var ef=ECC_FALLBACK[id];
+ if(ef){
+  var ea=ef[0],ee=ef[1];
+  var nd=(ms-J2000)/86400000,ndTT=nd+ttMinusClockSec(nd)/86400;
+  var ndt=ndTT-9880.5; /* days from the elements' epoch */
+  var nw=ef[4]*D2R,nom=ef[3]*D2R,nI=ef[2]*D2R;
+  var ncw=Math.cos(nw),nsw=Math.sin(nw),nco=Math.cos(nom),nso=Math.sin(nom),
+      nci=Math.cos(nI),nsi=Math.sin(nI);
+  /* Orbit normal at epoch; s = sign(axis . normal) orients the
+     mean-longitude bookkeeping (Triton s = -1, retrograde). */
+  var nh=[nsi*nso,-nsi*nco,nci];
+  var nsgn=(ef[9]*nh[0]+ef[10]*nh[1]+ef[11]*nh[2])<0?-1:1;
+  /* M rate compensated for precession so mean longitude about
+     the axis advances at exactly the W rate (spin lock). */
+  var nM=(ef[5]+(ef[6]-nsgn*ef[7]-ef[8])*ndt)%360;
+  if(nM<0)nM+=360; nM*=D2R;
+  var nE=nM; for(var ni=0;ni<50;ni++){var ndE=-(nE-ee*Math.sin(nE)-nM)/(1-ee*Math.cos(nE));nE+=ndE;if(Math.abs(ndE)<1e-13)break}
+  var nxp=ea*(Math.cos(nE)-ee),nyp=ea*Math.sqrt(1-ee*ee)*Math.sin(nE);
+  var np=[(ncw*nco-nsw*nso*nci)*nxp+(-nsw*nco-ncw*nso*nci)*nyp,
+          (ncw*nso+nsw*nco*nci)*nxp+(-nsw*nso+ncw*nco*nci)*nyp,
+          (nsw*nsi)*nxp+(ncw*nsi)*nyp];
+  /* Secular precession (Rodrigues): periapsis about the orbit
+     normal at the apsidal rate, then the whole plane about the
+     Laplace axis at the node rate. */
+  var nrot=function(p,ax,ang){
+   var c=Math.cos(ang),s=Math.sin(ang),d=ax[0]*p[0]+ax[1]*p[1]+ax[2]*p[2];
+   return [p[0]*c+(ax[1]*p[2]-ax[2]*p[1])*s+ax[0]*d*(1-c),
+           p[1]*c+(ax[2]*p[0]-ax[0]*p[2])*s+ax[1]*d*(1-c),
+           p[2]*c+(ax[0]*p[1]-ax[1]*p[0])*s+ax[2]*d*(1-c)];};
+  np=nrot(np,nh,ef[8]*ndt*D2R);
+  np=nrot(np,[ef[9],ef[10],ef[11]],ef[7]*ndt*D2R);
+  return [np[0],np[2],-np[1]]; /* ecliptic -> scene axes, as the cache rows */
+ }
+ var sp16=SURF_SPIN[id];
+ if(sp16&&sp16.sync){
+  var b16=surfBasis(id,ms);
+  if(b16){var X16=b16.X; /* prime-meridian dir, equatorial */
+   return [-mr.mn.dist*X16[0],
+     -mr.mn.dist*(-X16[1]*SEPS+X16[2]*CEPS),
+     -mr.mn.dist*(-X16[1]*CEPS-X16[2]*SEPS)];} /* eq -> app, negated: moon sits opposite its sub-parent meridian */
+ }
  var angle=mr.phase+(ms-J2000)/86400000/mr.mn.per*Math.PI*2;
  return UScale.circularOffset(mr.mn.dist,angle,Math.asin(.18));
 }
 function addKm(a,b){return a&&b?a.map((n,i)=>n+b[i]):null;}
+var _moonRecById=null,_moonRecByIdN=-1;
+function moonRecById(id){/* Polish24: find()+toLowerCase per comparison
+   ran ~300 string allocations a frame in the destination loop. */
+ if(_moonRecByIdN!==moonRecs.length){_moonRecById={};for(var i=0;i<moonRecs.length;i++)_moonRecById[moonRecs[i].id]=moonRecs[i];_moonRecByIdN=moonRecs.length;}
+ return _moonRecById[id];}
 function bodyPositionKm(id,ms){
  ms=ms==null?simMs:ms;
  if(id==='sun')return[0,0,0];
  var rec=planetRecs[id];
  if(rec){var v=keplerAU(rec.el,(ms-J2000)/86400000);return[v.x*AU_KM,v.y*AU_KM,v.z*AU_KM]}
- var mr=moonRecs.find(function(x){return x.mn.n.toLowerCase()===id});
+ var mr=moonRecById(id);
  if(mr)return addKm(bodyPositionKm(mr.mn.p,ms),moonOffsetKm(mr,ms));
  var cr=craftData(id);
  if(cr){
@@ -5164,7 +6898,7 @@ function positionSource(id){
  if(planetRecs[id])return'ephemeris';
  if(id==='moon')return'lunar vector';
  if(moonRecs.some(function(x){return x.mn.n.toLowerCase()===id}))
-  return window.UniverseEphemeris&&UniverseEphemeris.get(id,simMs)?'cached ephemeris':'mean moon orbit';
+  return window.UniverseEphemeris&&UniverseEphemeris.get(id,simMs)?'cached ephemeris':'eccentric Kepler orbit';
  if(id==='iss'||id==='hubble')return SGP.recs[id]?'SGP4 TLE':'mean orbit';
  if(voyagerVector(id,simMs))return'NASA/JPL Horizons cached vector';
  if(craftData(id))return'calculated position (reference data — no 3D model)';
@@ -5237,9 +6971,16 @@ function fmtOrbitPeriod(sec){
  return(sec/31557600).toFixed(1)+' yr';
 }
 function orbitReadoutText(id,state){
- return fmtKm(Math.max(0,state.altitudeKm))+' · '+
-  (state.velocityKmS==null?'—':state.velocityKmS.toFixed(state.velocityKmS<1?3:2)+' km/s')+' · '+
-  fmtOrbitPeriod(state.periodSec)+' · g '+(state.gravityMps2==null?'—':state.gravityMps2.toPrecision(3));
+ /* Label every quantity: for rendezvous craft the altitude is
+  * above the target while speed/period/gravity belong to the
+  * parent orbit — mixing them unlabelled taught the wrong orbit. */
+ var alt=fmtKm(Math.max(0,state.altitudeKm))+(state.rendezvous?' above target':' altitude');
+ var vel=(state.velocityKmS==null?'—':state.velocityKmS.toFixed(state.velocityKmS<1?3:2)+' km/s');
+ var per=fmtOrbitPeriod(state.periodSec);
+ var g='g '+(state.gravityMps2==null?'—':state.gravityMps2.toPrecision(3)+' m/s²');
+ return state.rendezvous
+  ? alt+' · parent-orbit speed '+vel+' · period '+per+' · '+g+' ('+(state.dynamics||'parent gravity')+')'
+  : alt+' · circular speed '+vel+' · period '+per+' · '+g;
 }
 function syncOrbitInputs(range,num,state){
  range.min=Math.log10(state.minKm);range.max=Math.log10(state.maxKm);
@@ -5267,15 +7008,58 @@ function makeOrbitState(id,km){
 var destinationView=null,destinationScene=null,destinationCamera=null,destinationSun=null,destinationStars=null;
 var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderModel=null,destinationDragonX=null,destinationDragonXLoad=null;
 let lastCockpitObservation=-Infinity,lastCockpitFlight=null;
+/* One heavy job at a time, enforced at the load itself
+ * (takeover-seq audit): preloadCapsuleVisual acquired the heavy
+ * window, but ensureCapsuleChase / cabin / orbit-chase /
+ * Dragon X called the parse directly, so a chase load could
+ * stack on destination-building. The load now waits for the
+ * window (same-kind re-entry from preload is depth-counted),
+ * heartbeats so a slow live job is never TTL-expired under
+ * the next job, and samples residency BEFORE releasing, so
+ * the next job's decision sees this job's programs. */
+async function waitHeavyWindow(kind){
+ if(typeof heavyWindow==='undefined'||!heavyWindow)return;
+ var recorded=false,waitStarted=Date.now();
+ while(!heavyWindow.acquire(kind)){
+  if(!recorded){recorded=true;try{window.UniverseFlightRecorder?.event('anticipation',{action:'defer-heavy-load',kind:kind,holder:heavyWindow.holder()},true);}catch(e){}}
+  /* Polish23 gate escape: the holder's absolute max-hold
+   * (600 s, heartbeat-proof) normally opens the window; this
+   * waiter bound covers starvation by successive holders. A
+   * gate that never opens trapped a live flight before — after
+   * 660 s the load proceeds without the window, recorded,
+   * rather than hanging the chase/compile forever. */
+  if(Date.now()-waitStarted>660000){
+   try{window.UniverseFlightRecorder?.event('anticipation',{action:'heavy-gate-escape',kind:kind,holder:heavyWindow.holder(),waitedMs:Date.now()-waitStarted},true);}catch(e){}
+   return;
+  }
+  await new Promise(function(r){setTimeout(r,2500);});
+ }
+}
+function heavyHeartbeat(kind){
+ if(typeof heavyWindow==='undefined'||!heavyWindow||!heavyWindow.touch)return null;
+ return setInterval(function(){heavyWindow.touch(kind);},30000);
+}
+function releaseHeavyWindow(kind){
+ try{if(typeof programSample==='function')programSample(kind);}catch(e){}
+ /* Next heavy job samples the watchdog fresh at its own
+  * decision point; no stale snapshot sample here. */
+ if(typeof heavyWindow!=='undefined'&&heavyWindow)heavyWindow.release(kind);
+ /* Held texture decodes resume on release, not on the next tick. */
+ try{window.UniverseRuntime?.pumpTextures?.();}catch(e){}
+}
 async function prepareCleanDragon(progress){
  if(destinationReturnModel)return destinationReturnModel;
  if(!destinationReturnLoad){
   const started=performance.now();
   try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'loading'},true);}catch(e){}
   destinationReturnLoad=(async()=>{
-  const params=new URLSearchParams(location.search),candidate=params.has('destinationqa')&&params.get('dragonqa')==='extract';
-  if(!await LunxAssets.approvedDragonExtract(candidate))throw Error('Verified original Dragon assembly unavailable');
-  return LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);
+  await waitHeavyWindow('capsule-preload');
+  var heartbeat=heavyHeartbeat('capsule-preload');
+  try{
+   const params=new URLSearchParams(location.search),candidate=params.has('destinationqa')&&params.get('dragonqa')==='extract';
+   if(!await LunxAssets.approvedDragonExtract(candidate))throw Error('Verified original Dragon assembly unavailable');
+   return await LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);
+  }finally{if(heartbeat)clearInterval(heartbeat);releaseHeavyWindow('capsule-preload');}
  })().then(m=>{window.UniverseCinematic?.tuneVehicleSampling(renderer,m.group);destinationReturnModel=m;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'ready',loadMs:Math.round(performance.now()-started)},true);}catch(e){}return m;}).catch(e=>{try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'failed',loadMs:Math.round(performance.now()-started),error:String(e?.message||e)},true);}catch(_){}throw e;}).finally(()=>destinationReturnLoad=null);
  }
  return destinationReturnLoad;
@@ -5296,11 +7080,17 @@ function preloadCapsuleVisual(reason){
  if(typeof window!=='undefined'&&window.__lcContinueArmed===false)return;
  const dest=document.getElementById('lcMissionDestination')?.value;
  if(dest==='manual')return;
+ let capsulePreloadReady=false;
  const run=()=>{capsulePreloadDeferred=false;if(destinationReturnModel||destinationReturnLoad)return;
+  /* Polish23 X-exit: a deferred preload must not start the
+   * duplicate parse in Observation after the owner exits the
+   * launch — it stacked on teleport/surface loads there. The
+   * chase path (ensureCapsuleChase) is unaffected. */
+  if(typeof launchActive!=='undefined'&&!launchActive&&!(typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch))return;
   /* Strict sequence: never overlap destination building. */
   if(typeof heavyWindow!=='undefined'&&heavyWindow&&!heavyWindow.acquire('capsule-preload')){capsulePreloadDeferred=true;setTimeout(()=>{capsulePreloadDeferred=false;preloadCapsuleVisual(reason);},2500);return;}
   try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'preload',reason},true);}catch(e){}
-  prepareCleanDragon().catch(()=>{}).finally(()=>{if(typeof heavyWindow!=='undefined')heavyWindow?.release('capsule-preload');if(typeof programSample==='function')programSample('capsule-preload');});};
+  prepareCleanDragon().then(()=>{capsulePreloadReady=true;}).catch(()=>{}).finally(()=>{releaseHeavyWindow('capsule-preload');if(capsulePreloadReady)compileCapsuleForDestination();});}; /* sample residency before release: next heavy job decides on this job's programs */
  /* Pad tab-kill regression (owner log 2026-12-16 02:04Z,
   * return-button-2, iPhone): session died on the pad at 43 s with
   * capsule preload loading, texture queue 20 waiting, shader
@@ -5360,6 +7150,7 @@ function preloadCapsuleVisual(reason){
   try{window.UniverseFlightRecorder?.event('anticipation',{action:'defer-capsule-load',reason:first.reason,level:first.level||null,trigger:reason},true);}catch(e){}
   const check=()=>{
    if(destinationReturnModel||destinationReturnLoad){capsulePreloadDeferred=false;return;}
+   if(typeof launchActive!=='undefined'&&!launchActive&&!(typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch)){capsulePreloadDeferred=false;return;} /* X-exit: deferred loop ends, no parse in Observation */
    const d=decision();
    if(d.allow){try{window.UniverseFlightRecorder?.event('anticipation',{action:'capsule-load-window',reason:d.reason,trigger:reason},true);}catch(e){}run();return;}
    setTimeout(check,d.retryMs||2500);
@@ -5370,6 +7161,146 @@ function preloadCapsuleVisual(reason){
  if(reason==='separation'){run();return;} /* desktop backstop: proven route */
  if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:4000});
  else setTimeout(run,1200);
+}
+/* Capsule destination compile (polish8 audit): the duplicate
+ * capsule was parsed at pad idle but never COMPILED in the
+ * destination scene — its first visible frame is the handoff
+ * frame, in destination lighting (1 dir + ambient + scene
+ * environment + self-shadow), a different program variant set
+ * from the launch scene. Every finish/shield/cabin program
+ * compiled there, stacked on activation. Now: staged compile
+ * at pad idle after preload, 2 deduped objects per frame,
+ * heavy-window sequenced, with the environment+shadow variant
+ * the partitioned near-vehicle pass actually renders. Aborts
+ * at liftoff (remaining programs compile at activation, as
+ * before — never worse). Same programs, earlier, spread out. */
+var capsuleDestinationCompile={state:'idle',objects:0};
+var vehicleDestinationCompile={capsule:capsuleDestinationCompile,'dragon-x':{state:'idle',objects:0},lander:{state:'idle',objects:0}};
+/* Polish9/10 shadow-depth proxies, retained for the session and shared
+ * across destination vehicles (capsule and Dragon X wear the same V60
+ * depth variants): disposing a proxy depth material would release its
+ * program (refcount to zero) and undo the precompile. */
+var destinationDepthProxies=[],destinationDepthKeys=new Set();
+function compileVehicleForDestination(kind,getModel,shouldContinue){
+ var state=vehicleDestinationCompile[kind];
+ if(!state||state.state==='building'||state.state==='ready')return false;
+ var model=getModel&&getModel();if(!model||!model.group)return false;
+ if(shouldContinue&&!shouldContinue())return false;
+ if(heavyWindow&&!heavyWindow.acquire(kind+'-compile')){
+  setTimeout(function(){compileVehicleForDestination(kind,getModel,shouldContinue);},2500);return false;
+ }
+ ensureDestinationScene();
+ var group=model.group;
+ if(group.parent!==destinationScene)destinationScene.add(group);
+ if(kind==='capsule')group.visible=false; /* Dragon X/lander may already be chase-visible; compile never hides a flying vehicle */
+ var seenKeys=new Set(),objects=[];
+ group.traverse(function(o){
+  if(!(o.isMesh||o.isPoints||o.isSprite)||!o.material||!o.geometry)return;
+  var mats=Array.isArray(o.material)?o.material:[o.material];
+  var key=mats.map(function(m){return window.UniverseRuntime?.shaderProgramKey?UniverseRuntime.shaderProgramKey(o,m):m.type;}).join('+');
+  if(!seenKeys.has(key)){seenKeys.add(key);objects.push(o);}
+ });
+ /* Shadow-depth variants for casters. renderer.compile never builds
+  * the depth program WebGLShadowMap renders with; without this the
+  * first metre-scale self-shadow frame compiles every depth variant
+  * in one burst. Deduped by the exact depth state three copies. */
+ var depthProxies=window.UniverseRuntime?.shadowDepthProxies
+  ?UniverseRuntime.shadowDepthProxies(THREE,group,renderer.shadowMap?.type,destinationDepthKeys)
+  :[];
+ destinationDepthProxies.push(...depthProxies);
+ var programsBefore=renderer.info?.programs?.length??null,startedAt=performance.now(),compiled=0,depthCompiled=0,settled=false;
+ vehicleDestinationCompile[kind]={state:'building',objects:objects.length,depthObjects:depthProxies.length};
+ if(kind==='capsule')capsuleDestinationCompile=vehicleDestinationCompile[kind];
+ try{window.UniverseFlightRecorder?.event(kind+'-compile',{state:'building',objects:objects.length,depthObjects:depthProxies.length,programsBefore:programsBefore},true);}catch(e){}
+ function finish(stateName){
+  if(settled)return;settled=true;
+  vehicleDestinationCompile[kind]={state:stateName,objects:objects.length,compiled:compiled,depthObjects:depthProxies.length,depthCompiled:depthCompiled};
+  if(kind==='capsule')capsuleDestinationCompile=vehicleDestinationCompile[kind];
+  releaseHeavyWindow(kind+'-compile');
+  try{window.UniverseFlightRecorder?.event(kind+'-compile',{state:stateName,objects:objects.length,compiled:compiled,depthObjects:depthProxies.length,depthCompiled:depthCompiled,programsBefore:programsBefore,programsAfter:renderer.info?.programs?.length??null,buildMs:Math.round(performance.now()-startedAt)},true);}catch(e){}
+ }
+ var steps=[];
+ for(var i=0;i<objects.length;i+=2){
+  (function(chunk,idx){steps.push({name:kind+'-compile-chunk-'+idx,run(){
+   if(heavyWindow&&heavyWindow.touch)heavyWindow.touch(kind+'-compile');
+   var oldEnv=destinationScene.environment,oldCast=destinationSun.castShadow,oldShadowEnabled=renderer.shadowMap?.enabled;
+   try{
+    var reflected=window.UniverseCinematic?.orbitalEnvironment?.(THREE,renderer,'earth',[0,1,0],[1,0,0],0.9,1);
+    if(reflected)destinationScene.environment=reflected;
+    destinationSun.castShadow=true;if(renderer.shadowMap)renderer.shadowMap.enabled=true;
+    for(const obj of chunk){try{
+     if(renderer.compileAsync&&renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile'))renderer.compileAsync(obj,destinationCamera,destinationScene).catch(()=>{});
+     else if(renderer.compile)renderer.compile(obj,destinationCamera,destinationScene);
+     compiled++;
+    }catch(e){}}
+   }finally{destinationScene.environment=oldEnv;destinationSun.castShadow=oldCast;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadowEnabled;}
+   programSample(kind+'-compile');
+  }});})(objects.slice(i,i+2),i/2);
+ }
+ /* Depth proxies compile synchronously under a render target:
+  * the shadow map renders into an RT (linear output, no tone
+  * mapping), so compiling to the canvas would build a different
+  * program variant and the shadow pass would still compile its
+  * own. Sync (not compileAsync) so the RT/lighting state is the
+  * state the program parameters are captured in. */
+ for(var di2=0;di2<depthProxies.length;di2+=2){
+  (function(chunk,idx){steps.push({name:kind+'-depth-compile-chunk-'+idx,run(){
+   if(heavyWindow&&heavyWindow.touch)heavyWindow.touch(kind+'-compile');
+   var oldEnv=destinationScene.environment,oldCast=destinationSun.castShadow,oldShadowEnabled=renderer.shadowMap?.enabled;
+   var oldRT=renderer.getRenderTarget?renderer.getRenderTarget():null,rt=null;
+   try{
+    var reflected=window.UniverseCinematic?.orbitalEnvironment?.(THREE,renderer,'earth',[0,1,0],[1,0,0],0.9,1);
+    if(reflected)destinationScene.environment=reflected;
+    destinationSun.castShadow=true;if(renderer.shadowMap)renderer.shadowMap.enabled=true;
+    if(renderer.setRenderTarget&&THREE.WebGLRenderTarget){rt=new THREE.WebGLRenderTarget(4,4);renderer.setRenderTarget(rt);}
+    for(const obj of chunk){try{
+     if(renderer.compile)renderer.compile(obj,destinationCamera,destinationScene);
+     depthCompiled++;
+    }catch(e){}}
+   }finally{
+    if(rt){try{renderer.setRenderTarget(oldRT);}catch(e){}rt.dispose();}
+    destinationScene.environment=oldEnv;destinationSun.castShadow=oldCast;if(renderer.shadowMap)renderer.shadowMap.enabled=oldShadowEnabled;
+   }
+   programSample(kind+'-depth-compile');
+  }});})(depthProxies.slice(di2,di2+2),di2/2);
+ }
+ steps.push({name:kind+'-compile-done',run(){finish('ready');}});
+ anticipateStaged(kind+'-compile',steps,shouldContinue||function(){return true;},
+  function(){finish(kind==='capsule'?'aborted-liftoff':'aborted');});
+ return true;
+}
+function compileCapsuleForDestination(){
+ if(capsuleDestinationCompile.state==='building'||capsuleDestinationCompile.state==='ready')return false;
+ if((typeof qaMode!=='undefined'&&qaMode)||!destinationReturnModel||!(typeof launchActive!=='undefined'&&launchActive))return false;
+ if(!window.UniverseRuntime?.report?.().mobile)return false; /* desktop proven route */
+ if(typeof launchState!=='undefined'&&launchState&&launchState.t>=0)return false; /* pad idle only */
+ return compileVehicleForDestination('capsule',function(){return destinationReturnModel;},
+  function(){return launchActive&&!(typeof launchState!=='undefined'&&launchState&&launchState.t>=0);});
+}
+/* Dragon X / generic lander destination compile (polish10 audit):
+ * neither vehicle was compiled at all — main finish/module programs
+ * AND shadow-depth variants first-compiled on the first chase frame
+ * / first close shadow (h<100 m), stacked on descent. Dragon X is
+ * loaded on command before descent, the lander is now created at
+ * transfer start (ensureDestinationLander), so both compile staged
+ * (2/frame mobile) heavy-window sequenced before they are needed.
+ * No pad/mobile gate: the load/command moment is the idle window on
+ * every device; if descent outruns the staged compile, remaining
+ * programs compile at first use as before — never worse. */
+function compileDragonXForDestination(){
+ return compileVehicleForDestination('dragon-x',function(){return destinationDragonX;},
+  function(){return !!destinationDragonX;});
+}
+function ensureDestinationLander(){
+ if(!destinationLanderModel){
+  var terrainApi=window.UniverseDescentVisual;if(!terrainApi)return null;
+  destinationLanderModel=terrainApi.makeLander(THREE);
+  ensureDestinationScene();destinationScene.add(destinationLanderModel.group);
+  destinationLanderModel.group.visible=false;
+ }
+ compileVehicleForDestination('lander',function(){return destinationLanderModel;},
+  function(){return !!destinationLanderModel;});
+ return destinationLanderModel;
 }
 function ensureCapsuleChase(f,btn,attempt=0){
  if(!f)return;
@@ -5396,7 +7327,7 @@ function ensureCapsuleChase(f,btn,attempt=0){
    else if(btn&&physicalTransfer===f)btn.textContent='Retry original Dragon';})
   .finally(()=>{if(btn&&physicalTransfer===f)btn.disabled=false;});
 }
-async function prepareDragonX(progress){if(destinationDragonX)return destinationDragonX;if(!destinationDragonXLoad)destinationDragonXLoad=(async()=>{if(!await LunxAssets.approvedDragonExtract())throw Error('Verified original Dragon assembly unavailable');return LunxModel.loadDragonX(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);})().then(m=>{destinationDragonX=m;return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
+async function prepareDragonX(progress){if(destinationDragonX){compileDragonXForDestination();return destinationDragonX;}if(!destinationDragonXLoad)destinationDragonXLoad=(async()=>{await waitHeavyWindow('dragon-x-load');var heartbeat=heavyHeartbeat('dragon-x-load');try{if(!await LunxAssets.approvedDragonExtract())throw Error('Verified original Dragon assembly unavailable');return await LunxModel.loadDragonX(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);}finally{if(heartbeat)clearInterval(heartbeat);releaseHeavyWindow('dragon-x-load');}})().then(m=>{destinationDragonX=m;compileDragonXForDestination();return m;}).finally(()=>destinationDragonXLoad=null);return destinationDragonXLoad;}
 var destinationCloseTerrain=new Map(),destinationPhotoLoads=new Map();
 var destinationMeshes=new Map(),destinationAtmospheres=new Map(),destinationRelief=new Map();
 var destinationCacheCap=12,destinationPruneAt=0;
@@ -5410,10 +7341,38 @@ async function prepareDestinationRelief(id){
   * geometry, same arithmetic order per vertex/face, built in
   * yielded chunks — and prebuilt at pad idle (below) so the
   * first destination frame normally finds it ready. */
- const promise=loadGlobalDem(id).then(async d=>{
+ const promise=(async()=>{
+  /* Polish23: relief chunked build outside pad prebuild (first
+   * destination frame / destination switch / QA) started on top
+   * of any heavy holder or eviction backlog. Mobile: wait for
+   * release+drain first (destination-building exempt — it is
+   * the prebuild job itself), bounded 120 s escape recorded. */
+  if(window.UniverseRuntime?.mobile){
+   var _reliefWait=Date.now();
+   for(;;){
+    var _rh=window.__heavyHolder?window.__heavyHolder():null;
+    var _re=0;try{_re=window.__evictionPending?window.__evictionPending():0;}catch(e){}
+    if(!((_rh&&_rh!=='destination-building')||_re>0))break;
+    if(Date.now()-_reliefWait>120000){try{window.UniverseFlightRecorder?.event('anticipation',{action:'destination-relief-escape',id:id,holder:_rh,evictionPending:_re},true);}catch(e){}break;}
+    await new Promise(r=>setTimeout(r,500));
+   }
+  }
+  return loadGlobalDem(id);
+ })().then(async d=>{
   if(!d)throw Error('Measured global terrain unavailable: '+id);
   const src=skyRealObj(id),b=UniverseRealism.BODIES[id],base=skyMeshGeoR(src,id);
-  const g=new THREE.SphereGeometry(base,720,360),p=g.attributes.position,uv=g.attributes.uv;
+  const g=new THREE.SphereGeometry(base,720,360),p=g.attributes.position;
+  /* Polish31 geometry dedupe: every relief body (Earth/Moon/Mars)
+   * built the identical 720x360 sphere topology — same UV attribute
+   * (2.0 MiB) and same index (6.2 MiB) per body, retained in the
+   * destination cache. Positions/normals are per-body DEM; UV/index
+   * are shared attribute objects now, so each extra relief body
+   * saves 7.9 MiB CPU+GPU. Disposing one relief geometry drops the
+   * shared GL buffers; Three re-uploads them on the next relief
+   * render — one upload, never wrong pixels. */
+  if(!window.__reliefTopology)window.__reliefTopology={uv:g.attributes.uv,index:g.index};
+  else{g.setAttribute('uv',window.__reliefTopology.uv);g.setIndex(window.__reliefTopology.index);}
+  const uv=g.attributes.uv;
   const yieldFrame=()=>new Promise(r=>setTimeout(r,0));
   const chunked=window.UniverseAnticipate?.runChunked;
   const runChunks=async(total,fn)=>{if(chunked)await chunked(total,16384,fn,yieldFrame);else fn(0,total);};
@@ -5478,7 +7437,7 @@ function prepareEarthCloudAtlas(){
    const tex=await UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>loader.load('assets/tex/hires/'+item.file,ok,undefined,bad)),UniverseRuntime.BASE_TEX_PRIORITY.approach);
    if(tex.image.width!==item.width||tex.image.height!==item.height){tex.dispose();throw Error('Incorrect cloud dimensions');}
    tex.colorSpace=THREE.NoColorSpace;tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
-   const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){var old=mat.alphaMap;mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;if(old&&old!==tex)old.dispose();done();});});}
+   const cloud=planetRecs.earth?.clouds,mat=cloud?.material;if(mat){await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){var old=mat.alphaMap;mat.alphaMap=tex;mat.needsUpdate=true;cloud.visible=true;if(old&&old!==tex)releaseSharedTexture(old,'globe:earth-clouds');done();}); /* Polish32: 2K clouds dispose only when continuous Earth also releases */});}
    // Existing destination clones share the material but have their own visibility.
    const rec=destinationMeshes.get('earth');if(rec){rec.mesh.traverse(o=>{if(o.isMesh&&o.material===mat)o.visible=true;});}
    cloudAtlasState={status:'archived satellite-derived',width:item.width,height:item.height,source:meta.attribution,retrievedAt:meta.retrievedAt,httpLastModified:meta.httpLastModified,weatherPolicy:meta.weatherPolicy};
@@ -5488,7 +7447,7 @@ function prepareEarthCloudAtlas(){
 }
 window.UniverseCloudAtlas={prepare:prepareEarthCloudAtlas,report:()=>{const mat=planetRecs.earth?.clouds?.material,rec=destinationMeshes.get('earth');let destinationWidth=0,destinationVisible=false;if(rec)rec.mesh.traverse(o=>{if(o.isMesh&&o.material===mat){destinationWidth=o.material.alphaMap?.image?.width||0;destinationVisible=o.visible;}});return {...cloudAtlasState,actualWidth:mat?.alphaMap?.image?.width||0,destinationWidth,destinationVisible};}};
 let destinationDetail=null,destinationDetailManifest=null;
-function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.src.material;d.material?.dispose();d.texture?.dispose();}
+function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.src.material;d.material?.dispose();if(d.texture)releaseSharedTexture(d.texture,'destination:'+d.id); /* Polish32: hires map may be shared with globe/continuous — dispose at zero refs */}
 function prepareDestinationDetail(id,rangeKm){
  const b=UniverseRealism.BODIES[id],rec=destinationMeshes.get(id);if(!b||!rec?.mesh.isMesh||Array.isArray(rec.src.material)||rangeKm-b.radiusKm>2500)return Promise.resolve(false);
  /* Quality guard: the destination body's base map may be evicted or
@@ -5501,14 +7460,18 @@ function prepareDestinationDetail(id,rangeKm){
  if(destinationDetail?.id===id){if(!destinationDetail.retryAt||performance.now()<destinationDetail.retryAt)return destinationDetail.promise;releaseDestinationDetail();}
  releaseDestinationDetail();const d={id,rec,texture:null,material:null,promise:null};destinationDetail=d;
  d.promise=(async()=>{
-  try{if(!destinationDetailManifest)destinationDetailManifest=fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('High resolution manifest unavailable');return r.json();}).catch(e=>{destinationDetailManifest=null;throw e;});
+  try{if(!destinationDetailManifest)destinationDetailManifest=loadHiresManifest().catch(e=>{destinationDetailManifest=null;throw e;});
    const manifest=await destinationDetailManifest,item=manifest[id];if(!item){d.retryAt=performance.now()+30000;return false;}
    const tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(item,{renderer}):{...item,limit:Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192)},limit=tier.limit;
    if(rec.src.material.map?.image?.width>=Math.min(limit,tier.width))return true;
-   let tex=await UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>loader.load('assets/tex/hires/'+tier.file,ok,undefined,bad)),UniverseRuntime.BASE_TEX_PRIORITY.approach);
-   if(destinationDetail!==d){tex.dispose();return false;}
-   if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);tex.dispose();tex=new THREE.CanvasTexture(c);}
-   const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap?baseMap.flipY:true;if(baseMap){tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;}tex.anisotropy=governorAnisotropy(16);tex.needsUpdate=true;
+   /* Polish32: acquire the hires map shared by URL — the globe LOD
+    * loop / continuous Earth may already hold this exact file, and
+    * loading a second copy cost a full hires GPU texture (42.7 MiB
+    * phone tier) beside it. */
+   let tex=await acquireSharedTexture('assets/tex/hires/'+tier.file,'destination:'+id,UniverseRuntime.BASE_TEX_PRIORITY.approach);
+   if(destinationDetail!==d){releaseSharedTexture(tex,'destination:'+id);return false;}
+   if(tex.image.width>limit){const c=document.createElement('canvas');c.width=limit;c.height=Math.round(tex.image.height*limit/tex.image.width);c.getContext('2d').drawImage(tex.image,0,0,c.width,c.height);releaseSharedTexture(tex,'destination:'+id);tex=new THREE.CanvasTexture(c);d.sharedTexture=false;}else d.sharedTexture=true;
+   const baseMap=rec.src.material.map;tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=baseMap?baseMap.flipY:true;if(baseMap){tex.offset.copy(baseMap.offset);tex.repeat.copy(baseMap.repeat);tex.center.copy(baseMap.center);tex.rotation=baseMap.rotation;tex.wrapS=baseMap.wrapS;tex.wrapT=baseMap.wrapT;}raiseAnisotropy(tex,governorAnisotropy(16));tex.needsUpdate=true;
    d.texture=tex;d.material=rec.src.material.clone();d.material.map=tex;d.material.color.set(0xffffff);d.material.needsUpdate=true;await new Promise(function(done){window.UniverseQueueTextureUpload(tex,function(){if(destinationDetail===d)rec.mesh.material=d.material;done();});});return true;
   }catch(e){d.retryAt=performance.now()+15000;console.warn('Orbital high resolution texture unavailable',e.message);return false;}
  })();return d.promise;
@@ -5576,18 +7539,19 @@ function maybePruneDestinationCaches(now){
  destinationPruneAt=now;pruneDestinationCaches(now);
 }
 // One body-fixed orientation for terrain coordinates, surface observers,
-// planetary imagery and spacecraft flight. Current spin model is approximate;
-// do not present it as an IAU/SPICE orientation kernel.
+// planetary imagery and spacecraft flight. Spin model: IAU WGCCRE 2015
+// pole series (poleAtDeg, polish14) + W (primeMeridianDeg, periodic
+// terms included; Earth IERS CIP/GAST + UT1 + polar motion and Moon/sync-moon
+// libration modelled since polish15/16) — not a SPICE kernel.
 function canonicalBodyOrientation(id,ms=simMs){
- const d=(ms-J2000)/86400000,rec=planetRecs[id],mr=moonRecs.find(x=>x.mn.n.toLowerCase()===id);
- if(id==='sun')return new THREE.Quaternion().setFromEuler(new THREE.Euler(0,d*.09,0));
- if(!rec&&!mr)return null;
+ const d=(ms-J2000)/86400000,rec=planetRecs[id],mr=moonRecById(id);
+ if(id!=='sun'&&!rec&&!mr)return null; /* polish12: Sun uses its SURF_SPIN basis (true pole, Carrington rate), not Euler d*0.09 about ecliptic north */
  // Reuse the existing surface astronomical basis for registered bodies.
  // Sphere UV longitude zero is +X, north +Y, east -Z.
  const basis=(id==='earth'||SURF_SPIN[id])?surfBasis(id,ms):null;
  if(basis){const app=v=>new THREE.Vector3(v[0],-v[1]*SEPS+v[2]*CEPS,-v[1]*CEPS-v[2]*SEPS);
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(app(basis.X),app(basis.Z),app(basis.Y).negate()));}
- const theta=rec?d*24/rec.el.rotH*Math.PI*2:d*(id==='moon'?Math.PI*2/27.3217:.5);
+ const theta=rec?d*24/rec.el.rotH*Math.PI*2:d*(id==='moon'?Math.PI*2/27.3217:.5); /* unreachable for registered bodies since polish12 gave Makemake/Eris/Nereid SURF_SPIN entries; kept as a guard */
  return new THREE.Quaternion().setFromEuler(new THREE.Euler(0,theta,(rec?.el.tilt||0)*D2R));
 }
 function canonicalBodyOmega(id,ms){
@@ -5598,7 +7562,7 @@ function canonicalBodyOmega(id,ms){
 function setDestinationView(id,rangeKm,offset,observerKm){
  var b=window.UniverseRealism.BODIES[id];
  if(!b)return;
- var range=observerKm?Math.max(rangeKm,1e-7):Math.max(rangeKm,b.radiusKm*1.001,1e-7);
+ var range=observerKm?Math.max(rangeKm,1e-7):Math.max(rangeKm,window.UniverseRealism.maxRadiusKm(b)*1.001,1e-7); /* floor clears the long axis, not the mean radius (inside Amalthea/Haumea) */
  var target=physicalBody(id,simMs)?.map(v=>v/1000);
  if(!target)return;
  var dir=offset?new THREE.Vector3(...offset).normalize():new THREE.Vector3(...target).negate().normalize();
@@ -5644,7 +7608,7 @@ function prebuildDestinationAtPadIdle(){
   * prebuilds exactly the newly chosen body. */
  var ids=(window.UniverseAnticipate&&UniverseAnticipate.destinationPrebuildIds)
   ?UniverseAnticipate.destinationPrebuildIds(dest,[...destinationPrebuilt],Object.keys(window.UniverseRealism?.BODIES||{}))
-  :[...new Set(['earth',dest].filter(id=>id&&id!=='manual'&&window.UniverseRealism?.BODIES[id]))].filter(id=>!destinationPrebuilt.has(id));
+   :[...new Set(['earth','sun',dest].filter(id=>id&&id!=='manual'&&window.UniverseRealism?.BODIES[id]))].filter(id=>!destinationPrebuilt.has(id));
  if(!ids.length){destinationPrecompileReport('ready');return true;}
  if(window.UniverseAnticipate&&typeof anticipateState==='function'&&window.UniverseRuntime?.report?.().mobile){
   /* Fresh sample, calm/watch only, queue truly idle, warmup
@@ -5664,13 +7628,26 @@ function prebuildDestinationAtPadIdle(){
  }
  /* Strict sequence: capsule preload and destination building
   * never overlap (anticipate-6 overlap starved compile ~100 s). */
- if(destinationReturnLoad||(heavyWindow&&heavyWindow.busyWith('destination-building'))){
+ /* busyWith() is false for the SAME kind, so a pad destination
+  * change during building used to start a second overlapping
+  * build (depth-counted, both compiling). Any holder defers;
+  * the retry prebuilds exactly the newly chosen body. */
+ if(destinationReturnLoad||(heavyWindow&&heavyWindow.holder())){
   destinationPrebuildAttempts++;
-  destinationPrecompileReport('deferred',{reason:'defer-capsule-preload-building',ids:ids});
+  destinationPrecompileReport('deferred',{reason:'defer-'+((heavyWindow&&heavyWindow.holder())||'capsule-preload')+'-building',ids:ids});
   setTimeout(function(){if(launchActive&&!(typeof launchState!=='undefined'&&launchState&&launchState.t>=0))prebuildDestinationAtPadIdle();},2500);
   return false;
  }
- if(heavyWindow)heavyWindow.acquire('destination-building');
+ if(heavyWindow&&!heavyWindow.acquire('destination-building'))return false;
+ var buildSettled=false;
+ function abortBuild(){
+  if(buildSettled)return;buildSettled=true;
+  /* Aborted staged build (left launch mid-build): release the
+   * window now instead of leaking it to the 240 s TTL, and do
+   * NOT mark ids prebuilt -- nothing was proven compiled. */
+  releaseHeavyWindow('destination-building');
+  destinationPrecompileReport('aborted',{ids:ids,buildMs:Math.round(performance.now()-buildStartedAt)});
+ }
  var programsBefore=renderer.info?.programs?.length??null;
  var buildStartedAt=performance.now();
  destinationPrecompileReport('building',{ids:ids,programsBefore:programsBefore});
@@ -5743,7 +7720,7 @@ function prebuildDestinationAtPadIdle(){
    var compileSteps=[];
    for(var i=0;i<fresh.length;i+=4){
     (function(chunk,idx){compileSteps.push({name:label+'-chunk-'+idx,run(){
-     for(const obj of chunk){try{
+     if(heavyWindow&&heavyWindow.touch)heavyWindow.touch('destination-building');for(const obj of chunk){try{
       if(renderer.compileAsync&&renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile'))renderer.compileAsync(obj,destinationCamera,destinationScene).catch(()=>{});
       else if(renderer.compile)renderer.compile(obj,destinationCamera,destinationScene);
       objectsCompiled++;
@@ -5752,13 +7729,13 @@ function prebuildDestinationAtPadIdle(){
     }});})(fresh.slice(i,i+4),i/4);
    }
    compileSteps.push({name:label+'-done',run(){if(done)done();}});
-   anticipateStaged('destination-precompile',compileSteps,()=>launchActive);
+   anticipateStaged('destination-precompile',compileSteps,()=>launchActive,abortBuild);
   }
   function finish(reliefLate){
+   if(buildSettled)return;buildSettled=true;
    for(const id of ids)destinationPrebuilt.add(id);
    destinationPrebuildAttempts=0;
-   if(heavyWindow)heavyWindow.release('destination-building');
-   programSample('destination-compile');
+   releaseHeavyWindow('destination-building'); /* residency sampled before release */
    destinationPrecompileReport('ready',{ids:ids,objectsCompiled:objectsCompiled,programsBefore:programsBefore,
     programsAfter:renderer.info?.programs?.length??null,buildMs:Math.round(performance.now()-buildStartedAt),
     reliefLate:!!reliefLate,programsBySource:programLedger?programLedger.report().programsBySource:null});
@@ -5770,35 +7747,60 @@ function prebuildDestinationAtPadIdle(){
     var waitedMs=Math.round(performance.now()-reliefWaitStarted);
     if(waitedMs-lastProgressAt>=5000){lastProgressAt=waitedMs;
      destinationPrecompileReport('building',{ids:ids,phase:'relief',reliefPending:pending,waitedMs:waitedMs,objectsCompiled:objectsCompiled});}
-    if(waitedMs>30000||!launchActive){finish(true);return;} /* bounded: relief compiles on activation, staged */
+    if(heavyWindow&&heavyWindow.touch)heavyWindow.touch('destination-building');if(waitedMs>30000){finish(true);return;}if(!launchActive){abortBuild();return;} /* bounded: relief compiles on activation, staged; left launch: release, never mark prebuilt */
     setTimeout(waitRelief,500);
    })();
   });
  }});
- anticipateStaged('destination-prebuild',steps,()=>launchActive);
+ anticipateStaged('destination-prebuild',steps,()=>launchActive,abortBuild);
  return true;
 }
 var destinationActivation={id:null,frames:0};
+var _destBodyIdsCache={},_destSizeV=null,_destLookV=null;
+function _destBodyIds(targetId){/* [target, ...catalogue] deduped, cached:
+   Object.keys+Set+spread rebuilt this identical list every frame. */
+ var hit=_destBodyIdsCache[targetId];if(hit)return hit;
+ var keys=Object.keys(UniverseRealism.BODIES),out=[targetId];
+ for(var i=0;i<keys.length;i++)if(keys[i]!==targetId)out.push(keys[i]);
+ _destBodyIdsCache[targetId]=out;return out;}
 function renderDestinationFrame(){
  if(!destinationView)return false;
+ if(!_destSizeV){_destSizeV=new THREE.Vector2();_destLookV=new THREE.Vector3();}
  ensureDestinationScene();
  /* Staged first-frame activation (item 4): a new destination
   * shows its target immediately; non-target body copies,
   * atmosphere, detail and cloud triggers spread over the
   * next frames on mobile instead of one stacked frame.
-  * Prebuilt destinations skip straight to complete. */
+  * Polish8: prebuilt proves target/Earth/Sun only — new
+  * non-target copies stay 1/frame on mobile even then. */
  if(destinationActivation.id!==destinationView.id){
-  destinationActivation={id:destinationView.id,frames:0};
-  try{window.UniverseFlightRecorder?.event('destination-activation',{id:destinationView.id,prebuilt:destinationPrebuilt.has(destinationView.id),staged:!!(window.UniverseRuntime?.report?.().mobile&&!qaMode)},true);}catch(e){}
+  destinationActivation={id:destinationView.id,frames:0,programsAtPrevFrameStart:null};
+  try{window.UniverseFlightRecorder?.event('destination-activation',{id:destinationView.id,prebuilt:destinationPrebuilt.has(destinationView.id),staged:!!(window.UniverseRuntime?.mobile&&!qaMode)},true);}catch(e){}
  }
  destinationActivation.frames++;
  var destStageFrames=destinationActivation.frames;
- var destStaged=!!(window.UniverseRuntime?.report?.().mobile&&!qaMode&&!destinationPrebuilt.has(destinationView.id));
- var destBudget=(window.UniverseAnticipate&&UniverseAnticipate.destinationActivationBudget)?UniverseAnticipate.destinationActivationBudget({mobile:!!(window.UniverseRuntime?.report?.().mobile&&!qaMode),prebuilt:destinationPrebuilt.has(destinationView.id)}):{newBodiesPerFrame:destStaged?1:Infinity};
+ /* Polish24: report() built a nested quality/governor/device/cache
+  * object graph 2-3x per destination frame just to read .mobile —
+  * the same waste polish5 removed from the surface path. */
+ var destMobile=!!window.UniverseRuntime?.mobile;
+ var destStaged=!!(destMobile&&!qaMode&&!destinationPrebuilt.has(destinationView.id));
+ var destBudget=(window.UniverseAnticipate&&UniverseAnticipate.destinationActivationBudget)?UniverseAnticipate.destinationActivationBudget({mobile:!!(destMobile&&!qaMode),prebuilt:destinationPrebuilt.has(destinationView.id)}):{newBodiesPerFrame:destStaged?1:Infinity,detailFrame:destStaged?2:1,atmosphereFrame:destStaged?3:1};
  var destNewBodyBudget=destBudget.newBodiesPerFrame,destNewBodies=0;
- if(destStageFrames<=4){try{window.UniverseFlightRecorder?.event('destination-activation-frame',{id:destinationView.id,frame:destStageFrames,prebuilt:destinationPrebuilt.has(destinationView.id),programs:renderer.info?.programs?.length??null,newBodiesPerFrame:destNewBodyBudget===Infinity?null:destNewBodyBudget,maxNewProgramsPerFrame:destBudget.maxNewProgramsPerFrame===Infinity?null:destBudget.maxNewProgramsPerFrame},true);}catch(e){}}
- var view=destinationView,origin=view.observerKm,ids=[view.id,...Object.keys(UniverseRealism.BODIES)];
- if(!destinationStars&&realStars){
+ /* Polish23: non-target body copies (geometry copy + first-render
+  * compile) never stack on a heavy holder on mobile; the target
+  * body and ready capsule still show frame 1. Copies resume the
+  * frame after release — 1/frame budget unchanged. */
+ if(window.UniverseRuntime?.mobile&&!qaMode){var _dh=window.__heavyHolder?window.__heavyHolder():null;if(_dh&&_dh!=='destination-building')destNewBodyBudget=0;}
+ /* Honest delta: this sample is at frame START, so the delta
+  * is what the PREVIOUS activation frame compiled. */
+ var _progNow=renderer.info?.programs?.length??null;
+ if(destStageFrames<=8){try{window.UniverseFlightRecorder?.event('destination-activation-frame',{id:destinationView.id,frame:destStageFrames,prebuilt:destinationPrebuilt.has(destinationView.id),programs:_progNow,programsDeltaSincePrevFrame:(destinationActivation.programsAtPrevFrameStart==null||_progNow==null)?null:_progNow-destinationActivation.programsAtPrevFrameStart,newBodiesPerFrame:destNewBodyBudget===Infinity?null:destNewBodyBudget,maxNewProgramsPerFrame:destBudget.maxNewProgramsPerFrame===Infinity?null:destBudget.maxNewProgramsPerFrame},true);}catch(e){}}
+ destinationActivation.programsAtPrevFrameStart=_progNow;
+ var view=destinationView,origin=view.observerKm;
+ if(!destinationStars&&realStars&&destStageFrames>=(destBudget.detailFrame||1)){
+  /* Star-sky geometry build is its own burst; on an unprebuilt
+   * mobile activation it waits for the detail frame instead of
+   * stacking on target copy+compile in frame 1. */
   destinationStars=makeSimulationSky();orientAppSky(destinationStars,new THREE.Vector3());destinationScene.add(destinationStars);
  }
  if(destinationStars){setSkyOpacity(destinationStars,SETTINGS.stars?1:0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity=0.003*(SETTINGS.stars?1:0);}
@@ -5810,7 +7812,7 @@ function renderDestinationFrame(){
  const unit=100/view.rangeKm; // common floating-origin conversion for EVERY object; no independent distance compression
  const worldFrame=UniverseObserver.worldFrame(origin.map(v=>v*1000),unit/1000);
  var targetPoint=null,far=12000,near=Infinity;
- const unique=[...new Set(ids)];
+ const unique=_destBodyIds(view.id);
  for(const id of unique){
   var b=UniverseRealism.BODIES[id],pm=physicalBody(id,simMs),p=pm?.map(v=>v/1000);if(!p||!b)continue;
   const projected=worldFrame.project(pm);
@@ -5829,8 +7831,8 @@ function renderDestinationFrame(){
    if(id===view.id&&craftRecs[id]?.dataOnly){targetPoint=new THREE.Vector3(...projected);near=Math.min(near,Math.max(.000001,range*unit*.00001));far=Math.max(far,range*unit*2);}
    continue;
   }
-  if(r.src.isMesh){const near=range-(b.equatorialRadiusKm||b.radiusKm)<2500;if(near&&['earth','moon','mars'].includes(id)&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:r.src.geometry;}
-  var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.05));
+  if(r.src.isMesh){const near=range-(b.equatorialRadiusKm||b.radiusKm)<2500;if(near&&(id==='earth'||id==='moon'||id==='mars')&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:r.src.geometry;}
+  var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);/* Polish39 depth: near was 5% of the scaled clearance to the nearest body — 20x smaller than any visible surface requires (the 1.02R term already clears the atmosphere shell), costing 20x depth precision at the target (Earth/Moon shell-vs-surface z-fighting range). 40% of clearance keeps a 2.5x margin to the nearest possible surface and buys 8x precision. */near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.4));
   r.mesh.position.set(...projected);r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,simMs)||r.src.quaternion);
   r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
   /* Quality guard: a body actually visible in the destination scene
@@ -5845,8 +7847,8 @@ function renderDestinationFrame(){
  }
  if(!targetPoint)return false;
  if(destinationDetail&& (destinationDetail.id!==view.id||view.rangeKm-UniverseRealism.BODIES[view.id].radiusKm>2500))releaseDestinationDetail();
- if(!destStaged||destStageFrames>=2){
-  if(['earth','moon','mars'].includes(view.id))prepareDestinationDetail(view.id,view.rangeKm);
+ if(destStageFrames>=(destBudget.detailFrame||1)){
+  if(view.id==='earth'||view.id==='moon'||view.id==='mars')prepareDestinationDetail(view.id,view.rangeKm);
   if(view.id==='earth'&&view.rangeKm-UniverseRealism.BODIES.earth.radiusKm<2500)prepareEarthCloudAtlas();
  }
  // Curved eye-relative near-ground meshes use the same DEM and ellipsoid
@@ -5857,22 +7859,25 @@ function renderDestinationFrame(){
   const R=UniverseRealism.BODIES[view.id],alt=(view.rangeKm-(view.surfaceRadiusKm||R.radiusKm))*1000;
   if(alt<8000){
    const q=targetMesh.mesh.quaternion,localDir=new THREE.Vector3(...view.offset).applyQuaternion(q.clone().invert()).normalize(),geo=terrainApi.geo(localDir.toArray());
+   var _patchBuilt=0; /* polish23: at most one NEW close-terrain patch builds per frame on mobile (was regional+local+footprint synchronous builds + photo trigger in one descent frame); existing patches keep showing, the rest build next frames. Same patches, sequenced. */
    for(const spec of [{key:'regional',span:120000,threshold:8000,n:65,shift:12000},{key:'local',span:6000,threshold:1600,n:65,shift:650},{key:'footprint',span:180,threshold:90,n:33,shift:30}]){
     if(alt>=spec.threshold)continue;
+    if(window.UniverseRuntime?.mobile&&!qaMode&&_patchBuilt>=1&&!destinationCloseTerrain.has(spec.key))continue;
     let patch=destinationCloseTerrain.get(spec.key);const center=terrainApi.surface(view.id,contactDem,geo.lat,geo.lon);if(!center)continue;
-    if(!patch||patch.id!==view.id||patch.dem!==contactDem||Math.hypot(...center.map((v,i)=>v-patch.data.center[i]))>spec.shift){
+    if((!patch||patch.id!==view.id||patch.dem!==contactDem||Math.hypot(...center.map((v,i)=>v-patch.data.center[i]))>spec.shift)&&!(window.UniverseRuntime?.mobile&&!qaMode&&_patchBuilt>=1)){
      patch?.dispose();const data=terrainApi.patchData(view.id,contactDem,geo.lat,geo.lon,spec.span,spec.n);
      if(!data){destinationCloseTerrain.delete(spec.key);continue;}
-     patch=terrainApi.makeTerrain(THREE,data,targetMesh.mesh.material);patch.id=view.id;patch.dem=contactDem;destinationCloseTerrain.set(spec.key,patch);destinationScene.add(patch.mesh);
+     patch=terrainApi.makeTerrain(THREE,data,targetMesh.mesh.material);patch.id=view.id;patch.dem=contactDem;destinationCloseTerrain.set(spec.key,patch);destinationScene.add(patch.mesh);_patchBuilt++;
     }
+    if(!patch)continue;
     const anchor=new THREE.Vector3(...patch.data.center).applyQuaternion(q);
     anchor.sub(new THREE.Vector3(...view.offset).multiplyScalar(view.rangeKm*1000));
     patch.syncMaterial(view.id,targetMesh.mesh.material);patch.mesh.position.copy(anchor).multiplyScalar(unit/1000);patch.mesh.quaternion.copy(q);patch.mesh.scale.setScalar(unit/1000);patch.mesh.visible=true;patch.mesh.renderOrder=spec.key==='footprint'?3:spec.key==='local'?2:1;patch.mesh.material.polygonOffsetFactor=-patch.mesh.renderOrder;patch.mesh.material.polygonOffsetUnits=-patch.mesh.renderOrder;
    }
    // Registered high-resolution photo only where the measured crop belongs.
    const coverage=UniverseRealism.localSurveyCoverage(contactDem,geo.lat,geo.lon),photoKey='photo-'+view.id;
-   if(coverage&&Math.max(Math.abs(coverage.x),Math.abs(coverage.z))<1800&&alt<2200&&['moon','mars'].includes(view.id)){
-    if(!destinationCloseTerrain.has(photoKey)&&!destinationPhotoLoads.has(photoKey)){
+   if(coverage&&Math.max(Math.abs(coverage.x),Math.abs(coverage.z))<1800&&alt<2200&&(view.id==='moon'||view.id==='mars')){
+    if(!destinationCloseTerrain.has(photoKey)&&!destinationPhotoLoads.has(photoKey)&&!(window.UniverseRuntime?.mobile&&!qaMode&&_patchBuilt>=1)){
      const id=view.id,dem=contactDem;
      const promise=terrainApi.makeRegisteredPhoto(THREE,id,dem,targetMesh.src.material).then(p=>{if(p){p.id=id;p.dem=dem;destinationCloseTerrain.set(photoKey,p);destinationScene.add(p.mesh);}}).catch(e=>console.warn('Registered descent photograph unavailable',e.message)).finally(()=>destinationPhotoLoads.delete(photoKey));
      destinationPhotoLoads.set(photoKey,promise);
@@ -5890,28 +7895,46 @@ function renderDestinationFrame(){
  if(sdir.lengthSq()<.1)sdir.set(1,0,0);
  destinationSun.position.copy(sdir).multiplyScalar(200);destinationSun.color.set(0xffffff);destinationSun.castShadow=false;
  const targetBody=UniverseRealism.BODIES[view.id],targetRec=destinationMeshes.get(view.id),profile=UniversePhysicalAtmosphere.profiles[view.id];
- if(profile&&targetRec){const localR=view.surfaceRadiusKm||targetBody.radiusKm,key=view.id;let atmosphere=destinationAtmospheres.get(view.id);if(atmosphere&&atmosphere.key!==key){atmosphere.mesh.removeFromParent();queueDispose(atmosphere.mesh.geometry);queueDispose(atmosphere.mesh.material);destinationAtmospheres.delete(view.id);atmosphere=null;}if(!atmosphere&&(!destStaged||destStageFrames>=3)){atmosphere=UniversePhysicalAtmosphere.attach(THREE,destinationScene,targetPoint,{id:view.id,radiusKm:localR,unitsPerKm:1,centered:true});if(atmosphere){atmosphere.key=key;destinationAtmospheres.set(view.id,atmosphere);}}if(atmosphere){atmosphere.mesh.position.copy(targetPoint);atmosphere.mesh.visible=true;atmosphere.setRadius(localR);atmosphere.setSun(sdir);atmosphere.update(destinationCamera,unit);}}
+ if(profile&&targetRec){const localR=view.surfaceRadiusKm||targetBody.radiusKm,key=view.id;let atmosphere=destinationAtmospheres.get(view.id);if(atmosphere&&atmosphere.key!==key){atmosphere.mesh.removeFromParent();queueDispose(atmosphere.mesh.geometry);queueDispose(atmosphere.mesh.material);destinationAtmospheres.delete(view.id);atmosphere=null;}if(!atmosphere&&destStageFrames>=(destBudget.atmosphereFrame||1)){atmosphere=UniversePhysicalAtmosphere.attach(THREE,destinationScene,targetPoint,{id:view.id,radiusKm:localR,unitsPerKm:1,centered:true});if(atmosphere){atmosphere.key=key;destinationAtmospheres.set(view.id,atmosphere);}}if(atmosphere){atmosphere.mesh.position.copy(targetPoint);atmosphere.mesh.visible=true;atmosphere.setRadius(localR);atmosphere.setSun(sdir,Math.max(0.02,Math.min(6.7,1/Math.pow(Math.max(.1,Math.hypot(...targetKm)/149597870.7),2))));atmosphere.update(destinationCamera,unit); /* polish28: sky radiance scales with true 1/r^2 sunlight (floor 0.02 disclosed; ground exposure stays normalised) */}}
  // The daylight eye is not dark adapted; faint stars must not shine through dense air.
- if(destinationStars){const altitude=Math.max(0,view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm)),sunAltitude=sdir.dot(new THREE.Vector3(...view.offset)),day=profile&&sunAltitude>-.08?Math.exp(-altitude/profile.hr):0;setSkyOpacity(destinationStars,SETTINGS.stars?Math.max(0,1-day*8):0);for(const p of destinationStars.children)if(p.isMesh)p.material.opacity*=.008;}
- var size=renderer.getSize(new THREE.Vector2());
+ if(destinationStars){const altitude=Math.max(0,view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm)),sunAltitude=sdir.x*view.offset[0]+sdir.y*view.offset[1]+sdir.z*view.offset[2];
+  /* Polish28: per-magnitude limiting magnitude from local Sun
+     elevation and air column above the camera (was one uniform
+     day factor for every star). Airless bodies: full catalogue. */
+  if(profile&&window.UniverseEnv){const sunAltDeg=Math.asin(Math.max(-1,Math.min(1,sunAltitude)))*180/Math.PI;const mLim=Math.max(UniverseEnv.limitingMagnitude(sunAltDeg,view.id==='mars'?'mars':'earth'),-2+8.5*s01(altitude/(3*profile.hr)));setSkyOpacity(destinationStars,SETTINGS.stars?1:0,{limitingMag:mLim});}
+  else setSkyOpacity(destinationStars,SETTINGS.stars?1:0);
+  for(const p of destinationStars.children)if(p.isMesh)p.material.opacity*=.008;}
+ var size=renderer.getSize(_destSizeV);
  destinationCamera.aspect=size.x/Math.max(1,size.y);destinationCamera.fov=60;destinationCamera.near=Math.max(.000001,Math.min(near,5));destinationCamera.far=far;destinationCamera.position.set(0,0,0);
  destinationCamera.up.set(0,1,0);if(Math.abs(targetPoint.clone().normalize().y)>.98)destinationCamera.up.set(0,0,1);
- if(view.horizonDirection){destinationCamera.up.set(...view.offset);destinationCamera.lookAt(new THREE.Vector3(...view.horizonDirection));destinationCamera.near=Math.max(.000001,10*unit/1000);}else destinationCamera.lookAt(targetPoint);
- if(isObservation()&&(observerCam.yaw||observerCam.pitch||observerCam.zoom!==1)&&!view.horizonDirection){
-  var lookDir=targetPoint.clone().normalize();
+ if(view.horizonDirection){destinationCamera.up.set(...view.offset);destinationCamera.lookAt(_destLookV.set(...view.horizonDirection));destinationCamera.near=Math.max(.000001,10*unit/1000);}else destinationCamera.lookAt(targetPoint);
+ /* Observer look (polish39): Observation observerCam and the
+    Simulation observer eye (lookOrbit) share one head-look path,
+    horizon/landed views included. Zoom was inverted here — pinch
+    out widened the fov while every other view zoomed in — and its
+    clamp saturated into dead pinch travel; observerFov is now
+    60*zoom over exactly the 18..90 deg range. */
+ const _obsFlight=physicalTransfer||simOrbit;
+ const _obsState=isObservation()?observerCam:(_obsFlight&&!_obsFlight.chase&&!_obsFlight.cleanDragonChase&&!_obsFlight.cabinView?_obsFlight.lookOrbit:null);
+ if(_obsState&&(_obsState.yaw||_obsState.pitch||_obsState.zoom!==1)){
+  var lookDir=view.horizonDirection?new THREE.Vector3(...view.horizonDirection).normalize():targetPoint.clone().normalize();
   var up0=destinationCamera.up.clone().normalize();
-  lookDir.applyAxisAngle(up0,observerCam.yaw);
+  lookDir.applyAxisAngle(up0,_obsState.yaw);
   var right0=new THREE.Vector3().crossVectors(lookDir,up0).normalize();
-  if(right0.lengthSq()>.1)lookDir.applyAxisAngle(right0,observerCam.pitch);
+  if(right0.lengthSq()>.1)lookDir.applyAxisAngle(right0,_obsState.pitch);
   destinationCamera.lookAt(lookDir.multiplyScalar(Math.max(1,targetPoint.length())));
-  destinationCamera.fov=Math.max(18,Math.min(90,60/Math.max(.35,Math.min(4,observerCam.zoom))));
+  destinationCamera.fov=window.UniverseLaunchCam?UniverseLaunchCam.observerFov(_obsState.zoom):Math.max(18,Math.min(90,60*_obsState.zoom));
  }
+ /* Destination drag owns the canvas: the observatory OrbitControls
+    must not also rotate the hidden observatory camera behind this
+    view (exit paths re-enable it). */
+ if(destinationCameraKind())controls.enabled=false;
  // The optional chase camera uses the existing physical spacecraft origin.
  // Shift only the eye by metres, never the vehicle's integrated trajectory.
  const transfer=physicalTransfer;
  if(transfer?.chase&&transfer.state.lander&&terrainApi){
   const st=transfer.state,l=st.lander,up=new THREE.Vector3(...view.offset);
-  if(l.vehicle!=='dragon-x'&&!destinationLanderModel){destinationLanderModel=terrainApi.makeLander(THREE);destinationScene.add(destinationLanderModel.group);}
+  if(l.vehicle!=='dragon-x'&&!destinationLanderModel)ensureDestinationLander(); /* fallback: normally created+compiled at transfer start */
   const M=l.vehicle==='dragon-x'?destinationDragonX:destinationLanderModel;
   if(!M)throw Error('Selected descent vehicle has not loaded');
   const group=M.group;if(group.parent!==destinationScene)destinationScene.add(group);
@@ -5953,7 +7976,7 @@ function renderDestinationFrame(){
   destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
  }
  // Clean capsule orbital chase: no powered descent or landing module state.
- if(destinationReturnModel&&((simOrbit?.cleanDragonChase&&!physicalTransfer)||(transfer?.chase&&!transfer.state.lander&&!transfer.state.returnVehicle))){
+ if(destinationReturnModel&&((simOrbit?.cleanDragonChase&&!physicalTransfer)||((transfer?.chase||transfer?.capsuleChaseWanted)&&!transfer.state.lander&&!transfer.state.returnVehicle))){ /* wanted+ready = visible, never a ready-but-hidden capsule */
   const group=destinationReturnModel.group;
   /* Up/nose from the body the ship is near (Earth in parking/phasing),
    * not view.offset (direction from destination Moon): the wrong up
@@ -5998,10 +8021,19 @@ function renderDestinationFrame(){
   const direct=mode==='cabin'?null:window.UniverseCabinHero?.applyDirectCamera(THREE,destinationReturnModel.group,destinationCamera,mode);
   craftView.cabinDirectReport=direct?{...direct,target:direct.target.toArray()}:null;
   if(!direct){eye.updateWorldMatrix(true,false);eye.getWorldPosition(destinationCamera.position);eye.getWorldQuaternion(destinationCamera.quaternion);}
-  if(craftView?.cameraOrbit){destinationCamera.rotateY(craftView.cameraOrbit.yaw);destinationCamera.rotateX(craftView.cameraOrbit.pitch);}
-  destinationCamera.fov=Math.max(24,Math.min(100,(direct?.baseFov||eye.fov)*(craftView?.cameraOrbit?.zoom||1)));destinationCamera.near=Math.max(1e-10,.025*unit/1000);
+  if(craftView?.cabinOrbit){destinationCamera.rotateY(craftView.cabinOrbit.yaw);destinationCamera.rotateX(craftView.cabinOrbit.pitch);}
+  destinationCamera.fov=Math.max(24,Math.min(100,(direct?.baseFov||eye.fov)*(craftView?.cabinOrbit?.zoom||1)));destinationCamera.near=Math.max(1e-10,.025*unit/1000);
  }
  if(tf?.contact&&!tf.chase&&tf.contact.lowSpeed){destinationCamera.position.addScaledVector(new THREE.Vector3(...view.offset),1.7*unit/1000);destinationCamera.near=Math.max(1e-9,.1*unit/1000);}
+ /* Chase terrain clearance (polish39): drag pitch can rotate the
+    external camera below the surface at low altitude / splashdown
+    (offset up to 65 m on main chutes). Lift along local up to a
+    2 m eye clearance; cabin/observer eyes at the ship are exempt. */
+ if(!cabinView&&(destinationReturnModel?.group.visible||destinationDragonX?.group.visible||destinationLanderModel?.group.visible)){
+  const _up=new THREE.Vector3(...view.offset),_altM=(view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm))*1000;
+  const _camAltM=_altM+destinationCamera.position.dot(_up)/(unit/1000);
+  if(_camAltM<2)destinationCamera.position.addScaledVector(_up,(2-_camAltM)*unit/1000);
+ }
  // Update with the final chase camera rather than the previous frame's eye.
  const activeAtmosphere=destinationAtmospheres.get(view.id);if(activeAtmosphere?.mesh.visible)activeAtmosphere.update(destinationCamera,unit);
  destinationCamera.updateProjectionMatrix();
@@ -6061,9 +8093,14 @@ function renderDestinationFrame(){
       const reflected=window.UniverseCinematic?.orbitalEnvironment(THREE,renderer,view.id,targetPoint.clone().normalize().toArray(),sdir.toArray(),targetBody.radiusKm/view.rangeKm,solar);
       destinationScene.environment=reflected||null;destinationScene.environmentIntensity=1;
       // Near-field direct lighting is independent of planet display scaling.
-      const behind=sdir.dot(new THREE.Vector3(...view.offset))<0;
-      const radiusRatio=Math.min(1,targetBody.radiusKm/view.rangeKm),eclipse=behind&&Math.sqrt(Math.max(0,1-Math.pow(sdir.dot(new THREE.Vector3(...view.offset)),2)))<radiusRatio;
-      destinationSun.intensity=eclipse?0:2.65*solar;
+      /* Polish25: exact umbra/penumbra factor at the spacecraft from
+         true disc geometry (was a binary cylinder test against the
+         target body only: no penumbra, no Earth shadow at the Moon,
+         no moon shadow in Earth orbit). */
+      const craftKm=targetKm.map((v,i)=>v+view.offset[i]*view.rangeKm);
+      const eclipseFactor=shadowFactorAtKm(craftKm,view.id);
+      const eclipse=eclipseFactor<=0.02;
+      destinationSun.intensity=2.65*solar*eclipseFactor;
       // Interior observation: attenuate the near-field lighting only.
       // The distant world and atmosphere were already rendered at their
       // original exposure. Avoid unshadowed exterior light flooding cabin.
@@ -6259,7 +8296,8 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAl
   return {png:renderer.domElement.toDataURL('image/png'),feet,altitudeM:measured,expectedAltitudeM:h,horizonDipDeg:Math.acos(UniverseContinuousEarth.R/(UniverseContinuousEarth.R+h))*180/Math.PI,horizonDistanceKm:Math.sqrt(h*(2*UniverseContinuousEarth.R+h))/1000,fov:60,pitchDeg:-6,latitude:28.6084,longitude:-80.6043,date:new Date(simMs).toISOString(),physicalAtmosphere:true,atmospherePass:'integrated radiance over terrain',terrain:state.relief,tiles:state.tiles?.stats?{...state.tiles.stats}:null,texture:'NASA Blue Marble 8192 x 4096',clouds:state.clouds.visible};
  }finally{for(const [o,v] of visible)o.visible=v;for(const o of holder.flightObjects)o.visible=false;surfCamera.position.copy(old.pos);surfCamera.quaternion.copy(old.quat);surfCamera.near=old.near;surfCamera.far=old.far;surfCamera.fov=old.fov;surfCamera.aspect=old.aspect;surfCamera.layers.mask=old.mask;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(old.dpr);renderer.setSize(old.size.x,old.size.y,false);surfScene.background.copy(old.bg);qaFrozen=old.frozen;}
 };
-function closeDestinationPicker(){document.getElementById('destPicker').hidden=true;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
+var _destOpener=null;
+function closeDestinationPicker(){var _p=document.getElementById('destPicker');var _wasOpen=!_p.hidden;_p.hidden=true;if(_wasOpen&&_destOpener&&document.contains(_destOpener)&&_p.contains(document.activeElement))_destOpener.focus({preventScroll:true});_destOpener=null;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
 function updateDestinationFooter(){
  var R=window.UniverseRealism,b=R.BODIES[destState.to];
  var sel=document.getElementById('destSelected'),landBtn=document.getElementById('destLandMode'),
@@ -6385,20 +8423,31 @@ function openDestinationPicker(from){
  var b=R.BODIES[destState.to];
  destState.mode=(b&&canLandOn(b.id))?'land':'orbit';
  if(destState.orbitKm==null&&b)destState.orbitKm=R.orbitBounds(b.id).defaultKm;
+ _destOpener=document.activeElement&&document.activeElement!==document.body?document.activeElement:null;
  picker.hidden=false;
  updateDestinationFooter();
+ var _dc=document.getElementById('destClose');if(_dc)_dc.focus({preventScroll:true});
 }
 function bindCabinView(container,id,flightState){
  let button=document.getElementById(id);if(!button){button=document.createElement('button');button.id=id;button.type='button';container.append(button);}
- button.textContent='Inside Crew Dragon';button.disabled=false;
+ /* Polish39: reflect the flight's actual cabin state (carried
+    across handoff/destination/return) instead of resetting the
+    selector to cabin on every bind. */
+ const _f0=flightState();
+ button.textContent=_f0?.cabinView?'Outside Crew Dragon':'Inside Crew Dragon';button.disabled=false;
  let selector=document.getElementById(id+'View');
  if(!selector){selector=document.createElement('select');selector.id=id+'View';selector.setAttribute('aria-label','Crew Dragon camera position');for(const [value,label] of [['cabin','Cabin overview'],['screens','Cockpit screens — straight on'],['window-fwd','Window 1 — straight out'],['window-side','Window 2 — straight out']]){const o=document.createElement('option');o.value=value;o.textContent=label;selector.append(o);}container.append(selector);}
- selector.value='cabin';
+ selector.value=_f0?.cabinMode||'cabin';
  async function select(mode){
   const f=flightState();if(!f||f.state?.lander||f.state?.returnVehicle?.kitAttached)return;
+  /* Already in the cabin: switching stops is instant and preserves
+     the head yaw/pitch/zoom exactly as set (polish39). */
+  if(f.cabinView&&typeof destinationReturnModel!=='undefined'&&destinationReturnModel?.cabinCamera){
+   f.cabinMode=mode;selector.value=mode;button.textContent='Outside Crew Dragon';return;
+  }
   button.disabled=true;button.textContent='Loading original cabin…';
   try{const M=await prepareCleanDragon();if(flightState()!==f)return;if(!M.cabinCamera)throw Error('Authored cabin camera unavailable');
-   f.cabinView=true;f.cabinMode=mode;f.cameraOrbit={yaw:0,pitch:0,zoom:1};selector.value=mode;
+   f.cabinView=true;f.cabinMode=mode;if(!f.cabinOrbit)f.cabinOrbit={yaw:0,pitch:0,zoom:1};selector.value=mode;
    if(f===simOrbit)f.cleanDragonChase=true;else f.chase=true;
    const chase=document.getElementById(f===simOrbit?'orbitCleanDragonChase':'physicalChase');if(chase)chase.textContent='Return to observer';
    button.textContent='Outside Crew Dragon';
@@ -6409,6 +8458,11 @@ function bindCabinView(container,id,flightState){
  return button;
 }
 function enterOrbit(id,orbitKm,phaseDeg){
+ /* Arrival framing (polish39): a look direction dragged at the
+    previous body must not carry into teleport/transit arrival —
+    the owner arrived facing empty space with the body off-screen.
+    Arrival always frames the body; drag from there. */
+ observerCam={yaw:0,pitch:0,zoom:1};
  document.getElementById('physicalViewCtl').hidden=true;physicalTransfer=null;window.UniverseEphemeris?.release();var R=window.UniverseRealism,state=makeOrbitState(id,orbitKm);
  var prior=destinationView,pk=bodyPositionKm(id),axis=prior&&prior.observerKm&&pk?new THREE.Vector3(prior.observerKm[0]-pk[0],prior.observerKm[1]-pk[1],prior.observerKm[2]-pk[2]).normalize():prior&&prior.id===id?new THREE.Vector3(...prior.offset):new THREE.Vector3(...pk).negate().normalize();
  if(axis.lengthSq()<.1)axis.set(1,.4,.2).normalize();
@@ -6474,8 +8528,14 @@ function updateOrbitDistance(km){
  * 60 s far — tests/heavy-moon-departure.test.mjs) with a larger
  * per-frame budget (guidance phases capped ds<=10 s: ds=60 phasing
  * coast measurably skipped the final-burn window at high warp);
- * gravity points refresh at most every 300 sim-s
- * and advance linearly between refreshes (attractor error <0.3 km).
+ * gravity points refresh at most every 300 sim-s and advance
+ * with position AND velocity between refreshes: each cached
+ * point carries its acceleration, p = p0 + v*tau + a*tau^2/2,
+ * v = v0 + a*tau (M15; the old cache froze velocity for
+ * 300 s, a 1.78 m/s Earth-velocity error — now the jerk term
+ * only, ~5e-5 m/s). Integrator substeps are additionally
+ * capped inside UniversePhysics.step by mean-motion phase
+ * error (M10), so ds here is an outer guidance cadence.
  * Deorbit/lander/return-entry keep the fine path unchanged. */
 const PT_FAST={budgetCap:86400,substeps:480,dsNearEarth:5,dsNearMoon:10,dsFar:60,pointsRefreshS:300};
 /* Guidance phase in owner words — the state interface the mobile
@@ -6519,7 +8579,22 @@ function startPhysicalTransfer(to,opts={}){
  if(opts.deorbit&&opts.vehicle==='dragon'&&to!=='earth')return false;
  if(opts.vehicle==='dragon-x'&&(!opts.deorbit||(!P.landerProfiles[to]&&to!=='earth')||!destinationDragonX))return false;
  const epoch=simMs,old=physicalTransfer,ephemeris=window.UniverseEphemeris?.pin(),fromCenter=physicalBody(source,epoch),destination=physicalBody(to,epoch);
- const bodyVelocity=(id,ms)=>P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500));
+ /* Polish39 view persistence: capture the chosen destination view
+    before the transfer object is replaced — destination change,
+    return departure and deorbit used to reset chase/cabin/drag to
+    observer defaults. Launch handoff maps its own view after. */
+ const _priorView=old||simOrbit;
+ const _carriedView=_priorView?{chase:!!(_priorView.chase||_priorView.cleanDragonChase),cabinView:!!_priorView.cabinView,cabinMode:_priorView.cabinMode||null,capsuleChaseWanted:!!_priorView.capsuleChaseWanted,cameraOrbit:_priorView.cameraOrbit?{..._priorView.cameraOrbit}:null,cabinOrbit:_priorView.cabinOrbit?{..._priorView.cabinOrbit}:null,lookOrbit:_priorView.lookOrbit?{..._priorView.lookOrbit}:null}:null;
+ /* Body velocity with rates (M15): SPICE/Hermite rate when the
+  * ephemeris cache covers the epoch (Moon rate is geocentric,
+  * so add Earth's), else central finite difference of the
+  * calculated fallback position — a rate either way, never a
+  * frozen zero. */
+ const bodyVelocity=(id,ms)=>{
+  const st=window.UniverseEphemeris?.getState?.(id==='moon'?'spice-moon':'spice-'+id,ms);
+  if(st){const v=st.v.map(x=>x*1000);
+   return id==='moon'?P.add(bodyVelocity('earth',ms),v):v;}
+  return P.sub(physicalBody(id,ms+500),physicalBody(id,ms-500));};
  let initial;
  if(opts.launchHandoff){const h=opts.launchHandoff;initial=P.start(h.p,h.v);initial.propulsion={...h.propulsion};initial.missionElapsedOffset=h.missionElapsedOffset||0;}
  else if(old){initial=P.start(old.state.p,old.state.v);initial.proper=old.state.proper;initial.distance=old.state.distance;initial.missionElapsedOffset=(old.state.missionElapsedOffset||0)+old.state.elapsed;if(old.state.propulsion){initial.propulsion={...old.state.propulsion};if(to==='earth'&&initial.propulsion.guidancePhase&&!initial.propulsion.guidancePhase.startsWith('return-')&&initial.propulsion.guidancePhase!=='earth-entry'){initial.propulsion.returnToEarth=true;initial.propulsion.guidancePhase=['lunar-orbit','arrival','lunar-circularise'].includes(initial.propulsion.guidancePhase)?'return-wait':'return-deorbit';initial.propulsion._marsPlan=null;}}}
@@ -6585,11 +8660,26 @@ function startPhysicalTransfer(to,opts={}){
  let bankCtl=document.getElementById('physicalBankCtl');
  if(!bankCtl){bankCtl=document.createElement('label');bankCtl.id='physicalBankCtl';bankCtl.style.cssText='display:flex;align-items:center;gap:.35rem;flex-wrap:wrap';const title=document.createElement('span');title.textContent='Entry bank';const input=document.createElement('input');input.type='range';input.min='-120';input.max='120';input.step='5';input.value='0';input.id='physicalBank';input.setAttribute('aria-label','Entry bank angle in degrees');input.style.maxWidth='min(36vw,140px)';const readout=document.createElement('span');readout.id='physicalBankReadout';readout.textContent='0°';const reset=document.createElement('button');reset.type='button';reset.textContent='Lift up';input.oninput=()=>{const f=physicalTransfer;if(f&&!f.stop)UniversePhysics.commandReturnBank(f.state,Number(input.value));};reset.onclick=()=>{input.value='0';input.oninput();};bankCtl.append(title,input,readout,reset);viewCtl.append(bankCtl);}
  bankCtl.style.display=initial.returnVehicle?'flex':'none';document.getElementById('physicalBank').value='0';
- let cameraZoom=document.getElementById('physicalCameraZoom');
- if(!cameraZoom){cameraZoom=document.createElement('span');cameraZoom.id='physicalCameraZoom';for(const [label,factor] of [['+',.8],['−',1.25]]){const button=document.createElement('button');button.type='button';button.textContent=label;button.setAttribute('aria-label',label==='+'?'Zoom in':'Zoom out');button.onclick=()=>changeDestinationCameraZoom(factor);cameraZoom.append(button);}viewCtl.append(cameraZoom);}
+ /* Polish39: no zoom buttons (owner rule) — the +/- pair that used
+    to be created here is deleted; pinch/wheel zoom every
+    destination view (destinationCameraControl). Remove a stale
+    node if an older session created one. */
+ document.getElementById('physicalCameraZoom')?.remove();
  let chaseBtn=document.getElementById('physicalChase');
  if(!chaseBtn){chaseBtn=document.createElement('button');chaseBtn.id='physicalChase';chaseBtn.type='button';viewCtl.append(chaseBtn);}
- chaseBtn.hidden=false;chaseBtn.disabled=false;physicalTransfer.chase=!!initial.lander||!!initial.returnVehicle?.kitAttached;chaseBtn.textContent=initial.lander?'Return to observer':'Show original Dragon';
+ chaseBtn.hidden=false;chaseBtn.disabled=false;
+ /* Carried view wins over the fresh-descent default; a lander/kit
+    has no cabin, so a carried cabin stop becomes its external
+    chase (drag state preserved), never a silent observer reset.
+    Fresh standalone descent (no prior view) still defaults to
+    chase so the vehicle is framed. */
+ if(_carriedView&&!opts.launchHandoff){
+  physicalTransfer.cameraOrbit=_carriedView.cameraOrbit;physicalTransfer.cabinOrbit=_carriedView.cabinOrbit;physicalTransfer.lookOrbit=_carriedView.lookOrbit;
+  physicalTransfer.cabinMode=_carriedView.cabinMode;physicalTransfer.capsuleChaseWanted=_carriedView.capsuleChaseWanted;
+  if(initial.lander||initial.returnVehicle?.kitAttached){physicalTransfer.chase=_carriedView.chase||_carriedView.cabinView;physicalTransfer.cabinView=false;}
+  else{physicalTransfer.chase=_carriedView.chase||_carriedView.cabinView;physicalTransfer.cabinView=_carriedView.cabinView;}
+ }else physicalTransfer.chase=!!initial.lander||!!initial.returnVehicle?.kitAttached;
+ chaseBtn.textContent=physicalTransfer.chase?'Return to observer':initial.lander?(initial.lander.vehicle==='dragon-x'?'Show Dragon X':'Show generic lander'):'Show original Dragon';
  chaseBtn.onclick=async()=>{
   const f=physicalTransfer;if(f?.state.lander){f.chase=!f.chase;chaseBtn.textContent=f.chase?'Return to observer':f.state.lander.vehicle==='dragon-x'?'Show Dragon X':'Show generic lander';return;}if(!f)return;
   if(f.chase){f.chase=false;f.capsuleChaseWanted=false;f.cabinView=false;const cabin=document.getElementById('physicalDragonCabin');if(cabin)cabin.textContent='Inside Crew Dragon';chaseBtn.textContent='Show original Dragon';return;}
@@ -6597,16 +8687,22 @@ function startPhysicalTransfer(to,opts={}){
   ensureCapsuleChase(f,chaseBtn);
  };
  const cabinButton=bindCabinView(viewCtl,'physicalDragonCabin',()=>physicalTransfer);cabinButton.hidden=!!initial.lander||!!initial.returnVehicle?.kitAttached;
+ /* Carried chase/cabin with the capsule model not yet resident:
+    load it through the same gated path the chase button uses. */
+ if(physicalTransfer.chase&&!initial.lander&&!initial.returnVehicle?.kitDryKg&&typeof destinationReturnModel!=='undefined'&&!destinationReturnModel)ensureCapsuleChase(physicalTransfer,chaseBtn);
  // Keep the same physical state through entry and parachute descent. The
  // global DEM is optional; never report surveyed contact if it is unavailable.
  const descent=physicalTransfer;
+ if(initial.lander&&initial.lander.vehicle!=='dragon-x')ensureDestinationLander(); /* create+compile at command, not first chase frame */
+ if(initial.lander&&initial.lander.vehicle==='dragon-x')compileDragonXForDestination();
  // The preflight plan supplies the target only if a viable window exists.
  if(deorbit&&(to==='earth'||initial.lander))loadGlobalDem(to).then(d=>{if(physicalTransfer===descent)descent.contactDem=d;});
  function bodyOrientation(id,ms){return canonicalBodyOrientation(id,ms)||new THREE.Quaternion();}
  function clearance(f,p,center,ms=simMs){
   const rel=P.sub(p,center),local=new THREE.Vector3(...rel).applyQuaternion(bodyOrientation(f.to,ms).invert());
   const dir=local.normalize(),eq=(b.equatorialRadiusKm||b.radiusKm)*1000,pol=(b.polarRadiusKm||b.radiusKm)*1000;
-  const radius=1/Math.sqrt((dir.x*dir.x+dir.z*dir.z)/(eq*eq)+dir.y*dir.y/(pol*pol));
+  const radius=b.axesKm?1/Math.sqrt((dir.x/(b.axesKm[0]*1000))**2+(dir.y/(b.axesKm[2]*1000))**2+(dir.z/(b.axesKm[1]*1000))**2)
+   :1/Math.sqrt((dir.x*dir.x+dir.z*dir.z)/(eq*eq)+dir.y*dir.y/(pol*pol)); /* triaxial surface radius along dir (Haumea) */
   const {lat,lon}=UniverseObserver.geographic(dir.toArray());
   const h=f.contactDem?UniverseRealism.sampleGlobalDem(f.contactDem,lat,lon):NaN;
   const terrainM=Number.isFinite(h)?(f.to==='earth'?Math.max(0,h):h):null;
@@ -6645,7 +8741,9 @@ function startPhysicalTransfer(to,opts={}){
    let pts;
    if(fast&&f._ptsCache&&ms-f._ptsCache.ms<=PT_FAST.pointsRefreshS*1000){
     const tau=(ms-f._ptsCache.ms)/1000;
-    pts=f._ptsCache.pts.map(x=>x.v?{...x,p:P.add(x.p0,P.mul(x.v,tau))}:x);
+    pts=f._ptsCache.pts.map(x=>x.v?{...x,
+     p:P.add(x.p0,P.add(P.mul(x.v0,tau),P.mul(x.a0,.5*tau*tau))),
+     v:P.add(x.v0,P.mul(x.a0,tau))}:x);
    }else{
     pts=physicalGravityPoints(ms,state.p);
     /* Finite-propulsion guidance (Moon departure/return, Mars
@@ -6658,7 +8756,10 @@ function startPhysicalTransfer(to,opts={}){
     if(state.propulsion)for(const pt of pts)
      if(pt.id==='earth'||pt.id==='moon'||pt.id==='mars')
       pt.v=bodyVelocity(pt.id,ms);
-    if(fast){for(const x of pts){x.p0=x.p;if(!x.v&&['earth','moon',f.to].includes(x.id))x.v=bodyVelocity(x.id,ms);}f._ptsCache={ms,pts};}
+    if(fast){for(const x of pts){x.p0=x.p;if(!x.v&&['earth','moon',f.to].includes(x.id))x.v=bodyVelocity(x.id,ms);
+      if(x.v){x.v0=x.v;/* acceleration from the rate source, +/-60 s */
+       x.a0=P.mul(P.sub(bodyVelocity(x.id,ms+60000),bodyVelocity(x.id,ms-60000)),1/120);}}
+     f._ptsCache={ms,pts};}
    }
    const near=Math.min(...pts.map(x=>Math.max(0,P.norm(P.sub(x.p,state.p))-x.radius)));
    const landingPoint=state.lander?landingBody(f,pts,ms,state.p,center):null;
@@ -6693,7 +8794,7 @@ function startPhysicalTransfer(to,opts={}){
    if(state.arrived){f.arrived=true;f.coasting=true;}
    if(state.propulsion&&state.propulsion.fuelKg<=1e-8)f.coasting=true;
   }
-  if(state.propulsion){const p=state.propulsion;propStatus.textContent=(f.parking?'Earth parking coast · ':'')+(p.fuelSource?'Provisional reference fuel ':'Declared maneuver fuel ')+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · provisional Draco configuration')+(f.departureWarning?' · '+f.departureWarning:'');}
+  if(state.propulsion){const p=state.propulsion;propStatus.textContent=(f.parking?'Earth parking coast · ':'')+(p.fuelSource?'Provisional reference fuel ':'Declared maneuver fuel ')+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · '+((window.UniverseVehicles&&p.spacecraft)?UniverseVehicles.get(p.spacecraft).engine:'provisional Draco configuration'))+(f.departureWarning?' · '+f.departureWarning:'');}
   simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;
   /* Guidance phase interface for the walkthrough/HUD: dispatch on
    * change only, with the full handoff state. */
@@ -6710,7 +8811,7 @@ function startPhysicalTransfer(to,opts={}){
   if(ref&&typeof launchTelemetry!=='undefined'){launchTelemetry.alt=(Math.max(0,ref.altitudeM)/1000).toFixed(1)+' km';launchTelemetry.vel=Math.round(ref.speedRelativeMps*3.6).toLocaleString('en-US')+' km/h';for(const[id,key]of[['lcAlt','alt'],['lcAltM','alt'],['lcVel','vel'],['lcVelM','vel']])setTel(id,launchTelemetry[key]);}
   /* HUD counter stays live after handoff: phase + mission clock fed
      by the transfer step (owner 2026-12-15 — counter vanished). */
-  if(f.fromLaunch&&typeof launchTelemetry!=='undefined'){const met=Math.max(0,state.elapsed),d=Math.floor(met/86400),h=Math.floor(met%86400/3600),m=Math.floor(met%3600/60),sec=Math.floor(met%60);launchTelemetry.clock='T+'+(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');launchTelemetry.phase=f.stop||physicalGuidanceLabel(f);for(const[id,key]of[['lcClock','clock'],['lcClockM','clock']])setTel(id,launchTelemetry[key]);const ph=document.getElementById('lcPhase');if(ph){ph.hidden=false;ph.textContent=launchTelemetry.phase;}}
+  if(f.fromLaunch&&typeof launchTelemetry!=='undefined'){const met=Math.max(0,state.elapsed),d=Math.floor(met/86400),h=Math.floor(met%86400/3600),m=Math.floor(met%3600/60),sec=Math.floor(met%60);launchTelemetry.clock='T+'+(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');launchTelemetry.phase=f.stop||physicalGuidanceLabel(f);for(const[id,key]of[['lcClock','clock'],['lcClockM','clock']])setTel(id,launchTelemetry[key]);/* Polish39: action shows once for 2 s (owner HUD rule) — the transfer step rewrote lcPhase every frame, pinning the phase name permanently after handoff. Popup only on change; clock/counter stay live. */if(f._phaseShown!==launchTelemetry.phase){f._phaseShown=launchTelemetry.phase;if(typeof lcSetPhase==='function')lcSetPhase(launchTelemetry.phase);}}
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),v=new THREE.Vector3(...P.sub(state.v,bodyVelocity(f.to,simMs))).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
   const air=state.air,rv=state.returnVehicle,lander=state.lander;
   bankCtl.style.display=rv?.phase==='capsule'&&!f.stop?'flex':'none';
@@ -6776,7 +8877,11 @@ function startObserverTransit(from,to,opts){
  var sourceCenter=bodyPositionKm(from),targetStart=bodyPositionKm(to);if(!targetStart)return false;
  var distKm=Math.hypot(...startKm.map((v,i)=>v-targetStart[i]));
  var durMs=Math.max(12000,Math.min(45000,9000+5200*Math.log10(Math.max(10,distKm))));
- var simDurMs=durMs*Math.max(1,speed)*dirSign;
+ /* Polish38: sim-time span of the crossing at the CURRENT clock rate
+   and direction. The old durMs*max(1,speed)*dirSign threw inside
+   predictiveIntercept under reverse timelapse (negative duration was
+   rejected) and aimed at a future target position while paused. */
+ var simDurMs=paused?0:durMs*speed*dirSign;
  var arrivalDir=new THREE.Vector3(...startKm.map((v,i)=>v-targetStart[i]));
  if(arrivalDir.lengthSq()<.1)arrivalDir.set(1,.35,.3);arrivalDir.normalize();
  var intercept=O.predictiveIntercept({startKm:startKm,epochMs:simMs,durationMs:simDurMs,
@@ -6790,13 +8895,18 @@ function startObserverTransit(from,to,opts){
  observerTransit={from:from,to:to,mode:mode,orbitKm:orbitKm,lat:isFinite(opts.lat)?opts.lat:null,lon:isFinite(opts.lon)?opts.lon:null,startKm:startKm.slice(),
   arrivalKm:intercept.arrivalKm.slice(),targetStartKm:targetStart.slice(),
   targetArrivalKm:intercept.targetAtArrivalKm.slice(),targetMovedKm:intercept.targetMovedKm,
-  maxDeviationKm:path.maxDeviationKm||0,t0:performance.now(),durMs:durMs,progress:0,observerKm:startKm.slice()};
+  /* Polish37: accumulated credited time, not wall t0 — hidden/
+   * frozen/context-lost time must not complete the transit while
+   * the owner is away. */
+  maxDeviationKm:path.maxDeviationKm||0,elapsedMs:0,lastNow:performance.now(),durMs:durMs,progress:0,observerKm:startKm.slice()};
  var ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');
  ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=true;
  clearTravelStep();
  var step=function(now){
   var tr=observerTransit;if(!tr)return;
-  var k=Math.min(1,(now-tr.t0)/tr.durMs),e=k*k*(3-2*k);
+  var _credit=window.UniverseAnticipate?UniverseAnticipate.frameCredit(now-tr.lastNow):{creditMs:Math.min(Math.max(0,now-tr.lastNow),100)};
+  tr.lastNow=now;if(!paused)tr.elapsedMs+=_credit.creditMs;
+  var k=Math.min(1,tr.elapsedMs/tr.durMs),e=k*k*(3-2*k);
   var pos=O.transitPoint(path,e);tr.observerKm=pos.slice();tr.progress=k;
   var center=bodyPositionKm(to),off=pos.map((v,i)=>v-center[i]),range=Math.hypot(...off);
   setDestinationView(to,range,off,pos);
@@ -6996,7 +9106,7 @@ function leaveSimulationToObservable(){
 }
 document.getElementById('orbitObservable').onclick=leaveSimulationToObservable;
 document.getElementById('travelCancel').onclick=function(){
- if(observerTransit){observerTransit=null;clearTravelStep();document.getElementById('travelOv').hidden=true;return}
+ if(observerTransit){observerTransit=null;clearTravelStep();document.getElementById('travelOv').hidden=true;controls.enabled=true;return}
  if(simOrbit||physicalTransfer){leaveSimulationToObservable();return}
  clearTravelStep();
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
@@ -7053,7 +9163,10 @@ var globalDemCache={};
 function loadGlobalDem(id){
  var file=GLOBAL_DEM_FILE[id];if(!file)return Promise.resolve(null);
  if(globalDemCache[id])return globalDemCache[id];
- return globalDemCache[id]=fetch('assets/terrain/'+file+'.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()}).then(async function(d){
+ /* Polish31: shared fetch/parse/heights with the globe DEM shell and
+    continuous Earth (UniverseTerrain.loadGlobal); localSurvey below
+    annotates the one shared object, which those samplers ignore. */
+ return globalDemCache[id]=(window.UniverseTerrain&&UniverseTerrain.loadGlobal?UniverseTerrain.loadGlobal(id):fetch('assets/terrain/'+file+'.json').then(function(r){if(!r.ok)throw Error(r.status);return r.json()})).then(async function(d){
   // Reuse the registered, measured preset-site DEM, not its illustrative
   // scene heights. A failed local survey leaves the global survey intact.
   if(['earth','moon','mars'].includes(id))try{
@@ -7072,24 +9185,87 @@ function _showAfterCustom(o){if(!o)return;if(o.userData._visBeforeCustom!==undef
 // until higher-resolution measured imagery for this exact site is ready.
 // Only explicitly registered, measured atlas entries replace the
 // preset ground colour. Never override a local photograph or custom site.
+/* Polish7: registration metadata lives in assets/tex/registered-atlas.json
+   (12 landable bodies with no local photograph since polish9
+   registered Titan's mosaic; 11 before), NOT the hires manifest:
+   Venus' hires entry is its cloud deck, which must never be sampled as
+   ground, and Ceres/Pluto have no hires tier at all. Before this the gate
+   read the hires manifest, no entry carried registeredMeasured, and the
+   path never fired — preset ground on those 11 worlds stayed height-ramp
+   vertex colour with per-vertex hash speckle while the surrounding DEM
+   tile shell already sampled the real atlas, so the seam at 340 m showed
+   invented speckle against real imagery. Each metadata entry is anchored
+   to a named feature measured in the actual file. */
 var registeredSurfaceAtlasManifest=null,registeredSurfaceAtlasPending=false,registeredSurfaceAtlasRetry=0;
+/* Polish4 texture dedupe: the surface ground used to CLONE the globe
+   atlas (preset + custom + terrain tiles = up to 3 extra GPU copies of
+   the same hires map, 42.7 MiB each at the 4096 phone tier, 171 MiB at
+   8192 desktop, mipmapped). A Texture clone shares the CPU image but
+   uploads its own GL texture. Share the globe texture object itself:
+   wrapS Repeat is a no-op for globe UVs in [0,1] and improves seam
+   filtering; anisotropy rises to the ground's governor value (quality
+   up on the globe, never down on the ground). Tagged sharedGlobeAtlas
+   so surface-group disposal never frees the globe's map. */
+function shareGlobeAtlas(atlas,aniso,owner){
+ if(!atlas)return atlas;
+ atlas.wrapS=THREE.RepeatWrapping;atlas.wrapT=THREE.ClampToEdgeWrapping;
+ if(aniso&&(atlas.anisotropy||1)<aniso){atlas.anisotropy=aniso;atlas.needsUpdate=true;}
+ atlas.userData=Object.assign({},atlas.userData,{sharedGlobeAtlas:true});
+ /* Polish32: hold a registry ref for this surface consumer so
+  * globe promotion/eviction can never dispose the atlas while the
+  * ground still binds it (the tag alone only guarded the surface
+  * side's own disposal). */
+ if(owner&&typeof holdSharedTexture==='function')holdSharedTexture(atlas,owner);
+ return atlas;
+}
+function disposeOwnedSurfaceTex(t,owner){
+ if(!t)return;
+ if(t.userData?.sharedGlobeAtlas){if(owner&&typeof releaseSharedTexture==='function')releaseSharedTexture(t,owner);return;}
+ t.dispose();
+}
 function syncRegisteredSurfaceAtlas(cfg){
- const group=surfCache[cfg.id],u=group?.userData,mesh=u?.groundMesh,atlas=skyRealObj(cfg.id)?.material?.map;
- if(!u?.demApplied||cfg.customTerrain||u.customTerrainApplied||u.surfaceAlbedo||u.referenceImagery||!mesh||!atlas?.image?.width)return;
+ const group=surfCache[cfg.id],u=group?.userData,mesh=u?.groundMesh;
+ /* Polish9: referenceImagery (Titan's DISR crop, not georeferenced
+  * to the DEM) no longer blocks the registered atlas — it is
+  * reference only and never coloured the ground, so gating on it
+  * stranded Titan on height-ramp speckle after its mosaic was
+  * verified and registered. A real local photograph
+  * (surfaceAlbedo) still wins. */
+ if(!u?.demApplied||cfg.customTerrain||u.customTerrainApplied||u.surfaceAlbedo||!mesh)return;
  if(!registeredSurfaceAtlasManifest){
-  if(!registeredSurfaceAtlasPending&&performance.now()>registeredSurfaceAtlasRetry){registeredSurfaceAtlasPending=true;fetch('assets/tex/hires/manifest.json').then(r=>{if(!r.ok)throw Error('Atlas manifest unavailable');return r.json()}).then(m=>registeredSurfaceAtlasManifest=m).catch(()=>registeredSurfaceAtlasRetry=performance.now()+30000).finally(()=>registeredSurfaceAtlasPending=false);}
+  if(!registeredSurfaceAtlasPending&&performance.now()>registeredSurfaceAtlasRetry){registeredSurfaceAtlasPending=true;fetch('assets/tex/registered-atlas.json').then(r=>{if(!r.ok)throw Error('Registered atlas metadata unavailable');return r.json()}).then(m=>registeredSurfaceAtlasManifest=m).catch(()=>registeredSurfaceAtlasRetry=performance.now()+30000).finally(()=>registeredSurfaceAtlasPending=false);}
   return;
  }
- const entry=registeredSurfaceAtlasManifest[cfg.id];
- if(!entry?.registeredMeasured||!entry.source||entry.registration!=='IAU east-positive planetocentric equirectangular -180..180, north first')return;
- if(u.presetAtlasSource===atlas)return;
+ const entry=registeredSurfaceAtlasManifest.bodies?.[cfg.id];
+ if(!entry?.registeredMeasured||!entry.source||registeredSurfaceAtlasManifest.registration!=='IAU east-positive planetocentric equirectangular -180..180, north first')return;
+ /* The ground atlas is the globe's own texture object (base or hires
+    tier, same source — promotion re-syncs through here), except Venus:
+    its globe is the cloud deck, so its ground loads the Magellan-based
+    surface map as an owned texture. That one texture is shared between
+    the central ground and the DEM tile shell, never a second copy. */
+ let atlas;
+ if(entry.groundAtlasFile){
+  atlas=u.groundAtlasTexture||null;
+  if(!atlas?.image?.width){
+   if(!u.groundAtlasPending){u.groundAtlasPending=true;queuePlanetTexture(entry.groundAtlasFile,function(t){u.groundAtlasPending=false;if(surfCache[cfg.id]?.userData!==u){t.dispose();return;}t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;t.wrapT=THREE.ClampToEdgeWrapping;t.anisotropy=governorAnisotropy(8);t.userData=Object.assign({},t.userData,{ownedGroundAtlas:true});u.groundAtlasTexture=t;},function(){u.groundAtlasPending=false;reportLoadIssue('Surface imagery','registered surface atlas unavailable for '+cfg.id);});}
+   return;
+  }
+ }else{
+  atlas=skyRealObj(cfg.id)?.material?.map;
+  if(!atlas?.image?.width){window.UniverseBaseTextures?.trigger(cfg.id);return;}
+ }
+ /* Reapply after a custom-landing restore even when the atlas object is
+    unchanged: the preset snapshot may predate the atlas, and restoring it
+    would otherwise strand the hash-speckle colours for the visit. */
+ if(u.presetAtlasSource===atlas&&mesh.material.map===u.presetAtlasTexture)return;
  const pos=mesh.geometry.attributes.position,uv=new THREE.BufferAttribute(new Float32Array(pos.count*2),2);
  for(let i=0;i<pos.count;i++){const q=UniverseRealism.surfaceGeo(cfg.id,cfg.realDem.latitude,cfg.realDem.longitude,pos.getX(i),pos.getZ(i));if(!q)return;uv.setXY(i,q.u,q.v);}
- const tex=atlas.clone();tex.wrapS=THREE.RepeatWrapping;tex.wrapT=THREE.ClampToEdgeWrapping;tex.anisotropy=governorAnisotropy(8);tex.needsUpdate=true;
- u.presetAtlasTexture?.dispose();u.presetAtlasTexture=tex;u.presetAtlasSource=atlas;
+ const tex=entry.groundAtlasFile?atlas:shareGlobeAtlas(atlas,governorAnisotropy(8),'surface-preset:'+cfg.id);
+ if(u.presetAtlasTexture&&u.presetAtlasTexture!==tex)disposeOwnedSurfaceTex(u.presetAtlasTexture,'surface-preset:'+cfg.id);
+ u.presetAtlasTexture=tex;u.presetAtlasSource=atlas;u.registeredAtlasTexture=tex;
  mesh.geometry.setAttribute('uv',uv);mesh.material.map=tex;mesh.material.vertexColors=false;mesh.material.color.set(0xffffff);mesh.material.needsUpdate=true;
  u.imageryStatus={state:'ready',registered:true,source:entry.source,pixels:atlas.image.width};
- u.presetAtlasReport={source:entry.source,nativeGridM:entry.nativeGridM,width:atlas.image.width,height:atlas.image.height,coverage:'registered global image; local detail limited by source'};
+ u.presetAtlasReport={source:entry.source,nativeGridM:entry.nativeGridM,width:atlas.image.width,height:atlas.image.height,coverage:entry.coverage||'registered global image; local detail limited by source'};
 }
 function applySharedGroundAtlas(cfg,p,grp,gm){
  const atlas=skyRealObj(cfg.id)?.material?.map;
@@ -7099,7 +9275,7 @@ function applySharedGroundAtlas(cfg,p,grp,gm){
   const q=UniverseRealism.surfaceGeo(cfg.id,p.lat,p.lon,pos.getX(i),pos.getZ(i));
   if(!q)return false;uv.setXY(i,q.u,q.v);
  }
- const tex=atlas.clone();tex.wrapS=THREE.RepeatWrapping;tex.wrapT=THREE.ClampToEdgeWrapping;tex.needsUpdate=true;
+ const tex=shareGlobeAtlas(atlas,governorAnisotropy(8),'surface-custom:'+cfg.id);
  gm.geometry.setAttribute('uv',uv);gm.material.map=tex;gm.material.color.set(0xffffff);gm.material.vertexColors=false;gm.material.needsUpdate=true;
  grp.userData.customImageryTexture=tex;
  grp.userData.customImagery={source:'Registered global planetary atlas (same source as orbit)',sourceUrl:atlas.image.src||null,width:atlas.image.width,height:atlas.image.height,nativeResolutionM:2*Math.PI*UniverseRealism.BODIES[cfg.id].radiusKm*1000/atlas.image.width,coverage:'global atlas; fine local detail unresolved'};
@@ -7130,7 +9306,7 @@ function applyCustomLanding(cfg,p,dem){
     cols.setXYZ(i,c[0]*v,c[1]*v,c[2]*v)}}}
  pos.needsUpdate=true;if(cols)cols.needsUpdate=true;
  gm.geometry.computeVertexNormals();gm.geometry.computeBoundingSphere();
- if(grp.userData.customImageryTexture){grp.userData.customImageryTexture.dispose();delete grp.userData.customImageryTexture;}
+ if(grp.userData.customImageryTexture){disposeOwnedSurfaceTex(grp.userData.customImageryTexture,'surface-custom:'+cfg.id);delete grp.userData.customImageryTexture;}
  delete grp.userData.customImagery;
  gm.material.map=null;gm.material.vertexColors=false;gm.material.color.set(0x858585);gm.material.needsUpdate=true;
  applySharedGroundAtlas(cfg,p,grp,gm);
@@ -7157,7 +9333,12 @@ function applyCustomLanding(cfg,p,dem){
  surfPos.set(0,0,0);jumpHeight=0;jumpVelocity=0;surfGrounded=true;
  document.getElementById('surfTitle').textContent=p.name;
  var src=document.getElementById('surfDataSource');
- if(src)src.textContent=dem.source+' · '+p.name+' ('+p.lat.toFixed(2)+'°, '+p.lon.toFixed(2)+'°) · base elevation '+Math.round(patch.baseElevationM)+' m';
+ if(src)src.textContent=dem.source+' · '+p.name+' ('+p.lat.toFixed(2)+'°, '+p.lon.toFixed(2)+'°) · base elevation '+Math.round(patch.baseElevationM)+' m'
+  /* Polish30: the bundled Earth grid clamps ocean/below-sea-level land
+   * to sea level (no bathymetry) and holds polar caps beyond 85.05 deg
+   * at datum zero — metadata-only before, now in the source line. The
+   * near-site Terrarium patch, when it lands, replaces the source. */
+  +(cfg.id==='earth'&&dem.ocean?' · ocean at sea level, no bathymetry; polar caps beyond 85° at datum':'');
  buildSurfaceSights(cfg);
  updateSurface(0);
  if(cfg.id==='earth'&&window.UniverseEarthTiles?.localImagery){
@@ -7165,7 +9346,7 @@ function applyCustomLanding(cfg,p,dem){
   UniverseEarthTiles.localImagery(p.lat,p.lon,680).then(im=>{
    if(cfg.customTerrain!==selected||!surfaceActive||currentSurf!==cfg)return;
    const tex=new THREE.CanvasTexture(im.canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=governorAnisotropy(8);tex.generateMipmaps=true;
-   grp.userData.customImageryTexture?.dispose();UniverseTerrain.setMap(THREE,gm,tex,im.spanM);grp.userData.customImageryTexture=tex;
+   disposeOwnedSurfaceTex(grp.userData.customImageryTexture,'surface-custom:'+cfg.id);UniverseTerrain.setMap(THREE,gm,tex,im.spanM);grp.userData.customImageryTexture=tex;
    grp.userData.customImagery={source:im.source,sourceUrl:im.sourceUrl,span:im.spanM,nativeResolutionM:im.nativeResolutionM,width:im.n,height:im.n,tileCount:im.tileCount};
    if(src){src.append(' · ');const link=document.createElement('a');link.href=im.sourceUrl;link.target='_blank';link.rel='noopener';link.textContent=im.source;src.append(link);}
   }).catch(err=>{if(cfg.customTerrain===selected)console.warn('Real Earth imagery unavailable at selected location:',err.message);});
@@ -7190,7 +9371,7 @@ function restorePresetSite(id){
   if(cols&&pg.color)for(var j=0;j<cols.count;j++){cols.setXYZ(j,pg.color[j*3],pg.color[j*3+1],pg.color[j*3+2]);}
   pos.needsUpdate=true;if(cols)cols.needsUpdate=true;
   grp.userData.groundMesh.geometry.computeVertexNormals();grp.userData.groundMesh.geometry.computeBoundingSphere();
-  if(grp.userData.customImageryTexture){grp.userData.customImageryTexture.dispose();delete grp.userData.customImageryTexture;}delete grp.userData.customImagery;
+  if(grp.userData.customImageryTexture){disposeOwnedSurfaceTex(grp.userData.customImageryTexture,'surface-custom:'+cfg.id);delete grp.userData.customImageryTexture;}delete grp.userData.customImagery;
   if(pg.uv)grp.userData.groundMesh.geometry.setAttribute('uv',pg.uv.clone());
   grp.userData.groundMesh.material.map=pg.map;if(pg.materialColor)grp.userData.groundMesh.material.color.copy(pg.materialColor);grp.userData.groundMesh.material.vertexColors=!pg.map;grp.userData.groundMesh.material.needsUpdate=true;}
  delete cfg.customTerrain;delete SURF_CUSTOM_SITE[id];grp.userData.customTerrainApplied=false;
@@ -7289,7 +9470,7 @@ shipGroup.add(shipHit);
    along, locals untouched). Everything frozen below is placed once at
    build and never rewritten: layer-group subtrees (stars/deep/milky/
    cosmic/exo minus the orbiting exoplanet meshes), orbit lines, belts,
-   nebula sprites, Halley tail, heliosphere shells, Oort/ISM/Proxima
+   Halley tail, heliosphere shells, Oort/ISM/Proxima
    markers, planet rings, moon holders, rover parts (not the hit target),
    ship parts. Lights stay live (negligible count, target semantics).
    Async additions freeze at their own mount points: sky catalogue bins +
@@ -7308,7 +9489,6 @@ function freezeObsTree(root,exclude){let n=0;if(!root)return 0;root.traverse(fun
  frozen+=freezeObsTree(exoGroup,new Set(exoRecs.map(function(x){return x.mesh;})));
  orbitLines.forEach(function(l){frozen+=freezeObsNode(l);});
  beltPts.forEach(function(p){frozen+=freezeObsNode(p);});
- nebulaSprites.forEach(function(s){frozen+=freezeObsNode(s);});
  helioShells.forEach(function(h){frozen+=freezeObsNode(h.mesh);});
  [halleyTail,oortPts,oortMk,ismPts,proximaMk,proximaLine].forEach(function(o){frozen+=freezeObsNode(o);});
  if(proximaMk)proximaMk.children.forEach(function(c){frozen+=freezeObsNode(c);});
@@ -7372,7 +9552,7 @@ window.UniverseSimPresence={
      No SI simulation position: light-year distances have no meaningful
      place in the SI heliocentric resolver, so they report as real
      observable objects without a Newtonian position — not as sim objects. */
-  rows.push({id:'exo-host:trappist-1',name:'TRAPPIST-1',kind:'exoplanet host star (3D)',inSimulation:false,flightTarget:false,positionKind:'log-scale',note:'Real 3D system at real RA 23h06m / Dec −05°02′, 39.5 ly — planets log-spaced illustrative'});
+  rows.push({id:'exo-host:trappist-1',name:'TRAPPIST-1',kind:'exoplanet host star (3D)',inSimulation:false,flightTarget:false,positionKind:'log-scale',note:'Real 3D system at real RA 23h06m / Dec −05°02′, 40.7 ly — planets log-spaced illustrative'});
   EXO_SYSTEMS.forEach(function(s){rows.push({id:'exo-host:'+s.id,name:s.host,kind:'exoplanet host star (3D)',inSimulation:false,flightTarget:false,positionKind:'log-scale',note:'Real 3D system at real RA/Dec, '+s.dist+' — planets log-spaced illustrative'})});
   return rows;
  }
@@ -7478,32 +9658,33 @@ window.UniverseSimDebug={
    like the texture it sits on; the per-frame driver hands update() the
    camera in the shell group's own local frame (metres from the body
    centre), which is the frame mountTiles assumes.
-   VERTICAL EXAGGERATION (disclosed, not hidden): at true scale the
-   tallest real relief is ~0.1% of a body's radius — sub-pixel on any
-   screen, so a true-scale globe can never SHOW its terrain. Each shell
-   therefore renders heights multiplied by a per-body factor chosen so
-   the DEM's full true range spans 2.5% of the body's radius (clamped
-   1..40x). The SHAPE is the real DEM — same peaks, valleys and relative
-   heights — only the vertical scale is stretched, the way the atmosphere
-   shells already exaggerate air thickness with real presence. The probe
-   handle below reports both the true DEM range and the rendered range,
-   so the factor is always auditable; distances, positions and physics
-   are untouched. */
+   VERTICAL SCALE (polish30): exactly 1.0 — true relief, like the
+   destination relief geometry and the surface DEMs. This shell used
+   to multiply heights so each patch's range spanned 2.5% of the
+   radius (1.18x Mimas to 40x Titan/Europa, Mercury 34.8x: 61 km of
+   rendered relief across a 120 km patch), disclosed only in this
+   comment and the probe handle — never where the user reads. A
+   true-scale patch is sub-pixel from afar and becomes real relief
+   only on close approach, which is the honest behaviour; the probe
+   handle still reports true vs rendered ranges (now equal apart
+   from the rim feather below). */
 var globeDemShells=[];
 var globeDemLastFrame=0;
-var GLOBE_DEM_RADIUS_M={mercury:2439700,venus:6051800,earth:6371000,mars:3389500,moon:1737400,titan:2574700,enceladus:252100,mimas:198200,tethys:531100,dione:561400,rhea:763800,ceres:469700,pluto:1188300};
+var GLOBE_DEM_RADIUS_M={mercury:2439700,venus:6051800,earth:6371000,mars:3389500,moon:1737400,titan:2574700,enceladus:252100,mimas:198200,tethys:531100,dione:561400,rhea:763800,ceres:469700,pluto:1188300,europa:1560800,triton:1352600};
 function globeDemSmooth(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
 /* Adapt one surveyed DEM for the globe shell: heights are re-centred on
    their own mean (the globe sphere IS the mean surface, so the patch
    straddles it — high ground pokes out, low ground hides inside the
-   globe where the real texture shows), multiplied by the per-body
-   exaggeration, and feathered to exactly the sphere over the outer 15%
-   of the patch so the rim never floats above the globe or leaves a gap. */
+   globe where the real texture shows) at vertical scale exactly 1.0,
+   and feathered to exactly the sphere over the outer 25% of the patch
+   half-span so the crop rim never floats above the globe or leaves a
+   gap — the feather is the one place rendered heights differ from the
+   DEM, and only where the crop ends and coverage is unknown. */
 function globeDemAdapt(dem,radiusM){
  var n=dem.n,h=dem.heights,mn=Infinity,mx=-Infinity,sum=0,i;
  for(i=0;i<h.length;i++){if(h[i]<mn)mn=h[i];if(h[i]>mx)mx=h[i];sum+=h[i];}
  var mean=sum/h.length,range=mx-mn;
- var exag=Math.max(1,Math.min(40,0.025*radiusM/Math.max(1,range)));
+ var exag=1;
  var span=dem.span,half=span/2,out=new Float32Array(h.length);
  for(var j=0;j<n;j++)for(var k=0;k<n;k++){
   var x=(k/(n-1)-0.5)*span,z=(j/(n-1)-0.5)*span;
@@ -7603,18 +9784,19 @@ function globeDemDressShell(s){
   if(map&&m.map!==map){m.map=map;m.vertexColors=false;m.color.set(0xffffff);m.needsUpdate=true;}
  });
 }
-/* Mount the shell on every globe with a surveyed DEM. Gas giants have no
-   solid-surface DEM in the repo (and no surface to displace); Haumea /
-   Makemake / Eris and the moons without a DEM file (Io, Europa,
-   Ganymede, Callisto, Charon, Phobos, Deimos, ...) likewise stay smooth
-   spheres — reported, not faked. */
+/* Mount the shell on every globe with a surveyed DEM — all 15
+   landable bodies (polish30 added Europa/Triton, the last two
+   missing). Gas giants have no solid-surface DEM in the repo (and no
+   surface to displace); Haumea / Makemake / Eris and the moons
+   without a DEM file (Io, Ganymede, Callisto, Charon, Phobos,
+   Deimos, ...) likewise stay smooth spheres — reported, not faked. */
 function globeDemBoot(){
  var T=window.UniverseTerrain;
  if(!T)return;
  Object.keys(planetRecs).forEach(function(id){
   var rec=planetRecs[id];
   if(id==='earth'){
-   fetch('assets/terrain/earth-global.json').then(function(r){if(!r.ok)throw new Error('earth-global '+r.status);return r.json();}).then(function(d){
+   loadGlobalDem('earth').then(function(d){if(!d)throw new Error('earth-global unavailable');
     globeDemMount({id:'earth',mesh:rec.mesh,vrScene:rec.el.vr,radiusM:GLOBE_DEM_RADIUS_M.earth,dem:d,earthGlobal:true});
    }).catch(function(e){console.warn('Globe DEM: Earth global grid unavailable: '+(e&&e.message||e));});
    return;
@@ -7624,7 +9806,7 @@ function globeDemBoot(){
  });
  moonRecs.forEach(function(mr){
   var id=mr.mn.n.toLowerCase();
-  if(['moon','titan','enceladus','mimas','tethys','dione','rhea'].indexOf(id)<0)return;
+  if(['moon','titan','enceladus','mimas','tethys','dione','rhea','europa','triton'].indexOf(id)<0)return;
   var r=(mr.mesh.geometry&&mr.mesh.geometry.parameters&&mr.mesh.geometry.parameters.radius)||0.3;
   globeDemMount({id:id,mesh:mr.mesh,vrScene:r,radiusM:GLOBE_DEM_RADIUS_M[id],dem:T.load(id)});
  });
@@ -7861,9 +10043,15 @@ function physicalBodyUncached(id,ms){
  if(cr){
   var km=canonicalKm;
   if(cr.kind==='mars'){
-   var off=cr.off||[0.9,0.85,0.5],ol=Math.hypot(off[0],off[1],off[2])||1;
+   /* Polish13: the rover's physical point rotates with Mars at its
+      real lat/lon (canonical orientation), matching the rendered
+      rover — the old fixed inertial offset gave it no surface
+      rotation velocity and a longitude that drifted a full turn
+      per sol. */
+   var dir=new THREE.Vector3(...UniverseObserver.bodyFixedDirection(cr.lat,cr.lon))
+     .applyQuaternion(canonicalBodyOrientation('mars',ms));
    var rr=UniversePhysics.bodies.mars[0]+2000;
-   return [km[0]*1000+off[0]/ol*rr,km[1]*1000+off[1]/ol*rr,km[2]*1000+off[2]/ol*rr];
+   return [km[0]*1000+dir.x*rr,km[1]*1000+dir.y*rr,km[2]*1000+dir.z*rr];
   }
   return [km[0]*1000,km[1]*1000,km[2]*1000];
  }
@@ -7899,7 +10087,12 @@ function physicalStart(key){
  return true;
 }
 // Shared environmental forces for actual spacecraft and transfer observer.
-function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);const el=planetRecs[id]?.el,rotH=el?.rotH||(id==='titan'?382.68:id==='pluto'?153.2928:null);if(rotH)point.omega=canonicalBodyOmega(id,ms);const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p)),orientation=canonicalBodyOrientation(id,ms);if(orientation)dir.applyQuaternion(orientation.invert());point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
+let _earthPoleCache=null;
+function physicalGravityPoints(ms,eye){const P=UniversePhysics;return Object.keys(P.bodies).map(id=>{const p=physicalBody(id,ms),b=P.bodies[id],point={id,p,mu:b[1],radius:b[0]};
+ /* True spin pole for the J2 gravity term (M10), always
+  * supplied for Earth even far away; cached because the pole
+  * direction is effectively fixed over a flight. */
+ if(id==='earth'){if(!_earthPoleCache){const om=canonicalBodyOmega(id,ms);if(P.norm(om)>1e-12)_earthPoleCache=P.unit(om);}if(_earthPoleCache)point.pole=_earthPoleCache;}if(p&&b[2]&&P.norm(P.sub(eye,p))<b[0]+Math.max(1200000,b[3]*25)){const before=physicalBody(id,ms-500),after=physicalBody(id,ms+500);if(before&&after)point.v=P.sub(after,before);if(SURF_SPIN[id]||id==='earth')point.omega=canonicalBodyOmega(id,ms); /* polish12: omega for every spin-registered body, not only planets/Titan/Pluto — sync moons and Makemake/Eris/Nereid included */const body=UniverseObserver.body(id),dir=new THREE.Vector3(...P.sub(eye,p)),orientation=canonicalBodyOrientation(id,ms);if(orientation)dir.applyQuaternion(orientation.invert());point.referenceRadius=UniverseObserver.radialRadius(id,dir.toArray())||body.meanRadiusM;}return point;}).filter(x=>x.p);}
 function advancePhysical(dt){
  var P=UniversePhysics,s=flight.physical;if(!s||!flight.active||flight.arrived||paused)return;
  var limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
@@ -8018,17 +10211,18 @@ function updateFlightUI(){
    pl.innerHTML=flight.arrived?('✅ <b>Arrived at '+T3.label+'.</b> Your ship is holding station next to it. Land from the flight bar, tap the destination to explore it, or launch somewhere new below.'):('🚀 <b>En route to '+T3.label+'</b> — range '+fmtKm(r3)+' · '+Math.round(flight.t*100)+'% flown · ETA ~'+Math.max(0,Math.ceil(flight.dur*(1-flight.t)))+' s'+(flight.speedNote||'')+'. The destination keeps moving on its real orbit; your ship is intercepting it.')}
   else pl.textContent='No flight in progress. Pick a destination below and launch — your ship leaves Earth orbit and intercepts the target at its calculated position.'}
 }
-/* ================= INTERSTELLAR VOYAGES — no teleporting =================
-   A voyage is an animated crossing: the range in light-years counts down at
-   the chosen warp speed for the whole trip, with elapsed ship-time shown.
-   If the honest duration at that speed exceeds ~75 s, the crossing is
-    and the HUD says by how much — the distance is never
-   silently shrunk. Arrival hands you to the real object in the one scene. */
+/* ================= INTERSTELLAR VOYAGES =================
+   A voyage is a fictional-speed crossing: the range in light-years counts
+   down at the chosen speed for the whole trip (no compression — at
+   1 ly/s Andromeda honestly takes ~29 days of countdown; pick a faster
+   fictional rate). The camera does not travel during the countdown;
+   arrival hands you to the real object in the one scene. Polish38
+   removed the stale 'compressed past 75 s' claim the code never did. */
 var VOYAGES={
- proxima:{label:'Proxima Centauri',ly:4.24,arrive:function(){setMode('stars');focusByName('Proxima Centauri')}},
- trappist:{label:'TRAPPIST-1',ly:39.5,arrive:function(){setMode('exo');showExoSystem('trappist',true)}},
- galcentre:{label:'the Galactic Centre',ly:26000,arrive:function(){setMode('milkyway');focusByName('Sagittarius A*')}},
- andromeda:{label:'the Andromeda Galaxy',ly:2537000,arrive:function(){setMode('deep');focusByName('Andromeda Galaxy (M31)')}},
+ proxima:{label:'Proxima Centauri',ly:4.2465,arrive:function(){setMode('stars');focusByName('Proxima Centauri')}},
+ trappist:{label:'TRAPPIST-1',ly:40.66,arrive:function(){setMode('exo');showExoSystem('trappist',true)}},
+ galcentre:{label:'the Galactic Centre',ly:26670,arrive:function(){setMode('milkyway');focusByName('Sagittarius A*')}},
+ andromeda:{label:'the Andromeda Galaxy',ly:2540000,arrive:function(){setMode('deep');focusByName('Andromeda Galaxy (M31)')}},
  edge:{label:'the edge of the observable universe',ly:46500000000,arrive:function(){setMode('cosmic');focusByName('Edge of the observable universe')}}
 };
 var voyage={active:false,t:0,dur:30,key:null,realSec:0,compressed:1,speed:1};
@@ -8083,7 +10277,7 @@ sidePanel.addEventListener('change',function(e){if(e.target.id==='flSpeed'&&flig
    LC-39A; the trunk's solar cells from the Crew-3 sunrise shot. Photo
    strips were wrapped front/back (mirrored) to skin the cylinders.
    Sound is synthesised live with WebAudio — no audio files. */
-var launchActive=false, launchState=null, lcAudio=null, lcSoundOn=true;
+var launchActive=false, launchState=null, lcSoundOn=true;
 /* Reserve explicitness is per-setup, never forever (owner retest
  * 2026-12-15T19:50Z crashed again): a reserve touched in an
  * earlier flight must not silently authorise the next one. */
@@ -8098,7 +10292,7 @@ var launchGateStart=0,launchGateTimer=null,launchGateData=null;
 function launchDuration(seconds){if(!Number.isFinite(seconds))return '—';seconds=Math.max(0,Math.ceil(seconds));return seconds>=60?Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s':seconds+'s';}
 function paintLaunchProgress(){
  const el=document.getElementById('launchAssetGate');if(!el)return;
- const p=launchGateData||{},get=id=>document.getElementById(id),bar=get('launchProgressBar'),valid=Number.isFinite(p.total)&&p.total>0&&Number.isFinite(p.done),pct=valid?Math.min(100,Math.floor(p.done/p.total*100)):null;
+ const p=launchGateData||{},get=id=>document.getElementById(id),bar=get('launchProgressBar'),valid=Number.isFinite(p.total)&&p.total>0&&Number.isFinite(p.done),pct=valid?Math.min(99,Math.floor(p.done/p.total*100)):null; /* polish36: 100 only when interactive (gate hides at ready) */
  get('launchProgressPhase').textContent=p.label||'Checking launch requirements';
  get('launchProgressCount').textContent=valid?pct+'%':p.completed!==undefined?p.completed+' / '+p.steps+' assemblies':'In progress';
  if(valid){bar.max=p.total;bar.value=Math.max(0,Math.min(p.done,p.total));}else if(p.steps&&p.completed!==undefined){bar.max=p.steps;bar.value=p.completed;}else bar.removeAttribute('value');
@@ -8106,7 +10300,7 @@ function paintLaunchProgress(){
  get('launchProgressBytes').textContent=valid?mib(p.done)+' / '+mib(p.total)+' verified':p.detail||'Waiting for measured progress';
  get('launchProgressCache').textContent=valid?mib(p.cachedBytes||0)+' local cache · '+mib(p.networkBytes||0)+' fetched':'';
  const rate=p.networkBytes>0&&p.elapsedMs>0?p.networkBytes/(p.elapsedMs/1000):0;
- get('launchProgressETA').textContent=valid&&p.done<p.total&&rate>0?'Transfer estimate: '+launchDuration((p.total-p.done)/rate)+' if remaining bytes need fetching · '+(rate/1048576).toFixed(1)+' MiB/s':valid&&pct===100?'Transfer complete — preparing model next':valid?'Transfer estimate: measuring or reading cache':'Time remaining: not yet measurable';
+ get('launchProgressETA').textContent=valid&&p.done<p.total&&rate>0?'Transfer estimate: '+launchDuration((p.total-p.done)/rate)+' if remaining bytes need fetching · '+(rate/1048576).toFixed(1)+' MiB/s':valid&&p.done>=p.total?'Transfer complete — preparing model next':valid?'Transfer estimate: measuring or reading cache':'Time remaining: not yet measurable';
  get('launchProgressElapsed').textContent='Elapsed '+launchDuration((performance.now()-launchGateStart)/1000);
  paintGateRing(p,valid,pct);
 }
@@ -8115,9 +10309,9 @@ function paintLaunchProgress(){
    bytes (done/total) or completed assemblies; with neither known it is an
    indeterminate arc, never a fake percentage. Stages map from the actual
    gate label the loader reports. */
-var GATE_STAGE_RULES=[[/terrain/i,1],[/launchpad/i,2],[/tower/i,3],[/first stage/i,4],[/upper stage|dragon/i,5],[/assembling|flight systems|final readiness|preparing/i,6],[/first frame/i,7]];
+var GATE_STAGE_RULES=[[/terrain/i,1],[/launchpad/i,2],[/tower/i,3],[/first stage/i,4],[/upper stage|dragon/i,5],[/first frame/i,7],[/assembling|flight systems|final readiness/i,6]]; /* polish36: /preparing/ sent launchpad to stage 6 then back to 3 */
 function gateStageIndex(label){var t=String(label||'');for(var i=0;i<GATE_STAGE_RULES.length;i++)if(GATE_STAGE_RULES[i][0].test(t))return GATE_STAGE_RULES[i][1];return 0;}
-var _gateStagePainted=-1,_gateRingPainted='';
+var _gateStagePainted=-1,_gateRingPainted='',_gateFracPeak=0;
 function paintGateRing(p,valid,pct){
  const wrap=document.getElementById('launchRingWrap'),arc=document.getElementById('launchRingArc'),pctEl=document.getElementById('launchRingPct');
  if(!wrap||!arc)return;
@@ -8125,6 +10319,8 @@ function paintGateRing(p,valid,pct){
  let frac=null;
  if(valid)frac=Math.max(0,Math.min(1,p.done/p.total));
  else if(p.steps&&p.completed!==undefined)frac=Math.max(0,Math.min(1,p.completed/p.steps));
+ /* Polish36: peak-hold + 99 cap; byte counts beside ring stay exact. */
+ if(frac!==null){frac=Math.min(0.99,frac);if(frac<_gateFracPeak)frac=_gateFracPeak;else _gateFracPeak=frac;}
  const key=frac===null?'ind':frac.toFixed(3);
  if(key!==_gateRingPainted){_gateRingPainted=key;
   /* Ring energy follows MEASURED progress only (owner 2026-12-14):
@@ -8136,7 +10332,7 @@ function paintGateRing(p,valid,pct){
   if(frac===null){wrap.classList.add('indeterminate');arc.style.strokeDasharray='70 '+(C-70);arc.style.strokeDashoffset='0';if(pctEl)pctEl.textContent='';}
   else{wrap.classList.remove('indeterminate');arc.style.strokeDasharray=String(C);arc.style.strokeDashoffset=String(C*(1-frac));if(pctEl)pctEl.textContent=Math.floor(frac*100)+'%';}
  }
- const stage=gateStageIndex(p.label);
+ const stage=Math.max(_gateStagePainted,gateStageIndex(p.label)); /* stage never walks backwards */
  if(stage!==_gateStagePainted){_gateStagePainted=stage;
   document.querySelectorAll('#launchStages li').forEach(function(li,i){li.classList.toggle('done',i<stage);li.classList.toggle('active',i===stage);});
  }
@@ -8144,23 +10340,46 @@ function paintGateRing(p,valid,pct){
 var _frGateLabel='';
 window.UniverseLaunchProgress=function(data){launchGateData=data;paintLaunchProgress();
  try{var lbl=(data&&data.label)||'';if(lbl&&lbl!==_frGateLabel){_frGateLabel=lbl;window.UniverseFlightRecorder?.event('gate',{label:lbl,detail:data.detail||null,done:data.done??null,total:data.total??null},true);}}catch(e){}};
+/* Polish36 gate escape: loading gate had no button (trapped on a
+   slow cold load) and Back re-entered the pad. Back now cancels
+   to the picker, generation-guarded; cached chunks resume. */
+function returnToEntryPicker(){
+ window.__launchEntryGen=(window.__launchEntryGen||0)+1;
+ window.__entryLoadsPending=false;
+ lcPending=false;lcAutoLaunch=false;launchDirectEntry=false;
+ var L=(typeof lcSurf==='function')?lcSurf():null;if(L)L.firstFramePending=false;
+ if(launchActive)exitLaunch();
+ if(surfaceActive)exitSurface();
+ setLaunchAssetGate('ready');
+ if(window.UniverseEntry)UniverseEntry.chosen=null;
+ document.body.classList.remove('entry-simulation','entry-observation');
+ document.querySelectorAll('.mode-btn[data-mode="flight"],.mode-btn[data-mode="launch"]').forEach(function(b){b.hidden=false});
+ var picker=document.getElementById('entryPicker');
+ if(picker){picker.style.display='';}
+ else setMode('solar');
+ try{window.UniverseFlightRecorder?.event('gate',{state:'cancel-to-entry'},true);}catch(e){}
+}
 function setLaunchAssetGate(state,message){
  var el=document.getElementById('launchAssetGate');
  if(!el){
-  el=document.createElement('section');el.id='launchAssetGate';el.setAttribute('role','status');
+  el=document.createElement('section');el.id='launchAssetGate';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Preparing for launch');
   el.innerHTML='<div class="gate-shell"><div class="gate-kicker">UNIVERSE · FLIGHT SYSTEM</div><h2>Preparing for launch</h2><p id="launchAssetGateText"></p><div class="gate-ringwrap indeterminate" id="launchRingWrap" aria-hidden="true"><div class="gate-halo"></div><div class="gate-earth"></div><svg viewBox="0 0 120 120"><defs><linearGradient id="gateGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset="0.45" stop-color="#6366f1"/><stop offset="0.75" stop-color="#a855f7"/><stop offset="1" stop-color="#ff5a3c"/></linearGradient></defs><circle class="gate-ring-track" cx="60" cy="60" r="54"></circle><circle id="launchRingArc" cx="60" cy="60" r="54"></circle></svg><div class="gate-ring-pct" id="launchRingPct"></div></div><div id="launchProgressPanel"><div class="gate-phase-row"><span id="launchProgressPhase"></span><strong id="launchProgressCount"></strong></div><progress id="launchProgressBar" aria-label="Verified asset preparation progress"></progress><div id="launchProgressBytes"></div><div id="launchProgressCache"></div><ol id="launchStages" aria-label="Preparation stages"><li>Device &amp; saved assets</li><li>Measured terrain</li><li>Launchpad</li><li>Tower &amp; launch complex</li><li>First stage</li><li>Upper stage &amp; Crew Dragon</li><li>Flight systems</li><li>First frame</li></ol><div id="launchProgressETA"></div><div id="launchProgressElapsed"></div></div><p class="gate-note">Original Falcon and tower. No substitute models.</p><div class="gate-actions"><button id="launchAssetRetry" type="button" hidden>Retry</button><button id="launchAssetBack" type="button" hidden>Return to observatory</button></div><div id="launchStreamActions" class="gate-actions"><button id="launchAssetReturnFlight" type="button">Return to flight</button><button id="launchAssetRestoreRetry" type="button">Retry restore</button></div></div>';
   document.body.appendChild(el);
   document.getElementById('launchAssetRetry').onclick=function(){/* A failed dynamic import is cached in the page module map (iPhone fault 2026-12-13): in-page retry can never heal it, so Retry performs the fresh reload that bypasses module map + HTTP cache. */if(window.LunxAssets?.moduleImportFailed?.()){setLaunchAssetGate('loading','Reloading fresh to clear the failed launch module…');window.LunxAssets.freshReloadForModule();return;}launchGateStart=0;launchGateData=null;if(launchActive){setLaunchAssetGate('loading','Retrying original assets.');beginLaunchAtPad();}else{launchDirectEntry=true;enterLaunchPad();}};
-  document.getElementById('launchAssetBack').onclick=function(){setLaunchAssetGate('ready');lcPending=false;launchDirectEntry=false;if(launchActive)exitLaunch();if(surfaceActive)exitSurface();if(isSimulationEntry()){if(mode==='launch')enterLaunchPad();else setMode('launch');}else setMode('solar');};
+  document.getElementById('launchAssetBack').onclick=function(){if(document.getElementById('entryPicker'))returnToEntryPicker();else{setLaunchAssetGate('ready');lcPending=false;launchDirectEntry=false;if(launchActive)exitLaunch();if(surfaceActive)exitSurface();setMode('solar');}};
  }
- if(state==='loading'&&!launchGateStart){launchGateStart=performance.now();launchGateData=null;}
+ if(state==='loading'&&!launchGateStart){launchGateStart=performance.now();launchGateData=null;_gateFracPeak=0;_gateStagePainted=-1;_gateRingPainted='';}
  el.style.display=state==='ready'?'none':'flex';el.dataset.state=state;
  document.getElementById('launchAssetGateText').textContent=message||'';
  document.getElementById('launchProgressPanel').hidden=state==='error';
- for(const id of ['launchAssetRetry','launchAssetBack'])document.getElementById(id).hidden=state!=='error';
+ document.getElementById('launchAssetRetry').hidden=state!=='error';
+ var _back=document.getElementById('launchAssetBack');
+ _back.hidden=!(state==='error'||state==='loading'); /* escape exists in every gate state */
+ _back.textContent=state==='loading'?'Cancel — back to entry':'Back to entry';
  var streamActions=document.getElementById('launchStreamActions');if(streamActions)streamActions.style.display=state==='streaming'?'flex':'none';
  try{window.UniverseFlightRecorder?.event('gate',{state:state,message:message||null,elapsedMs:launchGateStart?Math.round(performance.now()-launchGateStart):null},true);}catch(e){}
- if(state==='ready'||state==='error'){if(launchGateTimer)clearInterval(launchGateTimer);launchGateTimer=null;if(state==='ready'){launchGateStart=0;launchGateData=null;}}
+ if(state==='ready'||state==='error'){if(launchGateTimer)clearInterval(launchGateTimer);launchGateTimer=null;if(state==='ready'){launchGateStart=0;launchGateData=null;
+  if(window.__entryLoadsPending&&window.UniverseEntry&&UniverseEntry.chosen==='simulation'){window.__entryLoadsPending=false;window.UniverseEphemeris?.start?.();window.__releaseBootQueues?.('simulation');}}}
  else{paintLaunchProgress();if(!launchGateTimer)launchGateTimer=setInterval(paintLaunchProgress,1000);}
 }
 window.UniverseLaunchGate=setLaunchAssetGate;
@@ -8236,6 +10455,7 @@ function resetSurfaceFalcon(){
   * separation/handoff recompile staged, one per warmup pump
   * at pad idle — never in the first return frame. */
  if(L.effectWarmup&&L.effectWarmupObjects&&window.__padProgramsReleased){window.__padProgramsReleased=false;L.effectWarmup.enqueue(L.effectWarmupObjects,{force:true});}
+ if(typeof compileCapsuleForDestination==='function')compileCapsuleForDestination(); /* polish8: retry an aborted capsule compile on return to pad (no-op if ready/building/airborne) */
  L.continuous?.localWeatherClouds?.hide();
  if(L.s1.parent!==L.falcon)L.falcon.add(L.s1);
  if(L.s2.parent!==L.falcon)L.falcon.add(L.s2);
@@ -8349,7 +10569,7 @@ function lcCueTick(falconSnap,returnSnap){
  });
  var banner=document.getElementById('lcCueBanner');if(!banner)return;
  var cue=res.active[0]||null;
- if(!cue){banner.hidden=true;return;}
+ if(!cue){banner.hidden=true;var _ann=document.getElementById('lcCueAnnounce');if(_ann)_ann._cueId=null;return;}
  banner.hidden=false;
  var txt=document.getElementById('lcCueText');
  if(txt){var full=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'')+(cue.detail?' · '+cue.detail:'');var _ct=cue.label+(cue.secondsToWindow!=null?' — '+cue.secondsToWindow.toFixed(1)+' s':'');if(txt._txt!==_ct){txt._txt=_ct;txt.textContent=_ct}if(txt.title!==full)txt.title=full;}
@@ -8362,6 +10582,7 @@ function lcCueTick(falconSnap,returnSnap){
  var btn=document.getElementById('lcCueAction');
  if(btn){var _bt=cue.actionLabel+(cue.windowOpen?'':' (not yet)');if(btn._txt!==_bt){btn._txt=_bt;btn.textContent=_bt}if(btn.disabled===!!cue.actionEnabled)btn.disabled=!cue.actionEnabled;
   if(btn._cueId!==cue.id){btn._cueId=cue.id;btn.onclick=function(){var r=st.cues.act(cue.id);if(!r.ok)lcSetMsg('Cue action not ready: '+r.reason);else banner.hidden=true;};}}
+ var ann=document.getElementById('lcCueAnnounce');if(ann&&ann._cueId!==cue.id){ann._cueId=cue.id;ann.textContent=cue.label+(cue.detail?'. '+cue.detail:'')}
  var dis=document.getElementById('lcCueDismiss');
  if(dis&&dis._cueId!==cue.id){dis._cueId=cue.id;dis.onclick=function(){st.cues.dismiss(cue.id);banner.hidden=true;};}
 }
@@ -8386,23 +10607,109 @@ function lcReturnPreview(){
   el.style.color=pred.failure?'#fca5a5':'';
  }catch(e){el.textContent='Preview unavailable: '+e.message;}
 }
+/* Polish35 audio: universe-audio.js owns the physics (density,
+ * spreading, absorption, delay, Doppler, cabin vs external, warp);
+ * app.js only feeds it live solver state. The engine is created
+ * lazily on a user gesture (ignition / sound toggle / return start)
+ * and released on mode exit and orbit handoff — Observation and the
+ * entry shell carry no audio context or buffer. */
+var lcAudioEngine=null,lcAudioLoading=false;
 function lcAudioStart(){
  if(!lcSoundOn)return;
+ /* Lazy module load (polish31 cold-entry budget): the audio module
+  * is not in the entry shell at all; it loads on the first ignition
+  * / toggle / return gesture, during the T-10 count, and every
+  * audio read in app.js is guarded until it lands. Load failure =
+  * silence, never a blocked flight. */
+ if(!window.UniverseAudio){
+  if(!lcAudioLoading){lcAudioLoading=true;
+   var sc=document.createElement('script');
+   sc.src='universe-audio.js?v='+(window.UniverseBuild?UniverseBuild.stamp:'');
+   sc.onload=function(){lcAudioLoading=false;lcAudioStart()};
+   sc.onerror=function(){lcAudioLoading=false};
+   document.head.appendChild(sc);}
+  return;
+ }
  try{
-  if(!lcAudio){var AC=window.AudioContext||window.webkitAudioContext; if(!AC)return;
-   var ctx=new AC(), len=2*ctx.sampleRate, buf=ctx.createBuffer(1,len,ctx.sampleRate), d=buf.getChannelData(0), last=0;
-   for(var i=0;i<len;i++){var w=Math.random()*2-1; last=(last+0.03*w)/1.03; d[i]=last*3.2}   // brown-ish rumble
-   var src=ctx.createBufferSource(); src.buffer=buf; src.loop=true;
-   var flt=ctx.createBiquadFilter(); flt.type='lowpass'; flt.frequency.value=420;
-   var gn=ctx.createGain(); gn.gain.value=0;
-   src.connect(flt); flt.connect(gn); gn.connect(ctx.destination); src.start();
-   lcAudio={ctx:ctx,gain:gn,filter:flt}}
-  if(lcAudio.ctx.state==='suspended')lcAudio.ctx.resume();
- }catch(e){lcAudio=null}
+  if(!lcAudioEngine)lcAudioEngine=UniverseAudio.createEngine();
+  lcAudioEngine.start();   // creates on first gesture; resumes iOS
+ }catch(e){lcAudioEngine=null}
 }
-function lcAudioSet(level,freq){if(lcAudio&&lcSoundOn){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(level,t,0.12); lcAudio.filter.frequency.setTargetAtTime(freq||420,t,0.2)}}
-function lcAudioStop(){if(lcAudio){var t=lcAudio.ctx.currentTime; lcAudio.gain.gain.setTargetAtTime(0,t,0.15)}}
-function lcThump(){if(!lcAudio||!lcSoundOn)return; var ctx=lcAudio.ctx,o=ctx.createOscillator(),gn=ctx.createGain(); o.type='sine'; o.frequency.setValueAtTime(90,ctx.currentTime); o.frequency.exponentialRampToValueAtTime(34,ctx.currentTime+0.35); gn.gain.setValueAtTime(0.5,ctx.currentTime); gn.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.4); o.connect(gn); gn.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+0.45)}
+function lcAudioStop(){if(lcAudioEngine){lcAudioEngine.silence();lcAudioEngine.suspend()}}
+function lcAudioRelease(){if(lcAudioEngine){lcAudioEngine.release();lcAudioEngine=null}}
+function lcAudioWarp(){
+ if(paused)return 0;
+ var eff=launchClockEffective&&launchClockEffective.rate;
+ return eff>0?eff:(window.UniverseSpeed?UniverseSpeed.get():1);
+}
+/* Where the listener's ears are, from the live camera view:
+ * ground = standing at the pad viewpoint, cabin = inside Dragon
+ * (structure-borne), external = co-moving camera in the airflow. */
+function lcAudioListener(st){
+ var mode=window.UniverseLaunchCam&&UniverseLaunchCam.mode?UniverseLaunchCam.mode():'ground';
+ if(window.UniverseLaunchCam&&UniverseLaunchCam.CABIN_VIEWS.includes(mode))return{kind:'cabin',key:'cabin'};
+ if(mode==='ground')return{kind:'ground',key:'ground'};
+ return{kind:'external',key:'external:'+mode};
+}
+function lcAudioDistance(st,listener,altM,downrangeM){
+ if(listener.kind==='cabin')return 30;
+ if(listener.kind==='external'){
+  var d=st&&st.trackPos&&typeof surfCamera!=='undefined'?surfCamera.position.distanceTo(st.trackPos):300;
+  return Math.max(10,d);
+ }
+ var L=lcSurf(),scenePad=L&&L.padPos&&typeof surfCamera!=='undefined'?surfCamera.position.distanceTo(L.padPos):55;
+ return Math.hypot(Math.max(0,altM||0),Math.max(0,downrangeM||0),scenePad);
+}
+function lcAudioRangeRate(st,key,rangeM,simT){
+ if(!st)return 0;
+ st._audioRange=st._audioRange||{};
+ var prev=st._audioRange[key],rate=0;
+ if(prev&&simT>prev.t)rate=(rangeM-prev.range)/(simT-prev.t);
+ st._audioRange[key]={range:rangeM,t:simT};
+ return Math.max(-2000,Math.min(2000,rate));
+}
+/* sources: [{key,thrustN,altM,downrangeM,qPa}] from the live solver. */
+function lcAudioFrame(st,sources,simT){
+ if(!lcAudioEngine||!lcSoundOn||!window.UniverseAudio)return;
+ var listener=lcAudioListener(st);
+ lcAudioEngine.setListenerKey(listener.key);
+ var mapped=(sources||[]).map(function(src){
+  var dist=lcAudioDistance(st,listener,src.altM,src.downrangeM);
+  return{thrustN:src.thrustN,altM:src.altM,distanceM:dist,qPa:src.qPa||0,
+   rangeRateMs:listener.kind==='ground'?lcAudioRangeRate(st,src.key,dist,simT):0};
+ });
+ lcAudioEngine.update(UniverseAudio.engineParams({
+  body:'earth',listener:listener.kind,warp:lcAudioWarp(),
+  listenerAltM:listener.kind==='ground'?0:(mapped.length?mapped[0].altM:0),
+  sources:mapped}));
+}
+/* Event transient from physics state: gain/delay/filter follow the
+ * same propagation model, so a separation at 70 km is silent from
+ * the ground, a clunk in the cabin, and touchdown arrives late. */
+function lcThump(type,altM,downrangeM){
+ if(!lcAudioEngine||!lcSoundOn||!window.UniverseAudio)return;
+ var st=launchState,listener=lcAudioListener(st);
+ lcAudioEngine.playEvent(type||'sep',{
+  body:'earth',listener:listener.kind,warp:lcAudioWarp(),
+  sourceAltM:Math.max(0,altM||0),
+  listenerAltM:listener.kind==='ground'?0:Math.max(0,altM||0),
+  distanceM:lcAudioDistance(st,listener,altM,downrangeM)});
+}
+/* Sonic boom: descending vehicle crossing Mach 1, ground ears only. */
+function lcBoomCheck(st,key,speedRelMs,altM,downrangeM,descending){
+ if(!st||!window.UniverseAudio)return;
+ var c=UniverseAudio.speedOfSoundMs('earth',Math.max(0,altM||0));
+ if(!(c>0))return;
+ st._boom=st._boom||{};
+ if(!st._boom[key])st._boom[key]=UniverseAudio.createBoomDetector();
+ if(st._boom[key].step(Math.abs(speedRelMs||0)/c,!!descending)&&lcAudioListener(st).kind==='ground')
+  lcThump('boom',altM,downrangeM);
+}
+document.addEventListener('visibilitychange',function(){
+ if(!lcAudioEngine)return;
+ if(document.hidden)lcAudioEngine.suspend();
+ else if(lcSoundOn&&launchActive)lcAudioEngine.resume();
+});
 // Map the launch solver's ECI coordinates (Z = north polar axis,
 // X = LC-39A meridian at ignition, Y = east of it) into the
 // canonical world basis at ignition: X = cos(lat)*up -
@@ -8429,12 +10736,14 @@ function lcMinimumDepartureDv(p,v,target,epoch){
  * it — physics decides whether orbit is reached. Required Δv uses
  * the same optimistic energy estimate as lcMinimumDepartureDv from a
  * 200 km parking orbit, for the panel warning only. */
-function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination,shieldId){
+function lcSpacecraft(){var v=(typeof lcVal==='function'?lcVal('lcSpacecraft'):'crew-dragon');return window.UniverseVehicles?UniverseVehicles.get(v):{id:'crew-dragon',dryFloorKg:9500,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400}}
+function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  /* Heat-shield variant mass is dry mass, accounted honestly:
   * the lunar-return shield carries 850 kg ablative vs the LEO
   * shield's 320 kg (+530 kg dry floor). Default LEO, lighter. */
  const shield=(window.UniversePhysics?.heatShield?UniversePhysics.heatShield(shieldId):null)||{id:'leo',ablativeKg:320,extraDryKg:0};
- const dryFloor=9500+shield.extraDryKg,ispS=300,g0=9.80665;
+ const craft=window.UniverseVehicles?UniverseVehicles.get(spacecraftId||(typeof lcVal==='function'?(typeof lcVal==='function'?lcVal('lcSpacecraft'):'crew-dragon'):'crew-dragon')):{dryFloorKg:9500,ispS:300,thrustN:1600};
+ const dryFloor=craft.dryFloorKg+shield.extraDryKg,ispS=craft.ispS,g0=9.80665;
  const fuelKg=Math.max(0,Number.isFinite(declaredFuelKg)?declaredFuelKg:0);
  const capsuleKg=Number.isFinite(capsuleMassKg)&&capsuleMassKg>0?capsuleMassKg:12519;
  const flownMassKg=Math.max(capsuleKg,dryFloor+fuelKg);
@@ -8457,7 +10766,7 @@ function lcFuelPlan(declaredFuelKg,capsuleMassKg,destination,shieldId){
   const ratio=Math.exp(requiredDvMps/(ispS*g0));
   requiredFuelKg=Math.ceil(ratio<=capsuleKg/dryFloor?capsuleKg*(1-1/ratio):dryFloor*(ratio-1));
  }
- return{fuelKg,dryKg,dryFloorKg:dryFloor,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Math.max(0,flownMassKg-capsuleKg),dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps};
+ return{spacecraft:craft.id,thrustN:craft.thrustN,ispS,fuelKg,dryKg,dryFloorKg:dryFloor,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Math.max(0,flownMassKg-capsuleKg),dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps};
 }
 /* In-orbit declaration: add declared kit fuel to a live propulsion
  * state. Mass is added honestly; burn physics thereafter is exact.
@@ -8483,7 +10792,7 @@ function lcContinueDragon(st){
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
  const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo');
  const fuel=plan.fuelKg;
- const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:300,thrustN:1600,thrusterCount:4,thrustPerThrusterN:400,usedDeltaVMps:0,heatShield:plan.shield,lunarOrbitAltKm:st.lunarOrbitAltKm||undefined}};
+ const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:plan.ispS,thrustN:plan.thrustN,thrusterCount:lcSpacecraft().thrusterCount,thrustPerThrusterN:lcSpacecraft().thrustPerThrusterN,spacecraft:plan.spacecraft,usedDeltaVMps:0,heatShield:plan.shield,lunarOrbitAltKm:st.lunarOrbitAltKm||undefined}};
  const requested=st.missionDestination||'earth';
  // Warn-and-allow (owner bug 2026-12-14): insufficient declared fuel
  // used to silently retarget Earth and park forever in an
@@ -8506,18 +10815,67 @@ function lcContinueDragon(st){
  const _stage=(typeof anticipateStageHandoff==='function')?anticipateStageHandoff:(steps=>{for(const stp of steps)if(stp.run()===false)break;});
  _stage([
   {name:'release-launch-residency',run(){if(typeof anticipatePreflight==='function')anticipatePreflight('handoff');}},
+  /* Drain BEFORE activate (anticipate-7 owner log: died in
+   * activate-transfer, dispose 904 + evict 532 undrained,
+   * tiles 76, programs 138, tex 458 MiB, capsule ready but
+   * groupVisible false, never reached engage-chase). This
+   * step does not complete until every budgeted eviction
+   * queue drains; each poll also sheds resident tiles a
+   * budgeted chunk toward the 63 critical target, so the
+   * shed actually happens while evictions drain. */
+  {name:'drain-evictions',maxWaitMs:60000,
+   pump(){try{var L=(typeof lcSurf==='function')?lcSurf():null;
+    if(L&&L.continuous&&L.continuous.tiles&&L.continuous.tiles.shedResident)
+     L.continuous.tiles.shedResident(63,16);}catch(e){}},
+   waitUntil(){return window.__evictionPending?window.__evictionPending():0;},
+   run(){try{var L=(typeof lcSurf==='function')?lcSurf():null;
+    window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'handoff-drained',
+     tilesResident:L&&L.continuous&&L.continuous.tiles?L.continuous.tiles.stats.resident:null,
+     evictionPending:window.__evictionPending?window.__evictionPending():0},true);}catch(e){}}},
   {name:'activate-transfer',run(){
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
    /* SECO continuity: capsule separation is NOT an exit —
       launchActive/body.launching stay, transfer owns the view. */
    st.handedOff=true;st.orbitTarget=target;
+   /* Chosen view persists across handoff (polish39): the launch
+    * eye stop maps to its destination equivalent (cabin stops stay
+    * cabin, external stops stay external chase with drag/distance
+    * carried, ground stays observer) instead of a forced capsule
+    * chase that discarded a cabin/window/ground choice at SECO.
+    * Capsule still visible from the FIRST destination frame when
+    * the chosen view shows it (anticipate-7); engage-chase remains
+    * the retry path if the model is not ready yet. */
+   if(physicalTransfer){
+    const _lc=window.UniverseLaunchCam;
+    const _hv=_lc?_lc.handoffView(_lc.mode(),_lc.debug()):{kind:'dragon',chase:true,cabinView:false};
+    physicalTransfer.chase=_hv.chase;physicalTransfer.cabinView=_hv.cabinView;
+    physicalTransfer.cabinMode=_hv.cabinMode;physicalTransfer.capsuleChaseWanted=_hv.chase;
+    if(_hv.cameraOrbit)physicalTransfer.cameraOrbit=_hv.cameraOrbit;
+    if(_hv.cabinOrbit)physicalTransfer.cabinOrbit=_hv.cabinOrbit;
+    if(_hv.lookOrbit)physicalTransfer.lookOrbit=_hv.lookOrbit;
+    const _chaseBtn=document.getElementById('physicalChase');if(_chaseBtn)_chaseBtn.textContent=_hv.chase?'Return to observer':'Show original Dragon';
+    const _cabinBtn=document.getElementById('physicalDragonCabin');if(_cabinBtn)_cabinBtn.textContent=_hv.cabinView?'Outside Crew Dragon':'Inside Crew Dragon';
+    const _cabinSel=document.getElementById('physicalDragonCabinView');if(_cabinSel&&_hv.cabinMode)_cabinSel.value=_hv.cabinMode;
+    if(_hv.chase&&typeof destinationReturnModel!=='undefined'&&destinationReturnModel){
+     if(destinationReturnModel.group.parent!==destinationScene&&destinationScene)destinationScene.add(destinationReturnModel.group);
+     destinationReturnModel.group.visible=true;
+    }
+    try{window.UniverseFlightRecorder?.event('camera',{mode:_hv.kind,cabinMode:_hv.cabinMode,handoff:true},true);}catch(e){}
+   }
    skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');document.body.classList.add?.('mission-orbit');simLocationId='earth';
-   if(typeof lcAudioStop==='function')lcAudioStop();
+   /* Polish33: surface scene stops rendering at handoff; release the
+      pad shadow map (32 MiB desktop) instead of carrying it through
+      the destination flight. Self-healing realloc if surface renders. */
+   try{window.UniverseCinematic?.releaseLiveShadowMap?.(lcSurf());}catch(e){}
+   if(typeof lcAudioRelease==='function')lcAudioRelease(); /* orbit transfer is vacuum-external: no audio residency carried */
    if(typeof lcSetPhase==='function')lcSetPhase(target==='earth'?'Earth parking orbit':'Departure — '+target);
    try{window.UniverseFlightRecorder?.event('mode',{orbitHandoff:true,target:target,requestedDestination:requested,parking:target==='earth',launchActive:true},true);}catch(e){}
   }},
   {name:'engage-chase',run(){
-   const chase=document.getElementById('physicalChase');if(physicalTransfer&&!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
+   /* Only when the chosen view shows the capsule (polish39): a
+      ground/observer choice must not be overridden here. */
+   const chase=document.getElementById('physicalChase');if(physicalTransfer&&physicalTransfer.capsuleChaseWanted&&!physicalTransfer.chase){if(typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);else if(chase)chase.click();}
+   else if(physicalTransfer&&physicalTransfer.chase&&typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&typeof ensureCapsuleChase==='function')ensureCapsuleChase(physicalTransfer,chase);
   }},
   /* Departure UI split across frames (anticipate-6: died after
    * engage-chase, before the single departure-ui step; HUD +
@@ -8606,7 +10964,7 @@ function enterLaunchPad(){
  if(typeof abortFlight==='function')abortFlight();
  if(typeof abortVoyage==='function')abortVoyage();
  following=null; syncFollowHud(); camAnim=null;
- if(launchDirectEntry){launchDirectEntry=false;lcPending=true;const cfg=SURF.earth;setLaunchAssetGate('loading','Loading measured terrain for the launch site.');UniverseTerrain.load('earth').then(d=>{if(!d)throw Error('Measured Earth terrain unavailable');lastSurfKey='earth';surfReturnMode='solar';activateSurface(cfg);}).catch(e=>{lcPending=false;setLaunchAssetGate('error',e.message);});return;}
+ if(launchDirectEntry){launchDirectEntry=false;lcPending=true;const cfg=SURF.earth,_gen=window.__launchEntryGen||0;setLaunchAssetGate('loading','Loading measured terrain for the launch site.');UniverseTerrain.load('earth').then(d=>{if((window.__launchEntryGen||0)!==_gen)return;if(!d)throw Error('Measured Earth terrain unavailable');lastSurfKey='earth';surfReturnMode='solar';activateSurface(cfg);}).catch(e=>{if((window.__launchEntryGen||0)!==_gen)return;lcPending=false;setLaunchAssetGate('error',e.message);});return;}
  if(surfaceActive&&currentSurf&&currentSurf.id==='earth'){if(surfCache.earth?.userData.demApplied)beginLaunchAtPad();else lcPending=true;return}
  if(surfaceActive){lcPending=true;enterAtmosphere('Earth');return}
  lcPending=true; enterAtmosphere('Earth');
@@ -8637,6 +10995,43 @@ function finishLaunchFirstFrame(L){
   return;
  }).catch(e=>{L.firstFramePending=false;setLaunchAssetGate('error',e.message||'First frame failed');}).finally(()=>L.firstFrameCompleting=false);
 }
+/* Launch-vehicle shadow-depth precompile at the pad (polish10 audit):
+ * warmup compiled ignition/separation MAIN programs only, so every
+ * depth variant compiled at the vehicle's first shadow render — the
+ * gate frame for visible casters on desktop, separation/landing for
+ * hidden parts, the vehicle-switch frame for Heavy side cores, and
+ * the first shadow frame after a context restore (force requeue
+ * carried main programs only). Depth proxies for the whole vehicle
+ * (opaque non-casters included: pad cast flags are reclassified live
+ * by preset/shadow-size and hidden parts start casting later) join
+ * the same one-per-pump warmup after the ignition effects, compile
+ * sync under an RT, and are retained in effectWarmupObjects so the
+ * context-restore / return-to-pad force requeue recompiles them too.
+ * Mobile pad shadows are governor-off, but the same variants serve
+ * desktop pad, separation and landing shadows — same programs,
+ * earlier, spread out; no quality cut. */
+function launchDepthRoots(L,heavy){
+ const roots=[L.lunxRoot];
+ if(heavy){
+  for(const c of Object.values(L.model?.heavy?.cores?.()||{}))if(c?.root)roots.push(c.root);
+  for(const r of Object.values(L.heavyCones||{}))roots.push(r);
+  if(L.heavyStruts)roots.push(L.heavyStruts);
+ }
+ return roots.filter(Boolean);
+}
+function collectLaunchDepth(L,heavy){
+ if(!window.UniverseRuntime?.shadowDepthProxies)return [];
+ if(!L._vehicleDepthKeys)L._vehicleDepthKeys=new Set();
+ return UniverseRuntime.shadowDepthProxies(THREE,launchDepthRoots(L,heavy),
+  renderer.shadowMap?.type,L._vehicleDepthKeys,{castersOnly:false});
+}
+function enqueueLaunchDepth(L){
+ if(!L||!L.effectWarmup?.enqueue)return 0;
+ const proxies=collectLaunchDepth(L,true);
+ if(!proxies.length)return 0;
+ if(L.effectWarmupObjects)L.effectWarmupObjects.push(...proxies);
+ return L.effectWarmup.enqueue(proxies);
+}
 function createEffectWarmup(L){
   // Compile ignition-only materials while the pad is idle. Keep the
   // original material/geometry and actual scene lighting, never a fake scene.
@@ -8657,8 +11052,11 @@ function createEffectWarmup(L){
       ascent (t<90) — spread one-per-pump beats a separation burst. */
    L.lunxRoot?.traverse(o=>{if(o.isMesh&&o.material&&/leg|fin|interstage|mvac|vacuum|nozzle|trunk|parachute|drogue|grid/i.test(o.name||''))effects.push(o);});
    effects.sort((a,b)=>Number(/exhaust gas|nozzle flame/.test(b.name))-Number(/exhaust gas|nozzle flame/.test(a.name)));
-   L.effectWarmupObjects=effects;
-   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,surfScene,surfCamera,effects,()=>launchActive&&lcSurf()===L&&(!launchState||launchState.t<90||performance.now()<(window.__contextRestoreUntil||0))&&!document.hidden&&!deviceBenchmark);
+   /* Depth after ignition effects: ignition programs keep their
+    * proven queue position; depth variants follow one per pump. */
+   const depthProxies=collectLaunchDepth(L,heavyChosen);
+   L.effectWarmupObjects=[...effects,...depthProxies];
+   L.effectWarmup=UniverseRuntime.createShaderWarmup(renderer,surfScene,surfCamera,L.effectWarmupObjects,()=>launchActive&&lcSurf()===L&&(!launchState||launchState.t<90||performance.now()<(window.__contextRestoreUntil||0))&&!document.hidden&&!deviceBenchmark,{THREE});
   }
 }
 function beginLaunchAtPad(){
@@ -8699,8 +11097,12 @@ function exitLaunch(){
  lcAutoLaunch=false;lcSurf()?.vehicleLOD?.dispose();if(lcSurf()){lcSurf().vehicleLOD=null;lcSurf().vehicleLODFailed=false;}{const _L=lcSurf();if(_L){for(const _b of new Set([...Object.values(_L.vehicleBatches||{}),_L.vehicleBatch]))_b?.dispose();_L.vehicleBatches={};_L.vehicleBatch=null;_L.vehicleBatchKey=null;_L.vehicleBatchRoot=null;}}lcSurf()?.model?.disposeSceneryLOD?.();resetSurfaceFalcon();
  var cb=document.getElementById('lcCueBanner');if(cb)cb.hidden=true;
  window.UniverseCinematic?.endLive(renderer,surfScene,lcSurf());
+ /* Polish33: destination capsule/lander shadow map (1024 = 8 MiB,
+    phone included) was retained into Observation after X-exit.
+    Release it; next destination shadow render reallocates lazily. */
+ try{if(destinationSun){destinationSun.castShadow=false;window.UniverseCinematic?.disposeShadowMap?.(destinationSun.shadow);}}catch(e){}
  launchActive=false; launchState=null;if(!qaMode)applySettings(); document.body.classList.remove('launching'); document.body.classList.remove('launch-open'); document.body.classList.remove('launch-hud-open'); lcHudBubbleSync();
- lcAudioStop();
+ lcAudioRelease(); /* polish35: context + buffer released on mode exit */
  /* Package A — leaving the launch resets the phase title and the
     IGNITION button, so the next entry starts from "On the pad". */
  lcSetPhase('On the pad');
@@ -8929,6 +11331,7 @@ function lcSeparatedStagePose(L,st,snap,b){
 }
 var launchTelemetry={clock:'T−00:10',phase:'On the pad',alt:'0.0 km',vel:'0 km/h',down:'0 km',fuel1:'100%',fuel2:'100%',dvRem:'—',dvBudget:'—'};
 window.UniverseLaunchTelemetry=launchTelemetry;
+var LAUNCH_TELEMETRY_KEYS={lcClock:'clock',lcAlt:'alt',lcVel:'vel',lcDown:'down',lcFuel1:'fuel1',lcFuel2:'fuel2',lcDvRem:'dvRem',lcDvBudget:'dvBudget'};
 var LAUNCH_TELEMETRY_ELS=[['lcClock','clock'],['lcClockM','clock'],['lcAlt','alt'],['lcAltM','alt'],['lcVel','vel'],['lcVelM','vel'],['lcDown','down'],['lcFuel1','fuel1'],['lcFuel2','fuel2'],['lcDvRem','dvRem'],['lcDvBudget','dvBudget']];
 function renderLaunchTelemetry(){
  for(var i=0;i<LAUNCH_TELEMETRY_ELS.length;i++){var pair=LAUNCH_TELEMETRY_ELS[i],id=pair[0],e=lcEl(id),v=launchTelemetry[pair[1]];if(e&&e.textContent!==v)e.textContent=v}
@@ -8993,8 +11396,8 @@ function updateLaunch(dt){
   var launchStep=launchClockStep(dt),previousClock=st.t;
   st.t+=launchStep;
   var t=st.t;
-  var setT=function(id,v){var k={lcClock:'clock',lcAlt:'alt',lcVel:'vel',lcDown:'down',lcFuel1:'fuel1',lcFuel2:'fuel2',lcDvRem:'dvRem',lcDvBudget:'dvBudget'}[id];if(k)launchTelemetry[k]=v};
-  var clk=t<0?('T−00:'+String(Math.ceil(-t)).padStart(2,'0')):('T+'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'));
+  var setT=function(id,v){var k=LAUNCH_TELEMETRY_KEYS[id];if(k)launchTelemetry[k]=v};
+  var clk=t<0?('T−00:'+String(Math.ceil(-t)).padStart(2,'0')):(t>=3600?('T+'+Math.floor(t/3600)+':'+String(Math.floor(t%3600/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')):('T+'+String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')));
   setT('lcClock',clk);
   if(t<0){var _cc='T−'+Math.ceil(-t)+' s — terminal count'; if(st.countShown!==_cc){st.countShown=_cc; lcSetPhase(_cc);}}
   else if(st.mission){
@@ -9015,13 +11418,13 @@ function updateLaunch(dt){
    while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
     if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
     if(ev.type==='seco-failed'||(ev.type==='seco'&&ev.orbitGood===false)){st.secoMissed=true;lcSetPhase('SECO failed — orbit insertion missed');lcSetMsg((ev.reason||'Second stage propellant exhausted short of the target orbit')+' Periapsis '+Math.round((ev.periapsisAltitude||0)/1000)+' km, apoapsis '+Math.round((ev.apoapsisAltitude||0)/1000)+' km. Physics decides what happens next.');}
-    if(ev.type==='side-booster-separation'&&!st.sideSep){st.sideSep=true;lcThump();
+    if(ev.type==='side-booster-separation'&&!st.sideSep){st.sideSep=true;lcThump(ev.type,ev.altitude,snap.downrangeM);
      /* Side anchors leave the stack and fly their own physics
       * trajectories home; struts go with the separation. */
      var _grp=surfCache.earth;
      for(var _sid of ['side-left','side-right'])if(L.heavyAnchors&&L.heavyAnchors[_sid])_grp.attach(L.heavyAnchors[_sid]);
      if(L.heavyStruts)L.heavyStruts.visible=false;}
-    if(ev.type==='sep'&&!st.sep){st.sep=true;lcThump();
+    if(ev.type==='sep'&&!st.sep){st.sep=true;lcThump(ev.type,ev.altitude,snap.downrangeM);
      /* Mobile capsule preload backstop: pad preload was deferred
       * past the gate queue/warmup (pad tab-kill regression); start
       * the duplicate capsule load now, as site/booster residency
@@ -9036,7 +11439,7 @@ function updateLaunch(dt){
         from the booster: a booster view would frame the wrong ship
         while Dragon flies away invisible. */
      lcEnsureFollowCamera(st,true);}
-    if(ev.type==='meco'||ev.type==='seco'||ev.type==='touchdown')lcThump();
+    if(window.UniverseAudio&&UniverseAudio.EVENT_PEAK[ev.type]!==undefined&&ev.type!=='sep'&&ev.type!=='side-booster-separation')lcThump(ev.type,ev.altitude,(ev.type==='touchdown'||ev.type==='boostback'||ev.type==='entryburn'||ev.type==='landingburn')?snap.booster.downrangeM:snap.downrangeM);
     if(ev.type==='touchdown'){var _coreName=window.UniverseHeavy&&ev.core?UniverseHeavy.coreLabel(ev.core):'Booster';var _siteName=ev.core==='side-left'?'LZ-1':ev.core==='side-right'?'LZ-2':(st.vehicle==='falcon-heavy'?'the droneship':'the landing zone');if(!ev.core||ev.core==='centre')L.s1.userData.legs.forEach(function(lg){lg.visible=true});lcSetPhase(ev.success?(ev.contact?.targeted===false?_coreName+' low-speed contact — safety unverified':_coreName+' on '+_siteName+' — safety unverified'):_coreName+' touchdown — outside limits');lcSetMsg(_coreName+' · '+(ev.contact?.targeted===false?'Untargeted contact':'Landing error '+Math.abs(ev.downrangeErrorM).toFixed(2)+' m')+' · touchdown '+ev.touchdownSpeed.toFixed(2)+' m/s · '+(ev.contact?.terrainElevationM!=null?'coarse elevation '+Math.round(ev.contact.terrainElevationM)+' m':'reference sphere')+' · surface type and safety unverified'+(ev.contact?.stability?' · tilt '+ev.contact.stability.tiltDeg.toFixed(1)+'° · lateral '+ev.contact.stability.lateralSpeedMps.toFixed(1)+' m/s · '+ev.contact.stability.status:'')+(ev.contact?.footLoads?.legs?' · modeled peak leg load '+Math.round(Math.max(...ev.contact.footLoads.legs.map(x=>x.peakNormalLoadN))/1000)+' kN · '+ev.contact.footLoads.status:''));}
    }
    var b=snap.booster;
@@ -9048,6 +11451,14 @@ function updateLaunch(dt){
    thrust=st.sep?Math.max(0,Math.min(1,b.throttle||0)):Math.max(0,Math.min(1,snap.throttle||0));
    thrust2=st.sep?Math.max(0,Math.min(1,snap.throttle||0)):0;
    smokeAmt=Math.max(thrust,thrust2)*Math.max(0,0.8-snap.altitude/60000);
+   /* Polish35: live audio sources — thrust, altitude, downrange and
+    * q straight from the solver snapshot. Booster/side cores join
+    * only once separated, so attached thrust is never double-counted
+    * (snap.actualThrustN already carries the whole stack). */
+   st._audioSources=[{key:'main',thrustN:snap.actualThrustN||0,altM:snap.altitude,downrangeM:snap.downrangeM,qPa:snap.q||0}];
+   if(st.sideSep&&Array.isArray(snap.cores))for(var _ac of snap.cores)if(_ac.id!=='centre')st._audioSources.push({key:_ac.id,thrustN:(_ac.throttle||0)*(_ac.enginesLit||0)*845000,altM:_ac.altitude,downrangeM:_ac.downrangeM,qPa:0});
+   if(st.sep)st._audioSources.push({key:'booster',thrustN:(b.throttle||0)*((snap.cores&&snap.cores.find(function(c){return c.id==='centre'}))?.enginesLit||0)*845000,altM:b.altitude,downrangeM:b.downrangeM,qPa:b.q||0});
+   if(st.sep)lcBoomCheck(st,'booster',b.speedRel,b.altitude,b.downrangeM,(b.vrRel||0)<0);
    if(!st.sep){
     lcScenePos(L,snap.altitude,snap.downrangeM,L.falcon.position);
     L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
@@ -9103,7 +11514,7 @@ function updateLaunch(dt){
    }
    var bar=lcEl('launchBar');
    if(bar){var _bw='scaleX('+(Math.max(0,Math.min(1,(t+10)/610))).toFixed(3)+')';if(bar.style.transform!==_bw)bar.style.transform=_bw;}
-   if(st.mission.done){st.done=true;lcAudioStop();
+   if(st.mission.done){st.done=true; /* audio: empty-source params retard the silence by range/c; return lab may follow */
     /* Honest outcome copy (owner log 2026-12-14): the launch solver
        is 'done' when Dragon has separated and every core is resolved
        — b.phase is the CENTRE BOOSTER's outcome, not the mission's.
@@ -9122,7 +11533,7 @@ function updateLaunch(dt){
      queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});
     }}
   }
-  lcAudioSet(thrust>0||thrust2>0?0.14+0.3*Math.max(thrust,thrust2):0,thrust>0?380+thrust*160:300);
+  lcAudioFrame(st,st._audioSources||[],t);
   if(t>-2&&performance.now()-lcUserLookT>2600&&st.trackPos){
    var cp=surfCamera.position,dv=new THREE.Vector3().copy(st.trackPos).sub(cp);
    var dh=Math.sqrt(dv.x*dv.x+dv.z*dv.z);
@@ -9133,7 +11544,7 @@ function updateLaunch(dt){
     surfYawT=yw;surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dv.y,Math.max(0.01,dh))));
    }
   }
-  } else if(st&&st.done){thrust=0;lcAudioSet(0);
+  } else if(st&&st.done){thrust=0;if(!st.returnMission)lcAudioFrame(st,[],st.t);
  if(st.returnMission){
   const value=id=>lcEl(id)?.value;
   const rate=UniverseSpeed.get();
@@ -9178,18 +11589,22 @@ function updateLaunch(dt){
   L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(YAXIS,(rs.waterMotion?0:rs.bank)*Math.PI/180));st.trackPos.copy(L.s2.position);
   const set=(id,v)=>{const e=lcEl(id);if(e)e.textContent=v;};
   set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');
-  set('lcClock','R+'+String(Math.floor(rs.t/60)).padStart(2,'0')+':'+String(Math.floor(rs.t%60)).padStart(2,'0'));
+  set('lcClock',rs.t>=3600?('R+'+Math.floor(rs.t/3600)+':'+String(Math.floor(rs.t%3600/60)).padStart(2,'0')+':'+String(Math.floor(rs.t%60)).padStart(2,'0')):('R+'+String(Math.floor(rs.t/60)).padStart(2,'0')+':'+String(Math.floor(rs.t%60)).padStart(2,'0')));
   const status=(rs.propulsion?'Fuel '+rs.propulsion.fuelKg.toFixed(1)+' kg · ':'')+(Number.isFinite(rs.clearanceM)?'Surface clearance '+(rs.clearanceM/1000).toFixed(2)+' km · ':'')+(rs.speedRel/1000).toFixed(2)+(rs.waterMotion?' km/s ground-relative · ':' km/s air-relative · ')+Math.round(rs.heatWm2/1000)+' kW/m² · '+(rs.heatLoadJm2/1e6).toFixed(1)+' MJ/m² · '+Math.round(rs.temperatureK-273.15)+' °C proxy · '+rs.g.toFixed(2)+' g · stain '+Math.round(rs.stain*100)+'% · sim shield '+Math.round(rs.shieldRemaining*100)+'% · chutes '+rs.chuteStatus;
   const geo=rs.contact?.projectedGeography;const surfaceLabel=rs.contact?' · '+(geo?'Projected '+geo.latitudeDeg.toFixed(3)+'°, '+geo.longitudeDeg.toFixed(3)+'° · ':'')+(rs.contact.terrainElevationM===null?'reference sphere; no terrain sample':'coarse elevation '+Math.round(rs.contact.terrainElevationM)+' m')+' · '+(rs.contact.surfaceClass?.kind||'unknown surface')+' · safety unverified'+(rs.contact.waterEntry?' · modeled peak water force '+Math.round(rs.contact.waterEntry.peakWaterForceN/1000)+' kN':'' ):'';
   set('lcReturnStatus',status+surfaceLabel+((rs.weather?.source==='synthetic weather'||rs.weather?.source==='archived forecast profile'||rs.weather?.source==='archived radiosonde profile')?' · '+rs.weather.source+' wind '+Math.hypot(rs.weather.eastMps,rs.weather.northMps).toFixed(1)+' m/s · density ×'+rs.weather.densityMultiplier.toFixed(3):'')+(rs.waterMotion?' · immersion '+rs.waterMotion.finalImmersionM.toFixed(2)+' m · water drift '+rs.waterMotion.horizontalDisplacementM.toFixed(2)+' m · '+rs.waterMotion.status+(rs.waterMotion.ocean?' · synthetic sea Δh '+rs.waterMotion.ocean.heightM.toFixed(2)+' m · current '+Math.hypot(rs.waterMotion.ocean.currentEastMps,rs.waterMotion.ocean.currentNorthMps).toFixed(2)+' m/s':'')+(rs.waterMotion.flotation?.equilibriumDraftM!=null?' · modeled draft '+rs.waterMotion.flotation.equilibriumDraftM.toFixed(2)+' m · modeled GM '+rs.waterMotion.flotation.metacentricHeightM.toFixed(2)+' m':' · no modeled positive freeboard equilibrium'):'')); if(st.returnPhaseShown!==rs.phase){st.returnPhaseShown=rs.phase; lcSetPhase('Return — '+rs.phase);} lcSetMsg(status+(rs.failure?' · '+rs.failure:'')+' · '+rate+'× playback');
   const request=lcEl('lcChuteRequest');if(request)request.disabled=rs.done||!!rs.failure||rs.mainFraction>0;
-  lcAudioSet(rs.done?0:rs.glow*.25,180+rs.glow*260);
+  lcAudioFrame(st,rs.done?[]:[{key:'capsule',thrustN:rs.propulsion?rs.propulsion.actualThrustN||0:0,altM:rs.altitude,downrangeM:0,qPa:rs.q||0}],rs.t);
+  lcBoomCheck(st,'capsule',rs.speedRel,rs.altitude,0,(rs.radialSpeed||0)<0);
+  st._returnEvSeen=st._returnEvSeen||0;
+  if(Array.isArray(rs.events))while(st._returnEvSeen<rs.events.length){var _rev=rs.events[st._returnEvSeen++];if(_rev.type==='drogue'||_rev.type==='main'||_rev.type==='parachute-failure'||_rev.type==='thermal-breakup')lcThump(_rev.type,_rev.altitude,0);}
+  if(rs.contact&&!st._splashHeard){st._splashHeard=true;lcThump(rs.contact.waterEntry?'splashdown':'touchdown',0,0);}
   lcMissionsSurface(null,rs);
   lcCueTick(null,rs);
  }
  else lcMissionsSurface(st.snap||null,null);
  }
- var ph=lcEl('lcPhase');if(ph)launchTelemetry.phase=ph.textContent;
+ var ph=lcEl('lcPhase');if(ph&&ph.textContent)launchTelemetry.phase=ph.textContent; /* popup clears after 2 s; telemetry phase must not blank with it */
  renderLaunchTelemetry();
  var ft=st?st.t:0; /* flame flicker phase from the mission clock, not the wall clock: same snapshot, same flame */
  /* Thrust-dynamic plume (universe-flame.js): length, width, brightness
@@ -9220,7 +11635,7 @@ function updateLaunch(dt){
  /* Live flame profiles, captured once: the smoke cloud and the deluge
     below scale with them, so the smoke is fed by the fire itself. */
  var flameProf1=window.UniverseFlame?UniverseFlame.flameProfile(heavyPlan&&heavyPlan.cores.centre?{throttle:heavyPlan.cores.centre.throttle,engines:heavyPlan.cores.centre.engines,altitudeM:heavyPlan.cores.centre.altitudeM}:{throttle:thrust,engines:st&&st.sep?bEng:9,altitudeM:bAlt}):{visible:false,lengthM:0,widthM:0};
- var flameProf2=window.UniverseFlame?UniverseFlame.flameProfile(heavyPlan?{throttle:heavyPlan.upper.throttle,engines:heavyPlan.upper.engines,altitudeM:s2Alt}:{throttle:thrust2,engines:1,altitudeM:s2Alt}):{visible:false,lengthM:0,widthM:0};
+ var flameProf2=window.UniverseFlame?UniverseFlame.flameProfile(heavyPlan?{throttle:heavyPlan.upper.throttle,engines:heavyPlan.upper.engines,altitudeM:s2Alt,stage:'s2'}:{throttle:thrust2,engines:1,altitudeM:s2Alt,stage:'s2'}):{visible:false,lengthM:0,widthM:0};
  if(L.flame){
   if(L.flame.userData.isFlamePlume&&window.UniverseFlame)UniverseFlame.updatePlume(L.flame,flameProf1,ft);
   else L.flame.visible=false;
@@ -9288,7 +11703,7 @@ document.getElementById('lcAsset').onchange=async function(){if(!qaMode){this.va
    things that cannot start are a return with no flight state at all,
    or one asked for while the Falcon is still flying (sequencing: the
    return loop only runs after mission end). */
-document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(physicalTransfer&&!physicalTransfer.stop&&physicalTransfer.state.propulsion){if(physicalTransfer.to==='earth'&&physicalTransfer.state.propulsion.returnToEarth){lcSetMsg('Return to Earth already in progress — watch the phase counter.');return;}const ok=startPhysicalTransfer('earth',{});lcSetMsg(ok?'Return to Earth commanded — deorbit guidance armed, physics decides.':'Return could not start from the current state — trajectory preserved.');return;}if(!st||!st.done){lcSetMsg('Still flying — the return starts after orbit insertion.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,weather:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const [dem,weatherPack]=await Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]);if(launchState!==st||!launchActive)return;options.weather.archive=weatherPack;options.weather.epochMs=simMs-(st.snap?.t||0)*1000;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
+document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(physicalTransfer&&!physicalTransfer.stop&&physicalTransfer.state.propulsion){if(physicalTransfer.to==='earth'&&physicalTransfer.state.propulsion.returnToEarth){lcSetMsg('Return to Earth already in progress — watch the phase counter.');return;}const ok=startPhysicalTransfer('earth',{});lcSetMsg(ok?'Return to Earth commanded — deorbit guidance armed, physics decides.':'Return could not start from the current state — trajectory preserved.');return;}if(!st||!st.done){lcSetMsg('Still flying — the return starts after orbit insertion.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;lcAudioStart();try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,weather:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const [dem,weatherPack]=await Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]);if(launchState!==st||!launchActive)return;options.weather.archive=weatherPack;options.weather.epochMs=simMs-(st.snap?.t||0)*1000;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;/* Polish39: return keeps the chosen view exactly as set — no forced chase. */lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
 document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
 document.getElementById('lcIgnite').onclick=function(){startLaunch();if(!launchState)return; this.textContent='🔥'; this.classList.add('flying'); this.setAttribute('aria-label','Flying — tap to restart'); this.title='Flying — tap to restart'};
 /* Flight control panel (Package 1): autopilot/manual switch, throttle,
@@ -9336,7 +11751,7 @@ lcBind('lcVehicle','onchange',function(){
   * cores recovered, lunar capture with >500 kg left. */
  if(vehicle==='falcon-heavy'){var resEl=document.getElementById('lcReserve');if(resEl&&Number(resEl.value)>30&&!lcReserveExplicitCurrent()){resEl.value='30';lcFlightCmd({stage1ReserveKg:30000});}}
  lcHeavySync(lcSurf());lcFuelPlanSync();
- if(vehicle==='falcon-heavy'){var _L=lcSurf();if(_L&&_L.effectWarmup&&_L.heavyFlames){var _objs=[];for(var _r of Object.values(_L.heavyFlames))_r?.traverse(o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)_objs.push(o);});_L.effectWarmup.enqueue(_objs);if(_L.effectWarmupObjects)_L.effectWarmupObjects.push(..._objs);}}
+ if(vehicle==='falcon-heavy'){var _L=lcSurf();if(_L&&_L.effectWarmup&&_L.heavyFlames){var _objs=[];for(var _r of Object.values(_L.heavyFlames))_r?.traverse(o=>{if((o.isMesh||o.isPoints||o.isSprite)&&o.material&&o.geometry)_objs.push(o);});_L.effectWarmup.enqueue(_objs);if(_L.effectWarmupObjects)_L.effectWarmupObjects.push(..._objs);enqueueLaunchDepth(_L);}}
  lcSetMsg(vehicle==='falcon-heavy'?'Falcon Heavy on the pad — three cores, 27 Merlins. Side boosters return to LZ-1 and LZ-2, centre booster to the droneship.':'Falcon 9 on the pad — single core, booster returns to the landing zone.');
 });
 /* Follow / fly booster: manual guidance flies the selected
@@ -9411,7 +11826,7 @@ function lcFuelPlanSync(){
    * "sufficient"; recommend ~10% above the minimum. */
   var marginOk=plan.dvMps>=plan.requiredDvMps*1.05;
   var recommendedKg=Math.ceil(plan.requiredFuelKg*1.1);
-  parts.push(dest+' departure needs ≥'+Math.round(plan.requiredDvMps).toLocaleString('en-US')+' m/s from parking orbit (lower bound; the actual day can need more)'+(!plan.sufficient?' — short: declare ≥'+Math.round(plan.requiredFuelKg).toLocaleString('en-US')+' kg, or declare more in parking orbit':marginOk?' — sufficient with margin':' — sufficient on paper, NO margin: exact-minimum declarations have failed the real departure; declare ~10% above minimum (≥'+recommendedKg.toLocaleString('en-US')+' kg)'));
+  parts.push(dest+' departure needs ≥'+Math.round(plan.requiredDvMps).toLocaleString('en-US')+' m/s from the proven 200 km parking orbit (lower bound; the actual day can need more, and capture is not included)'+(!plan.sufficient?' — short: declare ≥'+Math.round(plan.requiredFuelKg).toLocaleString('en-US')+' kg, or declare more in parking orbit':marginOk?' — sufficient with margin':' — sufficient on paper, NO margin: exact-minimum declarations have failed the real departure; declare ~10% above minimum (≥'+recommendedKg.toLocaleString('en-US')+' kg)'));
  }
  /* Lift warning is vehicle-aware: a Moon declaration Heavy
   * demonstrably lifts must not carry the Falcon 9 warning. */
@@ -9425,7 +11840,7 @@ function lcFuelPlanSync(){
   * Warn-and-allow: guide the reserve, never refuse. */
  var reserveT=lcNumInput('lcReserve',60);
  var reserveWarn=lcIsHeavy()&&plan.flownMassKg>27000&&reserveT>30;
- if(reserveWarn)parts.push('Reserve '+reserveT+' t/core is too high for this Heavy mass — set Reserve to ~30 t/core (proven in the model: 27,000 kg Moon declaration, 178x204 km parking orbit at 28.6° inclination, all three cores recovered, lunar capture); higher reserve may miss stable orbit — physics decides');
+ if(reserveWarn)parts.push('Reserve '+reserveT+' t/core is too high for this Heavy mass — set Reserve to ~30 t/core (proven in the model: 27,000 kg Moon declaration, 178x204 km parking orbit at 28.6° inclination, all three cores recovered, lunar capture; at 37,530 kg flown 32 t/core still orbits and lands, 34 t/core periapsis 100 km, 35 t/core 4 km, 36 t/core -82 km — no stable parking orbit); physics decides');
  /* Total-mission honesty (headless proof 2026-12-12): departure
   * lower bound alone does not insert into lunar orbit. Modelled
   * total (perigee-burn departure + phasing + corrections +
@@ -9434,9 +11849,9 @@ function lcFuelPlanSync(){
   * 24,000 kg captures with little left, 27,000 kg at 30 t/core
   * reserve captures and all cores recovered.
   * Physics decides; nothing is refused. */
- if(dest==='moon')parts.push('Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve, up to ~32,000 kg when the parking-orbit plane is inclined to the Moon plane (plane alignment burns at phasing apoapsis); 20,000 kg reaches the Moon but runs dry in capture');
+ if(dest==='moon')parts.push('Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve; the inclined parking plane costs phasing/plane-alignment burns already in the total, and declaring much more does not help — 32,000 kg declared is too heavy to reach parking orbit at all in the model (polish27 matrix), 28,000 kg at Reserve 30 t/core is the heaviest proven recoverable declaration; 20,000 kg reaches the Moon but runs dry in capture');
  if(dest==='moon'&&lcIsHeavy())parts.push('proven Heavy Moon setting: 27,000 kg declared with Reserve ~30 t/core (178x204 km parking orbit at 28.6° inclination from LC-39A, all three cores recovered, capture; the inclined parking plane costs phasing/plane-alignment burns already in the ~3,600 m/s total)');
- if(dest==='moon'&&lcIsHeavy())parts.push(plan.shield==='lunar'?'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: with the lunar-return shield fitted (+530 kg dry) declare ~27,500 kg with Reserve ~30 t/core (37,530 kg flown, 180x203 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s, shield survives with margin, parachute splashdown — proven headless; physics decides)':'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~4,000 m/s total in the model: declare ~27,500 kg with Reserve ~30 t/core (182x203 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s — the LEO heat shield does not survive lunar-return entry; fit the lunar-return shield above; physics decides)');
+ if(dest==='moon'&&lcIsHeavy())parts.push(plan.shield==='lunar'?'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~3,870 m/s flown in the model: with the lunar-return shield fitted (+530 kg dry) declare ~27,500 kg with Reserve ~30 t/core (37,530 kg flown, 180x203 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s, shield survives with margin, parachute splashdown — proven headless; physics decides)':'Moon ROUND TRIP (orbit, then Change destination to Earth) needs ~3,870 m/s flown in the model: declare ~27,500 kg with Reserve ~30 t/core (182x203 km parking orbit, all three cores recovered, capture, TEI window wait, entry at ~11.0 km/s — the LEO heat shield does not survive lunar-return entry; fit the lunar-return shield above; physics decides)');
  /* Mars total-mission honesty (headless attempt 2026-12-13):
   * guidance now flies a real Lambert departure window,
   * perigee-burn escape campaign, cruise corrections and
@@ -9457,7 +11872,7 @@ function lcFuelPlanSync(){
  if(dest==='mars')parts.push('Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg declared / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~50,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides');
  if(dest==='mars')parts.push('first window whose ideal total fits expendable Heavy lift is Apr 2033 (~4,720 m/s ideal); core recovery is impossible at every Mars window this decade in this model. Guidance flies the Lambert window, perigee-burn escape, cruise corrections and elliptical capture (capture proven headless from transfer state); a full departure-to-capture flight at a liftable declaration is not proven. Dragon life support, radiation and power for a ~7-month cruise are not modelled');
  var lunarOrbitAlt=parseFloat(lcVal('lcLunarOrbit'))||0;
- if(dest==='moon'&&lunarOrbitAlt>0)parts.push(lunarOrbitAlt===100?'Circular 100 km lunar orbit (Apollo-style) is NOT the fuel-optimal capture: proven headless from parking orbit, capture + circularisation + stay needs ~52,000 kg declared (1,365 kg left in a 134x177 km orbit), and TEI from 100 km needs ~1,136 m/s more, so the round trip needs ~61,000 kg declared / ~71,000 kg flown — Falcon Heavy in this model cannot lift that to orbit (50,030 kg expendable reaches 165 km periapsis with all cores crashing; recovery reserve misses orbit entirely). Elliptical capture above is the only proven recoverable round trip; circular 100 km is warn-and-allow, physics decides':'Circular '+lunarOrbitAlt.toLocaleString('en-US')+' km lunar orbit costs far more delta-v than elliptical capture (capture + circularisation + TEI from low orbit); only the 100 km case is proven headless (~61,000 kg round-trip declaration, beyond Heavy lift in this model) — elliptical capture is the only proven recoverable round trip; warn-and-allow, physics decides');
+ if(dest==='moon'&&lunarOrbitAlt>0)parts.push(lunarOrbitAlt===100?'Circular 100 km lunar orbit (Apollo-style) is NOT the fuel-optimal capture: proven headless from parking orbit, capture + circularisation + stay needs ~52,000 kg declared (2,789 kg left in a 136x180 km orbit), and TEI + correction from 100 km needs ~1,151 m/s more (entry gamma -6.1 deg, peak 6.2 g, shield 47% left, splashdown 7.2 m/s, proven headless), so the round trip needs ~61,000 kg declared / ~71,000 kg flown — Falcon Heavy in this model cannot lift that to orbit (50,030 kg expendable reaches 165 km periapsis with all cores crashing; recovery reserve misses orbit entirely). Elliptical capture above is the only proven recoverable round trip; circular 100 km is warn-and-allow, physics decides':'Circular '+lunarOrbitAlt.toLocaleString('en-US')+' km lunar orbit costs far more delta-v than elliptical capture (capture + circularisation + TEI from low orbit); only the 100 km case is proven headless (~61,000 kg round-trip declaration, beyond Heavy lift in this model) — elliptical capture is the only proven recoverable round trip; warn-and-allow, physics decides');
  el.textContent=parts.join('. ')+'.';
  el.style.color=(plan.requiredDvMps>0&&plan.dvMps<plan.requiredDvMps*1.05)||lift.warn||reserveWarn?'#fca5a5':'';
 }
@@ -9468,9 +11883,36 @@ function lcFuelDeclarationChanged(){
  lcReserveDefaultCorrection(plan);
  lcFuelPlanSync();
 }
+lcBind('lcSpacecraft','onchange',function(){lcFuelPlanSync();});
 lcBind('lcDragonFuel','onchange',lcFuelDeclarationChanged);
 lcBind('lcDragonFuel','oninput',lcFuelPlanSync);
-lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}lcReserveDefaultCorrection(null);lcFuelPlanSync();
+/* Moon preset (polish27 walkthrough-truth audit): choosing the
+ * Moon with the fuel declaration still at its untouched 0 kg
+ * default used to leave a plan that cannot fly the chosen
+ * mission (Falcon 9, no fuel, LEO shield, 60 t/core reserve).
+ * Load the proven round-trip setting instead — Falcon Heavy,
+ * 27,500 kg declared, lunar shield, Reserve 30 t/core
+ * (180x203 km parking orbit, all cores land, capture, TEI,
+ * splashdown; headless-proven) — through the same change
+ * handlers a hand tap uses, so panel, walkthrough radios and
+ * solver all agree. Only the untouched default is preset: any
+ * declaration the owner typed, a reserve chosen this setup, a
+ * non-Dragon spacecraft, or a destination change in flight is
+ * left exactly as chosen (warn-and-allow; physics decides). */
+function lcMoonPresetIfUntouched(){
+ if(lcVal('lcMissionDestination')!=='moon')return false;
+ if(launchState&&launchState.t>=0&&!launchState.done)return false;
+ if(lcNumInput('lcDragonFuel',0)!==0)return false;
+ if(lcVal('lcSpacecraft')&&lcVal('lcSpacecraft')!=='crew-dragon')return false;
+ var set=function(id,value){var e=document.getElementById(id);if(e&&e.value!==value){e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}));}};
+ set('lcVehicle','falcon-heavy');
+ set('lcHeatShield','lunar');
+ set('lcDragonFuel','27500');
+ if(!lcReserveExplicitCurrent())set('lcReserve','30');
+ lcSetMsg('Moon preset loaded — proven round trip: Falcon Heavy, 27,500 kg declared, lunar shield, Reserve 30 t/core. Change anything; physics decides.');
+ return true;
+}
+lcBind('lcMissionDestination','onchange',function(){if(launchState){launchState.missionDestination=this.value;lcSetMsg('Mission destination updated: '+this.options[this.selectedIndex].textContent);}lcMoonPresetIfUntouched();lcReserveDefaultCorrection(null);lcFuelPlanSync();
  /* Program residency: destination chosen after the pad
   * prebuild (anticipate-6 Earth-only, Moon flown) must
   * prebuild the newly chosen body while still on the pad,
@@ -9492,7 +11934,8 @@ lcBind('lcReserve','onchange',function(){lcReserveExplicit=true;lcReserveExplici
 lcBind('lcLandDown','onchange',function(){var v=parseFloat(this.value);if(isFinite(v)&&!document.getElementById('lcFreeLanding')?.checked)lcFlightCmd({landingSiteDownrangeM:v*1000});});
 lcBind('lcFreeLanding','onchange',function(){const input=document.getElementById('lcLandDown'),L=lcSurf();if(input)input.disabled=this.checked;const fallback=L?Math.hypot(L.lzPos.x-L.padPos.x,L.lzPos.z-L.padPos.z):0;lcFlightCmd({landingSiteDownrangeM:this.checked?null:lcNumInput('lcLandDown',fallback/1000)*1000});});
 document.getElementById('lcExit').onclick=function(){exitLaunch(); if(isSimulationEntry()){/* Simulation home is the pad, never the observatory. */ if(surfaceActive&&currentSurf&&currentSurf.id==='earth')beginLaunchAtPad();else{if(surfaceActive)exitSurface();if(mode==='launch')enterLaunchPad();else setMode('launch');}}else{if(surfaceActive)exitSurface();setMode('solar');} if(typeof syncModesLabel==='function')syncModesLabel();};
-document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇'; this.setAttribute('aria-label',lcSoundOn?'Sound on':'Sound off'); this.title=lcSoundOn?'Sound on':'Sound off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
+window.__lcSoundToggle=function(){document.getElementById('lcSound').click();return lcSoundOn};
+document.getElementById('lcSound').onclick=function(){lcSoundOn=!lcSoundOn; this.textContent=lcSoundOn?'🔊':'🔇'; this.setAttribute('aria-label',lcSoundOn?'Sound on':'Sound off'); this.setAttribute('aria-pressed',lcSoundOn?'true':'false'); this.title=lcSoundOn?'Sound on':'Sound off'; if(!lcSoundOn)lcAudioStop(); else if(launchState)lcAudioStart()};
 document.getElementById('lcSkip').onclick=function(){var st=launchState;if(st?.returnMission&&!st.returnMission.done){if(st.returnMission.skipToEvent){st.returnWorkerSkip=true;st.returnAcc=0;st.returnMission.skipToEvent();return;}const n=st.returnSnap.events.length;let g=0;while(st.returnSnap.events.length===n&&!st.returnMission.done&&g++<12000)st.returnSnap=st.returnMission.step(.5);st.returnAcc=0;return;}if(st&&st.mission&&!st.done){if(st.mission.skipToEvent){st.workerSkip=true;st.acc=0;st.mission.skipToEvent();return;}var n=st.mission.events.length,g=0;while(st.mission.events.length===n&&!st.mission.done&&g++<20000)st.snap=st.mission.step(0.1);st.t=Math.max(st.t,st.mission.t||st.t)}};
 document.getElementById('lcDetails').onclick=function(){var open=document.body.classList.toggle('launch-open'); this.textContent=open?'📊 ▴':'📊 ▾'; this.setAttribute('aria-expanded',open?'true':'false')};
 /* Follow framing (owner 2026-12-15, T+7:29 199 km: orange trail, no
@@ -9530,14 +11973,13 @@ function lcSelectCamera(mode){
  document.getElementById('lcCamWindow')?.setAttribute('aria-pressed',String(view.startsWith('window-')));
  lcUserLookT=performance.now();lookDrag=null;
 }
-document.getElementById('lcCamEye').onclick=()=>{const f=(typeof physicalTransfer!=='undefined')?physicalTransfer:null;if(document.body.classList.contains('mission-orbit')&&f&&f.fromLaunch){/* After handoff the eye cycles destination views: observer -> capsule chase -> cabin -> observer. */const chaseBtn=document.getElementById('physicalChase'),cabinBtn=document.getElementById('physicalDragonCabin');if(f.cabinView){f.cabinView=false;f.chase=false;f.capsuleChaseWanted=false;if(cabinBtn)cabinBtn.textContent='Inside Crew Dragon';if(chaseBtn)chaseBtn.textContent='Show original Dragon';}else if(f.chase){if(cabinBtn&&!cabinBtn.hidden)cabinBtn.click();else{f.chase=false;f.capsuleChaseWanted=false;if(chaseBtn)chaseBtn.textContent='Show original Dragon';}}else if(chaseBtn)chaseBtn.click();try{window.UniverseFlightRecorder?.event('camera',{mode:f.cabinView?'cabin':f.chase?'dragon':'observer',missionOrbit:true},true);}catch(e){}return;}lcSelectCamera();};
+document.getElementById('lcCamEye').onclick=()=>{const f=(typeof physicalTransfer!=='undefined')?physicalTransfer:null;if(document.body.classList.contains('mission-orbit')&&f&&f.fromLaunch){/* After handoff the eye cycles every destination view (polish39): observer -> capsule chase -> cabin -> screens -> window-fwd -> window-side -> observer. Screens/windows were unreachable from the eye before. Drag/zoom state per kind is preserved. */const chaseBtn=document.getElementById('physicalChase'),cabinBtn=document.getElementById('physicalDragonCabin'),cabinSel=document.getElementById('physicalDragonCabinView');const cur=f.cabinView?(f.cabinMode||'cabin'):f.chase?'dragon':'observer';const nxt=window.UniverseLaunchCam?UniverseLaunchCam.destinationEyeNext(cur):'observer';if(nxt==='observer'){f.cabinView=false;f.chase=false;f.capsuleChaseWanted=false;if(cabinBtn)cabinBtn.textContent='Inside Crew Dragon';if(chaseBtn)chaseBtn.textContent='Show original Dragon';}else if(nxt==='dragon'){f.cabinView=false;if(cabinBtn)cabinBtn.textContent='Inside Crew Dragon';if(!f.chase&&chaseBtn)chaseBtn.click();}else{if(cabinSel){cabinSel.value=nxt;if(f.cabinView&&cabinSel.onchange)cabinSel.onchange();else if(cabinBtn&&!cabinBtn.hidden)cabinBtn.click();}}try{window.UniverseFlightRecorder?.event('camera',{mode:nxt,from:cur,missionOrbit:true},true);}catch(e){}return;}lcSelectCamera();};
 document.getElementById('lcCamBooster')?.addEventListener('click',()=>lcSelectCamera('booster'));
 document.getElementById('lcCamDragon')?.addEventListener('click',()=>lcSelectCamera('dragon'));
 document.getElementById('lcCamScreens')?.addEventListener('click',()=>lcSelectCamera('screens'));
 document.getElementById('lcCamWindow')?.addEventListener('click',()=>lcSelectCamera(UniverseLaunchCam.mode()==='window-fwd'?'window-side':'window-fwd'));
-function lcZoom(scale){if(!lcCamGround())UniverseLaunchCam.zoomPinch(scale);else{surfFov=Math.max(24,Math.min(90,surfFov/scale));surfCamera.fov=surfFov;surfCamera.updateProjectionMatrix();}}
-document.getElementById('lcZoomIn')?.addEventListener('click',()=>lcZoom(1.25));
-document.getElementById('lcZoomOut')?.addEventListener('click',()=>lcZoom(.8));
+/* No zoom buttons anywhere (owner rule): pinch/wheel only. The dead
+   dead zoom-button handlers are deleted so they cannot resurrect. */
 /* Flight HUD bubble: the launch HUD is collapsed to one small bubble by
    default, so the screen — and the flame — stay clear. Tapping the
    bubble opens the HUD (telemetry + controls); tapping it again
@@ -9923,7 +12365,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
    const png=renderer.domElement.toDataURL('image/png');finishLaunchFirstFrame(lcSurf());return {png,status:UniverseStatus(),width:renderer.domElement.width,height:renderer.domElement.height};
   };
  }
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {runtimeBudget:window.UniverseRuntime?.report()||null,ephemeris:window.UniverseEphemeris?.report?.()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:displayGovernor?.get().scale||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,padBatchStats:L?.padBatchStats||null,transmissionGate:L?.transmissionGate||null,vehicleBatch:L?.vehicleBatch?.report()||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,/* Summed over all surface passes when available; renderer.info alone is last-pass only (info resets per render). scope says which. */drawCalls:lastSurfaceRenderStats?.calls??renderer.info?.render?.calls??null,triangles:lastSurfaceRenderStats?.triangles??renderer.info?.render?.triangles??null,scope:lastSurfaceRenderStats?'all-surface-passes':'last-pass',geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,heavy:L?.model?.heavy?.report?.()||null,heavyVehicle:L?.heavyVehicle||null,followCore:launchState?.followCore||null,cores:launchState?.snap?.cores?.map(c=>({id:c.id,phase:c.phase,throttle:c.throttle,enginesLit:c.enginesLit,altitude:c.altitude,downrangeM:c.downrangeM,landingSite:c.landingSite?.name}))||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden};};
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {runtimeBudget:window.UniverseRuntime?.report()||null,ephemeris:window.UniverseEphemeris?.report?.()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:displayGovernor?.get().scale||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,padBatchStats:L?.padBatchStats||null,transmissionGate:L?.transmissionGate||null,vehicleBatch:L?.vehicleBatch?.report()||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,/* Summed over all surface passes when available; renderer.info alone is last-pass only (info resets per render). scope says which. */drawCalls:lastSurfaceRenderStats?.calls??renderer.info?.render?.calls??null,triangles:lastSurfaceRenderStats?.triangles??renderer.info?.render?.triangles??null,scope:lastSurfaceRenderStats?'all-surface-passes':'last-pass',geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,heavy:L?.model?.heavy?.report?.()||null,heavyVehicle:L?.heavyVehicle||null,followCore:launchState?.followCore||null,cores:launchState?.snap?.cores?.map(c=>({id:c.id,phase:c.phase,throttle:c.throttle,enginesLit:c.enginesLit,altitude:c.altitude,downrangeM:c.downrangeM,landingSite:c.landingSite?.name}))||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden,interruption:interruptionGuard?interruptionGuard.report():null};};
 /* Read-only live scene census (LOD diagnostic): bucket every mesh by its
  * top-level scene child, counting meshes and triangles (instanced meshes
  * multiplied by instance count) and effective visibility (an object is
@@ -9978,9 +12420,15 @@ window.UniverseSceneCensus=function(){
     geometries:info.memory?info.memory.geometries:null,textures:info.memory?info.memory.textures:null};
 };
  updatePositions(); setSpeed(speed,true); syncMotionUI(); syncClockUI(); applySettings(); syncFollowHud(); measureLabelClear(); updateTelemetry(); var _ls=document.getElementById('appLoading');if(_ls)_ls.remove(); frameRequest=requestAnimationFrame(animate);
-function resizeViewport(){if(qaFrozen)return;syncDisplayScale();camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);measureLabelClear()}
+function resizeViewport(){if(qaFrozen)return;
+ /* Resize during context loss: defer to restore. */
+ if(interruptionGuard&&(interruptionGuard.has('context-lost')||interruptionGuard.has('webgpu-lost'))){window.__resizeDeferred=true;return;}
+ syncDisplayScale();camera.aspect=innerWidth/innerHeight;camera.fov=fitFov();camera.updateProjectionMatrix();surfCamera.aspect=innerWidth/innerHeight;surfCamera.updateProjectionMatrix();if(typeof destinationCamera!=='undefined'&&destinationCamera){destinationCamera.aspect=innerWidth/innerHeight;destinationCamera.updateProjectionMatrix();}renderer.setSize(innerWidth,innerHeight);measureLabelClear()}
 addEventListener('resize',resizeViewport);
+addEventListener('orientationchange',resizeViewport);
 window.visualViewport?.addEventListener('resize',resizeViewport);
+/* DPR-only change (zoom/display move): re-arming watcher. */
+(function armDprWatch(){try{var mq=matchMedia('(resolution: '+window.devicePixelRatio+'dppx)');var onChange=function(){resizeViewport();armDprWatch();};if(mq.addEventListener)mq.addEventListener('change',onChange,{once:true});else if(mq.addListener)mq.addListener(onChange);}catch(e){}})();
 })();
 
 /* ===== Mobile chrome toggles (was a second inline <script>) ===== */

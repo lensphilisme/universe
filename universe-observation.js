@@ -144,8 +144,12 @@
             iteration,
           })
         : durationInput;
-      if (!Number.isFinite(value) || value < 0) {
-        throw new RangeError('durationMs must resolve to a finite number >= 0');
+      /* Polish38: negative duration is valid — reverse timelapse means
+         the arrival epoch is EARLIER than departure, and the intercept
+         equation arrival = targetAt(epoch + duration) + offset holds
+         unchanged. NaN/Infinity still throw. */
+      if (!Number.isFinite(value)) {
+        throw new RangeError('durationMs must resolve to a finite number');
       }
       return value;
     }

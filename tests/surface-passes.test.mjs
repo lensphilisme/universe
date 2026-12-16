@@ -168,7 +168,8 @@ test('app wiring: module loaded, diagnostic exposed, ctx built from live roots',
   assert.match(html, /<script src="universe-surface-passes\.js\?v=[^"]+"><\/script>/);
   assert.match(app, /window\.UniverseSurfacePassReport=function\(\)/);
   assert.match(app, /function surfacePassCtx\(\)/);
-  assert.match(app, /atmosphereMesh:\(launchActive\?lcSurf\(\)\?\.continuous\?\.atmosphere\?\.mesh:null\)/);
+  // Polish5: scratch ctx refilled in place; roots still read fresh.
+  assert.match(app, /ctx\.atmosphereMesh=\(launchActive\?lcSurf\(\)\?\.continuous\?\.atmosphere\?\.mesh:null\)\|\|null;/);
   // Pruning is wired only into the 3-pass path: passCtx is null on
   // the single-pass path, set before the atmosphere pass, and every
   // draw restores visibility in its finally.

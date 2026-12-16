@@ -32,11 +32,11 @@ test('every flight-control setting is a walkthrough step with an info card', () 
 
 test('teaching copy carries real formulas with live numbers', () => {
   for (const frag of ['Δv = Isp·g₀·ln(m₀/m_f)', 'v = √(μ/r)', 'Δv = 2·v·sin(Δi/2)',
-    'q = ½ρv²', '300 s', '1.6 kN', 'This is how much fuel you promise the ship before launch.'])
+    'q = ½ρv²', "Isp ' + p.craft.ispS", 'p.craft.thrustN / 1000', 'This is how much fuel you promise the ship before launch.'])
     assert.ok(wt.includes(frag), 'teaches: ' + frag);
   // Same constants as app.js lcFuelPlan so taught numbers fly.
-  assert.match(wt, /dryFloor = 9500/);
-  assert.match(wt, /isp = 300, g0 = 9\.80665/);
+  assert.match(wt, /dryFloor = craft.dryFloorKg/);
+  assert.match(wt, /isp = craft.ispS, g0 = 9\.80665/);
 });
 
 test('sheet fits a phone with no scroll and never traps the user', () => {
@@ -81,11 +81,15 @@ test('arrival step is destination-aware, never Moon-only', () => {
     assert.ok(wt.includes(frag), 'honest status: ' + frag);
   // Lunar selector only for the Moon; summary follows destination.
   assert.match(wt, /lcMissionDestination'\) === 'moon'/);
-  assert.match(wt, /var destName = destination\(\)\.name/);
+  assert.match(wt, /var destName = destinationFor\(p\.dest \|\| 'earth'\)\.name/);
 });
 
 test('summary judges total mission delta-v, not departure alone', () => {
-  assert.match(wt, /totalReq = p\.dest === 'moon' \? 3600 : p\.dest === 'mars' \? 5350/);
+  // Moon total is shield-aware (polish27): LEO shield = one-way
+  // ~3,600 m/s, lunar shield = round trip ~3,870 m/s flown, so
+  // 27,000 kg + lunar shield (captures, cannot return) never
+  // reads "enough with margin".
+  assert.match(wt, /totalReq = p\.dest === 'moon' \? \(p\.shield\.id === 'lunar' \? 3870 : 3600\)/);
   assert.ok(wt.includes('departure only — capture total short'));
   assert.ok(!wt.includes("' · enough, with margin ✓'"), 'no departure-only enough claim');
 });

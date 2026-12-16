@@ -213,8 +213,8 @@ function createCueEngine(handlers){
      var detail=open
       ?(which==='drogue'?'Drogue window open — deploy now.':'Main window open — deploy now.')
       :(r.speedRel>w.maxSpeedMps
-       ?'Window at '+(w.altM|0)+' m in ~'+eta.toFixed(1)+' s — slow to ≤ '+w.maxSpeedMps+' m/s first.'
-       :'Window at '+(w.altM|0)+' m in ~'+eta.toFixed(1)+' s — deploy at ≤ '+w.altM+' m and ≤ '+w.maxSpeedMps+' m/s.');
+       ?'Window at '+Math.round(w.altM)+' m in ~'+eta.toFixed(1)+' s — slow to ≤ '+w.maxSpeedMps+' m/s first.'
+       :'Window at '+Math.round(w.altM)+' m in ~'+eta.toFixed(1)+' s — deploy at ≤ '+Math.round(w.altM)+' m and ≤ '+w.maxSpeedMps+' m/s.');
      events.push(fire(cue,detail,eta,open,open&&missionsAgrees(r,which),nowS));
     }
    }else if(cue.state==='active'){
@@ -223,8 +223,8 @@ function createCueEngine(handlers){
     cue.detail=open
      ?(which==='drogue'?'Drogue window open — deploy now.':'Main window open — deploy now.')
      :(r.speedRel>w.maxSpeedMps
-      ?'Window at '+(w.altM|0)+' m — slow to ≤ '+w.maxSpeedMps+' m/s first.'
-      :'Window at '+(w.altM|0)+' m in ~'+(eta===null?'?':eta.toFixed(1))+' s.');
+      ?'Window at '+Math.round(w.altM)+' m — slow to ≤ '+w.maxSpeedMps+' m/s first.'
+      :'Window at '+Math.round(w.altM)+' m in ~'+(eta===null?'?':eta.toFixed(1))+' s.');
     if(deployed)events.push(close(cue,'done',nowS));
     else if(failed)events.push(close(cue,'missed',nowS));
    }

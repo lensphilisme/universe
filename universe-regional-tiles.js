@@ -18,6 +18,14 @@ async function attach(T,cfg,group){
  state.root=doc.root;const hd=await UniverseTerrain.siteImagery(T,group);const leaves=[];function collect(t){if(t.children)t.children.forEach(collect);else leaves.push(t);}collect(doc.root);
  function load(tile){
   if(tile.loading||tile.object||tile.failed||state.loading>=(window.UniverseRuntime?.quality().tileConcurrency||4))return;
+  /* Polish23: regional GLB tile parses never stack on a heavy
+   * holder or undrained evictions on mobile; update() retries
+   * next frame, parent/surveyed mesh stays visible. */
+  if(window.UniverseRuntime?.mobile){
+   const holder=(typeof window.__heavyHolder==='function'?window.__heavyHolder():window.__heavyHolderKind)||null;
+   let evict=0;try{evict=window.__evictionPending?.()||0;}catch(e){}
+   if(holder||evict>0)return;
+  }
   tile.loading=true;state.loading++;
   (window.UniverseRuntime?UniverseRuntime.terrainFetch(base+tile.content.uri):fetch(base+tile.content.uri)).then(r=>{if(!r.ok)throw Error('Tile fetch failed');return r.blob();}).then(b=>window.LunxAssets.load(b,T)).then(g=>{
    tile.object=g.scene;

@@ -61,14 +61,21 @@ function attach(T,group,origin,options={}){
  #include <logdepthbuf_pars_fragment>
  vec2 hit(vec3 p,vec3 d,float r){float b=dot(p,d),c=(length(p)-r)*(length(p)+r),h=b*b-c;if(h<0.)return vec2(1e20,-1e20);h=sqrt(h);return vec2(-b-h,-b+h);}
  vec2 density(vec3 p){float h=max(0.,length(p)-radius);return vec2(exp(-h/hr),exp(-h/hm));}
- vec2 lightDepth(vec3 p,vec3 d){vec2 h=hit(p,d,top),g=hit(p,d,radius);if(g.x>.001&&g.x<h.y)return vec2(1e6);
+ vec2 lightDepth(vec3 p,vec3 d){
  if(useLookup>.5){
+  // Polish5: no hit() pair here. The lookup table already encodes
+  // the planet shadow (lightOpticalDepth returns 1e6 below the
+  // horizon cosine), so the old ground-hit test duplicated it at
+  // two sphere intersections per view sample. Bilinear mixing at
+  // the terminator texel only softens exp(-beta*OD) where it is
+  // already ~0. The reference path below keeps the exact test.
   float r=length(p),alt=max(0.,r-radius),horizon=-sqrt(max(0.,1.-radius*radius/(r*r))),mu=dot(p/r,d);
   vec2 q=sqrt(clamp(vec2((mu-horizon)/(1.-horizon),alt/(top-radius)),0.,1.))*(lookupSize-1.);
   vec2 i=floor(q),f=fract(q),j=min(i+1.,lookupSize-1.);
   vec2 a=texture2D(opticalDepth,(i+.5)/lookupSize).rg,b=texture2D(opticalDepth,(vec2(j.x,i.y)+.5)/lookupSize).rg,c=texture2D(opticalDepth,(vec2(i.x,j.y)+.5)/lookupSize).rg,d0=texture2D(opticalDepth,(j+.5)/lookupSize).rg;
   return mix(mix(a,b,f.x),mix(c,d0,f.x),f.y);
  }
+ vec2 h=hit(p,d,top),g=hit(p,d,radius);if(g.x>.001&&g.x<h.y)return vec2(1e6);
  float end=max(0.,h.y);vec2 od=vec2(0.);for(int i=0;i<12;i++){float a=float(i)/12.,b=float(i+1)/12.;float x=a*a*end,y=b*b*end;od+=density(p+d*((x+y)*.5))*(y-x);}return od;}
  void main(){
  #include <logdepthbuf_fragment>
@@ -77,8 +84,13 @@ function attach(T,group,origin,options={}){
  vec2 ground=hit(eyeKm,d,radius);bool groundRay=ground.x>a&&ground.x<b;if(groundRay)b=ground.x;
  if(b<=a)discard;
  vec2 viewOD=vec2(0.);vec3 sumR=vec3(0.),sumM=vec3(0.);
- for(int i=0;i<32;i++){if(float(i)>=viewSamples)break;float u=float(i)/viewSamples,v=float(i+1)/viewSamples;float x=mix(a,b,u),y=mix(a,b,v);float ds=y-x;vec3 p=eyeKm+d*((x+y)*.5);vec2 den=density(p),mid=viewOD+den*ds*.5,light=lightDepth(p,sunDir);vec3 tr=exp(-(br*(mid.x+light.x)+be*(mid.y+light.y)));sumR+=tr*den.x*ds;sumM+=tr*den.y*ds;viewOD+=den*ds;}
- float mu=dot(d,sunDir),pr=3./(16.*3.14159265)*(1.+mu*mu),g=asym,pm=(1.-g*g)/(4.*3.14159265*pow(max(.001,1.+g*g-2.*g*mu),1.5));
+ // Polish5: same midpoint quadrature, cheaper arithmetic. ds is
+ // constant along the segment (was two divisions + two mixes per
+ // sample); altitude comes from the ray quadratic |eye+d*t|^2
+ // instead of length(p) per sample. Sample positions identical.
+ float ds=(b-a)/viewSamples,eye2=dot(eyeKm,eyeKm),eyeD=dot(eyeKm,d);
+ for(int i=0;i<32;i++){if(float(i)>=viewSamples)break;float t=a+ds*(float(i)+.5);vec3 p=eyeKm+d*t;float alt=max(0.,sqrt(max(0.,eye2+2.*eyeD*t+t*t))-radius);vec2 den=vec2(exp(-alt/hr),exp(-alt/hm)),mid=viewOD+den*ds*.5,light=lightDepth(p,sunDir);vec3 tr=exp(-(br*(mid.x+light.x)+be*(mid.y+light.y)));sumR+=tr*den.x*ds;sumM+=tr*den.y*ds;viewOD+=den*ds;}
+ float mu=dot(d,sunDir),pr=3./(16.*3.14159265)*(1.+mu*mu),g=asym,hg=max(.001,1.+g*g-2.*g*mu),pm=(1.-g*g)/(4.*3.14159265*hg*sqrt(hg));
  vec3 radiance=solar*8.0*(sumR*br*pr+sumM*bm*pm);
  vec3 trans=exp(-(br*viewOD.x+be*viewOD.y));
  // Sky rays already represent integrated radiance. Do not multiply

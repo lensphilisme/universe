@@ -95,14 +95,32 @@ async function attach(T,L,group,scene){
  if(L.continuous)return L.continuous;
  const state={ready:false};L.continuous=state;
  const origin=L.padPos.clone();origin.y=group.userData.groundMesh?origin.y-1.7:origin.y;state.origin=origin;
- let d=null;try{const q=await fetch('assets/terrain/earth-global.json');if(q.ok)d=await q.json();}catch{}
+ /* Polish31: share the one earth-global fetch/parse/heights with the
+    globe DEM shell and loadGlobalDem instead of a third copy. */
+ let d=null;try{d=root.UniverseTerrain?.loadGlobal?await root.UniverseTerrain.loadGlobal('earth'):await (await fetch('assets/terrain/earth-global.json')).json();}catch{d=null;}
  const qa=typeof location!=='undefined'&&/launchqa|altitudeqa|cinematic=1/.test(location.search);
  /* Decode through the bounded texture queue: the initial atlas and
     cloud map are launch-scene essential; the altitude promotion is
     a hires job. Uploads already release under the frame budget. */
  const loadAtlas=(path,prio)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));return root.UniverseRuntime?root.UniverseRuntime.queueTexture(run,prio??root.UniverseRuntime.BASE_TEX_PRIORITY.essential):run();};
- const tex=await loadAtlas(qa?'assets/tex/hires/earth.jpg':'assets/tex/earth_daymap_2k.jpg');tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;
- state.atlas={texture:tex,high:qa,width:qa?8192:2048,pending:false,attemptedAt:0};
+ /* Polish32: the daymap and 2K clouds are acquired shared by URL —
+  * the observatory globe already holds both objects, so the pad no
+  * longer pays a second fetch/decode/GPU copy of each (10.7 MiB
+  * apiece). Promotion/atlas swaps release this consumer's ref
+  * instead of disposing, so the globe's texture survives. QA keeps
+  * its private 8K atlas exactly as before. If the shared load
+  * failed (globe load error), fall back to a private load so
+  * continuous Earth never goes missing because sharing did. */
+ const shared=root.UniverseRuntime?.sharedTextures||null;
+ const acquireShared=async(path,owner,prio)=>{
+  if(!shared)return {tex:await loadAtlas(path,prio),shared:false};
+  try{return {tex:await shared.acquire(path,owner,()=>loadAtlas(path,prio)),shared:true};}
+  catch(e){return {tex:await loadAtlas(path,prio),shared:false};}
+ };
+ const releaseShared=(tex,owner,wasShared)=>{if(tex&&wasShared&&shared)shared.release(tex,owner);else if(tex)tex.dispose();};
+ const daymap=qa?{tex:await loadAtlas('assets/tex/hires/earth.jpg'),shared:false}:await acquireShared('assets/tex/earth_daymap_2k.jpg','continuous-earth');
+ const tex=daymap.tex;tex.colorSpace=T.SRGBColorSpace;if((tex.anisotropy||1)<8){tex.anisotropy=8;tex.needsUpdate=true;}
+ state.atlas={texture:tex,shared:daymap.shared,high:qa,width:qa?8192:2048,pending:false,attemptedAt:0};
  if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,group,origin,tex,d);}catch(e){console.warn('Global tile fallback',e);}}
  // Do not allocate a second 260k-vertex globe behind complete tiled coverage.
  let globe=null;
@@ -120,8 +138,9 @@ async function attach(T,L,group,scene){
  globe=new T.Mesh(g,new T.MeshStandardMaterial({map:tex,roughness:1,metalness:0,side:T.DoubleSide,fog:false}));globe.position.copy(origin);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';group.add(globe);globe.updateMatrix();globe.matrixAutoUpdate=false; /* static local: origin set once, updates swap material maps only */
  }
  // Existing archived real cloud map, registered to the same geographic UVs as terrain.
- const cloudTex=await loadAtlas('assets/tex/earth_clouds_2k.jpg').catch(()=>null);
- if(cloudTex){cloudTex.colorSpace=T.NoColorSpace;cloudTex.anisotropy=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);}
+ const cloudLoad=await acquireShared('assets/tex/earth_clouds_2k.jpg','continuous-earth-clouds').catch(()=>null);
+ const cloudTex=cloudLoad?.tex||null;state.cloudShared=!!cloudLoad?.shared;
+ if(cloudTex){cloudTex.colorSpace=T.NoColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((cloudTex.anisotropy||1)<wantAniso){cloudTex.anisotropy=wantAniso;cloudTex.needsUpdate=true;}}
  /* Same archived cloud map at both segment counts; detail only. The
   * 360x180 sphere is ~130k always-drawn triangles (its bounding
   * sphere never frustum-culls). Below 25 km the disc/limb is not
@@ -143,7 +162,7 @@ async function attach(T,L,group,scene){
  const clouds=new T.Mesh(cloudFine,new T.MeshLambertMaterial({color:0xf7f8fa,alphaMap:cloudTex,transparent:true,opacity:.88,depthWrite:false,side:T.BackSide,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));clouds.position.copy(origin);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';group.add(clouds);clouds.updateMatrix();clouds.matrixAutoUpdate=false; /* static local: origin set once, updates swap geometry/material only */
  state.globe=globe;state.clouds=clouds;state.ready=true;state.relief=!!d;
  // Share the same archived high-resolution map with orbital cameras.
- root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){const assign=()=>{const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;if(old&&old!==tex)old.dispose();};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign);else assign();}});
+ root.UniverseCloudAtlas?.prepare()?.then(tex=>{if(tex){const assign=()=>{const old=clouds.material.alphaMap;clouds.material.alphaMap=tex;clouds.material.needsUpdate=true;if(old&&old!==tex)releaseShared(old,'continuous-earth-clouds',state.cloudShared);state.cloudShared=false;};if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(tex,assign);else assign();}});
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,group,origin,{fastLookup:!qa})||null;}catch(e){console.warn('Physical atmosphere fallback',e);}
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
  state.residency=()=>({tiled:!!state.tiles,duplicateGlobe:!!state.tiles&&!!state.globe,atlas:state.atlas.high?Math.round((state.atlas.width||8192)/1024)+'K':'2K',atlasPending:state.atlas.pending,atmosphere:state.atmosphere?.report?.()||null});
@@ -162,10 +181,10 @@ async function attach(T,L,group,scene){
  if(L.lunxSky)L.lunxSky.visible=false;state.tiles?.update(camera);
  const a=state.atlas,quality=root.UniverseRuntime?.quality();
  if(!a.high&&!a.pending&&h>25000&&quality?.name!=='low'&&Date.now()-a.attemptedAt>30000){
-  a.pending=true;a.attemptedAt=Date.now();const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';loadAtlas('assets/tex/hires/'+tierFile,root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(hi=>{
-   hi.colorSpace=T.SRGBColorSpace;hi.anisotropy=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);
+  a.pending=true;a.attemptedAt=Date.now();const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:hi,shared:hiShared})=>{
+   hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
    const assign=()=>{state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}
-   const old=a.texture;a.texture=hi;a.high=true;a.width=hi.image?.width||a.width;old.dispose();};
+   const old=a.texture,oldShared=a.shared;a.texture=hi;a.shared=hiShared;a.high=true;a.width=hi.image?.width||a.width;releaseShared(old,'continuous-earth',oldShared);};
    if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(hi,assign);else assign();
   }).catch(e=>console.warn('Earth atlas promotion deferred',e)).finally(()=>a.pending=false);
  }

@@ -42,7 +42,7 @@ test('recorder proves capsule visual load timing', () => {
 });
 
 test('ensureCapsuleChase: ready model chases now; slow load chases on resolve; failure retries', async () => {
-  const start = app.indexOf('async function prepareCleanDragon');
+  const start = app.indexOf('async function waitHeavyWindow'); /* central heavy gate included */
   const end = app.indexOf('async function prepareDragonX', start);
   assert.ok(start >= 0 && end > start);
   const events = [];

@@ -28,16 +28,18 @@
   if (root) root.UniverseBuild = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (root) {
   'use strict';
-  var STAMP = '2026-12-16-anticipate-7';
+  var STAMP = '2026-12-16-takeover-1';
 
   function parseStamp(html) {
     var m = /<meta\s+name="universe-build"\s+content="([^"]+)"/.exec(String(html || ''));
     return m ? m[1] : null;
   }
   /* Reload only on a real mismatch, once per target stamp. */
-  function decide(running, fetched, alreadyReloadedFor) {
+  function decide(running, fetched, alreadyReloadedFor, urlBuildParam) {
     if (!fetched || fetched === running) return 'current';
     if (alreadyReloadedFor === fetched) return 'already-tried';
+    /* Polish36: ?build= param is the storage-free loop guard. */
+    if (urlBuildParam === fetched) return 'already-tried';
     return 'reload';
   }
   function check() {
@@ -45,11 +47,16 @@
     var guardKey = 'universe.buildReloadFor';
     var tried = null;
     try { tried = root.sessionStorage && root.sessionStorage.getItem(guardKey); } catch (e) { /* private mode */ }
-    return root.fetch('index.html', { cache: 'no-store' })
+    var urlBuild = null;
+    try { urlBuild = new URL(root.location.href).searchParams.get('build'); } catch (e) { /* opaque URL */ }
+    /* Bounded 10 s: never linger against entry loads. */
+    var signal;
+    try { signal = AbortSignal.timeout(10000); } catch (e) { signal = undefined; }
+    return root.fetch('index.html', { cache: 'no-store', signal: signal })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         var fetched = parseStamp(html);
-        var action = decide(STAMP, fetched, tried);
+        var action = decide(STAMP, fetched, tried, urlBuild);
         if (action === 'reload') {
           try { root.sessionStorage.setItem(guardKey, fetched); } catch (e) { /* reload anyway */ }
           var url = new URL(root.location.href);

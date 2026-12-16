@@ -308,16 +308,16 @@ async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.w
    jump ahead of idle background loads and hires promotions, while the
    existing allowed() gate (entry picker / launch asset gate) still
    holds every queued job. Callers that pass no priority keep FIFO. */
-function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0;const queue=[];
+function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0,retryTimer=null;const queue=[];
  /* Flight recorder: every queue completion/failure is a promotion
     event in the rolling session log (priority, decode time, image
     size, estimated mipmapped MiB) — the approach-streaming trail
     that precedes a phone jetsam. No-op when no recorder session. */
  function record(job,ok,value,started){try{const img=value&&(value.image||value.source?.data),w=img?.width||0,h=img?.height||0;root.UniverseFlightRecorder?.event('queue',{priority:job.priority,ok,durationMs:Math.round(performance.now()-started),width:w||null,height:h||null,textureMiBEstimate:w&&h?Math.round(w*h*4*4/3/104857.6)/10:null,running,queued:queue.length});}catch(e){}}
- function pump(){while(running<limit&&queue.length){/* A held job (idle fill during flight) must not head-of-line block an allowed approach/hires job queued behind it. */const i=queue.findIndex(j=>allowed(j.priority));if(i<0)break;const job=queue.splice(i,1)[0];running++;const started=performance.now();Promise.resolve().then(job.start).then(v=>{completed++;record(job,true,v,started);job.resolve(v);},e=>{failed++;record(job,false,null,started);job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=BASE_TEX_PRIORITY.hires){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+ function pump(){while(running<limit&&queue.length){/* A held job (idle fill during flight) must not head-of-line block an allowed approach/hires job queued behind it. */const i=queue.findIndex(j=>allowed(j.priority));if(i<0){/* Polish23: held jobs (heavy holder / eviction drain / gate) must resume when the hold clears even if no new request or integration tick arrives — a held queue with no re-pump is a gate that never opens. Bounded 500 ms retry, unref'd in Node. */if(!retryTimer&&typeof setTimeout==='function'){retryTimer=setTimeout(()=>{retryTimer=null;pump();},500);retryTimer?.unref?.();}break;}const job=queue.splice(i,1)[0];running++;const started=performance.now();Promise.resolve().then(job.start).then(v=>{completed++;record(job,true,v,started);job.resolve(v);},e=>{failed++;record(job,false,null,started);job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=BASE_TEX_PRIORITY.hires){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
 /* Batch 7 (plan 3.3): base-texture scheduler. One real texture per body;
    this only decides WHEN each body's base map is fetched:
-   - 'upfront' (Sun/Earth/Moon) loads immediately, unqueued, as before;
+   - 'upfront' (Sun/Earth/Moon) queues at upfront priority (polish23: counted, serialised on mobile);
    - 'planet' enqueues at registration, ahead of everything else queued;
    - 'deferred' (dwarf planets + moons) is not fetched at boot at all.
      It enqueues when approached (own LOD band >= 1, or its parent
@@ -332,7 +332,7 @@ function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,fa
    spin), then onFinalFailure fires exactly once.
    load(key) -> Promise and queue(start, priority) -> Promise are
    injected, so the policy is testable without THREE/DOM. */
-const BASE_TEX_PRIORITY=Object.freeze({essential:0,approach:1,planet:10,idle:20,hires:30});
+const BASE_TEX_PRIORITY=Object.freeze({upfront:-1,essential:0,approach:1,planet:10,idle:20,hires:30});
 function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,retryDelayMs=5000}={}){
  const entries=new Map(); // key -> {key,tier,parent,state,attempts,lastFailureAt,reason}
  function enqueue(e,priority,reason){
@@ -350,7 +350,14 @@ function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,ret
   if(entries.has(key))return entries.get(key).state;
   const e={key,tier,parent,state:'deferred',attempts:0,lastFailureAt:0,reason:null};
   entries.set(key,e);
-  if(tier==='upfront'){e.state='loading';e.reason='upfront';Promise.resolve().then(()=>load(key)).then(()=>{e.state='loaded';},()=>fail(e));}
+  /* Polish23: upfront (Sun/Earth/Moon) used to decode directly,
+     outside the queue — three parallel decodes at boot, and
+     invisible to heavyLoadDecision's queue-running check, so a
+     capsule parse could start on top of a still-decoding upfront
+     map. They now queue at upfront priority (admitted even
+     behind the entry picker, serialised 1-at-a-time on mobile,
+     counted as queue load). Same real maps, same timing class. */
+  if(tier==='upfront')enqueue(e,BASE_TEX_PRIORITY.upfront,'upfront');
   else if(tier==='planet')enqueue(e,BASE_TEX_PRIORITY.planet,'planet');
   return e.state;
  }
@@ -383,7 +390,7 @@ function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,ret
     if(own>=1||parentBand>=2){enqueue(e,BASE_TEX_PRIORITY.approach,own>=1?'approach':'parent-approach');continue;}
     if(idleOk&&!idleUsed&&queueWaiting===0){enqueue(e,BASE_TEX_PRIORITY.idle,e.state==='evicted'?'restore':'idle');idleUsed=true;}
    }else if(e.state==='retry'&&idleOk&&now-e.lastFailureAt>=retryDelayMs){
-    enqueue(e,e.tier==='planet'?BASE_TEX_PRIORITY.planet:BASE_TEX_PRIORITY.idle,'retry');
+    enqueue(e,e.tier==='upfront'?BASE_TEX_PRIORITY.upfront:e.tier==='planet'?BASE_TEX_PRIORITY.planet:BASE_TEX_PRIORITY.idle,'retry');
    }
   }
  }
@@ -403,12 +410,35 @@ function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,ret
    the current mode cannot see — never decode, so they cannot resume
    at the pad or compete with countdown/flight; approach (1) and
    hires (30) for a body actually being approached still stream. */
+let _evictCache={at:0,n:0};
+function evictionPendingCached(){if(!mobile)return 0;const now=Date.now();if(now-_evictCache.at<250)return _evictCache.n;let n=0;try{n=root.__evictionPending?.()||0;}catch{}_evictCache={at:now,n};return n;}
 function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){if(typeof document==='undefined')return true;
+ if(priority<0)return true; /* upfront Sun/Earth/Moon: boot maps, admitted behind the picker as before, now queue-counted */
+ /* Polish37: while interrupted (hidden/frozen/context-lost) no
+  * non-essential decode starts unseen — residency must not grow
+  * while the owner is away and land as a resume peak. Essential
+  * (gate-awaited) stays exempt so a gate can never trap. Held
+  * jobs retry-pump and resume on release. */
+ if(priority>BASE_TEX_PRIORITY.essential&&(document.hidden||root.__interruptionGuard?.active?.()))return false;
+ /* Polish23 central admission: approach/planet/idle/hires decodes
+    never stack on a heavy-window holder or an undrained eviction
+    backlog on the constrained profile (see
+    UniverseAnticipate.heavyAdmissionDecision; inline fallback
+    keeps the rule if the anticipate module failed to load).
+    Essential stays exempt — the entry gate awaits it. */
+ if(mobile&&priority>BASE_TEX_PRIORITY.essential){
+  const holder=(typeof root.__heavyHolder==='function'?root.__heavyHolder():root.__heavyHolderKind)||null;
+  const evictionPending=evictionPendingCached();
+  const d=root.UniverseAnticipate?.heavyAdmissionDecision
+   ?root.UniverseAnticipate.heavyAdmissionDecision({mobile:true,priority,holder,evictionPending})
+   :{admit:!(holder&&!(holder==='destination-building'&&priority===BASE_TEX_PRIORITY.approach))&&!(evictionPending>0)};
+  if(!d.admit)return false;
+ }
  /* Context-restore staged re-upload (item 14): during the
   * restore window only essential/approach decodes run;
   * planet/idle/hires wait instead of stacking decode+upload
   * on Three's wholesale re-upload of the visible scene. */
- if(root.__contextRestoreUntil&&Date.now()<root.__contextRestoreUntil&&priority>BASE_TEX_PRIORITY.approach)return false;const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(root.__anticipateAdmission?.holdPlanetIdle&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false; /* anticipation shed: held planet/idle maps never decode under pressure; approach/hires for a body being approached still stream */if(priority<=BASE_TEX_PRIORITY.essential)return true;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
+ if(root.__contextRestoreUntil&&(root.performance?root.performance.now():Date.now())<root.__contextRestoreUntil&&priority>BASE_TEX_PRIORITY.approach)return false; /* polish37 monotonic restore window */const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(root.__anticipateAdmission?.holdPlanetIdle&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false; /* anticipation shed: held planet/idle maps never decode under pressure; approach/hires for a body being approached still stream */if(priority<=BASE_TEX_PRIORITY.essential)return true;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
 const textures=createTextureQueue(mobile?1:2,promotionAllowed);
 // Zero-timeout WebGL2 fences bound the GPU command queue. No gl.finish,
 // busy wait, geometry reduction or blocking wait on the UI thread.
@@ -458,14 +488,134 @@ function createResolutionGovernor(){
   return scales[tier];
  },get:()=>scales[tier]};
 }
-function shaderProgramKey(o,m){return [o.isPoints?'points':o.isSprite?'sprite':'mesh',
-  m.type,m.side,m.transparent?1:0,m.alphaTest||0,m.blending,m.depthWrite?1:0,m.depthTest?1:0,m.fog?1:0,
-  m.map?'map':'',m.alphaMap?'alpha':'',m.normalMap?'normal':'',m.vertexColors?1:0,m.flatShading?1:0,
-  o.geometry?.attributes?Object.keys(o.geometry.attributes).sort().join(','):'',
-  m.isShaderMaterial?(m.vertexShader?.length||0)+':'+(m.fragmentShader?.length||0):'',
-  m.defines?Object.keys(m.defines).sort().join(','):''].join('|');}
-function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
- const unique=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false,backSideVariants:0,speculativeSkipped:0};
+/* Honest program key (polish8 audit): the old key omitted
+ * customProgramCacheKey (v60 finish kind / return shield-shell /
+ * batch hardware variants), every map slot except map/alpha/
+ * normal, instancing/morph state and define VALUES, and keyed
+ * ShaderMaterials by source LENGTH — so warmup and destination
+ * precompile deduped DISTINCT programs away and they compiled
+ * at first use (ignition / separation / destination frame),
+ * exactly the burst precompile exists to prevent. Over-splitting
+ * is safe (a cache-hit compile at pad idle); under-splitting is
+ * the crash. Long strings (default customProgramCacheKey is the
+ * onBeforeCompile source) are hashed, never retained in the set. */
+function programKeyHash(str){let h=0x811c9dc5;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193);}return (h>>>0).toString(36)+'.'+str.length;}
+const PROGRAM_MAP_SLOTS=['map','matcap','alphaMap','lightMap','aoMap','bumpMap','normalMap','displacementMap','roughnessMap','metalnessMap','emissiveMap','envMap','clearcoatMap','clearcoatNormalMap','clearcoatRoughnessMap','iridescenceMap','iridescenceThicknessMap','sheenColorMap','sheenRoughnessMap','specularMap','specularColorMap','specularIntensityMap','transmissionMap','thicknessMap','gradientMap'];
+function shaderProgramKey(o,m){
+ let custom='';try{custom=m.customProgramCacheKey?String(m.customProgramCacheKey.call(m)):'';}catch(e){custom='custom-key-error';}
+ if(!custom&&m.onBeforeCompile)custom=String(m.onBeforeCompile);
+ const maps=PROGRAM_MAP_SLOTS.filter(k=>m[k]).join(',');
+ const morph=o.geometry?.morphAttributes?Object.keys(o.geometry.morphAttributes).filter(k=>o.geometry.morphAttributes[k]?.length).sort().join(','):'';
+ return [o.isPoints?'points':o.isSprite?'sprite':o.isLine?'line':'mesh',
+  o.isInstancedMesh?'instanced':'',o.isBatchedMesh?'batched':'',o.isSkinnedMesh?'skinned':'',
+  o.castShadow?'cast':'',o.receiveShadow?'recv':'',
+  m.type,m.side,m.shadowSide??'',m.transparent?1:0,m.alphaTest||0,m.alphaHash?1:0,m.blending,m.depthWrite?1:0,m.depthTest?1:0,m.fog?1:0,
+  maps,m.normalMapType??'',m.envMap?.mapping??'',m.vertexColors?1:0,m.flatShading?1:0,
+  m.clippingPlanes?.length||0,m.clipIntersection?1:0,m.clipShadows?1:0,
+  o.geometry?.attributes?Object.keys(o.geometry.attributes).sort().join(','):'',morph,
+  m.isShaderMaterial?programKeyHash(String(m.vertexShader||''))+':'+programKeyHash(String(m.fragmentShader||'')):'',
+  custom?programKeyHash(custom):'',
+  m.defines?Object.keys(m.defines).sort().map(k=>k+'='+m.defines[k]).join(','):''].join('|');}
+/* Shadow-depth program (polish9): renderer.compile() compiles the
+ * main material (including its shadow-RECEIVE variant when the
+ * scene light casts) but never the depth material the shadow map
+ * renders casters with — WebGLShadowMap builds that program at
+ * the first shadow render. For the destination capsule that first
+ * render is the handoff near-vehicle frame, so polish8's pad-idle
+ * compile still left depth variants to compile there. The depth
+ * program three r186 builds (WebGLShadowMap.getDepthMaterial) is
+ * a plain MeshDepthMaterial (default BasicDepthPacking) mutated
+ * from the caster material: side flipped unless shadowSide is set
+ * (VSM keeps side), alphaMap/alphaTest (alphaToCoverage forces
+ * 0.5)/map, clipping, displacement, wireframe copied;
+ * onBeforeCompile/customProgramCacheKey/alphaHash are NOT copied,
+ * so finish kinds share one depth program. A proxy carrying
+ * exactly that state compiles the same program at pad idle.
+ * Over-splitting the key is safe; under-splitting is the burst. */
+function shadowDepthSide(m,shadowType,THREE){
+ if(m.shadowSide!==null&&m.shadowSide!==undefined)return m.shadowSide;
+ if(THREE&&shadowType===THREE.VSMShadowMap)return m.side;
+ return m.side===0?1:m.side===1?0:m.side; /* Front<->Back, Double stays */
+}
+function shadowDepthKey(o,m,shadowType,THREE){
+ if(o.customDepthMaterial)return 'custom|'+shaderProgramKey(o,o.customDepthMaterial);
+ const morph=o.geometry?.morphAttributes?Object.keys(o.geometry.morphAttributes).filter(k=>o.geometry.morphAttributes[k]?.length).sort().join(','):'';
+ return ['depth',o.isPoints?'points':o.isLine?'line':'mesh',
+  o.isInstancedMesh?'instanced':'',o.isBatchedMesh?'batched':'',o.isSkinnedMesh?'skinned':'',
+  shadowDepthSide(m,shadowType,THREE),m.wireframe?1:0,
+  m.map?'map':'',m.alphaMap?'alphaMap':'',m.displacementMap?'displacement':'',
+  m.alphaToCoverage?0.5:(m.alphaTest||0),
+  m.clippingPlanes?.length||0,m.clipIntersection?1:0,m.clipShadows?1:0,
+  o.geometry?.attributes?Object.keys(o.geometry.attributes).sort().join(','):'',morph].join('|');
+}
+function shadowDepthMaterial(THREE,o,m,shadowType){
+ if(o.customDepthMaterial)return o.customDepthMaterial;
+ const d=new THREE.MeshDepthMaterial();
+ d.visible=m.visible;d.wireframe=m.wireframe;
+ d.side=shadowDepthSide(m,shadowType,THREE);
+ d.alphaMap=m.alphaMap||null;
+ d.alphaTest=m.alphaToCoverage?0.5:(m.alphaTest||0);
+ d.map=m.map||null;
+ d.clipShadows=m.clipShadows;d.clippingPlanes=m.clippingPlanes||null;
+ d.clipIntersection=m.clipIntersection;
+ d.displacementMap=m.displacementMap||null;
+ d.displacementScale=m.displacementScale;d.displacementBias=m.displacementBias;
+ d.wireframeLinewidth=m.wireframeLinewidth;d.linewidth=m.linewidth;
+ return d;
+}
+/* Collect deduped shadow-depth proxies for a vehicle root (polish10):
+ * polish9 built these inline for the destination capsule only, so the
+ * launch vehicle's depth variants still compiled at its first shadow
+ * render and Dragon X / lander depth at their first close shadow.
+ * One collector for every vehicle. castersOnly (destination vehicles,
+ * whose cast flags are final) mirrors WebGLShadowMap exactly: a
+ * transparent caster still needs its depth program. castersOnly:false
+ * (launch vehicle at the pad) also covers opaque non-casters, because
+ * pad cast flags are NOT final — hidden separation parts, Heavy side
+ * cores and sub-texel parts pruned by the shadow classifier all start
+ * casting later, and a preset/shadow-size change reclassifies casters
+ * live. Transparent non-casters never cast (cinematic live()) and are
+ * skipped. `seen` is the caller's session set: proxies must be
+ * retained by the caller, disposing one releases its program. */
+function shadowDepthProxies(THREE,roots,shadowType,seen,opts){
+ const castersOnly=!opts||opts.castersOnly!==false,proxies=[];
+ /* Key cache: the launch vehicle is thousands of meshes sharing a
+  * handful of materials/attribute sets; building the depth key per
+  * mesh at pad warmup creation would be its own burst. */
+ const keyCache=new WeakMap();
+ const walk=o=>{if(!o)return;visit(o);for(const c of o.children||[])walk(c);};
+ function visit(o){
+  if(!(o.isMesh||o.isLine||o.isPoints)||!o.material||!o.geometry)return;
+  if(o.userData?.noSiteShadow)return;
+  const mats=Array.isArray(o.material)?o.material:[o.material];
+  for(const m of mats){
+   if(!m)continue;
+   if(castersOnly?!o.castShadow:(!o.castShadow&&m.transparent))continue;
+   let key;
+   if(o.customDepthMaterial)key=shadowDepthKey(o,m,shadowType,THREE);
+   else{
+    const sig=[o.isPoints?'p':o.isLine?'l':'m',o.isInstancedMesh?1:0,o.isBatchedMesh?1:0,o.isSkinnedMesh?1:0,
+     o.geometry?.attributes?Object.keys(o.geometry.attributes).sort().join(','):'',
+     o.geometry?.morphAttributes?Object.keys(o.geometry.morphAttributes).filter(k=>o.geometry.morphAttributes[k]?.length).sort().join(','):''].join('|');
+    let bySig=keyCache.get(m);if(!bySig){bySig=new Map();keyCache.set(m,bySig);}
+    key=bySig.get(sig);if(key===undefined){key=shadowDepthKey(o,m,shadowType,THREE);bySig.set(sig,key);}
+   }
+   if(seen.has(key))continue;seen.add(key);
+   try{
+    const proxy=o.clone(false);
+    proxy.material=shadowDepthMaterial(THREE,o,m,shadowType);
+    proxy.visible=true;proxy.castShadow=false;proxy.receiveShadow=false;
+    proxy.userData={shadowDepthProxy:true,depthKey:key};
+    proxies.push(proxy);
+   }catch(e){seen.delete(key);}
+  }
+ }
+ for(const r of Array.isArray(roots)?roots:[roots])walk(r);
+ return proxies;
+}
+function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts){
+ const THREE=opts?.THREE||null;
+ const unique=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false,backSideVariants:0,speculativeSkipped:0,droppedCandidates:0,depthTotal:0,depthCompiled:0};
  if(renderer.isWebGPURenderer||!renderer.compile){metrics.unsupported=true;return {pump(){},enqueue(){return 0;},report:()=>({...metrics})};}
  /* iOS WebKit has no KHR_parallel_shader_compile, so the previous
     warmup was unsupported on exactly the phone that died at liftoff
@@ -487,9 +637,16 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
   let added=0;
   for(const o of list||[]){
    if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry)continue;
-   const k=programKey(o,o.material);
+   /* Shadow-depth proxies (polish10) queue by their exact depth key
+    * and compile under a render target in pump() — the shadow pass
+    * renders into an RT (linear output, no tone mapping), so a
+    * canvas compile would build a different variant and the first
+    * shadow render would still compile its own. */
+   const depth=!!o.userData?.shadowDepthProxy;
+   const k=depth?(o.userData.depthKey||'depth|'+programKey(o,o.material)):programKey(o,o.material);
    if(unique.has(k)&&!force)continue;
-   if(!unique.has(k)||force){unique.add(k);queue.push(o);added++;}
+   if(!unique.has(k)||force){unique.add(k);queue.push(o);added++;if(depth)metrics.depthTotal++;}
+   if(depth){if(queue.length>=512){metrics.droppedCandidates+=list.length-list.indexOf(o)-1;break;}continue;}
    /* Side-flip variant (item 12, narrowed program-residency):
     * ONLY materials that actually flip side at runtime (flame
     * plume universe-flame, fluid volume lunx-launch — marked
@@ -500,12 +657,12 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
     * an unmarked material that ever flips compiles that one
     * program at first use, attributed by the ledger. */
    const flips=!!(o.userData?.sideFlip||o.material.userData?.sideFlip);
-   if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<256){
+   if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<512){
     if(!flips)metrics.speculativeSkipped++;
     else{const bk=k+'|back';
     if(!unique.has(bk)||force){unique.add(bk);metrics.backSideVariants++;
      const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);added++;}}}
-   if(queue.length>=256)break;
+   if(queue.length>=512){metrics.droppedCandidates+=list.length-list.indexOf(o)-1;break;}
   }
   metrics.queued=queue.length;metrics.total+=added;metrics.complete=!queue.length;
   return added;
@@ -514,8 +671,19 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
  return {enqueue(list,opts){return addObjects(list,!!opts?.force);},pump(){
   if(metrics.active||!queue.length||!allowed())return;
   const o=queue.shift();metrics.queued=queue.length;metrics.active=true;
-  const done=ok=>{if(ok)metrics.compiled++;else metrics.failed++;metrics.active=false;metrics.complete=!queue.length;};
-  if(metrics.parallel)Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>done(true),()=>done(false));
+  const done=ok=>{if(ok){metrics.compiled++;if(o.userData?.shadowDepthProxy)metrics.depthCompiled++;}else metrics.failed++;metrics.active=false;metrics.complete=!queue.length;};
+  if(o.userData?.shadowDepthProxy){
+   /* Sync under a 4x4 RT (see addObjects): compileAsync would capture
+    * whatever target state exists when it resolves, not the shadow
+    * pass's. Restore the previous target exactly. */
+   let rt=null;const oldRT=renderer.getRenderTarget?renderer.getRenderTarget():null;
+   try{
+    if(THREE?.WebGLRenderTarget&&renderer.setRenderTarget){rt=new THREE.WebGLRenderTarget(4,4);renderer.setRenderTarget(rt);}
+    renderer.compile(o,camera,scene);done(true);
+   }catch(e){done(false);}
+   finally{if(rt){try{renderer.setRenderTarget(oldRT);}catch(e){}rt.dispose();}}
+  }
+  else if(metrics.parallel)Promise.resolve().then(()=>renderer.compileAsync(o,camera,scene)).then(()=>done(true),()=>done(false));
   else{try{renderer.compile(o,camera,scene);done(true);}catch(e){done(false);}}
  },report:()=>({...metrics})};
 }
@@ -532,6 +700,161 @@ function createPoseSmoother(){
   elapsed+=Math.max(0,Math.min(.1,Number(wallDt)||0));return current();
  },reset(){source=target=null;stamp=null;elapsed=duration=0;}};
 }
-const api={createGovernor,configure,deviceProfile,integratedGPU,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,shaderProgramKey,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+
+/* Polish32 shared-texture registry: one GPU texture per image URL,
+ * reference-counted by consumer owner. The Earth daymap was resident
+ * twice at the pad (observatory globe + continuous-Earth atlas,
+ * 10.7 MiB each) and the 2K clouds twice until the shared hires
+ * atlas replaced both, because each consumer ran its own
+ * TextureLoader load and disposed its copy on promotion — sharing
+ * the object without a guard would let one consumer's promotion
+ * dispose the texture still bound in the other scene (the polish4
+ * shared-atlas hazard, across modules). Consumers acquire(url,
+ * owner, load): the first caller's load() runs (through whatever
+ * bounded queue that caller already used — polish23 admission
+ * sequencing is preserved, later consumers add no fetch, decode or
+ * upload), every caller gets the same Texture object. A consumer
+ * that swaps away calls release(tex, owner[, disposeFn]) instead of
+ * tex.dispose(); the texture disposes (via disposeFn, so budgeted
+ * eviction queues still apply) only when the last owner releases.
+ * Borrowers of an already-registered texture (surface ground,
+ * DEM tile shell, descent patch — the polish4 borrowers) hold(tex,
+ * owner) so promotion/eviction of the primary consumer can never
+ * free a map still bound elsewhere; hold() on an unregistered
+ * texture returns false and the caller keeps its legacy path.
+ * Sampling reconciliation is the callers' explicit duty: shared
+ * consumers raise anisotropy to the max any consumer wanted (never
+ * lower it), colourspace/wrap/flipY must already agree per URL.
+ * A failed load clears the entry so a later acquire retries; a
+ * waiter on the failed promise may fall back to its own load. */
+function sharedTextureKey(url){
+ let u=String(url||'');
+ u=u.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]+/i,'').replace(/^\.?\//,'');
+ return u.split(/[?#]/)[0];
+}
+function createSharedTextureRegistry(){
+ const byUrl=new Map(),byTexture=new Map();
+ function acquire(url,owner,load){
+  const key=sharedTextureKey(url);
+  let e=byUrl.get(key);
+  if(!e){
+   e={key,texture:null,promise:null,refs:new Set()};
+   byUrl.set(key,e);
+   e.promise=Promise.resolve().then(load).then(tex=>{
+    e.texture=tex;if(tex)byTexture.set(tex,e);return tex;
+   },err=>{if(byUrl.get(key)===e)byUrl.delete(key);e.refs.clear();throw err;});
+  }
+  if(owner)e.refs.add(owner);
+  return e.promise;
+ }
+ function hold(tex,owner){
+  const e=tex&&byTexture.get(tex);
+  if(!e)return false;
+  if(owner)e.refs.add(owner);
+  return true;
+ }
+ /* Register an existing texture under its URL (observatory hires
+  * restore: the texture survived eviction as a retained identity;
+  * adopting it keeps later acquires from loading a duplicate). */
+ function adopt(tex,url,owner){
+  if(!tex)return false;
+  const key=sharedTextureKey(url||tex.image?.src||'');
+  if(!key)return false;
+  let e=byTexture.get(tex);
+  if(!e){
+   e=byUrl.get(key);
+   if(e&&e.texture&&e.texture!==tex)return false; /* a different live copy owns the URL */
+   if(!e){e={key,texture:tex,promise:Promise.resolve(tex),refs:new Set()};byUrl.set(key,e);}
+   e.texture=tex;byTexture.set(tex,e);
+  }
+  if(owner)e.refs.add(owner);
+  return true;
+ }
+ function release(tex,owner,disposeFn){
+  if(!tex)return 'none';
+  const e=byTexture.get(tex);
+  const dispose=()=>{if(disposeFn)disposeFn(tex);else if(tex.dispose)tex.dispose();};
+  if(!e){dispose();return 'unregistered';}
+  if(owner)e.refs.delete(owner);
+  if(e.refs.size>0)return 'held';
+  if(byUrl.get(e.key)===e)byUrl.delete(e.key);
+  byTexture.delete(tex);
+  dispose();
+  return 'disposed';
+ }
+ return {
+  acquire,hold,adopt,release,
+  peek:url=>{const e=byUrl.get(sharedTextureKey(url));return e?e.texture:null;},
+  registered:tex=>!!(tex&&byTexture.has(tex)),
+  refs:tex=>{const e=tex&&byTexture.get(tex);return e?[...e.refs]:[];},
+  report:()=>({entries:byUrl.size,textures:[...byUrl.values()].map(e=>({url:e.key,loaded:!!e.texture,refs:[...e.refs]}))})
+ };
+}
+const sharedTextures=createSharedTextureRegistry();
+/* Polish32 census byte arithmetic (pure, headless-testable): the
+ * recorder census previously excluded shadow maps, render targets
+ * and CPU-side images, understating residency. Estimates, labelled
+ * as such in the log: shadow RT = RGBA8 colour + depth renderbuffer
+ * (8 B/px, three r180 WebGLShadowMap default target; VSM adds the
+ * mapPass blur target, another 8 B/px); render target = colour by
+ * type (UnsignedByte 4, HalfFloat 8, Float 16 B/px) + 4 B/px depth
+ * when depthBuffer, x6 for cube targets; drawing buffer = RGBA8 +
+ * packed depth24/stencil8 (8 B/px); CPU image = decoded RGBA8
+ * retained behind the texture (upper bound — a browser may drop
+ * the decoded copy after upload, which headless cannot see). */
+function renderTargetBytes(rt){
+ if(!rt||!(rt.width>0)||!(rt.height>0))return 0;
+ const type=rt.texture&&rt.texture.type;
+ const colour=type===1015?16:type===1016?8:4; /* THREE FloatType=1015, HalfFloatType=1016 */
+ const faces=rt.isWebGLCubeRenderTarget?6:1;
+ /* Polish33: MSAA targets (three's transmission target: samples 4,
+    HalfFloat, mipmapped) also hold multisample colour+depth
+    renderbuffers beside the resolved texture — the polish32 formula
+    counted only the resolved texture, understating that target ~5x.
+    samples/mipmaps absent (shadow maps, PMREM, fakes) = old formula. */
+ const samples=rt.samples>0?rt.samples:0;
+ const resolved=colour*(rt.texture&&rt.texture.generateMipmaps===true?4/3:1);
+ const depth=rt.depthBuffer===false?0:4;
+ return rt.width*rt.height*faces*(resolved+(samples?(colour+depth)*samples:depth));
+}
+/* Polish33 census helpers for targets the census cannot reach as
+   objects: three's per-camera transmission target (private, sized
+   drawingBuffer x transmissionResolutionScale, samples 4 HalfFloat
+   mipmapped in r180) and the default framebuffer's MSAA
+   renderbuffers (antialias:true; SAMPLES read live by the census).
+   Tile GPUs may keep MSAA in tile memory — estimates, labelled. */
+function transmissionTargetBytes(width,height,scale){
+ if(!(width>0)||!(height>0))return 0;
+ const k=scale>0?scale:1;
+ return renderTargetBytes({width:Math.max(1,Math.round(width*k)),height:Math.max(1,Math.round(height*k)),samples:4,texture:{type:1016,generateMipmaps:true}});
+}
+function drawingBufferBytes(width,height,samples){
+ if(!(width>0)||!(height>0))return 0;
+ const s=samples>0?samples:0;
+ /* Resolved RGBA8 (4) + multisample colour/depth-stencil (8/sample);
+    no MSAA = RGBA8 + packed depth/stencil (8), the polish32 figure. */
+ return width*height*(s?4+8*s:8);
+}
+function shadowMapBytes(shadow){
+ if(!shadow||!shadow.map)return 0;
+ return renderTargetBytes(shadow.map)+(shadow.mapPass?renderTargetBytes(shadow.mapPass):0);
+}
+function cpuImageBytes(tex){
+ if(!tex)return 0;
+ if(tex.mipmaps&&tex.mipmaps.length){
+  let n=0;for(const m of tex.mipmaps){const d=m&&m.data;if(d)n+=d.byteLength||d.length||0;}
+  if(n)return n;
+ }
+ const img=tex.image||(tex.source&&tex.source.data);
+ if(!img||!(img.width>0)||!(img.height>0))return 0;
+ if(img.data&&(img.data.byteLength||img.data.length))return img.data.byteLength||img.data.length;
+ /* Decoded image/canvas/bitmap retained on CPU. A render-target
+  * texture's image is a plain {width,height} with no src/tagName —
+  * no CPU copy, correctly zero. */
+ if(typeof img.src==='string'||img.tagName==='IMG'||img.tagName==='CANVAS'||img.tagName==='VIDEO')return img.width*img.height*4;
+ if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)return img.width*img.height*4;
+ return 0;
+}
+const api={createGovernor,configure,deviceProfile,integratedGPU,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,shaderProgramKey,shadowDepthKey,shadowDepthMaterial,shadowDepthProxies,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,createSharedTextureRegistry,sharedTextures,sharedTextureKey,renderTargetBytes,shadowMapBytes,cpuImageBytes,transmissionTargetBytes,drawingBufferBytes,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

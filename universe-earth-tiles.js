@@ -68,7 +68,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   * visibility and disposal only. Freeze at mount/build. */
  const freezeTile=o=>{if(o.matrixAutoUpdate===true&&typeof o.updateMatrix==='function'){o.updateMatrix();o.matrixAutoUpdate=false;}};
  freezeTile(parent);
- const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0,buildQueued:0,evictedIncomplete:0,requestsShed:0,warp:1,shedEvicted:0,residentTarget:null};let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Map();const buildQueue=[];
+ const stats={resident:0,loaded:0,loading:0,visible:0,level:2,failures:0,imageryLoaded:0,imageryFailures:0,evicted:0,abandoned:0,requestsQueued:0,buildQueued:0,evictedIncomplete:0,requestsShed:0,warp:1,shedEvicted:0,residentTarget:null,cap:maxResident,committed:0,evictionPending:0,admissionHeld:null};let last=0,tick=0,policy=refinePolicy(mobile,0);const requests=new Map();const buildQueue=[];
  const lat0=28.6084*PI/180,lon0=-80.6043*PI/180;
  function nearPad(lat,lon){return R*Math.acos(Math.max(-1,Math.min(1,Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos(lon-lon0))));}
  function make(z,x,y,b){const id=z+':'+x+':'+y,n={id,z,x,y,b:b||bounds(z,x,y),mesh:null,loading:false,failedAt:0,children:null,last:0,lastRefine:0};nodes.set(id,n);return n;}
@@ -98,7 +98,7 @@ function mount(T,E,group,origin,texture,globalDEM){
  }
  async function fetchImagery(n,signal){if(n.z<3||n.z>13)return null;const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+n.z+'/'+n.y+'/'+n.x+'.jpg';const r=await terrainFetch(url,{mode:'cors',signal});if(!r.ok)throw Error('EOX '+r.status);const bitmap=await createImageBitmap(await r.blob(),{imageOrientation:'flipY'});const t=new T.Texture(bitmap);t.colorSpace=T.SRGBColorSpace;t.flipY=false;t.anisotropy=Math.min(4,root.UniverseRuntime?.quality?.().anisotropy||4);t.needsUpdate=true;return t;}
  function load(n){
-  if(n.mesh||n.loading||Date.now()-n.failedAt<60000||stats.loading>=(root.UniverseRuntime?.quality().tileConcurrency||4)||stats.resident+stats.loading>=maxResident)return;
+  if(n.mesh||n.loading||n.buildQueued||Date.now()-n.failedAt<60000||stats.loading>=(root.UniverseRuntime?.quality().tileConcurrency||4)||stats.resident+stats.loading+buildQueue.length>=maxResident)return false; /* committed cap: build-queued tiles are residency already */
   n.loading=true;stats.loading++;const abort=new AbortController();n.abort=abort;
   const timeout=setTimeout(()=>abort.abort(),15000);
   loadTilePair(()=>fetchDEM(n,abort.signal),()=>fetchImagery(n,abort.signal).catch(e=>{if(!abort.signal.aborted)stats.imageryFailures++;return null;})).then(([d,image])=>{
@@ -108,12 +108,20 @@ function mount(T,E,group,origin,texture,globalDEM){
       completion callback put multi-ms blocks inside ascent frames
       (p95 255 ms at MAX-Q). Queue builds; update() drains a bounded
       number per tick. Parent stays visible meanwhile: no hole. */
-   buildQueue.push({n,d,image});stats.buildQueued=buildQueue.length;
+   n.buildQueued=true;buildQueue.push({n,d,image});stats.buildQueued=buildQueue.length; /* marked: visit/load must not re-request a tile whose build is queued (duplicate fetch + double residency) */
   }).catch(()=>{if(!abort.signal.aborted){n.failedAt=Date.now();stats.failures++;}}).finally(()=>{clearTimeout(timeout);n.abort=null;n.loading=false;stats.loading--;});
+  return true;
  }
  function children(n){return n.children||(n.children=[0,1,2,3].map(i=>make(n.z+1,n.x*2+i%2,n.y*2+(i>>1))));}
  function hide(n){if(n.mesh)n.mesh.visible=false;for(const c of n.children||[])hide(c);}
- function disposeOne(n){n.abort?.abort();if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
+ function disposeOne(n){n.abort?.abort();
+  /* Polish8: a build-queued tile disposed by shed/prune left its
+   * queue entry (and decoded imagery) behind — committed
+   * accounting kept counting dead residency, admission stayed
+   * held behind it, and the image freed only when the drain
+   * reached it ticks later. Purge + release now. */
+  if(n.buildQueued){const qi=buildQueue.findIndex(j=>j.n===n);if(qi>=0){releaseTileImage(buildQueue[qi].image);buildQueue.splice(qi,1);stats.buildQueued=buildQueue.length;}n.buildQueued=false;}
+  if(n.mesh){n.mesh.geometry.dispose();if(n.mesh.material!==mat){const tex=n.mesh.material.map;releaseTileImage(tex);n.mesh.material.dispose();if(tex)stats.imageryLoaded--;}n.mesh.removeFromParent();n.mesh=null;stats.resident--;stats.evicted++;}nodes.delete(n.id);}
  function prune(n,budget,pressure){/* Residency pressure (owner log 2026-12-14 21:10Z: resident
    112/112, requestsQueued 42, loading 0 — the queue starved behind
    retained children for the 14 s prune grace while ascent demanded
@@ -160,8 +168,8 @@ function mount(T,E,group,origin,texture,globalDEM){
    /* Completion-first: sibling sets that are nearly resident load
     * before fresh fronts, so resident slots produce visible swaps
     * instead of hidden 1-3-of-4 sets that can never show. */
-   const ready=cs.filter(c=>c.mesh).length;
-   for(const c of sorted)if(!c.mesh&&!c.loading)requests.set(c,{ground:groundDistance(c,lat,lon),ready});
+   const ready=cs.filter(c=>c.mesh||c.buildQueued).length;
+   for(const c of sorted)if(!c.mesh&&!c.loading&&!c.buildQueued)requests.set(c,{ground:groundDistance(c,lat,lon),ready});
    if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of sorted)visit(c,lat,lon,h,screenH,frustum);return;}}
   /* Display retention: resident children stay on screen through a
    * frustum excursion within the prune grace, so dragging away and
@@ -181,33 +189,50 @@ function mount(T,E,group,origin,texture,globalDEM){
   * resident <= target. Sequenced budget per call so disposal
   * itself is not a burst. */
  function shedResident(target,budget){
-  if(!mobile||!Number.isFinite(target)||stats.resident<=target)return {before:stats.resident,after:stats.resident,evicted:0};
-  const before=stats.resident;let left=budget==null?24:budget,evicted=0;
-  const count=n=>{let c=n.mesh?1:0;for(const k of n.children||[])c+=count(k);return c;};
-  const disposeSubtree=n=>{for(const k of n.children||[])disposeSubtree(k);n.children=null;
-   if(n.mesh||n.loading){disposeOne(n);evicted++;}else nodes.delete(n.id);};
+  if(!mobile||!Number.isFinite(target)||stats.resident<=target)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0};
+  const before=stats.resident;let left=budget==null?24:budget,evicted=0,cancelled=0;
+  /* takeover-seq: the first candidate subtree used to dispose
+   * whole even when it exceeded the budget (disposal burst in
+   * the handoff frame). Now at most `budget` resident tiles
+   * dispose per call, deepest/farthest first; a partially shed
+   * subtree keeps its remaining children hidden under the
+   * visible parent and the next call continues the drain. */
   while(stats.resident>target&&left>0){
-   /* Candidate: a node with resident children and its own mesh
-    * (parent can cover), farthest + deepest first. Hidden
-    * retained children go before visible far detail. */
    let best=null,bestKey=null;
-   const walk=n=>{if(n.children&&n.mesh&&n.children.some(c=>c.mesh||c.loading)){
+   const walk=n=>{if(n.children&&n.mesh&&n.children.some(c=>c.mesh||c.loading||c.buildQueued)){
       const hidden=n.mesh.visible?0:1,key=[hidden,groundDistance(n,lastLat,lastLon),n.z];
       if(!bestKey||key[0]>bestKey[0]||(key[0]===bestKey[0]&&(key[1]>bestKey[1]||(key[1]===bestKey[1]&&key[2]>bestKey[2])))){best=n;bestKey=key;}}
      for(const c of n.children||[])walk(c);};
    for(const r of roots)walk(r);
    if(!best)break;
-   const sub=best.children.reduce((a,c)=>a+count(c),0);
-   if(sub>left&&evicted>0)break;
-   left-=Math.max(1,sub);
-   for(const c of best.children)disposeSubtree(c);
-   best.children=null;best.refining=false;best.mesh.visible=true;
+   const descendants=[];
+   const collect=n=>{for(const c of n.children||[]){collect(c);if(c.mesh||c.loading||c.buildQueued)descendants.push(c);}};
+   collect(best);
+   descendants.sort((a,b)=>b.z-a.z||groundDistance(b,lastLat,lastLon)-groundDistance(a,lastLat,lastLon));
+   let disposedHere=0;
+   for(const c of descendants){
+    if(left<=0||stats.resident<=target)break;
+    const wasResident=!!c.mesh;
+    disposeOne(c);disposedHere++;left--; /* budget bounds cancellations too: aborting a whole loading/build-queued subtree in one call was an unbounded burst */
+    if(wasResident)evicted++;else cancelled++;
+   }
+   if(!disposedHere)break; /* no progress possible: never spin */
+   if(!best.children.some(c=>c.mesh||c.loading||c.buildQueued))best.children=null;
+   best.refining=false;best.mesh.visible=true;
   }
   stats.shedEvicted+=evicted;stats.residentTarget=target;
-  return {before,after:stats.resident,evicted};
+  return {before,after:stats.resident,evicted,cancelled};
  }
  function update(camera){const now=performance.now();if(now-last<350)return;last=now;tick++;
-  for(let bi=0;bi<Math.min(mobile?2:8,warpBudget(root.UniverseSpeed?.get?.()).buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();
+  /* Polish23: read the central gate once per tick. Tile geometry
+   * builds (build-queue drain) are admission too — on mobile they
+   * wait while a heavy holder runs or evictions are undrained;
+   * the parent tile stays visible, so no hole. */
+  let evictionPending=0,heavyHolder=null;
+  try{evictionPending=root.__evictionPending?.()||0;}catch(e){}
+  try{heavyHolder=(typeof root.__heavyHolder==='function'?root.__heavyHolder():root.__heavyHolderKind)||null;}catch(e){}
+  const buildHeld=mobile&&(heavyHolder||evictionPending>0);
+  for(let bi=0;!buildHeld&&bi<Math.min(mobile?2:8,warpBudget(root.UniverseSpeed?.get?.()).buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();job.n.buildQueued=false;
    if(nodes.get(job.n.id)!==job.n||job.n.mesh){releaseTileImage(job.image);stats.abandoned++;}
    else{try{geom(job.n,job.d,job.image);stats.loaded++;if(job.image)stats.imageryLoaded++;}catch(e){releaseTileImage(job.image);stats.failures++;}}}
   stats.buildQueued=buildQueue.length;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);
@@ -247,11 +272,27 @@ function mount(T,E,group,origin,texture,globalDEM){
    * tile requests are shed first (detail by distance; nearest
    * detail and residency ceiling unchanged, no texture cut). */
   const anticipateAdmission=root.__anticipateAdmission?.tileAdmission;
-  const admitted=sorted.slice(0,Math.min(wb.admission,mobile?12:Infinity,Number.isFinite(anticipateAdmission)?anticipateAdmission:Infinity));
+  /* Eviction drain before tile admission (takeover-seq): the
+   * app publishes queued budgeted evictions (app dispose queue
+   * + cold/geometry queues, drained a chunk first); the pure
+   * policy holds admission while they drain at high committed
+   * residency and never admits past the committed ceiling
+   * (resident+loading+buildQueued). Shed/prune above already
+   * ran this tick; this gates NEW loads on the drain. */
+  stats.evictionPending=evictionPending;stats.heavyHolder=heavyHolder;
+  const admissionCap=Math.min(wb.admission,mobile?12:Infinity,Number.isFinite(anticipateAdmission)?anticipateAdmission:Infinity);
+  const decision=root.UniverseAnticipate?.tileAdmissionDecision
+   ?root.UniverseAnticipate.tileAdmissionDecision({resident:stats.resident,loading:stats.loading,buildQueued:buildQueue.length,cap:maxResident,residentTarget:Number.isFinite(anticipateTarget)?anticipateTarget:null,evictionPending,admissionCap,constrained:mobile,heavyHolder})
+   :{admit:admissionCap,reason:'admit'};
+  stats.admissionHeld=decision.admit>0?null:decision.reason;
+  stats.committed=stats.resident+stats.loading+buildQueue.length;
+  const admitted=sorted.slice(0,decision.admit);
   stats.requestsShed+=sorted.length-admitted.length;
-  stats.requestsQueued=admitted.length;
   const concurrency=Math.min(root.UniverseRuntime?.quality().tileConcurrency||4,wb.concurrency);
-  for(const [n] of admitted){if(stats.loading>=concurrency||stats.resident+stats.loading>=Math.min(maxResident,Number.isFinite(anticipateTarget)?anticipateTarget:maxResident))break;if(nodes.get(n.id)===n)load(n);}
+  let started=0;
+  for(const [n] of admitted){if(stats.loading>=concurrency||stats.resident+stats.loading+buildQueue.length>=Math.min(maxResident,Number.isFinite(anticipateTarget)?anticipateTarget:maxResident))break;if(nodes.get(n.id)===n&&load(n))started++;}
+  stats.requestsQueued=started; /* polish8: was admitted.length — requests concurrency/cap never started read as queued load in the log */
+  stats.committed=stats.resident+stats.loading+buildQueue.length;
  }
  roots.forEach(n=>n.mesh.visible=true);return {update,stats,parent,shedResident,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){const end=performance.now()+ms;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
@@ -277,15 +318,14 @@ async function localPatch(lat,lon,spanM=680,n=65){
   if(keys.size<=12)break;
  }
  if(z<10)throw Error('Local patch exceeds tile budget');
- const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),9000),tiles=new Map();
- try{
-  const list=[...keys];
-  for(let i=0;i<list.length;i+=4)await Promise.all(list.slice(i,i+4).map(async key=>{
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),30000),tiles=new Map();
+ try{ /* polish23: sequential tile fetch+decode (was 4 parallel) */
+  for(const key of keys){
    const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+key+'.png';
    const response=await terrainFetch(url,{mode:'cors',signal:abort.signal});if(!response.ok)throw Error('Elevation tile '+response.status);
    const bmp=await createImageBitmap(await response.blob());const c=document.createElement('canvas');c.width=c.height=256;
    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bmp,0,0,256,256);bmp.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
-  }));
+  }
  }finally{clearTimeout(timer);}
  const abs=refs.map(({p,u,v})=>{const h=p.map(t=>{const d=tiles.get(t.key),i=t.index;return d[i]*256+d[i+1]+d[i+2]/256-32768;});return h[0]*(1-u)*(1-v)+h[1]*u*(1-v)+h[2]*(1-u)*v+h[3]*u*v;});
  if(abs.some(h=>!Number.isFinite(h)||h< -12000||h>10000))throw Error('Invalid measured elevation');
@@ -316,12 +356,12 @@ async function antarcticImagery(lat,lon,spanM=680,n=128){
   refs.push({p:[ref(ix,iy),ref(ix+1,iy),ref(ix,iy+1),ref(ix+1,iy+1)],w:[(1-u)*(1-v),u*(1-v),(1-u)*v,u*v]});
  }
  if(keys.size>12)throw Error('Antarctic imagery tile budget exceeded');
- const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
- try{await Promise.all([...keys].map(async key=>{
+ const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),30000);
+ try{for(const key of keys){ /* polish23: sequential, was up to 12 parallel decodes */
    const url='https://overlord.pgc.umn.edu/arcgis/rest/services/imagery/ant_pgc_composite_mosaic/MapServer/tile/'+level+'/'+key;
    const r=await terrainFetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('PGC tile '+r.status);
    const bitmap=await createImageBitmap(await r.blob());const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,256,256);bitmap.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
- }));}finally{clearTimeout(timer);}
+ }}finally{clearTimeout(timer);}
  const canvas=document.createElement('canvas');canvas.width=canvas.height=n;const ctx=canvas.getContext('2d'),image=ctx.createImageData(n,n);let covered=0;
  for(let k=0;k<refs.length;k++){const {p,w}=refs[k];for(let c=0;c<4;c++)image.data[k*4+c]=Math.round(p.reduce((a,[key,index],i)=>a+tiles.get(key)[index+c]*w[i],0));if(image.data[k*4+3]>250)covered++;}
  const coverage=covered/refs.length;if(coverage<.95)throw Error('PGC imagery missing coverage');
@@ -347,13 +387,13 @@ async function localImagery(lat,lon,spanM=680,n=128){
  if(keys.size<=12)break;
  }
  if(zoom<9||keys.size>12)throw Error('Imagery tile budget exceeded');
- const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),12000);
- try{const list=[...keys];for(let i=0;i<list.length;i+=4)await Promise.all(list.slice(i,i+4).map(async key=>{
+ const tiles=new Map(),abort=new AbortController(),timer=setTimeout(()=>abort.abort(),30000);
+ try{for(const key of keys){ /* polish23: sequential, was 4 parallel decodes */
    const [x,y]=key.split('/');const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+zoom+'/'+y+'/'+x+'.jpg';
    const r=await terrainFetch(url,{mode:'cors',signal:abort.signal});if(!r.ok)throw Error('EOX tile '+r.status);
    const bitmap=await createImageBitmap(await r.blob());const c=document.createElement('canvas');c.width=c.height=256;
    const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0,256,256);bitmap.close();tiles.set(key,ctx.getImageData(0,0,256,256).data);
-  }));}finally{clearTimeout(timer);}
+  }}finally{clearTimeout(timer);}
  const canvas=document.createElement('canvas');canvas.width=canvas.height=n;
  const ctx=canvas.getContext('2d'),image=ctx.createImageData(n,n);let nonBlack=0;
  for(let k=0;k<refs.length;k++){const {p,w}=refs[k];let sum=0;for(let c=0;c<3;c++){const val=Math.round(p.reduce((a,[key,index],i)=>a+tiles.get(key)[index+c]*w[i],0));image.data[k*4+c]=val;sum+=val;}image.data[k*4+3]=255;if(sum>10)nonBlack++;}

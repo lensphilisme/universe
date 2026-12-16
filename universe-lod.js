@@ -147,6 +147,12 @@
   function createController(options) {
     options = options || {};
     var loadTexture = options.loadTexture || null;
+    /* Polish32: injected disposal for possibly-shared textures.
+       The globe map this controller swaps away may be the shared
+       daymap/hires object other consumers still bind; the app
+       releases the globe ref instead of disposing outright.
+       Absent the hook, legacy direct dispose. */
+    var disposeTexture = options.disposeTexture || function (tex) { if (tex && tex.dispose) tex.dispose(); };
     /* Tier selection is injected (UniverseRuntime.selectTextureTier in
        the app) so phones/limited devices stream the 4K tier of the same
        real map instead of the 8K file; absent a selector the manifest
@@ -219,7 +225,7 @@
           if (st.band !== null && textureTier(st.band) !== 'high') {
             /* Band dropped back while loading: release immediately,
                never show a texture the band no longer wants. */
-            if (tex && tex.dispose) tex.dispose();
+            disposeTexture(tex, body, 'high-band-drop');
             return;
           }
           var old = body.material.map;
@@ -228,15 +234,15 @@
           st.hi = tex;
           st.tier = 'high';
           st.hiFailures = 0;
-          if (old && old !== tex && old !== st.low && old.dispose) old.dispose();
-        }, function () { st.loadingHi = false; st.tier = 'low'; st.hiFailures = (st.hiFailures || 0) + 1; });
+          if (old && old !== tex && old !== st.low) disposeTexture(old, body, 'low');
+        }, function () { st.loadingHi = false; st.tier = 'low'; st.hiFailures = (st.hiFailures || 0) + 1; }, body, 'high');
         return;
       }
       /* tier low: release the high-res map (controller-held or the one
          the eager boot loader put on the material), restore the low map. */
       if (st.hi) {
         var hi = st.hi; st.hi = null;
-        if (hi && hi.dispose) hi.dispose();
+        if (hi) disposeTexture(hi, body, 'high');
       }
       function setLow(tex) {
         st.low = tex;
@@ -244,7 +250,7 @@
           var prev = body.material.map;
           body.material.map = tex;
           body.material.needsUpdate = true;
-          if (prev && prev !== tex && prev.dispose) prev.dispose();
+          if (prev && prev !== tex) disposeTexture(prev, body, 'high');
         }
         st.tier = 'low';
       }
@@ -253,7 +259,7 @@
         loadTexture(body.lowUrl, function (tex) {
           if (textureTier(st.band == null ? 0 : st.band) === 'low') setLow(tex);
           else st.low = tex; /* band went high meanwhile: cache only */
-        }, function () { st.tier = 'low'; });
+        }, function () { st.tier = 'low'; }, body, 'low');
         return;
       }
       if (body.lowFactory) {
@@ -328,7 +334,7 @@
     function dispose() {
       Object.keys(bodies).forEach(function (id) {
         var st = bodies[id];
-        if (st.hi && st.hi.dispose) st.hi.dispose();
+        if (st.hi) disposeTexture(st.hi, { id: id }, 'high');
         st.hi = null;
       });
       bodies = {};

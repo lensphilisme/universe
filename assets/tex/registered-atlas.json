@@ -1,0 +1,183 @@
+{
+  "_note": "Polish7 registered ground-atlas metadata. One entry per landable body with no registered local photograph (Earth/Moon/Mars have one; Titan's DISR crop is reference-only (not ground imagery); its globe mosaic is registered here since polish9 verified its longitude frame against Xanadu/Kraken Mare/Ontario Lacus and rolled it 180 degrees). Registration is the exact convention UniverseRealism.surfaceGeo produces: u = lonEast/360 + 0.5, v = lat/180 + 0.5, north first. Each entry was verified against a named feature anchor in the actual file (anchor.imageU is where that feature sits in the image; it must equal ((lonEast+180) mod 360)/360). The ground samples the same texture object as the globe (base or hires tier, same source) except Venus, whose globe is the cloud deck: its ground atlas is the Magellan-based surface map already on disk. Ceres/Pluto have no hires tier, so this file, not hires/manifest.json, is the registration authority. If the Enceladus Cassini 2024 atlas workflow lands, update the enceladus entry to that source in the same change.",
+  "bodies": {
+    "ceres": {
+      "anchor": {
+        "feature": "Occator crater faculae (brightest pixels on the map)",
+        "imageU": 0.173,
+        "lat": 19.8,
+        "lonEast": 238.8
+      },
+      "atlasFile": "assets/tex/ceres_2k.jpg",
+      "atlasWidth": 2048,
+      "coverage": "global; local detail limited by source grid",
+      "nativeGridM": 1441,
+      "registeredMeasured": true,
+      "source": "NASA/JPL Dawn HAMO global map (PIA20354), desaturated, rolled 180 degrees in longitude in polish7 from its published 0..360 east frame to the -180..180 frame every other atlas uses"
+    },
+    "dione": {
+      "anchor": {
+        "feature": "wispy terrain, trailing-hemisphere centre",
+        "imageU": 0.75,
+        "lat": 0,
+        "lonEast": 90
+      },
+      "atlasFile": "assets/tex/dione_2k.jpg",
+      "atlasWidth": 1440,
+      "coverage": "global mosaic with historic gaps; local detail limited by source grid",
+      "hiresFile": "assets/tex/hires/dione.jpg",
+      "nativeGridM": 2450,
+      "registeredMeasured": true,
+      "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage), same source at base 1024px and hires 1440px tiers"
+    },
+    "enceladus": {
+      "anchor": {
+        "feature": "south-polar terrain at the DEM site",
+        "imageU": 0.5,
+        "lat": -55,
+        "lonEast": 0
+      },
+      "atlasFile": "assets/tex/enceladus_2k.jpg",
+      "atlasWidth": 1440,
+      "coverage": "global mosaic with historic gaps; local detail limited by source grid",
+      "hiresFile": "assets/tex/hires/enceladus.jpg",
+      "nativeGridM": 1100,
+      "registeredMeasured": true,
+      "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage), same source at base 1024px and hires 1440px tiers"
+    },
+    "europa": {
+      "anchor": {
+        "feature": "Pwyll crater bright rays",
+        "imageU": 0.746,
+        "lat": -25.2,
+        "lonEast": 88.6
+      },
+      "atlasFile": "assets/tex/europa_2k.jpg",
+      "atlasWidth": 1440,
+      "coverage": "global mosaic with historic gaps; local detail limited by source grid",
+      "hiresFile": "assets/tex/hires/europa.jpg",
+      "nativeGridM": 6810,
+      "registeredMeasured": true,
+      "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage), same source at base 1024px and hires 1440px tiers"
+    },
+    "mercury": {
+      "anchor": {
+        "feature": "Caloris basin bright plains",
+        "imageU": 0.95,
+        "lat": 30,
+        "lonEast": 162
+      },
+      "atlasFile": "assets/tex/mercury_2k.jpg",
+      "atlasWidth": 8192,
+      "coverage": "global; local detail limited by source grid",
+      "hiresFile": "assets/tex/hires/mercury.jpg",
+      "nativeGridM": 1871,
+      "registeredMeasured": true,
+      "source": "Solar System Scope / CC BY 4.0 (representative planetary map), same source at base 2048px and hires 8192px tiers"
+    },
+    "mimas": {
+      "anchor": {
+        "feature": "Herschel crater",
+        "imageU": 0.189,
+        "lat": -1.4,
+        "lonEast": -111.8
+      },
+      "atlasFile": "assets/tex/mimas_2k.jpg",
+      "atlasWidth": 1440,
+      "coverage": "mapped region plus matched-tone unmapped fill (north polar cap); local detail limited by source grid",
+      "hiresFile": "assets/tex/hires/mimas.jpg",
+      "nativeGridM": 865,
+      "registeredMeasured": true,
+      "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage), same source at base 1024px and hires 1440px tiers"
+    },
+    "pluto": {
+      "anchor": {
+        "feature": "Sputnik Planitia bright western lobe",
+        "imageU": 0.951,
+        "lat": 20,
+        "lonEast": 180
+      },
+      "atlasFile": "assets/tex/pluto_2k.jpg",
+      "atlasWidth": 2048,
+      "coverage": "encounter hemisphere mapped; far side and south are smooth source fill, disclosed in the texture README",
+      "nativeGridM": 3646,
+      "registeredMeasured": true,
+      "source": "New Horizons global mosaic (NASA/JHUAPL/SwRI), rolled 180 degrees in longitude at fix3 so lon 0 is map centre and Sputnik Planitia sits at lon 180"
+    },
+    "rhea": {
+      "anchor": {
+        "feature": "anti-Saturn DEM site at the map seam",
+        "imageU": 1,
+        "lat": 0,
+        "lonEast": 180
+      },
+      "atlasFile": "assets/tex/rhea_2k.jpg",
+      "atlasWidth": 1440,
+      "coverage": "mapped region plus matched-tone unmapped fill; the anti-Saturn site sits at the fill boundary, coloured exactly as the globe shows it",
+      "hiresFile": "assets/tex/hires/rhea.jpg",
+      "nativeGridM": 3333,
+      "registeredMeasured": true,
+      "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage), same source at base 1024px and hires 1440px tiers"
+    },
+    "tethys": {
+      "anchor": {
+        "feature": "Odysseus crater",
+        "imageU": 0.142,
+        "lat": 32.8,
+        "lonEast": -128.9
+      },
+      "atlasFile": "assets/tex/tethys_2k.jpg",
+      "atlasWidth": 1440,
+      "coverage": "global mosaic with historic gaps; local detail limited by source grid",
+      "hiresFile": "assets/tex/hires/tethys.jpg",
+      "nativeGridM": 2318,
+      "registeredMeasured": true,
+      "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage), same source at base 1024px and hires 1440px tiers"
+    },
+    "titan": {
+      "anchor": {
+        "feature": "Xanadu bright region (15S, 100W; bright-excess centroid measured in the file)",
+        "imageU": 0.232,
+        "lat": -15,
+        "lonEast": -100
+      },
+      "atlasFile": "assets/tex/titan_2k.jpg",
+      "atlasWidth": 2048,
+      "coverage": "global near-IR mosaic; local detail limited by source grid; orange tint is a disclosed visible-light approximation, not measured colour",
+      "nativeGridM": 7898,
+      "registeredMeasured": true,
+      "source": "NASA/JPL-Caltech/Univ. Arizona Cassini ISS 938 nm global mosaic PIA22770, tinted orange (disclosed); polish9 rolled 180 degrees in longitude from its published anti-Saturn-centred frame (360..0W left-to-right, centre 180W) to the -180..180 frame every other atlas uses \u2014 Xanadu centroid u=0.732 before the roll (264E=96W), Kraken Mare dark minimum u=0.137 (311W), Ontario Lacus u=0.493 (182W)"
+    },
+    "triton": {
+      "anchor": {
+        "feature": "cantaloupe terrain at the DEM site, inside the mapped lens",
+        "imageU": 0.589,
+        "lat": 20,
+        "lonEast": 32
+      },
+      "atlasFile": "assets/tex/triton_2k.jpg",
+      "atlasWidth": 1440,
+      "coverage": "encounter hemisphere mapped; unmapped data is flat grey fill, honest absence, not terrain",
+      "hiresFile": "assets/tex/hires/triton.jpg",
+      "nativeGridM": 5901,
+      "registeredMeasured": true,
+      "source": "NASA JPL / Caltech / USGS Voyager mosaic (historic, incomplete coverage), same source at base 1024px and hires 1440px tiers; unmapped hemisphere carries the disclosed grey-112 fill"
+    },
+    "venus": {
+      "anchor": {
+        "feature": "Maxwell Montes radar-bright highlands",
+        "imageU": 0.509,
+        "lat": 65.2,
+        "lonEast": 3.3
+      },
+      "atlasFile": "assets/tex/venus_surface_2k.jpg",
+      "atlasWidth": 2048,
+      "coverage": "global radar-derived surface; local detail limited by source grid",
+      "groundAtlasFile": "assets/tex/venus_surface_2k.jpg",
+      "nativeGridM": 18563,
+      "registeredMeasured": true,
+      "source": "Solar System Scope venus_surface / CC BY 4.0, Magellan-based surface map (the globe texture is the cloud deck and is never sampled as ground)"
+    }
+  },
+  "registration": "IAU east-positive planetocentric equirectangular -180..180, north first"
+}

@@ -190,5 +190,5 @@ test('labels: the info card can only open outside the sim', () => {
 
 test('labels: launch-only and dive-transit frames hide labels too', () => {
   assert.match(app, /else if\(launchActive\)\{updateLaunch\(dt\);hideAllLabels\(\);hideInfoPanel\(\);renderer\.render\(scene,camera\)\}/);
-  assert.match(app, /UniverseTransit\.frame\(renderer,Math\.min\(rawDt,2\)\)\)\{hideAllLabels\(\);hideInfoPanel\(\)\}/);
+  assert.match(app, /UniverseTransit\.frame\(renderer,frameDt\)\)\{hideAllLabels\(\);hideInfoPanel\(\)\}/);
 });

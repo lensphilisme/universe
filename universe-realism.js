@@ -12,7 +12,7 @@ function body(id,name,group,radiusKm,muKm3S2,opts){
   gravity:(muKm3S2&&radiusKm)?muKm3S2/(radiusKm*radiusKm)*1000:null,landable:false},opts||{});
 }
 const BODIES={
- sun:body('sun','Sun','other',696000,132712440018,{parent:null,distParentKm:0,defaultOrbitKm:3480000,minOrbitKm:1044000,maxOrbitKm:6960000,kind:'star'}),
+ sun:body('sun','Sun','other',695700,132712440018,{parent:null,distParentKm:0,defaultOrbitKm:3478500,minOrbitKm:1043550,maxOrbitKm:6957000,kind:'star'}),
  mercury:body('mercury','Mercury','planets',2439.7,22031.9,{landable:true,parent:'sun',distParentKm:57909050}),
  venus:body('venus','Venus','planets',6051.8,324858.6,{landable:true,parent:'sun',distParentKm:108208000}),
  earth:body('earth','Earth','planets',6371,398600.4,{landable:true,parent:'sun',distParentKm:AU_KM,maxOrbitKm:500000}),
@@ -24,7 +24,7 @@ const BODIES={
 
  moon:body('moon','Moon','moons',1737.4,4902.8,{landable:true,parent:'earth',distParentKm:384400}),
  phobos:body('phobos','Phobos','moons',11.118816520787691,0.000711,{parent:'mars',distParentKm:9376}),
- deimos:body('deimos','Deimos','moons',6.2,0.000098,{parent:'mars',distParentKm:23463}),
+ deimos:body('deimos','Deimos','moons',6.27,0.000098,{parent:'mars',distParentKm:23463}),
  io:body('io','Io','moons',1821.6,5959.9,{parent:'jupiter',distParentKm:421700}),
  europa:body('europa','Europa','moons',1560.8,3202.7,{landable:true,parent:'jupiter',distParentKm:671034}),
  ganymede:body('ganymede','Ganymede','moons',2634.1,9887.8,{parent:'jupiter',distParentKm:1070412}),
@@ -37,7 +37,7 @@ const BODIES={
  rhea:body('rhea','Rhea','moons',763.8,153.94,{landable:true,parent:'saturn',distParentKm:527108}),
  titan:body('titan','Titan','moons',2574.7,8978.14,{landable:true,parent:'saturn',distParentKm:1221870}),
  iapetus:body('iapetus','Iapetus','moons',734.5,120.5,{parent:'saturn',distParentKm:3560820}),
- miranda:body('miranda','Miranda','moons',235.8,4.4,{parent:'uranus',distParentKm:129390}),
+ miranda:body('miranda','Miranda','moons',235.8,4.4,{parent:'uranus',distParentKm:129900}),
  ariel:body('ariel','Ariel','moons',578.9,90.3,{parent:'uranus',distParentKm:191020}),
  umbriel:body('umbriel','Umbriel','moons',584.7,78.2,{parent:'uranus',distParentKm:266300}),
  titania:body('titania','Titania','moons',788.4,235.3,{parent:'uranus',distParentKm:435910}),
@@ -47,12 +47,12 @@ const BODIES={
  nereid:body('nereid','Nereid','moons',170,2.07,{parent:'neptune',distParentKm:5513400}),
  charon:body('charon','Charon','moons',606,105.88,{parent:'pluto',distParentKm:19591}),
 
- ceres:body('ceres','Ceres','other',469.7,62.63,{landable:true,parent:'sun',distParentKm:2.767*AU_KM,kind:'asteroid'}),
+ ceres:body('ceres','Ceres','other',469.7,62.63,{landable:true,parent:'sun',distParentKm:2.76555260*AU_KM,kind:'asteroid'}),
  pluto:body('pluto','Pluto','other',1188.3,869.6,{landable:true,parent:'sun',distParentKm:39.482*AU_KM,kind:'dwarf planet'}),
- haumea:body('haumea','Haumea','other',816,267,{parent:'sun',distParentKm:43.13*AU_KM,kind:'dwarf planet'}),
- makemake:body('makemake','Makemake','other',715,207,{parent:'sun',distParentKm:45.43*AU_KM,kind:'dwarf planet'}),
- eris:body('eris','Eris','other',1163,1108,{parent:'sun',distParentKm:67.78*AU_KM,kind:'dwarf planet'}),
- halley:body('halley',"Halley's Comet",'other',5.5,null,{parent:'sun',distParentKm:17.83*AU_KM,kind:'comet',defaultOrbitKm:25,minOrbitKm:8,maxOrbitKm:500,dynamicsParent:'sun'}),
+ haumea:body('haumea','Haumea','other',797.5,267,{parent:'sun',distParentKm:43.06029024*AU_KM,kind:'dwarf planet'}),
+ makemake:body('makemake','Makemake','other',715,207,{parent:'sun',distParentKm:45.57093317*AU_KM,kind:'dwarf planet'}),
+ eris:body('eris','Eris','other',1163,1108,{parent:'sun',distParentKm:67.93394688*AU_KM,kind:'dwarf planet'}),
+ halley:body('halley',"Halley's Comet",'other',5.5,null,{parent:'sun',distParentKm:17.834145*AU_KM,kind:'comet',defaultOrbitKm:25,minOrbitKm:8,maxOrbitKm:500,dynamicsParent:'sun'}),
  iss:body('iss','ISS','other',0.0545,null,{parent:'earth',distParentKm:6779,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.15,maxOrbitKm:50,dynamicsParent:'earth',dynamicsRadiusKm:6779}),
  hubble:body('hubble','Hubble','other',0.0065,null,{parent:'earth',distParentKm:6906,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'earth',dynamicsRadiusKm:6906}),
  jwst:body('jwst','James Webb','other',0.0105,null,{parent:'earth',distParentKm:1500000,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.1,maxOrbitKm:100,dynamicsParent:'sun',dynamicsRadiusKm:1.01*AU_KM}),
@@ -63,14 +63,53 @@ const BODIES={
  odyssey:body('odyssey','Mars Odyssey','other',0.0035,null,{parent:'mars',distParentKm:3790,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'mars',dynamicsRadiusKm:3790}),
  clipper:body('clipper','Europa Clipper','other',0.015,null,{parent:'sun',distParentKm:3*AU_KM,kind:'spacecraft',defaultOrbitKm:1,minOrbitKm:0.1,maxOrbitKm:100,dynamicsParent:'sun'}),
  lucy:body('lucy','Lucy','other',0.007,null,{parent:'sun',distParentKm:3*AU_KM,kind:'spacecraft',defaultOrbitKm:0.5,minOrbitKm:0.05,maxOrbitKm:50,dynamicsParent:'sun'}),
- voyager1:body('voyager1','Voyager 1','other',0.00185,null,{parent:'sun',distParentKm:172.59*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
- voyager2:body('voyager2','Voyager 2','other',0.00185,null,{parent:'sun',distParentKm:144.68*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
+ voyager1:body('voyager1','Voyager 1','other',0.00185,null,{parent:'sun',distParentKm:172.5801*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
+ voyager2:body('voyager2','Voyager 2','other',0.00185,null,{parent:'sun',distParentKm:144.6765*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'}),
  newhorizons:body('newhorizons','New Horizons','other',0.0015,null,{parent:'sun',distParentKm:66.25*AU_KM,kind:'spacecraft',defaultOrbitKm:0.05,minOrbitKm:0.02,maxOrbitKm:10,dynamicsParent:'sun'})
 };
 // Reference ellipsoid semiaxes (km); gas giants use the conventional 1-bar level.
 // Mean radii remain the altitude reference and the gravity model's convention.
-const AXES={mercury:[2440.53,2438.26],venus:[6051.8,6051.8],earth:[6378.137,6356.752],mars:[3396.19,3376.2],jupiter:[71492,66854],saturn:[60268,54364],uranus:[25559,24973],neptune:[24764,24341],moon:[1738.1,1736.0],ceres:[482.1,445.9]};
+/* Makemake/Eris (polish11): Makemake equatorial 1434 km x polar
+ * ~1420 km from the 2011 stellar occultation reanalysis (Brown et
+ * al. 2013, ApJL 767, L7; projected elongation <=1.02-1.06, polar
+ * diameter an upper-limit-flavoured fit, flattening ~0.01 — nearly
+ * spherical, NOT the Ortiz et al. 2012 preferred 1430x1502 km
+ * projected ellipse, which the reanalysis found unjustified).
+ * Eris is measured close to spherical: diameter 2326+-12 km from
+ * the 2010 occultation (Sicardy et al. 2011, Nature 478, 493-496),
+ * so equatorial=polar=1163 km is the measured shape, not a
+ * placeholder. Nereid gets NO axes entry: its shape is unknown
+ * (Voyager 2 could not constrain it; light-curve/thermal work caps
+ * a:c at 1.3:1, Kiss et al. 2016) — the sphere is a disclosed
+ * placeholder, never an invented ellipsoid. */
+const AXES={mercury:[2440.53,2438.26],venus:[6051.8,6051.8],earth:[6378.137,6356.752],mars:[3396.19,3376.2],jupiter:[71492,66854],saturn:[60268,54364],uranus:[25559,24973],neptune:[24764,24341],moon:[1738.1,1736.0],ceres:[482.1,445.9],makemake:[717,710],eris:[1163,1163]};
 for(const [id,[equatorial,polar]] of Object.entries(AXES))Object.assign(BODIES[id],{equatorialRadiusKm:equatorial,polarRadiusKm:polar});
+/* Triaxial bodies (polish10): Haumea's 3.915 h spin stretches it into
+ * a triaxial ellipsoid, semi-axes a>b>c — it rendered as a sphere of
+ * radius 816 km, so the rugby-ball fact panel described a shape the
+ * scene never showed. Semi-axes a=1161, b=852, c=513 km and
+ * volume-equivalent diameter 1595 km (radiusKm=797.5, the altitude /
+ * gravity reference) from the 2017 multi-chord stellar occultation +
+ * rotational light curves (Ortiz et al. 2017, Nature 550, 219-223).
+ * The 1704x1138 km occultation limb is the projected ellipse, not
+ * 2b x 2c — c is 513, not 569. equatorialRadiusKm=a (max radius, for
+ * near/far culling), polarRadiusKm=c; axesKm=[a,b,c] drives the
+ * geometry scale (x=a, y=c polar, z=b) and triaxial clearance. */
+/* Polish11 irregular moons, semi-axes [a,b,c] km (a = long axis,
+ * toward the parent for these synchronous rotators; c = polar):
+ * Deimos 8.04x5.89x5.11, best-fit ellipsoid to the SPC shape model
+ * (Ernst et al. 2023; mean radius 6.27 km from the model volume —
+ * the ellipsoid's own volume-equivalent radius is 6.23 km, inside
+ * the errors). Amalthea 125x73x64 (250x146x128 km best ellipsoidal
+ * approximation, Galileo imaging). Proteus 220x208x202 (NASA
+ * Neptunian satellite fact sheet radii; Karkoschka 2003
+ * 440x416x404 km — Stooke's 1994 limb model 424x390x396 km with
+ * the 396 km axis as rotation axis differs in detail, and Proteus
+ * is really an irregular polyhedron, so any ellipsoid is an
+ * approximation of a boxy body). All three rendered as spheres
+ * before this batch while their panels called them irregular. */
+const TRIAXIAL={haumea:[1161,852,513],deimos:[8.04,5.89,5.11],amalthea:[125,73,64],proteus:[220,208,202]};
+for(const [id,axes] of Object.entries(TRIAXIAL))Object.assign(BODIES[id],{axesKm:axes.slice(),equatorialRadiusKm:axes[0],polarRadiusKm:axes[2]});
 /* Published surface values where the spherical mu/R^2 value is not the
    conventional quoted gravity (gas-giant 1-bar level, irregular moons). */
 Object.assign(BODIES.sun,{gravity:274});
@@ -145,9 +184,18 @@ function gravityAt(id,altitudeKm){
  }
  return b.gravity;
 }
+/* Largest semi-axis: the clearance every orbit/zoom floor must
+   clear. Mean radius alone put the minimum orbit INSIDE Amalthea
+   (86 km floor vs 125 km long axis) and Haumea (821 vs 1161 km). */
+function maxRadiusKm(b){
+ if(!b)return 0;
+ return Math.max(b.radiusKm,b.equatorialRadiusKm||0,b.polarRadiusKm||0,
+  ...(b.axesKm||[]));
+}
 function orbitBounds(id){
  const b=BODIES[id];if(!b)return null;
- const min=b.minOrbitKm||Math.max(b.radiusKm+Math.max(2,b.radiusKm*0.03),b.radiusKm*1.03);
+ const maxR=maxRadiusKm(b);
+ const min=b.minOrbitKm||Math.max(maxR+Math.max(2,maxR*0.03),maxR*1.03);
  let max=b.maxOrbitKm||Math.max(min*2,b.radiusKm*20);
  let def=b.defaultOrbitKm||Math.min(max,Math.max(min,b.radiusKm*3));
  const parent=BODIES[b.parent];
@@ -285,14 +333,37 @@ function localSurveyCoverage(dem,lat,lon){
  }
  return {heightM:h,weight,source:q.source,nativeSpacingM:q.nativeSpacingM??null,x,z,spanM:q.span};
 }
+/* Polish30 registration: the shipped global grids are periodic in
+   longitude (width x spacingDegrees = 360), so column i+1 wraps to
+   column 0 across the antimeridian — the old (width-1) scaling
+   stretched every feature eastward by up to a full cell (0.25 deg on
+   Moon/Mars, 0.5 deg on Earth; seam jump sampled at 1,192 m on the
+   Moon) and never interpolated across the seam. Moon/Mars rasters are
+   cell-centred (720 rows x 0.25 deg = 180: row centres at
+   89.875..-89.875, column centres offset half a cell from -180);
+   Earth is node-registered (361 rows pole-to-pole, tools/
+   import-global-earth.py writes lon=-180+i*0.5, lat=90-j*0.5).
+   Within half a cell of a pole on a cell-centred grid the sample
+   blends to the polar row mean — the pole is one point, and the
+   row's longitude variation is the small circle around it. */
+const _poleRowMean=new WeakMap();
 function sampleGlobalDem(dem,lat,lon){
  if(!dem||!dem.heights)return null;
- const w=dem.width,h=dem.height;
- let u=((lon+180)%360+360)%360/360*(w-1);
- let v=(90-Math.max(-90,Math.min(90,lat)))/180*(h-1);
- const i=Math.floor(u),j=Math.min(h-2,Math.floor(v)),a=u-i,b=v-j;
+ const w=dem.width,h=dem.height,spacing=dem.spacingDegrees;
+ const cellCentred=spacing>0&&Math.abs(h*spacing-180)<1e-6;
+ const clat=Math.max(-90,Math.min(90,lat));
+ let u=((lon+180)%360+360)%360/360*w-(cellCentred?0.5:0);
+ let v=cellCentred?(90-clat)/spacing-0.5:(90-clat)/180*(h-1);
+ v=Math.max(0,Math.min(h-1,v));
+ const i=Math.floor(u),j=Math.min(h-2,Math.floor(v)),a=u-i,b=Math.min(1,v-j);
  const at=(x,y)=>dem.heights[y*w+((x%w)+w)%w];
- const global=at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
+ let global=at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;
+ if(cellCentred&&Math.abs(clat)>90-spacing/2){
+  let means=_poleRowMean.get(dem);
+  if(!means){means=[0,0];for(let x=0;x<w;x++){means[0]+=dem.heights[x]/w;means[1]+=dem.heights[(h-1)*w+x]/w;}_poleRowMean.set(dem,means);}
+  const t=(Math.abs(clat)-(90-spacing/2))/(spacing/2);
+  global=global*(1-t)+means[clat>0?0:1]*t;
+ }
  const survey=localSurveyCoverage(dem,lat,lon);
  return survey?global+(survey.heightM-global)*survey.weight:global;
 }
@@ -331,7 +402,7 @@ function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
    reported separately from interpolation spacing. */
 function landingHazards(dem,lat,lon,id,footprintM=25){
  if(!dem?.heights||!(dem.width>1&&dem.height>1))return {status:'unavailable',obstacles:'unknown'};
- const radius=(BODIES[id]?.radiusKm||6371)*1000,dy=Math.PI*radius/(dem.height-1),dx=2*Math.PI*radius*Math.max(.001,Math.cos(lat*Math.PI/180))/(dem.width-1);
+ const radius=(BODIES[id]?.radiusKm||6371)*1000,cell=dem.spacingDegrees>0?dem.spacingDegrees*Math.PI/180*radius:null,dy=cell||Math.PI*radius/(dem.height-1),dx=cell?cell*Math.max(.001,Math.cos(lat*Math.PI/180)):2*Math.PI*radius*Math.max(.001,Math.cos(lat*Math.PI/180))/(dem.width-1);
  const survey=localSurveyCoverage(dem,lat,lon),native=survey?.weight===1&&Number.isFinite(survey.nativeSpacingM)?survey.nativeSpacingM:Math.max(dx,dy);
  const span=Math.max(footprintM*2,native*2),patch=localPatch(dem,lat,lon,span,9,id);
  if(!patch||!patch.heights.every(Number.isFinite))return {status:'unavailable',obstacles:'unknown'};
@@ -344,7 +415,7 @@ function landingHazards(dem,lat,lon,id,footprintM=25){
 const api={BODIES:BODIES,PLACES:PLACES,AU_KM:AU_KM,destinations:destinations,
  separationKm:separationKm,angularDiameterDeg:angularDiameterDeg,apparentPx:apparentPx,
  phaseAngleDeg:phaseAngleDeg,illuminatedFraction:illuminatedFraction,
- gravityAt:gravityAt,orbitBounds:orbitBounds,orbitState:orbitState,travelPlan:travelPlan,
+ gravityAt:gravityAt,maxRadiusKm:maxRadiusKm,orbitBounds:orbitBounds,orbitState:orbitState,travelPlan:travelPlan,
  clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,jumpAirtime:jumpAirtime,
  resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,landingHazards:landingHazards,
  MODES:{OBSERVABLE:'observable',SIMULATION:'simulation'}};

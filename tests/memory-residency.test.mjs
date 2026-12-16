@@ -101,8 +101,8 @@ test('app wiring: hold, eviction at pad, budgeted base assignment', () => {
    * list, GPU copy released through the budgeted dispose queue,
    * and exit-to-observatory reassigns only through the texture
    * byte-budget pump — never a synchronous re-upload burst. */
-  assert.match(app, /mat\.map\.image&&mat\.map\.image\.width>2048[\s\S]*?observatoryHiresPending\.push[\s\S]*?queueDispose\(hiresTex\);n\+\+;return;/,
-    'LOD-owned hires globes release GPU copy at pad, identity retained, dispose budgeted');
+  assert.match(app, /mat\.map\.image&&mat\.map\.image\.width>2048[\s\S]*?observatoryHiresPending\.push[\s\S]*?releaseSharedTexture\(hiresTex,'globe:'\+key,true\);n\+\+;return;/,
+    'LOD-owned hires globes release GPU copy at pad, identity retained, dispose budgeted (polish32: at zero refs)');
   assert.match(app, /function restoreObservatoryHires\(\)[\s\S]*?pendingTextureUploads\.push/,
     'hires restore releases under the upload byte budget');
   assert.match(app, /if\(window\.UniverseLaunchHold\)return false;/,

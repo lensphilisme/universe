@@ -54,7 +54,14 @@
       warp: Math.max(1, num(s.warp, 1)),
       fps: s.fps == null ? null : num(s.fps),
       medianMs: s.medianMs == null ? (s.frame ? num(s.frame.medianMs) : null) : num(s.medianMs),
-      textureMiB: num(s.textureMiB != null ? s.textureMiB : res.textureMiBEstimate),
+      /* Polish9: census total now includes observatory+surface;
+       * thresholds below were calibrated on the flight scope
+       * (458 MiB owner log), so prefer the flight subtotal when
+       * present and let the logged total recalibrate later —
+       * silently rescoring on an unmeasured scope could defer
+       * the capsule preload out of its proven window. */
+      textureMiB: num(s.textureMiB != null ? s.textureMiB :
+        (res.censusFlightTextureMiBEstimate != null ? res.censusFlightTextureMiBEstimate : res.textureMiBEstimate)),
       programs: num(s.programs),
       queueRunning: num(q.running),
       queueQueued: num(q.queued), /* held jobs in Simulation: NOT load */
@@ -67,6 +74,15 @@
       tilesResident: num(tiles.resident),
       tilesCap: num(tiles.cap || s.tilesCap, 112),
       tilesLoading: num(tiles.loading),
+      /* takeover-seq audit: a fetched tile waiting in the build
+       * queue is committed residency (its geometry+imagery land
+       * next tick) but was invisible to every cap check, so
+       * resident+loading could sit under the cap while builds
+       * pushed the resident set over it. Count it everywhere. */
+      tilesBuildQueued: num(tiles.buildQueued),
+      evictionPending: num(s.evictionPending != null ? s.evictionPending :
+        (s.gpuRelease ? num(s.gpuRelease.disposeQueued) : 0) +
+        (s.restore ? num(s.restore.evictQueued) : 0)),
       pendingShow: num(lod.pendingShow != null ? lod.pendingShow : s.pendingShow),
       /* anticipate-3: after handoff, cold site/booster payload is
        * retired launch residency, not wanted work — it must not
@@ -106,7 +122,9 @@
     if (g.programs >= 160) add(1, 'programs-' + g.programs);
     if (g.programs >= 260) add(1, 'program-growth-' + g.programs);
     if (g.tilesCap && g.tilesResident >= g.tilesCap * 0.9) add(1, 'tiles-near-cap-' + g.tilesResident + '/' + g.tilesCap);
-    if (g.tilesCap && g.tilesResident + g.tilesLoading >= g.tilesCap) add(1, 'tiles-at-cap');
+    if (g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap) add(1, 'tiles-at-cap');
+    if (g.evictionPending >= 500) add(2, 'evictions-undrained-' + g.evictionPending);
+    else if (g.evictionPending >= 100) add(1, 'evictions-undrained-' + g.evictionPending);
     if (g.wantedCold >= 200) add(1, 'wantedCold-' + g.wantedCold);
     if (g.pendingShow >= 200) add(1, 'pendingShow-' + g.pendingShow);
     if (g.queueRunning > 0 && !g.warmComplete) add(2, 'queue-running+warmup-incomplete');
@@ -198,10 +216,11 @@
       moment === 'ignition' ? 'load-in-pad-idle-window' : 'defer-to-settle-window-never-stack-on-separation');
     check('queue-idle', g.queueRunning === 0, 'defer-heavy-loads');
     check('warmup-complete', g.warmComplete, 'coalesce-compile-one-per-pump');
-    check('tiles-below-cap', !(g.tilesCap && g.tilesResident + g.tilesLoading >= g.tilesCap), 'shed-resident-tiles-before-transfer');
+    check('tiles-below-cap', !(g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap), 'shed-resident-tiles-before-transfer');
     check('tiles-below-safe-target', g.tilesResident <= residentTarget(state), 'shed-resident-tiles-before-transfer');
     check('warp-survivable', g.warp <= 10000 || (g.fps != null && g.fps >= 20), 'warp-admission-minimum');
     check('visible', !g.hidden, 'wait-for-resume-settle');
+    check('evictions-drained', g.evictionPending === 0, 'drain-evictions-before-activate');
     return { moment: moment, level: a.level, score: a.score, reasons: a.reasons, checks: checks,
              ready: checks.every(function (c) { return c.ok; }) };
   }
@@ -219,6 +238,13 @@
   function residentTarget(state) {
     var g = signals(state), a = assess(state);
     if (!g.mobile) return Infinity;
+    /* Undrained eviction backlog is residency not yet freed:
+     * shrink the tile resident set to the critical target while
+     * it drains, even if tiles/programs alone score watch
+     * (anticipate-7: tiles 76 sat above the 63 critical target
+     * with 1,436 evictions queued and no shed fired). */
+    if (g.evictionPending >= 500) return Math.floor(g.tilesCap * 0.57);
+    if (g.evictionPending >= 100) return Math.floor(g.tilesCap * 0.75);
     if (a.level === 'critical') return Math.floor(g.tilesCap * 0.57);
     if (a.level === 'pressure') return Math.floor(g.tilesCap * 0.75);
     return g.tilesCap;
@@ -226,7 +252,10 @@
 
   function admission(state) {
     var g = signals(state), a = assess(state);
-    var tileAdmission = g.warp > 1000 ? 6 : g.warp > 100 ? 12 : g.warp > 10 ? 24 : 12;
+    /* Monotonic in warp: admission never widens as warp rises
+     * (was 12 calm -> 24 above 10x, masked downstream by the
+     * mobile 12 cap; the policy itself must not widen). */
+    var tileAdmission = g.warp > 1000 ? 6 : 12;
     if (a.level === 'pressure') tileAdmission = Math.min(tileAdmission, 6);
     if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 3);
     return {
@@ -304,7 +333,7 @@
     var g = signals(state);
     return {
       staged: !!g.mobile,
-      steps: ['release-launch-residency', 'activate-transfer', 'engage-chase',
+      steps: ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase',
         'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls'],
       frameGap: g.mobile ? 1 : 0,
       keep: ['capsule-visual'],
@@ -337,8 +366,17 @@
    * frame, detail/cloud/atmosphere on later frames. */
   function destinationActivationBudget(opts) {
     opts = opts || {};
-    if (!opts.mobile || opts.prebuilt)
-      return { staged: false, newBodiesPerFrame: Infinity, maxNewProgramsPerFrame: opts.prebuilt ? 0 : Infinity, detailFrame: 1, atmosphereFrame: 1 };
+    if (!opts.mobile)
+      return { staged: false, newBodiesPerFrame: Infinity, maxNewProgramsPerFrame: Infinity, detailFrame: 1, atmosphereFrame: 1 };
+    /* Polish8 audit: prebuilt only proves the TARGET (+Earth/Sun)
+     * compiled. The activation loop also copies every other body
+     * above the pixel cull (parent planet, bright neighbours) —
+     * with the old prebuilt shortcut those all created+compiled
+     * in frame 1, so 'prebuilt compiles ~zero' was false. Detail/
+     * atmosphere (precompiled) may show frame 1; NEW body copies
+     * stay 1/frame on mobile either way. */
+    if (opts.prebuilt)
+      return { staged: true, newBodiesPerFrame: 1, maxNewProgramsPerFrame: 2, detailFrame: 1, atmosphereFrame: 1 };
     return { staged: true, newBodiesPerFrame: 1, maxNewProgramsPerFrame: 2, detailFrame: 2, atmosphereFrame: 3 };
   }
 
@@ -415,13 +453,16 @@
     var record = opts.record || function () {};
     var label = opts.label || 'staged';
     var i = 0, done = false;
+    function abort() { if (!done) { done = true; if (opts.onAbort) opts.onAbort(); } }
     function run() {
       if (done) return;
-      if (opts.shouldContinue && !opts.shouldContinue()) { done = true; return; }
+      /* takeover-seq: an aborted staged job must release what it
+       * holds (heavy window) instead of leaking it to the TTL. */
+      if (opts.shouldContinue && !opts.shouldContinue()) { abort(); return; }
       if (i >= steps.length) { done = true; if (opts.onDone) opts.onDone(); return; }
       var step = steps[i++];
       record('anticipation-stage', { label: label, step: step.name, index: i, total: steps.length, staged: staged });
-      if (step.run() === false) { done = true; return; }
+      if (step.run() === false) { abort(); return; }
       if (i < steps.length) { if (staged) schedule(run); else run(); }
       else { done = true; if (opts.onDone) opts.onDone(); }
     }
@@ -518,11 +559,16 @@
     var seen = {}, bySource = {}, releasedBySource = {}, total = 0, jumps = [];
     function sample(source, keys) {
       source = String(source || 'render');
+      /* Polish8 honest census: cacheKeys are not unique per live
+       * program (same key can back several programs), so the old
+       * set-diff undercounted total vs renderer.info.programs
+       * .length and netted duplicate adds/removes to zero.
+       * Multiset diff: total always equals keys.length. */
       var now = {}, added = 0, removed = 0;
-      (keys || []).forEach(function (k) { now[String(k)] = true; });
-      Object.keys(now).forEach(function (k) { if (!seen[k]) added++; });
-      Object.keys(seen).forEach(function (k) { if (!now[k]) removed++; });
-      seen = now; total = Object.keys(now).length;
+      (keys || []).forEach(function (k) { k = String(k); now[k] = (now[k] || 0) + 1; });
+      Object.keys(now).forEach(function (k) { added += Math.max(0, now[k] - (seen[k] || 0)); });
+      Object.keys(seen).forEach(function (k) { removed += Math.max(0, seen[k] - (now[k] || 0)); });
+      seen = now; total = (keys || []).length;
       if (added) bySource[source] = (bySource[source] || 0) + added;
       if (removed) releasedBySource[source] = (releasedBySource[source] || 0) + removed;
       if (added || removed) {
@@ -550,16 +596,30 @@
     opts = opts || {};
     var nowFn = opts.now || function () { return Date.now(); };
     var ttlMs = opts.ttlMs > 0 ? opts.ttlMs : 240000;
-    var holder = null, depth = 0, since = 0;
+    /* Polish23 deadlock escape: heartbeat touch() renews the TTL
+     * forever, so a hung parse whose heartbeat interval keeps
+     * firing (network stall inside loadPhysicalReturn) held the
+     * gate permanently and every waiter deferred forever — the
+     * trapped-flight failure mode. Absolute max hold: no job,
+     * however faithfully it heartbeats, owns the window past
+     * maxHoldMs. The job itself is not cancelled; the NEXT heavy
+     * job may then be admitted (recorded by the waiter), which
+     * is strictly better than a gate that never opens. 600 s is
+     * ~4x the slowest proven holder (destination building
+     * 48->147 s, capsule 48->83 s in owner logs). */
+    var maxHoldMs = opts.maxHoldMs > 0 ? opts.maxHoldMs : 600000;
+    var holder = null, depth = 0, since = 0, startedAt = 0, expiries = 0;
     function expire() {
-      if (holder && nowFn() - since > ttlMs) { holder = null; depth = 0; }
+      if (holder && (nowFn() - since > ttlMs || nowFn() - startedAt > maxHoldMs)) {
+        holder = null; depth = 0; expiries++;
+      }
     }
     return {
       acquire: function (kind) {
         expire();
         if (holder === kind) { depth++; return true; }
         if (holder) return false;
-        holder = kind; depth = 1; since = nowFn(); return true;
+        holder = kind; depth = 1; since = startedAt = nowFn(); return true;
       },
       release: function (kind) {
         if (holder !== kind) return false;
@@ -567,8 +627,69 @@
         return true;
       },
       holder: function () { expire(); return holder; },
-      busyWith: function (kind) { expire(); return !!holder && holder !== kind; }
+      busyWith: function (kind) { expire(); return !!holder && holder !== kind; },
+      /* Heartbeat: TTL expiry must only reclaim a DEAD holder.
+       * A live job slower than the TTL (hidden-tab throttling,
+       * compile chunks at fps 0.5) renews via touch() from its
+       * staged steps, so the next heavy job can never be
+       * admitted on top of it merely for being slow. */
+      touch: function (kind) {
+        if (holder !== kind) return false;
+        since = nowFn(); return true;
+      },
+      report: function () {
+        expire();
+        return { holder: holder, depth: depth,
+          heldMs: holder ? Math.max(0, nowFn() - startedAt) : 0,
+          ttlMs: ttlMs, maxHoldMs: maxHoldMs, expiries: expiries };
+      }
     };
+  }
+
+  /* Tile admission vs eviction drain + committed residency
+   * (takeover-seq audit). One decision the tile system applies
+   * verbatim, so the sequencing is testable without a scene:
+   *  - committed = resident + loading + buildQueued; admission
+   *    never takes committed past min(cap, residentTarget);
+   *  - while budgeted evictions are still queued AND committed
+   *    is at/above 75% of that ceiling, admit nothing: the
+   *    eviction drain (which frees the residency the new tiles
+   *    would stack on) finishes first. Below 75% the drain and
+   *    admission may proceed together — residency headroom is
+   *    proven, so refinement is not stalled for no gain;
+   *  - the warp/watchdog admission cap bounds the count.
+   * Detail is delayed, never cut: shed requests re-request
+   * next tick, nearest first. */
+  function tileAdmissionDecision(opts) {
+    opts = opts || {};
+    /* Polish23: on the constrained (mobile) profile ANY undrained
+     * eviction backlog holds tile admission, not only at >=75%
+     * committed — the old rule admitted new tile residency on top
+     * of 1,436 queued evictions whenever committed happened to be
+     * low, which is the anticipate-7 stack with a smaller tile
+     * count. A heavy-window holder (capsule parse / destination
+     * building / compile) likewise admits no tile loads: one
+     * heavy load in flight. Desktop keeps the 75% rule. */
+    if (opts.constrained && opts.heavyHolder)
+      return { admit: 0, committed: num(opts.resident) + num(opts.loading) + num(opts.buildQueued),
+        ceiling: Math.min(num(opts.cap, 112), Number.isFinite(opts.residentTarget) ? opts.residentTarget : num(opts.cap, 112)),
+        reason: 'heavy-holder-' + opts.heavyHolder };
+    if (opts.constrained && num(opts.evictionPending) > 0)
+      return { admit: 0, committed: num(opts.resident) + num(opts.loading) + num(opts.buildQueued),
+        ceiling: Math.min(num(opts.cap, 112), Number.isFinite(opts.residentTarget) ? opts.residentTarget : num(opts.cap, 112)),
+        reason: 'eviction-drain-first' };
+    var cap = num(opts.cap, 112);
+    var ceiling = Number.isFinite(opts.residentTarget)
+      ? Math.min(cap, opts.residentTarget) : cap;
+    var committed = num(opts.resident) + num(opts.loading) + num(opts.buildQueued);
+    var headroom = Math.max(0, ceiling - committed);
+    var capCount = Number.isFinite(opts.admissionCap) ? opts.admissionCap : Infinity;
+    if (headroom <= 0)
+      return { admit: 0, committed: committed, ceiling: ceiling, reason: 'committed-at-ceiling' };
+    if (num(opts.evictionPending) > 0 && committed >= ceiling * 0.75)
+      return { admit: 0, committed: committed, ceiling: ceiling, reason: 'eviction-drain-first' };
+    return { admit: Math.min(headroom, capCount), committed: committed,
+      ceiling: ceiling, reason: 'admit' };
   }
 
   /* Only the bodies the chosen flight actually renders in the
@@ -580,7 +701,12 @@
    * Earth-only prebuild, Moon first-compiled at handoff). */
   function destinationPrebuildIds(selected, prebuilt, valid) {
     if (!selected || selected === 'manual') return [];
-    var want = ['earth', selected], out = [];
+    /* Polish8: the Sun is drawn in every destination frame
+     * (0.53 deg from Earth, above the 0.0075 deg pixel cull from
+     * anywhere inside Saturn) but was never prebuilt, so its
+     * copy+program landed in the handoff first frame. Needed-only
+     * still: Earth parking + Sun + chosen destination. */
+    var want = ['earth', 'sun', selected], out = [];
     want.forEach(function (id) {
       if (out.indexOf(id) >= 0) return;
       if (valid && valid.indexOf(id) < 0) return;
@@ -590,6 +716,95 @@
     return out;
   }
 
+  /* Central admission for queued decode/load jobs (texture queue
+   * priorities: upfront -1, essential 0, approach 1, planet 10,
+   * idle 20, hires 30). Polish23 audit: the texture queue never
+   * consulted the heavy window or the eviction backlog, so an
+   * approach/hires decode started happily on top of the capsule
+   * parse or 1,436 undrained evictions — heavyLoadDecision only
+   * gated the capsule STARTING while the queue ran, not the
+   * queue starting while the capsule ran. Rules, constrained
+   * profile only (desktop proven route unchanged):
+   *  - upfront/essential always admit: launch-scene imagery is
+   *    awaited by the entry gate itself; holding it recreated
+   *    the 2026-12-12 gate-waits-for-terrain hang. Bounded by
+   *    queue concurrency 1 on mobile.
+   *  - approach admits while destination-building holds the
+   *    window: that job itself requests the destination
+   *    detail/cloud approach loads it precompiles.
+   *  - any other holder, or any eviction backlog, holds
+   *    approach/planet/idle/hires until release/drain. */
+  function heavyAdmissionDecision(opts) {
+    opts = opts || {};
+    var priority = num(opts.priority, 30);
+    if (!opts.mobile) return { admit: true, reason: 'desktop-proven-route' };
+    if (priority <= 0) return { admit: true, reason: 'essential-exempt' };
+    if (opts.holder && !(opts.holder === 'destination-building' && priority === 1))
+      return { admit: false, reason: 'heavy-holder-' + opts.holder };
+    if (num(opts.evictionPending) > 0)
+      return { admit: false, reason: 'eviction-drain-first' };
+    return { admit: true, reason: 'admit' };
+  }
+
+
+  /* Polish37: one bounded frame credit for EVERY clock. Hidden/
+   * frozen/context-lost time is paused, never caught up; before,
+   * warp credited min(gap,2 s)*rate (2 days at 1 d/s per freeze)
+   * and observer transit arrived while the owner was away. */
+  var MAX_FRAME_CREDIT_MS = 100;
+  function frameCredit(gapMs) {
+    var gap = Number(gapMs);
+    if (!Number.isFinite(gap) || gap < 0) gap = 0;
+    var credit = Math.min(gap, MAX_FRAME_CREDIT_MS);
+    return { gapMs: gap, creditMs: credit, discardedMs: gap - credit,
+      /* A >1 s visible gap is an interruption worth a recorder
+       * event; ordinary slow frames are not. */
+      notableGap: gap > 1000 };
+  }
+
+  /* Overlapping reasons hold until ALL clear; idempotent begin/end;
+   * monotonic durations (clock change cannot fabricate one). */
+  function createInterruptionGuard(opts) {
+    opts = opts || {};
+    var nowFn = opts.now || function () {
+      return typeof performance !== 'undefined' ? performance.now() : Date.now();
+    };
+    var record = opts.record || function () {};
+    var held = {};   // reason -> sinceMs
+    var counts = {}, totalMs = 0, lastDurationMs = null;
+    function reasons() { return Object.keys(held); }
+    function begin(reason, detail) {
+      reason = String(reason || 'unknown');
+      if (held[reason] != null) return false;
+      held[reason] = nowFn();
+      counts[reason] = (counts[reason] || 0) + 1;
+      record('interruption', Object.assign({ state: 'begin', reason: reason,
+        held: reasons() }, detail || {}));
+      return true;
+    }
+    function end(reason, detail) {
+      reason = String(reason || 'unknown');
+      if (held[reason] == null) return null;
+      var durationMs = Math.max(0, Math.round(nowFn() - held[reason]));
+      delete held[reason];
+      totalMs += durationMs;
+      lastDurationMs = durationMs;
+      record('interruption', Object.assign({ state: 'end', reason: reason,
+        durationMs: durationMs, held: reasons() }, detail || {}));
+      return durationMs;
+    }
+    return {
+      begin: begin, end: end,
+      active: function () { return reasons().length > 0; },
+      has: function (reason) { return held[reason] != null; },
+      reasons: reasons,
+      report: function () {
+        return { held: reasons(), counts: Object.assign({}, counts),
+          totalMs: totalMs, lastDurationMs: lastDurationMs };
+      }
+    };
+  }
+
   var api = {
     LEVELS: LEVELS, signals: signals, assess: assess, idleWindow: idleWindow,
     heavyLoadDecision: heavyLoadDecision, destinationActivationBudget: destinationActivationBudget, preflight: preflight,
@@ -597,7 +812,10 @@
     createBudgetQueue: createBudgetQueue, runStaged: runStaged,
     createTimeSlicer: createTimeSlicer, runChunked: runChunked,
     createExactCache: createExactCache, createProgramLedger: createProgramLedger,
-    createHeavyWindow: createHeavyWindow, destinationPrebuildIds: destinationPrebuildIds
+    createHeavyWindow: createHeavyWindow, destinationPrebuildIds: destinationPrebuildIds,
+    MAX_FRAME_CREDIT_MS: MAX_FRAME_CREDIT_MS, frameCredit: frameCredit,
+    createInterruptionGuard: createInterruptionGuard,
+    tileAdmissionDecision: tileAdmissionDecision, heavyAdmissionDecision: heavyAdmissionDecision
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.UniverseAnticipate = api;

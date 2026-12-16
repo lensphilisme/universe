@@ -24,8 +24,10 @@ test('engine plume gas has bounded emission absorption and 4.7 m Mach diamonds',
  const p=flame.flameProfile({engines:9,throttle:1,altitudeM:0});
  assert.ok(p.glowScaleM<=3.8);assert.ok(p.glowOpacity<.15);
  assert.match(flame.volumeFragmentShader,/trans\*=1\.0-opacity/);assert.match(flame.volumeFragmentShader,/i<28/);
- // Mach-diamond knots at the measured 4.7 m spacing (2*PI/4.7).
- assert.match(flame.volumeFragmentShader,/sin\(distanceM\*1\.337/);
+ // Mach-diamond knots at the pressure-ratio shock-cell spacing
+ // (4.7 m measured Merlin sea level; polish29 uniform, was the
+ // hardcoded 2*PI/4.7 = 1.337 rad/m at every altitude).
+ assert.match(flame.volumeFragmentShader,/uShockStrength\*pow\(0\.5\+0\.5\*sin\(distanceM\*6\.2831853\/max\(uShockSpacingM/);
  // No merged-column near-mix branch remains.
  assert.doesNotMatch(flame.volumeFragmentShader,/nearMix/);
 });

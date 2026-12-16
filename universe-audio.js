@@ -1,0 +1,653 @@
+/* universe-audio.js — physics-driven flight audio (polish35).
+ *
+ * Classic script, no dependencies. In the browser it publishes
+ * window.UniverseAudio; under Node it also sets module.exports,
+ * matching universe-human.js / universe-env.js. Construction touches
+ * no browser API: the Web Audio graph is built lazily by
+ * engine.start() from a user gesture (ignition / sound toggle /
+ * return start), never at page load, so Observation and the entry
+ * shell carry zero audio residency.
+ *
+ * What production played before this module (audit, polish35.md):
+ * one looped brown-noise buffer through one lowpass, gain
+ * 0.14 + 0.3*throttle and a sine thump at fixed 0.5 gain for
+ * separation/MECO/SECO/touchdown — the same level in vacuum as on
+ * the pad, the same in the cabin as 10 km away on the ground, no
+ * propagation delay, no density, no Doppler, no warp behaviour, and
+ * the AudioContext + buffer stayed resident after mode exit. The
+ * spatial model in universe-human.js and the sound maths in
+ * universe-env.js existed but were never wired to production.
+ *
+ * Model (all quantities SI; named CALIBRATION constants are feel /
+ * hearing-safety choices, disclosed in polish35.md, not measured
+ * acoustics):
+ *  - Source strength: acoustic amplitude ~ sqrt(thrust), normalised
+ *    to a full-throttle Falcon 9 first stage (9 x 845 kN Merlin sea
+ *    level, universe-falcon.js). Heavy (27 engines) is therefore
+ *    sqrt(3) louder, one MVac sqrt(981/7605) = 0.36, a single
+ *    landing Merlin 1/3 — from live thrust, never a script.
+ *  - Airborne coupling: amplitude ~ sqrt(rho_source / rho_Earth_SL).
+ *    Jet-noise radiated power scales with ambient density
+ *    (Lighthill); amplitude takes the square root. In vacuum
+ *    (rho = 0, Moon / orbit) the external gain is exactly 0.
+ *  - Spreading: pressure ~ 1/r from a 300 m reference (the chase
+ *    camera distance, so full-throttle chase level matches the
+ *    pre-polish35 level of 0.44).
+ *  - Air absorption: the universe-env.js fit, ~5 dB/km at 1 kHz
+ *    rising as f^1.3, applied as a broadband loss at 250 Hz plus a
+ *    lowpass ceiling where absorption over the path reaches 12 dB.
+ *  - Delay: parameter changes are retarded by range / c (c from
+ *    sqrt(gamma R T) for the body's gas), divided by warp. A ground
+ *    listener hears ignition, MECO and touchdown when the wavefront
+ *    arrives, not when the event fires.
+ *  - Doppler: playbackRate x c / (c + rangeRate) for a receding
+ *    source (stationary listener), clamped; co-moving cameras and
+ *    the cabin have zero range rate by construction.
+ *  - Cabin: structure-borne coupling, independent of outside
+ *    density — the crew hears separation clunks and the MVac in
+ *    vacuum, at a calibrated fraction of the external reference.
+ *  - Aero / wind roar: ~ sqrt(q) from live dynamic pressure, only
+ *    for co-moving listeners (chase/orbit/cabin). A ground listener
+ *    does not hear the vehicle's local airflow. q already carries
+ *    density, so this channel dies in vacuum by itself. This is
+ *    also the Max-Q and reentry channel: it peaks when q peaks.
+ *  - Warp: time-compressed audio. Rate ~ sqrt(warp) capped at 2,
+ *    gain ~ sqrt(2/warp) above 2x, so at 10,000x the rumble is
+ *    ~1.4% and event transients are effectively gone rather than a
+ *    machine-gun of thumps. Slow motion (<1x) pitches down.
+ *  - Sonic boom: downward Mach-1 crossing of a descending vehicle,
+ *    ground listener only, delayed by range / c. Cone geometry is
+ *    not modelled (disclosed); this is the arrival of the shock
+ *    when the vehicle itself goes subsonic.
+ *
+ * Bounded resources: one shared 2 s mono noise buffer
+ * (2 * sampleRate * 4 bytes = 0.37 MiB at 48 kHz), 8 persistent
+ * nodes, at most 4 transient event voices, a coalesced parameter
+ * queue capped at 900 entries. No audio files, nothing to decode,
+ * so no admission gate is needed; release() stops the sources and
+ * closes the context on mode exit / orbit handoff.
+ */
+(function (root, factory) {
+  'use strict';
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.UniverseAudio = api;
+})(typeof window !== 'undefined' ? window
+    : (typeof globalThis !== 'undefined' ? globalThis : null), function () {
+  'use strict';
+
+  /* ---------------- named constants ---------------- */
+  var RHO_EARTH_SL = 1.225;              // kg/m^3, US76 sea level
+  var REF_DISTANCE_M = 300;              // chase-camera distance
+  var REF_THRUST_N = 9 * 845000;         // Falcon 9 stage 1, sea level
+  var ENGINE_GAIN_AT_REF = 0.44;         // CALIBRATION: pre-polish35
+                                         // full-throttle level, kept
+  var MAX_GAIN = 0.85;                   // CALIBRATION: hearing cap
+  var CABIN_COUPLING = 0.8;              // CALIBRATION: structure-borne
+                                         // fraction of reference level
+  var WIND_GAIN_AT_QREF = 0.30;          // CALIBRATION
+  var Q_REF_PA = 30000;                  // order of Falcon max-Q
+  var MAX_WIND_GAIN = 0.45;              // CALIBRATION
+  var VACUUM_RHO = 1e-7;                 // kg/m^3: below this, no
+                                         // collisional coupling
+  var MAX_DELAY_REAL_S = 60;             // queue horizon; beyond this
+                                         // range the gain is inaudible
+  var MAX_QUEUE = 900;
+  var MAX_VOICES = 4;
+  var MIN_AUDIBLE_GAIN = 0.004;          // below this, spawn no voice
+
+  /* Per-body atmosphere: rho0 / scale height match universe-physics.js
+   * and universe-sim.js exactly; gamma / R / mean T match
+   * universe-env.js GAS_PROPERTIES + BODY_WEATHER. */
+  var BODIES = {
+    earth:   { rho0: 1.225, scaleHeightM: 8500,  gamma: 1.4,  gasR: 287.05, tempMeanK: 288 },
+    venus:   { rho0: 65,    scaleHeightM: 15900, gamma: 1.2,  gasR: 188.92, tempMeanK: 737 },
+    mars:    { rho0: 0.015, scaleHeightM: 11000, gamma: 1.29, gasR: 188.92, tempMeanK: 210 },
+    titan:   { rho0: 5.3,   scaleHeightM: 40000, gamma: 1.4,  gasR: 296.8,  tempMeanK: 94 },
+    jupiter: { rho0: 0.16,  scaleHeightM: 27000, gamma: 1.4,  gasR: 3700,   tempMeanK: 165 },
+    saturn:  { rho0: 0.19,  scaleHeightM: 59500, gamma: 1.4,  gasR: 3700,   tempMeanK: 134 },
+    uranus:  { rho0: 0.42,  scaleHeightM: 27700, gamma: 1.4,  gasR: 3700,   tempMeanK: 76 },
+    neptune: { rho0: 0.45,  scaleHeightM: 19700, gamma: 1.4,  gasR: 3700,   tempMeanK: 72 },
+    pluto:   { rho0: 0.00001, scaleHeightM: 50000, gamma: 1.4, gasR: 296.8, tempMeanK: 44 },
+    moon:    { rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 220 },
+    mercury: { rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 440 },
+    io:      { rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 110 },
+    europa:  { rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 102 },
+    ganymede:{ rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 110 },
+    callisto:{ rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 134 },
+    enceladus:{ rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 75 },
+    triton:  { rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 38 },
+    charon:  { rho0: 0, scaleHeightM: 0, gamma: 1.4, gasR: 287.05, tempMeanK: 53 }
+  };
+  /* US Standard Atmosphere 1976 density table — identical values to
+   * universe-physics.js / universe-sim.js, log-interpolated. */
+  var EARTH_DENSITY = [[0,1.225],[10000,.4135],[20000,.08891],
+    [30000,.01841],[40000,.003996],[50000,.001027],[60000,.0003097],
+    [70000,.00008283],[80000,.00001846],[90000,.000003416],
+    [100000,5.604e-7],[120000,2.222e-8],[150000,2.076e-9],
+    [200000,2.541e-10],[300000,1.916e-11],[400000,2.803e-12],
+    [600000,1.137e-13],[1000000,3.019e-15]];
+
+  function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+  function clamp01(x) { return clamp(x, 0, 1); }
+  function num(v, fallback) {
+    var n = (v === undefined || v === null) ? NaN : Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function opts(o) { return (o && typeof o === 'object') ? o : {}; }
+  function bodyOf(id) {
+    return BODIES[String(id || 'earth').toLowerCase()] || BODIES.earth;
+  }
+
+  function densityKgM3(bodyId, altitudeM) {
+    var id = String(bodyId || 'earth').toLowerCase();
+    var b = bodyOf(id);
+    if (!b.rho0) return 0;
+    var h = Math.max(0, num(altitudeM, 0));
+    if (id === 'earth') {
+      for (var i = 1; i < EARTH_DENSITY.length; i++) {
+        var a = EARTH_DENSITY[i - 1], z = EARTH_DENSITY[i];
+        if (h <= z[0]) {
+          return a[1] * Math.exp(Math.log(z[1] / a[1]) * (h - a[0]) / (z[0] - a[0]));
+        }
+      }
+      return EARTH_DENSITY[EARTH_DENSITY.length - 1][1] *
+        Math.exp(-(h - 1000000) / 120000);
+    }
+    return b.rho0 * Math.exp(-h / b.scaleHeightM);
+  }
+
+  /* Earth temperature: ISA lapse rate to the tropopause, isothermal
+   * above (stratospheric warming ignored — c within ~3% to 50 km).
+   * Other bodies: mean temperature, disclosed approximation. */
+  function temperatureK(bodyId, altitudeM) {
+    var id = String(bodyId || 'earth').toLowerCase();
+    if (id !== 'earth') return bodyOf(id).tempMeanK;
+    var h = Math.max(0, num(altitudeM, 0));
+    return Math.max(216.65, 288.15 - 0.0065 * Math.min(h, 11000));
+  }
+
+  /* c = sqrt(gamma R T). Zero where there is no collisional medium. */
+  function speedOfSoundMs(bodyId, altitudeM) {
+    var b = bodyOf(bodyId);
+    if (!b.rho0) return 0;
+    if (densityKgM3(bodyId, altitudeM) < VACUUM_RHO) return 0;
+    return Math.sqrt(b.gamma * b.gasR * temperatureK(bodyId, altitudeM));
+  }
+
+  /* Air-absorption loss in dB at frequency f over distance d —
+   * the universe-env.js fit (5 dB/km at 1 kHz, f^1.3). */
+  function absorptionDb(distanceM, frequencyHz) {
+    var dKm = Math.max(0, num(distanceM, 0)) / 1000;
+    var f = Math.max(0, num(frequencyHz, 250));
+    return 5 * Math.pow(f / 1000, 1.3) * dKm;
+  }
+  /* Frequency at which absorption over the path reaches 12 dB:
+   * the lowpass ceiling the path imposes. */
+  function absorptionCutoffHz(distanceM) {
+    var dKm = Math.max(0, num(distanceM, 0)) / 1000;
+    if (dKm <= 0) return 20000;
+    return clamp(1000 * Math.pow(12 / (5 * dKm), 1 / 1.3), 40, 20000);
+  }
+
+  function warpGain(warp) {
+    var w = num(warp, 1);
+    if (!(w > 0)) return 0;                    // paused / reverse
+    if (w <= 2) return 1;
+    return Math.sqrt(2 / w);
+  }
+  function warpRate(warp) {
+    var w = num(warp, 1);
+    if (!(w > 0)) return 1;
+    if (w < 1) return Math.max(0.25, w);       // slow motion pitches down
+    return Math.min(2, Math.sqrt(w));
+  }
+
+  /* Propagation factors for one source -> listener path.
+   * listener: 'cabin' (structure-borne) or anything else (airborne).
+   * Returns relative factors; calibration lives in engineParams. */
+  function propagation(input) {
+    var o = opts(input);
+    var body = o.body || 'earth';
+    var sourceAltM = Math.max(0, num(o.sourceAltM, 0));
+    var listenerAltM = Math.max(0, num(o.listenerAltM, 0));
+    var distanceM = Math.max(1, num(o.distanceM, REF_DISTANCE_M));
+    var rhoSource = densityKgM3(body, sourceAltM);
+    var rhoListener = densityKgM3(body, listenerAltM);
+    var cabin = String(o.listener || 'external') === 'cabin';
+    var vacuumSource = rhoSource < VACUUM_RHO;
+    var vacuumListener = rhoListener < VACUUM_RHO;
+    var densityFactor = vacuumSource ? 0
+      : clamp(Math.sqrt(rhoSource / RHO_EARTH_SL), 0, 2.5);
+    var spreading = REF_DISTANCE_M / distanceM;
+    var absDb = absorptionDb(distanceM, 250);
+    var absorptionGain = Math.pow(10, -absDb / 20);
+    var airborne = (vacuumSource || vacuumListener) ? 0
+      : spreading * densityFactor * absorptionGain;
+    var c = speedOfSoundMs(body, (sourceAltM + listenerAltM) / 2);
+    var delayS = cabin ? distanceM / 5000        // structure-borne, ~steel
+      : (c > 0 ? distanceM / c : Infinity);
+    return {
+      cabin: cabin,
+      rhoSource: rhoSource,
+      rhoListener: rhoListener,
+      vacuumSource: vacuumSource,
+      vacuumListener: vacuumListener,
+      densityFactor: densityFactor,
+      spreading: spreading,
+      absorptionDb: absDb,
+      absorptionGain: absorptionGain,
+      absorptionCutoffHz: absorptionCutoffHz(distanceM),
+      airborneFactor: airborne,
+      structureFactor: cabin ? CABIN_COUPLING : 0,
+      speedOfSoundMs: c,
+      delayS: delayS,
+      distanceM: distanceM
+    };
+  }
+
+  function sourceAmplitude(source) {
+    var s = opts(source);
+    var thrustN = num(s.thrustN, NaN);
+    if (!Number.isFinite(thrustN)) {
+      /* Fallback from throttle x engines lit (845 kN per Merlin). */
+      thrustN = clamp01(num(s.throttle, 0)) *
+        Math.max(0, num(s.engines, 0)) * 845000;
+    }
+    if (!(thrustN > 0)) return 0;
+    return Math.sqrt(thrustN / REF_THRUST_N);
+  }
+
+  /* Full parameter set for the continuous channels.
+   * input: { body, listener, listenerAltM, warp,
+   *          sources: [{ thrustN|throttle+engines, altM, distanceM,
+   *                      qPa, rangeRateMs }] }
+   * rangeRateMs > 0 = source receding from listener.
+   * Gains of simultaneous sources sum (capped); cutoff, Doppler and
+   * delay follow the dominant (loudest) source — one delay line is
+   * the disclosed approximation. */
+  function engineParams(input) {
+    var o = opts(input);
+    var listener = String(o.listener || 'external');
+    var cabin = listener === 'cabin';
+    var warp = num(o.warp, 1);
+    var wGain = warpGain(warp);
+    var sources = Array.isArray(o.sources) ? o.sources : [];
+    var engineGain = 0, windGain = 0;
+    var dominant = null;
+    for (var i = 0; i < sources.length; i++) {
+      var s = opts(sources[i]);
+      var prop = propagation({
+        body: o.body, listener: listener,
+        sourceAltM: s.altM, listenerAltM: o.listenerAltM,
+        distanceM: s.distanceM
+      });
+      var amp = sourceAmplitude(s);
+      var gain = ENGINE_GAIN_AT_REF * amp *
+        (cabin ? prop.structureFactor : prop.airborneFactor);
+      engineGain += gain;
+      /* Aero roar: co-moving listeners only. The ground listener's
+       * local wind is not the vehicle's q, so ground gets none. */
+      var q = Math.max(0, num(s.qPa, 0));
+      if (listener !== 'ground' && q > 0) {
+        var w = WIND_GAIN_AT_QREF * Math.sqrt(q / Q_REF_PA) *
+          (cabin ? 1 : clamp(Math.sqrt(prop.rhoSource / RHO_EARTH_SL), 0, 1));
+        if (w > windGain) windGain = w;
+      }
+      if (!dominant || gain > dominant.gain) {
+        dominant = { gain: gain, prop: prop, amp: amp,
+                     rangeRateMs: num(s.rangeRateMs, 0), qPa: q };
+      }
+    }
+    engineGain = Math.min(MAX_GAIN, engineGain) * wGain;
+    windGain = Math.min(MAX_WIND_GAIN, windGain) * wGain;
+    var cutoff = 420, doppler = 1, delayS = 0;
+    if (dominant) {
+      var baseCutoff = 320 + 240 * Math.min(1, dominant.amp);
+      cutoff = cabin ? baseCutoff
+        : clamp(Math.min(baseCutoff, dominant.prop.absorptionCutoffHz), 60, 20000);
+      var c = dominant.prop.speedOfSoundMs;
+      if (!cabin && c > 0 && dominant.rangeRateMs !== 0) {
+        doppler = clamp(c / (c + dominant.rangeRateMs), 0.5, 2);
+      }
+      delayS = dominant.prop.delayS;
+    }
+    var delayRealS = !dominant ? 0
+      : Number.isFinite(delayS)
+        ? Math.min(MAX_DELAY_REAL_S, delayS / Math.max(warp, 0.01))
+        : MAX_DELAY_REAL_S;
+    return {
+      engineGain: engineGain,
+      engineCutoffHz: cutoff,
+      windGain: windGain,
+      windCutoffHz: clamp(350 + 450 * Math.sqrt(
+        (dominant ? dominant.qPa : 0) / Q_REF_PA), 200, 1600),
+      playbackRate: warpRate(warp) * doppler,
+      dopplerFactor: doppler,
+      delayS: delayS,
+      delayRealS: delayRealS,
+      warpGain: wGain,
+      dominantGain: dominant ? dominant.gain : 0
+    };
+  }
+
+  /* Event transient parameters. Base peaks are CALIBRATION (the old
+   * fixed thump was 0.5 for everything); the propagation factor is
+   * physics: at the 300 m reference in sea-level air the factor is
+   * 1 and the old level is reproduced; in vacuum outside it is 0;
+   * in the cabin it is the structure-borne clunk at any altitude. */
+  var EVENT_PEAK = {
+    liftoff: 0.5, ignition: 0.5, meco: 0.35, 'centre-meco': 0.35,
+    seco: 0.3, 'seco-failed': 0.3, sep: 0.5, 'centre-separation': 0.5,
+    'side-booster-separation': 0.5, dragonsep: 0.4,
+    boostback: 0.3, entryburn: 0.3, landingburn: 0.3,
+    touchdown: 0.6, impact: 0.8, drogue: 0.4, main: 0.45,
+    splashdown: 0.55, boom: 0.7, 'thermal-breakup': 0.6,
+    'parachute-failure': 0.4
+  };
+  function eventParams(type, input) {
+    var o = opts(input);
+    var base = EVENT_PEAK[type] !== undefined ? EVENT_PEAK[type] : 0.4;
+    var prop = propagation(o);
+    var warp = num(o.warp, 1);
+    var factor = prop.cabin ? 0.9 : prop.airborneFactor;
+    /* Transients compress in duration as well as rate under warp,
+     * so their gain falls as warpGain^2: at 10,000x no thump spam. */
+    var wg = warpGain(warp);
+    var gain = Math.min(MAX_GAIN, base * factor) * wg * wg;
+    var c = prop.speedOfSoundMs;
+    var rangeRate = num(o.rangeRateMs, 0);
+    var doppler = (!prop.cabin && c > 0 && rangeRate !== 0)
+      ? clamp(c / (c + rangeRate), 0.5, 2) : 1;
+    return {
+      type: type,
+      gain: gain,
+      audible: gain >= MIN_AUDIBLE_GAIN,
+      delayRealS: Number.isFinite(prop.delayS)
+        ? Math.min(MAX_DELAY_REAL_S, prop.delayS / Math.max(warp, 0.01))
+        : MAX_DELAY_REAL_S,
+      cutoffHz: prop.cabin ? 900
+        : clamp(Math.min(900, prop.absorptionCutoffHz), 60, 20000),
+      startHz: 90 * doppler * warpRate(warp),
+      endHz: 34 * doppler * warpRate(warp),
+      propagation: prop
+    };
+  }
+
+  /* Sonic-boom detector: fires once on a downward Mach-1 crossing
+   * while descending, re-arms above Mach 1.05. Ascent crossings do
+   * not fire (the boom carpet geometry is not modelled). */
+  function createBoomDetector() {
+    var prevMach = null, armed = false;
+    return {
+      step: function (mach, descending) {
+        var m = num(mach, NaN);
+        if (!Number.isFinite(m)) return false;
+        if (m > 1.05) armed = true;
+        var fire = armed && descending && prevMach !== null &&
+          prevMach >= 1 && m < 1;
+        if (fire) armed = false;
+        prevMach = m;
+        return fire;
+      },
+      reset: function () { prevMach = null; armed = false; }
+    };
+  }
+
+  /* ---------------- Web Audio engine (bounded) ---------------- */
+  function createEngine(options) {
+    var o = opts(options);
+    var ctx = null, master = null, compressor = null;
+    var engineSrc = null, engineFilter = null, engineGainNode = null;
+    var windSrc = null, windFilter = null, windGainNode = null;
+    var buffer = null, voices = 0;
+    var queue = [];                 // [{at, params}] retarded params
+    var lastPushAt = -Infinity, lastParams = null;
+    var listenerKey = null;
+
+    function ctor() {
+      if (typeof o.audioContextFactory === 'function') {
+        return o.audioContextFactory;
+      }
+      if (typeof window !== 'undefined') {
+        return window.AudioContext || window.webkitAudioContext || null;
+      }
+      return null;
+    }
+    function makeBuffer() {
+      var len = 2 * ctx.sampleRate;
+      var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      var d = buf.getChannelData(0), last = 0;
+      for (var i = 0; i < len; i++) {
+        var w = Math.random() * 2 - 1;
+        last = (last + 0.03 * w) / 1.03;   // brown-ish rumble
+        d[i] = last * 3.2;
+      }
+      return buf;
+    }
+    function start() {
+      if (ctx) { resume(); return true; }
+      var Ctor = ctor();
+      if (!Ctor) return false;
+      try {
+        ctx = (typeof o.audioContextFactory === 'function')
+          ? Ctor() : new Ctor();
+      } catch (e) { ctx = null; return false; }
+      if (!ctx || typeof ctx.createGain !== 'function') {
+        ctx = null; return false;
+      }
+      compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.ratio.value = 8;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.25;
+      master = ctx.createGain();
+      master.gain.value = 1;
+      master.connect(compressor);
+      compressor.connect(ctx.destination);
+      buffer = makeBuffer();
+      engineFilter = ctx.createBiquadFilter();
+      engineFilter.type = 'lowpass';
+      engineFilter.frequency.value = 420;
+      engineGainNode = ctx.createGain();
+      engineGainNode.gain.value = 0;
+      engineSrc = ctx.createBufferSource();
+      engineSrc.buffer = buffer; engineSrc.loop = true;
+      engineSrc.connect(engineFilter);
+      engineFilter.connect(engineGainNode);
+      engineGainNode.connect(master);
+      windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 500;
+      windFilter.Q.value = 0.7;
+      windGainNode = ctx.createGain();
+      windGainNode.gain.value = 0;
+      windSrc = ctx.createBufferSource();
+      windSrc.buffer = buffer; windSrc.loop = true;
+      windSrc.playbackRate.value = 2.7;   // decorrelate from rumble
+      windSrc.connect(windFilter);
+      windFilter.connect(windGainNode);
+      windGainNode.connect(master);
+      engineSrc.start();
+      windSrc.start();
+      resume();
+      return true;
+    }
+    function resume() {
+      /* iOS: 'suspended' after creation without a gesture, and
+       * 'interrupted' after calls / Siri / backgrounding. */
+      if (ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted') &&
+          typeof ctx.resume === 'function') {
+        var p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    }
+    function suspend() {
+      /* Polish37: an interruption (hidden tab, call, Siri) must not
+       * replay stale retarded wavefronts on resume — the queue held
+       * pre-interruption engine params whose acoustic delay would
+       * land after the owner returns, sounding like thrust that is
+       * no longer happening. Drop the queue and silence gains;
+       * live params re-queue from the next frame after resume. */
+      queue.length = 0;
+      lastPushAt = -Infinity;
+      if (ctx && engineGainNode) {
+        var t = ctx.currentTime;
+        engineGainNode.gain.setTargetAtTime(0, t, 0.05);
+        windGainNode.gain.setTargetAtTime(0, t, 0.05);
+      }
+      if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
+        var p = ctx.suspend();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    }
+    function applyParams(p, atTime) {
+      var t = atTime;
+      engineGainNode.gain.setTargetAtTime(p.engineGain, t, 0.12);
+      engineFilter.frequency.setTargetAtTime(p.engineCutoffHz, t, 0.2);
+      windGainNode.gain.setTargetAtTime(p.windGain, t, 0.15);
+      windFilter.frequency.setTargetAtTime(p.windCutoffHz, t, 0.2);
+      engineSrc.playbackRate.setTargetAtTime(
+        clamp(p.playbackRate, 0.1, 4), t, 0.1);
+      lastParams = p;
+    }
+    /* Feed live physics params. They take effect after the acoustic
+     * delay (params.delayRealS), coalesced to at most one queue
+     * entry per 50 ms and capped — a 30 s ground delay at 60 fps
+     * would otherwise queue 1,800 entries. */
+    function update(params) {
+      if (!ctx) return false;
+      var now = ctx.currentTime;
+      if (now - lastPushAt >= 0.05 || queue.length === 0) {
+        queue.push({ at: now + Math.max(0, num(params.delayRealS, 0)),
+                     params: params });
+        if (queue.length > MAX_QUEUE) {
+          queue.splice(0, queue.length - MAX_QUEUE);
+        }
+        lastPushAt = now;
+      } else if (queue.length) {
+        queue[queue.length - 1].params = params;
+      }
+      /* Apply everything whose wavefront has arrived; the latest
+       * due entry wins. Entries are not assumed sorted: a long-delay
+       * ground entry must never block a short-delay one queued
+       * behind it (listener switch / warp change). */
+      var due = null, pending = [];
+      for (var i = 0; i < queue.length; i++) {
+        if (queue[i].at <= now) {
+          if (!due || queue[i].at >= due.at) due = queue[i];
+        } else pending.push(queue[i]);
+      }
+      queue = pending;
+      if (due) applyParams(due.params, now);
+      return true;
+    }
+    /* Switching viewpoint switches ears instantly: wavefronts queued
+     * for the old listener position are discarded. */
+    function setListenerKey(key) {
+      if (key !== listenerKey) {
+        listenerKey = key;
+        queue.length = 0;
+        lastPushAt = -Infinity;
+      }
+    }
+    function silence() {
+      queue.length = 0;
+      lastPushAt = -Infinity;
+      if (ctx && engineGainNode) {
+        var t = ctx.currentTime;
+        engineGainNode.gain.setTargetAtTime(0, t, 0.15);
+        windGainNode.gain.setTargetAtTime(0, t, 0.15);
+      }
+    }
+    /* One bounded transient voice. Inaudible events (vacuum outside,
+     * 50 km away, 10,000x warp) spawn nothing. */
+    function playEvent(type, input) {
+      var p = eventParams(type, input);
+      if (!ctx || !p.audible || voices >= MAX_VOICES) return p;
+      var t = ctx.currentTime + p.delayRealS;
+      var osc = ctx.createOscillator();
+      var filter = ctx.createBiquadFilter();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(p.startHz, t);
+      osc.frequency.exponentialRampToValueAtTime(p.endHz, t + 0.35);
+      filter.type = 'lowpass';
+      filter.frequency.value = p.cutoffHz;
+      gain.gain.setValueAtTime(p.gain, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      osc.connect(filter); filter.connect(gain); gain.connect(master);
+      voices++;
+      osc.onended = function () {
+        voices--;
+        try { osc.disconnect(); filter.disconnect(); gain.disconnect(); }
+        catch (e) { /* already gone */ }
+      };
+      osc.start(t);
+      osc.stop(t + 0.45);
+      return p;
+    }
+    function release() {
+      silence();
+      if (engineSrc) { try { engineSrc.stop(); } catch (e) {} }
+      if (windSrc) { try { windSrc.stop(); } catch (e) {} }
+      if (ctx && typeof ctx.close === 'function') {
+        var p = ctx.close();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+      ctx = null; master = null; compressor = null;
+      engineSrc = null; engineFilter = null; engineGainNode = null;
+      windSrc = null; windFilter = null; windGainNode = null;
+      buffer = null; voices = 0; lastParams = null; listenerKey = null;
+    }
+    return {
+      start: start,
+      resume: resume,
+      suspend: suspend,
+      update: update,
+      setListenerKey: setListenerKey,
+      silence: silence,
+      playEvent: playEvent,
+      release: release,
+      isStarted: function () { return !!ctx; },
+      state: function () { return ctx ? ctx.state : 'closed'; },
+      queueLength: function () { return queue.length; },
+      voiceCount: function () { return voices; },
+      bufferBytes: function () {
+        return buffer ? buffer.length * 4 : 0;
+      },
+      lastParams: function () { return lastParams; }
+    };
+  }
+
+  return {
+    BODIES: BODIES,
+    EVENT_PEAK: EVENT_PEAK,
+    constants: {
+      RHO_EARTH_SL: RHO_EARTH_SL,
+      REF_DISTANCE_M: REF_DISTANCE_M,
+      REF_THRUST_N: REF_THRUST_N,
+      ENGINE_GAIN_AT_REF: ENGINE_GAIN_AT_REF,
+      MAX_GAIN: MAX_GAIN,
+      CABIN_COUPLING: CABIN_COUPLING,
+      WIND_GAIN_AT_QREF: WIND_GAIN_AT_QREF,
+      Q_REF_PA: Q_REF_PA,
+      VACUUM_RHO: VACUUM_RHO,
+      MAX_QUEUE: MAX_QUEUE,
+      MAX_VOICES: MAX_VOICES
+    },
+    densityKgM3: densityKgM3,
+    temperatureK: temperatureK,
+    speedOfSoundMs: speedOfSoundMs,
+    absorptionDb: absorptionDb,
+    absorptionCutoffHz: absorptionCutoffHz,
+    warpGain: warpGain,
+    warpRate: warpRate,
+    propagation: propagation,
+    sourceAmplitude: sourceAmplitude,
+    engineParams: engineParams,
+    eventParams: eventParams,
+    createBoomDetector: createBoomDetector,
+    createEngine: createEngine
+  };
+});

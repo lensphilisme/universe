@@ -127,5 +127,5 @@ test('every hires call site routes through the shared tier selection', () => {
   assert.match(continuous, /UniverseRuntime\.hiresTextureFile\('earth'\)/, 'continuous-Earth promotion selects a tier');
   assert.match(integration, /selectTextureTier: function \(entry\)/, 'LOD loop injects the selector');
   assert.ok(!app.includes("queuePlanetTexture('assets/tex/hires/'+m[key].file"), 'no direct 8K loadTex download');
-  assert.match(app, /loader\.load\('assets\/tex\/hires\/'\+tier\.file/, 'destination detail downloads the selected tier, not the 8K file to downscale it');
+  assert.match(app, /acquireSharedTexture\('assets\/tex\/hires\/'\+tier\.file,'destination:'\+id/, 'destination detail downloads the selected tier (shared, polish32), not the 8K file to downscale it');
 });

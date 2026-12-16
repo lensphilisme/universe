@@ -123,30 +123,29 @@ test('land anywhere: places + global DEM patch',()=>{
 test('sky fixes: Saturn true ring span, true Sun disc, Venus star gate, Titan/Pluto copy',()=>{
  /* Saturn: D-ring inner edge 66,900 km (factor 1.149 of 58,232 km) and the
     stated 280,000 km span (outer radius 140,000 km, factor 2.404). */
- assert.match(app,/rInF=el\.id==='saturn'\?1\.149:1\.4,rOutF=el\.id==='saturn'\?2\.404/);
+ assert.match(app,/rInF=el\.id==='saturn'\?1\.149:el\.id==='haumea'\?\(2287-35\)\/797\.5:1\.481,rOutF=el\.id==='saturn'\?2\.404:el\.id==='haumea'\?\(2287\+35\)\/797\.5:2\.001/);
  assert.match(app,/ringOuter=el\.vr\*rOutF/);
  /* The actual solar disc has no artificially inflated minimum size. */
  assert.match(app,/sunMinScale=0;/);
  assert.match(app,/sc=Math\.max\(scTrue,sunMinScale\)/);
  /* Venus: stars are gated off by the cloud deck, day and night. */
- assert.match(app,/if\(cfg\.id==='venus'\)op=0;/);
+ assert.match(app,/if\(cfg\.id==='venus'\|\|cfg\.id==='titan'\|\|sky\.sunAlt==null\)op=0;/ /* polish28 per-magnitude twilight */);
  /* Titan/Pluto copy no longer promises Saturn/Charon in the sky from the
     real sites, and says plainly they never rise there. */
  assert.doesNotMatch(app,/Saturn hangs in the haze/);
  assert.doesNotMatch(app,/fixed in the sky forever/);
- assert.match(app,/From this landing site Saturn never rises/);
+ assert.match(app,/From this surveyed site Saturn never rises/);
  assert.match(app,/from Sputnik Planitia it never rises/);
  /* Landing sites are frozen: no debug override can move Huygens or
     Sputnik Planitia, and the exposed SITE is a read-only snapshot. */
  assert.match(app,/Object\.freeze\(SURF_SITE\)/);
  assert.match(app,/SITE:\(function\(\)\{var c=\{\};Object\.keys\(SURF_SITE\)/);
- /* Surface-sky Saturn: the texture packs disc + rings in one quad with
-    the disc at 53/128 of the half-width (41.4% of the ring span, the true
-    58,232/140,000 = 41.6%) and the ring's outer edge at the canvas edge;
-    the sky engine sizes the sprite by the ring outer radius (140,000 km)
+ /* Surface-sky Saturn (polish4): the painted disc+ring canvas is deleted;
+    the borrowed real Saturn globe (ring geometry outer factor 2.404 =
+    140,000/58,232 km) is sized by the ring outer radius (140,000 km)
     with an asin-based close-range angular diameter. */
- assert.match(app,/x\.ellipse\(0,0,123,34,0,0,7\)/);
- assert.match(app,/disc\(53,'#e7d8a8'\)/);
+ assert.doesNotMatch(app,/x\.ellipse\(0,0,123,34,0,0,7\)/);
+ assert.match(app,/b\.extF=\(b\.target==='saturn'\)\?2\.404:1;/);
  assert.match(app,/if\(b\.target==='saturn'\)rad=140000;/);
  assert.match(app,/2\*Math\.asin\(Math\.min\(1,rad\/dist\)\)/);
  /* Europa, Triton and Pluto are landable through the same gate as every

@@ -153,18 +153,99 @@ function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 // count changes how many plumes burn, never how wide one plume is.
 // Length anchors on the reference brief: ~50 m bright core at full
 // thrust (58 m with the fading tail), 30-46 m visible on the
-// 1-engine landing burn; width stays near the 0.92 m nozzle exit,
-// expanding only as the air thins. Not measured CFD boundaries.
-function denseExhaustProfile(throttle,engines,altitudeM){
+// 1-engine landing burn. Not measured CFD boundaries.
+//
+// Polish29 pressure-ratio expansion: width, Mach-diamond spacing /
+// strength and colour vacuum factor now derive from the nozzle exit
+// pressure vs ambient pressure (ISA), not altitude exponentials.
+// Nozzle data (published / isentropic, gamma 1.22 kerolox products,
+// chamber pressure 9.7 MPa): Merlin 1D expansion ratio ~16, exit
+// diameter 0.92 m (check: thrust gain sea-level->vacuum 69 kN over
+// 101325 Pa gives exit area 0.681 m2, diameter 0.93 m), exit Mach
+// 3.68, exit pressure ~61.7 kPa — overexpanded at sea level
+// (pe/pa 0.61, shock diamonds), perfectly expanded near 4 km,
+// underexpanded above. MVac expansion ratio ~165, exit diameter
+// 2.7 m, exit Mach 5.46, exit pressure ~3.1 kPa.
+// The REAL plume boundary turns through the Prandtl-Meyer angle:
+// ~-6 deg (pinching in) at sea level, +12 deg at 12 km, +26 deg at
+// 20 km, and tens of degrees in vacuum. The owner straight-plume
+// rule bounds the RENDERED half-angle to OWNER_BOUND_HALF_ANGLE_DEG
+// — about 1/20 of the real vacuum expansion, disclosed here and in
+// polish29.md; the unbounded angle is still computed and exported
+// (pmAngleDeg) so the bound is never hidden. Width growth with
+// log10(pe/pa) is calibrated to the previously owner-approved
+// sizes (2.2 m sea level full thrust, ~4.7 m in vacuum, per Merlin)
+// and then capped by the bound, which binds for the wide MVac.
+var OWNER_BOUND_HALF_ANGLE_DEG=1.5;
+var NOZZLES={
+ merlin:{exitDiameterM:0.92,exitPressurePa:61700,expansionRatio:16,exitMach:3.68,chamberPressurePa:9.7e6},
+ mvac:{exitDiameterM:2.7,exitPressurePa:3100,expansionRatio:165,exitMach:5.46,chamberPressurePa:9.7e6}
+};
+var GAMMA=1.22;
+function ambientPressurePa(altitudeM){
+ var h=Math.max(0,Number(altitudeM)||0);
+ if(h<=11000)return 101325*Math.pow((288.15-0.0065*h)/288.15,5.25588);
+ var p11=101325*Math.pow(216.65/288.15,5.25588);
+ return p11*Math.exp(-9.80665*(h-11000)/(287.05*216.65));
+}
+function prandtlMeyerDeg(mach){
+ var m=Math.max(1,Number(mach)||1),g=GAMMA;
+ return (Math.sqrt((g+1)/(g-1))*Math.atan(Math.sqrt((g-1)/(g+1)*(m*m-1)))
+  -Math.atan(Math.sqrt(m*m-1)))*180/Math.PI;
+}
+function machFromChamberRatio(pcOverP){
+ var r=Math.max(1,Number(pcOverP)||1),g=GAMMA;
+ return Math.sqrt(2/(g-1)*(Math.pow(r,(g-1)/g)-1));
+}
+/* Expansion state of one nozzle at altitude. pmAngleDeg is the true
+ * Prandtl-Meyer boundary turning (negative = overexpanded pinch);
+ * shockStrength 0..1 fades at perfect expansion and in deep vacuum
+ * (no shock cells in free expansion — MVac and entry/boostback
+ * plumes carry no Mach diamonds); diamondSpacingM anchors on the
+ * measured 4.7 m Merlin sea-level spacing, scaling with exit
+ * diameter and sqrt(pe/pa) (shock-cell correlation), bounded. */
+function plumeExpansionState(altitudeM,stage){
+ var nz=stage==='s2'?NOZZLES.mvac:NOZZLES.merlin;
+ var pa=ambientPressurePa(altitudeM),pe=nz.exitPressurePa;
+ var ratio=pe/Math.max(pa,1e-9);
+ var mAmb=machFromChamberRatio(nz.chamberPressurePa/Math.max(pa,1e-9));
+ var pm=prandtlMeyerDeg(Math.min(mAmb,12))-prandtlMeyerDeg(nz.exitMach);
+ var x=Math.log10(Math.max(ratio,1e-9));
+ var strength=x<0?Math.min(1,-x/0.15)
+  :Math.min(1,x/0.2)*Math.max(0,1-Math.max(0,x-0.8)/0.9);
+ var spacing=Math.max(2,Math.min(14,
+  4.7*(nz.exitDiameterM/0.92)*Math.sqrt(ratio/0.61)));
+ return {stage:stage==='s2'?'s2':'s1',ambientPressurePa:pa,
+  exitPressurePa:pe,exitDiameterM:nz.exitDiameterM,
+  pressureRatio:ratio,
+  regime:pa<10?'vacuum-expanded':ratio>1.15?'underexpanded':
+   ratio<0.87?'overexpanded':'optimally-expanded',
+  pmAngleDeg:pm,shockStrength:strength,diamondSpacingM:spacing,
+  vacuumFactor:1-Math.pow(Math.min(1,pa/101325),0.25)};
+}
+function denseExhaustProfile(throttle,engines,altitudeM,stage){
  var t=clamp01(Number(throttle)||0),n=Math.max(0,Math.min(9,Math.floor(Number(engines)||0))),h=Math.max(0,Number(altitudeM)||0);
- if(!n||t<=.02)return {lengthM:0,widthM:0,tailM:0,density:0,nozzleLengthM:0,nozzleWidthM:0,engineLengthM:0,engineWidthM:0};
- var expansion=1+1.15*(1-Math.exp(-h/30000));
+ if(!n||t<=.02)return {lengthM:0,widthM:0,tailM:0,density:0,nozzleLengthM:0,nozzleWidthM:0,engineLengthM:0,engineWidthM:0,shockStrength:0,diamondSpacingM:0,vacuumFactor:0,pmAngleDeg:0,boundedAngleDeg:0,pressureRatio:0};
+ var ex=plumeExpansionState(h,stage);
  var length=(30+28*t)*(1+.55*(1-Math.exp(-h/40000)));
- var width=(1.70+.50*t)*expansion;
+ // Width: sea-level base scaled by exit diameter, growing with
+ // log10(1+pe/pa) normalised so Merlin sea level = 1 and vacuum
+ // (pe/pa capped at 200) = 2.15, then capped by the owner bound.
+ var f=Math.log10(1+Math.min(ex.pressureRatio,200))/Math.log10(201);
+ var fSea=Math.log10(1+0.61)/Math.log10(201);
+ var base=(1.70+.50*t)*(ex.exitDiameterM/0.92);
+ var width=base*(1+1.26*Math.max(0,f-fSea)/(1-fSea));
+ var boundWidth=ex.exitDiameterM+2*length*Math.tan(OWNER_BOUND_HALF_ANGLE_DEG*Math.PI/180);
+ width=Math.min(width,boundWidth);
+ var boundedAngle=Math.atan(Math.max(0,width-ex.exitDiameterM)/(2*length))*180/Math.PI;
  return {lengthM:length,widthM:width,tailM:length*.15,
   engineLengthM:length,engineWidthM:width,
   density:(.70+1.90*Math.pow(t,1.2))*(.48+.52*Math.exp(-h/45000)),
-  nozzleLengthM:length,nozzleWidthM:width};
+  nozzleLengthM:length,nozzleWidthM:width,
+  shockStrength:ex.shockStrength,diamondSpacingM:ex.diamondSpacingM,
+  vacuumFactor:ex.vacuumFactor,pmAngleDeg:ex.pmAngleDeg,
+  boundedAngleDeg:boundedAngle,pressureRatio:ex.pressureRatio,
+  regime:ex.regime,exitDiameterM:ex.exitDiameterM};
 }
 function flameProfile(input) {
   var inp = input || {};
@@ -207,16 +288,23 @@ function flameProfile(input) {
   // throttle, and widens a lot as the air thins (vacuum plume).
   var widthM = 10 * e * (0.55 + 0.45 * throttle) *
     (1 + 1.1 * (1 - Math.exp(-altitudeM / 30000)));
-  // Mach diamonds counted from the MEASURED 4.7 m spacing (NASA
-  // MSFC-2022-PLUME-07 via frameandfocal): knots = coreLength / 4.7,
-  // so 11 at full thrust, 9 on one engine — inside the 8-12 range the
-  // brief gives for the bright core. The outer plume is longer, so it
-  // gets its own count at the same spacing (22 at liftoff) instead of
-  // sharing the core count, which would have stretched its spacing.
-  var machDiamonds = throttle < 0.15 ? 0 :
-    Math.max(0, Math.min(12, Math.round(coreLengthM / 4.7)));
-  var outerDiamonds = throttle < 0.15 ? 0 :
-    Math.max(0, Math.min(26, Math.round(lengthM / 4.7)));
+  // Mach diamonds counted from the shock-cell spacing: measured
+  // 4.7 m for a Merlin at sea level (NASA MSFC-2022-PLUME-07 via
+  // frameandfocal), scaling with sqrt(pe/pa) as the plume
+  // underexpands, and fading to none at perfect expansion (~4 km)
+  // and in deep vacuum where expansion is smooth (polish29 — MVac
+  // and entry/boostback plumes previously carried sea-level
+  // diamonds at every altitude). knots = coreLength / spacing, so
+  // 11 at full thrust sea level, 9 on one engine. The outer plume
+  // is longer, so it gets its own count at the same spacing (22 at
+  // liftoff) instead of sharing the core count.
+  var expansion = plumeExpansionState(altitudeM, inp.stage);
+  var diamondSpacing = expansion.diamondSpacingM;
+  var diamondsOn = throttle >= 0.15 && expansion.shockStrength > 0.05;
+  var machDiamonds = !diamondsOn ? 0 :
+    Math.max(0, Math.min(12, Math.round(coreLengthM / diamondSpacing)));
+  var outerDiamonds = !diamondsOn ? 0 :
+    Math.max(0, Math.min(26, Math.round(lengthM / diamondSpacing)));
   // BASE SPREAD (defect 7 — the base does not spread): where the
   // exhaust hits the deck the flame does NOT go straight down — it
   // widens and spreads outward along the ground. The spread is
@@ -239,7 +327,8 @@ function flameProfile(input) {
     density: (0.35 + 1.9 * Math.pow(throttle, 1.3)) * (0.75 + 0.25 * e) * (0.45 + 0.55 * Math.exp(-altitudeM / 45000)),
     radiantPower: 0.45 + 1.5 * Math.pow(throttle, 1.4),
     relativeThrust: power,
-    denseVolume:denseExhaustProfile(throttle,engines,altitudeM),
+    denseVolume:denseExhaustProfile(throttle,engines,altitudeM,inp.stage),
+    expansion:expansion,
     opacity: 0.30 + 0.68 * throttle,
     coreOpacity: 0.55 + 0.45 * throttle,
     glowOpacity: 0.04 + 0.09 * throttle,
@@ -700,8 +789,8 @@ function nozzleParticleData(stage) {
   function fract(v){return v-Math.floor(v);}
   for(var i=0;i<count;i++){
     var jet=Math.floor(i/perJet), k=i%perJet, a=(jet-1)*Math.PI/4;
-    positions[i*3]=jet?1.35*Math.cos(a):0;
-    positions[i*3+2]=jet?1.35*Math.sin(a):0;
+    positions[i*3]=jet?0.95*Math.cos(a):0;
+    positions[i*3+2]=jet?0.95*Math.sin(a):0;
     attributes[i*4]=jet;
     attributes[i*4+1]=(k+.5)/perJet;
     attributes[i*4+2]=fract((i+1)*.61803398875);
@@ -785,7 +874,14 @@ function setNozzleAnchors(plume,points){
  var pos=gas.geometry.getAttribute('position');
  for(var i=0;i<gas.userData.particleCount;i++){var p=layout[Math.floor(i/gas.userData.perJet)];pos.setXYZ(i,p.x,p.y,p.z);}
  pos.needsUpdate=true;gas.userData.nozzleSource='validated imported FX markers';
- plume.userData.nozzleAnchors=layout.map(p=>({x:p.x,y:p.y,z:p.z}));return true;
+ plume.userData.nozzleAnchors=layout.map(p=>({x:p.x,y:p.y,z:p.z}));
+ // Octaweb ignition ring sits on the same validated nozzle ring.
+ var ringNodes=plume.userData.ringNodes||[];
+ for(var ri=0;ri<ringNodes.length&&ri+1<layout.length;ri++){
+  ringNodes[ri].position.x=layout[ri+1].x;
+  ringNodes[ri].position.z=layout[ri+1].z;
+ }
+ return true;
 }
 /* Real-time emission/absorption approximation: ray-march inside ONE
  * bounding proxy, not overlaid luminous polygon walls. The near field
@@ -799,6 +895,7 @@ var VOLUME_FRAG=[
  'varying vec3 vLocal;',
  'uniform vec3 uEye;',
  'uniform float uAdvect,uDensity,uThrottle,uLength,uWidth,uNear,uSteps,uNozzle,uSeed,uDenseLength;',
+ 'uniform float uShockStrength,uShockSpacingM,uVacuum;',
  'float field(vec3 p,float a){',
  ' float t=uAdvect*0.42+uSeed*3.1;',
  ' float v=sin(p.x*7.0+p.z*5.0+a*48.0+t);',
@@ -825,19 +922,22 @@ var VOLUME_FRAG=[
  // One straight plume per lit engine, full luminous length (owner
  // direction 2026-12-12). The radius grows only slightly downstream
  // — straight, never the old widening merged column. Mach diamonds
- // at the measured 4.7 m spacing (2*PI/4.7 = 1.337 rad/m), sharp
- // white-yellow knots fading down the tail; colour runs white-yellow
- // at the nozzle to deep orange-red at the tip via `hot`.
+ // at the pressure-ratio shock-cell spacing (4.7 m measured for a
+ // Merlin at sea level; polish29), strength fading at perfect
+ // expansion and in vacuum; colour runs white-yellow at the nozzle
+ // to deep orange-red at the tip via `hot`, paling as ambient
+ // pressure falls (less soot afterburning in thin air).
  '   float radius=(0.44+0.10*sqrt(axial))*(1.0+0.28*turbulence*smoothstep(0.02,0.30,axial));',
  '   vec2 sway=vec2(sin(axial*14.0+uAdvect*.31+uSeed),cos(axial*12.0+uAdvect*.27) )*axial*0.035;',
  '   r=length(p.xz-sway)/radius;',
  '   float tailFade=(1.0-0.55*smoothstep(0.30,0.85,axial))*(1.0-smoothstep(0.82,1.0,axial));',
  '   density=(1.0-smoothstep(0.55,1.0,r))*tailFade;',
  '   density*=uDensity*2.0*(0.72+0.48*turbulence);',
- '   shock=pow(0.5+0.5*sin(distanceM*1.337+0.25*turbulence),7.0)*exp(-distanceM/55.0);',
+ '   shock=uShockStrength*pow(0.5+0.5*sin(distanceM*6.2831853/max(uShockSpacingM,0.5)+0.25*turbulence),7.0)*exp(-distanceM/55.0);',
  '   hot=clamp(0.06+0.36*(1.0-r)+0.26*shock+0.58*pow(1.0-axial,2.0)+0.12*turbulence,0.0,1.0);',
  // Temperature proxy with textured hot filaments, not flat orange or white screen glare.
  '  vec3 rgb=mix(vec3(0.83,0.13,0.018),vec3(1.0,0.94,0.72),hot);',
+ '  rgb=mix(rgb,vec3(1.0,0.76,0.50)*(0.35+0.65*hot),uVacuum*0.38);',
  '  rgb*= (0.80+0.20*uThrottle)*(0.84+0.16*turbulence);',
  '  float opacity=1.0-exp(-max(0.0,density)*opticalStep*0.72);',
  '  accum+=trans*opacity*rgb;trans*=1.0-opacity;',
@@ -906,7 +1006,7 @@ function projectedPlumePx(mesh,camera,renderer,eyeWorld){
 function createExhaustVolume(T,nozzle,geometry){
  if(!T.BoxGeometry||!T.Vector3||!T.Points||!T.NormalBlending)return null;
  var material=new T.ShaderMaterial({vertexShader:VOLUME_VERT,fragmentShader:VOLUME_FRAG,
- uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uDenseLength:{value:1}},
+ uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uShockStrength:{value:1},uShockSpacingM:{value:4.7},uVacuum:{value:0},uDenseLength:{value:1}},
  transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,fog:false});
  material.userData.sideFlip=true; /* onBeforeRender flips Front<->Back inside the plume: warmup precompiles both, needed-only */
  var mesh=new T.Mesh(geometry||new T.BoxGeometry(1,1,1),material);mesh.name=nozzle?'continuous Merlin nozzle flame':'integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=nozzle?1:0;
@@ -949,7 +1049,7 @@ function createNozzleVolumes(T,group,stage,volume){
  var count=stage==='s2'?1:9,anchors=[],jets=[];
  for(var i=0;i<count;i++){
   var a=(i-1)*Math.PI/4;
-  anchors.push({x:i?1.35*Math.cos(a):0,y:0,z:i?1.35*Math.sin(a):0});
+  anchors.push({x:i?0.95*Math.cos(a):0,y:0,z:i?0.95*Math.sin(a):0}); // authored V60 Merlin ring radius (polish29 GLB audit); validated markers override
   var jet=createExhaustVolume(T,true,volume.geometry);
   if(jet){jet.name+=' '+(i+1);group.add(jet);jets.push(jet);}
  }
@@ -959,10 +1059,10 @@ function updateNozzleVolumes(plume,profile,advect,drop,lengthScale){
  var jets=plume.userData.nozzleVolumes||[],anchors=plume.userData.nozzleAnchors||[];
  var active=activeNozzles(profile.engines),d=profile.denseVolume;
  if(!d)return;
- // MVac vacuum nozzle is far larger than a Merlin bell; its single
- // straight plume is correspondingly wider. Merlin plumes stay near
- // the 0.92 m exit diameter.
- var widthScale=plume.userData.stage==='s2'?1.7:1;
+ // MVac width comes from the profile itself (2.7 m exit, pressure
+ // ratio, owner bound — polish29); the old 1.7x stage multiplier is
+ // retired. Callers pass stage:'s2' for the upper-stage profile;
+ // updatePlume's fallback rebuilds with the plume's own stage.
  var fill=Number.isFinite(lengthScale)?lengthScale:1;
  for(var i=0;i<jets.length;i++){
   var jet=jets[i],p=anchors[i];jet.userData.active=!!p&&active.indexOf(i)>=0;
@@ -972,9 +1072,9 @@ function updateNozzleVolumes(plume,profile,advect,drop,lengthScale){
   // its own nozzle, with a per-engine length/width flicker so the
   // nine never pulse in lockstep.
   var length=d.engineLengthM*fill*(1+0.035*Math.sin(advect*2.3+i*1.71));
-  var width=d.engineWidthM*widthScale*(1+0.03*Math.sin(advect*1.9+i*2.39));
+  var width=d.engineWidthM*(1+0.03*Math.sin(advect*1.9+i*2.39));
   jet.position.set(p.x,drop+p.y-length/2,p.z);jet.scale.set(width,length,width);
-  setUniforms(jet,{uAdvect:advect,uDensity:d.density,uThrottle:profile.throttle,uLength:length,uWidth:width,uSeed:i*0.73,uDenseLength:length});
+  setUniforms(jet,{uAdvect:advect,uDensity:d.density,uThrottle:profile.throttle,uLength:length,uWidth:width,uSeed:i*0.73,uDenseLength:length,uShockStrength:d.shockStrength||0,uShockSpacingM:d.diamondSpacingM||4.7,uVacuum:d.vacuumFactor||0});
  }
 }
 function createPlume(T, opts) {
@@ -1045,8 +1145,8 @@ function createPlume(T, opts) {
   // Octaweb ring: the 9 Merlins show as 8 bright nodes in a ring at
   // the nozzle plane in the first instant at ignition (SpaceX slow-mo
   // reference, V1), before the exhausts merge into one column. 8
-  // additive glow sprites on the octaweb radius (~1.35 m for the
-  // 3.7 m stage); updatePlume shows them only for the first 1.5 s
+  // additive glow sprites on the authored octaweb radius (0.95 m in
+  // the V60; the real vehicle ring is ~1.2 m — polish29 audit); updatePlume shows them only for the first 1.5 s
   // of a 9-engine burn, fading as the column forms. A 1-engine
   // landing burn has no ring.
   var ring = new T.Group();
@@ -1066,7 +1166,7 @@ function createPlume(T, opts) {
     node.name = 'flame plume octaweb node';
     node.frustumCulled = false;
     var ra = (ri / 8) * Math.PI * 2;
-    node.position.set(Math.cos(ra) * 1.35, 0, Math.sin(ra) * 1.35);
+    node.position.set(Math.cos(ra) * 0.95, 0, Math.sin(ra) * 0.95); // authored Merlin ring; setNozzleAnchors re-seats on validated markers
     node.scale.set(0.9, 0.9, 1);
     ring.add(node);
     ringNodes.push(node);
@@ -1332,7 +1432,7 @@ function updatePlume(plume, profile, time) {
   // (there is no merged column to cover for them) — only their
   // raymarch step count adapts.
   if(volume){
-    var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM);
+    var dense=profile.denseVolume||denseExhaustProfile(profile.throttle,profile.engines,profile.altitudeM,plume.userData.stage);
     volume.visible=false;
     var fill=(0.25+0.75*clamp01((t-plume.userData.ignitionT)*2.8))*(1+.035*f1*wob);
     updateNozzleVolumes(plume,profile,advect,drop,fill);
@@ -1401,10 +1501,16 @@ function setPlumeVideoTexture(plume, texture, mix) {
  * the plume instead of substituting geometry: no fake fallback. The
  * CylinderGeometry initialization geometry is never displayed if the
  * asset load fails. */
+var plumeGLBCache = {};
 function loadPlumeGLB(url) {
   if (typeof window === 'undefined') return Promise.resolve(null);
   var u = url || plumeGLBSpec().url;
-  return import('three/addons/loaders/GLTFLoader.js').then(function (mod) {
+  /* Polish23: stage-1 and stage-2 exhausts each parsed the same
+   * plume GLB in parallel at surface build. One parse, shared
+   * geometries (Heavy side plumes already share centre assets);
+   * a failed parse clears the cache so a later attach retries. */
+  if (plumeGLBCache[u]) return plumeGLBCache[u];
+  plumeGLBCache[u] = import('three/addons/loaders/GLTFLoader.js').then(function (mod) {
     var Loader = mod.GLTFLoader || (mod.default && mod.default.GLTFLoader);
     if (!Loader) return null;
     var loader = new Loader();
@@ -1423,7 +1529,8 @@ function loadPlumeGLB(url) {
       if (!geos.outer || !geos.core || !geos.sheath) return null;
       return geos;
     });
-  }).catch(function () { return null; });
+  }).catch(function () { delete plumeGLBCache[u]; return null; });
+  return plumeGLBCache[u];
 }
 
 /* Attach the GLB plume geometry to a plume group: swap the cone
@@ -1596,6 +1703,10 @@ var api = {
   setNozzleAnchors: setNozzleAnchors,
   nozzleVertexShader: JET_VERT,
   denseExhaustProfile:denseExhaustProfile,
+  plumeExpansionState:plumeExpansionState,
+  ambientPressurePa:ambientPressurePa,
+  NOZZLES:NOZZLES,
+  OWNER_BOUND_HALF_ANGLE_DEG:OWNER_BOUND_HALF_ANGLE_DEG,
   adaptVolumeSteps:adaptVolumeSteps,
   projectedPlumePx:projectedPlumePx,
   volumeFragmentShader: VOLUME_FRAG,

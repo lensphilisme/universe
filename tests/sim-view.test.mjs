@@ -50,5 +50,5 @@ test('sim-view: read-only verification handle exposes camera, scene, mode and Sa
 });
 
 test('sim-view: Saturn ring factors are the true edges (D-ring inner 1.149, outer 2.404)', () => {
-  assert.match(app, /var rInF=el\.id==='saturn'\?1\.149:1\.4,rOutF=el\.id==='saturn'\?2\.404:/);
+  assert.match(app, /var rInF=el\.id==='saturn'\?1\.149:el\.id==='haumea'\?\(2287-35\)\/797\.5:1\.481,rOutF=el\.id==='saturn'\?2\.404:el\.id==='haumea'\?\(2287\+35\)\/797\.5:2\.001;/);
 });

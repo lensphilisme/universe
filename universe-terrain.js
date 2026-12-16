@@ -1,6 +1,14 @@
 (function(){'use strict';
 const cache=new Map();
-function load(id,label,fallback){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json').then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');return id==='moon'?loadLunarDetail(d).then(q=>q?{...d,detailSurvey:q}:d):d;}).catch(()=>{cache.delete(id);/* fix2 (2026-12-08): a failed fetch must not poison the session — without this delete the cached null made every later surface entry serve illustrative terrain with a banner that could never clear. The next entry retries the fetch; apply() clears the banner when the DEM lands. */window.UniverseLoadIssue&&UniverseLoadIssue(label||'Terrain data',fallback||'surface unavailable — real terrain failed to load');return null}));return cache.get(id);}
+/* Polish31 residency: DEM heights were retained as packed-double JS
+ * arrays (8 B/value). Global grids are integer metres (max 21,134 m,
+ * far inside Float32's exact-integer range) and site grids carry
+ * sub-millimetre Float32 rounding at their magnitudes, so one
+ * Float32Array per grid halves retained DEM heap with no sampled
+ * height changing by more than 0.1 mm. Indexing/.every/.length are
+ * unchanged for every consumer. */
+function packHeights(d){if(d&&Array.isArray(d.heights))d.heights=Float32Array.from(d.heights);return d;}
+function load(id,label,fallback){if(!cache.has(id))cache.set(id,fetch('assets/terrain/'+id+'.json',{signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(60000):undefined}) /* polish36: 60 s bound, else gate hangs */.then(r=>{if(!r.ok)throw Error('No surveyed grid');return r.json()}).then(d=>{if(!Number.isInteger(d.n)||d.n<2||d.heights.length!==d.n*d.n||!d.heights.every(Number.isFinite))throw Error('Bad DEM');packHeights(d);return id==='moon'?loadLunarDetail(d).then(q=>q?{...d,detailSurvey:q}:d):d;}).catch(()=>{cache.delete(id);/* fix2 (2026-12-08): a failed fetch must not poison the session — without this delete the cached null made every later surface entry serve illustrative terrain with a banner that could never clear. The next entry retries the fetch; apply() clears the banner when the DEM lands. */window.UniverseLoadIssue&&UniverseLoadIssue(label||'Terrain data',fallback||'surface unavailable — real terrain failed to load');return null}));return cache.get(id);}
 function sampleGrid(d,x,z){const u=Math.max(0,Math.min(d.n-1,(x/d.span+.5)*(d.n-1))),v=Math.max(0,Math.min(d.n-1,(z/d.span+.5)*(d.n-1))),i=Math.min(d.n-2,Math.floor(u)),j=Math.min(d.n-2,Math.floor(v)),a=u-i,b=v-j,at=(x,y)=>d.heights[y*d.n+x];return at(i,j)*(1-a)*(1-b)+at(i+1,j)*a*(1-b)+at(i,j+1)*(1-a)*b+at(i+1,j+1)*a*b;}
 // Optional, verified nested surveys retain the broad parent DEM outside
 // their footprint. Both surface geometry and descent contact share this
@@ -18,14 +26,14 @@ function loadLunarDetail(parent){
  if(!lunarDetailPromise)lunarDetailPromise=fetch('assets/terrain/moon-site-hd.json').then(r=>r.ok?r.json():null).then(q=>{
   if(!q)return null;
   if(q.id!=='moon'||q.latitude!==parent.latitude||q.longitude!==parent.longitude||q.span!==680||q.n!==341||q.nativeSpacingM!==2||q.nativeMPerPixel!==.5||q.albedoSpanM!==680||q.albedo!=='moon-apollo11-orthophoto-50cm.jpg'||!q.sourceUrl||!q.albedoSourceUrl||q.heights?.length!==q.n*q.n||!q.heights.every(h=>Number.isFinite(h)&&Math.abs(h)<20000))throw Error('Invalid measured lunar survey registration');
-  return q;
+  return packHeights(q);
  }).catch(e=>{console.warn('High resolution lunar survey unavailable',e.message);return null;});
  return lunarDetailPromise;
 }
 // Identical DEM sampling, normals and grade guard at all local tile edges.
 const SITE_STEP=680/128,GUARD=Math.SQRT2*SITE_STEP+.5;
 const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
-const texture=async(T,path,priority)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,priority??UniverseRuntime.BASE_TEX_PRIORITY.approach):await run();t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;};
+const texture=async(T,path,priority)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load(path,ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,priority??UniverseRuntime.BASE_TEX_PRIORITY.approach):await run();t.colorSpace=T.SRGBColorSpace;if((t.anisotropy||1)<8)t.anisotropy=8;return t;}; /* polish32: raise-only, shared textures keep the max consumer anisotropy */
 // One registered photographic footprint for orbit/descent and landed views.
 const photoSpecs=new Map();
 function localPhotoSpec(id,dem){
@@ -81,8 +89,11 @@ async function siteImagery(T,group){
 function rawHeight(cfg,x,z){
  const d=cfg.realDem,inner=d.span/2,dist=Math.max(Math.abs(x),Math.abs(z))-inner;
  const q=cfg.regionDem?smooth(dist/240):0;
- const coarse=cfg.regionDem?sample(cfg.regionDem,x,z):sample(d,x,z);
- return sample(d,x,z)*(1-q)+coarse*q+d.offset-(x*x+z*z)/(2*6378137)*q;
+ /* Polish24: sample(d) ran twice per call (three times with a
+  * detail survey); the value is identical, sample once. */
+ const innerH=sample(d,x,z);
+ const coarse=cfg.regionDem?sample(cfg.regionDem,x,z):innerH;
+ return innerH*(1-q)+coarse*q+d.offset-(x*x+z*z)/(2*6378137)*q;
 }
 function worldHeight(cfg,x,z){const y=rawHeight(cfg,x,z);return cfg.siteGrade?.ready?window.UniverseSiteGrade.height(cfg.siteGrade.zones,x,z,y,GUARD):y;}
 function normals(T,cfg,m){
@@ -305,10 +316,17 @@ function mountTiles(T,cfg,group){
   let h=sample(dem,x,z);const dOut=Math.max(Math.abs(x),Math.abs(z))-half;
   if(dOut>0){const q=smooth(dOut/20000);h=h*(1-q)+demMean*q;}
   h+=dem.offset;
-  // Sink the shell below the HD ground mesh near the site (no z-fight:
-  // the dense mesh owns the centre, exactly as Earth keeps its coarse
-  // globe below the measured regional survey near the pad).
-  const r=Math.hypot(x,z);h-=60*(1-smooth((r-340)/1660));
+  // Sink the shell below the HD ground mesh inside its 680 m footprint
+  // only (no z-fight: the dense mesh owns the centre, exactly as Earth
+  // keeps its coarse globe below the measured regional survey near the
+  // pad). Polish30: the sink used to feather back to zero between
+  // 340 m and 2 km, i.e. OUTSIDE the ground mesh — a 60 m artificial
+  // moat ring around every preset site, false relief the walker could
+  // see. The feather now completes at the footprint edge (r=340), so
+  // every shell vertex the ground mesh does not cover stands at its
+  // surveyed height; inside the footprint the dense mesh is what
+  // renders and what surfHeight samples.
+  const r=Math.hypot(x,z);h-=60*(1-smooth((r-200)/140));
   return h;
  };
  const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
@@ -375,15 +393,35 @@ function mountTiles(T,cfg,group){
   for(const n of roots.slice().sort((a,b)=>distance(a,camera.position)-distance(b,camera.position)))visit(n,camera.position,screenH,maxDepth,frustum);
  }
  roots.forEach(n=>{n.mesh.visible=true;});
- let atlasSource=null;
+ let atlasSource=null,atlasHeld=false;
+ /* Polish32: hold a registry ref while the shell binds a shared
+  * globe atlas, so globe promotion/eviction cannot dispose it
+  * under the shell; releaseAtlas (surface-group eviction) and
+  * atlas swaps release it. Owned ground atlases (Venus) are not
+  * registry-shared and keep their legacy disposal. */
+ function releaseAtlas(){
+  if(atlasHeld&&atlasSource)window.UniverseRuntime?.sharedTextures?.release(atlasSource,'surface-tiles:'+cfg.id);
+  atlasHeld=false;
+ }
  function setAtlas(map){
   if(!map?.image?.width||map===atlasSource)return false;
-  if(mat.map)mat.map.dispose();
-  atlasSource=map;mat.map=map.clone();mat.map.wrapS=T.RepeatWrapping;mat.map.wrapT=T.ClampToEdgeWrapping;mat.map.anisotropy=8;mat.map.needsUpdate=true;
+  /* Polish4: share the globe atlas texture object, never clone it —
+     a clone is a second full GPU copy of the same hires map. The
+     shared tag keeps surface disposal from freeing the globe's map;
+     wrap/anisotropy match what the clone carried. */
+  if(mat.map&&mat.map!==map&&!mat.map.userData?.sharedGlobeAtlas)mat.map.dispose();
+  releaseAtlas();
+  atlasSource=map;mat.map=map;map.wrapS=T.RepeatWrapping;map.wrapT=T.ClampToEdgeWrapping;
+  atlasHeld=!!window.UniverseRuntime?.sharedTextures?.hold(map,'surface-tiles:'+cfg.id);
+  if((map.anisotropy||1)<8){map.anisotropy=8;map.needsUpdate=true;}
+  /* A ground-only atlas (Venus surface map) is owned by the surface
+     group and must dispose with it; only the borrowed globe texture
+     carries the shared tag that protects it from group disposal. */
+  if(!map.userData?.ownedGroundAtlas)map.userData=Object.assign({},map.userData,{sharedGlobeAtlas:true});
   mat.vertexColors=false;mat.color.set(0xffffff);mat.needsUpdate=true;
   stats.imagery='shared orbital atlas';stats.atlasWidth=map.image.width;return true;
  }
- return {update,stats,parent,roots,setAtlas};
+ return {update,stats,parent,roots,setAtlas,releaseAtlas};
 }
 async function apply(T,cfg,group){
  if(cfg.kind==='deck')return false;
@@ -439,8 +477,15 @@ async function apply(T,cfg,group){
     group.userData.referenceImagery={source:dem.albedoSource||dem.albedo,reason:'DISR crop not georeferenced to the loaded DEM; reference only'};
     group.userData.imageryStatus={state:'reference-only',source:dem.albedoSource||dem.albedo};
    }else{
-    const tex=await texture(T,'assets/terrain/'+(spec?.image||dem.albedo));
-    if(group.userData.customTerrainApplied){tex.dispose();}
+    /* Polish32: the registered site photo is the same file the
+     * descent patch binds — acquire it shared (Mars HiRISE crop is
+     * 37.6 MiB GPU; surface cache + destination patch held two). */
+    const photoPath='assets/terrain/'+(spec?.image||dem.albedo);
+    const tex=spec&&window.UniverseRuntime?.sharedTextures
+     ?await UniverseRuntime.sharedTextures.acquire(photoPath,'surface-photo:'+cfg.id,()=>texture(T,photoPath))
+     :await texture(T,photoPath);
+    if(spec)tex.userData=Object.assign({},tex.userData,{sharedPhoto:cfg.id});
+    if(group.userData.customTerrainApplied){if(spec&&window.UniverseRuntime?.sharedTextures)UniverseRuntime.sharedTextures.release(tex,'surface-photo:'+cfg.id);else tex.dispose();}
     else{
      tex.anisotropy=16;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
      if(spec){setMap(T,ground,tex,spec.span);group.userData.surfaceAlbedo={source:spec.source,span:spec.span,pixels:tex.image.width,nativeResolutionM:spec.nativeMPerPixel,detailElevationM:dem.detailSurvey?.nativeSpacingM||null,latitude:spec.latitude,longitude:spec.longitude};}
@@ -460,7 +505,13 @@ async function apply(T,cfg,group){
  if(window.UniverseRegionalTiles)UniverseRegionalTiles.attach(T,cfg,group);
  backdrop(T,cfg,group);
  if(cfg.id==='earth')window.UniverseRoadMaterials?.grass(T,group);
- const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing')&&window.UniverseStatus?.().surface===cfg.id)name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site;
+ const name=document.getElementById('surfDataSource');if(name&&document.body.classList.contains('surfacing')&&window.UniverseStatus?.().surface===cfg.id)name.textContent=dem.source+' · '+dem.resolution+' · '+dem.site
+  /* Polish30 honest labels: where no registered photo covers the
+   * ground, its colour is a height ramp over the surveyed DEM (not
+   * imagery), and the sub-pixel micro-normal grain is illustrative
+   * material detail — say both where the user reads the source. */
+  +((!dem.albedo||['reference-only','unavailable','no-local-photo'].includes(group.userData.imageryStatus?.state))?' · ground colour from surveyed heights, not imagery':'')
+  +(group.userData.groundMesh?.userData.microDetail?' · fine surface grain illustrative':'');
  /* Static local matrices: the DEM re-seat above is the last transform
     write these props ever get (custom-landing hide/show writes
     visibility only). Freeze the ground mesh and the seated props —
@@ -501,5 +552,20 @@ function auditEdges(T,group){
  return {pairs,localPairs,outerPairs,maxGapM:maxGap,maxNormalDelta:maxNormal};
 }
 
-window.UniverseTerrain={load,sample,apply,siteImagery,localPhotoSpec,applyMicroDetail,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS,backdropSpecs,ringTriangles,fillRegionNoData,repairRegionAlbedo};
+/* Polish31: ONE shared global-DEM fetch/parse per body. Earth-global
+ * was fetched and retained three times (globe DEM shell, continuous
+ * Earth, loadGlobalDem cache) — three parses and three height arrays
+ * for one grid. Every caller now shares this promise and object;
+ * a failed fetch clears the cache so the next caller retries. */
+const globalCache=new Map();
+const GLOBAL_FILE={earth:'earth-global',moon:'moon-global',mars:'mars-global'};
+function loadGlobal(id){
+ const file=GLOBAL_FILE[id];if(!file)return Promise.resolve(null);
+ if(!globalCache.has(id))globalCache.set(id,fetch('assets/terrain/'+file+'.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json();}).then(d=>{
+  if(!Number.isInteger(d.width)||!Number.isInteger(d.height)||d.width<2||d.height<2||!d.heights||d.heights.length!==d.width*d.height||!d.heights.every(Number.isFinite))throw Error('Bad global DEM');
+  return packHeights(d);
+ }).catch(e=>{globalCache.delete(id);throw e;}));
+ return globalCache.get(id);
+}
+window.UniverseTerrain={load,loadGlobal,packHeights,sample,apply,siteImagery,localPhotoSpec,applyMicroDetail,prepare,setMap,worldHeight,rawHeight,GUARD,auditEdges,lodBand,mountTiles,LOD_BANDS,backdropSpecs,ringTriangles,fillRegionNoData,repairRegionAlbedo};
 })();
