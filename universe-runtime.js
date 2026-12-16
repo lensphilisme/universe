@@ -403,7 +403,12 @@ function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,ret
    the current mode cannot see — never decode, so they cannot resume
    at the pad or compete with countdown/flight; approach (1) and
    hires (30) for a body actually being approached still stream. */
-function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){if(typeof document==='undefined')return true;const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(root.__anticipateAdmission?.holdPlanetIdle&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false; /* anticipation shed: held planet/idle maps never decode under pressure; approach/hires for a body being approached still stream */if(priority<=BASE_TEX_PRIORITY.essential)return true;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
+function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){if(typeof document==='undefined')return true;
+ /* Context-restore staged re-upload (item 14): during the
+  * restore window only essential/approach decodes run;
+  * planet/idle/hires wait instead of stacking decode+upload
+  * on Three's wholesale re-upload of the visible scene. */
+ if(root.__contextRestoreUntil&&Date.now()<root.__contextRestoreUntil&&priority>BASE_TEX_PRIORITY.approach)return false;const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(root.__anticipateAdmission?.holdPlanetIdle&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false; /* anticipation shed: held planet/idle maps never decode under pressure; approach/hires for a body being approached still stream */if(priority<=BASE_TEX_PRIORITY.essential)return true;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
 const textures=createTextureQueue(mobile?1:2,promotionAllowed);
 // Zero-timeout WebGL2 fences bound the GPU command queue. No gl.finish,
 // busy wait, geometry reduction or blocking wait on the UI thread.
@@ -455,7 +460,7 @@ function createResolutionGovernor(){
 }
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
  const unique=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false};
- if(renderer.isWebGPURenderer||!renderer.compile){metrics.unsupported=true;return {pump(){},report:()=>({...metrics})};}
+ if(renderer.isWebGPURenderer||!renderer.compile){metrics.unsupported=true;return {pump(){},enqueue(){return 0;},report:()=>({...metrics})};}
  /* iOS WebKit has no KHR_parallel_shader_compile, so the previous
     warmup was unsupported on exactly the phone that died at liftoff
     (owner, 2026-12-13): plume/smoke programs compiled in the first
@@ -466,22 +471,39 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true){
  /* Dedup by PROGRAM key, not material identity (phone budget
     2026-12-13): 9 identical jet materials wasted 9 of the old 24
     slots, so smoke/deluge/Heavy jets never queued. No 24 cap. */
- const programKey=m=>[m.type,m.side,m.transparent?1:0,m.alphaTest||0,m.map?'map':'',m.vertexColors?1:0,
+ /* Program key (deferred-crash item 12): dedupe by the full
+  * program-relevant state — side, blending, depth, fog, maps,
+  * geometry attributes (jet aParcel vs cone uv) — so shared
+  * plume programs compile once and no distinct variant is
+  * skipped by an approximate key to compile mid-flight. */
+ const programKey=(o,m)=>[o.isPoints?'points':o.isSprite?'sprite':'mesh',
+   m.type,m.side,m.transparent?1:0,m.alphaTest||0,m.blending,m.depthWrite?1:0,m.depthTest?1:0,m.fog?1:0,
+   m.map?'map':'',m.alphaMap?'alpha':'',m.normalMap?'normal':'',m.vertexColors?1:0,m.flatShading?1:0,
+   o.geometry?.attributes?Object.keys(o.geometry.attributes).sort().join(','):'',
    m.isShaderMaterial?(m.vertexShader?.length||0)+':'+(m.fragmentShader?.length||0):'',
    m.defines?Object.keys(m.defines).sort().join(','):''].join('|');
- for(const o of objects){
-  if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry)continue;
-  const k=programKey(o.material);if(unique.has(k))continue;
-  unique.add(k);queue.push(o);
-  /* Side-flip variant: plume/fluid materials flip Front<->Back when
-     camera enters box; compile BackSide now, not mid-flight. */
-  if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<128){
-   const bk=k+'|back';if(!unique.has(bk)){unique.add(bk);
-    const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);}}
-  if(queue.length>=128)break; /* separation variants included (next batch) */
+ function addObjects(list,force){
+  let added=0;
+  for(const o of list||[]){
+   if(!o||o.children?.length||!o.material||Array.isArray(o.material)||!o.geometry)continue;
+   const k=programKey(o,o.material);
+   if(unique.has(k)&&!force)continue;
+   if(!unique.has(k)||force){unique.add(k);queue.push(o);added++;}
+   /* Side-flip variant (item 12): plume/fluid volume materials
+    * flip Front<->Back when the camera enters the jet/domain
+    * box; BOTH sides precompile in warmup, never first-compile
+    * inside the plume at landing/separation. */
+   if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<256){
+    const bk=k+'|back';
+    if(!unique.has(bk)||force){unique.add(bk);
+     const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);added++;}}
+   if(queue.length>=256)break;
+  }
+  metrics.queued=queue.length;metrics.total+=added;metrics.complete=!queue.length;
+  return added;
  }
- metrics.queued=queue.length;metrics.total=queue.length;metrics.complete=!queue.length;
- return {pump(){
+ addObjects(objects,false);
+ return {enqueue(list,opts){return addObjects(list,!!opts?.force);},pump(){
   if(metrics.active||!queue.length||!allowed())return;
   const o=queue.shift();metrics.queued=queue.length;metrics.active=true;
   const done=ok=>{if(ok)metrics.compiled++;else metrics.failed++;metrics.active=false;metrics.complete=!queue.length;};

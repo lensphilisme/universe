@@ -97,8 +97,14 @@ test('app wiring: hold, eviction at pad, budgeted base assignment', () => {
     'pad entry holds fill and evicts observatory-only maps');
   assert.match(app, /if\(BASE_TEX_UPFRONT\.includes\(key\)\)return;/,
     'Sun/Earth/Moon sky set is never evicted');
-  assert.match(app, /mat\.map\.image&&mat\.map\.image\.width>2048[\s\S]*?mat\.map\.dispose\(\);n\+\+;return;/,
-    'LOD-owned hires globes release GPU copy at pad, identity retained');
+  /* Deferred-crash item 15: identity retained in the pending
+   * list, GPU copy released through the budgeted dispose queue,
+   * and exit-to-observatory reassigns only through the texture
+   * byte-budget pump — never a synchronous re-upload burst. */
+  assert.match(app, /mat\.map\.image&&mat\.map\.image\.width>2048[\s\S]*?observatoryHiresPending\.push[\s\S]*?queueDispose\(hiresTex\);n\+\+;return;/,
+    'LOD-owned hires globes release GPU copy at pad, identity retained, dispose budgeted');
+  assert.match(app, /function restoreObservatoryHires\(\)[\s\S]*?pendingTextureUploads\.push/,
+    'hires restore releases under the upload byte budget');
   assert.match(app, /if\(window\.UniverseLaunchHold\)return false;/,
     'no hires globe decode during Falcon launch');
   assert.match(app, /pendingTextureUploads\.push\(\{texture:t,onLoad:function\(\)\{[\s\S]*?mat\.map=t;/,

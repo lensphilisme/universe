@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-15-anticipate-4/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-16-anticipate-5/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
@@ -314,7 +314,7 @@ test('anticipate-3 wiring: staged steps in order, sample between, release before
   assert.ok(fn.indexOf("anticipatePreflight('handoff')") < fn.indexOf('startPhysicalTransfer(target'), 'release precedes activation');
   assert.ok(fn.indexOf('startPhysicalTransfer(target') < fn.indexOf('ensureCapsuleChase(physicalTransfer'), 'chase after activation, separate frame');
   assert.match(app, /function anticipateStageHandoff\(steps\)/);
-  assert.match(app, /setTimeout\(run,16\)/);
+  assert.match(app, /anticipateNextFrame\(run\)/);
   assert.match(app, /anticipation-stage/);
   assert.match(app, /anticipateSample\(anticipateState\(\)\)/);
   assert.match(app, /releaseLaunchResidency\(moment\)/);

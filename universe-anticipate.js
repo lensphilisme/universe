@@ -59,6 +59,11 @@
       queueRunning: num(q.running),
       queueQueued: num(q.queued), /* held jobs in Simulation: NOT load */
       warmComplete: warm.complete == null ? (s.warmComplete == null ? true : !!s.warmComplete) : !!warm.complete,
+      /* Owner log 2026-12-16 05:57Z: capsule preload started at
+       * pad-ready 30.5 s before warmup existed (warmup null read
+       * as complete), pressure 1.3 s later, queue job 23.7 s.
+       * Unknown warmup is NOT complete on mobile. */
+      warmKnown: warm.complete != null || s.warmComplete != null,
       tilesResident: num(tiles.resident),
       tilesCap: num(tiles.cap || s.tilesCap, 112),
       tilesLoading: num(tiles.loading),
@@ -66,7 +71,11 @@
       /* anticipate-3: after handoff, cold site/booster payload is
        * retired launch residency, not wanted work — it must not
        * score pressure or queue a restore behind departure. */
-      wantedCold: s.handedOff ? 0 : num(restore.wantedCold != null ? restore.wantedCold : s.wantedCold),
+      /* wantedCold retired from separation onward (owner log:
+       * 922 at separation, 1343 by landing, fps 1.6-4 at warp
+       * 10000): site payload is dead weight once boosters part. */
+      wantedCold: (s.handedOff || s.separated) ? 0 : num(restore.wantedCold != null ? restore.wantedCold : s.wantedCold),
+      separated: !!s.separated,
       handedOff: !!s.handedOff,
       capsuleReady: !!(s.capsuleReady != null ? s.capsuleReady : cap.modelReady),
       capsuleLoading: !!(s.capsuleLoading != null ? s.capsuleLoading : cap.loading),
@@ -131,6 +140,7 @@
     if (g.airborne) blockers.push('airborne');
     if (g.queueRunning > 0) blockers.push('queue-running');
     if (!g.warmComplete) blockers.push('warmup-incomplete');
+    if (g.mobile && !g.warmKnown) blockers.push('warmup-unknown');
     if (g.fps != null && g.fps > 0 && g.fps < 10) blockers.push('fps-collapse');
     if (isBurstPhase(g.phase)) blockers.push('burst-phase');
     return { idle: blockers.length === 0, blockers: blockers };
@@ -301,10 +311,205 @@
     };
   }
 
+  /* ---- Deferred-crash completion (owner: fix completely all
+   * deferred, no quality/resolution/texture cut). Generic
+   * schedulers the burst paths share: every heavy job is either
+   * budgeted per pump, staged one step per frame, time-sliced
+   * by wall clock, chunked with yields, or served from an exact
+   * cache. Nothing here changes what is computed or drawn —
+   * only WHEN, so outcomes (guidance, terrain, textures) are
+   * identical, spread over frames instead of stacked in one. */
+
+  /* Budgeted work queue (dispose / re-upload / eviction):
+   * enqueue dedupes by key, pump runs at most maxItems and at
+   * most maxMs per call, auto-schedules the remainder one
+   * frame later when a scheduler is injected. A job whose
+   * stillWanted() turns true before it runs is cancelled —
+   * a resource that became visible again is never disposed
+   * under the camera. Recorder events fire on enqueue batch
+   * and on drain, never per item. */
+  /* Destination first-frame program budget (owner log
+   * 2026-12-16 05:57Z: survived staged handoff, died
+   * gate:streaming, programs 198 -> 206 -> 240, fps 0.5->0.4).
+   * Prebuilt+precompiled destination: activation compiles ~zero
+   * new programs. Not prebuilt: at most one new body copy per
+   * frame, detail/cloud/atmosphere on later frames. */
+  function destinationActivationBudget(opts) {
+    opts = opts || {};
+    if (!opts.mobile || opts.prebuilt)
+      return { staged: false, newBodiesPerFrame: Infinity, maxNewProgramsPerFrame: opts.prebuilt ? 0 : Infinity, detailFrame: 1, atmosphereFrame: 1 };
+    return { staged: true, newBodiesPerFrame: 1, maxNewProgramsPerFrame: 2, detailFrame: 2, atmosphereFrame: 3 };
+  }
+
+  function createBudgetQueue(opts) {
+    opts = opts || {};
+    var label = opts.label || 'budget-queue';
+    var maxItems = opts.maxItems > 0 ? opts.maxItems : 48;
+    var maxMs = opts.maxMs > 0 ? opts.maxMs : 4;
+    var schedule = opts.schedule || null;
+    var record = opts.record || function () {};
+    var nowFn = opts.now || function () { return Date.now(); };
+    var jobs = [], keys = {}, scheduled = false;
+    var stats = { enqueued: 0, deduped: 0, ran: 0, cancelled: 0, pumps: 0, maxPumpItems: 0 };
+    function report() {
+      return { label: label, queued: jobs.length, enqueued: stats.enqueued,
+        deduped: stats.deduped, ran: stats.ran, cancelled: stats.cancelled,
+        pumps: stats.pumps, maxPumpItems: stats.maxPumpItems, maxItems: maxItems };
+    }
+    function arm() {
+      if (!schedule || scheduled || !jobs.length) return;
+      scheduled = true;
+      schedule(function () { scheduled = false; pump(); });
+    }
+    function enqueue(key, run, stillWanted) {
+      if (key != null && keys[key]) { stats.deduped++; return false; }
+      var job = { key: key, run: run, stillWanted: stillWanted || null };
+      jobs.push(job);
+      if (key != null) keys[key] = job;
+      stats.enqueued++;
+      arm();
+      return true;
+    }
+    function enqueueBatch(items) {
+      var added = 0;
+      for (var i = 0; i < items.length; i++)
+        if (enqueue(items[i].key, items[i].run, items[i].stillWanted)) added++;
+      if (added) record('budget-queue', { label: label, action: 'enqueue', added: added, queued: jobs.length, maxItems: maxItems });
+      return added;
+    }
+    function pump() {
+      if (!jobs.length) return report();
+      var started = nowFn(), ran = 0;
+      stats.pumps++;
+      while (jobs.length && ran < maxItems) {
+        if (ran > 0 && nowFn() - started >= maxMs) break;
+        var job = jobs.shift();
+        if (job.key != null) delete keys[job.key];
+        if (job.stillWanted && job.stillWanted()) { stats.cancelled++; continue; }
+        job.run();
+        stats.ran++; ran++;
+      }
+      if (ran > stats.maxPumpItems) stats.maxPumpItems = ran;
+      if (!jobs.length && ran)
+        record('budget-queue', { label: label, action: 'drained', ran: stats.ran, cancelled: stats.cancelled });
+      arm();
+      return report();
+    }
+    return { enqueue: enqueue, enqueueBatch: enqueueBatch, pump: pump,
+      report: report, size: function () { return jobs.length; },
+      clear: function () { jobs = []; keys = {}; } };
+  }
+
+  /* Staged activation: run named steps one per scheduled tick
+   * (one per frame in the app) with a recorder event per step;
+   * synchronous when staged is false (desktop/QA proven route).
+   * A step returning false aborts the rest. shouldContinue()
+   * is checked before every step so a superseded activation
+   * (user teleported elsewhere mid-stage) never completes
+   * into the wrong scene. */
+  function runStaged(steps, opts) {
+    opts = opts || {};
+    var staged = !!opts.staged;
+    var schedule = opts.schedule || function (fn) { setTimeout(fn, 16); };
+    var record = opts.record || function () {};
+    var label = opts.label || 'staged';
+    var i = 0, done = false;
+    function run() {
+      if (done) return;
+      if (opts.shouldContinue && !opts.shouldContinue()) { done = true; return; }
+      if (i >= steps.length) { done = true; if (opts.onDone) opts.onDone(); return; }
+      var step = steps[i++];
+      record('anticipation-stage', { label: label, step: step.name, index: i, total: steps.length, staged: staged });
+      if (step.run() === false) { done = true; return; }
+      if (i < steps.length) { if (staged) schedule(run); else run(); }
+      else { done = true; if (opts.onDone) opts.onDone(); }
+    }
+    run();
+    return { staged: staged, get done() { return done; } };
+  }
+
+  /* Wall-clock time slicer for CPU bursts that must not change
+   * their step sequence (guidance prediction): begin() at the
+   * frame start, shouldYield(stepsDone) after each substep.
+   * At least one substep always runs (progress guaranteed);
+   * the remaining substeps run next frame with the identical
+   * ds sequence, so the trajectory is bit-identical, only the
+   * applied warp that frame is honestly lower. */
+  function createTimeSlicer(opts) {
+    opts = opts || {};
+    var budgetMs = opts.budgetMs > 0 ? opts.budgetMs : 8;
+    var nowFn = opts.now || function () { return Date.now(); };
+    var startedAt = 0, slices = 0, yields = 0, maxSliceMs = 0;
+    return {
+      begin: function () { startedAt = nowFn(); slices++; },
+      shouldYield: function (stepsDone) {
+        if (!stepsDone) return false;
+        var elapsed = nowFn() - startedAt;
+        if (elapsed > maxSliceMs) maxSliceMs = elapsed;
+        if (elapsed >= budgetMs) { yields++; return true; }
+        return false;
+      },
+      report: function () {
+        return { budgetMs: budgetMs, slices: slices, yields: yields, maxSliceMs: Math.round(maxSliceMs * 10) / 10 };
+      }
+    };
+  }
+
+  /* Chunked loop with yields (relief DEM displacement/normals):
+   * fn(start, end) per chunk, yieldFn() awaited between
+   * chunks so a 260k-vertex build spreads over frames at pad
+   * idle instead of one synchronous burst at first frame.
+   * Same arithmetic, same order, identical result. */
+  function runChunked(total, chunkSize, fn, yieldFn) {
+    var size = chunkSize > 0 ? chunkSize : 8192;
+    var chunks = Math.max(1, Math.ceil(total / size));
+    var chain = Promise.resolve();
+    var run = function (c) {
+      return function () {
+        fn(c * size, Math.min(total, (c + 1) * size));
+        if (c + 1 < chunks && yieldFn) return yieldFn();
+      };
+    };
+    for (var c = 0; c < chunks; c++) chain = chain.then(run(c));
+    return chain.then(function () { return { total: total, chunks: chunks }; });
+  }
+
+  /* Exact-result LRU cache (ephemeris positions by id+epoch):
+   * a hit returns the identical value the propagator would
+   * recompute, so guidance inputs never change — only the
+   * repeated propagation cost disappears. Bounded size. */
+  function createExactCache(opts) {
+    opts = opts || {};
+    var cap = opts.cap > 0 ? opts.cap : 512;
+    var map = new Map(), hits = 0, misses = 0;
+    return {
+      get: function (key, compute) {
+        if (map.has(key)) {
+          hits++;
+          var v = map.get(key);
+          map.delete(key); map.set(key, v);
+          return v;
+        }
+        misses++;
+        var value = compute();
+        if (value != null) {
+          map.set(key, value);
+          if (map.size > cap) map.delete(map.keys().next().value);
+        }
+        return value;
+      },
+      report: function () { return { size: map.size, cap: cap, hits: hits, misses: misses }; },
+      clear: function () { map.clear(); }
+    };
+  }
+
   var api = {
     LEVELS: LEVELS, signals: signals, assess: assess, idleWindow: idleWindow,
-    heavyLoadDecision: heavyLoadDecision, preflight: preflight,
-    admission: admission, residentTarget: residentTarget, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase, handoffPlan: handoffPlan
+    heavyLoadDecision: heavyLoadDecision, destinationActivationBudget: destinationActivationBudget, preflight: preflight,
+    admission: admission, residentTarget: residentTarget, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase, handoffPlan: handoffPlan,
+    createBudgetQueue: createBudgetQueue, runStaged: runStaged,
+    createTimeSlicer: createTimeSlicer, runChunked: runChunked,
+    createExactCache: createExactCache
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.UniverseAnticipate = api;
