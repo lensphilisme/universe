@@ -65,11 +65,11 @@ test('mobile: no capsule load while queue/warmup busy on pad; loads once idle', 
   h.flushTimers();
   await new Promise(r => setTimeout(r, 10));
   assert.equal(h.loads(), 0, 'duplicate capsule must not parse during gate queue/warmup');
-  h.setQueue({ running: 0, queued: 0 });
+  h.setQueue({ running: 0, queued: 19 }); /* stale held jobs: promotionAllowed blocks planet/idle in Simulation, queued never drains on pad (owner log capsule-memory-1) */
   h.setWarmup({ complete: true });
   h.flushTimers();
   await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 1, 'preload runs once pad is idle, before separation');
+  assert.equal(h.loads(), 1, 'preload runs once running==0 + warm complete despite stale queued 19, before separation');
 });
 
 test('mobile: liftoff before idle hands over to separation trigger, which loads immediately', async () => {

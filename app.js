@@ -5058,7 +5058,7 @@ function preloadCapsuleVisual(reason){
    if(typeof launchState!=='undefined'&&launchState&&launchState.t>=0){capsulePreloadDeferred=false;return;} /* airborne: separation trigger owns it */
    const q=window.UniverseRuntime?.report?.().texturePromotions;
    const warm=(typeof lcSurf==='function'&&lcSurf()?.effectWarmup?.report?.())||null;
-   const queueIdle=!q||((q.running||0)+(q.queued||0)===0);
+   const queueIdle=!q||(q.running||0)===0; /* queued count is held jobs (promotionAllowed blocks planet/idle priorities in Simulation) that never drain on the pad — owner log capsule-memory-1: running 0, queued 19, warm complete from 45 s, preload never fired until separation. running is the true idle signal. */
    const warmIdle=!warm||warm.complete;
    if(queueIdle&&warmIdle&&!document.hidden){run();return;}
    setTimeout(check,2500);
