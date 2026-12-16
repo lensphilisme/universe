@@ -908,6 +908,7 @@ function createExhaustVolume(T,nozzle,geometry){
  var material=new T.ShaderMaterial({vertexShader:VOLUME_VERT,fragmentShader:VOLUME_FRAG,
  uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uDenseLength:{value:1}},
  transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,fog:false});
+ material.userData.sideFlip=true; /* onBeforeRender flips Front<->Back inside the plume: warmup precompiles both, needed-only */
  var mesh=new T.Mesh(geometry||new T.BoxGeometry(1,1,1),material);mesh.name=nozzle?'continuous Merlin nozzle flame':'integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=nozzle?1:0;
  var stepState=null;
  mesh.onBeforeRender=function(renderer,scene,camera){

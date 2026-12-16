@@ -262,6 +262,7 @@ function createColdResourceManager(scope,eligible,opts={}){
   * the camera. Default Infinity keeps desktop/QA synchronous. */
  const disposeBudget=opts.disposeBudget>0?opts.disposeBudget:Infinity;
  const disposeQueue=[],disposeQueued=new Set();
+ let disposeMaterials=!!opts.disposeMaterials; /* program-residency: toggled on only for retired site/pad/booster at separation/handoff, off on return */
  let disposeScheduled=false,disposeCancelled=0,lastUsed=null;
  function recordDispose(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'cold-resources',action,queued:disposeQueue.length,disposeBudget:disposeBudget===Infinity?null:disposeBudget,...extra},true);}catch(e){}}
  function pumpDispose(){
@@ -311,7 +312,7 @@ function createColdResourceManager(scope,eligible,opts={}){
    * the used set); three.js drops the program when its last
    * material goes, and needsUpdate recompiles on return, capped by
    * the same restore window. Constrained devices only. */
-  const kinds=opts.disposeMaterials?['geometries','textures','materials']:['geometries','textures'];
+  const kinds=disposeMaterials?['geometries','textures','materials']:['geometries','textures'];
   let enqueued=0;
   for(const kind of kinds)for(const resource of owned[kind]){
    if(!eligible[kind]?.has(resource)||!resource.dispose||released.has(resource)||disposeQueued.has(resource))continue;
@@ -323,7 +324,7 @@ function createColdResourceManager(scope,eligible,opts={}){
   pumpDispose();
   return {...counts,residentReleased:released.size,disposeQueued:disposeQueue.length,disposeCancelled};
  }
- return {update,pumpDispose,report:()=>({...counts,residentReleased:released.size,disposeQueued:disposeQueue.length,disposeCancelled,disposeBudget:disposeBudget===Infinity?null:disposeBudget})};
+ return {update,pumpDispose,setDisposeMaterials(v){disposeMaterials=!!v;return disposeMaterials;},report:()=>({...counts,residentReleased:released.size,disposeQueued:disposeQueue.length,disposeCancelled,disposeBudget:disposeBudget===Infinity?null:disposeBudget,disposeMaterials})};
 }
 // CPU geometry residency: only immutable, source-addressable, ordinary
 // geometry from streamed packages is eligible. Object identities, bounds,
@@ -2017,10 +2018,18 @@ window.loadLunxAsset=async function(T,L,parent,file){
     * site/pad wantedCold from separation onward; booster
     * landing variants stay wanted until handoff. */
    const retired=moment==='separation'&&geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','pad']):[];
+   /* Program residency: exclusive site/pad(/culled booster)
+    * materials dispose through the same budgeted queue
+    * (48/frame constrained) so their programs actually drop
+    * before handoff instead of riding at 172-183. Shared
+    * materials are protected by the used set; return-to-pad
+    * reset turns this off and the capped restore window
+    * (32/100 ms) recompiles staged, never in one frame. */
+   coldManager.setDisposeMaterials?.(true);
    for(const a of renderAssemblies){if((a.kind==='site'||a.kind==='pad'||a.kind==='booster')&&a.culled){a.coldSince=now-12001;released++;}}
    if(stage2WasRetired&&stage2RetiredAt!==null)stage2RetiredAt=now-12001;
    lastColdScan=0;coldScan(now,true,new Map()); /* anticipate-4 audit: demanded=null queued restore-all at separation; release-only */
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,restoresQueued:0,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,restoresQueued:0,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0,materialsDisposeQueued:true};},
   /* anticipate-3: at handoff the destination capsule visual is
    * already resident and owns the view; launch-scene residency
    * (site/pad/boosters, retired stage 2, detail cold payload)
@@ -2034,8 +2043,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
    for(const a of renderAssemblies){if(a.kind==='site'||a.kind==='pad'||a.kind==='booster'){a.culled=true;a.coldSince=now-12001;if(a.o)a.o.visible=false;released++;}}
    if(stage2Visual&&stage2Only.size){stage2WasRetired=true;stage2RetiredAt=now-12001;}
    const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','booster']):[];
+   coldManager.setDisposeMaterials?.(true); /* program residency: see releaseFarResidency */
    lastColdScan=0;coldScan(now,true,new Map());
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},reset(){streamLoading(false);sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},reset(){streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.
