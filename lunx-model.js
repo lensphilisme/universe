@@ -1747,6 +1747,10 @@ window.loadLunxAsset=async function(T,L,parent,file){
    return;
   }
   if(!streamGate){streamGate=true;streamSince=performance.now();streamPaintedAt=0;}
+  /* Owner 2026-12-17: no restoring gate covering the flight.
+     Mid-flight assembly restore runs silently in background;
+     the ship/flight stays visible, no overlay, no trap. */
+  gate.style.display='none';if(gate.dataset?.state==='streaming')gate.dataset.state='ready';return;
   if(streamDismissed){gate.style.display='none';return;}
   // Reconcile every call: another writer (first-frame ready, asset
   // error) must not leave a waiting restore with no overlay/escape,

@@ -3836,6 +3836,22 @@ if(window.UniverseFlightRecorder){
    no auto-ignition). No mode is entered until a choice is made — the
    picker is visible by default in the markup, and only a choice hides it. */
 /* Recovery: explicit startup choice, bypassed only by existing capture QA URLs. */
+/* Real mode separation (owner 2026-12-17): Simulation is its own
+   scene/controls in one continuous universe; Observation components
+   are REMOVED from the DOM in Simulation, not hidden — they cannot
+   leak, scroll over the ship, or be reached. Restored only when
+   returning to the entry picker to choose Observation. */
+var _obsDetached=[];
+function removeObservationComponents(){
+ for(const id of ['destPicker','orbitWhere','orbitObservable','surfWhere']){
+  const el=document.getElementById(id);if(!el||!el.parentNode)continue;
+  const marker=document.createComment('observation:'+id);
+  el.parentNode.replaceChild(marker,el);_obsDetached.push([marker,el]);}
+}
+function restoreObservationComponents(){
+ for(const [marker,el] of _obsDetached)if(marker.parentNode)marker.parentNode.replaceChild(el,marker);
+ _obsDetached.length=0;
+}
 var UniverseEntry={chosen:null,choose:function(kind){}};
 (function(){
  var picker=document.getElementById('entryPicker');
@@ -3857,7 +3873,7 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
      callers use the calculated ephemeris, as they did while the old
      script-eval downloads were in flight. */
   /* Polish36: Simulation ephemeris/Phobos start at gate-ready, not stacked on terrain+models (polish23). */
-  if(kind==='simulation'){window.__entryLoadsPending=true;}
+  if(kind==='simulation'){removeObservationComponents();window.__entryLoadsPending=true;}
   else{window.UniverseEphemeris?.start?.();window.__releaseBootQueues?.(kind);}
   if(kind==='simulation'){
    /* Daylight launch (2026-12-10): the observatory clock runs at 1 day/sec,
@@ -8269,7 +8285,7 @@ if(new URLSearchParams(location.search).has('altitudeqa'))window.UniverseEarthAl
  }finally{for(const [o,v] of visible)o.visible=v;for(const o of holder.flightObjects)o.visible=false;surfCamera.position.copy(old.pos);surfCamera.quaternion.copy(old.quat);surfCamera.near=old.near;surfCamera.far=old.far;surfCamera.fov=old.fov;surfCamera.aspect=old.aspect;surfCamera.layers.mask=old.mask;surfCamera.updateProjectionMatrix();renderer.setPixelRatio(old.dpr);renderer.setSize(old.size.x,old.size.y,false);surfScene.background.copy(old.bg);qaFrozen=old.frozen;}
 };
 var _destOpener=null;
-function closeDestinationPicker(){var _p=document.getElementById('destPicker');var _wasOpen=!_p.hidden;_p.hidden=true;if(_wasOpen&&_destOpener&&document.contains(_destOpener)&&_p.contains(document.activeElement))_destOpener.focus({preventScroll:true});_destOpener=null;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
+function closeDestinationPicker(){var _p=document.getElementById('destPicker');if(!_p)return;var _wasOpen=!_p.hidden;_p.hidden=true;if(_wasOpen&&_destOpener&&document.contains(_destOpener)&&_p.contains(document.activeElement))_destOpener.focus({preventScroll:true});_destOpener=null;if(typeof flight!=='undefined'&&flight){flight.retargetPlan=null;flight.retargetTarget=null;}}
 function updateDestinationFooter(){
  var R=window.UniverseRealism,b=R.BODIES[destState.to];
  var sel=document.getElementById('destSelected'),landBtn=document.getElementById('destLandMode'),
@@ -8359,6 +8375,8 @@ function retargetFlight(to){
  return true;
 }
 function openDestinationPicker(from){
+ if(typeof physicalTransfer!=='undefined'&&physicalTransfer?.state.propulsion&&!physicalTransfer.stop)return openSimDestinationChooser(); /* Observation picker never leaks into a powered Simulation flight */
+ if(!document.getElementById('destPicker'))return false; /* removed in Simulation */
  var R=window.UniverseRealism;if(!R)return;
  destState.from=from||simLocationId||(currentSurf&&currentSurf.id)||'earth';
  if(!destState.to||destState.to===destState.from)destState.to=destState.from==='moon'?'earth':'moon';
@@ -8536,6 +8554,28 @@ function physicalGuidanceLabel(f){
   default:return 'Physical transfer to '+name;
  }
 }
+/* Simulation-only destination change (owner 2026-12-17): Change
+   destination in a powered flight must never open the Observation
+   "Where to go" picker (all moons, Land/Orbit/Fly/Teleport leaking
+   into Simulation, scrollable over the ship). Sim destinations are
+   frozen to Earth/Moon/Mars orbit; choosing one retargets the same
+   physical state, same clock/camera/space. */
+function openSimDestinationChooser(viewCtl){
+ const f=physicalTransfer;if(!f?.state.propulsion||f.stop)return false;
+ closeDestinationPicker();
+ let box=document.getElementById('simDestChooser');
+ if(box){box.hidden=!box.hidden;return !box.hidden;}
+ box=document.createElement('div');box.id='simDestChooser';box.setAttribute('role','group');box.setAttribute('aria-label','Simulation destination');
+ box.style.cssText='display:flex;flex-wrap:wrap;gap:.3rem;flex-basis:100%';
+ for(const [id,label] of [['earth','Earth orbit / return'],['moon','Moon orbit'],['mars','Mars orbit']]){
+  const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.dataset.simDest=id;
+  btn.disabled=(f.to===id&&!f.parking)||(id==='earth'&&f.parking);
+  btn.onclick=()=>{const cur=physicalTransfer;if(!cur?.state.propulsion||cur.stop)return;box.hidden=true;
+   if(!startPhysicalTransfer(id,{})){const st=document.getElementById('physicalLaunchPropulsion');if(st)st.textContent+=' · destination change unavailable in current flight state — trajectory preserved';}};
+  box.append(btn);}
+ (viewCtl||document.getElementById('lcMissionCtl')||document.getElementById('physicalViewCtl'))?.append(box);
+ return true;
+}
 function startPhysicalTransfer(to,opts={}){
  if(!opts.launchHandoff){try{anticipateTransition(to==='earth'?'return':'destination-change');}catch(e){}}
  if(isObservation())return false; /* physics belongs to Simulation */
@@ -8610,7 +8650,7 @@ function startPhysicalTransfer(to,opts={}){
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=true;document.getElementById('physicalLook').textContent=opts.deorbit?'Look at target':'Look at horizon';window.__travelPlan=null;
  const viewCtl=document.getElementById('lcMissionCtl')||document.getElementById('physicalViewCtl'); /* owner 2026-12-15: mission controls live in HUD, never observatory panel in Simulation */
  let retarget=document.getElementById('physicalRetargetLaunch');if(!retarget){retarget=document.createElement('button');retarget.id='physicalRetargetLaunch';retarget.type='button';retarget.textContent='Change destination';viewCtl.append(retarget);}
- retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openDestinationPicker(physicalTransfer.to);};
+ retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openSimDestinationChooser(viewCtl);};
  let propStatus=document.getElementById('physicalLaunchPropulsion');if(!propStatus){propStatus=document.createElement('span');propStatus.id='physicalLaunchPropulsion';viewCtl.append(propStatus);}
  propStatus.hidden=!initial.propulsion;
  /* In-orbit fuel declaration (full user control during flight):
@@ -9409,7 +9449,7 @@ function jumpSurface(){if(!surfaceActive||exitingSurface||launchActive||currentS
 walkBtnEl.addEventListener('pointerdown',function(e){e.preventDefault(); walking=true});
 ['pointerup','pointerleave','pointercancel'].forEach(function(ev){walkBtnEl.addEventListener(ev,function(){walking=false})});
 document.addEventListener('keydown',function(e){
- if(e.key==='Escape'&&!document.getElementById('destPicker').hidden){closeDestinationPicker();return}
+ if(e.key==='Escape'&&document.getElementById('destPicker')&&!document.getElementById('destPicker').hidden){closeDestinationPicker();return}
  if(e.key==='Escape'&&surfaceActive&&document.getElementById('travelOv').hidden)exitSurface();
  if((e.key==='w'||e.key==='W')&&surfaceActive)walking=true});
 document.addEventListener('keyup',function(e){if(e.key==='w'||e.key==='W')walking=false});
@@ -10331,7 +10371,7 @@ function returnToEntryPicker(){
  if(launchActive)exitLaunch();
  if(surfaceActive)exitSurface();
  setLaunchAssetGate('ready');
- if(window.UniverseEntry)UniverseEntry.chosen=null;
+ if(window.UniverseEntry)UniverseEntry.chosen=null;restoreObservationComponents();
  document.body.classList.remove('entry-simulation','entry-observation');
  document.querySelectorAll('.mode-btn[data-mode="flight"],.mode-btn[data-mode="launch"]').forEach(function(b){b.hidden=false});
  var picker=document.getElementById('entryPicker');
@@ -12356,7 +12396,7 @@ if(qaMode)window.UniverseCabinCapture=async function(view){const L=lcSurf();if(!
    const png=renderer.domElement.toDataURL('image/png');finishLaunchFirstFrame(lcSurf());return {png,status:UniverseStatus(),width:renderer.domElement.width,height:renderer.domElement.height};
   };
  }
- window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {runtimeBudget:window.UniverseRuntime?.report()||null,ephemeris:window.UniverseEphemeris?.report?.()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:displayGovernor?.get().scale||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,padBatchStats:L?.padBatchStats||null,transmissionGate:L?.transmissionGate||null,vehicleBatch:L?.vehicleBatch?.report()||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,/* Summed over all surface passes when available; renderer.info alone is last-pass only (info resets per render). scope says which. */drawCalls:lastSurfaceRenderStats?.calls??renderer.info?.render?.calls??null,triangles:lastSurfaceRenderStats?.triangles??renderer.info?.render?.triangles??null,scope:lastSurfaceRenderStats?'all-surface-passes':'last-pass',geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,heavy:L?.model?.heavy?.report?.()||null,heavyVehicle:L?.heavyVehicle||null,followCore:launchState?.followCore||null,cores:launchState?.snap?.cores?.map(c=>({id:c.id,phase:c.phase,throttle:c.throttle,enginesLit:c.enginesLit,altitude:c.altitude,downrangeM:c.downrangeM,landingSite:c.landingSite?.name}))||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!document.getElementById('destPicker').hidden,interruption:interruptionGuard?interruptionGuard.report():null};};
+ window.UniverseStatus=function(){var L=lcSurf(),s=flight.physical;return {runtimeBudget:window.UniverseRuntime?.report()||null,ephemeris:window.UniverseEphemeris?.report?.()||null,flightWorker:launchState?.mission?.report?.()||null,returnWorker:launchState?.returnMission?.report?.()||null,renderResolution:{scale:displayGovernor?.get().scale||1,pixelRatio:renderer.getPixelRatio(),width:renderer.domElement.width,height:renderer.domElement.height},shaderWarmup:L?.effectWarmup?.report()||null,shadowRefresh:L?.liveSiteLighting?.shadowCadence?.report()||null,hiddenObservatoryFrames,surfaceRender:launchActive?lastSurfaceRenderStats:null,vehicleLOD:L?.vehicleLOD?.report()||null,resourceResidency:{earth:L?.continuous?.residency?.()||null,fluid:L?.fx?{pad:!!L.fx.pad,land:!!L.fx.land,allocations:L.fx.allocations,releases:L.fx.releases,domains:[L.fx.pad,L.fx.land].filter(Boolean).map(v=>({grid:v.n,backend:v.cpuWorker?'cpu-worker':v.cpu?'cpu-main':'gpu',readbackBytes:v.readbackBytes||0,readbackSteps:v.readbackSteps||0,densitySupport:v.densitySupport||null}))}:null,idleEffects:L?{flame:!!L.flame?.visible,flame2:!!L.flame2?.visible,smoke:!!L.smokeCloud?.visible,landingSmoke:!!L.smokeCloudLZ?.visible,deluge:!!L.deluge?.visible,legacyOpacity:Math.max(0,...(L.smoke||[]).map(s=>s.material.opacity))}:null},clock:{paused,speed,profile:clockProfile,direction:dirSign,renderedFrames,earth:planetRecs.earth.tiltG.position.toArray(),earthSpin:planetRecs.earth.mesh.rotation.y,camera:camera.position.toArray()},renderer:window.UniverseGPU?(UniverseGPU.deviceLost?'webgpu-lost':'webgpu'):'webgl',surface:currentSurf?.id||null,terrain:currentSurf?.customTerrain?currentSurf.customTerrain.source:(currentSurf?.realDem?.source||null),customSite:currentSurf?.customTerrain?{name:currentSurf.customTerrain.name,lat:currentSurf.customTerrain.lat,lon:currentSurf.customTerrain.lon,baseElevationM:currentSurf.customTerrain.baseElevationM}:null,launch:launchActive,pad:!!L?.importedPad,padHeight:L?.importedPad?.userData.height||0,padDeck:L?.padDeckY??null,padFoundation:L?.importedPad?.position.y??null,padAnchor:L?.importedPad?.userData.anchorName||null,siteGrade:window.UniverseSiteGrade?.report(L?.siteGrade)||null,foundations:L?.foundationReport||null,landing:L?.landingReport||null,model:!!L?.model,clips:L?.model?.clips?.length||0,assetVariant:L?.assetVariant||null,batchStats:L?.model?.batchStats||null,padBatchStats:L?.padBatchStats||null,transmissionGate:L?.transmissionGate||null,vehicleBatch:L?.vehicleBatch?.report()||null,regionalTiles:surfCache.earth?.userData.regionalTiles?.ready||0,terrainStitched:!!surfCache.earth?.userData.regionalTiles?.stitched,siteImagery:surfCache.earth?.userData.siteImagery?{pixels:surfCache.earth.userData.siteImagery.pixels,span:surfCache.earth.userData.siteImagery.span}:null,roadMaterials:L?.siteGrade?.roadMaterials||0,regionalBackdrop:!!surfCache.earth?.userData.earthBackdrop?.ready,continuousEarth:!!L?.continuous?.ready,globalRelief:!!L?.continuous?.relief,globalTiles:L?.continuous?.tiles?.stats||null,fluidBackend:L?.fx?.pad?.cpu?'cpu':L?.fx?.pad?.ready?'webgpu':'fallback',assetLoading:!!L?.assetLoading,assetError:L?.assetError||null,originalAssembly:L?.originalAssembly||null,assetDownload:L?.assetDownloadMetrics||null,assetStorage:L?.assetStorage||null,assetMode:L?.assetMode||null,assetAssemblies:L?.assetAssemblies||null,renderBudget:L?.model?.renderBudget?.()||null,renderPerformance:{fps:perfState.fps??null,/* Summed over all surface passes when available; renderer.info alone is last-pass only (info resets per render). scope says which. */drawCalls:lastSurfaceRenderStats?.calls??renderer.info?.render?.calls??null,triangles:lastSurfaceRenderStats?.triangles??renderer.info?.render?.triangles??null,scope:lastSurfaceRenderStats?'all-surface-passes':'last-pass',geometries:renderer.info?.memory?.geometries??null,textures:renderer.info?.memory?.textures??null},landingExhaust:L?.model?.landingExhaustReport?.()||null,heavy:L?.model?.heavy?.report?.()||null,heavyVehicle:L?.heavyVehicle||null,followCore:launchState?.followCore||null,cores:launchState?.snap?.cores?.map(c=>({id:c.id,phase:c.phase,throttle:c.throttle,enginesLit:c.enginesLit,altitude:c.altitude,downrangeM:c.downrangeM,landingSite:c.landingSite?.name}))||null,launch:launchActive,launchActive:launchActive,launchPhase:launchTelemetry.phase,launchClock:launchTelemetry.clock,/* Package A — flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission; the Falcon flight is launchActive/launchPhase/launchClock. */flight:flight.active,flightElapsed:s?.elapsed||0,flightRange:flight.range||0,flightG:s?.load||0,/* Read-only flight diagnostic (ISS stall): ship/target physical state + the arrival predicate's inputs, so a live drive can see why a flight does or does not arrive. No behaviour change. */flightDiag:(function(){try{if(!s||!flight.targetKey)return null;var T=flightTarget(flight.targetKey,simMs);if(!T)return null;var P=UniversePhysics,rel=P.norm(P.sub(s.v,T.v)),range=P.norm(P.sub(T.p,s.p));return {rangeM:range,relMps:rel,shipV:P.norm(s.v),targetV:P.norm(T.v),thrustMps2:s.load*P.G0,physArrived:s.arrived,flightArrived:flight.arrived};}catch(e){return null}})(),simDate:simMs,jumpHeight:jumpHeight,/* Read-only surface diagnostic (fix3 approach/gravity): walker position, eye height, walk state and bob, so a live drive can measure walk speed, jump height and hang time per body. No behaviour change. */surf:surfaceActive?{x:+surfPos.x.toFixed(2),z:+surfPos.z.toFixed(2),eyeY:+surfCamera.position.y.toFixed(2),simS:+surfSimS.toFixed(3),walking:walking,bob:+((walkBob||0)).toFixed(3),g:+((surfaceGravity(currentSurf.id)||0)).toFixed(3)}:null,transit:window.UniverseTransit?.active()||false,simLocation:simLocationId,orbit:simOrbit?{id:simOrbit.id,orbitKm:simOrbit.orbitKm}:null,destinationPicker:!!document.getElementById('destPicker')&&!document.getElementById('destPicker').hidden,interruption:interruptionGuard?interruptionGuard.report():null};};
 /* Read-only live scene census (LOD diagnostic): bucket every mesh by its
  * top-level scene child, counting meshes and triangles (instanced meshes
  * multiplied by instance count) and effective visibility (an object is

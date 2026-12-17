@@ -166,7 +166,7 @@ test('escape closes info card, walkthrough sheet and recorder panel', () => {
   assert.match(wt, /else if \(!sheet\.hidden\) \{ e\.preventDefault\(\); close\(\); \}/);
   assert.match(rec, /e\.key === 'Escape' && !panel\.hidden/);
   assert.match(uiux, /e\.key !== 'Escape'/, 'chrome-layer escape kept');
-  assert.match(app, /e\.key==='Escape'&&!document\.getElementById\('destPicker'\)\.hidden/);
+  assert.match(app, /e\.key==='Escape'&&document\.getElementById\('destPicker'\)&&!document\.getElementById\('destPicker'\)\.hidden/);
 });
 
 test('focus moves into info card and destination picker, and returns', () => {
