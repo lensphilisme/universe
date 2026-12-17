@@ -3284,9 +3284,11 @@ function programSample(source){
  return r;
 }
 function anticipateStageHandoff(steps,onAbort,shouldContinue,onStale){ /* batch91 generation guard */
+ var _stageDeadline=performance.now()+25000; /* staging freezes mission clock: total cap, never T+11 forever */
  var plan=window.UniverseAnticipate?UniverseAnticipate.handoffPlan(anticipateState()):{staged:false};
  var i=0;
  function run(){
+  if(performance.now()>_stageDeadline){try{window.UniverseFlightRecorder?.event('anticipation-stage-error',{step:'handoff-deadline',error:'staging exceeded 25s, clock released for retry'},true);}catch(e){}if(typeof onAbort==='function')onAbort(new Error('handoff staging deadline'));return;}
   if(shouldContinue&&!shouldContinue()){if(typeof onStale==='function')onStale();return;} /* batch91 stale flight never activates over new pad */
   if(i>=steps.length)return;
   var step=steps[i];
@@ -10128,7 +10130,7 @@ function lcContinueDragon(st){
  if(snap?.phase!=='dragon-coast'||!P) /* batch95 aborted capsule still hands off to return */{lcSetMsg('Dragon separation is required before handoff.');return false;} /* batch53: handoff at Dragon separation, not booster resolution */ /* decaying orbit hands off too: entry physics decides */
  /* batch64 */
  const _sepEv=((st.mission&&st.mission.events)||snap.events||[]).find(e=>e&&e.type==='dragonsep');
- if(_sepEv&&Number.isFinite(_sepEv.t)&&snap.t<_sepEv.t+6.5){lcSetMsg('Capsule separating from second stage — watch it drift clear.');return false;}
+ if(_sepEv&&Number.isFinite(_sepEv.t)&&snap.t<_sepEv.t+6.5){lcSetMsg('Capsule separating from second stage — watch it drift clear.');if(!st._sepRetry){st._sepRetry=setTimeout(()=>{st._sepRetry=null;if(launchState===st&&launchActive&&!st.handedOff)lcContinueDragon(st);},7000);}return false;}
  const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo',st.spacecraftId); /* flown spacecraft, not current dropdown */const fuel=plan.fuelKg;
  const buildHandoff=()=>{const epoch=simMs,ignition=Number.isFinite(st.launchEpoch)?st.launchEpoch:epoch-snap.t*1000;
  const q=canonicalBodyOrientation('earth',ignition);
@@ -10173,7 +10175,7 @@ function lcContinueDragon(st){
    * queue drains; each poll also sheds resident tiles a
    * budgeted chunk toward the 63 critical target, so the
    * shed actually happens while evictions drain. */
-  {name:'drain-evictions',maxWaitMs:60000,
+  {name:'drain-evictions',maxWaitMs:12000,
    pump(){try{var L=(typeof lcSurf==='function')?lcSurf():null;
     if(L&&L.continuous&&L.continuous.tiles&&L.continuous.tiles.shedResident)
      L.continuous.tiles.shedResident(63,16);}catch(e){}},
@@ -10182,7 +10184,7 @@ function lcContinueDragon(st){
     window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'handoff-drained',
      tilesResident:L&&L.continuous&&L.continuous.tiles?L.continuous.tiles.stats.resident:null,
      evictionPending:window.__evictionPending?window.__evictionPending():0},true);}catch(e){}}},
-  {name:'capsule-ready',maxWaitMs:30000,pump(){if(typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&!destinationReturnLoad&&typeof prepareCleanDragon==='function')prepareCleanDragon().catch(()=>{});},waitUntil(){return typeof destinationReturnModel==='undefined'||destinationReturnModel?0:1;},run(){if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel){destinationReturnModel.group.visible=true;destinationReturnModel.group.children.forEach(c=>c.visible=true);}}}, /* batch53: adopt flown capsule BEFORE activation and prove it exists; takeover-10 only assum */
+  {name:'capsule-ready',maxWaitMs:12000,pump(){if(typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&!destinationReturnLoad&&typeof prepareCleanDragon==='function')prepareCleanDragon().catch(()=>{});},waitUntil(){return typeof destinationReturnModel==='undefined'||destinationReturnModel?0:1;},run(){if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel){destinationReturnModel.group.visible=true;destinationReturnModel.group.children.forEach(c=>c.visible=true);}}}, /* batch53: adopt flown capsule BEFORE activation and prove it exists; takeover-10 only assum */
   {name:'activate-transfer',run(){
    handoff=buildHandoff();availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,simMs); /* state at activate epoch */
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){_rollbackAdoption();st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
@@ -10901,7 +10903,7 @@ function updateLaunch(dt){
      queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});
     }}
   }
-  if(st.snap?.phase==='dragon-coast'&&!st.handedOff&&!st.handoffStaging&&!qaMode&&window.__lcContinueArmed!==false&&(st._handoffAttempts||0)<10&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});} /* batch53 */
+  if(st.snap?.phase==='dragon-coast'&&!st.handedOff&&!st.handoffStaging&&!qaMode&&window.__lcContinueArmed!==false&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});} /* batch53 */
   lcAudioFrame(st,st._audioSources||[],t);
   if(t>-2&&performance.now()-lcUserLookT>2600&&st.trackPos){
    var cp=surfCamera.position,dv=new THREE.Vector3().copy(st.trackPos).sub(cp);

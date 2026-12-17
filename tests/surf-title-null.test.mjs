@@ -31,3 +31,25 @@ test('surface chrome, sights and destination footer guard removed HUD', () => {
   assert.match(app, /if\(!sel\|\|!landBtn\|\|!orbitBtn\|\|!wrap\|\|!go\|\|!read\)return;/);
   assert.match(app, /function syncOrbitInputs\(range,num,state\)\{\s*\n if\(!range\|\|!num\)return;/);
 });
+
+import { createRequire } from 'node:module';
+const require2 = createRequire(import.meta.url);
+test('staged step throw releases queue (T+11 freeze root)', () => {
+  const A = require2('../universe-anticipate.js');
+  const sched = [];
+  let secondRan = false;
+  A.runStaged([{ name: 'boom', run() { throw new Error('surfTitle null'); } }],
+    { staged: true, schedule: fn => sched.push(fn), record() {}, onAbort() {} });
+  A.runStaged([{ name: 'next', run() { secondRan = true; } }],
+    { staged: true, schedule: fn => sched.push(fn), record() {} });
+  assert.equal(secondRan, true, 'later staged job not queued forever');
+});
+test('handoff staging deadline, bubble always reachable, log persists', () => {
+  const css = readFileSync('style.css', 'utf8');
+  const rec = readFileSync('universe-flight-recorder.js', 'utf8');
+  assert.match(app, /_stageDeadline=performance\.now\(\)\+25000/);
+  assert.doesNotMatch(css, /#flightRecorderUI\{display:none/);
+  assert.match(css, /#flightRecorderUI\{z-index:9999!important;pointer-events:auto!important\}/);
+  assert.match(rec, /refresh must not clear the log/);
+  assert.match(rec, /z-index:9999;pointer-events:auto;/);
+});

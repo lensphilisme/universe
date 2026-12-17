@@ -36,7 +36,7 @@ test('one rolling log: each session overwrites the previous clean session', () =
   const log = rec.currentLog();
   assert.match(log, /Mode: simulation/);
   assert.equal((log.match(/\] session /g) || []).length, 1, 'only the new session is in the file');
-  assert.equal(rec.previousUnclean(), null, 'clean previous session is not surfaced');
+  assert.ok(rec.previousUnclean(), 'previous log kept across refresh/new session (owner)');
 });
 
 test('unclean shutdown is detected on next load and preserved across a new session', () => {
@@ -140,7 +140,7 @@ test('clean exit then resume (tab hidden/shown) does not fake a crash', () => {
     storage, setTimeout: () => null, clearTimeout: () => {},
     setInterval: () => null, clearInterval: () => {},
   });
-  assert.equal(rec3.previousUnclean(), null, 'clean exit is not surfaced');
+  assert.ok(rec3.previousUnclean(), 'clean exit log persists across refresh (owner)'); assert.equal(rec3.previousUnclean().cleanExit,true);
 });
 
 test('formatLog is the single copy/download payload', () => {

@@ -169,11 +169,14 @@
       /* A current session left by a previous page that never marked a
          clean exit is the crash evidence: preserve it as
          previousUnclean inside the same single record. */
-      if (payload.current && !payload.current.cleanExit) {
+      /* Owner 2026-12-17: refresh must not clear the log. pagehide on
+         refresh marks cleanExit, and the old load discarded clean
+         sessions — the evidence vanished exactly when he refreshed a
+         frozen flight. Keep the last session (clean or not) as the
+         previous log until dismissed or replaced by a newer one. */
+      if (payload.current) {
         payload.previousUnclean = payload.current;
         payload.current = null;
-      } else if (payload.current && payload.current.cleanExit) {
-        payload.current = null; // clean previous session: overwritten, as asked
       }
     }
     load();
@@ -307,7 +310,7 @@
     }
 
     function start(mode, device) {
-      if (session && !session.cleanExit) payload.previousUnclean = session;
+      if (session) payload.previousUnclean = session; /* keep last log across refresh/new session */
       startedAt = nowFn();
       session = {
         mode: mode || 'unknown', startedWall: wallFn(), cleanExit: false, exitReason: null,
@@ -433,11 +436,11 @@
     var wrap = doc.createElement('div');
     wrap.id = 'flightRecorderUI';
     var narrow = root.matchMedia && root.matchMedia('(max-width:700px)').matches;
-    wrap.style.cssText = 'position:fixed;left:calc(8px + env(safe-area-inset-left));bottom:calc(' + (narrow ? '104px' : '8px') + ' + env(safe-area-inset-bottom));z-index:320;font:12px/1.45 system-ui,sans-serif;color:#f4f5f7;text-shadow:0 1px 3px #000;max-width:min(92vw,430px);max-height:calc(100dvh - 120px);overflow:auto';
+    wrap.style.cssText = 'position:fixed;left:calc(8px + env(safe-area-inset-left));bottom:calc(' + (narrow ? '104px' : '8px') + ' + env(safe-area-inset-bottom));z-index:9999;pointer-events:auto;font:12px/1.45 system-ui,sans-serif;color:#f4f5f7;text-shadow:0 1px 3px #000;max-width:min(92vw,430px);max-height:calc(100dvh - 120px);overflow:auto';
     var prev = rec.previousUnclean();
     wrap.innerHTML =
       (prev ? '<div id="frPrev" style="background:rgba(20,8,16,.82);border:1px solid #ed89ba;border-radius:12px;padding:10px 12px;margin-bottom:8px">' +
-        '<b>Last session ended unexpectedly.</b><br><span style="color:#d8c9d4">The flight recorder kept its log. Copy it and paste it to Muse.</span>' +
+        '<b>' + (prev.cleanExit ? 'Last session log kept (refresh does not clear it).' : 'Last session ended unexpectedly.') + '</b><br><span style="color:#d8c9d4">The flight recorder kept its log. Copy it and paste it to Muse.</span>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
         '<button type="button" id="frPrevView">View log</button><button type="button" id="frPrevCopy">Copy log</button>' +
         '<button type="button" id="frPrevDownload">Download .log</button><button type="button" id="frPrevDismiss">Dismiss</button></div></div>' : '') +

@@ -44,7 +44,7 @@ test('sheet fits a phone with no scroll and never traps the user', () => {
   assert.match(css, /\.wt-step select[^{]*\{min-height:44px;font-size:16px/);
   assert.match(wt, /id="wtClose"/, 'escape always visible');
   assert.match(wt, /wtBack.*wtNext/s, 'back/next navigation');
-  assert.match(css, /body\.wt-open #launchHud,body\.wt-open #flightRecorderUI\{display:none!important\}/,
+  assert.doesNotMatch(css, /#flightRecorderUI\{display:none/, 'Log bubble always reachable'); assert.match(css, /body\.wt-open #launchHud\{display:none!important\}/,
     'HUD and Log yield while sheet open — no overlaps');
   assert.match(css, /#flightRecorderUI\{bottom:calc\(116px/, 'Log bubble clear of HUD data');
   assert.match(css, /batch86 small\/landscape phone/);

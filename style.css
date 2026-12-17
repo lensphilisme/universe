@@ -817,7 +817,7 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-eye-dot{width:3px;height:3px;flex:0 0 3px;border-radius:50%;background:#475569}
 .wt-eye-dot.on{background:#38bdf8}
 /* No overlaps: while the sheet is open the HUD text and Log bubble */
-body.wt-open #launchHud,body.wt-open #flightRecorderUI{display:none!important}
+body.wt-open #launchHud{display:none!important} /* Log bubble always reachable (owner freeze) */
 /* batch86 small/landscape phone: sheet/info never run off-screen;
    safety scroll only, nav sticky so Back/Next always reachable */
 #wtSheet,#wtInfo{max-height:calc(100dvh - 74px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain}
@@ -916,8 +916,7 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 /* Phone sheets own the bottom: rail and recorder pill yield instead */
 @media(max-width:700px){
  body:has(.side.show) #bubbleRail,body:has(.info.show) #bubbleRail{display:none}
- body:has(.side.show) #flightRecorderUI,body:has(.info.show) #flightRecorderUI,
- body:has(#destPicker:not([hidden])) #flightRecorderUI{display:none!important}
+ /* Log bubble never hidden by sheets/picker: freeze evidence must stay reachable */
  body.launching.launch-hud-open #launchHud{padding-left:96px}
 }
 
@@ -1015,3 +1014,6 @@ body.entry-simulation.sim-clock-context.launch-hud-open .controls{top:calc(62px 
 }
 
 body.launch-hud-open #launchHud{pointer-events:auto}
+
+#flightRecorderUI{z-index:9999!important;pointer-events:auto!important}
+#flightRecorderUI #frToggle{pointer-events:auto!important;position:relative;z-index:10000}
