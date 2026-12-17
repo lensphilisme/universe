@@ -490,7 +490,11 @@
       if (i >= steps.length) { done = true; if (opts.onDone) opts.onDone(); finish(); return; }
       var step = steps[i++];
       record('anticipation-stage', { label: label, step: step.name, index: i, total: steps.length, staged: staged });
-      if (step.run() === false) { abort(); return; }
+      /* A throwing step (owner surfTitle null in surface-chrome) must
+         release stagedActive: the old code leaked it, every later
+         staged job queued forever and the flight froze at T+11. */
+      try { if (step.run() === false) { abort(); return; } }
+      catch (e) { record('anticipation-stage-error', { label: label, step: step.name, error: String(e && e.message || e) }); abort(); return; }
       if (i < steps.length) { if (staged) schedule(run); else run(); }
       else { done = true; if (opts.onDone) opts.onDone(); finish(); }
     }
