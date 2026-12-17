@@ -8,8 +8,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 
 test('takeover-9 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-17-takeover-9/);
-  assert.match(read('index.html'), /universe-build" content="2026-12-17-takeover-9"/);
+  assert.match(read('universe-build.js'), /2026-12-17-takeover-10/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-17-takeover-10"/);
 });
 
 test('SECO visibility: ground handoff frames capsule', () => {
