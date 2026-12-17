@@ -127,8 +127,8 @@
     else if (g.evictionPending >= 100) add(1, 'evictions-undrained-' + g.evictionPending);
     if (g.wantedCold >= 200) add(1, 'wantedCold-' + g.wantedCold);
     if (g.pendingShow >= 200) add(1, 'pendingShow-' + g.pendingShow);
-    if (g.queueRunning > 0 && !g.warmComplete) add(2, 'queue-running+warmup-incomplete');
-    else if (!g.warmComplete) add(1, 'warmup-incomplete');
+    if (!g.handedOff && g.queueRunning > 0 && !g.warmComplete) add(2, 'queue-running+warmup-incomplete');
+    else if (!g.handedOff && !g.warmComplete) add(1, 'warmup-incomplete'); /* route-audit: launch warmup cannot complete after handoff; scoring it there deadlocked the capsule load (22 deferrals, owner log) */
     if (g.fps != null && g.fps > 0 && g.fps < 10) add(2, 'fps-collapse-' + g.fps);
     else if (g.medianMs != null && g.medianMs >= 66) add(1, 'median-frame-' + Math.round(g.medianMs) + 'ms');
     if (g.warp > 10000) add(1, 'warp-churn-' + g.warp + 'x');
@@ -191,7 +191,7 @@
      * visible, and warp/frame rate in the proven-survivable band
      * (departure held 30 fps at 10,000x in owner logs). */
     if (kind === 'capsule' && g.airborne && !g.hidden && !isBurstPhase(g.phase) &&
-        g.queueRunning === 0 && g.warmComplete &&
+        g.queueRunning === 0 && (g.handedOff || g.warmComplete) &&
         (g.warp <= 10000 || (g.fps != null && g.fps >= 20)) &&
         (a.level === 'calm' || a.level === 'watch') &&
         !(g.fps != null && g.fps > 0 && g.fps < 10)) {

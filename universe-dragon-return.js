@@ -450,7 +450,7 @@ function create(initial,opts={}){
   if(phase==='deorbit'&&remainingDv>1e-8&&fuelKg<=1e-9){phase='coast';emit('deorbit-fuel-exhausted');}
   const aNow=Math.atan2(p[1],p[0]);angle+=Math.atan2(Math.sin(aNow-lastAngle),Math.cos(aNow-lastAngle));lastAngle=aNow;
   thermal(m0,metrics(),dt);
-  if(failure==='thermal-breakup'&&t-failedAt>=8){done=true;phase='breakup';}
+  /* route-audit standing rule: breakup debris inherits velocity and keeps integrating gravity+drag+heating to contact — never frozen at failedAt+8 */
   if(!done&&(crossed||ground(p,t).clearanceM<=0))finishContact();
   if(!done&&t>18000){done=true;phase='timeout';emit(phase);}
   if(done){actualThrustN=0;massFlowKgS=0;}

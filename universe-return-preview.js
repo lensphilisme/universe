@@ -33,7 +33,7 @@ function predictReturn(solver,initial,opts){
  var s=m.snapshot(),steps=0;
  while(!m.done&&steps++<MAX_STEPS)s=m.step(STEP_S);
  return {
-  outcome:s.phase,failure:s.failure||null,done:m.done,
+  outcome:s.failure==='thermal-breakup'?'breakup':s.phase,failure:s.failure||null, /* debris falls to impact; preview outcome stays breakup */done:m.done,
   durationS:s.t,peakHeatKwM2:s.peakHeatWm2/1000,
   heatLoadMJm2:s.heatLoadJm2/1e6,shieldRemaining:s.shieldRemaining,
   stain:s.stain,suborbital:!!s.suborbital,

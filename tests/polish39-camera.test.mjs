@@ -165,7 +165,7 @@ test('polish39 phase-transition persistence matrix (wiring)', () => {
   assert.match(app, /physicalTransfer\.cabinOrbit=_carriedView\.cabinOrbit/);
   // Return button: no forced chase.
   assert.doesNotMatch(app, /lcTrackS2=true;if\(window\.UniverseLaunchCam\)window\.UniverseLaunchCam\.set\('chase'\)/);
-  assert.match(app, /return keeps the chosen view exactly as set/);
+  assert.match(app, /explicit Return click must frame the returning capsule/); /* route-audit: ground/booster return view left capsule invisible; cabin/dragon kept */
   // X exit: explicit exit resets to ground for next pad entry
   // (disclosed exception, not a phase change).
   const exit = app.slice(app.indexOf('function exitLaunch()'), app.indexOf('/* Flight in the surface scene'));

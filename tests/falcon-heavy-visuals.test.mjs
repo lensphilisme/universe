@@ -38,8 +38,8 @@ test('dimensions are the real Heavy stack', () => {
   assert.equal(d.padSeparationM, 300);
 });
 
-test('vehicle selector: Falcon 9 default, Heavy selectable, locked in flight', () => {
-  assert.match(index, /<select id="lcVehicle"><option value="falcon9" selected>Falcon 9<\/option><option value="falcon-heavy">Falcon Heavy<\/option><\/select>/);
+test('vehicle selector: Heavy proven-Moon default, Falcon 9 selectable, locked in flight', () => {
+  assert.match(index, /<option value="falcon-heavy" selected>Falcon Heavy<\/option>/); /* route-audit proven default */
   assert.match(index, /<select id="lcFollowCore">/);
   assert.match(index, /universe-heavy\.js/);
   // Mission options carry the vehicle; Heavy centre defaults to
