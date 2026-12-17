@@ -405,8 +405,7 @@ test('priority: capsule preload gated — warmup unknown defers, pressure defers
   /* Proven window: calm/watch, queue idle, warmup complete. */
   d = A.heavyLoadDecision({ ...base, warmup: { complete: true } }, 'capsule');
   assert.equal(d.allow, true);
-  assert.match(app, /anticipateSample\(anticipateState\(\{queue:q,warmup:warm\}\)\)/,
-    'watchdog sampled fresh before capsule preload start');
+  assert.match(app, /duplicate capsule preload removed entirely/, 'takeover-9: no preload to gate');
   assert.ok(app.indexOf("name:'effect-warmup'") < app.indexOf("name:'capsule-preload'"),
     'gate order: warmup exists before capsule decision');
 });

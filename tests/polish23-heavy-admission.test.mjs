@@ -176,7 +176,7 @@ test('route wiring: every audited bypass now passes the gate', () => {
   assert.match(app, /destNewBodyBudget=0/);
   assert.match(app, /_patchBuilt>=1/);
   /* X-exit: deferred capsule preload ends, no parse in Observation. */
-  assert.match(app, /X-exit: deferred loop ends/);
+  assert.match(app, /duplicate capsule preload removed entirely/); /* takeover-9 */
   /* Earth tiles: constrained + holder into the policy, build held. */
   const tiles = read('universe-earth-tiles.js');
   assert.match(tiles, /constrained:mobile,heavyHolder/);

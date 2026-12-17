@@ -15,13 +15,9 @@ import test from 'node:test';
 
 const app = readFileSync('app.js', 'utf8');
 
-test('capsule visual preloads before separation, not at handoff', () => {
-  assert.match(app, /function preloadCapsuleVisual\(reason\)/);
-  assert.match(app, /preloadCapsuleVisual\('pad-ready'\)/);
-  assert.match(app, /preloadCapsuleVisual\('ignition'\)/);
-  // Manual destination / continue disarmed: no wasted preload.
-  assert.match(app, /__lcContinueArmed===false\)return/);
-  assert.match(app, /dest==='manual'\)return/);
+test('takeover-9: no duplicate preload; launch capsule adopted', () => {
+  assert.match(app, /function preloadCapsuleVisual\(reason\)\{capsulePreloadDeferred=false;return;\}/);
+  assert.match(app, /adoptCapsule\?\.\(\)/);
 });
 
 test('handoff engages chase through retrying ensure, not a bare click', () => {
