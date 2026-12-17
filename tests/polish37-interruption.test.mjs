@@ -239,7 +239,7 @@ test('app wiring: animate holds pause, credited dt everywhere, lifecycle + input
   assert.match(app, /UniverseGPU\?\.deviceLost&&interruptionGuard&&!interruptionGuard\.has\('webgpu-lost'\)/,
     'WebGPU loss holds the same pause');
   assert.match(app, /UniverseAnticipate\.frameCredit\(gapMs\)/);
-  assert.match(app, /simMs\+=\(poweredLaunch\?launchClockStep\(dt\):dt\*speed\*dirSign\)\*1000/,
+  assert.match(app, /simMs\+=\(\(launchActive&&launchState\?\.handoffStaging\)\?0:poweredLaunch\?launchClockStep\(dt\):dt\*speed\*dirSign\)\*1000/,
     'warp clock uses credited dt, not min(gap,2 s)');
   assert.doesNotMatch(app, /Math\.min\(rawDt,2\)/, 'no 2 s catch-up remains');
   assert.match(app, /UniverseTransit\.frame\(renderer,frameDt\)/,

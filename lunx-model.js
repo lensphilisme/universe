@@ -1870,12 +1870,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const camMode0=(typeof window!=='undefined'&&window.UniverseLaunchCam?.mode)?window.UniverseLaunchCam.mode():'ground';
   const camTarget0=camMode0==='booster'?'booster'
    :['dragon','cabin','screens','window-fwd','window-side'].includes(camMode0)?'upper'
-   :['chase','orbit','top','bottom'].includes(camMode0)?'upper' /* app track sync frames s2 in these views after separation; booster target here left the framed ship cullable/cold */
+   :['chase','orbit','top','bottom'].includes(camMode0)?'upper' /* framed ship is s2 */
    :null;
   for(const a of renderAssemblies){
    const o=a.o;
    // Whole spacecraft remain protected until physically separated.
-   if((a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&(st.returnSnap||!st.handedOff))){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;a.predictSample=null;a.pixels=Infinity;continue;} /* upper never subpixel-culled/cold before handoff: spacecraft must stay visible through SECO (owner ground-only frame) */
+   if((a.kind!=='site'&&a.kind!=='pad'&&!st.sep)||(a.kind==='upper'&&(st.returnSnap||!st.handedOff))){if(a.culled)returning=true;a.culled=false;a.coldSince=undefined;a.predictSample=null;a.pixels=Infinity;continue;} /* upper visible through SECO */
    // Authored-invisible assemblies (e.g. upper stack hidden while the
    // user follows the booster) are not demanded and must not block
    // the restore gate; effective LOD hiding still uses distance below.

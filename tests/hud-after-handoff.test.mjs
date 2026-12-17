@@ -30,7 +30,7 @@ test('eye cycles destination views after handoff', () => {
 });
 
 test('drag pitch not stuck at 69 degrees; pause state recorded', () => {
-  assert.match(app, /Math\.max\(-1\.45,Math\.min\(1\.45,c\.pitch/);
+  assert.match(app, /const _pl=destinationCameraKind\(\)==='chase'\?3:1\.45;c\.pitch=Math\.max\(-_pl,Math\.min\(_pl,c\.pitch/); /* chase full orbit, head +-83deg */
   assert.match(app, /paused:!!paused,warp:speed/);
 });
 

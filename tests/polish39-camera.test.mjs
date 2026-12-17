@@ -107,7 +107,7 @@ test('polish39 pitch limits: orbit +-83.1deg, cabin 68.8deg, destination +-83.1d
   Cam.reset(); Cam.set('chase');
   Cam.drag(0, 100000); near(Cam.debug().pitch, 1.45, 1e-9, 'orbit pitch high');
   Cam.drag(0, -100000); near(Cam.debug().pitch, -1.45, 1e-9, 'orbit pitch low');
-  assert.match(app, /c\.pitch=Math\.max\(-1\.45,Math\.min\(1\.45,/);
+  assert.match(app, /const _pl=destinationCameraKind\(\)==='chase'\?3:1\.45;c\.pitch=Math\.max\(-_pl,Math\.min\(_pl,/); /* chase eye full orbit (bottom view continuity), head views +-83.1deg */
   // Ground look pitch range (disclosed asymmetric): -71.6..+77.3.
   assert.match(app, /surfPitchT=Math\.max\(-1\.25,Math\.min\(1\.35,/);
   Cam.reset();
@@ -302,4 +302,26 @@ test('polish39 HUD: drag through gaps, counter/eye/bubble live after handoff, ac
   assert.match(app, /lcPhaseTimer=setTimeout\(function\(\)\{e\.textContent=''; e\.hidden=true; lcPhaseTimer=null;\},2000\)/);
   // Walkthrough Done dismisses for the whole flight (existing rule).
   assert.match(read('universe-walkthrough.js'), /Done — and/);
+});
+
+test('one continuous space at handoff: clock, state epoch, camera direction, capsule ready', () => {
+  // Camera solver: applying destination yaw/pitch rotations to the
+  // base offset lands the eye in the launch-frame direction.
+  const base = [7.2, 2.8, -3.5];
+  for (const dir of [[-40, 10, 25], [5, -30, -12], [0, 50, 1], [-8, 3, -60]]) {
+    const o = Cam.orbitFromDirection(dir, base);
+    const offset = new T.Vector3(...base), up = new T.Vector3(0, 1, 0);
+    offset.applyAxisAngle(up, o.yaw);
+    const right = new T.Vector3().crossVectors(offset, up).normalize();
+    offset.applyAxisAngle(right, o.pitch);
+    const want = new T.Vector3(...dir).normalize(), got = offset.clone().normalize();
+    assert.ok(got.angleTo(want) < 1e-6, `eye direction continuous for ${dir}: ${got.angleTo(want)} rad`);
+  }
+  // Clock frozen during residency staging; state rebuilt at activate
+  // epoch; capsule ready before surface releases; camera direction
+  // carried, not raw launch yaw/pitch.
+  assert.match(app, /launchState\?\.handoffStaging\)\?0:/);
+  assert.match(app, /handoff=buildHandoff\(\);availableDv=/);
+  assert.match(app, /name:'capsule-ready',maxWaitMs:30000/);
+  assert.match(app, /orbitFromDirection\(\[_d\.dot\(_side\),_d\.dot\(_up\),_d\.dot\(_e3\)\],\[7\.2,2\.8,-3\.5\]\)/);
 });
