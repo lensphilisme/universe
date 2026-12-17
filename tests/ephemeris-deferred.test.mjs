@@ -198,7 +198,7 @@ test('deferred: entry choice and picker-skipping paths trigger start()', () => {
   const chooseBody = app.match(/function choose\(kind\)\{([\s\S]*?)\n \}/)[1];
   assert.match(chooseBody, /window\.UniverseEphemeris\?\.start\?\.\(\)/,
     'choose() triggers ephemeris start for Observation');
-  assert.match(chooseBody, /kind==='simulation'\)\{window\.__entryLoadsPending=true;\}/,
+  assert.match(chooseBody, /kind==='simulation'\)\{removeObservationComponents\(\);window\.__entryLoadsPending=true;\}/,
     'Simulation defers ephemeris to gate-ready');
   assert.match(app, /__entryLoadsPending&&window\.UniverseEntry&&UniverseEntry\.chosen==='simulation'[\s\S]*?UniverseEphemeris\?\.start/,
     'gate-ready starts the deferred Simulation ephemeris');

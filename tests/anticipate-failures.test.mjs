@@ -49,7 +49,7 @@ test('separation kill states (239 s / 243 s, warp 10,000x): load NOT stacked on 
 });
 
 test('post-handoff settle window: departure, queue idle, warp 10,000x, healthy fps allows load', () => {
-  const state = { mobile: true, airborne: true, phase: 'Departure — moon', warp: 10000, fps: 30,
+  const state = { mobile: true, airborne: true, handedOff: true, phase: 'Departure — moon', warp: 10000, fps: 30,
     residency: { textureMiBEstimate: 347 }, programs: 198,
     queue: { running: 0, queued: 19 }, warmup: { complete: true },
     earthTiles: { resident: 64 } }; /* anticipate-2: resident shed before handoff, settle is watch */
@@ -124,7 +124,7 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-17-takeover-6/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-17-takeover-7/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
@@ -184,7 +184,7 @@ test('route: separation trigger on phone defers instead of stacking the fatal pa
   // Settle window arrives (departure, healthy): deferred check loads.
   h.ctx.launchTelemetry.phase = 'Departure — moon';
   h.ctx.anticipateState = (extra) => Object.assign({
-    mobile: true, hidden: false, airborne: true, warp: 10000, fps: 30,
+    mobile: true, hidden: false, airborne: true, handedOff: true, warp: 10000, fps: 30,
     programs: 198, residency: { textureMiBEstimate: 347 }, earthTiles: { resident: 64 },
   }, extra || {});
   h.flush();

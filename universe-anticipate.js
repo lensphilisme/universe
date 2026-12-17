@@ -96,6 +96,7 @@
       capsuleReady: !!(s.capsuleReady != null ? s.capsuleReady : cap.modelReady),
       capsuleLoading: !!(s.capsuleLoading != null ? s.capsuleLoading : cap.loading),
       airborne: !!s.airborne,
+      launchT: s.launchT == null ? null : num(s.launchT),
       gateState: String(s.gateState || (s.phase && s.phase.indexOf('gate:') === 0 ? s.phase.slice(5) : '')),
       gateStalledMs: num(s.gateStalledMs),
       sinceResumeMs: s.sinceResumeMs == null ? null : num(s.sinceResumeMs),
@@ -104,7 +105,7 @@
   }
 
   function isBurstPhase(phase) {
-    return /separation|handoff|MAX-Q|Boostback|entry|landing burn/i.test(phase || '');
+    return /separation|handoff|MAX-Q|Boostback|entry|landing burn|terminal count|liftoff|ignition/i.test(phase || '');
   }
   function isPadPhase(g) {
     return !g.airborne && (/pad|gate:/i.test(g.phase) || g.phase === '');
@@ -161,6 +162,8 @@
     if (g.mobile && !g.warmKnown) blockers.push('warmup-unknown');
     if (g.fps != null && g.fps > 0 && g.fps < 10) blockers.push('fps-collapse');
     if (isBurstPhase(g.phase)) blockers.push('burst-phase');
+    /* takeover-7 owner log: capsule parse started T-5s, died LIFTOFF warp10000. No heavy load from T-30 through ascent until handoff settle. */
+    if (!g.handedOff && g.launchT != null && g.launchT > -30) blockers.push('terminal-count-ascent');
     return { idle: blockers.length === 0, blockers: blockers };
   }
 
@@ -191,7 +194,7 @@
      * visible, and warp/frame rate in the proven-survivable band
      * (departure held 30 fps at 10,000x in owner logs). */
     if (kind === 'capsule' && g.airborne && !g.hidden && !isBurstPhase(g.phase) &&
-        g.queueRunning === 0 && (g.handedOff || g.warmComplete) &&
+        g.queueRunning === 0 && g.handedOff &&
         (g.warp <= 10000 || (g.fps != null && g.fps >= 20)) &&
         (a.level === 'calm' || a.level === 'watch') &&
         !(g.fps != null && g.fps > 0 && g.fps < 10)) {
@@ -255,15 +258,17 @@
     /* Monotonic in warp: admission never widens as warp rises
      * (was 12 calm -> 24 above 10x, masked downstream by the
      * mobile 12 cap; the policy itself must not widen). */
-    var tileAdmission = g.warp > 1000 ? 6 : 12;
+    var tileAdmission = g.warp >= 10000 ? 3 : g.warp > 1000 ? 6 : 12;
+    var liftoffWindow = isBurstPhase(g.phase) || (!g.handedOff && g.launchT != null && g.launchT > -30);
+    if (liftoffWindow) tileAdmission = Math.min(tileAdmission, 3);
     if (a.level === 'pressure') tileAdmission = Math.min(tileAdmission, 6);
     if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 3);
     return {
       level: a.level,
       tileAdmission: g.mobile ? tileAdmission : Infinity,
       scanIntervalMs: a.level === 'critical' ? 500 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60,
-      holdPlanetIdle: a.level === 'pressure' || a.level === 'critical',
-      deferHeavy: a.level === 'pressure' || a.level === 'critical',
+      holdPlanetIdle: liftoffWindow || g.warp >= 10000 || a.level === 'pressure' || a.level === 'critical',
+      deferHeavy: liftoffWindow || a.level === 'pressure' || a.level === 'critical',
       residentTarget: residentTarget(state)
     };
   }

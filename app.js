@@ -3380,6 +3380,10 @@ function anticipateState(extra){
  var _gate=document.getElementById('launchAssetGate');
  state.gateStalledMs=(_gate&&(_gate.dataset.state==='loading'||_gate.dataset.state==='streaming')&&window.__anticipateGateSince)?Math.round(performance.now()-window.__anticipateGateSince):0;
  state.warp=typeof speed!=='undefined'?speed:state.warp;
+ state.launchT=(typeof launchState!=='undefined'&&launchState&&typeof launchState.t==='number')?launchState.t:null;
+ if(state.launchT!=null&&state.launchT<0)state.phase='terminal count';
+ else if(state.launchT!=null&&!state.handedOff)state.phase='liftoff-ascent';
+ else if(typeof physicalTransfer!=='undefined'&&physicalTransfer)state.phase=launchTelemetry.phase||'departure';
  return Object.assign(state,extra||{});
 }
 function anticipateSample(state){
@@ -7119,10 +7123,7 @@ function preloadCapsuleVisual(reason){
     /* Sample the watchdog fresh before starting: stale snapshot
      * said calm at pad-ready, pressure followed 1.3 s later. */
     try{anticipateSample(anticipateState({queue:q,warmup:warm}));}catch(e){}
-    return UniverseAnticipate.heavyLoadDecision(anticipateState({
-     queue:q,warmup:warm,
-     phase:(typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||(typeof physicalTransfer!=='undefined'&&physicalTransfer?'departure':'pad')
-    }),'capsule');
+    return UniverseAnticipate.heavyLoadDecision(anticipateState({queue:q,warmup:warm}),'capsule');
    }
    /* Module unavailable: capsule-memory-2 behaviour, never worse. */
    const q=window.UniverseRuntime?.report?.().texturePromotions;

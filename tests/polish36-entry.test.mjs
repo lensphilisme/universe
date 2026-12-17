@@ -209,7 +209,7 @@ test('gate escape exists in loading and error; back cancels to entry, generation
 });
 
 test('entry sequencing: Simulation ephemeris/Phobos wait for gate-ready, Observation immediate', () => {
-  assert.match(app, /if\(kind==='simulation'\)\{window\.__entryLoadsPending=true;\}/);
+  assert.match(app, /if\(kind==='simulation'\)\{removeObservationComponents\(\);window\.__entryLoadsPending=true;\}/);
   assert.match(app, /__entryLoadsPending&&window\.UniverseEntry&&UniverseEntry\.chosen==='simulation'/);
   assert.match(app, /else\{window\.UniverseEphemeris\?\.start\?\.\(\);window\.__releaseBootQueues\?\.\(kind\);\}/,
     'Observation starts immediately as before');
