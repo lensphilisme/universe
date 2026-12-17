@@ -4330,7 +4330,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
  if(!paused){if(assetParityEpoch===null&&!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived)){
   var poweredLaunch=launchActive&&launchState&&(!launchState.done||(launchState.returnMission&&!launchState.returnMission.done));
-  simMs+=(poweredLaunch?launchClockStep(dt):dt*speed*dirSign)*1000; /* polish37: credited dt only — warp never catches up across an interruption */
+  simMs+=((launchActive&&launchState?.handoffStaging)?0:poweredLaunch?launchClockStep(dt):dt*speed*dirSign)*1000; /* staging=load, not flight time: no clock jump */ /* polish37: credited dt only — warp never catches up across an interruption */
  } visT+=dt;
   /* Polish28: glare does not pulse — the old sin() breathing of the glow sprite was invented motion. Static disclosed glare, observatory only. */}
  const surfaceOnly=!qaMode&&surfaceActive&&launchActive;
@@ -6631,7 +6631,7 @@ function destinationCameraControl(){
 function changeDestinationCameraZoom(factor){const c=destinationCameraControl();if(!c)return;const lim=window.UniverseLaunchCam?UniverseLaunchCam.destinationZoomLimits(destinationCameraKind()):[.65,20];c.zoom=Math.max(lim[0],Math.min(lim[1],c.zoom*factor));}
 const dcPointers=new Map();let dcPinch=0;
 renderer.domElement.addEventListener('pointerdown',e=>{if(!destinationCameraControl())return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);try{renderer.domElement.setPointerCapture(e.pointerId);}catch{}if(dcPointers.size===2){const [a,b]=dcPointers.values();dcPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
-renderer.domElement.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);/* Polish39: pitch sign by kind — chase is an orbit camera (drag down, camera rises, as launch orbit), cabin/observer are a head (drag down, look down, as ground/cabin). The old single sign made observer/cabin yaw head-look but pitch grab-the-world. */const _ps=destinationCameraKind()==='chase'?1:-1;c.pitch=Math.max(-1.45,Math.min(1.45,c.pitch+_ps*(e.clientY-old[1])*.005)) /* owner: drag felt stuck — pitch was clamped at 69deg (83.1deg now); yaw already wraps full 360 */;}});
+renderer.domElement.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);/* Polish39: pitch sign by kind — chase is an orbit camera (drag down, camera rises, as launch orbit), cabin/observer are a head (drag down, look down, as ground/cabin). The old single sign made observer/cabin yaw head-look but pitch grab-the-world. */const _ps=destinationCameraKind()==='chase'?1:-1;const _pl=destinationCameraKind()==='chase'?3:1.45;c.pitch=Math.max(-_pl,Math.min(_pl,c.pitch+_ps*(e.clientY-old[1])*.005)) /* owner: drag felt stuck — pitch was clamped at 69deg (83.1deg now); yaw already wraps full 360 */;}});
 for(const name of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});
 renderer.domElement.addEventListener('wheel',e=>{if(destinationCameraControl()){e.preventDefault();changeDestinationCameraZoom(Math.exp(e.deltaY*.001));}},{passive:false});
 var pinchD=0;
@@ -8743,7 +8743,11 @@ function startPhysicalTransfer(to,opts={}){
    used+=ds;budget-=ds;
    if(slicer&&budget>1e-8&&slicer.shouldYield(n)){f.guidanceSliced=(f.guidanceSliced||0)+1;break;}
    if(!f.deorbit&&state.propulsion?.guidancePhase==='earth-entry'){if(!state.returnVehicle)P.beginEarthReturn(state);f.deorbit={remaining:0,burned:0};}
-   if(f.deorbit&&(f.to==='earth'||state.lander)){
+   if(!f.deorbit&&state.returnVehicle?.autoArmedEntry){/* Auto-armed decay: arm f.deorbit, retarget Earth. */
+    f.deorbit={remaining:0,burned:0};f.parking=false;f.look='horizon';if(f.to!=='earth'){f.requestedDestination=f.requestedDestination||f.to;f.to='earth';}loadGlobalDem('earth').then(d=>{if(physicalTransfer===f)f.contactDem=d;});}
+   const wreckWaiting=!!(f._wreckRel&&state.returnVehicle?.debris&&!state.returnVehicle.debris.resolved);
+   if(wreckWaiting){const wMs=f.epoch+state.elapsed*1000;state.p=P.add(physicalBody(f.to,wMs),f._wreckRel);state.v=bodyVelocity(f.to,wMs);}
+   if(!wreckWaiting&&f.deorbit&&(f.to==='earth'||state.lander)){
     const previousElapsed=state.elapsed-ds,endMs=f.epoch+state.elapsed*1000,endCenter=physicalBody(f.to,endMs),end=clearance(f,state.p,endCenter,endMs),start=clearance(f,previous,center,ms);
     if(end.height<=0){
      let lo=0,hi=1;const delta=P.sub(state.p,previous),dc=P.sub(endCenter,center),dv=P.sub(state.v,previousV);
@@ -8757,12 +8761,16 @@ function startPhysicalTransfer(to,opts={}){
      const low=state.lander?speed<=2&&Math.abs(vertical)<=2&&landFrame.horizontalSpeed<=1&&(state.lander.vehicle!=='dragon-x'||(state.lander.legFraction>=.999&&!state.lander.tps?.failure)):state.returnVehicle?.phase==='main'&&speed<=12;
      f.contact={...c,speedMps:speed,verticalMps:vertical,phase:state.lander?.phase||state.returnVehicle?.phase,lowSpeed:low,waterOrLandUnverified:f.to==='earth',localTerrainUnverified:true,hazards:UniverseRealism.landingHazards(f.contactDem,c.lat,c.lon,f.to),target:f.targetSite||null,targetErrorM:landFrame&&f.targetSite?P.landingTarget(landFrame,landingBody(f,ep,contactMs,state.p,contactCenter).targetDirection).distanceM:null};
      f.contact.targetReached=f.targetSite?low&&Number.isFinite(f.contact.targetErrorM)&&f.contact.targetErrorM<=10:null;
-     f.stop=(low?'Low-speed surface contact':'Surface impact')+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':c.localSurveyWeight===1?'registered local survey':'global / blended DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · '+(f.contact.targetReached?'within 10 m of target':'target not reached')+' · miss '+Math.round(f.contact.targetErrorM)+' m':'');break;
+     const rvFail=state.returnVehicle?.failure;
+     if((rvFail==='thermal-breakup'||rvFail==='structural-breakup')&&state.returnVehicle.debris&&!state.returnVehicle.debris.resolved){/* Wreck pinned; debris integrates to resolved. */
+      f._wreckRel=P.sub(state.p,contactCenter);state.elapsed=previousElapsed+ds;used+=ds*(1-frac);state.v=bodyVelocity(f.to,contactMs);}
+     else{f.stop=((rvFail==='thermal-breakup'?'Thermal breakup · spacecraft lost · debris resolved · ':rvFail==='structural-breakup'?'Structural breakup · spacecraft lost · debris resolved · ':rvFail==='impact-destruction'?'Impact destruction · spacecraft lost · ':'')+(low?'Low-speed surface contact':'Surface impact'))+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':c.localSurveyWeight===1?'registered local survey':'global / blended DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · '+(f.contact.targetReached?'within 10 m of target':'target not reached')+' · miss '+Math.round(f.contact.targetErrorM)+' m':'');break;}
     }
    }
    const impact=pts.find(x=>{if(f.deorbit&&(f.to==='earth'||state.lander)&&x.id===f.to)return false;const delta=P.sub(state.p,previous),q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
    if(state.lander?.tps?.failure){f.stop='Dragon X thermal protection failed · spacecraft lost';break;}
-   if(state.returnVehicle?.failure==='thermal-breakup'&&state.elapsed-state.returnVehicle.failedAt>=8){f.stop='Thermal breakup · spacecraft lost';break;}
+   const rvBreak=state.returnVehicle?.failure;
+   if((rvBreak==='thermal-breakup'||rvBreak==='structural-breakup')&&state.returnVehicle.debris?.resolved){const ds2=state.returnVehicle.debris.summary();f.stop=(rvBreak==='thermal-breakup'?'Thermal breakup':'Structural breakup')+' · spacecraft lost · debris resolved ('+ds2.burned+' burned, '+ds2.impacted+' impacted)';break;}
    if(state.arrived){f.arrived=true;f.coasting=true;}
    if(state.propulsion&&state.propulsion.fuelKg<=1e-8)f.coasting=true;
   }
@@ -8783,7 +8791,7 @@ function startPhysicalTransfer(to,opts={}){
   if(ref&&typeof launchTelemetry!=='undefined'){launchTelemetry.alt=(Math.max(0,ref.altitudeM)/1000).toFixed(1)+' km';launchTelemetry.vel=Math.round(ref.speedRelativeMps*3.6).toLocaleString('en-US')+' km/h';for(const[id,key]of[['lcAlt','alt'],['lcAltM','alt'],['lcVel','vel'],['lcVelM','vel']])setTel(id,launchTelemetry[key]);}
   /* HUD counter stays live after handoff: phase + mission clock fed
      by the transfer step (owner 2026-12-15 — counter vanished). */
-  if(f.fromLaunch&&typeof launchTelemetry!=='undefined'){const met=Math.max(0,state.elapsed),d=Math.floor(met/86400),h=Math.floor(met%86400/3600),m=Math.floor(met%3600/60),sec=Math.floor(met%60);launchTelemetry.clock='T+'+(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');launchTelemetry.phase=f.stop||physicalGuidanceLabel(f);for(const[id,key]of[['lcClock','clock'],['lcClockM','clock']])setTel(id,launchTelemetry[key]);/* Polish39: action shows once for 2 s (owner HUD rule) — the transfer step rewrote lcPhase every frame, pinning the phase name permanently after handoff. Popup only on change; clock/counter stay live. */if(f._phaseShown!==launchTelemetry.phase){f._phaseShown=launchTelemetry.phase;if(typeof lcSetPhase==='function')lcSetPhase(launchTelemetry.phase);}}
+  if(f.fromLaunch&&typeof launchTelemetry!=='undefined'){const met=Math.max(0,(state.missionElapsedOffset||0)+state.elapsed) /* continuous mission clock: handoff carries ascent T+ in missionElapsedOffset; state.elapsed alone reset T+11:11 to T+00:00:07 (owner 2026-12-16) */,d=Math.floor(met/86400),h=Math.floor(met%86400/3600),m=Math.floor(met%3600/60),sec=Math.floor(met%60);launchTelemetry.clock='T+'+(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');launchTelemetry.phase=f.stop||physicalGuidanceLabel(f);for(const[id,key]of[['lcClock','clock'],['lcClockM','clock']])setTel(id,launchTelemetry[key]);/* Polish39: action shows once for 2 s (owner HUD rule) — the transfer step rewrote lcPhase every frame, pinning the phase name permanently after handoff. Popup only on change; clock/counter stay live. */if(f._phaseShown!==launchTelemetry.phase){f._phaseShown=launchTelemetry.phase;if(typeof lcSetPhase==='function')lcSetPhase(launchTelemetry.phase);}}
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),v=new THREE.Vector3(...P.sub(state.v,bodyVelocity(f.to,simMs))).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
   const air=state.air,rv=state.returnVehicle,lander=state.lander;
   bankCtl.style.display=rv?.phase==='capsule'&&!f.stop?'flex':'none';
@@ -10753,7 +10761,8 @@ function lcDeclareTopUp(propulsion,kg){
 function lcContinueDragon(st){
  const snap=st?.snap,P=window.UniversePhysics;
  if(!st?.done||snap?.phase!=='dragon-coast'||snap.aborted||!(snap.orbit?.periapsisAltitude>140000)||!P){lcSetMsg('A successful Dragon separation in a stable orbit is required.');return false;}
- const epoch=simMs,ignition=Number.isFinite(st.launchEpoch)?st.launchEpoch:epoch-snap.t*1000;
+ const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo');const fuel=plan.fuelKg;
+ const buildHandoff=()=>{const epoch=simMs,ignition=Number.isFinite(st.launchEpoch)?st.launchEpoch:epoch-snap.t*1000;
  const q=canonicalBodyOrientation('earth',ignition);
  if(!q)return false;
  const lat=28.6084*D2R,lon=-80.6043*D2R;
@@ -10762,9 +10771,8 @@ function lcContinueDragon(st){
  const north=up.clone().cross(east).normalize();
  const map=v=>up.clone().multiplyScalar(Math.cos(lat)*v[0]+Math.sin(lat)*v[2]).addScaledVector(east,v[1]).addScaledVector(north,-Math.sin(lat)*v[0]+Math.cos(lat)*v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
- const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo');
- const fuel=plan.fuelKg;
  const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:plan.ispS,thrustN:plan.thrustN,thrusterCount:lcSpacecraft().thrusterCount,thrustPerThrusterN:lcSpacecraft().thrustPerThrusterN,spacecraft:plan.spacecraft,usedDeltaVMps:0,heatShield:plan.shield,lunarOrbitAltKm:st.lunarOrbitAltKm||undefined}};
+ return handoff;};let handoff=buildHandoff();if(!handoff)return false;
  const requested=st.missionDestination||'earth';
  // Warn-and-allow (owner bug 2026-12-14): insufficient declared fuel
  // used to silently retarget Earth and park forever in an
@@ -10773,8 +10781,8 @@ function lcContinueDragon(st){
  // decides; only a literally empty declaration parks, and it says so
  // loudly with the requested destination retained so declaring fuel
  // arms departure immediately. No Falcon fuel is inherited.
- const availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);
- const minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,epoch);
+ let availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);
+ let minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,simMs);
  const target=requested==='manual'||fuel<=0?'earth':requested;
  launchDuplicateReleased=false;if(st.handoffStaging)return true; /* anticipate-3: staged handoff already running, never stack a second */
  st.handoffStaging=true;
@@ -10804,7 +10812,9 @@ function lcContinueDragon(st){
     window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'handoff-drained',
      tilesResident:L&&L.continuous&&L.continuous.tiles?L.continuous.tiles.stats.resident:null,
      evictionPending:window.__evictionPending?window.__evictionPending():0},true);}catch(e){}}},
+  {name:'capsule-ready',maxWaitMs:30000,waitUntil(){return (window.UniverseLaunchCam?.mode()==='ground'||(typeof destinationReturnModel!=='undefined'&&destinationReturnModel))?0:1;},run(){}}, /* capsule ready before surface releases */
   {name:'activate-transfer',run(){
+   handoff=buildHandoff();availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,simMs); /* state at activate epoch */
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
    /* SECO continuity: capsule separation is NOT an exit —
       launchActive/body.launching stay, transfer owns the view. */
@@ -10822,6 +10832,7 @@ function lcContinueDragon(st){
     const _hv=_lc?_lc.handoffView(_lc.mode(),_lc.debug()):{kind:'dragon',chase:true,cabinView:false};
     physicalTransfer.chase=_hv.chase;physicalTransfer.cabinView=_hv.cabinView;
     physicalTransfer.cabinMode=_hv.cabinMode;physicalTransfer.capsuleChaseWanted=_hv.chase;
+    if(_hv.cameraOrbit&&typeof surfCamera!=='undefined'){try{const _L=lcSurf(),_ship=_L?.s2;if(_ship&&_lc.orbitFromDirection){const _up=_L.continuous?.origin?_ship.position.clone().sub(new THREE.Vector3(_L.continuous.origin.x,_L.continuous.origin.y-UniverseContinuousEarth.R,_L.continuous.origin.z)).normalize():new THREE.Vector3(0,1,0);const _nose=new THREE.Vector3(0,1,0).applyQuaternion(_ship.quaternion).normalize();const _side=new THREE.Vector3().crossVectors(_nose,_up).normalize();const _e3=new THREE.Vector3().crossVectors(_side,_up);const _d=surfCamera.position.clone().sub(st.trackPos||_ship.position);const _o=_lc.orbitFromDirection([_d.dot(_side),_d.dot(_up),_d.dot(_e3)],[7.2,2.8,-3.5]);_hv.cameraOrbit.yaw=_o.yaw;_hv.cameraOrbit.pitch=_o.pitch;}}catch(e){}}
     if(_hv.cameraOrbit)physicalTransfer.cameraOrbit=_hv.cameraOrbit;
     if(_hv.cabinOrbit)physicalTransfer.cabinOrbit=_hv.cabinOrbit;
     if(_hv.lookOrbit)physicalTransfer.lookOrbit=_hv.lookOrbit;
@@ -11390,6 +11401,7 @@ function updateLaunch(dt){
    while(st.evSeen<evs.length){var ev=evs[st.evSeen++];var tx=LC_EVENT_TEXT[ev.type];
     if(tx){lcSetPhase(tx[0]);lcSetMsg(tx[1]+' (T+'+Math.round(ev.t)+' s, '+(ev.altitude/1000).toFixed(1)+' km)')}
     if(ev.type==='seco-failed'||(ev.type==='seco'&&ev.orbitGood===false)){st.secoMissed=true;lcSetPhase('SECO failed — orbit insertion missed');lcSetMsg((ev.reason||'Second stage propellant exhausted short of the target orbit')+' Periapsis '+Math.round((ev.periapsisAltitude||0)/1000)+' km, apoapsis '+Math.round((ev.apoapsisAltitude||0)/1000)+' km. Physics decides what happens next.');}
+    if((ev.type==='seco'&&ev.orbitGood!==false)||ev.type==='dragonsep'){/* SECO: frame Dragon through handoff. */lcTrackS2=true;if(window.UniverseLaunchCam&&['ground','booster'].includes(UniverseLaunchCam.mode()))lcSelectCamera('dragon');}
     if(ev.type==='side-booster-separation'&&!st.sideSep){st.sideSep=true;lcThump(ev.type,ev.altitude,snap.downrangeM);
      /* Side anchors leave the stack and fly their own physics
       * trajectories home; struts go with the separation. */
@@ -11930,6 +11942,9 @@ function lcEnsureFollowCamera(st,atSeparation){
   if(mode==='booster'||(!atSeparation&&mode==='ground'))lcSelectCamera('dragon');
  }else if((st.followCore==='side-left'||st.followCore==='side-right')&&!atSeparation&&mode==='ground'){
   lcSelectCamera('booster');
+ }else if(atSeparation&&mode==='ground'&&st.missionDestination&&st.missionDestination!=='manual'){
+  /* Ground default: upper subpixel before SECO — chase from separation. */
+  lcSelectCamera('chase');
  }
 }
 /* Package C — the camera switcher: one eye-icon button, each tap cycles

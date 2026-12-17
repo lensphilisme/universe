@@ -201,6 +201,7 @@ function createCueEngine(handlers){
     ?(r.chuteStatus==='drogue'||r.chuteStatus==='main')
     :(r.chuteStatus==='main');
    var failed=r.failure==='parachute-failure'||r.failure==='thermal-breakup'||
+    r.failure==='structural-breakup'||r.failure==='impact-destruction'||r.destroyed||
     r.chuteStatus==='failed'||r.phase==='impact'||r.phase==='chute-failure'||
     (r.done&&!deployed);
    var eta=secondsToChuteWindow(r,which);

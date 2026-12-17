@@ -129,6 +129,15 @@
   }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  /* Eye-direction continuity solver. */
+  function orbitFromDirection(dir, base) {
+    var phi = function (v) { return Math.atan2(v[2], v[0]); };
+    var theta = function (v) { var r = Math.hypot(v[0], v[1], v[2]) || 1; return Math.acos(clamp(v[1] / r, -1, 1)); };
+    var yaw = phi(base) - phi(dir);
+    while (yaw > Math.PI) yaw -= Math.PI * 2;
+    while (yaw < -Math.PI) yaw += Math.PI * 2;
+    return { yaw: yaw, pitch: clamp(theta(base) - theta(dir), -3, 3) };
+  }
   function freshViews() {
     var o = {};
     for (var k in DEFAULTS) o[k] = { yaw: DEFAULTS[k].yaw, pitch: DEFAULTS[k].pitch, dist: DEFAULTS[k].dist, fov: DEFAULTS[k].fov };
@@ -585,7 +594,7 @@
     DESTINATION_VIEWS: DESTINATION_VIEWS, destinationEyeNext: destinationEyeNext,
     DESTINATION_ZOOM_LIMITS: DESTINATION_ZOOM_LIMITS,
     destinationZoomLimits: destinationZoomLimits, observerFov: observerFov,
-    handoffView: handoffView,
+    handoffView: handoffView, orbitFromDirection: orbitFromDirection,
     clamp: clamp, next: next, mode: mode, set: set, cycle: cycle,
     reset: reset, cockpitPanelOn: cockpitPanelOn,
     drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch, setDist: setDist,

@@ -175,3 +175,21 @@ test('pure chute-window helpers match the solver thresholds', () => {
   assert.equal(Cues.chuteWindowOpen({ ...main, altitude: 1800 }, 'main'), true);
   assert.equal(Cues.secondsToChuteWindow(main, 'main'), (1900 - 1828.8) / 37);
 });
+
+test('structural breakup and impact destruction close chute cues as missed', () => {
+  for (const failure of ['structural-breakup', 'impact-destruction']) {
+    const engine = Cues.createCueEngine({});
+    const near = { t: 1, altitude: 5600, speedRel: 150, radialSpeed: -150,
+      chuteStatus: 'armed', failure: null, phase: 'entry', done: false };
+    engine.update(null, near);
+    assert.equal(engine.cues.drogue.state, 'active', `${failure}: drogue cue fired first`);
+    const res = engine.update(null, { ...near, t: 2, failure, destroyed: true, phase: 'breakup' });
+    assert.ok(res.events.some((e) => e.type === 'cue-missed' && e.id === 'drogue'),
+      `${failure} closes the drogue cue as missed`);
+    assert.equal(engine.active().length, 0);
+    // And a destroyed capsule never arms a fresh chute cue.
+    const fresh = Cues.createCueEngine({});
+    fresh.update(null, { ...near, failure, destroyed: true });
+    assert.equal(fresh.active().length, 0, `${failure}: no chute cue after destruction`);
+  }
+});

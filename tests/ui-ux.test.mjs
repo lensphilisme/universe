@@ -339,9 +339,10 @@ test('flight HUDs are transparent and stack their data vertically', () => {
 });
 
 test('flight HUD collapses to one small bubble; the bubble opens it, nothing hides the flame', () => {
-  // Default state is collapsed: only a 44px bubble in the top-right
-  // corner shows, so the screen — and the flame below the booster —
-  // stays clear. Tapping the bubble opens the HUD (telemetry +
+  // Default state is collapsed: panels hide behind a 44px bubble in
+  // the top-right corner (the bottom icon row stays live — see
+  // hud-panels-phone.test.mjs), so the screen — and the flame below
+  // the booster — stays clear. Tapping the bubble opens the HUD (telemetry +
   // controls); tapping it again collapses it back to the bubble.
   // Applies to every flight HUD, every stage, every mission.
   assert.match(html, /<button id="launchHudBubble" type="button" aria-label="Flight data — show HUD" title="Flight data" aria-expanded="false">🎛️<\/button>/);
