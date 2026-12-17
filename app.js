@@ -7041,9 +7041,18 @@ function releaseHeavyWindow(kind){
  try{window.UniverseRuntime?.pumpTextures?.();}catch(e){}
 }
 let launchDuplicateReleased=false;
-function releaseLaunchDuplicate(){try{if(launchDuplicateReleased||typeof destinationReturnModel==='undefined'||!destinationReturnModel||typeof launchState==='undefined'||!launchState||!launchState.handedOff)return;const L=typeof lcSurf==='function'?lcSurf():null;if(!L||!L.model||!L.model.releaseUpperDuplicate)return;launchDuplicateReleased=true;const keep=new Set();destinationReturnModel.group.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const v of Object.values(m))if(v&&v.isTexture&&v.source&&v.source.data)keep.add(v.source.data);});const out=L.model.releaseUpperDuplicate(keep);try{L.continuous?.tiles?.shedResident?.(18,16);}catch(e){}window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'upper-duplicate',...out},true);}catch(e){}}
+function releaseLaunchDuplicate(){try{if(destinationReturnModel?.adopted)return;if(launchDuplicateReleased||typeof destinationReturnModel==='undefined'||!destinationReturnModel||typeof launchState==='undefined'||!launchState||!launchState.handedOff)return;const L=typeof lcSurf==='function'?lcSurf():null;if(!L||!L.model||!L.model.releaseUpperDuplicate)return;launchDuplicateReleased=true;const keep=new Set();destinationReturnModel.group.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const v of Object.values(m))if(v&&v.isTexture&&v.source&&v.source.data)keep.add(v.source.data);});const out=L.model.releaseUpperDuplicate(keep);try{L.continuous?.tiles?.shedResident?.(18,16);}catch(e){}window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'upper-duplicate',...out},true);}catch(e){}}
 async function prepareCleanDragon(progress){
  if(destinationReturnModel)return destinationReturnModel;
+ /* takeover-9: reuse the launch capsule itself — no duplicate
+  * parse. Owner takeover-8 log died on the pad at capsule-visual
+  * loading (idle-window, residency 1073 MiB): the second
+  * 53 MB parse is removed; the flown upper stack is adopted into
+  * the destination scene at chase/handoff and returned on reset.
+  * Parse remains only when no launch model is resident
+  * (Observation orbit chase without a flight). */
+ try{const _adopted=(typeof lcSurf==='function'?lcSurf():null)?.model?.adoptCapsule?.();
+  if(_adopted){destinationReturnModel=_adopted;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'ready',adopted:true,loadMs:0},true);}catch(e){}return _adopted;}}catch(e){console.warn('Capsule adoption unavailable',e.message);}
  if(!destinationReturnLoad){
   const started=performance.now();
   try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'loading'},true);}catch(e){}
@@ -7070,90 +7079,11 @@ async function prepareCleanDragon(progress){
  * while idle on the pad / at ignition so it is ready before
  * separation, and make chase engagement retry instead of giving up. */
 let capsulePreloadDeferred=false;
-function preloadCapsuleVisual(reason){
- if(destinationReturnModel||destinationReturnLoad)return;
- if(typeof window!=='undefined'&&window.__lcContinueArmed===false)return;
- const dest=document.getElementById('lcMissionDestination')?.value;
- if(dest==='manual')return;
- let capsulePreloadReady=false;
- const run=()=>{capsulePreloadDeferred=false;if(destinationReturnModel||destinationReturnLoad)return;
-  /* Polish23 X-exit: a deferred preload must not start the
-   * duplicate parse in Observation after the owner exits the
-   * launch — it stacked on teleport/surface loads there. The
-   * chase path (ensureCapsuleChase) is unaffected. */
-  if(typeof launchActive!=='undefined'&&!launchActive&&!(typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch))return;
-  /* Strict sequence: never overlap destination building. */
-  if(typeof heavyWindow!=='undefined'&&heavyWindow&&!heavyWindow.acquire('capsule-preload')){capsulePreloadDeferred=true;setTimeout(()=>{capsulePreloadDeferred=false;preloadCapsuleVisual(reason);},2500);return;}
-  try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'preload',reason},true);}catch(e){}
-  prepareCleanDragon().then(()=>{capsulePreloadReady=true;}).catch(()=>{}).finally(()=>{releaseHeavyWindow('capsule-preload');if(capsulePreloadReady)compileCapsuleForDestination();});}; /* sample residency before release: next heavy job decides on this job's programs */
- /* Pad tab-kill regression (owner log 2026-12-16 02:04Z,
-  * return-button-2, iPhone): session died on the pad at 43 s with
-  * capsule preload loading, texture queue 20 waiting, shader
-  * warmup 3/15, 458 MiB referenced textures, fps 1. The pad
-  * preload stacked a duplicate 53 MB capsule parse on top of the
-  * gate queue/warmup at peak pad residency — a while ago (before
-  * capsule-visible) the pad survived because no preload ran.
-  * On mobile, defer the duplicate load until the texture queue
-  * has drained AND shader warmup is complete while still on the
-  * pad; if liftoff comes first, the centre-separation trigger
-  * starts it as site/booster residency is evicting, still before
-  * capsule separation, and ensureCapsuleChase retries at handoff.
-  * Desktop preloads idle as before (proven capsule-visible-1).
-  * No quality cut: same model, same textures, later start. */
- const mobile=!!window.UniverseRuntime?.report?.().mobile;
- if(mobile){
-  /* Anticipation (owner mandate 2026-12-15): the separation
-   * backstop itself was the kill point twice (239 s / 243 s,
-   * warp 10,000x, duplicate parse stacked on separation). The
-   * load now starts ONLY in a proven window — pad idle (queue
-   * running==0; queued 19 are held jobs that never drain in
-   * Simulation, warmup complete, visible) or the post-handoff
-   * settle window — and the guard records why it deferred
-   * before the failure point. Survival first; chase engages
-   * when the model lands. */
-  if(capsulePreloadDeferred){
-   /* Deferred loop already running: with anticipation it owns the
-    * settle window; without the module, legacy separation backstop. */
-   if(reason==='separation'&&!window.UniverseAnticipate)run();
-   return;
-  }
-  const decision=()=>{
-   if(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.busyWith('capsule-preload'))
-    return {allow:false,reason:'defer-'+heavyWindow.holder()+'-building',level:'watch',retryMs:2500};
-   if(window.UniverseAnticipate&&typeof anticipateState==='function'){
-    const q=window.UniverseRuntime?.report?.().texturePromotions;
-    const warm=(typeof lcSurf==='function'&&lcSurf()?.effectWarmup?.report?.())||{complete:false};
-    /* Sample the watchdog fresh before starting: stale snapshot
-     * said calm at pad-ready, pressure followed 1.3 s later. */
-    try{anticipateSample(anticipateState({queue:q,warmup:warm}));}catch(e){}
-    return UniverseAnticipate.heavyLoadDecision(anticipateState({queue:q,warmup:warm}),'capsule');
-   }
-   /* Module unavailable: capsule-memory-2 behaviour, never worse. */
-   const q=window.UniverseRuntime?.report?.().texturePromotions;
-   const warm=(typeof lcSurf==='function'&&lcSurf()?.effectWarmup?.report?.())||null;
-   const airborne=typeof launchState!=='undefined'&&launchState&&launchState.t>=0;
-   const idle=!airborne&&(!q||(q.running||0)===0)&&(!warm||warm.complete)&&!document.hidden;
-   return {allow:idle||reason==='separation',reason:idle?'proven-idle-window':'legacy-separation-backstop',retryMs:2500};
-  };
-  const first=decision();
-  if(first.allow){run();return;}
-  capsulePreloadDeferred=true;
-  try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'deferred',reason},true);}catch(e){}
-  try{window.UniverseFlightRecorder?.event('anticipation',{action:'defer-capsule-load',reason:first.reason,level:first.level||null,trigger:reason},true);}catch(e){}
-  const check=()=>{
-   if(destinationReturnModel||destinationReturnLoad){capsulePreloadDeferred=false;return;}
-   if(typeof launchActive!=='undefined'&&!launchActive&&!(typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch)){capsulePreloadDeferred=false;return;} /* X-exit: deferred loop ends, no parse in Observation */
-   const d=decision();
-   if(d.allow){try{window.UniverseFlightRecorder?.event('anticipation',{action:'capsule-load-window',reason:d.reason,trigger:reason},true);}catch(e){}run();return;}
-   setTimeout(check,d.retryMs||2500);
-  };
-  setTimeout(check,first.retryMs||2500);
-  return;
- }
- if(reason==='separation'){run();return;} /* desktop backstop: proven route */
- if(typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:4000});
- else setTimeout(run,1200);
-}
+/* takeover-9: duplicate capsule preload removed entirely. The
+ * destination capsule is the launch capsule (adoptCapsule), so
+ * there is nothing to preload and no second parse can stack on
+ * the pad, liftoff, separation or handoff. Call sites kept. */
+function preloadCapsuleVisual(reason){capsulePreloadDeferred=false;return;}
 /* Capsule destination compile (polish8 audit): the duplicate
  * capsule was parsed at pad idle but never COMPILED in the
  * destination scene — its first visible frame is the handoff
@@ -7309,7 +7239,7 @@ function ensureCapsuleChase(f,btn,attempt=0){
   * stack the duplicate parse on it. Wait for the settle window
   * (bounded retries, chase engages on arrival) instead of the
   * proven handoff/separation kill. */
- if(window.UniverseAnticipate&&typeof anticipateState==='function'&&window.UniverseRuntime?.report?.().mobile&&!destinationReturnLoad){
+ if(window.UniverseAnticipate&&typeof anticipateState==='function'&&window.UniverseRuntime?.report?.().mobile&&!destinationReturnLoad&&!(typeof lcSurf==='function'&&lcSurf()?.model?.adoptCapsule)){
   const d=UniverseAnticipate.heavyLoadDecision(anticipateState({phase:'departure'}),'capsule');
   if(!d.allow&&attempt<24){
    try{window.UniverseFlightRecorder?.event('anticipation',{action:'defer-capsule-chase-load',reason:d.reason,level:d.level,attempt},true);}catch(e){}
@@ -10511,6 +10441,7 @@ function resetSurfaceFalcon(){
  lcHeavySync(L);
  if(window.UniverseSmokeWater){UniverseSmokeWater.smokeCold(L.smokeCloud);UniverseSmokeWater.smokeCold(L.smokeCloudLZ);UniverseSmokeWater.delugeCold(L.deluge);}
  L.smoke.forEach(function(s){s.visible=false;s.material.opacity=0; s.userData.r=4});
+ if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel?.adopted)destinationReturnModel=null; /* takeover-9: adopted capsule returns to launch hierarchy on reset */
  if(window.Lunx)Lunx.reset(L);
  lcReturnControlsReset();
 }

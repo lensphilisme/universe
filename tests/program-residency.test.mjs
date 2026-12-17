@@ -61,7 +61,7 @@ test('heavy window: destination building and capsule preload never overlap', () 
   w2.acquire('destination-building'); now = 1001;
   assert.equal(w2.holder(), null, 'stale holder expires');
   assert.equal(w2.acquire('capsule-preload'), true);
-  assert.match(app, /defer-'\+heavyWindow\.holder\(\)\+'-building/, 'capsule decision names the holder');
+  assert.doesNotMatch(app, /defer-'\+heavyWindow\.holder\(\)\+'-building/); /* takeover-9 */
   assert.match(app, /defer-'\+\(\(heavyWindow&&heavyWindow\.holder\(\)\)\|\|'capsule-preload'\)\+'-building/, 'destination defers behind any heavy holder, named');
   assert.match(app, /releaseHeavyWindow\('destination-building'\)/, 'residency sampled before release');
   assert.match(app, /releaseHeavyWindow\('capsule-preload'\)/, 'capsule release samples first');
@@ -173,7 +173,7 @@ test('pad-only materials release budgeted at separation, staged recompile on ret
   const lunx = read('lunx-model.js');
   assert.match(lunx, /releaseFarResidency\(moment\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
   assert.match(lunx, /releaseLaunchResidency\(moment\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
-  assert.match(lunx, /reset\(\)\{streamLoading\(false\);coldManager\.setDisposeMaterials\?\.\(false\)/);
+  assert.match(lunx, /reset\(\)\{this\.releaseAdoptedCapsule\(\);streamLoading\(false\);coldManager\.setDisposeMaterials\?\.\(false\)/);
   assert.match(app, /padEffectMaterialsQueued=queueDisposeBatch/, 'deluge/pad-fluid materials queued at separation');
   assert.match(app, /effectWarmup\.enqueue\(L\.effectWarmupObjects,\{force:true\}\)/,
     'return-to-pad warmup re-enqueue recompiles staged');

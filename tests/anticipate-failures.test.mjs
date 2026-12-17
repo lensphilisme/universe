@@ -124,13 +124,13 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-17-takeover-8/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-17-takeover-9/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
   assert.match(app, /anticipatePreflight\('separation'\)/);
   assert.match(app, /anticipatePreflight\('handoff'\)/);
-  assert.match(app, /action:'defer-capsule-load'/);
+  assert.doesNotMatch(app, /action:'defer-capsule-load'/); /* takeover-9 */
   assert.match(readFileSync('universe-earth-tiles.js', 'utf8'), /__anticipateAdmission/);
   assert.match(readFileSync('universe-scene-lod.js', 'utf8'), /__anticipateAdmission/);
   assert.match(readFileSync('universe-runtime.js', 'utf8'), /holdPlanetIdle/);
@@ -175,22 +175,12 @@ function harness({ queue, warmup, phase }) {
     flush: () => { const t = timers.splice(0); for (const fn of t) fn(); } };
 }
 
-test('route: separation trigger on phone defers instead of stacking the fatal parse', async () => {
+test('route: takeover-9 separation trigger never parses duplicate capsule', async () => {
   const h = harness({ queue: { running: 0, queued: 19 }, warmup: { complete: true }, phase: 'Boostback burn' });
   h.ctx.preloadCapsuleVisual('separation');
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 0, 'duplicate capsule must not parse at separation (proven kill point)');
-  assert.ok(h.events.some(([t, d]) => t === 'anticipation' && d.action === 'defer-capsule-load'));
-  // Settle window arrives (departure, healthy): deferred check loads.
-  h.ctx.launchTelemetry.phase = 'Departure — moon';
-  h.ctx.anticipateState = (extra) => Object.assign({
-    mobile: true, hidden: false, airborne: true, handedOff: true, warp: 10000, fps: 30,
-    programs: 198, residency: { textureMiBEstimate: 347 }, earthTiles: { resident: 64 },
-  }, extra || {});
   h.flush();
   await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 1, 'load runs in post-handoff settle window');
-  assert.ok(h.events.some(([t, d]) => t === 'anticipation' && d.action === 'capsule-load-window'));
+  assert.equal(h.loads(), 0, 'no duplicate parse at separation or settle');
 });
 
 /* ---- anticipate-2: owner log 2026-12-16 03:43Z replay ----

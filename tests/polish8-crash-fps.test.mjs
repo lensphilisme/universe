@@ -96,8 +96,7 @@ test('capsule compiles in destination lighting at pad idle, staged', () => {
   assert.match(fn, /shaderProgramKey/, 'deduped by honest program key');
   assert.match(fn, /objects\.slice\(i,i\+2\)/, '2 objects per staged frame');
   assert.match(fn, /aborted-liftoff/, 'aborts at liftoff, never stacks on ascent');
-  assert.match(app, /if\(capsulePreloadReady\)compileCapsuleForDestination\(\)/,
-    'runs after preload releases the heavy window');
+  assert.match(app, /adoptCapsule/, 'takeover-9: adopted launch capsule, no preload compile chain');
   assert.match(app, /programSample\(kind\+'-compile'\)/, 'attributed in ledger');
 });
 

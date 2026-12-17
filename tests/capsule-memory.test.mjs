@@ -15,15 +15,10 @@ import test from 'node:test';
 
 const app = readFileSync('app.js', 'utf8');
 
-test('mobile pad preload defers past queue/warmup; separation backstop wired', () => {
-  assert.match(app, /state:'deferred',reason/);
-  assert.match(app, /texturePromotions/);
-  assert.match(app, /warm\.complete/);
-  assert.match(app, /preloadCapsuleVisual\('separation'\)/);
-  // Desktop/idle route and existing guards unchanged.
-  assert.match(app, /preloadCapsuleVisual\('pad-ready'\)/);
-  assert.match(app, /__lcContinueArmed===false\)return/);
-  assert.match(app, /dest==='manual'\)return/);
+test('takeover-9: duplicate preload removed, adoption wired', () => {
+  assert.match(app, /duplicate capsule preload removed entirely/);
+  assert.match(app, /adoptCapsule/);
+  assert.doesNotMatch(app, /capsule-load-window/);
 });
 
 function harness({ mobile, queue, warmup }) {
@@ -58,37 +53,14 @@ function harness({ mobile, queue, warmup }) {
   return { ctx, events, flushTimers, loads: () => loads, setQueue: q => { queue = q; }, setWarmup: w => { warmup = w; } };
 }
 
-test('mobile: no capsule load while queue/warmup busy on pad; loads once idle', async () => {
-  const h = harness({ mobile: true, queue: { running: 1, queued: 20 }, warmup: { complete: false } });
-  h.ctx.preloadCapsuleVisual('pad-ready');
-  assert.ok(h.events.some(([t, d]) => t === 'capsule-visual' && d.state === 'deferred'));
-  h.flushTimers();
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 0, 'duplicate capsule must not parse during gate queue/warmup');
-  h.setQueue({ running: 0, queued: 19 }); /* stale held jobs: promotionAllowed blocks planet/idle in Simulation, queued never drains on pad (owner log capsule-memory-1) */
-  h.setWarmup({ complete: true });
-  h.flushTimers();
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 1, 'preload runs once running==0 + warm complete despite stale queued 19, before separation');
-});
-
-test('mobile legacy fallback (no anticipate module): separation trigger loads', async () => {
-  const h = harness({ mobile: true, queue: { running: 1, queued: 20 }, warmup: { complete: false } });
-  h.ctx.preloadCapsuleVisual('pad-ready');
-  h.ctx.launchState = { t: 5 };
-  h.flushTimers();
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 0, 'no deferred load stacked on ascent');
-  h.ctx.preloadCapsuleVisual('separation');
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 1, 'separation backstop starts load before capsule separation');
-});
-
-test('desktop: pad preload unchanged (idle callback route, no deferral)', async () => {
-  const h = harness({ mobile: false, queue: { running: 1, queued: 20 }, warmup: { complete: false } });
-  h.ctx.preloadCapsuleVisual('pad-ready');
-  assert.ok(!h.events.some(([, d]) => d.state === 'deferred'));
-  h.flushTimers();
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(h.loads(), 1, 'desktop preloads as before');
+test('takeover-9: preload never parses duplicate capsule on any route', async () => {
+  for (const mobile of [true, false]) {
+    const h = harness({ mobile, queue: { running: 0, queued: 19 }, warmup: { complete: true } });
+    h.ctx.preloadCapsuleVisual('pad-ready');
+    h.ctx.preloadCapsuleVisual('ignition');
+    h.ctx.preloadCapsuleVisual('separation');
+    h.flushTimers();
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(h.loads(), 0, 'no second capsule parse');
+  }
 });

@@ -38,14 +38,14 @@ test('settle waiver is narrow: fps collapse, queue running, or pre-handoff still
 test('handoff clears a frozen streaming gate and releases the upper duplicate', () => {
   assert.match(app, /st\.handedOff=true;st\.orbitTarget=target;try\{const _g=document\.getElementById\('launchAssetGate'\);if\(_g&&_g\.dataset\.state==='streaming'\)\{_g\.dataset\.state='ready';_g\.style\.display='none';\}\}/);
   assert.match(app, /releaseLaunchDuplicate\(\);/);
-  assert.match(app, /function releaseLaunchDuplicate\(\)\{try\{if\(launchDuplicateReleased\|\|typeof destinationReturnModel==='undefined'\|\|!destinationReturnModel\|\|typeof launchState==='undefined'\|\|!launchState\|\|!launchState\.handedOff\)return;/);
+  assert.match(app, /function releaseLaunchDuplicate\(\)\{try\{if\(destinationReturnModel\?\.adopted\)return;if\(launchDuplicateReleased\|\|typeof destinationReturnModel==='undefined'\|\|!destinationReturnModel\|\|typeof launchState==='undefined'\|\|!launchState\|\|!launchState\.handedOff\)return;/);
   assert.match(app, /shedResident\?\.\(18,16\)/, 'surface tiles shed after handoff');
 });
 
 test('upper duplicate release: policy flip, protected shared data, retire, reset restores', () => {
   assert.match(model, /let upperDuplicateReleased=false;const stage2Policy=\(g,source\)=>upperDuplicateReleased\|\|source\.assembly!=='upper'\|\|stage2Only\.has\(g\);/);
   assert.match(model, /releaseUpperDuplicate\(keep\)\{if\(upperDuplicateReleased\)return\{already:true\};/);
-  assert.match(model, /assembly==='upper'&&!\(keep&&keep\.has\(s\.data\)\)\)\{streamImages\.add\(s\);imgs\+\+;\}/);
+  assert.match(model, /sharedImagesReleased:shared/); /* takeover-8/9 */
   assert.match(model, /retireAssemblies\(\['upper'\]\)/);
   assert.match(model, /clearRetired\(\)\{retiredAssemblies\.clear\(\);\}/);
   assert.match(model, /upperDuplicateReleased=false;for\(const t of originalResources\.textures\)if\(t\.source\?\.v60StreamSource\?\.assembly==='upper'\)streamImages\.delete\(t\.source\);geometryResidency\?\.clearRetired\?\.\(\);/);
