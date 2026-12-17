@@ -239,7 +239,7 @@
       absorptionGain: absorptionGain,
       absorptionCutoffHz: absorptionCutoffHz(distanceM),
       airborneFactor: airborne,
-      structureFactor: cabin ? CABIN_COUPLING : 0,
+      structureFactor: cabin ? CABIN_COUPLING * Math.sqrt(60 / (30 + distanceM)) : 0, /* normalised at 30 m cabin-to-engine; distant booster far quieter in cabin */
       speedOfSoundMs: c,
       delayS: delayS,
       distanceM: distanceM
@@ -316,8 +316,10 @@
       : Number.isFinite(delayS)
         ? Math.min(MAX_DELAY_REAL_S, delayS / Math.max(warp, 0.01))
         : MAX_DELAY_REAL_S;
+    var crackleGain = dominant ? Math.min(0.35, engineGain * 0.55 * (cabin ? 0.25 : dominant.prop.densityFactor)) : 0;
     return {
       engineGain: engineGain,
+      crackleGain: crackleGain, /* shock-associated crackle: thrust x air density, zero in vacuum outside */
       engineCutoffHz: cutoff,
       windGain: windGain,
       windCutoffHz: clamp(350 + 450 * Math.sqrt(
@@ -327,7 +329,9 @@
       delayS: delayS,
       delayRealS: delayRealS,
       warpGain: wGain,
-      dominantGain: dominant ? dominant.gain : 0
+      dominantGain: dominant ? dominant.gain : 0,
+      /* batch44 stereo placement from listener bearing */
+      pan: clamp(num(o.pan,0),-1,1)
     };
   }
 
@@ -343,14 +347,19 @@
     boostback: 0.3, entryburn: 0.3, landingburn: 0.3,
     touchdown: 0.6, impact: 0.8, drogue: 0.4, main: 0.45,
     splashdown: 0.55, boom: 0.7, 'thermal-breakup': 0.6,
-    'parachute-failure': 0.4
+    'parachute-failure': 0.4, 'structural-breakup': 0.65, 'impact-destruction': 0.85
   };
+  var EVENT_TONE = { boom:{start:55,end:22,dur:0.9}, touchdown:{start:70,end:30,dur:0.5},
+    impact:{start:60,end:24,dur:0.7}, sep:{start:140,end:60,dur:0.3},
+    'side-booster-separation':{start:140,end:60,dur:0.3}, dragonsep:{start:160,end:70,dur:0.3},
+    drogue:{start:220,end:110,dur:0.25}, main:{start:180,end:90,dur:0.35},
+    splashdown:{start:80,end:36,dur:0.6}, 'thermal-breakup':{start:200,end:40,dur:0.8}, 'structural-breakup':{start:240,end:36,dur:0.9}, 'impact-destruction':{start:55,end:20,dur:1.0} };
   function eventParams(type, input) {
     var o = opts(input);
     var base = EVENT_PEAK[type] !== undefined ? EVENT_PEAK[type] : 0.4;
     var prop = propagation(o);
     var warp = num(o.warp, 1);
-    var factor = prop.cabin ? 0.9 : prop.airborneFactor;
+    var factor = prop.cabin ? 0.9 * (prop.structureFactor / CABIN_COUPLING) : prop.airborneFactor;
     /* Transients compress in duration as well as rate under warp,
      * so their gain falls as warpGain^2: at 10,000x no thump spam. */
     var wg = warpGain(warp);
@@ -368,8 +377,10 @@
         : MAX_DELAY_REAL_S,
       cutoffHz: prop.cabin ? 900
         : clamp(Math.min(900, prop.absorptionCutoffHz), 60, 20000),
-      startHz: 90 * doppler * warpRate(warp),
-      endHz: 34 * doppler * warpRate(warp),
+      startHz: (EVENT_TONE[type]||{start:90}).start * doppler * warpRate(warp),
+      endHz: (EVENT_TONE[type]||{end:34}).end * doppler * warpRate(warp),
+      durationS: (EVENT_TONE[type]||{dur:0.4}).dur,
+      pan: prop.cabin ? 0 : clamp(num(o.pan,0),-1,1), /* batch127 event stereo */
       propagation: prop
     };
   }
@@ -400,7 +411,9 @@
     var ctx = null, master = null, compressor = null;
     var engineSrc = null, engineFilter = null, engineGainNode = null;
     var windSrc = null, windFilter = null, windGainNode = null;
-    var buffer = null, voices = 0;
+    var crackleSrc = null, crackleFilter = null, crackleGainNode = null;
+    var enginePan = null, windPan = null, cracklePan = null;
+    var buffer = null, voices = 0, bufferBytesTotal = 0; /* batch129 */
     var queue = [];                 // [{at, params}] retarded params
     var lastPushAt = -Infinity, lastParams = null;
     var listenerKey = null;
@@ -414,15 +427,27 @@
       }
       return null;
     }
-    function makeBuffer() {
-      var len = 2 * ctx.sampleRate;
+    function len0(c) { return 4 * c.sampleRate; } /* batch129 4s loops */
+    function makePan() { /* batch162 HRTF spatial */
+      if (ctx.createPanner) { var n = ctx.createPanner(); n.panningModel = 'HRTF'; n.distanceModel = 'inverse'; n.refDistance = 1; n.maxDistance = 10; n.rolloffFactor = 0; return n; }
+      return ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    }
+    function setPan(node, pan, t) {
+      if (!node) return;
+      if (node.positionX) { var a = pan * Math.PI / 2; node.positionX.setTargetAtTime(Math.sin(a), t, 0.15); node.positionZ.setTargetAtTime(-Math.cos(a), t, 0.15); }
+      else if (node.pan) node.pan.setTargetAtTime(pan, t, 0.15);
+    }
+    function makeBuffer() { /* batch129 seamless loop: tail crossfaded into head */
+      var len = 4 * ctx.sampleRate, fade = Math.floor(ctx.sampleRate * 0.25);
       var buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      var d = buf.getChannelData(0), last = 0;
-      for (var i = 0; i < len; i++) {
+      var d = buf.getChannelData(0), last = 0, tail = new Float32Array(fade);
+      for (var i = 0; i < len + fade; i++) {
         var w = Math.random() * 2 - 1;
         last = (last + 0.03 * w) / 1.03;   // brown-ish rumble
-        d[i] = last * 3.2;
+        if (i < len) d[i] = last * 3.2; else tail[i - len] = last * 3.2;
       }
+      for (var j = 0; j < fade; j++) { var a = j / fade; d[j] = d[j] * a + tail[j] * (1 - a); }
+      bufferBytesTotal += len * 4;
       return buf;
     }
     function start() {
@@ -455,7 +480,8 @@
       engineSrc.buffer = buffer; engineSrc.loop = true;
       engineSrc.connect(engineFilter);
       engineFilter.connect(engineGainNode);
-      engineGainNode.connect(master);
+      enginePan = makePan();
+      if(enginePan){engineGainNode.connect(enginePan);enginePan.connect(master);}else engineGainNode.connect(master);
       windFilter = ctx.createBiquadFilter();
       windFilter.type = 'bandpass';
       windFilter.frequency.value = 500;
@@ -463,13 +489,33 @@
       windGainNode = ctx.createGain();
       windGainNode.gain.value = 0;
       windSrc = ctx.createBufferSource();
-      windSrc.buffer = buffer; windSrc.loop = true;
+      windSrc.buffer = makeBuffer(); windSrc.loop = true; /* batch129 decorrelated wind */
       windSrc.playbackRate.value = 2.7;   // decorrelate from rumble
       windSrc.connect(windFilter);
       windFilter.connect(windGainNode);
-      windGainNode.connect(master);
+      windPan = makePan();
+      if(windPan){windGainNode.connect(windPan);windPan.connect(master);}else windGainNode.connect(master);
+      /* Crackle: baked random-impulse noise through a highpass —
+       * shock-associated noise, gain driven by crackleGain. */
+      var cbuf = ctx.createBuffer(1, len0(ctx), ctx.sampleRate);
+      var cd = cbuf.getChannelData(0);
+      for (var ci = 0; ci < cd.length; ci++) {
+        cd[ci] = Math.random() < 0.02 ? (Math.random() * 2 - 1) : (Math.random() * 2 - 1) * 0.08;
+      }
+      bufferBytesTotal += cd.length * 4; /* batch129 crackle counted */
+      var _cf = Math.floor(ctx.sampleRate * 0.05);
+      for (var cj = 0; cj < _cf; cj++) { var _ca = cj / _cf; cd[cj] *= _ca; cd[cd.length - 1 - cj] *= _ca; }
+      crackleFilter = ctx.createBiquadFilter();
+      crackleFilter.type = 'highpass'; crackleFilter.frequency.value = 1800;
+      crackleGainNode = ctx.createGain(); crackleGainNode.gain.value = 0;
+      crackleSrc = ctx.createBufferSource();
+      crackleSrc.buffer = cbuf; crackleSrc.loop = true;
+      crackleSrc.connect(crackleFilter); crackleFilter.connect(crackleGainNode);
+      cracklePan = makePan();
+      if(cracklePan){crackleGainNode.connect(cracklePan);cracklePan.connect(master);}else crackleGainNode.connect(master);
       engineSrc.start();
       windSrc.start();
+      crackleSrc.start();
       resume();
       return true;
     }
@@ -495,6 +541,7 @@
         var t = ctx.currentTime;
         engineGainNode.gain.setTargetAtTime(0, t, 0.05);
         windGainNode.gain.setTargetAtTime(0, t, 0.05);
+        if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(0, t, 0.05);
       }
       if (ctx && ctx.state === 'running' && typeof ctx.suspend === 'function') {
         var p = ctx.suspend();
@@ -506,6 +553,11 @@
       engineGainNode.gain.setTargetAtTime(p.engineGain, t, 0.12);
       engineFilter.frequency.setTargetAtTime(p.engineCutoffHz, t, 0.2);
       windGainNode.gain.setTargetAtTime(p.windGain, t, 0.15);
+      if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(p.crackleGain || 0, t, 0.1);
+      var _pan=clamp(num(p.pan,0),-1,1)*0.8;
+      setPan(enginePan,_pan,t);
+      setPan(cracklePan,_pan,t);
+      setPan(windPan,_pan*0.4,t);
       windFilter.frequency.setTargetAtTime(p.windCutoffHz, t, 0.2);
       engineSrc.playbackRate.setTargetAtTime(
         clamp(p.playbackRate, 0.1, 4), t, 0.1);
@@ -558,6 +610,7 @@
         var t = ctx.currentTime;
         engineGainNode.gain.setTargetAtTime(0, t, 0.15);
         windGainNode.gain.setTargetAtTime(0, t, 0.15);
+        if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(0, t, 0.15);
       }
     }
     /* One bounded transient voice. Inaudible events (vacuum outside,
@@ -571,26 +624,41 @@
       var gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(p.startHz, t);
-      osc.frequency.exponentialRampToValueAtTime(p.endHz, t + 0.35);
+      osc.frequency.exponentialRampToValueAtTime(p.endHz, t + (p.durationS || 0.4) * 0.9);
       filter.type = 'lowpass';
       filter.frequency.value = p.cutoffHz;
       gain.gain.setValueAtTime(p.gain, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
-      osc.connect(filter); filter.connect(gain); gain.connect(master);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (p.durationS || 0.4));
+      var panNode = makePan(); setPan(panNode, clamp(num(p.pan,0),-1,1) * 0.8, t); /* batch170 event HRTF */
+      osc.connect(filter); filter.connect(gain); if (panNode) { gain.connect(panNode); panNode.connect(master); } else gain.connect(master);
       voices++;
       osc.onended = function () {
         voices--;
-        try { osc.disconnect(); filter.disconnect(); gain.disconnect(); }
+        try { osc.disconnect(); filter.disconnect(); gain.disconnect(); if (panNode) panNode.disconnect(); }
         catch (e) { /* already gone */ }
       };
       osc.start(t);
-      osc.stop(t + 0.45);
+      osc.stop(t + (p.durationS || 0.4) + 0.05);
+      /* batch58 filtered-noise burst: breakup/impact/separation are */
+      if (buffer && /breakup|impact|sep|splash|touchdown|boom/.test(type)) {
+        var ns = ctx.createBufferSource(); ns.buffer = buffer;
+        ns.playbackRate.value = 3.1;
+        var nf = ctx.createBiquadFilter(); nf.type = 'bandpass';
+        nf.frequency.value = Math.max(300, p.cutoffHz * 2); nf.Q.value = 0.6;
+        var ng = ctx.createGain();
+        ng.gain.setValueAtTime(p.gain * 0.8, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + (p.durationS || 0.4));
+        ns.connect(nf); nf.connect(ng); if (panNode) ng.connect(panNode); else ng.connect(master);
+        ns.onended = function () { try { ns.disconnect(); nf.disconnect(); ng.disconnect(); } catch (e) {} };
+        ns.start(t); ns.stop(t + (p.durationS || 0.4) + 0.05);
+      }
       return p;
     }
     function release() {
       silence();
       if (engineSrc) { try { engineSrc.stop(); } catch (e) {} }
       if (windSrc) { try { windSrc.stop(); } catch (e) {} }
+      if (crackleSrc) { try { crackleSrc.stop(); } catch (e) {} }
       if (ctx && typeof ctx.close === 'function') {
         var p = ctx.close();
         if (p && typeof p.catch === 'function') p.catch(function () {});
@@ -598,7 +666,8 @@
       ctx = null; master = null; compressor = null;
       engineSrc = null; engineFilter = null; engineGainNode = null;
       windSrc = null; windFilter = null; windGainNode = null;
-      buffer = null; voices = 0; lastParams = null; listenerKey = null;
+      crackleSrc = null; crackleFilter = null; crackleGainNode = null;
+      buffer = null; voices = 0; bufferBytesTotal = 0; lastParams = null; listenerKey = null;
     }
     return {
       start: start,
@@ -614,7 +683,7 @@
       queueLength: function () { return queue.length; },
       voiceCount: function () { return voices; },
       bufferBytes: function () {
-        return buffer ? buffer.length * 4 : 0;
+        return bufferBytesTotal; /* batch129 all buffers */
       },
       lastParams: function () { return lastParams; }
     };

@@ -55,5 +55,5 @@ try{
   renderer.render(scene,camera);
   return renderer.domElement.toDataURL('image/png');
  };
- state.phase='ready';console.log('Isolated original V60 ready',JSON.stringify({bounds:state.bounds,meshCount,livery:state.report}));
+ state.phase='ready';
 }catch(e){state.phase='error';state.error=String(e.stack||e);console.error(state.error);}

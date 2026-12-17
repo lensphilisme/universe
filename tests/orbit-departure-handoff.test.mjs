@@ -130,7 +130,7 @@ test('step loop fast path: proven substeps, warp no longer capped ~1,200x', () =
   assert.equal(applied, 48000);
   assert.ok(budgetCap >= 86400);
   // Fast path excludes deorbit/lander/return-entry fine integration.
-  assert.match(app, /const fast=!!\(state\.propulsion&&!f\.deorbit&&!state\.lander&&!state\.returnVehicle/);
+  assert.match(app, /const fast=!!\(state\.propulsion&&!f\.deorbit&&!state\.lander&&\(!state\.returnVehicle\|\|gp==='return-wait'/);
   // ds=60 phasing coast skipped the final-burn window at 1 d/s in
   // emulation (phasing forever, day 100); guidance phases cap ds=10,
   // after which 10k and 1 d/s warps fly identical trajectories to

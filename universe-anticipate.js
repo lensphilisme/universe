@@ -50,6 +50,7 @@
     return {
       phase: String(s.phase || ''),
       mobile: !!s.mobile,
+      constrained: !!(s.constrained || s.mobile), /* batch50: weak desktop gates like mobile */
       hidden: !!s.hidden,
       warp: Math.max(1, num(s.warp, 1)),
       fps: s.fps == null ? null : num(s.fps),
@@ -63,6 +64,8 @@
       textureMiB: num(s.textureMiB != null ? s.textureMiB :
         (res.censusFlightTextureMiBEstimate != null ? res.censusFlightTextureMiBEstimate : res.textureMiBEstimate)),
       programs: num(s.programs),
+      totalMiB: num(s.totalMiB != null ? s.totalMiB : res.residencyTotalMiBEstimate), /* batch50: whole footprint scores, not flight texture alone */
+      geometryMiB: num(res.geometryMiBEstimate), cpuMiB: num(res.cpuImageMiBEstimate),
       queueRunning: num(q.running),
       queueQueued: num(q.queued), /* held jobs in Simulation: NOT load */
       warmComplete: warm.complete == null ? (s.warmComplete == null ? true : !!s.warmComplete) : !!warm.complete,
@@ -120,6 +123,8 @@
     var g = signals(state), score = 0, reasons = [];
     function add(points, reason) { score += points; reasons.push(reason); }
     if (g.textureMiB >= 430) add(1, 'texture-residency-' + Math.round(g.textureMiB) + 'MiB');
+    if (g.constrained && g.totalMiB >= 950) add(2, 'total-residency-' + Math.round(g.totalMiB) + 'MiB'); /* batch50: owner pad 1074MiB sat at watch */
+    else if (g.constrained && g.totalMiB >= 800) add(1, 'total-residency-' + Math.round(g.totalMiB) + 'MiB');
     if (g.programs >= 160) add(1, 'programs-' + g.programs);
     if (g.programs >= 260) add(1, 'program-growth-' + g.programs);
     if (g.tilesCap && g.tilesResident >= g.tilesCap * 0.9) add(1, 'tiles-near-cap-' + g.tilesResident + '/' + g.tilesCap);
@@ -177,7 +182,7 @@
    * first; chase engages when the model lands. */
   function heavyLoadDecision(state, kind) {
     var g = signals(state), a = assess(state), idle = idleWindow(state);
-    if (!g.mobile && kind === 'capsule') {
+    if (!g.constrained && kind === 'capsule') {
       return { allow: true, reason: 'desktop-proven-route', level: a.level, retryMs: 0 };
     }
     /* anticipate-2: calm/watch ONLY. Owner log 03:43Z: capsule
@@ -240,7 +245,7 @@
    * nearest detail kept. Calm/watch: full cap, no eviction. */
   function residentTarget(state) {
     var g = signals(state), a = assess(state);
-    if (!g.mobile) return Infinity;
+    if (!g.constrained) return Infinity;
     /* Undrained eviction backlog is residency not yet freed:
      * shrink the tile resident set to the critical target while
      * it drains, even if tiles/programs alone score watch
@@ -265,7 +270,7 @@
     if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 3);
     return {
       level: a.level,
-      tileAdmission: g.mobile ? tileAdmission : Infinity,
+      tileAdmission: g.constrained ? tileAdmission : Infinity,
       scanIntervalMs: a.level === 'critical' ? 500 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60,
       holdPlanetIdle: liftoffWindow || g.warp >= 10000 || a.level === 'pressure' || a.level === 'critical',
       deferHeavy: liftoffWindow || a.level === 'pressure' || a.level === 'critical',
@@ -337,10 +342,10 @@
   function handoffPlan(state) {
     var g = signals(state);
     return {
-      staged: !!g.mobile,
+      staged: !!g.constrained,
       steps: ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase',
         'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls'],
-      frameGap: g.mobile ? 1 : 0,
+      frameGap: g.constrained ? 1 : 0,
       keep: ['capsule-visual'],
       release: ['site', 'pad', 'booster', 'stage2', 'detail-cold']
     };
@@ -371,7 +376,7 @@
    * frame, detail/cloud/atmosphere on later frames. */
   function destinationActivationBudget(opts) {
     opts = opts || {};
-    if (!opts.mobile)
+    if (!opts.mobile && !opts.constrained)
       return { staged: false, newBodiesPerFrame: Infinity, maxNewProgramsPerFrame: Infinity, detailFrame: 1, atmosphereFrame: 1 };
     /* Polish8 audit: prebuilt only proves the TARGET (+Earth/Sun)
      * compiled. The activation loop also copies every other body

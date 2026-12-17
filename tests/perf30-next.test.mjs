@@ -23,7 +23,7 @@ test('tile refinement coarsens with altitude in displayed pixels', () => {
 test('tile builds stagger and incomplete sets evict under pressure', () => {
   const src = readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8');
   assert.match(src, /buildQueue\.push/);
-  assert.match(src, /mobile\?2:8/);
+  assert.match(src, /mobile\?1:8/);
   assert.match(src, /evictedIncomplete/);
   assert.match(src, /partial\.length<4/);
 });
@@ -49,8 +49,8 @@ test('pass audit and texture-size census reach the recorder', () => {
 
 test('transmission and shadows stay gated off mobile in governor', () => {
   const src = readFileSync(new URL('../universe-runtime.js', import.meta.url), 'utf8');
-  assert.match(src, /transmission:!profile\.mobile&&step<=1/);
-  assert.match(src, /shadows:!profile\.mobile&&step<8/);
+  assert.match(src, /transmission:!profile\.mobile&&\(!profile\.weakDesktop\|\|preset==='cinematic'\)&&step<=1/);
+  assert.match(src, /shadows:!profile\.mobile&&step<\(profile\.weakDesktop\?3:8\)/);
   assert.match(src, /textureLimit:Math\.min\(profile\.maxTextureSize\|\|Infinity,\(profile\.mobile\|\|profile\.weakDesktop\)\?4096:8192\)/);
 });
 

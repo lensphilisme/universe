@@ -1265,6 +1265,15 @@
           // Force MECO on the next step: burn down to the reserve now.
           s1Prop = Math.min(s1Prop, opts.stage1ReserveKg);
           applied.stage = true;
+        } else if (phase === 'ascent-s2') {
+          /* batch96 manual SECO: user cuts S2, separation physics decides */
+          phase = 'orbit'; secoTime = t; secoSuccess = false; main.throttle = 0;
+          applied.stage = true;
+          notes.push('Manual SECO commanded — Dragon separation follows if orbit allows.');
+        } else if (phase === 'orbit' && !dragonSeparated) {
+          secoTime = Math.min(secoTime, t - opts.dragonSepDelayS); /* batch96 separate now */
+          applied.stage = true;
+          notes.push('Dragon separation commanded.');
         } else {
           notes.push('Stage command ignored — not in first-stage ascent (phase ' + phase + ')');
         }
@@ -1324,6 +1333,11 @@
         main.throttle = 0;
         if (phase === 'prelaunch') {
           phase = 'aborted'; boosterPhase = 'aborted'; done = true;
+        } else if (phase === 'orbit' || phase === 'dragon-coast') {
+          /* batch95 abort in orbit: flag only — Dragon separation,
+             handoff and return proceed; never a dead-end phase */
+        } else if (phase === 'ascent-s2') {
+          phase = 'orbit'; secoTime = t; secoSuccess = false; /* batch95 abort = manual SECO, separation physics decides */
         } else if (phase !== 'aborted') {
           phase = 'aborted';
         }
@@ -1634,7 +1648,8 @@
       }
       if (phase === 'orbit' && !dragonSeparated && t - secoTime >= opts.dragonSepDelayS) {
         var el2 = Sim.orbitalElements(main.pos, main.vel, MU, R_EARTH);
-        if (el2.periapsisAltitude > 140000) { // stable orbit: above atmosphere
+        if (el2.periapsisAltitude > 0) { // separate after SECO on any non-impact orbit: decaying warns, entry physics decides; impact trajectory stays attached and crashes honestly
+          if (el2.periapsisAltitude <= 140000) warn('Dragon separated in a decaying orbit — periapsis '+Math.round(el2.periapsisAltitude/1000)+' km; entry physics decides.');
           dragonSeparated = true; phase = 'dragon-coast';
           var axis2 = dirOfPitchPlane(main.pitch, d.frame);
           var discardedMass=VEHICLE.stage2.dryMassKg+s2Prop;
@@ -1998,7 +2013,7 @@
         }
       }
 
-      if ((dragonSeparated || phase === 'aborted') &&
+      if ((dragonSeparated || phase === 'crashed') && /* batch79 abort in orbit: capsule unresolved, never freeze */
           (boosterPhase === 'landed' || boosterPhase === 'crashed' ||
            boosterPhase === 'aborted') && (!contactSession||contactSession.done) &&
           sideCores.every(function (core) {
@@ -2007,7 +2022,7 @@
           })) {
         done = true;
       }
-      if (t >= opts.maxTime) done = true;
+      if (t >= opts.maxTime && (guidanceMode==='manual'||phase==='prelaunch'||phase==='crashed'||dragonSeparated)) done = true; /* bounded mission clock (manual watchdog); batch79 autopilot clock must not freeze ascent/orbit */
       return snapshot();
     }
 
@@ -3721,7 +3736,7 @@
         throttle: snap.booster.throttle,
         enginesLit: enginesLitFor(boosterPhase, snap.booster.throttle),
         propellantKg: snap.propellant.centreKg,
-        altitude: snap.booster.altitude, speed: snap.booster.speed,
+        altitude: snap.booster.altitude, speed: snap.booster.speed, speedRel: snap.booster.speedRel, /* batch104 per-core airspeed */
         downrangeM: snap.booster.downrangeM,
         landed: boosterPhase === 'landed',
         landingSite: {
@@ -3749,7 +3764,7 @@
               throttle: core.throttle,
               enginesLit: enginesLitFor(core.phase, core.throttle),
               propellantKg: core.propellantKg,
-              altitude: cd2.altitude, speed: Sim.vNorm(core.vel),
+              altitude: cd2.altitude, speed: Sim.vNorm(core.vel), speedRel: cd2.speedRel, q: missionPressure(core.pos, core.vel, t), /* batch63 side-core q for audio wind; batch104 airspeed */
               downrangeM: downrangeOf(core.pos, t),
               landed: core.phase === 'landed',
               landingSite: {

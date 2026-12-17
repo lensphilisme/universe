@@ -20,7 +20,7 @@ test('live mission phase is published for upload scheduling', () => {
 test('oversized uploads defer out of the separation window', () => {
   assert.match(app, /var sepWindow=window\.UniverseLaunchPhase==='sep-coast'\|\|window\.UniverseLaunchPhase==='ses-coast'/,
     'window is sep-coast through ses-coast');
-  assert.match(app, /if\(\(sepWindow\|\|restoring\|\|window\.__anticipateLevel==='critical'\)&&bytes>budget\)break;/,
+  assert.match(app, /if\(\(criticalWindow\|\|restoring\|\|window\.__anticipateLevel==='critical'\)&&bytes>budget\)\{/,
     'a job bigger than the frame budget waits out the window (and the context-restore window, item 14)');
   assert.match(app, /if\(spent>0&&spent\+bytes>budget\)break;/,
     'the ordinary per-frame budget still applies');

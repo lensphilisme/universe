@@ -47,6 +47,10 @@ test('sheet fits a phone with no scroll and never traps the user', () => {
   assert.match(css, /body\.wt-open #launchHud,body\.wt-open #flightRecorderUI\{display:none!important\}/,
     'HUD and Log yield while sheet open — no overlaps');
   assert.match(css, /#flightRecorderUI\{bottom:calc\(116px/, 'Log bubble clear of HUD data');
+  assert.match(css, /batch86 small\/landscape phone/);
+  assert.match(css, /#wtSheet,#wtInfo\{max-height:calc\(100dvh/);
+  assert.match(css, /\.wt-nav\{position:sticky/);
+  assert.match(css, /body\.wt-open #lcCueBanner,body\.wt-open #lcCockpit\{display:none!important\}/);
 });
 
 test('Done dismisses for the flight; no phase redisplay mid-flight', () => {
@@ -57,7 +61,7 @@ test('Done dismisses for the flight; no phase redisplay mid-flight', () => {
   assert.match(wt, /dismissedForFlight = true/, 'close() dismisses for the flight');
   // The only automatic open left is fresh prelaunch setup on
   // entering Simulation, which also resets the dismissal.
-  assert.match(wt, /launching && !wasLaunching\) \{ dismissedForFlight = false; open\(0\); \}/);
+  assert.match(wt, /launching && !wasLaunching && !dismissedForFlight\) \{ syncRadios\(\); open\(0\); \}/);
   assert.equal((wt.match(/\bopen\(/g) || []).length, 3,
     'open() callers: entry setup, ✈ user tap, definition only');
   assert.match(wt, /sheet\.hidden \? open\(\) : close\(\)/, '✈ icon is the user-tap reopen');

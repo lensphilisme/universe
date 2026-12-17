@@ -547,7 +547,7 @@
       if (window.UniverseFluid && UniverseFluid.selectFluidBackend) {
         p3.fluidBackend = UniverseFluid.selectFluidBackend({
           webgpu: !!navigator.gpu,
-          webgl2: !!window.WebGL2RenderingContext
+          webgl2: !!window.WebGL2RenderingContext, mobile: !!window.UniverseRuntime?.mobile, constrained: !!window.UniverseRuntime?.constrained /* batch152 */
         });
       }
     } catch (e) { p3.fluidBackend = null; }
@@ -620,7 +620,7 @@
          surface distance override) only add residency competing with
          flight. Freeze tier state; it resumes on exit, and
          destination/orbit approach still streams hires. */
-      if(window.UniverseLaunchHold)return;
+      if(document.hidden||window.UniverseLaunchHold)return; /* batch175 */
       if(window.UniverseRuntime&&!UniverseRuntime.promotionAllowed())return;
       if (!ctl) {
         ctl = L.createController({

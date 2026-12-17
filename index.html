@@ -4,7 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
-<meta name="universe-build" content="2026-12-17-takeover-10"/>
+<meta name="universe-build" content="2026-12-17-deep-local-3"/>
 <script>
 /* Entry watchdog (polish36): installed before every shell resource.
    Picker pills were dead until app.js evaluated (~4.35 MiB sync
@@ -15,7 +15,7 @@
    choice, and surfaces failure/20s-stall with Reload/Keep-waiting.
    ready() from app.js clears everything. Never blocks entry. */
 (function(){
- var TOTAL=68,loaded=0,seen=[],ready=false,failed=null,pending=null,lastProgress=Date.now(),stallShown=false;
+ var TOTAL=66,loaded=0,seen=[],ready=false,failed=null,pending=null,lastProgress=Date.now(),stallShown=false;
  window.__entryFrac=0;window.__entryPendingChoice=null;
  function frac(){return ready?1:Math.min(0.99,loaded/TOTAL);}
  function el(id){return document.getElementById(id);}
@@ -58,9 +58,8 @@
   report:function(){return{loaded:loaded,total:TOTAL,frac:frac(),ready:ready,failed:failed,pending:pending};}};
 })();
 </script>
-<script src="universe-build.js?v=2026-12-17-takeover-10"></script>
-<!-- PWA (Batch 8): manifest only, deliberately no service worker —
-     see docs/pwa-and-deploy.md. Theme matches --bg in style.css. -->
+<script src="universe-build.js?v=2026-12-17-deep-local-3"></script>
+<!-- PWA (Batch 8): manifest only, deliberately no service worker — -->
 <link rel="manifest" href="manifest.webmanifest"/>
 <meta name="theme-color" content="#02030a"/>
 <meta name="mobile-web-app-capable" content="yes"/>
@@ -71,25 +70,15 @@
 <title>Universe — The Real-Time Interactive Cosmos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- Non-blocking: the stylesheet loads as print media and swaps to all on
-     arrival, so a slow or unreachable font host can never hold up the page
-     itself; the simulation renders immediately with fallback fonts and the
-     webfonts swap in when ready (display=swap). -->
+<!-- Non-blocking: the stylesheet loads as print media and swaps to all on -->
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
-<!-- Batch 7 script diet (plan 3.7, safe subset): preload the critical
-     stylesheet and the two big scripts the entry picker waits on
-     (~1.6 MB together) so they download in parallel with the HTML
-     instead of being discovered at the end of the body. The renderer
-     bootstrap now runs after every synchronous script below, so the
-     preloaded main script can never execute before the globals it
-     reads at eval time — previously that ordering held only because
-     it was the slowest download. -->
-<link rel="preload" href="style.css?v=2026-12-17-takeover-10" as="style">
+<!-- Batch 7 script diet (plan 3.7, safe subset): preload the critical -->
+<link rel="preload" href="style.css?v=2026-12-17-deep-local-3" as="style">
 <link rel="preload" href="lib/three.min.js" as="script">
-<link rel="preload" href="app.js?v=2026-12-17-takeover-10" as="script">
-<link rel="stylesheet" href="style.css?v=2026-12-17-takeover-10">
-<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-17-takeover-10">
+<link rel="preload" href="app.js?v=2026-12-17-deep-local-3" as="script">
+<link rel="stylesheet" href="style.css?v=2026-12-17-deep-local-3">
+<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-17-deep-local-3">
 <style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(90% 90% at 50% 50%,#050914 0%,#010208 72%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:min(72vmin,420px);height:min(72vmin,420px);border-radius:50%;background:conic-gradient(from 0deg,#ff5a3c,#ff2e63,#a855f7,#0ea5e9,#22d3ee,#2563eb,#c084fc,#ff5a3c);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);filter:drop-shadow(0 0 26px rgba(99,102,241,.65));animation:appOrbit 9s linear infinite;position:absolute;opacity:.9}#appLoading .word,#appLoading .sub{position:relative;z-index:1}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
 </head>
 <body>
@@ -190,7 +179,7 @@
 </script>
 <div id="scene"></div><div id="labels"></div><div id="err"></div><div id="loadIssue" role="status"></div><script>window.__loadIssues={};window.UniverseLoadIssue=function(label,fallback){if(window.__loadIssues[label])return;window.__loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}console.warn(label+' failed',fallback||'')};</script><div id="eclipseBanner" role="status"></div>
 <div id="cinemaVeil" aria-hidden="true"></div>
-<div id="followHud" role="status"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button" aria-label="Closer" title="Closer">＋</button><button id="followWider" type="button" aria-label="Wider" title="Wider">－</button><button id="followStop" class="stop" type="button" aria-label="Stop following" title="Stop following">■</button></div>
+<div id="followHud" aria-live="off"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button" aria-label="Closer" title="Closer">＋</button><button id="followWider" type="button" aria-label="Wider" title="Wider">－</button><button id="followStop" class="stop" type="button" aria-label="Stop following" title="Stop following">■</button></div>
 <div id="fpsBadge" aria-hidden="true">— FPS</div>
 
 <header class="top">
@@ -240,7 +229,7 @@
   <p style="font-size:11px;color:var(--muted);margin:8px 0 0"><kbd>F</kbd> follow · <kbd>Esc</kbd> release</p>
 </aside>
 
-<div id="telemetry" role="status" aria-label="Live calculated distance telemetry">
+<div id="telemetry" aria-live="off" aria-label="Live calculated distance telemetry">
   <h4><span class="tdot"></span>DISTANCES</h4>
   <div class="trow"><span class="tk">ISS → Earth surface</span><span class="tv" id="telISS">—</span></div>
   <div class="trow"><span class="tk">Moon → Earth</span><span class="tv" id="telMoon">—</span></div>
@@ -253,17 +242,17 @@
   
 </div>
 
-<div id="flightHud" role="status"><div class="fl-row fl-row-top"><span class="pulse"></span><span id="flHudTxt">Flying</span></div><div class="fl-row fl-row-bot"><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div></div>
+<div id="flightHud" aria-live="off"><div class="fl-row fl-row-top"><span class="pulse"></span><span id="flHudTxt">Flying</span></div><div class="fl-row fl-row-bot"><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div></div>
 
 <div id="travelOv" hidden>
   <div id="travelDisc"><div id="travelShade"></div></div>
-  <div id="travelTxt" role="status"></div>
+  <div id="travelTxt" aria-live="off"></div>
   <div id="orbitCtl" hidden>
     <label><span id="orbitDistLabel">Orbit distance</span>
       <input id="orbitDistRange" type="range" step="any" aria-label="Orbit distance">
       <span class="orbit-num"><input id="orbitDistNum" type="number" step="any" aria-label="Orbit distance in kilometres"> km</span>
     </label>
-    <div id="orbitReadout" role="status"></div>
+    <div id="orbitReadout" aria-live="off"></div>
     <div class="orbit-actions">
       <button id="orbitLand" type="button" hidden>⚡ Land on surface</button>
       <button id="physicalDeorbit" type="button" hidden>Physical deorbit</button>
@@ -321,12 +310,7 @@
   <div id="lcMissionCtl" aria-label="Mission controls"></div>
   <p id="launchMsg"></p>
 </div>
-<!-- Package A — cue strip lives OUTSIDE #launchHud, docked at the top-right
-     edge, so it never covers the centre of the view or the rocket.
-     Fix3: a wrapping column card, not a one-line pill — the label wraps in
-     full on its own row, the cue detail (previously tooltip-only, so
-     unreachable on touch) is a visible wrapped block under it, and the
-     action button sits on its own row below. Nothing ellipsises. -->
+<!-- Package A — cue strip lives OUTSIDE #launchHud, docked at the top-right -->
 <div id="lcCueBanner" hidden><span id="lcCueAnnounce" class="sr-only" role="alert"></span><div class="lcCueHead"><span id="lcCueText"></span><button id="lcCueDismiss" type="button" aria-label="Dismiss cue">✕</button></div><div id="lcCueDetail"></div><button id="lcCueAction" type="button">Cue action</button></div>
 <section id="lcCockpit" hidden aria-label="Simulated cockpit telemetry">
 <div class="lcCpHead"><strong>FLIGHT DATA</strong><small>SIMULATED</small></div>
@@ -338,8 +322,8 @@
   <button id="lcSound" type="button" class="icon-btn" aria-label="Sound on" aria-pressed="true" title="Sound on">🔊</button>
   <button id="lcSkip" type="button" class="icon-btn" aria-label="Next event" title="Next event">⏭</button>
   <button id="lcDetails" type="button" class="icon-btn" aria-label="Telemetry" title="Telemetry" aria-expanded="false">📊 ▾</button>
-<!-- Package C — the camera switcher is one eye-icon button: each tap cycles to the next view (ground → top → bottom → chase → orbit → cabin → screens → window → ground). No text, no view name, no list. No zoom or rotate buttons: drag the screen to turn, pinch or scroll to zoom. -->
-<button id="lcCamEye" type="button" class="icon-btn" aria-label="Camera — switch view" title="Camera — switch view">👁</button><!-- Booster / Dragon / LCD screens / windows are stops on the eye cycle (universe-launch-cam VIEWS); no labelled camera buttons, no zoom buttons: drag to turn, pinch to zoom. -->
+<!-- Package C — the camera switcher is one eye-icon button: each tap cycles to the n -->
+<button id="lcCamEye" type="button" class="icon-btn" aria-label="Camera — switch view" title="Camera — switch view">👁</button><!-- Booster / Dragon / LCD screens / windows are stops on the eye cycle (universe-la -->
 <details id="lcFx"><summary class="icon-btn" aria-label="Launch lab" title="Launch lab">🧪</summary><div class="lcFxGrid">
 <label>Vapor <select id="lcVapor"><option value="0">Off</option><option value=".6">Low</option><option value="1.5" selected>High</option><option value="3">Extreme</option></select></label>
 <label>Grid <select id="lcGrid"><option value="16">16³</option><option value="24" selected>24³</option><option value="32">32³</option><option value="48">48³</option></select></label>
@@ -404,92 +388,70 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/astronomy.browser.min.js"></script>
 <script src="lib/satellite.min.js"></script>
-<script src="universe-flight-recorder.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-benchmark.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-scale.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-physics.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-sim.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-lod.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-retarget.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-runtime.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-anticipate.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-core.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-falcon.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-flight-bridge.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-cues.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-labels.js?v=2026-12-17-takeover-10"></script>
-<!-- universe-gfx.js stays loaded for attachContextLossRecovery only;
-     its quality table is reference-only and not applied (QUALITY_APPLIED
-     is false — live presets are SETTINGS + UniverseRuntime). -->
-<script src="universe-gfx.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-human.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-env.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-cockpit.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-ephemeris.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-road-materials.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-site-grade.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-regional-tiles.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-terrain.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-earth-tiles.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-physical-atmosphere.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-continuous-earth.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-transit.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-launch-cam.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-scene-lod.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-scenery-lod.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-vehicle-batch.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-surface-passes.js?v=2026-12-17-takeover-10"></script>
-<script src="lunx-launch.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-flame.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-heavy.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-smoke-water.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-dragon-return.js?v=2026-12-17-takeover-10"></script>
-<!-- Deferred (Batch 7): UniverseReturnPreview is read only inside
-     return-lab functions in app.js, every read guarded
-     (window.UniverseReturnPreview), and no other script references
-     it; it has no DOM/eval side effects. Deferred execution (before
-     DOMContentLoaded) is long before any return can be previewed. -->
-<script defer src="universe-return-preview.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-return-visual.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-vehicle-detail.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-cabin-hero.js?v=2026-12-17-takeover-10"></script>
-<script src="lunx-model.js?v=2026-12-17-takeover-10"></script>
-<script src="lunx-assets.js?v=2026-12-17-takeover-10"></script>
-<!-- Deferred (Batch 7): UniverseCinematic is read only inside
-     launch/destination/QA functions in app.js, every read optional
-     (window.UniverseCinematic?.), and no other script references it;
-     it has no DOM/eval side effects. If app.js runs first, the
-     guarded calls simply skip until the deferred script lands. -->
-<script defer src="universe-cinematic.js?v=2026-12-17-takeover-10"></script>
-<!-- Minified module builds (2026-12-13 iPhone fault): the unminified
-     three.webgpu.js + three.core.js graph is 3.28 MB of source for the
-     launchpad GLTFLoader import alone; WebKit on iPhone 12 mini failed
-     that import ("Importing a module script failed", flight recorder
-     2026-12-13 19:10 EST) while residency was tiny. The .min builds are
-     the same r180 code/exports (581/581 verified) at 0.96 MB total, and
-     their fresh URLs also bypass any stale cached module. -->
+<script src="universe-flight-recorder.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-scale.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-physics.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-sim.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-lod.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-retarget.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-runtime.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-anticipate.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-core.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-falcon.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-flight-bridge.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-cues.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-labels.js?v=2026-12-17-deep-local-3"></script>
+<!-- universe-gfx.js stays loaded for attachContextLossRecovery only; -->
+<script src="universe-gfx.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-human.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-env.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-cockpit.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-ephemeris.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-road-materials.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-site-grade.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-regional-tiles.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-terrain.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-earth-tiles.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-physical-atmosphere.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-continuous-earth.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-transit.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-launch-cam.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-scene-lod.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-scenery-lod.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-vehicle-batch.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-surface-passes.js?v=2026-12-17-deep-local-3"></script>
+<script src="lunx-launch.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-flame.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-heavy.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-smoke-water.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-dragon-return.js?v=2026-12-17-deep-local-3"></script>
+<!-- batch41: return-preview lazy-loaded on Return click, not cold shell -->
+<script src="universe-return-visual.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-vehicle-detail.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-cabin-hero.js?v=2026-12-17-deep-local-3"></script>
+<script src="lunx-model.js?v=2026-12-17-deep-local-3"></script>
+<script src="lunx-assets.js?v=2026-12-17-deep-local-3"></script>
+<!-- Deferred (Batch 7): UniverseCinematic is read only inside -->
+<script defer src="universe-cinematic.js?v=2026-12-17-deep-local-3"></script>
+<!-- Minified module builds (2026-12-13 iPhone fault): the unminified -->
 <script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
 <div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
-<script src="universe-scene.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-stream.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-fluid.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-cockpit3d.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-missions.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-integration.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-ui-ux.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-realism.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-descent-visual.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-observer.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-observation.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-vehicles.js?v=2026-12-17-takeover-10"></script>
-<script src="universe-walkthrough.js?v=2026-12-17-takeover-10"></script>
+<script src="universe-scene.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-stream.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-fluid.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-cockpit3d.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-missions.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-integration.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-ui-ux.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-realism.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-descent-visual.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-observer.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-observation.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-vehicles.js?v=2026-12-17-deep-local-3"></script>
+<script src="universe-walkthrough.js?v=2026-12-17-deep-local-3"></script>
 <script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
-<!-- Batch 7: bootstrap last. It appends app.js (preloaded above);
-     running it after every synchronous script makes the eval order
-     deterministic instead of download-speed-dependent. The two
-     deferred scripts above may still land after app.js starts —
-     both are only read through guarded optional references. -->
-<script src="renderer-bootstrap.js?v=2026-12-17-takeover-10"></script>
+<!-- Batch 7: bootstrap last. It appends app.js (preloaded above); -->
+<script src="renderer-bootstrap.js?v=2026-12-17-deep-local-3"></script>
 
 </body>
 </html>

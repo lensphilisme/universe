@@ -21,7 +21,7 @@ async function attach(T,cfg,group){
   /* Polish23: regional GLB tile parses never stack on a heavy
    * holder or undrained evictions on mobile; update() retries
    * next frame, parent/surveyed mesh stays visible. */
-  if(window.UniverseRuntime?.mobile){
+  if(window.UniverseRuntime?.constrained){ /* batch154 weak desktop */
    const holder=(typeof window.__heavyHolder==='function'?window.__heavyHolder():window.__heavyHolderKind)||null;
    let evict=0;try{evict=window.__evictionPending?.()||0;}catch(e){}
    if(holder||evict>0)return;

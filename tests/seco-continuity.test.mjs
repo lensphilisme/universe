@@ -82,7 +82,7 @@ test('SECO handoff: Moon departure armed, launchActive stays true', () => {
 test('every exitLaunch caller is an explicit user exit', () => {
   const callers = [...app.matchAll(/exitLaunch\(\)/g)].map(m => m.index);
   // Definition itself is `function exitLaunch(){`, not a call.
-  assert.equal(callers.length, 6, 'five call sites + definition, all explicit exits (polish36: gate cancel-to-entry is the fifth)');
+  assert.equal(callers.length, 7, 'six call sites + definition, all explicit user actions (batch64: Ignition-restart teardown is the sixth)');
   const cont = app.match(/function lcContinueDragon\(st\)\{([\s\S]*?)\n\}/)[1];
   assert.doesNotMatch(cont, /exitLaunch\(\)/);
   // Explicit exits: setMode away from launch, exitSurface, asset-gate

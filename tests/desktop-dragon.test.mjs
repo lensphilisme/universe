@@ -41,6 +41,6 @@ test('constrained plumbing: scene LOD, tiles, restore cap; tile prune parent gua
  assert.ok(lunx.includes('createController(T,{constrained:productionConstrained})'));
  assert.ok(lunx.includes('restoreCap:productionConstrained?32:Infinity'));
  const tiles=readFileSync(new URL('../universe-earth-tiles.js',import.meta.url),'utf8');
- assert.ok(tiles.includes('device?.constrained'),'weak desktop tile caps (level/resident)');
+ assert.ok(tiles.includes('UniverseRuntime?.constrained'),'weak desktop tile caps (level/resident)');
  assert.ok(tiles.includes('n.mesh&&n.mesh.visible'),'prune never holes: parent visible first');
 });

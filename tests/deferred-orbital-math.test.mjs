@@ -129,7 +129,7 @@ test('M12: energy-balance shield, splash ~6.7-7.3 m/s', () => {
 test('M14: signed plane angle, period-adjust gate, 140k apoapsis', () => {
   assert.match(phys, /_planeRetrograde=d<0/);
   assert.doesNotMatch(phys, /_planeAngle=Math\.acos\(Math\.abs/);
-  assert.match(phys, /_phasingSince\?\?s\.elapsed\)>30\*86400/);
+  assert.match(phys, /_phasingSince\?\?s\.elapsed\)>\(planeAngle>0\.05\?5:30\)\*86400/);
   assert.match(phys, /140,?000 km|140k/);
   assert.doesNotMatch(phys, /apoapsis[^*\n]*260,?000/);
 });

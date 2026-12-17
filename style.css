@@ -113,18 +113,7 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
 @media(prefers-reduced-motion:reduce){#telemetry h4 .tdot{animation:none}}
 @media(max-width:700px){body:has(.side.show) #telemetry,body:has(.info.show) #telemetry{display:none}body:has(.side.show) #eclipseBanner,body:has(.info.show) #eclipseBanner{display:none}#telemetry{left:12px;right:12px;width:auto;bottom:auto;top:calc(var(--topH) + 8px);padding:7px 10px;z-index:3}#telemetry .trow.x{display:none}#telemetry .tnote{display:none}#telemetry h4{margin-bottom:2px;font-size:10px}}
 @media(min-width:701px){.hint{bottom:calc(var(--ctlH,220px) + 8px);left:calc(50% + 170px);max-width:calc(100vw - 380px)}}
-/* ===== Mobile UX fix: collapsible chrome so the scene owns the screen =====
-   Desktop keeps the always-visible layout. On phones (<=700px):
-   - the 15 section buttons collapse behind one "current section" bar that
-     opens them as a 3-column grid overlay (nothing off-screen, no sideways
-     scrolling);
-   - the telemetry card collapses to its header strip (tap to expand), so it
-     no longer covers the label band;
-   - the time-jump / date row of the control bar collapses behind a toggle,
-     and the custom-speed input is hidden (the speed presets remain);
-   - labels shrink and may use more of the width, now that the visible scene
-     band is far taller. Chrome heights are re-measured live by the app, so
-     panels, banner and label clamps follow the collapsed sizes automatically. */
+/* ===== Mobile UX fix: collapsible chrome so the scene owns the screen ===== */
 .modes-toggle,#timeToggle{display:none}
 @media(max-width:700px){
  .top{padding-top:calc(10px + env(safe-area-inset-top))}
@@ -147,9 +136,7 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
  .controls{max-height:none;overflow-y:visible}
  .controls .row.jumps{display:none}
  .controls.expanded .row.jumps{display:flex}
- /* One-space: the custom-rate input is part of the one shared time
-    control in both modes; on phones it wraps like every other row item
-    instead of vanishing in Observation while existing in Simulation. */
+ /* One-space: the custom-rate input is part of the one shared time */
  .controls #speedCustom{display:block;width:68px}
  .controls .row{gap:5px}
  .label{font-size:9.5px;padding:2px 5px}
@@ -165,30 +152,16 @@ body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
 #flightHud #flHudBar{height:100%;width:100%;background:var(--accent);border-radius:99px;transform:scaleX(0);transform-origin:left;transition:transform .3s linear}
 #flightHud button{background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;min-height:32px}
 #flightHud button.stop{background:var(--gold);color:#451a03;border-color:var(--gold)}
-/* The two row wrappers vanish on desktop (display:contents) so the HUD keeps
-   its exact single-row pill layout there; on phones they become the two rows
-   of the slim bottom sheet (see the max-width:700px rule below). */
+/* The two row wrappers vanish on desktop (display:contents) so the HUD keeps */
 #flightHud .fl-row{display:contents}
 @media(max-width:700px){
- /* FIX3 — flight/arrival HUD must NEVER cover the centre of the screen.
-    BEFORE: this rule set top:calc(var(--topH) + 8px) while the later
-    #followHud,#flightHud rule set bottom:calc(var(--ctlH) + 10px) — a fixed
-    element with BOTH top and bottom set stretches to fill the whole height,
-    which is why the arrival card rendered as a giant vertical panel hiding
-    the ISS (fix2-iss-arrival-warp1b.png). Now the HUD is a slim bottom sheet
-    docked directly above the control bar: row 1 is the status line (at most
-    two lines — the arrival message sits first, so it is never cut), row 2 is
-    the progress bar plus the Land / Abort buttons. Centre stays clear. */
+ /* FIX3 — flight/arrival HUD must NEVER cover the centre of the screen. */
  #flightHud{top:auto;bottom:calc(var(--ctlH,84px) + 10px);left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));transform:none;width:auto;max-width:none;flex-direction:column;align-items:stretch;gap:6px;padding:8px 10px;border-radius:14px;flex-wrap:nowrap}
  #flightHud .fl-row{display:flex;align-items:center;gap:8px;min-width:0}
  #flightHud #flHudTxt{flex:1 1 auto;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
  #flightHud .flbar{flex:1 1 auto;width:auto}
  #flightHud button{flex:none}
- /* While either HUD is up, the bottom sheets (destination picker / info
-    panel) stack ABOVE it instead of sliding underneath it — that is what
-    clipped the "Fly a Spacecraft" header to "Fly a S" before. The offset
-    follows the live-measured --hudH (see measureLabelClear), and the sheet's
-    max-height shrinks by the same amount so it cannot run off the top. */
+ /* While either HUD is up, the bottom sheets (destination picker / info */
  body:has(#flightHud.show) .side,body:has(#flightHud.show) .info,
  body:has(#followHud.show) .side,body:has(#followHud.show) .info{bottom:calc(var(--ctlH,84px) + var(--hudH,0px) + 18px);max-height:min(44dvh,calc(100dvh - var(--topH,150px) - var(--ctlH,84px) - var(--hudH,0px) - 16px))}
 }
@@ -219,12 +192,7 @@ body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfa
 .atmo-layer.on{opacity:1;color:#fff;border-left-color:var(--accent)}
 .atmo-layer.done{opacity:.8;color:#bae6fd;border-left-color:rgba(56,189,248,.4)}
 @media(max-width:700px){#surfHud{max-height:46dvh;padding:11px 13px}#surfHud h3{font-size:15px}#surfHud p{font-size:12px}#surfHud .surfHint{display:none}#surfDists{font-size:11.5px}}
-/* ===== This pass: surface HUD never blocks the view on phones =====
-   On mobile the surface panel starts COLLAPSED: a slim strip with the world
-   name, gravity and one Details button — the sky and terrain own the screen.
-   Tap Details and it expands; tap again and it folds away. The sight chips
-   become one horizontally tidy row that wraps to at most two lines, and the
-   walk / exit buttons stay thumb-sized at the very bottom. */
+/* ===== This pass: surface HUD never blocks the view on phones ===== */
 #surfHud .surf-head{display:flex;align-items:center;gap:8px}
 #surfHud .surf-head h3{flex:1;min-width:0}
 #surfToggle{display:none;flex:none;background:var(--accent);color:#082f49;border:1px solid var(--accent);border-radius:999px;padding:7px 12px;font-weight:800;font-size:12px;min-height:36px}
@@ -238,13 +206,11 @@ body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfa
  #surfSights .chip{flex:none;min-height:38px}
 }
 /* ===== Falcon 9 launch theatre ===== */
+/*batch46 scrim*/
+#launchHud{background:linear-gradient(180deg,rgba(2,6,16,.42),rgba(2,6,16,.18) 70%,transparent);border-radius:14px}
 #launchHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(350px,calc(100vw - 24px));background:transparent;border:0;border-radius:0;padding:13px 15px;display:none;max-height:52dvh;overflow-y:auto;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 body.launching #launchHud{display:block}
-/* Orbit handoff: mission continues in parking/departure — pad-only
-   controls (ignition, skip, lab) leave; the HUD counter, bubble,
-   eye camera and bottom bar stay for the whole flight (owner
-   2026-12-15: after handoff only an icon row remained). The HUD
-   telemetry is fed live by the transfer step, never frozen. */
+/* Orbit handoff: mission continues in parking/departure — pad-only */
 body.mission-orbit #lcIgnite,body.mission-orbit #lcSkip,body.mission-orbit #lcFx{display:none!important}
 #launchHud h3{font-family:Orbitron,sans-serif;margin:0 0 3px;font-size:16px}
 #launchHud .lphase{color:var(--accent2);font-weight:800;font-size:13px;margin:2px 0 6px}
@@ -254,20 +220,7 @@ body.mission-orbit #lcIgnite,body.mission-orbit #lcSkip,body.mission-orbit #lcFx
 #launchBarWrap{height:7px;background:transparent;border-radius:99px;overflow:hidden;margin:8px 0 4px}
 #launchBar{height:100%;width:100%;background:var(--accent);border-radius:99px;transform:scaleX(0);transform-origin:left}
 #launchMsg{color:#dbeafe;font-size:12px;line-height:1.5;margin:4px 0 0;min-height:18px}
-/* Package A — cue banner: a slim fixed strip docked at the top-right
-   edge, outside #launchHud, so it never covers the centre of the view
-   or the rocket. Fix3 rework: the old one-line pill ellipsised every
-   long cue — at 390px the banner is 366px wide and the flex-none
-   action button ("Stage now (not yet)", ~139px) plus ✕, padding and
-   gaps left the text span only ~162px, while the staging label alone
-   needs ~227px ("Stage 1 propellant nears r…"). So the strip is now
-   a wrapping column card: the label wraps in full on its own row
-   (dismiss at its right), the cue detail is a visible wrapped block
-   under it (it used to live only in the title tooltip, unreachable
-   on touch), and the action button sits on its own row below. No
-   nowrap, no ellipsis, no clipped text at any width. It sits
-   48px below --topH so it never overlaps the #loadIssue banner, which
-   docks at --topH + 8px (e.g. the "bundled seed in use" TLE fallback). */
+/* Package A — cue banner: a slim fixed strip docked at the top-right */
 #lcCueBanner{position:fixed;top:calc(var(--topH,150px) + 48px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:31;width:min(480px,calc(100vw - 24px));display:flex;flex-direction:column;gap:6px;align-items:stretch;background:transparent;border:0;color:#fde68a;font-size:12px;line-height:1.4;border-radius:0;padding:8px 10px 8px 12px;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7);animation:lcCuePulse 1s ease-in-out infinite}
 body:not(.launching) #lcCueBanner{display:none}
 #lcCueBanner[hidden]{display:none}
@@ -282,20 +235,13 @@ body:not(.launching) #lcCueBanner{display:none}
 @keyframes lcCuePulse{0%,100%{opacity:1}50%{opacity:.8}}
 #launchBtns{pointer-events:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;display:none;gap:7px;flex-wrap:wrap;justify-content:center;width:min(760px,calc(100vw - 16px))}
 body.launching #launchBtns{display:flex}
-/* Flight HUD bubble: by default the launch HUD is collapsed to one small
-   bubble in the top-right corner, so the screen — and the flame below
-   the booster — stay clear. Tapping the bubble opens the HUD (telemetry
-   + controls); tapping it again collapses it back to the bubble. Applies
-   to every flight HUD, every stage, every mission. The bubble is 44px
-   in a corner, far from the centred flame. */
+/* Flight HUD bubble: by default the launch HUD is collapsed to one small */
 #launchHudBubble{position:fixed;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:32;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;background:rgba(8,12,28,.85);color:#fff;border:1px solid var(--line);font-size:20px;display:none;align-items:center;justify-content:center;cursor:pointer}
 body.launching #launchHudBubble{display:flex}
 body.launching:not(.launch-hud-open) #launchHud,body.launching:not(.launch-hud-open) #launchBtns{display:none!important}
 #launchBtns button{min-height:44px;border-radius:999px;padding:9px 15px;font-weight:700;font-size:13px;background:#0f172a;color:#fff;border:1px solid var(--line)}
 #launchBtns #lcExit{background:var(--gold);color:#451a03;border-color:var(--gold)}
-/* Package A — icon-only launch bar: every button is a 44px square with
-   the label kept as aria-label + title only, so the whole bar fits a
-   390px phone with no horizontal scroll and no clipped button. */
+/* Package A — icon-only launch bar: every button is a 44px square with */
 #launchBtns button.icon-btn{width:44px;padding:9px 0;font-size:16px;text-align:center}
 #launchBtns summary.icon-btn{width:44px;padding:9px 0;font-size:16px;justify-content:center}
 #lcIgnite.flying{box-shadow:0 0 0 2px #fff,0 0 14px #38bdf8;animation:lcIgniteFly 1.2s ease-in-out infinite}
@@ -307,15 +253,7 @@ body.launching #surfHud,body.launching #surfBar{display:none!important}
  body.launching:not(.launch-open) #launchHud #launchTel,body.launching:not(.launch-open) #launchHud #launchMsg{display:none}
  #launchHud h3{font-size:14px}
 }
-/* ===== This pass: text stops swallowing the view; trips get a speed =====
-   Phones: section and info sheets open MINIMISED — a slim header strip with
-   the title and one Show button — so tapping a section never buries the
-   scene under a wall of text; tap Show for the full panel, Hide to fold it
-   back. The Falcon stage text gets the same treatment on EVERY screen: the
-   launch HUD is a slim strip (phase + clock / altitude / velocity) until
-   Telemetry is tapped open. The atmosphere-entry card shrinks to a compact
-   corner card over a barely-there veil, so the descent itself stays
-   visible. The on-surface bar gains the trip-speed control. */
+/* ===== This pass: text stops swallowing the view; trips get a speed ===== */
 .sheetTgl{display:none}
 .sheet-head{display:flex;align-items:flex-start;gap:8px}
 .sheet-head h3{flex:1;min-width:0}
@@ -347,11 +285,7 @@ body.launch-open #launchMsg{display:block}
 
 #transitHud[hidden]{display:none}#transitHud{position:fixed;z-index:31;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 24px));padding:12px 15px;border:0;background:transparent;color:#e2e8f0;border-radius:0;font:13px Inter,sans-serif;line-height:1.45;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}#transitHud strong{display:block;color:#7dd3fc;font-size:14px;margin-bottom:5px}#transitHud small{color:#94a3b8;font-size:11px}#transitMetrics{white-space:pre-line}
 
-/* ===== UI/UX pass: nothing hides the view =====
-   Compact chrome at every size: one-line brand, single scrolling rows for
-   sections/scale/controls, telemetry + legend collapsed to strips until
-   tapped, cockpit collapsed and clear of the control bar, every panel
-   height-capped and scrollable, 44px touch targets on phones. */
+/* ===== UI/UX pass: nothing hides the view ===== */
 .brand p{display:none}
 .badge{pointer-events:none;padding:6px 10px}
 .top{padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 2px calc(14px + env(safe-area-inset-left))}
@@ -443,14 +377,10 @@ body:has(.info.show) #telemetry,body:has(.side.show) .legend{display:none}
 
 body.launch-open #launchHud .lmini{display:none}
 body.launch-cockpit-cam #launchHud{display:none!important}
-/* Package C — instrument screens view: the cabin panel docks at the top
-   so it never covers the bottom-docked launch HUD; both stay readable
-   at once, showing the same live telemetry. */
+/* Package C — instrument screens view: the cabin panel docks at the top */
 body.launch-cam-screens #lcCockpit{top:calc(12px + env(safe-area-inset-top));bottom:auto}
 
-/* #launchHud is deliberately excluded from the no-backdrop-filter
-   fallback below: the flight HUD never gets a background, so no
-   background can hide the exhaust. */
+/* #launchHud is deliberately excluded from the no-backdrop-filter */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.controls,.side,.info,#telemetry,.legend,#surfHud{background:rgba(2,6,23,.94)}}
 .legendTgl{min-height:44px;min-width:44px}
 
@@ -485,15 +415,7 @@ body.entering .topstack,body.entering .controls,body.entering #bubbleRail,body.e
 #lcExit{order:-1}
 @media(min-width:701px){.info{right:calc(68px + env(safe-area-inset-right))}}
 #loadIssue{bottom:auto;top:calc(var(--topH,150px) + 8px)}
-/* Surface scenes: .topstack and .controls are display:none while surfacing,
-   so the measured --topH/--ctlH collapse to ~10px/~14px and the top-docked
-   banner lands on the surface HUD / Details pill. Dock it at the bottom
-   instead, above the surface control bar (#surfBar). The offset is sized
-   from the tallest #surfBar measured live at phone width: Earth, 446px
-   (6 place chips + lat/lon + Go wrapping to 4 rows, sights to 3 rows),
-   i.e. 446 + 8 (bar's bottom gap) + 16 (clearance) = 470px. Moon clears
-   by 216px and Mars by 266px at the same offset. The banner itself is
-   untouched: same text, same tap-to-dismiss, still shown on load issues. */
+/* Surface scenes: .topstack and .controls are display:none while surfacing, */
 body.surfacing #loadIssue{top:auto;bottom:calc(470px + env(safe-area-inset-bottom))}
 #travelOv{position:fixed;inset:0;z-index:80;background:radial-gradient(circle at 22% 18%,#fff 0 1px,transparent 1.5px),radial-gradient(circle at 78% 28%,#dbeafe 0 1px,transparent 1.5px),radial-gradient(circle at 64% 76%,#fff 0 1px,transparent 1.5px),radial-gradient(circle at 34% 84%,#bfdbfe 0 1px,transparent 1.5px),#01030a;background-size:340px 340px,460px 460px,520px 520px,390px 390px,auto;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #travelOv[hidden]{display:none}
@@ -554,9 +476,7 @@ body.surfacing #loadIssue{top:auto;bottom:calc(470px + env(safe-area-inset-botto
 #lcReturnLab{position:relative}#lcReturnLab summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px;display:flex;align-items:center;cursor:pointer}#lcReturnLab .lcReturnGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(330px,86vw);box-shadow:0 8px 28px #0008}#lcReturnLab label{display:flex;flex-direction:column;gap:3px;color:#cbd5e1;font-size:11px}#lcReturnLab select{min-height:35px;padding:6px 8px;width:100%;font-size:11px}#lcReturnLab small,#lcChuteRequest{grid-column:1/-1}#lcReturnLab small{font-size:11px;color:#b9c7d5;line-height:1.4}#lcReturnLab #lcChuteRequest{min-height:32px;font-size:11px;padding:6px 10px}#lcChuteRequest:disabled{opacity:.45}@media(max-width:600px){#lcReturnLab .lcReturnGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(155px + env(safe-area-inset-bottom));width:min(330px,86vw)}}@media(max-height:500px){#lcReturnLab .lcReturnGrid{bottom:48px;max-height:70vh;overflow:auto}}
 #lcFlightLab{position:relative}#lcFlightLab summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px;display:flex;align-items:center;cursor:pointer}#lcFlightLab .lcFlightGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(330px,86vw);box-shadow:0 8px 28px #0008}#lcFlightLab label{display:flex;flex-direction:column;gap:3px;color:#cbd5e1;font-size:11px}#lcFlightLab select,#lcFlightLab input{min-height:35px;padding:6px 8px;width:100%;font-size:11px;background:#0f172a;color:#fff;border:1px solid var(--line);border-radius:8px}#lcFlightLab small{grid-column:1/-1;font-size:11px;color:#b9c7d5;line-height:1.4}#lcFlightLab #lcDvWarn{color:#fca5a5}#lcFlightLab #lcMissionWarn{color:#fca5a5;font-weight:700}#lcReturnLab #lcReturnPreview{color:#fde68a}#lcFlightLab button{min-height:32px;font-size:11px;padding:6px 10px}#lcAbortBtn{background:#7f1d1d;border-color:#7f1d1d}@media(max-width:600px){#lcFlightLab .lcFlightGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(155px + env(safe-area-inset-bottom));width:min(330px,86vw);max-height:48vh;overflow:auto}}@media(max-height:500px){#lcFlightLab .lcFlightGrid{bottom:48px;max-height:70vh;overflow:auto}}
 
-/* Launch cues: the launch chrome hides the normal top stack, so its stale
-   measured height is not a usable anchor. Bound the panel to the actual
-   visible viewport, including iOS landscape safe-area insets. */
+/* Launch cues: the launch chrome hides the normal top stack, so its stale */
 body.launching #lcCueBanner{
  top:calc(8px + env(safe-area-inset-top));
  right:calc(8px + env(safe-area-inset-right));
@@ -567,7 +487,9 @@ body.launching #lcCueBanner{
 #lcCueBanner #lcCueText,#lcCueBanner #lcCueDetail{white-space:normal;overflow-wrap:anywhere;min-width:0}
 #lcCueBanner #lcCueAction{white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:left;flex-shrink:0}
 @media(max-width:700px),(max-height:500px){
- body.launching #lcCueBanner{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));width:auto;max-height:48dvh;font-size:12px}
+ body.launching #lcCueBanner{left:auto;right:calc(8px + env(safe-area-inset-right));width:min(320px,calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));max-height:48dvh;font-size:12px;padding:6px 8px} /* compact cue: never a full-width wall over the ship */
+ #lcCueBanner #lcCueDetail{font-size:11px}
+ #lcCueBanner #lcCueAction{padding:6px 12px;min-height:40px;border-radius:999px}
 }
 @media(min-width:701px) and (min-height:501px){
  body.launching #lcCueBanner{width:min(480px,42vw)}
@@ -585,11 +507,7 @@ body.launching #lcCueBanner{
 body.surfacing #loadIssue[data-scope="orbit"],body.launching #loadIssue[data-scope="orbit"]{display:none!important}
 body.surfacing #loadIssue{top:calc(8px + env(safe-area-inset-top));bottom:auto;left:auto;right:calc(8px + env(safe-area-inset-right));max-width:min(300px,calc(100vw - 16px));font-size:11px}
 
-/* ==== Entry homepage (owner 2026-12-14, hero-ring reference): one
-   enormous animated plasma ring on black space, centred type, two pill
-   choices — card clutter cut. Ring is canvas 2D (inline in index.html):
-   no WebGL, no image downloads, DPR capped, phone frame-throttled,
-   pauses hidden/chosen, reduced-motion static. ==== */
+/* ==== Entry homepage (owner 2026-12-14, hero-ring reference): one */
 #entryPicker{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:#010208;overflow:hidden}
 #entryHeroCanvas{position:absolute;inset:0;pointer-events:none}
 .entry-shell{position:relative;z-index:1;width:min(760px,100%);max-height:100%;display:flex;flex-direction:column;align-items:center;text-align:center;box-sizing:border-box}
@@ -696,10 +614,7 @@ body.sim-clock-context #entryPicker:not([hidden])~#launchHudBubble{ /* entry pic
 @media(max-width:700px){body.sim-clock-context.launch-hud-open .controls{max-height:30dvh}}
 
 
-/* A landed view is a clean camera, on every world. Navigation and
-   telemetry use the existing clock bubble; celestial sight chips and
-   redundant body-travel shortcuts never appear. Destination picker,
-   geographic landing presets, movement and return remain available. */
+/* A landed view is a clean camera, on every world. Navigation and */
 #surfaceHudControls{display:none}
 #surfSights,#surfSights[hidden],#surfPlaces button[title^="Travel to "]{display:none!important}
 body.surfacing:not(.launching).launch-hud-open #surfaceHudControls{display:flex;flex-direction:column;gap:8px;margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
@@ -713,10 +628,7 @@ body.surfacing:not(.launching) #surfHud #surfToggle{flex:none}
 body.surfacing:not(.launching):not(.launch-hud-open) #surfHud,
 body.surfacing:not(.launching):not(.launch-hud-open) #surfBar{display:none!important}
 
-/* ==== Panel view fix (2026-12-12): no panel overlaps another panel, the
-   title, or the status line at phone or desktop width; every overlay
-   panel can be hidden to a small tab/bubble so the 3D view is reachable.
-   Layout only — no control behaviour changes. ==== */
+/* ==== Panel view fix (2026-12-12): no panel overlaps another panel, the */
 :root{--timeH:0px}
 .panel-hide-btn{position:absolute;top:6px;right:6px;z-index:3;min-width:44px;min-height:44px;border-radius:999px;background:rgba(15,23,42,.92);color:#fff;border:1px solid var(--line);font-size:15px;line-height:1;cursor:pointer}
 .panel-show-tab{position:fixed;z-index:86;min-width:48px;min-height:48px;border-radius:999px;background:rgba(8,12,28,.92);color:#fff;border:1px solid var(--line);font-size:19px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.45)}
@@ -729,9 +641,7 @@ body.chrome-hidden .top,body.chrome-hidden .topstack{display:none!important}
 body.controls-hidden .controls{display:none!important}
 body.orbit-hidden #orbitCtl{display:none!important}
 body.physical-hidden #physicalViewCtl{display:none!important}
-/* Title/status/nav stack: the bubble owns the top-right corner in sim
-   contexts, so the nav stack stops short of it and the cancel button
-   docks below it instead of underneath it. */
+/* Title/status/nav stack: the bubble owns the top-right corner in sim */
 body.sim-clock-context .topstack{right:calc(64px + env(safe-area-inset-right))}
 body.sim-clock-context .top{padding-right:calc(64px + env(safe-area-inset-right))}
 #travelCancel{top:calc(62px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:84}
@@ -764,20 +674,12 @@ body.sim-clock-context .hint,body.sim-clock-context .legend{display:none!importa
 
 @media(prefers-reduced-motion:reduce){#followHud .pulse,#flightHud .pulse,#lcCueBanner,#lcIgnite.flying{animation:none}}
 
-/* ==== UI/UX polish (2026-12-12): touch targets, panel scroll, edges ====
-   Measured before: phone audit found #controlsHide 24x44 (only sub-40
-   target in the observatory chrome) and the eclipse banner stretched
-   195x593px — the phone rule docks it with bottom:, a later rule set
-   top: without clearing bottom:, so the fixed banner filled the
-   height between them (same failure shape as the old flight HUD).
-   Code audit found the rest below 40px in panels/launch labs. */
+/* ==== UI/UX polish (2026-12-12): touch targets, panel scroll, edges ==== */
 
 /* Eclipse banner: one dock only, never top+bottom stretched. */
 @media(max-width:700px){#eclipseBanner{top:auto}}
 
-/* Hit areas: 40px floor everywhere, 44px on touch (phone or coarse
-   pointer, so tablets count too). Padding/min-size only — no visual
-   bloat beyond the target itself. */
+/* Hit areas: 40px floor everywhere, 44px on touch (phone or coarse */
 #controlsHide{min-width:40px;min-height:40px}
 .info .actions button{min-width:40px;min-height:40px}
 #telemetry h4{min-height:40px}
@@ -797,12 +699,7 @@ body.sim-clock-context .hint,body.sim-clock-context .legend{display:none!importa
  .tgl[aria-checked="true"]::after{transform:translateX(28px)}
 }
 
-/* Panel scroll: contained (no chaining to the canvas/page behind),
-   momentum on iOS, vertical pan only so a sideways drag on a panel
-   cannot be mistaken for a scene gesture, and a thin visible
-   scrollbar where the platform shows one (desktop) instead of an
-   invisible overflow. Nav/control rows keep their hidden scrollbar:
-   they wrap on phones and are single-line scrollers on desktop. */
+/* Panel scroll: contained (no chaining to the canvas/page behind), */
 .side,.info,#telemetry,.legend.open,.searchres,#surfHud,#launchHud,
 #cockpitMount,#destList,#orbitCtl,#physicalViewCtl,.topstack.open .modes,
 #entryPicker,.controls .row,.modes,#err,
@@ -821,9 +718,7 @@ body.sim-clock-context.launch-hud-open .controls,
 #cockpitMount::-webkit-scrollbar-thumb,#destList::-webkit-scrollbar-thumb,
 .searchres::-webkit-scrollbar-thumb{background:rgba(125,211,252,.4);border-radius:3px}
 
-/* Focus ring must survive inside horizontally scrolling rows: an
-   outset ring is clipped by overflow-y:hidden, so draw it inset
-   there. Everywhere else the global 3px outset ring stands. */
+/* Focus ring must survive inside horizontally scrolling rows: an */
 .modes :focus-visible,.controls :focus-visible{outline-offset:-3px}
 
 /* Safe areas in landscape (notch / home indicator on the sides):
@@ -845,11 +740,7 @@ body.sim-clock-context.launch-hud-open .controls,
  .side,.info{width:min(300px,calc(50vw - 44px))}
 }
 
-/* Desktop audit leftovers: legend toggle was 248x24 (the 44px rule
-   lost on specificity to .legend .legendTgl) and the custom-speed
-   input 76x38 (input[type=number] rule outranked .controls input).
-   The collapsed legend strip grows to fit its 44px toggle instead
-   of clipping it and half a text line. */
+/* Desktop audit leftovers: legend toggle was 248x24 (the 44px rule */
 .legend{max-height:62px}
 .legend .legendTgl{min-height:44px}
 .controls input[type=number],.controls input[type=datetime-local]{min-height:40px}
@@ -868,9 +759,7 @@ body.sim-clock-context.launch-hud-open .controls,
 .info h2,.side h3{overflow-wrap:anywhere}
 .dest-head span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* Mobile walkthrough UI (owner order 2026-12-14): bottom step sheet,
-   one decision per step, no scroll at 375x640; info cards teach the
-   science; camera is the single eye icon with cycle dots. */
+/* Mobile walkthrough UI (owner order 2026-12-14): bottom step sheet, */
 #wtSheet{position:fixed;left:8px;right:8px;bottom:calc(62px + env(safe-area-inset-bottom));z-index:84;background:rgba(5,10,22,.94);border:1px solid var(--line);border-radius:16px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));color:#e2e8f0;box-shadow:0 10px 34px #000a}
 #wtSheet[hidden]{display:none}
 .wt-head{display:flex;align-items:center;gap:10px}
@@ -890,10 +779,7 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-step>button[aria-pressed=true]{background:var(--accent,#38bdf8);color:#082f49;border-color:var(--accent,#38bdf8);font-weight:900;box-shadow:0 0 0 2px rgba(56,189,248,.45)}
 .wt-step>button[aria-pressed=true]::before{content:"\2713 ";font-weight:900}
 .wt-step>button:active{background:rgba(56,189,248,.35);color:#fff}
-/* Radio option groups (owner bug 2026-12-15): every walkthrough
-   choice shows its selected state persistently — filled dot,
-   accent border/background, bold white text. The native select
-   stays in the DOM hidden as app.js's source of truth. */
+/* Radio option groups (owner bug 2026-12-15): every walkthrough */
 .wt-native-hidden{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;opacity:0;pointer-events:none}
 .wt-step>*{min-width:0}
 .wt-step label:has(>.wt-radios){grid-column:1/-1}
@@ -907,7 +793,7 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-radio:disabled{opacity:.35;cursor:default}
 .wt-step label.wt-checked{color:#082f49;font-weight:900;background:var(--accent,#38bdf8);border-radius:10px;padding:6px 26px 6px 8px}
 .wt-step input[type=checkbox]{accent-color:var(--accent,#38bdf8)}
-.wt-i{position:absolute;top:0;right:0;width:26px;height:26px;border:0;background:transparent;color:#7dd3fc;font-style:italic;font-size:16px;cursor:pointer;padding:0}
+.wt-i{position:absolute;top:0;right:0;width:26px;height:26px;border:0;background:transparent;color:#7dd3fc;font-style:italic;font-size:11px /* batch128 tiny i */;cursor:pointer;padding:0}
 .wt-step>button .wt-i{top:6px;right:4px}
 .wt-note{grid-column:1/-1;margin:0;font-size:12.5px;line-height:1.45;color:#cbd5e1}
 #wtSummary{margin-top:9px;font-size:12.5px;color:#a5f3fc;min-height:16px}
@@ -927,13 +813,16 @@ body.sim-clock-context.launch-hud-open .controls,
 .wt-step #lcFx summary,.wt-step #lcReturnLab summary{width:auto;border-radius:12px;justify-content:flex-start;padding:10px 12px}
 /* Eye cycle dots under the single eye icon. */
 #lcCamEye{position:relative}
-.wt-eye-dots{position:absolute;left:50%;transform:translateX(-50%);bottom:3px;display:flex;gap:2px}
-.wt-eye-dot{width:3px;height:3px;border-radius:50%;background:#475569}
+.wt-eye-dots{position:absolute;left:50%;transform:translateX(-50%);bottom:3px;display:flex;gap:1px;max-width:40px}
+.wt-eye-dot{width:3px;height:3px;flex:0 0 3px;border-radius:50%;background:#475569}
 .wt-eye-dot.on{background:#38bdf8}
-/* No overlaps: while the sheet is open the HUD text and Log bubble
-   yield; the time panel stays top, the sheet bottom. Log bubble sits
-   above the bottom button row, clear of HUD data. */
+/* No overlaps: while the sheet is open the HUD text and Log bubble */
 body.wt-open #launchHud,body.wt-open #flightRecorderUI{display:none!important}
+/* batch86 small/landscape phone: sheet/info never run off-screen;
+   safety scroll only, nav sticky so Back/Next always reachable */
+#wtSheet,#wtInfo{max-height:calc(100dvh - 74px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain}
+.wt-nav{position:sticky;bottom:0;background:rgba(5,10,22,.97);padding-bottom:2px}
+body.wt-open #lcCueBanner,body.wt-open #lcCockpit{display:none!important}
 #flightRecorderUI{bottom:calc(116px + env(safe-area-inset-bottom))!important}
 @media(min-width:701px){#wtSheet,#wtInfo{left:auto;right:16px;width:min(430px,calc(100vw - 32px))}}
 /* Bottom row: one line of icons, never wraps under the sheet. */
@@ -941,28 +830,14 @@ body.wt-open #launchHud,body.wt-open #flightRecorderUI{display:none!important}
 #launchBtns button.icon-btn,#launchBtns summary.icon-btn{width:40px;min-height:44px}
 #wtSheet{background:rgba(5,10,22,.97)}
 body.wt-info-open #wtSheet{visibility:hidden}
-/* ===== Mode separation (owner 2026-12-14) =====
-   Entry choice is a chrome boundary. Simulation: no observatory pills,
-   clock/date bar, side/info/telemetry/legend/labels — time rate lives
-   only in the flight HUD bubble (sim-clock-context rules above), and
-   date jumps never appear. Observation: no launch/flight HUD, buttons,
-   cue banner, cockpit strip, or physical-transfer panel. */
+/* ===== Mode separation (owner 2026-12-14) ===== */
 body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #flightHud,body.entry-simulation #labels,body.entry-simulation #eclipseBanner,body.entry-simulation #bubbleRail,body.entry-simulation #cockpitMount{display:none!important}
 body.entry-simulation:not(.launch-hud-open) .controls{display:none!important}
 body.entry-simulation .controls .row.jumps{display:none!important}
+body.entry-simulation #timeToggle{display:none!important} /* batch67 no dead toggle: date jumps banned in Simulation */
 body.entry-observation #launchHud,body.entry-observation #launchBtns,body.entry-observation #launchHudBubble,body.entry-observation #lcCueBanner,body.entry-observation #lcCockpit,body.entry-observation #physicalViewCtl{display:none!important}
 
-/* ===== Simulation chrome purity (owner 2026-12-15, revised) =====
-   Owner directive: the physical-transfer panel is not part of the
-   Simulation — remove it there entirely, Observation only. It never
-   shows in Simulation, HUD bubble open or closed, together with the
-   observatory status line, orbit panel, travel cancel, panel
-   show-tabs and zoom buttons. The flight controls it carried
-   (Change destination for Moon round-trip return, Declare maneuver
-   fuel — owner's kept in-orbit declaration, kit/bank/camera) now
-   live in #lcMissionCtl inside the transparent launch HUD, reached
-   by deliberately opening the HUD bubble; destination/fuel setup
-   presentation remains the prelaunch walkthrough. */
+/* ===== Simulation chrome purity (owner 2026-12-15, revised) ===== */
 body.entry-simulation #physicalViewCtl,body.entry-simulation #travelTxt,body.entry-simulation #orbitCtl,body.entry-simulation #travelCancel,body.entry-simulation #physicalShow,body.entry-simulation #orbitShow,body.entry-simulation #physicalCameraZoom{display:none!important}
 #lcMissionCtl{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:12px}
 #lcMissionCtl:empty{display:none}
@@ -975,17 +850,7 @@ body.entry-simulation #physicalViewCtl,body.entry-simulation #travelTxt,body.ent
 #launchHud{pointer-events:none}
 #launchHud button,#launchHud input,#launchHud select,#launchHud a,#launchHud details{pointer-events:auto}
 
-/* ==== Polish40 UI/touch/accessibility audit fixes ====
-   Audit found (quantified in polish40.md): a 40px desktop floor with
-   several sub-44 targets even on touch (walkthrough close 40, info
-   close 36, info i 26, launch icons 40 wide, unstyled lat/lon inputs
-   ~21px, recorder inner buttons 38), the cue banner sliding under
-   the HUD bubble, transparent HUD boxes swallowing scene drag,
-   legend/hint/gate-stage text below AA over bright backgrounds,
-   entry/gate/walkthrough clipping at landscape + 200% zoom, and the
-   in-app Reduce-motion toggle not stopping CSS pulses. Layout only:
-   no control behaviour, no quality cut, owner design language kept
-   (transparent HUD, bubble collapse, bottom walkthrough). */
+/* ==== Polish40 UI/touch/accessibility audit fixes ==== */
 
 /* 44px floor for every interactive element, every pointer type.
    Chrome heights are live-measured (--topH/--ctlH), so panels follow. */
@@ -1018,15 +883,13 @@ input[type=text],input[type=file],input[type=range]{min-height:44px}
 /* Checkbox glyph stays 24px; its label is the 44px target. */
 .wt-step label:has(>input[type=checkbox]),#lcReturnLab label:has(>input[type=checkbox]){min-height:44px;justify-content:center;cursor:pointer}
 
-/* Launch icon row: 8 icons once the labs move into the walkthrough.
-   8x44 + 7x1 gap = 359px fits the 375px phone (container 367px);
-   the old 40px width was the only sub-44 dimension left in flight. */
+/* Launch icon row: 8 icons once the labs move into the walkthrough. */
 #launchBtns{width:min(760px,calc(100vw - 8px))}
 #launchBtns button.icon-btn,#launchBtns summary.icon-btn{width:44px;min-width:44px;min-height:44px}
 @media(max-width:700px){#launchBtns{gap:1px}}
 /* 200% zoom / very narrow: wrap to two rows instead of clipping the
    exit icon off both edges; the sheet docks above both rows. */
-@media(max-width:366px){
+@media(max-width:430px){
  #launchBtns{flex-wrap:wrap}
  body.wt-open #wtSheet,body.wt-info-open #wtInfo{bottom:calc(118px + env(safe-area-inset-bottom))}
 }
@@ -1050,9 +913,7 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 @media(max-width:700px),(max-height:500px){
  body.launching #lcCueBanner{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));top:calc(64px + env(safe-area-inset-top))}
 }
-/* Phone sheets own the bottom: rail and recorder pill yield instead
-   of printing over sheet text/actions. Launch HUD text clears the
-   recorder pill in its bottom-left corner. */
+/* Phone sheets own the bottom: rail and recorder pill yield instead */
 @media(max-width:700px){
  body:has(.side.show) #bubbleRail,body:has(.info.show) #bubbleRail{display:none}
  body:has(.side.show) #flightRecorderUI,body:has(.info.show) #flightRecorderUI,
@@ -1070,10 +931,7 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 .legend .legendTgl{pointer-events:auto}
 .legend.open{pointer-events:auto}
 
-/* Contrast over bright Earth/white: panels already pass AA (muted
-   7.5:1 on the .9 panel over white); the transparent HUDs keep no
-   background (owner rule) and get a stronger dark halo instead.
-   Legend/hint/gate-stage/atmo text raised to AA. */
+/* Contrast over bright Earth/white: panels already pass AA (muted */
 #launchHud,#lcCueBanner,#followHud,#flightHud,#transitHud,#lcCockpit,
 #travelTxt,.atmo-card{text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.9),0 0 16px rgba(0,0,0,.75)}
 .legend{background:rgba(2,6,23,.85)}
@@ -1090,10 +948,7 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 .entry-choice:focus-visible{outline:3px solid var(--accent2);outline-offset:3px}
 .gate-actions button:focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
 
-/* Landscape phone + 200% zoom: overlays scroll internally instead of
-   clipping their actions off-screen. Normal phone steps keep the
-   owner's zero-scroll sheet (max-height only bites when content
-   genuinely exceeds the viewport, e.g. an opened lab grid). */
+/* Landscape phone + 200% zoom: overlays scroll internally instead of */
 #wtSheet,#wtInfo{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));padding-bottom:10px;max-height:calc(100dvh - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
 @media(min-width:701px){#wtSheet,#wtInfo{left:auto;right:calc(16px + env(safe-area-inset-right))}}
 #entryPicker{overflow-y:auto;overscroll-behavior:contain;align-items:flex-start}
@@ -1104,10 +959,7 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 #launchHud{left:calc(12px + env(safe-area-inset-left))}
 @media(max-width:700px){#surfHud{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right))}#launchHud{left:calc(8px + env(safe-area-inset-left))}}
 
-/* Reduced motion: OS preference AND the in-app Settings toggle
-   (body.reduce-motion, synced in app.js) stop every CSS pulse,
-   spin and transition. No animation here exceeds 1 Hz opacity
-   pulsing, so there is no strobe risk to begin with. */
+/* Reduced motion: OS preference AND the in-app Settings toggle */
 @media(prefers-reduced-motion:reduce){
  .motion .dot,#followHud .pulse,#flightHud .pulse,#telemetry h4 .tdot,
  #lcCueBanner,#lcIgnite.flying,.gate-halo,.gate-ringwrap.indeterminate svg,
@@ -1138,23 +990,7 @@ body.launch-hud-open #lcCueBanner{top:calc(64px + var(--timeH,0px) + env(safe-ar
 #wtSheet .wt-step select,#wtSheet .wt-step input[type=number]{min-height:38px;padding:6px 8px}
 #wtSheet .wt-step{gap:6px}
 #wtSheet #wtClose{width:36px;height:36px;min-width:36px;min-height:36px}
-/* ==== HUD panels never cover the spacecraft (owner screenshots,
-   375px phone: time panel across the top, Change destination /
-   Declare fuel across the centre) ====
-   Root cause: the eye/icon row was hidden while the bubble was
-   collapsed, so reaching the camera or time meant opening the
-   bubble — which dumped BOTH panels full-width over the ship.
-   Now: panels stay collapsed to the bubble by default in flight
-   (launch-hud-open removed on entering Simulation, app.js
-   syncClockProfile) while the bottom icon row — eye included —
-   stays live, so flight never requires opening a panel. When the
-   bubble IS opened on a phone, the time panel docks compact at
-   the top-right under the bubble (Simulation hides .top/.topstack,
-   so the old --topH offset pushed it down over the ship) and the
-   telemetry/mission panel docks narrow at the bottom-left above
-   the icon row, height-capped against the measured time panel
-   (--timeH) so the two never meet and the centre stays clear.
-   CSS only; no control, behaviour or quality change. */
+/* ==== HUD panels never cover the spacecraft (owner screenshots, */
 body.launching:not(.launch-hud-open) #launchBtns{display:flex!important}
 body.entry-simulation.sim-clock-context.launch-hud-open .controls{top:calc(62px + env(safe-area-inset-top))}
 @media(max-width:700px){
@@ -1174,8 +1010,8 @@ body.entry-simulation.sim-clock-context.launch-hud-open .controls{top:calc(62px 
  body.launching.launch-hud-open #physicalLaunchPropulsion{flex-basis:100%;line-height:1.3}
  body.launching.launch-hud-open #physicalFuelDeclare{gap:.3rem}
  body.launching.launch-hud-open #physicalFuelDeclare>span{flex-basis:100%}
- /* Recorder pill yields the bottom-left corner to the open HUD
-    instead of printing over it (the old padding-left:96px left the
-    narrow panel no usable width). */
+ /* Recorder pill yields the bottom-left corner to the open HUD */
  body.launching.launch-hud-open #flightRecorderUI{left:auto!important;right:calc(8px + env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom))!important}
 }
+
+body.launch-hud-open #launchHud{pointer-events:auto}

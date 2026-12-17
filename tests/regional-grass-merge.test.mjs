@@ -136,7 +136,7 @@ test('backdrop rings and cloud sphere swap segment counts by altitude band, same
   // Coarse rings reuse the fine rings' map and span.
   assert.match(terrain, /makeRing\(T,cfg,group,s\.inner,s\.outer,s\.coarseCenter,s\.coarseOuter,s\.map,s\.span/);
   const continuous = read('universe-continuous-earth.js');
-  assert.match(continuous, /cloudGeometry\(360,180\)/);
+  assert.match(continuous, /cloudGeometry\(_cseg,_cseg\/2\)/);
   assert.match(continuous, /cloudGeometry\(180,90\)/);
   assert.match(continuous, /cloudIsCoarse\?h<30000:h<25000/);
   // Triangle arithmetic behind the report numbers.

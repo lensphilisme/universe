@@ -177,7 +177,7 @@ test('destination frame reads .mobile, never report()', () => {
   const i = app.indexOf('function renderDestinationFrame(){');
   const body = app.slice(i, i + 4000);
   assert.doesNotMatch(body, /UniverseRuntime\?\.report/);
-  assert.match(body, /destMobile=!!window\.UniverseRuntime\?\.mobile/);
+  assert.match(body, /destMobile=constrainedDevice\(\)/);
   assert.match(app, /function _destBodyIds\(targetId\)/);
 });
 

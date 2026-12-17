@@ -1223,7 +1223,7 @@ var FLUID_SHADER_META = {
  * ({ webgpu, webgl2, webgl, mobile, deviceMemory }); no navigator access
  * here, so the decision is deterministic and testable. */
 function selectFluidBackend(signals) {
-  var s = opts(signals);
+  var s = opts(signals); if(s.constrained)s.mobile=true; /* batch152 weak desktop fluid caps */
   var forced = s.forceBackend || s.backend;
   var memory = num(s.deviceMemory, 4);
   function result(backend, gridSize, jacobiIterations, raymarchSteps, reason) {

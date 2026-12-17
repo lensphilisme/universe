@@ -35,7 +35,7 @@ test('item 1: time slicer yields after budget, always progresses, exact cache hi
   const v2 = cache.get('moon|1000', () => { computes++; return [9]; });
   assert.equal(computes, 1, 'second probe served from exact cache');
   assert.deepEqual(v2, v1, 'identical ephemeris value, guidance input unchanged');
-  assert.match(app, /createTimeSlicer\(\{budgetMs:window\.UniverseRuntime\?\.report\?\.\(\)\.mobile\?8:12/);
+  assert.match(app, /createTimeSlicer\(\{budgetMs:window\.UniverseRuntime\?\.constrained\?4:8/);
   assert.match(app, /slicer\.shouldYield\(n\)/);
   assert.match(app, /physicalBodyCache.*createExactCache/);
 });
@@ -228,7 +228,9 @@ test('item 12: warmup precompiles BOTH sides only for side-flip materials, dedup
   const late = jet({ ...jetMat(), fragmentShader: 'x'.repeat(99), userData: { sideFlip: true } });
   assert.equal(w.enqueue([late]), 2, 'late-attached plume material enqueues both sides');
   assert.equal(w.enqueue([late]), 0, 'already-queued program deduped');
-  assert.ok(w.enqueue([late], { force: true }) >= 1, 'context-restore force re-queue');
+  assert.equal(w.enqueue([late], { force: true }), 0, 'force never duplicates a pending compile');
+  w.pump(); w.pump();
+  assert.ok(w.enqueue([late], { force: true }) >= 1, 'context-restore force re-queue after drain');
   const flame = read('universe-flame.js');
   assert.match(flame, /Shared ring material/, 'octaweb ring shares one material');
   assert.match(app, /heavyPlumeShared\)UniverseHeavy\.sharePlumeAssets/, 'Heavy sharing once, no per-frame retry');
@@ -322,7 +324,7 @@ test('item 14: context restore stages re-upload — quarter texture budget, deco
   assert.match(app, /context-restore-staged/);
   assert.match(app, /__contextRestoreUntil=performance\.now\(\)\+4000/);
   assert.match(app, /restoring\?4:1/, 'texture upload byte budget quartered during restore');
-  assert.match(app, /sepWindow\|\|restoring/, 'oversize upload held during restore');
+  assert.match(app, /criticalWindow\|\|restoring/, 'oversize upload held during restore');
   assert.match(app, /effectWarmup\.enqueue\(L\.effectWarmupObjects,\{force:true\}\)/, 'programs re-queue one-per-pump');
   assert.match(app, /destinationActivation=\{id:null,frames:0\}/, 'destination re-activates staged');
   const runtime = read('universe-runtime.js');

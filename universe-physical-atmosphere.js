@@ -43,7 +43,7 @@ function attach(T,group,origin,options={}){
  const id=options.id||'earth',p=profiles[id];if(!p)return null;
  const R=options.radiusKm||6371,Ra=R+p.top,k=options.unitsPerKm||1000;
  let opticalTexture=null,lookupRadius=null,attemptedRadius=null;const lookupEnabled=!!options.fastLookup&&!!T.DataTexture&&!!T.FloatType;
- const uniforms={eyeKm:{value:new T.Vector3()},sunDir:{value:new T.Vector3(-.45,.7,.5).normalize()},center:{value:new T.Vector3()},radius:{value:R},top:{value:Ra},toKm:{value:1/k},hr:{value:p.hr},hm:{value:p.hm},br:{value:new T.Vector3(...p.br)},bm:{value:new T.Vector3(...p.bm)},be:{value:new T.Vector3(...p.be)},asym:{value:p.g},solar:{value:1},opticalDepth:{value:null},lookupSize:{value:new T.Vector2(256,192)},useLookup:{value:0},viewSamples:{value:32}};
+ const uniforms={eyeKm:{value:new T.Vector3()},sunDir:{value:new T.Vector3(-.45,.7,.5).normalize()},center:{value:new T.Vector3()},radius:{value:R},top:{value:Ra},toKm:{value:1/k},hr:{value:p.hr},hm:{value:p.hm},br:{value:new T.Vector3(...p.br)},bm:{value:new T.Vector3(...p.bm)},be:{value:new T.Vector3(...p.be)},asym:{value:p.g},solar:{value:1},opticalDepth:{value:null},lookupSize:{value:new T.Vector2(256,192)},useLookup:{value:0},viewSamples:{value:32},groundOccluded:{value:options.groundOccluded?1:0}}; /* batch123 */
  const vertex=`
  varying vec3 w;
  #include <common>
@@ -55,7 +55,7 @@ function attach(T,group,origin,options={}){
  precision highp float;
  varying vec3 w;
  uniform vec3 eyeKm,sunDir,center,br,bm,be;
- uniform float radius,top,toKm,hr,hm,asym,solar,useLookup,viewSamples;
+ uniform float radius,top,toKm,hr,hm,asym,solar,useLookup,viewSamples,groundOccluded;
  uniform sampler2D opticalDepth;uniform vec2 lookupSize;
  #include <common>
  #include <logdepthbuf_pars_fragment>
@@ -82,6 +82,7 @@ function attach(T,group,origin,options={}){
  vec3 d=normalize((w-center)*toKm-eyeKm);
  vec2 shell=hit(eyeKm,d,top);float a=max(0.,shell.x),b=shell.y;if(b<=a)discard;
  vec2 ground=hit(eyeKm,d,radius);bool groundRay=ground.x>a&&ground.x<b;if(groundRay)b=ground.x;
+ if(groundOccluded>.5&&groundRay)discard; /* batch123 opaque Earth overwrites ground haze in launch pass; exact image */
  if(b<=a)discard;
  vec2 viewOD=vec2(0.);vec3 sumR=vec3(0.),sumM=vec3(0.);
  // Polish5: same midpoint quadrature, cheaper arithmetic. ds is
@@ -101,16 +102,17 @@ function attach(T,group,origin,options={}){
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`;
- const mat=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,depthTest:false,side:T.BackSide,fog:false});
+ const mat=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,depthTest:false,side:T.BackSide,fog:false}); (mat.userData??={}).sideFlip=true; /* Front<->Back at atmosphere top: warmup precompiles both, no ascent compile */
  const mesh=new T.Mesh(new T.SphereGeometry(Ra*k,128,96),mat);mesh.position.copy(origin);if(!options.centered)mesh.position.y-=R*k;
  uniforms.center.value.copy(mesh.position);mesh.frustumCulled=false;mesh.renderOrder=8;mesh.name=id+' integrated atmosphere';group.add(mesh);
- function updateLookup(){
-  const quality=lookupEnabled?root.UniverseRuntime?.quality()?.name:null,fast=quality==='low'||quality==='balanced';
+ let _lookupAt=0;function updateLookup(){ /* batch181 throttle */
+  const _now=Date.now();if(_now-_lookupAt<500)return;_lookupAt=_now;
+  const quality=lookupEnabled?root.UniverseRuntime?.quality()?.name:null,fast=!!quality; /* lookup at every quality: removes inner 12-sample light loop, view samples unchanged */
   if(fast&&attemptedRadius!==uniforms.radius.value){attemptedRadius=uniforms.radius.value;
    try{const table=opticalDepthTable(attemptedRadius,p),tex=new T.DataTexture(table.data,table.width,table.height,T.RGBAFormat,T.FloatType);tex.minFilter=tex.magFilter=T.NearestFilter;tex.generateMipmaps=false;tex.needsUpdate=true;opticalTexture?.dispose();opticalTexture=tex;lookupRadius=attemptedRadius;uniforms.opticalDepth.value=tex;uniforms.lookupSize.value.set(table.width,table.height);}catch(e){console.warn('Atmosphere lookup unavailable',e.message);}
   }
   uniforms.useLookup.value=fast&&opticalTexture&&lookupRadius===uniforms.radius.value?1:0;
-  uniforms.viewSamples.value=uniforms.useLookup.value?(quality==='low'?16:24):32;
+  uniforms.viewSamples.value=root.UniverseRuntime?.constrained?16:quality==='low'?16:quality==='balanced'?24:32; /* batch203 */
  }
  return {mesh,profile:p,report:()=>({lookup:!!uniforms.useLookup.value,viewSamples:uniforms.viewSamples.value,referenceLightSamples:12}),setRadius(radiusKm){if(Number.isFinite(radiusKm)&&radiusKm>0){uniforms.radius.value=radiusKm;uniforms.top.value=radiusKm+p.top;}},update(camera,unitsPerKm=k){updateLookup();mesh.scale.setScalar(unitsPerKm/k*uniforms.top.value/Ra);uniforms.toKm.value=1/unitsPerKm;mesh.getWorldPosition(uniforms.center.value);uniforms.eyeKm.value.copy(camera.position).sub(uniforms.center.value).multiplyScalar(1/unitsPerKm);const side=uniforms.eyeKm.value.length()>uniforms.top.value?T.FrontSide:T.BackSide;if(mat.side!==side){mat.side=side;mat.needsUpdate=true;}},setSun(direction,relativeIrradiance=1){uniforms.sunDir.value.copy(direction).normalize();uniforms.solar.value=relativeIrradiance;}};
 }

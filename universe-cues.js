@@ -116,6 +116,7 @@ function createCueEngine(handlers){
   'centre-meco':fresh('centre-meco','Centre cutoff approaches','Cut off now','stage'),
   recovery:fresh('recovery','Centre booster recovery','Watch booster','watch'),
   'landing-burn':fresh('landing-burn','Booster landing burn approaches','Watch booster','watch'),
+  seco:fresh('seco','Orbit insertion approaches','Cut off now','stage'), /* batch141 */
   drogue:fresh('drogue','Drogue window approaches','Deploy drogue','deploy'),
   main:fresh('main','Main window approaches','Deploy main','deploy'),
   'booster-heat':fresh('booster-heat','Booster heating — thermal protection degrading','Watch booster','watch'),
@@ -179,6 +180,15 @@ function createCueEngine(handlers){
      var centrePhase=f.booster&&f.booster.phase;
      if(centrePhase==='landed'||centrePhase==='crashed')events.push(close(rc,'expired',nowS));
     }
+   }
+  }
+  /* --- seco: batch141 orbit-insertion window prompt --- */
+  var secoCue=cues.seco;
+  if(f&&f.cues&&f.cues.seco){
+   if(secoCue.state==='idle'&&f.phase==='ascent-s2'&&f.cues.seco.windowOpen){
+    events.push(fire(secoCue,'Orbit insertion window open — cut off now to accept this orbit, or let guidance finish insertion. Dragon separates after cutoff.',null,true,true,nowS));
+   }else if(secoCue.state==='active'&&f.phase!=='ascent-s2'){
+    events.push(close(secoCue,'expired',nowS));
    }
   }
   /* --- landing burn: booster nears the computed ignition altitude --- */
@@ -299,7 +309,7 @@ function createCueEngine(handlers){
   if((id==='drogue'||id==='main')){
    if(!cue.windowOpen||!cue.actionEnabled)return {ok:false,reason:'window-closed'};
    if(typeof h.deploy==='function')h.deploy(cue);
-  }else if(id==='staging'||id==='side-sep'||id==='centre-meco'){
+  }else if(id==='staging'||id==='side-sep'||id==='centre-meco'||id==='seco'){ /* batch157 seco act routes to stage */
    if(typeof h.stage==='function')h.stage(cue);
   }else if(id==='recovery'){
    if(typeof h.watchBooster==='function')h.watchBooster(cue);

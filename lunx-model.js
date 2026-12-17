@@ -1135,8 +1135,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // exactly: desktop QA authored, the mobile QA variant gated off.
  // universe-cinematic.js reconciles this on governor step changes.
  const tier=typeof location!=='undefined'?new URLSearchParams(location.search):null;const mobile=tier?.get('launchqa')==='1'&&tier?.get('v60')==='mobile';
- const productionMobile=!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().mobile);
- const productionConstrained=productionMobile||!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.report().device?.constrained);
+ const productionMobile=!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.mobile /* batch171 */);
+ const productionConstrained=productionMobile||!!(tier&&!tier.has('launchqa')&&window.UniverseRuntime?.constrained);
  const gateQuality=window.UniverseRuntime?.effects();
  L.transmissionGate=applyTransmissionGate(root,mobile?false:gateQuality?gateQuality.transmission!==false:!productionMobile);
  await stage('Preparing flight systems · vehicle detail');
@@ -1192,7 +1192,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const a=mixer.clipAction(clip);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;actions[name]=a;
  }
  const offset=(stage,obj)=>stage.matrixWorld.clone().invert().multiply(obj.matrixWorld),b=offset(L.s1,booster),u=offset(L.s2,upper),tmp=new T.Matrix4();
- function follow(o,s,off){s.updateWorldMatrix(true,false);o.parent.updateWorldMatrix(true,false);tmp.copy(o.parent.matrixWorld).invert().multiply(s.matrixWorld).multiply(off);tmp.decompose(o.position,o.quaternion,o.scale);o.updateMatrixWorld(true);}
+ function follow(o,s,off){s.updateWorldMatrix(true,false);o.parent.updateWorldMatrix(true,false);tmp.copy(o.parent.matrixWorld).invert().multiply(s.matrixWorld).multiply(off);tmp.decompose(o.position,o.quaternion,o.scale);o.updateMatrix?.();o.updateWorldMatrix(true,false);o.matrixWorldNeedsUpdate=true;} /* batch125 root-only; scene update propagates children once */
  const poseCache=createPoseCache();let mixerEvaluations=0,mixerSkipped=0;
  function pose(name,f){const a=actions[name];if(!a||!poseCache.changed(name,clamp01(f)))return false;a.enabled=true;a.play();a.paused=true;a.time=clamp01(f)*a.getClip().duration;return true;}
  /* Flame sprites to the V60 stage bases (see header for exhaust
@@ -1646,7 +1646,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     * while camera pose + view are unchanged and no reveal is pending,
     * re-evaluating at 5 Hz so a departing booster still re-gates.
     * View switches and pending reveals always run immediately. */
-   if(productionMobile&&cam?.position){
+   if(productionConstrained&&cam?.position){ /* static gate weak desktop too */
     const now=performance.now(),p=cam.position,q=cam.quaternion;
     const rep=sceneLod.report();
     if(sceneLodGate&&sceneLodGate.view===view&&!(rep.pendingShow>0)&&now-sceneLodGate.at<200&&
@@ -1964,7 +1964,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function update(st){
   if(qaResidencyHold)return;
-  const H=window.UniverseCabinHero;if(H)H.updateTelemetry(upper,H.launchData(st));
+  const H=window.UniverseCabinHero,_now=performance.now();if(H&&_now-(update._cabinAt||0)>=200){update._cabinAt=_now;H.updateTelemetry(upper,H.launchData(st),_now);} /* 5Hz screens, not per-frame alloc */
   restoreVisibility();sceneLodRestore(true);
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
@@ -2003,11 +2003,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
   previewAction=mixer.clipAction(clip);previewAction.reset();previewAction.paused=false;previewAction.enabled=true;previewAction.setLoop(T.LoopRepeat,Infinity);previewAction.clampWhenFinished=false;previewAction.play();
   return true;
  }
- const lights=[];if(mobile||productionMobile)root.traverse(o=>{if(o.isPointLight)lights.push(o);});let lastLight=0;
+ const lights=[];if(mobile||productionConstrained)root.traverse /* batch124 weak desktop 6-light cull too (26 GLTF lights) */(o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light')lights.push(o);}); /* batch110 plasma light constant-count, never culled */let lastLight=0;
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  let adoptedCapsule=null; /* takeover-9 */
  L.model={
-  update,preview,restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,
@@ -2078,7 +2078,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
     return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
    }
    const cabinCamera=upper.getObjectByName('V33_Cabin_camera');
-   const wrapper={group,pose,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
+   const s2Home=stage2Visual?stage2Visual.position.clone():null;
+   const stage2Separation=function(ageS){ /* batch155 visible S2 separation */
+    if(!stage2Visual||!s2Home)return false;
+    var age=Math.max(0,Number(ageS)||0),dist=0.5*age+0.02*age*age;
+    if(age>180||dist>600){stage2Visual.visible=false;stage2Visual.position.copy(s2Home);return false;}
+    stage2Visual.visible=true;stage2Visual.position.copy(s2Home);stage2Visual.position.y-=dist;return true;
+   };
+   const wrapper={group,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
    group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.visible=false;
    adoptedCapsule={wrapper,parent,local};return wrapper;},
   releaseAdoptedCapsule(){if(!adoptedCapsule)return false;const{parent,local}=adoptedCapsule;adoptedCapsule=null;parent.add(upper);upper.position.copy(local.p);upper.quaternion.copy(local.q);upper.scale.copy(local.s);if(stage2Visual)stage2Visual.visible=true;upper.updateMatrixWorld(true);return true;},

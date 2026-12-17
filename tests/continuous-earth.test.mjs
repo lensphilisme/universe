@@ -21,22 +21,7 @@ test('ocean cutout intersection is bounded on all six sides',()=>{
  assert.equal(inside([10,20,-17]),false);assert.equal(inside([10,20-2*E.R,30]),false);
 });
 
-test('local cloud volume uses bounded deterministic geographic cells',()=>{
- const a=E.cloudVolumeCells(.4,-1.4,0,5,-2,36),b=E.cloudVolumeCells(.4,-1.4,0,5,-2,36);
- assert.equal(a.length,36);assert.deepEqual(a,b);
- assert.equal(new Set(a.map(c=>c.id)).size,a.length);
- assert.ok(a.every(c=>Math.abs(E.altitude(c.position)-c.heightM)<1e-6));
- const c=E.cloudVolumeCells(.4,-1.4,30,5,-2,8);
- assert.equal(c.length,8);assert.equal(c[0].id,a[0].id);
- assert.notDeepEqual(c[0].position,a[0].position);
- assert.ok(Math.hypot(...c[0].position.map((v,i)=>v-a[0].position[i]))<200);
- assert.equal(E.cloudVolumeCells(1.5,0,0,0,0).length,0);
-});
-test('cloud cell budget is bounded across dateline and invalid inputs',()=>{
- assert.equal(E.cloudVolumeCells(0,Math.PI,0,0,0,1000).length,36);
- assert.deepEqual(E.cloudVolumeCells(0,Math.PI,0),E.cloudVolumeCells(0,-Math.PI,0));
- assert.deepEqual(E.cloudVolumeCells(NaN,0,0),[]);
-});
+test('batch99 synthetic cloud volume deleted',()=>{assert.equal(E.cloudVolumeCells,undefined);assert.equal(E.createCloudVolume,undefined);});
 test('adaptive near plane keeps cloud/terrain depth separable at orbital altitude',()=>{
  // near=0.3 with far=40,000 km gave ~7 km depth resolution at 193 km,
  // the cloud-layer height: mottled in/out while dragging.

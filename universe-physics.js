@@ -118,8 +118,9 @@ function returnAerodynamics(s,air,dt){
   * wreck decelerates and falls like debris. */
  if(r.failure)return {beta:r.debris?.largestBeta||mass/baseArea,phase:r.phase};
  const down=dot(air.relative,air.up||[0,0,0])<0;
- if(r.phase==='capsule'&&down&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* manual request deploys at any altitude in envelope */
- if(r.phase==='drogue'&&down&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&r.phaseTime>=5&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;}
+ if(r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;} /* destroyed drogue: mains alone, physics decides */
+ if(r.phase==='capsule'&&!r.drogueDestroyed&&down&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* manual request deploys at any altitude in envelope */
+ if(r.phase==='drogue'&&!r.mainDestroyed&&down&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&r.phaseTime>=5&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;}
  r.phaseTime+=dt;
  const smooth=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
  const area=r.phase==='main'?dragonReturn.drogueCdA+(dragonReturn.mainCdA-dragonReturn.drogueCdA)*smooth(r.phaseTime/dragonReturn.mainReefS):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*smooth(r.phaseTime/dragonReturn.drogueReefS):baseArea;
@@ -159,7 +160,8 @@ function commandDragonReturn(s,action){
   const over=action==='drogue'
    ?(air.speed>dragonReturn.drogueMaxSpeedMps||air.q>dragonReturn.drogueMaxQM2)
    :(air.speed>dragonReturn.mainMaxSpeedMps||air.q>dragonReturn.mainMaxQM2);
-  if(over){r.chuteFailure=action+' canopy destroyed at '+Math.round(air.speed)+' m/s, q '+Math.round(air.q)+' Pa — outside deployment envelope';r[action==='drogue'?'drogueRequested':'mainRequested']=false;return true;}
+  if(r[action+'Destroyed']){r.chuteFailure=action+' canopy already destroyed — it cannot redeploy';return true;}
+  if(over){r[action+'Destroyed']=true;r.chuteFailure=action+' canopy destroyed at '+Math.round(air.speed)+' m/s, q '+Math.round(air.q)+' Pa — outside deployment envelope';r[action==='drogue'?'drogueRequested':'mainRequested']=false;return true;}
   if(action==='main'&&r.phase==='capsule'){r.phase='drogue';r.phaseTime=5;} /* mains commanded directly: drogue stage skipped by user order */
   r[action==='drogue'?'drogueRequested':'mainRequested']=true;return true;
  }
@@ -224,7 +226,7 @@ function returnThermal(r,heat,speed,g,dt,elapsed){
   * ride through 50 g intact. */
  if(g>STRUCTURAL_LIMIT_G&&!r.failure){r.failure='structural-breakup';r.failedAt=elapsed;r.phase='breakup';}
 }
-function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule'||!Number.isFinite(degrees))return false;r.bankCommandRad=Math.max(-120,Math.min(120,degrees))*Math.PI/180 /* guidance commands to 120 deg lift-down recovery */;return true;}
+function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule')return false;if(degrees===null){r.bankManual=false;return true;} /* batch90 Lift-up returns bank to guidance */ if(!Number.isFinite(degrees))return false;r.bankManual=true;r.bankCommandRad=Math.max(-120,Math.min(120,degrees))*Math.PI/180 /* guidance commands to 120 deg lift-down recovery */;return true;}
 // Independent discarded-kit trajectory. No thrust or artificial following.
 // CdA is an illustrative proxy; impact uses spherical reference surfaces.
 function advanceSeparatedKit(s,dt,points){
@@ -1472,8 +1474,7 @@ function finitePropulsionCmd(s,target,points){
   * to transition tei/correction -> coast -> earth-entry;
   * returning null here stuck the phase machine through
   * entry with no parachutes (proof). */
- if(!(prop.fuelKg>0)&&!(prop.guidancePhase&&
-    prop.guidancePhase.indexOf('return-')===0))return null;
+ prop.noFuel=!(prop.fuelKg>0); /* batch54: dry ship still runs phase machine (thrust cap is 0), labels/transitions stay honest */
  const earth=points.find(b=>b.id==='earth'),moon=points.find(b=>b.id==='moon');
  if(!earth||!moon)return null;
  const shipMoonDist0=norm(sub(s.p,moon.p));
@@ -1485,11 +1486,21 @@ function finitePropulsionCmd(s,target,points){
     prop.guidancePhase==='lunar-circularise')&&
    shipMoonDist0<1.2e8);
  if(norm(sub(target.p,earth.p))<2e7&&!returnMode)return null; // Earth parking target
+ /* batch98 dry guidance escape: burning phases never stick dry */
+ if(prop.noFuel){
+  if(prop.guidancePhase==='return-deorbit')prop.guidancePhase='return-coast';
+  else if(['departure','phasing','final','rephase','transfer','arrival','lunar-circularise'].includes(prop.guidancePhase))prop.guidancePhase='coast-dry';
+  if(prop.guidancePhase==='coast-dry')return [0,0,0];
+ }
  /* Destination dispatch: the target point orbits the chosen
   * destination, so the body centre nearest the target names
   * it. Mars gets interplanetary guidance, not the Moon's. */
  const mars=points.find(b=>b.id==='mars');
- if(mars&&norm(sub(target.p,mars.p))<norm(sub(target.p,moon.p))&&
+ /* batch93 explicit destination dispatch: Jupiter/Venus/etc never
+    fly Moon/Mars guidance; generic pursuit autopilot instead. */
+ if(prop.destinationId&&!returnMode&&!['moon','mars','earth'].includes(prop.destinationId))return null;
+ if(prop.destinationId==='mars'&&mars&&!returnMode)return marsGuidanceCmd(s,earth,mars);
+ if(!prop.destinationId&&mars&&norm(sub(target.p,mars.p))<norm(sub(target.p,moon.p))&&
     norm(sub(target.p,mars.p))<norm(sub(target.p,earth.p)))
   return marsGuidanceCmd(s,earth,mars);
  const mu=bodies.earth[1],rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
@@ -1497,7 +1508,7 @@ function finitePropulsionCmd(s,target,points){
  const shipMoonDist=norm(sub(s.p,moon.p));
  const h=cross(rVec,vVec),eVec=sub(mul(cross(vVec,h),1/mu),mul(rVec,1/r)),e=norm(eVec);
  const eps=v*v/2-mu/r,a=eps<0?-mu/(2*eps):Infinity;
- const rPeri=eps<0?a*(1-e):r,rApo=eps<0?a*(1+e):Infinity;
+ const _hN=norm(h),rPeri=eps<0?a*(1-e):_hN*_hN/(mu*(1+e)),rApo=eps<0?a*(1+e):Infinity; /* batch65: hyperbolic periapsis h^2/(mu(1+e)), not current radius */
  const epsTarget=-mu/(rPeri+0.98*moonDist); // apoapsis at the Moon
  const cosNu=e>1e-6?dot(eVec,rVec)/(e*r):1,vr=dot(rVec,vVec)/r;
  if(returnMode){
@@ -1521,11 +1532,13 @@ function finitePropulsionCmd(s,target,points){
       burn near apoapsis (most perigee drop per m/s) until perigee
       is inside the entry corridor, then coast to entry. */
    const periAlt=rPeri-bodies.earth[0];
+   if(eps>=0){if(vr<0&&periAlt<70000){prop.guidancePhase='return-coast';return [0,0,0];}return mul(unit(vVec),-1e6);} /* batch54 hyperbolic: kill excess energy, never coast forever */
    if(periAlt<70000){prop.guidancePhase='return-coast';return [0,0,0];}
    if(vr<200)return mul(unit(vVec),-1e6);
    return [0,0,0];
   }
   const burnTrack=(key)=>trackBurn(prop,key);
+  if(prop.guidancePhase==='return-wait'&&epsM>0&&vrM>0&&rM>2e7){prop.guidancePhase='return-coast';prop._teiDv=prop._teiDv||1;prop._retCorrAt=undefined;return [0,0,0];} /* batch54: hyperbolic perilune pass will not recur */
   if(prop.guidancePhase==='return-wait'||prop.guidancePhase==='return-tei-armed'){
    /* Orbit maintenance while waiting for the window: keep
     * apoapsis inside the stable capture band. */
@@ -1759,7 +1772,7 @@ function finitePropulsionCmd(s,target,points){
    }
   }
   if(prop.guidancePhase==='return-tei'){
-   if(burnTrack('_tei')>=(prop._teiDv||0)-0.001){
+   if(burnTrack('_tei')>=(prop._teiDv||0)-0.001||prop.fuelKg<=0){ /* batch65 dry escape like return-correction: phase machine + entry bank still run dry */
     prop.guidancePhase='return-coast';prop._retCorrAt=undefined;
     return [0,0,0];
    }
@@ -1866,6 +1879,7 @@ function finitePropulsionCmd(s,target,points){
    return [0,0,0];
   }
   if(prop.guidancePhase==='earth-entry'){
+   if(r-bodies.earth[0]>250000&&vr>0){prop.guidancePhase='return-coast';return [0,0,0];} /* skip-out: re-arm return, never orbit in entry phase */
    /* Apollo-style bank modulation, gentler entry (owner
     * order 2026-12-13). Constant-bank proof sweep at
     * 10,990 m/s: the <=7 g + shield-margin corridor is
@@ -1885,7 +1899,7 @@ function finitePropulsionCmd(s,target,points){
     * energy-balance ablation. The bank
     * rate limit in controlled() still applies. */
    const rv=s.returnVehicle;
-   if(rv&&rv.phase==='capsule'){
+   if(rv&&rv.phase==='capsule'&&!rv.bankManual){ /* batch90 manual bank latched, guidance must not overwrite */
     const gammaDeg=Math.asin(Math.max(-1,Math.min(1,vr/Math.max(1,v))))*180/Math.PI;
     const altM=r-bodies.earth[0];
     if(rv.entryBankDeg===undefined&&v>9000&&altM<122000)
@@ -2102,7 +2116,7 @@ function finitePropulsionCmd(s,target,points){
     else return mul(prop._alignDir,1e6);
    }
    if(moonNormal&&planeAngle>0.05&&r>0.9*rApo&&
-      cosNu<-Math.cos(0.15)&&prop.fuelKg>650&&eps<0&&
+      cosNu<-Math.cos(0.15)&&prop.fuelKg>650&&eps<0&& /* proven reserve: alignment must not starve capture/TEI (batch13 lowering broke polish26 margin) */
       !prop._alignChecked){
     prop._alignChecked=true;
     const score=(dvVec)=>{
@@ -2116,7 +2130,7 @@ function finitePropulsionCmd(s,target,points){
       dot(unit(hh),moonNormal)));
      const apoOff=norm(ev)>1e-6?
       Math.abs(dot(unit(ev),moonNormal)):0;
-     return Math.acos(d)+0.25*apoOff; /* signed: retrograde scores pi, not 0 (M14) */
+     return Math.acos(d)+0.05*apoOff; /* batch55: apoOff weight stalled alignment at 4.35deg residual, mutually unreachable with final gate */
     };
     const base=score([0,0,0]);
     let bestDir=null,bestScore=base,bestBasis=null;
@@ -2125,7 +2139,7 @@ function finitePropulsionCmd(s,target,points){
      unit(vVec),mul(unit(vVec),-1)];
     cands.forEach((dir,idx)=>{
      const sc=score(mul(dir,60));
-     if(sc<bestScore-0.01){bestScore=sc;bestDir=dir;bestBasis=idx;}
+     if(sc<bestScore-0.002){bestScore=sc;bestDir=dir;bestBasis=idx;} /* batch55 */
     });
     prop._alignScore=bestScore;prop._alignBase=base;
     if(bestDir){prop._alignDir=bestDir;startBurn(prop,'_align');
@@ -2145,7 +2159,7 @@ function finitePropulsionCmd(s,target,points){
      Math.acos(Math.max(-1,Math.min(1,
       -dot(unit(pred.err),pred.moonDir)))):0;
     prop._phasePeriAngleDeg=periAngle*180/Math.PI;
-    if(pred.dist<1.6e7)prop.guidancePhase='final';
+    if(pred.dist<(planeAngle>0.05?2.4e7:1.6e7))prop.guidancePhase='final'; /* batch55 wider gate only plane-stalled */
     else if(prop.fuelKg>350&&planeAngle<0.1&&eps<0&&
      /* Period-adjust when stuck, not after 60 days (M14):
       * 30 days in phasing without a final-burn window is
@@ -2154,7 +2168,7 @@ function finitePropulsionCmd(s,target,points){
       * period thereafter. Earlier triggers burned ~1 t in
       * proof to save two days — a closing geometry should
       * be left alone. */
-     s.elapsed-(prop._phasingSince??s.elapsed)>30*86400&& /* takeover-8 */
+     s.elapsed-(prop._phasingSince??s.elapsed)>(planeAngle>0.05?5:30)*86400&& /* batch55: early adjust only when plane residual stalls; proven epoch keeps 30d */
      s.elapsed-(prop._phaseAdjustSearchAt??-Infinity)>
       2*Math.PI*Math.sqrt(a*a*a/mu)){
      prop._phaseAdjustSearchAt=s.elapsed;
@@ -2167,7 +2181,7 @@ function finitePropulsionCmd(s,target,points){
        if(m.dist<bestDist){bestDist=m.dist;bestDv=dv;}
       }
      prop._phaseAdjustMissKm=bestDist/1000;
-     if(bestDv!==0&&bestDist<8e6){
+     if(bestDv!==0&&(bestDist<2e7||bestDist<pred.dist*0.75)){ /* batch55 fly improving adjust */
       prop._phaseAdjustDv=bestDv;startBurn(prop,'_phaseAdjust');
       prop._phaseAdjustLast=undefined;
      }
@@ -2178,6 +2192,7 @@ function finitePropulsionCmd(s,target,points){
   }
  }
  if(prop.guidancePhase==='final'){
+  if(rPeri<bodies.earth[0]+350000&&r<6e7&&r>0.9*rApo&&cosNu<-0.877)return mul(unit(vVec),1e6); /* batch65: apoapsis arc only */
   if(eps>=epsTarget)prop.guidancePhase='transfer';
   else if(perigeeBurnNow(e,cosNu,rPeri,vr))
     return mul(unit(vVec),1e6);
@@ -2186,6 +2201,7 @@ function finitePropulsionCmd(s,target,points){
  if(prop.guidancePhase==='transfer'){
   if(prop._transferAt===undefined)prop._transferAt=s.elapsed;
   if(shipMoonDist<1e8)prop.guidancePhase='arrival';
+  else if(eps>=0&&vr>0){return mul(unit(vVec),-1e6);} /* batch54: overshoot past Moon recaptures Earth energy, fuel decides; was coast forever at 5.99M km */
   else{
    /* Periapsis guard on a perturbed return leg. */
    if(rPeri<bodies.earth[0]+170000&&r<6e7&&vr<0)

@@ -289,3 +289,12 @@ test('flight reference is nearest body, not destination (owner 2026-12-15)',()=>
  assert.match(app,/speed rel '\+refName/);
  assert.match(app,/distance to '\+R\.BODIES\[f\.to\]\.name/);
 });
+
+test('batch90 manual entry bank latched until Lift up',()=>{
+ const st=P.beginEarthReturn(P.start([P.bodies.earth[0]+70000,0,0],[0,7000,0]));
+ assert.equal(P.commandReturnBank(st,-90),true);
+ assert.equal(st.returnVehicle.bankManual,true);
+ assert.ok(Math.abs(st.returnVehicle.bankCommandRad+Math.PI/2)<1e-12);
+ assert.equal(P.commandReturnBank(st,null),true);
+ assert.equal(st.returnVehicle.bankManual,false);
+});

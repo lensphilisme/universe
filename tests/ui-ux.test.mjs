@@ -254,13 +254,13 @@ test('package A: cue banner is a slim fixed edge strip, outside the launch HUD',
   assert.match(css, /body:not\(\.launching\) #lcCueBanner\{display:none\}/);
   assert.doesNotMatch(css, /#lcCueBanner\{[^}]*margin-top:6px/);
   // Rendering only: the engine still owns expiry, the tick hides the strip.
-  assert.match(app, /if\(!cue\)\{banner\.hidden=true;var _ann=document\.getElementById\('lcCueAnnounce'\);if\(_ann\)_ann\._cueId=null;return;\}/); /* polish40: also resets the once-per-cue SR announcement */
+  assert.match(app, /if\(!cue\)\{banner\.hidden=true;var _ann=lcEl\('lcCueAnnounce'\);if\(_ann\)_ann\._cueId=null;return;\}/); /* polish40: also resets the once-per-cue SR announcement */
   assert.match(app, /dis\._cueId=cue\.id;dis\.onclick=function\(\)\{st\.cues\.dismiss\(cue\.id\);banner\.hidden=true;\}/); /* rebound only when the live cue changes */
   // Strip shows label + time on its row and the full detail as visible
   // wrapped text (never tooltip-only); the full cue text, including the
   // detail, is also kept as a tooltip.
   assert.match(app, /var _ct=cue\.label\+\(cue\.secondsToWindow!=null\?' — '\+cue\.secondsToWindow\.toFixed\(1\)\+' s':''\);if\(txt\._txt!==_ct\)\{txt\._txt=_ct;txt\.textContent=_ct\}if\(txt\.title!==full\)txt\.title=full;/); /* change-guarded writes, same countdown + title */
-  assert.match(app, /getElementById\('lcCueDetail'\)/);
+  assert.match(app, /lcEl\('lcCueDetail'\)/);
   assert.match(app, /det\._txt=cue\.detail\|\|'';det\.textContent=det\._txt/); /* change-guarded write, same detail text */
   assert.match(html, /id="lcCueBanner"[^>]*><span id="lcCueAnnounce" class="sr-only" role="alert"><\/span><div class="lcCueHead"><span id="lcCueText"><\/span>/); /* polish40 sr-only alert span precedes the head row */
   assert.match(html, /<div id="lcCueDetail"><\/div><button id="lcCueAction"/);
