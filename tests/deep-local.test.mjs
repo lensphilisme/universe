@@ -135,7 +135,7 @@ test('batch62 crash fireball',()=>{const l=fs.readFileSync(new URL('../lunx-laun
 test('batch63 side core audio q + booms',()=>{assert.match(app,/batch63 side-core booms/);const f=fs.readFileSync(new URL('../universe-falcon.js',import.meta.url),'utf8');assert.match(f,/batch63 side-core q/);});
 
 test('batch64 separation visible, adoption rollback, restart teardown',()=>{
- assert.match(app,/snap\.t<_sepEv\.t\+6\.5/);
+ assert.match(app,/Math\.max\(snap\.t,st\.t\|\|0\)<_sepEv\.t\+6\.5/);
  assert.match(app,/_rollbackAdoption=\(\)=>/);
  assert.match(app,/abort=\(\)=>\{_rollbackAdoption\(\)/);
  assert.match(app,/function startLaunch\(\)\{[\s\S]{0,900}exitLaunch\(\);surfaceActive=true;currentSurf=SURF\.earth/);

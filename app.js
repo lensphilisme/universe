@@ -10130,7 +10130,13 @@ function lcContinueDragon(st){
  if(snap?.phase!=='dragon-coast'||!P) /* batch95 aborted capsule still hands off to return */{lcSetMsg('Dragon separation is required before handoff.');return false;} /* batch53: handoff at Dragon separation, not booster resolution */ /* decaying orbit hands off too: entry physics decides */
  /* batch64 */
  const _sepEv=((st.mission&&st.mission.events)||snap.events||[]).find(e=>e&&e.type==='dragonsep');
- if(_sepEv&&Number.isFinite(_sepEv.t)&&snap.t<_sepEv.t+6.5){lcSetMsg('Capsule separating from second stage — watch it drift clear.');if(!st._sepRetry){st._sepRetry=setTimeout(()=>{st._sepRetry=null;if(launchState===st&&launchActive&&!st.handedOff)lcContinueDragon(st);},7000);}return false;}
+ /* deep-local-5 (owner T+11:13 freeze): dragonsep is the LAST mission
+  * event on the Heavy Moon ship (670.3 s, mission done ~673 s), so
+  * snap.t can never reach _sepEv.t+6.5 — updateLaunch stops at
+  * st.done and the 7 s retry re-read the same frozen snap forever.
+  * Wait for the separation clip only while the mission can still
+  * advance, and only once: after one wall-clock wait, hand off. */
+ if(_sepEv&&Number.isFinite(_sepEv.t)&&Math.max(snap.t,st.t||0)<_sepEv.t+6.5&&!st._sepWaited){lcSetMsg('Capsule separating from second stage — watch it drift clear.');if(!st._sepRetry){st._sepRetry=setTimeout(()=>{st._sepRetry=null;st._sepWaited=true;if(launchState===st&&launchActive&&!st.handedOff)lcContinueDragon(st);},7000);}return false;}
  const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo',st.spacecraftId); /* flown spacecraft, not current dropdown */const fuel=plan.fuelKg;
  const buildHandoff=()=>{const epoch=simMs,ignition=Number.isFinite(st.launchEpoch)?st.launchEpoch:epoch-snap.t*1000;
  const q=canonicalBodyOrientation('earth',ignition);
@@ -10915,7 +10921,20 @@ function updateLaunch(dt){
     surfYawT=yw;surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dv.y,Math.max(0.01,dh))));
    }
   }
-  } else if(st&&st.done){thrust=0;if(!st.returnMission)lcAudioFrame(st,[],st.t);
+  } else if(st&&st.done){thrust=0;
+ /* deep-local-5: handoff retry must survive mission-done — the
+  * batch53 trigger lives in the !done branch, so once done only
+  * the one queueMicrotask + sep retry could ever hand off. */
+ if(st.snap?.phase==='dragon-coast'&&!st.handedOff&&!st.returnMission){
+  /* Advance the mission clock through the separation clip (cap
+   * +10 s past done) so Dragon separation visibly completes and
+   * T+ moves; snap physics state is final and unchanged. */
+  if(st._doneT0==null)st._doneT0=st.t;
+  st.t=Math.min(st.t+launchClockStep(dt),st._doneT0+10);
+  launchTelemetry.clock='T+'+String(Math.floor(st.t/60)).padStart(2,'0')+':'+String(Math.floor(st.t%60)).padStart(2,'0');
+  if(!st.handoffStaging&&!qaMode&&window.__lcContinueArmed!==false&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});}
+ }
+ if(!st.returnMission)lcAudioFrame(st,[],st.t);
  if(st.returnMission){
   const value=id=>lcEl(id)?.value;
   const rate=UniverseSpeed.get();
