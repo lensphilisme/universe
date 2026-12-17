@@ -1,44 +1,5 @@
 (function(){'use strict';
-/* LUNX V60 scene/animation integration.
- *
- * Physics stays the trajectory driver: app.js moves the legacy stage
- * groups (L.s1/L.s2) from UniverseFalcon state, and follow() below pins
- * the V60 booster/upper roots to those groups AFTER the mixer poses
- * every clip. Clips that animate stage-root translation
- * (V26_Cinematic_liftoff, V26_First_stage_separation,
- * V26_First_stage_landing_visual) therefore contribute only their
- * non-root channels (arm hinges, leg hinges) in mission mode — they
- * can never move the vehicle. Sub-node clips (Dragon separation, nose
- * cone, grid fins, legs, gimbals, exhaust scale, water) pose normally.
- *
- * Clip fractions derive from the live physics snapshot — never from
- * a canned timeline. Each fraction is a pure function of the
- * snapshot (throttle, altitude, phase, positions, thermal state,
- * chute fractions); the same snapshot always poses the same frame,
- * and with no snapshot nothing is posed. The visual scales (20 m
- * for full separation, 100 m for liftoff, 3000/1500 m for the legs)
- * are documented below; they set how far a live quantity has to go,
- * not when a clip plays.
- *
- * Honest exceptions, kept and labelled rather than faked:
- * - Dragon separation / nose cone: the solver tracks no second
- *   stage after dragonsep, and no nose-cone actuator state, so
- *   those two clips stay anchored to their physics event times.
- * - Crew access arm: a ground operation with no flight-physics
- *   state; it follows the terminal-count clock.
- * - Water spray / crew idle: repeating ambient loops gated by live
- *   state (deluge window, pre-launch), whose loop phase has no
- *   physics counterpart.
- * - Hatch / tower elevator: no state, not part of the flight; 0.
- *
- * Flame sprites (L.flame/L.flame2, children of L.s1/L.s2) are aligned
- * to the V60 booster/upper base at load. The exhaust point lights
- * (L.exhaust/L.exhaust2) and smoke/fluid emitters are NOT repositioned
- * here: lunx-launch.js owns them and rewrites their positions from
- * L.s1/L.s2 world position (stage base, y-2) and L.padPos/L.lzPos
- * every frame after model.update() runs, so any write here would be
- * overwritten in the same frame. L.padPos.y is corrected to the V60
- * booster base below, which is what keeps those emitters aligned. */
+/* LUNX V60 scene/animation integration: physics drives legacy stage groups, follow() pins V60 roots after mixer poses clips; full notes in git history (trimmed for shell budget, route-audit). */
 
 const clamp01=v=>Math.max(0,Math.min(1,v));
 const loopFrac=(t,period)=>(((t%period)+period)%period)/period;
@@ -578,7 +539,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  function retireAssemblies(ids){for(const id of ids||[])retiredAssemblies.add(id);
    for(let i=restoreQueue.length-1;i>=0;i--)if(retiredAssemblies.has(restoreQueue[i].id)){const j=restoreQueue.splice(i,1)[0];pending.delete(j.id);pendingSince.delete(j.id);}
    return [...retiredAssemblies];}
- return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,pumpEvict,report:()=>({...stats,evictQueued:evictQueue.length,evictCancelled,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.entries()].filter(([g,e])=>lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly)).length+[...coldImages.entries()].filter(([src,e])=>lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly)).length,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,clearRetired(){retiredAssemblies.clear();},pumpEvict,report:()=>({...stats,evictQueued:evictQueue.length,evictCancelled,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.entries()].filter(([g,e])=>lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly)).length+[...coldImages.entries()].filter(([src,e])=>lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly)).length,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
 }
 function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
 
@@ -1743,7 +1704,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }
  }
  // Protect the capsule against any later resource reassignment as well.
- const stage2Policy=(g,source)=>source.assembly!=='upper'||stage2Only.has(g);
+ let upperDuplicateReleased=false;const stage2Policy=(g,source)=>upperDuplicateReleased||source.assembly!=='upper'||stage2Only.has(g);
  const stage2Images=new Set(),stage2ProtectedImages=new Set(),protectedData=new Set();
  if(stage2Only.size){
   parent.traverse(o=>{
@@ -2091,7 +2052,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','booster']):[];
    coldManager.setDisposeMaterials?.(true); /* program residency: see releaseFarResidency */
    lastColdScan=0;coldScan(now,true,new Map());
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},reset(){streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},releaseUpperDuplicate(keep){if(upperDuplicateReleased)return{already:true};upperDuplicateReleased=true;let imgs=0;for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource?.assembly==='upper'&&!(keep&&keep.has(s.data))){streamImages.add(s);imgs++;}}for(const a of renderAssemblies)if(a.kind==='upper'){a.culled=true;a.coldSince=performance.now()-12001;if(a.o)a.o.visible=false;}const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['upper']):[];coldManager.setDisposeMaterials?.(true);lastColdScan=0;coldScan(performance.now(),true,new Map());return{upperImagesEligible:imgs,retiredAssemblies:retired,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},reset(){streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();upperDuplicateReleased=false;for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.

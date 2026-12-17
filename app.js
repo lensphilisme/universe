@@ -2,42 +2,7 @@
 window.addEventListener('error',function(e){var d=document.getElementById('err');d.style.display='block';d.textContent='Something interrupted the 3D view: '+(e.message||'error')});
 (function(){
 "use strict";
-/* ================= DATA — real published values =================
-   Planetary elements: JPL "Keplerian Elements for Approximate Positions of the Major Planets"
-   (Standish, epoch J2000, Table 1 full precision + rates per Julian century;
-   polish18 — the rounded no-rate set put the elements fallback 79k-2.5M km
-   from the SPICE vectors, Mercury 79k km at 2026). a=AU, e, I=inclination,
-   L0=mean longitude at J2000, lp=longitude of perihelion, om=longitude of
-   ascending node, rates=[da,de,dI,dL,dlp,dom]/century. Period in days.
-   t2=[a,e,I,L,lp,om,da,de,dI,dL,dlp,dom] is the Table 2a set, plus
-   [b,c,s,f] Table 2b terms for Jupiter-Neptune only (the inner four
-   have no 2b terms in the published recipe; their rows stop at 12).
-   Polish19/20: all eight planets carry Standish Table 2a (elements,
-   rates and the b/c/s/f mean-anomaly terms, valid 3000 BC-3000 AD),
-   used ONLY outside Table 1's 1800-2050 interval — the 2b terms belong
-   to the 2a element set, and adding them to Table 1 would inject
-   0.4-1 deg of error (Uranus fallback 48M km from SPICE at 2026).
-   Inside 1800-2050 Table 1 stays (its nominal longitude errors beat
-   Table 2's for every planet); outside it Table 1 is extrapolated
-   past its fit — degrees for the outer planets (Saturn 115M km from
-   Astronomy Engine at year 1000), and for Mars 374k km at year 3000
-   / 605k km at 1000 BC vs Table 2a's 182k km both times (the other
-   inner planets differ by only thousands of km either way at those
-   epochs; Table 2a is the published 3000 BC-3000 AD recipe and its
-   nominal errors are the ceiling). Earth's row is the Earth-Moon
-   barycentre in BOTH tables, as published.
-   Switching tables at the boundary jumps by the Table 2 fit error
-   there (1.3k km Mercury to 12.8M km Uranus at 1800) — SPICE
-   (2025-2031) and Astronomy Engine are the primary paths, so the jump
-   is visible only if both are unavailable. Pluto was removed from the
-   Standish tables; it keeps its DWARFS row (SPICE primary).
-   Dwarf-planet elements (polish18): Ceres/Haumea/Makemake/Eris are JPL
-   Small-Body Database osculating elements at epoch JD 2461200.5 TDB
-   (2026-06-08), converted to this table's form (lp=om+w, L back-propagated
-   to J2000 at the SBDB mean motion). The previous rounded set had mean
-   longitudes wrong by 7.7 deg (Ceres) to 116 deg (Eris): Eris was drawn at
-   66.3 AU instead of 95.4 AU, Haumea at 34.7 instead of 49.7 AU. Pluto
-   keeps its Standish row (SPICE is primary 2025-2031). */
+/* DATA — real published values: JPL Keplerian elements (Standish, J2000 Table 1 + rates; SBDB epoch JD 2461200.5 TDB); full provenance in git history (trimmed for shell budget, route-audit). */
 var PLANETS=[
  {id:'mercury',name:'Mercury',a:0.38709927,e:0.20563593,I:7.00497902,L:252.25032350,lp:77.45779628,om:48.33076593,period:87.969,rates:[0.00000037,0.00001906,-0.00594749,149472.67411175,0.16047689,-0.12534081],t2:[0.38709843,0.20563661,7.00559432,252.25166724,77.45771895,48.33961819,0.00000000,0.00002123,-0.00590158,149472.67486623,0.15940013,-0.12214182],rotH:1407.51,tilt:0.03,rotLabel:'58.65 days sidereal (solar day 176 days)',diam:'4,879 km',mass:'3.30×10²³ kg',grav:'3.7 m/s²',temp:'167 °C mean',atmo:'Trace exosphere (O₂, Na, H)',moons:0,color:0x9ca3af,vr:0.9,fact:'The fastest planet — it races around the Sun in 88 days, yet its surface swings from 430 °C by day to −180 °C at night. Its orbit is the most eccentric of any planet (e = 0.206). It spins once in 58.65 days — exactly 3 rotations per 2 orbits — so one solar day, sunrise to sunrise, lasts 176 Earth days.'},
  {id:'venus',name:'Venus',a:0.72333566,e:0.00677672,I:3.39467605,L:181.97909950,lp:131.60246718,om:76.67984255,period:224.701,rates:[0.00000390,-0.00004107,-0.00078890,58517.81538729,0.00268329,-0.27769418],t2:[0.72332102,0.00676399,3.39777545,181.97970850,131.76755713,76.67261496,-0.00000026,-0.00005107,0.00043494,58517.81560260,0.05679648,-0.27274174],rotH:-5832.6,tilt:177.36,diam:'12,104 km',mass:'4.87×10²⁴ kg',grav:'8.9 m/s²',temp:'465 °C',atmo:'96.5% CO₂, thick H₂SO₄ clouds',moons:0,color:0xf59e0b,vr:1.45,fact:'The hottest planet. A crushing CO₂ atmosphere traps heat at 465 °C, and Venus spins backwards (retrograde) so slowly that its sidereal day, 243 Earth days, is longer than its year.'},
@@ -4982,14 +4947,12 @@ var pendingCustomSite=null;
 window.UniverseFreeLanding={hasRealTerrain:hasRealTerrain,canLandOn:canLandOn,hasGlobalDem:hasGlobalDem,realTerrain:Object.keys(REAL_TERRAIN).sort(),globalDem:Object.keys(GLOBAL_DEM_FILE).sort()};
 function moonSurfBtns(){return ''}
 var surfScene=new THREE.Scene();
+surfScene.background=new THREE.Color(0);
 var surfCamera=new THREE.PerspectiveCamera(74,innerWidth/innerHeight,0.3,12000);
 var surfaceActive=false, currentSurf=null, lastSurfKey='earth', surfCache={},jumpHeight=0,jumpVelocity=0,surfGrounded=true;
 var surfYaw=0,surfPitch=0,surfYawT=0,surfPitchT=0,surfPos=new THREE.Vector3(0,0,0), walking=false, walkBob=0, walkBobT=0, surfSimS=0;
 /* ===== FIX3 — REAL SURFACE SKIES: gradient, haze, Sun disc =====
-   The old surface sky was a flat fill: surfScene.background = cfg.sky, one
-   uniform colour in every direction. From Mars that read as flat soft
-   brown, and the Sun — a 100/256 bright core inside an amber halo the
-   same colour as that fill — vanished into it. A real sky is never a flat
+   The old surface sky was a flat fill. A real sky is never a flat
    fill: it is paler toward the horizon (more air along the line of sight)
    and deeper overhead, brighter around the Sun where dust forward-scatters
    sunlight, and dark at night. So every surface now gets a gradient sky
@@ -5991,7 +5954,7 @@ function surfSkyCompute(cfg,ms){
    if(!airless&&!launchActive){
     if(!sky.dayBgC){sky.dayBgC=new THREE.Color(cfg.sky);sky.nightBgC=new THREE.Color(SURF_NIGHT_BG[cfg.id]||0x05070d);}
     var nf=s01((-aa.altDeg+1)/19); /* polish28: full dark at astronomical night -18 deg (was -16 on Earth) */if(sky.dome)sky.dome.material.uniforms.uTwilight.value=s01(1-Math.abs(aa.altDeg)/12);
-    surfScene.background.lerpColors(sky.dayBgC,sky.nightBgC,nf);
+    (surfScene.background??=new THREE.Color(cfg.sky)).lerpColors(sky.dayBgC,sky.nightBgC,nf);
     if(surfScene.fog&&sky.dome)surfScene.fog.color.copy(sky.dome.material.uniforms.uHor.value).multiplyScalar(1-nf);
     if(sky.dome)sky.dome.material.uniforms.uNight.value=nf;
    }
@@ -7054,6 +7017,8 @@ function releaseHeavyWindow(kind){
  /* Held texture decodes resume on release, not on the next tick. */
  try{window.UniverseRuntime?.pumpTextures?.();}catch(e){}
 }
+let launchDuplicateReleased=false;
+function releaseLaunchDuplicate(){try{if(launchDuplicateReleased||typeof destinationReturnModel==='undefined'||!destinationReturnModel||typeof launchState==='undefined'||!launchState||!launchState.handedOff)return;const L=typeof lcSurf==='function'?lcSurf():null;if(!L||!L.model||!L.model.releaseUpperDuplicate)return;launchDuplicateReleased=true;const keep=new Set();destinationReturnModel.group.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const v of Object.values(m))if(v&&v.isTexture&&v.source&&v.source.data)keep.add(v.source.data);});const out=L.model.releaseUpperDuplicate(keep);try{L.continuous?.tiles?.shedResident?.(18,16);}catch(e){}window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'upper-duplicate',...out},true);}catch(e){}}
 async function prepareCleanDragon(progress){
  if(destinationReturnModel)return destinationReturnModel;
  if(!destinationReturnLoad){
@@ -7067,7 +7032,7 @@ async function prepareCleanDragon(progress){
    if(!await LunxAssets.approvedDragonExtract(candidate))throw Error('Verified original Dragon assembly unavailable');
    return await LunxModel.loadPhysicalReturn(THREE,LunxAssets.DRAGON_SOURCE.isolated,progress);
   }finally{if(heartbeat)clearInterval(heartbeat);releaseHeavyWindow('capsule-preload');}
- })().then(m=>{window.UniverseCinematic?.tuneVehicleSampling(renderer,m.group);destinationReturnModel=m;try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'ready',loadMs:Math.round(performance.now()-started)},true);}catch(e){}return m;}).catch(e=>{try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'failed',loadMs:Math.round(performance.now()-started),error:String(e?.message||e)},true);}catch(_){}throw e;}).finally(()=>destinationReturnLoad=null);
+ })().then(m=>{window.UniverseCinematic?.tuneVehicleSampling(renderer,m.group);destinationReturnModel=m;if(typeof releaseLaunchDuplicate==='function')releaseLaunchDuplicate();try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'ready',loadMs:Math.round(performance.now()-started)},true);}catch(e){}return m;}).catch(e=>{try{window.UniverseFlightRecorder?.event('capsule-visual',{state:'failed',loadMs:Math.round(performance.now()-started),error:String(e?.message||e)},true);}catch(_){}throw e;}).finally(()=>destinationReturnLoad=null);
  }
  return destinationReturnLoad;
 }
@@ -10811,7 +10776,7 @@ function lcContinueDragon(st){
  const availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);
  const minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,epoch);
  const target=requested==='manual'||fuel<=0?'earth':requested;
- if(st.handoffStaging)return true; /* anticipate-3: staged handoff already running, never stack a second */
+ launchDuplicateReleased=false;if(st.handoffStaging)return true; /* anticipate-3: staged handoff already running, never stack a second */
  st.handoffStaging=true;
  /* anticipate-3 (owner log 04:21Z): shed worked, capsule ready,
   * SECO reached, tab died in the orbitHandoff instant — release,
@@ -10843,7 +10808,7 @@ function lcContinueDragon(st){
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
    /* SECO continuity: capsule separation is NOT an exit —
       launchActive/body.launching stay, transfer owns the view. */
-   st.handedOff=true;st.orbitTarget=target;
+   st.handedOff=true;st.orbitTarget=target;try{const _g=document.getElementById('launchAssetGate');if(_g&&_g.dataset.state==='streaming'){_g.dataset.state='ready';_g.style.display='none';}}catch(e){} /* route-audit: surface stops rendering at handoff, so a streaming gate froze opaque over destination + blocked texture promotion */ if(typeof releaseLaunchDuplicate==='function')releaseLaunchDuplicate();
    /* Chosen view persists across handoff (polish39): the launch
     * eye stop maps to its destination equivalent (cabin stops stay
     * cabin, external stops stay external chase with drag/distance
@@ -10953,7 +10918,7 @@ function startLaunch(){
  launchState.launchEpoch=null;
  launchState.cues=window.UniverseCues?UniverseCues.createCueEngine({
   stage:function(){lcFlightCmd({stage:true});lcSetMsg(launchState&&launchState.vehicle==='falcon-heavy'&&!launchState.sideSep?'Manual staging commanded — side boosters separate now.':'Manual staging commanded — MECO now.');},
-  watchBooster:function(){lcTrackS2=false;if(window.UniverseLaunchCam)window.UniverseLaunchCam.set('chase');},
+  watchBooster:function(){lcSelectCamera('booster');}, /* route-audit: raw chase framed booster while culling targeted upper, so booster could be culled/cold in frame */
   /* Package 4, item D — booster-attitude cue: re-engage the
      autopilot (the proven controller). In the tested roll/yaw/pitch
      miscommands that recovers the booster; missing the cue ends in
@@ -11388,7 +11353,7 @@ function updateLaunch(dt){
      targetAltitudeM:lcNumInput('lcTargetAlt',200)*1000,
      targetInclinationDeg:lcNumInput('lcTargetInc',28.6084),
      dragonMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).flownMassKg,
-     stage1ReserveKg:lcNumInput('lcReserve',60)*1000,
+     stage1ReserveKg:lcNumInput('lcReserve',30)*1000,
      guidance:manualGuidance?'manual':'autopilot',
      manualPitchDeg:manualGuidance?lcNumInput('lcPitch',0):null,
      manualThrottle:manualGuidance?lcNumInput('lcThrottle',100)/100:null
@@ -11494,11 +11459,11 @@ function updateLaunch(dt){
     /* Follow selection drives the tracked point (ground camera +
      * chase views); the booster camera view anchors on the same
      * core in universe-launch-cam.js. */
-    if(st.followCore==='side-left'||st.followCore==='side-right'){
+    if(st.sep&&lcTrackS2){ /* route-audit desktop: dragon view sets lcTrackS2, but followCore centre overrode trackPos to the landed booster — camera left at booster, Dragon 374 km away invisible, Earth/blue void */
+     st.trackPos.copy(L.s2.position);st.trackPos.y+=12;
+    }else if(st.followCore==='side-left'||st.followCore==='side-right'){
      var _fa=L.heavyAnchors&&L.heavyAnchors[st.followCore];
      if(_fa){st.trackPos.copy(_fa.position);st.trackPos.y+=20;}
-    }else if(st.followCore==='dragon'&&st.sep){
-     st.trackPos.copy(L.s2.position);st.trackPos.y+=12;
     }else if(st.followCore==='centre'&&st.sep){
      st.trackPos.copy(L.s1.position);st.trackPos.y+=20;
     }
@@ -11710,7 +11675,7 @@ document.getElementById('lcAsset').onchange=async function(){if(!qaMode){this.va
    things that cannot start are a return with no flight state at all,
    or one asked for while the Falcon is still flying (sequencing: the
    return loop only runs after mission end). */
-document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(physicalTransfer&&!physicalTransfer.stop&&physicalTransfer.state.propulsion){if(physicalTransfer.to==='earth'&&physicalTransfer.state.propulsion.returnToEarth){lcSetMsg('Return to Earth already in progress — watch the phase counter.');return;}const ok=startPhysicalTransfer('earth',{});lcSetMsg(ok?'Return to Earth commanded — deorbit guidance armed, physics decides.':'Return could not start from the current state — trajectory preserved.');return;}if(!st||!st.done){lcSetMsg('Still flying — the return starts after orbit insertion.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;lcAudioStart();try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,weather:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const [dem,weatherPack]=await Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]);if(launchState!==st||!launchActive)return;options.weather.archive=weatherPack;options.weather.epochMs=simMs-(st.snap?.t||0)*1000;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;/* Polish39: return keeps the chosen view exactly as set — no forced chase. */lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
+document.getElementById('lcDragonReturn').onclick=async function(){const st=launchState;if(physicalTransfer&&!physicalTransfer.stop&&physicalTransfer.state.propulsion){if(physicalTransfer.to==='earth'&&physicalTransfer.state.propulsion.returnToEarth){lcSetMsg('Return to Earth already in progress — watch the phase counter.');return;}const ok=startPhysicalTransfer('earth',{});lcSetMsg(ok?'Return to Earth commanded — deorbit guidance armed, physics decides.':'Return could not start from the current state — trajectory preserved.');return;}if(!st||!st.done){lcSetMsg('Still flying — the return starts after orbit insertion.');return;}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;lcAudioStart();try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,weather:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const [dem,weatherPack]=await Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]);if(launchState!==st||!launchActive)return;options.weather.archive=weatherPack;options.weather.epochMs=simMs-(st.snap?.t||0)*1000;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;st.returnMission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options,{kind:'dragon',initial:st.snap,solver:UniverseDragonReturn}):UniverseDragonReturn.create(st.snap,options);for(const id of ['lcEntryProfile','lcEntryDensity','lcEntryCondition'])document.getElementById(id).disabled=true;document.getElementById('lcChuteRequest').disabled=false;st.returnSnap=st.returnMission.snapshot();st.returnAcc=0;lcTrackS2=true;if(window.UniverseLaunchCam&&['ground','booster'].includes(UniverseLaunchCam.mode()))lcSelectCamera('dragon');/* route-audit: explicit Return click must frame the returning capsule; ground/booster view left it invisible at 203 km over a blue Earth disc, HUD frozen-looking. Cabin/dragon choices kept. */lcSetMsg((gate.warnings.length?'Warning: '+gate.warnings.join('; ')+'. Proceeding anyway — physics decides. ':'')+'Return started — orbital state, dynamic heat and persistent surface damage. '+(dem?'Coarse elevation grid; projected geographic frame.':'Reference sphere only: terrain unavailable.')+' Simulation only.');}catch(e){lcSetMsg(e.message);}finally{st.returnPreparing=false;}};
 document.getElementById('lcChuteRequest').onclick=function(){launchState?.returnMission?.controls({deploy:true});};
 document.getElementById('lcIgnite').onclick=function(){startLaunch();if(!launchState)return; this.textContent='🔥'; this.classList.add('flying'); this.setAttribute('aria-label','Flying — tap to restart'); this.title='Flying — tap to restart'};
 /* Flight control panel (Package 1): autopilot/manual switch, throttle,
@@ -11845,7 +11810,7 @@ function lcFuelPlanSync(){
   * recovers all three cores and captures at the Moon;
   * 55.9 t/core honestly misses stable orbit at this mass.
   * Warn-and-allow: guide the reserve, never refuse. */
- var reserveT=lcNumInput('lcReserve',60);
+ var reserveT=lcNumInput('lcReserve',30);
  var reserveWarn=lcIsHeavy()&&plan.flownMassKg>27000&&reserveT>30;
  if(reserveWarn)parts.push('Reserve '+reserveT+' t/core is too high for this Heavy mass — set Reserve to ~30 t/core (proven in the model: 27,000 kg Moon declaration, 178x204 km parking orbit at 28.6° inclination, all three cores recovered, lunar capture; at 37,530 kg flown 32 t/core still orbits and lands, 34 t/core periapsis 100 km, 35 t/core 4 km, 36 t/core -82 km — no stable parking orbit); physics decides');
  /* Total-mission honesty (headless proof 2026-12-12): departure

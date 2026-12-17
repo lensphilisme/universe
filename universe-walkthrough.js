@@ -1,17 +1,4 @@
-/* Mobile walkthrough UI (owner order 2026-12-14).
- *
- * Presentation + flow only: every existing control keeps its id,
- * default and app.js wiring; this module only moves the Flight
- * control controls into a bottom step-by-step sheet (one decision
- * per step, no scrolling on a 375x640 phone), replaces the paragraph
- * walls with a small italic info button per control that teaches the
- * real science with the current numbers plugged in, and leaves the
- * camera to the single eye icon (booster / Dragon / LCD screens /
- * cabin / windows are stops on its cycle, not labelled buttons).
- *
- * Loaded before renderer-bootstrap.js, so before app.js: moving DOM
- * nodes here cannot drop listeners app.js attaches later by id.
- */
+/* Mobile walkthrough UI (owner order 2026-12-14): presentation/flow only; full notes in git history (trimmed for shell budget, route-audit). */
 (function (root) {
   'use strict';
   var $ = function (id) { return typeof document === 'undefined' ? null : document.getElementById(id); };
@@ -49,7 +36,7 @@
       reqKg = Math.ceil(ratio <= capsule / dryFloor ? capsule * (1 - 1 / ratio) : dryFloor * (ratio - 1));
     }
     return { craft: craft, shield: shield, fuel: fuel, capsule: capsule, flown: flown, dry: dry, dv: dv, req: req, reqKg: reqKg, dest: dest,
-      vehicle: val('lcVehicle'), reserveT: num('lcReserve', 60), spacecraft: val('lcSpacecraft') || craft.id, targetAltKm: num('lcTargetAlt', 200) };
+      vehicle: val('lcVehicle'), reserveT: num('lcReserve', 30), spacecraft: val('lcSpacecraft') || craft.id, targetAltKm: num('lcTargetAlt', 200) };
   }
   function orbitSpeed(altKm) { var mu = 3.986004418e14, r = 6371000 + altKm * 1000; return Math.sqrt(mu / r); }
 

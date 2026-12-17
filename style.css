@@ -1124,3 +1124,17 @@ body.reduce-motion .entry-choice,body.reduce-motion #cinemaVeil,
 body.reduce-motion .tgl::after,body.reduce-motion .atmo-layer,
 body.reduce-motion #flightHud #flHudBar,body.reduce-motion #launchRingArc,
 body.reduce-motion .gate-halo,body.reduce-motion #launchStages li{transition:none}
+/* route-audit: mid-flight streaming restore is a compact banner, never an opaque full-screen black panel over the flight; cue clears the open time panel */
+#launchAssetGate[data-state="streaming"]{inset:auto 8px 118px 8px;background:rgba(2,6,18,.72);border:1px solid rgba(125,211,252,.35);border-radius:14px;padding:10px 14px;pointer-events:none}
+#launchAssetGate[data-state="streaming"] .gate-ringwrap,#launchAssetGate[data-state="streaming"] #launchStages,#launchAssetGate[data-state="streaming"] .gate-kicker,#launchAssetGate[data-state="streaming"] .gate-shell h2{display:none}
+#launchAssetGate[data-state="streaming"] button{pointer-events:auto}
+body.launch-hud-open #lcCueBanner{top:calc(64px + var(--timeH,0px) + env(safe-area-inset-top))}
+/* route-audit Step5 Landing: long Continue button full-width, controls wrap inside grid desktop+phone, no overlap */
+.wt-step label,.wt-step>button{overflow-wrap:anywhere;box-sizing:border-box}.wt-step>button{grid-column:1/-1}.wt-step input{box-sizing:border-box;min-width:0}
+/* route-audit compact walkthrough: tiny italic i visual (44px transparent hit area via ::after), compact buttons, zero scroll desktop+phone */
+#wtSheet .wt-i{width:26px;height:26px;min-width:26px;min-height:26px;padding:0;background:transparent;border:0}
+#wtSheet .wt-nav button{min-height:40px;font-size:14px}
+#wtSheet .wt-radio{min-height:38px;padding:5px 8px}
+#wtSheet .wt-step select,#wtSheet .wt-step input[type=number]{min-height:38px;padding:6px 8px}
+#wtSheet .wt-step{gap:6px}
+#wtSheet #wtClose{width:36px;height:36px;min-width:36px;min-height:36px}
