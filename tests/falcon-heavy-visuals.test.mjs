@@ -131,13 +131,32 @@ test('nose cones and struts: shared geometry, real placement, no lettering', () 
   assert.ok(Math.abs((bb.max.x - bb.min.x) - 3.66) < 0.1,
     `cone base diameter ${bb.max.x - bb.min.x}`);
   const struts = Heavy.buildStruts(T);
-  assert.equal(struts.children.length, 4, 'two struts per side');
+  assert.equal(struts.children.filter((c)=>/strut (left|right)/.test(c.name)).length, 8, 'paired struts, two heights, two sides');
   const geos = new Set(struts.children.map((s) => s.geometry));
-  assert.equal(geos.size, 1, 'one shared strut geometry');
-  for (const s of struts.children) {
-    assert.ok(Math.abs(Math.abs(s.position.x) - Heavy.DIMS.coreSpacingM / 2) < 1e-9);
-    assert.ok(Heavy.DIMS.strutHeightsM.includes(s.position.y));
+  assert.equal(geos.size, 3, 'shared strut + fitting + bearing geometry');
+  assert.equal(struts.children.filter((c)=>/linkage brace/.test(c.name)).length, 8, 'crossed truss braces');
+  struts.userData.setAttached(false);
+  assert.ok(struts.children.filter((c)=>c.visible).every((c)=>c.userData.stub), 'only centre stubs remain after sep');
+  assert.ok(struts.children.some((c)=>c.visible), 'stubs remain');
+  for (const s of struts.children.filter((c)=>/strut (left|right)/.test(c.name))) {
+    assert.ok(Math.abs(s.userData.homePos.x) > Heavy.DIMS.coreRadiusM && Math.abs(s.userData.homePos.x) < Heavy.DIMS.coreSpacingM);
+    assert.ok(Heavy.DIMS.strutHeightsM.includes(s.userData.homePos.y));
+    assert.ok(s.scale.y < 1.6, 'slender linkage, not a full-width bar');
   }
+  // batch85: stubs reparented to cores at separation return home on reset, twice
+  const homes = struts.userData.stubs.map((s) => s.position.clone());
+  for (let flight = 0; flight < 2; flight++) {
+    const core = new T.Group(); core.position.set(50, -20, 9); core.rotation.z = 0.7;
+    [...struts.userData.stubs].forEach((s) => core.attach(s));
+    assert.ok(struts.userData.stubs.every((s) => s.parent === core));
+    struts.userData.restoreStubs();
+    struts.userData.stubs.forEach((s, i) => {
+      assert.equal(s.parent, struts);
+      assert.ok(s.position.distanceTo(homes[i]) < 1e-9, 'stub home restored');
+      assert.equal(s.visible, true);
+    });
+  }
+  assert.match(app, /batch85 stubs home before sync/);
   // No SPACEX lettering is introduced by the Heavy module or wiring.
   const heavySrc = readFileSync(new URL('../universe-heavy.js', import.meta.url), 'utf8');
   assert.ok(!/SPACEX/.test(heavySrc.replace(/No SPACEX lettering[^.]*\./, '')));
@@ -204,7 +223,7 @@ test('LZ-1/LZ-2 pads 300 m apart and a functional droneship deck', () => {
   // App stations the ship at the modelled centre site and poses
   // side cores onto their pads.
   assert.match(app, /lcDroneshipStation\(L,snap\)/);
-  assert.match(app, /lcCorePose\(L,_core,_anchor,_sitePos,_core\.landingSite\.downrangeM\)/);
+  assert.match(app, /lcCorePose\(L,_core,_anchor,_sitePos,_core\.landingSite\.downrangeM,_gap/);
 });
 
 test('fuel warning is vehicle-aware: Moon declaration on Heavy does not warn falsely', () => {

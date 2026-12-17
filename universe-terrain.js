@@ -47,35 +47,11 @@ function localPhotoSpec(id,dem){
  })());
  return photoSpecs.get(key);
 }
-// Sub-pixel material approximation only: never alters DEM elevations,
-// contact, geographic albedo or invents identifiable rocks/craters.
-const microMaps=new WeakMap();
-function applyMicroDetail(T,id,mesh,span){
- const strength={moon:.24,mars:.20,mercury:.22,ceres:.18,pluto:.14,europa:.12,enceladus:.12,mimas:.18,tethys:.18,dione:.18,rhea:.18,triton:.12}[id];
- if(!strength||!mesh?.geometry||!mesh.material?.isMeshStandardMaterial)return false;
- let maps=microMaps.get(T);if(!maps){maps=new Map();microMaps.set(T,maps);}
- let tex=maps.get(id);
- if(!tex){
-  const n=256,buf=new Uint8Array(n*n*4);
-  const hash=(x,y)=>{let v=Math.imul(x+17,374761393)^Math.imul(y+31,668265263);v=Math.imul(v^(v>>>13),1274126177);return ((v^(v>>>16))>>>0)/4294967295;};
-  const h=(x,y)=>{x=(x+n)%n;y=(y+n)%n;return hash(x,y)*.55+hash(Math.floor(x/4),Math.floor(y/4))*.3+hash(Math.floor(x/16),Math.floor(y/16))*.15;};
-  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(h(x+1,y)-h(x-1,y))*.65,dy=(h(x,y+1)-h(x,y-1))*.65,l=Math.hypot(dx,dy,1),k=(y*n+x)*4;buf[k]=Math.round(127.5*(1-dx/l));buf[k+1]=Math.round(127.5*(1-dy/l));buf[k+2]=Math.round(127.5*(1+1/l));buf[k+3]=255;}
-  tex=new T.DataTexture(buf,n,n,T.RGBAFormat);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.anisotropy=8;tex.channel=1;tex.needsUpdate=true;maps.set(id,tex);
- }
- const p=mesh.geometry.attributes.position,uv=new T.Float32BufferAttribute(new Float32Array(p.count*2),2);
- // 1.28 m material period = 5 mm texel spacing. Independent UVs leave
- // geographic image registration untouched. Mipmaps suppress distant grain.
- const period=1.28;
- if(Number.isFinite(span)){const n=Math.round(Math.sqrt(p.count));if(n*n!==p.count)return false;for(let j=0;j<n;j++)for(let i=0;i<n;i++)uv.setXY(j*n+i,(i/(n-1)-.5)*span/period,(.5-j/(n-1))*span/period);}
- else for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/period,-p.getZ(i)/period);
- mesh.geometry.setAttribute('uv1',uv);mesh.material.normalMap=tex;mesh.material.normalScale.set(strength,strength);mesh.material.needsUpdate=true;
- mesh.userData.microDetail={kind:'illustrative material micro-normal only',texelM:.005,periodM:period,strength};
- return true;
-}
+function applyMicroDetail(){return false;} /* batch99 no invented grain */
 async function siteImagery(T,group){
  if(group.userData.siteImageryPromise)return group.userData.siteImageryPromise;
  return group.userData.siteImageryPromise=(async()=>{
-  try{const r=await fetch('assets/terrain/earth-site-hd.json');if(!r.ok)throw Error('HD imagery not published');const m=await r.json();const small=Math.min(screen.width,screen.height)<=820&&new URLSearchParams(location.search).get('v60')!=='master';
+  try{const r=await fetch('assets/terrain/earth-site-hd.json');if(!r.ok)throw Error('HD imagery not published');const m=await r.json();const small=(window.UniverseRuntime?.constrained||Math.min(screen.width,screen.height)<=820)&&new URLSearchParams(location.search).get('v60')!=='master' /* batch202 */;
    /* Essential, not approach: launch preparation awaits this imagery
     * (apply() Earth path) while the launch gate holds every
     * non-essential queue job — at approach priority the gate waited
@@ -222,7 +198,7 @@ async function backdrop(T,cfg,group){
   const far=await texture(T,'assets/terrain/'+d.albedo,window.UniverseRuntime?.BASE_TEX_PRIORITY.essential);repairRegionAlbedo(far);const hd=await siteImagery(T,group);
   // Matching 128/256 subdivisions at both common boundaries. At 680m
   // use exactly the same vertices as the sixteen highest-detail tiles.
-  const mobile=window.UniverseRuntime?.report().mobile??(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820);
+  const mobile=window.UniverseRuntime?.constrained?? /* batch170 */(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820);
   const specs=backdropSpecs(mobile,!!hd,d.span);
   for(const s of specs){if(s.key==='near'){s.map=hd.map;s.span=hd.span;}else{s.map=far;s.span=d.span;}}
   state.mobileBand=mobile;state.ringTriangles=specs.reduce((v,s)=>v+ringTriangles(s),0);
@@ -330,7 +306,7 @@ function mountTiles(T,cfg,group){
   return h;
  };
  const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
- const N=32,mobile=window.UniverseRuntime?.report().mobile??(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820),maxResident=mobile?96:180,maxBuildPerUpdate=mobile?8:16;
+ const N=32,mobile=window.UniverseRuntime?.constrained??window.UniverseRuntime?.mobile /* batch172 */??(typeof screen!=='undefined'&&Math.min(screen.width,screen.height)<820),maxResident=mobile?96:180,maxBuildPerUpdate=mobile?8:16; /* batch138 constrained */
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0,side:T.DoubleSide});
  const parent=new T.Group();parent.name='Surveyed DEM tile shell — '+cfg.id;group.add(parent);
  /* Static local matrices: tile geometry is baked in group coordinates,
@@ -487,7 +463,7 @@ async function apply(T,cfg,group){
     if(spec)tex.userData=Object.assign({},tex.userData,{sharedPhoto:cfg.id});
     if(group.userData.customTerrainApplied){if(spec&&window.UniverseRuntime?.sharedTextures)UniverseRuntime.sharedTextures.release(tex,'surface-photo:'+cfg.id);else tex.dispose();}
     else{
-     tex.anisotropy=16;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
+     tex.anisotropy=(window.UniverseRuntime?.constrained?8:16) /* batch204 */;tex.wrapS=tex.wrapT=T.ClampToEdgeWrapping;
      if(spec){setMap(T,ground,tex,spec.span);group.userData.surfaceAlbedo={source:spec.source,span:spec.span,pixels:tex.image.width,nativeResolutionM:spec.nativeMPerPixel,detailElevationM:dem.detailSurvey?.nativeSpacingM||null,latitude:spec.latitude,longitude:spec.longitude};}
      else{ground.material.map=tex;ground.material.vertexColors=false;ground.material.color.set(0xffffff);ground.material.needsUpdate=true;}
      group.userData.imageryStatus={state:'ready',registered:!!spec,source:spec?.source||dem.albedoSource||dem.albedo,pixels:tex.image.width};

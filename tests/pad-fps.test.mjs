@@ -112,7 +112,7 @@ test('vehicle LOD is default-on for mobile in app.js, opt-out flag preserved, QA
  // Polish5: same mobile boolean read directly (report() built a
  // nested object graph per frame just to reach .mobile).
  assert.match(app,/const runtimeMobile=!!window\.UniverseRuntime\?\.mobile;/);
- assert.match(app,/!allowExperimentalLOD&&!frozenComparison&&runtimeMobile/);
+ assert.match(app,/!allowExperimentalLOD&&!frozenComparison&&runtimeConstrained/);
  // Persistent swaps: restore only when the draw did not run LOD.
  assert.match(app,/if\(!vehicleLOD\)L\?\.vehicleLOD\?\.restore\(\)/);
 });
@@ -192,6 +192,6 @@ test('cold manager: orphaned released resources stay released; used restores are
 
 test('scene LOD static-camera throttle is mobile-only with pending-reveal and view-switch bypass',()=>{
  const model=readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
- assert.match(model,/productionMobile&&cam\?\.position/);
+ assert.match(model,/productionConstrained&&cam\?\.position/);
  assert.match(model,/sceneLodGate\.view===view&&!\(rep\.pendingShow>0\)&&now-sceneLodGate\.at<200/);
 });

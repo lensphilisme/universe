@@ -50,7 +50,7 @@ function warpBudget(warp){
 }
 function longitudeGap(lon,west,east){
  lon=((lon+PI)%(2*PI)+2*PI)%(2*PI)-PI;
- return Math.min(...[-2*PI,0,2*PI].map(offset=>Math.max(west-(lon+offset),0,lon+offset-east)));
+ let best=Infinity;for(let o=-2*PI;o<=2*PI;o+=2*PI){const g=Math.max(west-(lon+o),0,lon+o-east);if(g<best)best=g;}return best;
 }
 function releaseTileImage(image){if(!image)return;image.dispose?.();image.image?.close?.();}
 async function loadTilePair(dem,imagery){
@@ -60,8 +60,8 @@ async function loadTilePair(dem,imagery){
  return [d.value,i.status==='fulfilled'?i.value:null];
 }
 function mount(T,E,group,origin,texture,globalDEM){
- const mobile=(root.UniverseRuntime?.report().device?.constrained??root.UniverseRuntime?.report().mobile)??(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
- const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.DoubleSide,fog:false});
+ const mobile=(root.UniverseRuntime?.constrained??root.UniverseRuntime?.mobile??root.UniverseRuntime?.report?.().device?.constrained)?? /* batch172/176 */(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
+ const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.FrontSide /* batch217 */,fog:false});
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
  /* Static local matrices: parent sits at the origin offset and each tile
   * mesh at its centre, both set once; refinement/eviction write
@@ -88,7 +88,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   edge.forEach(([i,j])=>vertex(i,j,-skirt));
   for(let k=0;k<edge.length;k++){const [i,j]=edge[k],[ii,jj]=edge[(k+1)%edge.length],a=j*(N+1)+i,b=jj*(N+1)+ii,c=start+k,d=start+(k+1)%edge.length;idx.push(a,c,b,b,c,d);}
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
-  const m=new T.Mesh(g,image?new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.DoubleSide,fog:false}):mat);m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);freezeTile(m);n.mesh=m;stats.resident++;return m;
+  const m=new T.Mesh(g,image?new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.FrontSide /* batch217 */,fog:false}):mat);m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);freezeTile(m);n.mesh=m;stats.resident++;return m;
  }
  for(let y=0;y<4;y++)for(let x=0;x<4;x++){const n=make(2,x,y);geom(n,null);roots.push(n);}
  for(const [y,north,south] of [[-1,PI/2,MAX_LAT],[-2,-MAX_LAT,-PI/2]]){const n=make(-1,0,y,{west:-PI,east:PI,north,south});geom(n,null);roots.push(n);}
@@ -208,7 +208,7 @@ function mount(T,E,group,origin,texture,globalDEM){
    const descendants=[];
    const collect=n=>{for(const c of n.children||[]){collect(c);if(c.mesh||c.loading||c.buildQueued)descendants.push(c);}};
    collect(best);
-   descendants.sort((a,b)=>b.z-a.z||groundDistance(b,lastLat,lastLon)-groundDistance(a,lastLat,lastLon));
+   const _gd=new Map(descendants.map(c=>[c,groundDistance(c,lastLat,lastLon)]));descendants.sort((a,b)=>b.z-a.z||_gd.get(b)-_gd.get(a)); /* distance once per tile, not per comparison */
    let disposedHere=0;
    for(const c of descendants){
     if(left<=0||stats.resident<=target)break;
@@ -231,8 +231,8 @@ function mount(T,E,group,origin,texture,globalDEM){
   let evictionPending=0,heavyHolder=null;
   try{evictionPending=root.__evictionPending?.()||0;}catch(e){}
   try{heavyHolder=(typeof root.__heavyHolder==='function'?root.__heavyHolder():root.__heavyHolderKind)||null;}catch(e){}
-  const buildHeld=mobile&&(heavyHolder||evictionPending>0);
-  for(let bi=0;!buildHeld&&bi<Math.min(mobile?2:8,warpBudget(root.UniverseSpeed?.get?.()).buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();job.n.buildQueued=false;
+  const buildHeld=mobile&&(heavyHolder||evictionPending>0); /* batch33 1 build/tick */
+  for(let bi=0;!buildHeld&&bi<Math.min(mobile?1:8,warpBudget(root.UniverseSpeed?.get?.()).buildPerTick)&&buildQueue.length;bi++){const job=buildQueue.shift();job.n.buildQueued=false;
    if(nodes.get(job.n.id)!==job.n||job.n.mesh){releaseTileImage(job.image);stats.abandoned++;}
    else{try{geom(job.n,job.d,job.image);stats.loaded++;if(job.image)stats.imageryLoaded++;}catch(e){releaseTileImage(job.image);stats.failures++;}}}
   stats.buildQueued=buildQueue.length;stats.visible=0;stats.level=2;const p=camera.position.clone().sub(origin),v=[p.x,p.y+R,p.z],r=Math.hypot(...v),h=Math.max(0,r-R);
@@ -247,7 +247,7 @@ function mount(T,E,group,origin,texture,globalDEM){
    frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem);
   }
   requests.clear();
-  policy=refinePolicy(mobile,h,mobile?camera.userData?.renderViewportHeight:innerHeight);
+  policy=refinePolicy(mobile,h,mobile?camera.userData?.renderViewportHeight:(typeof innerHeight!=='undefined'?innerHeight:800) /* batch176 */);
   const wb=warpBudget(root.UniverseSpeed?.get?.());stats.warp=wb.warp;
   if(mobile)policy={...policy,errorThreshold:policy.errorThreshold*wb.errorScale};
   for(const n of roots.slice().sort((a,b)=>groundDistance(a,lat,lon)-groundDistance(b,lat,lon)))visit(n,lat,lon,h,policy.screenH,frustum);
@@ -258,7 +258,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   const anticipateTarget=root.__anticipateAdmission?.residentTarget;
   if(Number.isFinite(anticipateTarget))shedResident(anticipateTarget);
   const pressure=tilePressure(requests.size,stats.resident,stats.loading,maxResident);
-  const budget={left:pressure?Math.max(policy.disposeBudget,8):policy.disposeBudget};for(const n of roots)prune(n,budget,pressure);
+  const budget={left:pressure?Math.max(policy.disposeBudget,4):policy.disposeBudget};for(const n of roots)prune(n,budget,pressure);
   /* Queue shedding: admit only the nearest/most-complete requests
      up to the warp admission cap; the rest are dropped this tick
      (re-requested next tick if still wanted) instead of queueing

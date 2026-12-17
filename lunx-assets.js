@@ -30,6 +30,8 @@ function startupJournal(value){
  }catch{}return null;
 }
 function memoryConstrainedDevice(){
+ /* Batch29: weak desktop constrained (dedupe/workers/caps). */
+ if(globalThis.UniverseRuntime?.constrained)return true;
  return typeof navigator!=='undefined'&&(/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(navigator.deviceMemory>0&&navigator.deviceMemory<=4));
 }
 
@@ -820,9 +822,9 @@ async function pad(T,L,parent,blob){
    * signature covers type, every scalar/colour/vector prop, texture
    * objects and defines; animated/shader/custom materials excluded
    * inside dedupeMaterials. */
-  const padConstrained=!!(window.UniverseRuntime?.report().mobile||window.UniverseRuntime?.report().device?.constrained);
+  const padConstrained=!!(window.UniverseRuntime?.mobile /* batch171 */||window.UniverseRuntime?.constrained);
   const materialDedupe=padConstrained&&LunxModel.dedupeMaterials?LunxModel.dedupeMaterials(T,root,[],allow):null;
-  try{const inst=LunxModel.batchRigid(T,root,[],[],allow,classify),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.report().mobile?6*1024*1024:16*1024*1024,classify);
+  try{const inst=LunxModel.batchRigid(T,root,[],[],allow,classify),merged=await LunxModel.mergeRigid(T,root,[],[],allow,window.UniverseRuntime?.constrained?6*1024*1024:16*1024*1024 /* batch202 */,classify);
    const byKind={};for(const src of [inst.byKind,merged.byKind])for(const [k,v] of Object.entries(src||{})){const s=byKind[k]||(byKind[k]={batches:0,instances:0,savedDraws:0});s.batches+=v.batches;s.instances+=v.instances;s.savedDraws+=v.savedDraws;}
    /* savedDraws is per opaque submission, like vehicleBatch: with
     * transmission active the opaque list is submitted twice per
@@ -833,7 +835,7 @@ async function pad(T,L,parent,blob){
    L.siteLodRevision=(L.siteLodRevision||0)+1;
   }catch(e){console.warn('Original pad batching unavailable',e.message);}
  }
- console.log('Imported original apron',JSON.stringify(root.userData));
+ 
  return {scale,animations:gltf.animations.length};
 }
 

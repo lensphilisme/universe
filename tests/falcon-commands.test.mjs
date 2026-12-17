@@ -309,3 +309,31 @@ test('scripted commands are deterministic', () => {
   assert.deepEqual(a.finalState.position, b.finalState.position);
   assert.equal(a.orbit.periapsisAltitude, b.orbit.periapsisAltitude);
 });
+
+test('batch95 abort in orbit separates Dragon, never dead-ends', () => {
+  const mission = createMission();
+  let snap = mission.snapshot();
+  for (let i = 0; i < 20000 && snap.phase !== 'orbit'; i++) snap = mission.step(0.1);
+  assert.equal(snap.phase, 'orbit');
+  mission.command({ abort: true });
+  assert.equal(mission.snapshot().aborted, true);
+  assert.equal(mission.snapshot().phase, 'orbit');
+  for (let i = 0; i < 20000 && !mission.events.some((e) => e.type === 'dragonsep'); i++) snap = mission.step(0.1);
+  assert.ok(mission.events.some((e) => e.type === 'dragonsep'), 'Dragon separated after abort');
+  assert.equal(snap.phase, 'dragon-coast');
+});
+
+test('batch96 manual SECO in ascent-s2 reaches Dragon separation', () => {
+  const mission = createMission();
+  let snap = mission.snapshot();
+  for (let i = 0; i < 20000 && snap.phase !== 'ascent-s2'; i++) snap = mission.step(0.1);
+  assert.equal(snap.phase, 'ascent-s2');
+  // fly S2 until periapsis is safely positive, then cut manually
+  for (let i = 0; i < 20000 && !(snap.orbit && snap.orbit.periapsisAltitude > 50000); i++) snap = mission.step(0.1);
+  const receipt = mission.command({ stage: true });
+  assert.equal(receipt.applied.stage, true);
+  assert.equal(mission.snapshot().phase, 'orbit');
+  mission.command({ stage: true });
+  for (let i = 0; i < 2000 && !mission.events.some((e) => e.type === 'dragonsep'); i++) snap = mission.step(0.1);
+  assert.ok(mission.events.some((e) => e.type === 'dragonsep'));
+});

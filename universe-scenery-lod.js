@@ -29,8 +29,8 @@ function eligible(o){
 }
 function create(T,L){
  const records=[],byGeometry=new Map(),views=new Map();
- let worker=null,pending=null,disabled=false,last=0,serial=0,bytes=0,generated=0,failed=0,skipped=0,active=0,savedTriangles=0,rootKey=null;
- const mobileScenery=!!root.UniverseRuntime?.report().mobile;
+ let worker=null,pending=null,disabled=false,last=0,lastUpdateAt=-Infinity,lastQuality=null,serial=0,bytes=0,generated=0,failed=0,skipped=0,active=0,savedTriangles=0,rootKey=null;
+ const mobileScenery=!!(root.UniverseRuntime?.constrained||root.UniverseRuntime?.mobile /* batch172 */);
  const maxBytes=(mobileScenery?4:12)*1024*1024;
  /* Approach transient cap: the worker payload copies position+index+
     attributes before transfer; on mobile that copy is capped at the
@@ -90,6 +90,9 @@ function create(T,L){
   }catch(e){v.state='skip';pending=null;failed++;disabled=true;worker?.terminate();worker=null;}
  }
  function update(cam,h,quality,now=performance.now()){
+  /* Batch32: 10Hz scenery re-decision constrained. */
+  if(mobileScenery&&quality===lastQuality&&now-lastUpdateAt<100)return;
+  lastUpdateAt=now;lastQuality=quality;
   scan();if(!cam)return;
   if(pending&&now-pending.at>10000){pending.v.state='skip';pending=null;worker?.terminate();worker=null;failed++;disabled=true;}
   if(quality==='high'){restore();return;}
@@ -155,11 +158,11 @@ function createVehicle(T,model,mobile=false,extraRoots=null){
    * Rescan only when the extra-root set actually changes. */
   let extras=[];
   try{extras=(typeof extraRoots==='function'?extraRoots():extraRoots)||[];}catch(e){extras=[];}
-  const key=extras.map(r=>r?.uuid||'').join('|');
+  /* batch71: identity-check extras, no joined UUID string per frame */
+  const sameExtras=extras.length===lastExtras.length&&extras.every((r,i)=>r===lastExtras[i]);
   lastExtras=extras;
-  if(key===extraKey&&recorded.size)return;
-  extraKey=key;
-  const add=root=>root?.traverse(o=>{if(!recorded.has(o)&&vehicleEligible(o)){recorded.add(o);records.push({o,wasReduced:false});}});
+  if(sameExtras&&recorded.size)return;
+  const add=root=>root?.traverse(o=>{if(!recorded.has(o)&&vehicleEligible(o)){recorded.add(o);records.push({o,wasReduced:false,g0:o.geometry,mat0:o.material});}}); /* batch71 cache static eligibility */
   add(booster);for(const r of extras)add(r);
  }
  scanRecords();
@@ -209,7 +212,7 @@ function createVehicle(T,model,mobile=false,extraRoots=null){
  function prepare(camera,h,quality,now=performance.now()){
   if(disposed||!camera?.isPerspectiveCamera||!['auto','performance'].includes(quality)){restore();active=savedTriangles=0;lastEval=null;return;}
   const be=booster?.matrixWorld?.elements;
-  const pose=[camera.position.x,camera.position.y,camera.position.z,be?be[12]:0,be?be[13]:0,be?be[14]:0];
+  const pose=[camera.position.x-(be?be[12]:0),camera.position.y-(be?be[13]:0),camera.position.z-(be?be[14]:0)]; /* batch125 relative pose: co-translation is not motion */
   const recordsBefore=records.length;scanRecords();
   if(lastEval&&records.length===recordsBefore&&lastEval.quality===quality&&lastEval.h===h&&lastEval.generated===generated&&now-lastEval.at<300&&
      pose.every((v,i)=>Math.abs(v-lastEval.pose[i])<1.5))return;
@@ -220,14 +223,19 @@ function createVehicle(T,model,mobile=false,extraRoots=null){
   for(let p=booster;p;p=p.parent)if(!p.visible){queuedCandidates=0;return;}
   // Only the booster subtree participates in vehicle LOD. Do not update
   // the thousands of unrelated tower, second-stage and cabin nodes here.
-  booster.updateWorldMatrix(true,true);for(const r of lastExtras)r?.updateWorldMatrix?.(true,true);camera.updateMatrixWorld(true);
+  booster.updateWorldMatrix(true,true);for(const r of lastExtras)r?.updateWorldMatrix?.(true,true);camera.updateMatrixWorld(true); /* evaluation is throttled; records need current matrices */
   const focal=h*Math.abs(camera.projectionMatrix.elements[5])/2;
   const frameEntries=new Map();
   const candidates=new Map();let next=null,best=0;
   for(const r of records){
    const o=r.o,g=o.geometry;
    let visible=true;for(let p=o;p;p=p.parent)if(!p.visible){visible=false;break;}
-   if(!visible||!o.layers.test(camera.layers)||!vehicleEligible(o)){r.wasReduced=false;continue;}
+   /* batch71: static eligibility cached at scan; recheck only on
+    * geometry/material identity change or rigid-batched flip.
+    * Visibility/layer (mutable) still checked every evaluation. */
+   const eligibleNow=(o.geometry===r.g0&&o.material===r.mat0&&!o.userData?.rigidBatched)||vehicleEligible(o);
+   if(eligibleNow&&o.geometry!==r.g0){r.g0=o.geometry;r.mat0=o.material;}
+   if(!visible||!o.layers.test(camera.layers)||!eligibleNow){r.wasReduced=false;continue;}
    if(!g.boundingSphere)g.computeBoundingSphere();
    const b=g.boundingSphere,m=o.matrixWorld.elements;
    if(!b||!Number.isFinite(b.radius)||b.radius<=0)continue;

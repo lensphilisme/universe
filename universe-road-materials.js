@@ -12,7 +12,7 @@ async function apply(T,L,group,obj,s){
   /* Phone tier: the same real asphalt maps at 1024px instead of
      2048px (48 MiB decoded -> 12 MiB) — pad scenery detail beyond
      phone resolution, capped before the upload queue releases it. */
-  if(window.UniverseRuntime?.mobile&&t.image&&Math.max(t.image.width,t.image.height)>1024){const c=document.createElement('canvas'),sc=1024/Math.max(t.image.width,t.image.height);c.width=Math.round(t.image.width*sc);c.height=Math.round(t.image.height*sc);c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image.close?.();t.image=c;t.needsUpdate=true;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(16,window.UniverseRuntime?.effects()?.anisotropy??16);if(srgb)t.colorSpace=T.SRGBColorSpace;if(window.UniverseQueueTextureUpload)await new Promise(done=>window.UniverseQueueTextureUpload(t,done));return t;};
+  if(window.UniverseRuntime?.constrained&&t.image&&Math.max(t.image.width,t.image.height)>1024){const c=document.createElement('canvas'),sc=1024/Math.max(t.image.width,t.image.height);c.width=Math.round(t.image.width*sc);c.height=Math.round(t.image.height*sc);c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image.close?.();t.image=c;t.needsUpdate=true;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(16,window.UniverseRuntime?.effects()?.anisotropy??16);if(srgb)t.colorSpace=T.SRGBColorSpace;if(window.UniverseQueueTextureUpload)await new Promise(done=>window.UniverseQueueTextureUpload(t,done));return t;};
   const map=await load('albedo',true),normal=await load('normal',false),roughness=await load('roughness',false);
   const mat=new T.MeshStandardMaterial({map,normalMap:normal,roughnessMap:roughness,normalScale:new T.Vector2(.65,.65),roughness:1,metalness:0,color:0xd6d6d6});
   let count=0;const p=new T.Vector3();
@@ -38,7 +38,7 @@ async function apply(T,L,group,obj,s){
      instance counts; nothing rewrites road transforms). Freeze the
      markings; the road root stays live like the pad root. */
   if(window.LunxModel?.freezeStaticPad)s.roadFrozenTransforms=LunxModel.freezeStaticPad(s.road);
-  console.log('Photo asphalt material meshes',count);
+  
  })().catch(e=>{console.warn('Asphalt PBR unavailable',e.message);s.roadMaterials=0;});
  return s.roadMaterialPromise;
 }
@@ -46,7 +46,7 @@ async function apply(T,L,group,obj,s){
 /* Close-range site dressing, in world metres. Keep source placement and
  * surveyed terrain; replace only stylised surfaces and visible tree meshes. */
 function random(seed){let s=seed>>>0;return()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
-function texture(T,canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;}
+function texture(T,canvas,srgb){const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=(window.UniverseRuntime?.constrained?8:16) /* batch204 */;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;}
 /* Layered ground detail: orthophoto stays low-frequency base; these
  * world-metre detail families break it up. Each family gets albedo +
  * normal + roughness from a procedural height field. */
@@ -349,7 +349,7 @@ function enhance(T,L,group,obj,s){
     (scene LOD, grass LOD). Freeze the layer's descendants; grass
     tiles added later freeze in grass() below. */
  if(window.LunxModel?.freezeStaticPad)report.frozenTransforms=LunxModel.freezeStaticPad(layer);
- console.log('Launch site realism',JSON.stringify(report));return report;
+ return report;
 }
 // Four actual blade geometries: no billboard grass, deterministic dry coastal patches.
 const species=[
@@ -418,7 +418,7 @@ function grass(T,group){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;const ctx=canvas.getContext('2d',{willReadFrequently:true});let pixels;
  try{ctx.drawImage(hd.map.image,0,0,1024,1024);pixels=ctx.getImageData(0,0,1024,1024).data;}catch(e){console.warn('Grass imagery sampling unavailable',e.message);return;}
  const r=random(87212),items=species.map(()=>[]),patch=(x,z)=>.5+.23*Math.sin(x*.072+Math.sin(z*.11))+.18*Math.cos(z*.088-x*.027)+.09*Math.sin(x*.37+z*.28);
- const small=Math.min(screen.width,screen.height)<=820&&new URLSearchParams(location.search).get('v60')!=='master',budget=small?8500:23000;
+ const small=(window.UniverseRuntime?.constrained||Math.min(screen.width,screen.height)<=820)&&new URLSearchParams(location.search).get('v60')!=='master' /* batch202 */,budget=small?8500:23000;
  let count=0;
  for(let j=0;j<budget*18&&count<budget;j++){
   const x=(r()-.5)*520,z=(r()-.5)*520,scale=.48+r()*1.05;
@@ -455,7 +455,7 @@ function grass(T,group){
     writes mesh.count only. Freeze them (and re-freeze is a no-op for
     the site-detail children enhance() already froze). */
  if(window.LunxModel?.freezeStaticPad)st.report.frozenTransforms=(st.report.frozenTransforms||0)+LunxModel.freezeStaticPad(st.layer);
- console.log('Launch site grass clumps',JSON.stringify(st.report));
+ 
 }
 
 window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD,sortGrassNearFar};

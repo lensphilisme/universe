@@ -154,16 +154,18 @@ function smokeProfile(input) {
   var vapor = num(inp.vapor, 1.5);
   var ageS = Math.max(0, num(inp.ageS, 0));
   var dust = !!inp.dust;
+  var sunAltDeg = num(inp.sunAltDeg, 45); var sunFactor = Math.max(0, Math.min(1, (sunAltDeg + 6) / 24)); sunFactor = sunFactor*sunFactor*(3-2*sunFactor); /* batch133 sun tint */
   var off = {
     visible: false, throttle: throttle, engines: engines, altitudeM: altitudeM,
     drive: 0, radiusM: 0, heightM: 0, puffScaleM: 0, opacity: 0,
     density: 0, expansionMps: 0, billow: 0, dust: dust,
-    growthM: 0, darkFactor: 0, glowFactor: 0
+    growthM: 0, darkFactor: 0, glowFactor: 0, sunFactor: sunFactor,
+    windEastMps: num(inp.windEastMps, 0), windNorthMps: num(inp.windNorthMps, 0)
   };
   if (throttle <= 0.02 || engines <= 0 || !(vapor > 0)) return off;
   // Live thrust fraction: 9 engines at full throttle drive the cloud;
   // 1 engine at part throttle barely stirs it.
-  var drive = throttle * Math.sqrt(engines / 9);
+  var drive = Math.min(1.15, throttle * Math.sqrt(engines / 9)); /* batch35: Heavy 27 engines cannot make an unbounded cloud */
   // Exhaust-ground coupling: the plume only feeds the cloud while it
   // still hits the pad. The cloud itself keeps its footprint after
   // liftoff (radius/height have no altitude factor); only its
@@ -186,7 +188,8 @@ function smokeProfile(input) {
       density: 0.30 + 0.50 * drive,
       expansionMps: 3 + 8 * drive,
       billow: 0.10 + 0.30 * drive,
-      growthM: 0, darkFactor: 0, glowFactor: 0.10 * drive * ground
+      growthM: 0, darkFactor: 0, glowFactor: 0.10 * drive * ground, sunFactor: sunFactor,
+      windEastMps: num(inp.windEastMps, 0), windNorthMps: num(inp.windNorthMps, 0)
     };
   }
   var growth = cloudGrowthM(ageS);
@@ -210,7 +213,7 @@ function smokeProfile(input) {
     // 1.00 — the cloud must be a solid white mass that hides the
     // pad, not a veil the terrain shows through (the terrain
     // showing through is what tinted the old cloud olive/khaki).
-    opacity: (0.45 + 0.55 * drive) * vaporFactor * (0.3 + 0.7 * ground),
+    opacity: (0.45 + 0.55 * drive) * vaporFactor * (0.06 + 0.94 * ground), /* batch35: lingering cloud fades with altitude, not 30% floor forever */
     // Density is the fraction of puffs lit: a throttled engine makes a
     // thin cloud, full thrust lights every puff.
     density: 0.35 + 0.65 * drive,
@@ -220,7 +223,8 @@ function smokeProfile(input) {
     // Dark at ignition, fading over ~2 s; orange-pink glow near the
     // flame while the exhaust is still on the deck.
     darkFactor: darkFactorForAge(ageS),
-    glowFactor: drive * ground
+    glowFactor: drive * ground, sunFactor: sunFactor,
+    windEastMps: num(inp.windEastMps, 0), windNorthMps: num(inp.windNorthMps, 0)
   };
 }
 
@@ -253,12 +257,12 @@ function waterProfile(input) {
   if (pad <= 0) return off;
   // Exhaust kinetic power ~ 0.5 * mdot * ve^2, mdot ~ thrust/ve:
   // 9 Merlins at full thrust ~ 7.6 MN, ve ~ 2800 m/s sea level.
-  var thrustN = drive * 7.6e6;
+  var thrustN = engines * throttle * 845e3; /* actual total thrust: Heavy 27 engines = 22.8 MN, not sqrt-scaled drive */
   var ve = 2800;
   var exhaustPowerW = 0.5 * (thrustN / ve) * ve * ve;
   var heatToWaterW = 0.1 * exhaustPowerW;
   var steamKgS = heatToWaterW / 2.59e6;
-  var waterFlowKgS = 1600 * drive;
+  var waterFlowKgS = 1600 * (engines * throttle / 9);
   steamKgS = Math.min(waterFlowKgS, steamKgS);
   var drain = Math.exp(-altitudeM / 1500);
   return {
@@ -385,9 +389,9 @@ function cloudBatch(T,group,map,count){
   geometry.setAttribute('color',colors);
   const material=new T.MeshBasicMaterial({map,vertexColors:true,transparent:true,depthWrite:false,alphaTest:.015});
   const mesh=new T.InstancedMesh(geometry,material,count);
-  mesh.count=0;mesh.frustumCulled=false;mesh.renderOrder=2;
+  mesh.count=0;mesh.frustumCulled=false;mesh.renderOrder=10; /* above flame renderOrder 9: smoke wraps/occludes lower flame */
   mesh.name='Instanced exhaust cloud';group.add(mesh);
-  const matrix=new T.Matrix4(),view=new T.Matrix4(),rotation=new T.Quaternion(),active=[];
+  const matrix=new T.Matrix4(),view=new T.Matrix4(),rotation=new T.Quaternion(),spinQ=new T.Quaternion(),zAxis=new T.Vector3(0,0,1),active=[],flipScale=new T.Vector3(); /* batch146 */
   return function sync(camera){
     if(!camera){mesh.count=0;return;}
     camera.updateMatrixWorld();group.updateWorldMatrix(true,false);
@@ -405,7 +409,7 @@ function cloudBatch(T,group,map,count){
     mesh.count=active.length;
     for(let i=0;i<active.length;i++){
       const puff=active[i],color=puff.material.color;
-      matrix.compose(puff.position,rotation,puff.scale);
+      /*batch43 per-puff tumble*/ spinQ.setFromAxisAngle(zAxis,puff.userData.rot||0);flipScale.copy(puff.scale);if(puff.userData.flip)flipScale.x*=-1;matrix.compose(puff.position,spinQ.premultiply(rotation),flipScale);
       mesh.setMatrixAt(i,matrix);
       colors.setXYZW(i,color.r,color.g,color.b,puff.material.opacity);
     }
@@ -447,8 +451,7 @@ function createSmokeCloud(T, dotTex, opts) {
       // rendered over them, so the flame shone through any smoke and
       // stayed fully visible and clean. The puffs now WRITE DEPTH
       // (alphaTest discards the wispy quad edge so no card shows) and
-      // render AFTER the flame (renderOrder 2, the flame cones are
-      // 0), so smoke in front of the flame blends over it and hides
+      // render AFTER the flame (renderOrder 10 > flame 9), so smoke in front of the flame blends over it and hides
       // it — the lower flame is half-wrapped in cloud at T+7, as the
       // reference shows, instead of shining through a thin haze.
       depthWrite: false, alphaTest: 0.015
@@ -462,9 +465,9 @@ function createSmokeCloud(T, dotTex, opts) {
     s.name = dust ? 'smoke cloud dust puff' : 'smoke cloud puff';
     s.visible=false;
     s.frustumCulled = false;
-    // Render after the flame (renderOrder 0) so the cloud blends
+    // Render after the flame (renderOrder 10 > flame 9) so cloud blends
     // over the flame and wraps it; see the material comment above.
-    s.renderOrder = 2;
+    s.renderOrder = 10; /* above flame renderOrder 9 */
     s.userData = {
       a: seed * Math.PI * 2,
       // v6: uniform by radius, not area-weighted — more puffs near
@@ -475,7 +478,7 @@ function createSmokeCloud(T, dotTex, opts) {
       h: 0.15 + 0.85 * seed,
       threshold: seed2, // lit when profile density exceeds this
       spin: (seed - 0.5) * 0.25,
-      phase: seed * Math.PI * 2,
+      phase: seed * Math.PI * 2, flip: seed > 0.5, /* batch146 */
       // v7: non-round aspect (0.75-1.25) so the puffs are elliptical
       // lumps, not perfect circles — a round sprite always reads as
       // a disc, however lumpy its texture is.
@@ -506,8 +509,18 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
   var st = cloud.userData.state;
   var t = num(time, 0);
   var dt = Math.max(0, num(simDt, 0));
-  if (origin) cloud.position.set(origin.x, origin.y, origin.z);
   var p = profile || smokeProfile({ throttle: 0, engines: 0 });
+  if (origin) {
+    /* Wind advection: cloud drifts downwind over its linger, partially
+     * coupled (0.6). batch102: cap is 800 m of displacement, not
+     * 800 s of drift multiplied by wind speed (kilometres at storm
+     * wind). Tangent frame: x east, z south. */
+    var driftS = 0.6 * st.ageS;
+    var dx = (p.windEastMps || 0) * driftS, dz = -(p.windNorthMps || 0) * driftS;
+    var driftM = Math.hypot(dx, dz);
+    if (driftM > 800) { dx *= 800 / driftM; dz *= 800 / driftM; }
+    cloud.position.set(origin.x + dx, origin.y, origin.z + dz);
+  }
   var wasAlive = st.opacity > 0.01 || st.radius > 1;
   if (p.visible || wasAlive) st.ageS += dt; else st.ageS = 0;
   var growth = p.dust ? { radius: 0, height: 0 } : cloudGrowthM(st.ageS);
@@ -546,27 +559,32 @@ function updateSmokeCloud(cloud, profile, time, simDt, origin) {
     // live expansion speed, phased per puff so the edge never moves
     // as one ring.
     var pulse = 1 + st.billow * 0.14 * Math.sin(t * (0.4 + st.expansion * 0.03) + u.phase);
-    var r = u.f * st.radius * pulse;
+    /* batch108 advection */
+    var ph = u.f + st.ageS * st.expansion / Math.max(st.radius, 20);
+    ph = ph - Math.floor(ph);
+    var r = ph * st.radius * pulse;
     var ang = u.a + u.spin * t * 0.1;
+    u.rot = u.phase + u.spin * t * 0.6; if(s.material)s.material.rotation=u.rot;
     // v6: inner puffs ride HIGHER (0.70 floor, was 0.55) so the cloud
     // wraps the lower flame instead of sitting flat under it, and
     // are BIGGER (0.85 floor, was 0.60) so the centre is dense.
-    s.position.set(Math.cos(ang) * r, 1.2 + u.h * st.height * (0.70 + 0.30 * u.f) +
+    s.position.set(Math.cos(ang) * r, 1.2 + u.h * st.height * (0.45 + 0.55 * ph) +
       Math.sin(t * 0.9 + u.phase) * 0.8 * st.billow, Math.sin(ang) * r);
     // v7: non-round scale (per-puff aspect) so the puffs are
     // elliptical lumps, not perfect circles; and a denser per-puff
     // floor (0.72, was 0.60) with a smaller inner falloff (0.08,
     // was 0.15) so the centre stays opaque and the pad is engulfed,
     // not veiled.
-    var pw = Math.max(0.1, st.puff * u.size * (0.85 + 0.5 * u.f) *
+    var pw = Math.max(0.1, st.puff * u.size * (0.55 + 0.8 * ph) * /* batch119 puffs grow as they travel out */
       (0.9 + 0.2 * Math.sin(t * 0.7 + u.phase)));
     pw*=1+.09*(stride-1);
     s.scale.set(pw, Math.max(0.1, pw * u.asp), 1);
-    s.material.opacity = Math.min(1, st.opacity * (1+.13*(stride-1)) * (0.73 + 0.22 * u.size) * (1 - 0.08 * u.f));
+    s.material.opacity = Math.min(1, st.opacity * (1+.13*(stride-1)) * (0.73 + 0.22 * u.size) * Math.pow(Math.sin(Math.PI * ph), 0.35)); /* batch119 unclamped: recycle pop gone */
     if (s.material.color && typeof s.material.color.setHex === 'function') {
       var hex = u.baseHex;
-      if (dark > 0.01) hex = blendHex(hex, 0x241c17, dark * (1 - u.f) * 0.85);
-      if (glowF > 0.01) hex = blendHex(hex, 0xff9a70, glowF * (1 - u.f) * (1 - u.h) * 0.5);
+      if (dark > 0.01) hex = blendHex(hex, 0x241c17, dark * (1 - ph) * 0.85);
+      if (glowF > 0.01) hex = blendHex(hex, 0xff9a70, glowF * (1 - ph) * (1 - u.h) * 0.5);
+      var _sun = p.sunFactor == null ? 1 : p.sunFactor; if (_sun < 0.99) hex = blendHex(hex, 0x2a3444, (1 - _sun) * 0.75); /* batch133 night smoke */
       s.material.color.setHex(hex);
     }
   }

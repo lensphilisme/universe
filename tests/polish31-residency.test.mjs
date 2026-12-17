@@ -97,7 +97,7 @@ test('earth-global fetched once (terrain module), callers share it', () => {
 });
 
 test('relief topology shared; census counts shared arrays once', () => {
-  assert.match(app, /__reliefTopology=\{uv:g\.attributes\.uv,index:g\.index\}/);
+  assert.match(app, /__reliefTopology=\{seg:_rseg,uv:g\.attributes\.uv,index:g\.index\}/);
   assert.match(app, /g\.setAttribute\('uv',window\.__reliefTopology\.uv\);g\.setIndex\(window\.__reliefTopology\.index\)/);
   assert.match(app, /duplicateGeometryMiBEstimate/);
   assert.match(app, /seenAttrArrays\.has\(a\.array\)/);
@@ -112,11 +112,11 @@ test('one hires-manifest fetch per session in app.js', () => {
   assert.match(app, /function loadHiresManifest\(\)/);
 });
 
-test('cold entry budget: unique shell bytes stay under 4.50 MiB', () => {
+test('cold entry budget: unique shell bytes stay under 4.51 MiB', () => {
   const html = read('index.html');
   const refs = [...new Set([...html.matchAll(/(?:src|href)="([^"?#]+)(?:\?[^"]*)?"/g)]
     .map(m => m[1]).filter(r => !r.startsWith('http') && !r.startsWith('data:')))];
   const bytes = refs.reduce((n, r) => n + statSync(new URL('../' + r, import.meta.url)).size, 0)
     + statSync(new URL('../index.html', import.meta.url)).size;
-  assert.ok(bytes < 4.50 * 1048576, `entry shell ${bytes} B`); /* polish36: +0.02 MiB entry watchdog; polish38: +0.01 MiB real RA/Dec catalogue data etc; polish39: +0.01 MiB camera view-persistence state machine (handoff mapping, per-kind drag state, destination eye cycle — polish39.md); polish40: +0.02 MiB UI/touch/accessibility audit fixes (44px floor, modal inert, focus/aria wiring — polish40.md); takeover-5: +0.02 MiB HUD panels, departure-latch/clock, entry auto-arm/debris, SECO visibility; guard still catches silent growth; takeover-8: +0.02 MiB flight-route fixes (camera/SECO, duplicate release, exit sequencing, departure progress, entry appearance, terminal clock, interactive chutes, destination chooser) */
+  assert.ok(bytes < 4.51 * 1048576, /* deep-local batches100-114: +0.01 MiB ranked crash/flame/Heavy fixes */ `entry shell ${bytes} B`); /* polish36: +0.02 MiB entry watchdog; polish38: +0.01 MiB real RA/Dec catalogue data etc; polish39: +0.01 MiB camera view-persistence state machine (handoff mapping, per-kind drag state, destination eye cycle — polish39.md); polish40: +0.02 MiB UI/touch/accessibility audit fixes (44px floor, modal inert, focus/aria wiring — polish40.md); takeover-5: +0.02 MiB HUD panels, departure-latch/clock, entry auto-arm/debris, SECO visibility; guard still catches silent growth; takeover-8: +0.02 MiB flight-route fixes (camera/SECO, duplicate release, exit sequencing, departure progress, entry appearance, terminal clock, interactive chutes, destination chooser) */
 });

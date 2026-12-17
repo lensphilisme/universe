@@ -29,7 +29,7 @@ test('exhaust point lights are created at intensity 0 and never hidden', () => {
 test('launch update drives exhaust intensity from thrust, never visibility', () => {
   assert.doesNotMatch(launch, /L\.exhaust\.visible|L\.exhaust2\.visible/,
     'Lunx.update never toggles exhaust light visibility');
-  assert.match(launch, /L\.exhaust\.intensity=280\*thrust/,
+  assert.match(launch, /L\.exhaust\.intensity=\(280\*thrust\*\(0\.35\+0\.65\*_eng\/9\)\)\*_fl/,
     'booster exhaust intensity follows booster thrust');
   assert.match(launch, /L\.exhaust2\.intensity=100\*thrust2/,
     'upper exhaust intensity follows upper thrust');

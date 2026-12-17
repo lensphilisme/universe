@@ -237,14 +237,14 @@ test('createSmokeCloud: 48 puffs, cold on creation', () => {
     'puff colours are real Color objects so the updater can tint them');
   // Defect 5 (the flame was NOT wrapped in the cloud): the puffs
   // must OCCLUDE — depthWrite with an alphaTest so the solid core
-  // of each puff hides what is behind it, and renderOrder 2 so the
-  // cloud blends over the flame (renderOrder 0) instead of the
+  // of each puff hides what is behind it, and renderOrder 10 so the
+  // cloud blends over the flame (renderOrder 9) instead of the
   // additive flame shining through it.
   assert.ok(cloud.userData.puffs.every((s) => s.material.depthWrite === false),
     'translucent puffs do not write hard occluding depth');
   assert.ok(cloud.userData.puffs.every((s) => s.material.alphaTest > 0),
     'alphaTest discards the wispy quad edge so no card shows');
-  assert.ok(cloud.userData.puffs.every((s) => s.renderOrder === 2),
+  assert.ok(cloud.userData.puffs.every((s) => s.renderOrder === 10),
     'puffs render after the flame so the cloud wraps it');
   // The cloud is centred on the flame, not a ring around it: puffs
   // reach the centre, so the lower flame is wrapped, not left in a

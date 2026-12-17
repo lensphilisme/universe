@@ -199,7 +199,7 @@ test('engine: lazy start, retarded queue, bounded voices, release closes', () =>
   assert.equal(eng.bufferBytes(), 0, 'no buffer resident before start');
   assert.equal(eng.start(), true);
   assert.equal(ctx.state, 'running', 'suspended context resumed on start');
-  near(eng.bufferBytes(), 2 * 48000 * 4, 0, 'one shared 2 s buffer');
+  near(eng.bufferBytes(), 3 * 4 * 48000 * 4, 0, 'batch129 three 4 s buffers counted');
 
   /* Ground params with 10 s acoustic delay must not apply early. */
   const loud = params('ground', 0, 3400, F9);

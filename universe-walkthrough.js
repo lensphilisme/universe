@@ -411,7 +411,7 @@
         wrap.appendChild(host);
       }
       var b = document.createElement('button');
-      b.type = 'button'; b.className = 'wt-i'; b.textContent = 'ⓘ';
+      b.type = 'button'; b.className = 'wt-i'; b.textContent = 'i';
       var name = '';
       wrap.childNodes.forEach(function (n) {
         if (n.nodeType === 3) name += n.textContent;
@@ -519,12 +519,16 @@
       dots.className = 'wt-eye-dots'; dots.setAttribute('aria-hidden', 'true');
       eye.appendChild(dots);
       var syncDots = function () {
-        var views = root.UniverseLaunchCam.VIEWS, mode = root.UniverseLaunchCam.mode();
+        var inOrbit = document.body.classList.contains('mission-orbit');
+        var views = inOrbit ? (root.UniverseLaunchCam.DESTINATION_VIEWS || root.UniverseLaunchCam.VIEWS) : root.UniverseLaunchCam.VIEWS;
+        var mode = inOrbit ? (root.__destinationEyeStop || 'observer') : root.UniverseLaunchCam.mode(); /* batch68 dots follow destination cycle after handoff */
         dots.innerHTML = views.map(function (v) {
           return '<span class="wt-eye-dot' + (v === mode ? ' on' : '') + '"></span>';
         }).join('');
+        eye.setAttribute('aria-label', 'Camera — ' + mode + ' view, tap to switch'); /* batch128 */
       };
       eye.addEventListener('click', function () { setTimeout(syncDots, 0); });
+      root.__syncEyeDots = syncDots; /* batch128 programmatic resync */
       syncDots();
     }
 
@@ -535,12 +539,18 @@
      * it. Leaving and re-entering Simulation is a fresh setup, so
      * the dismissal resets there and only there. */
     var wasLaunching = false;
-    setInterval(function () {
-      syncRadios();
+    /* batch46: event-driven, no 1s poll forever */
+    function launchingTick(){
       var launching = document.body.classList.contains('launching');
-      if (launching && !wasLaunching) { dismissedForFlight = false; open(0); }
+      if (launching && !wasLaunching && !dismissedForFlight) { syncRadios(); open(0); } /* batch67 Done survives launching edges */
+      if (!launching && wasLaunching) dismissedForFlight = false; /* fresh setup next entry only */
       wasLaunching = launching;
-    }, 1000);
+      if (root.__syncEyeDots) root.__syncEyeDots(); /* batch128 SECO/return resync */
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(launchingTick).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    } else setInterval(launchingTick, 1000);
+    document.addEventListener('change', function(){ if(!sheet.hidden) syncRadios(); });
 
     root.UniverseWalkthrough = {
       open: open, close: close, show: show, summary: summary,

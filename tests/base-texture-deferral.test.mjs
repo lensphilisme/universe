@@ -230,7 +230,7 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   assert.match(html, /<link rel="preload" href="app\.js\?v=[^"]+" as="script">/);
   const deferred = [...html.matchAll(/<script defer src="([^"]+?)\?v=[^"]+"/g)].map((m) => m[1]);
   assert.deepEqual(deferred.sort(),
-    ['universe-cinematic.js', 'universe-return-preview.js'],
+    ['universe-cinematic.js'],
     'only scripts with guarded optional reads and no other referents are deferred');
   // Everything app.js or another boot script reads at eval time stays
   // synchronous and ahead of the bootstrap that injects app.js.
@@ -253,7 +253,7 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous before bootstrap so it restructures Flight control DOM
   // before app.js binds controls by id). Was 57 with universe-heavy.js,
   // universe-observation.js and universe-flight-recorder.js.
-  assert.equal(scripts.length, 62, 'no script added or dropped'); // 61 since universe-anticipate.js (predictive resilience watchdog, synchronous before app.js reads it); 60 since universe-benchmark.js
+  assert.equal(scripts.length, 60, 'no script added or dropped'); // 61 since universe-anticipate.js (predictive resilience watchdog, synchronous before app.js reads it); 60 since universe-benchmark.js
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

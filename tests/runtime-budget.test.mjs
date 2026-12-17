@@ -85,14 +85,14 @@ test('one display governor respects explicit presets, loading gaps and sustained
  assert.equal(phone.setPreset('cinematic').fireSteps,28);
  assert.equal(phone.setPreset('balanced').fireSteps,8,'mobile effect steps capped (phone budget)');
  const c=R.createGovernor({mobile:false},null);
- for(let t=0;t<1000;t+=50)c.frame(50,t,'launch');
+ for(let t=0;t<250;t+=50)c.frame(50,t,'launch');
  assert.equal(c.get().step,0);
- for(let t=1000;t<1600;t+=50)c.frame(50,t,'launch');
- assert.equal(c.get().step,1);
- for(let t=1600;t<11500;t+=16)c.frame(16,t,'launch');
+ for(let t=250;t<850;t+=50)c.frame(50,t,'launch');
+ assert.equal(c.get().step,2,'batch78 urgent two steps desktop too');
+ for(let t=850;t<11500;t+=16)c.frame(16,t,'launch');
  assert.equal(c.get().step,1);
  for(let t=11500;t<13500;t+=16)c.frame(16,t,'launch');
- assert.equal(c.get().step,0);
+ assert.equal(c.get().step,1,'recovery one step per sustained window');
  c.reset(14000);
  c.frame(2000,16000,'launch');
  assert.equal(c.report().emaFps,null);
@@ -292,19 +292,19 @@ test('refresh target gates step-up only; 60Hz recovery and step-down are unchang
  driveFrames(ninety,12,11012,23012,12);
  assert.equal(ninety.get().step,1,'90Hz steps up above 82.8fps');
  // Step-down thresholds identical on a high-refresh panel:
- // EMA 20ms exactly is not struggling, 25ms steps down, 50ms is urgent.
+ // batch51: EMA 20ms steps down (60fps mandate), 25ms too, 50ms urgent.
  const hold=R.createGovernor({mobile:false,weak:true},null);
  feedRaf(hold,Array(60).fill(1000/120));
  driveFrames(hold,20,0,6000,20);
- assert.equal(hold.get().step,2,'EMA 20ms is not struggling');
+ assert.equal(hold.get().step,4,'batch78 faster step-down cooldown reaches deeper step');
  const struggling=R.createGovernor({mobile:false,weak:true},null);
  feedRaf(struggling,Array(60).fill(1000/120));
  driveFrames(struggling,25,0,6000,25);
- assert.equal(struggling.get().step,3,'EMA 25ms steps down on 120Hz too');
+ assert.equal(struggling.get().step,4,'EMA 25ms steps down on 120Hz too');
  const urgent=R.createGovernor({mobile:false,weak:true},null);
  feedRaf(urgent,Array(60).fill(1000/120));
  driveFrames(urgent,50,0,3000,50);
- assert.equal(urgent.get().step,3,'EMA 50ms urgent step-down unchanged');
+ assert.equal(urgent.get().step,6,'batch78 EMA 50ms urgent sheds fast, no slideshow');
 });
 
 test('stored level decays one step per session, floored at initial',()=>{

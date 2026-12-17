@@ -166,7 +166,7 @@ test('app transfer loop: auto-armed decay arms f.deorbit, breakup waits for debr
   assert.ok(!app.includes('failedAt>=8'), 'no failedAt+8 freeze/stop in transfer loop');
   assert.match(app, /if\(!f\.deorbit&&state\.returnVehicle\?\.autoArmedEntry\)\{/,
     'auto-armed entry arms descent bookkeeping');
-  assert.match(app, /f\.deorbit=\{remaining:0,burned:0\};f\.parking=false;f\.look='horizon';if\(f\.to!=='earth'\)/,
+  assert.match(app, /f\.deorbit=\{remaining:0,burned:0\};f\.parking=false;f\.look='horizon';if\(state\.propulsion\)state\.propulsion\.guidancePhase='earth-entry';/,
     'decaying departure retargets to Earth');
   assert.match(app, /state\.returnVehicle\.debris\?\.resolved\)\{const ds2=/,
     'breakup stop waits for debris resolved');

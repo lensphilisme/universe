@@ -63,7 +63,7 @@ test('math: no shield damage accumulation in orbit', () => {
 });
 
 test('math: bank guidance runs on app entry route, range 120 deg', () => {
-  assert.match(app, /guidancePhase==='earth-entry'&&state\.returnVehicle\?\.phase==='capsule'\)\{f\.coasting=true;P\.step/);
+  assert.match(app, /guidancePhase==='earth-entry'\|\|state\.propulsion\?\.guidancePhase\?\.startsWith\('return-'\)\)\{f\.coasting=true;P\.step/);
   const s = P.start([P.bodies.earth[0]+120000,0,0],[0,7800,0]);
   P.beginEarthReturn(s, 1, 'leo');
   assert.equal(P.commandReturnBank(s, 180), true);
@@ -76,7 +76,7 @@ test('crash audit: separation release queues zero restores', () => {
 });
 
 test('crash audit: tile shed budget, warmup pump, preview deferral', () => {
-  assert.match(app, /shedResident\(target,window\.UniverseRuntime\?\.report\?\.\(\)\.mobile\?16:64\)/);
+  assert.match(app, /shedResident\(target,constrainedDevice\(\)\?16:64\)/);
   assert.match(app, /launchState\.t<90\|\|performance\.now\(\)<\(window\.__contextRestoreUntil\|\|0\)\)&&window\.__anticipateLevel!=='pressure'/); /* item 14: warmup also pumps during context-restore staging */
   assert.match(app, /setTimeout\(\(\)=>\{if\(launchState===st\)lcReturnPreview\(\);\},300\)/);
 });

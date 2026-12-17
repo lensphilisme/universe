@@ -199,7 +199,7 @@ test('iOS startup guard: picker gates rendering and heavy observatory imagery', 
 test('camera-movement hitch guard: texture uploads are byte-budgeted per frame', () => {
   assert.match(app, /var pendingTextureUploads=\[\]/, 'decoded textures queue for assignment');
   assert.match(app, /function pumpTextureUploads\(\)/, 'upload pump exists');
-  assert.match(app, /mobile\?16:32\)\*1048576/, 'per-frame upload budget is bounded');
+  assert.match(app, /constrained\)\?16:32\)\*1048576/, 'per-frame upload budget is bounded');
   assert.match(app, /pumpTextureUploads\(\);\n displayGovernor/, 'pump runs once per frame in animate');
   assert.match(app, /__fadeMats/, 'layer fade materials are cached, not traversed per frame');
 });
@@ -263,7 +263,7 @@ test('capsule separation continues in Simulation: parking/departure, never obser
   assert.doesNotMatch(cont, /setMode\('solar'\)/, 'never hands to observatory');
   assert.match(cont, /document\.getElementById\('physicalViewCtl'\)\.hidden=true;/, 'observatory panel removed from Simulation after separation (owner 2026-12-15)');
   // Auto-continue on mission done (dragon-coast) is wired
-  assert.match(app, /snap\.phase==='dragon-coast'&&!snap\.aborted&&st\.missionDestination!=='manual'/, 'auto handoff after capsule separation');
+  assert.match(app, /snap\.phase==='dragon-coast'&&!qaMode&&window\.__lcContinueArmed!==false/, 'auto handoff after capsule separation, manual parking included (batch25)');
 });
 
 test('simulation chrome purity: observatory panel removed from Simulation entirely', () => {

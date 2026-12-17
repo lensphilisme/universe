@@ -114,7 +114,7 @@ function create(options,{factory=()=>new Worker(new URL('universe-flight-worker.
    const deltas=m.deltas||m.snapshots;
    if(!Array.isArray(deltas)||deltas.length>job.count){pending={job,timer:null};fallback();return;}
    const snaps=m.deltas?deltas.map(applyDelta):deltas;
-   replayLog.push(job);
+   replayLog.push(job);if(replayLog.length>2000)replayLog.splice(0,replayLog.length-2000); /* batch235 cap */
    if(checkpoint){history.push(job);sendCheckpoint(job,snaps.length);}
    accept(snaps);
   };
@@ -138,6 +138,7 @@ function create(options,{factory=()=>new Worker(new URL('universe-flight-worker.
   worker=factory();wireWorker(worker);
   worker.postMessage({type:'init',options:opts,kind,initial});
   try{
+   if(root.UniverseRuntime?.constrained)throw Error('constrained: no checkpoint replica'); /* batch208 */
    checkpoint=factory();wireCheckpoint(checkpoint);
    checkpoint.postMessage({type:'init',options:opts,kind,initial});
   }catch(e){checkpoint=null;}

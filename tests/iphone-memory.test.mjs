@@ -100,6 +100,6 @@ test('phone scenery tiers are pinned; spacecraft maps are never capped here', ()
     'identical-texture sharing runs on memory-constrained devices');
   assert.match(code, /DATA_SLOTS=new Set\(\['normalMap','roughnessMap','metalnessMap','aoMap'/,
     'vehicle data maps tier on constrained devices; base colour stays full 4K');
-  assert.match(road, /UniverseRuntime\?\.mobile&&t\.image&&Math\.max\(t\.image\.width,t\.image\.height\)>1024/,
+  assert.match(road, /UniverseRuntime\?\.constrained&&t\.image&&Math\.max\(t\.image\.width,t\.image\.height\)>1024/,
     'road maps tier to 1024px on mobile');
 });

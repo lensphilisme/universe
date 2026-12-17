@@ -43,7 +43,7 @@
   var STORAGE_KEY = 'universe.flightRecorder.v1';
   var MAX_EVENTS = 500;
   var MAX_BYTES = 200 * 1024;
-  var FLUSH_MS = 1500;
+  var FLUSH_MS = 3000; /* batch207 */
   var SNAPSHOT_MS = 2000;
   var SNAPSHOT_EVENT_MS = 5000;
   var EVENT_RATE_PER_SEC = 40;

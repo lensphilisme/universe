@@ -30,7 +30,7 @@ function harness() {
     destinationRelief: new Map(), destinationTerrainReady: new Map(),
     destinationCloseTerrain: new Map(), destinationPhotoLoads: new Map(),
     destinationView: { id: 'moon' }, destinationDetail: null,
-    destinationCacheCap: 3, destinationPruneAt: 0,
+    destinationCacheCap: () => 3, destinationPruneAt: 0,
     releaseDestinationDetail() { disposed.push('detail:' + sandbox.destinationDetail.id); sandbox.destinationDetail = null; },
   };
   sandbox.addBody = (id, lastUsed, opts = {}) => {

@@ -1,5 +1,4 @@
-/* Universe runtime budget, independently implemented from public paging
- * and fixed-step architecture principles. No FlightGear GPL code copied. */
+/* Universe runtime budget. */
 (function(root){'use strict';
 const MiB=1024*1024;
 const presets=Object.freeze([
@@ -27,27 +26,14 @@ function prefetchScore(previous,pixels,now,threshold=1.25,horizon=2){
  return predicted>=threshold?predicted:0;
 }
 function boundedStep(requested,steps,dt=.1){return Math.min(Math.max(0,Number(requested)||0),Math.max(1,steps)*dt);}
-/* Integrated-GPU desktop detection (owner desktop log 2026-12-14,
-   build entry-pad-1): Windows/Chrome on Intel UHD Graphics reported
-   deviceMemory 8 / 8 cores, so the profile read as a strong desktop
-   and NOTHING was budgeted — pad 12.55M triangles / 1365 calls /
-   7.7 fps, Merlin+site hidden 0, tiles level 13, 2250 MiB of
-   referenced textures. The unmasked renderer string is the honest
-   signal: Intel UHD/Iris/HD and AMD integrated Radeon Graphics are
-   weak desktops and get the constrained budget; discrete cards
-   (GeForce, Radeon RX, Arc) and Apple silicon stay unbudgeted. */
+/* Integrated-GPU desktop = weak desktop (owner UHD log); discrete/Apple unbudgeted. */
 function integratedGPU(renderer){
  const s=String(renderer||'');
  return /Intel.*(UHD|Iris|HD Graphics)|AMD Radeon\(TM\) Graphics|Radeon Vega|Mali|Adreno|PowerVR/i.test(s)&&!/Arc|GeForce|Radeon RX|RTX|GTX/i.test(s);
 }
 function deviceProfile(env=root,maxTextureSize=Infinity,rendererString=''){
  const nav=env.navigator||{},screen=env.screen||{};
- // Batch 9a: mobile needs form-factor evidence (mobile UA, iPad-style
- // MacIntel+touch, or touch on a small screen). Low deviceMemory alone
- // no longer makes a desktop "mobile" (which capped its DPR, smoke
- // stride, grid and texture limit); it makes a non-mobile device weak
- // instead, so it still starts a step down the ladder. The mobile weak
- // clause is unchanged, so phones/tablets classify exactly as before.
+ // Batch 9a: mobile needs form-factor evidence; low memory alone = weak desktop.
  const mobile=/iPhone|iPad|iPod|Android/i.test(nav.userAgent||'')||
   nav.platform==='MacIntel'&&nav.maxTouchPoints>1||nav.maxTouchPoints>0&&Math.min(screen.width,screen.height)<=820;
  const pixels=(screen.width||0)*(screen.height||0)*(env.devicePixelRatio||1)**2;
@@ -55,7 +41,7 @@ function deviceProfile(env=root,maxTextureSize=Infinity,rendererString=''){
  const weak=weakDesktop||maxTextureSize<=4096||nav.deviceMemory<=2||nav.hardwareConcurrency<=4||
   !mobile&&nav.deviceMemory>0&&nav.deviceMemory<=4||
   mobile&&pixels>=4000000&&!nav.gpu&&nav.deviceMemory<=4||mobile&&nav.deviceMemory===undefined;
- return {mobile,weak,weakDesktop,constrained:mobile||weakDesktop,renderer:rendererString||null,pixels,webgpu:!!nav.gpu,maxTextureSize};
+ return {mobile,weak,weakDesktop,constrained:mobile||weakDesktop,renderer:rendererString||null,pixels,webgpu:!!nav.gpu,maxTextureSize,dpr:env.devicePixelRatio||1};
 }
 const device=deviceProfile(),mobile=device.mobile;
 const resolution=[1,.85,.75,.65];
@@ -91,7 +77,7 @@ function createGovernor(profile,storage){
  // the 30fps floor protection (struggling EMA>20ms etc.) is identical
  // on every display, and without a reliable >=90Hz latch the target is
  // exactly the old 58fps rule.
- function fastTargetFps(){return reliableRefresh>=90?Math.min(reliableRefresh*.92,90):58;}
+ function fastTargetFps(){return reliableRefresh>=90?Math.min(reliableRefresh*.92,90):58;} /* batch222 60Hz recovery */ /* batch51 owner 60fps mandate (was 58) */
  function resolve(){
   const step=preset==='auto'?level:preset==='performance'?9:preset==='balanced'?1:0;
   const effects=presets[Math.max(0,2-step)];
@@ -103,14 +89,14 @@ function createGovernor(profile,storage){
    // on mobile-capped presets. Straight plumes preserved; fewer steps.
    ...(mobileCap?{fireSteps:Math.min(effects.fireSteps,8),nozzleSteps:Math.min(effects.nozzleSteps,5),smokeSteps:Math.min(effects.smokeSteps,12),fluidInterval:Math.max(effects.fluidInterval,.28)}:{}),
    launchCap:mobileCap?scale:2*scale,
-   pixelCap:mobileCap?[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]:2*scale,
+   pixelCap:mobileCap?(profile.weakDesktop?Math.min([1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)],(profile.dpr||1)*scale):[1.5,1.25,1,.85,.75,.65][Math.min(5,pixels)]):2*scale, /* weak DPR-1 desktop: every step cuts pixels */
    smokeStride:mobileCap?effects.waterStride:1,
    // Mobile caps the fluid grid at 16 in every preset except cinematic
    // (mobileCap is false there, so cinematic keeps the full 48); desktop
    // drops to 16 only once the ladder reaches step 2.
    gridCap:mobileCap||step>=2?16:48,
    pressureIterations:step>=2?8:step===1?12:16,
-   sceneryScale:step>=6?.65:1,shadows:!profile.mobile&&step<8,
+   sceneryScale:step>=(profile.weakDesktop?3:6)?.65:1, /* batch229 */shadows:!profile.mobile&&step<(profile.weakDesktop?3:8), /* batch226 */ /* weak desktop: shadow pass is its biggest pad GPU cost */
    // Batch 11: one transmissive material (the V25 dielectric water)
    // makes three.js resubmit the ENTIRE opaque list into its
    // transmission target every frame. Transmission therefore stays
@@ -119,17 +105,11 @@ function createGovernor(profile,storage){
    // mobile-capped preset gate it off at the material, which removes
    // the pass outright. When it is on outside explicit cinematic the
    // transmission target renders at half resolution per axis
-   // (renderer.transmissionResolutionScale, WebGL only): the water's
-   // authored roughness is 1, so its transmission sample is already
-   // heavily blurred and the quarter-pixel target is not the limiting
-   // factor. Cinematic keeps the full-resolution target.
-   transmission:!profile.mobile&&step<=1,
+   transmission:!profile.mobile&&(!profile.weakDesktop||preset==='cinematic')&&step<=1, /* batch51 weak desktop: full opaque resubmit off in auto */
    transmissionScale:preset==='cinematic'?1:.5,
-   // 2048 until the ladder is deep (step>=4); balanced/cinematic and a
-   // healthy desktop auto all keep the full map.
-   shadowSize:step>=4?1024:2048,
-   textureLimit:Math.min(profile.maxTextureSize||Infinity,(profile.mobile||profile.weakDesktop)?4096:8192), // corrective+4K mandate: phone hires tier stays 4K at every governor step (was 2048 at step>=9)
-   anisotropy:step>=2?4:profile.mobile||step===1?8:16});
+   shadowSize:(profile.weakDesktop||step>=4)?1024:2048,
+   textureLimit:Math.min(profile.maxTextureSize||Infinity,(profile.mobile||profile.weakDesktop)?4096:8192),
+   anisotropy:step>=2?4:(profile.mobile||profile.weakDesktop||step===1)?8:16}); /* batch224 */
   return quality;
  }
  function clear(now){
@@ -137,7 +117,7 @@ function createGovernor(profile,storage){
   windowStart=now;trend=[];ema=0;head=count=hitches=p95=0;
  }
  function change(next,now){
-  level=Math.min(9,Math.max(best,next));cooldown=now+3000;
+  const _down=next>level;level=Math.min(9,Math.max(best,next));cooldown=now+(_down?1000:3000); /* batch78 step-down fast, step-up cautious */
   clear(now);resolve();
  }
  function setPreset(name,now=0){
@@ -146,7 +126,7 @@ function createGovernor(profile,storage){
  }
  function frame(ms,now,view){
   if(scene!==view){scene=view;clear(now);return quality;}
-  if(!(ms>0&&Number.isFinite(ms))||now-settledAt<1000)return quality;
+  if(!(ms>0&&Number.isFinite(ms))||now-settledAt<250)return quality; /* batch200 */
   const dt=Math.min(ms,500);
   ema=ema?ema+(ms-ema)*(1-Math.exp(-dt/500)):ms;
   history[head]=ms;head=(head+1)%history.length;count=Math.min(history.length,count+1);
@@ -171,11 +151,11 @@ function createGovernor(profile,storage){
    }
   }
   if(now<cooldown)return quality;
-  const struggling=ema>20||count>=30&&(p95>33.34||hitches>=5);
+  const struggling=ema>18||count>=30&&(p95>25||hitches>=5); /* batch51: 50-58fps band was stable equilibrium, 60 unreachable */
   slow=struggling?slow+dt:0;
-  urgent=ema>40?urgent+dt:0;
+  urgent=ema>25?urgent+dt:0; /* batch200 */
   fast=ema<1000/fastTargetFps()&&p95<22&&hitches===0?fast+dt:0;
-  if(level<9&&(slow>=1500||urgent>=500))change(level+1,now);
+  if(level<9&&(slow>=1500||urgent>=500))change(level+(urgent>=500?2:1),now) /* batch78 urgent two steps every device */; /* urgent constrained: two steps, not 21s of slideshow */
   else if(!thermal&&level>best&&fast>=8000)change(level-1,now);
   return quality;
  }
@@ -308,13 +288,13 @@ async function decodePixels(blob){try{const p=await workerPixels(blob);metrics.w
    jump ahead of idle background loads and hires promotions, while the
    existing allowed() gate (entry picker / launch asset gate) still
    holds every queued job. Callers that pass no priority keep FIFO. */
-function createTextureQueue(limit,allowed=()=>true){let running=0,completed=0,failed=0,retryTimer=null;const queue=[];
+function createTextureQueue(limit,allowed=()=>true){const limitNow=()=>Math.max(1,typeof limit==='function'?limit():limit);let running=0,completed=0,failed=0,retryTimer=null;const queue=[];
  /* Flight recorder: every queue completion/failure is a promotion
     event in the rolling session log (priority, decode time, image
     size, estimated mipmapped MiB) — the approach-streaming trail
     that precedes a phone jetsam. No-op when no recorder session. */
  function record(job,ok,value,started){try{const img=value&&(value.image||value.source?.data),w=img?.width||0,h=img?.height||0;root.UniverseFlightRecorder?.event('queue',{priority:job.priority,ok,durationMs:Math.round(performance.now()-started),width:w||null,height:h||null,textureMiBEstimate:w&&h?Math.round(w*h*4*4/3/104857.6)/10:null,running,queued:queue.length});}catch(e){}}
- function pump(){while(running<limit&&queue.length){/* A held job (idle fill during flight) must not head-of-line block an allowed approach/hires job queued behind it. */const i=queue.findIndex(j=>allowed(j.priority));if(i<0){/* Polish23: held jobs (heavy holder / eviction drain / gate) must resume when the hold clears even if no new request or integration tick arrives — a held queue with no re-pump is a gate that never opens. Bounded 500 ms retry, unref'd in Node. */if(!retryTimer&&typeof setTimeout==='function'){retryTimer=setTimeout(()=>{retryTimer=null;pump();},500);retryTimer?.unref?.();}break;}const job=queue.splice(i,1)[0];running++;const started=performance.now();Promise.resolve().then(job.start).then(v=>{completed++;record(job,true,v,started);job.resolve(v);},e=>{failed++;record(job,false,null,started);job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=BASE_TEX_PRIORITY.hires){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit})};}
+ function pump(){while(running<limitNow()&&queue.length){/* A held job (idle fill during flight) must not head-of-line block an allowed approach/hires job queued behind it. */const i=queue.findIndex(j=>allowed(j.priority));if(i<0){/* Polish23: held jobs (heavy holder / eviction drain / gate) must resume when the hold clears even if no new request or integration tick arrives — a held queue with no re-pump is a gate that never opens. Bounded 500 ms retry, unref'd in Node. */if(!retryTimer&&typeof setTimeout==='function'){retryTimer=setTimeout(()=>{retryTimer=null;pump();},500);retryTimer?.unref?.();}break;}const job=queue.splice(i,1)[0];running++;const started=performance.now();Promise.resolve().then(job.start).then(v=>{completed++;record(job,true,v,started);job.resolve(v);},e=>{failed++;record(job,false,null,started);job.reject(e);}).finally(()=>{running--;pump();});}}return {request(start,priority=BASE_TEX_PRIORITY.hires){return new Promise((resolve,reject)=>{const job={start,resolve,reject,priority:Number.isFinite(priority)?priority:0};let i=queue.length;while(i>0&&queue[i-1].priority>job.priority)i--;queue.splice(i,0,job);pump();});},pump,report:()=>({running,queued:queue.length,completed,failed,limit:limitNow()})};}
 /* Batch 7 (plan 3.3): base-texture scheduler. One real texture per body;
    this only decides WHEN each body's base map is fetched:
    - 'upfront' (Sun/Earth/Moon) queues at upfront priority (polish23: counted, serialised on mobile);
@@ -411,7 +391,7 @@ function createBaseTextureScheduler({load,queue,onFinalFailure,maxAttempts=3,ret
    at the pad or compete with countdown/flight; approach (1) and
    hires (30) for a body actually being approached still stream. */
 let _evictCache={at:0,n:0};
-function evictionPendingCached(){if(!mobile)return 0;const now=Date.now();if(now-_evictCache.at<250)return _evictCache.n;let n=0;try{n=root.__evictionPending?.()||0;}catch{}_evictCache={at:now,n};return n;}
+function evictionPendingCached(){if(!device.constrained)return 0;const now=Date.now();if(now-_evictCache.at<250)return _evictCache.n;let n=0;try{n=root.__evictionPending?.()||0;}catch{}_evictCache={at:now,n};return n;}
 function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){if(typeof document==='undefined')return true;
  if(priority<0)return true; /* upfront Sun/Earth/Moon: boot maps, admitted behind the picker as before, now queue-counted */
  /* Polish37: while interrupted (hidden/frozen/context-lost) no
@@ -426,11 +406,11 @@ function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){if(typeof document==
     UniverseAnticipate.heavyAdmissionDecision; inline fallback
     keeps the rule if the anticipate module failed to load).
     Essential stays exempt — the entry gate awaits it. */
- if(mobile&&priority>BASE_TEX_PRIORITY.essential){
+ if(device.constrained&&priority>BASE_TEX_PRIORITY.essential){ /* batch29 constrained */
   const holder=(typeof root.__heavyHolder==='function'?root.__heavyHolder():root.__heavyHolderKind)||null;
   const evictionPending=evictionPendingCached();
   const d=root.UniverseAnticipate?.heavyAdmissionDecision
-   ?root.UniverseAnticipate.heavyAdmissionDecision({mobile:true,priority,holder,evictionPending})
+   ?root.UniverseAnticipate.heavyAdmissionDecision({mobile:true,constrained:true,priority,holder,evictionPending})
    :{admit:!(holder&&!(holder==='destination-building'&&priority===BASE_TEX_PRIORITY.approach))&&!(evictionPending>0)};
   if(!d.admit)return false;
  }
@@ -439,7 +419,7 @@ function promotionAllowed(priority=BASE_TEX_PRIORITY.hires){if(typeof document==
   * planet/idle/hires wait instead of stacking decode+upload
   * on Three's wholesale re-upload of the visible scene. */
  if(root.__contextRestoreUntil&&(root.performance?root.performance.now():Date.now())<root.__contextRestoreUntil&&priority>BASE_TEX_PRIORITY.approach)return false; /* polish37 monotonic restore window */const picker=document.getElementById('entryPicker'),gate=document.getElementById('launchAssetGate');if(picker&&!root.UniverseEntry?.chosen)return false;if(root.UniverseTextureHold&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false;if(root.__anticipateAdmission?.holdPlanetIdle&&priority>=BASE_TEX_PRIORITY.planet&&priority<BASE_TEX_PRIORITY.hires)return false; /* anticipation shed: held planet/idle maps never decode under pressure; approach/hires for a body being approached still stream */if(priority<=BASE_TEX_PRIORITY.essential)return true;if(root.UniverseEntry?.chosen==='simulation'&&!gate)return false;return !gate||!['loading','streaming'].includes(gate.dataset.state);}
-const textures=createTextureQueue(mobile?1:2,promotionAllowed);
+const textures=createTextureQueue(()=>device.constrained?1:2,promotionAllowed); /* batch29 live limit */
 // Zero-timeout WebGL2 fences bound the GPU command queue. No gl.finish,
 // busy wait, geometry reduction or blocking wait on the UI thread.
 //
@@ -615,7 +595,7 @@ function shadowDepthProxies(THREE,roots,shadowType,seen,opts){
 }
 function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts){
  const THREE=opts?.THREE||null;
- const unique=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false,backSideVariants:0,speculativeSkipped:0,droppedCandidates:0,depthTotal:0,depthCompiled:0};
+ const unique=new Set(),queuedKeys=new Set(),queue=[],metrics={queued:0,total:0,compiled:0,failed:0,active:false,unsupported:false,parallel:false,complete:false,backSideVariants:0,speculativeSkipped:0,droppedCandidates:0,depthTotal:0,depthCompiled:0};
  if(renderer.isWebGPURenderer||!renderer.compile){metrics.unsupported=true;return {pump(){},enqueue(){return 0;},report:()=>({...metrics})};}
  /* iOS WebKit has no KHR_parallel_shader_compile, so the previous
     warmup was unsupported on exactly the phone that died at liftoff
@@ -644,8 +624,9 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
     * shadow render would still compile its own. */
    const depth=!!o.userData?.shadowDepthProxy;
    const k=depth?(o.userData.depthKey||'depth|'+programKey(o,o.material)):programKey(o,o.material);
+   if(queuedKeys.has(k))continue; /* batch34: force requeue never duplicates a pending compile */
    if(unique.has(k)&&!force)continue;
-   if(!unique.has(k)||force){unique.add(k);queue.push(o);added++;if(depth)metrics.depthTotal++;}
+   if(!unique.has(k)||force){unique.add(k);queuedKeys.add(k);queue.push({o,k});added++;if(depth)metrics.depthTotal++;}
    if(depth){if(queue.length>=512){metrics.droppedCandidates+=list.length-list.indexOf(o)-1;break;}continue;}
    /* Side-flip variant (item 12, narrowed program-residency):
     * ONLY materials that actually flip side at runtime (flame
@@ -660,8 +641,8 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
    if(o.material.isShaderMaterial&&o.material.side!==2&&queue.length<512){
     if(!flips)metrics.speculativeSkipped++;
     else{const bk=k+'|back';
-    if(!unique.has(bk)||force){unique.add(bk);metrics.backSideVariants++;
-     const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push(clone);added++;}}}
+    if(!queuedKeys.has(bk)&&(!unique.has(bk)||force)){unique.add(bk);queuedKeys.add(bk);metrics.backSideVariants++;
+     const clone=o.clone();clone.material=o.material.clone();clone.material.side=2;queue.push({o:clone,k:bk});added++;}}}
    if(queue.length>=512){metrics.droppedCandidates+=list.length-list.indexOf(o)-1;break;}
   }
   metrics.queued=queue.length;metrics.total+=added;metrics.complete=!queue.length;
@@ -670,7 +651,7 @@ function createShaderWarmup(renderer,scene,camera,objects,allowed=()=>true,opts)
  addObjects(objects,false);
  return {enqueue(list,opts){return addObjects(list,!!opts?.force);},pump(){
   if(metrics.active||!queue.length||!allowed())return;
-  const o=queue.shift();metrics.queued=queue.length;metrics.active=true;
+  const _e=queue.shift(),o=_e.o;queuedKeys.delete(_e.k);metrics.queued=queue.length;metrics.active=true;
   const done=ok=>{if(ok){metrics.compiled++;if(o.userData?.shadowDepthProxy)metrics.depthCompiled++;}else metrics.failed++;metrics.active=false;metrics.complete=!queue.length;};
   if(o.userData?.shadowDepthProxy){
    /* Sync under a 4x4 RT (see addObjects): compileAsync would capture
@@ -855,6 +836,6 @@ function cpuImageBytes(tex){
  if(typeof ImageBitmap!=='undefined'&&img instanceof ImageBitmap)return img.width*img.height*4;
  return 0;
 }
-const api={createGovernor,configure,deviceProfile,integratedGPU,mobile,PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,shaderProgramKey,shadowDepthKey,shadowDepthMaterial,shadowDepthProxies,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,createSharedTextureRegistry,sharedTextures,sharedTextureKey,renderTargetBytes,shadowMapBytes,cpuImageBytes,transmissionTargetBytes,drawingBufferBytes,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
+const api={createGovernor,configure,deviceProfile,integratedGPU,mobile,get constrained(){return !!device.constrained;},get weakDesktop(){return !!device.weakDesktop;},PLANETARY_TEXTURE_TIERS,effectiveTextureLimit,selectTextureTier,hiresTextureFile,effects:()=>exactQA?null:budget.get(),createPoseSmoother,createShadowCadence,createResolutionGovernor,createShaderWarmup,shaderProgramKey,shadowDepthKey,shadowDepthMaterial,shadowDepthProxies,prefetchScore,createGPUFrameGate,controller,boundedStep,volumeResidency,eligible,createTextureQueue,createBaseTextureScheduler,BASE_TEX_PRIORITY,createSharedTextureRegistry,sharedTextures,sharedTextureKey,renderTargetBytes,shadowMapBytes,cpuImageBytes,transmissionTargetBytes,drawingBufferBytes,promotionAllowed,queueTexture:(start,priority=BASE_TEX_PRIORITY.hires)=>textures.request(start,priority),pumpTextures:()=>textures.pump(),terrainFetch,decodePixels,quality:()=>budget.get(),sample(fps,now,auto=true){budget.setPreset(auto?'auto':'cinematic',now);return budget.frame(1000/fps,now,'legacy');},report:()=>({quality:budget.get(),governor:budget.report(),device:{...device},texturePromotions:textures.report(),cache:{...metrics,maxEntries,maxEntryBytes:maxEntry,maxBytes:maxEntries*maxEntry,pendingCacheWrites,maxPendingCacheWrites},mobile})};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;root.UniverseRuntime=api;
 })(typeof window==='undefined'?globalThis:window);

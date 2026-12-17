@@ -111,7 +111,7 @@ test('continuous Earth shares globe daymap/clouds; promotion releases, never dis
     BASE_TEX_PRIORITY: { essential: 0, hires: 30 },
   };
   globalThis.UniverseTerrain = { loadGlobal: async () => ({ width: 2, height: 2, heights: [0, 0, 0, 0] }) };
-  globalThis.UniverseCloudAtlas = { prepare: async () => atlas };
+  globalThis.UniverseCloudAtlas = { prepare: async () => atlas, report: () => ({ width: 2048 }) }; /* batch136 approach-only */
   delete globalThis.UniverseEarthTiles;
   delete globalThis.UniversePhysicalAtmosphere;
   delete globalThis.UniverseQueueTextureUpload;
@@ -125,7 +125,8 @@ test('continuous Earth shares globe daymap/clouds; promotion releases, never dis
   assert.ok(!loads.includes('assets/tex/earth_daymap_2k.jpg'), 'no second daymap fetch/decode');
   assert.ok(!loads.includes('assets/tex/earth_clouds_2k.jpg'), 'no second clouds fetch/decode');
   assert.equal(globeDay.anisotropy, 8, 'anisotropy raised to continuous want, never lowered');
-  await new Promise(r => setImmediate(r)); // cloud atlas assign
+  globalThis.__cloudAtlasAssigners.forEach(fn => fn(atlas)); // batch136 approach trigger assigns
+  await new Promise(r => setImmediate(r));
   assert.equal(state.clouds.material.alphaMap, atlas, 'shared hires cloud atlas bound');
   assert.equal(globeCloud.disposed, 0, '2K clouds survive continuous release: globe still binds');
   assert.deepEqual(reg.refs(globeCloud), ['globe:earth-clouds']);

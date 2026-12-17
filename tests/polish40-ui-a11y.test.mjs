@@ -84,7 +84,7 @@ test('launch icon row geometry: 8x44 fits 375 and 390, wraps at 200% zoom', () =
     const container = Math.min(760, vw - 8); // width:min(760px,calc(100vw - 8px))
     assert.ok(row <= container, `row ${row}px fits ${vw}px phone container ${container}px`);
   }
-  assert.match(p40, /@media\(max-width:366px\)\{\n #launchBtns\{flex-wrap:wrap\}/,
+  assert.match(p40, /@media\(max-width:430px\)\{\n #launchBtns\{flex-wrap:wrap\}/,
     'narrow/zoomed viewport wraps instead of clipping the exit icon');
   assert.match(p40, /body\.wt-open #wtSheet,body\.wt-info-open #wtInfo\{bottom:calc\(118px/,
     'sheet docks above the wrapped two-row bar');

@@ -283,7 +283,7 @@ function groundEmission(st,thrust,altitude,landing=false){
 }
 function update(T,L,parent,dt,st,thrust,thrust2,cam){
  const ui=L.effectControls??={grid:document.getElementById('lcGrid'),extent:document.getElementById('lcDomain'),amount:document.getElementById('lcVapor'),wind:document.getElementById('lcWind'),status:document.getElementById('lcGpu')};
- const mobileCap=!!window.UniverseRuntime?.mobile;let extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value);const amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=Number(ui.wind.value);
+ const mobileCap=!!window.UniverseRuntime?.constrained; /* batch159 */let extent=mobileCap?Math.min(Number(ui.extent.value),180):Number(ui.extent.value);const amount=mobileCap?Math.min(Number(ui.amount.value),1):Number(ui.amount.value),wind=Number(ui.wind.value);
  let n=effectiveGrid(Number(ui.grid.value),window.UniverseRuntime?.effects()?.gridCap,L.fx?.grid,!st||st.t<0),key=n+':'+extent;
  const fxPhase=st?.snap?.booster?.phase||(st?.sep?'separated':st&&st.t>=0?'ascent':'pad');
  if(L.fx&&key!==L.fx.key){
@@ -301,7 +301,17 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
     ignition overlapping boostback, seconds after separation — the
     compile storm behind the separation tab kill (2026-12-12).
     Intensity alone carries thrust; 0 lights nothing. */
- L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.y-=2;L.exhaust.intensity=280*thrust;L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.y-=2;L.exhaust2.intensity=100*thrust2;
+ L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(L.s1.getWorldQuaternion(L._exQ??=new T.Quaternion()))); /* batch117 light below bells along vehicle axis, tilted entry too */
+ /* batch60 booster entry glow from live thermal flux (physics already
+    computed it; visual was missing). Sprite pre-created at pad. */
+ var _heat=st?.snap?.booster?.thermal?.heatWm2||0;
+ var _glow=_heat>0?Math.max(0,Math.min(1,(Math.log10(_heat)-4)/1.9)):0;
+ if(L.boosterGlow){L.boosterGlow.material.opacity=_glow*0.85;
+  /* batch62 crash fireball: residual propellant burns, scaled by
+     touchdown speed, decays over ~4 s sim time. */
+  if(st?.snap?.booster?.phase==='crashed'){if(L._crashT==null)L._crashT=st.snap.t;var _age=Math.max(0,st.snap.t-L._crashT);var _sp=Math.min(1,(st.snap.booster.touchdownSpeed||30)/60);var _fb=_sp*Math.exp(-_age/1.4);L.boosterGlow.material.opacity=Math.max(L.boosterGlow.material.opacity,_fb);L.boosterGlow.scale.setScalar(9+42*(1-Math.exp(-_age/0.8))*_sp);_glow=Math.max(_glow,_fb);}
+  else{L._crashT=null;L.boosterGlow.scale.setScalar(9);}}
+ var _fl=0.85+0.15*Math.sin((st?.t||0)*47.3)+0.08*Math.sin((st?.t||0)*113.7);var _eng=(st?.vehicle==='falcon-heavy'&&!st.sideSep)?27:9;L.exhaust.intensity=(280*thrust*(0.35+0.65*_eng/9))*_fl+_glow*_glow*160; /* batch111 Heavy 27 engines light pad brighter (flame lightFactor) */ /* batch83 exhaust light flickers with plume */L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(L.s2.getWorldQuaternion(L._exQ??=new T.Quaternion())));L.exhaust2.intensity=100*thrust2*_fl;
  if(!st||st.t<0){
   /* Countdown pre-warm (owner liftoff kill, 2026-12-13): allocate the
      pad fluid domain, spawn its worker and compile its volume shader

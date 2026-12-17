@@ -58,7 +58,7 @@ test('flameProfile: length, width and brightness grow with throttle', () => {
   assert.ok(lo.lengthM < mid.lengthM && mid.lengthM < hi.lengthM, 'length grows with throttle');
   assert.ok(lo.opacity < mid.opacity && mid.opacity < hi.opacity, 'brightness grows with throttle');
   assert.ok(lo.flickerHz < hi.flickerHz, 'flicker quickens with throttle');
-  assert.ok(lo.machDiamonds <= hi.machDiamonds, 'more diamonds at full thrust');
+  assert.ok(lo.diamondSpacingM < hi.diamondSpacingM, 'throttled exit pressure tightens shock-cell spacing (pe scales with throttle)');
 });
 
 test('flameProfile: one engine (landing burn) is a single narrow column', () => {
@@ -267,7 +267,7 @@ test('createPlume: one single column — core, outer cone, sheath, tongue lobes,
   assert.equal(plume.userData.isFlamePlume, true);
   assert.equal(plume.userData.drop, 4);
   assert.equal(plume.visible, false, 'cold on creation');
-  assert.equal(plume.children.length, 8, 'outer + core + sheath + tongue A + tongue B + glow + octaweb ring + base spread disc, no extra plumes');
+  assert.equal(plume.children.length, 9, 'outer + core + sheath + tongue A + tongue B + glow + octaweb ring + base spread disc, no extra plumes');
   const names = plume.children.map((c) => c.name);
   assert.ok(names.every((n) => /flame plume/.test(n)), `plume parts named for raycast exclusion: ${names}`);
   assert.ok(names.includes('flame plume sheath'), 'billowing sheath present');
@@ -388,7 +388,7 @@ test('updatePlume: landing burn is one narrow plume; cutoff kills it', () => {
   assert.ok(land.lengthM >= 30 && land.lengthM <= 46, `landing plume ${land.lengthM} m — reference target 30-46 m`);
   assert.ok(land.coreLengthM >= 30 && land.coreLengthM <= 46, `landing bright core ${land.coreLengthM} m`);
   assert.ok(land.widthM < 3.5, `landing plume ${land.widthM} m wide — one engine`);
-  assert.equal(plume.children.length, 8, 'still one column, no extra plumes');
+  assert.equal(plume.children.length, 9, 'still one column, no extra plumes');
   assert.equal(plume.userData.ring.visible, false, 'no octaweb ring on a 1-engine burn');
   updatePlume(plume, flameProfile({ throttle: 0, engines: 1, altitudeM: 0 }), 3.0);
   assert.equal(plume.visible, false, 'engines off means no flame');

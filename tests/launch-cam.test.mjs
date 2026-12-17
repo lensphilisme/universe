@@ -465,7 +465,7 @@ test('spacecraft visible through SECO/handoff: separation chase, SECO dragon, up
   const app = read('app.js'), model = read('lunx-model.js');
   // Default centre-follow + ground: pad view leaves upper subpixel
   // before orbit; destination-bound flight frames it from separation.
-  assert.match(app, /atSeparation&&mode==='ground'&&st\.missionDestination&&st\.missionDestination!=='manual'[\s\S]{0,400}lcSelectCamera\('chase'\)/);
+  assert.match(app, /atSeparation&&mode==='ground'&&st\.missionDestination[\s\S]{0,400}lcSelectCamera\('chase'\)/);
   // SECO / capsule separation frame Dragon even from ground/booster.
   assert.match(app, /ev\.type==='seco'&&ev\.orbitGood!==false\)\|\|ev\.type==='dragonsep'[\s\S]{0,300}lcSelectCamera\('dragon'\)/);
   // Culling target matches the framed ship; upper exempt until handoff.

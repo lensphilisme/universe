@@ -284,7 +284,7 @@ function consoleSupports(T,cabin,f,frame){
 }
 // The original display-glass meshes are the actual visible screen faces.
 // Three independent textures per cabin, no new screen geometry or HUD.
-const liveBanks=new WeakMap();
+const liveBanks=new WeakMap(),bankByUpper=new WeakMap();
 const finite=v=>typeof v==='number'&&Number.isFinite(v);
 const value=(v,d=0,unit='')=>finite(v)?v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})+unit:'—';
 const pct=v=>finite(v)?value(v*100,0,'%'):'—';
@@ -350,15 +350,17 @@ function screenTexture(T,index,source){
  const entry={index,canvas,ctx:canvas.getContext('2d'),texture,names:[]};drawScreen(entry,pages()[index-1],{});return entry;
 }
 function updateTelemetry(upper,data,now=performance.now()){
- const cabin=upper?.getObjectByName(cabinName),bank=cabin&&liveBanks.get(cabin);
+ let bank=upper&&bankByUpper.get(upper);
+ if(!bank){const cabin=upper?.getObjectByName(cabinName);bank=cabin&&liveBanks.get(cabin);if(bank&&upper)bankByUpper.set(upper,bank);}
  if(!bank)return null;
+ if(now-bank.last<200)return bank.report; /* throttle before page build/JSON: was full traversal+pages+stringify every frame */
  const d=data||{},pg=pages(d),key=JSON.stringify([clock(d.elapsed),d.source,pg]);
- if(key===bank.key||now-bank.last<200)return bank.report;
+ if(key===bank.key)return bank.report;
  bank.key=key;bank.last=now;
  for(const [index,entry] of bank.screens)drawScreen(entry,pg[index-1],d);
  bank.report.updates++;bank.report.lastData={...d};bank.report.pages=pg;return bank.report;
 }
-function telemetryReport(upper){const cabin=upper?.getObjectByName(cabinName);return cabin&&liveBanks.get(cabin)?.report||null;}
+function telemetryReport(upper){return (upper&&bankByUpper.get(upper))?.report||(()=>{const cabin=upper?.getObjectByName(cabinName);return cabin&&liveBanks.get(cabin)?.report||null;})();}
 
 // Cabin-only light budget. The same original interior gets this finish
 // in launch, orbit and reentry. No global exposure or exterior material edits.
@@ -519,7 +521,7 @@ function apply(T,upper){
  const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
  const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1,normalAdjustedPanes:0,normalAdjustedVertices:0,closedPaneFrontSide:0,framebufferBlendPanes:0,minOpticalThroughput:1},surfaceMaps:{},linerPalette:{},design:{theme:'Aurora / warm ivory, eucalyptus and midnight teal',panelFinishes:0,patternedInserts:0,seatTones:{},accentStitch:0}};const textures={},cache=new Map(),anchors=[];
  const bank={screens:new Map(),last:-Infinity,key:null,report:{bound:0,ids:[],meshes:[],updates:0,lastData:null,pages:null}};
- liveBanks.set(cabin,bank);
+ liveBanks.set(cabin,bank);bankByUpper.set(upper,bank);
  cabin.traverse(o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
@@ -646,7 +648,7 @@ function apply(T,upper){
  if(bank.report.bound!==3)console.warn('Original cockpit display binding incomplete',report.liveDisplays);
  report.lighting=balanceCabinLighting(T,cabin);
  report.indirectOcclusion=bakeCabinOcclusion(T,cabin);
- cabin.userData.heroReport=report;console.log('Cabin hero refinement',JSON.stringify(report));return report;
+ cabin.userData.heroReport=report;return report;
 }
 // Dedicated console shot: keep all seat and wall geometry present. Render
 // temporary semantic masks at 480x270 with normal depth testing, using the

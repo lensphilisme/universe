@@ -54,7 +54,7 @@
     padSeparationM: 300, // LZ-1 / LZ-2, as modelled in physics
     // Attachment struts bridge the 0.61 m gap between core skins.
     strutGapM: 0.61,
-    strutHeightsM: [4.2, 38.4]
+    strutHeightsM: [4.2, 46.7] /* batch122 fore station at authored cone base (~48.3) minus 1.6, centre end on interstage skin; was textbook 38.4 on plain tank */
   };
 
   var CORE_IDS = ['side-left', 'centre', 'side-right'];
@@ -85,7 +85,8 @@
       plan.cores[core.id] = {
         engines: engines, throttle: throttle,
         phase: core.phase || null,
-        altitudeM: Number.isFinite(core.altitude) ? core.altitude : 0
+        altitudeM: Number.isFinite(core.altitude) ? core.altitude : 0,
+        speedRelMps: Number.isFinite(core.speedRel) ? core.speedRel : 0 /* batch104 */
       };
       plan.totalMerlinPlumes += engines;
     });
@@ -458,28 +459,147 @@
    * stack-anchor space (x lateral, y up). Two struts per side at
    * the documented heights, bridging the 0.61 m skin gap. Visible
    * only while the side boosters are attached. */
-  var sharedStrutGeometry = null;
+  var sharedStrutGeometry = null, sharedFittingGeometry = null, sharedBearingGeometry = null;
   function buildStruts(T, material) {
+    /* Real linkage, not a bar: at each attach height a pair of
+     * slender tapered struts runs from two hardpoints on the side
+     * core skin to a common centre-core hardpoint, with small end
+     * fittings. Only the 0.61 m skin gap is bridged. */
     if (!sharedStrutGeometry) {
-      sharedStrutGeometry = new T.BoxGeometry(
-        DIMS.coreSpacingM, 0.34, 0.5);
+      sharedStrutGeometry = new T.CylinderGeometry(0.07, 0.10, 1, 10);
       sharedStrutGeometry.name = 'Falcon Heavy attachment strut (shared)';
+      sharedFittingGeometry = new T.BoxGeometry(0.22, 0.30, 0.34);
+      sharedFittingGeometry.name = 'Falcon Heavy strut fitting (shared)';
+      sharedBearingGeometry = new T.CylinderGeometry(0.055, 0.055, 0.42, 10); /* batch121 pin, not sphere */
+      sharedBearingGeometry.name = 'Falcon Heavy strut bearing (shared)';
     }
     var mat = material || new T.MeshStandardMaterial({
-      color: 0x2b2f36, roughness: 0.6, metalness: 0.35 });
+      color: 0x2b2f36, roughness: 0.45, metalness: 0.55 });
     var group = new T.Group();
     group.name = 'Falcon Heavy attachment struts';
+    /* batch100 */
+    var hardDx = Math.sqrt(DIMS.coreRadiusM * DIMS.coreRadiusM - 0.459 * 0.459);
+    var up = new T.Vector3(0, 1, 0);
     [-1, 1].forEach(function (side) {
       DIMS.strutHeightsM.forEach(function (y) {
-        var strut = new T.Mesh(sharedStrutGeometry, mat);
-        strut.name = 'Falcon Heavy strut ' +
-          (side < 0 ? 'left' : 'right') + ' y=' + y;
-        strut.position.set(side * DIMS.coreSpacingM / 2, y, 0);
-        strut.castShadow = true; strut.receiveShadow = true;
-        group.add(strut);
+        [-0.459, 0.459].forEach(function (zSide) {
+          /* batch57 vertical triangulation: hardpoints offset in y so */
+          var dy = (zSide > 0 ? 0.45 : -0.45);
+          var a = new T.Vector3(side * (DIMS.coreSpacingM - hardDx), y + dy, zSide);
+          var b = new T.Vector3(side * hardDx, y - dy, zSide); /* batch38/100: two independent pushers per end, housings proud of skin, no coincident fittings */
+          var dir = b.clone().sub(a), len = dir.length();
+          var strut = new T.Mesh(sharedStrutGeometry, mat);
+          strut.name = 'Falcon Heavy strut ' + (side < 0 ? 'left' : 'right') + ' y=' + y + ' z=' + zSide;
+          strut.position.copy(a).add(b).multiplyScalar(0.5);
+          strut.quaternion.setFromUnitVectors(up, dir.normalize());
+          var aft=y<10;strut.scale.set(aft?1.7:1, len, aft?1.7:1); /* batch38 aft thrust path beefier than forward latch */
+          strut.castShadow = true; strut.receiveShadow = true;
+          strut.userData.homePos = strut.position.clone(); strut.userData.retractTo = b.clone();
+          group.add(strut);
+          [a, b].forEach(function (pt) {
+            /* batch121 one housing per hardpoint (the stub, full
+               size) + tangent pin through it. rotY sign: local +x
+               maps to (cos,0,-sin), so radial needs atan2(-z,dx). */
+            var brg = new T.Mesh(sharedBearingGeometry, mat);
+            brg.name = 'Falcon Heavy strut bearing';
+            brg.position.copy(pt);
+            brg.rotation.set(Math.PI / 2, Math.atan2(-pt.z, pt.x - (pt === a ? side * DIMS.coreSpacingM : 0)), 0, 'YXZ');
+            group.add(brg);
+          });
+          /* batch42: centre housing stub stays on centre core after
+             separation (hardware does not vanish); setAttached hides
+             only the linkage itself. */
+          var stub = new T.Mesh(sharedFittingGeometry, mat);
+          stub.name = 'Falcon Heavy centre attach stub';
+          stub.position.copy(b);
+          stub.rotation.y = Math.atan2(-b.z, b.x); stub.receiveShadow = true;
+          stub.userData.stub = 'centre'; group.add(stub);
+          /* batch57 side stub: hardware stays on side core too */
+          var sstub = new T.Mesh(sharedFittingGeometry, mat);
+          sstub.name = 'Falcon Heavy side attach stub';
+          sstub.position.copy(a);
+          sstub.rotation.y = Math.atan2(-a.z, a.x - side * DIMS.coreSpacingM); sstub.receiveShadow = true;
+          sstub.userData.stub = side < 0 ? 'side-left' : 'side-right';
+          group.add(sstub);
+        });
       });
     });
+    /* batch42 truss: crossed diagonal braces between the paired
+       pushers at each height — a triangulated linkage holding side
+       core to centre, not two parallel bars. */
+    [-1, 1].forEach(function (side) {
+      DIMS.strutHeightsM.forEach(function (y) {
+        [[-0.459, 0.459], [0.459, -0.459]].forEach(function (zz) {
+          var a = new T.Vector3(side * (DIMS.coreSpacingM - hardDx), y + (zz[0] > 0 ? 0.45 : -0.45), zz[0]);
+          var b = new T.Vector3(side * hardDx, y - (zz[1] > 0 ? 0.45 : -0.45), zz[1]);
+          var dir = b.clone().sub(a), len = dir.length();
+          var brace = new T.Mesh(sharedStrutGeometry, mat);
+          brace.name = 'Falcon Heavy linkage brace';
+          brace.position.copy(a).add(b).multiplyScalar(0.5);
+          brace.quaternion.setFromUnitVectors(up, dir.normalize());
+          brace.scale.set(0.55, len, 0.55);
+          brace.userData.homePos = brace.position.clone(); brace.userData.retractTo = b.clone();
+          group.add(brace);
+        });
+      });
+    });
+    /* batch100 */
+    group.children.forEach(function (c) {
+      if (!c.userData.stub) { c.userData.homeScale = c.scale.clone(); c.updateMatrix(); c.matrixAutoUpdate = false; }
+    });
     group.userData.heavyStruts = true;
+    /* batch85: stubs are reparented onto their cores at separation
+       (batch57); register each stub with its home transform so pad
+       reset can return every stub to the linkage exactly, flight
+       after flight — no missing/misplaced hardware on reflight. */
+    var stubs = group.children.filter(function (c) { return !!c.userData.stub; });
+    stubs.forEach(function (c) {
+      c.userData.stubHome = { position: c.position.clone(),
+        quaternion: c.quaternion.clone(), scale: c.scale.clone() };
+    });
+    group.userData.stubs = stubs;
+    /* batch116 distance LOD: fittings/bearings subpixel beyond ~3 km */
+    group.userData.setDetail = function (far, veryFar) { /* batch134 */
+      group.userData._far = !!far; group.userData._veryFar = !!veryFar;
+      if (group.userData._attached === false) return;
+      group.children.forEach(function (c) {
+        if (c.userData.stub) { c.visible = true; return; }
+        c.visible = !veryFar && !(/bearing/.test(c.name) && far);
+      });
+    };
+    group.userData.setFlex = function (thrust01, t) { /* batch147 mm flex */
+      var f = 1 + 0.004 * Math.max(0, Math.min(1, thrust01 || 0)) * (1 + 0.3 * Math.sin((t || 0) * 31));
+      group.children.forEach(function (c) { if (/brace/.test(c.name)) c.scale.y = f; });
+    };
+    group.userData.restoreStubs = function () {
+      stubs.forEach(function (c) {
+        if (c.parent !== group) group.add(c);
+        var h = c.userData.stubHome;
+        c.position.copy(h.position); c.quaternion.copy(h.quaternion);
+        c.scale.copy(h.scale); c.visible = true;
+      });
+    };
+    /* batch109 progressive release */
+    group.userData.setAttached = function (attached, release) {
+      group.userData._attached = attached;
+      var rel = attached ? 0 : Math.max(0, Math.min(1, Number(release == null ? 1 : release) || 0));
+      group.children.forEach(function (c) {
+        if (c.userData.stub) { c.visible = true; return; }
+        c.visible = rel < 1 && !group.userData._veryFar && !(group.userData._far && /bearing/.test(c.name)); /* batch134 */
+        if (c.userData.homeScale) {
+          var k = Math.max(0.001, 1 - rel);
+          /* batch121 struts/braces retract into centre cradle:
+             length shrinks, centre endpoint stays home. */
+          if (c.userData.retractTo) {
+            c.scale.set(c.userData.homeScale.x, c.userData.homeScale.y * k, c.userData.homeScale.z);
+            c.position.copy(c.userData.homePos).lerp(c.userData.retractTo, rel);
+          } else {
+            c.scale.set(c.userData.homeScale.x * k, c.userData.homeScale.y * k, c.userData.homeScale.z * k);
+          }
+          c.updateMatrix();
+        }
+      }); /* batch57 stubs tagged centre/side-left/side-right for reparenting at separation */
+    };
     return group;
   }
 
@@ -589,7 +709,7 @@
     var tex = centre.userData.videoTexture || centre.userData.videoTex;
     if (tex && flameApi && flameApi.setPlumeVideoTexture) {
       flameApi.setPlumeVideoTexture(side, tex,
-        centre.userData.videoMix != null ? centre.userData.videoMix : 0.85);
+        centre.userData.videoMix != null ? centre.userData.videoMix : 0.45);
     }
     if (Array.isArray(centre.userData.nozzleAnchors)) {
       side.userData.nozzleAnchors =

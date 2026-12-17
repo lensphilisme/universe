@@ -17,7 +17,7 @@ function maps(T,kind){
  const at=(x,y)=>h[(y+n)%n*n+(x+n)%n];
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(at(x-1,y)-at(x+1,y))*2,dz=(at(x,y-1)-at(x,y+1))*2,l=Math.hypot(dx,dz,1);nm.data.set([128+127*dx/l,128+127*dz/l,128+127/l,255],(y*n+x)*4);}
  ac.putImageData(al,0,0);bc.putImageData(nm,0,0);cc.putImageData(rm,0,0);
- const tex=(canvas,srgb)=>{const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(3,3);t.anisotropy=16;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
+ const tex=(canvas,srgb)=>{const t=new T.CanvasTexture(canvas);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(3,3);t.anisotropy=(window.UniverseRuntime?.constrained?8:16) /* batch204 */;if(srgb)t.colorSpace=T.SRGBColorSpace;return t;};
  return {map:tex(a,true),normalMap:tex(b,false),roughnessMap:tex(c,false)};
 }
 function legacyCabin(T,booster,upper,stage2){
@@ -73,7 +73,7 @@ function legacyCabin(T,booster,upper,stage2){
    ring.matrix.premultiply(new T.Matrix4().copy(o.matrixWorld).invert());ring.matrix.decompose(ring.position,ring.quaternion,ring.scale);o.add(ring);ring.castShadow=true;ring.receiveShadow=true;report.details++;
   }
  }
- console.log('V60 appearance refinement',JSON.stringify(report));return report;
+ return report;
 }
 
 // Appearance-only V60 exterior finishes. The first-stage LUNX paint is
@@ -836,7 +836,7 @@ function apply(T,booster,upper,stage2,options={}){
  if(report.heatshield.created){const a=report.assemblies.dragon||(report.assemblies.dragon={meshes:0,classes:{},details:0});a.meshes++;a.details++;a.classes.ablator=(a.classes.ablator||0)+1;report.paint++;report.details++;report.materialMaps++;}
  }
  let collarCount=0;for(const {o,stats} of candidates){if(collarCount>=64)break;const n=collars(T,o,collarMat);collarCount+=n;report.details+=n;stats.details+=n;}report.collars=collarCount;
- console.log('V60 exterior material audit',JSON.stringify({...report,inventory:undefined}));return report;
+ return report;
 }
 
 // Shared cosmetic capsule TPS, usable without modifying the booster.

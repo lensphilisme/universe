@@ -84,7 +84,7 @@ async function apply(T,renderer,scene,group,L){
      visual output. */
   const clones=new Map();
   for(const r of roots)r.traverse(o=>{if(!o.isMesh||!o.geometry?.attributes?.uv)return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!m||done.has(m)||!m.isMeshStandardMaterial||m.transparent||m.transmission>0)continue;done.add(m);const n=m.name||'';let src=/galvanized|architectural steel|brushed steel/i.test(n)?steel:/concrete|pad apron/i.test(n)?concrete:null;if(!src)continue;if(m.normalMap?.image?.width>=4096)continue;m.normalMap=detailNormalClone(clones,src,m.normalMap,isVehicleMesh(o)?anis:padAnis);m.normalScale.setScalar(src===steel ? .22 : .65);m.needsUpdate=true;applied++;}});
-  L.cinematicDetailMaterials=applied;L.cinematicDetailTextures=clones.size;console.log('4K detail materials',applied,'shared detail textures',clones.size);
+  L.cinematicDetailMaterials=applied;L.cinematicDetailTextures=clones.size;
  }catch(e){console.warn('4K detail maps unavailable',e.message);}
  renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;
 }
@@ -172,7 +172,7 @@ async function live(T,renderer,scene,group,L){
  // Entry-time gate, before the small-screen return: phones and
  // degraded desktops must not pay the transmission pass either.
  reconcileTransmission(renderer,L);
- const small=Math.min(screen.width,screen.height)<=820||(navigator.deviceMemory&&navigator.deviceMemory<=4);
+ const small=globalThis.UniverseRuntime?.constrained||Math.min(screen.width,screen.height)<=820||(navigator.deviceMemory&&navigator.deviceMemory<=4); /* batch202 */
  if(small)return;
  const sun=group.children.find(o=>o.isDirectionalLight);
  if(renderer.shadowMap&&sun){
@@ -282,14 +282,15 @@ function releaseLiveShadowMap(L){
 // A low-resolution, linear-radiance approximation of the actual target
 // body's illuminated disk. No launch-site HDR or camera-fixed studio lights
 // in space. Angular size and terminator follow the simulation state.
-function planetRadiance(dir,sun,radiusRatio,ray,albedo,solar){
+function planetRadiance(dir,sun,radiusRatio,ray,albedo,solar,out){
  const cos=dir[0]*ray[0]+dir[1]*ray[1]+dir[2]*ray[2];
  const disc=cos*cos-1+radiusRatio*radiusRatio;
- if(cos<=0||disc<=0)return [0,0,0];
- const t=cos-Math.sqrt(disc);
- const n=ray.map((v,i)=>(v*t-dir[i])/radiusRatio);
- const lambert=Math.max(0,n.reduce((v,x,i)=>v+x*sun[i],0));
- return albedo.map(x=>Math.min(1,Math.max(0,x*lambert*solar)));
+ const rgb=out||[0,0,0];
+ if(cos<=0||disc<=0){rgb[0]=rgb[1]=rgb[2]=0;return rgb;}
+ const t=cos-Math.sqrt(disc),inv=1/radiusRatio;
+ const lambert=Math.max(0,((ray[0]*t-dir[0])*sun[0]+(ray[1]*t-dir[1])*sun[1]+(ray[2]*t-dir[2])*sun[2])*inv);
+ for(let k=0;k<3;k++)rgb[k]=Math.min(1,Math.max(0,albedo[k]*lambert*solar));
+ return rgb;
 }
 const orbitalCache=new WeakMap();
 function orbitalEnvironment(T,renderer,id,dir,sun,radiusRatio,solar){
@@ -297,22 +298,24 @@ function orbitalEnvironment(T,renderer,id,dir,sun,radiusRatio,solar){
  const albedo=colors[id];if(!albedo||!(radiusRatio>0))return null;
  radiusRatio=Math.min(.999999,radiusRatio);solar=Math.min(8,Math.max(0,solar));
  const old=orbitalCache.get(renderer),dot=(a,b)=>a.reduce((v,x,i)=>v+x*b[i],0);
- if(old&&old.id===id&&dot(dir,old.dir)>.999&&dot(sun,old.sun)>.999&&Math.abs(radiusRatio-old.radiusRatio)<.008&&Math.abs(solar-old.solar)<.02)return old.texture;
- const w=128,h=64,data=new Uint8Array(w*h*4);
+ if(old&&old.id===id&&(dot(dir,old.dir)>.999&&dot(sun,old.sun)>.999&&Math.abs(radiusRatio-old.radiusRatio)<.008&&Math.abs(solar-old.solar)<.02||Date.now()-(old.at||0)<(globalThis.UniverseRuntime?.constrained?5000:1000)))return old.texture; /* batch195 PMREM constrained 5s */
+ /* Batch31: reuse source/buffer/PMREM target. */
+ const w=128,h=64,data=old?.data?.length===w*h*4?old.data:new Uint8Array(w*h*4),_rgb=[0,0,0];
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   const phi=((x+.5)/w-.5)*2*Math.PI,theta=(y+.5)/h*Math.PI,ray=[Math.sin(theta)*Math.cos(phi),-Math.cos(theta),Math.sin(theta)*Math.sin(phi)];
-  const rgb=planetRadiance(dir,sun,radiusRatio,ray,albedo,solar),i=(y*w+x)*4;
+  const rgb=planetRadiance(dir,sun,radiusRatio,ray,albedo,solar,_rgb),i=(y*w+x)*4;
   for(let k=0;k<3;k++)data[i+k]=Math.round(255*rgb[k]);data[i+3]=255;
  }
- const source=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);
+ const source=old?.source||new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);
+ if(source.image.data!==data)source.image.data=data;
  source.mapping=T.EquirectangularReflectionMapping;source.colorSpace=T.LinearSRGBColorSpace;source.minFilter=T.LinearFilter;source.magFilter=T.LinearFilter;source.needsUpdate=true;
- let target=null;
+ let target=old?.target||null,pmrem=old?.pmrem||null;
  try{
-  if(!renderer.isWebGPURenderer){const pmrem=new T.PMREMGenerator(renderer);try{target=pmrem.fromEquirectangular(source);}finally{pmrem.dispose();}}
- }catch(e){source.dispose();console.warn('Planet reflection fallback:',e.message);return old?.texture||null;}
+  /* batch106: generator cached per renderer */
+  if(!renderer.isWebGPURenderer){pmrem=pmrem||new T.PMREMGenerator(renderer);target=pmrem.fromEquirectangular(source,target);}
+ }catch(e){console.warn('Planet reflection fallback:',e.message);return old?.texture||null;}
  const texture=target?.texture||source;
- if(old){old.target?.dispose();old.source.dispose();}
- orbitalCache.set(renderer,{id,dir:[...dir],sun:[...sun],radiusRatio,solar,texture,source,target});
+ orbitalCache.set(renderer,{id,dir:[...dir],sun:[...sun],radiusRatio,solar,texture,source,target,data,pmrem,at:Date.now()});
  return texture;
 }
 /* Polish33 census reach: the retained orbital PMREM target lives in

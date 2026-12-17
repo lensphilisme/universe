@@ -18,7 +18,7 @@ test('second-stage plume equals one Merlin plume at every altitude', () => {
 });
 
 test('plume radius straight: no downstream widening term', () => {
-  assert.ok(src.includes('float radius=0.46*'));
+  assert.ok(src.includes('float radius=0.42*'));
   assert.ok(!src.includes('0.44+0.10*sqrt(axial)'));
 });
 
