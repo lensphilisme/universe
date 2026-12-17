@@ -86,7 +86,7 @@ test('tile admission: constrained profile holds on any backlog or holder', () =>
   /* Warp ramp to 10,000x: admission only shrinks. */
   const byWarp = [1, 100, 1000, 10000].map((w) => A.admission({ mobile: true, warp: w }).tileAdmission);
   assert.ok(byWarp.every((v, i) => i === 0 || v <= byWarp[i - 1]), byWarp.join(','));
-  assert.equal(A.admission({ mobile: true, warp: 10000 }).tileAdmission, 6);
+  assert.equal(A.admission({ mobile: true, warp: 10000 }).tileAdmission, 3); /* takeover-7 warp admission: 3 at 10,000x */
 });
 
 function mobileRuntime() {

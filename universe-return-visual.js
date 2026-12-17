@@ -94,7 +94,7 @@ function attach(T,upper){
     layer+='\nfloat drChar=clamp(uDragonBurn*(0.65+drBroad*0.6+drGrain*0.2),0.0,1.0); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.47,0.39,0.33)+vec3(0.019,0.010,0.004),drChar);';
     if(isTile)layer+='\nfloat drSector=drHash(vec3(floor(drAngle*13.0),floor(length(drP.xz)*6.0),0.0)); if(uDragonLoss>0.0&&drSector<uDragonLoss*0.83)discard;';
    }else{
-    layer+='\nfloat drPatch=smoothstep(0.28,0.62,drFine*0.65+drGrain*0.35); float drDark=smoothstep(0.34,0.93,drBurn)*(0.42+0.58*drPatch); float drOx=clamp(drBurn*(0.45+0.55*drPatch),0.0,0.95); vec3 drOchre=mix(vec3(0.30,0.17,0.065),vec3(0.53,0.35,0.16),drBroad); diffuseColor.rgb=mix(diffuseColor.rgb,drOchre,drOx); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.023,0.018,0.014),drDark*0.88); float drFlake=smoothstep(0.72,0.91,drGrain)*drBurn; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.57,0.55,0.50),drFlake*0.47);';
+    layer+='\nfloat drPatch=smoothstep(0.28,0.62,drFine*0.65+drGrain*0.35); float drLow=1.0-smoothstep(0.05,0.55,drH); float drDark=smoothstep(0.34,0.93,drBurn)*(0.42+0.58*drPatch)*drLow; float drOx=clamp(drBurn*(0.45+0.55*drPatch),0.0,0.95)*(0.10+0.30*drLow); vec3 drOchre=mix(vec3(0.30,0.17,0.065),vec3(0.53,0.35,0.16),drBroad); diffuseColor.rgb=mix(diffuseColor.rgb,drOchre,drOx); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.023,0.018,0.014),drDark*0.55); float drFlake=smoothstep(0.72,0.91,drGrain)*drBurn*drLow; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.57,0.55,0.50),drFlake*0.25);'; /* takeover-8 */
    }
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>'+layer);
    if(isShield)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(0.45,0.075,0.008)*uDragonGlow*uDragonGlow*0.34;');
@@ -267,7 +267,7 @@ void main(){
   // The source shield is replaced by geometric segments at failure.
   // Do not discard the detached tile geometry in its material shader.
   u.loss.value=broken?0:loss;u.mode.value=active?1:0;
-  if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.78));plasmaMat.opacity=1-Math.exp(-u.glow.value*u.glow.value*1.6);}
+  if(gpu){for(const a of entries)a.m.color.copy(a.base).lerp(a.target,u.burn.value*(a.isShield?.45:.30));plasmaMat.opacity=1-Math.exp(-u.glow.value*u.glow.value*1.6);}
   clock.value=snapshot?.t||0;const quality=root.UniverseRuntime?.quality()?.name;volumeQuality.value=quality==='low'?20:quality==='balanced'?32:48;
   group.visible=active&&!broken&&u.glow.value>.01;plasma.visible=group.visible;
   light.intensity=group.visible?u.glow.value*u.glow.value*24:0;

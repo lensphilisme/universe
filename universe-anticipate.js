@@ -451,25 +451,43 @@
    * is checked before every step so a superseded activation
    * (user teleported elsewhere mid-stage) never completes
    * into the wrong scene. */
+  var stagedQueue = [], stagedActive = false;
   function runStaged(steps, opts) {
     opts = opts || {};
+    /* takeover-8 */
+    if (opts.staged && stagedActive) {
+      var queued = { staged: true, done: false };
+      stagedQueue.push(function () {
+        var r = runStaged(steps, opts);
+        Object.defineProperty(queued, 'done', { get: function () { return r.done; } });
+      });
+      return queued;
+    }
+    if (opts.staged) stagedActive = true;
     var staged = !!opts.staged;
     var schedule = opts.schedule || function (fn) { setTimeout(fn, 16); };
     var record = opts.record || function () {};
     var label = opts.label || 'staged';
     var i = 0, done = false;
-    function abort() { if (!done) { done = true; if (opts.onAbort) opts.onAbort(); } }
+    function finish() {
+      if (opts.staged) {
+        stagedActive = false;
+        var next = stagedQueue.shift();
+        if (next) next();
+      }
+    }
+    function abort() { if (!done) { done = true; if (opts.onAbort) opts.onAbort(); finish(); } }
     function run() {
       if (done) return;
       /* takeover-seq: an aborted staged job must release what it
        * holds (heavy window) instead of leaking it to the TTL. */
       if (opts.shouldContinue && !opts.shouldContinue()) { abort(); return; }
-      if (i >= steps.length) { done = true; if (opts.onDone) opts.onDone(); return; }
+      if (i >= steps.length) { done = true; if (opts.onDone) opts.onDone(); finish(); return; }
       var step = steps[i++];
       record('anticipation-stage', { label: label, step: step.name, index: i, total: steps.length, staged: staged });
       if (step.run() === false) { abort(); return; }
       if (i < steps.length) { if (staged) schedule(run); else run(); }
-      else { done = true; if (opts.onDone) opts.onDone(); }
+      else { done = true; if (opts.onDone) opts.onDone(); finish(); }
     }
     run();
     return { staged: staged, get done() { return done; } };

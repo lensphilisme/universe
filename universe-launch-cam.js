@@ -124,8 +124,9 @@
           zoom: clamp(dist * Math.tan(21.5 * Math.PI / 180) / Math.tan(30 * Math.PI / 180) / 8.57,
             DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1]) } };
     }
-    return { kind: 'observer', cabinMode: null, chase: false, cabinView: false,
-      lookOrbit: { yaw: 0, pitch: 0, zoom: 1 } };
+    /* takeover-8 */
+    return { kind: 'dragon', cabinMode: null, chase: true, cabinView: false,
+      cameraOrbit: { yaw: 0.7, pitch: 0.18, zoom: 1 } };
   }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }

@@ -737,6 +737,14 @@
           revealCap = Math.min(revealCap, 4);
           triCap = Math.min(triCap, 50000);
         }
+        /* takeover-8 */
+        if (constrained && globalThis.__anticipateLevel === 'critical') {
+          revealCap = Math.min(revealCap, 4);
+          cabinCap = Math.min(cabinCap, 1);
+          merlinCap = Math.min(merlinCap, 1);
+          siteCap = Math.min(siteCap, 1);
+          triCap = Math.min(triCap, 50000);
+        }
         var revealed = 0, cabinRevealed = 0, merlinRevealed = 0, siteRevealed = 0, revealedTris = 0;
         for (var ri = 0; ri < wantShow.length; ri++) {
           var wrec = wantShow[ri];

@@ -118,8 +118,8 @@ function returnAerodynamics(s,air,dt){
   * wreck decelerates and falls like debris. */
  if(r.failure)return {beta:r.debris?.largestBeta||mass/baseArea,phase:r.phase};
  const down=dot(air.relative,air.up||[0,0,0])<0;
- if(r.phase==='capsule'&&r.chutesArmed!==false&&(r.autoChutes!==false||r.drogueRequested)&&down&&air.h<=dragonReturn.drogueDeployAltM&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2){r.phase='drogue';r.phaseTime=0;}
- if(r.phase==='drogue'&&r.chutesArmed!==false&&(r.autoChutes!==false||r.mainRequested)&&down&&r.phaseTime>=5&&air.h<=dragonReturn.mainDeployAltM&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2){r.phase='main';r.phaseTime=0;}
+ if(r.phase==='capsule'&&down&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* manual request deploys at any altitude in envelope */
+ if(r.phase==='drogue'&&down&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&r.phaseTime>=5&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;}
  r.phaseTime+=dt;
  const smooth=(x)=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
  const area=r.phase==='main'?dragonReturn.drogueCdA+(dragonReturn.mainCdA-dragonReturn.drogueCdA)*smooth(r.phaseTime/dragonReturn.mainReefS):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*smooth(r.phaseTime/dragonReturn.drogueReefS):baseArea;
@@ -151,10 +151,17 @@ function commandDragonReturn(s,action){
  if(action==='chutes-arm'){r.chutesArmed=true;return true;}
  if(action==='chutes-disarm'){if(r.phase!=='capsule')return false;r.chutesArmed=false;return true;}
  if(action==='drogue'||action==='main'){
-  const air=s.air;if(!r.chutesArmed||!air||air.id!=='earth'||dot(air.relative,air.up)>=0)return false;
-  if(action==='drogue'&&(r.phase!=='capsule'||air.h>dragonReturn.drogueDeployAltM||air.speed>dragonReturn.drogueMaxSpeedMps||air.q>dragonReturn.drogueMaxQM2))return false;
-  if(action==='main'&&(r.phase!=='drogue'||r.phaseTime<5||air.h>dragonReturn.mainDeployAltM||air.speed>dragonReturn.mainMaxSpeedMps||air.q>dragonReturn.mainMaxQM2))return false;
-  r.autoChutes=false;r[action==='drogue'?'drogueRequested':'mainRequested']=true;return true;
+  /* Owner principle: user commands anytime, physics decides.
+     Deploy outside the envelope is accepted and fails physically
+     (canopy destroyed by dynamic pressure), never locked out. */
+  const air=s.air;if(!air||air.id!=='earth'||dot(air.relative,air.up)>=0)return false;
+  r.autoChutes=false;
+  const over=action==='drogue'
+   ?(air.speed>dragonReturn.drogueMaxSpeedMps||air.q>dragonReturn.drogueMaxQM2)
+   :(air.speed>dragonReturn.mainMaxSpeedMps||air.q>dragonReturn.mainMaxQM2);
+  if(over){r.chuteFailure=action+' canopy destroyed at '+Math.round(air.speed)+' m/s, q '+Math.round(air.q)+' Pa — outside deployment envelope';r[action==='drogue'?'drogueRequested':'mainRequested']=false;return true;}
+  if(action==='main'&&r.phase==='capsule'){r.phase='drogue';r.phaseTime=5;} /* mains commanded directly: drogue stage skipped by user order */
+  r[action==='drogue'?'drogueRequested':'mainRequested']=true;return true;
  }
  if(action==='jettison-kit'){
   if(!r.kitAttached||r.phase!=='capsule'||(s.air?.q||0)>100||(s.air?.heat||0)>1000)return false;
@@ -685,7 +692,7 @@ function coast(s,dt,points){const _cap=stepCapS(s,points);
  * perigee has decayed, prograde guard on a perturbed return.
  * Returns a thrust direction (scaled by the caller's cap), a
  * zero vector to coast, or null to keep the generic autopilot. */
-function perigeeBurnArc(e){return e<0.3?0.8:e<0.7?0.65:0.5;}
+function perigeeBurnArc(e){return e<0.3?0.8:e<0.7?0.65:0.5;} /* takeover-8 */
 function perigeeBurnNow(e,cosNu,rPeri,vr){
  if(e<0.01)return true;
  if(cosNu<=Math.cos(perigeeBurnArc(e)))return false;
@@ -1940,6 +1947,7 @@ function finitePropulsionCmd(s,target,points){
  }
  if(!prop.guidancePhase)prop.guidancePhase=
    eps>=epsTarget?'transfer':rApo>bodies.earth[0]+1.4e8?'phasing':'departure';
+ prop._departureProgress={phase:prop.guidancePhase,apoAltKm:Number.isFinite(rApo)?Math.max(0,(rApo-bodies.earth[0])/1000):null,targetApoKm:140000,planeDeg:_planeAngle*180/Math.PI,usedDvMps:prop.usedDeltaVMps||0};
  if(prop.guidancePhase==='departure'){
   /* Enter phasing at the 140,000 km apoapsis (see optimum
    * note above; 20,000 kg proof at higher apoapsis: perigee
@@ -1978,7 +1986,7 @@ function finitePropulsionCmd(s,target,points){
     * angle growing). Burning at the node near perigee also
     * pulls a drifted perigee back toward the node. */
    const nodeArc=!_moonNormal||_planeAngle<=0.05||
-    Math.abs(dot(unit(rVec),_moonNormal))<0.15;
+    Math.abs(dot(unit(rVec),_moonNormal))<0.15; /* takeover-8 */
    const perigeeSide=_planeAngle<=0.05||e<0.1||dot(rVec,eVec)>0;
    /* Apsidal gating while the ellipse forms (M10): with J2
     * in the flown field, osculating eccentricity of a near-
@@ -2146,7 +2154,7 @@ function finitePropulsionCmd(s,target,points){
       * period thereafter. Earlier triggers burned ~1 t in
       * proof to save two days — a closing geometry should
       * be left alone. */
-     s.elapsed-(prop._phasingSince??s.elapsed)>30*86400&&
+     s.elapsed-(prop._phasingSince??s.elapsed)>30*86400&& /* takeover-8 */
      s.elapsed-(prop._phaseAdjustSearchAt??-Infinity)>
       2*Math.PI*Math.sqrt(a*a*a/mu)){
      prop._phaseAdjustSearchAt=s.elapsed;

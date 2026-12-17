@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import Cam from '../universe-launch-cam.js';
+import '../universe-anticipate.js';
+import '../universe-physics.js';
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const app = read('app.js');
+
+test('takeover-8 stamp', () => {
+  assert.match(read('universe-build.js'), /2026-12-17-takeover-8/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-17-takeover-8"/);
+});
+
+test('SECO visibility: ground handoff frames capsule', () => {
+  const g = Cam.handoffView('ground', {});
+  assert.equal(g.kind, 'dragon'); assert.equal(g.chase, true);
+});
+
+test('camera follow: return chase not gated on view.id, recorder uses destination camera', () => {
+  assert.doesNotMatch(app, /returnVehicle&&\(destinationReturnModel\|\|destinationDragonX\)&&view\.id==='earth'/);
+  assert.match(app, /destinationCamera\.position\.length\(\)\/_gs/);
+  assert.match(app, /destinationCamera:_destCam/);
+});
+
+test('duplicate capsule: shared-image upper textures released', () => {
+  const m = read('lunx-model.js');
+  assert.match(m, /sharedImagesReleased:shared/);
+  assert.doesNotMatch(m, /assembly==='upper'&&!\(keep&&keep\.has\(s\.data\)\)/);
+});
+
+test('exit sequencing: staged jobs serial, capsule compile deferred in restore burst, LOD quarter rate', () => {
+  assert.match(app, /deferred-restore-burst/);
+  assert.match(read('universe-scene-lod.js'), /__anticipateLevel === 'critical'/);
+  const A = globalThis.UniverseAnticipate;
+  const order = []; const queue = [];
+  const sched = (fn) => queue.push(fn);
+  const mk = (label, n) => Array.from({length:n},(_,i)=>({name:label+i,run(){order.push(label+i);}}));
+  A.runStaged(mk('a',3), {staged:true,label:'a',schedule:sched});
+  A.runStaged(mk('b',2), {staged:true,label:'b',schedule:sched});
+  while (queue.length) queue.shift()();
+  assert.deepEqual(order, ['a0','a1','a2','b0','b1'], 'no interleaving');
+});
+
+test('departure: wider perigee/node arcs, progress label, earlier phasing adjust', () => {
+  const p = read('universe-physics.js');
+  assert.match(p, /_departureProgress/);
+  assert.match(p, /warp|_departureProgress/);
+  assert.match(p, /_departureProgress=\{phase/);
+  assert.match(p, /e>=0\.1&&r<3e7/);
+  assert.match(app, /apoapsis '\+Math\.round\(_dp\?\.apoAltKm/);
+});
+
+test('entry appearance: shell stain capped to lower shell', () => {
+  const v = read('universe-return-visual.js');
+  assert.match(v, /drLow=1\.0-smoothstep\(0\.05,0\.55,drH\)/);
+  assert.match(v, /a\.isShield\?\.45:\.30/);
+});
+
+test('panels collapse at handoff/departure/entry', () => {
+  assert.match(app, /phaseNow==='earth-entry'\|\|phaseNow==='departure'/);
+  assert.ok((app.match(/classList\.remove\('launch-hud-open'\)/g)||[]).length >= 3);
+});
+
+test('terminal clock: stop advances time, travel-step throw requeues', () => {
+  assert.match(app, /if\(f\.stop&&qaBudget===undefined\)\{used=Math\.min\(requested,3600\);state\.elapsed\+=used/);
+  assert.match(app, /where:'travel-step'/);
+  assert.match(app, /queueTravelStep\(_ts\)/);
+});
+
+test('interactive: chute command anytime, physics decides; change destination rebuilds', () => {
+  const p = read('universe-physics.js');
+  assert.match(p, /canopy destroyed/);
+  assert.match(p, /manual request deploys at any altitude/);
+  assert.match(app, /simDestChooser/);
+  assert.match(app, /simDestChooser/);
+  const P = globalThis.UniversePhysics;
+  const s = P.start([P.bodies.earth[0]+3000,0,0],[0,100,0]);
+  P.beginEarthReturn(s);
+  s.air={id:'earth',h:3000,speed:300,q:20000,relative:[-300,0,0],up:[1,0,0]};
+  assert.equal(P.commandDragonReturn(s,'main'), true, 'accepted, not locked');
+  assert.match(s.returnVehicle.chuteFailure, /canopy destroyed/);
+});
