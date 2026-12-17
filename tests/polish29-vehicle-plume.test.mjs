@@ -107,11 +107,12 @@ test('rendered plume stays straight: owner bound disclosed and enforced', () => 
   near(flame.denseExhaustProfile(1, 9, 0).widthM, 2.2, 0.05, 'SL width');
   const vac = flame.denseExhaustProfile(1, 9, 100000).widthM;
   assert.ok(vac > 4.5 && vac < 5.3, `vacuum width ${vac}`);
-  // MVac: wider exit, bound binds, still one straight plume.
+  // MVac: owner 2026-12-16 — same rendered plume as Merlin, just
+  // one straight plume from the engine (supersedes wider MVac).
   const mvac = flame.denseExhaustProfile(1, 1, 70000, 's2');
-  assert.ok(mvac.widthM > vac, 'MVac plume wider than Merlin vacuum plume');
-  near(mvac.boundedAngleDeg, flame.OWNER_BOUND_HALF_ANGLE_DEG, 0.01,
-    'owner bound binds for MVac');
+  near(mvac.widthM, flame.denseExhaustProfile(1, 1, 70000, 's1').widthM, 1e-9,
+    'MVac rendered width equals Merlin');
+  assert.ok(mvac.boundedAngleDeg <= flame.OWNER_BOUND_HALF_ANGLE_DEG + 1e-9);
   assert.equal(mvac.shockStrength, 0, 'no Mach diamonds on MVac in vacuum');
 });
 

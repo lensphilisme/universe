@@ -11436,6 +11436,10 @@ function updateLaunch(dt){
     L.falcon.quaternion.setFromAxisAngle(L.axis,Math.PI/2-snap.pitchRad+(L.continuous?.ready?snap.downrangeM/UniverseContinuousEarth.R:0));
     st.trackPos.copy(L.falcon.position);st.trackPos.y+=30;
    }else{
+    /* ee1b92b6: camera mode syncs track target every frame. */
+    var _camMode=window.UniverseLaunchCam?.mode?.();
+    if(_camMode==='booster')lcTrackS2=false;
+    else if(_camMode&&_camMode!=='ground')lcTrackS2=true;
     lcSeparatedStagePose(L,st,snap,b);
     if(b.altitude<3000)L.s1.userData.legs.forEach(function(lg){lg.visible=true});
     st.trackPos.copy(lcTrackS2?L.s2.position:L.s1.position);st.trackPos.y+=lcTrackS2?12:20;

@@ -231,13 +231,14 @@ function denseExhaustProfile(throttle,engines,altitudeM,stage){
  // Width: sea-level base scaled by exit diameter, growing with
  // log10(1+pe/pa) normalised so Merlin sea level = 1 and vacuum
  // (pe/pa capped at 200) = 2.15, then capped by the owner bound.
- var f=Math.log10(1+Math.min(ex.pressureRatio,200))/Math.log10(201);
+ var f=Math.log10(1+Math.min(61700/Math.max(ex.ambientPressurePa,1e-9),200))/Math.log10(201);
  var fSea=Math.log10(1+0.61)/Math.log10(201);
- var base=(1.70+.50*t)*(ex.exitDiameterM/0.92);
+ /* Owner 2026-12-16: s2 rendered width = Merlin, one straight plume. */
+ var base=(1.70+.50*t);
  var width=base*(1+1.26*Math.max(0,f-fSea)/(1-fSea));
- var boundWidth=ex.exitDiameterM+2*length*Math.tan(OWNER_BOUND_HALF_ANGLE_DEG*Math.PI/180);
+ var boundWidth=0.92+2*length*Math.tan(OWNER_BOUND_HALF_ANGLE_DEG*Math.PI/180);
  width=Math.min(width,boundWidth);
- var boundedAngle=Math.atan(Math.max(0,width-ex.exitDiameterM)/(2*length))*180/Math.PI;
+ var boundedAngle=Math.atan(Math.max(0,width-0.92)/(2*length))*180/Math.PI;
  return {lengthM:length,widthM:width,tailM:length*.15,
   engineLengthM:length,engineWidthM:width,
   density:(.70+1.90*Math.pow(t,1.2))*(.48+.52*Math.exp(-h/45000)),
@@ -927,7 +928,7 @@ var VOLUME_FRAG=[
  // expansion and in vacuum; colour runs white-yellow at the nozzle
  // to deep orange-red at the tip via `hot`, paling as ambient
  // pressure falls (less soot afterburning in thin air).
- '   float radius=(0.44+0.10*sqrt(axial))*(1.0+0.28*turbulence*smoothstep(0.02,0.30,axial));',
+ '   float radius=0.46*(1.0+0.14*turbulence*smoothstep(0.02,0.30,axial));',
  '   vec2 sway=vec2(sin(axial*14.0+uAdvect*.31+uSeed),cos(axial*12.0+uAdvect*.27) )*axial*0.035;',
  '   r=length(p.xz-sway)/radius;',
  '   float tailFade=(1.0-0.55*smoothstep(0.30,0.85,axial))*(1.0-smoothstep(0.82,1.0,axial));',
@@ -1009,7 +1010,7 @@ function createExhaustVolume(T,nozzle,geometry){
  uniforms:{uEye:{value:new T.Vector3()},uAdvect:{value:0},uDensity:{value:1},uThrottle:{value:0},uLength:{value:1},uWidth:{value:1},uNear:{value:7},uSteps:{value:16},uNozzle:{value:nozzle?1:0},uSeed:{value:0},uShockStrength:{value:1},uShockSpacingM:{value:4.7},uVacuum:{value:0},uDenseLength:{value:1}},
  transparent:true,depthTest:true,depthWrite:false,side:T.FrontSide,blending:T.NormalBlending,fog:false});
  material.userData.sideFlip=true; /* onBeforeRender flips Front<->Back inside the plume: warmup precompiles both, needed-only */
- var mesh=new T.Mesh(geometry||new T.BoxGeometry(1,1,1),material);mesh.name=nozzle?'continuous Merlin nozzle flame':'integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=nozzle?1:0;
+ var mesh=new T.Mesh(geometry||new T.BoxGeometry(1,1,1),material);mesh.name=nozzle?'continuous Merlin nozzle flame':'integrated luminous exhaust gas';mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=nozzle?9:0; /* above limb/clouds: no depth write */
  var stepState=null;
  mesh.onBeforeRender=function(renderer,scene,camera){
   var eye=material.uniforms.uEye.value;camera.getWorldPosition(eye);
@@ -1198,6 +1199,7 @@ function createPlume(T, opts) {
   spread.frustumCulled = false;
   spread.visible = false;
   group.add(spread);
+  [outer,core,sheath,tongueA,tongueB,glow,spread].forEach(function(m){m.renderOrder=9;});
   group.userData.outer = outer;
   group.userData.core = core;
   group.userData.sheath = sheath;

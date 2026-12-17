@@ -184,11 +184,11 @@
     var v = state.views[state.mode];
     if (!v) return false;
     if (isOrbit(state.mode)) {
-      v.yaw -= dx * 0.005;
-      v.pitch = clamp(v.pitch + dy * 0.005, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT);
+      v.yaw -= dx * 0.009; /* 698px/full 360 */
+      v.pitch = clamp(v.pitch + dy * 0.009, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT);
     } else if (isCabin(state.mode)) {
-      v.yaw -= dx * 0.004;
-      v.pitch = clamp(v.pitch - dy * 0.004, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT);
+      v.yaw -= dx * 0.007;
+      v.pitch = clamp(v.pitch - dy * 0.007, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT);
     } else return false;
     return true;
   }

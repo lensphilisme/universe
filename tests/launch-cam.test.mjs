@@ -97,7 +97,7 @@ test('drag orbits the vehicle and clamps pitch; ground drag is a no-op', () => {
   assert.equal(Cam.drag(100, 50), false);
   Cam.set('chase');
   assert.equal(Cam.drag(100, 0), true);
-  near(Cam.debug().yaw, Cam.DEFAULTS.chase.yaw - 0.5, 1e-9, 'drag right swings yaw');
+  near(Cam.debug().yaw, Cam.DEFAULTS.chase.yaw - 0.9, 1e-9, 'drag right swings yaw');
   Cam.drag(0, 100000);
   near(Cam.debug().pitch, 1.45, 1e-9, 'orbit pitch clamps at 83.1deg (polish39)');
   Cam.drag(0, -100000);
