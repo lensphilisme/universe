@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const flame = createRequire(import.meta.url)('../universe-flame.js');
+const src = fs.readFileSync(new URL('../universe-flame.js', import.meta.url), 'utf8');
+const earth = fs.readFileSync(new URL('../universe-continuous-earth.js', import.meta.url), 'utf8');
+
+test('second-stage plume equals one Merlin plume at every altitude', () => {
+  for (const h of [0, 20000, 70000, 150000, 300000]) {
+    const s1 = flame.denseExhaustProfile(1, 1, h, 's1');
+    const s2 = flame.denseExhaustProfile(1, 1, h, 's2');
+    assert.equal(s2.widthM, s1.widthM, `width at ${h}`);
+    assert.equal(s2.lengthM, s1.lengthM, `length at ${h}`);
+    assert.ok(s2.widthM < 5.3, `not widening column at ${h}: ${s2.widthM}`);
+  }
+  assert.equal(flame.nozzleParticleData('s2').jets, 1);
+});
+
+test('plume radius straight: no downstream widening term', () => {
+  assert.ok(src.includes('float radius=0.46*'));
+  assert.ok(!src.includes('0.44+0.10*sqrt(axial)'));
+});
+
+test('flame renders above Earth limb/cloud transparents', () => {
+  const cloudOrder = Number(earth.match(/clouds\.renderOrder=(\d+)/)[1]);
+  const jetOrder = Number(src.match(/mesh\.renderOrder=nozzle\?(\d+):0/)[1]);
+  assert.ok(jetOrder > cloudOrder, `jet ${jetOrder} > cloud ${cloudOrder}`);
+  assert.ok(src.includes('m.renderOrder=9'));
+});
+
+test('camera mode drives track target; drag reaches 360 in ~2 swipes', () => {
+  const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const cam = fs.readFileSync(new URL('../universe-launch-cam.js', import.meta.url), 'utf8');
+  assert.ok(app.includes("if(_camMode==='booster')lcTrackS2=false;"));
+  assert.ok(app.includes("else if(_camMode&&_camMode!=='ground')lcTrackS2=true;"));
+  assert.ok(cam.includes('v.yaw -= dx * 0.009'));
+  assert.ok(2*Math.PI/0.009 < 750, 'full circle under 750px drag');
+});
