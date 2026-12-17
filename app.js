@@ -10758,7 +10758,8 @@ function lcContinueDragon(st){
  const north=up.clone().cross(east).normalize();
  const map=v=>up.clone().multiplyScalar(Math.cos(lat)*v[0]+Math.sin(lat)*v[2]).addScaledVector(east,v[1]).addScaledVector(north,-Math.sin(lat)*v[0]+Math.cos(lat)*v[2]).toArray();
  const center=physicalBody('earth',epoch),vel=P.sub(physicalBody('earth',epoch+500),physicalBody('earth',epoch-500));
- const handoff={p:P.add(center,map(snap.position)),v:P.add(vel,map(snap.velocity)),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:plan.ispS,thrustN:plan.thrustN,thrusterCount:lcSpacecraft().thrusterCount,thrustPerThrusterN:lcSpacecraft().thrustPerThrusterN,spacecraft:plan.spacecraft,usedDeltaVMps:0,heatShield:plan.shield,lunarOrbitAltKm:st.lunarOrbitAltKm||undefined}};
+ const _rp=map(snap.position),_rv=map(snap.velocity),_rTarget=6371000+Math.max(0,snap.altitude||0),_rNorm=Math.hypot(..._rp)||1,_up=_rp.map(x=>x/_rNorm),_pos=_up.map(x=>x*_rTarget);const _vr=_rv[0]*_up[0]+_rv[1]*_up[1]+_rv[2]*_up[2],_vt=_rv.map((x,i)=>x-_vr*_up[i]),_vtN=Math.hypot(..._vt)||1,_vMag=Math.hypot(..._rv),_vel=_vt.map((x,i)=>x/_vtN*Math.sqrt(Math.max(0,_vMag*_vMag-_vr*_vr))+_vr*_up[i]); /* takeover-10: snap.position is flat-frame downrange; after warp delay its magnitude is millions of km and map() read it as Earth-centred radius (owner alt 5,995,473 km). Radius from measured altitude, velocity orthogonalised at flown speed. */
+ const handoff={p:P.add(center,_pos),v:P.add(vel,_vel),missionElapsedOffset:snap.t,propulsion:{dryKg:plan.dryKg,fuelKg:fuel,ispS:plan.ispS,thrustN:plan.thrustN,thrusterCount:lcSpacecraft().thrusterCount,thrustPerThrusterN:lcSpacecraft().thrustPerThrusterN,spacecraft:plan.spacecraft,usedDeltaVMps:0,heatShield:plan.shield,lunarOrbitAltKm:st.lunarOrbitAltKm||undefined}};
  return handoff;};let handoff=buildHandoff();if(!handoff)return false;
  const requested=st.missionDestination||'earth';
  // Warn-and-allow (owner bug 2026-12-14): insufficient declared fuel
@@ -10799,7 +10800,7 @@ function lcContinueDragon(st){
     window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'handoff-drained',
      tilesResident:L&&L.continuous&&L.continuous.tiles?L.continuous.tiles.stats.resident:null,
      evictionPending:window.__evictionPending?window.__evictionPending():0},true);}catch(e){}}},
-  {name:'capsule-ready',maxWaitMs:30000,waitUntil(){return (window.UniverseLaunchCam?.mode()==='ground'||(typeof destinationReturnModel!=='undefined'&&destinationReturnModel))?0:1;},run(){}}, /* capsule ready before surface releases */
+  {name:'capsule-ready',maxWaitMs:30000,waitUntil(){return (window.UniverseLaunchCam?.mode()==='ground'||(typeof destinationReturnModel!=='undefined'&&destinationReturnModel)||(typeof lcSurf==='function'&&lcSurf()?.model?.adoptCapsule))?0:1;},run(){}}, /* takeover-10: launch capsule adoptable = ready; waiting for destinationReturnModel deadlocked handoff 30 s at SECO (owner log) while warp flew the flat-frame mission days downrange */
   {name:'activate-transfer',run(){
    handoff=buildHandoff();availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,simMs); /* state at activate epoch */
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
@@ -11373,7 +11374,7 @@ function updateLaunch(dt){
   if(t<0){var _cc='T−'+Math.ceil(-t)+' s — terminal count'; if(st.countShown!==_cc){st.countShown=_cc; lcSetPhase(_cc);}}
   else if(st.mission){
    if(st.launchEpoch===null)st.launchEpoch=simMs-Math.max(0,st.t)*1000;
-   st.acc=Math.min(600,st.acc+Math.max(0,st.t-Math.max(0,previousClock)));
+   st.acc=st.handoffStaging?0:Math.min(600,st.acc+Math.max(0,st.t-Math.max(0,previousClock))); /* takeover-10: staging is load, not flight — mission must not coast days at warp before handoff state is taken */
    var snap=st.snap||st.mission.snapshot();
    if(st.mission.advance){
     const wasSkipping=st.mission.skipping||st.workerSkip;st.mission.drain(next=>{snap=next;lcMissionsStep(next,null);});
