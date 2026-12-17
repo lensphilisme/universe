@@ -100,5 +100,5 @@ test('single rAF chain: travel steps are driven by the main loop', () => {
      paint deferral at Simulation entry; travel callbacks
      register into the travelStep slot instead of their own chain. */
   assert.ok(rafSites.length <= 5, `requestAnimationFrame sites: ${rafSites.length}`);
-  assert.match(app, /if\(travelStep\)\{var _ts=travelStep;travelStep=null;_ts\(now\)\}/);
+  assert.match(app, /if\(travelStep\)\{var _ts=travelStep;travelStep=null;try\{_ts\(now\)\}/); /* takeover-8: throw requeues, clock never halts */
 });

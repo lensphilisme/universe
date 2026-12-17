@@ -3760,6 +3760,9 @@ if(window.UniverseFlightRecorder){
   var dist=null,capsuleDist=null;
   try{if(L&&L.padPos&&surfCamera)dist=Math.round(surfCamera.position.distanceTo(L.padPos));}catch(e){}
   try{if(L&&L.s2&&surfCamera){var _cp=new THREE.Vector3();L.s2.getWorldPosition(_cp);capsuleDist=Math.round(surfCamera.position.distanceTo(_cp));}}catch(e){}
+  /* takeover-8 */
+  var _destCam=false;
+  try{if(document.body.classList.contains('mission-orbit')&&typeof destinationCamera!=='undefined'&&destinationCamera&&typeof destinationReturnModel!=='undefined'&&destinationReturnModel&&destinationReturnModel.group.visible){var _gs=destinationReturnModel.group.scale.x;if(_gs>0){capsuleDist=Math.round(destinationCamera.position.length()/_gs);_destCam=true;}}}catch(e){}
   var snapshotState={
    phase:(gate&&gate.dataset.state&&gate.dataset.state!=='ready')?'gate:'+gate.dataset.state:
      (typeof launchActive!=='undefined'&&launchActive)?('launch:'+((typeof physicalTransfer!=='undefined'&&physicalTransfer&&physicalTransfer.fromLaunch)?physicalGuidanceLabel(physicalTransfer):((typeof launchTelemetry!=='undefined'&&launchTelemetry&&launchTelemetry.phase)||'pad'))):
@@ -3767,7 +3770,7 @@ if(window.UniverseFlightRecorder){
    mode:mode,surface:currentSurf&&currentSurf.id||null,
    launchActive:typeof launchActive!=='undefined'?!!launchActive:false,paused:!!paused,warp:speed, /* pause freezes sim time; render/recorder continue so drag still works — log now says so */
    camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:surfCamera?Math.round(surfCamera.fov):null,
-     position:surfCamera?surfCamera.position.toArray().map(function(v){return Math.round(v)}):null},
+     position:_destCam?destinationCamera.position.toArray().map(function(v){return Math.round(v*1000)/1000}):(surfCamera?surfCamera.position.toArray().map(function(v){return Math.round(v)}):null),destinationCamera:_destCam},
    residency:Object.assign({
      textures:renderer.info&&renderer.info.memory?renderer.info.memory.textures:null,
      geometries:renderer.info&&renderer.info.memory?renderer.info.memory.geometries:null,
@@ -4440,7 +4443,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
   }
  }
  updateVoyage(paused?0:dt);
- if(travelStep){var _ts=travelStep;travelStep=null;_ts(now)}
+ if(travelStep){var _ts=travelStep;travelStep=null;try{_ts(now)}catch(_tse){/* takeover-8 */try{window.UniverseFlightRecorder?.event('error',{where:'travel-step',message:String(_tse&&_tse.message||_tse)},true);}catch(e){}if(typeof physicalTransfer!=='undefined'&&physicalTransfer&&!travelStep)queueTravelStep(_ts);throw _tse;}}
  if(window.UniverseTransit&&UniverseTransit.frame(renderer,frameDt)){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if((simOrbit||travelAnim)&&destinationView&&!(_travelOvEl||(_travelOvEl=document.getElementById('travelOv'))).hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
  else{
@@ -7260,6 +7263,13 @@ function compileVehicleForDestination(kind,getModel,shouldContinue){
 }
 function compileCapsuleForDestination(){
  if(capsuleDestinationCompile.state==='building'||capsuleDestinationCompile.state==='ready')return false;
+ /* takeover-8 */
+ try{var _rb=lcSurf()?.model?.renderBudget?.(),_pend=_rb?.sceneLod?.pendingShow||0,_ev=window.__evictionPending?window.__evictionPending():0,_lvl=window.__anticipateLevel;
+  if(_pend>64||_ev>0||_lvl==='critical'||_lvl==='pressure'){
+   if(!compileCapsuleForDestination._deferred){compileCapsuleForDestination._deferred=true;
+    try{window.UniverseFlightRecorder?.event('capsule-compile',{state:'deferred-restore-burst',pendingShow:_pend,evictionPending:_ev,level:_lvl||null},true);}catch(e){}
+    setTimeout(function(){compileCapsuleForDestination._deferred=false;compileCapsuleForDestination();},2500);}
+   return false;}}catch(e){}
  if((typeof qaMode!=='undefined'&&qaMode)||!destinationReturnModel||!(typeof launchActive!=='undefined'&&launchActive))return false;
  if(!window.UniverseRuntime?.report?.().mobile)return false; /* desktop proven route */
  if(typeof launchState!=='undefined'&&launchState&&launchState.t>=0)return false; /* pad idle only */
@@ -7953,7 +7963,7 @@ function renderDestinationFrame(){
   destinationSun.castShadow=shadow;
   destinationCamera.up.copy(up);destinationCamera.lookAt(new THREE.Vector3().copy(nose).multiplyScalar((l.vehicle==='dragon-x'?3.6:2)*unit/1000));destinationCamera.near=Math.max(1e-9,.15*unit/1000);
  }
- if(transfer?.chase&&transfer.state.returnVehicle&&(destinationReturnModel||destinationDragonX)&&view.id==='earth'){
+ if(transfer?.chase&&transfer.state.returnVehicle&&(destinationReturnModel||destinationDragonX)){ /* takeover-8 */
   const P=UniversePhysics,st=transfer.state,M=st.returnVehicle.kitDryKg?destinationDragonX:destinationReturnModel;if(!M)return false;const group=M.group,up=new THREE.Vector3(...view.offset);
   const flow=st.air?.relative||P.sub(st.v,P.sub(physicalBody('earth',simMs+500),physicalBody('earth',simMs-500)));
   const nose=new THREE.Vector3(...flow).negate();if(nose.lengthSq()<1e-6)nose.copy(up);nose.normalize();
@@ -8537,8 +8547,8 @@ function physicalGuidanceLabel(f){
  const name=to?to[0].toUpperCase()+to.slice(1):'destination';
  if(f?.parking)return 'Earth parking orbit'+(f.requestedDestination&&f.requestedDestination!=='earth'?' — '+f.requestedDestination+' departure not armed (no declared fuel)':'');
  switch(phase){
-  case 'departure':return 'Departure burns — raising apoapsis toward '+name+' phasing orbit';
-  case 'phasing':return 'Phasing orbit — aligning plane and timing for '+name+' window';
+  case 'departure':{const _dp=f.state.propulsion._departureProgress;return 'Departure burns — apoapsis '+Math.round(_dp?.apoAltKm||0).toLocaleString()+' / 140,000 km · plane '+(_dp?_dp.planeDeg.toFixed(1):'?')+'° · Δv used '+Math.round(_dp?.usedDvMps||0)+' m/s · real Draco thrust — warp ×86400 to watch days pass';}
+  case 'phasing':{const _dp=f.state.propulsion._departureProgress;return 'Phasing orbit — aligning plane and timing for '+name+' window · plane '+(_dp?_dp.planeDeg.toFixed(1):'?')+'° · Δv used '+Math.round(_dp?.usedDvMps||0)+' m/s';}
   case 'final':return 'Final departure burn to '+name;
   case 'transfer':return 'Transfer coast to '+name;
   case 'arrival':return 'Arrival / capture burn at '+name;
@@ -8565,7 +8575,9 @@ function openSimDestinationChooser(viewCtl){
  const f=physicalTransfer;if(!f?.state.propulsion||f.stop)return false;
  closeDestinationPicker();
  let box=document.getElementById('simDestChooser');
- if(box){box.hidden=!box.hidden;return !box.hidden;}
+ /* takeover-8 */
+ if(box&&!box.hidden){box.remove();return false;}
+ if(box)box.remove();
  box=document.createElement('div');box.id='simDestChooser';box.setAttribute('role','group');box.setAttribute('aria-label','Simulation destination');
  box.style.cssText='display:flex;flex-wrap:wrap;gap:.3rem;flex-basis:100%';
  for(const [id,label] of [['earth','Earth orbit / return'],['moon','Moon orbit'],['mars','Mars orbit']]){
@@ -8574,7 +8586,8 @@ function openSimDestinationChooser(viewCtl){
   btn.onclick=()=>{const cur=physicalTransfer;if(!cur?.state.propulsion||cur.stop)return;box.hidden=true;
    if(!startPhysicalTransfer(id,{})){const st=document.getElementById('physicalLaunchPropulsion');if(st)st.textContent+=' · destination change unavailable in current flight state — trajectory preserved';}};
   box.append(btn);}
- (viewCtl||document.getElementById('lcMissionCtl')||document.getElementById('physicalViewCtl'))?.append(box);
+ (document.getElementById('lcMissionCtl')||viewCtl)?.append(box);
+ document.body.classList.add('launch-hud-open');if(typeof lcHudBubbleSync==='function')lcHudBubbleSync();
  return true;
 }
 function startPhysicalTransfer(to,opts={}){
@@ -8651,7 +8664,7 @@ function startPhysicalTransfer(to,opts={}){
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=true;document.getElementById('physicalLook').textContent=opts.deorbit?'Look at target':'Look at horizon';window.__travelPlan=null;
  const viewCtl=document.getElementById('lcMissionCtl')||document.getElementById('physicalViewCtl'); /* owner 2026-12-15: mission controls live in HUD, never observatory panel in Simulation */
  let retarget=document.getElementById('physicalRetargetLaunch');if(!retarget){retarget=document.createElement('button');retarget.id='physicalRetargetLaunch';retarget.type='button';retarget.textContent='Change destination';viewCtl.append(retarget);}
- retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openSimDestinationChooser(viewCtl);};
+ if(retarget.parentElement!==viewCtl)viewCtl.append(retarget);retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openSimDestinationChooser(viewCtl);};
  let propStatus=document.getElementById('physicalLaunchPropulsion');if(!propStatus){propStatus=document.createElement('span');propStatus.id='physicalLaunchPropulsion';viewCtl.append(propStatus);}
  propStatus.hidden=!initial.propulsion;
  /* In-orbit fuel declaration (full user control during flight):
@@ -8740,6 +8753,8 @@ function startPhysicalTransfer(to,opts={}){
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&!state.returnVehicle&&gp.indexOf('return-')!==0&&gp!=='earth-entry');
   let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0;
+  /* takeover-8 */
+  if(f.stop&&qaBudget===undefined){used=Math.min(requested,3600);state.elapsed+=used;budget=0;}
   /* Guidance prediction time-slice (deferred-crash item 1):
    * candidate searches inside a guidance step (up to ~29 Moon
    * propagations) cannot stack 480 substeps into one frame.
@@ -8820,7 +8835,7 @@ function startPhysicalTransfer(to,opts={}){
   /* Guidance phase interface for the walkthrough/HUD: dispatch on
    * change only, with the full handoff state. */
   const phaseNow=state.propulsion?.guidancePhase||(f.parking?'parking':null);
-  if(phaseNow!==f._guidancePhaseSeen){f._guidancePhaseSeen=phaseNow;try{document.dispatchEvent(new CustomEvent('universe-flight-phase',{detail:{phase:phaseNow,label:physicalGuidanceLabel(f),to:f.to,requestedDestination:f.requestedDestination||f.to,parking:!!f.parking,fromLaunch:!!f.fromLaunch,departureWarning:f.departureWarning||null,appliedWarp:f.appliedWarp}}));}catch(e){}}const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
+  if(phaseNow!==f._guidancePhaseSeen){f._guidancePhaseSeen=phaseNow;if(phaseNow==='earth-entry'||phaseNow==='departure'){document.body.classList.remove('launch-hud-open');if(typeof lcHudBubbleSync==='function')lcHudBubbleSync();} /* takeover-8 */try{document.dispatchEvent(new CustomEvent('universe-flight-phase',{detail:{phase:phaseNow,label:physicalGuidanceLabel(f),to:f.to,requestedDestination:f.requestedDestination||f.to,parking:!!f.parking,fromLaunch:!!f.fromLaunch,departureWarning:f.departureWarning||null,appliedWarp:f.appliedWarp}}));}catch(e){}}const center=physicalBody(f.to,simMs),rel=P.sub(state.p,center),range=P.norm(rel);
   setDestinationView(f.to,range/1000,rel,state.p.map(x=>x/1000));if(f.deorbit&&(f.to==='earth'||state.lander)){destinationView.surfaceRadiusKm=clearance(f,state.p,center).radiusM/1000;destinationView.bodyQuaternion=bodyOrientation(f.to,simMs);}const g=UniverseObserver.relative(f.to,state.p,center);
   /* Altitude/speed/gravity against the nearest body, not the
    * destination: in Earth parking/phasing the old label printed
@@ -10886,6 +10901,7 @@ function lcContinueDragon(st){
     }
     try{window.UniverseFlightRecorder?.event('camera',{mode:_hv.kind,cabinMode:_hv.cabinMode,handoff:true},true);}catch(e){}
    }
+   document.body.classList.remove('launch-hud-open');if(typeof lcHudBubbleSync==='function')lcHudBubbleSync(); /* takeover-8 */
    skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');document.body.classList.add?.('mission-orbit');simLocationId='earth';
    /* Polish33: surface scene stops rendering at handoff; release the
       pad shadow map (32 MiB desktop) instead of carrying it through

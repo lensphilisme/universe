@@ -142,9 +142,10 @@ test('polish39 handoff mapping: chosen view persists, drag/distance carried', ()
   near(dragon.cameraOrbit.zoom, 24 * Math.tan(21.5 * Math.PI / 180) / Math.tan(30 * Math.PI / 180) / 8.57, 1e-9, 'dragon zoom');
   const chase = Cam.handoffView('chase', { yaw: 3.5, pitch: 0.18, dist: 300, fov: 60 });
   assert.equal(chase.cameraOrbit.zoom, 20, 'chase zoom clamps to chase limit');
-  // Ground stays observer — no forced chase.
+  // Takeover-8: ground at SECO showed ground only, ship invisible —
+  // handoff frames the capsule; eye cycle reaches observer next.
   const ground = Cam.handoffView('ground', {});
-  assert.equal(ground.kind, 'observer'); assert.equal(ground.chase, false);
+  assert.equal(ground.kind, 'dragon'); assert.equal(ground.chase, true);
   // App wiring uses the mapping; engage-chase gated on chosen view.
   assert.match(app, /_lc\.handoffView\(_lc\.mode\(\),_lc\.debug\(\)\)/);
   assert.match(app, /physicalTransfer\.capsuleChaseWanted&&!physicalTransfer\.chase/);
