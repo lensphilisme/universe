@@ -277,6 +277,13 @@
       if (rec.static && rec.world) return rec.world;
       if (!T || !T.Vector3) return null;
       if (!_v) _v = new T.Vector3();
+      /* deep-local-5 (owner: spacecraft builds up then disappears):
+         follow() updates only the assembly root matrixWorld; child
+         matrixWorld is last render's pose. At warp the ship moves
+         kilometres per frame, so px vs the stale centre read ~0,
+         detail hid wholesale, then trickle-revealed (pendingShow)
+         until the next scan hid it again. Refresh ancestors. */
+      if (rec.o.updateWorldMatrix) rec.o.updateWorldMatrix(true, false);
       return _v.copy(rec.center).applyMatrix4(rec.o.matrixWorld);
     }
     function worldRadius(rec) {
