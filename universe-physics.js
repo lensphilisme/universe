@@ -113,7 +113,10 @@ function returnAerodynamics(s,air,dt){
  const r=s.returnVehicle;if(!r||r.type!=='dragon-earth')return null;
  const mass=r.massKg||dragonReturn.massKg,baseArea=r.kitAttached?20:dragonReturn.capsuleCdA;
  if(!air||air.id!=='earth')return {beta:mass/baseArea,phase:r.phase};
- if(r.failure)return {beta:mass/baseArea,phase:r.phase};
+ /* After breakup the tracked point mass is the largest fragment,
+  * not the intact capsule: its beta is the fragment's, so the
+  * wreck decelerates and falls like debris. */
+ if(r.failure)return {beta:r.debris?.largestBeta||mass/baseArea,phase:r.phase};
  const down=dot(air.relative,air.up||[0,0,0])<0;
  if(r.phase==='capsule'&&r.chutesArmed!==false&&(r.autoChutes!==false||r.drogueRequested)&&down&&air.h<=dragonReturn.drogueDeployAltM&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2){r.phase='drogue';r.phaseTime=0;}
  if(r.phase==='drogue'&&r.chutesArmed!==false&&(r.autoChutes!==false||r.mainRequested)&&down&&r.phaseTime>=5&&air.h<=dragonReturn.mainDeployAltM&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2){r.phase='main';r.phaseTime=0;}
@@ -170,6 +173,7 @@ function commandDragonReturn(s,action){
  }
  return false;
 }
+const ABLATION_THRESHOLD_WM2=9e4,STRUCTURAL_LIMIT_G=28;
 function returnThermal(r,heat,speed,g,dt,elapsed){
  const clamp=x=>Math.max(0,Math.min(1,x)),temp=r.temperatureK;
  // One-node radiation/conduction and persistent scorch proxy as in launch return.
@@ -192,11 +196,26 @@ function returnThermal(r,heat,speed,g,dt,elapsed){
   * 12 MW/m2 model rating the excess flux consumes shield at
   * 4x rate (recession cannot keep up, bondline heating). */
  const capacity=r.shieldCapacityJm2||heatShields.leo.capacityJm2;
- r.damage+=dt*(heat+3*Math.max(0,heat-1.2e7))/capacity;
+ /* Ablation threshold: below ~90 kW/m2 the surface reradiates
+  * the incident flux at ~1,150 K (0.82*sigma*T^4), under the
+  * pyrolysis temperature of PICA-class ablators, so a long
+  * decaying-orbit graze at 100-130 km (10-40 kW/m2 for many
+  * minutes) heats and glows but does not consume shield.
+  * Without this the energy balance burned the whole LEO shield
+  * by 70 km on a shallow decay that a real capsule survives
+  * thermally (owner decaying-orbit report 2026-12-16). */
+ const ablative=Math.max(0,heat-ABLATION_THRESHOLD_WM2);
+ r.damage+=dt*(ablative+3*Math.max(0,heat-1.2e7))/capacity;
  r.shieldRemaining=clamp(r.condition-r.damage);
  const target=clamp((Math.log10(Math.max(1,heat))-4)/1.9)*clamp((speed-800)/4500);
  r.glow+=(target-r.glow)*(1-Math.exp(-dt/1.8));
  if(r.shieldRemaining<=0&&!r.failure){r.failure='thermal-breakup';r.failedAt=elapsed;r.phase='breakup';}
+ /* Structural limit: capsule primary structure is qualified to
+  * roughly 20-30 g entry load (ballistic Soyuz peaks ~10 g;
+  * Apollo skip entries ~7 g). Above 28 g felt load the vehicle
+  * breaks up regardless of shield state — a steep dive must not
+  * ride through 50 g intact. */
+ if(g>STRUCTURAL_LIMIT_G&&!r.failure){r.failure='structural-breakup';r.failedAt=elapsed;r.phase='breakup';}
 }
 function commandReturnBank(s,degrees){const r=s.returnVehicle;if(r?.phase!=='capsule'||!Number.isFinite(degrees))return false;r.bankCommandRad=Math.max(-120,Math.min(120,degrees))*Math.PI/180 /* guidance commands to 120 deg lift-down recovery */;return true;}
 // Independent discarded-kit trajectory. No thrust or artificial following.
@@ -216,8 +235,94 @@ function advanceSeparatedKit(s,dt,points){
   offset+=h;remaining-=h;
  }
 }
+/* Breakup debris (owner standing rule 2026-12-16): fragments
+ * inherit the vehicle velocity (plus a small momentum-conserving
+ * dispersion), then keep integrating gravity, quadratic drag and
+ * Sutton-Graves heating with their own ballistic coefficient and
+ * nose radius until each one burns up or impacts — never frozen
+ * at breakup, never riding the intact-capsule beta to the ground
+ * at capsule terminal velocity. Fragment masses are a fixed
+ * deterministic partition of the vehicle mass; hollow-structure
+ * density 250 kg/m3 gives beta 130-420 kg/m2 (panels and tanks
+ * decelerate and demise high, dense pieces reach the surface),
+ * the same demise ordering as reentry breakup analyses. Heat
+ * capacity scales weakly with fragment mass: small pieces burn,
+ * the largest survives to impact. */
+const DEBRIS_FRACTIONS=[.34,.18,.12,.09,.07,.05,.04,.03,.03,.02,.02,.01];
+function breakupDebris(p,v,massKg,elapsed=0){
+ const total=Math.max(1,massKg||dragonReturn.massKg);
+ const frags=DEBRIS_FRACTIONS.map((frac,i)=>{
+  const mass=total*frac,radius=Math.cbrt(3*mass/(4*Math.PI*250));
+  const cdA=1.15*Math.PI*radius*radius;
+  const hash=x=>{const s=Math.sin((i+1)*127.1+x*311.7)*43758.5453;return s-Math.floor(s);};
+  const dir=unit([hash(1)-.5,hash(2)-.5,hash(3)-.5]);
+  return {massKg:mass,radiusM:radius,cdA,beta:mass/cdA,
+   positionM:p.slice(),velocityMps:add(v,mul(dir,3+12*hash(4))),
+   phase:'falling',heatLoadJm2:0,peakHeatWm2:0,glow:0,
+   heatCapacityJm2:5e7*Math.pow(mass/100,.25),
+   impactSpeedMps:null,ageS:0};});
+ // Momentum-conserving dispersion: remove the mass-weighted mean.
+ const mean=[0,0,0];for(const f of frags)for(let k=0;k<3;k++)mean[k]+=f.massKg*(f.velocityMps[k]-v[k])/total;
+ for(const f of frags)f.velocityMps=sub(f.velocityMps,mean);
+ return {spawnedAt:elapsed,fragments:frags,
+  largestBeta:frags[0].beta,
+  get resolved(){return frags.every(f=>f.phase!=='falling');},
+  summary(){const c={falling:0,burned:0,impacted:0};
+   for(const f of frags)c[f.phase==='falling'?'falling':f.phase==='burned'?'burned':'impacted']++;
+   return {...c,total:frags.length};}};
+}
+function advanceDebris(debris,dt,points){
+ if(!debris||!(dt>0))return;
+ let remaining=dt,offset=0;
+ while(remaining>1e-9){
+  const h=Math.min(remaining,1),pts=advancePoints(points,offset);
+  for(const f of debris.fragments){
+   if(f.phase!=='falling')continue;
+   f.ageS+=h;
+   let v=add(f.velocityMps,mul(field(f.positionM,pts),h/2));
+   const drag=(p,vv)=>{const air=atmosphericFlow(p,vv,pts,f.beta);
+    if(!air)return{ v:vv,heat:0,speed:0};
+    // Sutton-Graves nose-radius scaling from the capsule value.
+    const heat=air.heat*Math.sqrt(1.8/Math.max(.05,f.radiusM));
+    return {v:add(air.wind,mul(air.relative,1/(1+air.rho*air.speed*h/(4*f.beta)))),heat,speed:air.speed};};
+   const d1=drag(f.positionM,v);v=d1.v;
+   f.positionM=add(f.positionM,mul(v,h));
+   const d2=drag(f.positionM,v);v=d2.v;
+   f.velocityMps=add(v,mul(field(f.positionM,pts),h/2));
+   const heat=(d1.heat+d2.heat)/2;
+   f.heatLoadJm2+=heat*h;f.peakHeatWm2=Math.max(f.peakHeatWm2,heat);
+   const target=Math.max(0,Math.min(1,(Math.log10(Math.max(1,heat))-4)/1.9))*Math.max(0,Math.min(1,(d2.speed-800)/4500));
+   f.glow+=(target-f.glow)*(1-Math.exp(-h/1.8));
+   if(f.heatLoadJm2>=f.heatCapacityJm2){f.phase='burned';continue;}
+   const hit=pts.find(b=>b.radius>0&&norm(sub(f.positionM,b.p))<=(b.referenceRadius||b.radius));
+   if(hit){f.phase='impact';
+    const surf=add(hit.v||[0,0,0],hit.omega?cross(hit.omega,sub(f.positionM,hit.p)):[0,0,0]);
+    f.impactSpeedMps=norm(sub(f.velocityMps,surf));f.impactBody=hit.id||null;}
+  }
+  offset+=h;remaining-=h;
+ }
+}
 function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  advanceSeparatedKit(s,dt,points);
+ if(s.returnVehicle?.debris)advanceDebris(s.returnVehicle.debris,dt,points);
+ if(s.lander?.debris)advanceDebris(s.lander.debris,dt,points);
+ /* Uncommanded entry (owner decaying-orbit report 2026-12-16):
+  * a propulsion spacecraft that decays or dives into the
+  * atmosphere without a commanded return still flies entry
+  * physics — capsule drag, heating, glow, shield ablation and
+  * breakup. Previously returnVehicle existed only after an
+  * explicit deorbit/return command, so a decaying parking orbit
+  * showed no burn at all and impacted intact at ~1,600 km/h.
+  * Arm on descending atmospheric entry at orbital speed; the
+  * fitted shield comes from the propulsion declaration. */
+ if(!s.returnVehicle&&s.propulsion&&!s.lander){
+  const flow0=atmosphericFlow(s.p,s.v,points);
+  if(flow0&&flow0.id==='earth'&&flow0.h<130000&&flow0.speed>2500&&dot(flow0.relative,flow0.up)<0){
+   beginEarthReturn(s,1,s.propulsion.heatShield||'leo');
+   s.returnVehicle.massKg=(s.propulsion.dryKg||dragonReturn.massKg)+(s.propulsion.fuelKg||0);
+   s.returnVehicle.autoArmedEntry=true;
+  }
+ }
  const aero=returnAerodynamics(s,atmosphericFlow(s.p,s.v,points,beta),dt);if(aero)beta=aero.beta;
  const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let aeroImpulse=[0,0,0];const rv=s.returnVehicle;if(rv?.phase==='capsule'){const delta=rv.bankCommandRad-rv.bankRad,cap=dt*dragonReturn.maxBankRateRadS;rv.bankRad+=Math.max(-cap,Math.min(cap,delta));}
  function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));let relative=mul(air.relative,scale);
@@ -227,7 +332,16 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  if(rv?.phase==='capsule'&&air.id==='earth'&&air.speed>500){const dir=liftDirection(air,rv.bankRad),fade=Math.min(1,(air.speed-500)/1000),angle=dragonReturn.liftToDrag*fade*Math.log(1/scale);if(norm(dir)>.5)relative=add(mul(relative,Math.cos(angle)),mul(dir,norm(relative)*Math.sin(angle)));}
  const out=add(air.wind,relative);aeroImpulse=add(aeroImpulse,sub(out,v));return out;}
  let v=add(s.v,mul(add(field(s.p,points),thrust),dt/2));v=damp(v,s.p,points);s.p=add(s.p,mul(v,dt));v=damp(v,s.p,advanced);s.v=add(v,mul(add(field(s.p,advanced),thrust),dt/2));
- s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0; /* Sutton-Graves invalid at orbital trickle; no shield damage in orbit */rv.heatLoadJm2+=doseHeat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed);if(rv.kitAttached){for(const k of ['condition','shieldRemaining','temperatureK','peakTemperatureK','damage','stain','glow','heatLoadJm2','peakHeatWm2','peakG','failure','failedAt'])rv.kitThermal[k]=rv[k];}}updateDragonXThermal(s,dt);s.arrived=false;return s;
+ s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=norm(add(thrust,mul(aeroImpulse,1/Math.max(dt,1e-12))))/G0;s.air=atmosphericFlow(s.p,s.v,advanced,beta);if(s.air){s.air.beta=beta;s.air.phase=rv?.phase||'generic';}if(rv){rv.peakG=Math.max(rv.peakG,s.load);const heat=s.air?.id==='earth'?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0; /* Sutton-Graves invalid at orbital trickle; no shield damage in orbit */rv.heatLoadJm2+=doseHeat*dt;rv.peakHeatWm2=Math.max(rv.peakHeatWm2,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed);if(rv.kitAttached){for(const k of ['condition','shieldRemaining','temperatureK','peakTemperatureK','damage','stain','glow','heatLoadJm2','peakHeatWm2','peakG','failure','failedAt'])rv.kitThermal[k]=rv[k];}
+  /* Breakup spawns physical debris inheriting the live state;
+   * surface contact above survivable speed destroys the capsule
+   * (splashdown ~6.7 m/s, low-speed contact gate 12-15 m/s in
+   * the app) instead of leaving an intact vehicle at impact. */
+  if(rv.failure&&rv.failure!=='impact-destruction'&&!rv.debris)rv.debris=breakupDebris(s.p,s.v,rv.massKg||dragonReturn.massKg,s.elapsed);
+  if(!rv.failure&&s.air?.id==='earth'&&s.air.h<=0&&s.air.speed>15){rv.failure='impact-destruction';rv.failedAt=s.elapsed;rv.phase='impact';rv.destroyed=true;rv.impactSpeedMps=s.air.speed;}
+ }updateDragonXThermal(s,dt);
+ if(s.lander?.tps?.failure&&!s.lander.debris)s.lander.debris=breakupDebris(s.p,s.v,s.lander.massKg,s.elapsed);
+ s.arrived=false;return s;
 }
 
 // Fictional generic powered lander; not Dragon. Parameters are simulator
@@ -540,7 +654,7 @@ function orbitVelocity(mu,rVec,refVel){
 function coast(s,dt,points){const _cap=stepCapS(s,points);
  if(dt>_cap){const n=Math.ceil(dt/_cap),h=dt/n;
   for(let i=0;i<n;i++)coast(s,h,advancePoints(points,i*h));return s;}
- if(s.propulsion){s.propulsion.actualThrustN=0;s.propulsion.massFlowKgS=0;s.propulsion.massKg=s.propulsion.dryKg+s.propulsion.fuelKg;}if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))return controlled(s,dt,points);advanceSeparatedKit(s,dt,points);const old=s.p,a=field(s.p,points);s.p=add(s.p,add(mul(s.v,dt),mul(a,.5*dt*dt)));const advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p})),a1=field(s.p,advanced);s.v=add(s.v,mul(add(a,a1),.5*dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=0;s.arrived=false;return s;}
+ if(s.propulsion){s.propulsion.actualThrustN=0;s.propulsion.massFlowKgS=0;s.propulsion.massKg=s.propulsion.dryKg+s.propulsion.fuelKg;}if(points.some(b=>b.v&&b.id&&bodies[b.id]?.[2]))return controlled(s,dt,points);advanceSeparatedKit(s,dt,points);if(s.returnVehicle?.debris)advanceDebris(s.returnVehicle.debris,dt,points);if(s.lander?.debris)advanceDebris(s.lander.debris,dt,points);const old=s.p,a=field(s.p,points);s.p=add(s.p,add(mul(s.v,dt),mul(a,.5*dt*dt)));const advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p})),a1=field(s.p,advanced);s.v=add(s.v,mul(add(a,a1),.5*dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.distance+=norm(sub(s.p,old));s.load=0;s.arrived=false;return s;}
 
 /* Finite-propulsion Moon guidance (launch-linked Dragon).
  * The generic pursuit autopilot steers at the target and cancels
@@ -1875,7 +1989,27 @@ function finitePropulsionCmd(s,target,points){
     * exists (tracking threshold below), burn only within
     * an arc of a fixed inertial apsidal direction chosen
     * at departure start. */
-   if(!prop._apsisDir)prop._apsisDir=unit(rVec);
+   if(!prop._apsisDir){
+    /* Latch the apsidal direction ON the Moon-plane node line
+     * (nearest node to the handoff radius), not on the handoff
+     * radius itself. Latching to rVec deadlocked departure
+     * whenever handoff sat far from a node: the apsis arc
+     * (+/-0.8 rad around rVec) and the node arc then never
+     * intersected, e stayed at the J2 artefact level so the
+     * tracking below never re-aimed it, and the ship coasted
+     * in its 178x204 km parking orbit with delta-v frozen
+     * until drag decayed it into Earth (owner flight
+     * 2026-12-16 takeover-4; headless repro: plane 28 deg,
+     * start 90 deg from node, usedDv exactly 0, impact
+     * day 3.6). The node direction is where the apsidal line
+     * must lie anyway for the phasing plane change, so the
+     * first burn arc is the first node crossing. Equatorial
+     * planes keep the proven rVec latch. */
+    if(_moonNormal&&_planeAngle>0.05){
+     const nodeDir=unit(cross(_shipNormal,_moonNormal));
+     prop._apsisDir=dot(nodeDir,rVec)<0?mul(nodeDir,-1):nodeDir;
+    }else prop._apsisDir=unit(rVec);
+   }
    /* Once a real ellipse exists, track its perigee: J2
     * apsidal precession (~15-17 deg/day in LEO) otherwise
     * rotates perigee out of the fixed arc and departure
@@ -2406,5 +2540,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,heatShields,heatShield,commandDragonReturn,returnThermal,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,J2,j2Accel,phaseErrorStepCapS,stepCapS,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn,predictMoonApproach,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,J2,j2Accel,phaseErrorStepCapS,stepCapS,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn,predictMoonApproach,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE};
 })(typeof window==='undefined'?globalThis:window);

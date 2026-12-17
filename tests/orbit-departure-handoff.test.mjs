@@ -150,3 +150,19 @@ test('no silent refusal gates remain; top-up arms departure', () => {
   assert.match(app, /fromLaunch:!!\(opts\.fromLaunch\|\|old\?\.fromLaunch\)/,
     'Simulation flight identity survives retargeting');
 });
+
+test('mission clock continuous across handoff: T+ does not reset to zero', () => {
+  /* Owner 2026-12-16: T+11:11 at orbit handoff, then T+00:00:07.
+   * Handoff already carried ascent time in missionElapsedOffset
+   * (snap.t) and destination changes accumulate it, but the HUD
+   * clock formatted state.elapsed alone (transfer-local, starts
+   * at 0). Pin offset+elapsed in the clock and the carry chain. */
+  assert.match(app, /missionElapsedOffset:snap\.t/);
+  assert.match(app,
+    /initial\.missionElapsedOffset=h\.missionElapsedOffset\|\|0/);
+  assert.match(app,
+    /initial\.missionElapsedOffset=\(old\.state\.missionElapsedOffset\|\|0\)\+old\.state\.elapsed/);
+  assert.match(app,
+    /const met=Math\.max\(0,\(state\.missionElapsedOffset\|\|0\)\+state\.elapsed\)/);
+  assert.doesNotMatch(app, /const met=Math\.max\(0,state\.elapsed\)/);
+});

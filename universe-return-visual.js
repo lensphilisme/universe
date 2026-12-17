@@ -255,7 +255,11 @@ void main(){
  }
 
  function set(snapshot){
-  const active=!!snapshot,broken=snapshot?.failure==='thermal-breakup',age=broken?Math.max(0,snapshot.t-snapshot.failedAt):0;
+  /* Destroyed is destroyed: thermal/structural breakup and
+   * high-speed impact all replace the intact capsule with its
+   * original-geometry fragments — never an intact vehicle sitting
+   * at the surface after a lethal arrival. */
+  const active=!!snapshot,broken=snapshot?.failure==='thermal-breakup'||snapshot?.failure==='structural-breakup'||snapshot?.failure==='impact-destruction'||!!snapshot?.destroyed,age=broken?Math.max(0,snapshot.t-(snapshot.failedAt??snapshot.t)):0;
   const loss=broken?clamp(age/3):active?clamp((.12-snapshot.shieldRemaining)/.12)*.60:0;
   if(active){for(const a of hidden)a.o.visible=false;for(const a of cut){if(!a.clipped&&!wasActive)a.clipped=clipVisualGeometry(T,a.original,a.matrix,y-.008);if(a.clipped){a.o.geometry=a.clipped.geometry;if(a.clipped.hidden)a.o.visible=false;}}}
   if(!active&&wasActive){for(const a of [...restorable,...cabin])a.o.visible=a.visible;for(const a of cut)a.o.geometry=a.original;}

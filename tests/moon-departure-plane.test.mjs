@@ -87,3 +87,53 @@ test('HUD names bodies and launch HUD stays live in mission-orbit', () => {
   assert.doesNotMatch(app, /up to ~32,000 kg when the parking-orbit plane is inclined/);
   assert.match(app, /32,000 kg declared is too heavy to reach parking orbit/);
 });
+
+test('off-node handoff still departs: apsis latch on node line, no drag-decay impact', () => {
+  /* Owner flight 2026-12-16 (takeover-4): SECO ~203 km, phase
+   * 'Departure burns', delta-v remaining 3,882 m/s never changed,
+   * altitude oscillated and decayed to impact. Root cause: the
+   * fixed apsidal direction was latched to the handoff radius
+   * vector; when handoff sat far from a Moon-plane node, the
+   * apsis arc (+/-0.8 rad) and node arc never intersected, e
+   * stayed at the J2 artefact level, and no burn ever fired
+   * while drag decayed the 178x204 km parking orbit. Headless
+   * before fix (plane 28 deg, start 90 deg from node): usedDv
+   * exactly 0, impact day 3.6. The latch now sits on the node
+   * line nearest handoff, so the first node crossing burns. */
+  const muE = P.bodies.earth[1], muM = P.bodies.moon[1];
+  const md = 384400000, rate = Math.sqrt(muE / md ** 3);
+  const moonAt = (t) => {
+    const a = 2.5 + rate * t;
+    return { id: 'moon',
+      p: [md * Math.cos(a), md * Math.sin(a), 0],
+      v: [-md * rate * Math.sin(a), md * rate * Math.cos(a), 0],
+      mu: muM, radius: P.bodies.moon[0] };
+  };
+  const rp = P.bodies.earth[0] + 178000, ra = P.bodies.earth[0] + 204000;
+  const a = (rp + ra) / 2, i = 28 * Math.PI / 180, th = Math.PI / 2;
+  const vc = Math.sqrt(muE * (2 / ra - 1 / a));
+  const s = P.start(
+    [ra * Math.cos(th), ra * Math.sin(th) * Math.cos(i),
+     ra * Math.sin(th) * Math.sin(i)],
+    [-vc * Math.sin(th), vc * Math.cos(th) * Math.cos(i),
+     vc * Math.cos(th) * Math.sin(i)]);
+  s.propulsion = { dryKg: 10030, fuelKg: 27500, ispS: 300,
+    thrustN: 1600, usedDeltaVMps: 0 };
+  let t = 0, minAlt = Infinity, firstBurnH = null;
+  while (t < 3 * 86400) {
+    const moon = moonAt(t);
+    const earth = { id: 'earth', p: [0, 0, 0], v: [0, 0, 0],
+      mu: muE, radius: P.bodies.earth[0], pole: [0, 0, 1] };
+    P.step(s, 5, { p: moon.p, v: moon.v }, [earth, moon], P.G0, 30000);
+    t += 5;
+    if (firstBurnH === null && s.propulsion.usedDeltaVMps > 0)
+      firstBurnH = t / 3600;
+    minAlt = Math.min(minAlt, P.norm(s.p) - P.bodies.earth[0]);
+  }
+  assert.ok(firstBurnH !== null && firstBurnH < 2,
+    `first departure burn at ${firstBurnH} h (was never)`);
+  assert.ok(s.propulsion.usedDeltaVMps > 100,
+    `burned ${s.propulsion.usedDeltaVMps.toFixed(1)} m/s in 3 d (was 0)`);
+  assert.ok(minAlt > 120000,
+    `perigee held: min alt ${Math.round(minAlt / 1000)} km (was impact day 3.6)`);
+});

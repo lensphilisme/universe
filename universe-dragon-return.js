@@ -323,7 +323,7 @@ function create(initial,opts={}){
  const ispS=Number.isFinite(prop.ispS)&&prop.ispS>0?prop.ispS:300,thrustN=Number.isFinite(prop.thrustN)&&prop.thrustN>=0?prop.thrustN:1600,ve=ispS*G;
  let remainingDv=dv,burnedDv=0,burnEnabled=true,actualThrustN=0,massFlowKgS=0,contact=null,waterSession=null,waterStartT=null,waterDirection=null,waterNorth=null,waterTerminalPhase=null;
  const mass=()=>dryKg+fuelKg;
- let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle;
+ let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle,debris=null,destroyed=false;
  const weather=createAtmosphericWeather({...opts.weather,frame:opts.surface?.frame?{...opts.surface.frame,referenceElevationM:opts.surface.referenceElevationM}:null});
  const rhoAt=(h,w)=>density(h)*densityScale*(w?.densityMultiplier??1);
  const surface=opts.surface||null;
@@ -337,18 +337,77 @@ function create(initial,opts={}){
  function groundRelative(p,v){const vr=[v[0]+W*p[1],v[1]-W*p[0],v[2]];return {vr,speed:norm(vr)};}
  function relative(p,v,at=t){const ground=groundRelative(p,v),w=weather.sample(p,epoch+at);const vr=add(ground.vr,scale(w.windMps,-1));return {vr,speed:norm(vr),weather:w};}
  function emit(type){events.push({type,t,altitude:norm(p)-R,clearanceM:Math.max(0,ground(p,t).clearanceM),speed:contact?groundRelative(p,v).speed:relative(p,v).speed});}
- function area(at){if(failure==='thermal-breakup')return VEHICLE.capsuleCdA;if(chuteFailed)return VEHICLE.capsuleCdA;if(mainAt!==null)return VEHICLE.drogueCdA+(VEHICLE.mainCdA-VEHICLE.drogueCdA)*clamp((at-mainAt)/VEHICLE.mainReefS);if(drogueAt!==null)return VEHICLE.capsuleCdA+(VEHICLE.drogueCdA-VEHICLE.capsuleCdA)*clamp((at-drogueAt)/VEHICLE.drogueReefS);return VEHICLE.capsuleCdA;}
+ function area(at){if(failure==='thermal-breakup'||failure==='structural-breakup')return debris?mass()/debris.largestBeta:VEHICLE.capsuleCdA;if(chuteFailed)return VEHICLE.capsuleCdA;if(mainAt!==null)return VEHICLE.drogueCdA+(VEHICLE.mainCdA-VEHICLE.drogueCdA)*clamp((at-mainAt)/VEHICLE.mainReefS);if(drogueAt!==null)return VEHICLE.capsuleCdA+(VEHICLE.drogueCdA-VEHICLE.capsuleCdA)*clamp((at-drogueAt)/VEHICLE.drogueReefS);return VEHICLE.capsuleCdA;}
  function accel(p,v,at){const rr=norm(p),h=rr-R,{vr,speed,weather:w}=relative(p,v,at),d=.5*rhoAt(h,w)*area(at)*speed*speed/mass(),flow=unit(vr),gravity=scale(p,-MU/rr**3),drag=scale(flow,-d);
   const liftDir=unit(add(unit(p),scale(flow,-dot(unit(p),flow))));
   const bankRad=bank*Math.PI/180,banked=add(scale(liftDir,Math.cos(bankRad)),scale(cross(flow,liftDir),Math.sin(bankRad)));
   const lift=drogueAt===null&&h<130000&&speed>900&&!failure?.includes('breakup')?scale(banked,d*VEHICLE.liftToDrag):[0,0,0];
   return add(add(gravity,drag),lift);}
  function metrics(){const h=norm(p)-R,a=relative(p,v),ground=groundRelative(p,v),rho=rhoAt(h,a.weather),q=.5*rho*a.speed*a.speed;if(waterSession)return {h,speed:ground.speed,vr:ground.vr,weather:a.weather,groundSpeed:ground.speed,rho,q:0,heat:0,g:waterSession.report().currentSpecificForceG};return {h,speed:a.speed,vr:a.vr,weather:a.weather,groundSpeed:ground.speed,rho,q,heat:heatIndicator(rho,a.speed),g:q*area(t)/mass()/G};}
- function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure==='thermal-breakup'?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,events:events.map(e=>({...e}))};}
+ function snapshot(){const m=metrics(),surfaceState=ground(p,t);return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed:dot(m.vr,unit(p)),flightPathAngleDeg:Math.asin(clamp(dot(m.vr,unit(p))/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{dryKg,fuelKg,ispS,thrustN,actualThrustN,massFlowKgS,fuelSource},massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure?.includes('breakup')?0:clamp((t-mainAt)/8),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:clamp((t-drogueAt)/3),chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',failure,failedAt,destroyed,debris:debris?{...debris.summary(),spawnedAt:debris.spawnedAt,fragments:debris.fragments.map(f=>({massKg:f.massKg,beta:f.beta,phase:f.phase,altitudeM:Math.max(0,norm(f.positionM)-R),speedMps:groundRelative(f.positionM,f.velocityMps).speed,heatLoadJm2:f.heatLoadJm2,peakHeatWm2:f.peakHeatWm2,glow:f.glow,impactSpeedMps:f.impactSpeedMps}))}:null,events:events.map(e=>({...e}))};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
+ /* Breakup debris, same model as UniversePhysics.breakupDebris
+  * (this solver also runs standalone in the flight worker, so it
+  * carries its own copy): fragments inherit the vehicle velocity
+  * plus a momentum-conserving dispersion, then integrate gravity,
+  * drag and Sutton-Graves heating with their own beta/nose radius
+  * until each burns up or impacts. Never frozen at breakup. */
+ function spawnDebris(){
+  if(debris)return;
+  const fractions=[.34,.18,.12,.09,.07,.05,.04,.03,.03,.02,.02,.01],total=mass();
+  const fragments=fractions.map((frac,i)=>{
+   const m=total*frac,radius=Math.cbrt(3*m/(4*Math.PI*250)),cdA=1.15*Math.PI*radius*radius;
+   const hash=x=>{const s=Math.sin((i+1)*127.1+x*311.7)*43758.5453;return s-Math.floor(s);};
+   const dir=unit([hash(1)-.5,hash(2)-.5,hash(3)-.5]);
+   return {massKg:m,radiusM:radius,cdA,beta:m/cdA,positionM:p.slice(),
+    velocityMps:add(v,scale(dir,3+12*hash(4))),phase:'falling',
+    heatLoadJm2:0,peakHeatWm2:0,glow:0,heatCapacityJm2:5e7*Math.pow(m/100,.25),
+    impactSpeedMps:null,ageS:0};});
+  const mean=[0,0,0];for(const f of fragments)for(let k=0;k<3;k++)mean[k]+=f.massKg*(f.velocityMps[k]-v[k])/total;
+  for(const f of fragments)f.velocityMps=add(f.velocityMps,scale(mean,-1));
+  debris={spawnedAt:t,fragments,largestBeta:fragments[0].beta,
+   get resolved(){return fragments.every(f=>f.phase!=='falling');},
+   summary(){const c={falling:0,burned:0,impacted:0};
+    for(const f of fragments)c[f.phase==='falling'?'falling':f.phase==='burned'?'burned':'impacted']++;
+    return {...c,total:fragments.length};}};
+ }
+ function advanceDebris(dt){
+  if(!debris||!(dt>0))return;
+  let remaining=dt;
+  while(remaining>1e-9){
+   const h=Math.min(remaining,1);
+   for(const f of debris.fragments){
+    if(f.phase!=='falling')continue;
+    f.ageS+=h;
+    const grav=pos=>scale(pos,-MU/norm(pos)**3);
+    let fv=add(f.velocityMps,scale(grav(f.positionM),h/2));
+    const drag=(pos,vv)=>{const rel=relative(pos,vv,t),rho=rhoAt(norm(pos)-R,rel.weather);
+     const heat=heatIndicator(rho,rel.speed)*Math.sqrt(1.8/Math.max(.05,f.radiusM));
+     const wind=add(vv,scale(rel.vr,-1));
+     return {v:add(wind,scale(rel.vr,1/(1+rho*rel.speed*h/(4*f.beta)))),heat,speed:rel.speed};};
+    const d1=drag(f.positionM,fv);fv=d1.v;
+    f.positionM=add(f.positionM,scale(fv,h));
+    const d2=drag(f.positionM,fv);fv=d2.v;
+    f.velocityMps=add(fv,scale(grav(f.positionM),h/2));
+    const heat=(d1.heat+d2.heat)/2;
+    f.heatLoadJm2+=heat*h;f.peakHeatWm2=Math.max(f.peakHeatWm2,heat);
+    const target=clamp((Math.log10(Math.max(1,heat))-4)/1.9)*clamp((d2.speed-800)/4500);
+    f.glow+=(target-f.glow)*(1-Math.exp(-h/1.8));
+    if(f.heatLoadJm2>=f.heatCapacityJm2){f.phase='burned';continue;}
+    if(ground(f.positionM,t).clearanceM<=0){f.phase='impact';
+     f.impactSpeedMps=groundRelative(f.positionM,f.velocityMps).speed;}
+   }
+   remaining-=h;
+  }
+ }
  function thermal(m0,m1,dt){
   const h=(m0.heat+m1.heat)*.5;
-  if(entryAt!==null){dose+=h*dt;peak=Math.max(peak,m1.heat);peakG=Math.max(peakG,m1.g);if(h>15000)hotSeconds+=dt;}
+  /* Heating integrates whenever the atmosphere is actually
+   * heating the vehicle, not only after the entry-interface
+   * flag: a decaying orbit grazing 120-130 km for many passes
+   * must accumulate heat, glow and (above the ablation
+   * threshold) shield consumption. */
+  if(h>1000||entryAt!==null){dose+=h*dt;peak=Math.max(peak,m1.heat);peakG=Math.max(peakG,m1.g);if(h>15000)hotSeconds+=dt;}
   // One-node surface temperature proxy. Persistent scorch and consumption
   // integrate exposure, independently from visible plasma and cooling.
   const absorbed=h*.72,radiated=.82*5.670374419e-8*(temp**4-290**4),conducted=14*(temp-290);
@@ -358,10 +417,17 @@ function create(initial,opts={}){
    * integrated stagnation flux / shield capacity, excess flux
    * above the 12 MW/m2 PICA-class rating at 4x rate — the
    * same law as UniversePhysics.returnThermal. */
-  if(entryAt!==null){damage+=dt*(h+3*Math.max(0,h-1.2e7))/SHIELD_CAPACITY_JM2;shieldRemaining=clamp(condition-damage);}
+  /* Ablation threshold, same law as UniversePhysics.returnThermal:
+   * below ~90 kW/m2 the shield reradiates the flux at ~1,150 K
+   * and does not consume; a long decaying graze must not burn
+   * the whole shield before the real entry pulse. */
+  damage+=dt*(Math.max(0,h-9e4)+3*Math.max(0,h-1.2e7))/SHIELD_CAPACITY_JM2;shieldRemaining=clamp(condition-damage);
   const targetGlow=clamp((Math.log10(Math.max(1,h))-4.0)/1.9)*clamp((m1.speed-800)/4500);
   glow+=(targetGlow-glow)*(1-Math.exp(-dt/1.8));
-  if(entryAt!==null&&shieldRemaining<=0&&failure!=='thermal-breakup'){failure='thermal-breakup';failedAt=t;phase='breakup';emit('thermal-breakup');}
+  if(shieldRemaining<=0&&failure!=='thermal-breakup'&&failure!=='structural-breakup'){failure='thermal-breakup';failedAt=t;phase='breakup';emit('thermal-breakup');spawnDebris();}
+  /* Structural limit ~28 g felt load, same as physics solver:
+   * a steep dive breaks up even with shield remaining. */
+  if(m1.g>28&&failure!=='thermal-breakup'&&failure!=='structural-breakup'){failure='structural-breakup';failedAt=t;phase='breakup';emit('structural-breakup');spawnDebris();}
  }
  emit('deorbit');
  if(suborbital)emit('suborbital');
@@ -386,6 +452,14 @@ function create(initial,opts={}){
   const radial=dot(groundRelative(p,v).vr,unit(p));
   contact.verticalSpeedMps=radial;contact.horizontalSpeedMps=Math.sqrt(Math.max(0,speed*speed-radial*radial));
   contact.kineticEnergyJ=.5*mass()*speed*speed;
+  /* Impact destruction: contact above survivable speed (splashdown
+   * ~6.7 m/s under mains; 15 m/s is already a lethal, structure-
+   * crushing arrival, impactG over a 1 m crush distance) destroys
+   * the capsule. It must never sit intact at the surface after a
+   * 400+ m/s arrival (owner report 2026-12-16). */
+  contact.destroyed=speed>15;destroyed=contact.destroyed;
+  contact.impactG=speed*speed/(2*G);
+  if(destroyed&&!failure){failure='impact-destruction';failedAt=t;}
   const horizontal=contact.horizontalSpeedMps;
   const candidate=surfaceClass.kind==='open-water-candidate'&&speed<=15;
   contact.waterEntry=candidate?waterEntry(Math.max(0,-radial),mass(),{horizontalSpeedMps:horizontal}):null;
@@ -401,6 +475,10 @@ function create(initial,opts={}){
    contact.waterEntry=waterSession.report();done=false;phase='water-entry';
   }
   actualThrustN=0;massFlowKgS=0;emit(phase);
+  /* Debris keeps falling/burning after the tracked fragment
+   * contacts; the mission is not done (and fragments are not
+   * frozen) until every fragment has burned or impacted. */
+  if(debris&&!debris.resolved&&!waterSession)done=false;
  }
  function advanceWater(dt){
   const prior=waterSession.report().elapsedS;waterSession.advance(dt);const w=waterSession.report();
@@ -418,6 +496,8 @@ function create(initial,opts={}){
  function step(dt=.1){
   if(done)return snapshot();if(!(dt>0&&dt<=.5))throw Error('Return step must be 0–0.5 s');
   if(waterSession)return advanceWater(dt);
+  if(contact&&debris&&!debris.resolved){advanceDebris(dt);t+=dt;glow*=Math.exp(-dt/1.8);
+   if(debris.resolved||t>18000){done=true;emit('debris-resolved');}return snapshot();}
   // An initial surface state is contact now, not after a synthetic free-fall step.
   if(ground(p,t).clearanceM<=0){finishContact();return snapshot();}
   const m0=metrics(),descending=dot(p,v)<0,clearance=ground(p,t).clearanceM;
@@ -431,7 +511,7 @@ function create(initial,opts={}){
   actualThrustN=burnKg*ve/dt;massFlowKgS=burnKg/dt;
   const acceleration=(p,v,at)=>add(accel(p,v,at),burnAccel);
   if(entryAt===null&&m0.h<=120000&&descending){phase='entry';entryAt=t;emit('entry');}
-  if(failure!=='thermal-breakup'&&!chuteFailed&&descending){
+  if(!failure?.includes('breakup')&&!chuteFailed&&descending){
    if(commandChute){commandChute=false;if(drogueAt===null){if(clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(clearance<=VEHICLE.mainDeployAltM&&m0.speed<=55){mainAt=t;phase='main';emit('main');}else failChute();}}
    if(chuteMode==='auto'){
     if(drogueAt===null&&clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
@@ -449,7 +529,7 @@ function create(initial,opts={}){
   if(phase==='deorbit'&&remainingDv<=1e-8){phase='coast';if(burnedDv>0)emit('deorbit-burn-complete');}
   if(phase==='deorbit'&&remainingDv>1e-8&&fuelKg<=1e-9){phase='coast';emit('deorbit-fuel-exhausted');}
   const aNow=Math.atan2(p[1],p[0]);angle+=Math.atan2(Math.sin(aNow-lastAngle),Math.cos(aNow-lastAngle));lastAngle=aNow;
-  thermal(m0,metrics(),dt);
+  thermal(m0,metrics(),dt);advanceDebris(dt);
   /* route-audit standing rule: breakup debris inherits velocity and keeps integrating gravity+drag+heating to contact — never frozen at failedAt+8 */
   if(!done&&(crossed||ground(p,t).clearanceM<=0))finishContact();
   if(!done&&t>18000){done=true;phase='timeout';emit(phase);}
