@@ -746,11 +746,14 @@
         }
         /* takeover-8 */
         if (constrained && globalThis.__anticipateLevel === 'critical') {
-          revealCap = Math.min(revealCap, 4);
+          /* deep-local-20: programs 175->206 at departure warp;
+             one reveal per interval under critical, detail kept
+             by distance, nothing cut. */
+          revealCap = Math.min(revealCap, 1);
           cabinCap = Math.min(cabinCap, 1);
           merlinCap = Math.min(merlinCap, 1);
           siteCap = Math.min(siteCap, 1);
-          triCap = Math.min(triCap, 50000);
+          triCap = Math.min(triCap, 25000);
         }
         var revealed = 0, cabinRevealed = 0, merlinRevealed = 0, siteRevealed = 0, revealedTris = 0;
         for (var ri = 0; ri < wantShow.length; ri++) {
