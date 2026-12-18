@@ -7,8 +7,8 @@ test('deep-local-6 Moon launch window aligns parking plane',()=>{
  assert.match(app,/function lcMoonPlaneDegAt\(ms,incDeg\)/);
  assert.match(app,/function lcMoonLaunchWindow\(\)/);
  assert.match(app,/nowDeg<=18/);
- assert.match(app,/launchState\.missionDestination==='moon'/);
- assert.match(app,/Launch window: held/);
+ assert.match(app,/lcVal\('lcMissionDestination'\)/);
+ assert.match(app,/Holding for Moon window/);
 });
 test('deep-local-6 departure throughput + compact panel + capsule fill',()=>{
  assert.match(app,/dsNearEarth:20/);
@@ -26,4 +26,13 @@ test('deep-local-7 Observation clock panel out of Simulation, sim warp own contr
  assert.match(app,/deep-local-7: Simulation warp is its own control/);
  assert.match(css,/body\.entry-simulation \.controls\{display:none!important\}/);
  assert.match(app,/watch separation 12s/);
+});
+
+test('deep-local-12 window choice, no silent clock jump',()=>{
+ const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ assert.match(app,/lcShowWindowChoice/);
+ assert.match(app,/Hold for window/);
+ assert.match(app,/Launch now keeps daylight/);
+ assert.match(app,/Holding for Moon window — T−/);
+ assert.doesNotMatch(app,/simMs=win\.ms;launchState\.weatherEpochMs/);
 });
