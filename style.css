@@ -832,7 +832,7 @@ body.wt-open #lcCueBanner,body.wt-open #lcCockpit{display:none!important}
 body.wt-info-open #wtSheet{visibility:hidden}
 /* ===== Mode separation (owner 2026-12-14) ===== */
 body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #flightHud,body.entry-simulation #labels,body.entry-simulation #eclipseBanner,body.entry-simulation #bubbleRail,body.entry-simulation #cockpitMount{display:none!important}
-body.entry-simulation:not(.launch-hud-open) .controls{display:none!important}
+body.entry-simulation .controls{display:none!important} /* deep-local-15 no Observation clock panel in Simulation, HUD open or not; warp lives in icon row */
 body.entry-simulation .controls .row.jumps{display:none!important}
 body.entry-simulation #timeToggle{display:none!important} /* batch67 no dead toggle: date jumps banned in Simulation */
 body.entry-observation #launchHud,body.entry-observation #launchBtns,body.entry-observation #launchHudBubble,body.entry-observation #lcCueBanner,body.entry-observation #lcCockpit,body.entry-observation #physicalViewCtl{display:none!important}
@@ -996,7 +996,7 @@ body.entry-simulation.sim-clock-context.launch-hud-open .controls{top:calc(62px 
  body.entry-simulation.sim-clock-context.launch-hud-open .controls{right:calc(8px + env(safe-area-inset-right));width:min(300px,calc(100vw - 16px));max-height:26dvh;padding:6px 8px}
  body.entry-simulation.sim-clock-context.launch-hud-open .controls .row{gap:4px}
  body.entry-simulation.sim-clock-context.launch-hud-open .controls #simClock,body.entry-simulation.sim-clock-context.launch-hud-open .controls #speedEffective{font-size:11px}
- body.launching.launch-hud-open #launchHud{top:auto;right:auto;left:calc(8px + env(safe-area-inset-left));bottom:calc(62px + env(safe-area-inset-bottom));width:min(232px,62vw);max-height:max(96px,min(40dvh,calc(100dvh - 136px - var(--timeH,0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom))));padding:6px 8px;overflow-y:auto;overscroll-behavior:contain}
+ body.launching.launch-hud-open #launchHud{top:auto;right:auto;left:calc(8px + env(safe-area-inset-left));bottom:calc(124px + env(safe-area-inset-bottom)); /* deep-local-15 HUD/Declare-fuel above icon row, never overlapping */width:min(232px,62vw);max-height:max(96px,min(40dvh,calc(100dvh - 136px - var(--timeH,0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom))));padding:6px 8px;overflow-y:auto;overscroll-behavior:contain}
  body.launching.launch-hud-open #launchHud .lphase{font-size:11px;margin:0}
  body.launching.launch-hud-open #launchHud .lmini{font-size:11px;gap:0;line-height:1.35;margin-top:0}
  body.launching.launch-hud-open #launchBarWrap{height:4px;margin:4px 0 2px}
