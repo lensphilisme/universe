@@ -1025,3 +1025,5 @@ body.entry-simulation.sim-clock-context.launch-hud-open .controls{width:min(260p
 /* deep-local-7: Observation clock panel never in Simulation */
 body.entry-simulation .controls{display:none!important}
 #lcWarp{width:auto;min-height:40px}
+/* deep-local-10 separation: Observation chrome never in Simulation, incl. after handoff drops .launching */
+body.entry-simulation .controls,body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #flightHud,body.entry-simulation #labels,body.entry-simulation #modeBadge,body.entry-simulation .searchbar,body.entry-simulation #eclipseBanner{display:none!important}
