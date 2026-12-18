@@ -77,6 +77,6 @@ test('app wiring: per-setup explicit, broad correction, honest final phase', () 
   assert.match(app, /lcReserveExplicitAt=Date\.now\(\)/);
   assert.match(app, /reserveCorrectionDecision/);
   assert.match(app, /st\.secoMissed=true/);
-  assert.match(app, /snap\.phase==='crashed'\?\(st\.secoMissed\?'Spacecraft crashed — orbit insertion missed'/);
+  assert.match(app, /snap\.phase==='crashed'\?\(st\.secoMissed\|\|snap\.seco\?\.success===false\?'Spacecraft crashed — orbit insertion missed'/);
   assert.match(app, /launch-plan/);
 });

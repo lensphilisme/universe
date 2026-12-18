@@ -1862,7 +1862,7 @@
           var vgoEst = Math.hypot(Math.max(0, vhDes - vh), d.vr);
           var tGo2 = clamp(vgoEst / Math.max(2, accel2 * 0.8), 5, 600);
           var vrDes = clamp((opts.targetAltitudeM - d.altitude) /
-            (isHeavy() ? HEAVY.s2VrDesDivisor : 90), 0, 550) *
+            (isHeavy() ? (opts.targetAltitudeM>250000?220:HEAVY.s2VrDesDivisor) : 90) /* deep-local-28: high target loft wasted s2 prop, peri<0 crash T+24 */, 0, 550) *
             clamp((vCircTarget - vh) / 2500, 0.12, 1);
           if (apoErr > 20000 && d.altitude < opts.targetAltitudeM) {
             vrDes = Math.max(vrDes, clamp(apoErr / 220, 0, 700));
