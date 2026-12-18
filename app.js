@@ -4109,7 +4109,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
  if(!paused){if(assetParityEpoch===null&&!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived)){
-  var poweredLaunch=launchActive&&launchState&&((launchState.t>=0&&!launchState.handedOff)||(launchState.returnMission&&!launchState.returnMission.done)); /* batch137 bounded epoch pre-handoff */
+  var poweredLaunch=launchActive&&launchState&&((!launchState.done&&!launchState.handedOff)||(launchState.returnMission&&!launchState.returnMission.done)); /* deep-local-8: terminal count too — owner warp 86400 at T-5 raced simMs a day/s while mission capped, desync + ascent unseen */ /* batch137 bounded epoch pre-handoff */
   simMs+=((launchActive&&launchState?.handoffStaging)?0:poweredLaunch?launchClockStep(dt):dt*speed*dirSign)*1000; /* staging=load, not flight time: no clock jump */ /* polish37: credited dt only — warp never catches up across an interruption */
  } visT+=dt;
   /* Polish28: glare does not pulse — the old sin() breathing of the glow sprite was invented motion. Static disclosed glare, observatory only. */}
@@ -10786,8 +10786,14 @@ function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.
   * continuous flight. User warp resumes after handoff. */
  const _ph=launchState?.snap?.phase;
  if(!qaMode&&launchState&&!launchState.handedOff){
-  if(_ph==='orbit')requested=Math.min(requested,dt*20);
-  else if(_ph==='dragon-coast')requested=Math.min(requested,dt*1);
+  /* deep-local-8 owner log: warp 86400 set paused at T-5, ascent
+   * crossed in sparse worker snapshots (boostback->centre-sep->
+   * SECO), stale snap phase never read 'orbit' in time, camera
+   * left 372 km from capsule, disconnect unseen. Cap effective
+   * rate through the WHOLE powered flight, not only seam phases:
+   * 60x ascent, 20x SECO coast, 1x separation watch. */
+  const _cap=_ph==='dragon-coast'?1:_ph==='orbit'?20:60;
+  requested=Math.min(requested,dt*_cap);
  }const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;

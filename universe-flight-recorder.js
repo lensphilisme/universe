@@ -415,6 +415,25 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
     } catch (e) { /* copy path remains */ }
   }
+  function tailLog(text) { /* copy key parts only: build, phases, errors, freeze, residency peak, camera, guidance */
+    var lines = String(text || '').split('\n'), out = [], seen = {}, peak = 0, peakLine = '', lastSnap = '';
+    var keep = /^(UNIVERSE|Mode:|Build:|Started:|Ended|Device:)/;
+    var key = /phase \{|launch-plan|launch-window|handoff|separation|SECO|dragon|departure|guidance|error|Error|context|freeze|stuck|gate \{"state":"(ready|error)|anticipation-preflight|destination-precompile|capsule-compile/i;
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i];
+      var m = /total-residency-(\d+)MiB|totalMiBEstimate"?:\s*([0-9.]+)/.exec(l);
+      var v = m ? parseFloat(m[1] || m[2]) : 0;
+      if (v > peak) { peak = v; peakLine = l.slice(0, 300); }
+      if (/\] snapshot /.test(l)) lastSnap = l;
+      if (keep.test(l) || key.test(l)) {
+        var sig = l.replace(/^\[[^\]]+\]\s*/, '').slice(0, 90);
+        if (!seen[sig]) { seen[sig] = 1; out.push(l.length > 500 ? l.slice(0, 500) + '…' : l); }
+      }
+    }
+    if (peak) out.push('RESIDENCY PEAK ≈' + peak + ' MiB · ' + peakLine);
+    if (lastSnap) out.push('LAST SNAPSHOT (camera/freeze): ' + lastSnap.slice(0, 900));
+    return out.join('\n');
+  }
   function copyLog(text, btn) {
     var done = function () { if (btn) { var old = btn.textContent; btn.textContent = 'Copied ✓'; setTimeout(function () { btn.textContent = old; }, 2000); } };
     if (root.navigator && root.navigator.clipboard && root.navigator.clipboard.writeText) {
@@ -442,12 +461,12 @@
       (prev ? '<div id="frPrev" style="background:rgba(20,8,16,.82);border:1px solid #ed89ba;border-radius:12px;padding:10px 12px;margin-bottom:8px">' +
         '<b>' + (prev.cleanExit ? 'Last session log kept (refresh does not clear it).' : 'Last session ended unexpectedly.') + '</b><br><span style="color:#d8c9d4">The flight recorder kept its log. Copy it and paste it to Muse.</span>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
-        '<button type="button" id="frPrevView">View log</button><button type="button" id="frPrevCopy">Copy log</button>' +
+         '<button type="button" id="frPrevView">View log</button><button type="button" id="frPrevCopy">Copy log</button><button type="button" id="frPrevCopyTail">Copy key parts</button>' +
         '<button type="button" id="frPrevDownload">Download .log</button><button type="button" id="frPrevDismiss">Dismiss</button></div></div>' : '') +
       '<div id="frPanel" hidden style="background:rgba(5,8,14,.9);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:10px 12px;margin-bottom:8px">' +
       '<div id="frReadout" style="white-space:pre-wrap;font-variant-numeric:tabular-nums">Recorder idle — enter Simulation or Observation.</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
-      '<button type="button" id="frView">View log</button><button type="button" id="frCopy">Copy log</button>' +
+       '<button type="button" id="frView">View log</button><button type="button" id="frCopy">Copy log</button><button type="button" id="frCopyTail">Copy key parts</button>' +
       '<button type="button" id="frDownload">Download .log</button></div>' +
       '<pre id="frLog" hidden style="max-height:38vh;overflow:auto;white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.55);border-radius:8px;padding:8px;margin:8px 0 0;font-size:10.5px"></pre></div>' +
       '<button type="button" id="frToggle" aria-expanded="false" title="Flight recorder — session log and live residency" ' +
@@ -487,10 +506,12 @@
     };
     doc.getElementById('frView').onclick = function () { showLog(rec.currentLog()); };
     doc.getElementById('frCopy').onclick = function (e) { copyLog(rec.currentLog(), e.currentTarget); };
+    doc.getElementById('frCopyTail').onclick = function (e) { copyLog(tailLog(rec.currentLog()), e.currentTarget); };
     doc.getElementById('frDownload').onclick = function () { downloadLog(rec.currentLog()); };
     if (prev) {
       doc.getElementById('frPrevView').onclick = function () { showLog(rec.previousLog()); };
       doc.getElementById('frPrevCopy').onclick = function (e) { copyLog(rec.previousLog(), e.currentTarget); };
+      doc.getElementById('frPrevCopyTail').onclick = function (e) { copyLog(tailLog(rec.previousLog()), e.currentTarget); };
       doc.getElementById('frPrevDownload').onclick = function () { downloadLog(rec.previousLog(), 'universe-flight-recorder-last-session.log'); };
       doc.getElementById('frPrevDismiss').onclick = function () {
         rec.clearPrevious();
@@ -531,5 +552,5 @@
     else root.document.addEventListener('DOMContentLoaded', function () { installUI(recorder); });
   }
 
-  return { createFlightRecorder: createFlightRecorder, formatLog: formatLog, sanitize: sanitize, recorder: recorder, STORAGE_KEY: STORAGE_KEY };
+  return { createFlightRecorder: createFlightRecorder, formatLog: formatLog, tailLog: tailLog, sanitize: sanitize, recorder: recorder, STORAGE_KEY: STORAGE_KEY };
 });
