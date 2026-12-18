@@ -8071,9 +8071,9 @@ function startPhysicalTransfer(to,opts={}){
  const ov=document.getElementById('travelOv'),txt=document.getElementById('travelTxt');
  const _woc=(el,v)=>{if(el&&el._woc!==v){el._woc=v;el.textContent=v;}}; /* batch66 transfer HUD write-on-change */ov.hidden=false;document.getElementById('orbitCtl').hidden=true;document.getElementById('physicalViewCtl').hidden=true;document.getElementById('physicalLook').textContent=opts.deorbit?'Look at target':'Look at horizon';window.__travelPlan=null;
  const viewCtl=document.getElementById('lcMissionCtl')||document.getElementById('physicalViewCtl'); /* owner 2026-12-15: mission controls live in HUD, never observatory panel in Simulation */
- let retarget=document.getElementById('physicalRetargetLaunch');if(!retarget){retarget=document.createElement('button');retarget.id='physicalRetargetLaunch';retarget.type='button';retarget.textContent='Change destination';}
- /* batch75 */
- retarget.className='retarget-btn';retarget.style.cssText='width:auto;padding:9px 12px;border-radius:999px;font-size:.72rem;font-weight:700;white-space:nowrap';retarget.setAttribute('aria-label','Change destination');
+ let retarget=document.getElementById('physicalRetargetLaunch');if(!retarget){retarget=document.createElement('button');retarget.id='physicalRetargetLaunch';retarget.type='button';}
+ /* deep-local-11: icon row only — no bottom text pill (owner) */
+ retarget.className='icon-btn';retarget.style.cssText='';retarget.textContent='🧭';retarget.title='Change destination';retarget.setAttribute('aria-label','Change destination');
  const _btnRow=document.getElementById('launchBtns')||viewCtl;
  if(retarget.parentElement!==_btnRow)_btnRow.append(retarget);retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openSimDestinationChooser(viewCtl);};
  let propStatus=document.getElementById('physicalLaunchPropulsion');if(!propStatus){propStatus=document.createElement('span');propStatus.id='physicalLaunchPropulsion';viewCtl.append(propStatus);}

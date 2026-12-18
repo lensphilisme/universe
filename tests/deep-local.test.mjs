@@ -207,9 +207,10 @@ test('batch75 Change destination in icon row, not collapsed HUD',()=>{
  assert.match(app,/retarget\.parentElement!==_btnRow/);
 });
 
-test('batch76 retarget pill not clipped, row wraps on phone, tiny italic i',()=>{
- assert.match(app,/retarget\.className='retarget-btn'/);
- assert.doesNotMatch(app,/retarget\.className='icon-btn'/);
+test('deep-local-11 retarget icon only, no bottom pill, row wraps on phone, tiny italic i',()=>{
+ assert.match(app,/retarget\.className='icon-btn'/);
+ assert.doesNotMatch(app,/retarget-btn/);
+ assert.doesNotMatch(app,/retarget\.textContent='Change destination'/);
  const css=fs.readFileSync(new URL('../style.css',import.meta.url),'utf8');
  assert.match(css,/@media\(max-width:430px\)\{\s*#launchBtns\{flex-wrap:wrap\}/);
  const wt=fs.readFileSync(new URL('../universe-walkthrough.js',import.meta.url),'utf8');
