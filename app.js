@@ -10770,7 +10770,19 @@ function renderLaunchTelemetry(){
    nothing is recorded as clamped. Skipping/busy is catch-up, not a
    clamp, and pause/reverse is not a clamp either. */
 var launchClockEffective=null,clockRawDt=0;
-function launchClockStep(dt){const requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
+function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));
+ /* deep-local-6 SECO separation visible (owner: spacecraft
+  * disappears before, never sees stage-2 disconnect, next frame
+  * teleport orbit nose open): at 1k-10k warp the 120 s SECO coast
+  * and 6.5 s separation clip crossed in a few frames. Cap the
+  * mission clock through the seam — 20x post-SECO coast, 1x once
+  * Dragon separates — so disconnect and drift are watched in one
+  * continuous flight. User warp resumes after handoff. */
+ const _ph=launchState?.snap?.phase;
+ if(!qaMode&&launchState&&!launchState.handedOff){
+  if(_ph==='orbit')requested=Math.min(requested,dt*20);
+  else if(_ph==='dragon-coast')requested=Math.min(requested,dt*1);
+ }const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;
  if(launchParams.get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}

@@ -15,3 +15,8 @@ test('deep-local-6 departure throughput + compact panel + capsule fill',()=>{
  assert.match(app,/AmbientLight\(0xdfeaff,\.38\)/);
  assert.match(css,/deep-local-6: clock panel compact/);
 });
+test('deep-local-6 SECO separation clock cap',()=>{
+ assert.match(app,/deep-local-6 SECO separation visible/);
+ assert.match(app,/_ph==='orbit'\)requested=Math\.min\(requested,dt\*20\)/);
+ assert.match(app,/_ph==='dragon-coast'\)requested=Math\.min\(requested,dt\*1\)/);
+});
