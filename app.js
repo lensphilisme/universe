@@ -3698,7 +3698,8 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
  if(!picker){window.UniverseEntryWatch?.ready();window.UniverseEphemeris?.start?.();window.__releaseBootQueues?.('qa');return;}
  var params=new URLSearchParams(location.search);
  if(['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'].some(function(k){return params.has(k)})){picker.remove();window.UniverseEntryWatch?.ready();window.UniverseEphemeris?.start?.();window.__releaseBootQueues?.('qa');return;}
- function choose(kind){
+ function choose(kind){ /* deep-local-26 complete separation: entry lock is absolute */
+  if(window.__UNIVERSE_ENTRY_LOCK&&kind!==window.__UNIVERSE_ENTRY_LOCK)return;
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
   UniverseEntry.chosen=kind;
   /* Flight recorder: one rolling log, rewritten on each entry
@@ -7834,7 +7835,7 @@ function retargetFlight(to){
  updateDestinationFooter(); updateFlightUI();
  return true;
 }
-function openDestinationPicker(from){
+function openDestinationPicker(from){ if(window.__UNIVERSE_ENTRY_LOCK==='simulation')return false; /* deep-local-26 */
  if(typeof physicalTransfer!=='undefined'&&physicalTransfer?.state.propulsion&&!physicalTransfer.stop)return openSimDestinationChooser(); /* Observation picker never leaks into a powered Simulation flight */
  if(!document.getElementById('destPicker'))return false; /* removed in Simulation */
  var R=window.UniverseRealism;if(!R)return;
@@ -8387,7 +8388,7 @@ function observationLand(id){
  if(simOrbit&&simOrbit.id===id)return observationTeleportSurface(id);
  return startObserverTransit(simLocationId===id?'earth':simLocationId,id,{mode:'land',orbitKm:UniverseRealism.orbitBounds(id).defaultKm});
 }
-function startObserverTransit(from,to,opts){
+function startObserverTransit(from,to,opts){ if(window.__UNIVERSE_ENTRY_LOCK==='simulation')return false; /* deep-local-26 */
  try{anticipateTransition('observation-fly');}catch(e){}
  opts=opts||{};var R=window.UniverseRealism,O=window.UniverseObservation;
  if(!R||!O||!R.BODIES[to]||from===to)return false;
