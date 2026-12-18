@@ -1021,3 +1021,7 @@ body.launch-hud-open #launchHud{pointer-events:auto}
 /* deep-local-6: clock panel compact in Simulation — warp/pause/date only, no covering panel */
 body.entry-simulation .controls #speedCustom,body.entry-simulation .controls #labelsBtn,body.entry-simulation .controls #resetBtn,body.entry-simulation .controls #timeToggle,body.entry-simulation .controls #elapsedCtr{display:none!important}
 body.entry-simulation.sim-clock-context.launch-hud-open .controls{width:min(260px,calc(100vw - 16px));max-height:none}
+
+/* deep-local-7: Observation clock panel never in Simulation */
+body.entry-simulation .controls{display:none!important}
+#lcWarp{width:auto;min-height:40px}

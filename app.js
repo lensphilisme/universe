@@ -3835,6 +3835,12 @@ window.UniverseSpeed={get:function(){return speed},set:setSpeed,label:speedLabel
    select now show a read-only readout fed by the shared clock's event. */
 document.addEventListener('universe-speed',function(e){var r=document.getElementById('flightWarpReadout');if(r)r.textContent=e.detail.label});
 speedSel.onchange=function(){document.getElementById('speedCustom').value='';setSpeed(parseFloat(speedSel.value))};
+/* deep-local-7: Simulation warp is its own control in the launch
+ * icon row; the Observation clock panel (.controls) no longer
+ * leaks into Simulation to provide it. */
+var lcWarpSel=document.getElementById('lcWarp');
+if(lcWarpSel){lcWarpSel.onchange=function(){setSpeed(parseFloat(lcWarpSel.value))};
+ document.addEventListener('universe-speed',function(e){var v=String(e.detail.speed);if([...lcWarpSel.options].some(o=>o.value===v))lcWarpSel.value=v;});}
 document.getElementById('speedCustom').addEventListener('change',function(e){setSpeed(parseFloat(e.target.value))});
 document.addEventListener('keydown',function(e){var tag=(document.activeElement&&document.activeElement.tagName)||'';if(e.code==='Space'&&!e.repeat&&!/INPUT|SELECT|TEXTAREA/.test(tag)){e.preventDefault();paused=!paused;syncMotionUI();syncClockUI()}}); /* polish37: held Space auto-repeat must not flip pause repeatedly */
 document.querySelectorAll('[data-jump]').forEach(function(b){b.onclick=function(){simMs+=parseFloat(b.dataset.jump)*1000;syncClockUI()}});
@@ -10136,7 +10142,7 @@ function lcContinueDragon(st){
   * st.done and the 7 s retry re-read the same frozen snap forever.
   * Wait for the separation clip only while the mission can still
   * advance, and only once: after one wall-clock wait, hand off. */
- if(_sepEv&&Number.isFinite(_sepEv.t)&&Math.max(snap.t,st.t||0)<_sepEv.t+6.5&&!st._sepWaited){lcSetMsg('Capsule separating from second stage — watch it drift clear.');if(!st._sepRetry){st._sepRetry=setTimeout(()=>{st._sepRetry=null;st._sepWaited=true;if(launchState===st&&launchActive&&!st.handedOff)lcContinueDragon(st);},7000);}return false;}
+ if(_sepEv&&Number.isFinite(_sepEv.t)&&Math.max(snap.t,st.t||0)<_sepEv.t+6.5&&!st._sepWaited){lcSetMsg('Capsule separating from second stage — watch it drift clear.');if(!st._sepRetry){st._sepRetry=setTimeout(()=>{st._sepRetry=null;st._sepWaited=true;if(launchState===st&&launchActive&&!st.handedOff)lcContinueDragon(st);},12000);}return false;} /* deep-local-7 watch separation 12s */
  const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo',st.spacecraftId); /* flown spacecraft, not current dropdown */const fuel=plan.fuelKg;
  const buildHandoff=()=>{const epoch=simMs,ignition=Number.isFinite(st.launchEpoch)?st.launchEpoch:epoch-snap.t*1000;
  const q=canonicalBodyOrientation('earth',ignition);
