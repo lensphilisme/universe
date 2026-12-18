@@ -8219,8 +8219,16 @@ function startPhysicalTransfer(to,opts={}){
    ['departure','phasing','transfer','final','rephase'].includes(state.propulsion.guidancePhase||'');
   if(_depGuidance){f.coasting=false;f.parking=false;f.arrived=false;
    if(f.deorbit&&!(f.deorbit.remaining>0))f.deorbit=null;
-   if(!(limit>0))limit=P.G0;}
-  f._route={coasting:!!f.coasting,parking:!!f.parking,arrived:!!f.arrived,deorbit:!!f.deorbit,limit,lander:!!state.lander,to:f.to};
+   if(!(limit>0))limit=P.G0;
+   /* deep-local-24: owner desktop deep-local-23 — route clear,
+    * globe simulation-continuous, yet apo268 dv29 lastBurn
+    * 183,103 s. The stop contact pin was the silencer: with
+    * f.stop set, step() advances elapsed by clock only and
+    * pins state, guidance never steps. A false impact at the
+    * handoff frame jump set it. Departure guidance with fuel
+    * aboard is a live ship in orbit — stop cannot hold it. */
+   if(f.stop){f.stop=null;f._stopLocal=null;}}
+  f._route={coasting:!!f.coasting,parking:!!f.parking,arrived:!!f.arrived,deorbit:!!f.deorbit,limit,lander:!!state.lander,to:f.to,stop:!!f.stop};
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&(!state.returnVehicle||gp==='return-wait'||gp==='return-tei-armed')&&(gp.indexOf('return-')!==0||gp==='return-wait'||gp==='return-tei-armed')&&gp!=='earth-entry'); /* batch81/165 return coast fast */
   let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0;
@@ -8297,7 +8305,7 @@ function startPhysicalTransfer(to,opts={}){
      else{f.stop=((rvFail==='thermal-breakup'?'Thermal breakup · spacecraft lost · debris resolved · ':rvFail==='structural-breakup'?'Structural breakup · spacecraft lost · debris resolved · ':rvFail==='impact-destruction'?'Impact destruction · spacecraft lost · ':'')+(low?'Low-speed surface contact':'Surface impact'))+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':c.localSurveyWeight===1?'registered local survey':'global / blended DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · '+(f.contact.targetReached?'within 10 m of target':'target not reached')+' · miss '+Math.round(f.contact.targetErrorM)+' m':'');break;}
     }
    }
-   const impact=pts.find(x=>{if(f.deorbit&&(f.to==='earth'||state.lander)&&x.id===f.to)return false;const delta=P.sub(state.p,previous),q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
+   const impact=pts.find(x=>{if(f.deorbit&&(f.to==='earth'||state.lander)&&x.id===f.to)return false;const delta=P.sub(state.p,previous);if(P.norm(delta)>Math.max(1e6,ds*30000))return false; /* deep-local-24: handoff frame jump is not a trajectory segment — false impact pinned departure */const q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
    if(state.lander?.tps?.failure){f.stop='Dragon X thermal protection failed · spacecraft lost';break;}
    const rvBreak=state.returnVehicle?.failure;
    if((rvBreak==='thermal-breakup'||rvBreak==='structural-breakup')&&state.returnVehicle.debris?.resolved){const ds2=state.returnVehicle.debris.summary();f.stop=(rvBreak==='thermal-breakup'?'Thermal breakup':'Structural breakup')+' · spacecraft lost · debris resolved ('+ds2.burned+' burned, '+ds2.impacted+' impacted)';break;}
