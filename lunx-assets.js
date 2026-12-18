@@ -871,14 +871,14 @@ function launchGate(state,message){
  if(window.UniverseLaunchGate){window.UniverseLaunchGate(state,message);return;}
  const el=document.getElementById('launchAssetGate');if(!el)return;
  el.dataset.state=state;el.style.display=state==='ready'?'none':'flex';
- document.getElementById('launchAssetGateText').textContent=message||'';
- document.getElementById('launchAssetRetry').hidden=state!=='error';document.getElementById('launchAssetBack').hidden=!(state==='error'||state==='loading'); /* polish36 escape */
+ const _gt=document.getElementById('launchAssetGateText');if(_gt)_gt.textContent=message||'';
+ const _gr=document.getElementById('launchAssetRetry');if(_gr)_gr.hidden=state!=='error';const _gb=document.getElementById('launchAssetBack');if(_gb)_gb.hidden=!(state==='error'||state==='loading'); /* polish36 escape */
 }
 async function auto(T,L,parent,onReady){
  if(L.assetLoading)return;
  if(L.model&&L.importedPad&&!L.assetError){if(onReady)onReady();return;}
  L.assetsAttempted=true;L.assetLoading=true;L.assetError=null;
- const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');button.disabled=true;
+ const status=document.getElementById('lcAssetStatus'),button=document.getElementById('lcIgnite');if(button)button.disabled=true;
  hideLegacyNow(L);
  try{
   const params=new URLSearchParams(location.search),variant=launchAssetVariant(params);
@@ -967,8 +967,8 @@ async function auto(T,L,parent,onReady){
   window.UniverseLoadIssue?.('V60 model','original asset required; retry available');
   console.warn('Original launch asset failed',e);
  }finally{
-  L.assetLoading=false;button.disabled=!!L.assetError||!L.model||!L.importedPad;
-  if(!button.disabled&&onReady)onReady();
+  L.assetLoading=false;if(button)button.disabled=!!L.assetError||!L.model||!L.importedPad;
+  if(button&&!button.disabled&&onReady)onReady();
  }
 }
 window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};

@@ -1,5 +1,5 @@
 
-window.addEventListener('error',function(e){var d=document.getElementById('err');d.style.display='block';d.textContent='Something interrupted the 3D view: '+(e.message||'error')});
+window.addEventListener('error',function(e){var d=document.getElementById('err');if(d){d.style.display='block';d.textContent='Something interrupted the 3D view: '+(e.message||'error')}}); /* deep-local-18: error handler must never crash itself */
 (function(){
 "use strict";
 /* DATA — real published values: JPL Keplerian elements (Standish, J2000 Table 1 + rates; SBDB epoch JD 2461200.5 TDB); full provenance in git history (trimmed for shell budget, route-audit). */
@@ -3106,7 +3106,7 @@ function setMode(m){
     all times. Switching mode only flies the camera to that scale, swaps the
     side panel and chooses which labels are drawn. */
  /* Distances visibility is owned by the right-side bubble (body.dist-open). */
- document.getElementById('modeBadge').firstChild.textContent=(m==='solar'?'◉ OBSERVATORY':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
+ var _badge=document.getElementById('modeBadge');if(_badge&&_badge.firstChild)_badge.firstChild.textContent=(m==='solar'?'◉ OBSERVATORY':m==='spacecraft'?'🛰 SPACECRAFT':m==='moons'?'🌙 MOONS':m==='small'?'☄ SMALL BODIES':m==='exo'?'🪐 EXOPLANETS':m==='stars'?'★ NEARBY STARS':m==='deep'?'✦ DEEP SPACE':m==='milkyway'?'🌌 MILKY WAY':m==='cosmic'?'🕸 COSMIC WEB':m==='interstellar'?'✦ INTERSTELLAR SPACE':m==='events'?'📅 EVENTS':m==='mission'?'🎛 MISSION CONTROL':m==='deploy'?'🌐 DEPLOY':m==='settings'?'⚙ SETTINGS':m==='surface'?'🚶 ON THE SURFACE':m==='flight'?'🛸 SPACECRAFT FLIGHT':m==='launch'?'🚀 FALCON 9 LAUNCH':'🚀 DESTINATIONS')+'\n';
  var L={solar:'<b>Observable Solar System</b><br>Sun · 8 planets · 5 dwarf planets · '+MOONS.length+' major moons · asteroid belt, Kuiper belt & Halley’s Comet.<br>Planet positions solved from the real VSOP87 ephemeris (Astronomy Engine) at the simulation date; dwarf planets &amp; Halley from JPL elements; the Moon flies its real geocentric vector. The planets sit at their TRUE proportional distances — real emptiness lies between worlds; cross it with Follow or Fly a Craft, where only your speed changes, never the distance. Moons &amp; orbiters use compact illustrative spacing in this Observatory. Enter Simulation for physical distances, apparent size, gravity and travel time. Real distances stream in the telemetry panel.',
  spacecraft:'<b>Spacecraft</b><br>Every mission’s calculated position — the ISS and Hubble from real SGP4 TLEs, the Voyagers from JPL reference distances, the Mars rovers riding on Mars itself. No 3D satellite models are shown any more; the only spacecraft models in the scene are the two Mars rovers. Tap one for its position data.',
  deploy:'<b>Deploy</b><br>Static multi-file site — GitHub Pages or Vercel, no backend.',
@@ -3650,16 +3650,46 @@ if(window.UniverseFlightRecorder){
    leak, scroll over the ship, or be reached. Restored only when
    returning to the entry picker to choose Observation. */
 var _obsDetached=[];
+/* deep-local-18 null audit (owner modeBadge crash): detached
+   Observation nodes stay REMOVED from the DOM, but shared code
+   still writes to them by id (modeBadge, info*, follow*, clock
+   controls, flHud*...). Every descendant id is registered before
+   detaching and document.getElementById/querySelector fall back
+   to the detached node, so a write lands harmlessly off-DOM
+   instead of throwing TypeError and freezing the flight. The
+   node is not connected, not visible, and cannot be clicked. */
+var _obsDetachedById={},_obsLookupPatched=false;
+function _obsRegister(el){
+ if(el.id)_obsDetachedById[el.id]=el;
+ if(el.querySelectorAll)for(const n of el.querySelectorAll('[id]'))_obsDetachedById[n.id]=n;
+}
+function _obsPatchLookup(){
+ if(_obsLookupPatched)return;_obsLookupPatched=true;
+ const nativeById=document.getElementById.bind(document);
+ document.getElementById=function(id){return nativeById(id)||_obsDetachedById[id]||null;};
+ const nativeQs=document.querySelector.bind(document);
+ document.querySelector=function(sel){
+  const hit=nativeQs(sel);if(hit)return hit;
+  if(typeof sel==='string'&&sel[0]==='#')return _obsDetachedById[sel.slice(1)]||null;
+  if(typeof sel==='string'&&/^\.[\w-]+$/.test(sel)){
+   for(const id in _obsDetachedById){const el=_obsDetachedById[id];
+    if(el.classList&&el.classList.contains(sel.slice(1)))return el;}
+  }
+  return null;
+ };
+}
 function removeObservationComponents(){
- for(const sel of ['.controls','.top','.topstack','.side','.info','#telemetry','.legend','.hint','#followHud','#flightHud','#labels','#modeBadge','.searchbar','#eclipseBanner']){const el=document.querySelector(sel);if(!el||!el.parentNode)continue;const marker=document.createComment('observation:'+sel);el.parentNode.replaceChild(marker,el);_obsDetached.push([marker,el]);} /* deep-local-13 DOM removal, not CSS */
+ _obsPatchLookup();
+ for(const sel of ['.controls','.top','.topstack','.side','.info','#telemetry','.legend','.hint','#followHud','#flightHud','#labels','#modeBadge','.searchbar','#eclipseBanner']){const el=document.querySelector(sel);if(!el||!el.parentNode||!el.isConnected)continue;_obsRegister(el);const marker=document.createComment('observation:'+sel);el.parentNode.replaceChild(marker,el);_obsDetached.push([marker,el]);} /* deep-local-13 DOM removal, not CSS */
  for(const id of ['destPicker','orbitWhere','orbitObservable','surfWhere','surfObservable','surfExit','walkBtn','jumpBtn','dSpeedHud','surfaceHudControls']){ /* batch67 */
-  const el=document.getElementById(id);if(!el||!el.parentNode)continue;
+  const el=document.getElementById(id);if(!el||!el.parentNode||!el.isConnected)continue;
+  _obsRegister(el);
   const marker=document.createComment('observation:'+id);
   el.parentNode.replaceChild(marker,el);_obsDetached.push([marker,el]);}
 }
 function restoreObservationComponents(){
  for(const [marker,el] of _obsDetached)if(marker.parentNode)marker.parentNode.replaceChild(el,marker);
- _obsDetached.length=0;
+ _obsDetached.length=0;_obsDetachedById={};
 }
 var UniverseEntry={chosen:null,choose:function(kind){}};
 (function(){
