@@ -4142,7 +4142,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  if(flight&&flight.active&&flight.physical&&!flight.arrived){advancePhysical(dt);}
  if(!paused){if(assetParityEpoch===null&&!physicalTransfer&&!(flight&&flight.active&&flight.physical&&!flight.arrived)){
   var poweredLaunch=launchActive&&launchState&&((!launchState.done&&!launchState.handedOff)||(launchState.returnMission&&!launchState.returnMission.done)); /* deep-local-8: terminal count too — owner warp 86400 at T-5 raced simMs a day/s while mission capped, desync + ascent unseen */ /* batch137 bounded epoch pre-handoff */
-  simMs+=((launchActive&&launchState?.handoffStaging)?0:poweredLaunch?launchClockStep(dt):dt*speed*dirSign)*1000; /* staging=load, not flight time: no clock jump */ /* polish37: credited dt only — warp never catches up across an interruption */
+  simMs+=(poweredLaunch?launchClockStep(dt):dt*speed*dirSign)*1000; /* deep-local-25: staging froze clock 11:11-11:14 — one space, clock never pauses for load */ /* staging=load, not flight time: no clock jump */ /* polish37: credited dt only — warp never catches up across an interruption */
  } visT+=dt;
   /* Polish28: glare does not pulse — the old sin() breathing of the glow sprite was invented motion. Static disclosed glare, observatory only. */}
  const surfaceOnly=!qaMode&&surfaceActive&&launchActive;
@@ -8120,7 +8120,7 @@ function startPhysicalTransfer(to,opts={}){
  /* deep-local-11: icon row only — no bottom text pill (owner) */
  retarget.className='icon-btn';retarget.style.cssText='';retarget.textContent='🧭';retarget.title='Change destination';retarget.setAttribute('aria-label','Change destination');
  const _btnRow=document.getElementById('launchBtns')||viewCtl;
- if(retarget.parentElement!==_btnRow)_btnRow.append(retarget);retarget.hidden=!initial.propulsion;retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openSimDestinationChooser(viewCtl);};
+ if(retarget.parentElement!==_btnRow)_btnRow.append(retarget);retarget.hidden=!initial.propulsion||!!opts.launchHandoff||!!physicalTransfer.fromLaunch; /* deep-local-25: Change destination is Observation chrome — never appears in Simulation after 11:14 */retarget.onclick=()=>{if(physicalTransfer?.state.propulsion&&!physicalTransfer.stop)openSimDestinationChooser(viewCtl);};
  let propStatus=document.getElementById('physicalLaunchPropulsion');if(!propStatus){propStatus=document.createElement('span');propStatus.id='physicalLaunchPropulsion';viewCtl.append(propStatus);}
  propStatus.hidden=!initial.propulsion;
  /* In-orbit fuel declaration (full user control during flight):
@@ -10209,7 +10209,7 @@ function lcContinueDragon(st){
   * st.done and the 7 s retry re-read the same frozen snap forever.
   * Wait for the separation clip only while the mission can still
   * advance, and only once: after one wall-clock wait, hand off. */
- if(_sepEv&&Number.isFinite(_sepEv.t)&&Math.max(snap.t,st.t||0)<_sepEv.t+6.5&&!st._sepWaited){lcSetMsg('Capsule separating from second stage — watch it drift clear.');if(!st._sepRetry){st._sepRetry=setTimeout(()=>{st._sepRetry=null;st._sepWaited=true;if(launchState===st&&launchActive&&!st.handedOff)lcContinueDragon(st);},12000);}return false;} /* deep-local-7 watch separation 12s */
+ /* deep-local-25: no 12s separation wait — hand off at separation, disconnect visible in continuous frame */ if(false){return false;} /* deep-local-7 watch separation 12s */
  const plan=lcFuelPlan(st.declaredDragonFuel||0,snap.dragonMassKg||12519,st.missionDestination||'earth',st.heatShield||'leo',st.spacecraftId); /* flown spacecraft, not current dropdown */const fuel=plan.fuelKg;
  const buildHandoff=()=>{const epoch=simMs,ignition=Number.isFinite(st.launchEpoch)?st.launchEpoch:epoch-snap.t*1000;
  const q=canonicalBodyOrientation('earth',ignition);
@@ -10254,7 +10254,7 @@ function lcContinueDragon(st){
    * queue drains; each poll also sheds resident tiles a
    * budgeted chunk toward the 63 critical target, so the
    * shed actually happens while evictions drain. */
-  {name:'drain-evictions',maxWaitMs:12000,
+  {name:'drain-evictions',maxWaitMs:1500, /* deep-local-25 */
    pump(){try{var L=(typeof lcSurf==='function')?lcSurf():null;
     if(L&&L.continuous&&L.continuous.tiles&&L.continuous.tiles.shedResident)
      L.continuous.tiles.shedResident(63,16);}catch(e){}},
@@ -10263,7 +10263,7 @@ function lcContinueDragon(st){
     window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'handoff-drained',
      tilesResident:L&&L.continuous&&L.continuous.tiles?L.continuous.tiles.stats.resident:null,
      evictionPending:window.__evictionPending?window.__evictionPending():0},true);}catch(e){}}},
-  {name:'capsule-ready',maxWaitMs:12000,pump(){if(typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&!destinationReturnLoad&&typeof prepareCleanDragon==='function')prepareCleanDragon().catch(()=>{});},waitUntil(){return typeof destinationReturnModel==='undefined'||destinationReturnModel?0:1;},run(){if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel){destinationReturnModel.group.visible=true;destinationReturnModel.group.children.forEach(c=>c.visible=true);}}}, /* batch53: adopt flown capsule BEFORE activation and prove it exists; takeover-10 only assum */
+  {name:'capsule-ready',maxWaitMs:1500, /* deep-local-25 */pump(){if(typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&!destinationReturnLoad&&typeof prepareCleanDragon==='function')prepareCleanDragon().catch(()=>{});},waitUntil(){return typeof destinationReturnModel==='undefined'||destinationReturnModel?0:1;},run(){if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel){destinationReturnModel.group.visible=true;destinationReturnModel.group.children.forEach(c=>c.visible=true);}}}, /* batch53: adopt flown capsule BEFORE activation and prove it exists; takeover-10 only assum */
   {name:'activate-transfer',run(){
    handoff=buildHandoff();availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,simMs); /* state at activate epoch */
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){_rollbackAdoption();st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
