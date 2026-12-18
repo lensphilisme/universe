@@ -1027,3 +1027,9 @@ body.entry-simulation .controls{display:none!important}
 #lcWarp{width:auto;min-height:40px}
 /* deep-local-10 separation: Observation chrome never in Simulation, incl. after handoff drops .launching */
 body.entry-simulation .controls,body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #flightHud,body.entry-simulation #labels,body.entry-simulation #modeBadge,body.entry-simulation .searchbar,body.entry-simulation #eclipseBanner{display:none!important}
+
+/* deep-local-17 live trajectory map bubble + panel (Simulation only) */
+#trajectoryMapBubble{position:fixed;top:calc(64px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:83;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;background:rgba(8,12,28,.85);color:#fff;border:1px solid var(--line);font-size:20px;display:none;align-items:center;justify-content:center;cursor:pointer}
+body.entry-simulation #trajectoryMapBubble{display:flex}
+body.entry-observation #trajectoryMapBubble,body.entry-observation #trajectoryMapPanel{display:none!important}
+#trajectoryMapPanel{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9997;width:min(94vw,430px);max-height:82vh;overflow:auto;background:rgba(8,12,24,.96);color:#fff;border:1px solid #3b82f6;border-radius:14px;padding:10px 12px;font:14px system-ui;text-align:center}
