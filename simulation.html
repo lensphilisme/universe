@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<meta name="color-scheme" content="dark"/>
+<meta name="universe-build" content="2026-12-17-deep-local-14"/>
+<script>
+/* Entry watchdog (polish36): installed before every shell resource.
+   Picker pills were dead until app.js evaluated (~4.35 MiB sync
+   shell): a 404/throw/WebGL failure/stall left dead buttons, no
+   message, no escape. This counts REAL load/error events of the
+   declared shell resources (denominator test-pinned), drives the
+   hero ring's rise + status line, records an early tap as pending
+   choice, and surfaces failure/20s-stall with Reload/Keep-waiting.
+   ready() from app.js clears everything. Never blocks entry. */
+(function(){
+ var TOTAL=65,loaded=0,seen=[],ready=false,failed=null,pending=null,lastProgress=Date.now(),stallShown=false;
+ window.__entryFrac=0;window.__entryPendingChoice=null;
+ function frac(){return ready?1:Math.min(0.99,loaded/TOTAL);}
+ function el(id){return document.getElementById(id);}
+ function paint(){window.__entryFrac=frac();var s=el('entryLoadStatus');if(!s)return;
+  var msg='',btns=false;
+  if(ready)msg='';
+  else if(failed){msg=failed+' — Universe may not start. Reload to try again, or keep waiting.';btns=true;}
+  else if(stallShown){msg='Loading has stalled — no new resources for 20 seconds. Check the connection, reload, or keep waiting.';btns=true;}
+  else if(pending)msg=(pending==='simulation'?'Simulation':'Observation')+' chosen — finishing loading ('+loaded+' of '+TOTAL+' resources)…';
+  else msg='Loading Universe — '+loaded+' of '+TOTAL+' resources…';
+  s.textContent=msg;s.hidden=!msg;
+  var r=el('entryLoadReload'),w=el('entryLoadWait');if(r)r.hidden=!btns;if(w)w.hidden=!btns;}
+ function note(t,ok){if(ready||!t||t===window||t===document)return;
+  if(t.tagName!=='SCRIPT'&&t.tagName!=='LINK')return;
+  var url=t.src||t.href||'';if(!url||url.indexOf(location.origin)!==0)return;
+  if(t.tagName==='LINK'&&!/stylesheet|preload/.test(t.rel||''))return;
+  if(seen.indexOf(t)>=0)return;seen.push(t);loaded++;lastProgress=Date.now();stallShown=false;
+  if(!ok&&!failed)failed='A required file failed to load ('+url.split('/').pop().split('?')[0]+')';
+  paint();}
+ document.addEventListener('load',function(e){note(e.target,true);},true);
+ document.addEventListener('error',function(e){
+  if(e.target&&e.target!==window&&(e.target.tagName==='SCRIPT'||e.target.tagName==='LINK')){note(e.target,false);return;}
+  if(!ready&&e.message&&!/ResizeObserver/.test(e.message)&&!failed){failed='Universe hit an error while loading ('+String(e.message).slice(0,120)+')';paint();}},true);
+ document.addEventListener('click',function(e){if(ready)return;
+  var b=e.target&&e.target.closest?e.target.closest('#entryPickObservation,#entryPickSimulation'):null;if(!b)return;
+  pending=b.id==='entryPickSimulation'?'simulation':'observation';window.__entryPendingChoice=pending;
+  var ob=el('entryPickObservation'),sm=el('entryPickSimulation');
+  if(ob)ob.setAttribute('aria-pressed',pending==='observation'?'true':'false');
+  if(sm)sm.setAttribute('aria-pressed',pending==='simulation'?'true':'false');paint();},true);
+ function bind(){var r=el('entryLoadReload'),w=el('entryLoadWait');
+  if(r&&!r.dataset.bound){r.dataset.bound='1';r.addEventListener('click',function(){location.reload();});}
+  if(w&&!w.dataset.bound){w.dataset.bound='1';w.addEventListener('click',function(){failed=null;stallShown=false;lastProgress=Date.now();paint();});}
+  paint();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
+ var timer=setInterval(function(){if(ready){clearInterval(timer);return;}
+  if(!failed&&!stallShown&&Date.now()-lastProgress>20000){stallShown=true;paint();}},1000);
+ window.UniverseEntryWatch={
+  ready:function(){ready=true;failed=null;stallShown=false;window.__entryFrac=1;paint();},
+  fail:function(m){if(ready)return;failed=String(m||'Universe failed to start');bind();paint();},
+  report:function(){return{loaded:loaded,total:TOTAL,frac:frac(),ready:ready,failed:failed,pending:pending};}};
+})();
+</script>
+<script src="universe-build.js?v=2026-12-17-deep-local-14"></script>
+<!-- PWA (Batch 8): manifest only, deliberately no service worker — -->
+<link rel="manifest" href="manifest.webmanifest"/>
+<meta name="theme-color" content="#02030a"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<link rel="apple-touch-icon" href="assets/ds/andromeda-galaxy.jpg"/>
+<link rel="icon" href="data:,"/>
+<title>Universe — Simulation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Non-blocking: the stylesheet loads as print media and swaps to all on -->
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
+<!-- Batch 7 script diet (plan 3.7, safe subset): preload the critical -->
+<link rel="preload" href="style.css?v=2026-12-17-deep-local-14" as="style">
+<link rel="preload" href="lib/three.min.js" as="script">
+<link rel="preload" href="app.js?v=2026-12-17-deep-local-14" as="script">
+<link rel="stylesheet" href="style.css?v=2026-12-17-deep-local-14">
+<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-17-deep-local-14">
+<style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(90% 90% at 50% 50%,#050914 0%,#010208 72%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:min(72vmin,420px);height:min(72vmin,420px);border-radius:50%;background:conic-gradient(from 0deg,#ff5a3c,#ff2e63,#a855f7,#0ea5e9,#22d3ee,#2563eb,#c084fc,#ff5a3c);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);filter:drop-shadow(0 0 26px rgba(99,102,241,.65));animation:appOrbit 9s linear infinite;position:absolute;opacity:.9}#appLoading .word,#appLoading .sub{position:relative;z-index:1}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
+</head>
+<body>
+<div id="appLoading" role="status" aria-label="Loading Universe"><span class="ring" aria-hidden="true"></span><span class="word">UNIVERSE</span><span class="sub">Preparing the cosmos…</span></div>
+<script>window.__UNIVERSE_ENTRY_LOCK='simulation';window.__entryPendingChoice='simulation';</script>
+<div id="entryPicker" hidden role="dialog" aria-modal="true" aria-labelledby="entryPickerTitle">
+<canvas id="entryHeroCanvas" aria-hidden="true"></canvas>
+<div class="entry-shell">
+<header class="entry-head"><p class="entry-kicker">REAL DATA &middot; REAL PHYSICS</p><h2 id="entryPickerTitle">UNIVERSE</h2><p class="entry-sub">The real cosmos, computed live. Choose how you enter.</p></header>
+<div class="entry-choices">
+<a id="entryPickObservation" class="entry-choice entry-obs" href="observation.html"><b>Observation</b><small>Bypass &middot; no fuel, no cost &mdash; teleport or fly anywhere</small></a>
+<a id="entryPickSimulation" class="entry-choice entry-sim" href="simulation.html"><b>Simulation</b><small>Real physics &middot; fuel &amp; guidance &mdash; declare your fuel, physics decides</small></a>
+</div>
+<p id="entryLoadStatus" class="entry-load-status" role="status" aria-live="polite"></p>
+<div class="entry-load-actions"><button id="entryLoadReload" type="button" hidden>Reload Universe</button><button id="entryLoadWait" type="button" hidden>Keep waiting</button></div>
+</div>
+<p class="entry-foot">Real textures &amp; terrain from NASA / scientific sources &middot; positions computed on-device</p>
+</div>
+<script>
+/* Hero ring (owner 2026-12-14, reference design language): one enormous
+   animated plasma ring dominates the viewport; everything else is cut.
+   Canvas 2D only — no WebGL, no image downloads. DPR capped, mobile
+   frame-throttled, pauses when hidden or once a mode is chosen, and
+   reduced-motion draws a single static ring. */
+(function(){
+ var cv=document.getElementById('entryHeroCanvas');if(!cv||!cv.getContext)return;
+ var ctx=cv.getContext('2d'),picker=document.getElementById('entryPicker');
+ var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+ var W=0,H=0,cx=0,cy=0,R=0,stars=[],raf=0,last=0,t0=performance.now(),px=0,py=0,tx=0,ty=0;
+ function size(){
+  var dpr=Math.min(window.devicePixelRatio||1,innerWidth<700?1.5:2);
+  W=innerWidth;H=innerHeight;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  cv.style.width=W+'px';cv.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
+  cx=W/2;cy=H*0.5;R=Math.min(H*0.47,Math.max(W,H)*0.44);
+  stars=[];var n=Math.round(Math.min(190,W*H/9000));
+  for(var i=0;i<n;i++)stars.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.3+0.3,p:Math.random()*6.28,c:Math.random()<0.18?'#93c5fd':(Math.random()<0.1?'#fca5a5':'#e2e8f0')});
+ }
+ function gradient(){
+  if(!ctx.createConicGradient)return '#38bdf8';
+  var g=ctx.createConicGradient(-Math.PI/2,cx+px,cy+py-(window.__entryFrac||0)*H*0.055);
+  g.addColorStop(0,'#ff5a3c');g.addColorStop(0.14,'#ff2e63');g.addColorStop(0.3,'#a855f7');
+  g.addColorStop(0.46,'#6366f1');g.addColorStop(0.58,'#0ea5e9');g.addColorStop(0.68,'#22d3ee');
+  g.addColorStop(0.8,'#2563eb');g.addColorStop(0.92,'#c084fc');g.addColorStop(1,'#ff5a3c');
+  return g;
+ }
+ function draw(now){
+  var t=(now-t0)/1000;
+  /* Polish36: ring rises with REAL measured shell progress
+     (watchdog load-event fraction; 0 until resources land). */
+  var rise=(window.__entryFrac||0)*H*0.055;
+  ctx.fillStyle='#010208';ctx.fillRect(0,0,W,H);
+  for(var i=0;i<stars.length;i++){var s=stars[i];
+   ctx.globalAlpha=reduced?0.75:0.35+0.55*Math.abs(Math.sin(t*0.7+s.p));
+   ctx.fillStyle=s.c;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,6.2832);ctx.fill();}
+  ctx.globalAlpha=1;
+  var grad=gradient(),strands=W<700?64:96,seg=170;
+  ctx.lineCap='round';
+  for(var pass=0;pass<3;pass++){
+   ctx.strokeStyle=grad;
+   ctx.lineWidth=pass===0?R*0.055:(pass===1?1.6:0.8);
+   ctx.globalAlpha=pass===0?0.05:(pass===1?0.5:0.85);
+   ctx.globalCompositeOperation=pass===0?'source-over':'lighter';
+   var count=pass===0?10:strands;
+   for(var k=0;k<count;k++){
+    var off=(k/(count-1)-0.5)*R*0.085,ph=k*1.618,fr=3+(k%5);
+    ctx.beginPath();
+    for(var j=0;j<=seg;j++){
+     var a=j/seg*6.28318;
+     var wob=Math.sin(a*fr+ph+t*0.55)*R*0.016+Math.sin(a*7-ph*2-t*0.9)*R*0.009+Math.sin(a*13+ph+t*1.4)*R*0.004;
+     var r=R+off+wob,x=cx+px+Math.cos(a)*r,y=cy+py-rise+Math.sin(a)*r;
+     if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+   }
+  }
+  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+  /* soft inner vignette so centred type stays readable over filaments */
+  var v=ctx.createRadialGradient(cx+px,cy+py-rise,R*0.1,cx+px,cy+py-rise,R*0.92);
+  v.addColorStop(0,'rgba(1,2,8,0.55)');v.addColorStop(0.72,'rgba(1,2,8,0.28)');v.addColorStop(1,'rgba(1,2,8,0)');
+  ctx.fillStyle=v;ctx.beginPath();ctx.arc(cx+px,cy+py-rise,R*0.92,0,6.2832);ctx.fill();
+ }
+ function frame(now){
+  raf=requestAnimationFrame(frame);
+  if(document.hidden||!picker||picker.style.display==='none'||!document.body.contains(picker)){cancelAnimationFrame(raf);raf=0;return;}
+  var minGap=W<700?33:16; /* ~30fps phone, ~60fps desktop */
+  if(now-last<minGap)return;last=now;px+=(tx-px)*0.06;py+=(ty-py)*0.06;draw(now);
+ }
+ size();draw(performance.now());
+ if(!reduced)raf=requestAnimationFrame(frame);
+ addEventListener('resize',function(){size();draw(performance.now());});
+ if(!reduced){ /* subtle scroll/drag/pointer parallax, lerped in frame */
+  addEventListener('pointermove',function(e){tx=(e.clientX/innerWidth-0.5)*22;ty=(e.clientY/innerHeight-0.5)*16;},{passive:true});
+  addEventListener('wheel',function(e){ty=Math.max(-18,Math.min(18,ty+e.deltaY*0.02));},{passive:true});
+  addEventListener('touchmove',function(e){var t=e.touches&&e.touches[0];if(t){tx=(t.clientX/innerWidth-0.5)*22;ty=(t.clientY/innerHeight-0.5)*16;}},{passive:true});
+ }
+ document.addEventListener('visibilitychange',function(){
+  if(!document.hidden&&!reduced&&!raf&&document.body.contains(picker)&&picker.style.display!=='none')raf=requestAnimationFrame(frame);});
+})();
+</script>
+<div id="scene"></div><div id="labels"></div><div id="err"></div><div id="loadIssue" role="status"></div><script>window.__loadIssues={};window.UniverseLoadIssue=function(label,fallback){if(window.__loadIssues[label])return;window.__loadIssues[label]=true;var e=document.getElementById('loadIssue');if(e){e.style.display='block';e.textContent='⚠ '+label+(fallback?' — '+fallback:'')+' ✕';e.onclick=function(){e.style.display='none'}}console.warn(label+' failed',fallback||'')};</script><div id="eclipseBanner" role="status"></div>
+<div id="cinemaVeil" aria-hidden="true"></div>
+<div id="followHud" aria-live="off"><span class="pulse"></span><span id="followHudTxt">Following</span><button id="followCloser" type="button" aria-label="Closer" title="Closer">＋</button><button id="followWider" type="button" aria-label="Wider" title="Wider">－</button><button id="followStop" class="stop" type="button" aria-label="Stop following" title="Stop following">■</button></div>
+<div id="fpsBadge" aria-hidden="true">— FPS</div>
+
+<header class="top">
+  <div class="brand"><h1>UNI<span>VERSE</span></h1></div>
+  <div class="badge" id="modeBadge">◉ OBSERVATORY<br><b id="clockBadge">—</b></div>
+</header>
+
+<div class="topstack" id="topstack">
+<button id="modesToggle" class="modes-toggle" type="button" aria-expanded="false" aria-controls="modesNav"><span id="modesToggleTxt">☀ Solar System</span><span class="mt-chev" aria-hidden="true">▾</span></button>
+<nav class="modes" id="modesNav" aria-label="Universe sections">
+  <button class="mode-btn active" data-mode="solar" aria-pressed="true">☀ Solar System</button>
+  <button class="mode-btn" data-mode="spacecraft" aria-pressed="false">🛰 Spacecraft</button>
+  <button class="mode-btn" data-mode="moons" aria-pressed="false">🌙 Moons</button>
+  <button class="mode-btn" data-mode="small" aria-pressed="false" title="Asteroids &amp; comets">☄ Small bodies</button>
+  <button class="mode-btn" data-mode="exo" aria-pressed="false">🪐 Exoplanets</button>
+  <button class="mode-btn" data-mode="stars" aria-pressed="false" title="Nearby stars">★ Stars</button>
+  <button class="mode-btn" data-mode="deep" aria-pressed="false">✦ Deep Space</button>
+  <button class="mode-btn" data-mode="milkyway" aria-pressed="false">🌌 Milky Way</button>
+  <button class="mode-btn" data-mode="interstellar" aria-pressed="false">✦ Interstellar</button>
+  <button class="mode-btn" data-mode="cosmic" aria-pressed="false">🕸 Cosmic Web</button>
+  <button class="mode-btn" data-mode="events" aria-pressed="false">📅 Events</button>
+  <button class="mode-btn" data-mode="mission" aria-pressed="false" title="Mission Control">🎛 Mission</button>
+  <button class="mode-btn" data-mode="dest" aria-pressed="false">🚀 Destinations</button>
+  <button class="mode-btn" data-mode="surface" aria-pressed="false" title="Surface — stand on a world">🚶 Surface</button>
+  <button class="mode-btn" data-mode="flight" aria-pressed="false" title="Fly a spacecraft">🛸 Flight</button>
+  <button class="mode-btn" data-mode="launch" aria-pressed="false" title="Launch — Falcon 9 / Falcon Heavy">🚀 Launch</button>
+  <button class="mode-btn" data-mode="deploy" aria-pressed="false" title="Deploy — Static / Vercel">🌐 Deploy</button>
+  <button class="mode-btn" data-mode="settings" aria-pressed="false">⚙ Settings</button>
+</nav>
+
+
+<div class="searchbar" id="searchBar">
+  <input id="searchInput" type="search" placeholder="🔍 Search…  ( / )" aria-label="Search celestial objects" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchRes"/>
+  <button class="clearBtn" id="searchClear" type="button" aria-label="Clear search">✕</button>
+  <div class="searchres" id="searchRes" role="listbox"></div>
+</div>
+</div>
+
+<aside class="side" id="sidePanel"></aside>
+
+<aside class="info" id="infoPanel">
+  <div class="type" id="infoType">Planet</div><h2 id="infoName">Earth</h2><button id="infoTgl" class="sheetTgl" type="button" aria-expanded="false">Show ▾</button><p id="infoFact"></p>
+  <figure id="infoFig" style="display:none"><img id="infoImg" alt=""/><figcaption id="infoCap"></figcaption></figure>
+  <dl id="infoGrid"></dl>
+  <div class="src" id="infoSrc"></div>
+  <div class="actions"><button id="flyBtn" aria-label="Fly to" title="Fly to">🎬</button><button id="followBtn" class="gold">Follow</button><button id="landBtn" class="gold" style="display:none">🌍 Land</button><button id="closeInfo" aria-label="Close" title="Close">✕</button></div>
+  <p style="font-size:11px;color:var(--muted);margin:8px 0 0"><kbd>F</kbd> follow · <kbd>Esc</kbd> release</p>
+</aside>
+
+<div id="telemetry" aria-live="off" aria-label="Live calculated distance telemetry">
+  <h4><span class="tdot"></span>DISTANCES</h4>
+  <div class="trow"><span class="tk">ISS → Earth surface</span><span class="tv" id="telISS">—</span></div>
+  <div class="trow"><span class="tk">Moon → Earth</span><span class="tv" id="telMoon">—</span></div>
+  <div class="trow x"><span class="tk">Earth → Sun</span><span class="tv" id="telES">—</span></div>
+  <div class="trow x"><span class="tk">Earth → Mars</span><span class="tv" id="telEM">—</span></div>
+  <div class="trow"><span class="tk">Voyager 1 → Sun</span><span class="tv" id="telV1">—</span></div>
+  <div class="trow x"><span class="tk">Voyager 1 → Earth</span><span class="tv" id="telV1E">—</span></div>
+  <div class="trow x"><span class="tk">Voyager 2 → Sun</span><span class="tv" id="telV2">—</span></div>
+  <div class="trow x"><span class="tk" id="telSelK">Selected object → Earth</span><span class="tv" id="telSel">tap a body</span></div>
+  
+</div>
+
+<div id="flightHud" aria-live="off"><div class="fl-row fl-row-top"><span class="pulse"></span><span id="flHudTxt">Flying</span></div><div class="fl-row fl-row-bot"><div class="flbar"><div id="flHudBar"></div></div><button id="flHudLand" type="button" style="display:none">🌍 Land</button><button id="flHudAbort" type="button" class="stop" aria-label="Abort flight" title="Abort">■</button></div></div>
+
+<div id="travelOv" hidden>
+  <div id="travelDisc"><div id="travelShade"></div></div>
+  <div id="travelTxt" aria-live="off"></div>
+  <div id="orbitCtl" hidden>
+    <label><span id="orbitDistLabel">Orbit distance</span>
+      <input id="orbitDistRange" type="range" step="any" aria-label="Orbit distance">
+      <span class="orbit-num"><input id="orbitDistNum" type="number" step="any" aria-label="Orbit distance in kilometres"> km</span>
+    </label>
+    <div id="orbitReadout" aria-live="off"></div>
+    <div class="orbit-actions">
+      <button id="orbitLand" type="button" hidden>⚡ Land on surface</button>
+      <button id="physicalDeorbit" type="button" hidden>Physical deorbit</button>
+      <button id="orbitWhere" type="button">🧭 Where to go</button>
+      <button id="orbitObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
+    </div>
+  </div>
+  <div id="physicalViewCtl" hidden><button id="physicalLook" type="button">Look at horizon</button></div>
+  <button id="travelCancel" type="button" aria-label="Cancel travel" title="Cancel">■</button>
+</div>
+<section id="destPicker" hidden aria-label="Where to go">
+  <div class="dest-head"><strong>🧭 Where to go</strong><span id="destFrom"></span><button id="destClose" type="button" aria-label="Close destination picker">✕</button></div>
+  <div id="destList"></div>
+  <div id="destFooter">
+    <div id="destSelected" aria-live="polite">Pick a destination</div>
+    <div class="dest-mode" role="group" aria-label="Arrival mode">
+      <button id="destLandMode" type="button">🌍 Land</button>
+      <button id="destOrbitMode" type="button">🛰 Orbit</button>
+    </div>
+    <div class="dest-mode" id="destTravelMode" role="group" aria-label="Observation travel" hidden>
+      <button id="destFlyMode" type="button">🚀 Fly there</button>
+      <button id="destTeleportMode" type="button">⚡ Teleport</button>
+    </div>
+    <label id="destLandWhere" style="display:none"><span>Land at</span>
+      <input id="destLat" type="number" step="any" placeholder="lat" aria-label="Landing latitude" style="width:64px">
+      <input id="destLon" type="number" step="any" placeholder="lon" aria-label="Landing longitude" style="width:64px">
+      <span class="sub">anywhere on this world — real terrain</span>
+    </label>
+    <label id="destOrbitWrap"><span>Orbit distance</span>
+      <input id="destOrbitRange" type="range" step="any" aria-label="Chosen orbit distance">
+      <span class="orbit-num"><input id="destOrbitNum" type="number" step="any" aria-label="Chosen orbit distance in kilometres"> km</span>
+    </label>
+    <div id="destOrbitReadout"></div>
+    <button id="destGo" type="button" disabled>→ Go</button>
+  </div>
+</section>
+<section id="transitHud" hidden aria-live="off"><div id="transitMetrics"></div><div id="transitPhysics"></div></section><div id="atmoEntry" role="status"><div class="atmo-card"><h3 id="atmoTitle">Entering the atmosphere</h3><div id="atmoLayers"></div></div></div>
+
+<button id="launchHudBubble" type="button" aria-label="Flight data — show HUD" title="Flight data" aria-expanded="false">🎛️</button>
+<div id="launchHud">
+  <div class="lphase" id="lcPhase" aria-live="polite">On the pad</div>
+  <div class="lmini"><span id="lcClockM">T−00:10</span><span id="lcAltM">0.0 km</span><span id="lcVelM">0 km/h</span></div>
+  <div id="launchBarWrap"><div id="launchBar"></div></div>
+  <dl id="launchTel">
+    <div><dt>T</dt><dd id="lcClock">T−00:10</dd></div>
+    <div><dt>Alt</dt><dd id="lcAlt">0.0 km</dd></div>
+    <div><dt>Vel</dt><dd id="lcVel">0 km/h</dd></div>
+    <div><dt>Down</dt><dd id="lcDown">0 km</dd></div>
+    <div><dt>Fuel 1</dt><dd id="lcFuel1">100%</dd></div>
+    <div><dt>Fuel 2</dt><dd id="lcFuel2">100%</dd></div>
+    <div><dt>Δv rem</dt><dd id="lcDvRem">—</dd></div>
+    <div><dt>Δv budget</dt><dd id="lcDvBudget">—</dd></div>
+  </dl>
+  
+  <div id="lcMissionCtl" aria-label="Mission controls"></div>
+  <p id="launchMsg"></p>
+</div>
+<!-- Package A — cue strip lives OUTSIDE #launchHud, docked at the top-right -->
+<div id="lcCueBanner" hidden><span id="lcCueAnnounce" class="sr-only" role="alert"></span><div class="lcCueHead"><span id="lcCueText"></span><button id="lcCueDismiss" type="button" aria-label="Dismiss cue">✕</button></div><div id="lcCueDetail"></div><button id="lcCueAction" type="button">Cue action</button></div>
+<section id="lcCockpit" hidden aria-label="Simulated cockpit telemetry">
+<div class="lcCpHead"><strong>FLIGHT DATA</strong><small>SIMULATED</small></div>
+<div class="lcCpClock"><span id="lcCockpitClock">T−00:10</span><span id="lcCockpitPhase">On the pad</span></div>
+<div class="lcCpMetrics"><div><small>ALTITUDE</small><b id="lcCockpitAlt">0.0 km</b></div><div><small>VELOCITY</small><b id="lcCockpitVel">0 km/h</b></div><div><small id="lcCockpitFuelLabel">FUEL</small><b id="lcCockpitFuel">100%</b></div><div><small>Δv REMAINING</small><b id="lcCockpitDvRem">—</b></div><div><small>Δv BUDGET</small><b id="lcCockpitDvBudget">—</b></div></div>
+</section>
+<div id="launchBtns">
+  <button id="lcIgnite" type="button" class="icon-btn" style="background:var(--accent);color:#082f49;border-color:var(--accent)" aria-label="Ignition" title="Ignition">🔥</button><button id="lcDragonReturn" type="button" class="icon-btn" aria-label="Return" title="Return — physics-driven educational return after orbit">🐉</button>
+  <button id="lcSound" type="button" class="icon-btn" aria-label="Sound on" aria-pressed="true" title="Sound on">🔊</button>
+  <button id="lcSkip" type="button" class="icon-btn" aria-label="Next event" title="Next event">⏭</button><select id="lcWarp" class="icon-btn" aria-label="Simulation warp" title="Simulation warp"><option value="1">1×</option><option value="10">10×</option><option value="100">100×</option><option value="1000">1k×</option><option value="10000">10k×</option><option value="86400">1d/s</option></select>
+  <button id="lcDetails" type="button" class="icon-btn" aria-label="Telemetry" title="Telemetry" aria-expanded="false">📊 ▾</button>
+<!-- Package C — the camera switcher is one eye-icon button: each tap cycles to the n -->
+<button id="lcCamEye" type="button" class="icon-btn" aria-label="Camera — switch view" title="Camera — switch view">👁</button><!-- Booster / Dragon / LCD screens / windows are stops on the eye cycle (universe-la -->
+<details id="lcFx"><summary class="icon-btn" aria-label="Launch lab" title="Launch lab">🧪</summary><div class="lcFxGrid">
+<label>Vapor <select id="lcVapor"><option value="0">Off</option><option value=".6">Low</option><option value="1.5" selected>High</option><option value="3">Extreme</option></select></label>
+<label>Grid <select id="lcGrid"><option value="16">16³</option><option value="24" selected>24³</option><option value="32">32³</option><option value="48">48³</option></select></label>
+<label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120">120 m</option><option value="180">180 m</option><option value="220" selected>220 m</option><option value="280">280 m</option><option value="360">360 m</option></select></label>
+<label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
+<label>Pad width (m) <input id="lcPadScale" type="range" min="25" max="200" step="5" value="75"></label><label>Pad elevation offset (m) <input id="lcPadOffset" type="range" min="-20" max="20" step=".5" value="0"></label><label class="lcAsset">Original animation preview <select id="lcClip"><option value="">Mission mode</option></select></label><label class="lcAsset" style="display:none">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset" style="display:none">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original full-resolution LUNX V60 required</small><small id="lcGpu">Starting fluid</small><button id="lcBenchmark" type="button">Measure device FPS (15 s)</button><small id="lcBenchmarkStatus" role="status">Actual device rendering performance</small><button id="lcBenchmarkCopy" type="button" hidden>Copy performance report</button><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
+<details id="lcFlightLab"><summary class="icon-btn" aria-label="Flight control" title="Flight control">✈️</summary><div class="lcFlightGrid"><label>Vehicle<select id="lcVehicle"><option value="falcon9">Falcon 9</option><option value="falcon-heavy" selected>Falcon Heavy</option></select></label><label>Follow / fly booster<select id="lcFollowCore"><option value="centre" selected>Centre booster</option><option value="side-left">Left booster</option><option value="side-right">Right booster</option><option value="dragon">Crew Dragon</option></select></label><small>Falcon Heavy: three cores, side boosters return to LZ-1 / LZ-2, centre booster to the droneship. Vehicle can be switched on the pad, not in flight. Manual guidance flies the selected booster; the others stay guided.</small><label>Spacecraft<select id="lcSpacecraft"><option value="crew-dragon" selected>Crew Dragon (real)</option><option value="dragon-sm">Dragon + service module (modelled kit)</option><option value="orion-esm">Orion + ESM (real)</option></select></label><label>Guidance<select id="lcGuidance"><option value="autopilot" selected>Autopilot</option><option value="manual">Manual</option></select></label><label>Throttle<input id="lcThrottle" type="range" min="0" max="100" step="1" value="100"></label><label>Pitch from vertical (°)<input id="lcPitch" type="range" min="-30" max="120" step="1" value="0"></label><button type="button" id="lcStageBtn">Stage now</button><button type="button" id="lcAbortBtn" aria-label="Abort" title="Abort — cut thrust, start abort sequence">🛑</button><button type="button" id="lcThrottleAuto">Auto throttle</button><label>Mission destination<select id="lcMissionDestination"><option value="earth">Earth orbit</option><option value="moon" selected>Moon orbit</option><option value="mars">Mars orbit</option><option value="manual">Manual / remain in launch view</option></select></label><label>Declared Dragon maneuver fuel (kg)<input id="lcDragonFuel" type="number" min="0" max="65000" step="10" value="27500"></label><small>Earth parking orbit first. Other destinations use finite propulsion, not the discarded Falcon stage. Fuel must be declared; no fuel is assumed, and declared fuel is honoured exactly — never silently capped. Fuel beyond the capsule's nominal capacity is declared propulsion-kit mass the Falcon must lift; physics decides whether it reaches orbit. You may also declare more fuel in parking orbit. Provisional model: 300 s assumed Isp, four 400 N Draco thrusters (1.6 kN assumed effective axial thrust). Landing is a separate vehicle decision.</small><small id="lcFuelWarn"></small><button type="button" id="lcContinueDragon">Continue with Crew Dragon after separation</button><label>Target orbit (km)<input id="lcTargetAlt" type="number" min="100" max="100000" step="10" value="200"></label><label>Inclination (°)<input id="lcTargetInc" type="number" min="0" max="180" step="0.1" value="28.6084"></label><label>Heat shield<select id="lcHeatShield"><option value="leo">LEO shield (320 kg ablative)</option><option value="lunar" selected>Lunar-return shield (850 kg ablative, +530 kg dry)</option></select></label><label>Lunar orbit<select id="lcLunarOrbit"><option value="0" selected>Elliptical capture (fuel-optimal, proven round trip)</option><option value="100">Circular 100 km (Apollo-style)</option><option value="300">Circular 300 km</option><option value="1000">Circular 1,000 km</option><option value="2000">Circular 2,000 km</option></select></label><label>Capsule mass (kg)<input id="lcPayload" type="number" min="1000" max="50000" step="1" value="12519"></label><label>Reserve (t)<input id="lcReserve" type="number" min="0" max="395" step="1" value="30"></label><label><input id="lcFreeLanding" type="checkbox"> Untargeted booster descent</label><label>Landing downrange (km)<input id="lcLandDown" type="number" min="-1000" max="1000" step="1" placeholder="scene LZ"></label><small id="lcDvWarn"></small><small id="lcMissionWarn"></small><small>Manual guidance: pitch and throttle are yours — the physics decides the outcome, including a crash. The throttle slider drives manual throttle, or overrides autopilot throttle. Retargets warn when the delta-v budget cannot afford them; nothing is ever refused.</small></div></details>
+<details id="lcReturnLab"><summary class="icon-btn" aria-label="Return lab" title="Return lab">🛬</summary><div class="lcReturnGrid"><label>Entry profile<select id="lcEntryProfile"><option value="nominal">Nominal</option><option value="shallow">Shallow</option><option value="steep">Steep</option></select></label><label>Atmosphere<select id="lcEntryDensity"><option value="1">Standard</option><option value=".75">Thin</option><option value="1.35">Dense</option></select></label><label>Simulated shield<select id="lcEntryCondition"><option value="new">Nominal</option><option value="worn">Worn</option><option value="fragile">Fragile</option></select></label><label>Lift / bank<select id="lcEntryBank"><option value="0">Lift up</option><option value="-90">Crossrange left</option><option value="-60">Bank left 60°</option><option value="60">Bank right 60°</option><option value="90">Crossrange right</option><option value="180">Lift down</option></select></label><label><input id="lcReturnBurn" type="checkbox" checked> Enable deorbit thrust</label><label>Chute logic<select id="lcChuteMode"><option value="auto">Automatic</option><option value="hold">Hold</option></select></label><button type="button" id="lcChuteRequest" disabled>Request chute (sim)</button><small id="lcReturnPreview"></small><small id="lcReturnStatus">Plan a return after orbital insertion.</small><small>Educational simulation. Heating and failure limits are approximations, not spacecraft operating limits.</small></div></details>
+  <button id="lcExit" type="button" class="icon-btn" aria-label="Leave launch" title="Leave launch">✕</button>
+</div>
+
+<div class="legend" id="legend"><b>Solar System</b><br>Sun · 8 planets · 5 dwarfs · 27 moons · belts &amp; Halley. True proportional distances; sizes enlarged.</div>
+<div class="hint" id="hint">Drag · zoom · tap a body · Land to descend</div>
+
+<div class="controls">
+  <div class="row">
+    <button id="pauseBtn" class="primary" aria-label="Pause" title="Pause (Space)">⏸</button>
+    <button id="revBtn" aria-label="Reverse time" title="Reverse time">⏪</button>
+    <span class="motion" id="motionStatus" role="status" aria-label="Running" title="Running"><span class="dot"></span></span>
+    <label style="font-size:12px;color:var(--muted)"><span class="sr-only">Speed</span>
+      <select id="speedSel" aria-label="Simulation speed" title="Speed">
+        <option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+        <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option>
+        <option value="16">16×</option><option value="32">32×</option><option value="64">64×</option><option value="100">100×</option>
+        <option value="1000">1k×</option><option value="10000">10k×</option><option value="86400" selected>1d/s</option>
+        <option value="604800">7d/s</option><option value="2592000">30d/s</option>
+      </select></label>
+    <input type="number" id="speedCustom" placeholder="×" min="0" step="any" title="Custom speed multiplier" aria-label="Custom speed multiplier"/>
+    <span class="simclock" id="speedEffective" hidden></span>
+    <span class="simclock" id="simClock">—</span>
+    <span class="simclock" id="elapsedCtr" style="display:none"></span>
+    <button id="labelsBtn" aria-label="Labels on" aria-pressed="true" title="Labels">🏷</button>
+    <button id="resetBtn" aria-label="Reset view" title="Reset view">⟲</button>
+    <button id="timeToggle" type="button" aria-expanded="false" aria-label="Time jumps and date" title="Time jumps &amp; date">⏱ ▾</button>
+  </div>
+  <div class="row jumps">
+    <button data-jump="-31557600" aria-label="Back 1 year">−1y</button><button data-jump="-2592000" aria-label="Back 30 days">−30d</button><button data-jump="-86400" aria-label="Back 1 day">−1d</button>
+    <button data-jump="86400" aria-label="Forward 1 day">+1d</button><button data-jump="2592000" aria-label="Forward 30 days">+30d</button><button data-jump="31557600" aria-label="Forward 1 year">+1y</button><button data-jump="3155760000" aria-label="Forward 100 years">+100y</button>
+    <input type="datetime-local" id="datePick" step="60" aria-label="Jump to date and time"/>
+    <button id="goDate" aria-label="Go to date" title="Go to date">→</button>
+    <button id="nowBtn">Now</button>
+  </div>
+  <section id="surfaceHudControls" aria-label="Surface controls">
+<div id="surfHud">
+  <div class="surf-head"><h3 id="surfTitle">Standing on Earth</h3><span id="surfGrav"></span><button id="surfToggle" type="button" aria-expanded="false">Details ▾</button></div>
+  <p id="surfSub"></p><small id="surfDataSource" style="color:#94a3b8">Terrain source</small>
+  <div id="surfFacts"></div>
+  <ul id="surfDists"></ul>
+  
+</div>
+<div id="surfBar">
+  <div id="surfSights" hidden inert aria-hidden="true"></div><div id="surfPlaces"></div>
+  <button id="surfWhere" type="button">🧭 Where to go</button>
+  <button id="surfObservable" type="button" aria-label="Back to observable overview" title="Observable overview (instant)">◎</button>
+  <button id="walkBtn" type="button" aria-label="Hold to walk" title="Hold to walk">🚶</button><button id="jumpBtn" type="button" aria-label="Jump (J)" title="Jump (J)">↑</button>
+  <select id="dSpeedHud" aria-label="Trip speed — descent and return to orbit"><option value="0.5">Gentle</option><option value="1" selected>Standard</option><option value="2">Brisk</option><option value="4">Fast</option></select>
+  <button id="surfExit" type="button" aria-label="Back to orbit" title="Back to orbit">🚀</button>
+</div>
+  </section>
+</div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/astronomy.browser.min.js"></script>
+<script src="lib/satellite.min.js"></script>
+<script src="universe-flight-recorder.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-scale.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-physics.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-sim.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-lod.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-retarget.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-runtime.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-anticipate.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-core.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-falcon.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-flight-bridge.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-cues.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-labels.js?v=2026-12-17-deep-local-14"></script>
+<!-- universe-gfx.js stays loaded for attachContextLossRecovery only; -->
+<script src="universe-gfx.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-human.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-env.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-cockpit.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-ephemeris.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-road-materials.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-site-grade.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-regional-tiles.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-terrain.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-earth-tiles.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-physical-atmosphere.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-continuous-earth.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-transit.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-launch-cam.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-scene-lod.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-scenery-lod.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-vehicle-batch.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-surface-passes.js?v=2026-12-17-deep-local-14"></script>
+<script src="lunx-launch.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-flame.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-heavy.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-smoke-water.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-dragon-return.js?v=2026-12-17-deep-local-14"></script>
+<!-- batch41: return-preview lazy-loaded on Return click, not cold shell -->
+<script src="universe-return-visual.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-vehicle-detail.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-cabin-hero.js?v=2026-12-17-deep-local-14"></script>
+<script src="lunx-model.js?v=2026-12-17-deep-local-14"></script>
+<script src="lunx-assets.js?v=2026-12-17-deep-local-14"></script>
+<!-- Deferred (Batch 7): UniverseCinematic is read only inside -->
+<script defer src="universe-cinematic.js?v=2026-12-17-deep-local-14"></script>
+<!-- Minified module builds (2026-12-13 iPhone fault): the unminified -->
+<script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
+<div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
+<script src="universe-scene.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-stream.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-fluid.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-cockpit3d.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-missions.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-integration.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-ui-ux.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-realism.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-descent-visual.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-observer.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-vehicles.js?v=2026-12-17-deep-local-14"></script>
+<script src="universe-walkthrough.js?v=2026-12-17-deep-local-14"></script>
+<script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
+<!-- Batch 7: bootstrap last. It appends app.js (preloaded above); -->
+<script src="renderer-bootstrap.js?v=2026-12-17-deep-local-14"></script>
+
+</body>
+</html>

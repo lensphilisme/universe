@@ -9706,7 +9706,7 @@ function returnToEntryPicker(){
  document.body.classList.remove('entry-simulation','entry-observation');
  document.querySelectorAll('.mode-btn[data-mode="flight"],.mode-btn[data-mode="launch"]').forEach(function(b){b.hidden=false});
  var picker=document.getElementById('entryPicker');
- if(picker){picker.style.display='';}
+ if(picker){picker.hidden=false;picker.style.display='';} /* deep-local-14 separate entry pages: picker links out to simulation.html/observation.html */
  else setMode('solar');
  try{window.UniverseFlightRecorder?.event('gate',{state:'cancel-to-entry'},true);}catch(e){}
 }
