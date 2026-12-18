@@ -3850,8 +3850,8 @@ document.getElementById('labelsBtn').onclick=function(e){labelsOn=!labelsOn;SETT
 function resetView(){following=null;syncFollowHud();var dest,tgt=new THREE.Vector3(0,0,0);if(mode==='exo'){var eg=exoSysGroups[currentExoSys];if(eg){eg.getWorldPosition(tmpV);tgt=tmpV.clone();dest=tgt.clone().add(new THREE.Vector3(0,26,58))}else dest=new THREE.Vector3(0,26,58)}else if(mode==='deep')dest=new THREE.Vector3(0,1100,5100);else if(mode==='milkyway'&&GALC){tgt=GALC.clone();dest=GALC.clone().addScaledVector(GALN,Math.max(22000,11600/Math.tan(camera.fov*D2R/2)*1.15))}else if(mode==='stars')dest=new THREE.Vector3(0,900,4600);else if(mode==='cosmic')dest=new THREE.Vector3(0,1700,8200);else if(mode==='interstellar')dest=new THREE.Vector3(0,750,2900);else{var f=framePos();dest=new THREE.Vector3(f[0],f[1],f[2])}
  var dur=Math.min(2200,Math.max(600,camera.position.distanceTo(dest)*7))*SETTINGS.flight;startCamFlight(tgt,dest,dur)}
 document.getElementById('resetBtn').onclick=resetView;
-function fmtClock(){return fmtShortDateTime(simMs)+':'+String(new Date(simMs).getUTCSeconds()).padStart(2,'0')}
-function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Date(simMs).toISOString().replace('T',' ').slice(0,16)+' UTC · '+(dirSign<0?'−':'')+speedLabel();clockBadge.textContent=fmtClock();
+function fmtClock(){return fmtShortDateTime(simMs)+':'+String(new Date(simMs).getUTCSeconds()).padStart(2,'0')+' UTC'} /* deep-local-9: clock is UTC — 09:33 UTC is 04:33 at the Cape (lon -80.6), dark is correct; unlabelled it read as local 9am */
+function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Date(simMs).toISOString().replace('T',' ').slice(0,16)+' UTC · Cape local '+new Date(simMs).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hour12:false})+' · '+(dirSign<0?'−':'')+speedLabel();clockBadge.textContent=fmtClock();
  var elapsedDays=(simMs-loadSimMs)/86400000;
  elapsedEl.textContent=(elapsedDays>=0?'+':'')+elapsedDays.toFixed(2)+'d';elapsedEl.title='Elapsed simulation time since page load';
  var effEl=syncClockUI._eff||(syncClockUI._eff=document.getElementById('speedEffective')); /* batch144 */if(effEl){var eff=(typeof launchClockEffective!=='undefined'&&launchClockEffective&&Date.now()-launchClockEffective.at<1000)?launchClockEffective.rate:null;var effTxt=eff==null?'':'→ '+speedLabelOf(Math.round(eff))+' max in powered flight';if(effEl.textContent!==effTxt){effEl.textContent=effTxt;effEl.hidden=eff==null;effEl.title=eff==null?'':'Requested '+speedLabel()+' — the flight solver integrates at a fixed step, so mission time is bounded while powered flight is being simulated. The full requested rate applies landed, in orbit and on the surface.'}}
@@ -3859,7 +3859,7 @@ function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Da
  var es=eclipseState();
  if(es.active&&solarGroup.visible){eclipseBanner.textContent='🌘 '+es.active.n+' · '+fmtShortDate(Date.parse(es.active.d));eclipseBanner.classList.add('show')}
  else eclipseBanner.classList.remove('show');
- if(mode==='mission'){var mc=syncClockUI._mc||(syncClockUI._mc=document.getElementById('mcClock'));if(mc){var _mct=fmtClock()+' UTC';if(mc.textContent!==_mct)mc.textContent=_mct;}
+ if(mode==='mission'){var mc=syncClockUI._mc||(syncClockUI._mc=document.getElementById('mcClock'));if(mc){var _mct=fmtClock();if(mc.textContent!==_mct)mc.textContent=_mct;}
   var mm=syncClockUI._mm||(syncClockUI._mm=document.getElementById('mcMotion'));if(mm){var _mmt=paused?'⏸ Paused':'● Running'+(dirSign<0?' ⏪':'');if(mm.textContent!==_mmt)mm.textContent=_mmt;}}
 }
 
