@@ -3586,7 +3586,7 @@ if(window.UniverseFlightRecorder){
      managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
    viewSwitch:window.__lcViewSwitch||null,
    capsuleVisual:{modelReady:typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel,loading:typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad,chase:typeof physicalTransfer!=='undefined'&&physicalTransfer?!!physicalTransfer.chase:null,groupVisible:typeof destinationReturnModel!=='undefined'&&destinationReturnModel?!!destinationReturnModel.group.visible:null},
-   guidance:(function(){try{var f=typeof physicalTransfer!=='undefined'?physicalTransfer:null;if(!f||!f.state||!f.state.propulsion)return null;var p=f.state.propulsion,dp=p._departureProgress||{};return{phase:p.guidancePhase||null,elapsedS:Math.round(f.state.elapsed),apoAltKm:dp.apoAltKm!=null?Math.round(dp.apoAltKm):null,planeDeg:dp.planeDeg!=null?Math.round(dp.planeDeg*10)/10:null,usedDvMps:Math.round(p.usedDeltaVMps||0),fuelKg:Math.round(p.fuelKg||0),lastBurnAgoS:p._depLastBurnAt!=null?Math.round(f.state.elapsed-p._depLastBurnAt):null,appliedWarp:f.appliedWarp!=null?Math.round(f.appliedWarp):null,sliced:f.guidanceSliced||0};}catch(e){return null;}})(), /* deep-local-22: snapshot was blind to guidance — stall logs could not prove elapsed/appliedWarp/lastBurn */
+   guidance:(function(){try{var f=typeof physicalTransfer!=='undefined'?physicalTransfer:null;if(!f||!f.state||!f.state.propulsion)return null;var p=f.state.propulsion,dp=p._departureProgress||{};return{phase:p.guidancePhase||null,elapsedS:Math.round(f.state.elapsed),apoAltKm:dp.apoAltKm!=null?Math.round(dp.apoAltKm):null,planeDeg:dp.planeDeg!=null?Math.round(dp.planeDeg*10)/10:null,usedDvMps:Math.round(p.usedDeltaVMps||0),fuelKg:Math.round(p.fuelKg||0),lastBurnAgoS:p._depLastBurnAt!=null?Math.round(f.state.elapsed-p._depLastBurnAt):null,appliedWarp:f.appliedWarp!=null?Math.round(f.appliedWarp):null,sliced:f.guidanceSliced||0,route:f._route||null,globe:(typeof destinationMeshes!=='undefined'&&destinationMeshes.get('earth'))?(destinationMeshes.get('earth').simulationGlobe?'simulation-continuous':'observation-copy'):null};}catch(e){return null;}})(), /* deep-local-22: snapshot was blind to guidance — stall logs could not prove elapsed/appliedWarp/lastBurn */
    restore:rb?rb.geometryStreaming:null,
    gate:rb?rb.streamGate||null:null,
    gpuRelease:rb?rb.gpuRelease:null,
@@ -6942,9 +6942,22 @@ function destinationObject(id){
  }
  var mesh=copy(src,true),B=window.UniverseRealism.BODIES[id];
  if(!mesh||!B)return null;
+ /* deep-local-23 globe identity: owner — destination Earth was the
+  * Observation globe copied into Simulation. In Simulation the Earth
+  * must be the continuous Simulation globe: same NASA atlas the
+  * ascent flew over (hi-res when assigned), tagged so the recorder
+  * proves identity. Geometry stays destination relief/sphere at true
+  * radius ratio; texture identity is the continuous globe's. */
+ var _simGlobe=false;
+ if(id==='earth'&&typeof isSimulationEntry==='function'&&isSimulationEntry()){
+  var _cont=(typeof lcSurf==='function'?lcSurf():null)?.continuous;
+  var _atlas=_cont?.atlas?.texture;
+  if(_atlas){mesh.traverse(function(o){if(o.isMesh&&o.material&&!Array.isArray(o.material)){o.material=o.material.clone();o.material.map=_atlas;o.material.needsUpdate=true;}});
+   mesh.name='Simulation Earth globe — continuous NASA atlas';_simGlobe=true;}
+ }
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
 
- var rec={mesh,src,ratio,id,craft:!!cr,lastUsed:performance.now()};
+ var rec={mesh,src,ratio,id,craft:!!cr,simulationGlobe:_simGlobe,lastUsed:performance.now()};
  destinationScene.add(mesh);destinationMeshes.set(id,rec);maybePruneDestinationCaches(rec.lastUsed);return rec;
 }
 // Destination cache cap (session memory): destinationMeshes/Atmospheres/
@@ -7159,7 +7172,7 @@ function prebuildDestinationAtPadIdle(){
     compiledKeys.add(key);fresh.push(obj);
    }
    var compileSteps=[];
-   for(var i=0;i<fresh.length;i+=4){
+   var _chunkN=(typeof constrainedDevice==='function'&&constrainedDevice())?1:4; /* deep-local-23 pre-11:11 slow: 4 compiles/frame stacked programs during SECO coast */for(var i=0;i<fresh.length;i+=_chunkN){
     (function(chunk,idx){compileSteps.push({name:label+'-chunk-'+idx,run(){
      if(heavyWindow&&heavyWindow.touch)heavyWindow.touch('destination-building');for(const obj of chunk){try{
       if(renderer.compileAsync&&renderer.getContext?.()?.getExtension?.('KHR_parallel_shader_compile'))renderer.compileAsync(obj,destinationCamera,destinationScene).catch(()=>{});
@@ -7167,7 +7180,7 @@ function prebuildDestinationAtPadIdle(){
       objectsCompiled++;
      }catch(e){}}
      programSample('destination-compile');
-    }});})(fresh.slice(i,i+4),i/4);
+    }});})(fresh.slice(i,i+_chunkN),i/_chunkN);
    }
    compileSteps.push({name:label+'-done',run(){if(done)done();}});
    anticipateStaged('destination-precompile',compileSteps,()=>launchActive,abortBuild);
@@ -7419,7 +7432,7 @@ function renderDestinationFrame(){
   destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
  }
  // Clean capsule orbital chase: no powered descent or landing module state.
- if(destinationReturnModel&&((simOrbit?.cleanDragonChase&&!physicalTransfer)||((transfer?.chase||transfer?.capsuleChaseWanted)&&!transfer.state.lander&&!transfer.state.returnVehicle))){ /* wanted+ready = visible, never a ready-but-hidden capsule */
+ if(destinationReturnModel&&((simOrbit?.cleanDragonChase&&!physicalTransfer)||((transfer?.chase||transfer?.capsuleChaseWanted||transfer?.fromLaunch)&&!transfer.state.lander&&!transfer.state.returnVehicle) /* deep-local-23: flown capsule always visible in Simulation destination frame — owner ship disappeared ~T+9 when chase flag lagged handoff */)){ /* wanted+ready = visible, never a ready-but-hidden capsule */
   const group=destinationReturnModel.group;
   /* Up/nose from the body the ship is near (Earth in parking/phasing),
    * not view.offset (direction from destination Moon): the wrong up
@@ -8192,8 +8205,22 @@ function startPhysicalTransfer(to,opts={}){
  function step(now,qaBudget){
   const f=physicalTransfer;if(!f||f!==descent)return;
   const dt=Math.max(0,Math.min(.25,(now-last)/1000));last=now; /* deep-local-22: .1 cap at 6fps discarded 40% of warp1000 before guidance saw it */
-  const state=f.state,requested=Math.max(0,UniverseSpeed.simDt(dt)),limitRaw=(step._ft||(step._ft=document.getElementById('flightThrust')))?.value,limit=limitRaw==null?P.G0:Number(limitRaw),cruise=Number((step._fc||(step._fc=document.getElementById('flightCruise')))?.value||30000); /* batch167 cached */
+  const state=f.state,requested=Math.max(0,UniverseSpeed.simDt(dt)),limitRaw=(step._ft||(step._ft=document.getElementById('flightThrust')))?.value,cruise=Number((step._fc||(step._fc=document.getElementById('flightCruise')))?.value||30000); /* batch167 cached */
+  let limit=limitRaw==null||limitRaw==='' ?P.G0:Number(limitRaw);
   if(f.coasting&&!f.parking&&!f.arrived&&(state.propulsion?.fuelKg>1e-8||state.propulsion?.guidancePhase))f.coasting=false; /* top-up re-arms autopilot; batch65 dry guidance too */
+  /* deep-local-23 route watchdog: owner deep-local-22 log — elapsed
+   * raced 219,362 -> 1,122,492 s at warp 10000, apo frozen exactly
+   * 265 km, dv 29, lastBurnAgo 218,688 s. Frozen apo proves
+   * finitePropulsionCmd never ran: a route gate (coasting/parking/
+   * deorbit-remaining-0/limit-0/lander) sent every substep to
+   * P.coast, so the physics watchdog was never evaluated. Departure
+   * guidance with fuel aboard owns the route — no gate may silence it. */
+  const _depGuidance=state.propulsion&&state.propulsion.fuelKg>0&&
+   ['departure','phasing','transfer','final','rephase'].includes(state.propulsion.guidancePhase||'');
+  if(_depGuidance){f.coasting=false;f.parking=false;f.arrived=false;
+   if(f.deorbit&&!(f.deorbit.remaining>0))f.deorbit=null;
+   if(!(limit>0))limit=P.G0;}
+  f._route={coasting:!!f.coasting,parking:!!f.parking,arrived:!!f.arrived,deorbit:!!f.deorbit,limit,lander:!!state.lander,to:f.to};
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&(!state.returnVehicle||gp==='return-wait'||gp==='return-tei-armed')&&(gp.indexOf('return-')!==0||gp==='return-wait'||gp==='return-tei-armed')&&gp!=='earth-entry'); /* batch81/165 return coast fast */
   let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0;
@@ -8242,7 +8269,7 @@ function startPhysicalTransfer(to,opts={}){
    const flow=P.atmosphericFlow(state.p,state.v,pts),waiting=state.lander?.phase==='await-window'&&state.elapsed<state.lander.departureWaitS,ds=Math.min(budget,waiting?2:fast?(P.norm(P.sub(state.p,pts.find(x=>x.id==='moon')?.p||state.p))<8e7?PT_FAST.dsNearMoon:P.norm(P.sub(state.p,pts.find(x=>x.id==='earth')?.p||state.p))<3e7?PT_FAST.dsNearEarth:PT_FAST.dsFar):near<2e7?.5:near<1e9?5:60,fast&&['phasing','final','rephase'].includes(state.propulsion?.guidancePhase)?10:fast&&state.propulsion?.guidancePhase==='departure'?20:Infinity /* deep-local-6 */,flow&&flow.rho>1e-8?.05:Infinity,ground?(waiting?Math.max(1e-8,state.lander.departureWaitS-state.elapsed):ground.height<1000?.05:.25):Infinity);const previous=state.p.slice(),previousV=state.v.slice(),previousProper=state.proper,previousDistance=state.distance;
    const orbit=UniverseObserver.circular(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed);
    const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
-   if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=prop.massKg;d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else if(state.propulsion?.guidancePhase==='earth-entry'||state.propulsion?.guidancePhase?.startsWith('return-')){f.coasting=true;P.step(state,ds,target,pts,limit,cruise);} /* batch135 skip-out: deorbit flag is contact bookkeeping, return guidance always steps */else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
+   if(_depGuidance){P.step(state,ds,target,pts,limit,cruise);}else if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=prop.massKg;d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else if(state.propulsion?.guidancePhase==='earth-entry'||state.propulsion?.guidancePhase?.startsWith('return-')){f.coasting=true;P.step(state,ds,target,pts,limit,cruise);} /* batch135 skip-out: deorbit flag is contact bookkeeping, return guidance always steps */else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
    if(slicer&&budget>1e-8&&slicer.shouldYield(n)){f.guidanceSliced=(f.guidanceSliced||0)+1;break;}
    if(!f.deorbit&&state.propulsion?.guidancePhase==='earth-entry'){if(!state.returnVehicle)P.beginEarthReturn(state);f.deorbit={remaining:0,burned:0};}
