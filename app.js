@@ -10332,7 +10332,43 @@ function lcMoonLaunchWindow(){
  }
  return{ms:bestMs,nowDeg,bestDeg,waitH:(bestMs-simMs)/3600000};
 }
+
+/* deep-local-12: never silently jump the clock to a night window.
+ * Daylight stays until the owner chooses: Hold (visible countdown
+ * as sim time advances to the window) or Launch now (daylight,
+ * plane misalignment warned, physics decides). */
+let lcWindowBypass=false,lcWindowHolding=false;
+function lcFmtHold(ms){const t=Math.max(0,Math.round(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),x=t%60;return h+'h '+String(m).padStart(2,'0')+'m '+String(x).padStart(2,'0')+'s';}
+function lcShowWindowChoice(win){
+ if(document.getElementById('lcWindowChoice'))return;
+ const cape=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hour12:false}).format(win.ms);
+ const d=document.createElement('div');d.id='lcWindowChoice';
+ d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9998;max-width:min(92vw,420px);background:rgba(8,12,24,.94);color:#fff;border:1px solid #3b82f6;border-radius:14px;padding:12px 14px;font:14px system-ui;text-align:center';
+ d.innerHTML='<div id="lcWindowText"></div><div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button id="lcWindowHold" type="button">Hold for window</button><button id="lcWindowNow" type="button">Launch now</button></div>';
+ document.body.append(d);
+ const txt=d.querySelector('#lcWindowText');
+ txt.textContent='Moon window in '+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape) — plane '+win.nowDeg.toFixed(1)+'° → '+win.bestDeg.toFixed(1)+'°. Hold advances the clock to the window; Launch now keeps daylight with the plane misaligned.';
+ d.querySelector('#lcWindowNow').onclick=()=>{d.remove();lcWindowBypass='now';startLaunch();};
+ d.querySelector('#lcWindowHold').onclick=()=>{
+  if(lcWindowHolding)return;lcWindowHolding=true;
+  const startMs=simMs,span=win.ms-startMs,t0=performance.now(),dur=8000;
+  d.querySelector('#lcWindowHold').disabled=true;d.querySelector('#lcWindowNow').disabled=true;
+  const tick=()=>{const f=Math.min(1,(performance.now()-t0)/dur);simMs=startMs+span*f;
+   txt.textContent='Holding for Moon window — T−'+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape)';
+   if(typeof syncClockUI==='function')syncClockUI();
+   if(f<1){setTimeout(tick,100);return;}
+   lcWindowHolding=false;d.remove();lcWindowBypass='held';startLaunch();};
+  tick();
+ };
+ try{window.UniverseFlightRecorder?.event('launch-window-choice',{waitH:win.waitH,nowDeg:win.nowDeg,bestDeg:win.bestDeg},true);}catch(e){}
+}
 function startLaunch(){
+ /* deep-local-12 window choice before any clock jump */
+ if(!lcWindowBypass&&(lcVal('lcMissionDestination')||'earth')==='moon'){
+  const win=lcMoonLaunchWindow();
+  if(win){lcShowWindowChoice(win);return;}
+ }
+ const windowChoice=lcWindowBypass;lcWindowBypass=false;
  /* batch64 */
  if((typeof physicalTransfer!=='undefined'&&physicalTransfer)||document.body.classList.contains('mission-orbit')){exitLaunch();surfaceActive=true;currentSurf=SURF.earth;document.body.classList.add('surfacing');beginLaunchAtPad();}
  var assetL=lcSurf();if(assetL&&assetL.assetLoading){lcAutoLaunch=true;return;}
@@ -10375,16 +10411,7 @@ function startLaunch(){
   recover:function(){lcFlightCmd({guidance:'autopilot'});var g=document.getElementById('lcGuidance');if(g)g.value='autopilot';lcSetMsg('Autopilot re-engaged — recovering; physics decides.');},
   deploy:function(cue){var st=launchState;if(st&&st.returnMission)st.returnMission.controls({deploy:true});else if(typeof physicalTransfer!=='undefined'&&physicalTransfer?.state?.returnVehicle)UniversePhysics.commandDragonReturn(physicalTransfer.state,cue?.id==='main'?'main':'drogue');} /* batch157 */
  }):null;
- /* deep-local-6: Moon launch window — hold to plane alignment */
- launchState.windowNote='';
- if(launchState.missionDestination==='moon'){
-  const win=lcMoonLaunchWindow();
-  if(win){simMs=win.ms;launchState.weatherEpochMs=simMs;
-   launchState.windowNote='Launch window: held '+win.waitH.toFixed(1)+' h for parking-plane alignment with the Moon plane ('+win.nowDeg.toFixed(1)+'° → '+win.bestDeg.toFixed(1)+'°). ';
-   try{window.UniverseFlightRecorder?.event('launch-window',{waitH:win.waitH,nowDeg:win.nowDeg,bestDeg:win.bestDeg},true);}catch(e){}
-   if(typeof syncClockUI==='function')syncClockUI();
-  }
- }
+ launchState.windowNote=windowChoice==='held'?'Launch window reached after hold. ':windowChoice==='now'?'Launched now by choice — parking plane may be misaligned with the Moon plane; departure will cost more. ':'';
  lcSetPhase('T−10 s — terminal count'); lcSetMsg(launchState.windowNote+'Terminal count started. Sound on for the full effect.');
 }
 /* Going to the launch means going to the land: descend to the walkable
