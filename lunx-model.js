@@ -2066,10 +2066,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const group=new T.Group();group.name='Original V60 physical return (launch capsule adopted)';group.add(upper);
    world.decompose(upper.position,upper.quaternion,upper.scale);
    if(stage2Visual)stage2Visual.visible=false;upper.visible=true;
-   const base=upper.position.clone(),center=new T.Vector3(),clip=actions['V26_Parachute_compartment_and_deployment'];let poseKey=null;
+   const base=upper.position.clone(),center=new T.Vector3(),clip=actions['V26_Parachute_compartment_and_deployment'],noseClip=actions['V26_Dragon_nose_cone_open'],hatchClip=actions['V26_Dragon_hatch_open_close'];let poseKey=null,noseReset=false; /* deep-local-22 */
    function pose(state){
     const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
     const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
+    if(!noseReset){noseReset=true;for(const c of [noseClip,hatchClip])if(c){c.enabled=true;c.play();c.paused=true;c.time=0;}mixer.update(0);} /* deep-local-22 launch timeline opens nose 6s after Dragon sep; adopted pose never reset it — black flap open all departure */
     if(clean&&poseKey==='cold')return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
     poseKey=clean?'cold':null;
     if(clip){clip.enabled=true;clip.play();clip.paused=true;clip.time=fraction*clip.getClip().duration;mixer.update(0);}
@@ -2081,8 +2082,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const s2Home=stage2Visual?stage2Visual.position.clone():null;
    const stage2Separation=function(ageS){ /* batch155 visible S2 separation */
     if(!stage2Visual||!s2Home)return false;
-    var age=Math.max(0,Number(ageS)||0),dist=0.5*age+0.02*age*age;
-    if(age>180||dist>600){stage2Visual.visible=false;stage2Visual.position.copy(s2Home);return false;}
+    var age=Math.max(0,Number(ageS)||0),dist=2*age+0.05*age*age; /* deep-local-22 black stage2 still in frame: drift 0.5m/s retire 180s */
+    if(age>60||dist>240){stage2Visual.visible=false;stage2Visual.position.copy(s2Home);return false;}
     stage2Visual.visible=true;stage2Visual.position.copy(s2Home);stage2Visual.position.y-=dist;return true;
    };
    const wrapper={group,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};

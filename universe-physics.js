@@ -2070,7 +2070,7 @@ function finitePropulsionCmd(s,target,points){
     * burn prograde on the perigee half of the orbit (vr>=-200)
     * while still in Earth vicinity. Physics decides the rest. */
    if(prop._depLastBurnAt===undefined)prop._depLastBurnAt=s.elapsed;
-   if(s.elapsed-prop._depLastBurnAt>10000&&prop.fuelKg>0&&
+   if(s.elapsed-prop._depLastBurnAt>2700&&prop.fuelKg>0&& /* deep-local-22: 10000s never reached on device — applied warp starved (slicer/dt caps) so 58s real at warp1000 advanced <10000 sim-s; half-orbit watchdog */
       rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200){
     prop._depLastBurnAt=s.elapsed;
     return mul(unit(vVec),1e6);
