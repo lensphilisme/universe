@@ -10316,44 +10316,108 @@ function lcMoonPlaneDegAt(ms,incDeg){
   return Math.acos(d)/D2R;
  }catch(e){return null;}
 }
-function lcMoonLaunchWindow(){
+function lcMoonWindowData(){
  const inc=lcNumInput('lcTargetInc',28.6084);
  const nowDeg=lcMoonPlaneDegAt(simMs,inc);
- if(nowDeg==null||nowDeg<=18)return null;
+ if(nowDeg==null)return null;
  let bestMs=simMs,bestDeg=nowDeg;
  for(let h=0.25;h<=24;h+=0.25){
   const ms=simMs+h*3600000,deg=lcMoonPlaneDegAt(ms,inc);
   if(deg!=null&&deg<bestDeg){bestDeg=deg;bestMs=ms;}
  }
- if(bestDeg>nowDeg-10)return null;
- /* refine to 1-minute resolution around the coarse best */
  for(let m=-15;m<=15;m++){
   const ms=bestMs+m*60000,deg=lcMoonPlaneDegAt(ms,inc);
   if(deg!=null&&deg<bestDeg){bestDeg=deg;bestMs=ms;}
  }
- return{ms:bestMs,nowDeg,bestDeg,waitH:(bestMs-simMs)/3600000};
+ return{ms:bestMs,nowDeg,bestDeg,waitH:(bestMs-simMs)/3600000,inc};
+}
+function lcMoonLaunchWindow(){
+ const win=lcMoonWindowData();
+ if(!win||win.nowDeg<=18||win.bestDeg>win.nowDeg-10)return null;
+ return win;
+}
+function lcMoonRelAt(ms){
+ const mp=physicalBody('moon',ms),ep=physicalBody('earth',ms);
+ if(!mp||!ep)return null;
+ return[mp[0]-ep[0],mp[1]-ep[1],mp[2]-ep[2]];
 }
 
 /* deep-local-12: never silently jump the clock to a night window.
  * Daylight stays until the owner chooses: Hold (visible countdown
  * as sim time advances to the window) or Launch now (daylight,
- * plane misalignment warned, physics decides). */
+ * plane misalignment warned, physics decides).
+ * deep-local-16: live 2D trajectory map (Simulation only module
+ * universe-trajectory-map.js) — toggle Launch now / Hold for
+ * window and the map redraws from live ephemeris + plane angle:
+ * north-pole top view, Moon counterclockwise, round-trip arcs,
+ * side-view wedge at the actual angle. Confirm with Go. */
 let lcWindowBypass=false,lcWindowHolding=false;
 function lcFmtHold(ms){const t=Math.max(0,Math.round(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),x=t%60;return h+'h '+String(m).padStart(2,'0')+'m '+String(x).padStart(2,'0')+'s';}
 function lcShowWindowChoice(win){
  if(document.getElementById('lcWindowChoice'))return;
  const cape=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hour12:false}).format(win.ms);
  const d=document.createElement('div');d.id='lcWindowChoice';
- d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9998;max-width:min(92vw,420px);background:rgba(8,12,24,.94);color:#fff;border:1px solid #3b82f6;border-radius:14px;padding:12px 14px;font:14px system-ui;text-align:center';
- d.innerHTML='<div id="lcWindowText"></div><div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button id="lcWindowHold" type="button">Hold for window</button><button id="lcWindowNow" type="button">Launch now</button></div>';
+ d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9998;width:min(94vw,430px);max-height:82vh;overflow:auto;background:rgba(8,12,24,.96);color:#fff;border:1px solid #3b82f6;border-radius:14px;padding:10px 12px;font:14px system-ui;text-align:center';
+ d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b id="lcWindowTitle">Moon trajectory</b><span><button id="lcWindowCollapse" type="button" aria-label="Collapse map" style="min-width:36px">▾</button> <button id="lcWindowClose" type="button" aria-label="Close" style="min-width:36px">✕</button></span></div>'
+  +'<canvas id="lcTrajectoryMap" style="width:100%;height:250px;display:block;border-radius:10px;margin-top:6px"></canvas>'
+  +'<div id="lcWindowText" style="margin-top:6px"></div>'
+  +'<div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button id="lcWindowNow" type="button" style="flex:1;padding:10px">Launch now</button><button id="lcWindowHold" type="button" style="flex:1;padding:10px">Hold for window</button></div>'
+  +'<button id="lcWindowGo" type="button" style="width:100%;margin-top:8px;padding:11px;font-weight:700"></button>';
  document.body.append(d);
- const txt=d.querySelector('#lcWindowText');
- txt.textContent='Moon window in '+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape) — plane '+win.nowDeg.toFixed(1)+'° → '+win.bestDeg.toFixed(1)+'°. Hold advances the clock to the window; Launch now keeps daylight with the plane misaligned.';
- d.querySelector('#lcWindowNow').onclick=()=>{d.remove();lcWindowBypass='now';startLaunch();};
- d.querySelector('#lcWindowHold').onclick=()=>{
+ const txt=d.querySelector('#lcWindowText'),title=d.querySelector('#lcWindowTitle');
+ const canvas=d.querySelector('#lcTrajectoryMap');
+ const btnNow=d.querySelector('#lcWindowNow'),btnHold=d.querySelector('#lcWindowHold'),btnGo=d.querySelector('#lcWindowGo');
+ let mode=(win.nowDeg>18&&win.bestDeg<win.nowDeg-10)?'hold':'now';
+ let timer=null;
+ const stopTimer=()=>{if(timer){clearInterval(timer);timer=null;}};
+ const render=()=>{
+  const epoch=mode==='hold'?win.ms:simMs;
+  const planeDeg=lcMoonPlaneDegAt(epoch,win.inc);
+  const M=window.UniverseTrajectoryMap;
+  let g=null;
+  if(M&&planeDeg!=null){
+   const moonNowRel=lcMoonRelAt(epoch);
+   const moonArrivalRel=lcMoonRelAt(epoch+M.GUIDANCE_ESTIMATE_DAYS*86400000);
+   if(moonNowRel&&moonArrivalRel){
+    g=M.geometry({mode,planeDeg,moonNowRel,moonArrivalRel,orbitSpeedMps:M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))});
+    const dpr=Math.min(2,window.devicePixelRatio||1);
+    const w=canvas.clientWidth||380,h=250;
+    if(canvas.width!==Math.round(w*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
+    const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+    M.draw(ctx,w,h,g);
+   }
+  }
+  const deg=planeDeg!=null?planeDeg:(mode==='hold'?win.bestDeg:win.nowDeg);
+  const dv=g?Math.round(g.dvMps).toLocaleString():'?';
+  title.textContent=mode==='hold'?'HOLD FOR WINDOW — '+deg.toFixed(1)+'° aligned':'LAUNCH NOW — '+deg.toFixed(1)+'° off';
+  title.style.color=deg<=5?'#34d399':'#fb923c';
+  txt.textContent=(mode==='hold'
+   ?'Moon window in '+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape) — plane '+win.nowDeg.toFixed(1)+'° → '+win.bestDeg.toFixed(1)+'°. Hold advances the clock to the window.'
+   :'Launch now keeps daylight with the plane misaligned — plane '+deg.toFixed(1)+'°, Δv to turn '+dv+' m/s. Moon window in '+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape) at '+win.bestDeg.toFixed(1)+'°.')
+   +(g?' Moon distance '+Math.round(g.moonDistKm).toLocaleString()+' km · schematic distances, real angles.':'');
+  const sel='background:#2563eb;color:#fff;border:2px solid #93c5fd;font-weight:700';
+  const unsel='background:#111827;color:#d1d5db;border:1px solid #374151';
+  btnNow.style.cssText='flex:1;padding:10px;border-radius:10px;'+(mode==='now'?sel:unsel);
+  btnHold.style.cssText='flex:1;padding:10px;border-radius:10px;'+(mode==='hold'?sel:unsel);
+  btnNow.setAttribute('aria-pressed',mode==='now');btnHold.setAttribute('aria-pressed',mode==='hold');
+  btnGo.textContent=mode==='hold'?'▶ Hold, then launch at window':'▶ Launch now';
+  btnGo.style.cssText='width:100%;margin-top:8px;padding:11px;font-weight:700;border-radius:10px;border:0;color:#fff;background:'+(mode==='hold'?'#059669':'#ea580c');
+ };
+ btnNow.onclick=()=>{mode='now';render();};
+ btnHold.onclick=()=>{mode='hold';render();};
+ d.querySelector('#lcWindowCollapse').onclick=(e)=>{
+  const hidden=canvas.style.display==='none';
+  canvas.style.display=hidden?'block':'none';
+  e.currentTarget.textContent=hidden?'▾':'▸';
+  if(hidden)render();
+ };
+ d.querySelector('#lcWindowClose').onclick=()=>{stopTimer();d.remove();};
+ btnGo.onclick=()=>{
+  stopTimer();
+  if(mode==='now'){d.remove();lcWindowBypass='now';startLaunch();return;}
   if(lcWindowHolding)return;lcWindowHolding=true;
   const startMs=simMs,span=win.ms-startMs,t0=performance.now(),dur=8000;
-  d.querySelector('#lcWindowHold').disabled=true;d.querySelector('#lcWindowNow').disabled=true;
+  btnHold.disabled=true;btnNow.disabled=true;btnGo.disabled=true;
   const tick=()=>{const f=Math.min(1,(performance.now()-t0)/dur);simMs=startMs+span*f;
    txt.textContent='Holding for Moon window — T−'+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape)';
    if(typeof syncClockUI==='function')syncClockUI();
@@ -10361,12 +10425,14 @@ function lcShowWindowChoice(win){
    lcWindowHolding=false;d.remove();lcWindowBypass='held';startLaunch();};
   tick();
  };
+ render();
+ timer=setInterval(()=>{if(!document.body.contains(d)){stopTimer();return;}render();},1000);
  try{window.UniverseFlightRecorder?.event('launch-window-choice',{waitH:win.waitH,nowDeg:win.nowDeg,bestDeg:win.bestDeg},true);}catch(e){}
 }
 function startLaunch(){
  /* deep-local-12 window choice before any clock jump */
  if(!lcWindowBypass&&(lcVal('lcMissionDestination')||'earth')==='moon'){
-  const win=lcMoonLaunchWindow();
+  const win=lcMoonWindowData();
   if(win){lcShowWindowChoice(win);return;}
  }
  const windowChoice=lcWindowBypass;lcWindowBypass=false;
