@@ -111,7 +111,6 @@
     /* Moon orbit ring */
     ctx.strokeStyle = 'rgba(59,130,246,.75)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
-    label(ctx, 'Moon orbit · counterclockwise', cx, cy - R - 6, '#93c5fd');
 
     var moonNow = pt(cx, cy, R, 0);
     var moonArr = pt(cx, cy, R, g.arrivalDeg);
@@ -132,7 +131,6 @@
     ctx.stroke(); ctx.setLineDash([]);
     var retMid = pt(cx, cy, R * 0.55, g.arrivalDeg + retSpan * 0.55);
     arrow(ctx, retMid[0], retMid[1], g.arrivalDeg + retSpan * 0.55 + 90, 6, accent);
-    label(ctx, 'Return', retMid[0], retMid[1] + 16, accent);
 
     /* Outbound phasing arc: radius grows Earth -> Moon distance
      * while sweeping counterclockwise to the arrival angle. */
@@ -150,7 +148,6 @@
     var outMidF = 0.55;
     var outMid = pt(cx, cy, 14 + (R * g.missFrac - 14) * Math.pow(outMidF, 0.8), sweep * outMidF);
     arrow(ctx, outMid[0], outMid[1], sweep * outMidF + 90, 7, accent);
-    label(ctx, 'Outbound', outMid[0], outMid[1] - 10, accent);
 
     /* Earth */
     var eg = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 15);
@@ -172,7 +169,6 @@
     ctx.fillStyle = '#9ca3af';
     ctx.beginPath(); ctx.arc(moonArr[0] - 3, moonArr[1] - 2, 2, 0, Math.PI * 2); ctx.fill();
     label(ctx, 'Moon at arrival', moonArr[0], moonArr[1] - 14, '#e5e7eb');
-    label(ctx, '(~' + GUIDANCE_ESTIMATE_DAYS + 'd estimate)', moonArr[0], moonArr[1] + 24, '#9ca3af');
 
     /* Verdict at ship end point */
     if (g.intercept) {
@@ -195,7 +191,6 @@
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 8); else ctx.rect(bx, by, bw, bh);
     ctx.fill(); ctx.stroke();
-    label(ctx, 'SIDE VIEW — plane angle', bx + 8, by + 14, '#93c5fd', 'left');
     var vx = bx + 18, vy = by + bh - 16;
     var L = bw - 34;
     var ang = Math.min(g.planeDeg, 89) * D2R;
@@ -222,9 +217,7 @@
     ctx.font = 'bold 13px system-ui,sans-serif';
     label(ctx, g.planeDeg.toFixed(1) + '°', vx + 30, vy - 8, accent, 'left');
     ctx.font = '10px system-ui,sans-serif';
-    label(ctx, 'Moon plane', moonEnd[0], moonEnd[1] + 12, '#93c5fd', 'right');
-    label(ctx, 'spacecraft plane', shipLineEnd[0], shipLineEnd[1] - 6, accent,
-      shipLineEnd[0] > bx + bw - 70 ? 'right' : 'left');
+    /* plane lines unlabelled: angle number only (deep-local-19) */
     return g;
   }
 
@@ -309,12 +302,10 @@
     /* Moon orbit ring + CCW direction */
     ctx.strokeStyle = 'rgba(59,130,246,.75)'; ctx.lineWidth = 1.5; ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
-    label(ctx, 'Moon orbit · counterclockwise · LIVE', cx, cy - R - 6, '#93c5fd');
     /* Earth parking orbit dotted */
     ctx.strokeStyle = 'rgba(125,211,252,.8)'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(cx, cy, Math.max(20, R * 0.16), 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    label(ctx, 'parking ' + Math.round(g.parkingAltKm) + ' km', cx + R * 0.16 + 34, cy + 4, '#7dd3fc', 'left');
     /* Return / fallback arc (dotted): intercept returns after lunar
      * orbit; miss falls back without ever joining it. */
     ctx.strokeStyle = g.intercept ? 'rgba(52,211,153,.55)' : 'rgba(239,68,68,.65)';
@@ -328,7 +319,6 @@
     ctx.stroke(); ctx.setLineDash([]);
     var retMid = pt(cx, cy, R * 0.55, g.arrivalDeg + 82);
     arrow(ctx, retMid[0], retMid[1], g.arrivalDeg + 172, 6, accent);
-    label(ctx, g.fuelShort ? 'falls back to Earth' : g.intercept ? 'Return' : 'fallback return', retMid[0], retMid[1] + 16, accent);
     /* Outbound projected path dotted from ship dot / pad */
     var sweep = norm360(g.arrivalDeg - startDeg); if (sweep < 20) sweep += 360;
     ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.setLineDash([6, 4]);
@@ -342,7 +332,6 @@
     ctx.stroke(); ctx.setLineDash([]);
     var outMid = pt(cx, cy, R * (startFrac + (endFrac - startFrac) * 0.62), startDeg + sweep * 0.55);
     arrow(ctx, outMid[0], outMid[1], startDeg + sweep * 0.55 + 90, 7, accent);
-    label(ctx, 'projected path', outMid[0], outMid[1] - 10, accent);
     /* Target lunar orbit dotted circle at chosen x km (schematic
      * radius, real label; 0 = elliptical capture). */
     var tKm = g.targetLunarOrbitKm;
@@ -352,8 +341,6 @@
     if (tKm > 0) ctx.arc(moonArr[0], moonArr[1], tR, 0, Math.PI * 2);
     else ctx.ellipse(moonArr[0], moonArr[1], tR * 1.5, tR * 0.7, -0.5, 0, Math.PI * 2);
     ctx.stroke(); ctx.setLineDash([]);
-    label(ctx, tKm > 0 ? 'target orbit ' + tKm + ' km' : 'elliptical capture orbit',
-      moonArr[0], moonArr[1] - tR - 16, '#e5e7eb');
     /* Earth */
     var eg = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 15);
     eg.addColorStop(0, '#7dd3fc'); eg.addColorStop(1, '#1d4ed8');
@@ -367,12 +354,11 @@
     ctx.beginPath(); ctx.arc(moonNow[0] - 3, moonNow[1] - 2, 2, 0, Math.PI * 2); ctx.fill();
     arrow(ctx, moonNow[0] + Math.cos((g.moonDeg + 90) * D2R) * 16,
       moonNow[1] - Math.sin((g.moonDeg + 90) * D2R) * 16, g.moonDeg + 90, 7, '#e5e7eb');
-    label(ctx, 'Moon (live)', moonNow[0], moonNow[1] + 24, '#e5e7eb');
+    label(ctx, 'Moon', moonNow[0], moonNow[1] + 24, '#e5e7eb');
     /* Projected intercept point */
     ctx.strokeStyle = '#d1d5db'; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.arc(moonArr[0], moonArr[1], 6, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-    label(ctx, 'Moon at arrival (~' + GUIDANCE_ESTIMATE_DAYS + 'd est.)', moonArr[0], moonArr[1] + tR + 14, '#9ca3af');
     if (g.fuelShort) {
       ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.arc(shipEnd[0], shipEnd[1], 7, 0, Math.PI * 2); ctx.stroke();
@@ -394,15 +380,13 @@
       ctx.beginPath(); ctx.arc(sd[0], sd[1], 5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(sd[0], sd[1], 8, 0, Math.PI * 2); ctx.stroke();
-      label(ctx, 'spacecraft', sd[0], sd[1] - 14, '#facc15');
-    } else label(ctx, 'spacecraft on pad', cx, cy + 42, '#facc15');
+    }
     /* Side-view wedge at live angle (reuse draw() inset geometry) */
     var bx = 8, by = h - 86, bw = Math.min(150, w * 0.42), bh = 78;
     ctx.fillStyle = 'rgba(10,16,32,.92)'; ctx.strokeStyle = 'rgba(147,197,253,.5)'; ctx.lineWidth = 1;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 8); else ctx.rect(bx, by, bw, bh);
     ctx.fill(); ctx.stroke();
-    label(ctx, 'SIDE VIEW — plane angle LIVE', bx + 8, by + 14, '#93c5fd', 'left');
     var vx = bx + 18, vy = by + bh - 16, L = bw - 34;
     var ang = Math.min(g.planeDeg, 89) * D2R;
     if (Math.sin(ang) * L > bh - 34) L = (bh - 34) / Math.sin(ang);
@@ -423,9 +407,7 @@
     ctx.font = 'bold 13px system-ui,sans-serif';
     label(ctx, g.planeDeg.toFixed(1) + '°', vx + 30, vy - 8, accent, 'left');
     ctx.font = '10px system-ui,sans-serif';
-    label(ctx, 'Moon plane', moonEnd[0], moonEnd[1] + 12, '#93c5fd', 'right');
-    label(ctx, 'spacecraft plane', shipLineEnd[0], shipLineEnd[1] - 6, accent,
-      shipLineEnd[0] > bx + bw - 70 ? 'right' : 'left');
+    /* plane lines unlabelled: angle number only (deep-local-19) */
     return g;
   }
 
