@@ -1,0 +1,6 @@
+{
+  "entry": "observation",
+  "page": "observation.html",
+  "rule": "Observation only: bypass travel, teleport/fly, no fuel or cost. Launch/physics flight stack is never loaded on this page.",
+  "excludeScripts": ["lunx-launch.js","universe-heavy.js","universe-flame.js","universe-smoke-water.js","universe-dragon-return.js","universe-walkthrough.js","universe-vehicles.js","universe-cues.js","universe-flight-bridge.js","universe-launch-cam.js"]
+}
