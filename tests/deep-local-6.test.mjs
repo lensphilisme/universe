@@ -36,3 +36,12 @@ test('deep-local-12 window choice, no silent clock jump',()=>{
  assert.match(app,/Holding for Moon window — T−/);
  assert.doesNotMatch(app,/simMs=win\.ms;launchState\.weatherEpochMs/);
 });
+
+test('deep-local-13 panel DOM-removed, warp capped, stage2 hidden',()=>{
+ const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ assert.match(app,/deep-local-13 DOM removal/);
+ assert.match(app,/entry-simulation'\)\)v=Math\.min\(v,86400\)/);
+ assert.match(app,/spent stage2 not pinned/);
+ assert.doesNotMatch(html,/id="lcWarp"[^>]*>(?:(?!<\/select>).)*604800/s);
+});

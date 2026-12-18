@@ -3651,6 +3651,7 @@ if(window.UniverseFlightRecorder){
    returning to the entry picker to choose Observation. */
 var _obsDetached=[];
 function removeObservationComponents(){
+ for(const sel of ['.controls','.top','.topstack','.side','.info','#telemetry','.legend','.hint','#followHud','#flightHud','#labels','#modeBadge','.searchbar','#eclipseBanner']){const el=document.querySelector(sel);if(!el||!el.parentNode)continue;const marker=document.createComment('observation:'+sel);el.parentNode.replaceChild(marker,el);_obsDetached.push([marker,el]);} /* deep-local-13 DOM removal, not CSS */
  for(const id of ['destPicker','orbitWhere','orbitObservable','surfWhere','surfObservable','surfExit','walkBtn','jumpBtn','dSpeedHud','surfaceHudControls']){ /* batch67 */
   const el=document.getElementById(id);if(!el||!el.parentNode)continue;
   const marker=document.createComment('observation:'+id);
@@ -3823,7 +3824,7 @@ function syncClockProfile(){var profile=currentClockProfile();if(profile!==clock
  if(locked&&dirSign<0){dirSign=1;syncMotionUI();syncClockUI();}
  if(_clockLocked!==locked){_clockLocked=locked;document.getElementById('revBtn').disabled=locked;for(const e of document.querySelectorAll('.controls [data-jump],#datePick,#goDate,#nowBtn'))e.disabled=locked;}
 }
-function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return false;if(!automatic){clockProfile=currentClockProfile();clockSpeeds[clockProfile]=v;} /* per-entry rate: a manual rate belongs to its entry only and is never reset by entering orbit/travel within that entry */speed=v;
+function setSpeed(v,automatic){if(!Number.isFinite(v)||!(v>0)||v>1e9)return false;if(document.body.classList.contains('entry-simulation'))v=Math.min(v,86400); /* deep-local-13 warp cap: 7d/30d raced date T+134d past guidance */if(!automatic){clockProfile=currentClockProfile();clockSpeeds[clockProfile]=v;} /* per-entry rate: a manual rate belongs to its entry only and is never reset by entering orbit/travel within that entry */speed=v;
  var match=null;for(var i=0;i<speedSel.options.length;i++){if(parseFloat(speedSel.options[i].value)===v){match=speedSel.options[i];break}}
  if(!match){match=document.getElementById('speedCustomOpt');if(!match){match=document.createElement('option');match.id='speedCustomOpt';speedSel.appendChild(match)}match.value=String(v);match.textContent=speedLabel()+'*'}
  else if(match.id!=='speedCustomOpt'){var stale=document.getElementById('speedCustomOpt');if(stale)stale.remove()}
@@ -10202,7 +10203,7 @@ function lcContinueDragon(st){
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){_rollbackAdoption();st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
    /* SECO continuity: capsule separation is NOT an exit —
       launchActive/body.launching stay, transfer owns the view. */
-   st.handedOff=true;st.orbitTarget=target;try{const _g=document.getElementById('launchAssetGate');if(_g&&_g.dataset.state==='streaming'){_g.dataset.state='ready';_g.style.display='none';}}catch(e){} /* route-audit: surface stops rendering at handoff, so a streaming gate froze opaque over destination + blocked texture promotion */ if(typeof releaseLaunchDuplicate==='function')releaseLaunchDuplicate();
+   st.handedOff=true;st.orbitTarget=target;try{const _L2=lcSurf();if(_L2?.s2)_L2.s2.visible=false;if(_L2?.model?.stage2)_L2.model.stage2.visible=false;}catch(e){} /* deep-local-13 spent stage2 not pinned top-left */try{const _g=document.getElementById('launchAssetGate');if(_g&&_g.dataset.state==='streaming'){_g.dataset.state='ready';_g.style.display='none';}}catch(e){} /* route-audit: surface stops rendering at handoff, so a streaming gate froze opaque over destination + blocked texture promotion */ if(typeof releaseLaunchDuplicate==='function')releaseLaunchDuplicate();
    /* Chosen view persists across handoff (polish39): the launch
     * eye stop maps to its destination equivalent (cabin stops stay
     * cabin, external stops stay external chase with drag/distance
