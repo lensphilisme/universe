@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import '../universe-physics.js';
+const P=globalThis.UniversePhysics;
+const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+test('stop pin cannot silence departure guidance; route proves stop',()=>{
+  assert.match(app,/deep-local-24: owner desktop deep-local-23/);
+  assert.match(app,/if\(f\.stop\)\{f\.stop=null;f\._stopLocal=null;\}/);
+  assert.match(app,/stop:!!f\.stop/);
+  assert.match(app,/handoff frame jump is not a trajectory segment/);
+});
+test('exact owner state burns: apo268 dv29 lastBurn674 fuel27133 elapsed183777',()=>{
+  const muE=P.bodies.earth[1],muM=P.bodies.moon[1],md=384400000,rate=Math.sqrt(muE/md**3);
+  const AU=149597870700,ev=29784,T0=183777;
+  const earthAt=t=>({id:'earth',p:[AU,ev*t,0],v:[0,ev,0],mu:muE,radius:P.bodies.earth[0]});
+  const moonAt=t=>{const a=0.7+rate*t,e=earthAt(t),incl=Math.PI/180;
+    return{id:'moon',p:[e.p[0]+md*Math.cos(a),e.p[1]+md*Math.sin(a)*Math.cos(incl),md*Math.sin(a)*Math.sin(incl)],
+    v:[e.v[0]-md*rate*Math.sin(a),e.v[1]+md*rate*Math.cos(a)*Math.cos(incl),md*rate*Math.cos(a)*Math.sin(incl)],mu:muM,radius:P.bodies.moon[0]};};
+  const r0=6639000,vc=Math.sqrt(muE/r0);
+  const s=P.start([AU+r0,ev*T0,0],[0,ev+vc*1.002,0]);s.elapsed=T0;
+  s.propulsion={dryKg:12519,fuelKg:27133,ispS:300,thrustN:1600,usedDeltaVMps:29,
+    destinationId:'moon',guidancePhase:'departure',_apsisDir:[-1,0,0],_depLastBurnAt:674};
+  let t=T0;for(let i=0;i<4320;i++){const m=moonAt(t);
+    P.step(s,20,{p:m.p,v:m.v},[earthAt(t),m],P.G0,30000);t+=20;}
+  assert.ok(s.propulsion.usedDeltaVMps>200,`dv ${s.propulsion.usedDeltaVMps}`);
+  assert.ok(s.propulsion._departureProgress.apoAltKm>800,`apo ${s.propulsion._departureProgress.apoAltKm}`);
+});
