@@ -496,7 +496,8 @@
   function attach(canvas) {
     if (!canvas || attachedCanvas === canvas || !canvas.addEventListener) return;
     attachedCanvas = canvas;
-    canvas.addEventListener('pointerdown', function (e) {
+    (typeof window!=='undefined'?window:canvas).addEventListener('pointerdown', function (e) {
+      if (e.target&&e.target.closest&&e.target.closest('button,input,select,a,summary,label')) return;
       if (!isActive()) return;
       pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
       try{canvas.setPointerCapture?.(e.pointerId);}catch{}
@@ -506,7 +507,7 @@
         pinchLast = Math.hypot(a.x - b.x, a.y - b.y);
       }
     });
-    canvas.addEventListener('pointermove', function (e) {
+    (typeof window!=='undefined'?window:canvas).addEventListener('pointermove', function (e) {
       if (!isActive() || !pointers[e.pointerId]) return;
       var prev = pointers[e.pointerId];
       pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
