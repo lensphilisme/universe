@@ -276,7 +276,8 @@ test('simulation chrome purity: observatory panel removed from Simulation entire
   // (Moon round-trip return) + Declare maneuver fuel (kept in-orbit
   // declaration) append to #lcMissionCtl inside #launchHud.
   assert.match(app, /getElementById\('lcMissionCtl'\)/, 'controls target HUD container');
-  assert.match(app, /retarget\.textContent='Change destination'/, 'retarget retained in HUD');
+  assert.match(app, /retarget\.setAttribute\('aria-label','Change destination'\)/, 'retarget icon retained in icon row');
+  assert.doesNotMatch(app, /retarget\.textContent='Change destination'/, 'no bottom text pill');
   assert.match(app, /title\.textContent='Declare maneuver fuel \(kg\)'/, 'fuel declaration retained in HUD');
   assert.ok(html.indexOf('id="lcMissionCtl"')>html.indexOf('id="launchHud"')&&html.indexOf('id="lcMissionCtl"')<html.indexOf('id="launchMsg"'),'mission controls inside launch HUD');
   assert.match(css, /body\.wt-open #launchHud/, 'walkthrough sheet yields HUD while open');
