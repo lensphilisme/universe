@@ -2059,8 +2059,22 @@ function finitePropulsionCmd(s,target,points){
     dot(unit(rVec),prop._apsisDir)>Math.cos(0.8);
    if(nodeArc&&perigeeSide&&apsisArc&&
       (perigeeBurnNow(e,cosNu,rPeri,vr)||
-       (_planeAngle>0.05&&e>=0.1&&r<3e7&&cosNu>0.5)))
+       (_planeAngle>0.05&&e>=0.1&&r<3e7&&cosNu>0.5))){
+    prop._depLastBurnAt=s.elapsed;
     return mul(unit(vVec),1e6); // perigee/node burn, prograde
+   }
+   /* deep-local-21 anti-stall watchdog: owner flights froze at
+    * apo 268 km / dv 29 for 41 days at plane 1.0. Whatever gate
+    * combination stalls, departure with fuel and apoapsis far
+    * under target must burn: after 10,000 s without a burn,
+    * burn prograde on the perigee half of the orbit (vr>=-200)
+    * while still in Earth vicinity. Physics decides the rest. */
+   if(prop._depLastBurnAt===undefined)prop._depLastBurnAt=s.elapsed;
+   if(s.elapsed-prop._depLastBurnAt>10000&&prop.fuelKg>0&&
+      rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200){
+    prop._depLastBurnAt=s.elapsed;
+    return mul(unit(vVec),1e6);
+   }
    return [0,0,0];
   }
  }
