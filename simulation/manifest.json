@@ -3,7 +3,8 @@
   "page": "simulation.html",
   "rule": "Simulation only: real physics, fuel, guidance. Observation travel code is never loaded on this page.",
   "excludeScripts": [
-    "universe-observation.js"
+    "universe-observation.js",
+    "universe-transit.js"
   ],
   "includeScripts": [
     "universe-trajectory-map.js"
