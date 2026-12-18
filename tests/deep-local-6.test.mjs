@@ -17,8 +17,8 @@ test('deep-local-6 departure throughput + compact panel + capsule fill',()=>{
 });
 test('deep-local-6 SECO separation clock cap',()=>{
  assert.match(app,/deep-local-6 SECO separation visible/);
- assert.match(app,/_ph==='orbit'\)requested=Math\.min\(requested,dt\*20\)/);
- assert.match(app,/_ph==='dragon-coast'\)requested=Math\.min\(requested,dt\*1\)/);
+ assert.match(app,/_ph==='orbit'\?20:60/);
+ assert.match(app,/_cap=_ph==='dragon-coast'\?1/);
 });
 test('deep-local-7 Observation clock panel out of Simulation, sim warp own control',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
