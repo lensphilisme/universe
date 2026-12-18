@@ -3587,6 +3587,7 @@ if(window.UniverseFlightRecorder){
    viewSwitch:window.__lcViewSwitch||null,
    capsuleVisual:{modelReady:typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel,loading:typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad,chase:typeof physicalTransfer!=='undefined'&&physicalTransfer?!!physicalTransfer.chase:null,groupVisible:typeof destinationReturnModel!=='undefined'&&destinationReturnModel?!!destinationReturnModel.group.visible:null},
    guidance:(function(){try{var f=typeof physicalTransfer!=='undefined'?physicalTransfer:null;if(!f||!f.state||!f.state.propulsion)return null;var p=f.state.propulsion,dp=p._departureProgress||{};return{phase:p.guidancePhase||null,elapsedS:Math.round(f.state.elapsed),apoAltKm:dp.apoAltKm!=null?Math.round(dp.apoAltKm):null,planeDeg:dp.planeDeg!=null?Math.round(dp.planeDeg*10)/10:null,usedDvMps:Math.round(p.usedDeltaVMps||0),fuelKg:Math.round(p.fuelKg||0),lastBurnAgoS:p._depLastBurnAt!=null?Math.round(f.state.elapsed-p._depLastBurnAt):null,appliedWarp:f.appliedWarp!=null?Math.round(f.appliedWarp):null,sliced:f.guidanceSliced||0,route:f._route||null,globe:(typeof destinationMeshes!=='undefined'&&destinationMeshes.get('earth'))?(destinationMeshes.get('earth').simulationGlobe?'simulation-continuous':'observation-copy'):null};}catch(e){return null;}})(), /* deep-local-22: snapshot was blind to guidance — stall logs could not prove elapsed/appliedWarp/lastBurn */
+   mission:(function(){try{var st=typeof launchState!=='undefined'?launchState:null,sn=st&&st.snap;if(!sn)return null;return{t:Math.round(sn.t),phase:sn.phase,altKm:Math.round(sn.altitude/1000),periKm:sn.orbit?Math.round(sn.orbit.periapsisAltitude/1000):null,apoKm:sn.orbit?Math.round(sn.orbit.apoapsisAltitude/1000):null,seco:sn.seco?sn.seco.success:null,plan:st._plan||null};}catch(e){return null;}})(), /* deep-local-28: crash logs must prove plan/periapsis */
    restore:rb?rb.geometryStreaming:null,
    gate:rb?rb.streamGate||null:null,
    gpuRelease:rb?rb.gpuRelease:null,
@@ -11087,7 +11088,7 @@ function updateLaunch(dt){
      manualThrottle:manualGuidance?lcNumInput('lcThrottle',100)/100:null
    };
    try{window.UniverseFlightRecorder?.event('launch-plan',{vehicle:options.vehicle,dragonMassKg:options.dragonMassKg,stage1ReserveKg:options.stage1ReserveKg,reserveExplicitThisSetup:!!st.reserveExplicitThisSetup,destination:lcVal('lcMissionDestination')},true);}catch(e){}
-   st.mission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options):UniverseFalcon.createMission(options);
+   st._plan={vehicle:options.vehicle,dragonMassKg:options.dragonMassKg,reserveKg:options.stage1ReserveKg,targetAltM:options.targetAltitudeM};st.mission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options):UniverseFalcon.createMission(options);
    if(st.followCore&&st.followCore!=='centre'&&st.followCore!=='dragon')lcFlightCmd({controlBooster:st.followCore});
    /* Package 2, item 7 — a new flight gets a fresh consequence engine. */
    var _eng=lcMissionsEngine();if(_eng)_eng.reset();
@@ -11233,7 +11234,7 @@ function updateLaunch(dt){
        2,998,016 m. Name the booster, state Dragon continues. */
     var _coreName=st.vehicle==='falcon-heavy'?'Centre booster':'Booster';
     var _coreOutcome=b.phase==='landed'?_coreName+' down — low-speed contact, safety unverified':b.phase==='crashed'?_coreName+' crashed':'Mission ended — '+b.phase;
-    lcSetPhase(snap.aborted?'Mission aborted':snap.phase==='crashed'?(st.secoMissed?'Spacecraft crashed — orbit insertion missed':'Spacecraft crashed'):snap.phase==='dragon-coast'?_coreOutcome+' · Dragon continues':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
+    lcSetPhase(snap.aborted?'Mission aborted':snap.phase==='crashed'?(st.secoMissed||snap.seco?.success===false?'Spacecraft crashed — orbit insertion missed':'Spacecraft crashed'):snap.phase==='dragon-coast'?_coreOutcome+' · Dragon continues':b.phase==='landed'?'Mission complete — low-speed contact, safety unverified':'Mission ended — '+b.phase);
     setT('lcAlt',(Math.max(0,snap.altitude)/1000).toFixed(1)+' km');
     /* Package 2, item 9 — the return preview refreshes from the real
        orbit the moment the mission ends. */
