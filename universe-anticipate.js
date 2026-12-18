@@ -123,10 +123,11 @@
     var g = signals(state), score = 0, reasons = [];
     function add(points, reason) { score += points; reasons.push(reason); }
     if (g.textureMiB >= 430) add(1, 'texture-residency-' + Math.round(g.textureMiB) + 'MiB');
-    if (g.constrained && g.totalMiB >= 950) add(2, 'total-residency-' + Math.round(g.totalMiB) + 'MiB'); /* batch50: owner pad 1074MiB sat at watch */
+    if (g.constrained && g.totalMiB >= 900) add(2, 'total-residency-' + Math.round(g.totalMiB) + 'MiB'); /* deep-local-20: owner departure 942MiB fps9.3 ended unclean; 950 fired too late */
     else if (g.constrained && g.totalMiB >= 800) add(1, 'total-residency-' + Math.round(g.totalMiB) + 'MiB');
     if (g.programs >= 160) add(1, 'programs-' + g.programs);
-    if (g.programs >= 260) add(1, 'program-growth-' + g.programs);
+    if (g.programs >= 190) add(1, 'program-growth-' + g.programs); /* deep-local-20: 175->206 during departure warp */
+    if (g.programs >= 260) add(1, 'program-growth-severe-' + g.programs);
     if (g.tilesCap && g.tilesResident >= g.tilesCap * 0.9) add(1, 'tiles-near-cap-' + g.tilesResident + '/' + g.tilesCap);
     if (g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap) add(1, 'tiles-at-cap');
     if (g.evictionPending >= 500) add(2, 'evictions-undrained-' + g.evictionPending);
@@ -263,15 +264,16 @@
     /* Monotonic in warp: admission never widens as warp rises
      * (was 12 calm -> 24 above 10x, masked downstream by the
      * mobile 12 cap; the policy itself must not widen). */
-    var tileAdmission = g.warp >= 10000 ? 3 : g.warp > 1000 ? 6 : 12;
+    var tileAdmission = g.warp >= 86400 ? 1 : g.warp >= 10000 ? 3 : g.warp > 1000 ? 6 : 12; /* deep-local-20: day/s churn minimum */
     var liftoffWindow = isBurstPhase(g.phase) || (!g.handedOff && g.launchT != null && g.launchT > -30);
     if (liftoffWindow) tileAdmission = Math.min(tileAdmission, 3);
     if (a.level === 'pressure') tileAdmission = Math.min(tileAdmission, 6);
-    if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 3);
+    if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 1);
     return {
       level: a.level,
       tileAdmission: g.constrained ? tileAdmission : Infinity,
-      scanIntervalMs: a.level === 'critical' ? 500 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60,
+      scanIntervalMs: a.level === 'critical' || g.warp >= 86400 ? 1000 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60,
+      noNewPrograms: a.level === 'critical' || g.programs >= 190,
       holdPlanetIdle: liftoffWindow || g.warp >= 10000 || a.level === 'pressure' || a.level === 'critical',
       deferHeavy: liftoffWindow || a.level === 'pressure' || a.level === 'critical',
       residentTarget: residentTarget(state)
