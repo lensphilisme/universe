@@ -119,7 +119,7 @@ test('step loop fast path: proven substeps, warp no longer capped ~1,200x', () =
   assert.ok(m, 'PT_FAST constants present');
   const [, budgetCap, substeps, dsNearEarth, dsNearMoon, dsFar] = m.map(Number);
   // Headless-proven substeps (tests/heavy-moon-departure.test.mjs).
-  assert.equal(dsNearEarth, 5);
+  assert.equal(dsNearEarth, 20); /* deep-local-6 */
   assert.equal(dsNearMoon, 10);
   assert.equal(dsFar, 60);
   // At 20 fps phone rate and 1 d/s requested, near-Earth applied warp
@@ -127,7 +127,7 @@ test('step loop fast path: proven substeps, warp no longer capped ~1,200x', () =
   // 48,000x near Earth (40x), and full requested warp once phasing
   // (ds=60: 72 substeps cover the whole frame budget).
   const applied = Math.min(86400 / 20, substeps * dsNearEarth) * 20;
-  assert.equal(applied, 48000);
+  assert.equal(applied, 86400); /* deep-local-6 full 1d/s near Earth */
   assert.ok(budgetCap >= 86400);
   // Fast path excludes deorbit/lander/return-entry fine integration.
   assert.match(app, /const fast=!!\(state\.propulsion&&!f\.deorbit&&!state\.lander&&\(!state\.returnVehicle\|\|gp==='return-wait'/);
@@ -135,7 +135,7 @@ test('step loop fast path: proven substeps, warp no longer capped ~1,200x', () =
   // emulation (phasing forever, day 100); guidance phases cap ds=10,
   // after which 10k and 1 d/s warps fly identical trajectories to
   // lunar capture (day 46.8, 1,346 kg left, proven settings).
-  assert.match(app, /\['departure','phasing','final','rephase'\]\.includes\(state\.propulsion\?\.guidancePhase\)\?10:Infinity/);
+  assert.match(app, /\['phasing','final','rephase'\]\.includes\(state\.propulsion\?\.guidancePhase\)\?10:fast&&state\.propulsion\?\.guidancePhase==='departure'\?20:Infinity/); /* deep-local-6 */
 });
 
 test('no silent refusal gates remain; top-up arms departure', () => {

@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
+const css=readFileSync(new URL('../style.css',import.meta.url),'utf8');
+test('deep-local-6 Moon launch window aligns parking plane',()=>{
+ assert.match(app,/function lcMoonPlaneDegAt\(ms,incDeg\)/);
+ assert.match(app,/function lcMoonLaunchWindow\(\)/);
+ assert.match(app,/nowDeg<=18/);
+ assert.match(app,/launchState\.missionDestination==='moon'/);
+ assert.match(app,/Launch window: held/);
+});
+test('deep-local-6 departure throughput + compact panel + capsule fill',()=>{
+ assert.match(app,/dsNearEarth:20/);
+ assert.match(app,/AmbientLight\(0xdfeaff,\.38\)/);
+ assert.match(css,/deep-local-6: clock panel compact/);
+});
