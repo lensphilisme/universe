@@ -32,7 +32,7 @@ test('bad launch misses target orbit, good launch intercepts, captured phase hon
   assert.equal(cap.verdict, 'IN LUNAR ORBIT');
 });
 
-test('drawLive labels: live Moon, ship dot, parking, target orbit, fallback, wedge', () => {
+test('drawLive labels: clean top labels only, wedge angle', () => {
   const texts = [];
   const ctx = new Proxy({}, {
     get(t, k) {
@@ -45,7 +45,7 @@ test('drawLive labels: live Moon, ship dot, parking, target orbit, fallback, wed
   });
   const g = M.liveGeometry({ planeDeg: 51.9, moonNowRel: at(0), moonArrivalRel: at(247), shipRel: at(40, 7000e3), phase: 'departure', parkingAltKm: 200, targetLunarOrbitKm: 300 });
   M.drawLive(ctx, 390, 300, g);
-  for (const s of ['Moon (live)', 'spacecraft', 'parking 200 km', 'target orbit 300 km', 'fallback return', 'projected path', '✕ MISS — no lunar orbit', 'SIDE VIEW — plane angle LIVE', '51.9°'])
+  for (const s of ['Earth', 'Moon', '✕ MISS — no lunar orbit', '51.9°'])
     assert.ok(texts.some((x) => x.includes(s)), `label ${s}: ${texts.join('|')}`);
 });
 
@@ -76,6 +76,6 @@ test('fuel-short: reachable apoapsis from actual dv, turnaround verdict', () => 
   const ctx = new Proxy({}, { get(t,k){ if(k==='fillText')return(s)=>texts.push(String(s)); if(k==='createRadialGradient')return()=>({addColorStop(){}}); return t[k]!==undefined?t[k]:()=>{}; }, set(t,k,v){t[k]=v;return true;} });
   M.drawLive(ctx, 390, 300, g);
   assert.ok(texts.some((x)=>x.includes('turnaround')), texts.join('|'));
-  assert.ok(texts.some((x)=>x.includes('falls back to Earth')), texts.join('|'));
+  assert.ok(texts.some((x)=>x.includes('FUEL SHORT')), texts.join('|'));
   assert.match(app, /dvAvailableMps/);
 });

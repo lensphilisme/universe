@@ -10443,12 +10443,10 @@ function lcTrajectoryBubbleInit(){
   window.UniverseTrajectoryMap.drawLive(ctx,w,h,g);
   title.textContent='LIVE — plane '+g.planeDeg.toFixed(1)+'° · '+g.verdict;
   title.style.color=g.intercept?'#34d399':'#fb923c';
-  txt.textContent='Phase '+g.phase+' · Δv to turn '+Math.round(g.dvMps).toLocaleString()+' m/s'
-   +(g.dvAvailableMps!=null?' · Δv available '+Math.round(g.dvAvailableMps).toLocaleString()+' m/s':'')
-   +(g.fuelShort?' · reaches '+Math.round(g.reachableApoKm).toLocaleString()+' km then falls back':'')
-   +' · Moon '+Math.round(g.moonDistKm).toLocaleString()+' km'
-   +(g.shipMoonKm!=null?' · ship–Moon '+Math.round(g.shipMoonKm).toLocaleString()+' km':'')
-   +' · schematic distances, real angles/numbers. Advance time and watch the angle move.';
+  /* deep-local-19: top 3 only — plane+verdict (title), Δv to turn,
+     Δv available. No bottom paragraph. */
+  txt.textContent='Δv to turn '+Math.round(g.dvMps).toLocaleString()+' m/s'
+   +(g.dvAvailableMps!=null?' · Δv available '+Math.round(g.dvAvailableMps).toLocaleString()+' m/s':'');
  };
  const setOpen=(open)=>{
   panel.hidden=!open;b.textContent=open?'✕':'🗺️';
