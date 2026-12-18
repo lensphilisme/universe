@@ -3586,6 +3586,7 @@ if(window.UniverseFlightRecorder){
      managed:rb.sceneLod.managed,engineBayPx:rb.sceneLod.engineBayPx}:null,
    viewSwitch:window.__lcViewSwitch||null,
    capsuleVisual:{modelReady:typeof destinationReturnModel!=='undefined'&&!!destinationReturnModel,loading:typeof destinationReturnLoad!=='undefined'&&!!destinationReturnLoad,chase:typeof physicalTransfer!=='undefined'&&physicalTransfer?!!physicalTransfer.chase:null,groupVisible:typeof destinationReturnModel!=='undefined'&&destinationReturnModel?!!destinationReturnModel.group.visible:null},
+   guidance:(function(){try{var f=typeof physicalTransfer!=='undefined'?physicalTransfer:null;if(!f||!f.state||!f.state.propulsion)return null;var p=f.state.propulsion,dp=p._departureProgress||{};return{phase:p.guidancePhase||null,elapsedS:Math.round(f.state.elapsed),apoAltKm:dp.apoAltKm!=null?Math.round(dp.apoAltKm):null,planeDeg:dp.planeDeg!=null?Math.round(dp.planeDeg*10)/10:null,usedDvMps:Math.round(p.usedDeltaVMps||0),fuelKg:Math.round(p.fuelKg||0),lastBurnAgoS:p._depLastBurnAt!=null?Math.round(f.state.elapsed-p._depLastBurnAt):null,appliedWarp:f.appliedWarp!=null?Math.round(f.appliedWarp):null,sliced:f.guidanceSliced||0};}catch(e){return null;}})(), /* deep-local-22: snapshot was blind to guidance — stall logs could not prove elapsed/appliedWarp/lastBurn */
    restore:rb?rb.geometryStreaming:null,
    gate:rb?rb.streamGate||null:null,
    gpuRelease:rb?rb.gpuRelease:null,
@@ -6932,7 +6933,7 @@ function destinationObject(id){
  function copy(o,root){
   // Local DEM tile shells are camera-LOD specific and cannot be copied into a
   // rendezvous camera. Their old local transform produced floating Earth facets.
-  if(o.isSprite||o.userData?.isSiteTag||o.userData?.isGlobeDemShell||o.userData?.atmoShell||/^Surveyed DEM tile shell|^DEM tile /i.test(o.name)||o.material?.colorWrite===false)return null;
+  if(o.isSprite||o.userData?.isSiteTag||o.userData?.isGlobeDemShell||o.userData?.atmoShell||/cloud coverage|atmosphere shell/i.test(o.name||'')|| /* deep-local-22 copied cloud shell, evicted alphaMap = opaque grey fog *//^Surveyed DEM tile shell|^DEM tile /i.test(o.name)||o.material?.colorWrite===false)return null;
   var m=o.isMesh?new THREE.Mesh(o.geometry,o.material):o.isGroup?new THREE.Group():new THREE.Object3D();
   if(!root){m.position.copy(o.position);m.quaternion.copy(o.quaternion);m.scale.copy(o.scale);m.visible=o.visible;}
   m.name=o.name;m.renderOrder=o.renderOrder;m.frustumCulled=o.frustumCulled;
@@ -7254,7 +7255,7 @@ function renderDestinationFrame(){
  const unit=100/view.rangeKm; // common floating-origin conversion for EVERY object; no independent distance compression
  const worldFrame=UniverseObserver.worldFrame(origin.map(v=>v*1000),unit/1000);
  var targetPoint=null,far=12000,near=Infinity;
- const unique=_destBodyIds(view.id);
+ const unique=_destBodyIds(view.id);unique.sort(function(a,b){var rank=function(id){return id===view.id?0:id==='earth'?1:id==='moon'?2:3;};return rank(a)-rank(b);}); /* deep-local-22: Earth copy starved behind catalogue at 1 body/frame — grey fog, no Earth */
  for(const id of unique){
   var b=UniverseRealism.BODIES[id],pm=physicalBody(id,simMs);if(!pm||!b)continue;
   const projected=worldFrame.project(pm);
@@ -8190,7 +8191,7 @@ function startPhysicalTransfer(to,opts={}){
  let last=performance.now();
  function step(now,qaBudget){
   const f=physicalTransfer;if(!f||f!==descent)return;
-  const dt=Math.max(0,Math.min(.1,(now-last)/1000));last=now;
+  const dt=Math.max(0,Math.min(.25,(now-last)/1000));last=now; /* deep-local-22: .1 cap at 6fps discarded 40% of warp1000 before guidance saw it */
   const state=f.state,requested=Math.max(0,UniverseSpeed.simDt(dt)),limitRaw=(step._ft||(step._ft=document.getElementById('flightThrust')))?.value,limit=limitRaw==null?P.G0:Number(limitRaw),cruise=Number((step._fc||(step._fc=document.getElementById('flightCruise')))?.value||30000); /* batch167 cached */
   if(f.coasting&&!f.parking&&!f.arrived&&(state.propulsion?.fuelKg>1e-8||state.propulsion?.guidancePhase))f.coasting=false; /* top-up re-arms autopilot; batch65 dry guidance too */
   const gp=state.propulsion?.guidancePhase||'';
@@ -8208,7 +8209,7 @@ function startPhysicalTransfer(to,opts={}){
    * and guidance decisions, remaining substeps next frame —
    * trajectory bit-identical, applied warp honestly lower
    * that frame. QA budget route stays synchronous/deterministic. */
-  const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:window.UniverseRuntime?.constrained?8:8 /* deep-local-6 */ /* batch193 */,now:()=>performance.now()}))):null;
+  const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:(state.propulsion?.guidancePhase==='departure'&&UniverseSpeed.get()>=100)?32:8 /* deep-local-22: 8ms slice starved departure at 1148MiB/9.6fps — dv froze 29 for 58s real; physics gets a real slice at warp, render already owns the rest */,now:()=>performance.now()}))):null;
   if(slicer)slicer.begin();
   while(!f.stop&&budget>1e-8&&n++<(fast?PT_FAST.substeps:120)){
    const ms=f.epoch+state.elapsed*1000,center=physicalBody(f.to,ms),vel=bodyVelocity(f.to,ms);
