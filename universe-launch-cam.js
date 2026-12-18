@@ -433,7 +433,16 @@
          snapshot altitude that used to gate this clamp is still
          kilometres up. Scene y below pad level is underground
          everywhere in the flat launch scene. */
-      if (L.padPos) {
+      /* deep-local-27 (owner T+8:34): in the continuous-Earth
+         tangent frame the orbiting ship legitimately sinks below
+         the pad plane (y<0) as Earth curves away — the flat-scene
+         pad clamp pinned the camera at pad y+2 while the capsule
+         flew on below it (capsuleDistance 23 m -> 12,429 m ->
+         407 km, ship vanished, drag pitch dead because camera y
+         was clamped every frame). Radial lift() above already
+         keeps the camera off the surface in continuous mode;
+         the flat clamp applies only to the legacy flat scene. */
+      if (L.padPos && !(CE && L.continuous && L.continuous.origin)) {
         var minY = L.padPos.y + 2;
         if (cam.position.y < minY) cam.position.y = minY;
       }
@@ -528,6 +537,12 @@
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
     canvas.addEventListener('lostpointercapture', endPointer);
+    /* deep-local-27: pointerdown/move listen on window, so release
+       must too — a finger lifted over a HUD panel never reached the
+       canvas, leaving a stale pointer that hijacked the next drag
+       (360 drag behaving differently after T+8:34). */
+    (typeof window!=='undefined'?window:canvas).addEventListener('pointerup', endPointer);
+    (typeof window!=='undefined'?window:canvas).addEventListener('pointercancel', endPointer);
     canvas.addEventListener('wheel', function (e) {
       if (!isActive()) return;
       e.preventDefault();
