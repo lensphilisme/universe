@@ -10342,6 +10342,97 @@ function lcMoonRelAt(ms){
  return[mp[0]-ep[0],mp[1]-ep[1],mp[2]-ep[2]];
 }
 
+/* deep-local-17 LIVE trajectory map bubble (owner 2026-12-18):
+ * bubble like the HUD bubble opens/closes the 2D map anytime, pad
+ * through whole flight. Recomputed every 250 ms from live state:
+ * pad plane angle from Earth rotation (waiting/advancing time
+ * visibly shrinks the wedge to the window and past it), in flight
+ * plane angle from ship state vectors, ship + Moon dots moving in
+ * a fixed inertial frame, projected path vs target lunar orbit. */
+function lcShipPlaneDeg(){
+ try{
+  const f=(typeof physicalTransfer!=='undefined')?physicalTransfer:null;
+  if(!f||!f.state||!f.state.p||!f.state.v)return null;
+  const ep=physicalBody('earth',simMs),ev=bodyVelocityMps('earth',simMs);
+  const mp=physicalBody('moon',simMs),mv=bodyVelocityMps('moon',simMs);
+  if(!ep||!mp)return null;
+  const r=new THREE.Vector3(f.state.p[0]-ep[0],f.state.p[1]-ep[1],f.state.p[2]-ep[2]);
+  const v=new THREE.Vector3(f.state.v[0]-ev[0],f.state.v[1]-ev[1],f.state.v[2]-ev[2]);
+  if(r.length()<1||v.length()<1)return null;
+  const shipNormal=r.cross(v).normalize();
+  const mr=new THREE.Vector3(mp[0]-ep[0],mp[1]-ep[1],mp[2]-ep[2]);
+  const mv2=new THREE.Vector3(mv[0]-ev[0],mv[1]-ev[1],mv[2]-ev[2]);
+  const moonNormal=mr.cross(mv2).normalize();
+  return Math.acos(Math.max(-1,Math.min(1,shipNormal.dot(moonNormal))))/D2R;
+ }catch(e){return null;}
+}
+function lcLiveMapState(epochMs){
+ const M=window.UniverseTrajectoryMap;if(!M)return null;
+ const f=(typeof physicalTransfer!=='undefined')?physicalTransfer:null;
+ const flying=!!(f&&f.state&&f.state.p);
+ const inc=lcNumInput('lcTargetInc',28.6084);
+ const planeDeg=flying?(lcShipPlaneDeg()??lcMoonPlaneDegAt(epochMs,inc)):lcMoonPlaneDegAt(epochMs,inc);
+ if(planeDeg==null)return null;
+ const moonNowRel=lcMoonRelAt(epochMs);
+ const moonArrivalRel=lcMoonRelAt(epochMs+M.GUIDANCE_ESTIMATE_DAYS*86400000);
+ if(!moonNowRel||!moonArrivalRel)return null;
+ let shipRel=null,phase='pad';
+ if(flying){
+  const ep=physicalBody('earth',simMs);
+  if(ep)shipRel=[f.state.p[0]-ep[0],f.state.p[1]-ep[1],f.state.p[2]-ep[2]];
+  phase=f.state.propulsion?.guidancePhase||(f.parking?'parking':'flight');
+ }else if(typeof launchState!=='undefined'&&launchState&&launchState.t>-10)phase='ascent';
+ const targetLunarOrbitKm=(flying&&f.state.propulsion&&f.state.propulsion.lunarOrbitAltKm!=null)
+  ?f.state.propulsion.lunarOrbitAltKm:(parseFloat(lcVal('lcLunarOrbit'))||0);
+ let dvAvailableMps=null;
+ if(flying&&f.state.propulsion){const pr=f.state.propulsion;dvAvailableMps=(pr.ispS||300)*9.80665*Math.log((pr.dryKg+pr.fuelKg)/Math.max(1,pr.dryKg));}
+ else{const fuelKg=Math.max(0,lcNumInput('lcDragonFuel',0)),dryKg=Math.max(1,lcNumInput('lcPayload',12519));dvAvailableMps=300*9.80665*Math.log((dryKg+fuelKg)/dryKg);}
+ return M.liveGeometry({planeDeg,moonNowRel,moonArrivalRel,shipRel,phase,dvAvailableMps,
+  parkingAltKm:lcNumInput('lcTargetAlt',200),targetLunarOrbitKm,
+  orbitSpeedMps:M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))});
+}
+let lcMapTimer=null;
+function lcTrajectoryBubbleInit(){
+ if(document.getElementById('trajectoryMapBubble'))return;
+ if(window.__UNIVERSE_ENTRY_LOCK&&window.__UNIVERSE_ENTRY_LOCK!=='simulation')return;
+ if(!window.UniverseTrajectoryMap)return;
+ const b=document.createElement('button');b.id='trajectoryMapBubble';b.type='button';
+ b.textContent='🗺️';b.title='Live 2D trajectory map';b.setAttribute('aria-label','Live 2D trajectory map — show');
+ b.setAttribute('aria-expanded','false');
+ const panel=document.createElement('div');panel.id='trajectoryMapPanel';panel.hidden=true;
+ panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b id="lcLiveMapTitle">Live trajectory</b><button id="lcLiveMapClose" type="button" aria-label="Close map" style="min-width:44px">✕</button></div>'
+  +'<canvas id="lcLiveMapCanvas" style="width:100%;height:300px;display:block;border-radius:10px;margin-top:6px"></canvas>'
+  +'<div id="lcLiveMapText" style="margin-top:6px;font-size:13px"></div>';
+ document.body.append(b,panel);
+ const canvas=panel.querySelector('#lcLiveMapCanvas'),txt=panel.querySelector('#lcLiveMapText'),title=panel.querySelector('#lcLiveMapTitle');
+ const renderLive=()=>{
+  const g=lcLiveMapState(simMs);if(!g)return;
+  const dpr=Math.min(2,window.devicePixelRatio||1),w=canvas.clientWidth||380,h=300;
+  if(canvas.width!==Math.round(w*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
+  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+  window.UniverseTrajectoryMap.drawLive(ctx,w,h,g);
+  title.textContent='LIVE — plane '+g.planeDeg.toFixed(1)+'° · '+g.verdict;
+  title.style.color=g.intercept?'#34d399':'#fb923c';
+  txt.textContent='Phase '+g.phase+' · Δv to turn '+Math.round(g.dvMps).toLocaleString()+' m/s'
+   +(g.dvAvailableMps!=null?' · Δv available '+Math.round(g.dvAvailableMps).toLocaleString()+' m/s':'')
+   +(g.fuelShort?' · reaches '+Math.round(g.reachableApoKm).toLocaleString()+' km then falls back':'')
+   +' · Moon '+Math.round(g.moonDistKm).toLocaleString()+' km'
+   +(g.shipMoonKm!=null?' · ship–Moon '+Math.round(g.shipMoonKm).toLocaleString()+' km':'')
+   +' · schematic distances, real angles/numbers. Advance time and watch the angle move.';
+ };
+ const setOpen=(open)=>{
+  panel.hidden=!open;b.textContent=open?'✕':'🗺️';
+  b.setAttribute('aria-expanded',String(open));
+  b.setAttribute('aria-label',open?'Live 2D trajectory map — hide':'Live 2D trajectory map — show');
+  if(lcMapTimer){clearInterval(lcMapTimer);lcMapTimer=null;}
+  if(open){renderLive();lcMapTimer=setInterval(()=>{if(panel.hidden){clearInterval(lcMapTimer);lcMapTimer=null;return;}renderLive();},250);}
+ };
+ b.onclick=()=>setOpen(panel.hidden);
+ panel.querySelector('#lcLiveMapClose').onclick=()=>setOpen(false);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',lcTrajectoryBubbleInit);
+else lcTrajectoryBubbleInit();
+
 /* deep-local-12: never silently jump the clock to a night window.
  * Daylight stays until the owner chooses: Hold (visible countdown
  * as sim time advances to the window) or Launch now (daylight,
@@ -10379,12 +10470,12 @@ function lcShowWindowChoice(win){
    const moonNowRel=lcMoonRelAt(epoch);
    const moonArrivalRel=lcMoonRelAt(epoch+M.GUIDANCE_ESTIMATE_DAYS*86400000);
    if(moonNowRel&&moonArrivalRel){
-    g=M.geometry({mode,planeDeg,moonNowRel,moonArrivalRel,orbitSpeedMps:M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))});
+    g=M.liveGeometry({planeDeg,moonNowRel,moonArrivalRel,shipRel:null,phase:mode==='hold'?'hold-preview':'pad',parkingAltKm:lcNumInput('lcTargetAlt',200),targetLunarOrbitKm:parseFloat(lcVal('lcLunarOrbit'))||0,orbitSpeedMps:M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))});
     const dpr=Math.min(2,window.devicePixelRatio||1);
     const w=canvas.clientWidth||380,h=250;
     if(canvas.width!==Math.round(w*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
     const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
-    M.draw(ctx,w,h,g);
+    M.drawLive(ctx,w,h,g);
    }
   }
   const deg=planeDeg!=null?planeDeg:(mode==='hold'?win.bestDeg:win.nowDeg);
@@ -10419,7 +10510,8 @@ function lcShowWindowChoice(win){
   const startMs=simMs,span=win.ms-startMs,t0=performance.now(),dur=8000;
   btnHold.disabled=true;btnNow.disabled=true;btnGo.disabled=true;
   const tick=()=>{const f=Math.min(1,(performance.now()-t0)/dur);simMs=startMs+span*f;
-   txt.textContent='Holding for Moon window — T−'+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape)';
+   mode='now';render();mode='hold';
+   txt.textContent='Holding for Moon window — T−'+lcFmtHold(win.ms-simMs)+' ('+cape+' Cape) — watch the plane angle shrink live.';
    if(typeof syncClockUI==='function')syncClockUI();
    if(f<1){setTimeout(tick,100);return;}
    lcWindowHolding=false;d.remove();lcWindowBypass='held';startLaunch();};
