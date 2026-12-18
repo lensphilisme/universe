@@ -6990,7 +6990,7 @@ function ensureDestinationScene(){
   destinationCamera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.0001,24000);
   destinationSun=new THREE.DirectionalLight(0xffffff,3.2);destinationScene.add(destinationSun,destinationSun.target);
   // A small exposure floor for the existing stylized metallic craft models.
-  destinationScene.add(new THREE.AmbientLight(0xffffff,.12));
+  destinationScene.add(new THREE.AmbientLight(0xdfeaff,.38)); /* deep-local-6 earthshine fill: capsule read as black rock at .12 */
  }
  return destinationScene;
 }
@@ -7937,7 +7937,7 @@ function updateOrbitDistance(km){
  * capped inside UniversePhysics.step by mean-motion phase
  * error (M10), so ds here is an outer guidance cadence.
  * Deorbit/lander/return-entry keep the fine path unchanged. */
-const PT_FAST={budgetCap:86400,substeps:480,dsNearEarth:5,dsNearMoon:10,dsFar:60,pointsRefreshS:300};
+const PT_FAST={budgetCap:86400,substeps:480,dsNearEarth:20,dsNearMoon:10,dsFar:60,pointsRefreshS:300}; /* deep-local-6 ds20 departure: headless incl15 phasing identical dv/apo at dt20 vs dt5; owner applied warp ~1k at ds5+9.9fps */
 /* Guidance phase in owner words — the state interface the mobile
  * walkthrough consumes (also dispatched as 'universe-flight-phase'
  * CustomEvents and exposed in physicalTransferReport). */
@@ -8171,7 +8171,7 @@ function startPhysicalTransfer(to,opts={}){
    * and guidance decisions, remaining substeps next frame —
    * trajectory bit-identical, applied warp honestly lower
    * that frame. QA budget route stays synchronous/deterministic. */
-  const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:window.UniverseRuntime?.constrained?4:8 /* batch193 */,now:()=>performance.now()}))):null;
+  const slicer=(qaBudget===undefined&&window.UniverseAnticipate) /* batch140 non-fast sliced too */?(f._guidanceSlicer||(f._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:window.UniverseRuntime?.constrained?8:8 /* deep-local-6 */ /* batch193 */,now:()=>performance.now()}))):null;
   if(slicer)slicer.begin();
   while(!f.stop&&budget>1e-8&&n++<(fast?PT_FAST.substeps:120)){
    const ms=f.epoch+state.elapsed*1000,center=physicalBody(f.to,ms),vel=bodyVelocity(f.to,ms);
@@ -8201,7 +8201,7 @@ function startPhysicalTransfer(to,opts={}){
    const near=Math.min(...pts.map(x=>Math.max(0,P.norm(P.sub(x.p,state.p))-x.radius)));
    const landingPoint=state.lander?landingBody(f,pts,ms,state.p,center):null;
    const ground=landingPoint?P.landingFrame(state,landingPoint):null;
-   const flow=P.atmosphericFlow(state.p,state.v,pts),waiting=state.lander?.phase==='await-window'&&state.elapsed<state.lander.departureWaitS,ds=Math.min(budget,waiting?2:fast?(P.norm(P.sub(state.p,pts.find(x=>x.id==='moon')?.p||state.p))<8e7?PT_FAST.dsNearMoon:P.norm(P.sub(state.p,pts.find(x=>x.id==='earth')?.p||state.p))<3e7?PT_FAST.dsNearEarth:PT_FAST.dsFar):near<2e7?.5:near<1e9?5:60,fast&&['departure','phasing','final','rephase'].includes(state.propulsion?.guidancePhase)?10:Infinity,flow&&flow.rho>1e-8?.05:Infinity,ground?(waiting?Math.max(1e-8,state.lander.departureWaitS-state.elapsed):ground.height<1000?.05:.25):Infinity);const previous=state.p.slice(),previousV=state.v.slice(),previousProper=state.proper,previousDistance=state.distance;
+   const flow=P.atmosphericFlow(state.p,state.v,pts),waiting=state.lander?.phase==='await-window'&&state.elapsed<state.lander.departureWaitS,ds=Math.min(budget,waiting?2:fast?(P.norm(P.sub(state.p,pts.find(x=>x.id==='moon')?.p||state.p))<8e7?PT_FAST.dsNearMoon:P.norm(P.sub(state.p,pts.find(x=>x.id==='earth')?.p||state.p))<3e7?PT_FAST.dsNearEarth:PT_FAST.dsFar):near<2e7?.5:near<1e9?5:60,fast&&['phasing','final','rephase'].includes(state.propulsion?.guidancePhase)?10:fast&&state.propulsion?.guidancePhase==='departure'?20:Infinity /* deep-local-6 */,flow&&flow.rho>1e-8?.05:Infinity,ground?(waiting?Math.max(1e-8,state.lander.departureWaitS-state.elapsed):ground.height<1000?.05:.25):Infinity);const previous=state.p.slice(),previousV=state.v.slice(),previousProper=state.proper,previousDistance=state.distance;
    const orbit=UniverseObserver.circular(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed);
    const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
    if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=prop.massKg;d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else if(state.propulsion?.guidancePhase==='earth-entry'||state.propulsion?.guidancePhase?.startsWith('return-')){f.coasting=true;P.step(state,ds,target,pts,limit,cruise);} /* batch135 skip-out: deorbit flag is contact bookkeeping, return guidance always steps */else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
@@ -9470,7 +9470,7 @@ function advancePhysical(dt){
  var limit=Number(document.getElementById('flightThrust')?.value||9.80665),cruise=Number(document.getElementById('flightCruise')?.value||30000);
  // Bound substep duration near objects; cap compute and report applied warp instead of silently teleporting.
  var budget=Math.min(Math.max(0,UniverseSpeed.simDt(dt)),3600),used=0,n=0;
- const slicer=window.UniverseAnticipate?(flight._guidanceSlicer||(flight._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:window.UniverseRuntime?.constrained?4:8 /* batch193 */,now:()=>performance.now()}))):null;
+ const slicer=window.UniverseAnticipate?(flight._guidanceSlicer||(flight._guidanceSlicer=UniverseAnticipate.createTimeSlicer({budgetMs:window.UniverseRuntime?.constrained?8:8 /* deep-local-6 */ /* batch193 */,now:()=>performance.now()}))):null;
  if(slicer)slicer.begin();
  while(budget>1e-7&&n++<120){var date=flight.epoch+s.elapsed*1000,target=flightTarget(flight.targetKey,date);if(!target)break;
  var pts=physicalGravityPoints(date,s.p);
@@ -10276,6 +10276,56 @@ async function lcLoadWeatherPack(ms){
   const p=JSON.parse(new TextDecoder().decode(bytes));return p?.version===1&&Array.isArray(p.profiles)&&p.profiles.length<=32?p:null;
  }catch{return null;}finally{clearTimeout(timer);}
 }
+/* deep-local-6 Moon launch window (owner deep-local-5 flight:
+ * parking plane 52.2 deg to the Moon plane, departure node-gated
+ * burns used 36 m/s in 1 d 10 h sim at 30 d/s requested — the
+ * plane change alone at phasing apoapsis costs ~410 m/s and the
+ * node-gated departure takes >60 sim-days, beyond the declared
+ * budget. Real missions solve this with the launch window: the
+ * parking-orbit RAAN rotates with Earth once per day, so a daily
+ * window aligns the parking plane with the Moon plane. Compute
+ * the plane angle the flown inclination would have at each epoch
+ * in the next 24 h; if now is badly aligned and a much better
+ * window exists today, hold ignition to that epoch (sim clock
+ * advances to the window, as waiting on the pad would). */
+function lcMoonPlaneDegAt(ms,incDeg){
+ try{
+  const q=canonicalBodyOrientation('earth',ms);if(!q)return null;
+  const lat=28.6084*D2R,lon=-80.6043*D2R;
+  const up=new THREE.Vector3(Math.cos(lat)*Math.cos(lon),Math.sin(lat),-Math.cos(lat)*Math.sin(lon)).applyQuaternion(q);
+  const east=new THREE.Vector3(-Math.sin(lon),0,-Math.cos(lon)).applyQuaternion(q);
+  const north=up.clone().cross(east).normalize();
+  const sinAz=Math.max(-1,Math.min(1,Math.cos(incDeg*D2R)/Math.cos(lat)));
+  const az=Math.asin(sinAz);
+  const vdir=north.multiplyScalar(Math.cos(az)).addScaledVector(east,Math.sin(az)).normalize();
+  const shipNormal=up.clone().cross(vdir).normalize();
+  const mp=physicalBody('moon',ms),ep=physicalBody('earth',ms);
+  const mv=bodyVelocityMps('moon',ms),ev=bodyVelocityMps('earth',ms);
+  if(!mp||!ep)return null;
+  const r=new THREE.Vector3(mp[0]-ep[0],mp[1]-ep[1],mp[2]-ep[2]);
+  const v=new THREE.Vector3(mv[0]-ev[0],mv[1]-ev[1],mv[2]-ev[2]);
+  const moonNormal=r.cross(v).normalize();
+  const d=Math.max(-1,Math.min(1,shipNormal.dot(moonNormal)));
+  return Math.acos(d)/D2R;
+ }catch(e){return null;}
+}
+function lcMoonLaunchWindow(){
+ const inc=lcNumInput('lcTargetInc',28.6084);
+ const nowDeg=lcMoonPlaneDegAt(simMs,inc);
+ if(nowDeg==null||nowDeg<=18)return null;
+ let bestMs=simMs,bestDeg=nowDeg;
+ for(let h=0.25;h<=24;h+=0.25){
+  const ms=simMs+h*3600000,deg=lcMoonPlaneDegAt(ms,inc);
+  if(deg!=null&&deg<bestDeg){bestDeg=deg;bestMs=ms;}
+ }
+ if(bestDeg>nowDeg-10)return null;
+ /* refine to 1-minute resolution around the coarse best */
+ for(let m=-15;m<=15;m++){
+  const ms=bestMs+m*60000,deg=lcMoonPlaneDegAt(ms,inc);
+  if(deg!=null&&deg<bestDeg){bestDeg=deg;bestMs=ms;}
+ }
+ return{ms:bestMs,nowDeg,bestDeg,waitH:(bestMs-simMs)/3600000};
+}
 function startLaunch(){
  /* batch64 */
  if((typeof physicalTransfer!=='undefined'&&physicalTransfer)||document.body.classList.contains('mission-orbit')){exitLaunch();surfaceActive=true;currentSurf=SURF.earth;document.body.classList.add('surfacing');beginLaunchAtPad();}
@@ -10319,7 +10369,17 @@ function startLaunch(){
   recover:function(){lcFlightCmd({guidance:'autopilot'});var g=document.getElementById('lcGuidance');if(g)g.value='autopilot';lcSetMsg('Autopilot re-engaged — recovering; physics decides.');},
   deploy:function(cue){var st=launchState;if(st&&st.returnMission)st.returnMission.controls({deploy:true});else if(typeof physicalTransfer!=='undefined'&&physicalTransfer?.state?.returnVehicle)UniversePhysics.commandDragonReturn(physicalTransfer.state,cue?.id==='main'?'main':'drogue');} /* batch157 */
  }):null;
- lcSetPhase('T−10 s — terminal count'); lcSetMsg('Terminal count started. Sound on for the full effect.');
+ /* deep-local-6: Moon launch window — hold to plane alignment */
+ launchState.windowNote='';
+ if(launchState.missionDestination==='moon'){
+  const win=lcMoonLaunchWindow();
+  if(win){simMs=win.ms;launchState.weatherEpochMs=simMs;
+   launchState.windowNote='Launch window: held '+win.waitH.toFixed(1)+' h for parking-plane alignment with the Moon plane ('+win.nowDeg.toFixed(1)+'° → '+win.bestDeg.toFixed(1)+'°). ';
+   try{window.UniverseFlightRecorder?.event('launch-window',{waitH:win.waitH,nowDeg:win.nowDeg,bestDeg:win.bestDeg},true);}catch(e){}
+   if(typeof syncClockUI==='function')syncClockUI();
+  }
+ }
+ lcSetPhase('T−10 s — terminal count'); lcSetMsg(launchState.windowNote+'Terminal count started. Sound on for the full effect.');
 }
 /* Going to the launch means going to the land: descend to the walkable
    Earth surface, where the Falcon already stands on its pad. */
@@ -10710,7 +10770,19 @@ function renderLaunchTelemetry(){
    nothing is recorded as clamped. Skipping/busy is catch-up, not a
    clamp, and pause/reverse is not a clamp either. */
 var launchClockEffective=null,clockRawDt=0;
-function launchClockStep(dt){const requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
+function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.simDt(dt)));
+ /* deep-local-6 SECO separation visible (owner: spacecraft
+  * disappears before, never sees stage-2 disconnect, next frame
+  * teleport orbit nose open): at 1k-10k warp the 120 s SECO coast
+  * and 6.5 s separation clip crossed in a few frames. Cap the
+  * mission clock through the seam — 20x post-SECO coast, 1x once
+  * Dragon separates — so disconnect and drift are watched in one
+  * continuous flight. User warp resumes after handoff. */
+ const _ph=launchState?.snap?.phase;
+ if(!qaMode&&launchState&&!launchState.handedOff){
+  if(_ph==='orbit')requested=Math.min(requested,dt*20);
+  else if(_ph==='dragon-coast')requested=Math.min(requested,dt*1);
+ }const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;
  if(launchParams.get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,surfScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
