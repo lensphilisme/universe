@@ -1,0 +1,39 @@
+name: Dragon propulsion proof
+on:
+  push:
+    branches: [fix/universe-flight-integration]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  physics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/dragon-propulsion-contract.test.mjs
+  native-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p proof && OUT="$PWD/proof" node tests/browser-draco.cjs
+      - run: test "$(find proof -name '*.png' -size +0c | wc -l)" -eq 6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dragon-native-renders
+          path: proof/
+          if-no-files-found: error
