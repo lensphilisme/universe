@@ -159,6 +159,7 @@ function mount(T,i){
 // turbulent emission with rapid axial advection and a soft downstream falloff.
 function makePlumes(T){
  const g=new T.CylinderGeometry(1,3.7,1,28,16,true);
+ // Cylinder bottom is the wide downstream end; rotate it toward +Z.
  g.translate(0,-.5,0).rotateX(-Math.PI/2);
  const clock={value:0},hot={value:0},gain={value:0};
  const material=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
@@ -183,15 +184,16 @@ function makePlumes(T){
   float q=abs(edge);
   float arc=atan(vPos.y,vPos.x),t=clock*(13.+hot*7.);
   float n=noise(vec2(arc*3.+seed,z*10.-t))*.63+noise(vec2(arc*8.+seed,z*28.-t*1.8))*.37;
-  float tail=pow(1.-z,1.45),streak=.42+.92*n;
+  float tail=pow(1.-z,mix(2.2,1.45,hot)),streak=.42+.92*n;
   float shock=exp(-5.*z)*(.5+.5*cos(z*45.-n*1.5));
-  vec3 cold=mix(vec3(.12,.35,.84),vec3(.75,.9,1.),exp(-z*11.));
+  vec3 cold=mix(vec3(.22,.32,.49),vec3(.85,.92,1.),exp(-z*15.));
   vec3 flame=mix(vec3(1.,.22,.045),vec3(1.,.83,.43),tail*streak);
   vec3 tint=mix(cold,flame,hot);
   float sigma=.53-.20*z+(n-.5)*.34;
   float glow=exp(-q*q/(sigma*sigma));
   float core=exp(-q*q*11.)*exp(-z*5.);
-  float a=tail*streak*(glow*(.57+shock)+1.5*core)*gain*(1.-smoothstep(.79,1.,q));
+  float shear=noise(vec2(arc*13.+seed,z*42.-t*2.3));
+  float a=tail*streak*(glow*(.57+shock)*mix(.65,1.3,shear)+1.5*core)*gain*(1.-smoothstep(.79,1.,q));
   gl_FragColor=vec4(tint,a*mix(.68,2.85,hot));
  }`});
  const mesh=new T.InstancedMesh(g,material,8);mesh.name='Dragon pooled exhaust';mesh.visible=false;
