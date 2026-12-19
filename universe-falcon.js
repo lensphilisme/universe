@@ -1333,6 +1333,22 @@
         main.throttle = 0;
         if (phase === 'prelaunch') {
           phase = 'aborted'; boosterPhase = 'aborted'; done = true;
+        } else if (cmd.dragonReturn && !dragonSeparated &&
+            (phase === 'orbit' || phase === 'ascent-s2' || phase === 'ses-coast')) {
+          /* deep-local-38: Dragon return commanded above the atmosphere
+             after SECO failed (periapsis below ground). The uncommanded
+             path keeps Dragon attached on an impact trajectory and the
+             stack crashes; a commanded return is a real abort — Dragon
+             separates from stage 2 now, handoff arms Earth return, and
+             entry/chute physics decides survival. */
+          var axisR = dirOfPitchPlane(main.pitch, derived(main.pos, main.vel).frame);
+          var discardedR = VEHICLE.stage2.dryMassKg + s2Prop;
+          var releaseR = separationVelocities(main.vel, axisR, opts.dragonMassKg, discardedR, 0.5);
+          main.vel = releaseR.forward;
+          spentUpper = { pos: main.pos.slice(), vel: releaseR.aft.slice(), mass: discardedR, propellantKg: s2Prop };
+          dragonSeparated = true; phase = 'dragon-coast'; secoTime = t; secoSuccess = false;
+          emit('dragonsep', main.pos, main.vel, { separation: releaseR, abortReturn: true });
+          notes.push('Dragon return commanded — Dragon separated from stage 2; entry and parachutes follow physics.');
         } else if (phase === 'orbit' || phase === 'dragon-coast') {
           /* batch95 abort in orbit: flag only — Dragon separation,
              handoff and return proceed; never a dead-end phase */
