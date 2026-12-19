@@ -8233,7 +8233,7 @@ function startPhysicalTransfer(to,opts={}){
   f._route={coasting:!!f.coasting,parking:!!f.parking,arrived:!!f.arrived,deorbit:!!f.deorbit,limit,lander:!!state.lander,to:f.to,stop:!!f.stop};
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&(!state.returnVehicle||gp==='return-wait'||gp==='return-tei-armed')&&(gp.indexOf('return-')!==0||gp==='return-wait'||gp==='return-tei-armed')&&gp!=='earth-entry'); /* batch81/165 return coast fast */
-  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ if(f.fromLaunch&&state.elapsed<90&&qaBudget===undefined)budget=Math.min(budget,dt*5);
+  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ if(f.fromLaunch&&qaBudget===undefined&&(f._handoffElapsed===undefined||state.elapsed-f._handoffElapsed<180))budget=Math.min(budget,dt*5); /* deep-local-30: state.elapsed is total mission (~670s at handoff) so <90 never fired — ship vanished 11:11, reappeared 11:14 no stage2. Cap from handoff epoch. */
   /* takeover-8 */
   if(f.stop&&qaBudget===undefined){used=Math.min(requested,3600);state.elapsed+=used;budget=0;
    /* batch94 contact pin: capsule rides its body (rotating frame),
@@ -10298,7 +10298,7 @@ function lcContinueDragon(st){
     }
     try{window.UniverseFlightRecorder?.event('camera',{mode:_hv.kind,cabinMode:_hv.cabinMode,handoff:true},true);}catch(e){}
    }
-   try{window.__handoffAt=performance.now();}catch(e){} /* batch155/163 */document.body.classList.remove('launch-hud-open');if(typeof lcHudBubbleSync==='function')lcHudBubbleSync(); /* takeover-8 */
+   try{window.__handoffAt=performance.now();if(typeof physicalTransfer!=='undefined'&&physicalTransfer)physicalTransfer._handoffElapsed=physicalTransfer.state?.elapsed;}catch(e){} /* deep-local-30 handoff epoch */ /* batch155/163 */document.body.classList.remove('launch-hud-open');if(typeof lcHudBubbleSync==='function')lcHudBubbleSync(); /* takeover-8 */
    skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');document.body.classList.add?.('mission-orbit');simLocationId='earth';
    /* Polish33: surface scene stops rendering at handoff; release the
       pad shadow map (32 MiB desktop) instead of carrying it through
@@ -10417,12 +10417,13 @@ function lcMoonRelAt(ms){
  * visibly shrinks the wedge to the window and past it), in flight
  * plane angle from ship state vectors, ship + Moon dots moving in
  * a fixed inertial frame, projected path vs target lunar orbit. */
-function lcShipPlaneDeg(){
+function lcShipPlaneDeg(ms){ /* deep-local-30: map plane75.6 vs guidance11.9 — used stale global simMs, Moon normal at wrong epoch. Caller passes flight epoch. */
  try{
   const f=(typeof physicalTransfer!=='undefined')?physicalTransfer:null;
   if(!f||!f.state||!f.state.p||!f.state.v)return null;
-  const ep=physicalBody('earth',simMs),ev=bodyVelocityMps('earth',simMs);
-  const mp=physicalBody('moon',simMs),mv=bodyVelocityMps('moon',simMs);
+  const _ms=ms??simMs;
+  const ep=physicalBody('earth',_ms),ev=bodyVelocityMps('earth',_ms);
+  const mp=physicalBody('moon',_ms),mv=bodyVelocityMps('moon',_ms);
   if(!ep||!mp)return null;
   const r=new THREE.Vector3(f.state.p[0]-ep[0],f.state.p[1]-ep[1],f.state.p[2]-ep[2]);
   const v=new THREE.Vector3(f.state.v[0]-ev[0],f.state.v[1]-ev[1],f.state.v[2]-ev[2]);
@@ -10439,7 +10440,7 @@ function lcLiveMapState(epochMs){
  const f=(typeof physicalTransfer!=='undefined')?physicalTransfer:null;
  const flying=!!(f&&f.state&&f.state.p);
  const inc=lcNumInput('lcTargetInc',28.6084);
- const planeDeg=flying?(lcShipPlaneDeg()??lcMoonPlaneDegAt(epochMs,inc)):lcMoonPlaneDegAt(epochMs,inc);
+ const planeDeg=flying?(lcShipPlaneDeg(epochMs)??lcMoonPlaneDegAt(epochMs,inc)):lcMoonPlaneDegAt(epochMs,inc);
  if(planeDeg==null)return null;
  const moonNowRel=lcMoonRelAt(epochMs);
  const moonArrivalRel=lcMoonRelAt(epochMs+M.GUIDANCE_ESTIMATE_DAYS*86400000);
@@ -10457,7 +10458,7 @@ function lcLiveMapState(epochMs){
  else{const fuelKg=Math.max(0,lcNumInput('lcDragonFuel',0)),dryKg=Math.max(1,lcNumInput('lcPayload',12519));dvAvailableMps=300*9.80665*Math.log((dryKg+fuelKg)/dryKg);}
  return M.liveGeometry({planeDeg,moonNowRel,moonArrivalRel,shipRel,phase,dvAvailableMps,
   parkingAltKm:lcNumInput('lcTargetAlt',200),targetLunarOrbitKm,
-  orbitSpeedMps:M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))});
+  orbitSpeedMps:(flying&&f.state.v)?Math.hypot(f.state.v[0]-bodyVelocityMps('earth',epochMs)[0],f.state.v[1]-bodyVelocityMps('earth',epochMs)[1],f.state.v[2]-bodyVelocityMps('earth',epochMs)[2]):M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))}); /* deep-local-30 dv-to-turn at ship speed, not parking speed */
 }
 let lcMapTimer=null;
 function lcTrajectoryBubbleInit(){
@@ -10536,7 +10537,7 @@ function lcShowWindowChoice(win){
    const moonNowRel=lcMoonRelAt(epoch);
    const moonArrivalRel=lcMoonRelAt(epoch+M.GUIDANCE_ESTIMATE_DAYS*86400000);
    if(moonNowRel&&moonArrivalRel){
-    g=M.liveGeometry({planeDeg,moonNowRel,moonArrivalRel,shipRel:null,phase:mode==='hold'?'hold-preview':'pad',parkingAltKm:lcNumInput('lcTargetAlt',200),targetLunarOrbitKm:parseFloat(lcVal('lcLunarOrbit'))||0,orbitSpeedMps:M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))});
+    g=M.liveGeometry({planeDeg,moonNowRel,moonArrivalRel,shipRel:null,phase:mode==='hold'?'hold-preview':'pad',parkingAltKm:lcNumInput('lcTargetAlt',200),targetLunarOrbitKm:parseFloat(lcVal('lcLunarOrbit'))||0,orbitSpeedMps:(flying&&f.state.v)?Math.hypot(f.state.v[0]-bodyVelocityMps('earth',epochMs)[0],f.state.v[1]-bodyVelocityMps('earth',epochMs)[1],f.state.v[2]-bodyVelocityMps('earth',epochMs)[2]):M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))}); /* deep-local-30 dv-to-turn at ship speed, not parking speed */
     const dpr=Math.min(2,window.devicePixelRatio||1);
     const w=canvas.clientWidth||380,h=250;
     if(canvas.width!==Math.round(w*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
