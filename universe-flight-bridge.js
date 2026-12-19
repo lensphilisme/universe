@@ -20,7 +20,7 @@
  * The local mission is built only for the synchronous initial
  * snapshot, then dropped while workers are alive. */
 (function(root){'use strict';
-function create(options,{factory=()=>new Worker(new URL('universe-flight-worker.js',root.location.href)),solver=root.UniverseFalcon,timeoutMs=20000,kind='falcon',initial=null,checkpointLagCap=8,replaySliceSteps=60}={}){
+function create(options,{factory=()=>new Worker(new URL('universe-flight-worker.js?v='+encodeURIComponent(root.UniverseBuild?.stamp||'2026-12-19-deep-local-41'),root.location.href)),solver=root.UniverseFalcon,timeoutMs=20000,kind='falcon',initial=null,checkpointLagCap=8,replaySliceSteps=60}={}){
  const dt=kind==='dragon'?.2:.1;
  const build=()=>kind==='dragon'?solver.create(initial,options):solver.createMission(options);
  const apply=(mission,cmd)=>kind==='dragon'?mission.controls(cmd):mission.command(cmd);

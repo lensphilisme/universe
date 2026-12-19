@@ -474,6 +474,10 @@
     doc.body.appendChild(wrap);
     var panel = doc.getElementById('frPanel'), toggle = doc.getElementById('frToggle'),
         readout = doc.getElementById('frReadout'), logEl = doc.getElementById('frLog');
+    // Keep previous logs accessible without blocking ignition or camera controls.
+    const saved=doc.getElementById('frPrev');
+    if(saved&&panel.prepend)panel.prepend(saved);
+    if(saved&&!prev.cleanExit)toggle.textContent='● Log';
     var readoutTimer = null;
     function showLog(text) { panel.hidden = false; logEl.hidden = false; logEl.textContent = text; toggle.setAttribute('aria-expanded', 'true'); }
     function refreshReadout() {

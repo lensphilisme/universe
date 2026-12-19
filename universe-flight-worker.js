@@ -6,7 +6,8 @@
  * advance the same mission without returning snapshots, so the
  * bridge can trim acknowledged history and promote this worker
  * on primary failure with only the pending batch to replay. */
-importScripts('universe-sim.js','universe-falcon.js','universe-dragon-return.js');
+const revision=self.location?.search||'';
+importScripts(...['universe-sim.js','universe-draco.js','universe-falcon.js','universe-dragon-return.js'].map(path=>path+revision));
 let mission=null,kind='falcon',lastSent=null,steps=0;
 function deltaEncode(snap){
  const set={},del=[];
