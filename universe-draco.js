@@ -45,7 +45,9 @@ function abortStep(remaining,dt,fuel){
  return {mode:power?'abort':'off',power,thrustN:-escape.force[2]*power,spent:span*escape.rated/(G*235)};
 }
 function inventory(capsule,declared,shield=0){
- const base=Math.max(9500,capsule),onboardKg=Math.min(CAPACITY,base-9500);
+ // Baseline wet mass includes the entire onboard supply; do not add it twice.
+ if(!Number.isFinite(capsule)||capsule<=CAPACITY)throw new RangeError('Invalid Dragon wet mass');
+ const base=capsule,onboardKg=CAPACITY;
  const dryKg=base-onboardKg+shield,kitKg=Math.max(0,declared),fuelKg=onboardKg+kitKg;
  return {onboardKg,kitKg,dryKg,fuelKg,flownMassKg:dryKg+fuelKg};
 }
