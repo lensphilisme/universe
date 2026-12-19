@@ -174,7 +174,7 @@ function commandDragonReturn(s,action){
    ?(air.speed>dragonReturn.drogueMaxSpeedMps||air.q>dragonReturn.drogueMaxQM2)
    :(air.speed>dragonReturn.mainMaxSpeedMps||air.q>dragonReturn.mainMaxQM2);
   if(r[action+'Destroyed']){r.chuteFailure=action+' canopy already destroyed — it cannot redeploy';return true;}
-  if(over){r[action+'Destroyed']=true;r.chuteFailure=action+' canopy destroyed at '+Math.round(air.speed)+' m/s, q '+Math.round(air.q)+' Pa — outside deployment envelope';r[action==='drogue'?'drogueRequested':'mainRequested']=false;return true;}
+  if(over){r.drogueRequested=true;r.mainRequested=true;r.chuteFailure='Deploy queued — fires when speed/pressure enter the envelope';return true;} /* deep-local-45 early Deploy queues like vacuum path, matching UI promise; canopy destroyed only on actual out-of-envelope deployment */
   r.drogueRequested=true;r.mainRequested=true;return true; /* deep-local-42 full sequence in envelope too */
  }
  if(action==='jettison-kit'){
@@ -1558,7 +1558,7 @@ function finitePropulsionCmd(s,target,points){
       is inside the entry corridor, then coast to entry. */
    const periAlt=rPeri-bodies.earth[0];
    if(eps>=0){if(vr<0&&periAlt<70000){prop.guidancePhase='return-coast';return [0,0,0];}return mul(unit(vVec),-1e6);} /* batch54 hyperbolic: kill excess energy, never coast forever */
-   if(periAlt<70000){prop.guidancePhase='return-coast';return [0,0,0];}
+   if(periAlt<40000){prop.guidancePhase='return-coast';return [0,0,0];} /* deep-local-45 steeper deorbit: shallow gamma heat-soaked shield to 90% capacity */
    if(vr<200)return mul(unit(vVec),-1e6);
    return [0,0,0];
   }
