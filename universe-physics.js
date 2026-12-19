@@ -155,7 +155,13 @@ function commandDragonReturn(s,action){
   /* Owner principle: user commands anytime, physics decides.
      Deploy outside the envelope is accepted and fails physically
      (canopy destroyed by dynamic pressure), never locked out. */
-  const air=s.air;if(!air||air.id!=='earth'||dot(air.relative,air.up)>=0)return false;
+  const air=s.air;
+  /* deep-local-41 owner: pressed Deploy in orbit, nothing happened —
+   * s.air is null in vacuum so the command silently returned false.
+   * Queue the request: returnAerodynamics deploys it the moment speed
+   * and q enter the envelope. Physics still decides the outcome. */
+  if(!air||air.id!=='earth'){r.autoChutes=false;r[action==='drogue'?'drogueRequested':'mainRequested']=true;r.chuteFailure=null;return true;}
+  if(dot(air.relative,air.up)>=0)return false;
   r.autoChutes=false;
   const over=action==='drogue'
    ?(air.speed>dragonReturn.drogueMaxSpeedMps||air.q>dragonReturn.drogueMaxQM2)
@@ -1784,7 +1790,13 @@ function finitePropulsionCmd(s,target,points){
   }
   if(prop.guidancePhase==='return-coast'||prop.guidancePhase==='return-correction'){
    const earthAlt=r-bodies.earth[0];
-   if(earthAlt<250000&&vr<0){
+   /* deep-local-41 owner deep-local-39 log: return from 174 km parking
+    * entered 'earth-entry' immediately (alt<250 km, descending half of
+    * every orbit), then never exited (exit needed alt>250 km) — ship
+    * orbited 35 h sim in entry phase at applied warp ~20, frozen/
+    * floating, chute buttons dead. Entry begins at the real entry
+    * interface (~130 km) descending; above it this is return-coast. */
+   if(earthAlt<130000&&vr<0){
     if(!s.returnVehicle)beginEarthReturn(s,1,prop.heatShield||'leo');
     if(s.returnVehicle)s.returnVehicle.massKg=prop.dryKg+prop.fuelKg;
     prop.guidancePhase='earth-entry';return [0,0,0];
@@ -1882,7 +1894,7 @@ function finitePropulsionCmd(s,target,points){
    return [0,0,0];
   }
   if(prop.guidancePhase==='earth-entry'){
-   if(r-bodies.earth[0]>250000&&vr>0){prop.guidancePhase='return-coast';return [0,0,0];} /* skip-out: re-arm return, never orbit in entry phase */
+   if(r-bodies.earth[0]>150000&&vr>0){prop.guidancePhase='return-coast';return [0,0,0];} /* deep-local-41 skip-out/still-orbiting: re-arm return, never orbit in entry phase */
    /* Apollo-style bank modulation, gentler entry (owner
     * order 2026-12-13). Constant-bank proof sweep at
     * 10,990 m/s: the <=7 g + shield-margin corridor is
