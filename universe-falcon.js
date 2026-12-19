@@ -1929,6 +1929,15 @@
            phase === 'orbit' || phase === 'aborted') &&
           altitudeOf(main.pos) <= 0) {
         var impactSpeed = Sim.vNorm(airRelativeVelocity(main.pos, main.vel));
+        /* deep-local-36: owner Earth-orbit F9 37,530kg T+13:24
+         * capsule inside stretched terrain alt0. Impact step had
+         * penetrated below surface (warp dt x ~7km/s); wreck must
+         * rest ON surface, camera never inside Earth. */
+        var _r=Sim.vNorm(main.pos)||1;
+        main.pos=main.pos.map(function(x){return x/_r*R_EARTH;});
+        main.vel=[0,0,0];
+        if(boosterPhase==='attached'){booster.pos=main.pos.slice();booster.vel=[0,0,0];}
+        sideCores.forEach(function(core){if(core.phase==='attached'){core.pos=main.pos.slice();core.vel=[0,0,0];}});
         emit('impact', main.pos, main.vel, { speed: impactSpeed });
         phase = 'crashed';
         done = true;
