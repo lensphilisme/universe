@@ -2105,7 +2105,7 @@ function finitePropulsionCmd(s,target,points){
     * then reset its own clock — owner apo267/dv29/lastBurn2568
     * looped. Sustain the perigee-half burn up to 600 s. */
    if(prop._depWatchdogUntil!==undefined&&s.elapsed<prop._depWatchdogUntil&&
-      prop.fuelKg>0&&rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200){
+      prop.fuelKg>0&&rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200&&cosNu>0.5){ /* deep-local-46 watchdog perigee-only: off-perigee sustained burns spiralled circularly and drained Moon fuel (owner apo50k dry) */
     prop._depLastBurnAt=s.elapsed;
     return mul(unit(vVec),1e6);
    }

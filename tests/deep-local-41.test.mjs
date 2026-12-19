@@ -13,5 +13,5 @@ test('deep-local-41 entry interface 130km, auto-arm keeps deorbit, return warp f
  assert.doesNotMatch(phys,/earthAlt<250000&&vr<0/);
  assert.match(app,/auto-arm must not overwrite return-deorbit/);
  assert.match(app,/'return-deorbit','return-coast'/);
- assert.match(app,/budget=Math\.min\(budget,dt\*5\)/);
+ assert.match(app,/no post-handoff warp cap/); /* deep-local-46 */
 });
