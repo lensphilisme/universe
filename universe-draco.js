@@ -123,7 +123,7 @@ function geometry(T){
  // Recess liner, beveled thermal lip and ceramic rails, curved to the
  // existing lower wall. Four copies share the same vertex data.
  const outline=[[-.55,.56],[-.54,.81],[-.43,1.54],[-.35,1.75],[-.28,1.81],[.28,1.81],[.35,1.75],[.43,1.54],[.54,.81],[.55,.56],[.44,.52],[-.44,.52]];
- for(const [sz,depth,c] of [[1.14,-.138,0x676971],[1.1,.006,0xd6d9df],[1.06,.032,0xe9edf2],[1,.043,0xf6f6f6],[.97,.039,0xbac0cb],[.94,.032,0x484951],[.92,.012,0x14151b],[.86,-.012,0x07090d],[.8,-.016,0x202027],[.01,-.016,0x0a0a0e],[0,-.016,0x111318]]){
+ for(const [sz,depth,c] of [[1.08,-.138,0x676971],[1.04,-.018,0xd6d9df],[1.02,-.008,0xe9edf2],[1,.002,0xf6f6f6],[.97,.001,0xbac0cb],[.94,-.006,0x484951],[.92,-.012,0x14151b],[.86,-.012,0x07090d],[.8,-.016,0x202027],[.01,-.016,0x0a0a0e],[0,-.016,0x111318]]){
   ring(j=>{let [x,h]=outline[j];x*=sz;h=1.16+(h-1.16)*sz;
    return [x,h,1.925+depth-.15*x*x-.033*(h-1.1)];},c,outline.length);
  }
@@ -164,14 +164,17 @@ function makePlumes(T){
  const clock={value:0},hot={value:0},gain={value:0};
  const material=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
  uniforms:{clock,hot,gain},vertexShader:`
- varying vec3 vPos;varying float seed,edge;
+ varying vec3 vPos;varying float seed,edge;uniform float clock,hot;
  void main(){
   vec3 dir=normalize(mat3(modelViewMatrix)*instanceMatrix[2].xyz);
   vec3 view=normalize(-(modelViewMatrix*instanceMatrix*vec4(position,1.)).xyz);
   vec3 radial=normalize(mat3(modelViewMatrix)*mat3(instanceMatrix)*vec3(position.xy,0.));
   edge=dot(radial,normalize(cross(dir,view)+vec3(.000001)));
   vPos=position;seed=instanceMatrix[3].x*7.7+instanceMatrix[3].z*12.87;
-  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+  float z=clamp(position.z,0.,1.); float a=atan(position.y,position.x);
+  float flutter=sin(a*5.+z*19.-clock*23.+seed)*.09+sin(a*9.-z*27.+clock*31.)*.045;
+  vec3 displaced=position; displaced.xy*=1.+hot*z*(.35+flutter);
+  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(displaced,1.);
  }`,
  fragmentShader:`
  varying vec3 vPos;varying float seed,edge;uniform float clock,hot,gain;
@@ -186,7 +189,7 @@ function makePlumes(T){
   float n=noise(vec2(arc*3.+seed,z*10.-t))*.63+noise(vec2(arc*8.+seed,z*28.-t*1.8))*.37;
   float tail=pow(1.-z,mix(2.2,1.45,hot)),streak=.42+.92*n;
   float shock=exp(-5.*z)*(.5+.5*cos(z*45.-n*1.5));
-  vec3 cold=mix(vec3(.22,.32,.49),vec3(.85,.92,1.),exp(-z*15.));
+  vec3 cold=mix(vec3(.36,.35,.34),vec3(.95,.91,.85),exp(-z*15.));
   vec3 flame=mix(vec3(1.,.22,.045),vec3(1.,.83,.43),tail*streak);
   vec3 tint=mix(cold,flame,hot);
   float sigma=.53-.20*z+(n-.5)*.34;
@@ -194,7 +197,7 @@ function makePlumes(T){
   float core=exp(-q*q*11.)*exp(-z*5.);
   float shear=noise(vec2(arc*13.+seed,z*42.-t*2.3));
   float a=tail*streak*(glow*(.57+shock)*mix(.65,1.3,shear)+1.5*core)*gain*(1.-smoothstep(.79,1.,q));
-  gl_FragColor=vec4(tint,a*mix(.68,2.85,hot));
+  gl_FragColor=vec4(tint,a*mix(.26,2.15,hot));
  }`});
  const mesh=new T.InstancedMesh(g,material,8);mesh.name='Dragon pooled exhaust';mesh.visible=false;
  mesh.frustumCulled=false;mesh.renderOrder=4;
@@ -235,7 +238,7 @@ function attach(T,section){
  if(box.isEmpty())return;
  box.getCenter(group.position);group.position.y=section.y+CG;body.add(group);
  const {bell,housing,saddle}=geometry(T),matricesLocal=matrices(T);
- const nozzles=new T.InstancedMesh(bell,new T.MeshStandardMaterial({vertexColors:true,metalness:.64,roughness:.29,side:T.DoubleSide}),24);
+ const nozzles=new T.InstancedMesh(bell,new T.MeshStandardMaterial({vertexColors:true,metalness:.64,roughness:.43,side:T.DoubleSide}),24);
  const pods=new T.InstancedMesh(housing,new T.MeshStandardMaterial({vertexColors:true,roughness:.53,metalness:.1,side:T.DoubleSide}),4);
  nozzles.name='Dragon bells';pods.name='Dragon quad fairings';
  for(let i=0;i<4;i++)pods.setMatrixAt(i,mount(T,i));
@@ -258,7 +261,7 @@ function attach(T,section){
   if(lastKey!==state.mode){
    lastKey=state.mode;mesh.count=firing.length;
    firing.forEach((i,j)=>{
-    m.copy(matricesLocal[i]).scale(k.set(.98,.98,abort?43:34));
+    m.copy(matricesLocal[i]).scale(k.set(abort?1.35:1.15,abort?1.35:1.15,abort?43:23));
     mesh.setMatrixAt(j,m);
    });
    mesh.instanceMatrix.needsUpdate=true;
