@@ -2796,7 +2796,7 @@ function flyToObject(obj,dist,lockFollow,durMul,forceAnim){
 function focusObject(obj,dist,durMul,forceAnim){flyToObject(obj,dist,true,durMul,forceAnim)}
 /* Inspect/travel never locks follow. Inspecting B while following A stops
    following A, otherwise the follow loop recentres A after the flight. */
-function inspectObject(ud,dist){if(!ud||!ud.obj)return;if(following&&following!==ud.obj)following=null;showInfo(ud);flyToObject(ud.obj,dist||focusDist(ud),false);syncFollowHud()}
+function inspectObject(ud,dist){if(typeof isSimulationEntry==='function'&&isSimulationEntry())return; /* deep-local-34: observatory inspect never in Simulation */ if(!ud||!ud.obj)return;if(following&&following!==ud.obj)following=null;showInfo(ud);flyToObject(ud.obj,dist||focusDist(ud),false);syncFollowHud()}
 var followHud=document.getElementById('followHud'), followHudTxt=document.getElementById('followHudTxt'), followDist=12, lastFollowPos=null, approachChaseDir=new THREE.Vector3(0,0,1), approachTmp=new THREE.Vector3(), approachDir=new THREE.Vector3(), approachViewOn=false, approachViewW=0;
 function syncFollowHud(){
  var on=!!following;
@@ -2826,7 +2826,7 @@ CRAFT_CATALOG.forEach(function(x){CATALOG[x.name.toLowerCase()]={name:x.name,typ
     Destinations list can still open it. Rovers already have REG entries. */
  CRAFT.forEach(function(cr){if(REG[cr.name.toLowerCase()])return;CATALOG[cr.name.toLowerCase()]=craftDataUd(cr);});
 CATALOG['local group — you are here']={name:'Local Group — you are here',type:'Large-scale structure · galaxy group',fact:'Our galactic neighbourhood: the Milky Way, Andromeda, Triangulum and ~80 known dwarf galaxies across ~10 million light-years. There is no marker ball for it in the scene, because the scene is INSIDE it — the Sun at the centre of everything here is a Local Group member, and Andromeda and Triangulum float in this same universe at their real log distances (see Deep Space).',grid:[['Members','Milky Way · Andromeda · Triangulum · ~80 dwarfs'],['Span','~10 million ly'],['Parent structure','Virgo Supercluster → Laniakea'],['Position','You are inside it — no outside view exists']],src:'Source: <a href="https://science.nasa.gov/galaxy/" target="_blank" rel="noopener">NASA — galaxies & large-scale structure</a>.'};
-function focusByName(name){var r=REG[name.toLowerCase()];if(r){if(r.ud.view&&mode!==r.ud.view)setMode(r.ud.view);if(r.ud.sysId)showExoSystem(r.ud.sysId,false);inspectObject(r.ud,focusDist(r.ud));return true}
+function focusByName(name){if(typeof isSimulationEntry==='function'&&isSimulationEntry())return false; /* deep-local-34 */var r=REG[name.toLowerCase()];if(r){if(r.ud.view&&mode!==r.ud.view)setMode(r.ud.view);if(r.ud.sysId)showExoSystem(r.ud.sysId,false);inspectObject(r.ud,focusDist(r.ud));return true}
  var c=CATALOG[name.toLowerCase()];if(c){showInfo(c);return true}return false}
 
 /* side panels */
@@ -3900,7 +3900,7 @@ function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Da
 /* picking */
 var ray=new THREE.Raycaster(), ptr=new THREE.Vector2(), downPos=null;
 renderer.domElement.addEventListener('pointerdown',function(e){downPos=[e.clientX,e.clientY];if(camAnim){camAnim=null;controls.enabled=true;veilEl.classList.remove('on')}});
-renderer.domElement.addEventListener('pointerup',function(e){if(surfaceActive||launchActive)return;if(!downPos)return;var dx=e.clientX-downPos[0],dy=e.clientY-downPos[1];downPos=null;if(dx*dx+dy*dy>36)return;
+renderer.domElement.addEventListener('pointerup',function(e){if(surfaceActive||launchActive||(typeof isSimulationEntry==='function'&&isSimulationEntry()))return; /* deep-local-34: observatory picking never in Simulation */if(!downPos)return;var dx=e.clientX-downPos[0],dy=e.clientY-downPos[1];downPos=null;if(dx*dx+dy*dy>36)return;
  ptr.x=(e.clientX/innerWidth)*2-1;ptr.y=-(e.clientY/innerHeight)*2+1;ray.setFromCamera(ptr,camera);ray.camera=camera;
  var pmode=inSolarMode()?'solar':mode;
  var hits=ray.intersectObjects(pickables.filter(function(o){var u=o.userData;
@@ -3910,7 +3910,7 @@ renderer.domElement.addEventListener('pointerup',function(e){if(surfaceActive||l
   var p=o;while(p){if(p.visible===false)return false;p=p.parent}return true}),false);
  if(hits.length){var ud=hits[0].object.userData;if(ud&&ud.name){if(ud.sysId)showExoSystem(ud.sysId,false);inspectObject(ud,focusDist(ud))}}});
 /* double-click / double-tap to travel closer */
-renderer.domElement.addEventListener('dblclick',function(){if(surfaceActive)return;if(selected&&selected.obj)inspectObject(selected,selected.type==='Spacecraft'?5:9)});
+renderer.domElement.addEventListener('dblclick',function(){if(surfaceActive||(typeof isSimulationEntry==='function'&&isSimulationEntry()))return; /* deep-local-34 */if(selected&&selected.obj)inspectObject(selected,selected.type==='Spacecraft'?5:9)});
 
 /* labels */
 var labelTopClear=250, topstackEl=document.querySelector('.topstack');
@@ -4150,9 +4150,9 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  const surfaceOnly=!qaMode&&surfaceActive&&launchActive;
  /* batch66 */
  const destinationOwned=!qaMode&&!approachViewOn&&((physicalTransfer&&destinationView)||((simOrbit||travelAnim)&&destinationView&&!document.getElementById('travelOv')?.hidden)||window.UniverseTransit?.active?.());
- const observatoryParked=surfaceOnly||destinationOwned;
+ const observatoryParked=surfaceOnly||destinationOwned||(typeof isSimulationEntry==='function'&&isSimulationEntry()); /* deep-local-34: observatory positions/layers never update in Simulation */
  /* trimmed */
- if(!observatoryParked||now-lastParkedPositionsAt>=2000) /* batch210 parked 0.5Hz */{lastParkedPositionsAt=now;updatePositions();} /* batch66 */
+ if(!observatoryParked){lastParkedPositionsAt=now;updatePositions();} /* deep-local-34: no 0.5Hz observatory tick in Simulation */ /* batch66 */
  if(!observatoryParked||!observatoryLayersParked)updateLayerFades(dt);
  observatoryLayersParked=observatoryParked;
  if(observatoryParked)hiddenObservatoryFrames++;
@@ -4214,8 +4214,8 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  }
  updateVoyage(paused?0:dt);
  if(travelStep){var _ts=travelStep;travelStep=null;try{_ts(now);_ts.__attempts=0}catch(_tse){/* deep-local-21: bounded retry killed departure forever — 3 throws and guidance never ran again while the clock raced to T+41d, dv frozen at 29, HUD stale. Physics step must never die: log throttled, always requeue next frame (fresh dt each attempt). */_ts.__attempts=(_ts.__attempts||0)+1;if(_ts.__attempts===1||_ts.__attempts%300===0){try{window.UniverseFlightRecorder?.event('error',{where:'travel-step',attempts:_ts.__attempts,message:String(_tse&&_tse.message||_tse)},true);}catch(e){}}if(typeof physicalTransfer!=='undefined'&&physicalTransfer&&!travelStep)queueTravelStep(_ts);}}
- if(window.UniverseTransit&&UniverseTransit.frame(renderer,frameDt)){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if(physicalTransfer&&destinationView){hideAllLabels();hideInfoPanel();renderDestinationFrame()} /* batch53: transfer owns render, overlay state cannot fall through to launch scene and re-pose adopted capsule */ else if((simOrbit||travelAnim)&&destinationView&&!(_travelOvEl||(_travelOvEl=document.getElementById('travelOv'))).hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
- else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
+ if(window.UniverseTransit&&!(typeof isSimulationEntry==='function'&&isSimulationEntry())&&UniverseTransit.frame(renderer,frameDt)) /* deep-local-34: Observation transit never renders in Simulation */{hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if(physicalTransfer&&destinationView){hideAllLabels();hideInfoPanel();renderDestinationFrame()} /* batch53: transfer owns render, overlay state cannot fall through to launch scene and re-pose adopted capsule */ else if((simOrbit||travelAnim)&&destinationView&&!(_travelOvEl||(_travelOvEl=document.getElementById('travelOv'))).hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
+ else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();if(typeof isSimulationEntry==='function'&&isSimulationEntry()){if(destinationView)renderDestinationFrame();/* deep-local-34: hold last Simulation frame — observatory scene/camera never render in Simulation */}else renderer.render(scene,camera)}
  else if(typeof isSimulationEntry==='function'&&isSimulationEntry()){
   /* deep-local-33 owner: no Observation view at all in Simulation.
    * Unmatched state must never fall through to observatory
@@ -6966,12 +6966,12 @@ function destinationObject(id){
    * No silent observation-copy fallback. */
   var _cont=(typeof lcSurf==='function'?lcSurf():null)?.continuous;
   var _atlas=id==='earth'?_cont?.atlas?.texture:null;
-  mesh.traverse(function(o){if(o.isMesh&&o.material&&!Array.isArray(o.material)){var _map=_atlas||o.material.map||null;o.material=new THREE.MeshStandardMaterial({map:_map,color:o.material.color?o.material.color.clone():0xffffff,roughness:.82,metalness:0,side:THREE.DoubleSide,fog:false});}});
+  mesh.traverse(function(o){if(o.isMesh){if(o.geometry&&o.geometry.clone)o.geometry=o.geometry.clone(); /* deep-local-34: Simulation-owned geometry, never shared observatory mesh geometry */ if(o.material&&!Array.isArray(o.material)){var _map=_atlas||o.material.map||null;o.material=new THREE.MeshStandardMaterial({map:_map,color:o.material.color?o.material.color.clone():0xffffff,roughness:.82,metalness:0,side:THREE.DoubleSide,fog:false});}}});
   if(id==='earth'){mesh.name='Simulation Earth globe — continuous NASA atlas';_simGlobe=!!_atlas;}
  }
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
 
- var rec={mesh,src,ratio,id,craft:!!cr,simulationGlobe:_simGlobe,lastUsed:performance.now()};
+ var rec={mesh,src,ratio,id,craft:!!cr,simulationGlobe:_simGlobe,baseGeometry:mesh.isMesh?mesh.geometry:null,lastUsed:performance.now()}; /* deep-local-34 base geometry identity */
  destinationScene.add(mesh);destinationMeshes.set(id,rec);maybePruneDestinationCaches(rec.lastUsed);return rec;
 }
 // Destination cache cap (session memory): destinationMeshes/Atmospheres/
@@ -7301,7 +7301,7 @@ function renderDestinationFrame(){
    if(id===view.id&&craftRecs[id]?.dataOnly){targetPoint=new THREE.Vector3(...projected);near=Math.min(near,Math.max(.000001,range*unit*.00001));far=Math.max(far,range*unit*2);}
    continue;
   }
-  if(r.src.isMesh){const near=destinationNear(id,range-(b.equatorialRadiusKm||b.radiusKm));if(near&&(id==='earth'||id==='moon'||id==='mars')&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:r.src.geometry;}
+  if(r.src.isMesh){const near=destinationNear(id,range-(b.equatorialRadiusKm||b.radiusKm));if(near&&(id==='earth'||id==='moon'||id==='mars')&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);r.mesh.geometry=near&&terrain?terrain.geometry:(r.baseGeometry||r.src.geometry); /* deep-local-34: never swap back to observatory geometry in Simulation */}
   var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);/* Polish39 depth: near was 5% of the scaled clearance to the nearest body — 20x smaller than any visible surface requires (the 1.02R term already clears the atmosphere shell), costing 20x depth precision at the target (Earth/Moon shell-vs-surface z-fighting range). 40% of clearance keeps a 2.5x margin to the nearest possible surface and buys 8x precision. */near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.4));
   r.mesh.position.set(...projected);r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,simMs)||r.src.quaternion);
   r.mesh.scale.setScalar(r.ratio*scale);r.mesh.visible=true;
