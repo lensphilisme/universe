@@ -1628,11 +1628,18 @@
         var targetAlt = opts.targetAltitudeM;
         var incErrDeg = Math.abs(el.inclination / DEG -
           flownInclinationDeg(opts.targetInclinationDeg));
+        /* deep-local-39: owner light F9 reserve 15t — altitude
+           pinned ~174 km, periapsis rose to altitude at T+464
+           (174 x 265 km, vr -1) then apoapsis exploded past the
+           old +-25 km window in seconds and stage 2 burned dry
+           at 152 x 5,414 km labelled SECO failed. Predictive
+           cutoff at the circularisation point is real guidance:
+           periapsis near target with apoapsis still bounded. */
         var elementsOnTarget =
-          el.periapsisAltitude > targetAlt - 25000 &&
-          el.apoapsisAltitude < targetAlt + 25000 &&
-          Math.abs(d.altitude - targetAlt) < 30000 &&
-          Math.abs(d.vr) < 60 && incErrDeg < 1.5;
+          el.periapsisAltitude > targetAlt - 35000 &&
+          el.apoapsisAltitude < targetAlt + 90000 &&
+          Math.abs(d.altitude - targetAlt) < 45000 &&
+          Math.abs(d.vr) < 80 && incErrDeg < 1.5;
         var orbitGood = elementsOnTarget;
         if (elementsOnTarget || s2Prop <= 0) {
           phase = 'orbit'; secoTime = t; main.throttle = 0;
@@ -1873,7 +1880,15 @@
             R_EARTH);
           var apoErr = opts.targetAltitudeM -
             Math.min(elNow.apoapsisAltitude, 2000000);
-          var vhDes = targetRadius * vCircTarget / rNow;
+          /* deep-local-39: owner light F9 reserve 15t log — SECO
+             failed at 152 x 5,414 km, stage 2 burned dry. Angular-
+             momentum transport (rT*vCircT/r) demands MORE than
+             circular speed below target altitude, so orbital energy
+             overshot and apoapsis ran away while periapsis lagged.
+             Cap desired speed by vis-viva energy of the target
+             circular orbit at this radius: v = sqrt(mu(2/r-1/aT)). */
+          var vhDes = Math.min(targetRadius * vCircTarget / rNow,
+            Math.sqrt(Math.max(0, MU * (2 / rNow - 1 / targetRadius))));
           var accel2 = thrustMax2 / Math.max(1, mass);
           var vgoEst = Math.hypot(Math.max(0, vhDes - vh), d.vr);
           var tGo2 = clamp(vgoEst / Math.max(2, accel2 * 0.8), 5, 600);
@@ -1906,7 +1921,7 @@
             ((isHeavy() ? HEAVY.s2MinPitchDeg : -10) - (apoErr < -10000 ? 15 : 0)) * DEG, 42 * DEG);
           main.pitch = slewPitch(main.pitch, desiredPitch2, 5.0, dt);
           throttle2 = clamp(55 * mass / thrustMax2, 0.39, 1); // g-limit
-          if (opts.targetAltitudeM > 250000 && apoErr < 5000 &&
+          if (apoErr < 5000 && /* deep-local-39: coast-circularise at every target, not only >250 km */
               elNow.periapsisAltitude < opts.targetAltitudeM - 50000 &&
               d.altitude < elNow.apoapsisAltitude - 5000 && d.vr > 0) {
             // Apoapsis on target, periapsis low: coast to apoapsis
