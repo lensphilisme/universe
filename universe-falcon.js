@@ -1333,6 +1333,22 @@
         main.throttle = 0;
         if (phase === 'prelaunch') {
           phase = 'aborted'; boosterPhase = 'aborted'; done = true;
+        } else if (cmd.dragonReturn && !dragonSeparated &&
+            (phase === 'orbit' || phase === 'ascent-s2' || phase === 'ses-coast')) {
+          /* deep-local-38: Dragon return commanded above the atmosphere
+             after SECO failed (periapsis below ground). The uncommanded
+             path keeps Dragon attached on an impact trajectory and the
+             stack crashes; a commanded return is a real abort — Dragon
+             separates from stage 2 now, handoff arms Earth return, and
+             entry/chute physics decides survival. */
+          var axisR = dirOfPitchPlane(main.pitch, derived(main.pos, main.vel).frame);
+          var discardedR = VEHICLE.stage2.dryMassKg + s2Prop;
+          var releaseR = separationVelocities(main.vel, axisR, opts.dragonMassKg, discardedR, 0.5);
+          main.vel = releaseR.forward;
+          spentUpper = { pos: main.pos.slice(), vel: releaseR.aft.slice(), mass: discardedR, propellantKg: s2Prop };
+          dragonSeparated = true; phase = 'dragon-coast'; secoTime = t; secoSuccess = false;
+          emit('dragonsep', main.pos, main.vel, { separation: releaseR, abortReturn: true });
+          notes.push('Dragon return commanded — Dragon separated from stage 2; entry and parachutes follow physics.');
         } else if (phase === 'orbit' || phase === 'dragon-coast') {
           /* batch95 abort in orbit: flag only — Dragon separation,
              handoff and return proceed; never a dead-end phase */
@@ -1871,6 +1887,16 @@
             // Apoapsis already above target: stop lofting, burn
             // horizontal/down to raise periapsis instead.
             vrDes = Math.min(vrDes, clamp(apoErr / 400, -250, 0));
+          }
+          /* deep-local-38: owner light F9 (12,519 kg, reserve 30 t)
+             SECO-failed at periapsis -508 km / apoapsis 196 km while
+             headless inserted — guidance margin too thin on device.
+             When periapsis is still below ground and apoapsis is near
+             target, or stage-2 propellant is running low, stop
+             lofting entirely: every remaining m/s goes horizontal to
+             raise periapsis, which is what makes an orbit. */
+          if ((elNow.periapsisAltitude < 0 && apoErr < 30000) || s2Prop < 8000) {
+            vrDes = Math.min(vrDes, 0);
           }
           var gRadial = Sim.gravityAtAltitude(EARTH,
             Math.max(0, d.altitude)) - vh * vh / rNow;
