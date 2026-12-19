@@ -4,7 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
-<meta name="universe-build" content="2026-12-19-deep-local-42"/>
+<meta name="universe-build" content="2026-12-19-deep-local-43"/>
 <script>
 /* Entry watchdog (polish36): installed before every shell resource.
    Picker pills were dead until app.js evaluated (~4.35 MiB sync
@@ -15,7 +15,7 @@
    choice, and surfaces failure/20s-stall with Reload/Keep-waiting.
    ready() from app.js clears everything. Never blocks entry. */
 (function(){
- var TOTAL=55,loaded=0,seen=[],ready=false,failed=null,pending=null,lastProgress=Date.now(),stallShown=false;
+ var TOTAL=56,loaded=0,seen=[],ready=false,failed=null,pending=null,lastProgress=Date.now(),stallShown=false;
  window.__entryFrac=0;window.__entryPendingChoice=null;
  function frac(){return ready?1:Math.min(0.99,loaded/TOTAL);}
  function el(id){return document.getElementById(id);}
@@ -58,7 +58,7 @@
   report:function(){return{loaded:loaded,total:TOTAL,frac:frac(),ready:ready,failed:failed,pending:pending};}};
 })();
 </script>
-<script src="universe-build.js?v=2026-12-19-deep-local-42"></script>
+<script src="universe-build.js?v=2026-12-19-deep-local-43"></script>
 <!-- PWA (Batch 8): manifest only, deliberately no service worker — -->
 <link rel="manifest" href="manifest.webmanifest"/>
 <meta name="theme-color" content="#02030a"/>
@@ -74,11 +74,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <!-- Batch 7 script diet (plan 3.7, safe subset): preload the critical -->
-<link rel="preload" href="style.css?v=2026-12-19-deep-local-42" as="style">
+<link rel="preload" href="style.css?v=2026-12-19-deep-local-43" as="style">
 <link rel="preload" href="lib/three.min.js" as="script">
-<link rel="preload" href="app.js?v=2026-12-19-deep-local-42" as="script">
-<link rel="stylesheet" href="style.css?v=2026-12-19-deep-local-42">
-<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-19-deep-local-42">
+<link rel="preload" href="app.js?v=2026-12-19-deep-local-43" as="script">
+<link rel="stylesheet" href="style.css?v=2026-12-19-deep-local-43">
+<link rel="stylesheet" href="universe-cockpit.css?v=2026-12-19-deep-local-43">
 <style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(90% 90% at 50% 50%,#050914 0%,#010208 72%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:min(72vmin,420px);height:min(72vmin,420px);border-radius:50%;background:conic-gradient(from 0deg,#ff5a3c,#ff2e63,#a855f7,#0ea5e9,#22d3ee,#2563eb,#c084fc,#ff5a3c);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);filter:drop-shadow(0 0 26px rgba(99,102,241,.65));animation:appOrbit 9s linear infinite;position:absolute;opacity:.9}#appLoading .word,#appLoading .sub{position:relative;z-index:1}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}#cockpitMount{position:fixed;right:calc(10px + env(safe-area-inset-right));bottom:calc(var(--ctlH,84px) + 10px);z-index:35;width:min(340px,calc(100vw - 20px));max-height:45dvh;overflow:auto;border-radius:14px}</style>
 </head>
 <body>
@@ -330,10 +330,10 @@
 <label>Grid <select id="lcGrid"><option value="16">16³</option><option value="24" selected>24³</option><option value="32">32³</option><option value="48">48³</option></select></label>
 <label>Domain <select id="lcDomain"><option value="72">72 m</option><option value="120">120 m</option><option value="180">180 m</option><option value="220" selected>220 m</option><option value="280">280 m</option><option value="360">360 m</option></select></label>
 <label>Wind <select id="lcWind"><option value="0">Calm</option><option value="3" selected>3 m/s</option><option value="8">8 m/s</option></select></label>
-<label>Pad width (m) <input id="lcPadScale" type="range" min="25" max="200" step="5" value="75"></label><label>Pad elevation offset (m) <input id="lcPadOffset" type="range" min="-20" max="20" step=".5" value="0"></label><label class="lcAsset">Original animation preview <select id="lcClip"><option value="">Mission mode</option></select></label><label class="lcAsset" style="display:none">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset" style="display:none">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original full-resolution LUNX V60 required</small><small id="lcGpu">Starting fluid</small><button id="lcBenchmark" type="button">Measure device FPS (15 s)</button><small id="lcBenchmarkStatus" role="status">Actual device rendering performance</small><button id="lcBenchmarkCopy" type="button" hidden>Copy performance report</button><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
-<details id="lcFlightLab"><summary class="icon-btn" aria-label="Flight control" title="Flight control">✈️</summary><div class="lcFlightGrid"><label>Vehicle<select id="lcVehicle"><option value="falcon9">Falcon 9</option><option value="falcon-heavy" selected>Falcon Heavy</option></select></label><label>Follow / fly booster<select id="lcFollowCore"><option value="centre" selected>Centre booster</option><option value="side-left">Left booster</option><option value="side-right">Right booster</option><option value="dragon">Crew Dragon</option></select></label><small>Falcon Heavy: three cores, side boosters return to LZ-1 / LZ-2, centre booster to the droneship. Vehicle can be switched on the pad, not in flight. Manual guidance flies the selected booster; the others stay guided.</small><label>Spacecraft<select id="lcSpacecraft"><option value="crew-dragon" selected>Crew Dragon (real)</option><option value="dragon-sm">Dragon + service module (modelled kit)</option><option value="orion-esm">Orion + ESM (real)</option></select></label><label>Guidance<select id="lcGuidance"><option value="autopilot" selected>Autopilot</option><option value="manual">Manual</option></select></label><label>Throttle<input id="lcThrottle" type="range" min="0" max="100" step="1" value="100"></label><label>Pitch from vertical (°)<input id="lcPitch" type="range" min="-30" max="120" step="1" value="0"></label><button type="button" id="lcStageBtn">Stage now</button><button type="button" id="lcAbortBtn" aria-label="Abort" title="Abort — cut thrust, start abort sequence">🛑</button><button type="button" id="lcThrottleAuto">Auto throttle</button><label>Mission destination<select id="lcMissionDestination"><option value="earth">Earth orbit</option><option value="moon" selected>Moon orbit</option><option value="mars">Mars orbit</option><option value="manual">Manual / remain in launch view</option></select></label><label>Declared Dragon maneuver fuel (kg)<input id="lcDragonFuel" type="number" min="0" max="65000" step="10" value="27500"></label><small>Earth parking orbit first. Other destinations use finite propulsion, not the discarded Falcon stage. Fuel must be declared; no fuel is assumed, and declared fuel is honoured exactly — never silently capped. Fuel beyond the capsule's nominal capacity is declared propulsion-kit mass the Falcon must lift; physics decides whether it reaches orbit. You may also declare more fuel in parking orbit. Provisional model: 300 s assumed Isp, four 400 N Draco thrusters (1.6 kN assumed effective axial thrust). Landing is a separate vehicle decision.</small><small id="lcFuelWarn"></small><button type="button" id="lcContinueDragon">Continue with Crew Dragon after separation</button><label>Target orbit (km)<input id="lcTargetAlt" type="number" min="100" max="100000" step="10" value="200"></label><label>Inclination (°)<input id="lcTargetInc" type="number" min="0" max="180" step="0.1" value="28.6084"></label><label>Heat shield<select id="lcHeatShield"><option value="leo">LEO shield (320 kg ablative)</option><option value="lunar" selected>Lunar-return shield (850 kg ablative, +530 kg dry)</option></select></label><label>Lunar orbit<select id="lcLunarOrbit"><option value="0" selected>Elliptical capture (fuel-optimal, proven round trip)</option><option value="100">Circular 100 km (Apollo-style)</option><option value="300">Circular 300 km</option><option value="1000">Circular 1,000 km</option><option value="2000">Circular 2,000 km</option></select></label><label>Capsule mass (kg)<input id="lcPayload" type="number" min="1000" max="50000" step="1" value="12519"></label><label>Reserve (t)<input id="lcReserve" type="number" min="0" max="395" step="1" value="30"></label><label><input id="lcFreeLanding" type="checkbox"> Untargeted booster descent</label><label>Landing downrange (km)<input id="lcLandDown" type="number" min="-1000" max="1000" step="1" placeholder="scene LZ"></label><small id="lcDvWarn"></small><small id="lcMissionWarn"></small><small>Manual guidance: pitch and throttle are yours — the physics decides the outcome, including a crash. The throttle slider drives manual throttle, or overrides autopilot throttle. Retargets warn when the delta-v budget cannot afford them; nothing is ever refused.</small></div></details>
+<label>Pad width (m) <input id="lcPadScale" type="range" min="25" max="200" step="5" value="75"></label><label>Pad elevation offset (m) <input id="lcPadOffset" type="range" min="-20" max="20" step=".5" value="0"></label><label class="lcAsset">Animation <select id="lcClip"><option value="">Mission mode</option></select></label><label class="lcAsset" style="display:none">Load launchpad GLB <input id="lcPadAsset" type="file" accept=".glb"></label><label class="lcAsset" style="display:none">Load LUNX GLB <input id="lcAsset" type="file" accept=".glb"></label><small id="lcAssetStatus">Original full-resolution LUNX V60 required</small><small id="lcGpu">Starting fluid</small><button id="lcBenchmark" type="button">Measure device FPS (15 s)</button><small id="lcBenchmarkStatus" role="status">Actual device rendering performance</small><button id="lcBenchmarkCopy" type="button" hidden>Copy performance report</button><small><a href="?renderer=webgpu" style="color:#7dd3fc">Native WebGPU (experimental)</a> · <a href="?renderer=webgl" style="color:#7dd3fc">WebGL fallback</a></small></div></details>
+<details id="lcFlightLab"><summary class="icon-btn" aria-label="Flight control" title="Flight control">✈️</summary><div class="lcFlightGrid"><label>Vehicle<select id="lcVehicle"><option value="falcon9">Falcon 9</option><option value="falcon-heavy" selected>Falcon Heavy</option></select></label><label>Follow<select id="lcFollowCore"><option value="centre" selected>Centre booster</option><option value="side-left">Left booster</option><option value="side-right">Right booster</option><option value="dragon">Crew Dragon</option></select></label><small>Falcon Heavy: three cores, side boosters return to LZ-1 / LZ-2, centre booster to the droneship. Vehicle can be switched on the pad, not in flight. Manual guidance flies the selected booster; the others stay guided.</small><label>Spacecraft<select id="lcSpacecraft"><option value="crew-dragon" selected>Crew Dragon (real)</option><option value="dragon-sm">Dragon + service module (modelled kit)</option><option value="orion-esm">Orion + ESM (real)</option></select></label><label>Guidance<select id="lcGuidance"><option value="autopilot" selected>Autopilot</option><option value="manual">Manual</option></select></label><label>Throttle<input id="lcThrottle" type="range" min="0" max="100" step="1" value="100"></label><label>Pitch (°)<input id="lcPitch" type="range" min="-30" max="120" step="1" value="0"></label><button type="button" id="lcStageBtn">Stage now</button><button type="button" id="lcAbortBtn" aria-label="Abort" title="Abort — cut thrust, start abort sequence">🛑</button><button type="button" id="lcThrottleAuto">Auto throttle</button><label>Destination<select id="lcMissionDestination"><option value="earth">Earth orbit</option><option value="moon" selected>Moon orbit</option><option value="mars">Mars orbit</option><option value="manual">Manual / remain in launch view</option></select></label><label>Extra kit fuel (kg)<input id="lcDragonFuel" type="number" min="0" max="1000000" step="10" value="25000"></label><small>Earth parking orbit first. Other destinations use finite propulsion, not the discarded Falcon stage. Fuel must be declared; no fuel is assumed, and declared fuel is honoured exactly — never silently capped. Fuel beyond the capsule's nominal capacity is declared propulsion-kit mass the Falcon must lift; physics decides whether it reaches orbit. You may also declare more fuel in parking orbit. Provisional model: 300 s assumed Isp, four 400 N Draco thrusters (1.6 kN assumed effective axial thrust). Landing is a separate vehicle decision.</small><small id="lcFuelWarn"></small><button type="button" id="lcContinueDragon">Continue in orbit</button><label>Target orbit (km)<input id="lcTargetAlt" type="number" min="100" max="100000" step="10" value="200"></label><label>Inclination (°)<input id="lcTargetInc" type="number" min="0" max="180" step="0.1" value="28.6084"></label><label>Heat shield<select id="lcHeatShield"><option value="leo">LEO shield (320 kg ablative)</option><option value="lunar" selected>Lunar-return shield (850 kg ablative, +530 kg dry)</option></select></label><label>Lunar orbit<select id="lcLunarOrbit"><option value="0" selected>Elliptical capture (fuel-optimal, proven round trip)</option><option value="100">Circular 100 km (Apollo-style)</option><option value="300">Circular 300 km</option><option value="1000">Circular 1,000 km</option><option value="2000">Circular 2,000 km</option></select></label><label>Capsule mass (kg)<input id="lcPayload" type="number" min="1000" max="50000" step="1" value="12519"></label><label>Reserve (t)<input id="lcReserve" type="number" min="0" max="395" step="1" value="30"></label><label><input id="lcFreeLanding" type="checkbox"> Free descent</label><label>Landing range (km)<input id="lcLandDown" type="number" min="-1000" max="1000" step="1" placeholder="scene LZ"></label><small id="lcDvWarn"></small><small id="lcMissionWarn"></small><small>Manual guidance: pitch and throttle are yours — the physics decides the outcome, including a crash. The throttle slider drives manual throttle, or overrides autopilot throttle. Retargets warn when the delta-v budget cannot afford them; nothing is ever refused.</small></div></details>
 <details id="lcReturnLab"><summary class="icon-btn" aria-label="Return lab" title="Return lab">🛬</summary><div class="lcReturnGrid"><label>Entry profile<select id="lcEntryProfile"><option value="nominal">Nominal</option><option value="shallow">Shallow</option><option value="steep">Steep</option></select></label><label>Atmosphere<select id="lcEntryDensity"><option value="1">Standard</option><option value=".75">Thin</option><option value="1.35">Dense</option></select></label><label>Simulated shield<select id="lcEntryCondition"><option value="new">Nominal</option><option value="worn">Worn</option><option value="fragile">Fragile</option></select></label><label>Lift / bank<select id="lcEntryBank"><option value="0">Lift up</option><option value="-90">Crossrange left</option><option value="-60">Bank left 60°</option><option value="60">Bank right 60°</option><option value="90">Crossrange right</option><option value="180">Lift down</option></select></label><label><input id="lcReturnBurn" type="checkbox" checked> Enable deorbit thrust</label><label>Chute logic<select id="lcChuteMode"><option value="auto">Automatic</option><option value="hold">Hold</option></select></label><button type="button" id="lcChuteRequest" disabled>Request chute (sim)</button><small id="lcReturnPreview"></small><small id="lcReturnStatus">Plan a return after orbital insertion.</small><small>Educational simulation. Heating and failure limits are approximations, not spacecraft operating limits.</small></div></details>
-  <button id="lcExit" type="button" class="icon-btn" aria-label="Leave launch" title="Leave launch">✕</button>
+  <button id="lcExit" type="button" class="icon-btn" aria-label="Leave launch" title="Leave launch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3H4v18h6M8 12h13m-5-5 5 5-5 5"/></svg></button>
 </div>
 
 <div class="legend" id="legend"><b>Solar System</b><br>Sun · 8 planets · 5 dwarfs · 27 moons · belts &amp; Halley. True proportional distances; sizes enlarged.</div>
@@ -389,60 +389,60 @@
 <script src="lib/three.min.js"></script>
 <script src="lib/astronomy.browser.min.js"></script>
 <script src="lib/satellite.min.js"></script>
-<script src="universe-flight-recorder.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-scale.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-physics.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-sim.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-lod.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-retarget.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-runtime.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-anticipate.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-core.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-falcon.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-labels.js?v=2026-12-19-deep-local-42"></script>
+<script src="universe-flight-recorder.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-scale.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-physics.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-sim.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-lod.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-retarget.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-runtime.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-anticipate.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-core.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-falcon.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-labels.js?v=2026-12-19-deep-local-43"></script>
 <!-- universe-gfx.js stays loaded for attachContextLossRecovery only; -->
-<script src="universe-gfx.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-human.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-env.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-cockpit.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-ephemeris.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-road-materials.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-site-grade.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-regional-tiles.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-terrain.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-earth-tiles.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-physical-atmosphere.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-continuous-earth.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-transit.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-scene-lod.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-scenery-lod.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-vehicle-batch.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-surface-passes.js?v=2026-12-19-deep-local-42"></script>
+<script src="universe-gfx.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-human.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-env.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-cockpit.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-ephemeris.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-road-materials.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-site-grade.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-regional-tiles.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-terrain.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-earth-tiles.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-physical-atmosphere.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-continuous-earth.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-transit.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-scene-lod.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-scenery-lod.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-vehicle-batch.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-surface-passes.js?v=2026-12-19-deep-local-43"></script>
 <!-- batch41: return-preview lazy-loaded on Return click, not cold shell -->
-<script src="universe-return-visual.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-vehicle-detail.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-cabin-hero.js?v=2026-12-19-deep-local-42"></script>
-<script src="lunx-model.js?v=2026-12-19-deep-local-42"></script>
-<script src="lunx-assets.js?v=2026-12-19-deep-local-42"></script>
+<script src="universe-return-visual.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-vehicle-detail.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-cabin-hero.js?v=2026-12-19-deep-local-43"></script>
+<script src="lunx-model.js?v=2026-12-19-deep-local-43"></script>
+<script src="lunx-assets.js?v=2026-12-19-deep-local-43"></script>
 <!-- Deferred (Batch 7): UniverseCinematic is read only inside -->
-<script defer src="universe-cinematic.js?v=2026-12-19-deep-local-42"></script>
+<script defer src="universe-cinematic.js?v=2026-12-19-deep-local-43"></script>
 <!-- Minified module builds (2026-12-13 iPhone fault): the unminified -->
 <script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
 <div id="cockpitMount" aria-label="Spacecraft cockpit panel"></div>
-<script src="universe-scene.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-stream.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-fluid.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-cockpit3d.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-missions.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-integration.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-ui-ux.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-realism.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-descent-visual.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-observer.js?v=2026-12-19-deep-local-42"></script>
-<script src="universe-observation.js?v=2026-12-19-deep-local-42"></script>
+<script src="universe-scene.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-stream.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-fluid.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-cockpit3d.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-missions.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-integration.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-ui-ux.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-realism.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-descent-visual.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-observer.js?v=2026-12-19-deep-local-43"></script>
+<script src="universe-observation.js?v=2026-12-19-deep-local-43"></script>
 <script>if(window.UniverseObserver)UniverseObserver.syncPhysics();</script>
 <!-- Batch 7: bootstrap last. It appends app.js (preloaded above); -->
-<script src="renderer-bootstrap.js?v=2026-12-19-deep-local-42"></script>
+<script src="renderer-bootstrap.js?v=2026-12-19-deep-local-43"></script>
 
 </body>
 </html>

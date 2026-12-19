@@ -1033,3 +1033,65 @@ body.entry-simulation .controls,body.entry-simulation .top,body.entry-simulation
 body.entry-simulation #trajectoryMapBubble{display:flex}
 body.entry-observation #trajectoryMapBubble,body.entry-observation #trajectoryMapPanel{display:none!important}
 #trajectoryMapPanel{position:fixed;left:50%;transform:translateX(-50%);top:calc(116px + env(safe-area-inset-top));bottom:auto;z-index:9997;width:min(94vw,430px);max-height:82vh;overflow:auto;background:rgba(8,12,24,.96);color:#fff;border:1px solid #3b82f6;border-radius:14px;padding:10px 12px;font:14px system-ui;text-align:center}
+
+/* Compact flight setup. The sky stays interactive between controls. */
+body.wt-open #wtSheet,body.wt-info-open #wtInfo{
+ bottom:calc(10px + env(safe-area-inset-bottom));max-height:calc(100dvh - 20px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+ padding:12px 14px;border:1px solid #ffffff30;border-radius:23px;background:linear-gradient(135deg,#111e32fa,#060e1bfa);
+ box-shadow:0 8px 28px #0006;box-sizing:border-box;
+}
+body.wt-open #launchBtns,body.wt-open .controls,body.wt-open #launchHudBubble,body.wt-open #flightRecorderUI,body.wt-open #launchHud{display:none!important}
+#wtTitle{flex:1;font-size:18px;line-height:1.1;color:white;letter-spacing:-.3px}
+#wtStepTitle{margin:0 0 11px;font-size:12px;font-weight:650;color:#9fbbd3}
+#wtSheet #wtDots{display:none}
+#wtSheet #wtTools{background:transparent;border:1px solid #93c5fd50;border-radius:20px;font-size:13px;color:#bceaff;padding:6px 10px;min-height:36px}
+#wtSheet .wt-step{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#wtSheet .wt-step>label{padding:0;gap:7px;line-height:22px;display:block;font-size:12px;font-weight:550}
+#wtSheet .wt-step>label:only-child,#wtSheet .wt-step>small{grid-column:1/-1}
+#wtSheet .wt-step>label>input:not([type=checkbox]),#wtSheet .wt-step>label>select{display:block;width:100%;min-height:44px;font-size:16px;box-sizing:border-box;margin:4px 0 0}
+#wtSheet .wt-step>label>select{background:#a6e5ff;color:#08253a;font-weight:750;font-size:14px;padding:0 3px;border-color:transparent;cursor:pointer}
+#wtSheet .wt-step>label:has(select)::before{content:'✓ ';color:#9ee3ff;font-weight:bold}
+#wtSheet .wt-step>label:has(input[type=checkbox]){display:flex;line-height:16px;padding:12px 20px 8px 6px;gap:3px}
+#wtSheet .wt-i{display:grid;place-items:center;top:-4px;right:-3px;color:#a9ddff;font:italic bold 18px Georgia,serif;width:31px;height:31px;cursor:pointer}
+#wtSheet .wt-i::before{content:'';position:absolute;inset:5px;border:1px solid currentColor;border-radius:50%}
+#wtSheet .wt-checked .wt-i,#wtSheet .wt-btnwrap:has([aria-pressed=true]) .wt-i{color:#163c51}
+#wtSheet .wt-nav{background:none;position:static;gap:9px;margin-top:14px}
+#wtSheet .wt-nav button{min-height:44px;border-radius:14px}
+#wtSheet #wtNext{flex:1.5;color:#071c2a;background:#a6e5ff;font-weight:750}
+#wtSheet #wtSummary{font-variant-numeric:tabular-nums;color:#d4e9f5;line-height:1.35;font-size:13px;margin-top:12px}
+#wtSheet #wtSummary.wt-warn{color:#ffd098}
+#wtSheet .wt-note{display:none}
+#wtSheet .wt-btnwrap{min-width:0}
+#wtSheet .wt-step .wt-btnwrap>button:first-child{padding:10px 25px 10px 8px;line-height:1.15;font-size:13px;min-height:58px}
+#wtInfo #wtInfoSimple{padding-right:38px;font-size:17px;line-height:1.34}
+#wtInfo #wtInfoScience{font-size:14px;line-height:1.45;color:#bddaf4}
+body.launching #flightRecorderUI{bottom:calc(64px + env(safe-area-inset-bottom))!important}
+@media(max-width:410px){
+ #wtSheet .wt-step[data-step="0"],#wtSheet .wt-step[data-step="7"]{grid-template-columns:1fr}
+}
+@media(max-height:430px){
+ body.wt-open #wtSheet{width:auto;max-width:510px;padding:6px 12px;left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));margin:auto}
+ #wtSheet #wtStepTitle{position:absolute;top:15px;right:150px}
+ #wtSheet .wt-nav,#wtSheet #wtSummary{margin-top:6px}
+}
+/* A saved log is available on demand. Its container must never eat taps
+   on the launch row, even when the previous session ended abruptly. */
+body.launching #flightRecorderUI,body.launching.launch-hud-open #flightRecorderUI{
+ left:auto!important;right:calc(10px + env(safe-area-inset-right))!important;
+ bottom:calc(70px + env(safe-area-inset-bottom))!important;pointer-events:none!important;
+ display:flex;flex-direction:column;align-items:flex-end;
+}
+body.launching #flightRecorderUI>*{pointer-events:auto}
+body.launching #frPanel{max-height:calc(100dvh - 145px - env(safe-area-inset-bottom));overflow:auto}
+body.launching #frPrev{margin:0 0 10px}
+body.launching #launchBtns{left:0;right:0;transform:none;margin:auto;align-items:center;gap:clamp(2px,1vw,8px);flex-wrap:nowrap}
+body.launching #launchBtns #lcExit,body.launching #launchBtns #lcSound{
+ position:fixed;left:calc(10px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top));background:#091323e8;color:white;border:1px solid #ffffff38
+}
+body.launching #launchBtns #lcSound{left:calc(60px + env(safe-area-inset-left))}
+body.launching #lcWarp{width:68px;min-width:60px;padding:7px 3px;text-align:center;font-size:15px}
+body.wt-open #trajectoryMapBubble,body.launching.launch-hud-open #trajectoryMapBubble{display:none!important}
+body.launching.wt-open #launchBtns,body.launching.wt-open #flightRecorderUI{display:none!important}
+@media(max-width:365px){
+ body.launching #launchBtns #lcDetails{position:fixed;left:calc(110px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top))}
+}
