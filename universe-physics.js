@@ -2125,7 +2125,7 @@ function finitePropulsionCmd(s,target,points){
     * apoapsis off-plane angle, and fly the best. Closed-loop,
     * geometry-agnostic, budget-capped per pass. */
    if(prop._alignDir){
-    prop._alignLast=s.elapsed;
+    prop._alignLast=s.elapsed;prop._depLastBurnAt=s.elapsed;
     if(trackBurn(prop,'_align')>=59.999)prop._alignDir=null;
     else return mul(prop._alignDir,1e6);
    }
@@ -2160,6 +2160,19 @@ function finitePropulsionCmd(s,target,points){
      prop._alignLast=undefined;return mul(bestDir,1e6);}
    }
    if(r<8e7)prop._alignChecked=false;
+   /* deep-local-29 phasing anti-stall: owner deep-local-28 plane
+    * 5.0deg, apo 210k, dv 3304, last burn 1.74M s ago, T+34d loop.
+    * Candidate search can reject every 60 m/s burn (score threshold)
+    * forever. After 5 d in phasing with plane >2.9deg, force the
+    * geometric plane rotation at apoapsis: steer velocity toward
+    * its Moon-plane projection, 60 m/s per pass, real fuel. */
+   if(moonNormal&&planeAngle>0.05&&r>0.9*rApo&&cosNu<-Math.cos(0.15)&&
+      prop.fuelKg>650&&eps<0&&!prop._alignDir&&
+      s.elapsed-(prop._phasingSince??s.elapsed)>5*86400){
+    const vMag=norm(vVec),proj=sub(vVec,mul(moonNormal,dot(vVec,moonNormal)));
+    if(norm(proj)>1){const desired=mul(unit(proj),vMag),dv=sub(desired,vVec);
+     if(norm(dv)>1){prop._alignDir=unit(dv);startBurn(prop,'_align');prop._alignLast=undefined;prop._depLastBurnAt=s.elapsed;return mul(prop._alignDir,1e6);}}
+   }
    /* Perigee maintenance: lunar perturbation decays perigee
     * over successive phasing orbits; a prograde burn at
     * apoapsis raises it cheaply. Keep final-burn fuel. */
