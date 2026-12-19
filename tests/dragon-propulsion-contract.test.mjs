@@ -43,3 +43,12 @@ test('zero-kit inventory preserves launch mass and burns finite fuel',()=>{
  near(escape.spent,1);
  assert.ok(escape.power<1);
 });
+
+test('full baseline inventory also applies below 12062 kg wet mass',()=>{
+ for(const wet of [9500,10000,12000,12500]){
+  const inv=D.inventory(wet,0);
+  assert.equal(inv.onboardKg,2562);
+  assert.equal(inv.dryKg,wet-2562);
+  assert.equal(inv.flownMassKg,wet);
+ }
+});
