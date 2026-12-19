@@ -4216,6 +4216,14 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  if(travelStep){var _ts=travelStep;travelStep=null;try{_ts(now);_ts.__attempts=0}catch(_tse){/* deep-local-21: bounded retry killed departure forever — 3 throws and guidance never ran again while the clock raced to T+41d, dv frozen at 29, HUD stale. Physics step must never die: log throttled, always requeue next frame (fresh dt each attempt). */_ts.__attempts=(_ts.__attempts||0)+1;if(_ts.__attempts===1||_ts.__attempts%300===0){try{window.UniverseFlightRecorder?.event('error',{where:'travel-step',attempts:_ts.__attempts,message:String(_tse&&_tse.message||_tse)},true);}catch(e){}}if(typeof physicalTransfer!=='undefined'&&physicalTransfer&&!travelStep)queueTravelStep(_ts);}}
  if(window.UniverseTransit&&UniverseTransit.frame(renderer,frameDt)){hideAllLabels();hideInfoPanel()} else if(flight?.active&&flight.physical&&approachViewOn&&!surfaceActive){const id=flight.targetKey,center=bodyPositionKm(id),eye=flight.physical.p.map(v=>v/1000);if(center){const offset=eye.map((v,i)=>v-center[i]),range=Math.hypot(...offset);setDestinationView(id,range,offset,eye);hideAllLabels();hideInfoPanel();renderDestinationFrame();}} else if(physicalTransfer&&destinationView){hideAllLabels();hideInfoPanel();renderDestinationFrame()} /* batch53: transfer owns render, overlay state cannot fall through to launch scene and re-pose adopted capsule */ else if((simOrbit||travelAnim)&&destinationView&&!(_travelOvEl||(_travelOvEl=document.getElementById('travelOv'))).hidden){hideAllLabels();hideInfoPanel();renderDestinationFrame()} else if(surfaceActive){updateSurface(dt); if(launchActive)updateLaunch(dt); updateSiteTags(); hideAllLabels(); hideInfoPanel(); if(!qaMode){const L=launchActive?lcSurf():null;if(!L?.assetLoading){renderSurfaceFrame();if(L?.firstFramePending)finishLaunchFirstFrame(L);}}}   // fix3: a dive transit is already the sim — no labels ride along into the surface scene
  else if(launchActive){updateLaunch(dt);hideAllLabels();hideInfoPanel();renderer.render(scene,camera)}   // fix3: launch rides the main scene without surfaceActive — the label gate must still run here, or stale tags survive the pad
+ else if(typeof isSimulationEntry==='function'&&isSimulationEntry()){
+  /* deep-local-33 owner: no Observation view at all in Simulation.
+   * Unmatched state must never fall through to observatory
+   * scene/camera/labels/controls. Destination view renders;
+   * otherwise hold last Simulation frame (no swap). */
+  hideAllLabels();hideInfoPanel();
+  if(destinationView)renderDestinationFrame();
+ }
  else{
   /* NO AUTO-LAND (2026-12-10): Zooming in NEVER auto-lands (2026-12-10): the zoom floor hugs a followed
      body (1.06× its radius) so you can skim close, but descent starts only
@@ -6951,11 +6959,15 @@ function destinationObject(id){
   * proves identity. Geometry stays destination relief/sphere at true
   * radius ratio; texture identity is the continuous globe's. */
  var _simGlobe=false;
- if(id==='earth'&&typeof isSimulationEntry==='function'&&isSimulationEntry()){
+ if(typeof isSimulationEntry==='function'&&isSimulationEntry()){
+  /* deep-local-33: Simulation never renders observatory material
+   * objects. Every destination body gets Simulation-owned material
+   * carrying the same real texture; Earth prefers continuous atlas.
+   * No silent observation-copy fallback. */
   var _cont=(typeof lcSurf==='function'?lcSurf():null)?.continuous;
-  var _atlas=_cont?.atlas?.texture;
-  if(_atlas){mesh.traverse(function(o){if(o.isMesh&&o.material&&!Array.isArray(o.material)){o.material=new THREE.MeshStandardMaterial({map:_atlas,roughness:.82,metalness:0,side:THREE.DoubleSide,fog:false}); /* deep-local-32 same material params as continuous globe, not observatory copy */}});
-   mesh.name='Simulation Earth globe — continuous NASA atlas';_simGlobe=true;}
+  var _atlas=id==='earth'?_cont?.atlas?.texture:null;
+  mesh.traverse(function(o){if(o.isMesh&&o.material&&!Array.isArray(o.material)){var _map=_atlas||o.material.map||null;o.material=new THREE.MeshStandardMaterial({map:_map,color:o.material.color?o.material.color.clone():0xffffff,roughness:.82,metalness:0,side:THREE.DoubleSide,fog:false});}});
+  if(id==='earth'){mesh.name='Simulation Earth globe — continuous NASA atlas';_simGlobe=!!_atlas;}
  }
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
 
