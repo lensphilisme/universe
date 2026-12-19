@@ -1418,8 +1418,21 @@
       return n > 1e-9 ? Sim.vScale(h, 1 / n) : frame.east;
     }
     function dirOfPitchPlane(pitch, frame) {
-      return Sim.vAdd(Sim.vScale(hPlaneOf(frame), Math.cos(pitch)),
+      var dir = Sim.vAdd(Sim.vScale(hPlaneOf(frame), Math.cos(pitch)),
                       Sim.vScale(frame.up, Math.sin(pitch)));
+      /* deep-local-40 audit P0: Earth-rotation credit (408 m/s east)
+         is out of the ascent plane for any non-east/west target and
+         1-DOF pitch steering never removed it — inc 51.6 missed by
+         2 deg and S2 burned dry. Add cross-track (yaw) steering:
+         thrust component along -planeNormal proportional to the
+         out-of-plane velocity, capped at sin(15 deg). */
+      var normal = ascentPlaneNormal();
+      var vNormal = Sim.vDot(main.vel, normal);
+      var yaw = clamp(-vNormal / 1500, -0.259, 0.259);
+      if (Math.abs(yaw) > 1e-6) {
+        dir = Sim.vUnit(Sim.vAdd(dir, Sim.vScale(normal, yaw)));
+      }
+      return dir;
     }
     function slewPitch(current, desired, maxRateDegS, dt) {
       var diff = wrapPi(desired - current);
@@ -1915,13 +1928,25 @@
           }
           var gRadial = Sim.gravityAtAltitude(EARTH,
             Math.max(0, d.altitude)) - vh * vh / rNow;
-          var aDesH = clamp(0.004 * (vCircTarget - vh), 1, 60);
+          /* deep-local-40 audit: use vis-viva vhDes (was dead) and
+             allow retrograde demand when apoapsis overshot — the
+             +1 floor could never brake an overshoot. */
+          var aDesH = clamp(0.004 * (vhDes - vh),
+            apoErr < -10000 ? -20 : 1, 60);
           var aDesR = clamp(0.08 * (vrDes - d.vr) + gRadial, -40, 40);
           var desiredPitch2 = clamp(Math.atan2(aDesR, aDesH),
             ((isHeavy() ? HEAVY.s2MinPitchDeg : -10) - (apoErr < -10000 ? 15 : 0)) * DEG, 42 * DEG);
           main.pitch = slewPitch(main.pitch, desiredPitch2, 5.0, dt);
           throttle2 = clamp(55 * mass / thrustMax2, 0.39, 1); // g-limit
-          if (apoErr < 5000 && /* deep-local-39: coast-circularise at every target, not only >250 km */
+          if (apoErr < 5000 &&
+              /* deep-local-40 audit P0: apoapsis-on-target alone is
+                 not a circularisation setup. Heavy Moon-mass at SES:
+                 periapsis -5,397 km, vh half circular — coasting
+                 wasted the burn and SECO failed -286x193 km. Only
+                 coast when periapsis is above ground and horizontal
+                 speed is near circularisation speed. */
+              elNow.periapsisAltitude > 0 &&
+              vh > 0.85 * vhDes &&
               elNow.periapsisAltitude < opts.targetAltitudeM - 50000 &&
               d.altitude < elNow.apoapsisAltitude - 5000 && d.vr > 0) {
             // Apoapsis on target, periapsis low: coast to apoapsis

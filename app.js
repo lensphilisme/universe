@@ -1908,7 +1908,7 @@ function sgpOffset(id){
  var rec=SGP.recs[id]; if(!rec||typeof satellite==='undefined')return null;
  try{var pv=satellite.propagate(rec,new Date(simMs));
   if(!pv||!pv.position||typeof pv.position.x!=='number')return null;
-  var p=pv.position, off=new THREE.Vector3(p.x,p.z,-p.y), km=off.length();
+  var p=pv.position, off=new THREE.Vector3(p.x,-p.y*0.397777+p.z*0.917482,-p.y*0.917482-p.z*0.397777), km=off.length(); /* deep-local-40 ECI */
   var cr=craftRecs[id]?craftRecs[id].cr:null;
   var rr=cr&&cr._orbR?cr._orbR:localOrbitR(planetRecs.earth.el.vr,km);
   if(id==='iss'&&pv.velocity){SGP.issAlt=km-6371;SGP.issVel=Math.sqrt(pv.velocity.x*pv.velocity.x+pv.velocity.y*pv.velocity.y+pv.velocity.z*pv.velocity.z)}
@@ -4635,7 +4635,7 @@ MOONS.forEach(function(mn,mi){
  var parent=planetRecs[mn.p]; if(!parent)return;
  var pc=new THREE.Color(mn.c), lum=0.2126*pc.r+0.7152*pc.g+0.0722*pc.b;
  var pDiam=parseFloat(String(parent.el.diam).replace(/[^0-9.]/g,''))||1000;
- var angDeg=2*Math.atan(pDiam/2/mn.dist)*180/Math.PI;
+ var angDeg=2*Math.asin(Math.min(1,pDiam/2/mn.dist))*180/Math.PI; /* deep-local-40 exact angular diameter */
  var pTex={earth:'earth',jupiter:'jupiter',saturn:'saturn',neptune:'neptune',uranus:'uranus',mars:'mars',pluto:'pluto'}[parent.el.id]||'moon';
  var sunDeg=0.533/Math.max(0.2,parent.el.a);
  SURF[key]={name:mn.n,id:key,generated:true,sky:0x01020a,fog:0x01020a,fogFar:3000,hemiSky:0x8a93a5,hemiGnd:0x1a1c20,hemiI:0.5,sunCol:0xffffff,sunI:2.6,sunYaw:0.5,sunPitch:0.45,sunSize:Math.max(4,sunDeg*12.7),startYaw:1.4,seed:60+mi*7,
@@ -5357,7 +5357,7 @@ function surfBodyDist(fromId,toId,ms){
  var v=surfBodyVec(fromId,toId,ms);if(!v)return null;
  return Math.hypot(v[0],v[1],v[2]);
 }
-function surfRaDec(raDeg,decDeg){var ra=raDeg*D2R,dc=decDeg*D2R;return [Math.cos(dc)*Math.cos(ra),Math.sin(dc),Math.cos(dc)*Math.sin(ra)];}
+function surfRaDec(raDeg,decDeg){var ra=raDeg*D2R,dc=decDeg*D2R;return [Math.cos(dc)*Math.cos(ra),Math.cos(dc)*Math.sin(ra),Math.sin(dc)]; /* deep-local-40: equatorial Y/Z order */}
 /* Body-fixed basis {X,Y,Z} in J2000 equatorial coords: X = prime meridian
    on the equator, Y = 90 deg east of X, Z = north pole. */
 function surfBasis(id,ms){
@@ -6133,7 +6133,7 @@ function updateSurface(dt){
  if(_regTex||!_regEntry?.groundAtlasFile)terrainLOD?.setAtlas?.(_regTex||skyRealObj(currentSurf.id)?.material?.map);
  surfCache[currentSurf.id]?.userData.terrainTiles?.update?.(surfCamera);
  surfSimS+=dt; /* fix3 item 15 — accumulated surface sim-time, so a live drive can measure walk speed and jump hang time in sim-seconds: wall time is frame-rate dependent under SwiftShader (dt is clamped to 0.1 s/frame), so a 5 s wall walk is only ~0.5 sim-seconds there */
- var k=dampK(4.2,dt); surfYaw+=(surfYawT-surfYaw)*k; surfPitch+=(surfPitchT-surfPitch)*k;
+ var k=dampK(4.2,dt); surfYaw+=Math.atan2(Math.sin(surfYawT-surfYaw),Math.cos(surfYawT-surfYaw))*k; /* deep-local-40 wrap */ surfPitch+=(surfPitchT-surfPitch)*k;
  var gNum=surfaceGravity(currentSurf.id)||9.80665;
  var prevTerrY=surfHeight(currentSurf,surfPos.x,surfPos.z),prevSurfX=surfPos.x,prevSurfZ=surfPos.z;
  if(walking&&!exitingSurface){/* trimmed */
@@ -6409,7 +6409,7 @@ function bodyPositionKm(id,ms){
    if(sgpRec&&typeof satellite!=='undefined'){
     try{var pv=satellite.propagate(sgpRec,new Date(ms));
      if(pv&&pv.position){var ep=bodyPositionKm('earth',ms);
-      return[ep[0]+pv.position.x,ep[1]+pv.position.z,ep[2]-pv.position.y];}}catch(e){}
+      return[ep[0]+pv.position.x,ep[1]-pv.position.y*0.397777+pv.position.z*0.917482,ep[2]-pv.position.y*0.917482-pv.position.z*0.397777]; /* deep-local-40 ECI->ecliptic obliquity */}}catch(e){}
    }
    var ep2=bodyPositionKm('earth',ms),a=(d/(cr.perMin/1440))*Math.PI*2+(id==='hubble'?2.1:0);
    return addKm(ep2,UScale.circularOffset(cr.orbKm,a,Math.asin(.42)));

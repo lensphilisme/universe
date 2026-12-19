@@ -284,26 +284,26 @@ function advanceDebris(debris,dt,points){
  if(!debris||!(dt>0))return;
  let remaining=dt,offset=0;
  while(remaining>1e-9){
-  const h=Math.min(remaining,1),pts=advancePoints(points,offset);
+  const h=Math.min(remaining,1),pts=advancePoints(points,offset),ptsEnd=advancePoints(points,offset+h); /* deep-local-40: second half-step vs end bodies (Galilean) */
   for(const f of debris.fragments){
    if(f.phase!=='falling')continue;
    f.ageS+=h;
    let v=add(f.velocityMps,mul(field(f.positionM,pts),h/2));
-   const drag=(p,vv)=>{const air=atmosphericFlow(p,vv,pts,f.beta);
+   const drag=(p,vv,pp)=>{const air=atmosphericFlow(p,vv,pp||pts,f.beta);
     if(!air)return{ v:vv,heat:0,speed:0};
     // Sutton-Graves nose-radius scaling from the capsule value.
     const heat=air.heat*Math.sqrt(1.8/Math.max(.05,f.radiusM));
     return {v:add(air.wind,mul(air.relative,1/(1+air.rho*air.speed*h/(4*f.beta)))),heat,speed:air.speed};};
    const d1=drag(f.positionM,v);v=d1.v;
    f.positionM=add(f.positionM,mul(v,h));
-   const d2=drag(f.positionM,v);v=d2.v;
-   f.velocityMps=add(v,mul(field(f.positionM,pts),h/2));
+   const d2=drag(f.positionM,v,ptsEnd);v=d2.v;
+   f.velocityMps=add(v,mul(field(f.positionM,ptsEnd),h/2));
    const heat=(d1.heat+d2.heat)/2;
    f.heatLoadJm2+=heat*h;f.peakHeatWm2=Math.max(f.peakHeatWm2,heat);
    const target=Math.max(0,Math.min(1,(Math.log10(Math.max(1,heat))-4)/1.9))*Math.max(0,Math.min(1,(d2.speed-800)/4500));
    f.glow+=(target-f.glow)*(1-Math.exp(-h/1.8));
    if(f.heatLoadJm2>=f.heatCapacityJm2){f.phase='burned';continue;}
-   const hit=pts.find(b=>b.radius>0&&norm(sub(f.positionM,b.p))<=(b.referenceRadius||b.radius));
+   const hit=ptsEnd.find(b=>b.radius>0&&norm(sub(f.positionM,b.p))<=(b.referenceRadius||b.radius));
    if(hit){f.phase='impact';
     const surf=add(hit.v||[0,0,0],hit.omega?cross(hit.omega,sub(f.positionM,hit.p)):[0,0,0]);
     f.impactSpeedMps=norm(sub(f.velocityMps,surf));f.impactBody=hit.id||null;}
@@ -1031,7 +1031,8 @@ function keplerPropagate(r0,v0,mu,dt){
  const R0=norm(r0),V02=dot(v0,v0),rv0=dot(r0,v0),sqrtMu=Math.sqrt(mu);
  const alpha=2/R0-V02/mu;
  let chi=sqrtMu*Math.abs(alpha)*dt;
- if(!(chi>0))chi=sqrtMu*dt/R0;
+ if(chi===0)chi=sqrtMu*dt/R0; /* deep-local-40: sign-aware, negative dt kept */
+ if(alpha<0){const a=1/alpha;chi=Math.sign(dt||1)*Math.sqrt(-a)*Math.log(Math.max(1e-12,(-2*mu*alpha*dt)/(rv0+Math.sign(dt||1)*Math.sqrt(-mu*a)*(1-R0*alpha))));if(!Number.isFinite(chi))chi=sqrtMu*dt/R0;}
  const stumpff=z=>{
   if(z>1e-6){const w=Math.sqrt(z);
    return [(1-Math.cos(w))/z,(w-Math.sin(w))/(w*w*w)];}
@@ -1046,6 +1047,8 @@ function keplerPropagate(r0,v0,mu,dt){
   if(Math.abs(step)<1e-6)break;
  }
  const z=alpha*chi*chi,[c2,c3]=stumpff(z);
+ const resid=(rv0/sqrtMu)*chi*chi*c2+(1-alpha*R0)*chi**3*c3+R0*chi-sqrtMu*dt;
+ if(!Number.isFinite(chi)||Math.abs(resid)>1e-3*Math.max(1,Math.abs(sqrtMu*dt)))return {p:r0.slice(),v:v0.slice(),keplerFailed:true};
  const f=1-chi*chi*c2/R0,g=dt-chi**3*c3/sqrtMu;
  const r=add(mul(r0,f),mul(v0,g)),R=norm(r);
  const gdot=1-chi*chi*c2/R,fdot=sqrtMu/(R*R0)*chi*(z*c3-1);
@@ -2590,7 +2593,7 @@ function step(s,dt,target,points,limit,cruise){
   prop.actualThrustN=prop.massFlowKgS*prop.ispS*G0;
   prop.usedDeltaVMps=(prop.usedDeltaVMps||0)+dv;
  }
- if(useControlled)controlled(s,dt,points,thrust);else{advanceSeparatedKit(s,dt,points);const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));s.v=add(s.v,mul(acc,dt));s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}
+ if(useControlled)controlled(s,dt,points,thrust);else{advanceSeparatedKit(s,dt,points);const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));const acc1=add(field(s.p,advancePoints(points,dt)),thrust);s.v=add(s.v,mul(add(acc,acc1),.5*dt)); /* deep-local-40 velocity Verlet, no secular energy growth */s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}
  // Arrival is judged on the true relative state: propagate the target by
  // its velocity over dt. The target is frozen during the substep, so
  // comparing the ship's new position against the frozen target mixed
