@@ -1929,7 +1929,7 @@
            phase === 'orbit' || phase === 'aborted') &&
           altitudeOf(main.pos) <= 0) {
         var impactSpeed = Sim.vNorm(airRelativeVelocity(main.pos, main.vel));
-        /* deep-local-36: owner Earth-orbit F9 37,530kg T+13:24
+        /* deep-local-37: owner Earth-orbit F9 37,530kg T+13:24
          * capsule inside stretched terrain alt0. Impact step had
          * penetrated below surface (warp dt x ~7km/s); wreck must
          * rest ON surface, camera never inside Earth. */
