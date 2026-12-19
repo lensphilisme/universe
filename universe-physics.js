@@ -2186,7 +2186,7 @@ function finitePropulsionCmd(s,target,points){
      Math.acos(Math.max(-1,Math.min(1,
       -dot(unit(pred.err),pred.moonDir)))):0;
     prop._phasePeriAngleDeg=periAngle*180/Math.PI;
-    if(pred.dist<(planeAngle>0.05?2.4e7:1.6e7))prop.guidancePhase='final'; /* batch55 wider gate only plane-stalled */
+    if(pred.dist<1.6e7&&planeAngle<=0.05)prop.guidancePhase='final'; /* deep-local-30: owner plane11.9 apo386k dv3882 fuel0 — final perigee burns spent all fuel raising apoapsis while plane never aligned. No final until plane <=2.9deg; phasing alignment owns fuel first. */
     else if(prop.fuelKg>350&&planeAngle<0.1&&eps<0&&
      /* Period-adjust when stuck, not after 60 days (M14):
       * 30 days in phasing without a final-burn window is
@@ -2219,6 +2219,7 @@ function finitePropulsionCmd(s,target,points){
   }
  }
  if(prop.guidancePhase==='final'){
+  if(_planeAngle>0.05){prop.guidancePhase='phasing';prop._phasingSince=s.elapsed;return [0,0,0];} /* deep-local-30 plane gate */
   if(rPeri<bodies.earth[0]+350000&&r<6e7&&r>0.9*rApo&&cosNu<-0.877)return mul(unit(vVec),1e6); /* batch65: apoapsis arc only */
   if(eps>=epsTarget)prop.guidancePhase='transfer';
   else if(perigeeBurnNow(e,cosNu,rPeri,vr))
