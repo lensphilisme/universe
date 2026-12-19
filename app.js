@@ -11114,7 +11114,7 @@ function updateLaunch(dt){
      manualThrottle:manualGuidance?lcNumInput('lcThrottle',100)/100:null
    };
    try{window.UniverseFlightRecorder?.event('launch-plan',{vehicle:options.vehicle,dragonMassKg:options.dragonMassKg,stage1ReserveKg:options.stage1ReserveKg,reserveExplicitThisSetup:!!st.reserveExplicitThisSetup,destination:lcVal('lcMissionDestination')},true);}catch(e){}
-   st._plan={vehicle:options.vehicle,dragonMassKg:options.dragonMassKg,reserveKg:options.stage1ReserveKg,targetAltM:options.targetAltitudeM};st.mission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options):UniverseFalcon.createMission(options);
+   st._plan={vehicle:options.vehicle,dragonMassKg:options.dragonMassKg,reserveKg:options.stage1ReserveKg,targetAltM:options.targetAltitudeM,targetIncDeg:options.targetInclinationDeg,guidance:options.guidance};st.mission=!qaMode&&window.UniverseFlightWorker&&typeof Worker!=='undefined'?UniverseFlightWorker.create(options):UniverseFalcon.createMission(options);
    if(st.followCore&&st.followCore!=='centre'&&st.followCore!=='dragon')lcFlightCmd({controlBooster:st.followCore});
    /* Package 2, item 7 — a new flight gets a fresh consequence engine. */
    var _eng=lcMissionsEngine();if(_eng)_eng.reset();
@@ -11553,6 +11553,11 @@ function lcReserveDefaultCorrection(plan){
   * previous ignition). A current explicit choice stays
   * warn-and-allow; physics decides. */
  var resEl=document.getElementById('lcReserve');if(!resEl)return false;
+ /* deep-local-38: 30 t reserve is the Heavy Moon setting; on a
+    single Falcon 9 it starves ascent margin (owner light-Dragon
+    SECO failure periapsis -508 km). Default F9 to 15 t unless the
+    owner explicitly chose reserve in this setup. */
+ if(!lcIsHeavy()&&Number(resEl.value)>20&&!lcReserveExplicitCurrent()){var fromF9=Number(resEl.value);resEl.value='15';lcFlightCmd({stage1ReserveKg:15000});lcSetMsg('Reserve set to 15 t for Falcon 9 — '+fromF9+' t is the Heavy setting and starves ascent margin. Change Reserve during this setup to override; physics decides.');return true;}
  var flown=plan?plan.flownMassKg:lcFuelPlan(lcNumInput('lcDragonFuel',0),lcNumInput('lcPayload',12519),lcVal('lcMissionDestination'),lcVal('lcHeatShield')).flownMassKg;
  var decision=window.UniverseHeavy?UniverseHeavy.reserveCorrectionDecision({vehicle:lcIsHeavy()?'falcon-heavy':'falcon9',flownMassKg:flown,reserveT:Number(resEl.value),explicitCurrent:lcReserveExplicitCurrent()}):{correct:lcIsHeavy()&&flown>27000&&Number(resEl.value)>30&&!lcReserveExplicitCurrent(),fromT:Number(resEl.value)};
  if(!decision.correct)return false;

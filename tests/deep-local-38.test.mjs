@@ -7,3 +7,11 @@ test('deep-local-38 Dragon return after SECO failed separates Dragon',()=>{
  assert.match(app,/lcFlightCmd\(\{abort:true,dragonReturn:true\}\)/);
  assert.doesNotMatch(app,/Still flying — the return starts after orbit insertion/);
 });
+test('deep-local-38 light F9 inserts at corrected reserve, periapsis priority guidance',()=>{
+ for(const reserve of [15000,30000]){
+  const r=Falcon.runMission({vehicle:'falcon9',dragonMassKg:12519,stage1ReserveKg:reserve,targetAltitudeM:200000});
+  const s=r.events.find(e=>/seco/.test(e.type));
+  assert.equal(r.finalState.phase,'dragon-coast');assert.ok(s.periapsisAltitude>150000,`reserve ${reserve} peri ${s.periapsisAltitude}`);
+ }
+ assert.match(app,/Reserve set to 15 t for Falcon 9/);
+});
