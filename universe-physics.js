@@ -2070,8 +2070,17 @@ function finitePropulsionCmd(s,target,points){
     * burn prograde on the perigee half of the orbit (vr>=-200)
     * while still in Earth vicinity. Physics decides the rest. */
    if(prop._depLastBurnAt===undefined)prop._depLastBurnAt=s.elapsed;
-   if(s.elapsed-prop._depLastBurnAt>2700&&prop.fuelKg>0&& /* deep-local-22: 10000s never reached on device — applied warp starved (slicer/dt caps) so 58s real at warp1000 advanced <10000 sim-s; half-orbit watchdog */
+   /* deep-local-35: watchdog was one guidance step (20 s, <1 m/s)
+    * then reset its own clock — owner apo267/dv29/lastBurn2568
+    * looped. Sustain the perigee-half burn up to 600 s. */
+   if(prop._depWatchdogUntil!==undefined&&s.elapsed<prop._depWatchdogUntil&&
+      prop.fuelKg>0&&rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200){
+    prop._depLastBurnAt=s.elapsed;
+    return mul(unit(vVec),1e6);
+   }
+   if(s.elapsed-prop._depLastBurnAt>2700&&prop.fuelKg>0&&
       rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200){
+    prop._depWatchdogUntil=s.elapsed+600;
     prop._depLastBurnAt=s.elapsed;
     return mul(unit(vVec),1e6);
    }
@@ -2195,7 +2204,7 @@ function finitePropulsionCmd(s,target,points){
       * period thereafter. Earlier triggers burned ~1 t in
       * proof to save two days — a closing geometry should
       * be left alone. */
-     s.elapsed-(prop._phasingSince??s.elapsed)>(planeAngle>0.05?5:30)*86400&& /* batch55: early adjust only when plane residual stalls; proven epoch keeps 30d */
+     s.elapsed-(prop._phasingSince??s.elapsed)>(planeAngle>0.05?5:pred.dist>5e7?2:5)*86400&& /* deep-local-35: owner plane1.0 apo138866 dv3222 lastBurn163715 — aligned phasing waited 30 d before period-adjust, infinite Earth loop. Search after 2 d when miss is large, 5 d otherwise; burn only if prediction improves (below). */
      s.elapsed-(prop._phaseAdjustSearchAt??-Infinity)>
       2*Math.PI*Math.sqrt(a*a*a/mu)){
      prop._phaseAdjustSearchAt=s.elapsed;
