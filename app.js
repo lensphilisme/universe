@@ -10515,7 +10515,7 @@ function lcShowWindowChoice(win){
  if(document.getElementById('lcWindowChoice'))return;
  const cape=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hour12:false}).format(win.ms);
  const d=document.createElement('div');d.id='lcWindowChoice';
- d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9998;width:min(94vw,430px);max-height:82vh;overflow:auto;background:rgba(8,12,24,.96);color:#fff;border:1px solid #3b82f6;border-radius:14px;padding:10px 12px;font:14px system-ui;text-align:center';
+ d.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:168px;z-index:9998;width:min(94vw,430px);max-height:calc(100dvh - 190px);overflow:auto;background:rgba(8,12,24,.96);color:#fff;border:1px solid #3b82f6;border-radius:14px;padding:10px 12px;font:14px system-ui;text-align:center';
  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b id="lcWindowTitle">Moon trajectory</b><span><button id="lcWindowCollapse" type="button" aria-label="Collapse map" style="min-width:36px">▾</button> <button id="lcWindowClose" type="button" aria-label="Close" style="min-width:36px">✕</button></span></div>'
   +'<canvas id="lcTrajectoryMap" style="width:100%;height:250px;display:block;border-radius:10px;margin-top:6px"></canvas>'
   +'<div id="lcWindowText" style="margin-top:6px"></div>'
@@ -10537,7 +10537,7 @@ function lcShowWindowChoice(win){
    const moonNowRel=lcMoonRelAt(epoch);
    const moonArrivalRel=lcMoonRelAt(epoch+M.GUIDANCE_ESTIMATE_DAYS*86400000);
    if(moonNowRel&&moonArrivalRel){
-    g=M.liveGeometry({planeDeg,moonNowRel,moonArrivalRel,shipRel:null,phase:mode==='hold'?'hold-preview':'pad',parkingAltKm:lcNumInput('lcTargetAlt',200),targetLunarOrbitKm:parseFloat(lcVal('lcLunarOrbit'))||0,orbitSpeedMps:(flying&&f.state.v)?Math.hypot(f.state.v[0]-bodyVelocityMps('earth',epochMs)[0],f.state.v[1]-bodyVelocityMps('earth',epochMs)[1],f.state.v[2]-bodyVelocityMps('earth',epochMs)[2]):M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))}); /* deep-local-30 dv-to-turn at ship speed, not parking speed */
+    g=M.liveGeometry({planeDeg,moonNowRel,moonArrivalRel,shipRel:null,phase:mode==='hold'?'hold-preview':'pad',parkingAltKm:lcNumInput('lcTargetAlt',200),targetLunarOrbitKm:parseFloat(lcVal('lcLunarOrbit'))||0,orbitSpeedMps:M.parkingSpeedMps(lcNumInput('lcTargetAlt',200))}); /* deep-local-31: pad window preview — deep-local-30 copied live-map vars out of scope, ReferenceError killed Moon trajectory panel. Parking speed is correct pre-launch. */
     const dpr=Math.min(2,window.devicePixelRatio||1);
     const w=canvas.clientWidth||380,h=250;
     if(canvas.width!==Math.round(w*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
