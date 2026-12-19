@@ -973,7 +973,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
  // Keep the actual authored camera under the original animated capsule hierarchy.
  const cabinCamera=upper.getObjectByName('V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
- group.visible=false;return {group,pose,variant,finishReport,cabinHeroReport,frozenTransforms,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
+ group.visible=false;return {group,pose,draco:visual.draco,variant,finishReport,cabinHeroReport,frozenTransforms,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
 };
 
 // V61 is an independent runtime configuration of the verified V60 asset.
@@ -1983,7 +1983,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   /* Physics driver wins over any clip root motion (see header). */
   follow(booster,L.s1,b);follow(upper,L.s2,u);heavyFollow(st);
   if(L.s1.userData.legs)L.s1.userData.legs.forEach(x=>x.visible=false);
-  upper.visible=st?.returnSnap?true:L.s2.visible;if(stage2Visual)stage2Visual.visible=!st?.returnSnap;
+  upper.visible=st?.returnSnap?true:L.s2.visible;if(stage2Visual)stage2Visual.visible=!st?.returnSnap&&!st?.snap?.escape;
   if(st&&st.returnSnap){
    var sp=splashState(st.returnSnap);
    if(sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
@@ -1991,6 +1991,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(returnVisual){
    if(st?.returnSnap){const wanted=L.s2.getWorldPosition(new T.Vector3()),actual=returnVisual.body.localToWorld(returnVisual.capsuleCenter.clone());const delta=upper.parent.worldToLocal(wanted).sub(upper.parent.worldToLocal(actual));upper.position.add(delta);upper.updateMatrixWorld(true);}
    returnVisual.set(st?.returnSnap||null);
+   returnVisual.draco?.update(st?.returnSnap?globalThis.UniverseDraco?.command(st.returnSnap.propulsion):st?.snap?.escape,st?.returnSnap?.t??st?.snap?.t??0);
   }
  }
  function preview(name){
@@ -2086,7 +2087,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     if(age>240||dist>240){stage2Visual.visible=false;stage2Visual.position.copy(s2Home);return false;}
     stage2Visual.visible=true;stage2Visual.position.copy(s2Home);stage2Visual.position.y-=dist;return true;
    };
-   const wrapper={group,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
+   const wrapper={group,draco:returnVisual.draco,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
    group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.visible=true; /* deep-local-32 adopted capsule never hidden */
    adoptedCapsule={wrapper,parent,local};return wrapper;},
   releaseAdoptedCapsule(){if(!adoptedCapsule)return false;const{parent,local}=adoptedCapsule;adoptedCapsule=null;parent.add(upper);upper.position.copy(local.p);upper.quaternion.copy(local.q);upper.scale.copy(local.s);if(stage2Visual)stage2Visual.visible=true;upper.updateMatrixWorld(true);return true;},

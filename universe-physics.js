@@ -346,7 +346,16 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
  }
  {const _f0=atmosphericFlow(s.p,s.v,points);if(_f0&&_f0.id==='earth'&&_f0.h<130000&&dot(_f0.relative,_f0.up)<0)jettisonTrunk(s);} /* deep-local-42 any entry-interface crossing */
  const aero=returnAerodynamics(s,atmosphericFlow(s.p,s.v,points,beta),dt);if(aero)beta=aero.beta;
- const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let aeroImpulse=[0,0,0];const rv=s.returnVehicle;if(rv?.phase==='capsule'){const delta=rv.bankCommandRad-rv.bankRad,cap=dt*dragonReturn.maxBankRateRadS;rv.bankRad+=Math.max(-cap,Math.min(cap,delta));}
+ const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let aeroImpulse=[0,0,0];const rv=s.returnVehicle;
+ if(s.propulsion?.attitudeJet)delete s.propulsion.attitudeJet;
+ if(rv?.phase==='capsule'){
+  if(s.propulsion?.spacecraft==='crew-dragon'&&globalThis.UniverseDraco){
+   globalThis.UniverseDraco.steer(s.propulsion,rv,dt,dragonReturn.maxBankRateRadS);
+  }else{
+   const delta=rv.bankCommandRad-rv.bankRad,cap=dt*dragonReturn.maxBankRateRadS;
+   rv.bankRad+=Math.max(-cap,Math.min(cap,delta));
+  }
+ }
  function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));let relative=mul(air.relative,scale);
  // Integrate lift as a rotation of the drag-retarded air-relative velocity:
  // lift itself does no work. Fade the illustrative hypersonic L/D to zero
@@ -2610,6 +2619,13 @@ function step(s,dt,target,points,limit,cruise){
   prop.massKg=prop.dryKg+prop.fuelKg;
   prop.massFlowKgS=burned/dt;
   prop.actualThrustN=prop.massFlowKgS*prop.ispS*G0;
+  if(prop.spacecraft==='crew-dragon'){
+   globalThis.UniverseDraco?.sync(prop);
+   prop.thrustUnit=dv>0?unit(thrust):null;
+   const ref=points.find(b=>b.id==='earth');
+   prop.jetMode=dv>0&&!prop.returnToEarth&&ref?.v&&dot(thrust,sub(s.v,ref.v))<0?'fore':'aft';
+   if(s.returnVehicle&&!s.returnVehicle.kitAttached)s.returnVehicle.massKg=prop.massKg;
+  }
   prop.usedDeltaVMps=(prop.usedDeltaVMps||0)+dv;
  }
  if(useControlled)controlled(s,dt,points,thrust);else{advanceSeparatedKit(s,dt,points);const acc=add(g,thrust),old=s.p;s.p=add(s.p,add(mul(s.v,dt),mul(acc,.5*dt*dt)));const acc1=add(field(s.p,advancePoints(points,dt)),thrust);s.v=add(s.v,mul(add(acc,acc1),.5*dt)); /* deep-local-40 velocity Verlet, no secular energy growth */s.elapsed+=dt;s.proper+=dt*Math.sqrt(Math.max(0,1-Math.min(.999999,norm(s.v)/C)**2));s.load=norm(thrust)/G0;s.distance+=norm(sub(s.p,old));}

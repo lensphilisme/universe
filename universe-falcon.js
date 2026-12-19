@@ -944,7 +944,9 @@
     var boosterPhase = 'attached';  // booster phase
     var contactSession=null,contactNormalSource=null,contactEpoch=null;
     var done = false;
-    var aborted = false;
+    var aborted = false, escape = null;
+    // The same solver runs locally, in the primary worker and during replay.
+    const jets=globalThis.UniverseDraco||(typeof require==='function'?require('./universe-draco.js'):null);
 
     var main = {
       actualThrustN:0, massFlowKgS:0, feltG:1, forceSource:'pad support',
@@ -1304,7 +1306,8 @@
             '° from LC-39A.');
         }
       }
-      if (typeof cmd.dragonMassKg === 'number' && isFinite(cmd.dragonMassKg)) {
+      if(Number.isFinite(cmd.dragonFuelKg)&&!escape)opts.dragonFuelKg=Math.max(0,cmd.dragonFuelKg);
+      if (!escape && typeof cmd.dragonMassKg === 'number' && isFinite(cmd.dragonMassKg)) {
         opts.dragonMassKg = clamp(cmd.dragonMassKg, 1000,
           isHeavy() ? 100000 : 50000);
         applied.dragonMassKg = opts.dragonMassKg;
@@ -1326,6 +1329,26 @@
           isFinite(cmd.landingSiteRadiusM)) {
         opts.landingSiteRadiusM = clamp(cmd.landingSiteRadiusM, 1, 100000);
         applied.landingSiteRadiusM = opts.landingSiteRadiusM;
+      }
+      if(cmd.abort&&escape)return {applied:applied,warnings:['Escape already commanded.']};
+      if(cmd.abort&&cmd.dragonEscape&&jets&&!dragonSeparated&&
+         (opts.spacecraftId||'crew-dragon')==='crew-dragon'&&
+         ['prelaunch','ascent-s1','sep-coast','ses-coast','ascent-s2'].includes(phase)){
+        const onPad=phase==='prelaunch';
+        aborted=true;burnEnabled=false;main.throttle=0;booster.throttle=0;
+        const tank=Math.min(opts.dragonMassKg,Math.max(0,opts.dragonFuelKg??jets.CAPACITY));
+        const stackMass=mainMass()-opts.dragonMassKg;
+        escape={mode:'off',power:0,initialKg:tank,fuelKg:tank,spentKg:0,elapsed:0,
+          onPad,stackMass,thrustN:0};
+        if(boosterPhase==='attached'){
+          booster.pos=main.pos.slice();booster.vel=main.vel.slice();booster.pitch=main.pitch;
+          boosterPhase='aborted';
+        }
+        for(const c of sideCores)if(c.phase==='attached')c.phase='aborted';
+        if(onPad)main.pitch=Math.PI/2;
+        phase='dragon-escape';applied.abort=true;applied.dragonEscape=true;
+        emit('dragon-escape',main.pos,main.vel,{onPad});
+        return {applied:applied,warnings:notes};
       }
       if (cmd.abort) {
         aborted = true;
@@ -1365,6 +1388,7 @@
     }
 
     function mainMass() {
+      if(escape)return opts.dragonMassKg-escape.spentKg;
       var m = opts.dragonMassKg + (dragonSeparated ? 0 : VEHICLE.stage2.dryMassKg + s2Prop);
       if (boosterPhase === 'attached') m += VEHICLE.stage1.dryMassKg + s1Prop;
       if (isHeavy() && sidesAttached) {
@@ -1512,6 +1536,29 @@
       var mass = mainMass();
       var cfg = null;
 
+      if(phase==='dragon-escape'){
+        // Camera-independent simultaneous escape from all four quads.
+        // Integrate the actual cut-off inside the last caller interval.
+        const burn=jets.abortStep(6-escape.elapsed,dt,escape.fuelKg);
+        const h=burn.power*dt,axis=dirOfPitchPlane(main.pitch,d.frame);
+        const remaining=Math.max(0,escape.fuelKg-burn.spent);
+        if(h>0)integrate(main,h,{thrustDir:axis,thrustN:burn.thrustN/burn.power,mdot:burn.spent/h,
+          mass,dryMassFloor:mass-escape.fuelKg,cd:.54,referenceAreaM2:10.75});
+        if(dt>h+1e-9)integrate(main,dt-h,thrustConfig(axis,0,300,0,dt-h,mass-burn.spent,mass-burn.spent,.54),t+h);
+        escape.elapsed+=dt;escape.fuelKg=remaining;escape.spentKg=escape.initialKg-remaining;
+        escape.thrustN=burn.thrustN;escape.power=burn.power;escape.mode=burn.mode;
+        if(boosterPhase==='aborted'&&!escape.onPad&&altitudeOf(booster.pos)>0){
+          integrate(booster,dt,thrustConfig(axis,0,300,0,dt,escape.stackMass,escape.stackMass,.35));
+        }
+        t+=dt;
+        if(altitudeOf(main.pos)<0){phase='crashed';done=true;emit('impact',main.pos,main.vel);}
+        else if(escape.elapsed>=6-1e-8||remaining<=1e-8){
+          escape.mode='off';escape.thrustN=escape.power=0;
+          phase='dragon-coast';dragonSeparated=true;done=true;
+          emit('dragonsep',main.pos,main.vel,{abortReturn:true,spentKg:escape.spentKg});
+        }
+        return snapshot();
+      }
       /* ----- phase transitions from physical state ----- */
       if (phase === 'ascent-s1' && isHeavy() && sidesAttached &&
           (sideProp <= opts.stage1ReserveKg + 1e-6 || forceSideSep ||
@@ -3714,7 +3761,8 @@
           rotationCreditMps: ROTATION_CREDIT_MPS
         },
         stage1ReserveKg: opts.stage1ReserveKg,
-        dragonMassKg: opts.dragonMassKg,
+        dragonMassKg: opts.dragonMassKg-(escape?.spentKg||0),
+        escape:escape?{...escape}:null,
         spentUpper:spentUpper?{position:spentUpper.pos.slice(),velocity:spentUpper.vel.slice(),massKg:spentUpper.mass,propellantKg:spentUpper.propellantKg}:null,
         propellant: {
           // stage1Kg is the centre core, kept for compatibility;
