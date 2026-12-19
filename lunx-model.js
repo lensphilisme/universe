@@ -2053,7 +2053,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    * restore on explicit return-to-pad (reset/restoreAll). */
   releaseLaunchResidency(moment){const now=performance.now();let released=0;
    for(const a of renderAssemblies){if(a.kind==='site'||a.kind==='pad'||a.kind==='booster'){a.culled=true;a.coldSince=now-12001;if(a.o)a.o.visible=false;released++;}}
-   if(stage2Visual&&stage2Only.size){stage2WasRetired=true;stage2RetiredAt=now-12001;}
+   /* deep-local-32: stage2 NOT retired at handoff — owner never saw separation; stage2Separation drifts/retires it in destination frame */
    const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','booster']):[];
    coldManager.setDisposeMaterials?.(true); /* program residency: see releaseFarResidency */
    lastColdScan=0;coldScan(now,true,new Map());
@@ -2087,7 +2087,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     stage2Visual.visible=true;stage2Visual.position.copy(s2Home);stage2Visual.position.y-=dist;return true;
    };
    const wrapper={group,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
-   group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.visible=false;
+   group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.visible=true; /* deep-local-32 adopted capsule never hidden */
    adoptedCapsule={wrapper,parent,local};return wrapper;},
   releaseAdoptedCapsule(){if(!adoptedCapsule)return false;const{parent,local}=adoptedCapsule;adoptedCapsule=null;parent.add(upper);upper.position.copy(local.p);upper.quaternion.copy(local.q);upper.scale.copy(local.s);if(stage2Visual)stage2Visual.visible=true;upper.updateMatrixWorld(true);return true;},
   reset(){this.releaseAdoptedCapsule();streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();upperDuplicateReleased=false;for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}

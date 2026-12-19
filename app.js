@@ -6954,7 +6954,7 @@ function destinationObject(id){
  if(id==='earth'&&typeof isSimulationEntry==='function'&&isSimulationEntry()){
   var _cont=(typeof lcSurf==='function'?lcSurf():null)?.continuous;
   var _atlas=_cont?.atlas?.texture;
-  if(_atlas){mesh.traverse(function(o){if(o.isMesh&&o.material&&!Array.isArray(o.material)){o.material=o.material.clone();o.material.map=_atlas;o.material.needsUpdate=true;}});
+  if(_atlas){mesh.traverse(function(o){if(o.isMesh&&o.material&&!Array.isArray(o.material)){o.material=new THREE.MeshStandardMaterial({map:_atlas,roughness:.82,metalness:0,side:THREE.DoubleSide,fog:false}); /* deep-local-32 same material params as continuous globe, not observatory copy */}});
    mesh.name='Simulation Earth globe — continuous NASA atlas';_simGlobe=true;}
  }
  var ratio=cr?(CRAFT_SIZE_M[id]||2*B.radiusKm*1000)/1000/(cr.grp.userData.baseWidth||4):B.radiusKm/skyMeshGeoR(src,id);
@@ -10265,8 +10265,9 @@ function lcContinueDragon(st){
     window.UniverseFlightRecorder?.event('anticipation-shed',{moment:'handoff-drained',
      tilesResident:L&&L.continuous&&L.continuous.tiles?L.continuous.tiles.stats.resident:null,
      evictionPending:window.__evictionPending?window.__evictionPending():0},true);}catch(e){}}},
-  {name:'capsule-ready',maxWaitMs:1500, /* deep-local-25 */pump(){if(typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&!destinationReturnLoad&&typeof prepareCleanDragon==='function')prepareCleanDragon().catch(()=>{});},waitUntil(){return typeof destinationReturnModel==='undefined'||destinationReturnModel?0:1;},run(){if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel){destinationReturnModel.group.visible=true;destinationReturnModel.group.children.forEach(c=>c.visible=true);}}}, /* batch53: adopt flown capsule BEFORE activation and prove it exists; takeover-10 only assum */
+  {name:'capsule-ready',maxWaitMs:1500, /* deep-local-32: do NOT adopt here — adoption reparents flown capsule out of launch scene (group.visible=false, parentless) during staging frames: owner ship disappeared 11:11, reappeared 11:14. Adopt in activate-transfer same frame destination renders. Parse path only here. */pump(){if(typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&!destinationReturnLoad&&typeof prepareCleanDragon==='function'&&!(typeof lcSurf==='function'&&lcSurf()?.model?.adoptCapsule))prepareCleanDragon().catch(()=>{});},waitUntil(){return typeof destinationReturnModel==='undefined'||destinationReturnModel||(typeof lcSurf==='function'&&lcSurf()?.model?.adoptCapsule)?0:1;},run(){if(typeof destinationReturnModel!=='undefined'&&destinationReturnModel){destinationReturnModel.group.visible=true;destinationReturnModel.group.children.forEach(c=>c.visible=true);}}}, /* batch53: adopt flown capsule BEFORE activation and prove it exists; takeover-10 only assum */
   {name:'activate-transfer',run(){
+   if(typeof destinationReturnModel!=='undefined'&&!destinationReturnModel&&typeof prepareCleanDragon==='function')prepareCleanDragon().catch(()=>{}); /* deep-local-32 adopt flown capsule in activate frame — no rendered gap, one continuous space; Earth-orbit parking target uses same path */
    handoff=buildHandoff();availableDv=handoff.propulsion.ispS*P.G0*Math.log((handoff.propulsion.dryKg+fuel)/handoff.propulsion.dryKg);minimumDv=lcMinimumDepartureDv(handoff.p,handoff.v,requested,simMs); /* state at activate epoch */
    if(!startPhysicalTransfer(target,{launchHandoff:handoff,fromLaunch:true,requestedDestination:requested,parking:target==='earth',orbitKm:target==='earth'?UniverseRealism.BODIES.earth.radiusKm+snap.altitude/1000:undefined})){_rollbackAdoption();st.handoffStaging=false;lcSetMsg('Orbital navigation handoff unavailable; launch state retained.');return false;}
    /* SECO continuity: capsule separation is NOT an exit —
