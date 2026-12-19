@@ -134,6 +134,13 @@ function liftDirection(air,bank){
  if(norm(radial)<1e-8)return [0,0,0];
  const up=unit(radial);return add(mul(up,Math.cos(bank)),mul(cross(along,up),Math.sin(bank)));
 }
+/* deep-local-42 trunk separation: real Crew Dragon jettisons the
+ * trunk before entry; the model flew entry at full 12,519 kg
+ * (beta 894 vs nominal 679), penetrating deeper and integrating
+ * ~268 MJ/m2 against a ~298 MJ/m2 LEO shield — 31% margin, so a
+ * graze/bank excursion broke up mid-air (owner deep-local-39).
+ * Entry mass is capsule 9,500 kg + propellant still aboard. */
+function jettisonTrunk(s){const r=s.returnVehicle;if(!r||r.kitAttached||r.trunkJettisoned)return false;r.trunkJettisoned=true;r.massKg=dragonReturn.massKg+Math.max(0,s.propulsion?.fuelKg||0);return true;}
 function beginEarthReturn(s,condition=1,shieldId='leo'){const sh=heatShield(shieldId);s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA,bankRad:0,bankCommandRad:0,peakG:0,heatLoadJm2:0,peakHeatWm2:0,condition:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),shieldRemaining:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),shield:sh.id,ablativeKg:sh.ablativeKg,shieldCapacityJm2:sh.capacityJm2,shieldCapacityRatio:sh.capacityRatio,temperatureK:290,peakTemperatureK:290,damage:0,stain:0,glow:0,failure:null,failedAt:null};return s;}
 
 // Separate user-configurable Earth recovery state. The original capsule
@@ -148,7 +155,7 @@ function beginDragonXReturn(s,fuelKg=0,condition=1){
 function commandDragonReturn(s,action){
  const r=s.returnVehicle;if(!r||r.failure)return false;
  if(action==='chutes-auto'){r.autoChutes=true;r.chutesArmed=true;return true;}
- if(action==='chutes-manual'){r.autoChutes=false;r.drogueRequested=false;r.mainRequested=false;return true;}
+ if(action==='chutes-manual'){r.autoChutes=false;return true;} /* deep-local-42 owner pressed every panel button: Manual cleared the queued Deploy, so no canopy ever fired and the capsule impacted. Manual only disables AUTO; an explicit Deploy already queued stays queued. */
  if(action==='chutes-arm'){r.chutesArmed=true;return true;}
  if(action==='chutes-disarm'){if(r.phase!=='capsule')return false;r.chutesArmed=false;return true;}
  if(action==='drogue'||action==='main'){
@@ -160,7 +167,7 @@ function commandDragonReturn(s,action){
    * s.air is null in vacuum so the command silently returned false.
    * Queue the request: returnAerodynamics deploys it the moment speed
    * and q enter the envelope. Physics still decides the outcome. */
-  if(!air||air.id!=='earth'){r.autoChutes=false;r[action==='drogue'?'drogueRequested':'mainRequested']=true;r.chuteFailure=null;return true;}
+  if(!air||air.id!=='earth'){r.autoChutes=false;r.drogueRequested=true;r.mainRequested=true;r.chuteFailure=null;return true;} /* deep-local-42: Deploy drogues OR mains queues the whole sequence. Main-only never deployed (mains branch needs drogue first/destroyed) and drogue-only never got mains (auto off) — both impacted at 64-123 m/s in repro. */
   if(dot(air.relative,air.up)>=0)return false;
   r.autoChutes=false;
   const over=action==='drogue'
@@ -168,8 +175,7 @@ function commandDragonReturn(s,action){
    :(air.speed>dragonReturn.mainMaxSpeedMps||air.q>dragonReturn.mainMaxQM2);
   if(r[action+'Destroyed']){r.chuteFailure=action+' canopy already destroyed — it cannot redeploy';return true;}
   if(over){r[action+'Destroyed']=true;r.chuteFailure=action+' canopy destroyed at '+Math.round(air.speed)+' m/s, q '+Math.round(air.q)+' Pa — outside deployment envelope';r[action==='drogue'?'drogueRequested':'mainRequested']=false;return true;}
-  if(action==='main'&&r.phase==='capsule'){r.phase='drogue';r.phaseTime=5;} /* mains commanded directly: drogue stage skipped by user order */
-  r[action==='drogue'?'drogueRequested':'mainRequested']=true;return true;
+  r.drogueRequested=true;r.mainRequested=true;return true; /* deep-local-42 full sequence in envelope too */
  }
  if(action==='jettison-kit'){
   if(!r.kitAttached||r.phase!=='capsule'||(s.air?.q||0)>100||(s.air?.heat||0)>1000)return false;
@@ -334,10 +340,11 @@ function controlled(s,dt,points,thrust=[0,0,0],beta=350){
   const flow0=atmosphericFlow(s.p,s.v,points);
   if(flow0&&flow0.id==='earth'&&flow0.h<130000&&flow0.speed>2500&&dot(flow0.relative,flow0.up)<0){
    beginEarthReturn(s,1,s.propulsion.heatShield||'leo');
-   s.returnVehicle.massKg=(s.propulsion.dryKg||dragonReturn.massKg)+(s.propulsion.fuelKg||0);
+   s.returnVehicle.massKg=(s.propulsion.dryKg||dragonReturn.massKg)+(s.propulsion.fuelKg||0);jettisonTrunk(s);
    s.returnVehicle.autoArmedEntry=true;
   }
  }
+ {const _f0=atmosphericFlow(s.p,s.v,points);if(_f0&&_f0.id==='earth'&&_f0.h<130000&&dot(_f0.relative,_f0.up)<0)jettisonTrunk(s);} /* deep-local-42 any entry-interface crossing */
  const aero=returnAerodynamics(s,atmosphericFlow(s.p,s.v,points,beta),dt);if(aero)beta=aero.beta;
  const old=s.p,advanced=points.map(b=>({...b,p:b.v?add(b.p,mul(b.v,dt)):b.p}));let aeroImpulse=[0,0,0];const rv=s.returnVehicle;if(rv?.phase==='capsule'){const delta=rv.bankCommandRad-rv.bankRad,cap=dt*dragonReturn.maxBankRateRadS;rv.bankRad+=Math.max(-cap,Math.min(cap,delta));}
  function damp(v,p,pts){const air=atmosphericFlow(p,v,pts,beta);if(!air)return v;const scale=1/(1+air.rho*air.speed*dt/(4*beta));let relative=mul(air.relative,scale);
@@ -1798,7 +1805,7 @@ function finitePropulsionCmd(s,target,points){
     * interface (~130 km) descending; above it this is return-coast. */
    if(earthAlt<130000&&vr<0){
     if(!s.returnVehicle)beginEarthReturn(s,1,prop.heatShield||'leo');
-    if(s.returnVehicle)s.returnVehicle.massKg=prop.dryKg+prop.fuelKg;
+    if(s.returnVehicle){s.returnVehicle.massKg=prop.dryKg+prop.fuelKg;jettisonTrunk(s);}
     prop.guidancePhase='earth-entry';return [0,0,0];
    }
    if(prop.guidancePhase==='return-correction'){
@@ -2616,5 +2623,5 @@ function step(s,dt,target,points,limit,cruise){
  s.arrived=norm(sub(endP,s.p))<Math.max(1500,limit*dt*dt*2)&&norm(rel)<Math.max(30,limit*dt*2);return s;
 }
 function entry(id,s,dt,beta=350){const a=atmosphere(id,s.h,s.v,beta),g=a.g||0;const vertical=Math.max(.1,Math.min(1,s.angle||.17));s.v=Math.max(0,s.v+(g*vertical-a.drag)*dt);s.h=Math.max(0,s.h-s.v*vertical*dt);s.elapsed+=dt;s.metrics=a;return s;}
-root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,cross,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,J2,j2Accel,phaseErrorStepCapS,stepCapS,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn,predictMoonApproach,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE};
+root.UniversePhysics={G0,C,AU,bodies,add,sub,mul,norm,unit,dot,cross,gravity,density,atmosphere,field,start,step,coast,controlled,atmosphericFlow,beginEarthReturn,beginDragonXReturn,jettisonTrunk,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,J2,j2Accel,phaseErrorStepCapS,stepCapS,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,entry,orbitVelocity,predictEarthReturn,predictMoonApproach,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE};
 })(typeof window==='undefined'?globalThis:window);
