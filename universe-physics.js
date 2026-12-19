@@ -2624,7 +2624,7 @@ function step(s,dt,target,points,limit,cruise){
    prop.thrustUnit=dv>0?unit(thrust):null;
    const ref=points.find(b=>b.id==='earth');
    prop.jetMode=dv>0&&!prop.returnToEarth&&ref?.v&&dot(thrust,sub(s.v,ref.v))<0?'fore':'aft';
-   if(s.returnVehicle&&!s.returnVehicle.kitAttached)s.returnVehicle.massKg=prop.massKg;
+   if(s.returnVehicle&&!s.returnVehicle.kitAttached)s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?dragonReturn.massKg+prop.fuelKg:prop.massKg; /* deep-local-44 */
   }
   prop.usedDeltaVMps=(prop.usedDeltaVMps||0)+dv;
  }

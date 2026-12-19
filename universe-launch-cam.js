@@ -121,7 +121,7 @@
       var dist = v.dist > 0 ? v.dist : DEFAULTS[launchMode].dist;
       return { kind: 'dragon', cabinMode: null, chase: true, cabinView: false,
         cameraOrbit: { yaw: v.yaw || 0, pitch: clamp(v.pitch || 0, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT),
-          zoom: clamp(dist * Math.tan(21.5 * Math.PI / 180) / Math.tan(30 * Math.PI / 180) / 8.57,
+          zoom: clamp(dist / 24.25, /* deep-local-44 preserve chosen metres: destination chase base is 24.25 m */
             DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1]) } };
     }
     /* takeover-8 */

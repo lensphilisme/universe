@@ -2009,6 +2009,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  let adoptedCapsule=null; /* takeover-9 */
  L.model={
   update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  /* deep-local-44: separation watched in launch scene before handoff */
+  stage2SeparationLaunch(ageS){if(!stage2Visual)return false;if(!this._s2Home)this._s2Home=stage2Visual.position.clone();var age=Math.max(0,Number(ageS)||0),dist=1.2*(age-4*(1-Math.exp(-age/4)));if(age>240||dist>240){stage2Visual.visible=false;stage2Visual.position.copy(this._s2Home);return false;}stage2Visual.visible=true;stage2Visual.position.copy(this._s2Home);stage2Visual.position.y-=dist;return true;},
   clips:gltf.animations.map(x=>x.name),
   missionClips:Object.keys(actions),
   legacyDisposed:L.legacyDisposed,

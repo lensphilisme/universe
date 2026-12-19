@@ -466,8 +466,8 @@ test('spacecraft visible through SECO/handoff: separation chase, SECO dragon, up
   // Default centre-follow + ground: pad view leaves upper subpixel
   // before orbit; destination-bound flight frames it from separation.
   assert.match(app, /atSeparation&&mode==='ground'&&st\.missionDestination[\s\S]{0,400}lcSelectCamera\('chase'\)/);
-  // SECO / capsule separation frame Dragon even from ground/booster.
-  assert.match(app, /ev\.type==='seco'&&ev\.orbitGood!==false\)\|\|ev\.type==='dragonsep'[\s\S]{0,300}lcSelectCamera\('dragon'\)/);
+  // deep-local-44 owner: chosen view stays at SECO/separation, no forced switch.
+  assert.match(app, /deep-local-44 chosen view stays: no forced dragon switch/);
   // Culling target matches the framed ship; upper exempt until handoff.
   assert.match(model, /\['chase','orbit','top','bottom'\]\.includes\(camMode0\)\?'upper'/);
   assert.match(model, /a\.kind==='upper'&&\(st\.returnSnap\|\|!st\.handedOff\)/);

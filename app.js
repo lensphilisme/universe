@@ -7098,7 +7098,7 @@ function prebuildDestinationAtPadIdle(){
   if(!d.allow){
    destinationPrebuildAttempts++;
    destinationPrecompileReport('deferred',{reason:d.reason,ids:ids});
-   setTimeout(function(){if(launchActive&&!(typeof launchState!=='undefined'&&launchState&&launchState.t>=0))prebuildDestinationAtPadIdle();},d.retryMs||2500);
+   setTimeout(function(){if(launchActive&&!(typeof launchState!=='undefined'&&launchState&&launchState.t>=0&&!['orbit','dragon-coast'].includes(launchState.snap?.phase)))prebuildDestinationAtPadIdle(); /* deep-local-44 prebuild through SECO coast */},d.retryMs||2500);
    return false;
   }
  }
@@ -7111,7 +7111,7 @@ function prebuildDestinationAtPadIdle(){
  if(destinationReturnLoad||(heavyWindow&&heavyWindow.holder())){
   destinationPrebuildAttempts++;
   destinationPrecompileReport('deferred',{reason:'defer-'+((heavyWindow&&heavyWindow.holder())||'capsule-preload')+'-building',ids:ids});
-  setTimeout(function(){if(launchActive&&!(typeof launchState!=='undefined'&&launchState&&launchState.t>=0))prebuildDestinationAtPadIdle();},2500);
+  setTimeout(function(){if(launchActive&&!(typeof launchState!=='undefined'&&launchState&&launchState.t>=0&&!['orbit','dragon-coast'].includes(launchState.snap?.phase)))prebuildDestinationAtPadIdle(); /* deep-local-44 prebuild through SECO coast */},2500);
   return false;
  }
  if(heavyWindow&&!heavyWindow.acquire('destination-building'))return false;
@@ -7446,7 +7446,7 @@ function renderDestinationFrame(){
   const side=new THREE.Vector3().crossVectors(nose,up);if(side.lengthSq()<1e-6)side.crossVectors(nose,new THREE.Vector3(1,0,0));if(side.lengthSq()<1e-6)side.crossVectors(nose,new THREE.Vector3(0,0,1));side.normalize();
   group.position.set(0,0,0);group.scale.setScalar(unit/1000);{const _bx=side.clone().normalize(),_by=nose.clone().normalize(),_bz=new THREE.Vector3().crossVectors(_bx,_by).normalize();group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(_bx,_by,_bz));} /* deep-local-37 roll locked to Earth-up basis — minimal-arc quaternion twisted ship around own vertical axis */group.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),st.returnVehicle.bankRad));
   if(group.parent!==destinationScene)destinationScene.add(group);group.visible=true;transfer.visualReport=st.returnVehicle.kitDryKg?M.returnPose(st):M.pose(st);
-  const distance=st.returnVehicle.phase==='main'?65:st.returnVehicle.phase==='drogue'?30:15;
+  const distance=24.25; /* deep-local-44 same chosen view/distance in return; cameraOrbit zoom carries it */
   destinationCamera.fov=55;
   destinationCamera.position.copy(side).multiplyScalar(distance*unit/1000).addScaledVector(up,distance*.4*unit/1000).addScaledVector(nose,distance*.25*unit/1000);
   destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
@@ -8262,7 +8262,7 @@ function startPhysicalTransfer(to,opts={}){
   f._route={coasting:!!f.coasting,parking:!!f.parking,arrived:!!f.arrived,deorbit:!!f.deorbit,limit,lander:!!state.lander,to:f.to,stop:!!f.stop};
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&gp!=='earth-entry'&&(!state.returnVehicle||['return-wait','return-tei-armed','return-deorbit','return-coast'].includes(gp))&&(gp.indexOf('return-')!==0||['return-wait','return-tei-armed','return-deorbit','return-coast'].includes(gp))); /* batch81/165 return coast fast; deep-local-41 deorbit/coast above entry interface must honour warp — owner warp10000 applied ~20, ship frozen in orbit for minutes */
-  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ if(f.fromLaunch&&qaBudget===undefined&&(f._handoffElapsed===undefined||state.elapsed-f._handoffElapsed<180))budget=Math.min(budget,dt*2); /* deep-local-41 separation watch at 2x: at 5x stage2 left the 24 m frame in seconds, owner never saw disconnect; deep-local-30: state.elapsed is total mission (~670s at handoff) so <90 never fired — ship vanished 11:11, reappeared 11:14 no stage2. Cap from handoff epoch. */
+  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ if(f.fromLaunch&&qaBudget===undefined&&(f._handoffElapsed===undefined||state.elapsed-f._handoffElapsed<40))budget=Math.min(budget,dt*5); /* deep-local-44 separation already watched in launch scene; warp resumes */ /* deep-local-41 separation watch at 2x: at 5x stage2 left the 24 m frame in seconds, owner never saw disconnect; deep-local-30: state.elapsed is total mission (~670s at handoff) so <90 never fired — ship vanished 11:11, reappeared 11:14 no stage2. Cap from handoff epoch. */
   /* takeover-8 */
   if(f.stop&&qaBudget===undefined){used=Math.min(requested,3600);state.elapsed+=used;budget=0;
    /* batch94 contact pin: capsule rides its body (rotating frame),
@@ -8308,7 +8308,7 @@ function startPhysicalTransfer(to,opts={}){
    const flow=P.atmosphericFlow(state.p,state.v,pts),waiting=state.lander?.phase==='await-window'&&state.elapsed<state.lander.departureWaitS,ds=Math.min(budget,waiting?2:fast?(P.norm(P.sub(state.p,pts.find(x=>x.id==='moon')?.p||state.p))<8e7?PT_FAST.dsNearMoon:P.norm(P.sub(state.p,pts.find(x=>x.id==='earth')?.p||state.p))<3e7?PT_FAST.dsNearEarth:PT_FAST.dsFar):near<2e7?.5:near<1e9?5:60,fast&&['phasing','final','rephase'].includes(state.propulsion?.guidancePhase)?10:fast&&state.propulsion?.guidancePhase==='departure'?20:Infinity /* deep-local-6 */,flow&&flow.rho>1e-8?.05:Infinity,ground?(waiting?Math.max(1e-8,state.lander.departureWaitS-state.elapsed):ground.height<1000?.05:.25):Infinity);const previous=state.p.slice(),previousV=state.v.slice(),previousProper=state.proper,previousDistance=state.distance;
    const orbit=UniverseObserver.circular(b.muKm3S2*1e9,f.desiredRange,f.direction,f.targetNormal,state.elapsed);
    const target={p:P.add(center,orbit.p),v:P.add(vel,orbit.v)};
-   if(_depGuidance){P.step(state,ds,target,pts,limit,cruise);}else if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.jetMode='aft';prop.thrustUnit=P.mul(P.unit(relative),-1);window.UniverseDraco?.sync(prop);prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=prop.massKg;d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else if(state.propulsion?.guidancePhase==='earth-entry'||state.propulsion?.guidancePhase?.startsWith('return-')){f.coasting=true;P.step(state,ds,target,pts,limit,cruise);} /* batch135 skip-out: deorbit flag is contact bookkeeping, return guidance always steps */else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
+   if(_depGuidance){P.step(state,ds,target,pts,limit,cruise);}else if(state.lander&&landingPoint){f.coasting=waiting||state.lander.phase==='coast';P.poweredLandingStep(state,ds,pts,limit);}else if(f.deorbit){const d=f.deorbit;if(d.remaining>0&&limit>0&&state.propulsion?.fuelKg>0){const prop=state.propulsion,relative=P.sub(state.v,vel),mass=prop.dryKg+prop.fuelKg,ve=prop.ispS*P.G0;const burnKg=Math.min(prop.fuelKg,prop.thrustN*ds/ve,mass*(-Math.expm1(-Math.min(d.remaining,limit*ds)/ve)));const dv=ve*Math.log(mass/(mass-burnKg));f.coasting=dv<=0;P.controlled(state,ds,pts,P.mul(P.unit(relative),-dv/ds));prop.fuelKg=Math.max(0,prop.fuelKg-burnKg);prop.massKg=prop.dryKg+prop.fuelKg;prop.actualThrustN=burnKg*ve/ds;prop.jetMode='aft';prop.thrustUnit=P.mul(P.unit(relative),-1);window.UniverseDraco?.sync(prop);prop.massFlowKgS=burnKg/ds;if(state.returnVehicle&&!state.returnVehicle.kitAttached)state.returnVehicle.massKg=state.returnVehicle.trunkJettisoned?9500+prop.fuelKg:prop.massKg; /* deep-local-44 */d.remaining=Math.max(0,d.remaining-dv);d.burned+=dv;}else if(state.propulsion?.guidancePhase==='earth-entry'||state.propulsion?.guidancePhase?.startsWith('return-')){f.coasting=true;P.step(state,ds,target,pts,limit,cruise);} /* batch135 skip-out: deorbit flag is contact bookkeeping, return guidance always steps */else{f.coasting=true;P.coast(state,ds,pts);}}else if(f.coasting||limit===0)P.coast(state,ds,pts);else P.step(state,ds,target,pts,limit,cruise);
    used+=ds;budget-=ds;
    if(slicer&&budget>1e-8&&slicer.shouldYield(n)){f.guidanceSliced=(f.guidanceSliced||0)+1;break;}
    if(!f.deorbit&&state.propulsion?.guidancePhase==='earth-entry'){
@@ -8316,7 +8316,7 @@ function startPhysicalTransfer(to,opts={}){
     state.returnVehicle.autoArmedEntry=true;
    }
    if(!f.deorbit&&state.returnVehicle?.autoArmedEntry&&state.propulsion?.guidancePhase!=='return-deorbit'){/* Auto-armed decay: arm f.deorbit, retarget Earth. */
-    f.deorbit={remaining:0,burned:0};f.parking=false;f.look='horizon';if(state.propulsion&&!state.propulsion.guidancePhase?.startsWith('return-'))state.propulsion.guidancePhase='earth-entry'; /* deep-local-41: auto-arm must not overwrite return-deorbit/coast — it did on the first step, killing the deorbit burn and parking the ship in earth-entry phase in orbit (owner frozen/floating, buttons dead) */if(f.to!=='earth'){f.requestedDestination=f.requestedDestination||f.to;f.to='earth';}loadGlobalDem('earth').then(d=>{if(physicalTransfer===f)f.contactDem=d;});}
+    f.deorbit={remaining:0,burned:0};f.parking=false;/* deep-local-44 keep chosen view */if(state.propulsion&&!state.propulsion.guidancePhase?.startsWith('return-'))state.propulsion.guidancePhase='earth-entry'; /* deep-local-41: auto-arm must not overwrite return-deorbit/coast — it did on the first step, killing the deorbit burn and parking the ship in earth-entry phase in orbit (owner frozen/floating, buttons dead) */if(f.to!=='earth'){f.requestedDestination=f.requestedDestination||f.to;f.to='earth';}loadGlobalDem('earth').then(d=>{if(physicalTransfer===f)f.contactDem=d;});}
    const wreckWaiting=!!(f._wreckRel&&state.returnVehicle?.debris&&!state.returnVehicle.debris.resolved);
    if(wreckWaiting){const wMs=f.epoch+state.elapsed*1000;state.p=P.add(physicalBody(f.to,wMs),f._wreckRel);state.v=bodyVelocity(f.to,wMs);}
    if(!wreckWaiting&&f.deorbit&&(f.to==='earth'||state.lander)){
@@ -10312,7 +10312,7 @@ function lcContinueDragon(st){
     if(_hv.cameraOrbit&&typeof surfCamera!=='undefined'){try{const _L=lcSurf(),_ship=_L?.s2;if(_ship&&_lc.orbitFromDirection){const _up=_L.continuous?.origin?_ship.position.clone().sub(new THREE.Vector3(_L.continuous.origin.x,_L.continuous.origin.y-UniverseContinuousEarth.R,_L.continuous.origin.z)).normalize():new THREE.Vector3(0,1,0);const _nose=new THREE.Vector3(0,1,0).applyQuaternion(_ship.quaternion).normalize();const _side=new THREE.Vector3().crossVectors(_nose,_up).normalize();const _e3=new THREE.Vector3().crossVectors(_side,_up);const _d=surfCamera.position.clone().sub(st.trackPos||_ship.position);const _o=_lc.orbitFromDirection([_d.dot(_side),_d.dot(_up),_d.dot(_e3)],[20.6,8,-10]);_hv.cameraOrbit.yaw=_o.yaw;_hv.cameraOrbit.pitch=_o.pitch;}}catch(e){}}
     // Preserve the sight line but frame the separated 4 m capsule, not
     // the 70 m stack. The foreground pass ends at 300 m.
-    if(_hv.cameraOrbit)physicalTransfer.cameraOrbit={..._hv.cameraOrbit,zoom:Math.min(.79,Math.max(.44,_hv.cameraOrbit.zoom||1))};
+    if(_hv.cameraOrbit)physicalTransfer.cameraOrbit={..._hv.cameraOrbit,zoom:_hv.cameraOrbit.zoom||1 /* deep-local-44 no reframing clamp */};
     if(_hv.cabinOrbit)physicalTransfer.cabinOrbit=_hv.cabinOrbit;
     if(_hv.lookOrbit)physicalTransfer.lookOrbit=_hv.lookOrbit;
     const _chaseBtn=document.getElementById('physicalChase');if(_chaseBtn)_chaseBtn.textContent=_hv.chase?'Return to observer':'Show original Dragon';
@@ -10324,7 +10324,7 @@ function lcContinueDragon(st){
     }
     try{window.UniverseFlightRecorder?.event('camera',{mode:_hv.kind,cabinMode:_hv.cabinMode,handoff:true},true);}catch(e){}
    }
-   try{window.__handoffAt=performance.now();if(typeof physicalTransfer!=='undefined'&&physicalTransfer)physicalTransfer._handoffElapsed=physicalTransfer.state?.elapsed;}catch(e){} /* deep-local-30 handoff epoch */ /* batch155/163 */document.body.classList.remove('launch-hud-open');if(typeof lcHudBubbleSync==='function')lcHudBubbleSync(); /* takeover-8 */
+   try{window.__handoffAt=performance.now();if(typeof physicalTransfer!=='undefined'&&physicalTransfer)physicalTransfer._handoffElapsed=physicalTransfer.state?.elapsed-((typeof st!=='undefined'&&st.dragonSepT!==undefined&&typeof snap!=='undefined')?Math.max(0,snap.t-st.dragonSepT):0); /* deep-local-44 stage2 gap continuous */}catch(e){} /* deep-local-30 handoff epoch */ /* batch155/163 */document.body.classList.remove('launch-hud-open');if(typeof lcHudBubbleSync==='function')lcHudBubbleSync(); /* takeover-8 */
    skyReturnAll();surfaceActive=false;currentSurf=null;exitingSurface=false;document.body.classList.remove('surfacing','surf-open');document.body.classList.add?.('mission-orbit');simLocationId='earth';
    /* Polish33: surface scene stops rendering at handoff; release the
       pad shadow map (32 MiB desktop) instead of carrying it through
@@ -11009,6 +11009,7 @@ function lcSeparatedStagePose(L,st,snap,b){
    visible; the assembly pixel culling in the model still protects
    the frame when it is truly subpixel. */
  L.s2.visible=true;
+ if(st.dragonSepT!==undefined&&L.model?.stage2SeparationLaunch)L.model.stage2SeparationLaunch(Math.max(0,snap.t-st.dragonSepT)); /* deep-local-44 disconnect visible in launch scene */
  /* Booster pitch from physics — upright when landed, tipped over
     when crashed (LunxModel.boosterPitchAngle, a pure function of
     the live booster phase and pitch). */
@@ -11072,7 +11073,7 @@ function launchClockStep(dt){let requested=Math.max(0,Math.min(60,UniverseSpeed.
    * left 372 km from capsule, disconnect unseen. Cap effective
    * rate through the WHOLE powered flight, not only seam phases:
    * 60x ascent, 20x SECO coast, 1x separation watch. */
-  const _cap=_ph==='dragon-coast'?1:_ph==='orbit'?5:60; /* deep-local-15 SECO coast watchable */
+  const _cap=_ph==='dragon-coast'?5:_ph==='orbit'?20:60; /* deep-local-44 honest warp: separation watched 30 sim-s in launch scene, no minute-long apparent stop */ /* deep-local-15 SECO coast watchable */
   requested=Math.min(requested,dt*_cap);
  }const m=launchState?.returnMission||launchState?.mission;const skipping=!qaMode&&!!(m?.busy||m?.skipping);const step=qaMode?requested:skipping?0:window.UniverseRuntime?UniverseRuntime.boundedStep(requested,UniverseRuntime.quality().physicsSteps):requested;launchClockEffective={rate:skipping||requested<=0?null:clockClampRate(UniverseSpeed.get(),step,Math.max(dt,typeof clockRawDt==='number'?clockRawDt:dt)),at:Date.now()};return step;}
 function updateLaunch(dt){
@@ -11157,7 +11158,7 @@ function updateLaunch(dt){
      st.followCore='dragon';lcTrackS2=true;
      lcSetPhase('Dragon escape');lcSelectCamera('dragon');window.UniverseLaunchCam?.setDist?.(14);
     }
-    if((ev.type==='seco'&&ev.orbitGood!==false)||ev.type==='dragonsep'){/* SECO: frame Dragon through handoff. */lcTrackS2=true;if(window.UniverseLaunchCam&&['ground','booster'].includes(UniverseLaunchCam.mode()))lcSelectCamera('dragon');}
+    if(ev.type==='dragonsep')st.dragonSepT=ev.t; /* deep-local-44 separation epoch */ if((ev.type==='seco'&&ev.orbitGood!==false)||ev.type==='dragonsep'){lcTrackS2=true;/* deep-local-44 chosen view stays: no forced dragon switch */ if(ev.type==='seco'&&typeof prebuildDestinationAtPadIdle==='function')prebuildDestinationAtPadIdle();}
     if(ev.type==='side-booster-separation'&&!st.sideSep){st.sideSep=true;lcThump(ev.type,ev.altitude,snap.downrangeM);
      /* Side anchors leave the stack and fly their own physics
       * trajectories home; struts go with the separation. */
@@ -11277,13 +11278,13 @@ function updateLaunch(dt){
     /* Package 2, item 9 — the return preview refreshes from the real
        orbit the moment the mission ends. */
     if(!st.previewShown){st.previewShown=true;setTimeout(()=>{if(launchState===st)lcReturnPreview();},300);} /* anticipate-4 audit: 40k-step preview off mission-done/handoff frame */
-    if(snap.phase==='dragon-coast'&&!qaMode&&(snap.escape||window.__lcContinueArmed!==false)){
+    if(snap.phase==='dragon-coast'&&!qaMode&&(snap.escape||window.__lcContinueArmed!==false)&&(st.dragonSepT===undefined||snap.t>=st.dragonSepT+30)){ /* deep-local-44 watch separation first */
      // Finish the recovery solver first; then transfer the actual orbital
      // state, never a freshly invented circular orbit.
      queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});
     }}
   }
-  if(st.snap?.phase==='dragon-coast'&&!st.handedOff&&!st.handoffStaging&&!qaMode&&window.__lcContinueArmed!==false&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});} /* batch53 */
+  if(st.snap?.phase==='dragon-coast'&&!st.handedOff&&!st.handoffStaging&&!qaMode&&window.__lcContinueArmed!==false&&(st.dragonSepT===undefined||st.snap.t>=st.dragonSepT+30)&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&launchActive)lcContinueDragon(st);});} /* batch53 */
   lcAudioFrame(st,st._audioSources||[],t);
   if(t>-2&&performance.now()-lcUserLookT>2600&&st.trackPos){
    var cp=surfCamera.position,dv=new THREE.Vector3().copy(st.trackPos).sub(cp);
@@ -11466,7 +11467,7 @@ document.getElementById('lcDragonReturn').onclick=async function(){const st=laun
    and a second click then did nothing while ship floated dry.
    Same ship/scene/camera; deorbit guidance + entry armed here,
    re-click re-arms. */
-  const pf=physicalTransfer;pf.parking=false;pf.coasting=false;pf.look='horizon';pf.state.propulsion.returnToEarth=true;pf.state.propulsion.guidancePhase='return-deorbit';if(!pf.state.returnVehicle&&window.UniversePhysics?.beginEarthReturn){UniversePhysics.beginEarthReturn(pf.state,1,pf.state.propulsion.heatShield||'leo');pf.state.returnVehicle.massKg=pf.state.propulsion.dryKg+pf.state.propulsion.fuelKg;pf.state.returnVehicle.autoArmedEntry=false;}
+  const pf=physicalTransfer;pf.parking=false;pf.coasting=false;/* deep-local-44 keep chosen view */pf.state.propulsion.returnToEarth=true;pf.state.propulsion.guidancePhase='return-deorbit';if(!pf.state.returnVehicle&&window.UniversePhysics?.beginEarthReturn){UniversePhysics.beginEarthReturn(pf.state,1,pf.state.propulsion.heatShield||'leo');pf.state.returnVehicle.massKg=pf.state.propulsion.dryKg+pf.state.propulsion.fuelKg;pf.state.returnVehicle.autoArmedEntry=false;}
   const bankCtl=document.getElementById('physicalBankCtl');if(bankCtl)bankCtl.style.display='flex';
   lcSetMsg('Dragon return commanded — deorbit burn armed in this space. Entry, shield and parachutes follow physics.');return;}if(!st){lcSetMsg('No flight state to return from.');return;}if(!st.done){/* deep-local-38: return pressed in flight (e.g. >100 km after SECO failed) is an abort-return, not a refusal: cut thrust, separate Dragon from stage 2, handoff arms Earth entry/chutes. */if(st.snap&&st.t>0&&['ascent-s2','ses-coast','orbit'].includes(st.snap.phase)){lcFlightCmd({abort:true,dragonReturn:true});var eng38=lcMissionsEngine();if(eng38&&st.snap)eng38.initiateAbort('manual',st.snap.t);window.__lcContinueArmed=true;lcSetMsg('Dragon return commanded — separating from stage 2. Entry, shield and parachutes follow physics.');}else lcSetMsg('Still flying — Dragon return arms after stage separation.');return;}if(!window.UniverseReturnPreview){try{await new Promise((ok,bad)=>{var sc=document.createElement('script');sc.src='universe-return-preview.js?v='+(window.UniverseBuild?.stamp||'');sc.onload=ok;sc.onerror=bad;document.head.appendChild(sc);});}catch(e){}}var gate=window.UniverseReturnPreview?UniverseReturnPreview.assessReturnStart(st.snap,!!lcSurf()?.model,true):{canStart:!!(st.snap&&st.snap.position),warnings:[]};if(!gate.canStart){lcSetMsg(gate.warnings[0]||'No flight state to return from.');return;}if(st.returnMission||st.returnPreparing)return;st.returnPreparing=true;lcAudioStart();try{const options={profile:document.getElementById('lcEntryProfile').value,densityScale:Number(document.getElementById('lcEntryDensity').value),condition:document.getElementById('lcEntryCondition').value,weather:{enabled:true,eastMps:5,northMps:-2,jetEastMps:18,jetNorthMps:4,gustMps:1.5,densityVariation:.03,phaseRad:.7},ocean:{currentEastMps:.25,currentNorthMps:-.1,waves:[{amplitudeM:.35,periodS:8,headingRad:.5,phaseRad:1},{amplitudeM:.12,periodS:4.5,headingRad:1.6,phaseRad:2}]}};lcSetMsg('Loading measured Earth surface for return…');const [dem,weatherPack]=await Promise.all([loadGlobalDem('earth'),qaMode?Promise.resolve(null):lcLoadWeatherPack(simMs)]);if(launchState!==st||!launchActive)return;options.weather.archive=weatherPack;options.weather.epochMs=simMs-(st.snap?.t||0)*1000;options.surface={frame:{latitudeDeg:28.6084,longitudeDeg:-80.6043},dem:dem?{width:dem.width,height:dem.height,heights:dem.heights,source:dem.source,spacingDegrees:dem.spacingDegrees,missingPolarCoverageBeyondDegrees:dem.missingPolarCoverageBeyondDegrees}:null};options.surface.referenceElevationM=UniverseDragonReturn.terrainAt(options.surface.dem,options.surface.frame)??0;st.returnOcean=options.ocean;
  const returnPlan=lcFuelPlan(st.declaredDragonFuel||0,st.payloadKg||12519,'earth',st.heatShield||'leo',st.spacecraftId);
