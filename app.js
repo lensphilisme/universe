@@ -977,7 +977,7 @@ try{renderer.domElement.addEventListener('webglcontextlost',function(e){
  try{e.preventDefault();}catch(err){}
  interruptionBegin('context-lost');
 });}catch(e){}
-var controls=new THREE.OrbitControls(camera,renderer.domElement); controls.enableDamping=true; controls.dampingFactor=0.06; controls.minDistance=2.5; controls.maxDistance=12000;
+var controls=new THREE.OrbitControls(camera,renderer.domElement); if(typeof isSimulationEntry==='function'&&isSimulationEntry())controls.enabled=false; /* deep-local-35: observatory OrbitControls never own drag in Simulation */ controls.enableDamping=true; controls.dampingFactor=0.06; controls.minDistance=2.5; controls.maxDistance=12000;
 /* Polish25: ambient is a disclosed visibility floor (0.25/3.2 = 8% of
    noon), not physical night light — real night sides are near black
    apart from city lights/earthshine. The old fixed-direction fill
@@ -3899,7 +3899,7 @@ function syncClockUI(){simClockEl.textContent=fmtClock();simClockEl.title=new Da
 
 /* picking */
 var ray=new THREE.Raycaster(), ptr=new THREE.Vector2(), downPos=null;
-renderer.domElement.addEventListener('pointerdown',function(e){downPos=[e.clientX,e.clientY];if(camAnim){camAnim=null;controls.enabled=true;veilEl.classList.remove('on')}});
+renderer.domElement.addEventListener('pointerdown',function(e){downPos=[e.clientX,e.clientY];if(camAnim){camAnim=null;controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;veilEl.classList.remove('on')}});
 renderer.domElement.addEventListener('pointerup',function(e){if(surfaceActive||launchActive||(typeof isSimulationEntry==='function'&&isSimulationEntry()))return; /* deep-local-34: observatory picking never in Simulation */if(!downPos)return;var dx=e.clientX-downPos[0],dy=e.clientY-downPos[1];downPos=null;if(dx*dx+dy*dy>36)return;
  ptr.x=(e.clientX/innerWidth)*2-1;ptr.y=-(e.clientY/innerHeight)*2+1;ray.setFromCamera(ptr,camera);ray.camera=camera;
  var pmode=inSolarMode()?'solar':mode;
@@ -4160,7 +4160,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  /* Phase 5: cinematic flight stepping (eased tween of position + target) */
  if(!surfaceActive&&camAnim){camAnim.t+=dt*1000;var kk=Math.min(1,camAnim.t/camAnim.dur),ee=easeInOut(kk);
   camera.position.lerpVectors(camAnim.fromP,camAnim.toP,ee); controls.target.lerpVectors(camAnim.fromT,camAnim.toT,ee);
-  if(kk>=1){camAnim=null;controls.enabled=true;lastFollowPos=null}}
+  if(kk>=1){camAnim=null;controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;lastFollowPos=null}}
  /* Phase 5: true follow — shift the camera by the object's own frame displacement,
     so your orbit angle and distance are preserved while it travels (planets, moons, craft). */
  else if(!surfaceActive&&following){following.getWorldPosition(tmpV);
@@ -6071,7 +6071,7 @@ function exitSurface(opts){
   skyReturnAll();
   surfaceActive=false;currentSurf=null;exitingSurface=false;
   document.body.classList.remove('surfacing','surf-open');
-  controls.enabled=true;restoreSurfMode();simLocationId=cfgC.id;
+  controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;restoreSurfMode();simLocationId=cfgC.id;
   enterOrbit(cfgC.id,makeOrbitState(cfgC.id,pickedC).distanceKm,0);
   return;
  }
@@ -6084,7 +6084,7 @@ function exitSurface(opts){
  surfaceActive=false;currentSurf=null;exitingSurface=false;
  document.body.classList.remove('surfacing','surf-open');
  document.getElementById('atmoEntry')?.classList.remove('show');
- controls.enabled=true;restoreSurfMode();
+ controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;restoreSurfMode();
  if(reg&&reg.ud){prepExitFlight(reg);inspectObject(reg.ud,focusDist(reg.ud));}
 }
 /* trimmed */
@@ -6209,8 +6209,10 @@ function destinationCameraControl(){
 function changeDestinationCameraZoom(factor){const c=destinationCameraControl();if(!c)return;const lim=window.UniverseLaunchCam?UniverseLaunchCam.destinationZoomLimits(destinationCameraKind()):[.65,20];c.zoom=Math.max(lim[0],Math.min(lim[1],c.zoom*factor));}
 const dcPointers=new Map();let dcPinch=0;
 window.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,input,select,a,summary,label'))return;if(!destinationCameraControl())return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);try{renderer.domElement.setPointerCapture(e.pointerId);}catch{}if(dcPointers.size===2){const [a,b]=dcPointers.values();dcPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
-window.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*.005)%(Math.PI*2);/* Polish39: pitch sign by kind — chase is an orbit camera (drag down, camera rises, as launch orbit), cabin/observer are a head (drag down, look down, as ground/cabin). The old single sign made observer/cabin yaw head-look but pitch grab-the-world. */const _ps=destinationCameraKind()==='chase'?1:-1;const _pl=destinationCameraKind()==='chase'?3:1.45;c.pitch=Math.max(-_pl,Math.min(_pl,c.pitch+_ps*(e.clientY-old[1])*.005)) /* owner: drag felt stuck — pitch was clamped at 69deg (83.1deg now); yaw already wraps full 360 */;}});
-for(const name of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});
+window.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*(destinationCameraKind()==='chase'?.009:.007))%(Math.PI*2); /* deep-local-35: same drag rate as launch orbit/cabin *//* Polish39: pitch sign by kind — chase is an orbit camera (drag down, camera rises, as launch orbit), cabin/observer are a head (drag down, look down, as ground/cabin). The old single sign made observer/cabin yaw head-look but pitch grab-the-world. */const _ps=destinationCameraKind()==='chase'?1:-1;const _pl=Math.PI; /* deep-local-35: full 360 pitch travel, no clamp stop */c.pitch=Math.max(-_pl,Math.min(_pl,c.pitch+_ps*(e.clientY-old[1])*(destinationCameraKind()==='chase'?.009:.007))) /* owner: drag felt stuck — pitch was clamped at 69deg (83.1deg now); yaw already wraps full 360 */;}});
+for(const name of ['pointerup','pointercancel','lostpointercapture']){renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});window.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});} /* deep-local-35: release over HUD must not leave stale pointer hijacking 360 drag (destination twin of deep-local-27) */
+window.addEventListener('blur',()=>{dcPointers.clear();dcPinch=0;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){dcPointers.clear();dcPinch=0;}});
 renderer.domElement.addEventListener('wheel',e=>{if(destinationCameraControl()){e.preventDefault();changeDestinationCameraZoom(Math.exp(e.deltaY*.001));}},{passive:false});
 var pinchD=0;
 renderer.domElement.addEventListener('touchmove',function(e){if(surfaceActive&&lcCamGround()&&e.touches.length===2){var dx=e.touches[0].clientX-e.touches[1].clientX,dy=e.touches[0].clientY-e.touches[1].clientY,d=Math.sqrt(dx*dx+dy*dy);
@@ -8375,7 +8377,7 @@ function observationTeleportSurface(id,site){
  document.getElementById('travelOv').hidden=true;
  document.getElementById('orbitCtl').hidden=true;
  document.getElementById('physicalViewCtl').hidden=true;
- controls.enabled=true;restoreSurfMode();simLocationId=id;
+ controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;restoreSurfMode();simLocationId=id;
  enterAtmosphere(UniverseRealism.BODIES[id].name,{lat:site.lat,lon:site.lon,name:site.note});
  return true;
 }
@@ -8516,7 +8518,7 @@ function startRealTravel(from,to,opts){
      main scene: borrowed globe meshes go back first. */
   if(typeof skyReturnAll==='function')skyReturnAll();
   surfaceActive=false;currentSurf=null;exitingSurface=false;
-  document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();
+  document.body.classList.remove('surfacing','surf-open');controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;restoreSurfMode();
   simLocationId=to;
   if(SURF[to])enterAtmosphere(target.name,{lat:opts.lat,lon:opts.lon});
   else enterOrbit(to,orbitKm,phase0);
@@ -8637,11 +8639,11 @@ function leaveSimulationToObservable(){
     globe meshes go back before the main scene renders. */
  if(typeof skyReturnAll==='function')skyReturnAll();
  surfaceActive=false;currentSurf=null;exitingSurface=false;
- document.body.classList.remove('surfacing','surf-open');controls.enabled=true;restoreSurfMode();
+ document.body.classList.remove('surfacing','surf-open');controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;restoreSurfMode();
 }
 var _oo=document.getElementById('orbitObservable'); if(_oo)_oo.onclick=leaveSimulationToObservable;
 document.getElementById('travelCancel').onclick=function(){
- if(observerTransit){observerTransit=null;clearTravelStep();document.getElementById('travelOv').hidden=true;controls.enabled=true;return}
+ if(observerTransit){observerTransit=null;clearTravelStep();document.getElementById('travelOv').hidden=true;controls.enabled=!(typeof isSimulationEntry==='function'&&isSimulationEntry()) /* deep-local-35 */;return}
  if(simOrbit||physicalTransfer){leaveSimulationToObservable();return}
  clearTravelStep();
  document.getElementById('travelOv').hidden=true;document.getElementById('orbitCtl').hidden=true;
