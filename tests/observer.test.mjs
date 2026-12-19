@@ -225,9 +225,9 @@ test('manual Dragon X actuator commands drive real leg position and engine thrus
  for(let i=0;i<160;i++)P.poweredLandingStep(st,.05,[point]);assert.equal(st.lander.legFraction,0);assert.equal(st.lander.thrustN,0);assert.equal(st.lander.fuelKg,fuel);
  P.commandDragonX(st,'ports-close');for(let i=0;i<40;i++)P.poweredLandingStep(st,.05,[point]);assert.ok(st.lander.tps.portFraction<1e-8);
 });
-test('kit jettison preserves position, momentum and original shield; parachute commands require atmosphere',()=>{
+test('kit jettison preserves position, momentum and original shield; parachute commands queue in vacuum',()=>{
  const b=P.bodies.earth,st=P.beginDragonXReturn(P.start([b[0]+400000,0,0],[0,7600,0]),500);
- assert.equal(st.returnVehicle.massKg,12200);assert.equal(P.commandDragonReturn(st,'drogue'),false);
+ assert.equal(st.returnVehicle.massKg,12200);assert.equal(P.commandDragonReturn(st,'drogue'),true);assert.equal(st.returnVehicle.drogueRequested,true); /* deep-local-41 queued in orbit, deploys in envelope */
  const p=st.p.slice(),v=st.v.slice();st.returnVehicle.kitThermal.damage=.1;
  assert.equal(P.commandDragonReturn(st,'jettison-kit'),true);assert.equal(st.returnVehicle.massKg,9500);assert.equal(st.returnVehicle.separatedKit.massKg,2700);assert.equal(st.returnVehicle.shieldRemaining,1);
  assert.deepEqual(st.p,p);
