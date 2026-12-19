@@ -324,7 +324,7 @@ function create(initial,opts={}){
  const fuelSource=Number.isFinite(prop.fuelKg)?'declared propulsion':'onboard Draco supply';
  const ispS=Number.isFinite(prop.ispS)&&prop.ispS>0?prop.ispS:300,thrustN=Number.isFinite(prop.thrustN)&&prop.thrustN>=0?prop.thrustN:1600,ve=ispS*G;
  let remainingDv=dv,burnedDv=0,burnEnabled=true,actualThrustN=0,massFlowKgS=0,contact=null,waterSession=null,waterStartT=null,waterDirection=null,waterNorth=null,waterTerminalPhase=null;
- const mass=()=>dryKg+fuelKg;
+ let trunkJettisoned=false;const mass=()=>trunkJettisoned?9500+fuelKg:dryKg+fuelKg; /* deep-local-45 trunk jettison like physics solver */
  let dose=0,peak=0,temp=290,peakTemp=290,hotSeconds=0,damage=0,stain=0,glow=0,peakG=0,shieldRemaining=condition,lastAngle=Math.atan2(p[1],p[0]),angle=lastAngle,debris=null,destroyed=false;
  const weather=createAtmosphericWeather({...opts.weather,frame:opts.surface?.frame?{...opts.surface.frame,referenceElevationM:opts.surface.referenceElevationM}:null});
  const rhoAt=(h,w)=>density(h)*densityScale*(w?.densityMultiplier??1);
@@ -512,12 +512,12 @@ function create(initial,opts={}){
   const burnAccel=scale(unit(localTangent),-delivered/dt);
   actualThrustN=burnKg*ve/dt;massFlowKgS=burnKg/dt;
   const acceleration=(p,v,at)=>add(accel(p,v,at),burnAccel);
-  if(entryAt===null&&m0.h<=120000&&descending){phase='entry';entryAt=t;emit('entry');}
+  if(!trunkJettisoned&&m0.h<130000&&descending)trunkJettisoned=true; if(entryAt===null&&m0.h<=120000&&descending){phase='entry';entryAt=t;emit('entry');}
   if(!failure?.includes('breakup')&&!chuteFailed&&descending){
-   if(commandChute){commandChute=false;if(drogueAt===null){if(clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(clearance<=VEHICLE.mainDeployAltM&&m0.speed<=55){mainAt=t;phase='main';emit('main');}else failChute();}}
+   if(commandChute){commandChute=false;if(drogueAt===null){if(clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=180){drogueAt=t;phase='drogue';emit('drogue');}else failChute();}else if(mainAt===null){if(clearance<=VEHICLE.mainDeployAltM&&m0.speed<=80 /* deep-local-45 main gate matches physics; drogue terminal at full mass ~62 m/s never reached old 55 gate */){mainAt=t;phase='main';emit('main');}else failChute();}}
    if(chuteMode==='auto'){
-    if(drogueAt===null&&clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=160){drogueAt=t;phase='drogue';emit('drogue');}
-    if(drogueAt!==null&&mainAt===null&&clearance<=VEHICLE.mainDeployAltM&&m0.speed<=55){mainAt=t;phase='main';emit('main');}
+    if(drogueAt===null&&clearance<=VEHICLE.drogueDeployAltM&&m0.speed<=180){drogueAt=t;phase='drogue';emit('drogue');}
+    if(drogueAt!==null&&mainAt===null&&clearance<=VEHICLE.mainDeployAltM&&m0.speed<=80 /* deep-local-45 main gate matches physics; drogue terminal at full mass ~62 m/s never reached old 55 gate */){mainAt=t;phase='main';emit('main');}
    }
    if(mainAt===null&&clearance<150)failChute();
   }else commandChute=false;
