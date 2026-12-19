@@ -83,7 +83,7 @@ function steer(p,rv,dt,maxRate){
  rv.bankRad+=rv.rollRate*dt-change*(fired?.dt||0)/2;
  if(fired){
   p.attitudeJet={mode:fired.mode,power:Math.min(1,fired.dt/dt)};
-  if(!rv.kitAttached)rv.massKg=p.massKg;
+  if(!rv.kitAttached)rv.massKg=rv.trunkJettisoned?9500+p.fuelKg:p.massKg; /* deep-local-44 trunk mass must not creep back via steering sync */
  }
 }
 // Aft or fore translation from the actual integrated command. Coasting,
