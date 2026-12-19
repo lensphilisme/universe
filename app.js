@@ -7441,7 +7441,7 @@ function renderDestinationFrame(){
   const flow=st.air?.relative||P.sub(st.v,P.sub(physicalBody('earth',simMs+500),physicalBody('earth',simMs-500)));
   const nose=new THREE.Vector3(...flow).negate();if(nose.lengthSq()<1e-6)nose.copy(up);nose.normalize();
   const side=new THREE.Vector3().crossVectors(nose,up);if(side.lengthSq()<1e-6)side.crossVectors(nose,new THREE.Vector3(1,0,0));if(side.lengthSq()<1e-6)side.crossVectors(nose,new THREE.Vector3(0,0,1));side.normalize();
-  group.position.set(0,0,0);group.scale.setScalar(unit/1000);group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);group.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),st.returnVehicle.bankRad));
+  group.position.set(0,0,0);group.scale.setScalar(unit/1000);{const _bx=side.clone().normalize(),_by=nose.clone().normalize(),_bz=new THREE.Vector3().crossVectors(_bx,_by).normalize();group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(_bx,_by,_bz));} /* deep-local-37 roll locked to Earth-up basis — minimal-arc quaternion twisted ship around own vertical axis */group.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),st.returnVehicle.bankRad));
   if(group.parent!==destinationScene)destinationScene.add(group);group.visible=true;transfer.visualReport=st.returnVehicle.kitDryKg?M.returnPose(st):M.pose(st);
   const distance=st.returnVehicle.phase==='main'?65:st.returnVehicle.phase==='drogue'?30:15;
   destinationCamera.position.copy(side).multiplyScalar(distance*unit/1000).addScaledVector(up,distance*.4*unit/1000).addScaledVector(nose,distance*.25*unit/1000);
@@ -7463,8 +7463,8 @@ function renderDestinationFrame(){
   if(nose.lengthSq()<1e-10)nose.copy(normal.cross(up));if(nose.lengthSq()<1e-10)nose.set(1,0,0);nose.normalize();
   const side=new THREE.Vector3().crossVectors(nose,up);if(side.lengthSq()<1e-8)side.crossVectors(nose,new THREE.Vector3(0,1,0));if(side.lengthSq()<1e-8)side.crossVectors(nose,new THREE.Vector3(1,0,0));side.normalize();
   const neutral=renderDestinationFrame._neutral||(renderDestinationFrame._neutral=(()=>{const n=UniversePhysics.start([0,0,0],[0,0,0]);UniversePhysics.beginEarthReturn(n);return n;})()); /* batch185 cached neutral */
-  destinationReturnModel.pose(neutral);group.visible=true;group.children.forEach(c=>c.visible=true);destinationReturnModel.stage2Separation?.(typeof window!=='undefined'&&window.__handoffAt?(performance.now()-window.__handoffAt)/1000:999); /* deep-local-21: retire AFTER blanket-visible — blanket re-showed retired black stage2 forever (owner screenshot) */ /* batch53 adopted upper cannot stay hidden */group.position.set(0,0,0);group.scale.setScalar(unit/1000);
-  group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),nose);
+  destinationReturnModel.pose(neutral);group.visible=true;group.children.forEach(c=>c.visible=true);destinationReturnModel.stage2Separation?.(transfer&&transfer._handoffElapsed!==undefined?Math.max(0,transfer.state.elapsed-transfer._handoffElapsed):(typeof window!=='undefined'&&window.__handoffAt?(performance.now()-window.__handoffAt)/1000:999)); /* deep-local-37 separation age in sim seconds, not wall clock — warp must not change disconnect speed */ /* deep-local-21: retire AFTER blanket-visible — blanket re-showed retired black stage2 forever (owner screenshot) */ /* batch53 adopted upper cannot stay hidden */group.position.set(0,0,0);group.scale.setScalar(unit/1000);
+  {const _bx=side.clone().normalize(),_by=nose.clone().normalize(),_bz=new THREE.Vector3().crossVectors(_bx,_by).normalize();group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(_bx,_by,_bz));} /* deep-local-37 roll locked to Earth-up basis — ship must not turn on own vertical axis */
   if(group.parent!==destinationScene)destinationScene.add(group);
   destinationCamera.fov=55;destinationCamera.position.copy(side).multiplyScalar(20.6*unit/1000).addScaledVector(up,8*unit/1000).addScaledVector(nose,10*unit/1000); /* deep-local-15 true scale: 24 m eye, capsule intact in frame, Earth angular size from common unit */
   destinationCamera.up.copy(up);destinationCamera.lookAt(group.position);destinationCamera.near=Math.max(1e-9,.15*unit/1000);
@@ -8321,7 +8321,17 @@ function startPhysicalTransfer(to,opts={}){
      else{f.stop=((rvFail==='thermal-breakup'?'Thermal breakup · spacecraft lost · debris resolved · ':rvFail==='structural-breakup'?'Structural breakup · spacecraft lost · debris resolved · ':rvFail==='impact-destruction'?'Impact destruction · spacecraft lost · ':'')+(low?'Low-speed surface contact':'Surface impact'))+' · '+speed.toFixed(1)+' m/s · '+(c.terrainM===null?'reference ellipsoid; terrain unavailable':c.localSurveyWeight===1?'registered local survey':'global / blended DEM approximation')+(f.to==='earth'?' · water/land unverified':' · '+f.contact.hazards.status+' · obstacles unknown')+(f.contact.targetErrorM!=null?' · '+(f.contact.targetReached?'within 10 m of target':'target not reached')+' · miss '+Math.round(f.contact.targetErrorM)+' m':'');break;}
     }
    }
-   const impact=pts.find(x=>{if(f.deorbit&&(f.to==='earth'||state.lander)&&x.id===f.to)return false;const delta=P.sub(state.p,previous);if(P.norm(delta)>Math.max(1e6,ds*30000))return false; /* deep-local-24: handoff frame jump is not a trajectory segment — false impact pinned departure */const q=P.sub(x.p,previous),t=Math.max(0,Math.min(1,P.dot(q,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.sub(q,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
+   /* deep-local-37: impact in body-relative frame. Owner Earth-orbit
+    * log deep-local-34: 177x197 km SECO true, then ship suspended
+    * 195.3 km, speed stuck 1,697 km/h, day/night racing. The old
+    * test measured the heliocentric segment against the body centre
+    * frozen at substep start: at ds=20 s Earth itself moves ~600 km,
+    * so a healthy orbit chord falsely crossed the frozen Earth disc,
+    * f.stop pinned the capsule to the rotating frame at altitude
+    * (rotation speed ~1,697 km/h) while elapsed raced. Relative
+    * segment previous-centre(ms) -> state-centre(ms+ds) is the true
+    * trajectory past the moving body. */
+   const impact=pts.find(x=>{if(f.deorbit&&(f.to==='earth'||state.lander)&&x.id===f.to)return false;const endC=x.v?P.add(x.p,P.mul(x.v,ds)):physicalBody(x.id,ms+ds*1000);const rel0=P.sub(previous,x.p),rel1=P.sub(state.p,endC),delta=P.sub(rel1,rel0);if(P.norm(delta)>Math.max(1e6,ds*30000))return false; /* deep-local-24: handoff frame jump is not a trajectory segment */const t=Math.max(0,Math.min(1,-P.dot(rel0,delta)/Math.max(1e-20,P.dot(delta,delta))));return P.norm(P.add(rel0,P.mul(delta,t)))<x.radius;});if(impact){f.stop=UniverseObserver.body(impact.id)?.solid?'Surface impact':'Pressure boundary: deeper model unavailable';break;}
    if(state.lander?.tps?.failure){f.stop='Dragon X thermal protection failed · spacecraft lost';break;}
    const rvBreak=state.returnVehicle?.failure;
    if((rvBreak==='thermal-breakup'||rvBreak==='structural-breakup')&&state.returnVehicle.debris?.resolved){const ds2=state.returnVehicle.debris.summary();f.stop=(rvBreak==='thermal-breakup'?'Thermal breakup':'Structural breakup')+' · spacecraft lost · debris resolved ('+ds2.burned+' burned, '+ds2.impacted+' impacted)';break;}

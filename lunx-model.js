@@ -2082,8 +2082,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const s2Home=stage2Visual?stage2Visual.position.clone():null;
    const stage2Separation=function(ageS){ /* batch155 visible S2 separation */
     if(!stage2Visual||!s2Home)return false;
-    var age=Math.max(0,Number(ageS)||0),dist=2*age+0.05*age*age; /* deep-local-22 black stage2 still in frame: drift 0.5m/s retire 180s */
-    if(age>60||dist>240){stage2Visual.visible=false;stage2Visual.position.copy(s2Home);return false;}
+    var age=Math.max(0,Number(ageS)||0),dist=1.2*(age-4*(1-Math.exp(-age/4))); /* deep-local-37 smooth like first-stage separation: relative velocity eases 0 -> 1.2 m/s (was instant 2 m/s + acceleration, owner: not smooth); sim-age supplied by caller */
+    if(age>240||dist>240){stage2Visual.visible=false;stage2Visual.position.copy(s2Home);return false;}
     stage2Visual.visible=true;stage2Visual.position.copy(s2Home);stage2Visual.position.y-=dist;return true;
    };
    const wrapper={group,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
