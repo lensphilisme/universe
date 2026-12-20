@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 const read=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8');
-test('takeover-10 stamp',()=>{assert.match(read('universe-build.js'),/2026-12-20-deep-local-108/);});
+test('takeover-10 stamp',()=>{assert.match(read('universe-build.js'),/2026-12-20-deep-local-109/);});
 test('capsule-ready adopts flown capsule before activation, no SECO deadlock',()=>{
  const app=read('app.js');assert.match(app,/capsule-ready.*prepareCleanDragon/s);assert.match(app,/waitUntil\(\)\{return typeof destinationReturnModel==='undefined'\|\|destinationReturnModel\|\|capsuleAdoptionAvailable\(\)\?0:1;\}/); /* adopt path ready, no deadlock */});
 test('mission frozen during handoff staging',()=>{

@@ -17,7 +17,7 @@ test('physics core alone: 31 core exports + register, generic step works',()=>{
  assert.equal(typeof P.predictMoonApproach,'function');
 });
 test('guidance Simulation-only in generated worlds',()=>{
- assert.match(read('simulation.html'),/src="universe-guidance\.js\?v=2026-12-20-deep-local-108"/);
+ assert.match(read('simulation.html'),/src="universe-guidance\.js\?v=2026-12-20-deep-local-109"/);
  assert.ok(!read('observation.html').includes('universe-guidance.js'));
  assert.ok(read('universe-physics.js').length<40000);
 });
