@@ -23,6 +23,7 @@ function handoffCtx() {
   ctx.window = ctx; ctx.self = ctx;
   vm.runInContext(readFileSync('lib/three.min.js', 'utf8'), ctx);
   vm.runInContext(readFileSync('universe-physics.js', 'utf8'), ctx);
+  vm.runInContext(readFileSync('universe-state.js', 'utf8'), ctx); /* deep-local-65 S store */
   const T = ctx.THREE;
   const start = app.indexOf('function lcMinimumDepartureDv(');
   const end = app.indexOf('function startLaunch()', start);
@@ -30,20 +31,20 @@ function handoffCtx() {
   const calls = { exitLaunch: 0, phases: [], classes: [] };
   let handoff;
   Object.assign(ctx, {
-    D2R: Math.PI / 180, simMs: 200000, launchActive: true,
+    D2R: Math.PI / 180,
+    S: (() => { const S = ctx.UniverseState.create({ simMs: 200000 }); S.flight.launchActive = true; S.flight.physicalTransfer = { chase: true }; return S; })(),
     canonicalBodyOrientation: () => new T.Quaternion(),
     physicalBody: (id, ms) => id === 'moon' ? [1e11 + 384400000, ms * 30, 0] : [1e11, ms * 30, 0],
     UniverseRealism: { BODIES: { earth: { radiusKm: 6371 } } },
     lcSetMsg: () => {}, lcAudioStop: () => {},
     lcSetPhase: (p) => calls.phases.push(p),
     startPhysicalTransfer: (target, opts) => { handoff = { target, ...opts }; return true; },
-    exitLaunch: () => { calls.exitLaunch++; ctx.launchActive = false; },
+    exitLaunch: () => { calls.exitLaunch++; ctx.S.flight.launchActive = false; },
     skyReturnAll: () => {},
     document: {
       body: { classList: { remove() {}, add(c) { calls.classes.push(c); } } },
       getElementById: () => ({ hidden: true, click() {} }),
     },
-    physicalTransfer: { chase: true },
   });
   vm.runInContext(app.slice(start, end), ctx);
   return { ctx, calls, get handoff() { return handoff; } };
@@ -61,7 +62,7 @@ test('SECO handoff: parking orbit, launchActive stays true, no exitLaunch', () =
   assert.equal(h.handoff.target, 'earth');
   assert.equal(h.handoff.parking, true);
   assert.equal(h.calls.exitLaunch, 0, 'SECO must not exitLaunch');
-  assert.equal(h.ctx.launchActive, true, 'mission continues after SECO');
+  assert.equal(h.ctx.S.flight.launchActive, true, 'mission continues after SECO');
   assert.equal(st.handedOff, true);
   assert.ok(h.calls.classes.includes('mission-orbit'));
   assert.match(h.calls.phases.join(' '), /parking orbit/i,
@@ -75,33 +76,33 @@ test('SECO handoff: Moon departure armed, launchActive stays true', () => {
   assert.equal(h.handoff.target, 'moon');
   assert.equal(h.handoff.parking, false);
   assert.equal(h.calls.exitLaunch, 0);
-  assert.equal(h.ctx.launchActive, true);
+  assert.equal(h.ctx.S.flight.launchActive, true);
   assert.match(h.calls.phases.join(' '), /Departure/);
 });
 
 test('every exitLaunch caller is an explicit user exit', () => {
   const callers = [...app.matchAll(/exitLaunch\(\)/g)].map(m => m.index);
   // Definition itself is `function exitLaunch(){`, not a call.
-  assert.equal(callers.length, 7, 'six call sites + definition, all explicit user actions (batch64: Ignition-restart teardown is the sixth)');
+  assert.equal(callers.length, 6, 'five call sites + definition, all explicit user actions (setMode, exitSurface, gate back, ignition-restart teardown, lcExit)');
   const cont = app.match(/function lcContinueDragon\(st\)\{([\s\S]*?)\n\}/)[1];
   assert.doesNotMatch(cont, /exitLaunch\(\)/);
   // Explicit exits: setMode away from launch, exitSurface, asset-gate
   // back, lcExit button. Each is a user action, never a flight event.
-  assert.match(app, /if\(m==='launch'\)\{enterLaunchPad\(\)\} else if\(typeof launchActive!=='undefined'&&launchActive\)\{exitLaunch\(\)\}/);
-  assert.match(app, /if\(launchActive\)exitLaunch\(\);\s+\/\/ leaving the ground/);
-  assert.match(app, /function returnToEntryPicker\(\)\{[\s\S]*?if\(launchActive\)exitLaunch\(\);/,
+  assert.match(app, /if\(m==='launch'\)\{enterLaunchPad\(\)\} else if\(typeof S\.flight\.launchActive!=='undefined'&&S\.flight\.launchActive\)\{exitLaunch\(\)\}/); /* deep-local-65 */
+  assert.match(app, /if\(S\.flight\.launchActive\)exitLaunch\(\);\s+\/\/ leaving the ground/);
+  assert.match(app, /function returnToEntryPicker\(\)\{[\s\S]*?if\(S\.flight\.launchActive\)exitLaunch\(\);/,
     'gate back cancels to entry (explicit user exit)');
-  assert.match(app, /lcExit'\)\.onclick=function\(\)\{exitLaunch\(\);/);
+  assert.match(app, /lcBind\('lcExit','onclick',function\(\)\{exitLaunch\(\);/);
   // Explicit exit after handoff also ends the physical transfer.
-  assert.match(app, /mission-orbit'\)\)\{document\.body\.classList\.remove\('mission-orbit'\);physicalTransfer=null;/);
+  assert.match(app, /mission-orbit'\)\)\{document\.body\.classList\.remove\('mission-orbit'\);S\.flight\.physicalTransfer=null;/);
 });
 
 test('recorder camera semantics: capsule distance separate from pad', () => {
   assert.match(app, /capsuleDistanceM:capsuleDist/);
   assert.match(app, /padDistanceM:dist/);
-  assert.match(app, /L\.s2\.getWorldPosition\(_cp\)/);
+  assert.match(app, /getWorldPosition98\(L\.s2,_cp\)/); /* deep-local-98 bounded */
   // Phase after handoff reads guidance label, not stale SECO telemetry.
-  assert.match(app, /physicalTransfer\.fromLaunch\)\?physicalGuidanceLabel\(physicalTransfer\)/);
+  assert.match(app, /S\.flight\.physicalTransfer\.fromLaunch\)\?physicalGuidanceLabel\(S\.flight\.physicalTransfer\)/);
 });
 
 test('dragon view reframes stale zoom to 24 m on select', async () => {
@@ -122,8 +123,9 @@ test('dragon view reframes stale zoom to 24 m on select', async () => {
 
 test('top-view site reveals sub-budgeted; restore cooldown quarter-rate', async () => {
   const src = readFileSync('universe-scene-lod.js', 'utf8');
-  assert.match(src, /siteRevealBudget = opts\.siteRevealBudget \|\| \(constrained \? 4 : Infinity\)/);
+  assert.match(src, /siteRevealBudget = budgetOpt\(opts\.siteRevealBudget, constrained \? 4 : Infinity\)/); /* deep-local-101 NaN budget safe */
   assert.match(src, /restoreCooldownUntil = nowMs \+ 2000/);
+  assert.match(src, /if \(!isFinite\(nowMs\)\) nowMs = 0;/); /* deep-local-101 NaN clock cannot latch cooldown */
   assert.match(src, /nowMs < restoreCooldownUntil/);
   assert.doesNotMatch(src, /lastRevealAt = -Infinity;\n      return rehidden;/);
 });

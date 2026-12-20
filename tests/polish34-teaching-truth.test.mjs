@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const index = readFileSync(new URL('../tools/shell.html', import.meta.url), 'utf8');
 
 globalThis.UniverseVehicles = require('../universe-vehicles.js');
 const state = {
@@ -42,8 +42,9 @@ const fmt = (n) => Math.round(n).toLocaleString('en-US');
 function set(patch) { Object.assign(state, patch); }
 function card(id) { return WT.INFO[id][1](); }
 
-test('inventory: 32 italic-i cards, every builder executes for every destination class and spacecraft', () => {
-  assert.equal(WT.infoIds.length, 32);
+test('inventory: 35 italic-i cards, every builder executes for every destination class and spacecraft', () => {
+  // 32 + lcClip/lcChuteRequest/lcBenchmark (deep-local-44..53).
+  assert.equal(WT.infoIds.length, 35);
   for (const dest of ['earth', 'moon', 'mars', 'manual', 'jupiter']) {
     for (const craft of ['crew-dragon', 'dragon-sm', 'orion-esm']) {
       set({ lcMissionDestination: dest, lcSpacecraft: craft });
@@ -143,12 +144,13 @@ test('target altitude is live in pitch card and departure pricing states its 200
   assert.ok(card('lcTargetInc').includes('for 28.6\u00b0'), card('lcTargetInc'));
 });
 
-test('reserve judge distinguishes proven, untested and failing reserves', () => {
+test('reserve judge matches re-probed 37,987 kg flown cells', () => {
   set({ lcSpacecraft: 'crew-dragon', lcMissionDestination: 'moon', lcDragonFuel: '27500', lcHeatShield: 'lunar', lcVehicle: 'falcon-heavy' });
   set({ lcReserve: '30' }); assert.match(card('lcReserve'), /proven recovery reserve/);
-  set({ lcReserve: '31' }); assert.match(card('lcReserve'), /31\u201332 t\/core still orbits and lands/);
-  set({ lcReserve: '33' }); assert.match(card('lcReserve'), /33 is untested/);
-  set({ lcReserve: '29' }); assert.match(card('lcReserve'), /29 is untested/);
+  set({ lcReserve: '31' }); assert.match(card('lcReserve'), /31 t\/core still orbits and lands/);
+  set({ lcReserve: '32' }); assert.match(card('lcReserve'), /175\u00d7202 km and all cores land, but misses the cutoff target/);
+  set({ lcReserve: '33' }); assert.match(card('lcReserve'), /37,987 kg flown.*33 t\/core \u2192 periapsis 88 km/);
+  set({ lcReserve: '29' }); assert.match(card('lcReserve'), /29 t\/core orbits \(178\u00d7204 km\) and all cores land/);
   set({ lcReserve: '28' }); assert.match(card('lcReserve'), /side cores separate too hot and crash/);
 });
 

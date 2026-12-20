@@ -38,7 +38,7 @@ test('borrow registry exists and restores parent, transform and fog', () => {
   assert.match(app, /m\.fog=false/);
   assert.match(app, /rec\.mats\[j\]\.m\.fog=rec\.mats\[j\]\.fog/);
   // The mesh is re-parented into the surface scene.
-  assert.match(app, /surfScene\.add\(obj\);/);
+  assert.match(app, /surfRoot\.add\(obj\);/);
 });
 
 test('activateSurface borrows the Sun and every sky body; exitSurface returns them', () => {
@@ -51,7 +51,7 @@ test('activateSurface borrows the Sun and every sky body; exitSurface returns th
   // Every surface->main-scene transition returns the borrowed meshes
   // (enterOrbit, travel arrival, leave-the-sim) — the render loop's
   // launch/main-scene lines are NOT touched (labels tests assert them).
-  assert.match(app, /function enterOrbit\(id,orbitKm,phaseDeg\)\{[\s\S]*?if\(typeof skyReturnAll==='function'\)skyReturnAll\(\);\s*\n surfaceActive=false;/);
+  assert.match(app, /function enterOrbit\(id,orbitKm,phaseDeg\)\{[\s\S]*?if\(typeof skyReturnAll==='function'\)skyReturnAll\(\);\s*\n S\.view\.surfaceActive=false;/); /* deep-local-65 */
   assert.match(app, /closeDestinationPicker\(\);\s*\n \/\* FIX3 item 12 \(unified\) — leaving the sim for the observatory[\s\S]*?if\(typeof skyReturnAll==='function'\)skyReturnAll\(\);/);
   assert.strictEqual((app.match(/if\(typeof skyReturnAll==='function'\)skyReturnAll\(\);/g) || []).length, 3);
   assert.doesNotMatch(app, /skyReturnAll\(\);renderer\.render\(scene,camera\)/);

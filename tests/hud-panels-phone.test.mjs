@@ -32,7 +32,7 @@ test('opened time panel docks compact top-right, not pushed over ship', () => {
 });
 
 test('opened telemetry/mission panel docks narrow bottom-left, capped vs time panel', () => {
-  assert.match(block, /body\.launching\.launch-hud-open #launchHud\{top:auto;right:auto;left:calc\(8px \+ env\(safe-area-inset-left\)\);bottom:calc\(62px \+ env\(safe-area-inset-bottom\)\);width:min\(232px,62vw\)/);
+  assert.match(block, /body\.launching\.launch-hud-open #launchHud\{top:auto;right:auto;left:calc\(8px \+ env\(safe-area-inset-left\)\);bottom:calc\(124px \+ env\(safe-area-inset-bottom\)\); \/\* deep-local-15 HUD\/Declare-fuel above icon row, never overlapping \*\/width:min\(232px,62vw\)/);
   assert.match(block, /max-height:max\(96px,min\(40dvh,calc\(100dvh - 136px - var\(--timeH,0px\)/);
   // Compact vertical telemetry + mission controls inside it.
   assert.match(block, /#launchHud \.lmini\{font-size:11px;gap:0/);

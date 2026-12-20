@@ -50,7 +50,7 @@ const segK = app.slice(app.indexOf('var ASTRO_BODY={'),
   app.indexOf('function fmtKm'));
 const segB = app.slice(app.indexOf('var SURF_SPIN={'),
   app.indexOf('function surfAltAz'));
-const segM = app.slice(app.indexOf('var ECC_FALLBACK={'),
+const segM = app.slice(app.indexOf('\nvar ECC_FALLBACK={') + 1, /* deep-local-82: skip stub string in @world marker */
   app.indexOf('function addKm'));
 const F = new Function('D2R', 'CEPS', 'SEPS', 'J2000', 'bodyPositionKm',
   'Astronomy', 'THREE', 'window', 'UScale', 'dispDist', 'AU_KM',
@@ -62,9 +62,10 @@ const F = new Function('D2R', 'CEPS', 'SEPS', 'J2000', 'bodyPositionKm',
     [r * Math.cos(a), r * Math.sin(a) * Math.sin(i),
      r * Math.sin(a) * Math.cos(i)] },
   a => a * 20, 149597870.7);
+/* deep-local-74: Moon shared, rest Observation MOONS.push(...) */
 const moonsSeg = app.slice(app.indexOf('var MOONS=['),
-  app.indexOf('];', app.indexOf('var MOONS=[')) + 1);
-const MOONS = eval(moonsSeg.slice('var MOONS='.length));
+  app.indexOf('});', app.indexOf('MOONS.push(')) + 3);
+const MOONS = eval('(()=>{' + moonsSeg + ';return MOONS;})()');
 const mnOf = id => MOONS.find(m => m.n.toLowerCase() === id);
 const mrOf = id => { const mn = mnOf(id);
   return { mn: { n: mn.n, dist: mn.dist, per: mn.per }, phase: 0.5 }; };

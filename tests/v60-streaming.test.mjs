@@ -217,7 +217,7 @@ test('phone pad texture cap downscales scenery sources once and reports bytes',(
  let closed=0;
  const source={data:{width:4096,height:2048,close(){closed++;}}};
  const tex={isTexture:true,source};
- const root={traverse(fn){fn({material:{map:tex,normalMap:tex}});}};
+ const root={children:[{material:{map:tex,normalMap:tex},children:[]}]}; /* deep-local-98 */
  const report=window.LunxAssets.capSceneTextures(root,1024);
  assert.deepEqual({...report},{sources:1,capped:1,bytesBefore:4096*2048*4,bytesAfter:1024*512*4});
  assert.equal(source.data.width,1024);assert.equal(source.data.height,512);assert.equal(closed,1);

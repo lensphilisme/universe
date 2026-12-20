@@ -27,9 +27,9 @@ function harness() {
   const sandbox = {
     console,
     destinationMeshes: new Map(), destinationAtmospheres: new Map(),
-    destinationRelief: new Map(), destinationTerrainReady: new Map(),
+    destinationRelief: new Map(), destinationTerrainReady: new Map(), destinationReliefAccess: new Map(), detachSharedSphereTopology: g => g,
     destinationCloseTerrain: new Map(), destinationPhotoLoads: new Map(),
-    destinationView: { id: 'moon' }, destinationDetail: null,
+    S: { view: { destinationView: { id: 'moon' } } }, destinationDetail: null, /* deep-local-65 UniverseState */
     destinationCacheCap: () => 3, destinationPruneAt: 0,
     releaseDestinationDetail() { disposed.push('detail:' + sandbox.destinationDetail.id); sandbox.destinationDetail = null; },
   };

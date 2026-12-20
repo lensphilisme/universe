@@ -22,15 +22,15 @@ test('gate rule: only essential work runs while the launch gate loads', () => {
 
 test('earth site imagery and regional backdrop load at essential priority', () => {
   // texture() is parameterized by priority, approach by default.
-  assert.match(terrain, /const texture=async\(T,path,priority\)=>/);
-  assert.match(terrain, /queueTexture\(run,priority\?\?UniverseRuntime\.BASE_TEX_PRIORITY\.approach\)/);
+  assert.match(terrain, /const texture=async\(T,path,priority,sharedKey\)=>/);
+  assert.match(terrain, /queueTexture\(run,priority\?\?UniverseRuntime\.BASE_TEX_PRIORITY\.approach,sharedKey/);
   // siteImagery (awaited by apply() on the Earth launch path).
   assert.match(terrain, /texture\(T,'assets\/terrain\/'\+\(small\?m\.mobile:m\.full\),window\.UniverseRuntime\?\.BASE_TEX_PRIORITY\.essential\)/);
   // Regional backdrop far albedo (launch-site surroundings).
   assert.match(terrain, /texture\(T,'assets\/terrain\/'\+d\.albedo,window\.UniverseRuntime\?\.BASE_TEX_PRIORITY\.essential\)/);
   // Non-Earth surface albedo stays approach — no essential creep.
   assert.match(terrain, /const photoPath='assets\/terrain\/'\+\(spec\?\.image\|\|dem\.albedo\);/);
-  assert.match(terrain, /sharedTextures\.acquire\(photoPath,'surface-photo:'\+cfg\.id,\(\)=>texture\(T,photoPath\)\)/); /* polish32: shared photo, still approach priority via texture() default */
+  assert.match(terrain, /sharedTextures\.acquire\(photoPath,'surface-photo:'\+cfg\.id,\(\)=>texture\(T,photoPath,undefined,'shared:'\+\(UniverseRuntime\.sharedTextureKey\?\.\(photoPath\)\?\?photoPath\)\)/); /* polish32: shared photo, still approach priority via texture() default */
 });
 
 test('queue: essential completes behind a loading gate, approach held until it opens', async () => {

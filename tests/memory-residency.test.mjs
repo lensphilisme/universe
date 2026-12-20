@@ -103,10 +103,10 @@ test('app wiring: hold, eviction at pad, budgeted base assignment', () => {
    * byte-budget pump — never a synchronous re-upload burst. */
   assert.match(app, /mat\.map\.image&&mat\.map\.image\.width>2048[\s\S]*?observatoryHiresPending\.push[\s\S]*?releaseSharedTexture\(hiresTex,'globe:'\+key,true\);n\+\+;return;/,
     'LOD-owned hires globes release GPU copy at pad, identity retained, dispose budgeted (polish32: at zero refs)');
-  assert.match(app, /function restoreObservatoryHires\(\)[\s\S]*?pendingTextureUploads\.push/,
+  assert.match(app, /function restoreObservatoryHires\(\)[\s\S]*?queueTextureUpload\(e\.tex/,
     'hires restore releases under the upload byte budget');
   assert.match(app, /if\(window\.UniverseLaunchHold\)return false;/,
     'no hires globe decode during Falcon launch');
-  assert.match(app, /pendingTextureUploads\.push\(\{texture:t,onLoad:function\(\)\{[\s\S]*?mat\.map=t;/,
+  assert.match(app, /queueTextureUpload\(t,function\(\)\{[\s\S]*?mat\.map=t;/,
     'base-map assignment releases under the upload budget');
 });

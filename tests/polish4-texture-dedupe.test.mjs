@@ -59,7 +59,7 @@ test('surface ground shares the globe atlas texture object, never clones it', ()
   assert.doesNotMatch(app, /atlas\.clone\(\)/);
   assert.doesNotMatch(terrain, /map\.clone\(\)/);
   assert.match(app, /function shareGlobeAtlas\(atlas,aniso,owner\)/); /* polish32: owner ref held */
-  assert.match(app, /const tex=shareGlobeAtlas\(atlas,governorAnisotropy\(8\),'surface-(preset|custom):'\+cfg\.id\);/g);
+  assert.match(app, /const tex=[^;]*\?atlas:shareGlobeAtlas\(atlas,governorAnisotropy\(8\),'surface-(preset|custom):'\+cfg\.id\);/g); /* deep-local-106: already-owned atlas reused directly, else shared */
   assert.equal((app.match(/shareGlobeAtlas\(atlas,governorAnisotropy\(8\),'surface-(?:preset|custom):'\+cfg\.id\)/g) || []).length, 2,
     'preset + custom ground both share');
   assert.match(terrain, /atlasSource=map;mat\.map=map;/);

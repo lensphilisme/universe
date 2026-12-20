@@ -2,7 +2,7 @@
  *
  * Classic script, no dependencies. In the browser it publishes
  * window.UniverseAudio; under Node it also sets module.exports,
- * matching universe-human.js / universe-env.js. Construction touches
+ * matching universe-env.js. Construction touches
  * no browser API: the Web Audio graph is built lazily by
  * engine.start() from a user gesture (ignition / sound toggle /
  * return start), never at page load, so Observation and the entry
@@ -15,8 +15,8 @@
  * the pad, the same in the cabin as 10 km away on the ground, no
  * propagation delay, no density, no Doppler, no warp behaviour, and
  * the AudioContext + buffer stayed resident after mode exit. The
- * spatial model in universe-human.js and the sound maths in
- * universe-env.js existed but were never wired to production.
+ * spatial/sound maths in universe-env.js existed but were never
+ * wired to production.
  *
  * Model (all quantities SI; named CALIBRATION constants are feel /
  * hearing-safety choices, disclosed in polish35.md, not measured
@@ -135,12 +135,23 @@
     return Number.isFinite(n) ? n : fallback;
   }
   function opts(o) { return (o && typeof o === 'object') ? o : {}; }
+  /* deep-local-93: body ids arrive as lowercase literals on the hot
+   * path; String()+toLowerCase() allocated a fresh string per
+   * density/temperature lookup (~5 per source per engineParams).
+   * Fast path returns the caller's string itself; anything else
+   * normalises exactly as before. hasOwnProperty, not BODIES[id]
+   * truthiness: BODIES['toString'] is inherited, not a body. */
+  function bodyIdOf(id) {
+    if (typeof id === 'string' &&
+        Object.prototype.hasOwnProperty.call(BODIES, id)) return id;
+    return String(id || 'earth').toLowerCase();
+  }
   function bodyOf(id) {
-    return BODIES[String(id || 'earth').toLowerCase()] || BODIES.earth;
+    return BODIES[bodyIdOf(id)] || BODIES.earth;
   }
 
   function densityKgM3(bodyId, altitudeM) {
-    var id = String(bodyId || 'earth').toLowerCase();
+    var id = bodyIdOf(bodyId);
     var b = bodyOf(id);
     if (!b.rho0) return 0;
     var h = Math.max(0, num(altitudeM, 0));
@@ -161,7 +172,7 @@
    * above (stratospheric warming ignored — c within ~3% to 50 km).
    * Other bodies: mean temperature, disclosed approximation. */
   function temperatureK(bodyId, altitudeM) {
-    var id = String(bodyId || 'earth').toLowerCase();
+    var id = bodyIdOf(bodyId);
     if (id !== 'earth') return bodyOf(id).tempMeanK;
     var h = Math.max(0, num(altitudeM, 0));
     return Math.max(216.65, 288.15 - 0.0065 * Math.min(h, 11000));
@@ -206,15 +217,24 @@
   /* Propagation factors for one source -> listener path.
    * listener: 'cabin' (structure-borne) or anything else (airborne).
    * Returns relative factors; calibration lives in engineParams. */
-  function propagation(input) {
+  /* deep-local-93: optional `out` (pooled caller scratch, consumed
+   * before the next call) — default stays a fresh object, which
+   * eventParams retains in its result. Fields variant lets
+   * engineParams skip the per-source input literal too. */
+  function propagation(input, out) {
     var o = opts(input);
-    var body = o.body || 'earth';
-    var sourceAltM = Math.max(0, num(o.sourceAltM, 0));
-    var listenerAltM = Math.max(0, num(o.listenerAltM, 0));
-    var distanceM = Math.max(1, num(o.distanceM, REF_DISTANCE_M));
+    return propagationFields(o.body, o.listener, o.sourceAltM,
+      o.listenerAltM, o.distanceM, out);
+  }
+  function propagationFields(bodyIn, listenerIn, sourceAltIn,
+      listenerAltIn, distanceIn, out) {
+    var body = bodyIn || 'earth';
+    var sourceAltM = Math.max(0, num(sourceAltIn, 0));
+    var listenerAltM = Math.max(0, num(listenerAltIn, 0));
+    var distanceM = Math.max(1, num(distanceIn, REF_DISTANCE_M));
     var rhoSource = densityKgM3(body, sourceAltM);
     var rhoListener = densityKgM3(body, listenerAltM);
-    var cabin = String(o.listener || 'external') === 'cabin';
+    var cabin = String(listenerIn || 'external') === 'cabin';
     var vacuumSource = rhoSource < VACUUM_RHO;
     var vacuumListener = rhoListener < VACUUM_RHO;
     var densityFactor = vacuumSource ? 0
@@ -227,24 +247,28 @@
     var c = speedOfSoundMs(body, (sourceAltM + listenerAltM) / 2);
     var delayS = cabin ? distanceM / 5000        // structure-borne, ~steel
       : (c > 0 ? distanceM / c : Infinity);
-    return {
-      cabin: cabin,
-      rhoSource: rhoSource,
-      rhoListener: rhoListener,
-      vacuumSource: vacuumSource,
-      vacuumListener: vacuumListener,
-      densityFactor: densityFactor,
-      spreading: spreading,
-      absorptionDb: absDb,
-      absorptionGain: absorptionGain,
-      absorptionCutoffHz: absorptionCutoffHz(distanceM),
-      airborneFactor: airborne,
-      structureFactor: cabin ? CABIN_COUPLING * Math.sqrt(60 / (30 + distanceM)) : 0, /* normalised at 30 m cabin-to-engine; distant booster far quieter in cabin */
-      speedOfSoundMs: c,
-      delayS: delayS,
-      distanceM: distanceM
-    };
+    var r = (out && typeof out === 'object') ? out : {};
+    r.cabin = cabin;
+    r.rhoSource = rhoSource;
+    r.rhoListener = rhoListener;
+    r.vacuumSource = vacuumSource;
+    r.vacuumListener = vacuumListener;
+    r.densityFactor = densityFactor;
+    r.spreading = spreading;
+    r.absorptionDb = absDb;
+    r.absorptionGain = absorptionGain;
+    r.absorptionCutoffHz = absorptionCutoffHz(distanceM);
+    r.airborneFactor = airborne;
+    r.structureFactor = cabin ? CABIN_COUPLING * Math.sqrt(60 / (30 + distanceM)) : 0; /* normalised at 30 m cabin-to-engine; distant booster far quieter in cabin */
+    r.speedOfSoundMs = c;
+    r.delayS = delayS;
+    r.distanceM = distanceM;
+    return r;
   }
+  /* Module scratch for engineParams' per-source propagation: every
+   * field is read into locals before the next source overwrites it,
+   * and nothing here calls back out, so one scratch is safe. */
+  var _propScratch = {};
 
   function sourceAmplitude(source) {
     var s = opts(source);
@@ -266,7 +290,13 @@
    * Gains of simultaneous sources sum (capped); cutoff, Doppler and
    * delay follow the dominant (loudest) source — one delay line is
    * the disclosed approximation. */
-  function engineParams(input) {
+  /* deep-local-93: optional `out` pooled result. Default remains a
+   * fresh object (callers/tests retain it). A pooled `out` is safe
+   * to hand to engine.update(): the queue copies params into its
+   * own pooled entries, so the delay line never aliases the
+   * caller's scratch. Dominant-source state is scalars, not a
+   * per-improvement object; propagation reuses _propScratch. */
+  function engineParams(input, out) {
     var o = opts(input);
     var listener = String(o.listener || 'external');
     var cabin = listener === 'cabin';
@@ -274,14 +304,13 @@
     var wGain = warpGain(warp);
     var sources = Array.isArray(o.sources) ? o.sources : [];
     var engineGain = 0, windGain = 0;
-    var dominant = null;
+    var hasDom = false, domGain = 0, domAmp = 0, domRangeRateMs = 0,
+      domQPa = 0, domAbsCutoffHz = 0, domSpeedOfSoundMs = 0,
+      domDelayS = 0, domDensityFactor = 0;
     for (var i = 0; i < sources.length; i++) {
       var s = opts(sources[i]);
-      var prop = propagation({
-        body: o.body, listener: listener,
-        sourceAltM: s.altM, listenerAltM: o.listenerAltM,
-        distanceM: s.distanceM
-      });
+      var prop = propagationFields(o.body, listener, s.altM,
+        o.listenerAltM, s.distanceM, _propScratch);
       var amp = sourceAmplitude(s);
       var gain = ENGINE_GAIN_AT_REF * amp *
         (cabin ? prop.structureFactor : prop.airborneFactor);
@@ -294,45 +323,49 @@
           (cabin ? 1 : clamp(Math.sqrt(prop.rhoSource / RHO_EARTH_SL), 0, 1));
         if (w > windGain) windGain = w;
       }
-      if (!dominant || gain > dominant.gain) {
-        dominant = { gain: gain, prop: prop, amp: amp,
-                     rangeRateMs: num(s.rangeRateMs, 0), qPa: q };
+      if (!hasDom || gain > domGain) {
+        hasDom = true; domGain = gain; domAmp = amp;
+        domRangeRateMs = num(s.rangeRateMs, 0); domQPa = q;
+        domAbsCutoffHz = prop.absorptionCutoffHz;
+        domSpeedOfSoundMs = prop.speedOfSoundMs;
+        domDelayS = prop.delayS;
+        domDensityFactor = prop.densityFactor;
       }
     }
     engineGain = Math.min(MAX_GAIN, engineGain) * wGain;
     windGain = Math.min(MAX_WIND_GAIN, windGain) * wGain;
     var cutoff = 420, doppler = 1, delayS = 0;
-    if (dominant) {
-      var baseCutoff = 320 + 240 * Math.min(1, dominant.amp);
+    if (hasDom) {
+      var baseCutoff = 320 + 240 * Math.min(1, domAmp);
       cutoff = cabin ? baseCutoff
-        : clamp(Math.min(baseCutoff, dominant.prop.absorptionCutoffHz), 60, 20000);
-      var c = dominant.prop.speedOfSoundMs;
-      if (!cabin && c > 0 && dominant.rangeRateMs !== 0) {
-        doppler = clamp(c / (c + dominant.rangeRateMs), 0.5, 2);
+        : clamp(Math.min(baseCutoff, domAbsCutoffHz), 60, 20000);
+      var c = domSpeedOfSoundMs;
+      if (!cabin && c > 0 && domRangeRateMs !== 0) {
+        doppler = clamp(c / (c + domRangeRateMs), 0.5, 2);
       }
-      delayS = dominant.prop.delayS;
+      delayS = domDelayS;
     }
-    var delayRealS = !dominant ? 0
+    var delayRealS = !hasDom ? 0
       : Number.isFinite(delayS)
         ? Math.min(MAX_DELAY_REAL_S, delayS / Math.max(warp, 0.01))
         : MAX_DELAY_REAL_S;
-    var crackleGain = dominant ? Math.min(0.35, engineGain * 0.55 * (cabin ? 0.25 : dominant.prop.densityFactor)) : 0;
-    return {
-      engineGain: engineGain,
-      crackleGain: crackleGain, /* shock-associated crackle: thrust x air density, zero in vacuum outside */
-      engineCutoffHz: cutoff,
-      windGain: windGain,
-      windCutoffHz: clamp(350 + 450 * Math.sqrt(
-        (dominant ? dominant.qPa : 0) / Q_REF_PA), 200, 1600),
-      playbackRate: warpRate(warp) * doppler,
-      dopplerFactor: doppler,
-      delayS: delayS,
-      delayRealS: delayRealS,
-      warpGain: wGain,
-      dominantGain: dominant ? dominant.gain : 0,
-      /* batch44 stereo placement from listener bearing */
-      pan: clamp(num(o.pan,0),-1,1)
-    };
+    var crackleGain = hasDom ? Math.min(0.35, engineGain * 0.55 * (cabin ? 0.25 : domDensityFactor)) : 0;
+    var r = (out && typeof out === 'object') ? out : {};
+    r.engineGain = engineGain;
+    r.crackleGain = crackleGain; /* shock-associated crackle: thrust x air density, zero in vacuum outside */
+    r.engineCutoffHz = cutoff;
+    r.windGain = windGain;
+    r.windCutoffHz = clamp(350 + 450 * Math.sqrt(
+      (hasDom ? domQPa : 0) / Q_REF_PA), 200, 1600);
+    r.playbackRate = warpRate(warp) * doppler;
+    r.dopplerFactor = doppler;
+    r.delayS = delayS;
+    r.delayRealS = delayRealS;
+    r.warpGain = wGain;
+    r.dominantGain = hasDom ? domGain : 0;
+    /* batch44 stereo placement from listener bearing */
+    r.pan = clamp(num(o.pan, 0), -1, 1);
+    return r;
   }
 
   /* Event transient parameters. Base peaks are CALIBRATION (the old
@@ -354,10 +387,18 @@
     'side-booster-separation':{start:140,end:60,dur:0.3}, dragonsep:{start:160,end:70,dur:0.3},
     drogue:{start:220,end:110,dur:0.25}, main:{start:180,end:90,dur:0.35},
     splashdown:{start:80,end:36,dur:0.6}, 'thermal-breakup':{start:200,end:40,dur:0.8}, 'structural-breakup':{start:240,end:36,dur:0.9}, 'impact-destruction':{start:55,end:20,dur:1.0} };
-  function eventParams(type, input) {
+  /* deep-local-93: optional pooled `out` (its .propagation scratch
+   * is reused too); default fresh, as playEvent/tests retain it.
+   * hasOwnProperty: EVENT_PEAK['constructor'] used to return the
+   * inherited constructor and poison gain to NaN. */
+  function eventParams(type, input, out) {
     var o = opts(input);
-    var base = EVENT_PEAK[type] !== undefined ? EVENT_PEAK[type] : 0.4;
-    var prop = propagation(o);
+    var base = Object.prototype.hasOwnProperty.call(EVENT_PEAK, type)
+      ? EVENT_PEAK[type] : 0.4;
+    var r = (out && typeof out === 'object') ? out : {};
+    var prop = propagation(o,
+      (r.propagation && typeof r.propagation === 'object')
+        ? r.propagation : null);
     var warp = num(o.warp, 1);
     var factor = prop.cabin ? 0.9 * (prop.structureFactor / CABIN_COUPLING) : prop.airborneFactor;
     /* Transients compress in duration as well as rate under warp,
@@ -368,21 +409,22 @@
     var rangeRate = num(o.rangeRateMs, 0);
     var doppler = (!prop.cabin && c > 0 && rangeRate !== 0)
       ? clamp(c / (c + rangeRate), 0.5, 2) : 1;
-    return {
-      type: type,
-      gain: gain,
-      audible: gain >= MIN_AUDIBLE_GAIN,
-      delayRealS: Number.isFinite(prop.delayS)
-        ? Math.min(MAX_DELAY_REAL_S, prop.delayS / Math.max(warp, 0.01))
-        : MAX_DELAY_REAL_S,
-      cutoffHz: prop.cabin ? 900
-        : clamp(Math.min(900, prop.absorptionCutoffHz), 60, 20000),
-      startHz: (EVENT_TONE[type]||{start:90}).start * doppler * warpRate(warp),
-      endHz: (EVENT_TONE[type]||{end:34}).end * doppler * warpRate(warp),
-      durationS: (EVENT_TONE[type]||{dur:0.4}).dur,
-      pan: prop.cabin ? 0 : clamp(num(o.pan,0),-1,1), /* batch127 event stereo */
-      propagation: prop
-    };
+    var tone = Object.prototype.hasOwnProperty.call(EVENT_TONE, type)
+      ? EVENT_TONE[type] : null;
+    r.type = type;
+    r.gain = gain;
+    r.audible = gain >= MIN_AUDIBLE_GAIN;
+    r.delayRealS = Number.isFinite(prop.delayS)
+      ? Math.min(MAX_DELAY_REAL_S, prop.delayS / Math.max(warp, 0.01))
+      : MAX_DELAY_REAL_S;
+    r.cutoffHz = prop.cabin ? 900
+      : clamp(Math.min(900, prop.absorptionCutoffHz), 60, 20000);
+    r.startHz = (tone ? tone.start : 90) * doppler * warpRate(warp);
+    r.endHz = (tone ? tone.end : 34) * doppler * warpRate(warp);
+    r.durationS = tone ? tone.dur : 0.4;
+    r.pan = prop.cabin ? 0 : clamp(num(o.pan, 0), -1, 1); /* batch127 event stereo */
+    r.propagation = prop;
+    return r;
   }
 
   /* Sonic-boom detector: fires once on a downward Mach-1 crossing
@@ -415,7 +457,40 @@
     var enginePan = null, windPan = null, cracklePan = null;
     var buffer = null, voices = 0, bufferBytesTotal = 0; /* batch129 */
     var queue = [];                 // [{at, params}] retarded params
+    /* deep-local-93: queue entries + their params are pooled
+     * (free-list, bounded by MAX_QUEUE). update() COPIES the
+     * caller's params in, so a pooled engineParams scratch can be
+     * reused next frame without aliasing every queued wavefront
+     * to the latest values — the delay line keeps its history.
+     * Copying also sanitises: a hand-built NaN field used to reach
+     * setTargetAtTime(NaN), which throws in Web Audio. */
+    var queuePool = [];
     var lastPushAt = -Infinity, lastParams = null;
+    function copyParams(dst, src) {
+      var p = (src && typeof src === 'object') ? src : {};
+      dst.engineGain = Math.max(0, num(p.engineGain, 0));
+      dst.crackleGain = Math.max(0, num(p.crackleGain, 0));
+      dst.engineCutoffHz = num(p.engineCutoffHz, 420);
+      dst.windGain = Math.max(0, num(p.windGain, 0));
+      dst.windCutoffHz = num(p.windCutoffHz, 350);
+      dst.playbackRate = num(p.playbackRate, 1);
+      dst.dopplerFactor = num(p.dopplerFactor, 1);
+      /* Infinity delayS is meaningful (vacuum: never arrives);
+       * delayRealS above is the capped, queueable form. */
+      dst.delayS = p.delayS === Infinity ? Infinity : num(p.delayS, 0);
+      dst.delayRealS = Math.max(0, num(p.delayRealS, 0));
+      dst.warpGain = num(p.warpGain, 1);
+      dst.dominantGain = Math.max(0, num(p.dominantGain, 0));
+      dst.pan = clamp(num(p.pan, 0), -1, 1);
+      return dst;
+    }
+    function recycleEntry(entry) {
+      if (queuePool.length < MAX_QUEUE) queuePool.push(entry);
+    }
+    function flushQueue() {
+      for (var i = 0; i < queue.length; i++) recycleEntry(queue[i]);
+      queue.length = 0;
+    }
     var listenerKey = null;
 
     function ctor() {
@@ -461,6 +536,13 @@
       if (!ctx || typeof ctx.createGain !== 'function') {
         ctx = null; return false;
       }
+      /* deep-local-91: build atomically. A throw part-way (buffer
+       * allocation / node creation on a pressured iPhone) used to
+       * leave ctx non-null with missing nodes: every later start()
+       * reported success and update() threw on the null gain node
+       * per frame. On failure release() closes the half-built
+       * context so the next gesture retries cleanly. */
+      try {
       compressor = ctx.createDynamicsCompressor();
       compressor.threshold.value = -14;
       compressor.ratio.value = 8;
@@ -518,6 +600,7 @@
       crackleSrc.start();
       resume();
       return true;
+      } catch (e) { release(); return false; }
     }
     function resume() {
       /* iOS: 'suspended' after creation without a gesture, and
@@ -535,7 +618,7 @@
        * land after the owner returns, sounding like thrust that is
        * no longer happening. Drop the queue and silence gains;
        * live params re-queue from the next frame after resume. */
-      queue.length = 0;
+      flushQueue();
       lastPushAt = -Infinity;
       if (ctx && engineGainNode) {
         var t = ctx.currentTime;
@@ -550,18 +633,25 @@
     }
     function applyParams(p, atTime) {
       var t = atTime;
-      engineGainNode.gain.setTargetAtTime(p.engineGain, t, 0.12);
-      engineFilter.frequency.setTargetAtTime(p.engineCutoffHz, t, 0.2);
-      windGainNode.gain.setTargetAtTime(p.windGain, t, 0.15);
-      if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(p.crackleGain || 0, t, 0.1);
+      /* p is a pooled queue copy (already sanitised by copyParams);
+       * num() again is cheap insurance — setTargetAtTime(NaN)
+       * throws, and a throw here kills the flight frame. */
+      engineGainNode.gain.setTargetAtTime(Math.max(0, num(p.engineGain, 0)), t, 0.12);
+      engineFilter.frequency.setTargetAtTime(num(p.engineCutoffHz, 420), t, 0.2);
+      windGainNode.gain.setTargetAtTime(Math.max(0, num(p.windGain, 0)), t, 0.15);
+      if (crackleGainNode) crackleGainNode.gain.setTargetAtTime(Math.max(0, num(p.crackleGain, 0)), t, 0.1);
       var _pan=clamp(num(p.pan,0),-1,1)*0.8;
       setPan(enginePan,_pan,t);
       setPan(cracklePan,_pan,t);
       setPan(windPan,_pan*0.4,t);
-      windFilter.frequency.setTargetAtTime(p.windCutoffHz, t, 0.2);
+      windFilter.frequency.setTargetAtTime(num(p.windCutoffHz, 350), t, 0.2);
       engineSrc.playbackRate.setTargetAtTime(
-        clamp(p.playbackRate, 0.1, 4), t, 0.1);
-      lastParams = p;
+        clamp(num(p.playbackRate, 1), 0.1, 4), t, 0.1);
+      /* Dedicated object: the queue entry it came from is recycled
+       * and overwritten, so lastParams must not alias it. Null
+       * until the first wavefront actually applies. */
+      if (!lastParams) lastParams = {};
+      copyParams(lastParams, p);
     }
     /* Feed live physics params. They take effect after the acoustic
      * delay (params.delayRealS), coalesced to at most one queue
@@ -569,29 +659,49 @@
      * would otherwise queue 1,800 entries. */
     function update(params) {
       if (!ctx) return false;
+      if (!params || typeof params !== 'object') return false;
       var now = ctx.currentTime;
+      /* A NaN clock would poison every comparison below: entries
+       * never due, queue pinned at the cap forever. */
+      if (!Number.isFinite(now)) return false;
       if (now - lastPushAt >= 0.05 || queue.length === 0) {
-        queue.push({ at: now + Math.max(0, num(params.delayRealS, 0)),
-                     params: params });
+        var entry = queuePool.pop() || { at: 0, params: {} };
+        entry.at = now + Math.max(0, num(params.delayRealS, 0));
+        copyParams(entry.params, params);
+        queue.push(entry);
         if (queue.length > MAX_QUEUE) {
-          queue.splice(0, queue.length - MAX_QUEUE);
+          /* Drop oldest (was splice, which allocated the removed
+           * array); recycle them into the pool instead. */
+          var excess = queue.length - MAX_QUEUE;
+          for (var d = 0; d < excess; d++) recycleEntry(queue[d]);
+          for (var m = excess; m < queue.length; m++) {
+            queue[m - excess] = queue[m];
+          }
+          queue.length = MAX_QUEUE;
         }
         lastPushAt = now;
       } else if (queue.length) {
-        queue[queue.length - 1].params = params;
+        copyParams(queue[queue.length - 1].params, params);
       }
       /* Apply everything whose wavefront has arrived; the latest
        * due entry wins. Entries are not assumed sorted: a long-delay
        * ground entry must never block a short-delay one queued
        * behind it (listener switch / warp change). */
-      var due = null, pending = [];
+      /* deep-local-91: compact in place — a fresh pending array
+       * (up to MAX_QUEUE refs) was allocated every frame while a
+       * long acoustic delay kept the queue full. deep-local-93:
+       * due entries recycle to the pool (winner after applying). */
+      var due = null, keep = 0;
       for (var i = 0; i < queue.length; i++) {
         if (queue[i].at <= now) {
-          if (!due || queue[i].at >= due.at) due = queue[i];
-        } else pending.push(queue[i]);
+          if (!due || queue[i].at >= due.at) {
+            if (due) recycleEntry(due);
+            due = queue[i];
+          } else recycleEntry(queue[i]);
+        } else queue[keep++] = queue[i];
       }
-      queue = pending;
-      if (due) applyParams(due.params, now);
+      queue.length = keep;
+      if (due) { applyParams(due.params, now); recycleEntry(due); }
       return true;
     }
     /* Switching viewpoint switches ears instantly: wavefronts queued
@@ -599,12 +709,12 @@
     function setListenerKey(key) {
       if (key !== listenerKey) {
         listenerKey = key;
-        queue.length = 0;
+        flushQueue();
         lastPushAt = -Infinity;
       }
     }
     function silence() {
-      queue.length = 0;
+      flushQueue();
       lastPushAt = -Infinity;
       if (ctx && engineGainNode) {
         var t = ctx.currentTime;
@@ -618,6 +728,7 @@
     function playEvent(type, input) {
       var p = eventParams(type, input);
       if (!ctx || !p.audible || voices >= MAX_VOICES) return p;
+      if (!Number.isFinite(ctx.currentTime)) return p;
       var t = ctx.currentTime + p.delayRealS;
       var osc = ctx.createOscillator();
       var filter = ctx.createBiquadFilter();
@@ -668,6 +779,7 @@
       windSrc = null; windFilter = null; windGainNode = null;
       crackleSrc = null; crackleFilter = null; crackleGainNode = null;
       buffer = null; voices = 0; bufferBytesTotal = 0; lastParams = null; listenerKey = null;
+      queuePool.length = 0; /* pooled entries freed on mode exit */
     }
     return {
       start: start,

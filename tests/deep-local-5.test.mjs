@@ -9,11 +9,21 @@ test('deep-local-5 dragonsep is last event; handoff wait cannot deadlock on froz
  const sep=r.events.find(e=>e.type==='dragonsep');
  assert.ok(sep); assert.equal(r.events[r.events.length-1].type,'dragonsep');
  assert.ok(r.duration<sep.t+6.5,`duration ${r.duration} sep ${sep.t}`);
- assert.match(app,/Math\.max\(snap\.t,st\.t\|\|0\)<_sepEv\.t\+6\.5&&!st\._sepWaited/);
- assert.match(app,/st\._sepWaited=true/);
+ /* deep-local-44: handoff waits for 30 sim-s separation watch in launch
+    scene (dragonSepT epoch), retry queue survives mission-done below. */
+ assert.match(app,/st\.dragonSepT===undefined\|\|snap\.t>=st\.dragonSepT\+30/);
+ assert.match(app,/if\(ev\.type==='dragonsep'\)st\.dragonSepT=ev\.t/);
  assert.match(app,/deep-local-5: handoff retry must survive mission-done/);
- assert.match(app,/st\.t=Math\.min\(st\.t\+launchClockStep\(dt\),st\._doneT0\+10\)/);
+ assert.match(app,/st\.t=Math\.min\(st\.t\+launchClockStep\(dt\),Math\.max\(st\._doneT0\+10,\(st\.dragonSepT\?\?-Infinity\)\+30\)\)/); /* deep-local-89 clock reaches full separation watch */
 });
 test('deep-local-5 LOD worldCenter refreshes stale child matrixWorld',()=>{
- assert.match(lod,/rec\.o\.updateWorldMatrix\(true, false\)/);
+ /* deep-local-94: ancestor refresh memoized per scan generation —
+    worldCenter still refreshes the full chain before reading
+    matrixWorld (parents first, then the record itself), shared
+    ancestors only once per scan. Behaviour proven in
+    tests/deep-local-94-perf-residency.test.mjs. */
+ assert.match(lod,/refreshWorld\(rec\.o\)/);
+ assert.match(lod,/while \(p && !seen\.has\(p\)\)/); /* deep-local-97 iterative ancestor chain, cycle-safe */
+ assert.match(lod,/updateWorldMatrix98\(chain\[i\],false, false\)/); /* deep-local-98 bounded */
+ assert.match(lod,/_refreshGen\+\+; _inScan = true/);
 });

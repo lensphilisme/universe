@@ -6,8 +6,9 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 const html = read('index.html');
 const css = read('style.css');
+const pickerCss = read('picker.css');
+const shell = read('tools/shell.html');
 const flame = read('universe-flame.js');
-const transit = read('universe-transit.js');
 const terrain = read('universe-terrain.js');
 
 /* Major update (2026-12-10): entry picker, no auto-land ever, no glowy
@@ -24,7 +25,7 @@ test('entry picker: asked on entry, both choices present, visible by default', (
   const pickerTag = html.match(/<div id="entryPicker"[^>]*>/)[0];
   assert.doesNotMatch(pickerTag, /hidden/, 'picker is not hidden in the markup');
   assert.doesNotMatch(app, /localStorage.*[Ee]ntry|sessionStorage.*[Ee]ntry/, 'choice is not remembered');
-  assert.match(css, /#entryPicker\{position:fixed/, 'picker covers the screen');
+  assert.match(pickerCss, /#entryPicker\{position:fixed/, 'picker covers the screen');
 });
 
 test('entry picker: Simulation starts at Earth next to the Falcon, Observation stays put', () => {
@@ -38,15 +39,15 @@ test('entry picker: Simulation starts at Earth next to the Falcon, Observation s
   assert.match(app, /lcPending=true/, 'launch mode goes through the pad entry');
   // Observation: the choose() body only hides the picker and (for
   // simulation) changes mode — nothing else happens on 'observation'.
-  const chooseBody = app.match(/function choose\(kind\)\{([\s\S]*?)\n \}/)[1];
+  const chooseBody = app.match(/function choose\(kind,qa\)\{([\s\S]*?)\n \}/)[1]; /* deep-local-89 choose(kind,qa) */;
   assert.doesNotMatch(chooseBody, /setMode\('solar'\)|setMode\("solar"\)/, 'Observation does not re-enter a mode');
-  assert.match(chooseBody, /picker\.style\.display='none'/, 'choosing hides the picker');
+  assert.doesNotMatch(chooseBody, /entryPicker/, 'picker is index-only');
 });
 
 test('one-space mode switch: follow/camera/info survive solar-family section changes only', () => {
   // Continuity capture happens before the mode assignment, from the
   // live selection/follow/info state.
-  assert.match(app, /var _prevMode=mode,_prevSolar=inSolarMode\(\),_sel=selected,_fol=following,_infoOpen=infoPanel\.classList\.contains\('show'\)/);
+  assert.match(app, /var _prevMode=S\.view\.mode,_prevSolar=inSolarMode\(\),_sel=selected,_fol=following,_infoOpen=infoPanel\?\.classList\.contains\('show'\)/); /* split DOM: infoPanel absent in Simulation */
   // Follow is preserved only inside the solar family and never into
   // or out of Launch/Flight, which take the camera over.
   assert.match(app, /_keepFollow=!!\(_fol&&_dom==='solar'&&_prevSolar&&inSolar&&m!=='launch'&&m!=='flight'&&_prevMode!=='launch'&&_prevMode!=='flight'\)/);
@@ -75,7 +76,7 @@ test('zoom-in never auto-dives or auto-lands', () => {
   // The explicit path is untouched: Land button / Surface list, gated
   // by real terrain.
   assert.match(app, /function enterAtmosphere\(name,opts\)/, 'explicit landing entry still exists');
-  assert.match(app, /landBtn'\)\.onclick=function\(\)\{if\(!selected\)return;if\(isObservation\(\)&&observationLand/, 'Land button still lands (Observation: exact-position descent)');
+  assert.match(app, /\(document\.getElementById\('landBtn'\)\|\|\{\}\)\.onclick=function\(\)\{if\(!selected\)return;if\(isObservation\(\)&&observationLand/, 'Land button still lands (Observation: exact-position descent)');
   assert.match(app, /function canLandOn/, 'real-terrain gate still exists');
 });
 
@@ -95,11 +96,13 @@ test('burning-fire reentry atmosphere effect on observation is gone', () => {
   assert.doesNotMatch(html, /transitHeat/, 'no heat overlay element');
   assert.doesNotMatch(css, /transitHeat/, 'no heat overlay CSS');
   assert.doesNotMatch(app, /transitHeat/, 'no heat overlay reference in app');
-  assert.doesNotMatch(transit, /transitHeat/, 'no heat overlay driver in the transit module');
-  // The transit itself (sky fade + altitude readout) stays for the
-  // explicit landing path.
-  assert.match(transit, /transitMetrics/, 'altitude readout stays');
-  assert.match(app, /function showAtmoEntry/, 'explicit entry animation stays');
+  assert.equal(existsSync(new URL('../universe-transit.js', import.meta.url)), false,
+    'deep-local-98: transit module deleted, no heat driver anywhere');
+  assert.doesNotMatch(app, /transitMetrics|UniverseTransit/, 'no transit readout/driver in app');
+  assert.match(app, /function showAtmoEntry\(cfg,done\)\{\/\* Atmosphere-entry animation removed everywhere \(owner\): land\/teleport directly, no transit scene\. \*\/done\(\);\}/,
+    'entry is a direct teleport, no animation');
+  assert.match(app, /function startObserverTransit\(from,to,opts\)/, 'live Observation fly preserved');
+  assert.match(app, /function observationTeleport\(to,opts\)/, 'live Observation teleport preserved');
 });
 
 /* --- No fake terrain / textures / fallbacks --- */
@@ -121,11 +124,11 @@ test('no fake terrain or painted textures anywhere', () => {
 });
 
 test('surface entry is refused without a real DEM', () => {
-  assert.match(app, /UniverseTerrain\.load\(cfg\.id\)\.then\(function\(dem\)\{/, 'entry preloads the DEM');
+  assert.match(app, /Promise\.resolve\(\)\.then\(function\(\)\{return UniverseTerrain\.load\(cfg\.id\)\}\)\.then\(function\(dem\)\{/ /* deep-local-69 sync-throw safe */, 'entry preloads the DEM');
   assert.match(app, /surface unavailable — real terrain failed to load/, 'DEM failure is reported honestly');
   assert.match(app, /function beginAtmosphereEntry\(cfg,opts\)/, 'entry proceeds only after the DEM lands');
-  assert.match(app, /_tgrp=surfCache\[cfg\.id\];_tgrp\.userData\.terrainPending=true;UniverseTerrain\.apply\(THREE,cfg,_tgrp\)\.then\(function\(ok\)\{_tgrp\.userData\.terrainPending=false;/, 'apply result is checked and terrain-pending guards surfCache eviction');
-  assert.match(app, /if\(ok===false\)\{reportLoadIssue\('Terrain data'/, 'a failed apply leaves the surface');
+  assert.match(app, /_tgrp\.userData\.terrainPending=true;Promise\.resolve\(\)\.then\(function\(\)\{return UniverseTerrain\.apply\(THREE,cfg,_tgrp\)\}\)\.then\(function\(ok\)\{_tgrp\.userData\.terrainPending=false;/, 'apply result is checked and terrain-pending guards surfCache eviction');
+  assert.match(app, /if\(ok===false\)\{_fail\(\);return;\}/, 'a failed apply leaves the surface');
 });
 
 /* --- No fake fallbacks in the flame --- */
@@ -148,7 +151,7 @@ test('no satellite or ISS 3D objects are built', () => {
   assert.match(app, /var CRAFT=\[/, 'CRAFT data list still exists');
   assert.match(app, /id:'iss',name:'International Space Station'/, 'ISS position data still exists');
   assert.match(app, /function craftData\(id\)/, 'data lookup exists');
-  assert.match(app, /if\(cr\.kind!=='mars'\)return;/, 'only rovers get a model');
+  assert.match(app, /if\(cr\.kind!=='mars'\|\|isSimulationEntry\(\)\)return;/, 'only rovers get a model');
   assert.doesNotMatch(app, /function craftOrbitR/, 'orbiter radius helper is deleted');
   assert.doesNotMatch(app, /flyBtn2\('iss'/, 'ISS rendezvous button is gone');
   assert.doesNotMatch(app, /iss:\{label:'the ISS'/, 'ISS flight target is gone');
@@ -183,7 +186,7 @@ test('kept intact: HUD bubble, real terrain, real textures, LUNX livery', () => 
 });
 
 test('iOS startup guard: picker gates rendering and heavy observatory imagery', () => {
-  assert.match(app, /document\.getElementById\('entryPicker'\)&&!window\.UniverseEntry\?\.chosen/, 'no observatory render behind the picker');
+  assert.match(app, /if\(!window\.UniverseEntry\?\.chosen\)\{ \/\* Stage E no picker render guard \*\//, 'no render before locked world chosen');
   assert.match(app, /queuePlanetTexture\('assets\/tex\/sky\/nasa-milkyway-2020\.jpg'/, 'NASA sky waits for entry');
   assert.match(app, /capStartupTexture\(t,2048\)/, 'phone sky uses a same-image 2048 tier');
   assert.match(app, /queuePlanetTexture\(dm\.img/, 'deep-sky photos wait for entry');
@@ -193,7 +196,7 @@ test('iOS startup guard: picker gates rendering and heavy observatory imagery', 
   assert.match(app, /queuePlanetTexture\(TEX_RING/, 'ring map uses the gated queue');
   assert.doesNotMatch(app, /\nglobeDemBoot\(\);\n/, 'globe DEMs do not boot before entry');
   assert.match(app, /function maybeStartGlobeDem\(\)/, 'globe DEM boot is entry-gated');
-  assert.doesNotMatch(css, /#entryPicker\{[^}]*backdrop-filter/, 'picker does not blur a live canvas');
+  assert.doesNotMatch(pickerCss, /#entryPicker\{[^}]*backdrop-filter/, 'picker does not blur a live canvas');
 });
 
 test('camera-movement hitch guard: texture uploads are byte-budgeted per frame', () => {
@@ -209,7 +212,7 @@ test('camera-movement hitch guard: texture uploads are byte-budgeted per frame',
 test('mode separation: entry choice is a chrome boundary both ways', () => {
   assert.match(app, /document\.body\.classList\.add\('entry-'\+kind\)/, 'entry body class set on choose');
   assert.match(css, /body\.entry-simulation \.top,body\.entry-simulation \.topstack/, 'Simulation hides observatory chrome');
-  assert.match(css, /body\.entry-simulation:not\(\.launch-hud-open\) \.controls\{display:none!important\}/, 'Simulation clock only via HUD bubble');
+  assert.match(css, /body\.entry-simulation \.controls\{display:none!important\}/, 'Simulation clock only via HUD bubble');
   assert.match(css, /body\.entry-simulation \.controls \.row\.jumps\{display:none!important\}/, 'no date jumps in Simulation');
   assert.match(css, /body\.entry-observation #launchHud/, 'Observation hides launch HUD');
   assert.match(css, /body\.entry-observation #physicalViewCtl\{display:none!important\}/, 'Observation hides physical panel');
@@ -217,15 +220,15 @@ test('mode separation: entry choice is a chrome boundary both ways', () => {
   assert.match(app, /if\(_entry==='simulation'&&m!=='launch'\)return;/, 'Simulation refuses observatory sections');
   assert.match(app, /if\(_entry==='observation'&&\(m==='launch'\|\|m==='flight'\)\)return;/, 'Observation refuses launch/flight');
   // Panel cleanup on section switch
-  assert.match(app, /_entry==='observation'&&\(simOrbit\|\|physicalTransfer\|\|observerTransit\)/, 'orbit/voyage panel cleaned on switch');
+  assert.match(app, /_entry==='observation'&&\(S\.flight\.simOrbit\|\|S\.flight\.physicalTransfer\|\|observerTransit\)/, 'orbit/voyage panel cleaned on switch');
   // Launch exit in Simulation returns to pad, never solar
-  assert.match(app, /lcExit'\)\.onclick=function\(\)\{exitLaunch\(\); if\(isSimulationEntry\(\)\)/, 'lcExit branches on entry');
+  assert.match(app, /lcBind\('lcExit','onclick',function\(\)\{exitLaunch\(\); if\(isSimulationEntry\(\)\)/, 'lcExit branches on entry');
   assert.doesNotMatch(app, /lcExit'\)\.onclick=function\(\)\{exitLaunch\(\); if\(surfaceActive\)exitSurface\(\); setMode\('solar'\)/, 'old lcExit-to-solar is gone');
 });
 
 test('mode separation: Observation teleports or flies, no fuel, no preview descent', () => {
-  assert.match(html, /id="destTeleportMode"/, 'Teleport choice in picker');
-  assert.match(html, /id="destFlyMode"/, 'Fly choice in picker');
+  assert.match(shell, /id="destTeleportMode"/, 'Teleport choice in picker');
+  assert.match(shell, /id="destFlyMode"/, 'Fly choice in picker');
   assert.match(app, /destState\.travel==='teleport'\)observationTeleport/, 'picker routes teleport');
   assert.match(app, /else startObserverTransit\(destState\.from,destState\.to,_o\)/, 'picker routes fly to predictive voyage');
   assert.match(app, /function observationTeleport\(to,opts\)/, 'teleport entry exists');
@@ -261,9 +264,9 @@ test('capsule separation continues in Simulation: parking/departure, never obser
   assert.match(cont, /parking:target==='earth'/, 'parking orbit retained when departure unaffordable');
   assert.match(cont, /departureWarning='Requested '/, 'shortfall warning recorded for the panel');
   assert.doesNotMatch(cont, /setMode\('solar'\)/, 'never hands to observatory');
-  assert.match(cont, /document\.getElementById\('physicalViewCtl'\)\.hidden=true;/, 'observatory panel removed from Simulation after separation (owner 2026-12-15)');
+  assert.match(cont, /physicalViewCtl'\)&&\(document\.getElementById\('physicalViewCtl'\)\.hidden=true\)|physicalViewCtl'\)\.hidden=true/, 'observatory panel removed from Simulation after separation (owner 2026-12-15)');
   // Auto-continue on mission done (dragon-coast) is wired
-  assert.match(app, /snap\.phase==='dragon-coast'&&!qaMode&&window\.__lcContinueArmed!==false/, 'auto handoff after capsule separation, manual parking included (batch25)');
+  assert.match(app, /lcSeparationHandoffReady\(st,snap\)/, 'auto handoff after capsule separation via single predicate (deep-local-89)');
 });
 
 test('simulation chrome purity: observatory panel removed from Simulation entirely', () => {
@@ -279,6 +282,6 @@ test('simulation chrome purity: observatory panel removed from Simulation entire
   assert.match(app, /retarget\.setAttribute\('aria-label','Change destination'\)/, 'retarget icon retained in icon row');
   assert.doesNotMatch(app, /retarget\.textContent='Change destination'/, 'no bottom text pill');
   assert.match(app, /title\.textContent='Declare maneuver fuel \(kg\)'/, 'fuel declaration retained in HUD');
-  assert.ok(html.indexOf('id="lcMissionCtl"')>html.indexOf('id="launchHud"')&&html.indexOf('id="lcMissionCtl"')<html.indexOf('id="launchMsg"'),'mission controls inside launch HUD');
+  assert.ok(shell.indexOf('id="lcMissionCtl"')>shell.indexOf('id="launchHud"')&&shell.indexOf('id="lcMissionCtl"')<shell.indexOf('id="launchMsg"'),'mission controls inside launch HUD');
   assert.match(css, /body\.wt-open #launchHud/, 'walkthrough sheet yields HUD while open');
 });

@@ -115,15 +115,15 @@ test('LOD controller streams the selected tier, not the manifest 8K file', () =>
 
 test('every hires call site routes through the shared tier selection', () => {
   const app = readFileSync(path.join(root, 'app.js'), 'utf8');
-  const transit = readFileSync(path.join(root, 'universe-transit.js'), 'utf8');
   const continuous = readFileSync(path.join(root, 'universe-continuous-earth.js'), 'utf8');
   const integration = readFileSync(path.join(root, 'universe-integration.js'), 'utf8');
   assert.match(app, /UniverseRuntime\.selectTextureTier\(m\[key\]/, 'loadTex selects a tier');
   assert.match(app, /UniverseRuntime\.selectTextureTier\(m\[k\]/, 'moon hires selects a tier');
-  assert.match(app, /UniverseRuntime\.hiresTextureFile\(id/, 'destinationTexture selects a tier');
+  /* deep-local-83: destinationTexture deleted (dead); hiresTextureFile live pin is continuous-Earth below. */
+  assert.ok(!app.includes('function destinationTexture('), 'dead destinationTexture stays deleted');
   assert.match(app, /UniverseRuntime\.selectTextureTier\(item,\{renderer\}\)/, 'destination detail selects a tier');
   assert.match(app, /UniverseRuntime\.effectiveTextureLimit\(\{renderer\}\)/, 'cloud atlas honours the governor limit');
-  assert.match(transit, /UniverseRuntime\.selectTextureTier\(m\[cfg\.id\]\)/, 'transit selects a tier');
+  assert.equal(existsSync(path.join(root, 'universe-transit.js')), false, 'deep-local-98: transit tier call site deleted with module');
   assert.match(continuous, /UniverseRuntime\.hiresTextureFile\('earth'\)/, 'continuous-Earth promotion selects a tier');
   assert.match(integration, /selectTextureTier: function \(entry\)/, 'LOD loop injects the selector');
   assert.ok(!app.includes("queuePlanetTexture('assets/tex/hires/'+m[key].file"), 'no direct 8K loadTex download');

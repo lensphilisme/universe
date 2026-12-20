@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import '../universe-gfx.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(path.join(root, p), 'utf8');
@@ -92,17 +91,11 @@ test('.vercelignore: reachable model tiers are NOT excluded', () => {
   }
 });
 
-test('dead quality system neutralised: marked unapplied, never stored', () => {
-  assert.equal(globalThis.UniverseGfx.QUALITY_APPLIED, false);
-  assert.match(read('universe-gfx.js'), /QUALITY TABLE IS NOT APPLIED/);
+test('dead quality system retired (deep-local-78): file gone, no caller', () => {
+  assert.ok(!existsSync(path.join(root, 'universe-gfx.js')));
   const integration = read('universe-integration.js');
-  assert.doesNotMatch(integration, /autoSelectQuality\s*\(/,
-    'integration must not call the dead auto-select');
-  assert.doesNotMatch(integration, /state\.quality\s*=[^=]/,
-    'integration must not store a gfx tier as state.quality');
-  assert.match(integration, /qualityApplied: false/);
-  // The one live UniverseGfx use stays wired.
-  assert.match(integration, /UniverseGfx\.attachContextLossRecovery/);
+  assert.doesNotMatch(integration, /UniverseGfx\./);
+  assert.doesNotMatch(integration, /autoSelectQuality\s*\(/);
 });
 
 test('WebGPU bootstrap: flags match WebGL, fallback intact', () => {

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const css = read('style.css');
-const html = read('index.html');
+const html = read('tools/shell.html');
 const uiux = read('universe-ui-ux.js');
 const integration = read('universe-integration.js');
 const app = read('app.js');
@@ -28,18 +28,18 @@ test('one panel at a time: info hides telemetry, side hides legend', () => {
   assert.match(css, /body:has\(\.info\.show\) #telemetry,body:has\(\.side\.show\) \.legend\{display:none\}/);
 });
 
-test('cockpit starts collapsed, clear of controls, hidden in immersive modes', () => {
-  assert.match(integration, /collapsed: true/);
-  assert.match(html, /#cockpitMount\{[^}]*bottom:calc\(var\(--ctlH,84px\) \+ 10px\)[^}]*max-height:45dvh/);
-  assert.match(css, /body\.surfacing #cockpitMount\{display:none!important\}/);
+test('cockpit retired entirely (deep-local-78)', () => {
+  assert.doesNotMatch(integration, /UniverseCockpit\.mount/);
+  assert.doesNotMatch(html, /cockpitMount/);
+  assert.doesNotMatch(css, /cockpitMount|cockpit-open/);
+  assert.doesNotMatch(uiux, /cockpitMount|cockpit-open/);
 });
 
-test('cockpit time scale drives the real speed control, dead hooks removed', () => {
-  assert.match(integration, /getElementById\('speedSel'\)/);
+test('cockpit hooks gone with panel (deep-local-64)', () => {
+  assert.doesNotMatch(integration, /getElementById\('speedSel'\)/);
   /* polish35: sound is wired to the real launch toggle; abort and
    * autopilot still have no app API and stay unwired/disabled. */
-  assert.match(integration, /onSound/);
-  assert.match(integration, /__lcSoundToggle/);
+  assert.doesNotMatch(integration, /onSound/);
   assert.doesNotMatch(integration, /onAbort|onAutopilot/);
   assert.doesNotMatch(integration, /window\.speed|window\.simMs/);
 });
@@ -73,11 +73,11 @@ test('escape closes topmost chrome layer; space activates focused controls', () 
 });
 
 test('ui-ux script is loaded by the page', () => {
-  assert.match(html, /<script src="universe-ui-ux\.js\?v=[^"]+"><\/script>/);
+  assert.match(html, /<script defer src="universe-ui-ux\.js\?v=[^"]+"><\/script>/);
 });
 
 test('info close does not stop following; inspect does not lock follow', () => {
-  assert.match(app, /closeInfo'\).onclick=function\(\)\{infoPanel\.classList\.remove\('show'\)\}/);
+  assert.match(app, /\(document\.getElementById\('closeInfo'\)\|\|\{\}\)\.onclick=function\(\)\{infoPanel\?\.classList\.remove\('show'\)\}/); /* split-DOM guards */
   assert.doesNotMatch(app, /flyToObject\(r\.obj,followDist,true\)/);
   assert.doesNotMatch(app, /flyToObject\(ud\.obj,followDist,true\)/);
 });
@@ -94,8 +94,8 @@ test('catalogue entries disable Fly/Follow instead of dead buttons', () => {
 });
 
 test('cockpit gauges fed by real state API', () => {
-  assert.match(integration, /window\.UniverseState = \{ getState: getState/);
-  assert.match(integration, /UniverseState\.getState\(\)/);
+  assert.match(integration, /Object\.assign\(window\.UniverseState/);
+  assert.doesNotMatch(integration, /UniverseState\.getState\(\)/);
 });
 
 test('compaction: icon transport, green-dot status, compact speed labels', () => {
@@ -114,15 +114,14 @@ test('compaction: no duplicate nav row, single modes line', () => {
   assert.doesNotMatch(html, /data-scale=/);
   const modes = [...html.matchAll(/data-mode="([a-z]+)"/g)].map(m => m[1]);
   assert.equal(new Set(modes).size, modes.length, 'duplicate mode buttons');
-  assert.equal(modes.length, 18);
+  assert.equal(modes.length, 17); /* deep-local-98: flight mode button deleted */
+  assert.ok(!modes.includes('flight'), 'no flight mode');
 });
 
-const cockpit = read('universe-cockpit.js');
 const lunxLaunch = read('lunx-launch.js');
 const ephemeris = read('universe-ephemeris.js');
 const terrain = read('universe-terrain.js');
 const universeHtml = read('universe.html');
-const transit = read('universe-transit.js');
 
 test('round 2: short date, k speed, no repeated speed after date', () => {
   assert.match(html, /<option value="1000">1k×<\/option><option value="10000">10k×<\/option>/);
@@ -130,7 +129,6 @@ test('round 2: short date, k speed, no repeated speed after date', () => {
   assert.match(app, /function fmtShortDate/);
   assert.match(app, /simClockEl\.textContent=fmtClock\(\);/);
   assert.doesNotMatch(app, /simClockEl\.textContent=fmtClock\(\)\+' · '/);
-  assert.match(cockpit, /'k×'/);
 });
 
 test('round 2: loading shell, deploy truth, stale duplicate stub', () => {
@@ -183,7 +181,7 @@ test('round 2: fetch failures surface, labels cached, launch single source', () 
 test('round 2: single synced speed state', () => {
   assert.match(app, /window\.UniverseSpeed=\{get:/);
   assert.match(app, /universe-speed/);
-  assert.match(integration, /UniverseSpeed\.set/);
+  assert.doesNotMatch(integration, /UniverseSpeed\.set/); /* cockpit mount deleted */
   assert.match(app, /function syncSpeedPair/);
 });
 
@@ -195,15 +193,14 @@ test('round 2: iOS Safari compatibility markers (not device proof)', () => {
   assert.match(css, /\.legendTgl\{min-height:44px;min-width:44px\}/);
 });
 
-test('round 3: right-side bubbles for search/distances/cockpit', () => {
+test('round 3: right-side bubbles for search/distances', () => {
   assert.match(uiux, /bubbleRail/);
   assert.match(uiux, /search-open/);
   assert.match(uiux, /dist-open/);
-  assert.match(uiux, /cockpit-open/);
+  assert.doesNotMatch(uiux, /cockpit-open/); /* deep-local-78 */
   assert.match(css, /#bubbleRail\{position:fixed;right:/);
   assert.match(css, /body\.search-open \.searchbar\{display:block/);
   assert.match(css, /body\.dist-open #telemetry\{display:block/);
-  assert.match(css, /body\.cockpit-open #cockpitMount\{display:block/);
   assert.match(uiux, /infoPanel.*sidePanel|closeBubbles\(null\)/s);
 });
 
@@ -225,7 +222,10 @@ test('round 3: surface/launch exit returns to a live mode', () => {
 
 test('round 3: parked personal spacecraft object removed', () => {
   assert.doesNotMatch(app, /Your spacecraft|your spacecraft/);
-  assert.match(app, /shipGroup\.visible=flight\.active;/);
+  assert.doesNotMatch(app, /var shipGroup=/,
+    'deep-local-101: ship object/state excised entirely, not merely nulled');
+  assert.doesNotMatch(app, /var flight=\{/);
+  assert.doesNotMatch(app, /var buildShip=|var shipHit=/);
 });
 
 test('package A: cue banner is a slim fixed edge strip, outside the launch HUD', () => {
@@ -272,7 +272,7 @@ test('package A: launch bar is icon-only and fits a 390px phone with no scroll',
   assert.match(html, /id="lcSound"[^>]*class="icon-btn"[^>]*aria-label="Sound on"[^>]*>🔊<\/button>/);
   assert.match(html, /id="lcSkip"[^>]*class="icon-btn"[^>]*aria-label="Next event"[^>]*>⏭<\/button>/);
   assert.match(html, /id="lcDetails"[^>]*class="icon-btn"[^>]*aria-label="Telemetry"[^>]*>📊 ▾<\/button>/);
-  assert.match(html, /id="lcExit"[^>]*class="icon-btn"[^>]*aria-label="Leave launch"[^>]*>✕<\/button>/);
+  assert.match(html, /id="lcExit"[^>]*class="icon-btn"[^>]*aria-label="Leave launch"[^>]*><svg[^>]*aria-hidden="true">/); /* inline SVG exit icon, no text */
   assert.match(html, /id="lcAbortBtn"[^>]*aria-label="Abort"[^>]*>🛑<\/button>/);
   assert.doesNotMatch(html, />🔥 IGNITION</);
   assert.doesNotMatch(html, />Dragon return</);
@@ -324,18 +324,19 @@ test('flight HUDs are transparent and stack their data vertically', () => {
   assert.doesNotMatch(css, /#launchHud\{[^}]*background:var\(--panel\)/);
   assert.doesNotMatch(css, /#launchHud\{[^}]*backdrop-filter:blur/);
   assert.match(css, /#lcCockpit\{[^}]*background:transparent;[^}]*border:0;[^}]*box-shadow:none;/);
-  assert.match(css, /#transitHud\{[^}]*border:0;background:transparent;/);
   assert.match(css, /#lcCueBanner\{[^}]*background:transparent;[^}]*border:0;/);
   assert.match(css, /\.atmo-card\{background:transparent;[^}]*border:0;/);
   assert.match(css, /#followHud\{[^}]*background:transparent;[^}]*border:0;/);
-  assert.match(css, /#flightHud\{[^}]*background:transparent;[^}]*border:0;/);
+  assert.doesNotMatch(css, /^#transitHud\{/m, 'deep-local-98: transitHud rule deleted');
+  assert.doesNotMatch(css, /#flightHud|#flHud/, 'deep-local-98: flightHud selectors deleted');
+  assert.equal(existsSync(new URL('../universe-transit.js', import.meta.url)), false, 'transit module deleted');
   // Data stacks vertically in every flight HUD: one item per row.
   assert.match(css, /#launchTel\{display:grid;grid-template-columns:1fr;/);
   assert.match(css, /#launchHud \.lmini\{display:flex;flex-direction:column;/);
   assert.match(css, /#lcCockpit \.lcCpMetrics\{display:grid;grid-template-columns:1fr;/);
   assert.match(css, /#lcCockpit \.lcCpHead,#lcCockpit \.lcCpClock\{display:flex;flex-direction:column;/);
-  assert.match(css, /#transitMetrics\{white-space:pre-line\}/);
-  assert.match(transit, /const readTxt=v\.cfg\.name\+'\\n'/); /* change-guarded write, same readout */
+  assert.doesNotMatch(css, /#transitMetrics/, 'transit metrics CSS deleted');
+  assert.match(css, /#followHud\{[^}]*background:transparent;border:0;/, 'live follow HUD stays transparent');
 });
 
 test('flight HUD collapses to one small bubble; the bubble opens it, nothing hides the flame', () => {
@@ -355,7 +356,7 @@ test('flight HUD collapses to one small bubble; the bubble opens it, nothing hid
   // The bubble toggles the open class and syncs its label; entering or
   // leaving a launch resets it to collapsed (bubble only).
   assert.match(app, /function lcHudBubbleSync\(\)\{var b=document\.getElementById\('launchHudBubble'\); if\(!b\)return;/);
-  assert.match(app, /document\.getElementById\('launchHudBubble'\)\.onclick=function\(\)\{document\.body\.classList\.toggle\('launch-hud-open'\); lcHudBubbleSync\(\);/);
+  assert.match(app, /lcBind\('launchHudBubble','onclick',function\(\)\{document\.body\.classList\.toggle\('launch-hud-open'\); lcHudBubbleSync\(\);/);
   assert.match(app, /document\.body\.classList\.remove\('launch-hud-open'\); lcHudBubbleSync\(\);/);
 });
 
@@ -371,10 +372,10 @@ test('the TLE fallback banner never crosses the booster during a launch', () => 
   assert.match(app, /document\.body\.classList\.remove\('launching'\)/);
 });
 
-test('package A: UniverseStatus exposes the Falcon flight; flight stays the interplanetary voyage', () => {
-  assert.match(app, /launchActive:launchActive,launchPhase:launchTelemetry\.phase,launchClock:launchTelemetry\.clock/);
-  assert.match(app, /flight is the interplanetary "Fly a spacecraft" voyage state, NOT the Falcon launch mission/);
-  assert.match(app, /flight:flight\.active/);
+test('package A: UniverseStatus exposes the Falcon flight; dead voyage fields excised in 100', () => {
+  assert.match(app, /launchActive:S\.flight\.launchActive,launchPhase:launchTelemetry\.phase,launchClock:launchTelemetry\.clock/);
+  assert.doesNotMatch(app, /flight:flight\.active|flightElapsed:|flightRange:|flightG:|flightDiag:/);
+  assert.doesNotMatch(app, /var flight=\{/);
 });
 
 test('panel view fix: orbit/descent/time/chrome panels hide to tabs, none overlap', () => {
@@ -446,14 +447,13 @@ test('ui polish: touch targets 40px floor, 44px on touch pointers', () => {
   assert.match(polish, /@media\(max-width:700px\),\(pointer:coarse\)\{/);
   assert.match(polish, /#controlsHide,\.info \.actions button,#telemetry h4,#lcCueBanner button\{min-width:44px;min-height:44px\}/);
   assert.match(polish, /#lcReturnLab select,#lcFlightLab select,#lcFlightLab input\{min-height:44px;font-size:16px\}/);
-  assert.match(polish, /\.setrow input\[type=range\],#cockpitMount input\[type=range\]\{min-height:44px\}/);
+  assert.match(polish, /\.setrow input\[type=range\]\{min-height:44px\}/);
 });
 
 test('ui polish: panel scroll is contained with momentum and a visible scrollbar', () => {
   const polish = css.slice(css.indexOf('UI/UX polish (2026-12-12)'));
-  assert.match(polish, /\.side,\.info,#telemetry,\.legend\.open,\.searchres,#surfHud,#launchHud,\n#cockpitMount,#destList,#orbitCtl,#physicalViewCtl/);
+  assert.match(polish, /\.side,\.info,#telemetry,\.legend\.open,\.searchres,#destList,#surfHud,\n#launchHud\{touch-action:pan-y\}/);
   assert.match(polish, /overscroll-behavior:contain;-webkit-overflow-scrolling:touch/);
-  assert.match(polish, /#launchHud,#cockpitMount\{touch-action:pan-y\}/);
   assert.match(polish, /scrollbar-width:thin/);
   assert.match(polish, /::-webkit-scrollbar-thumb\{background:rgba\(125,211,252,\.4\)/);
   // No backdrop blur reintroduced, no layout-property animation added.

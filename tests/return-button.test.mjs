@@ -1,13 +1,15 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
-const phys=fs.readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8');
+const phys=fs.readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8')+fs.readFileSync(new URL('../universe-guidance.js',import.meta.url),'utf8');
 test('return button commands Earth return during transfer',()=>{
- assert.match(app,/lcDragonReturn'\)\.onclick=async function\(\)\{const st=launchState;if\(physicalTransfer&&!physicalTransfer\.stop&&physicalTransfer\.state\.propulsion\)/);
- assert.match(app,/startPhysicalTransfer\('earth',\{\}\)/);
- assert.match(app,/Return to Earth commanded/);
+ assert.match(app,/lcBind\('lcDragonReturn','onclick',async function\(\)\{const st=launchState;if\(S\.flight\.physicalTransfer&&S\.flight\.physicalTransfer\.state\.propulsion\)\{ \/\* deep-local-46 return press never no-ops on stop pin \*\//);
+ /* deep-local-39: arm return IN PLACE — no transfer restart/scene swap */
+ assert.match(app,/pf\.to='earth'; \/\* deep-local-46 return always acts/);
+ assert.match(app,/UniversePhysics\.returnPhaseFor\(_gp,pf\.state\.propulsion\.destinationId/); /* deep-local-89 phase-aware arming: lunar TEI, transfer abort, Mars return */
+ assert.match(app,/Dragon return commanded — deorbit burn armed in this space/);
 });
 test('earth retarget arms deorbit from departure phases',()=>{
- assert.match(app,/guidancePhase=\['lunar-orbit','arrival','lunar-circularise'\][^;]*'return-wait':'return-deorbit'/);
+ assert.match(app,/UniversePhysics\.returnPhaseFor\(initial\.propulsion\.guidancePhase/); /* deep-local-89 retarget arms by phase */
  assert.match(phys,/guidancePhase==='return-deorbit'/);
  assert.match(app,/case 'return-deorbit':return 'Return to Earth — deorbit burn'/);
 });

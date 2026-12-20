@@ -7,9 +7,12 @@ const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
  * 'surfScene.background.lerpColors'. Staged surface entry runs sky
  * compute before surface-chrome sets background; scene default null. */
 test('surfScene background initialised at creation', () => {
-  const i = app.indexOf('var surfScene=new THREE.Scene();');
+  /* deep-local-52: Simulation factory creates scene with background;
+     Observation path sets Color(0) immediately after creation. */
+  const i = app.indexOf('var surfScene=_simF?');
   assert.ok(i >= 0);
-  assert.match(app.slice(i, i + 500), /surfScene\.background=new THREE\.Color\(0\)/);
+  assert.match(app.slice(i, i + 500), /_simF\.createScene\(THREE,\{background:0x000000,fog:null\}\)/);
+  assert.match(app.slice(i, i + 500), /if\(!_simF\)surfScene\.background=new THREE\.Color\(0\);/);
 });
 test('lerpColors site guards null background (executed verbatim)', () => {
   const i = app.indexOf('.lerpColors(sky.dayBgC');

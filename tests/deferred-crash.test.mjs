@@ -35,7 +35,8 @@ test('item 1: time slicer yields after budget, always progresses, exact cache hi
   const v2 = cache.get('moon|1000', () => { computes++; return [9]; });
   assert.equal(computes, 1, 'second probe served from exact cache');
   assert.deepEqual(v2, v1, 'identical ephemeris value, guidance input unchanged');
-  assert.match(app, /createTimeSlicer\(\{budgetMs:window\.UniverseRuntime\?\.constrained\?4:8/);
+  assert.match(app, /createTimeSlicer\(\{budgetMs:\(state\.propulsion\?\.guidancePhase==='departure'&&UniverseSpeed\.get\(\)>=100\)\?32:8/); /* deep-local-22/47: departure slice 32ms at warp, 8ms otherwise; not frozen at creation */
+  assert.match(app, /_guidanceSlicer=null;\} \/\* deep-local-47 slicer budget not frozen at 8ms \*\//);
   assert.match(app, /slicer\.shouldYield\(n\)/);
   assert.match(app, /physicalBodyCache.*createExactCache/);
 });
@@ -127,7 +128,7 @@ test('item 2: cold manager dispose budgeted per pump, used-again cancels, record
   const geos = Array.from({ length: 10 }, () => ({ disposals: 0, dispose() { this.disposals++; } }));
   const coldNodes = geos.map((g) => node(g, null));
   let scopeNodes = [...coldNodes];
-  const scope = { traverse(fn) { for (const n of scopeNodes) fn(n); } };
+  const scope = { get children() { return scopeNodes; } }; /* deep-local-98 */
   const mgr = createColdResourceManager(scope,
     { geometries: new Set(geos), textures: new Set(), materials: new Set() },
     { disposeBudget: 3 });
@@ -345,7 +346,7 @@ test('item 15: surface teleport staged; gate capsule/warmup/prebuild separated; 
     assert.match(app, new RegExp(step), step);
   assert.match(app, /observatoryHiresPending\.push/, 'hires identity retained for budgeted restore');
   assert.match(app, /function restoreObservatoryHires\(\)/);
-  assert.match(app, /pendingTextureUploads\.push\(\{texture:e\.tex/, 'hires reassigns through byte-budget pump');
+  assert.match(app, /queueTextureUpload\(e\.tex,function\(\)\{/, 'hires reassigns through byte-budget pump (deep-local-89 settle/cancel)');
   assert.match(app, /releaseSharedTexture\(hiresTex,'globe:'\+key,true\)/, 'observatory eviction dispose budgeted (polish32: at zero refs)');
   assert.match(app, /queueDisposeBatch\(\[\.\.\.geos\]\)/, 'surface group eviction dispose budgeted');
   /* Staged runner itself: one step per tick, abort on supersede. */

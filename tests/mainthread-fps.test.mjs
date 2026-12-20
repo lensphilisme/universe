@@ -126,7 +126,7 @@ test('tile residency pressure: full residency + waiting requests pressure-prunes
   assert.equal(Tiles.tilePressure(42, 112, 0, 112), true);
   assert.equal(Tiles.tilePressure(0, 112, 0, 112), false, 'no waiting requests, no pressure');
   assert.equal(Tiles.tilePressure(42, 100, 1, 112), false, 'slots free, normal grace');
-  const src = readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8');
+  const src = (readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8')+readFileSync(new URL('../universe-earth-tiles-flight.js', import.meta.url), 'utf8'));
   assert.match(src, /pressure&&!n\.refining\?4:policy\.pruneTicks/,
     'pressure shortens grace only for non-refining subtrees');
   assert.match(src, /stats\.loading>=concurrency\|\|stats\.resident\+stats\.loading\+buildQueue\.length>=Math\.min\(maxResident/,

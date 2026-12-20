@@ -14,7 +14,7 @@ import Cues from '../universe-cues.js';
  * selection, Heavy cues, and the app/index wiring. */
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const index = readFileSync(new URL('../tools/shell.html', import.meta.url), 'utf8');
 const model = readFileSync(new URL('../lunx-model.js', import.meta.url), 'utf8');
 
 /* Load THREE the way the fuel-declaration tests do, for real
@@ -44,7 +44,7 @@ test('vehicle selector: Heavy proven-Moon default, Falcon 9 selectable, locked i
   assert.match(index, /universe-heavy\.js/);
   // Mission options carry the vehicle; Heavy centre defaults to
   // the auto droneship, not the scene LZ.
-  assert.match(app, /vehicle:st\.vehicle\|\|'falcon9'/);
+  assert.match(app, /launchState\.identity=Object\.freeze\(\{vehicle:launchState\.vehicle,/); /* deep-local-89 terminal-count identity */
   assert.match(app, /_heavy&&!\(/);
   // In-flight switch is refused in the UI and reverts the select.
   assert.match(app, /Vehicle is locked in flight/);
@@ -243,17 +243,21 @@ test('fuel warning is vehicle-aware: Moon declaration on Heavy does not warn fal
   assert.equal(Heavy.liftWarning({ vehicle: 'falcon-heavy', flownMassKg: 12519, kitKg: 0 }).text, null);
   assert.equal(Heavy.liftWarning({ vehicle: 'falcon9', flownMassKg: 12519, kitKg: 0 }).text, null);
   // Panel wiring uses it.
-  assert.match(app, /UniverseHeavy\.liftWarning\(/);
+  assert.match(app, /window\.UniverseHeavy\?\.liftWarning\(\{vehicle:lcIsHeavy\(\)\?'falcon-heavy':'falcon9',flownMassKg:plan\.flownMassKg,kitKg:plan\.kitKg\}\)/);
   // Margin honesty: exact-minimum is never plainly "sufficient"
   // (18,043 kg gave 3,130.2 vs actual 3,141.9 m/s and failed).
-  assert.match(app, /sufficient on paper, NO margin/);
-  assert.match(app, /declare ~10% above minimum/);
-  assert.match(app, /sufficient with margin/);
+  // Panel now flags <5% over required in red + capture-cost copy;
+  // walkthrough summary judges total with thin-margin wording.
+  assert.match(app, /plan\.dvMps<plan\.requiredDvMps\*1\.05/);
+  assert.match(app, /Below the ideal departure speed\. Capture costs extra\./);
+  const walk = readFileSync(new URL('../universe-walkthrough.js', import.meta.url), 'utf8');
+  assert.match(walk, /enough for the total, thin margin/);
+  assert.match(walk, /that minimum does NOT capture/);
   // Reserve guidance matches the proven setting (d3187e4):
   // 27,000 kg Moon declaration at 30 t/core, not the stale 55.9.
   assert.match(app, /resEl\.value='30';lcFlightCmd\(\{stage1ReserveKg:30000\}\)/);
-  assert.match(app, /reserveT>30/);
-  assert.match(app, /178x204 km parking orbit at 28.6° inclination, all three cores recovered/);
+  assert.match(app, /lcNumInput\('lcReserve',30\)>30/);
+  assert.match(walk, /178×204 km parking orbit, all cores land/);
   assert.ok(!/set Reserve to ~55\.9/.test(app), 'no stale 55.9 guidance');
 });
 
@@ -409,7 +413,7 @@ test('clone instanced layers share instance buffers; LOD/placement/batch wiring'
   assert.match(model, /authoredVisible\(src\)/);
   assert.match(model, /hidden:authored!==false&&src\.visible===false/);
   assert.match(model, /Object\.defineProperty\(dst,'visible'/);
-  assert.match(model, /core\.root\.matrixAutoUpdate=true;\s+const anchor=L\.heavyAnchors\?\.\[id\];\s+if\(anchor\)follow\(core\.root,anchor,b\);\s+core\.root\.updateMatrix\(\);core\.root\.updateMatrixWorld\(true\);/);
+  assert.match(model, /core\.root\.matrixAutoUpdate=true;\s+const anchor=L\.heavyAnchors\?\.\[id\];\s+if\(anchor\)follow\(core\.root,anchor,b\);\s+core\.root\.updateMatrix\(\);updateMatrixWorld98\(core\.root,true\);/);
   assert.match(model, /registerAssembly\(core\.root,'booster',\s+boosterAssembly\?\{local:boosterAssembly\.local,radius:boosterAssembly\.radius\}:null\)/);
   assert.match(model, /sceneLodUpdate\(cam\);heavyLodUpdate\(cam\);/);
   assert.match(model, /lodHiddenTris/);

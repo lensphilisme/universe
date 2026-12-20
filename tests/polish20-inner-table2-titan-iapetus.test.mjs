@@ -36,7 +36,9 @@ function grab(name) {
   const i = app.indexOf('var ' + name + '=[');
   return eval(app.slice(i + 4 + name.length + 1, app.indexOf('];', i) + 1));
 }
-const PLANETS = grab('PLANETS');
+const PLANETS = (() => { let p = grab('PLANETS'); const i = app.indexOf('\nPLANETS=[');
+  if (i >= 0) { let PLANETS = p; eval(app.slice(i + 1, app.indexOf('}]);', i) + 4)); p = PLANETS; }
+  return p; })(); /* deep-local-82 PLANETS rest concat */
 const INNER = ['mercury', 'venus', 'earth', 'mars'];
 const elOf = id => PLANETS.find(x => x.id === id);
 
@@ -86,7 +88,7 @@ const segK = app.slice(app.indexOf('var ASTRO_BODY={'),
   app.indexOf('function fmtKm'));
 const segB = app.slice(app.indexOf('var SURF_SPIN={'),
   app.indexOf('function surfAltAz'));
-const segM = app.slice(app.indexOf('var ECC_FALLBACK={') /* polish21: data-driven table precedes moonOffsetKm */,
+const segM = app.slice(app.indexOf('\nvar ECC_FALLBACK={') + 1 /* deep-local-82 skip stub */ /* polish21: data-driven table precedes moonOffsetKm */,
   app.indexOf('function addKm'));
 const F = new Function('D2R', 'CEPS', 'SEPS', 'J2000', 'bodyPositionKm',
   'Astronomy', 'THREE', 'window', 'UScale', 'dispDist', 'AU_KM',

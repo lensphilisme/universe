@@ -7,7 +7,8 @@ import { test } from 'node:test';
    production stylesheet values, never claimed as device rendering. */
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const html = read('index.html'), css = read('style.css');
+const html = read('tools/shell.html'), css = read('style.css');
+const pickerHtml=read('index.html'),pickerCss=read('picker.css');
 const app = read('app.js'), wt = read('universe-walkthrough.js');
 const uiux = read('universe-ui-ux.js'), rec = read('universe-flight-recorder.js');
 const body = html.replace(/<script[\s\S]*?<\/script>/g, '');
@@ -50,7 +51,9 @@ test('contrast: legend, hint and gate stages raised to AA (polish40)', () => {
   const stage = p40.match(/#launchStages li\{color:#([0-9a-f]{6})\}/)[1];
   assert.ok(ratio(hx(stage), BLACK) >= 4.5, 'gate stage names on gate backdrop');
   // Transparent HUDs keep no background (owner rule) but gain the halo.
-  assert.match(p40, /#launchHud,#lcCueBanner,#followHud,#flightHud,#transitHud,#lcCockpit,\n#travelTxt,\.atmo-card\{text-shadow:0 1px 2px rgba\(0,0,0,\.95\)/);
+  assert.match(p40, /#launchHud,#lcCueBanner,#followHud,#lcCockpit,\n#travelTxt,\.atmo-card\{text-shadow:0 1px 2px rgba\(0,0,0,\.95\)/); /* deep-local-98: transitHud/flightHud deleted from halo list */
+  assert.doesNotMatch(p40, /#flightHud|#flHud/, 'flightHud CSS gone');
+  assert.doesNotMatch(p40, /#transitHud/, 'transitHud CSS gone');
   assert.doesNotMatch(p40, /#launchHud\{[^}]*background:/, 'HUD stays transparent');
 });
 
@@ -106,8 +109,8 @@ test('cue banner clears the HUD bubble; sheet clears the bottom row', () => {
 });
 
 test('transparent overlays do not swallow scene drag', () => {
-  assert.match(p40, /#followHud,#flightHud\{pointer-events:none\}/);
-  assert.match(p40, /#followHud button,#flightHud button\{pointer-events:auto\}/);
+  assert.match(p40, /#followHud\{pointer-events:none\}/);
+  assert.match(p40, /#followHud button\{pointer-events:auto\}/);
   assert.match(p40, /#hint,#fpsBadge,#eclipseBanner\{pointer-events:none\}/);
   assert.match(p40, /\.legend\{pointer-events:none\}/);
   assert.match(p40, /\.legend\.open\{pointer-events:auto\}/, 'open legend still scrolls');
@@ -118,7 +121,11 @@ test('transparent overlays do not swallow scene drag', () => {
 /* ---- DOM inventory: names and labels ---- */
 test('every static button has an accessible name; inputs are labelled', () => {
   const buttons = [...body.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
-  assert.ok(buttons.length >= 80, 'inventory: ' + buttons.length + ' static buttons');
+  // 76 since deep-local-98 deleted the flightHud buttons (79 since
+  // the picker split, deep-local-52); exact inventory, loop must run.
+  assert.equal(buttons.length, 76, 'inventory: ' + buttons.length + ' static buttons');
+  assert.ok(!body.includes('id="flightHud"') && !body.includes('id="transitHud"'),
+    'dead HUD buttons deleted');
   for (const [, attrs, inner] of buttons) {
     const name = (attrs.match(/aria-label="([^"]+)"/) || [])[1] ||
       inner.replace(/<[^>]+>/g, ' ').trim();
@@ -136,11 +143,12 @@ test('every static button has an accessible name; inputs are labelled', () => {
 
 test('selected state: aria-pressed initial values and JS sync', () => {
   const modes = [...body.matchAll(/<button class="mode-btn( active)?" data-mode="([a-z]+)" aria-pressed="(true|false)"/g)];
-  assert.equal(modes.length, 18, 'all section buttons carry aria-pressed');
+  assert.equal(modes.length, 17, 'all section buttons carry aria-pressed'); /* deep-local-98: flight mode deleted */
+  assert.ok(!modes.some(m => m[2] === 'flight'), 'no flight section button');
   assert.equal(modes.filter(m => m[3] === 'true').length, 1, 'exactly one pressed');
   assert.equal(modes.find(m => m[3] === 'true')[2], 'solar');
-  assert.match(body, /id="entryPickObservation"[^>]*aria-pressed="false"/);
-  assert.match(body, /id="entryPickSimulation"[^>]*aria-pressed="false"/);
+  assert.match(pickerHtml, /id="entryPickObservation"[^>]*aria-pressed="false"/);
+  assert.match(pickerHtml, /id="entryPickSimulation"[^>]*aria-pressed="false"/);
   assert.match(body, /id="lcSound"[^>]*aria-pressed="true"/);
   assert.equal((app.match(/b\.setAttribute\('aria-pressed',_on\?'true':'false'\)/g) || []).length, 2,
     'setMode and restoreSurfMode both sync pressed state');
@@ -166,7 +174,8 @@ test('escape closes info card, walkthrough sheet and recorder panel', () => {
   assert.match(wt, /else if \(!sheet\.hidden\) \{ e\.preventDefault\(\); close\(\); \}/);
   assert.match(rec, /e\.key === 'Escape' && !panel\.hidden/);
   assert.match(uiux, /e\.key !== 'Escape'/, 'chrome-layer escape kept');
-  assert.match(app, /e\.key==='Escape'&&document\.getElementById\('destPicker'\)&&!document\.getElementById\('destPicker'\)\.hidden/);
+  assert.match(app, /e\.key==='Escape'&&document\.getElementById\('destPicker'\)\?\.hidden===false/,
+    'escape closes destination picker (null-safe split-DOM form)');
 });
 
 test('focus moves into info card and destination picker, and returns', () => {
@@ -227,8 +236,8 @@ test('reduced motion covers every CSS animation, OS and in-app toggle', () => {
 /* ---- text, zoom, landscape, safe areas ---- */
 test('overlays scroll internally at landscape/200% instead of clipping', () => {
   assert.match(p40, /#wtSheet,#wtInfo\{[^}]*max-height:calc\(100dvh - 70px[^}]*overflow-y:auto/);
-  assert.match(p40, /#entryPicker\{overflow-y:auto;overscroll-behavior:contain;align-items:flex-start\}/);
-  assert.match(p40, /\.entry-shell\{margin:auto\}/);
+  assert.match(pickerCss, /#entryPicker\{[^}]*overflow-y:auto;overscroll-behavior:contain;align-items:flex-start\}/);
+  assert.match(pickerCss, /\.entry-shell\{margin:auto\}/);
   assert.match(p40, /#launchAssetGate\{overflow-y:auto;overscroll-behavior:contain;align-items:flex-start/);
   // Sheet height model at normal phone sizes stays zero-scroll:
   // padding 20 + head 44 + title ~28 + tallest step grid ~190
@@ -258,7 +267,7 @@ test('longest names wrap instead of pushing panels wider', () => {
 
 test('focus ring survives bright backgrounds; entry/gate rings restored', () => {
   assert.match(p40, /:focus-visible\{outline:3px solid var\(--accent2\);outline-offset:2px;box-shadow:0 0 0 6px rgba\(2,6,23,\.85\)\}/);
-  assert.match(p40, /\.entry-choice:focus-visible\{outline:3px solid var\(--accent2\)/);
+  assert.match(pickerCss, /\.entry-choice:focus-visible\{outline:3px solid #fbbf24/);
   assert.match(p40, /\.gate-actions button:focus-visible\{outline:3px solid var\(--accent2\)/);
   assert.match(css, /\.modes :focus-visible,\.controls :focus-visible\{outline-offset:-3px\}/,
     'inset ring inside scrolling rows kept');

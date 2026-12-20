@@ -24,6 +24,7 @@ const ctx = vm.createContext({ console });
 ctx.window = ctx; ctx.self = ctx;
 vm.runInContext(readFileSync('lib/three.min.js', 'utf8'), ctx);
 vm.runInContext(readFileSync('universe-physics.js', 'utf8'), ctx);
+vm.runInContext(readFileSync('universe-state.js', 'utf8'), ctx); /* deep-local-65 S store */
 const T = ctx.THREE;
 const app = readFileSync('app.js', 'utf8');
 const start = app.indexOf('function lcMinimumDepartureDv(');
@@ -31,7 +32,8 @@ const end = app.indexOf('function startLaunch()', start);
 assert.ok(start >= 0 && end > start);
 let handoff;
 Object.assign(ctx, {
-  D2R: Math.PI / 180, simMs: 200000,
+  D2R: Math.PI / 180,
+  S: (() => { const S = ctx.UniverseState.create({ simMs: 200000 }); S.flight.physicalTransfer = { chase: true }; return S; })(),
   canonicalBodyOrientation: () => new T.Quaternion(),
   physicalBody: (id, ms) => id === 'moon' ? [1e11 + 384400000, ms * 30, 0] : [1e11, ms * 30, 0],
   UniverseRealism: { BODIES: { earth: { radiusKm: 6371 } } },
@@ -39,7 +41,6 @@ Object.assign(ctx, {
   startPhysicalTransfer: (target, opts) => { handoff = { target, ...opts }; return true; },
   exitLaunch: () => {}, skyReturnAll: () => {},
   document: { body: { classList: { remove() {} } }, getElementById: () => ({ title: '', click() {} }) },
-  physicalTransfer: { chase: true },
 });
 vm.runInContext(app.slice(start, end), ctx);
 const snap = (dragonMassKg) => ({
@@ -71,7 +72,7 @@ test('insufficient fuel attempts departure, never silently parks', () => {
   }), true);
   assert.equal(handoff.target, 'moon');
   assert.equal(handoff.parking, false);
-  assert.match(ctx.physicalTransfer.departureWarning, /departure attempted/);
+  assert.match(ctx.S.flight.physicalTransfer.departureWarning, /departure attempted/);
 });
 
 test('empty declaration parks loudly, destination retained', () => {
@@ -82,19 +83,19 @@ test('empty declaration parks loudly, destination retained', () => {
   assert.equal(handoff.target, 'earth');
   assert.equal(handoff.parking, true);
   assert.equal(handoff.requestedDestination, 'moon');
-  assert.match(ctx.physicalTransfer.departureWarning,
+  assert.match(ctx.S.flight.physicalTransfer.departureWarning,
     /no declared maneuver fuel.*Declare maneuver fuel to depart/);
 });
 
 test('Earth-orbit destination parks correctly, no warning', () => {
-  ctx.physicalTransfer.departureWarning = null;
+  ctx.S.flight.physicalTransfer.departureWarning = null;
   assert.equal(ctx.lcContinueDragon({
     done: true, snap: snap(12519), missionDestination: 'earth',
     declaredDragonFuel: 0, launchEpoch: 100000,
   }), true);
   assert.equal(handoff.target, 'earth');
   assert.equal(handoff.parking, true);
-  assert.equal(ctx.physicalTransfer.departureWarning, null);
+  assert.equal(ctx.S.flight.physicalTransfer.departureWarning, null);
 });
 
 test('guidance phase label names the next burn / wait', () => {
@@ -130,22 +131,23 @@ test('step loop fast path: proven substeps, warp no longer capped ~1,200x', () =
   assert.equal(applied, 86400); /* deep-local-6 full 1d/s near Earth */
   assert.ok(budgetCap >= 86400);
   // Fast path excludes deorbit/lander/return-entry fine integration.
-  assert.match(app, /const fast=!!\(state\.propulsion&&!f\.deorbit&&!state\.lander&&\(!state\.returnVehicle\|\|gp==='return-wait'/);
+  assert.match(app, /const _RETURN_FAST_PHASES=\['return-wait','return-tei-armed','return-deorbit','return-coast','return-transfer','return-mars'\]/); assert.match(app, /const fast=!!\(state\.propulsion&&!f\.deorbit&&!state\.lander&&gp!=='earth-entry'&&\(!state\.returnVehicle\|\|_RETURN_FAST_PHASES\.includes\(gp\)\)&&\(gp\.indexOf\('return-'\)!==0\|\|_RETURN_FAST_PHASES\.includes\(gp\)\)\)/); /* deep-local-41/75 hoisted phases, return coast fast, earth-entry fine */
   // ds=60 phasing coast skipped the final-burn window at 1 d/s in
   // emulation (phasing forever, day 100); guidance phases cap ds=10,
   // after which 10k and 1 d/s warps fly identical trajectories to
   // lunar capture (day 46.8, 1,346 kg left, proven settings).
-  assert.match(app, /\['phasing','final','rephase'\]\.includes\(state\.propulsion\?\.guidancePhase\)\?10:fast&&state\.propulsion\?\.guidancePhase==='departure'\?20:Infinity/); /* deep-local-6 */
+  assert.match(app, /_FAST_DS_PHASES=\['phasing','final','rephase'\]/); assert.match(app, /fast&&_FAST_DS_PHASES\.includes\(state\.propulsion\?\.guidancePhase\)\?10:fast&&state\.propulsion\?\.guidancePhase==='departure'\?20:Infinity/); /* deep-local-6/75 hoisted */
 });
 
 test('no silent refusal gates remain; top-up arms departure', () => {
-  assert.ok(!app.includes('available<lcMinimumDepartureDv(s.p,s.v,to,simMs))return false'),
+  assert.ok(!app.includes('available<lcMinimumDepartureDv(s.p,s.v,to,simMs))return false') &&
+    !app.includes('available<lcMinimumDepartureDv(s.p,s.v,to,S.clock.simMs))return false'), /* deep-local-65 clock in S */
     'insufficient-fuel silent refusal removed');
   assert.match(app, /startPhysicalTransfer\(f\.requestedDestination,\{\}\)/,
     'declaring fuel in parking arms the requested departure');
   assert.match(app, /universe-flight-phase/,
     'phase-change event dispatched for walkthrough/HUD');
-  assert.match(app, /guidancePhase:physicalTransfer\.state\.propulsion\?\.guidancePhase/,
+  assert.match(app, /guidancePhase:S\.flight\.physicalTransfer\.state\.propulsion\?\.guidancePhase/,
     'report exposes guidance phase');
   assert.match(app, /fromLaunch:!!\(opts\.fromLaunch\|\|old\?\.fromLaunch\)/,
     'Simulation flight identity survives retargeting');

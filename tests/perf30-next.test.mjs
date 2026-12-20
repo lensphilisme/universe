@@ -21,11 +21,11 @@ test('tile refinement coarsens with altitude in displayed pixels', () => {
 });
 
 test('tile builds stagger and incomplete sets evict under pressure', () => {
-  const src = readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8');
+  const src = (readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8')+readFileSync(new URL('../universe-earth-tiles-flight.js', import.meta.url), 'utf8'));
   assert.match(src, /buildQueue\.push/);
   assert.match(src, /mobile\?1:8/);
   assert.match(src, /evictedIncomplete/);
-  assert.match(src, /partial\.length<4/);
+  assert.match(src, /partial\.length&&n\.children\.some\(c=>!c\.mesh\)/); /* deep-local-85 whole-subtree prune */
 });
 
 test('scene LOD scan throttles same-view constrained, view switch immediate', () => {
@@ -60,7 +60,7 @@ test('warp budgets shed demand and hold the memory ceiling at 10k/s', () => {
   assert.equal(Tiles.warpBudget(10000).concurrency, 1);
   assert.equal(Tiles.warpBudget(10000).buildPerTick, 1);
   assert.ok(Tiles.warpBudget(10000).errorScale > Tiles.warpBudget(100).errorScale);
-  const src = readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8');
+  const src = (readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8')+readFileSync(new URL('../universe-earth-tiles-flight.js', import.meta.url), 'utf8'));
   assert.match(src, /requestsShed/);
   assert.match(src, /UniverseSpeed\?\.\get/);
   const lod = readFileSync(new URL('../universe-scene-lod.js', import.meta.url), 'utf8');

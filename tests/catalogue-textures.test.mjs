@@ -17,7 +17,8 @@ const NO_REAL_TEXTURE=['haumea','makemake','eris','amalthea','nereid'];
 function texKeys(){
  const m=app.match(/var TEX=\{([\s\S]*?)\};/);
  assert.ok(m,'TEX table found');
- return [...m[1].matchAll(/([a-z0-9_]+):BASE\+/g)].map(x=>x[1]);
+ const rest=app.match(/Object\.assign\(TEX,\{([\s\S]*?)\}\);/); /* deep-local-82 TEX rest */
+ return [...(m[1]+(rest?rest[1]:'')).matchAll(/([a-z0-9_]+):BASE\+/g)].map(x=>x[1]);
 }
 function texFile(key){
  const m=app.match(new RegExp(key+":BASE\\+'([^']+)'"));
@@ -110,7 +111,9 @@ test('sim renders planets and moons at their true LOCAL_K radius',()=>{
 });
 
 test('the travel/orbit disc shows the real texture for every textured body',()=>{
- assert.match(app,/if\(typeof TEX!=='undefined'&&TEX\[id\]\)return TEX\[id\];/,'destinationTexture falls back to the real TEX map');
+ /* deep-local-83: destinationTexture deleted (dead); live TEX path is baseTexLowUrl. */
+ assert.match(app,/function baseTexLowUrl\(id\)\{\n if\(typeof TEX==='undefined'\|\|!TEX\[id\]\)return null;/,'baseTexLowUrl gates on the real TEX map');
+ assert.match(app,/return TEX\[id\];\n\}\nwindow\.UniverseLODSource=/,'baseTexLowUrl returns the real TEX map');
  assert.ok(!app.includes("if(id==='sun')return'assets/tex/sun_2k.jpg'"),'sun is no longer a special case — it comes from TEX like every body');
 });
 

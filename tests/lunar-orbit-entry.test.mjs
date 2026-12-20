@@ -6,7 +6,7 @@ import '../universe-physics.js';
 
 const P = globalThis.UniversePhysics;
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const index = readFileSync(new URL('../tools/shell.html', import.meta.url), 'utf8');
 const muE = P.bodies.earth[1], muM = P.bodies.moon[1];
 const RE = P.bodies.earth[0], RM = P.bodies.moon[0];
 const moonDist = 384400000, rate = Math.sqrt(muE / moonDist ** 3);

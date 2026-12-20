@@ -25,7 +25,7 @@ test('severe foreground stalls trigger immediate bounded quality reductions',()=
 
 test('grass paging retains full quality nearby and drops only distant blade instances',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../universe-road-materials.js',import.meta.url),'utf8'),{window});const f=window.UniverseRoadMaterials.grassFraction;assert.equal(f(.1,'high'),1);assert.equal(f(.1,'low'),0);assert.equal(f(1,'balanced'),.125);assert.equal(f(2,'low'),.25);assert.equal(f(4,'low'),.5);assert.equal(f(8,'low'),1);});
 
-test('static pad transform optimization preserves live root and world-matrix propagation',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),{window});const fn=window.LunxModel.freezeStaticPad;let commits=0;const node=()=>({matrixAutoUpdate:true,matrixWorldAutoUpdate:true,updateMatrix(){commits++}});const root=node(),child=node(),bone={...node(),isBone:true};root.traverse=f=>[root,child,bone].forEach(f);assert.equal(fn(root),1);assert.equal(commits,1);assert.equal(root.matrixAutoUpdate,true);assert.equal(child.matrixAutoUpdate,false);assert.equal(child.matrixWorldAutoUpdate,true);assert.equal(bone.matrixAutoUpdate,true);});
+test('static pad transform optimization preserves live root and world-matrix propagation',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),{window});const fn=window.LunxModel.freezeStaticPad;let commits=0;const node=()=>({matrixAutoUpdate:true,matrixWorldAutoUpdate:true,children:[],updateMatrix(){commits++}});const root=node(),child=node(),bone={...node(),isBone:true};root.children=[child,bone]; /* deep-local-98 bounded walk reads children */assert.equal(fn(root),1);assert.equal(commits,1);assert.equal(root.matrixAutoUpdate,true);assert.equal(child.matrixAutoUpdate,false);assert.equal(child.matrixWorldAutoUpdate,true);assert.equal(bone.matrixAutoUpdate,true);});
 
 test('rigid V60 freeze keeps clip targets, physics anchors and return effects live',async()=>{const vm=await import('node:vm'),{readFileSync}=await import('node:fs');const window={};vm.runInNewContext(readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8'),{window});const fn=window.LunxModel.freezeRigid;
  const node=(name,extra={})=>({name,matrixAutoUpdate:true,matrixWorldAutoUpdate:true,children:[],commits:0,updateMatrix(){this.commits++},traverse(f){f(this);this.children.forEach(c=>c.traverse(f))},...extra});
@@ -55,9 +55,9 @@ test('live vehicle batching follows original transforms and restores authored vi
  const layers=()=>({mask:1,test(other){return !!(this.mask&other.mask);}});
  const geometry={uuid:'g',attributes:{position:{array:new Float32Array(9)}}},material={uuid:'m'};
  const scene={visible:true,matrixWorld:new Matrix(),updateWorldMatrix(){},add(o){o.parent=this;}};
- const booster={name:'V26_Booster_visual_ROOT',visible:true,parent:scene,traverse(fn){fn(this);items.forEach(fn);}};
- const items=Array.from({length:4},(_,i)=>{const matrixWorld=new Matrix();matrixWorld.elements[12]=i;return {name:'part',isMesh:true,geometry,material,visible:true,parent:booster,matrixWorld,layers:layers()};});
- const model={getObjectByName:n=>n===booster.name?booster:null,updateWorldMatrix(){}};
+ const booster={name:'V26_Booster_visual_ROOT',visible:true,parent:scene,children:[]}; /* deep-local-98 */
+ const items=Array.from({length:4},(_,i)=>{const matrixWorld=new Matrix();matrixWorld.elements[12]=i;return {name:'part',isMesh:true,geometry,material,visible:true,parent:booster,children:[],matrixWorld,layers:layers()};});booster.children=items;
+ const model={children:[booster],updateWorldMatrix(){}}; /* deep-local-98 find98 reads children */
  let proxy;class InstancedMesh{constructor(g,m,n){Object.assign(this,{geometry:g,material:m,count:n,layers:layers(),matrix:new Matrix(),instanceMatrix:{},matrices:[]});proxy=this;}setMatrixAt(i,m){this.matrices[i]=m.elements.slice();}updateWorldMatrix(){}removeFromParent(){this.parent=null;}dispose(){this.disposed=true;}}
  const api=window.UniverseVehicleBatch.create({Matrix4:Matrix,InstancedMesh},scene,model),cam={layers:layers(),updateMatrixWorld(){}};
  items[3].visible=false;items[1].matrixWorld.elements[12]=42;api.prepare(cam,true);assert.equal(api.report().savedDraws,2);assert.equal(proxy.count,3);assert.equal(proxy.matrices[1][12],42);assert.equal(items[0].visible,false);api.restore();assert.equal(items[0].visible,true);assert.equal(items[3].visible,false);assert.equal(proxy.parent,null);api.dispose();assert.equal(proxy.disposed,true);
@@ -112,7 +112,7 @@ test('governor ladder outputs across preset and device matrix',()=>{
  assert.equal(phone.setPreset('performance').gridCap,16);
  // Stored levels decay one step per session (Batch 9a), so seed one
  // above the ladder step under test.
- const stored=level=>R.createGovernor({mobile:false},{getItem:()=>String(level)});
+ const stored=level=>R.createGovernor({mobile:false},{getItem:()=>String(level)},'simulation'); /* deep-local-90 per-world key */
  assert.deepEqual(pick(stored(3).get()),{step:2,name:'low',gridCap:16,pressureIterations:8,shadows:true,shadowSize:2048,anisotropy:4});
  assert.equal(stored(5).get().shadowSize,1024,'deep auto step halves the shadow map');
  assert.equal(stored(8).get().shadows,true);
@@ -187,8 +187,8 @@ test('live shadows reconcile governor state per frame without toggling the rende
  let disposed=0;
  const shadow={mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:{dispose(){disposed++;}},normalBias:.035,needsUpdate:false,autoUpdate:true};
  const sun={castShadow:true,position:{x:0,y:10,z:0},target:{position:{x:0,y:0,z:0}},shadow};
- const bolt={isMesh:true,name:'Bolt',material:{transparent:false},userData:{},geometry:{boundingSphere:{radius:.2}},scale:{x:1,y:1,z:1},castShadow:true,receiveShadow:false};
- const root={traverse(fn){fn(bolt);}};
+ const bolt={isMesh:true,name:'Bolt',children:[],material:{transparent:false},userData:{},geometry:{boundingSphere:{radius:.2}},scale:{x:1,y:1,z:1},castShadow:true,receiveShadow:false};
+ const root={children:[bolt]}; /* deep-local-98 bounded walk reads children */
  const L={liveSiteLighting:{sun,shadowCadence:{sample:()=>true},casters:new Map([[bolt,{cast:true,receive:false}]]),casterRoots:[root],group:null,applied:{shadows:true,size:2048}}};
  const renderer={shadowMap:{enabled:true}};
  const update=window.UniverseCinematic.updateLiveShadows;
@@ -228,7 +228,7 @@ const feedRaf=(g,intervals,start=0)=>{let t=start;if(start===0)g.raf(t);for(cons
 const driveFrames=(g,ms,from,to,step=ms)=>{for(let t=from;t<=to;t+=step)g.frame(ms,t,'scene');};
 
 test('refresh detection: reliable >=90Hz raises the step-up target, capped at 90fps',()=>{
- for(const [hz,target] of [[60,58],[75,58],[89,58],[90,82.8],[95,87.4],[100,90],[120,90],[144,90],[240,90]]){
+ for(const [hz,target] of [[60,60],[75,60],[89,60],[90,82.8],[95,87.4],[100,90],[120,90],[144,90],[240,90]]){
   const g=R.createGovernor({mobile:false},null);
   feedRaf(g,Array(60).fill(1000/hz));
   const r=g.report();
@@ -242,7 +242,7 @@ test('refresh detection: reliable >=90Hz raises the step-up target, capped at 90
  const intervals=Array(50).fill(1000/60);intervals[10]=1000/120;intervals[20]=1000/120;
  feedRaf(anomaly,intervals);
  assert.equal(anomaly.report().refreshReliable,false,'isolated short intervals do not latch');
- assert.equal(anomaly.report().fastTargetFps,58);
+ assert.equal(anomaly.report().fastTargetFps,60);
  // Too few intervals seen yet, however short.
  const few=R.createGovernor({mobile:false},null);
  feedRaf(few,Array(12).fill(1000/120));
@@ -308,7 +308,7 @@ test('refresh target gates step-up only; 60Hz recovery and step-down are unchang
 });
 
 test('stored level decays one step per session, floored at initial',()=>{
- const stepFor=(profile,value)=>R.createGovernor(profile,{getItem:()=>value}).get().step;
+ const stepFor=(profile,value)=>R.createGovernor(profile,{getItem:()=>value},'simulation').get().step; /* deep-local-90 */
  for(const [value,step] of [[null,0],['0',0],['1',0],['2',1],['5',4],['9',8],['x',0],['10',0]])
   assert.equal(stepFor({mobile:false},value),step,'desktop stored '+value);
  for(const [value,step] of [[null,2],['1',2],['2',2],['3',2],['4',3],['9',8]])
@@ -320,35 +320,35 @@ test('stored level decays one step per session, floored at initial',()=>{
 });
 
 test('stored decay persists after the settled point and chains across sessions',()=>{
- const makeStorage=value=>{const m=new Map([['universe-quality-v1-desktop',value]]);
+ const makeStorage=value=>{const m=new Map([['universe-quality-v1-desktop.simulation',value]]); /* deep-local-90 per-world */
   return {map:m,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};};
  const storage=makeStorage('5');
  // Boot constructs the governor twice (module load + configure());
  // both must see the same decayed start, with no write yet.
- const first=R.createGovernor({mobile:false},storage);
- const second=R.createGovernor({mobile:false},storage);
+ const first=R.createGovernor({mobile:false},storage,'simulation');
+ const second=R.createGovernor({mobile:false},storage,'simulation');
  assert.equal(first.get().step,4);assert.equal(second.get().step,4);
- assert.equal(storage.map.get('universe-quality-v1-desktop'),'5','no immediate write-back');
- // Neutral 18ms frames: neither struggling nor fast, level holds.
- driveFrames(second,18,0,14000,100);
- assert.equal(storage.map.get('universe-quality-v1-desktop'),'5','not persisted before 15s settled');
- driveFrames(second,18,14100,16000,100);
+ assert.equal(storage.map.get('universe-quality-v1-desktop.simulation'),'5','no immediate write-back');
+ // Neutral 17ms frames: neither struggling nor fast, level holds.
+ driveFrames(second,17,0,14000,100);
+ assert.equal(storage.map.get('universe-quality-v1-desktop.simulation'),'5','not persisted before 15s settled');
+ driveFrames(second,17,14100,16000,100);
  assert.equal(second.get().step,4);
- assert.equal(storage.map.get('universe-quality-v1-desktop'),'4','decayed level persisted at 15s');
+ assert.equal(storage.map.get('universe-quality-v1-desktop.simulation'),'4','decayed level persisted at 15s');
  // Next session decays again from the persisted value.
- const third=R.createGovernor({mobile:false},storage);
+ const third=R.createGovernor({mobile:false},storage,'simulation');
  assert.equal(third.get().step,3,'next session decays another step');
- driveFrames(third,18,0,16000,100);
- assert.equal(storage.map.get('universe-quality-v1-desktop'),'3');
- assert.equal(R.createGovernor({mobile:false},storage).get().step,2);
+ driveFrames(third,17,0,16000,100);
+ assert.equal(storage.map.get('universe-quality-v1-desktop.simulation'),'3');
+ assert.equal(R.createGovernor({mobile:false},storage,'simulation').get().step,2);
  // A short session that never reaches persistence repeats the same
  // decayed start next time instead of compounding or snapping back.
  const short=makeStorage('5');
- const shortGov=R.createGovernor({mobile:false},short);
+ const shortGov=R.createGovernor({mobile:false},short,'simulation');
  assert.equal(shortGov.get().step,4);
  driveFrames(shortGov,18,0,5000,100);
- assert.equal(short.map.get('universe-quality-v1-desktop'),'5');
- assert.equal(R.createGovernor({mobile:false},short).get().step,4,'short session repeats decayed start');
+ assert.equal(short.map.get('universe-quality-v1-desktop.simulation'),'5');
+ assert.equal(R.createGovernor({mobile:false},short,'simulation').get().step,4,'short session repeats decayed start');
 });
 
 test('thermal latch still blocks step-up for the whole session',()=>{
@@ -419,7 +419,7 @@ test('observatory and Dragon copies freeze static locals, live writers excluded'
  /* observatory: layer trees frozen, orbiting exoplanet meshes and the
   * pulsing sunGlow / spinning clouds / atmo shells never in the freeze set */
  assert.match(app,/freezeObsTree\(exoGroup,new Set\(exoRecs\.map/);
- assert.match(app,/freezeObsTree\(starsGroup\)/);assert.match(app,/freezeObsTree\(cosmicGroup\)/);
+ assert.match(app,/freezeObsTree\(starsGroup,null,freezeStats\)/);assert.match(app,/freezeObsTree\(cosmicGroup,null,freezeStats\)/); /* deep-local-97 bounded walk + stats */
  assert.doesNotMatch(app,/freezeObsNode\(sunGlow\)|freezeObsNode\(rec\.clouds\)|freezeObsTree\(solarGroup\)/);
  /* Dragon copies: model subtree frozen with clip targets kept live;
   * the Dragon X module sibling (pose-written) is never frozen */

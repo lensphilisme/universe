@@ -103,7 +103,7 @@ test('capsule compiles in destination lighting at pad idle, staged', () => {
 test('honest census: destination+capsule roots, uniforms, scope stated', () => {
   const fn = app.slice(app.indexOf('function flightRecorderCensus'),
     app.indexOf('if(window.UniverseFlightRecorder){'));
-  assert.match(fn, /destinationScene\)flightRoots\.push\(destinationScene\)/); /* polish9 phased roots */
+  assert.match(fn, /destRoot\)flightRoots\.push\(destRoot\)/ /* deep-local-60 root census */); /* polish9 phased roots */
   assert.match(fn, /destinationReturnModel\.group\)flightRoots\.push/);
   assert.match(fn, /m\.uniforms/, 'atmosphere lookup + shader uniform textures counted');
   assert.match(fn, /censusScope:'vehicle\+pad\+destination\+capsule\+observatory\+surface/); /* polish9 widened scope */
@@ -113,7 +113,7 @@ test('honest census: destination+capsule roots, uniforms, scope stated', () => {
 });
 
 test('tile admission: dead build-queue purged, shed budget bounds cancellations', () => {
-  const src = read('universe-earth-tiles.js');
+  const src = (read('universe-earth-tiles.js')+read('universe-earth-tiles-flight.js'));
   assert.match(src, /buildQueue\.findIndex\(j=>j\.n===n\)/,
     'disposeOne purges the dead build-queue entry');
   assert.match(src, /releaseTileImage\(buildQueue\[qi\]\.image\)/,

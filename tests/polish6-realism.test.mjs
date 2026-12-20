@@ -133,10 +133,12 @@ test('every hires manifest entry is a real file; destination hires list is cover
       assert.ok(existsSync(new URL(`../assets/tex/hires/${tier.file}`, import.meta.url)),
         `${id} tier ${tier.file} exists`);
   }
-  const dest = app.match(/function destinationTexture\(id\)\{\s*var hires=\{([^}]+)\}/);
-  assert.ok(dest, 'destinationTexture hires table found');
-  for (const m of dest[1].matchAll(/(\w+):1/g))
-    assert.ok(manifest[m[1]], `destination hires body ${m[1]} is in the manifest`);
+  /* deep-local-83: destinationTexture (dead, zero call sites) deleted;
+   * hires coverage is the manifest itself + tier selection at the
+   * live loadTex/detail call sites (texture-tiers pins those). */
+  assert.ok(!app.includes('function destinationTexture('), 'dead destinationTexture stays deleted');
+  for (const id of ['earth','moon','mercury','venus','mars','jupiter','saturn','uranus','neptune','io','europa','ganymede','callisto','mimas','enceladus','tethys','dione','rhea','iapetus','triton'])
+    assert.ok(manifest[id], `hires body ${id} is in the manifest`);
 });
 
 test('surface sky borrows the globe mesh itself (globe = surface sky)', () => {

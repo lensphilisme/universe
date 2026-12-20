@@ -2,12 +2,11 @@
 // wired in app.js. Headless proof only; no device claim.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import '../universe-env.js';
 
 const E = globalThis.UniverseEnv;
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const transit = readFileSync(new URL('../universe-transit.js', import.meta.url), 'utf8');
 const AU = 149597870.7;
 const near = (a, b, tol, msg) =>
   assert.ok(Math.abs(a - b) <= tol, `${msg}: got ${a}, expected ${b} +/- ${tol}`);
@@ -109,7 +108,8 @@ test('phase brightness: Lambert + opposition surge', () => {
 });
 
 test('fake sky elements deleted, real catalogue kept', () => {
-  assert.ok(!transit.includes('1500*3'), 'transit random stars deleted');
+  assert.equal(existsSync(new URL('../universe-transit.js', import.meta.url)), false, 'deep-local-98: transit module deleted');
+  assert.ok(!app.includes('1500*3'), 'random stars deleted');
   assert.ok(!app.includes('R1(ci+400)'), 'invented cloud sprites deleted');
   assert.match(app, /HYG Database v4\.1/, 'real catalogue remains');
   assert.match(app, /NASA SVS 4851/, 'real Milky Way imagery remains');

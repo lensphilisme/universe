@@ -26,7 +26,7 @@ test('phone budget: governor weak on mobile without deviceMemory, effect steps c
   assert.match(s,/smokeSteps:Math\.min\(effects\.smokeSteps,12\)/);
 });
 test('phone budget: warmup dedups by program, no 24 cap, backside variant, complete flag',()=>{
-  const s=read('universe-runtime.js');
+  const s=read('universe-runtime-flight.js'); /* deep-local-82 sim augment */
   assert.match(s,/programKey/);
   assert.doesNotMatch(s,/queue\.length>=24/);
   assert.match(s,/clone\.material\.side=2/);

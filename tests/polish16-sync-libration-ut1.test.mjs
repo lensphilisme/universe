@@ -26,7 +26,7 @@ const segA = app.slice(app.indexOf('var SPIN_POLE={'),
   app.indexOf('/* Pole (RA/Dec deg'));
 const segB = app.slice(app.indexOf('var SURF_SPIN={'),
   app.indexOf('function surfAltAz'));
-const segC = app.slice(app.indexOf('var ECC_FALLBACK={') /* polish21: data-driven table precedes moonOffsetKm */,
+const segC = app.slice(app.indexOf('\nvar ECC_FALLBACK={') + 1 /* deep-local-82 skip stub */ /* polish21: data-driven table precedes moonOffsetKm */,
   app.indexOf('function addKm'));
 const F = new Function('D2R', 'CEPS', 'SEPS', 'J2000', 'bodyPositionKm',
   'window', 'Astronomy', 'UScale',

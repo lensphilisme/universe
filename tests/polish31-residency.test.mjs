@@ -73,12 +73,12 @@ test('dragon return accepts packed Float32 DEM heights', () => {
 });
 
 test('mode residency: observatory catalogues gated, Phobos behind entry', () => {
-  assert.match(app, /observatoryBootLoad\(function\(\)\{return fetch\('assets\/shape\/asteroids\.json'\)/);
-  assert.match(app, /observatoryBootLoad\(function\(\)\{return fetch\('assets\/data\/deepsky\.json'\)/);
-  assert.match(app, /entryBootLoad\(function\(\)\{return fetch\('assets\/shape\/phobos\.json'\)/);
-  assert.match(app, /bootLoad\(function\(\)\{return fetch\('assets\/data\/stars\.json'\)/,
+  assert.match(app, /observatoryBootLoad\(function\(\)\{return fetchBounded89\('assets\/shape\/asteroids\.json'\)/);
+  assert.match(app, /observatoryBootLoad\(function\(\)\{return fetchBounded89\('assets\/data\/deepsky\.json'\)/);
+  assert.match(app, /entryBootLoad\(function\(\)\{return fetchBounded89\('assets\/shape\/phobos\.json'\)/);
+  assert.match(app, /bootLoad\(function\(\)\{return fetchBounded89\('assets\/data\/stars\.json'\)/,
     'star sky stays eager: both modes draw it');
-  const choose = app.match(/function choose\(kind\)\{([\s\S]*?)\n \}/)[1];
+  const choose = app.match(/function choose\(kind,qa\)\{([\s\S]*?)\n \}/)[1]; /* deep-local-89 choose(kind,qa) */;
   assert.match(choose, /__releaseBootQueues\?\.\(kind\)/, 'choice releases the queues');
   assert.match(app, /if\(kind==='observation'\|\|kind==='qa'\)\{observatoryBootReleased=true/,
     'Simulation never releases observatory catalogues');
@@ -112,11 +112,30 @@ test('one hires-manifest fetch per session in app.js', () => {
   assert.match(app, /function loadHiresManifest\(\)/);
 });
 
-test('cold entry budget: unique shell bytes stay under 4.51 MiB', () => {
-  const html = read('index.html');
-  const refs = [...new Set([...html.matchAll(/(?:src|href)="([^"?#]+)(?:\?[^"]*)?"/g)]
-    .map(m => m[1]).filter(r => !r.startsWith('http') && !r.startsWith('data:')))];
-  const bytes = refs.reduce((n, r) => n + statSync(new URL('../' + r, import.meta.url)).size, 0)
-    + statSync(new URL('../index.html', import.meta.url)).size;
-  assert.ok(bytes < 4.51 * 1048576, /* deep-local batches100-114: +0.01 MiB ranked crash/flame/Heavy fixes */ `entry shell ${bytes} B`); /* polish36: +0.02 MiB entry watchdog; polish38: +0.01 MiB real RA/Dec catalogue data etc; polish39: +0.01 MiB camera view-persistence state machine (handoff mapping, per-kind drag state, destination eye cycle — polish39.md); polish40: +0.02 MiB UI/touch/accessibility audit fixes (44px floor, modal inert, focus/aria wiring — polish40.md); takeover-5: +0.02 MiB HUD panels, departure-latch/clock, entry auto-arm/debris, SECO visibility; guard still catches silent growth; takeover-8: +0.02 MiB flight-route fixes (camera/SECO, duplicate release, exit sequencing, departure progress, entry appearance, terminal clock, interactive chutes, destination chooser) */
+test('cold entry budget: each served world under 4.51 MiB', () => {
+  /* deep-local-52/53/54: tools/shell.html is a template, never served;
+     it references the union of both worlds. Budget what a user actually
+     downloads per world: simulation.html / observation.html + their
+     unique refs, and the picker separately. */
+  const worldBytes = page => {
+    const html = read(page);
+    const refs = [...new Set([...html.matchAll(/(?:src|href)="([^"?#]+)(?:\?[^"]*)?"/g)]
+      .map(m => m[1]).filter(r => r && !r.startsWith('http') && !r.startsWith('data:')))];
+    return refs.reduce((n, r) => n + statSync(new URL('../' + r, import.meta.url)).size, 0)
+      + statSync(new URL('../' + page, import.meta.url)).size;
+  };
+  for (const page of ['simulation.html', 'observation.html']) {
+    const bytes = worldBytes(page);
+    assert.ok(bytes < 4.51 * 1048576, `${page} cold entry ${bytes} B (${(bytes / 1048576).toFixed(3)} MiB)`);
+  }
+  /* deep-local-101: touch icon is a right-sized 180px asset, not
+     the 193 KB catalogue image; full image stays for Observation. */
+  for (const page of ['index.html', 'simulation.html', 'observation.html']) {
+    assert.match(read(page), /rel="apple-touch-icon" sizes="180x180" href="assets\/ds\/andromeda-touch-icon\.jpg"/, page);
+    assert.doesNotMatch(read(page), /apple-touch-icon[^>]*andromeda-galaxy/, page);
+  }
+  assert.ok(statSync(new URL('../assets/ds/andromeda-touch-icon.jpg', import.meta.url)).size < 32768);
+  assert.match(read('observation-app.js'), /assets\/ds\/andromeda-galaxy\.jpg/);
+  const picker = worldBytes('index.html');
+  assert.ok(picker < 0.5 * 1048576, `picker cold entry ${picker} B`);
 });

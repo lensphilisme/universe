@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const html = read('index.html'), css = read('style.css'), wt = read('universe-walkthrough.js');
+const html = read('tools/shell.html'), css = read('style.css'), wt = read('universe-walkthrough.js');
 
 test('walkthrough module loads before app.js bootstrap', () => {
-  assert.ok(/<script src="universe-walkthrough\.js\?v=[^"]+"><\/script>/.test(html));
+  assert.ok(/<script defer src="universe-walkthrough\.js\?v=[^"]+"><\/script>/.test(html));
   assert.ok(html.indexOf('universe-walkthrough.js') < html.indexOf('renderer-bootstrap.js'),
     'DOM restructuring happens before app.js binds by id');
 });
@@ -34,9 +34,10 @@ test('teaching copy carries real formulas with live numbers', () => {
   for (const frag of ['Δv = Isp·g₀·ln(m₀/m_f)', 'v = √(μ/r)', 'Δv = 2·v·sin(Δi/2)',
     'q = ½ρv²', "Isp ' + p.craft.ispS", 'p.craft.thrustN / 1000', 'This is how much fuel you promise the ship before launch.'])
     assert.ok(wt.includes(frag), 'teaches: ' + frag);
-  // Same constants as app.js lcFuelPlan so taught numbers fly.
-  assert.match(wt, /dryFloor = craft.dryFloorKg/);
-  assert.match(wt, /isp = craft.ispS, g0 = 9\.80665/);
+  // Single pricing source: cards delegate to UniverseVehicles.plan
+  // (the flown accounting), never a mirrored copy that can drift.
+  assert.match(wt, /root\.UniverseVehicles\.plan\(/);
+  assert.ok(wt.includes('p.craft.ispS * 9.80665'), 'burn-time flow uses craft Isp');
 });
 
 test('sheet fits a phone with no scroll and never traps the user', () => {
@@ -44,7 +45,11 @@ test('sheet fits a phone with no scroll and never traps the user', () => {
   assert.match(css, /\.wt-step select[^{]*\{min-height:44px;font-size:16px/);
   assert.match(wt, /id="wtClose"/, 'escape always visible');
   assert.match(wt, /wtBack.*wtNext/s, 'back/next navigation');
-  assert.doesNotMatch(css, /#flightRecorderUI\{display:none/, 'Log bubble always reachable'); assert.match(css, /body\.wt-open #launchHud\{display:none!important\}/,
+  // Recorder yields only while the sheet is open (scoped), never
+  // hidden unconditionally (overbroad pin retired deep-local-54).
+  assert.doesNotMatch(css, /(^|\n)\s*#flightRecorderUI\{display:none/, 'Log bubble always reachable');
+  assert.match(css, /body\.launching\.wt-open #launchBtns,body\.launching\.wt-open #flightRecorderUI\{display:none!important\}/,
+    'recorder yields only while sheet open'); assert.match(css, /body\.wt-open #launchHud\{display:none!important\}/,
     'HUD and Log yield while sheet open — no overlaps');
   assert.match(css, /#flightRecorderUI\{bottom:calc\(116px/, 'Log bubble clear of HUD data');
   assert.match(css, /batch86 small\/landscape phone/);
@@ -64,7 +69,8 @@ test('Done dismisses for the flight; no phase redisplay mid-flight', () => {
   assert.match(wt, /launching && !wasLaunching && !dismissedForFlight\) \{ syncRadios\(\); open\(0\); \}/);
   assert.equal((wt.match(/\bopen\(/g) || []).length, 3,
     'open() callers: entry setup, ✈ user tap, definition only');
-  assert.match(wt, /sheet\.hidden \? open\(\) : close\(\)/, '✈ icon is the user-tap reopen');
+  assert.match(wt, /sheet\.hidden \? open\(dismissedForFlight \? mainSteps : 0\) : close\(\)/,
+    '✈ icon is the user-tap reopen (Tools after Done, setup before)');
 });
 
 test('arrival step is destination-aware, never Moon-only', () => {
@@ -90,10 +96,10 @@ test('arrival step is destination-aware, never Moon-only', () => {
 
 test('summary judges total mission delta-v, not departure alone', () => {
   // Moon total is shield-aware (polish27): LEO shield = one-way
-  // ~3,600 m/s, lunar shield = round trip ~3,870 m/s flown, so
+  // ~3,600 m/s, lunar shield = round trip: tank Δv threshold 3,780 m/s (proven kit 24,938/27,500 total gives 3,787; 3,870 flown-effective includes trunk jettison), so
   // 27,000 kg + lunar shield (captures, cannot return) never
   // reads "enough with margin".
-  assert.match(wt, /totalReq = p\.dest === 'moon' \? \(p\.shield\.id === 'lunar' \? 3870 : 3600\)/);
+  assert.match(wt, /totalReq = p\.dest === 'moon' \? \(shieldId === 'lunar' \? 3780 : 3600\)/);
   assert.ok(wt.includes('departure only — capture total short'));
   assert.ok(!wt.includes("' · enough, with margin ✓'"), 'no departure-only enough claim');
 });
@@ -125,6 +131,11 @@ test('walkthrough choices are radio groups with a visible selected state', () =>
   // Keyboard: roving tabindex + arrows.
   assert.ok(wt.includes('o.btn.tabIndex = on ? 0 : -1'));
   assert.ok(wt.includes("e.key === 'ArrowRight'"));
+  // Justified native dropdowns (labelled, selected value visible):
+  // spacecraft (owner dropdown), destination (app.js appends every
+  // registry body at pad entry), clip (single option).
+  assert.ok(wt.includes("DROPDOWN_LABEL = { lcSpacecraft: 'Spacecraft', lcMissionDestination: 'Destination', lcClip: 'Clip' }"));
+  assert.ok(wt.includes("ctl.setAttribute('aria-label', DROPDOWN_LABEL[ctl.id])"));
 });
 
 test('selected state is felt: solid fill, check, bold, aria-pressed toggle', () => {

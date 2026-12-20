@@ -10,7 +10,7 @@ const size=p=>statSync(new URL('../'+p,import.meta.url)).size;
    pulled the UNMINIFIED three.webgpu.js + three.core.js (3.28 MB of
    source) on a memory-constrained phone. */
 test('importmap uses minified three builds and the loader graph stays small',()=>{
- const html=read('index.html');
+ const html=read('tools/shell.html');
  const m=html.match(/<script type="importmap">(\{.*?\})<\/script>/);
  assert.ok(m,'importmap present');
  const imports=JSON.parse(m[1]).imports;

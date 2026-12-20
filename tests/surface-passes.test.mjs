@@ -164,18 +164,18 @@ test('report censuses layers and simulates visited before/after without leaving 
 
 test('app wiring: module loaded, diagnostic exposed, ctx built from live roots', () => {
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /<script src="universe-surface-passes\.js\?v=[^"]+"><\/script>/);
+  const html = readFileSync(new URL('../tools/shell.html', import.meta.url), 'utf8');
+  assert.match(html, /<script defer src="universe-surface-passes\.js\?v=[^"]+"><\/script>/);
   assert.match(app, /window\.UniverseSurfacePassReport=function\(\)/);
   assert.match(app, /function surfacePassCtx\(\)/);
   // Polish5: scratch ctx refilled in place; roots still read fresh.
-  assert.match(app, /ctx\.atmosphereMesh=\(launchActive\?lcSurf\(\)\?\.continuous\?\.atmosphere\?\.mesh:null\)\|\|null;/);
+  assert.match(app, /ctx\.atmosphereMesh=\(S\.flight\.launchActive\?lcSurf\(\)\?\.continuous\?\.atmosphere\?\.mesh:null\)\|\|null;/); /* deep-local-65 */
   // Pruning is wired only into the 3-pass path: passCtx is null on
   // the single-pass path, set before the atmosphere pass, and every
   // draw restores visibility in its finally.
   assert.match(app, /let passCtx=null;/);
   assert.match(app, /if\(window\.UniverseSurfacePasses\)passCtx=surfacePassCtx\(\);/);
-  assert.match(app, /pruned=passCtx\?UniverseSurfacePasses\.prune\(name,passCtx\):null/);
+  assert.match(app, /pruned=passCtx\?UniverseSurfacePasses\.prune\(name,passCtx,_pruneScratch\):null/); /* deep-local-96 pooled handle */
   assert.match(app, /if\(!vehicleLOD\)L\?\.vehicleLOD\?\.restore\(\);L\?\.vehicleBatch\?\.restore\(\);pruned\?\.restore\(\);/);
   assert.match(app, /prunedRoots:pruned\?pruned\.hidden:0/);
   // Layer order, clear behaviour and pass sequence unchanged.
@@ -183,6 +183,6 @@ test('app wiring: module loaded, diagnostic exposed, ctx built from live roots',
   assert.match(app, /surfCamera\.layers\.set\(1\);draw\('celestial'\);/);
   assert.match(app, /surfCamera\.layers\.set\(0\);draw\('surface'\);/);
   // One matrix update for the three passes, restored in finally.
-  assert.match(app, /surfScene\.updateMatrixWorld\(\);surfScene\.matrixWorldAutoUpdate=false;/);
+  assert.match(app, /updateMatrixWorld98\(surfScene\);surfScene\.matrixWorldAutoUpdate=false;/); /* deep-local-98 bounded */
   assert.match(app, /\}finally\{surfScene\.matrixWorldAutoUpdate=autoM;/);
 });

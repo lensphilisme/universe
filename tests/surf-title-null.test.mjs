@@ -48,7 +48,10 @@ test('handoff staging deadline, bubble always reachable, log persists', () => {
   const css = readFileSync('style.css', 'utf8');
   const rec = readFileSync('universe-flight-recorder.js', 'utf8');
   assert.match(app, /_stageDeadline=performance\.now\(\)\+25000/);
-  assert.doesNotMatch(css, /#flightRecorderUI\{display:none/);
+  /* Recorder yields only while walkthrough sheet is open (wt-open);
+     never hidden by a bare #flightRecorderUI rule. */
+  assert.doesNotMatch(css, /(^|\n)#flightRecorderUI\{display:none/);
+  assert.match(css, /body\.wt-open[^}]*#flightRecorderUI[^}]*\{display:none!important\}/);
   assert.match(css, /#flightRecorderUI\{z-index:9999!important;pointer-events:auto!important\}/);
   assert.match(rec, /refresh must not clear the log/);
   assert.match(rec, /z-index:9999;pointer-events:auto;/);

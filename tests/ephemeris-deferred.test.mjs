@@ -195,21 +195,27 @@ test('deferred: entry choice and picker-skipping paths trigger start()', () => {
   // launch-gate-ready (polish36 entry sequencing: ephemeris must not
   // stack on terrain+model load; pad is interactive before ignition
   // can pin a source) — both choices still get the load.
-  const chooseBody = app.match(/function choose\(kind\)\{([\s\S]*?)\n \}/)[1];
+  const chooseBody = app.match(/function choose\(kind,qa\)\{([\s\S]*?)\n \}/)[1]; /* deep-local-89 choose(kind,qa) */
   assert.match(chooseBody, /window\.UniverseEphemeris\?\.start\?\.\(\)/,
     'choose() triggers ephemeris start for Observation');
-  assert.match(chooseBody, /kind==='simulation'\)\{removeObservationComponents\(\);window\.__entryLoadsPending=true;\}/,
+  assert.match(chooseBody, /kind==='simulation'\)\{\/\* deep-local-61 Observation DOM absent at build, nothing to detach \*\/window\.__entryLoadsPending=true;try\{controls\.enabled=false;selected=null;following=null;camAnim=null;\}catch\(e\)\{\}/, /* deep-local-49 observer state cleared at Simulation entry; deep-local-101 approach reset excised */
     'Simulation defers ephemeris to gate-ready');
+  assert.doesNotMatch(chooseBody, /approachView/);
   assert.match(app, /__entryLoadsPending&&window\.UniverseEntry&&UniverseEntry\.chosen==='simulation'[\s\S]*?UniverseEphemeris\?\.start/,
     'gate-ready starts the deferred Simulation ephemeris');
   // QA/deep-link URLs that remove the picker have already entered.
   assert.match(app, /\['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'\]/,
     'picker-skipping QA params are the known capture paths');
-  assert.match(app,
-    /picker\.remove\(\);window\.UniverseEntryWatch\?\.ready\(\);window\.UniverseEphemeris\?\.start\?\.\(\);window\.__releaseBootQueues\?\.\('qa'\);return;\}/,
+  /* deep-local-89 tranche A: QA params pin choose(lock) — ephemeris
+     still starts immediately on the QA path (inside choose's qa
+     branch), but chosen/body class/recorder are the locked world's;
+     a missing/unknown lock fails closed and starts nothing. */
+  assert.match(app, /if\(_qaEntry\)\{window\.UniverseEntryWatch\?\.ready\(\);choose\(_lock,true\);return;\}/,
+    'QA params choose the locked world, never bypass it');
+  assert.match(chooseBody, /if\(qa\)\{[\s\S]*?window\.UniverseEphemeris\?\.start\?\.\(\);window\.__releaseBootQueues\?\.\('qa'\);return;\}/,
     'picker-skipping QA paths trigger ephemeris start');
-  assert.match(app, /if\(!picker\)\{window\.UniverseEntryWatch\?\.ready\(\);window\.UniverseEphemeris\?\.start\?\.\(\);window\.__releaseBootQueues\?\.\('qa'\);return;\}/,
-    'a missing picker (already entered) triggers ephemeris start');
+  assert.match(app, /if\(_lock!=='simulation'&&_lock!=='observation'\)\{[\s\S]*?UniverseEntryWatch\?\.fail\(_lockMsg\)/,
+    'no/unknown entry lock fails closed, starts nothing');
   // Telemetry reports the deferred state honestly (not started / 0 bodies
   // before a choice, real counts after).
   assert.match(app, /ephemeris:window\.UniverseEphemeris\?\.report\?\.\(\)\|\|null/,

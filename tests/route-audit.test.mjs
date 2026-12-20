@@ -36,7 +36,7 @@ test('settle waiver is narrow: fps collapse, queue running, or pre-handoff still
 });
 
 test('handoff clears a frozen streaming gate and releases the upper duplicate', () => {
-  assert.match(app, /st\.handedOff=true;st\.orbitTarget=target;try\{const _g=document\.getElementById\('launchAssetGate'\);if\(_g&&_g\.dataset\.state==='streaming'\)\{_g\.dataset\.state='ready';_g\.style\.display='none';\}\}/);
+  assert.match(app, /st\.handedOff=true;st\.orbitTarget=target;\/\* deep-local-15: stage2 stays visible through disconnect[\s\S]*?\*\/try\{const _g=document\.getElementById\('launchAssetGate'\);if\(_g&&_g\.dataset\.state==='streaming'\)\{_g\.dataset\.state='ready';_g\.style\.display='none';\}\}/);
   assert.match(app, /releaseLaunchDuplicate\(\);/);
   assert.match(app, /function releaseLaunchDuplicate\(\)\{try\{if\(destinationReturnModel\?\.adopted\)return;if\(launchDuplicateReleased\|\|typeof destinationReturnModel==='undefined'\|\|!destinationReturnModel\|\|typeof launchState==='undefined'\|\|!launchState\|\|!launchState\.handedOff\)return;/);
   assert.match(app, /shedResident\?\.\(18,16\)/, 'surface tiles shed after handoff');
@@ -47,7 +47,7 @@ test('upper duplicate release: policy flip, protected shared data, retire, reset
   assert.match(model, /releaseUpperDuplicate\(keep\)\{if\(upperDuplicateReleased\)return\{already:true\};/);
   assert.match(model, /sharedImagesReleased:shared/); /* takeover-8/9 */
   assert.match(model, /retireAssemblies\(\['upper'\]\)/);
-  assert.match(model, /clearRetired\(\)\{retiredAssemblies\.clear\(\);\}/);
+  assert.match(model, /clearRetired\(\)\{retiredAssemblies\.clear\(\);wantedColdDirty=true;\}/); /* deep-local-89 O(1) counters */
   assert.match(model, /upperDuplicateReleased=false;for\(const t of originalResources\.textures\)if\(t\.source\?\.v60StreamSource\?\.assembly==='upper'\)streamImages\.delete\(t\.source\);geometryResidency\?\.clearRetired\?\.\(\);/);
 });
 
@@ -69,8 +69,9 @@ test('desktop Heavy: dragon view trackPos follows Dragon, not landed centre boos
   assert.ok(i > 0 && j > i, 'lcTrackS2 branch precedes centre-follow override');
 });
 
-test('Return click frames capsule unless cabin/dragon view already chosen', () => {
-  assert.match(app, /st\.returnAcc=0;lcTrackS2=true;if\(window\.UniverseLaunchCam&&\['ground','booster'\]\.includes\(UniverseLaunchCam\.mode\(\)\)\)lcSelectCamera\('dragon'\);/);
+test('Return click keeps chosen view (deep-local-44/49)', () => {
+  assert.match(app, /st\.returnAcc=0;lcTrackS2=true;\/\* deep-local-49 same view on return \*\//);
+  assert.doesNotMatch(app, /st\.returnAcc=0;lcTrackS2=true;if\(window\.UniverseLaunchCam/);
 });
 
 test('thermal breakup debris never freezes: solver integrates to contact', () => {
@@ -80,10 +81,10 @@ test('thermal breakup debris never freezes: solver integrates to contact', () =>
 });
 
 test('defaults load proven Moon setting; Step5 layout cannot overlap', () => {
-  const html = readFileSync('index.html', 'utf8');
+  const html = readFileSync('tools/shell.html', 'utf8');
   assert.match(html, /<option value="falcon-heavy" selected>Falcon Heavy<\/option>/);
   assert.match(html, /<option value="moon" selected>Moon orbit<\/option>/);
-  assert.match(html, /id="lcDragonFuel"[^>]*value="27500"/);
+  assert.match(html, /id="lcDragonFuel"[^>]*step="1" value="24938"/); /* deep-local-52: 24938 kit + 2562 onboard = 27500 total round-trip declaration */
   assert.match(html, /<option value="lunar" selected>Lunar-return shield/);
   assert.match(html, /id="lcReserve"[^>]*value="30"/);
   assert.ok(!html.includes('id="lcReserve" type="number" min="0" max="395" step="1" value="60"'));

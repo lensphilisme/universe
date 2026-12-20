@@ -135,10 +135,13 @@ test('observatory spin uses true poles; generic spins are gone', () => {
   /* Canonical orientation + physics omega use the same registry. */
   assert.doesNotMatch(app, /id==='sun'\)return new THREE\.Quaternion\(\)\.setFromEuler/,
     'canonical Sun no longer Euler d*0.09');
-  assert.match(app, /if\(SURF_SPIN\[id\]\|\|id==='earth'\)point\.omega=canonicalBodyOmega/,
+  assert.match(app, /if\(SURF_SPIN\[id\]\|\|id==='earth'\)\s*point\.omega=canonicalBodyOmegaInto\(id,ms,slot\.omega\)/,
     'omega for every spin-registered body');
   /* Diagnostics derive from the canonical basis, not the old model. */
   assert.match(app, /function skySubPoint\(observerId,target,ms,extraSpin\)\{\n var basis=/);
-  assert.match(app, /function skyPoleApp\(target,ms\)\{\n return spinPoleAppVec\(poleAtDeg\(target,/,
-    'skyPoleApp evaluates the pole series at ms (polish14; ms was ignored)');
+  /* deep-local-83: skyPoleApp deleted (zero call sites); consumers
+   * evaluate spinPoleAppVec(poleAtDeg(...)) directly at ms. */
+  assert.ok(!app.includes('function skyPoleApp('), 'dead skyPoleApp stays deleted');
+  assert.match(app, /spinPoleAppVec\(poleAtDeg\(/,
+    'pole series evaluated at ms via spinPoleAppVec(poleAtDeg(...))');
 });

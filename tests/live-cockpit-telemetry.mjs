@@ -27,7 +27,7 @@ function color(r,g,b){return {r,g,b,multiplyScalar(k){this.r*=k;this.g*=k;this.b
 function material(id,name,basic=false){return {uuid:id,name,isMeshStandardMaterial:!basic,isMeshBasicMaterial:basic,color:color(.9,.9,.9),emissive:color(1,1,1),emissiveIntensity:4,envMapIntensity:1,userData:{},map:{id:'original texture'},clone(){return {...this,color:color(this.color.r,this.color.g,this.color.b),emissive:color(this.emissive.r,this.emissive.g,this.emissive.b)};}};}
 const shared=material('wall','wall'),display=material('screen','matte simulator display',true),glass=material('glass','glass');
 const wall={name:'wall',isMesh:true,material:shared,userData:{}},lcd={name:'display',isMesh:true,material:display,userData:{}},pane={name:'window',isMesh:true,material:glass,userData:{spacecraftGlazing:true}},light={isLight:true,isPointLight:true,type:'PointLight',intensity:40};
-const cabin={traverse(fn){[wall,lcd,pane,light].forEach(fn);}};
+const cabin={children:[wall,lcd,pane,light]}; /* deep-local-98 bounded walk */
 const balance=H.balanceCabinLighting(null,cabin);
 assert.equal(shared.color.r,.9);assert.notEqual(wall.material,shared);
 assert.ok(wall.material.color.r<=H.CABIN_LIGHTING.maxDiffuseLuminance+1e-12);
@@ -37,14 +37,14 @@ assert.equal(light.intensity,3);assert.equal(balance.lightTypes.PointLight.after
 assert.equal(balance.screenMaterials,1);
 const ring={name:'Docking_compartment_ring',isMesh:true,material:material('ring','V36 sectional trim'),userData:{}};
 const diffuser={name:'V34_diffuser_1_000',isMesh:true,material:material('diffuser','V48 warm-white light diffuser'),userData:{}};
-H.balanceCabinLighting(null,{traverse(fn){[ring,diffuser].forEach(fn);}});
+H.balanceCabinLighting(null,{children:[ring,diffuser]});
 assert.ok(ring.material.color.r<=.160000000001,'Measured bright docking ring must use ceiling cap');
 assert.ok(diffuser.material.color.r<=.260000000001,'Lamp diffuser must not retain unbounded diffuse reflectance');
 assert.ok(diffuser.material.emissiveIntensity<=.085,'Lamp surface should not glow excessively');
 assert.ok(ring.material.envMapIntensity<=.24);
 const liner={name:'V34_liner_2_06',isMesh:true,material:material('liner','V48 warm ivory ceramic'),userData:{}};
 liner.material.metalness=.6;liner.material.metalnessMap={id:'legacy'};
-H.balanceCabinLighting(null,{traverse(fn){fn(liner);}});
+H.balanceCabinLighting(null,{children:[liner]});
 assert.ok(liner.material.color.r<=.300000000001,'Bright ivory side-wall must use independent luminance ceiling');
 assert.equal(liner.material.metalness,0);
 assert.equal(liner.material.metalnessMap,null);

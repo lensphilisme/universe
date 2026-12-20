@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import '../universe-vehicle-detail.js';
 const sandbox={window:{},console};
 vm.createContext(sandbox);
-vm.runInContext(readFileSync(new URL('../universe-cinematic.js',import.meta.url),'utf8'),sandbox);
+vm.runInContext(readFileSync(new URL('../universe-orbital-env.js',import.meta.url),'utf8'),sandbox); /* deep-local-78 split */
 const radiance=sandbox.window.UniverseCinematic.planetRadiance;
 const dir=[0,0,1],albedo=[.12,.1,.08];
 test('planet reflection follows illuminated solid angle and inverse-square solar scale',()=>{

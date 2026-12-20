@@ -9,13 +9,16 @@ test('stage2 disconnect visual is not hidden at handoff', () => {
   assert.ok(!app.includes('model.stage2.visible=false'));
   assert.ok(app.includes('stage2 stays visible through disconnect'));
 });
-test('SECO coast capped watchable, separation 1x', () => {
-  assert.ok(app.includes("_ph==='dragon-coast'?1:_ph==='orbit'?5:60"));
+test('SECO coast capped watchable, separation 5x', () => {
+  /* deep-local-44: separation watched 30 sim-s in launch scene at 5x
+     (no minute-long apparent stop); orbit coast 20x, ascent 60x. */
+  assert.ok(app.includes("const _cap=_ph==='dragon-coast'?5:_ph==='orbit'?20:60"));
+  assert.ok(app.includes('snap.t>=st.dragonSepT+30'));
 });
 test('chase eye true scale: 24 m, FOV 55, capsule intact in frame', () => {
   const d = Math.hypot(20.6, 8, 10);
   assert.ok(d > 23 && d < 25, `eye ${d} m`);
-  assert.ok(app.includes('destinationCamera.fov=55'));
+  assert.ok(app.includes('cameraOrbit?.fov||60')); /* deep-local-58 shared fov */
   // capsule 8.1 m at 24 m subtends ~19 deg, well inside 55 deg FOV
   assert.ok(2 * Math.atan(4.05 / d) * 180 / Math.PI < 25);
 });

@@ -37,321 +37,10 @@
 
   var LEVELS = ['calm', 'watch', 'pressure', 'critical'];
 
-  function num(v, d) { var n = Number(v); return Number.isFinite(n) ? n : (d || 0); }
-
-  /* Normalise a recorder-snapshot-shaped state (or a partial one
-   * from a call site) into the flat signals the policy reads.
-   * Accepts both the nested snapshot shape and flat fields. */
-  function signals(s) {
-    s = s || {};
-    var res = s.residency || {}, q = s.queue || s.texturePromotions || {},
-        tiles = s.earthTiles || s.tiles || {}, warm = s.warmup || {},
-        lod = s.lod || {}, restore = s.restore || {}, cap = s.capsuleVisual || {};
-    return {
-      phase: String(s.phase || ''),
-      mobile: !!s.mobile,
-      constrained: !!(s.constrained || s.mobile), /* batch50: weak desktop gates like mobile */
-      hidden: !!s.hidden,
-      warp: Math.max(1, num(s.warp, 1)),
-      fps: s.fps == null ? null : num(s.fps),
-      medianMs: s.medianMs == null ? (s.frame ? num(s.frame.medianMs) : null) : num(s.medianMs),
-      /* Polish9: census total now includes observatory+surface;
-       * thresholds below were calibrated on the flight scope
-       * (458 MiB owner log), so prefer the flight subtotal when
-       * present and let the logged total recalibrate later —
-       * silently rescoring on an unmeasured scope could defer
-       * the capsule preload out of its proven window. */
-      textureMiB: num(s.textureMiB != null ? s.textureMiB :
-        (res.censusFlightTextureMiBEstimate != null ? res.censusFlightTextureMiBEstimate : res.textureMiBEstimate)),
-      programs: num(s.programs),
-      totalMiB: num(s.totalMiB != null ? s.totalMiB : res.residencyTotalMiBEstimate), /* batch50: whole footprint scores, not flight texture alone */
-      geometryMiB: num(res.geometryMiBEstimate), cpuMiB: num(res.cpuImageMiBEstimate),
-      queueRunning: num(q.running),
-      queueQueued: num(q.queued), /* held jobs in Simulation: NOT load */
-      warmComplete: warm.complete == null ? (s.warmComplete == null ? true : !!s.warmComplete) : !!warm.complete,
-      /* Owner log 2026-12-16 05:57Z: capsule preload started at
-       * pad-ready 30.5 s before warmup existed (warmup null read
-       * as complete), pressure 1.3 s later, queue job 23.7 s.
-       * Unknown warmup is NOT complete on mobile. */
-      warmKnown: warm.complete != null || s.warmComplete != null,
-      tilesResident: num(tiles.resident),
-      tilesCap: num(tiles.cap || s.tilesCap, 112),
-      tilesLoading: num(tiles.loading),
-      /* takeover-seq audit: a fetched tile waiting in the build
-       * queue is committed residency (its geometry+imagery land
-       * next tick) but was invisible to every cap check, so
-       * resident+loading could sit under the cap while builds
-       * pushed the resident set over it. Count it everywhere. */
-      tilesBuildQueued: num(tiles.buildQueued),
-      evictionPending: num(s.evictionPending != null ? s.evictionPending :
-        (s.gpuRelease ? num(s.gpuRelease.disposeQueued) : 0) +
-        (s.restore ? num(s.restore.evictQueued) : 0)),
-      pendingShow: num(lod.pendingShow != null ? lod.pendingShow : s.pendingShow),
-      /* anticipate-3: after handoff, cold site/booster payload is
-       * retired launch residency, not wanted work — it must not
-       * score pressure or queue a restore behind departure. */
-      /* wantedCold retired from separation onward (owner log:
-       * 922 at separation, 1343 by landing, fps 1.6-4 at warp
-       * 10000): site payload is dead weight once boosters part. */
-      wantedCold: (s.handedOff || s.separated) ? 0 : num(restore.wantedCold != null ? restore.wantedCold : s.wantedCold),
-      separated: !!s.separated,
-      handedOff: !!s.handedOff,
-      capsuleReady: !!(s.capsuleReady != null ? s.capsuleReady : cap.modelReady),
-      capsuleLoading: !!(s.capsuleLoading != null ? s.capsuleLoading : cap.loading),
-      airborne: !!s.airborne,
-      launchT: s.launchT == null ? null : num(s.launchT),
-      gateState: String(s.gateState || (s.phase && s.phase.indexOf('gate:') === 0 ? s.phase.slice(5) : '')),
-      gateStalledMs: num(s.gateStalledMs),
-      sinceResumeMs: s.sinceResumeMs == null ? null : num(s.sinceResumeMs),
-      viewSwitchesRecent: num(s.viewSwitchesRecent)
-    };
-  }
-
-  function isBurstPhase(phase) {
-    return /separation|handoff|MAX-Q|Boostback|entry|landing burn|terminal count|liftoff|ignition/i.test(phase || '');
-  }
-  function isPadPhase(g) {
-    return !g.airborne && (/pad|gate:/i.test(g.phase) || g.phase === '');
-  }
-
-  /* Score the signatures. Thresholds are the owner-log values at
-   * which kills followed, set to fire BEFORE them: 458 MiB is the
-   * normal referenced ceiling on his phone, so texture alone is
-   * only `watch`; it becomes pressure/critical combined with
-   * programs, tiles at cap, frame collapse or a burst phase. */
-  function assess(state) {
-    var g = signals(state), score = 0, reasons = [];
-    function add(points, reason) { score += points; reasons.push(reason); }
-    if (g.textureMiB >= 430) add(1, 'texture-residency-' + Math.round(g.textureMiB) + 'MiB');
-    if (g.constrained && g.totalMiB >= 900) add(2, 'total-residency-' + Math.round(g.totalMiB) + 'MiB'); /* deep-local-20: owner departure 942MiB fps9.3 ended unclean; 950 fired too late */
-    else if (g.constrained && g.totalMiB >= 800) add(1, 'total-residency-' + Math.round(g.totalMiB) + 'MiB');
-    if (g.programs >= 160) add(1, 'programs-' + g.programs);
-    if (g.programs >= 190) add(1, 'program-growth-' + g.programs); /* deep-local-20: 175->206 during departure warp */
-    if (g.programs >= 260) add(1, 'program-growth-severe-' + g.programs);
-    if (g.tilesCap && g.tilesResident >= g.tilesCap * 0.9) add(1, 'tiles-near-cap-' + g.tilesResident + '/' + g.tilesCap);
-    if (g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap) add(1, 'tiles-at-cap');
-    if (g.evictionPending >= 500) add(2, 'evictions-undrained-' + g.evictionPending);
-    else if (g.evictionPending >= 100) add(1, 'evictions-undrained-' + g.evictionPending);
-    if (g.wantedCold >= 200) add(1, 'wantedCold-' + g.wantedCold);
-    if (g.pendingShow >= 200) add(1, 'pendingShow-' + g.pendingShow);
-    if (!g.handedOff && g.queueRunning > 0 && !g.warmComplete) add(2, 'queue-running+warmup-incomplete');
-    else if (!g.handedOff && !g.warmComplete) add(1, 'warmup-incomplete'); /* route-audit: launch warmup cannot complete after handoff; scoring it there deadlocked the capsule load (22 deferrals, owner log) */
-    if (g.fps != null && g.fps > 0 && g.fps < 10) add(2, 'fps-collapse-' + g.fps);
-    else if (g.medianMs != null && g.medianMs >= 66) add(1, 'median-frame-' + Math.round(g.medianMs) + 'ms');
-    if (g.warp > 10000) add(1, 'warp-churn-' + g.warp + 'x');
-    if (g.warp >= 86400) add(1, 'warp-day-per-second');
-    if (isBurstPhase(g.phase)) add(1, 'burst-phase');
-    if (g.sinceResumeMs != null && g.sinceResumeMs < 15000 && g.airborne) add(1, 'recent-resume-airborne');
-    if (g.viewSwitchesRecent >= 3) add(1, 'view-switch-burst-' + g.viewSwitchesRecent);
-    if (g.gateStalledMs >= 20000) add(1, 'gate-stall-' + Math.round(g.gateStalledMs / 1000) + 's');
-    if (g.hidden) add(1, 'document-hidden');
-    var level = score >= 5 ? 'critical' : score >= 3 ? 'pressure' : score >= 1 ? 'watch' : 'calm';
-    var actions = [];
-    if (level === 'pressure' || level === 'critical') {
-      actions.push('defer-heavy-loads', 'shed-far-detail', 'shed-resident-tiles', 'coalesce-restore-compile', 'hold-planet-idle-textures');
-    }
-    if (level === 'critical') actions.push('warp-admission-minimum', 'no-new-programs');
-    return { level: level, score: score, reasons: reasons, actions: actions, signals: g };
-  }
-
-  /* Proven idle window for a heavy load (duplicate capsule parse,
-   * hires promotion, restore burst): on the pad, visible, texture
-   * queue not running (queued held jobs do not count), shader
-   * warmup complete, frame rate not collapsed. This is the window
-   * capsule-memory-2 proved on the owner's phone. */
-  function idleWindow(state) {
-    var g = signals(state), blockers = [];
-    if (g.hidden) blockers.push('hidden');
-    if (g.airborne) blockers.push('airborne');
-    if (g.queueRunning > 0) blockers.push('queue-running');
-    if (!g.warmComplete) blockers.push('warmup-incomplete');
-    if (g.mobile && !g.warmKnown) blockers.push('warmup-unknown');
-    if (g.fps != null && g.fps > 0 && g.fps < 10) blockers.push('fps-collapse');
-    if (isBurstPhase(g.phase)) blockers.push('burst-phase');
-    /* takeover-7 owner log: capsule parse started T-5s, died LIFTOFF warp10000. No heavy load from T-30 through ascent until handoff settle. */
-    if (!g.handedOff && g.launchT != null && g.launchT > -30) blockers.push('terminal-count-ascent');
-    return { idle: blockers.length === 0, blockers: blockers };
-  }
-
-  /* Decision for starting a heavy job NOW. kind: 'capsule' |
-   * 'hires' | 'restore' | 'compile' | 'heavy'.
-   * The separation backstop is retired as an unconditional start:
-   * twice it was the exact kill point. If the capsule missed the
-   * pad idle window, the load waits for the post-handoff settle
-   * window (departure, queue idle, warp <= 10,000x or frame rate
-   * healthy) instead of stacking on separation/handoff. Survival
-   * first; chase engages when the model lands. */
-  function heavyLoadDecision(state, kind) {
-    var g = signals(state), a = assess(state), idle = idleWindow(state);
-    if (!g.constrained && kind === 'capsule') {
-      return { allow: true, reason: 'desktop-proven-route', level: a.level, retryMs: 0 };
-    }
-    /* anticipate-2: calm/watch ONLY. Owner log 03:43Z: capsule
-     * preload started at pad-ready (46.1 s) while queue ran and
-     * warmup was incomplete; watchdog hit pressure/critical
-     * seconds later and fps collapsed to 0.5. A heavy parse may
-     * not start into pressure even if the instantaneous idle
-     * signals look clear — it waits for calm/watch. */
-    if (idle.idle && (a.level === 'calm' || a.level === 'watch')) {
-      return { allow: true, reason: 'proven-idle-window', level: a.level, retryMs: 0 };
-    }
-    /* Post-handoff settle window for the capsule only: airborne is
-     * expected here, but no burst phase, no queue/warmup work,
-     * visible, and warp/frame rate in the proven-survivable band
-     * (departure held 30 fps at 10,000x in owner logs). */
-    if (kind === 'capsule' && g.airborne && !g.hidden && !isBurstPhase(g.phase) &&
-        g.queueRunning === 0 && g.handedOff &&
-        (g.warp <= 10000 || (g.fps != null && g.fps >= 20)) &&
-        (a.level === 'calm' || a.level === 'watch') &&
-        !(g.fps != null && g.fps > 0 && g.fps < 10)) {
-      return { allow: true, reason: 'post-handoff-settle-window', level: a.level, retryMs: 0 };
-    }
-    return {
-      allow: false,
-      reason: 'defer-' + (idle.blockers.join('+') || a.level),
-      level: a.level,
-      retryMs: a.level === 'critical' ? 5000 : 2500
-    };
-  }
-
-  /* Preflight before the moments that historically kill: ignition,
-   * separation, handoff. Returns the checklist + what the system
-   * will do about each unmet item, so anticipation is visible in
-   * the recorder before the moment, not inferred after a kill. */
-  function preflight(state, moment) {
-    var g = signals(state), a = assess(state), checks = [];
-    function check(name, ok, action) { checks.push({ name: name, ok: !!ok, action: ok ? null : action }); }
-    check('capsule-ready', g.capsuleReady || g.capsuleLoading,
-      moment === 'ignition' ? 'load-in-pad-idle-window' : 'defer-to-settle-window-never-stack-on-separation');
-    check('queue-idle', g.queueRunning === 0, 'defer-heavy-loads');
-    check('warmup-complete', g.warmComplete, 'coalesce-compile-one-per-pump');
-    check('tiles-below-cap', !(g.tilesCap && g.tilesResident + g.tilesLoading + g.tilesBuildQueued >= g.tilesCap), 'shed-resident-tiles-before-transfer');
-    check('tiles-below-safe-target', g.tilesResident <= residentTarget(state), 'shed-resident-tiles-before-transfer');
-    check('warp-survivable', g.warp <= 10000 || (g.fps != null && g.fps >= 20), 'warp-admission-minimum');
-    check('visible', !g.hidden, 'wait-for-resume-settle');
-    check('evictions-drained', g.evictionPending === 0, 'drain-evictions-before-activate');
-    return { moment: moment, level: a.level, score: a.score, reasons: a.reasons, checks: checks,
-             ready: checks.every(function (c) { return c.ok; }) };
-  }
-
-  /* Warp-aware admission: the user's warp is never silently
-   * capped (warn-and-allow), but non-essential admission shrinks
-   * as warp and pressure rise — farthest tile/detail requests are
-   * shed first (detail by distance), nearest detail always kept. */
-  /* Safe resident-tile target (anticipate-2, owner log
-   * 2026-12-16 03:43Z): admission shedding alone never reduced
-   * resident tiles — they sat at 110/112 through handoff and the
-   * tab died. Under pressure the resident set itself must shrink
-   * to ~75% of cap, under critical to ~57%, farthest first,
-   * nearest detail kept. Calm/watch: full cap, no eviction. */
-  function residentTarget(state) {
-    var g = signals(state), a = assess(state);
-    if (!g.constrained) return Infinity;
-    /* Undrained eviction backlog is residency not yet freed:
-     * shrink the tile resident set to the critical target while
-     * it drains, even if tiles/programs alone score watch
-     * (anticipate-7: tiles 76 sat above the 63 critical target
-     * with 1,436 evictions queued and no shed fired). */
-    if (g.evictionPending >= 500) return Math.floor(g.tilesCap * 0.57);
-    if (g.evictionPending >= 100) return Math.floor(g.tilesCap * 0.75);
-    if (a.level === 'critical') return Math.floor(g.tilesCap * 0.57);
-    if (a.level === 'pressure') return Math.floor(g.tilesCap * 0.75);
-    return g.tilesCap;
-  }
-
-  function admission(state) {
-    var g = signals(state), a = assess(state);
-    /* Monotonic in warp: admission never widens as warp rises
-     * (was 12 calm -> 24 above 10x, masked downstream by the
-     * mobile 12 cap; the policy itself must not widen). */
-    var tileAdmission = g.warp >= 86400 ? 1 : g.warp >= 10000 ? 3 : g.warp > 1000 ? 6 : 12; /* deep-local-20: day/s churn minimum */
-    var liftoffWindow = isBurstPhase(g.phase) || (!g.handedOff && g.launchT != null && g.launchT > -30);
-    if (liftoffWindow) tileAdmission = Math.min(tileAdmission, 3);
-    if (a.level === 'pressure') tileAdmission = Math.min(tileAdmission, 6);
-    if (a.level === 'critical') tileAdmission = Math.min(tileAdmission, 1);
-    return {
-      level: a.level,
-      tileAdmission: g.constrained ? tileAdmission : Infinity,
-      scanIntervalMs: a.level === 'critical' || g.warp >= 86400 ? 1000 : a.level === 'pressure' ? 250 : g.warp > 1000 ? 250 : 60,
-      noNewPrograms: a.level === 'critical' || g.programs >= 190,
-      holdPlanetIdle: liftoffWindow || g.warp >= 10000 || a.level === 'pressure' || a.level === 'critical',
-      deferHeavy: liftoffWindow || a.level === 'pressure' || a.level === 'critical',
-      residentTarget: residentTarget(state)
-    };
-  }
-
-  /* Stateful watchdog: hysteresis (level must fall for two
-   * consecutive samples before shedding lifts, so admission does
-   * not flap), anticipation events only on change/action (the
-   * recorder is not spammed), and burst coalescing for
-   * restore/compile/view-switch work. */
-  function createWatchdog(opts) {
-    opts = opts || {};
-    var record = opts.record || function () {};
-    var nowFn = opts.now || function () { return Date.now(); };
-    var levelIdx = 0, fallStreak = 0, lastReasons = '', bursts = {}, samples = 0, events = 0;
-    function sample(state) {
-      samples++;
-      var a = assess(state), idx = LEVELS.indexOf(a.level);
-      if (idx > levelIdx) {
-        levelIdx = idx; fallStreak = 0;
-        events++;
-        record('anticipation', { level: a.level, score: a.score, reasons: a.reasons, actions: a.actions, phase: a.signals.phase, warp: a.signals.warp });
-      } else if (idx < levelIdx) {
-        if (++fallStreak >= 2) {
-          levelIdx = idx; fallStreak = 0;
-          events++;
-          record('anticipation', { level: a.level, score: a.score, reasons: a.reasons, actions: [], phase: a.signals.phase, warp: a.signals.warp, recovered: true });
-        }
-      } else fallStreak = 0;
-      lastReasons = a.reasons.join(',');
-      var adm = admission(state);
-      /* The held level (hysteresis) governs shedding, not the
-       * instantaneous sample, until recovery is proven. */
-      if (LEVELS[levelIdx] === 'critical') { adm.tileAdmission = Math.min(adm.tileAdmission, 3); adm.holdPlanetIdle = true; adm.deferHeavy = true; adm.residentTarget = Math.min(adm.residentTarget, Math.floor((a.signals.tilesCap || 112) * 0.57)); }
-      else if (LEVELS[levelIdx] === 'pressure') { adm.tileAdmission = Math.min(adm.tileAdmission, 6); adm.holdPlanetIdle = true; adm.deferHeavy = true; adm.residentTarget = Math.min(adm.residentTarget, Math.floor((a.signals.tilesCap || 112) * 0.75)); }
-      adm.level = LEVELS[levelIdx];
-      return { level: LEVELS[levelIdx], sampledLevel: a.level, score: a.score, reasons: a.reasons, actions: a.actions, admission: adm };
-    }
-    /* Coalesce bursts: the same key may fire at most once per
-     * minIntervalMs; rapid view cycling / restore storms collapse
-     * into one scheduled pass instead of stacking traverses. */
-    function burstGate(key, minIntervalMs) {
-      var now = nowFn(), last = bursts[key];
-      if (last != null && now - last < minIntervalMs) {
-        return { allow: false, retryMs: minIntervalMs - (now - last), reason: 'coalesced-' + key };
-      }
-      bursts[key] = now;
-      return { allow: true, retryMs: 0, reason: 'burst-' + key };
-    }
-    return {
-      sample: sample,
-      burstGate: burstGate,
-      level: function () { return LEVELS[levelIdx]; },
-      report: function () { return { level: LEVELS[levelIdx], samples: samples, events: events, reasons: lastReasons ? lastReasons.split(',') : [] }; }
-    };
-  }
-
-  /* Staged handoff plan (anticipate-3, owner log 04:21Z: shed
-   * worked — tiles 84 separation / 76 handoff, capsule ready,
-   * SECO — then tab died in the same instant as orbitHandoff).
-   * The remaining burst was everything lcContinueDragon did in
-   * one frame: shed + transfer activation + chase engage + UI.
-   * On mobile the steps run one per frame with a watchdog
-   * sample between each; launch residency is released BEFORE
-   * the destination scene activates. Desktop keeps the proven
-   * synchronous route. */
-  function handoffPlan(state) {
-    var g = signals(state);
-    return {
-      staged: !!g.constrained,
-      steps: ['release-launch-residency', 'drain-evictions', 'activate-transfer', 'engage-chase',
-        'departure-ui-hud', 'departure-ui-panel', 'departure-ui-controls'],
-      frameGap: g.constrained ? 1 : 0,
-      keep: ['capsule-visual'],
-      release: ['site', 'pad', 'booster', 'stage2', 'detail-cold']
-    };
-  }
+  /* deep-local-106: Number(Symbol) / a throwing valueOf made every
+   * num() caller (tile/heavy admission, wake-lock retry, frame
+   * credit inputs) throw instead of reading the default. */
+  function num(v, d) { var n; try { n = Number(v); } catch (e) { n = NaN; } return Number.isFinite(n) ? n : (d || 0); }
 
   /* ---- Deferred-crash completion (owner: fix completely all
    * deferred, no quality/resolution/texture cut). Generic
@@ -395,60 +84,133 @@
   function createBudgetQueue(opts) {
     opts = opts || {};
     var label = opts.label || 'budget-queue';
-    var maxItems = opts.maxItems > 0 ? opts.maxItems : 48;
-    var maxMs = opts.maxMs > 0 ? opts.maxMs : 4;
+    /* deep-local-93: Infinity bounds drained 5,000 jobs in one pump
+     * (frozen clock); a bound that is not finite is no bound. */
+    var maxItems = Number.isFinite(opts.maxItems) && opts.maxItems > 0 ? Math.min(4096, Math.max(1, Math.floor(opts.maxItems))) : 48; /* deep-local-85 fractional; deep-local-98: finite 1e9 drained 5,000 jobs in one pump — a bound that large is no bound */
+    var maxMs = Number.isFinite(opts.maxMs) && opts.maxMs > 0 ? Math.min(1000, opts.maxMs) : 4; /* deep-local-98 */
     var schedule = opts.schedule || null;
-    var record = opts.record || function () {};
-    var nowFn = opts.now || function () { return Date.now(); };
-    var jobs = [], keys = {}, scheduled = false;
-    var stats = { enqueued: 0, deduped: 0, ran: 0, cancelled: 0, pumps: 0, maxPumpItems: 0 };
+    var rawRecord = opts.record || function () {};
+    /* deep-local-85: a throwing recorder aborted pump() mid-drain
+     * (arm() never ran, queue stalled) — recording is never load-bearing. */
+    var record = function (kind, detail) { try { rawRecord(kind, detail); } catch (e) {} };
+    /* deep-local-106: a non-function/throwing/NaN clock threw out of
+     * pump() before any job ran (heavy-window/interruption already
+     * normalised theirs; budget queue and time slicer did not). */
+    var rawNow = opts.now || function () { return Date.now(); };
+    var nowFn = function () { var t; try { t = Number(rawNow()); } catch (e) { t = NaN; } return t; /* NaN clock stays NaN: slicer yields on unknown elapsed (deep-local-98), queue stays item-bounded */ };
+    var jobs = [], head = 0, keys = new Map(), scheduled = false; /* deep-local-71: object keys (dispose resources) must not coerce to '[object Object]' and dedupe distinct jobs */
+    /* Perf audit: head index, not shift() — draining a 1,436-deep
+     * eviction backlog with shift() is O(n^2) element moves inside
+     * the very frames the budget exists to protect. Compaction is
+     * amortised (slice once the dead prefix is half the array). */
+    var stats = { enqueued: 0, deduped: 0, ran: 0, cancelled: 0, errors: 0, pumps: 0, maxPumpItems: 0 };
+    function size() { return jobs.length - head; }
     function report() {
-      return { label: label, queued: jobs.length, enqueued: stats.enqueued,
+      return { label: label, queued: size(), enqueued: stats.enqueued,
         deduped: stats.deduped, ran: stats.ran, cancelled: stats.cancelled,
+        errors: stats.errors,
         pumps: stats.pumps, maxPumpItems: stats.maxPumpItems, maxItems: maxItems };
     }
     function arm() {
-      if (!schedule || scheduled || !jobs.length) return;
+      if (!schedule || scheduled || !size()) return;
       scheduled = true;
-      schedule(function () { scheduled = false; pump(); });
+      try { schedule(function () { scheduled = false; pump(); }); }
+      catch (e) { /* deep-local-85: a throwing scheduler latched
+                   * scheduled=true and the queue never re-armed. */
+        scheduled = false;
+        if (typeof setTimeout === 'function') {
+          scheduled = true;
+          setTimeout(function () { scheduled = false; pump(); }, 16);
+        }
+      }
     }
     function enqueue(key, run, stillWanted) {
-      if (key != null && keys[key]) { stats.deduped++; return false; }
+      if (key != null && keys.has(key)) { stats.deduped++; return false; }
+      /* deep-local-98: the queue itself was unbounded — a producer
+       * outrunning the pump retained jobs/closures forever. Refuse
+       * past a generous cap (observed backlog 1,436); caller sees
+       * false and the resource stays resident, never disposed unseen. */
+      if (size() >= 16384) return false;
       var job = { key: key, run: run, stillWanted: stillWanted || null };
       jobs.push(job);
-      if (key != null) keys[key] = job;
+      if (key != null) keys.set(key, job);
       stats.enqueued++;
       arm();
       return true;
     }
     function enqueueBatch(items) {
+      /* deep-local-93: a null batch/entry threw mid-batch after
+       * earlier jobs were already queued. Skip poison entries. */
+      if (!Array.isArray(items)) return 0;
       var added = 0;
-      for (var i = 0; i < items.length; i++)
-        if (enqueue(items[i].key, items[i].run, items[i].stillWanted)) added++;
-      if (added) record('budget-queue', { label: label, action: 'enqueue', added: added, queued: jobs.length, maxItems: maxItems });
+      /* deep-local-106: the scan itself was unbounded — past the
+       * 16,384 queue cap every further entry was still read (and
+       * its getters run) only to be refused. 32,768 = 2x the cap
+       * still admits a full queue plus a full dedupe pass; legit
+       * batches are the ~1,436 eviction backlog. */
+      var scan = Math.min(items.length, 32768);
+      for (var i = 0; i < scan; i++) {
+        var it = items[i];
+        if (it && enqueue(it.key, it.run, it.stillWanted)) added++;
+      }
+      if (added) record('budget-queue', { label: label, action: 'enqueue', added: added, queued: size(), maxItems: maxItems });
       return added;
     }
+    var pumping = false;
     function pump() {
-      if (!jobs.length) return report();
-      var started = nowFn(), ran = 0;
+      /* deep-local-85: a job that pumps re-entrantly drained past
+       * the per-pump bound (and could recurse); the outer pump
+       * owns the bound, arm() below reschedules the remainder. */
+      if (pumping) return report();
+      if (!size()) return report();
+      pumping = true;
+      try { return pumpBounded(); } finally { pumping = false; }
+    }
+    function pumpBounded() {
+      var started = nowFn(), ran = 0, processed = 0, cancelledHere = 0;
       stats.pumps++;
-      while (jobs.length && ran < maxItems) {
-        if (ran > 0 && nowFn() - started >= maxMs) break;
-        var job = jobs.shift();
-        if (job.key != null) delete keys[job.key];
-        if (job.stillWanted && job.stillWanted()) { stats.cancelled++; continue; }
-        job.run();
-        stats.ran++; ran++;
+      /* Perf audit: cancelled jobs count toward the pump bound.
+       * Before, a pump whose head jobs had all become wanted-again
+       * scanned and shift()ed the ENTIRE backlog in one call
+       * (5,000 cancellations, maxItems 3) — an unbounded frame
+       * block, and maxPumpItems reported 0 for it. One throwing
+       * dispose likewise aborted the pump mid-drain and propagated
+       * into the animate housekeeping that called it; a poison job
+       * is now isolated, counted and recorded, the drain continues,
+       * and arm() below always runs. A throwing stillWanted()
+       * cancels: never dispose a resource whose wanted-check
+       * failed. */
+      while (size() && processed < maxItems) {
+        if (processed > 0 && nowFn() - started >= maxMs) break;
+        var job = jobs[head++];
+        processed++;
+        if (job.key != null) keys.delete(job.key);
+        var wanted = false;
+        try { wanted = !!(job.stillWanted && job.stillWanted()); }
+        catch (e) {
+          stats.errors++; stats.cancelled++; cancelledHere++;
+          record('budget-queue', { label: label, action: 'error', phase: 'stillWanted', error: String(e && e.message || e) });
+          continue;
+        }
+        if (wanted) { stats.cancelled++; cancelledHere++; continue; }
+        try { job.run(); stats.ran++; ran++; }
+        catch (e) {
+          stats.errors++;
+          record('budget-queue', { label: label, action: 'error', phase: 'run', error: String(e && e.message || e) });
+        }
+      }
+      if (head && (head === jobs.length || (head > 1024 && head * 2 >= jobs.length))) {
+        jobs = jobs.slice(head); head = 0;
       }
       if (ran > stats.maxPumpItems) stats.maxPumpItems = ran;
-      if (!jobs.length && ran)
-        record('budget-queue', { label: label, action: 'drained', ran: stats.ran, cancelled: stats.cancelled });
+      if (!size() && (ran || cancelledHere))
+        record('budget-queue', { label: label, action: 'drained', ran: stats.ran, cancelled: stats.cancelled, errors: stats.errors });
       arm();
       return report();
     }
     return { enqueue: enqueue, enqueueBatch: enqueueBatch, pump: pump,
-      report: report, size: function () { return jobs.length; },
-      clear: function () { jobs = []; keys = {}; } };
+      report: report, size: size,
+      clear: function () { jobs = []; head = 0; keys = new Map(); } };
   }
 
   /* Staged activation: run named steps one per scheduled tick
@@ -457,51 +219,207 @@
    * A step returning false aborts the rest. shouldContinue()
    * is checked before every step so a superseded activation
    * (user teleported elsewhere mid-stage) never completes
-   * into the wrong scene. */
+   * into the wrong scene.
+   * deep-local-93 queue-shed: the queue of staged jobs waiting
+   * behind the active one is bounded (opts.maxQueued, default
+   * 8 — the app has five anticipateStaged call sites; the
+   * active job and non-staged synchronous jobs never queue).
+   * Under the cap behaviour is unchanged (FIFO; priority does
+   * not reorder). At the cap, admission is priority-aware
+   * (opts.priority, lower = sooner-class, default 10): a job
+   * may displace only a strictly lower-priority queued job
+   * (lowest priority first, oldest within it), never an
+   * equal/higher one; with no such victim a non-essential job
+   * sheds ITSELF. Essential work — opts.essential,
+   * priority<=0, or the gate-awaited 'gate-to-pad' label —
+   * displaces any non-essential queued job, and if every
+   * queued job is essential it is admitted above the cap
+   * (counted essentialOverflow, cap soft for essential only).
+   * deep-local-103 essential hard ceiling: the soft cap alone
+   * queued unbounded essential jobs (reproduced: 5,000
+   * 'gate-to-pad' jobs behind one active job). Legit essential
+   * concurrency is one gate-to-pad activation (five
+   * anticipateStaged call sites total, only one essential
+   * label), far under the soft cap, so never-shed is preserved
+   * for every real caller by a hard ceiling at 4x the cap
+   * (default 32; opts.maxEssentialQueued, sanitised, never
+   * below the cap, clamped 4096). Only a flood past the
+   * ceiling sheds ITSELF ('essential-queue-cap', onAbort
+   * fires so holders release, counted essentialShed);
+   * displacement still admits at the ceiling (net queued
+   * flat), and admitted essential jobs are untouched.
+   * Every shed settles explicitly, never as success: the
+   * handle ends done/shed/outcome:'shed'/reason, steps never
+   * run, onDone never fires, onAbort fires once with a
+   * QueueShedError (code STAGED_QUEUE_SHED) so holders release
+   * (heavy window), and shed/shedIncoming/shedQueued/lastShed
+   * are counted in stagedQueueReport() plus an
+   * 'anticipation-stage-shed' record on the shed job's own
+   * recorder. runChunked needs no policy: it holds no queue,
+   * iterates chunks in O(1) memory, caller owns the promise. */
   var stagedQueue = [], stagedActive = false;
+  var STAGED_MAX_QUEUED = 8;
+  var stagedStats = { queuedAdmitted: 0, shed: 0, shedIncoming: 0,
+    shedQueued: 0, essentialOverflow: 0, essentialShed: 0, lastShed: null }; /* deep-local-103 */
+  function stagedQueueReport() {
+    return { active: stagedActive, queued: stagedQueue.length,
+      maxQueued: STAGED_MAX_QUEUED,
+      maxEssentialQueued: STAGED_MAX_QUEUED * 4, /* deep-local-103 default hard ceiling */
+      essentialShed: stagedStats.essentialShed,
+      queuedAdmitted: stagedStats.queuedAdmitted,
+      shed: stagedStats.shed, shedIncoming: stagedStats.shedIncoming,
+      shedQueued: stagedStats.shedQueued,
+      essentialOverflow: stagedStats.essentialOverflow,
+      lastShed: stagedStats.lastShed ? {
+        label: stagedStats.lastShed.label,
+        priority: stagedStats.lastShed.priority,
+        reason: stagedStats.lastShed.reason,
+        queued: stagedStats.lastShed.queued } : null };
+  }
+  function shedStaged(entry, reason, incoming) {
+    var idx = stagedQueue.indexOf(entry);
+    if (idx >= 0) stagedQueue.splice(idx, 1);
+    if (entry.handle.done) return false;
+    var err = new Error('Staged queue shed (' + reason + '): ' + entry.label);
+    err.name = 'QueueShedError'; err.code = 'STAGED_QUEUE_SHED';
+    err.reason = reason; err.priority = entry.priority; err.label = entry.label;
+    entry.handle.done = true; entry.handle.shed = true;
+    entry.handle.outcome = 'shed'; entry.handle.reason = reason;
+    entry.handle.error = err;
+    stagedStats.shed++;
+    if (entry.essential && incoming) stagedStats.essentialShed++; /* deep-local-103 */
+    if (incoming) stagedStats.shedIncoming++; else stagedStats.shedQueued++;
+    stagedStats.lastShed = { label: entry.label, priority: entry.priority,
+      reason: reason, queued: stagedQueue.length };
+    try { if (entry.opts.record) entry.opts.record('anticipation-stage-shed',
+      { label: entry.label, priority: entry.priority, reason: reason,
+        queued: stagedQueue.length, maxQueued: entry.cap }); } catch (e) {}
+    try { if (entry.opts.onAbort) entry.opts.onAbort(err); } catch (e) {}
+    return true;
+  }
   function runStaged(steps, opts) {
     opts = opts || {};
+    /* deep-local-85: non-array steps threw inside run() after
+     * stagedActive latched — every later staged job queued forever. */
+    if (!Array.isArray(steps)) steps = [];
     /* takeover-8 */
     if (opts.staged && stagedActive) {
-      var queued = { staged: true, done: false };
-      stagedQueue.push(function () {
-        var r = runStaged(steps, opts);
-        Object.defineProperty(queued, 'done', { get: function () { return r.done; } });
-      });
-      return queued;
+      var qLabel = opts.label || 'staged';
+      var qPriority = 10, qEssential = false, qCap = STAGED_MAX_QUEUED;
+      var qHardCap = STAGED_MAX_QUEUED * 4; /* deep-local-103 */
+      try {
+        if (Number.isFinite(opts.priority)) qPriority = opts.priority;
+        qEssential = opts.essential === true || qPriority <= 0 ||
+          qLabel === 'gate-to-pad';
+        if (Number.isFinite(opts.maxQueued) && opts.maxQueued >= 1)
+          qCap = Math.min(1024, Math.floor(opts.maxQueued));
+        qHardCap = qCap * 4;
+        if (Number.isFinite(opts.maxEssentialQueued) && opts.maxEssentialQueued >= 1)
+          qHardCap = Math.min(4096, Math.floor(opts.maxEssentialQueued));
+        if (qHardCap < qCap) qHardCap = qCap; /* essential always gets soft-cap room */
+      } catch (e) { qPriority = 10; qEssential = qLabel === 'gate-to-pad'; qCap = STAGED_MAX_QUEUED; qHardCap = STAGED_MAX_QUEUED * 4; }
+      var handle = { staged: true, done: false, shed: false,
+        outcome: 'queued', reason: null, error: null };
+      var entry = { label: qLabel, priority: qPriority,
+        essential: qEssential, cap: qCap, opts: opts, handle: handle,
+        start: function () {
+          var r = runStaged(steps, opts);
+          Object.defineProperty(handle, 'done',
+            { get: function () { return r.done; } });
+          Object.defineProperty(handle, 'outcome',
+            { get: function () { return r.outcome; } });
+        } };
+      if (stagedQueue.length >= qCap) {
+        var victim = null;
+        for (var qi = 0; qi < stagedQueue.length; qi++) {
+          var cand = stagedQueue[qi];
+          if (cand.essential || cand.handle.done) continue;
+          if (!qEssential && cand.priority <= qPriority) continue;
+          if (!victim || cand.priority > victim.priority) victim = cand;
+        }
+        if (!victim && !qEssential) {
+          shedStaged(entry, 'queue-full', true);
+          return handle;
+        }
+        if (!victim && qEssential && stagedQueue.length >= qHardCap) {
+          /* deep-local-103: excess essential sheds itself;
+           * onAbort fires via shedStaged so holders release. */
+          shedStaged(entry, 'essential-queue-cap', true);
+          return handle;
+        }
+        /* Insert before shedding so a re-entrant onAbort/record
+         * sees the admitted job and the queue stays bounded. */
+        stagedQueue.push(entry); stagedStats.queuedAdmitted++;
+        if (victim) shedStaged(victim,
+          qEssential ? 'essential-displaced' : 'priority-displaced', false);
+        else {
+          stagedStats.essentialOverflow++;
+          try { if (opts.record) opts.record('anticipation-stage-essential-overflow',
+            { label: qLabel, priority: qPriority,
+              queued: stagedQueue.length, maxQueued: qCap }); } catch (e) {}
+        }
+        return handle;
+      }
+      stagedQueue.push(entry); stagedStats.queuedAdmitted++;
+      return handle;
     }
     if (opts.staged) stagedActive = true;
     var staged = !!opts.staged;
     var schedule = opts.schedule || function (fn) { setTimeout(fn, 16); };
-    var record = opts.record || function () {};
+    var rawRecord = opts.record || function () {};
+    var record = function (kind, detail) { try { rawRecord(kind, detail); } catch (e) {} };
     var label = opts.label || 'staged';
-    var i = 0, done = false;
+    var i = 0, done = false, outcome = 'running';
     function finish() {
       if (opts.staged) {
         stagedActive = false;
         var next = stagedQueue.shift();
-        if (next) next();
+        if (next) { try { next.start(); } catch (e) { /* deep-local-93: a queued job must not re-latch */ } }
       }
     }
-    function abort() { if (!done) { done = true; if (opts.onAbort) opts.onAbort(); finish(); } }
+    /* deep-local-93: a throwing onAbort/onDone/shouldContinue, or a
+     * null step (step.name read before the try), latched
+     * stagedActive forever — every later staged job queued and
+     * never ran (handoff freeze class). Callbacks are never
+     * load-bearing; finish() always runs. */
+    function abort() { if (!done) { done = true; outcome = 'aborted'; try { if (opts.onAbort) opts.onAbort(); } catch (e) {} finish(); } }
+    function complete() { if (!done) { done = true; outcome = 'done'; try { if (opts.onDone) opts.onDone(); } catch (e) {} finish(); } }
     function run() {
       if (done) return;
       /* takeover-seq: an aborted staged job must release what it
        * holds (heavy window) instead of leaking it to the TTL. */
-      if (opts.shouldContinue && !opts.shouldContinue()) { abort(); return; }
-      if (i >= steps.length) { done = true; if (opts.onDone) opts.onDone(); finish(); return; }
+      var cont = true;
+      try { cont = !opts.shouldContinue || !!opts.shouldContinue(); } catch (e) { cont = false; }
+      if (!cont) { abort(); return; }
+      if (i >= steps.length) { complete(); return; }
       var step = steps[i++];
+      if (!step || typeof step.run !== 'function') {
+        record('anticipation-stage-error', { label: label, step: step && step.name, error: 'invalid step' });
+        abort(); return;
+      }
       record('anticipation-stage', { label: label, step: step.name, index: i, total: steps.length, staged: staged });
       /* A throwing step (owner surfTitle null in surface-chrome) must
          release stagedActive: the old code leaked it, every later
          staged job queued forever and the flight froze at T+11. */
       try { if (step.run() === false) { abort(); return; } }
       catch (e) { record('anticipation-stage-error', { label: label, step: step.name, error: String(e && e.message || e) }); abort(); return; }
-      if (i < steps.length) { if (staged) schedule(run); else run(); }
-      else { done = true; if (opts.onDone) opts.onDone(); finish(); }
+      if (i < steps.length) {
+        /* deep-local-98: non-staged run() recursed per step — a
+         * few thousand steps overflowed the stack and latched
+         * stagedActive. Past 256 synchronous steps, continue on
+         * the scheduler (same order, same steps). */
+        if (!staged && i % 256 === 0) {
+          try { schedule(run); } catch (e) { abort(); }
+        } else if (staged) {
+          /* deep-local-85: a throwing scheduler leaked stagedActive. */
+          try { schedule(run); } catch (e) { abort(); }
+        } else run();
+      }
+      else complete();
     }
     run();
-    return { staged: staged, get done() { return done; } };
+    return { staged: staged, shed: false, reason: null, error: null,
+      get done() { return done; }, get outcome() { return outcome; } };
   }
 
   /* Wall-clock time slicer for CPU bursts that must not change
@@ -513,14 +431,22 @@
    * applied warp that frame is honestly lower. */
   function createTimeSlicer(opts) {
     opts = opts || {};
-    var budgetMs = opts.budgetMs > 0 ? opts.budgetMs : 8;
-    var nowFn = opts.now || function () { return Date.now(); };
+    var budgetMs = Number.isFinite(opts.budgetMs) && opts.budgetMs > 0 ? Math.min(1000, opts.budgetMs) : 8; /* deep-local-85 Infinity; deep-local-98 finite-huge likewise */
+    /* deep-local-106: non-function/throwing clock threw out of
+     * begin()/shouldYield() into the guidance slice. */
+    var rawNow = opts.now || function () { return Date.now(); };
+    var nowFn = function () { var t; try { t = Number(rawNow()); } catch (e) { t = NaN; } return t; /* NaN clock stays NaN: slicer yields on unknown elapsed (deep-local-98), queue stays item-bounded */ };
     var startedAt = 0, slices = 0, yields = 0, maxSliceMs = 0;
     return {
-      begin: function () { startedAt = nowFn(); slices++; },
+      begin: function () { var t = Number(nowFn()); startedAt = Number.isFinite(t) ? t : Date.now(); slices++; },
       shouldYield: function (stepsDone) {
         if (!stepsDone) return false;
-        var elapsed = nowFn() - startedAt;
+        /* deep-local-98: a NaN clock made elapsed NaN — never
+         * yielded, guidance slice ran unbounded. Unknown elapsed
+         * yields (progress already guaranteed by stepsDone>=1). */
+        var t = Number(nowFn());
+        if (!Number.isFinite(t)) { yields++; return true; }
+        var elapsed = t - startedAt;
         if (elapsed > maxSliceMs) maxSliceMs = elapsed;
         if (elapsed >= budgetMs) { yields++; return true; }
         return false;
@@ -537,17 +463,31 @@
    * idle instead of one synchronous burst at first frame.
    * Same arithmetic, same order, identical result. */
   function runChunked(total, chunkSize, fn, yieldFn) {
-    var size = chunkSize > 0 ? chunkSize : 8192;
-    var chunks = Math.max(1, Math.ceil(total / size));
-    var chain = Promise.resolve();
-    var run = function (c) {
-      return function () {
-        fn(c * size, Math.min(total, (c + 1) * size));
-        if (c + 1 < chunks && yieldFn) return yieldFn();
-      };
-    };
-    for (var c = 0; c < chunks; c++) chain = chain.then(run(c));
-    return chain.then(function () { return { total: total, chunks: chunks }; });
+    /* deep-local-85 audit: total<=0/NaN still called fn(0, -5/NaN),
+     * and the upfront promise chain built one closure per chunk
+     * before any work ran. Iterate instead; the leading resolved
+     * await preserves the old async first chunk. Same arithmetic,
+     * same order, identical result. */
+    var n = Math.floor(Number(total));
+    if (!Number.isFinite(n) || n <= 0)
+      return Promise.resolve({ total: 0, chunks: 0 });
+    /* deep-local-93: chunkSize Infinity made chunks=0 — fn never
+     * ran and the caller believed the work was done. */
+    var size = Number.isFinite(chunkSize) && chunkSize > 0 ? Math.floor(chunkSize) : 8192;
+    if (!(size > 0)) size = 8192;
+    /* deep-local-98: a non-function fn rejected only after the
+     * async hop (callers that forgot await lost it); resolve as
+     * no work done, honestly chunks:0. */
+    if (typeof fn !== 'function') return Promise.resolve({ total: 0, chunks: 0 });
+    var chunks = Math.ceil(n / size);
+    return (async function () {
+      await Promise.resolve();
+      for (var c = 0; c < chunks; c++) {
+        fn(c * size, Math.min(n, (c + 1) * size));
+        if (c + 1 < chunks && yieldFn) await yieldFn();
+      }
+      return { total: n, chunks: chunks };
+    })();
   }
 
   /* Exact-result LRU cache (ephemeris positions by id+epoch):
@@ -556,7 +496,7 @@
    * repeated propagation cost disappears. Bounded size. */
   function createExactCache(opts) {
     opts = opts || {};
-    var cap = opts.cap > 0 ? opts.cap : 512;
+    var cap = Number.isFinite(opts.cap) && opts.cap >= 1 ? Math.min(65536, Math.floor(opts.cap)) : 512; /* deep-local-85 cap 0.5; deep-local-98 finite-huge cap retained without bound (legit 1024) */
     var map = new Map(), hits = 0, misses = 0;
     return {
       get: function (key, compute) {
@@ -567,6 +507,7 @@
           return v;
         }
         misses++;
+        if (typeof compute !== 'function') return null; /* deep-local-98 */
         var value = compute();
         if (value != null) {
           map.set(key, value);
@@ -590,21 +531,30 @@
    * step), and releases count negative. Pure: keys in, report
    * out; the app supplies renderer.info.programs cacheKeys. */
   function createProgramLedger() {
-    var seen = {}, bySource = {}, releasedBySource = {}, total = 0, jumps = [];
+    /* deep-local-93: plain {} lost '__proto__'/'constructor' keys. */
+    var seen = Object.create(null), bySource = Object.create(null), releasedBySource = Object.create(null), total = 0, jumps = [];
     function sample(source, keys) {
-      source = String(source || 'render');
+      source = String(source || 'render').slice(0, 64); /* deep-local-98: unbounded source string retained per jump */
       /* Polish8 honest census: cacheKeys are not unique per live
        * program (same key can back several programs), so the old
        * set-diff undercounted total vs renderer.info.programs
        * .length and netted duplicate adds/removes to zero.
        * Multiset diff: total always equals keys.length. */
-      var now = {}, added = 0, removed = 0;
-      (keys || []).forEach(function (k) { k = String(k); now[k] = (now[k] || 0) + 1; });
+      var now = Object.create(null), added = 0, removed = 0;
+      var list = Array.isArray(keys) ? (keys.length > 8192 ? keys.slice(0, 8192) : keys) : []; /* deep-local-85 string; deep-local-98: huge key list allocated a count map per sample (programs ~240 legit) */
+      /* deep-local-106: a huge cacheKey string was retained whole
+       * in the seen map; real THREE cacheKeys are a few hundred
+       * chars. Total stays keys.length either way. */
+      list.forEach(function (k) { k = String(k).slice(0, 2048); now[k] = (now[k] || 0) + 1; });
       Object.keys(now).forEach(function (k) { added += Math.max(0, now[k] - (seen[k] || 0)); });
       Object.keys(seen).forEach(function (k) { removed += Math.max(0, seen[k] - (now[k] || 0)); });
-      seen = now; total = (keys || []).length;
-      if (added) bySource[source] = (bySource[source] || 0) + added;
-      if (removed) releasedBySource[source] = (releasedBySource[source] || 0) + removed;
+      seen = now; total = list.length;
+      /* deep-local-98: distinct sources grew both maps without
+       * bound; past 64 sources fold into 'other'. */
+      var srcKey = (bySource[source] != null || releasedBySource[source] != null ||
+        Object.keys(bySource).length + Object.keys(releasedBySource).length < 64) ? source : 'other';
+      if (added) bySource[srcKey] = (bySource[srcKey] || 0) + added;
+      if (removed) releasedBySource[srcKey] = (releasedBySource[srcKey] || 0) + removed;
       if (added || removed) {
         jumps.push({ source: source, added: added, removed: removed, total: total });
         if (jumps.length > 24) jumps.shift();
@@ -612,8 +562,19 @@
       return { source: source, added: added, removed: removed, total: total };
     }
     function report() {
-      return { total: total, programsBySource: Object.assign({}, bySource),
-        releasedBySource: Object.assign({}, releasedBySource),
+      /* deep-local-106: Object.assign into {} lost a '__proto__'
+       * source entirely (the assign hit the prototype setter) —
+       * the deep-local-93 null-prototype maps were undone by the
+       * copy. Define every key as an own property instead. */
+      var copyCounts = function (src) {
+        var out = {};
+        Object.keys(src).forEach(function (k) {
+          Object.defineProperty(out, k, { value: src[k], enumerable: true, writable: true, configurable: true });
+        });
+        return out;
+      };
+      return { total: total, programsBySource: copyCounts(bySource),
+        releasedBySource: copyCounts(releasedBySource),
         lastJump: jumps.length ? Object.assign({}, jumps[jumps.length - 1]) : null,
         jumps: jumps.slice() };
     }
@@ -628,8 +589,16 @@
    * counted so staged sub-steps of one job do not deadlock. */
   function createHeavyWindow(opts) {
     opts = opts || {};
-    var nowFn = opts.now || function () { return Date.now(); };
-    var ttlMs = opts.ttlMs > 0 ? opts.ttlMs : 240000;
+    var rawNow = opts.now || function () { return Date.now(); };
+    /* deep-local-98: a NaN clock never expired the holder
+     * (comparisons false) and heldMs read NaN — gate latched. */
+    var nowFn = function () { var t; try { t = Number(rawNow()); } catch (e) { t = NaN; } return Number.isFinite(t) ? t : Date.now(); };
+    /* deep-local-106: finite-huge (1e308) TTL/maxHold defeated the
+     * deadlock escape exactly as Infinity did in deep-local-93 —
+     * reproduced holding the gate after 10 simulated years. Cap
+     * both at 1 h (6x the default max hold; no caller sets either,
+     * the app takes the defaults). */
+    var ttlMs = Number.isFinite(opts.ttlMs) && opts.ttlMs > 0 ? Math.min(3600000, opts.ttlMs) : 240000; /* deep-local-93: Infinity TTL/maxHold defeated the deadlock escape */
     /* Polish23 deadlock escape: heartbeat touch() renews the TTL
      * forever, so a hung parse whose heartbeat interval keeps
      * firing (network stall inside loadPhysicalReturn) held the
@@ -641,7 +610,7 @@
      * is strictly better than a gate that never opens. 600 s is
      * ~4x the slowest proven holder (destination building
      * 48->147 s, capsule 48->83 s in owner logs). */
-    var maxHoldMs = opts.maxHoldMs > 0 ? opts.maxHoldMs : 600000;
+    var maxHoldMs = Number.isFinite(opts.maxHoldMs) && opts.maxHoldMs > 0 ? Math.min(3600000, opts.maxHoldMs) : 600000; /* deep-local-106 cap, see ttlMs */
     var holder = null, depth = 0, since = 0, startedAt = 0, expiries = 0;
     function expire() {
       if (holder && (nowFn() - since > ttlMs || nowFn() - startedAt > maxHoldMs)) {
@@ -650,6 +619,9 @@
     }
     return {
       acquire: function (kind) {
+        /* deep-local-85: acquire(null) set holder=null, so the next
+         * acquire overlapped it — two heavy jobs, no holder named. */
+        if (!kind) return false;
         expire();
         if (holder === kind) { depth++; return true; }
         if (holder) return false;
@@ -669,6 +641,10 @@
        * admitted on top of it merely for being slow. */
       touch: function (kind) {
         if (holder !== kind) return false;
+        /* deep-local-85: a heartbeat past maxHoldMs resurrected an
+         * expired holder until the next expire() check. TTL-late
+         * heartbeats still renew (live slow job); max hold does not. */
+        if (nowFn() - startedAt > maxHoldMs) { expire(); return false; }
         since = nowFn(); return true;
       },
       report: function () {
@@ -696,6 +672,25 @@
    * next tick, nearest first. */
   function tileAdmissionDecision(opts) {
     opts = opts || {};
+    /* Perf audit: counts are counts. Negative/fractional inputs
+     * (a residency counter mid-teardown, a shed target below zero)
+     * used to admit a fractional or negative number of tiles and
+     * report negative committed residency, which downstream
+     * slice(0, admit) reads as 'all but N' — the opposite of a
+     * ceiling. Clamp every count to a non-negative integer. */
+    /* deep-local-93: num(Infinity)=0 read infinite resident/
+     * evictions as an empty system and admitted a full ceiling
+     * on top. +Infinity is a huge count, capped; cap Infinity
+     * is unknown, so the documented default ceiling applies. */
+    /* deep-local-106: finite-huge counts (1e308 x3) summed to
+     * committed=Infinity in the decision report; cap every count
+     * at the same 1e9 the Infinity case already used. */
+    var count = function (v) { return v === Infinity ? 1000000000 : Math.min(1000000000, Math.max(0, Math.floor(num(v)))); };
+    var capCount0 = Math.floor(num(opts.cap, 112));
+    var cap0 = capCount0 > 0 ? Math.min(capCount0, 100000) : 112;
+    var ceiling0 = Number.isFinite(opts.residentTarget)
+      ? Math.min(cap0, count(opts.residentTarget)) : cap0;
+    var committed0 = count(opts.resident) + count(opts.loading) + count(opts.buildQueued);
     /* Polish23: on the constrained (mobile) profile ANY undrained
      * eviction backlog holds tile admission, not only at >=75%
      * committed — the old rule admitted new tile residency on top
@@ -705,49 +700,23 @@
      * building / compile) likewise admits no tile loads: one
      * heavy load in flight. Desktop keeps the 75% rule. */
     if (opts.constrained && opts.heavyHolder)
-      return { admit: 0, committed: num(opts.resident) + num(opts.loading) + num(opts.buildQueued),
-        ceiling: Math.min(num(opts.cap, 112), Number.isFinite(opts.residentTarget) ? opts.residentTarget : num(opts.cap, 112)),
-        reason: 'heavy-holder-' + opts.heavyHolder };
-    if (opts.constrained && num(opts.evictionPending) > 0)
-      return { admit: 0, committed: num(opts.resident) + num(opts.loading) + num(opts.buildQueued),
-        ceiling: Math.min(num(opts.cap, 112), Number.isFinite(opts.residentTarget) ? opts.residentTarget : num(opts.cap, 112)),
+      return { admit: 0, committed: committed0, ceiling: ceiling0,
+        /* deep-local-106: Symbol holder threw on concat, a huge
+         * holder string was copied into every decision. */
+        reason: 'heavy-holder-' + String(opts.heavyHolder).slice(0, 64) };
+    if (opts.constrained && count(opts.evictionPending) > 0)
+      return { admit: 0, committed: committed0, ceiling: ceiling0,
         reason: 'eviction-drain-first' };
-    var cap = num(opts.cap, 112);
-    var ceiling = Number.isFinite(opts.residentTarget)
-      ? Math.min(cap, opts.residentTarget) : cap;
-    var committed = num(opts.resident) + num(opts.loading) + num(opts.buildQueued);
+    var ceiling = ceiling0;
+    var committed = committed0;
     var headroom = Math.max(0, ceiling - committed);
-    var capCount = Number.isFinite(opts.admissionCap) ? opts.admissionCap : Infinity;
+    var capCount = Number.isFinite(opts.admissionCap) ? count(opts.admissionCap) : Infinity;
     if (headroom <= 0)
       return { admit: 0, committed: committed, ceiling: ceiling, reason: 'committed-at-ceiling' };
-    if (num(opts.evictionPending) > 0 && committed >= ceiling * 0.75)
+    if (count(opts.evictionPending) > 0 && committed >= ceiling * 0.75)
       return { admit: 0, committed: committed, ceiling: ceiling, reason: 'eviction-drain-first' };
     return { admit: Math.min(headroom, capCount), committed: committed,
       ceiling: ceiling, reason: 'admit' };
-  }
-
-  /* Only the bodies the chosen flight actually renders in the
-   * destination scene: Earth parking (every handoff passes
-   * through it) plus the selected destination. Manual stays in
-   * the launch view: nothing. Already-prebuilt ids drop out,
-   * so a destination change on the pad prebuilds exactly the
-   * newly chosen body (anticipate-6: Moon chosen after the
-   * Earth-only prebuild, Moon first-compiled at handoff). */
-  function destinationPrebuildIds(selected, prebuilt, valid) {
-    if (!selected || selected === 'manual') return [];
-    /* Polish8: the Sun is drawn in every destination frame
-     * (0.53 deg from Earth, above the 0.0075 deg pixel cull from
-     * anywhere inside Saturn) but was never prebuilt, so its
-     * copy+program landed in the handoff first frame. Needed-only
-     * still: Earth parking + Sun + chosen destination. */
-    var want = ['earth', 'sun', selected], out = [];
-    want.forEach(function (id) {
-      if (out.indexOf(id) >= 0) return;
-      if (valid && valid.indexOf(id) < 0) return;
-      if (prebuilt && prebuilt.indexOf(id) >= 0) return;
-      out.push(id);
-    });
-    return out;
   }
 
   /* Central admission for queued decode/load jobs (texture queue
@@ -771,11 +740,11 @@
   function heavyAdmissionDecision(opts) {
     opts = opts || {};
     var priority = num(opts.priority, 30);
-    if (!opts.mobile) return { admit: true, reason: 'desktop-proven-route' };
+    if (!opts.mobile && !opts.constrained) return { admit: true, reason: 'desktop-proven-route' }; /* deep-local-85: constrained weak-desktop direct callers bypassed every hold (runtime masked it by passing mobile:true) */
     if (priority <= 0) return { admit: true, reason: 'essential-exempt' };
     if (opts.holder && !(opts.holder === 'destination-building' && priority === 1))
-      return { admit: false, reason: 'heavy-holder-' + opts.holder };
-    if (num(opts.evictionPending) > 0)
+      return { admit: false, reason: 'heavy-holder-' + String(opts.holder).slice(0, 64) }; /* deep-local-106, as tileAdmissionDecision */
+    if (opts.evictionPending === Infinity || num(opts.evictionPending) > 0) /* deep-local-93 */
       return { admit: false, reason: 'eviction-drain-first' };
     return { admit: true, reason: 'admit' };
   }
@@ -803,24 +772,39 @@
     var nowFn = opts.now || function () {
       return typeof performance !== 'undefined' ? performance.now() : Date.now();
     };
-    var record = opts.record || function () {};
-    var held = {};   // reason -> sinceMs
-    var counts = {}, totalMs = 0, lastDurationMs = null;
-    function reasons() { return Object.keys(held); }
+    var rawRecord = opts.record || function () {};
+    var record = function (kind, detail) { try { rawRecord(kind, detail); } catch (e) {} }; /* deep-local-85: throwing recorder broke begin/end callers */
+    /* deep-local-93: plain {} made has('constructor') true at
+     * birth, begin('__proto__') a no-op, and end('constructor')
+     * poison totalMs with NaN forever. Map + finite clock. */
+    var held = new Map();   // reason -> sinceMs
+    var counts = new Map(), totalMs = 0, lastDurationMs = null;
+    function nowSafe() { var t; try { t = Number(nowFn()); } catch (e) { t = NaN; }
+      return Number.isFinite(t) ? t : Date.now(); }
+    function reasons() { return Array.from(held.keys()); }
     function begin(reason, detail) {
-      reason = String(reason || 'unknown');
-      if (held[reason] != null) return false;
-      held[reason] = nowFn();
-      counts[reason] = (counts[reason] || 0) + 1;
+      reason = String(reason || 'unknown').slice(0, 64); /* deep-local-98 */
+      if (held.has(reason)) return false;
+      held.set(reason, nowSafe());
+      /* deep-local-101: counts is retained for the session, so
+       * distinct reasons grew it without bound (held itself is
+       * exact — every reason must end — but the tally need not
+       * be). Past 64 distinct reasons fold into 'other', the
+       * program-ledger rule; production reasons are ~6 fixed. */
+      var countKey = (counts.has(reason) || counts.size < 64) ? reason : 'other';
+      counts.set(countKey, (counts.get(countKey) || 0) + 1);
       record('interruption', Object.assign({ state: 'begin', reason: reason,
         held: reasons() }, detail || {}));
       return true;
     }
     function end(reason, detail) {
-      reason = String(reason || 'unknown');
-      if (held[reason] == null) return null;
-      var durationMs = Math.max(0, Math.round(nowFn() - held[reason]));
-      delete held[reason];
+      reason = String(reason || 'unknown').slice(0, 64);
+      if (!held.has(reason)) return null;
+      /* deep-local-106: a finite-huge clock jump made durationMs
+       * and totalMs Infinity forever. A week is far past any real
+       * hidden/context-lost interruption; sane durations exact. */
+      var durationMs = Math.min(604800000, Math.max(0, Math.round(nowSafe() - held.get(reason))));
+      held.delete(reason);
       totalMs += durationMs;
       lastDurationMs = durationMs;
       record('interruption', Object.assign({ state: 'end', reason: reason,
@@ -829,11 +813,13 @@
     }
     return {
       begin: begin, end: end,
-      active: function () { return reasons().length > 0; },
-      has: function (reason) { return held[reason] != null; },
+      /* deep-local-101: active() runs per animate frame and per
+       * promotion check; reasons() allocated an array each call. */
+      active: function () { return held.size > 0; },
+      has: function (reason) { return held.has(String(reason || 'unknown').slice(0, 64)); },
       reasons: reasons,
       report: function () {
-        return { held: reasons(), counts: Object.assign({}, counts),
+        return { held: reasons(), counts: Object.fromEntries(counts),
           totalMs: totalMs, lastDurationMs: lastDurationMs };
       }
     };
@@ -854,10 +840,11 @@
     var nav = opts.navigator || null;
     var doc = opts.document || null;
     var record = opts.record || function () {};
-    var nowFn = opts.now || function () {
+    var rawNow = opts.now || function () {
       return typeof performance !== 'undefined' ? performance.now() : Date.now();
     };
-    var retryMs = Math.max(1000, num(opts.retryMs, 30000));
+    var nowFn = function () { var t; try { t = Number(rawNow()); } catch (e) { t = NaN; } return Number.isFinite(t) ? t : Date.now(); }; /* deep-local-98: NaN clock defeated retry spacing */
+    var retryMs = Math.min(3600000, Math.max(1000, num(opts.retryMs, 30000)));
     var supported = !!(nav && nav.wakeLock &&
       typeof nav.wakeLock.request === 'function');
     var want = false, sentinel = null, pending = false;
@@ -889,6 +876,10 @@
         if (!want || (doc && doc.hidden)) { dropSentinel(s, 'release'); return; }
         sentinel = s;
         acquisitions++;
+        /* deep-local-106: a throwing addEventListener inside the
+         * fulfilment handler was an unhandled rejection (the
+         * rejection handler does not catch fulfilment throws). */
+        try {
         if (typeof s.addEventListener === 'function') {
           s.addEventListener('release', function () {
             /* sentinel===s here = system took it (manual release
@@ -899,6 +890,7 @@
             safeRecord('system-released');
           });
         }
+        } catch (e) { /* listener is advisory; sync() re-checks released */ }
         safeRecord('acquired');
       }, function (e) {
         pending = false;
@@ -910,7 +902,7 @@
     }
     function sync(nextWant, reason) {
       want = !!nextWant;
-      if (reason) lastReason = String(reason);
+      if (reason) lastReason = String(reason).slice(0, 64); /* deep-local-98 */
       if (!supported) {
         if (want && !unsupportedRecorded) {
           unsupportedRecorded = true;
@@ -949,19 +941,24 @@
     };
   }
 
+  /* deep-local-81: flight policy in universe-anticipate-flight.js
+   * (Simulation only; callers @world:simulation-marked). */
   var api = {
-    LEVELS: LEVELS, signals: signals, assess: assess, idleWindow: idleWindow,
-    heavyLoadDecision: heavyLoadDecision, destinationActivationBudget: destinationActivationBudget, preflight: preflight,
-    admission: admission, residentTarget: residentTarget, createWatchdog: createWatchdog, isBurstPhase: isBurstPhase, handoffPlan: handoffPlan,
+    LEVELS: LEVELS,
+    destinationActivationBudget: destinationActivationBudget,
     createBudgetQueue: createBudgetQueue, runStaged: runStaged,
+    stagedQueueReport: stagedQueueReport,
     createTimeSlicer: createTimeSlicer, runChunked: runChunked,
     createExactCache: createExactCache, createProgramLedger: createProgramLedger,
-    createHeavyWindow: createHeavyWindow, destinationPrebuildIds: destinationPrebuildIds,
+    createHeavyWindow: createHeavyWindow,
     MAX_FRAME_CREDIT_MS: MAX_FRAME_CREDIT_MS, frameCredit: frameCredit,
     createInterruptionGuard: createInterruptionGuard,
     createWakeLockGuard: createWakeLockGuard,
-    tileAdmissionDecision: tileAdmissionDecision, heavyAdmissionDecision: heavyAdmissionDecision
+    tileAdmissionDecision: tileAdmissionDecision, heavyAdmissionDecision: heavyAdmissionDecision,
+    _registerFlight: function (factory) { Object.assign(api, factory({ LEVELS: LEVELS, num: num })); return api; }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.UniverseAnticipate = api;
+  /* Node: auto-load sibling augment for full API (guidance pattern). */
+  if (typeof require === 'function' && typeof module !== 'undefined' && module.exports !== undefined) { try { require('./universe-anticipate-flight.js'); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 })(typeof window === 'undefined' ? globalThis : window);

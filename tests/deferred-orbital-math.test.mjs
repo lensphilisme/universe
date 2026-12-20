@@ -5,7 +5,7 @@ import '../universe-physics.js';
 
 const P = globalThis.UniversePhysics;
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const phys = readFileSync(new URL('../universe-physics.js', import.meta.url), 'utf8');
+const phys = readFileSync(new URL('../universe-physics.js', import.meta.url), 'utf8')+readFileSync(new URL('../universe-guidance.js', import.meta.url), 'utf8');
 const eph = readFileSync(new URL('../universe-ephemeris.js', import.meta.url), 'utf8');
 const muE = P.bodies.earth[1], muM = P.bodies.moon[1];
 const RE = P.bodies.earth[0], RM = P.bodies.moon[0];
@@ -129,7 +129,7 @@ test('M12: energy-balance shield, splash ~6.7-7.3 m/s', () => {
 test('M14: signed plane angle, period-adjust gate, 140k apoapsis', () => {
   assert.match(phys, /_planeRetrograde=d<0/);
   assert.doesNotMatch(phys, /_planeAngle=Math\.acos\(Math\.abs/);
-  assert.match(phys, /_phasingSince\?\?s\.elapsed\)>\(planeAngle>0\.05\?5:30\)\*86400/);
+  assert.match(phys, /_phasingSince\?\?s\.elapsed\)>\(planeAngle>0\.05\?5:pred\.dist>5e7\?2:5\)\*86400/); /* deep-local-35/51: period-adjust after 5d (plane), 2d large miss, else 5d; not 30d */
   assert.match(phys, /140,?000 km|140k/);
   assert.doesNotMatch(phys, /apoapsis[^*\n]*260,?000/);
 });
@@ -147,10 +147,10 @@ test('M15: Lambert arrival error << 109 km', () => {
 });
 
 test('M15: gravity cache acceleration term, ephemeris rates', () => {
-  assert.match(app, /x\.a0=P\.mul\(P\.sub\(bodyVelocity\(x\.id,ms\+60000\)/);
-  assert.match(app, /P\.mul\(x\.a0,\.5\*tau\*tau\)/);
+  assert.match(app, /x\.a0=\[\(_va\[0\]-_vb\[0\]\)\*\(1\/120\)/); /* deep-local-74 Into pair scratches, same (v+ - v-)*(1/120) arithmetic */
+  assert.match(app, /x\.a0\[0\]\*\(\.5\*tau\*tau\)/); /* deep-local-75 scalar cache term */
   assert.match(app, /getState/);
-  assert.match(eph, /function getState\(key,ms\)\{return hermite\(key,ms\);\}/);
+  assert.match(eph, /function getStateInto\(key,ms,out\)/); /* deep-local-102 Into form */
   // Analytic bound: frozen velocity error a*tau (Earth orbital
   // accel ~0.006 m/s2, tau 300 s -> 1.78 m/s) vs jerk term
   // (1/2)*j*tau^2 with j ~ a*omega ~ 1.2e-9 -> ~5e-5 m/s.

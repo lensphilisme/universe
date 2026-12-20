@@ -218,7 +218,7 @@ test('app wiring pins: patch sites, updater, cones, factors', () => {
     'updateShadowUniforms(); /* polish25 */',
     'shadowFactorAtKm(craftKm,view.id)',
     'sky.eclipseFactor=eclipseF',
-    'earthPenumbra=shadowCone(1.83,1,0.10)',
+    'earthPenumbra=isSimulationEntry()?_eclipseDummy():shadowCone(1.83,1,0.10)', /* deep-local-50 eclipse cones observatory-only */
     '!simTrueScaleActive()',
     'uRingAlphaMap.value=t',
   ]) assert.ok(app.includes(pin), `missing pin: ${pin}`);

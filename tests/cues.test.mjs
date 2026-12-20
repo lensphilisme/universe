@@ -67,7 +67,7 @@ test('landing-burn cue fires 2–3 s before ignition', () => {
   assert.ok(['done', 'expired'].includes(cue.state), `cue state ${cue.state}`);
 });
 
-test('drogue cue fires before the window; early deploy is refused, in-window deploy works', () => {
+test('drogue cue fires before the window; early deploy queues the full sequence', () => {
   const m = D.create(initial);
   m.controls({ chuteMode: 'hold' });
   let s = m.snapshot(), fireEvent = null, earlyAttempt = null, deployOk = null;
@@ -86,23 +86,20 @@ test('drogue cue fires before the window; early deploy is refused, in-window dep
       assert.ok(cue.secondsToWindow > 0 && cue.secondsToWindow <= 3,
         `drogue fired at ${cue.secondsToWindow} s to window`);
       assert.equal(cue.windowOpen, false);
+      assert.equal(cue.actionEnabled, true, 'Deploy button live before window: press queues');
       earlyAttempt = engine2.act('drogue');
       deployCalledAtEarlyAttempt = deployCalled;
     }
-    if (fireEvent && !deployOk && engine2.cues.drogue.windowOpen) {
-      deployOk = engine2.act('drogue');
-    }
-    // The main cue completes the flight under the same "act when open"
-    // rule; the drogue assertions above are the point of this test.
-    if (deployOk && engine2.cues.main.windowOpen && engine2.cues.main.actionEnabled) {
-      engine2.act('main');
-    }
+    // No second press: the single early press queues drogue->main in
+    // the solver (owner deep-local-42), so the flight completes on it.
+    deployOk = earlyAttempt;
   }
   assert.ok(fireEvent, 'drogue cue never fired');
-  assert.deepEqual(earlyAttempt, { ok: false, reason: 'window-closed' });
-  assert.equal(deployCalledAtEarlyAttempt, 0, 'early deploy must not reach the solver');
+  assert.deepEqual(earlyAttempt, { ok: true }, 'early deploy queues, never window-refused');
+  assert.equal(deployCalledAtEarlyAttempt, 1, 'early deploy reaches the solver as a queued sequence');
   assert.deepEqual(deployOk, { ok: true });
-  assert.equal(deployCalled, 2, 'drogue + main both deployed through the cue');
+  assert.equal(deployCalled, 1, 'one press queues drogue + main');
+  assert.ok(s.events.some((e) => e.type === 'drogue') && s.events.some((e) => e.type === 'main'));
   assert.equal(s.phase, 'sea-level-contact', `final phase ${s.phase}`);
 });
 
@@ -165,7 +162,8 @@ test('cue engine resets for a new flight', () => {
 test('pure chute-window helpers match the solver thresholds', () => {
   const open = { altitude: 5000, speedRel: 150, radialSpeed: -100, chuteStatus: 'armed' };
   assert.equal(Cues.chuteWindowOpen(open, 'drogue'), true);
-  assert.equal(Cues.chuteWindowOpen({ ...open, speedRel: 161 }, 'drogue'), false);
+  assert.equal(Cues.chuteWindowOpen({ ...open, speedRel: 161 }, 'drogue'), true); /* solver drogue gate is 180 m/s (deep-local-45/54), not 160 */
+  assert.equal(Cues.chuteWindowOpen({ ...open, speedRel: 181 }, 'drogue'), false);
   assert.equal(Cues.chuteWindowOpen({ ...open, altitude: 5487 }, 'drogue'), false);
   assert.equal(Cues.chuteWindowOpen({ ...open, radialSpeed: 10 }, 'drogue'), false);
   // Below the window altitude the ETA clamps to zero (window is open).
@@ -173,6 +171,7 @@ test('pure chute-window helpers match the solver thresholds', () => {
   const main = { altitude: 1900, speedRel: 40, radialSpeed: -37, chuteStatus: 'drogue' };
   assert.equal(Cues.chuteWindowOpen(main, 'main'), false); // above 1828.8 m
   assert.equal(Cues.chuteWindowOpen({ ...main, altitude: 1800 }, 'main'), true);
+  assert.equal(Cues.chuteWindowOpen({ ...main, altitude: 1800, speedRel: 81 }, 'main'), false); /* solver main gate 80 m/s */
   assert.equal(Cues.secondsToChuteWindow(main, 'main'), (1900 - 1828.8) / 37);
 });
 

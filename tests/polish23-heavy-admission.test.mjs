@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -146,8 +146,8 @@ test('lunx cold restore: no re-upload storm under holder, resumes after', () => 
   ctx.window = window;
   vm.runInContext(read('lunx-model.js'), ctx);
   const tex = { isTexture: true, needsUpdate: false, dispose() {} };
-  const node = { material: { map: tex }, geometry: null, traverse(fn) { fn(this); } };
-  const scope = { traverse(fn) { fn(node); } };
+  const node = { material: { map: tex }, geometry: null, children: [] };
+  const scope = { children: [node] }; /* deep-local-98 */
   const eligible = { geometries: new Set(), textures: new Set([tex]), materials: new Set() };
   const mgr = window.LunxModel.createColdResourceManager(scope, eligible,
     { restoreCap: 32, disposeBudget: 48 });
@@ -178,7 +178,7 @@ test('route wiring: every audited bypass now passes the gate', () => {
   /* X-exit: deferred capsule preload ends, no parse in Observation. */
   assert.match(app, /duplicate capsule preload removed entirely/); /* takeover-9 */
   /* Earth tiles: constrained + holder into the policy, build held. */
-  const tiles = read('universe-earth-tiles.js');
+  const tiles = (read('universe-earth-tiles.js')+read('universe-earth-tiles-flight.js'));
   assert.match(tiles, /constrained:mobile,heavyHolder/);
   assert.match(tiles, /const buildHeld=mobile&&\(heavyHolder\|\|evictionPending>0\)/);
   /* Regional GLB tiles gated. */
@@ -190,7 +190,7 @@ test('route wiring: every audited bypass now passes the gate', () => {
   /* Direct loads routed through the queue / serialised / deduped. */
   assert.match(read('universe-cinematic.js'), /queueTexture\(\(\)=>new RGBELoader/);
   assert.doesNotMatch(read('universe-cinematic.js'), /Promise\.all\(\[load\('steel/);
-  assert.match(read('universe-transit.js'), /const queued=\(url,prio\)/);
+  assert.equal(existsSync(new URL('../universe-transit.js', import.meta.url)), false, 'deep-local-98: transit loads deleted, no bypass to gate');
   assert.doesNotMatch(read('universe-ephemeris.js'), /Promise\.all\(\[loadSpice/);
   assert.match(read('universe-ephemeris.js'), /await loadSpice\(\);await loadLegacy\(\);await loadVoyager\(\);/);
   assert.match(read('universe-flame.js'), /plumeGLBCache\[u\]/);

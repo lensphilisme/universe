@@ -4,5 +4,5 @@ test('manual destination hands off to parking, spacecraft captured',()=>{const s
 test('destroyed canopy latches, other canopy survives',()=>{
  const P=createRequire(import.meta.url)('../universe-physics.js');
  // build minimal state via exported helpers if present
- assert.match(read('universe-physics.js'),/drogueDestroyed/);assert.match(read('universe-physics.js'),/cannot redeploy/);
+ assert.match(read('universe-physics.js')+read('universe-guidance.js'),/drogueDestroyed/);assert.match(read('universe-physics.js')+read('universe-guidance.js'),/cannot redeploy/);
 });

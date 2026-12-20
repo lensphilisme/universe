@@ -13,7 +13,7 @@ const app = read('app.js');
    ignition. Same real texture, seconds later. */
 
 test('live mission phase is published for upload scheduling', () => {
-  assert.match(app, /window\.UniverseLaunchPhase=\(launchActive&&launchState&&launchState\.snap\)\?launchState\.snap\.phase:null/,
+  assert.match(app, /window\.UniverseLaunchPhase=\(S\.flight\.launchActive&&launchState&&launchState\.snap\)\?launchState\.snap\.phase:null/, /* deep-local-65 */
     'phase is the live snapshot phase, null outside a flight');
 });
 

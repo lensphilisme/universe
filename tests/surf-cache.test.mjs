@@ -13,13 +13,15 @@ const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const start = app.indexOf('/* Surface-group cache cap');
 const end = app.indexOf('function activateSurface(cfg){');
 assert.ok(start > 0 && end > start, 'surf prune block found');
-const block = app.slice(start, end);
+/* deep-local-98: extracted block calls bounded *98 helpers; include segment. */
+const helper98 = app.slice(app.indexOf('/* deep-local-98: bounded mutation'), app.indexOf('/* deep-local-89 tranche C'));
+const block = helper98 + app.slice(start, end);
 
 function harness() {
   const disposed = [];
   const tex = (name) => ({ name, dispose: () => disposed.push('tex:' + name) });
   const sandbox = {
-    console, surfCache: {}, currentSurf: null,
+    console, surfCache: {},
     dotTex: tex('dotTex'), skyMap: tex('skyMap'), skyInstances: new Set(),
   };
   sandbox.addGroup = (id, opts = {}) => {
@@ -47,6 +49,8 @@ function harness() {
     return grp;
   };
   vm.createContext(sandbox);
+  vm.runInContext(readFileSync(new URL('../universe-state.js', import.meta.url), 'utf8'), sandbox); /* deep-local-65 S store */
+  sandbox.S = sandbox.UniverseState.create();
   vm.runInContext(block, sandbox);
   return { sandbox, disposed };
 }
@@ -55,7 +59,7 @@ test('keeps Earth + current + two recent; evicts older with safe disposal', () =
   const { sandbox, disposed } = harness();
   for (const id of ['earth', 'moon', 'mars', 'venus', 'titan']) sandbox.addGroup(id);
   sandbox.surfCacheOrder = ['earth', 'moon', 'mars', 'venus', 'titan'];
-  sandbox.currentSurf = { id: 'titan' };
+  sandbox.S.view.currentSurf = { id: 'titan' };
   const evicted = sandbox.pruneSurfCache();
   assert.equal(evicted, 1, 'one over the keep-3 cap');
   assert.deepEqual(Object.keys(sandbox.surfCache).sort(), ['earth', 'mars', 'titan', 'venus']);
@@ -71,7 +75,7 @@ test('terrain-pending and current groups are never evicted', () => {
   sandbox.addGroup('moon', { pending: true });
   sandbox.addGroup('mars'); sandbox.addGroup('venus'); sandbox.addGroup('titan'); sandbox.addGroup('europa');
   sandbox.surfCacheOrder = ['moon', 'mars', 'venus', 'titan', 'europa'];
-  sandbox.currentSurf = { id: 'europa' };
+  sandbox.S.view.currentSurf = { id: 'europa' };
   sandbox.pruneSurfCache();
   assert.ok(sandbox.surfCache.moon, 'pending terrain apply blocks eviction');
   assert.ok(sandbox.surfCache.europa, 'current surface kept');
@@ -82,7 +86,7 @@ test('under cap is a no-op; Earth alone never counts', () => {
   const { sandbox, disposed } = harness();
   sandbox.addGroup('earth'); sandbox.addGroup('moon'); sandbox.addGroup('mars');
   sandbox.surfCacheOrder = ['earth', 'moon', 'mars'];
-  sandbox.currentSurf = { id: 'mars' };
+  sandbox.S.view.currentSurf = { id: 'mars' };
   assert.equal(sandbox.pruneSurfCache(), 0);
   assert.equal(disposed.length, 0);
 });

@@ -37,7 +37,7 @@ test('cold manager disposes exclusive materials (programs), protects shared, res
   const sharedCold = node({ dispose() {} }, shared);
   const warm = node({ dispose() {} }, shared);
   let scopeNodes = [...coldNodes, sharedCold, warm];
-  const scope = { traverse(fn) { for (const n of scopeNodes) fn(n); } };
+  const scope = { children: scopeNodes }; /* deep-local-98 */
   const mgr = createColdResourceManager(scope, {
     geometries: new Set(), textures: new Set(),
     materials: new Set([...coldMats, shared]),
@@ -59,7 +59,7 @@ test('cold manager without disposeMaterials leaves materials resident (desktop u
   const { createColdResourceManager } = loadModel();
   const m = { isMaterial: true, disposals: 0, dispose() { this.disposals++; } };
   const n = node({ dispose() {} }, m);
-  const scope = { traverse(fn) { fn(n); } };
+  const scope = { children: [n] }; /* deep-local-98 */
   const mgr = createColdResourceManager(scope,
     { geometries: new Set(), textures: new Set(), materials: new Set([m]) }, {});
   mgr.update([n]);
@@ -145,7 +145,7 @@ test('corrective wiring: realism restored, churn paths off, dedupe kept', () => 
   const runtime = readFileSync(new URL('../universe-runtime.js', import.meta.url), 'utf8');
   assert.ok(!runtime.includes('step>=8?.5'), '0.5 pixel floor removed');
   assert.match(runtime, /resolution=\[1,\.85,\.75,\.65\]/);
-  const tiles = readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8');
+  const tiles = (readFileSync(new URL('../universe-earth-tiles.js', import.meta.url), 'utf8')+readFileSync(new URL('../universe-earth-tiles-flight.js', import.meta.url), 'utf8'));
   assert.match(tiles, /maxResident=mobile\?112:224/);
   const lod = readFileSync(new URL('../universe-scene-lod.js', import.meta.url), 'utf8');
   assert.match(lod, /detailScale = constrained \? 6 : 1/);
