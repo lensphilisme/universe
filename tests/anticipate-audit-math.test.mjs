@@ -23,7 +23,7 @@ test('math: Sutton-Graves Earth k=1.7415e-4, Rn=1.8, Mars k', () => {
   const a = P.atmosphere('earth', 60000, v), b = P.atmosphere('mars', 60000, v);
   assert.ok(a.heat > 0);
   // Mars/Earth coefficient ratio at same rho would be 1.9027/1.7415; densities differ, so pin source text instead
-  const src = readFileSync(new URL('../universe-physics.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../universe-physics.js', import.meta.url), 'utf8')+readFileSync(new URL('../universe-guidance.js', import.meta.url), 'utf8');
   assert.match(src, /1\.7415e-4/); assert.match(src, /1\.9027e-4/);
   assert.doesNotMatch(src, /1\.83e-4/); assert.doesNotMatch(src, /sqrt\(\.8\/1\.8\)/);
   assert.ok(expect > 1.6e6 && expect < 1.9e6); // lunar-entry flux family
@@ -77,7 +77,7 @@ test('crash audit: separation release queues zero restores', () => {
 
 test('crash audit: tile shed budget, warmup pump, preview deferral', () => {
   assert.match(app, /shedResident\(target,constrainedDevice\(\)\?16:64\)/);
-  assert.match(app, /launchState\.t<90\|\|performance\.now\(\)<\(window\.__contextRestoreUntil\|\|0\)\)&&window\.__anticipateLevel!=='pressure'/); /* item 14: warmup also pumps during context-restore staging */
+  assert.match(app, /!terminalOrAscent\(\)\|\|launchState\.t>75&&launchState\.t<90\|\|performance\.now\(\)<\(window\.__contextRestoreUntil\|\|0\)\|\|\(launchState\.handedOff&&S\.clock\.speed<=10000\)\)[\s\S]{0,140}?&&window\.__anticipateLevel!=='pressure'[\s\S]*?&&window\.__anticipateLevel!=='critical'/); /* no sync compiles liftoff-MAXQ; deep-local-73 warmup pauses terminal/ascent; pad / 75-90s / restore / post-handoff only, never pressure/critical */
   assert.match(app, /setTimeout\(\(\)=>\{if\(launchState===st\)lcReturnPreview\(\);\},300\)/);
 });
 

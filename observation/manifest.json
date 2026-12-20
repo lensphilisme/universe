@@ -14,6 +14,39 @@
     "universe-cues.js",
     "universe-flight-bridge.js",
     "universe-launch-cam.js",
-    "universe-trajectory-map.js"
-  ]
+    "universe-trajectory-map.js",
+    "universe-simulation-world.js",
+    "universe-falcon.js",
+    "universe-fluid.js",
+    "universe-scene-lod.js",
+    "universe-scenery-lod.js",
+    "universe-vehicle-batch.js",
+    "universe-return-visual.js",
+    "universe-vehicle-detail.js",
+    "universe-cabin-hero.js",
+    "lunx-model.js",
+    "lunx-assets.js",
+    "universe-continuous-earth.js",
+    "universe-descent-visual.js",
+    "universe-guidance.js",
+    "universe-anticipate-flight.js",
+    "universe-runtime-flight.js",
+    "universe-cinematic.js",
+    "universe-road-materials.js",
+    "universe-site-grade.js",
+    "universe-env-library.js",
+    "universe-realism-flight.js",
+    "universe-earth-tiles-flight.js",
+    "universe-physical-atmosphere-flight.js"
+  ],
+  "includeScripts": [],
+  "excludeDomIds": [
+    "launchHudBubble",
+    "launchHud",
+    "lcCueBanner",
+    "lcCockpit",
+    "launchBtns"
+  ],
+  "pwaManifest": "observation.webmanifest",
+  "excludeStyles": []
 }

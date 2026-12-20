@@ -1,4 +1,321 @@
 (function(){'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
+/* deep-local-89 tranche C: bounded fetch (ephemeris 15 s pattern) —
+ * race settles the caller even if fetch ignores the signal; the
+ * armed abort covers a stalled body read. Failure lands in the
+ * caller's existing catch: no fake fallback data. */
+function fetchBounded89(url,init){
+ const ctl=typeof AbortController!=='undefined'?new AbortController():null;
+ let timer=null;
+ const timeout=new Promise((resolve,reject)=>{timer=setTimeout(()=>{try{ctl&&ctl.abort();}catch(e){}reject(Error('Fetch timed out: '+url));},15000);if(timer&&timer.unref)timer.unref();});
+ const run=Promise.resolve().then(()=>fetch(url,ctl?{...init,signal:ctl.signal}:init));
+ run.catch(()=>{});
+ return Promise.race([run,timeout]); /* timer stays armed through the body read; abort after consumption is a no-op */
+}
 const base='assets/models/';
 const source="https://muse.ai/files/1235464609659893/1732322601823706/xoeppteb4j7f2mj6z4szxihg/launchpad.glb";
 async function retryAsset(fn,attempts=3){
@@ -318,6 +635,36 @@ async function glbBinaryRange(blob){
  if(bin.byteLength!==8||bin.getUint32(4,true)!==0x004e4942||end+8+bin.getUint32(0,true)>blob.size)throw Error('Invalid original GLB binary range');
  return {offset:end+8,length:bin.getUint32(0,true)};
 }
+/* deep-local-87 hung-bitmap bound: createImageBitmap has no abort;
+ * one wedged original-image decode held the serial restore queue
+ * (and every decoded bitmap) for the session. Per-image 30 s race
+ * over slice+decode with an ownership token — late bitmap closed,
+ * never cached. Coded timeout rethrows past the package/full
+ * fallbacks so a second parse never stacks on the zombie; restore
+ * retry re-requests the same original bytes later. */
+let imageDecodeZombie=false;
+function boundedImageDecode(slicePromise){
+ return new Promise((resolve,reject)=>{
+  let decided=false;
+  const timer=setTimeout(()=>{
+   if(decided)return;decided=true;imageDecodeZombie=true;
+   const e=Error('Original image decode timed out');e.code='IMAGE_DECODE_TIMEOUT';reject(e);
+  },30000);timer?.unref?.();
+  Promise.resolve(slicePromise).then(blob=>{
+   if(decided)return; /* late slice: start no decode nobody wants */
+   let raw;try{raw=createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'});}catch(e){raw=Promise.reject(e);}
+   Promise.resolve(raw).then(bmp=>{
+    clearTimeout(timer);
+    if(decided){imageDecodeZombie=false;bmp.close?.();return;}
+    decided=true;resolve(bmp);
+   },e=>{
+    clearTimeout(timer);
+    if(decided){imageDecodeZombie=false;return;}
+    decided=true;reject(e);
+   });
+  },e=>{clearTimeout(timer);if(decided){imageDecodeZombie=false;return;}decided=true;reject(e);});
+ });
+}
 async function restoreDirect(T,blob,targets,images){
  const bin=await glbBinaryRange(blob),prepared=new Map(),decoded=[],imageCache=new Map();let payloadBytes=0;
  function slice(d,type){if(!Number.isSafeInteger(d.offset)||!Number.isSafeInteger(d.length)||d.offset<0||d.length<1||d.offset+d.length>bin.length)throw Error('Original slice out of range');payloadBytes+=d.length;return readRange(blob,bin.offset+d.offset,bin.offset+d.offset+d.length,type);}
@@ -349,7 +696,7 @@ async function restoreDirect(T,blob,targets,images){
   for(const job of jobs){
    if(++sinceYield>=16||performance.now()-yieldAt>12){sinceYield=0;await new Promise(r=>setTimeout(r,0));yieldAt=performance.now();}
    if(job.kind==='image'){
-    const data=await createImageBitmap(await slice(job.d,job.d.mimeType),{premultiplyAlpha:'none',colorSpaceConversion:'none'});
+    const data=await boundedImageDecode(slice(job.d,job.d.mimeType));
     imageCache.set(job.d.offset+':'+job.d.length,data);
     if(data.width!==job.d.width||data.height!==job.d.height)throw Error('Original image dimensions changed');
     for(const dest of job.dests)decoded.push({dest,data});
@@ -371,7 +718,7 @@ async function restoreDirect(T,blob,targets,images){
 // retry. Deduplicate across all partially reparented scene roots.
 function disposeAssetScenes(roots){
  const nodes=new Set(),gs=new Set(),ms=new Set(),ts=new Set();
- for(const root of roots)root?.traverse(o=>{
+ for(const root of roots)walk98(root,o=>{
   if(nodes.has(o))return;nodes.add(o);
   if(o.geometry)gs.add(o.geometry);
   for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
@@ -433,12 +780,25 @@ async function dedupeGLBImages(blob){
  const padding=new Uint8Array(paddedLength-jsonBytes.length).fill(0x20);
  return {blob:new Blob([header,jsonBytes,padding,blob.slice(binHeaderAt)],{type:'model/gltf-binary'}),remapped,hashes};
 }
+/* deep-local-105: canonicalImageData/canonicalTextures hold
+ * WeakRefs keyed by image hash / share key, but a dead entry
+ * was only ever replaced when its exact key was revisited —
+ * across assembly loads with distinct hashes the Maps retained
+ * one dead key+WeakRef per image ever seen, unbounded. Sweep
+ * dead entries opportunistically once a Map passes 512 entries
+ * (live canonicals are never touched; sharing results are
+ * unchanged). Retained dead entries are then bounded by 512
+ * plus one call's inserts. The no-WeakRef fallback object
+ * derefs to its target forever, so it is never swept — that
+ * path only runs where WeakRef is unavailable. */
+function pruneDeadWeakRefs(map){if(map.size<=512)return 0;let pruned=0;for(const [k,ref] of map)if(!ref?.deref?.()){map.delete(k);pruned++;}return pruned;}
 const canonicalImageData=new Map();
 function shareCanonicalImages(gltf){
+ pruneDeadWeakRefs(canonicalImageData);
  const hashes=gltf?.__imageHashes,parser=gltf?.parser;
  if(!hashes?.length||!parser?.json?.textures||!gltf.scene)return 0;
  let shared=0;const seen=new Set();
- gltf.scene.traverse(o=>{
+ walk98(gltf.scene,o=>{
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials)for(const tex of Object.values(m||{})){
    const src=tex?.isTexture?tex.source:null;
@@ -476,6 +836,7 @@ function textureShareKey(tex,hash){
   tex.anisotropy||1,v(tex.repeat),v(tex.offset),v(tex.center),tex.rotation||0].join('|');
 }
 function shareIdenticalTextures(gltf){
+ pruneDeadWeakRefs(canonicalTextures);
  const hashes=gltf?.__imageHashes,parser=gltf?.parser;
  if(!hashes?.length||!parser?.json?.textures||!gltf.scene)return {shared:0,bytesAvoided:0};
  let shared=0,bytesAvoided=0,dataCapped=0;
@@ -486,7 +847,7 @@ function shareIdenticalTextures(gltf){
     used as a colour map is never capped. Detail-only change. */
  const DATA_SLOTS=new Set(['normalMap','roughnessMap','metalnessMap','aoMap','bumpMap','displacementMap']);
  const colorHashes=new Set(),cappedSources=new Set();
- gltf.scene.traverse(o=>{
+ walk98(gltf.scene,o=>{
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials){if(!m)continue;
    for(const [key,tex] of Object.entries(m)){
@@ -523,7 +884,7 @@ function shareIdenticalTextures(gltf){
    canonicalTextures.set(shareKey,typeof WeakRef==='function'?new WeakRef(tex):{deref:()=>tex});
   }
  };
- gltf.scene.traverse(o=>{
+ walk98(gltf.scene,o=>{
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials){
    if(!m)continue;
@@ -540,7 +901,7 @@ function shareIdenticalTextures(gltf){
    spacecraft is never capped. */
 function capSceneTextures(root,maxDimension){
  const sources=new Map();let capped=0,bytesBefore=0,bytesAfter=0;
- root?.traverse(o=>{
+ walk98(root,o=>{
   const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
   for(const m of materials)for(const tex of Object.values(m||{})){
    const src=tex?.isTexture?tex.source:null;
@@ -590,8 +951,19 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
  // offsets cannot be used with the original verified range reader.
  for(const originalId of owned){
   const node=objects.get(originalId);
-  function mark(o,path){
-   if(o!==node&&reverse.has(o))return;
+  /* deep-local-98: mark was hand recursion over the GLB node tree
+   * (stack-bound on a deep export, exponential on a shared one).
+   * Iterative preorder carrying the same stable path strings, same
+   * prune at other assemblies' roots, each node once, capped. */
+  function mark(rootNode,rootPath){
+   const seenMark=new Set(),stackMark=[{o:rootNode,path:rootPath}];let walkedMark=0;
+   while(stackMark.length){
+   const itemMark=stackMark.pop(),o=itemMark.o,path=itemMark.path;
+   if(!o||typeof o!=='object')continue;
+   if(seenMark.has(o)){walkStats98.sharedSkipped++;continue;}
+   if(walkedMark>=MAX_WALK98){walkStats98.truncated+=1+stackMark.length;break;}
+   seenMark.add(o);walkedMark++;
+   if(o!==node&&reverse.has(o))continue;
    const g=o.geometry;
    if(g&&o.isMesh&&!o.isSkinnedMesh&&!o.isInstancedMesh&&!Object.keys(g.morphAttributes||{}).length&&Object.values(g.attributes).every(a=>!a.isInterleavedBufferAttribute&&a.array)&&!g.userData.v60StreamSource){
     const key=originalId+':'+path;g.userData.v60StreamSource={assembly:id,key,kind,direct:gpuCandidate?null:directGeometry(gltf.parser,o)};geometrySources.set(key,g);
@@ -610,7 +982,9 @@ async function loadAssembly(T,id,onProgress,gpuCandidate=false){
      }
     }});
    }
-   o.children.forEach((c,i)=>mark(c,path+'.'+i));
+   const kidsMark=Array.isArray(o.children)?o.children:[];
+   for(let i=kidsMark.length-1;i>=0;i--)stackMark.push({o:kidsMark[i],path:path+'.'+i});
+   }
   }
   mark(node,'root');
  }
@@ -640,6 +1014,7 @@ function compressedTextureLayout(t){
  return JSON.stringify([t.format,t.type,t.image.width,t.image.height,levels]);
 }
  async function reloadAssemblyGeometry(T,id,targets,images=new Map(),compressed=new Map()){
+  if(imageDecodeZombie){const e=Error('Original image decode still settling');e.code='IMAGE_DECODE_TIMEOUT';throw e;}
   const originalKind=V60_PARTITIONS[id]?.kind;if(!originalKind)throw Error('Unknown restore assembly');
   const kinds=new Set([...targets.values()].map(g=>g.userData?.v60StreamSource?.kind||originalKind).concat([...images.values()].map(s=>s.v60StreamSource?.kind||originalKind),[...compressed.values()].map(e=>e.source.v60StreamSource?.kind||originalKind)));
   if(kinds.size>1)throw Error('Mixed asset representations in restore');
@@ -655,12 +1030,13 @@ function compressedTextureLayout(t){
      const result=await restoreDirect(T,reader,targets,images),range=reader.report();
      return {...result,cachedBytes:range.verifiedBytes,range};
     }catch(e){
+     if(e&&e.code==='IMAGE_DECODE_TIMEOUT')throw e; /* zombie alive: no second parse */
      console.warn('Verified range unavailable; restoring via verified package',e.message);
     }finally{reader?.close();}
     const blob=await readParts(kind);
     const result=await restoreDirect(T,blob,targets,images);
     return {...result,cachedBytes:assetMetrics[kind]?.cachedBytes||0};
-   }catch(e){console.warn('Selective original restore fallback',id,e.message);}
+   }catch(e){if(e&&e.code==='IMAGE_DECODE_TIMEOUT')throw e;console.warn('Selective original restore fallback',id,e.message);}
   }
   const part=await loadAssembly(T,id,undefined,gpuCandidate);
   const prepared=[],preparedImages=[],preparedCompressed=[];
@@ -729,21 +1105,21 @@ async function loadPartitioned(T,onProgress,gpuCandidate=false){
   }
   const animations=[...clips].filter(([,c])=>c.tracks.length).map(([name,c])=>new T.AnimationClip(name,c.duration,c.tracks));
   if(animations.length!==41)throw Error('Active launch clip inventory mismatch '+animations.length);
-  root.updateMatrixWorld(true);
+  updateMatrixWorld98(root,true);
   return {scene:root,animations,partitioned:true,size:total,assemblyReport:loaded.map(p=>({id:p.id,kind:p.kind,bytes:p.bytes,nodes:p.owned.size,clips:p.clips.length,sha256:p.manifest.sha256,loadedSHA256:p.loadedSHA256})),ownerCount:owners.size};
  }catch(e){disposeAssetScenes([root,...loaded.map(p=>p.scene)]);throw e;}
 }
 async function usePartitionedLaunch(params){
  if(params.get('v60stream')==='1')return true;
  if(params.get('v60stream')==='0'||params.has('launchqa')||params.has('v60'))return false;
- try{const r=await fetch(base+'v60-streaming-approved.json',{cache:'no-store'});if(!r.ok)return false;const m=await r.json();return m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.runtimeValidated===true&&m.packages?.every(p=>V60_PARTITIONS[p.id]?.sha===p.sha256)&&m.packages.length===3;}catch{return false;}
+ try{const r=await fetchBounded89(base+'v60-streaming-approved.json',{cache:'no-store'}); /* deep-local-89 bounded approval check */if(!r.ok)return false;const m=await r.json();return m.sourceSHA256===DRAGON_SOURCE.masterSHA256&&m.runtimeValidated===true&&m.packages?.every(p=>V60_PARTITIONS[p.id]?.sha===p.sha256)&&m.packages.length===3;}catch{return false;}
 }
 /* The GLTFLoader build (three r180) creates math objects (Matrix4,
    Sphere, ...) whose prototypes lack methods the newer renderer build
    calls (determinantAffine, intersectsFrustum) — the CI browser job
    died on exactly that. Re-home every imported node's math objects
    into the renderer's THREE classes, copying values. */
-function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
+function adopt(T,obj){const seen=new WeakSet();walk98(obj,o=>{
  const proto=(v,C)=>{if(v&&C&&C.prototype)Object.setPrototypeOf(v,C.prototype);};
  proto(o.position,T.Vector3);proto(o.scale,T.Vector3);
  proto(o.quaternion,T.Quaternion);proto(o.rotation,T.Euler);
@@ -767,10 +1143,10 @@ function adopt(T,obj){const seen=new WeakSet();obj.traverse(o=>{
 });return obj;}
 async function load(blob,T){const prepared=memoryConstrainedDevice()?await dedupeGLBImages(blob):{blob,hashes:[]};const l=await loader(),url=URL.createObjectURL(prepared.blob);try{const g=await l.loadAsync(url);g.__imageHashes=prepared.hashes;shareCanonicalImages(g);if(memoryConstrainedDevice())g.__sharedTextures=shareIdenticalTextures(g);if(T&&g.scene)adopt(T,g.scene);return g;}finally{URL.revokeObjectURL(url);l.ktx2Loader?.dispose();}}
 async function pad(T,L,parent,blob){
- const gltf=blob?.parsedGLTF||await load(blob,T),obj=gltf.scene;obj.updateMatrixWorld(true);
+ const gltf=blob?.parsedGLTF||await load(blob,T),obj=gltf.scene;updateMatrixWorld98(obj,true);
  if(memoryConstrainedDevice()&&!(typeof location!=='undefined'&&new URLSearchParams(location.search).has('launchqa')))L.padTextureCap=capSceneTextures(obj,256);
- const apron=obj.getObjectByName('pad_apron'),anchor=apron||obj;
- const box=new T.Box3().setFromObject(anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
+ const apron=find98(obj,'pad_apron'),anchor=apron||obj;
+ const box=box98(new T.Box3(),anchor),sz=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
  if(!Number.isFinite(sz.x+sz.y+sz.z)||Math.max(sz.x,sz.z)<=0)throw Error('Invalid pad apron bounds');
  const root=new T.Group();root.name='Original imported launch complex';root.add(obj);
  // The whole source includes terrain, roads, lagoon, trees and lightning masts.
@@ -780,8 +1156,8 @@ async function pad(T,L,parent,blob){
  const ground=L.importedPad?.userData.groundY??(L.padPos.y-1.7);
  root.position.set(L.padPos.x,ground+.18,L.padPos.z);
  // Replace only the source's generic landscape, retaining its authored structures.
- for(const name of ['env_terrain','env_lagoon']){const node=obj.getObjectByName(name);if(node)node.visible=false;}
- parent.add(root);root.updateMatrixWorld(true);
+ for(const name of ['env_terrain','env_lagoon']){const node=find98(obj,name);if(node)node.visible=false;}
+ parent.add(root);updateMatrixWorld98(root,true);
  /* Batch 11: the pad GLB authors no transmission material today
   * (its glass/water are opaque), but gate generically so a future
   * transmissive pad material cannot silently reintroduce three's
@@ -789,7 +1165,7 @@ async function pad(T,L,parent,blob){
   * Exact-QA (effects() null) keeps authored values. */
  const padGateQuality=window.UniverseRuntime?.effects();
  L.transmissionGatePad=window.LunxModel?.applyTransmissionGate?.(root,padGateQuality?padGateQuality.transmission!==false:true)||null;
- const b=new T.Box3().setFromObject(root),a=new T.Box3().setFromObject(anchor);
+ const b=box98(new T.Box3(),root),a=box98(new T.Box3(),anchor);
  root.userData.baseScale=scale;root.userData.baseY=root.position.y;root.userData.groundY=ground;root.userData.height=sz.y*scale;root.userData.deckOffset=0;root.userData.originalBounds={min:box.min.toArray(),max:box.max.toArray()};root.userData.apronBounds={min:a.min.toArray(),max:a.max.toArray()};root.userData.siteBounds={min:b.min.toArray(),max:b.max.toArray()};root.userData.anchorName=anchor.name;
  const ui=document.getElementById('lcPadScale');if(ui)ui.value='75';const y=document.getElementById('lcPadOffset');if(y)y.value='0';
  if(L.importedPad)L.importedPad.removeFromParent();L.importedPad=root;if(L.legacyPad?.[0])L.legacyPad[0].visible=false;L.padDeckY=root.position.y;
@@ -800,14 +1176,13 @@ async function pad(T,L,parent,blob){
   /* Fence and opaque plant dressing batch like any rigid leaf (BLEND/
      alphaTest foliage stays ineligible inside batchEligible); animated,
      effect, road-surface and vehicle subtrees stay unbatched. */
-  const allow=o=>{let p=o;while(p&&p!==root){if(/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|asphalt|tarmac|pavement|apron|vehicle|car|truck/i.test(p.name+' '+(p.material?.name||'')))return false;p=p.parent;}return p===root;};
+  const allow=o=>{let ok=false,bad=false;ancestors98(o,function(p){if(p===root){ok=true;return false;}if(/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|road|asphalt|tarmac|pavement|apron|vehicle|car|truck/i.test(p.name+' '+(p.material?.name||''))){bad=true;return false;}});return ok&&!bad;}; /* deep-local-98 */
   /* Same plant/fence classification universe-scene-lod.js uses, so a
      fence batch and a tree batch never merge and each batch mesh is
      distance-gated at the 1500 m site range for its kind. */
-  const classify=o=>{let p=o;while(p&&p!==root){const n=p.name||'';
-   if(/^env_dl_fence_\d+_\d+$/i.test(n)||/^perimeter-fence-panel/i.test(n))return 'fence';
-   if(/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i.test(n)||/^CommonTree/i.test(n))return 'tree';
-   p=p.parent;}return null;};
+  const classify=o=>{let kind=null;ancestors98(o,function(p){if(p===root)return false;const n=p.name||'';
+   if(/^env_dl_fence_\d+_\d+$/i.test(n)||/^perimeter-fence-panel/i.test(n)){kind='fence';return false;}
+   if(/^env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+$/i.test(n)||/^CommonTree/i.test(n)){kind='tree';return false;}});return kind;}; /* deep-local-98 */
   /* Perf30 batch 2: exact material dedupe for the imported pad, the
    * same gate batch 1 used for V60 site scenery (constrained/mobile
    * production only, never launchqa — this whole block already
@@ -971,5 +1346,5 @@ async function auto(T,L,parent,onReady){
   if(button&&!button.disabled&&onReady)onReady();
  }
 }
-window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract};
+window.LunxAssets={moduleImportFailed:()=>moduleImportFailure,moduleRecoveryAttempted,freshReloadForModule,isModuleImportError,moduleRecoveryUrl,dedupeGLBImages,capSceneTextures,shareIdenticalTextures,disposeAssetScenes,openVerifiedRangeReader,directAccessor,glbBinaryRange,restoreDirect,transportEntry,readGzipPart,finishStartup:()=>startupJournal(null),requestPersistence,cacheStorageStatus,readParts,load,loadAssembly,reloadAssemblyGeometry,loadPartitioned,validatePartitionManifest,validateGPUCandidate,validateGPURelease,approvedGPURelease,compressedTextureLayout,GPU_CANDIDATES,V60_PARTITIONS,pad,auto,source,setRenderer,DRAGON_SOURCE,vehicleAssetOrder,launchAssetVariant,assetMetrics,validateDragonExtractManifest,approvedDragonExtract,walkStats98};
 })();
