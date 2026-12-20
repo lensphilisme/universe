@@ -70,7 +70,7 @@ test('desktop Heavy: dragon view trackPos follows Dragon, not landed centre boos
 });
 
 test('Return click keeps chosen view (deep-local-44/49)', () => {
-  assert.match(app, /st\.returnAcc=0;lcTrackS2=true;\/\* deep-local-49 same view on return \*\//);
+  assert.match(app, /st\.returnAcc=0;lcTrackS2=true;if\(st\.snap\?\.escape\)st\.done=true;/);
   assert.doesNotMatch(app, /st\.returnAcc=0;lcTrackS2=true;if\(window\.UniverseLaunchCam/);
 });
 
