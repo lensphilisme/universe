@@ -209,8 +209,8 @@ test('wiring: drain step, capsule visible at activate, central heavy gate', () =
   /* Polish39: chosen view maps across handoff instead of forced
      chase; capsule still visible at activate when that view shows it. */
   assert.match(activate, /capsuleChaseWanted=_hv\.chase/);
-  assert.match(activate, /S\.flight\.physicalTransfer\.chase=_hv\.chase/); /* deep-local-65 */
-  assert.match(activate, /handoffView\(_lc\.mode\(\),Object\.assign\(\{\},_lc\.debug\(\)/);
+  assert.match(activate, /_tf\.chase=_hv\.chase/); /* deep-local-114 all-stops handoff */
+  assert.match(activate, /handoffStops\(_lc\.mode\(\),_lc\.viewsSnapshot\(\)/); /* deep-local-114 all stops */
   assert.match(activate, /destinationReturnModel\.group\.visible=true/,
     'ready capsule visible from first destination frame');
   assert.match(app, /transfer\?\.chase\|\|transfer\?\.capsuleChaseWanted/,

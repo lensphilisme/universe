@@ -239,7 +239,7 @@ test('kit jettison preserves position, momentum and original shield; parachute c
  const r=st.returnVehicle;P.commandDragonReturn(st,'chutes-manual');
  st.air={id:'earth',h:5000,speed:150,q:1000,relative:[-150,0,0],up:[1,0,0]};
  P.returnAerodynamics(st,st.air,1);assert.equal(r.phase,'drogue'); /* deep-local-42 manual does not clear queued Deploy */
- st.air={...st.air,h:1800,speed:70,q:500,relative:[-70,0,0]};assert.equal(P.commandDragonReturn(st,'main'),true);P.returnAerodynamics(st,st.air,12);assert.equal(r.phase,'main');
+ st.air={...st.air,h:1800,speed:70,q:500,relative:[-70,0,0]};assert.equal(P.commandDragonReturn(st,'main'),true);P.returnAerodynamics(st,st.air,1);assert.equal(r.phase,'drogue','deep-local-121 mains held for drogue reef dwell');P.returnAerodynamics(st,st.air,5);P.returnAerodynamics(st,st.air,1);assert.equal(r.phase,'main');
 });
 test('attached Dragon X completes numerical Earth recovery with mass-dependent drag',()=>{
  const b=P.bodies.earth,R=b[0]+400000,point={id:'earth',p:[0,0,0],v:[0,0,0],mu:b[1],radius:b[0],omega:[0,0,0]},st=P.beginDragonXReturn(P.start([R,0,0],[0,Math.sqrt(b[1]/R),0]),0);

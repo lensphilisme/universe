@@ -123,7 +123,7 @@ test('every static button has an accessible name; inputs are labelled', () => {
   const buttons = [...body.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
   // 76 since deep-local-98 deleted the flightHud buttons (79 since
   // the picker split, deep-local-52); exact inventory, loop must run.
-  assert.equal(buttons.length, 76, 'inventory: ' + buttons.length + ' static buttons');
+  assert.equal(buttons.length, 78, 'inventory: ' + buttons.length + ' static buttons'); /* deep-local-116 +2 watchdog Reload/Keep-waiting */
   assert.ok(!body.includes('id="flightHud"') && !body.includes('id="transitHud"'),
     'dead HUD buttons deleted');
   for (const [, attrs, inner] of buttons) {

@@ -105,7 +105,7 @@ test('recorder camera semantics: capsule distance separate from pad', () => {
   assert.match(app, /S\.flight\.physicalTransfer\.fromLaunch\)\?physicalGuidanceLabel\(S\.flight\.physicalTransfer\)/);
 });
 
-test('dragon view reframes stale zoom to 24 m on select', async () => {
+test('dragon view preserves chosen zoom on select (deep-local-114)', async () => {
   const Cam = (await import('../universe-launch-cam.js')).default ||
     globalThis.UniverseLaunchCam;
   const cam = Cam && Cam.set ? Cam : null;
@@ -113,11 +113,12 @@ test('dragon view reframes stale zoom to 24 m on select', async () => {
   cam.reset();
   cam.set('dragon');
   assert.equal(cam.debug().dist, 24);
-  // Zoom far out, leave, return: framing restored.
+  // Zoom far out, leave, return: chosen distance preserved.
   for (let i = 0; i < 40; i++) cam.zoomWheel(120);
-  assert.ok(cam.debug().dist > 60, 'zoomed out ' + cam.debug().dist);
+  const zoomed = cam.debug().dist;
+  assert.ok(zoomed > 60, 'zoomed out ' + zoomed);
   cam.set('chase'); cam.set('dragon');
-  assert.equal(cam.debug().dist, 24, 'dragon reframed on select');
+  assert.equal(cam.debug().dist, zoomed, 'dragon distance preserved on select');
   cam.reset();
 });
 

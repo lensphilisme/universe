@@ -357,7 +357,7 @@ test('flight HUD collapses to one small bubble; the bubble opens it, nothing hid
   // leaving a launch resets it to collapsed (bubble only).
   assert.match(app, /function lcHudBubbleSync\(\)\{var b=document\.getElementById\('launchHudBubble'\); if\(!b\)return;/);
   assert.match(app, /lcBind\('launchHudBubble','onclick',function\(\)\{document\.body\.classList\.toggle\('launch-hud-open'\); lcHudBubbleSync\(\);/);
-  assert.match(app, /document\.body\.classList\.remove\('launch-hud-open'\); lcHudBubbleSync\(\);/);
+  assert.match(app, /handoff preserves HUD/); /* deep-local-111 */
 });
 
 test('the TLE fallback banner never crosses the booster during a launch', () => {
@@ -500,5 +500,5 @@ test('beginning at the pad does not force-close a HUD the user opened while load
   // (document.body: bare `body` was the takeover-1 entry crash on the
   // owner's phone — this pin previously matched the buggy text while
   // no test executed the route; tests/entry-clock-profile.test.mjs does.)
-  assert.match(app, /if\(changed\)\{document\.body\.classList\.remove\('launch-hud-open'\);lcHudBubbleSync\(\);\}/);
+  assert.match(app, /if\(changed\)\{lcHudBubbleSync\(\);\}/); /* deep-local-111 */
 });
