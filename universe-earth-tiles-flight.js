@@ -557,7 +557,16 @@ function mount(T,E,group,origin,texture,globalDEM){
   * same textures/terrain, detail by distance only) until
   * resident <= target. Sequenced budget per call so disposal
   * itself is not a burst. */
+ /* deep-local-112: while the Earth tile holder borrows these tiles
+  * into the destination scene they ARE the drawn Earth — every
+  * shed path (anticipateShed, handoff drain, release-duplicate and
+  * this module's own anticipate-target shed in update) must hold.
+  * The gate lives here, at the single shed entry, so no caller can
+  * bypass it; app borrow/return flips it via setHolderActive. */
+ let holderActive=false;
+ function setHolderActive(v){holderActive=!!v;stats.holderActive=holderActive;return holderActive;}
  function shedResident(target,budget){
+  if(holderActive)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0,gated:'earth-holder'}; /* deep-local-112 */
   if(!mobile||!Number.isFinite(target)||stats.resident<=target)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0};
   const before=stats.resident;let left=budget==null?24:budget,evicted=0,cancelled=0;
   /* takeover-seq: the first candidate subtree used to dispose
@@ -694,7 +703,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   stats.resident=0;stats.loading=0;stats.buildQueued=0;stats.visible=0;stats.committed=0;stats.nodes=0;
   return true;
  }
- return {update,stats,parent,shedResident,dispose,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){/* deep-local-104: ms=Infinity/huge looped settle forever; live callers pass 3500/14000. */const wait=Number.isFinite(ms)?Math.max(0,Math.min(60000,ms)):10000;const end=performance.now()+wait;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
+ return {update,stats,parent,shedResident,setHolderActive,dispose,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){/* deep-local-104: ms=Infinity/huge looped settle forever; live callers pass 3500/14000. */const wait=Number.isFinite(ms)?Math.max(0,Math.min(60000,ms)):10000;const end=performance.now()+wait;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
 
   return { mount: mount };

@@ -42,11 +42,32 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  // entered in the kit field always adds to the launch payload.
  const tank=crew&&root.UniverseDraco?root.UniverseDraco.inventory(capsuleKg,declaredKg,shield.extraDryKg):null; /* deep-local-54 */
  const fuelKg=tank?tank.fuelKg:declaredKg;
+ /* deep-local-118 capacity/architecture pricing: propellantCapacityKg
+  * was catalogued but never priced — Dragon+SM/Orion declared
+  * 20,000 kg against an 8,600 kg ESM tank and the plan silently
+  * priced it as tankage-free fuel (onboardKg even reported 0).
+  * Declared fuel is still honoured exactly, never capped: fuel
+  * beyond capacity is external kit, and for the SM/Orion
+  * architectures that kit carries tank dry mass (8% of excess,
+  * modelled) in dry/flown/Δv. Crew Dragon's kit is the proven
+  * declared-mass architecture (37,987 kg round trip unchanged):
+  * labelled external kit, no new tank mass invented for it. */
+ const capacityKg=craft.propellantCapacityKg;
+ const onboardKg=tank?tank.onboardKg:Math.min(fuelKg,capacityKg);
+ const capacityExceededKg=Math.max(0,fuelKg-capacityKg);
+ const KIT_TANK_FRACTION=0.08;
+ const kitTankDryKg=crew?0:capacityExceededKg*KIT_TANK_FRACTION;
+ const architecture=capacityExceededKg>0
+  ?(crew?'external declared kit beyond onboard tank':'external kit beyond service-module tank (tank dry mass priced)')
+  :(crew?'onboard tank':'service-module tank');
+ const capacityWarning=capacityExceededKg>0
+  ?fmtKg(capacityExceededKg)+' kg of fuel exceeds the '+fmtKg(capacityKg)+' kg '+(crew?'onboard tank':'service-module tank')+' — flown as external kit'+(crew?' (declared kit mass, proven architecture)':', +'+fmtKg(kitTankDryKg)+' kg kit tank dry mass priced')+'; declared fuel honoured, physics decides'
+  :null;
  /* Dry mass from its own terms, not flown-fuel: at declared
   * 1e308 kg the subtraction cancelled to dry 0 and dv Infinity.
   * log1p(fuel/dry) likewise stays finite for every finite
   * input; flown/required saturate at MAX_VALUE, never throw. */
- const dryKg=tank?tank.dryKg:Math.max(dryFloor,capsuleKg-fuelKg);
+ const dryKg=(tank?tank.dryKg:Math.max(dryFloor,capsuleKg-fuelKg))+kitTankDryKg;
  const flownMassKg=Math.min(Number.MAX_VALUE,dryKg+fuelKg);
  const dvMps=fuelKg>0?ispS*g0*Math.log1p(fuelKg/dryKg):0;
  let requiredDvMps=0;
@@ -58,9 +79,22 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
  let requiredFuelKg=0;
  if(requiredDvMps>0){
   const ratio=Math.exp(requiredDvMps/(ispS*g0));
-  requiredFuelKg=Math.min(Number.MAX_VALUE,tank?Math.ceil(Math.max(0,dryKg*(ratio-1)-tank.onboardKg)):Math.ceil(ratio<=capsuleKg/dryFloor?capsuleKg*(1-1/ratio):dryFloor*(ratio-1)));
+  /* deep-local-118: non-crew required fuel inverts the same
+   * capacity architecture (excess kit tank dry mass grows with
+   * excess), so requiredFuelKg actually buys requiredDvMps. */
+  if(tank)requiredFuelKg=Math.min(Number.MAX_VALUE,Math.ceil(Math.max(0,dryKg*(ratio-1)-tank.onboardKg)));
+  else{
+   const baseDry=Math.max(dryFloor,capsuleKg-capacityKg);
+   const withinCap=baseDry*(ratio-1);
+   if(withinCap<=capacityKg)requiredFuelKg=Math.ceil(withinCap);
+   else{
+    const denom=1+KIT_TANK_FRACTION-KIT_TANK_FRACTION*ratio;
+    const excess=denom>0?(ratio*baseDry-baseDry-capacityKg)/denom:Infinity;
+    requiredFuelKg=Number.isFinite(excess)?Math.min(Number.MAX_VALUE,Math.ceil(capacityKg+Math.max(0,excess))):Number.MAX_VALUE;
+   }
+  }
  }
- const kitRaw=tank?tank.kitKg:Math.max(0,dryFloor+fuelKg-capsuleKg);
+ const kitRaw=tank?tank.kitKg:capacityExceededKg; /* deep-local-118 kit = fuel beyond tank capacity, not all fuel */
  /* deep-local-101 pricing honesty: requiredDvMps is the
   * DEPARTURE lower bound only (Moon transfer / Earth escape
   * for Mars and every other body) — capture and return cost
@@ -69,7 +103,7 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
   * by departureOnly/captureIncluded so a Jupiter/Mars plan
   * can never read as a priced orbit. */
  const departureOnly=requiredDvMps>0;
- return{spacecraft:craft.id||'crew-dragon',declaredKg,onboardKg:tank?.onboardKg||0,thrustN:craft.thrustN,ispS,fuelKg,dryKg,dryFloorKg:dryFloor,capsuleKg,capsuleInputKg,capsuleFloorKg,belowDryFloor,dryFloorEnforced:belowDryFloor,capsuleWarning,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Number.isFinite(kitRaw)?kitRaw:declaredKg,dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps,sufficientForDeparture:dvMps>=requiredDvMps,departureOnly,captureIncluded:false,destination:typeof destination==='string'?destination.slice(0,64):null};
+ return{spacecraft:craft.id||'crew-dragon',declaredKg,onboardKg,capacityKg,capacityExceededKg,kitTankDryKg,architecture,capacityWarning,thrustN:craft.thrustN,ispS,fuelKg,dryKg,dryFloorKg:dryFloor,capsuleKg,capsuleInputKg,capsuleFloorKg,belowDryFloor,dryFloorEnforced:belowDryFloor,capsuleWarning,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Number.isFinite(kitRaw)?kitRaw:declaredKg,dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps,sufficientForDeparture:dvMps>=requiredDvMps,departureOnly,captureIncluded:false,destination:typeof destination==='string'?destination.slice(0,64):null};
 }
 /* deep-local-98: the exported catalog was mutable — one poisoned
  * entry (thrust/isp) repriced every later plan. Freeze entries,
