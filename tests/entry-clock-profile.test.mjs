@@ -61,8 +61,8 @@ test('entry route: first syncClockProfile after choosing Simulation does not thr
   const s = makeSandbox('simulation');
   s.syncClockProfile(); // _clockPhysical null -> changed: the owner crash
   assert.equal(s.classes.has('sim-clock-context'), true);
-  assert.equal(s.classes.has('launch-hud-open'), false,
-    'HUD bubble collapsed on Simulation entry, as intended');
+  assert.equal(s.classes.has('launch-hud-open'), true,
+    'deep-local-111 HUD state preserved on Simulation entry');
   assert.equal(s.hudSyncs, 1);
 });
 
@@ -82,7 +82,7 @@ test('profile flips both ways and steady frames stay clean', () => {
   s.classes.add('launch-hud-open');
   s.syncClockProfile();
   assert.equal(s.classes.has('sim-clock-context'), true);
-  assert.equal(s.classes.has('launch-hud-open'), false);
+  assert.equal(s.classes.has('launch-hud-open'), true); /* deep-local-111 preserved */
   s.window.UniverseEntry.chosen = 'observation';
   s.syncClockProfile();
   assert.equal(s.classes.has('sim-clock-context'), false);
@@ -128,7 +128,6 @@ test('no bare body. reference remains in app.js outside locals/params/comments',
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
   assert.doesNotMatch(code, /(^|[^A-Za-z0-9_$.])body\.classList/,
     'bare body.classList (the takeover-1 entry crash) must not return');
-  assert.match(extractSyncClockProfile(),
-    /document\.body\.classList\.remove\('launch-hud-open'\)/,
-    'syncClockProfile uses document.body like the line above it');
+  assert.match(extractSyncClockProfile(), /lcHudBubbleSync\(\)/,
+    'deep-local-111 syncClockProfile preserves HUD state');
 });

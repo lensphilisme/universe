@@ -365,7 +365,7 @@ test('tranche A map: window scratch distinct from bubble scratch — interleave 
   const gWin = M.liveGeometry(h.api._mapWindowInput, h.api._mapWindowGeom);
   assert.equal(gWin, h.api._mapWindowGeom);
   assert.notEqual(gWin, gLive, 'distinct scratches');
-  assert.equal(gWin.verdict, 'INTERCEPT');
+  assert.equal(gWin.verdict, 'INTERCEPT — plane only, Δv unpriced');
   assert.deepEqual(clone(gLive), liveBefore,
     'bubble geometry untouched by window render');
   /* dvAvailableMps:null (pooled) === omitted field (old literal). */
@@ -386,7 +386,10 @@ test('tranche A map golden: liveGeometry values pinned', () => {
   assert.equal(g, scratch);
   assert.deepEqual(clone(g), {
     live: true, phase: 'departure', planeDeg: 51.9, intercept: false,
-    verdict: 'MISS — no lunar orbit', fuelShort: false, fuelPriced: true,
+    verdict: 'MISS — plane misaligned, no lunar orbit', fuelShort: false, fuelPriced: true,
+    planner: { verdict: 'MISS — plane misaligned, no lunar orbit', intercept: false,
+      planeOk: false, fuelOk: true, dvMarginMps: null, dvRequiredMps: null, returning: false },
+    dvRequiredMps: null, dvMarginMps: null,
     moonStateValid: true, dvAvailableMps: 3600, /* deep-local-101 fields */
     reachableApoKm: null, apoFrac: null, moonDeg: 0,
     arrivalDeg: -113.00000000000001, arrivalAheadDeg: 247,

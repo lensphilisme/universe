@@ -5,7 +5,7 @@ const ph=fs.readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8
 test('deep-local-47 ground handoff observer, cabin eye, pick acts, preset, align cap',()=>{
  const hv=globalThis.UniverseLaunchCam.handoffView('ground',{});
  assert.equal(hv.kind,'observer');assert.equal(hv.chase,false);assert.ok(!hv.cameraOrbit);
- assert.ok(app.includes('cabin stops reachable'));
+ assert.ok(app.includes('eye cycles EVERY preserved stop')); /* deep-local-114 */
  assert.ok(app.includes('pick in orbit acts'));
  assert.ok(app.includes("set('lcDragonFuel','24938')"));
  assert.ok(ph.includes('_alignDv'));

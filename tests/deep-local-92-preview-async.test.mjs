@@ -265,7 +265,7 @@ test('already-done solver and MAX_STEPS cap match sync semantics', async () => {
 
 test('app.js call site uses the generation-guarded async preview', () => {
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-  const start = app.indexOf('var lcReturnPreviewRun=null;');
+  const start = app.indexOf('var lcReturnPreviewRun=null,lcReturnTargetState='); /* deep-local-115 live target state */
   assert.ok(start > 0, 'preview run handle declared');
   const body = app.slice(start, app.indexOf('/* Polish35 audio', start));
   assert.match(body, /UniverseReturnPreview\.startPreview\(UniverseDragonReturn,initial,opts/);

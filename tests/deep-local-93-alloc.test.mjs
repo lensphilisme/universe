@@ -216,9 +216,9 @@ test('93 map: NaN dv/plane/input degrade to honest verdict, never poison', () =>
   const nanDv = M.liveGeometry(liveInput({ planeDeg: 1, dvAvailableMps: NaN }));
   assert.equal(nanDv.fuelShort, false, 'NaN dv is unknown, not fuel-short');
   assert.equal(nanDv.dvAvailableMps, null);
-  assert.equal(nanDv.verdict, 'INTERCEPT', 'plane verdict decides');
+  assert.equal(nanDv.verdict, 'INTERCEPT — plane only, Δv unpriced', 'plane verdict decides, labelled unpriced');
   const nanPlane = M.liveGeometry(liveInput({ planeDeg: NaN, dvAvailableMps: NaN }));
-  assert.equal(nanPlane.verdict, 'MISS — no lunar orbit');
+  assert.equal(nanPlane.verdict, 'MISS — plane misaligned, no lunar orbit');
   assert.equal(nanPlane.intercept, false);
   for (const inp of [null, undefined, 42, 'x']) {
     assert.equal(M.liveGeometry(inp).intercept, false);

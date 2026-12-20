@@ -11,7 +11,7 @@ test('deep-local-35 phasing adjust not 30d, watchdog sustained',()=>{
 });
 test('deep-local-35 camera 360 drag + no observatory controls in Simulation',()=>{
  assert.match(app,/window\.addEventListener\(name,e=>\{dcPointers\.delete/);
- assert.match(app,/const _pl=Math\.PI/);assert.match(app,/destinationCameraKind\(\)==='chase'\?\.009:\.007/);
+ assert.match(app,/cabin pitch clamp, chase 360/);assert.match(app,/_kind==='chase'\?\.009:\.007/); /* deep-local-114 kind resolved once */
  assert.match(app,/no OrbitControls constructed in Simulation/);assert.match(app,/createControls\(THREE\)/);
  assert.doesNotMatch(app,/controls\.enabled=true/);
 });

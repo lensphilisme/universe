@@ -11,10 +11,10 @@ test('deep-local-5 dragonsep is last event; handoff wait cannot deadlock on froz
  assert.ok(r.duration<sep.t+6.5,`duration ${r.duration} sep ${sep.t}`);
  /* deep-local-44: handoff waits for 30 sim-s separation watch in launch
     scene (dragonSepT epoch), retry queue survives mission-done below. */
- assert.match(app,/st\.dragonSepT===undefined\|\|snap\.t>=st\.dragonSepT\+30/);
+ assert.match(app,/var epoch=lcDragonSepEpoch\(st,snap\)/);assert.match(app,/epoch!==undefined&&\s*\(snap\.t>=epoch\+30/); /* deep-local-113 missed event derives epoch, watch never bypassed */
  assert.match(app,/if\(ev\.type==='dragonsep'\)st\.dragonSepT=ev\.t/);
  assert.match(app,/deep-local-5: handoff retry must survive mission-done/);
- assert.match(app,/st\.t=Math\.min\(st\.t\+launchClockStep\(dt\),Math\.max\(st\._doneT0\+10,\(st\.dragonSepT\?\?-Infinity\)\+30\)\)/); /* deep-local-89 clock reaches full separation watch */
+ assert.match(app,/st\.t=Math\.min\(st\.t\+launchClockStep\(dt\),Math\.max\(st\._doneT0\+10,\(lcDragonSepEpoch\(st,st\.snap\)\?\?-Infinity\)\+30\)\)/); /* deep-local-89/113 clock reaches full watch, epoch derived */
 });
 test('deep-local-5 LOD worldCenter refreshes stale child matrixWorld',()=>{
  /* deep-local-94: ancestor refresh memoized per scan generation —

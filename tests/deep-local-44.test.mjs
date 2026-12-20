@@ -22,6 +22,6 @@ test('deep-local-44 chosen view preserved handoff and return',()=>{
 });
 test('deep-local-44 separation watched in launch scene before handoff',()=>{
  assert.ok(app.includes('stage2SeparationLaunch'));
- assert.ok(app.includes('snap.t>=st.dragonSepT+30'));
+ assert.ok(app.includes('snap.t>=epoch+30')); /* deep-local-113 */
  assert.ok(app.includes("const _cap=_ph==='dragon-coast'?5:_ph==='orbit'?20:60;"));
 });

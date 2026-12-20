@@ -15,13 +15,13 @@ test('deep-local-37 impact judged in body-relative frame, not frozen centre',()=
  assert.ok(segDist(rel0,frozen1)<R||Math.hypot(...frozen1)>R,'frozen frame distorts segment');
 });
 test('deep-local-37 separation smooth sim-age ease-in',()=>{
- assert.match(app,/transfer\.state\.elapsed-transfer\._handoffElapsed/);
- assert.match(model,/dist=1\.2\*\(age-4\*\(1-Math\.exp\(-age\/4\)\)\)/);
+ assert.match(app,/transfer\.state\.elapsed-transfer\._handoffElapsed/);assert.match(app,/lcStage2AgeS\(transfer\)/); /* deep-local-113 sim age only */
+ assert.match(model,/return 1\.2\*\(age-4\*\(1-Math\.exp\(-age\/4\)\)\);/); /* deep-local-113 */
  const dist=a=>1.2*(a-4*(1-Math.exp(-a/4)));
  assert.ok(dist(0.1)<0.002,'starts from rest, no velocity jump');
  assert.ok(dist(60)>60&&dist(60)<72,'visible drift by 60 sim-s');
  assert.ok(dist(240)>240,'retires by distance');
 });
 test('deep-local-37 capsule roll locked, no own-axis turn',()=>{
- assert.equal((app.match(/roll locked to Earth-up basis/g)||[]).length,2);
+ assert.equal((app.match(/roll from transported basis, seeded Earth-up/g)||[]).length,2); /* deep-local-114 parallel-transport roll */
 });

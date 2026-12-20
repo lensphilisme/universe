@@ -137,7 +137,7 @@ test('batch62 crash fireball',()=>{const l=fs.readFileSync(new URL('../lunx-laun
 test('batch63 side core audio q + booms',()=>{assert.match(app,/batch63 side-core booms/);const f=fs.readFileSync(new URL('../universe-falcon.js',import.meta.url),'utf8');assert.match(f,/batch63 side-core q/);});
 
 test('batch64 separation visible, adoption rollback, restart teardown',()=>{
- assert.match(app,/function lcSeparationHandoffReady\(st,snap\)\{[\s\S]{0,300}snap\.t>=st\.dragonSepT\+30/); /* deep-local-44/89 separation watched 30 sim-s, single predicate */
+ assert.match(app,/function lcSeparationHandoffReady\(st,snap\)\{[\s\S]{0,300}snap\.t>=epoch\+30/); /* deep-local-44/89/113 separation watched 30 sim-s, single predicate, derived epoch */
  assert.match(app,/_rollbackAdoption=\(\)=>/);
  assert.match(app,/abort=\(\)=>\{_rollbackAdoption\(\)/);
  assert.match(app,/function startLaunch\(\)\{[\s\S]{0,900}exitLaunch\(\);S\.view\.surfaceActive=true;S\.view\.currentSurf=SURF\.earth/);
@@ -364,7 +364,7 @@ test('batch151 startup cap constrained',()=>assert.match(app,/batch151 weak desk
 test('batch152 fluid constrained',()=>{const f=fs.readFileSync(new URL('../universe-fluid.js',import.meta.url),'utf8');assert.match(f,/batch152 weak desktop fluid/);});
 test('batch153 vehicle lod constrained',()=>assert.match(app,/batch153 weak desktop LOD/));
 test('batch154 regional gate constrained',()=>{const f=fs.readFileSync(new URL('../universe-regional-tiles.js',import.meta.url),'utf8');assert.match(f,/batch154 weak desktop/);});
-test('batch155 s2 separation visible',()=>{const f=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');assert.match(f,/batch155 visible S2/);assert.match(app,/batch155/);});
+test('batch155 s2 separation visible',()=>{const f=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');assert.match(f,/createStage2Separation/);assert.match(app,/stage2Separation/);}); /* deep-local-113 single writer */
 test('batch156 post-handoff controls honest',()=>assert.match(app,/batch156/));
 test('batch157 transfer cues + seco act',()=>{assert.match(app,/batch157 transfer return cues/);const c=fs.readFileSync(new URL('../universe-cues.js',import.meta.url),'utf8');assert.match(c,/batch157 seco act/);});
 test('batch158 oversize upload idle',()=>assert.match(app,/batch158 oversize/));
