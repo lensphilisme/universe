@@ -141,8 +141,8 @@ test('74 shared core: CRAFT/CRAFT_SIZE_M/craftData Observation-only, MOONS Moon-
  const obsSeg=obs.slice(obs.indexOf('var MOONS=['),obs.indexOf('});',obs.indexOf('MOONS.push('))+3);
  const obsMoons=eval('(()=>{'+obsSeg+';return MOONS;})()');
  assert.equal(obsMoons.length,24);assert.equal(obsMoons[0].n,'Moon');assert.equal(obsMoons[23].n,'Charon');
- assert.ok(read('universe-build.js').includes('2026-12-19-deep-local-106'));
- assert.ok(read('index.html').includes('2026-12-19-deep-local-106'));
- assert.ok(read('simulation.html').includes('2026-12-19-deep-local-106'));
- assert.ok(read('observation.html').includes('2026-12-19-deep-local-106'));
+ assert.ok(read('universe-build.js').includes('2026-12-19-deep-local-107'));
+ assert.ok(read('index.html').includes('2026-12-19-deep-local-107'));
+ assert.ok(read('simulation.html').includes('2026-12-19-deep-local-107'));
+ assert.ok(read('observation.html').includes('2026-12-19-deep-local-107'));
 });
