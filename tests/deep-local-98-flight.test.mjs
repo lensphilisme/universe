@@ -54,7 +54,7 @@ test('98 owner preset exact and clean, stamp deep-local-98', () => {
     dv: 3787, req: 3132, reqKg: 17355, flown: 37987,
     vehicle: 'falcon-heavy', reserveT: 30, targetAltKm: 200 });
   assert.equal(s.warn, false, s.line);
-  assert.match(read('tools/shell.html'), /2026-12-19-deep-local-106/);
+  assert.match(read('tools/shell.html'), /2026-12-19-deep-local-107/);
   const sim = JSON.parse(read('simulation/manifest.json'));
   const obs = JSON.parse(read('observation/manifest.json'));
   assert.ok(sim.excludeScripts.includes('universe-observation.js'));

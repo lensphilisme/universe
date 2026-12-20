@@ -78,7 +78,7 @@ test('augment: shell/manifests/generated pages/TOTAL, stamp deep-local-98',()=>{
  const order=f=>shell.indexOf('src="'+f);
  for(const s of SPLITS){
   assert.ok(order(s.aug)>order(s.core),s.aug+' after core in shell');
-  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-19-deep-local-106"'),s.aug+' same stamp, no bump');
+  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-19-deep-local-107"'),s.aug+' same stamp, no bump');
  }
  const simMan=JSON.parse(read('simulation/manifest.json'));
  const obsMan=JSON.parse(read('observation/manifest.json'));
