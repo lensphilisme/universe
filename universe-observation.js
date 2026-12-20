@@ -130,7 +130,7 @@
     if (typeof targetAt !== 'function') throw new TypeError('targetAt must be a function (epochMs) -> [x, y, z] km');
     if (!Number.isFinite(epochMs)) throw new TypeError('epochMs must be a finite number');
     if (!(toleranceKm >= 0) || !Number.isFinite(toleranceKm)) throw new TypeError('toleranceKm must be a finite number >= 0');
-    if (!Number.isInteger(maxIterations) || maxIterations < 1) throw new TypeError('maxIterations must be a positive integer');
+    if (!Number.isInteger(maxIterations) || maxIterations < 1 || maxIterations > 10000) throw new TypeError('maxIterations must be a positive integer <= 10000'); /* deep-local-98 unbounded iteration */
     const startKm = startInput == null ? null : vec(startInput, 'startKm');
     const targetAtStartKm = vec(targetAt(epochMs), 'targetAt(epochMs) result');
 
@@ -316,7 +316,10 @@
 
   function ensurePlan(plan) {
     if (!plan || typeof plan !== 'object') throw new TypeError('transit plan must be an object');
-    return isVec(plan.control1Km) && isVec(plan.control2Km) ? plan : createTransitPlan(plan);
+    /* deep-local-98: a plan with control points but a NaN/missing
+       start or arrival slipped past and produced NaN points. */
+    return isVec(plan.control1Km) && isVec(plan.control2Km) &&
+      isVec(plan.startKm) && isVec(plan.arrivalKm) ? plan : createTransitPlan(plan);
   }
 
   /* Point at fraction k (0..1, clamped) along the curved path.
@@ -341,7 +344,7 @@
   function sampleTransit(planInput, segments) {
     const plan = ensurePlan(planInput);
     const n = segments == null ? 32 : segments;
-    if (!Number.isInteger(n) || n < 1) throw new TypeError('segments must be a positive integer');
+    if (!Number.isInteger(n) || n < 1 || n > 100000) throw new TypeError('segments must be a positive integer <= 100000'); /* deep-local-98 unbounded points array */
     const points = [];
     for (let i = 0; i <= n; i++) points.push(bezierPoint(plan, i / n));
     return points;

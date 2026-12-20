@@ -31,24 +31,49 @@
    * with screen x = +X and screen y(down) = +Z, a body with
    * positive angular momentum about +Y (the Moon) moves
    * counterclockwise on screen: at the right side it moves up. */
-  function projectNorthPole(rel) {
-    return { x: rel[0], y: rel[2] };
+  /* deep-local-91: a NaN/missing state vector must degrade to a
+   * labelled MISS at the origin, never throw (missing vector) or
+   * paint NaN coordinates (blank map) or read as INTERCEPT. */
+  function fin(v, d) { return (typeof v === 'number' && Number.isFinite(v)) ? v : (d || 0); } /* deep-local-101: true/'5'/[5] coerced into plane/dv readings */
+  /* deep-local-93: optional pooled `out`; default fresh. The 250 ms
+   * live path no longer projects through objects at all (angles
+   * computed from scalars in geometry/liveGeometry). */
+  function projectNorthPole(rel, out) {
+    var r = (out && typeof out === 'object') ? out : {};
+    r.x = fin(rel && rel[0]); r.y = fin(rel && rel[2]);
+    return r;
+  }
+  function angleOfRel(rel) {
+    return Math.atan2(-fin(rel && rel[2]), fin(rel && rel[0])) / D2R;
   }
   /* Angle of a projected point, degrees CCW from screen-right. */
   function screenAngleDeg(p) {
-    return Math.atan2(-p.y, p.x) / D2R;
+    /* deep-local-98: null point threw; non-finite coords read 0. */
+    return Math.atan2(-fin(p && p.y), fin(p && p.x)) / D2R;
   }
-  function norm360(deg) { return ((deg % 360) + 360) % 360; }
+  function norm360(deg) {
+    var d = fin(deg); /* deep-local-98: norm360(Infinity) was NaN and poisoned sweep/arrival */
+    return ((d % 360) + 360) % 360;
+  }
+  /* deep-local-98: a plane angle is 0..180 by definition; a huge
+   * finite reading (1e308) echoed into the result, priced a
+   * negative plane-change dv from sin(huge), and drawLive printed
+   * it with toFixed(1) — a 309-digit label rebuilt every 250 ms. */
+  function planeDegOf(v) { return Math.min(180, Math.abs(fin(v, 180))); }
 
   /* Plane-change cost at parking-orbit speed v (m/s):
    * dv = 2 v sin(angle/2). Real formula, live inputs. */
   function planeChangeDvMps(planeDeg, orbitSpeedMps) {
-    return 2 * orbitSpeedMps * Math.sin(Math.abs(planeDeg) * D2R / 2);
+    return 2 * Math.max(0, fin(orbitSpeedMps)) * Math.sin(planeDegOf(planeDeg) * D2R / 2);
   }
   /* Circular orbit speed at altitude altKm above Earth. */
   function parkingSpeedMps(altKm) {
     var mu = 3.986004418e14, R = 6371000;
-    return Math.sqrt(mu / (R + Math.max(0, altKm) * 1000));
+    /* deep-local-98: altKm 1e308 overflowed R+alt*1000 to
+     * Infinity and priced parking speed 0. Cap at a generous
+     * 1e7 km (walkthrough orbitSpeed cap); legit 200 km exact. */
+    var alt = Math.min(1e7, Math.max(0, fin(altKm, 200)));
+    return Math.sqrt(mu / (R + alt * 1000));
   }
 
   /* Geometry for one mode ('now' | 'hold'). Inputs are live:
@@ -56,33 +81,58 @@
    * inertial, Earth-centred) at launch and at estimated arrival.
    * The map is rotated so Moon-now sits on the right; arrival is
    * then ahead counterclockwise by the real ephemeris delta. */
-  function geometry(input) {
-    var nowP = projectNorthPole(input.moonNowRel);
-    var arrP = projectNorthPole(input.moonArrivalRel);
-    var rot = screenAngleDeg(nowP);
-    var arrivalDeg = norm360(screenAngleDeg(arrP) - rot);
-    var planeDeg = Math.abs(input.planeDeg);
+  /* deep-local-93: optional pooled `out` (consume before reuse);
+   * default fresh. Non-object input degrades to the same MISS as
+   * NaN fields instead of throwing on input.moonNowRel. */
+  function geometry(input, out) {
+    var inp = (input && typeof input === 'object') ? input : {};
+    var rot = angleOfRel(inp.moonNowRel);
+    var arrivalDeg = norm360(angleOfRel(inp.moonArrivalRel) - rot);
+    var planeDeg = planeDegOf(inp.planeDeg);
     /* Top-down projection of a ship at Moon distance in a plane
      * tilted by planeDeg: projected radius shrinks by cos(angle)
      * at maximum out-of-plane excursion — the visible miss. */
     var missFrac = Math.cos(Math.min(planeDeg, 89) * D2R);
-    var intercept = planeDeg <= 5;
-    return {
-      mode: input.mode,
-      planeDeg: planeDeg,
-      arrivalDeg: arrivalDeg,
-      moonNowDeg: 0,
-      missFrac: missFrac,
-      intercept: intercept,
-      verdict: intercept ? 'INTERCEPT' : 'MISS',
-      dvMps: planeChangeDvMps(planeDeg, input.orbitSpeedMps),
-      moonDistKm: Math.hypot(input.moonNowRel[0], input.moonNowRel[1], input.moonNowRel[2]) / 1000
-    };
+    /* deep-local-101: a zero/missing Moon vector with plane 0
+     * read INTERCEPT — fake success with no Moon state. */
+    var moonDistM = Math.hypot(fin(inp.moonNowRel && inp.moonNowRel[0]), fin(inp.moonNowRel && inp.moonNowRel[1]), fin(inp.moonNowRel && inp.moonNowRel[2]));
+    var moonValid = moonDistM > 0;
+    var intercept = moonValid && planeDeg <= 5;
+    var r = (out && typeof out === 'object') ? out : {};
+    r.mode = typeof inp.mode === 'string' ? inp.mode.slice(0, 64) : undefined; /* deep-local-101: non-string mode dropped, shape kept */
+    r.planeDeg = planeDeg;
+    r.arrivalDeg = arrivalDeg;
+    r.moonNowDeg = 0;
+    r.missFrac = missFrac;
+    r.intercept = intercept;
+    r.verdict = intercept ? 'INTERCEPT' : 'MISS';
+    r.dvMps = planeChangeDvMps(planeDeg, inp.orbitSpeedMps);
+    r.moonDistKm = Math.min(Number.MAX_VALUE, moonDistM) / 1000;
+    /* deep-local-101: flag only the invalid case so the valid
+     * geometry shape stays bit-identical for pinned goldens. */
+    if (moonValid) delete r.moonStateValid; else r.moonStateValid = false;
+    return r;
   }
 
   function pt(cx, cy, r, degCCW) {
     var a = degCCW * D2R;
     return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+  }
+  /* deep-local-93: draw/drawLive run every 250 ms and pt() allocated
+   * ~110 two-element arrays per draw (41+61 arc steps plus markers),
+   * and every setLineDash allocated its pattern. Canvas copies dash
+   * patterns (spec), and drawing never re-enters, so module
+   * scratches are safe: _ptLoop is consumed per arc step, the named
+   * points live for one draw call. Values identical to pt(). */
+  var _ptLoop = [0, 0], _moonNowPt = [0, 0], _moonArrPt = [0, 0],
+    _shipEndPt = [0, 0], _midPt = [0, 0], _shipPt = [0, 0],
+    _moonEndPt = [0, 0], _shipLineEndPt = [0, 0];
+  var DASH_NONE = [], DASH_44 = [4, 4], DASH_64 = [6, 4],
+    DASH_33 = [3, 3], DASH_23 = [2, 3];
+  function ptInto(out, cx, cy, r, degCCW) {
+    var a = degCCW * D2R;
+    out[0] = cx + r * Math.cos(a); out[1] = cy - r * Math.sin(a);
+    return out;
   }
   function arrow(ctx, x, y, dirDegCCW, size, color) {
     var a = dirDegCCW * D2R;
@@ -101,6 +151,8 @@
 
   /* Draw into a canvas sized w x h CSS pixels (caller scales DPR). */
   function draw(ctx, w, h, g, opts) {
+    if (!ctx || !g || typeof g !== 'object' || !(w > 0) || !(h > 0) ||
+        !Number.isFinite(w) || !Number.isFinite(h)) return g || null; /* deep-local-101 */
     opts = opts || {};
     var accent = g.intercept ? '#34d399' : '#fb923c';
     ctx.clearRect(0, 0, w, h);
@@ -112,41 +164,41 @@
     ctx.strokeStyle = 'rgba(59,130,246,.75)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
 
-    var moonNow = pt(cx, cy, R, 0);
-    var moonArr = pt(cx, cy, R, g.arrivalDeg);
+    var moonNow = ptInto(_moonNowPt, cx, cy, R, 0);
+    var moonArr = ptInto(_moonArrPt, cx, cy, R, g.arrivalDeg);
     var endFrac = g.fuelShort ? g.apoFrac : g.missFrac;
-    var shipEnd = pt(cx, cy, R * endFrac, g.arrivalDeg);
+    var shipEnd = ptInto(_shipEndPt, cx, cy, R * endFrac, g.arrivalDeg);
 
     /* Return arc first (under outbound): from arrival point,
      * continuing counterclockwise while falling back to Earth. */
     ctx.strokeStyle = g.intercept ? 'rgba(52,211,153,.55)' : 'rgba(251,146,60,.55)';
-    ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+    ctx.setLineDash(DASH_44); ctx.lineWidth = 1.5;
     ctx.beginPath();
     var retSpan = 150;
     for (var i = 0; i <= 40; i++) {
       var f = i / 40;
-      var p = pt(cx, cy, (R * g.missFrac) * (1 - f) + 14 * f, g.arrivalDeg + retSpan * f);
+      var p = ptInto(_ptLoop, cx, cy, (R * g.missFrac) * (1 - f) + 14 * f, g.arrivalDeg + retSpan * f);
       if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
     }
-    ctx.stroke(); ctx.setLineDash([]);
-    var retMid = pt(cx, cy, R * 0.55, g.arrivalDeg + retSpan * 0.55);
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var retMid = ptInto(_midPt, cx, cy, R * 0.55, g.arrivalDeg + retSpan * 0.55);
     arrow(ctx, retMid[0], retMid[1], g.arrivalDeg + retSpan * 0.55 + 90, 6, accent);
 
     /* Outbound phasing arc: radius grows Earth -> Moon distance
      * while sweeping counterclockwise to the arrival angle. */
     ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
-    if (!g.intercept) ctx.setLineDash([6, 4]);
+    if (!g.intercept) ctx.setLineDash(DASH_64);
     ctx.beginPath();
     var sweep = Math.max(g.arrivalDeg, 20);
     for (var j = 0; j <= 60; j++) {
       var fj = j / 60;
       var rj = 14 + (R * g.missFrac - 14) * Math.pow(fj, 0.8);
-      var pj = pt(cx, cy, rj, sweep * fj);
+      var pj = ptInto(_ptLoop, cx, cy, rj, sweep * fj);
       if (j === 0) ctx.moveTo(pj[0], pj[1]); else ctx.lineTo(pj[0], pj[1]);
     }
-    ctx.stroke(); ctx.setLineDash([]);
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
     var outMidF = 0.55;
-    var outMid = pt(cx, cy, 14 + (R * g.missFrac - 14) * Math.pow(outMidF, 0.8), sweep * outMidF);
+    var outMid = ptInto(_midPt, cx, cy, 14 + (R * g.missFrac - 14) * Math.pow(outMidF, 0.8), sweep * outMidF);
     arrow(ctx, outMid[0], outMid[1], sweep * outMidF + 90, 7, accent);
 
     /* Earth */
@@ -157,9 +209,9 @@
     label(ctx, 'Earth', cx, cy + 28, '#e5e7eb');
 
     /* Moon now (ghost) + CCW arrow pointing up at right side */
-    ctx.strokeStyle = '#d1d5db'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#d1d5db'; ctx.setLineDash(DASH_33); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(moonNow[0], moonNow[1], 8, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     arrow(ctx, moonNow[0], moonNow[1] - 16, 90, 7, '#e5e7eb');
     label(ctx, 'Moon now', moonNow[0], moonNow[1] + 24, '#e5e7eb');
 
@@ -195,8 +247,9 @@
     var L = bw - 34;
     var ang = Math.min(g.planeDeg, 89) * D2R;
     if (Math.sin(ang) * L > bh - 34) L = (bh - 34) / Math.sin(ang);
-    var moonEnd = [vx + (bw - 34), vy];
-    var shipLineEnd = [vx + L * Math.cos(ang), vy - L * Math.sin(ang)];
+    var moonEnd = _moonEndPt; moonEnd[0] = vx + (bw - 34); moonEnd[1] = vy;
+    var shipLineEnd = _shipLineEndPt;
+    shipLineEnd[0] = vx + L * Math.cos(ang); shipLineEnd[1] = vy - L * Math.sin(ang);
     /* wedge fill between Moon plane and spacecraft plane */
     ctx.fillStyle = g.intercept ? 'rgba(52,211,153,.28)' : 'rgba(251,146,60,.32)';
     ctx.beginPath();
@@ -215,7 +268,7 @@
     ctx.fillStyle = accent;
     ctx.beginPath(); ctx.arc(shipLineEnd[0], shipLineEnd[1], 3.5, 0, Math.PI * 2); ctx.fill();
     ctx.font = 'bold 13px system-ui,sans-serif';
-    label(ctx, g.planeDeg.toFixed(1) + '°', vx + 30, vy - 8, accent, 'left');
+    label(ctx, (Number.isFinite(g.planeDeg) ? g.planeDeg : 180).toFixed(1) + '°', vx + 30, vy - 8, accent, 'left'); /* deep-local-101 */
     ctx.font = '10px system-ui,sans-serif';
     /* plane lines unlabelled: angle number only (deep-local-19) */
     return g;
@@ -234,113 +287,146 @@
    * target lunar orbit and falls back on the return arc. */
   function schematicFrac(distM, moonDistM) {
     var R = 6371000;
-    var f = Math.log(1 + Math.max(0, distM) / R) / Math.log(1 + Math.max(1, moonDistM) / R);
+    var f = Math.log(1 + Math.max(0, fin(distM)) / R) / Math.log(1 + Math.max(1, fin(moonDistM, 384400000)) / R);
     return Math.min(1.18, Math.max(0, f));
   }
   /* Max apoapsis reachable with dvAvailableMps burned prograde at
    * parking perigee (vis-viva). Real physics, live inputs: a fuel-
    * short ship climbs to this apoapsis, turns around, falls back. */
   function reachableApoKm(dvAvailableMps, parkingAltKm) {
-    var mu = 3.986004418e14, rp = 6371000 + Math.max(0, parkingAltKm || 200) * 1000;
-    var v = Math.sqrt(mu / rp) + Math.max(0, dvAvailableMps || 0);
+    var mu = 3.986004418e14, rp = 6371000 + Math.min(1e7, Math.max(0, fin(parkingAltKm, 200))) * 1000; /* deep-local-98 */
+    var v = Math.sqrt(mu / rp) + Math.max(0, fin(dvAvailableMps));
     var denom = 2 / rp - v * v / mu;
     if (denom <= 0) return Infinity; /* escape energy */
     var a = 1 / denom;
     return (2 * a - rp) / 1000; /* apoapsis radius km from Earth centre */
   }
-  function liveGeometry(input) {
-    var moonP = projectNorthPole(input.moonNowRel);
-    var arrP = projectNorthPole(input.moonArrivalRel);
-    var moonDistM = Math.hypot(input.moonNowRel[0], input.moonNowRel[1], input.moonNowRel[2]);
-    var planeDeg = Math.abs(input.planeDeg);
-    var phase = input.phase || 'pad';
-    var captured = ['lunar-orbit','arrival','lunar-circularise','return-wait'].includes(phase);
-    var apoKm = reachableApoKm(input.dvAvailableMps, input.parkingAltKm);
+  /* deep-local-93: optional pooled `out` (consume before reuse —
+   * the 250 ms caller draws + labels synchronously); default
+   * fresh. The ship sub-object is pooled per-out via WeakMap so
+   * `ship: null` (no shipRel) keeps its exact shape without
+   * losing the scratch. Captured-phase check was an array literal
+   * + includes() allocated every call. NaN dvAvailableMps used to
+   * read as FUEL SHORT (apo of a 0 m/s burn < Moon distance) —
+   * non-finite dv is now "unknown", like a missing one, and the
+   * plane verdict decides. Same for non-finite parking/target/
+   * orbit-speed fields echoed into the result. */
+  var _shipScratch = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  function liveGeometry(input, out) {
+    var inp = (input && typeof input === 'object') ? input : {};
+    var moonDeg = angleOfRel(inp.moonNowRel);
+    var arrivalDeg = angleOfRel(inp.moonArrivalRel);
+    var moonDistM = Math.hypot(fin(inp.moonNowRel && inp.moonNowRel[0]), fin(inp.moonNowRel && inp.moonNowRel[1]), fin(inp.moonNowRel && inp.moonNowRel[2]));
+    var planeDeg = planeDegOf(inp.planeDeg);
+    var phase = typeof inp.phase === 'string' && inp.phase ? inp.phase.slice(0, 64) : 'pad'; /* deep-local-98: unbounded phase string retained in pooled result */
+    var moonValid = moonDistM > 0; /* deep-local-101 */
+    var captured = moonValid && (phase === 'lunar-orbit' || phase === 'arrival' ||
+      phase === 'lunar-circularise' || phase === 'return-wait');
+    var parkingAltKm = typeof inp.parkingAltKm === 'number' && Number.isFinite(inp.parkingAltKm) && inp.parkingAltKm > 0
+      ? Math.min(1e7, inp.parkingAltKm) : 200; /* deep-local-98: negative/huge alt echoed and priced 0 speed */
+    var dvAvailableMps = typeof inp.dvAvailableMps === 'number' && Number.isFinite(inp.dvAvailableMps)
+      ? Math.max(0, inp.dvAvailableMps) : null; /* deep-local-98/101: '' coerced to 0 and read FUEL SHORT */
+    var apoKm = reachableApoKm(dvAvailableMps, parkingAltKm);
     var moonDistKm0 = moonDistM / 1000;
-    var fuelShort = !captured && input.dvAvailableMps != null && apoKm < moonDistKm0;
-    var intercept = !fuelShort && (captured || planeDeg <= 5);
+    var fuelShort = !captured && dvAvailableMps != null && apoKm < moonDistKm0;
+    var intercept = moonValid && !fuelShort && (captured || planeDeg <= 5); /* deep-local-101 */
+    var r = (out && typeof out === 'object') ? out : {};
     var ship = null;
-    if (input.shipRel) {
-      var sp = projectNorthPole(input.shipRel);
-      var sd = Math.hypot(input.shipRel[0], input.shipRel[1], input.shipRel[2]);
-      ship = { deg: screenAngleDeg(sp), frac: schematicFrac(sd, moonDistM), distKm: sd / 1000 };
+    if (inp.shipRel) {
+      var sd = Math.hypot(fin(inp.shipRel[0]), fin(inp.shipRel[1]), fin(inp.shipRel[2]));
+      if (out && _shipScratch) {
+        ship = _shipScratch.get(r);
+        if (!ship) { ship = {}; _shipScratch.set(r, ship); }
+      } else ship = {};
+      ship.deg = angleOfRel(inp.shipRel);
+      ship.frac = schematicFrac(sd, moonDistM);
+      ship.distKm = Math.min(Number.MAX_VALUE, sd) / 1000; /* deep-local-101 */
     }
-    return {
-      live: true, phase: phase, planeDeg: planeDeg, intercept: intercept,
-      verdict: captured ? 'IN LUNAR ORBIT' : fuelShort ? 'FUEL SHORT — falls back' : intercept ? 'INTERCEPT' : 'MISS — no lunar orbit',
-      fuelShort: fuelShort,
-      dvAvailableMps: input.dvAvailableMps != null ? input.dvAvailableMps : null,
-      reachableApoKm: apoKm === Infinity ? null : apoKm,
-      apoFrac: fuelShort ? schematicFrac(apoKm * 1000, moonDistM) : null,
-      moonDeg: screenAngleDeg(moonP),
-      arrivalDeg: screenAngleDeg(arrP),
-      arrivalAheadDeg: norm360(screenAngleDeg(arrP) - screenAngleDeg(moonP)),
-      missFrac: Math.cos(Math.min(planeDeg, 89) * D2R),
-      ship: ship,
-      parkingAltKm: input.parkingAltKm || 200,
-      targetLunarOrbitKm: input.targetLunarOrbitKm || 0,
-      dvMps: planeChangeDvMps(planeDeg, input.orbitSpeedMps || parkingSpeedMps(input.parkingAltKm || 200)),
-      moonDistKm: moonDistM / 1000,
-      shipMoonKm: input.shipRel ? Math.hypot(
-        input.shipRel[0]-input.moonNowRel[0], input.shipRel[1]-input.moonNowRel[1],
-        input.shipRel[2]-input.moonNowRel[2]) / 1000 : null
-    };
+    var orbitSpeedMps = typeof inp.orbitSpeedMps === 'number' && Number.isFinite(inp.orbitSpeedMps) && inp.orbitSpeedMps > 0
+      ? inp.orbitSpeedMps : parkingSpeedMps(parkingAltKm); /* deep-local-98: negative speed priced negative dv */
+    r.live = true;
+    r.phase = phase;
+    r.planeDeg = planeDeg;
+    r.intercept = intercept;
+    r.verdict = !moonValid ? 'MISS — no Moon state' : captured ? 'IN LUNAR ORBIT' : fuelShort ? 'FUEL SHORT — falls back' : intercept ? 'INTERCEPT' : 'MISS — no lunar orbit'; /* deep-local-101 */
+    r.moonStateValid = moonValid;
+    r.fuelPriced = dvAvailableMps != null; /* deep-local-101: dv-unknown INTERCEPT is plane-only */
+    r.fuelShort = fuelShort;
+    r.dvAvailableMps = dvAvailableMps;
+    r.reachableApoKm = apoKm === Infinity ? null : apoKm;
+    r.apoFrac = fuelShort ? schematicFrac(apoKm * 1000, moonDistM) : null;
+    r.moonDeg = moonDeg;
+    r.arrivalDeg = arrivalDeg;
+    r.arrivalAheadDeg = norm360(arrivalDeg - moonDeg);
+    r.missFrac = Math.cos(Math.min(planeDeg, 89) * D2R);
+    r.ship = ship;
+    r.parkingAltKm = parkingAltKm;
+    r.targetLunarOrbitKm = typeof inp.targetLunarOrbitKm === 'number' && Number.isFinite(inp.targetLunarOrbitKm) && inp.targetLunarOrbitKm > 0
+      ? Math.min(1e7, inp.targetLunarOrbitKm) : 0; /* deep-local-101 */
+    r.dvMps = planeChangeDvMps(planeDeg, orbitSpeedMps);
+    r.moonDistKm = Math.min(Number.MAX_VALUE, moonDistM) / 1000; /* deep-local-101 */
+    r.shipMoonKm = inp.shipRel ? Math.hypot(
+      fin(inp.shipRel[0]) - fin(inp.moonNowRel && inp.moonNowRel[0]), fin(inp.shipRel[1]) - fin(inp.moonNowRel && inp.moonNowRel[1]),
+      fin(inp.shipRel[2]) - fin(inp.moonNowRel && inp.moonNowRel[2])) / 1000 : null;
+    return r;
   }
   function drawLive(ctx, w, h, g) {
+    if (!ctx || !g || typeof g !== 'object' || !(w > 0) || !(h > 0) ||
+        !Number.isFinite(w) || !Number.isFinite(h)) return g || null; /* deep-local-101 */
     var accent = g.intercept ? '#34d399' : '#fb923c';
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#060b18'; ctx.fillRect(0, 0, w, h);
     ctx.font = '11px system-ui,sans-serif';
     var cx = w * 0.50, cy = h * 0.40;
     var R = Math.min(w * 0.34, h * 0.34);
-    var moonNow = pt(cx, cy, R, g.moonDeg);
-    var moonArr = pt(cx, cy, R, g.arrivalDeg);
+    var moonNow = ptInto(_moonNowPt, cx, cy, R, g.moonDeg);
+    var moonArr = ptInto(_moonArrPt, cx, cy, R, g.arrivalDeg);
     var endFrac = g.fuelShort ? g.apoFrac : g.missFrac;
-    var shipEnd = pt(cx, cy, R * endFrac, g.arrivalDeg);
+    var shipEnd = ptInto(_shipEndPt, cx, cy, R * endFrac, g.arrivalDeg);
     var startDeg = g.ship ? g.ship.deg : g.moonDeg - 40;
     var startFrac = g.ship ? Math.max(g.ship.frac, 0.10) : 0.10;
     /* Moon orbit ring + CCW direction */
-    ctx.strokeStyle = 'rgba(59,130,246,.75)'; ctx.lineWidth = 1.5; ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(59,130,246,.75)'; ctx.lineWidth = 1.5; ctx.setLineDash(DASH_NONE);
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
     /* Earth parking orbit dotted */
-    ctx.strokeStyle = 'rgba(125,211,252,.8)'; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(125,211,252,.8)'; ctx.setLineDash(DASH_23); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(cx, cy, Math.max(20, R * 0.16), 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     /* Return / fallback arc (dotted): intercept returns after lunar
      * orbit; miss falls back without ever joining it. */
     ctx.strokeStyle = g.intercept ? 'rgba(52,211,153,.55)' : 'rgba(239,68,68,.65)';
-    ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+    ctx.setLineDash(DASH_44); ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (var i = 0; i <= 40; i++) {
       var f = i / 40;
-      var p = pt(cx, cy, (R * endFrac) * (1 - f) + 14 * f, g.arrivalDeg + 150 * f);
+      var p = ptInto(_ptLoop, cx, cy, (R * endFrac) * (1 - f) + 14 * f, g.arrivalDeg + 150 * f);
       if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
     }
-    ctx.stroke(); ctx.setLineDash([]);
-    var retMid = pt(cx, cy, R * 0.55, g.arrivalDeg + 82);
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var retMid = ptInto(_midPt, cx, cy, R * 0.55, g.arrivalDeg + 82);
     arrow(ctx, retMid[0], retMid[1], g.arrivalDeg + 172, 6, accent);
     /* Outbound projected path dotted from ship dot / pad */
     var sweep = norm360(g.arrivalDeg - startDeg); if (sweep < 20) sweep += 360;
-    ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = accent; ctx.lineWidth = 2.2; ctx.setLineDash(DASH_64);
     ctx.beginPath();
     for (var j = 0; j <= 60; j++) {
       var fj = j / 60;
       var rj = R * (startFrac + (endFrac - startFrac) * Math.pow(fj, 0.8));
-      var pj = pt(cx, cy, rj, startDeg + sweep * fj);
+      var pj = ptInto(_ptLoop, cx, cy, rj, startDeg + sweep * fj);
       if (j === 0) ctx.moveTo(pj[0], pj[1]); else ctx.lineTo(pj[0], pj[1]);
     }
-    ctx.stroke(); ctx.setLineDash([]);
-    var outMid = pt(cx, cy, R * (startFrac + (endFrac - startFrac) * 0.62), startDeg + sweep * 0.55);
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
+    var outMid = ptInto(_midPt, cx, cy, R * (startFrac + (endFrac - startFrac) * 0.62), startDeg + sweep * 0.55);
     arrow(ctx, outMid[0], outMid[1], startDeg + sweep * 0.55 + 90, 7, accent);
     /* Target lunar orbit dotted circle at chosen x km (schematic
      * radius, real label; 0 = elliptical capture). */
     var tKm = g.targetLunarOrbitKm;
     var tR = tKm > 0 ? Math.max(11, Math.min(26, 9 + Math.log10(tKm) * 5)) : 18;
-    ctx.strokeStyle = '#e5e7eb'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#e5e7eb'; ctx.setLineDash(DASH_33); ctx.lineWidth = 1.4;
     ctx.beginPath();
     if (tKm > 0) ctx.arc(moonArr[0], moonArr[1], tR, 0, Math.PI * 2);
     else ctx.ellipse(moonArr[0], moonArr[1], tR * 1.5, tR * 0.7, -0.5, 0, Math.PI * 2);
-    ctx.stroke(); ctx.setLineDash([]);
+    ctx.stroke(); ctx.setLineDash(DASH_NONE);
     /* Earth */
     var eg = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 15);
     eg.addColorStop(0, '#7dd3fc'); eg.addColorStop(1, '#1d4ed8');
@@ -356,9 +442,9 @@
       moonNow[1] - Math.sin((g.moonDeg + 90) * D2R) * 16, g.moonDeg + 90, 7, '#e5e7eb');
     label(ctx, 'Moon', moonNow[0], moonNow[1] + 24, '#e5e7eb');
     /* Projected intercept point */
-    ctx.strokeStyle = '#d1d5db'; ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = '#d1d5db'; ctx.setLineDash(DASH_33);
     ctx.beginPath(); ctx.arc(moonArr[0], moonArr[1], 6, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     if (g.fuelShort) {
       ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.arc(shipEnd[0], shipEnd[1], 7, 0, Math.PI * 2); ctx.stroke();
@@ -375,7 +461,7 @@
     }
     /* Spacecraft live dot */
     if (g.ship) {
-      var sd = pt(cx, cy, R * g.ship.frac, g.ship.deg);
+      var sd = ptInto(_shipPt, cx, cy, R * g.ship.frac, g.ship.deg);
       ctx.fillStyle = '#facc15';
       ctx.beginPath(); ctx.arc(sd[0], sd[1], 5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
@@ -390,8 +476,9 @@
     var vx = bx + 18, vy = by + bh - 16, L = bw - 34;
     var ang = Math.min(g.planeDeg, 89) * D2R;
     if (Math.sin(ang) * L > bh - 34) L = (bh - 34) / Math.sin(ang);
-    var moonEnd = [vx + (bw - 34), vy];
-    var shipLineEnd = [vx + L * Math.cos(ang), vy - L * Math.sin(ang)];
+    var moonEnd = _moonEndPt; moonEnd[0] = vx + (bw - 34); moonEnd[1] = vy;
+    var shipLineEnd = _shipLineEndPt;
+    shipLineEnd[0] = vx + L * Math.cos(ang); shipLineEnd[1] = vy - L * Math.sin(ang);
     ctx.fillStyle = g.intercept ? 'rgba(52,211,153,.28)' : 'rgba(251,146,60,.32)';
     ctx.beginPath(); ctx.moveTo(vx, vy);
     ctx.arc(vx, vy, Math.min(L, bw - 34), 0, -ang, true);
@@ -405,7 +492,7 @@
     ctx.fillStyle = accent;
     ctx.beginPath(); ctx.arc(shipLineEnd[0], shipLineEnd[1], 3.5, 0, Math.PI * 2); ctx.fill();
     ctx.font = 'bold 13px system-ui,sans-serif';
-    label(ctx, g.planeDeg.toFixed(1) + '°', vx + 30, vy - 8, accent, 'left');
+    label(ctx, (Number.isFinite(g.planeDeg) ? g.planeDeg : 180).toFixed(1) + '°', vx + 30, vy - 8, accent, 'left'); /* deep-local-101 */
     ctx.font = '10px system-ui,sans-serif';
     /* plane lines unlabelled: angle number only (deep-local-19) */
     return g;

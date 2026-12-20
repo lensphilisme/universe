@@ -4,7 +4,7 @@
  * Classic script, no dependencies. In the browser it publishes
  * window.UniverseFluid; under Node it also sets module.exports (and
  * globalThis.UniverseFluid), so tests can import it for its side effect
- * exactly like universe-gfx.js / universe-env.js.
+ * exactly like universe-env.js.
  *
  * What is real here:
  *   - CPU solver: MAC staggered-grid incompressible flow (velocity on
@@ -47,7 +47,11 @@
 'use strict';
 
 /* ---------- small helpers ---------- */
-function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+/* deep-local-104: clamp(NaN) returned NaN, so a NaN sample
+ * coordinate / turning angle poisoned positions and brightness
+ * downstream. NaN reads as the low bound (fail-closed edge);
+ * every finite input is bit-identical. */
+function clamp(x, lo, hi) { return !(x >= lo) ? lo : (x > hi ? hi : x); }
 function clamp01(x) { return clamp(x, 0, 1); }
 function num(v, fallback) {
   var n = (v === undefined || v === null) ? NaN : Number(v);
@@ -85,6 +89,16 @@ function createFluidSolver(options) {
   var nx = Math.max(4, Math.round(num(o.nx, num(o.gridSize, 32))));
   var ny = Math.max(4, Math.round(num(o.ny, nx)));
   var nz = Math.max(1, Math.round(num(o.nz, 1)));
+  /* deep-local-104: dimensions were unbounded — a corrupt/hostile
+   * grid (100000x100000) attempted a multi-GB Float32 allocation
+   * and killed the tab instead of failing honestly. Live callers
+   * use <=16^3 (worker/launch) and the header's practical CPU
+   * ceiling is 48^3 / 128^2; cap well above both (512/axis,
+   * 2^20 cells ~64 MiB of fields) and throw before allocating.
+   * The launch caller already catches solver construction. */
+  if (nx > 512 || ny > 512 || nz > 512 || nx * ny * nz > 1048576) {
+    throw RangeError('Fluid grid too large: ' + nx + 'x' + ny + 'x' + nz);
+  }
   var dim = nz > 1 ? 3 : 2;
   var h = Math.max(1e-6, num(o.cellSize, 1));
   var boundary = o.boundary === 'open' ? 'open' : 'walls';
@@ -112,7 +126,9 @@ function createFluidSolver(options) {
       forceZ = new Float32Array(cells);
 
   var params = {
-    jacobiIterations: Math.max(1, Math.round(num(o.jacobiIterations, 60))),
+    /* deep-local-104: unbounded iterations hung step() (tiers cap
+     * at 64, worker at 24); 512 is far above every legit caller. */
+    jacobiIterations: clamp(Math.round(num(o.jacobiIterations, 60)), 1, 512),
     buoyancy: num(o.buoyancy, 1.0),          // accel per unit (T - T_ambient)
     smokeWeight: num(o.smokeWeight, 0.2),    // accel per unit density (sinks)
     ambientTemperature: num(o.ambientTemperature, 0),
@@ -142,8 +158,12 @@ function createFluidSolver(options) {
     var c10 = at(x0, y1, z0) * (1 - fx) + at(x1, y1, z0) * fx;
     var c01 = at(x0, y0, z1) * (1 - fx) + at(x1, y0, z1) * fx;
     var c11 = at(x0, y1, z1) * (1 - fx) + at(x1, y1, z1) * fx;
-    return (c00 * (1 - fy) + c10 * fy) * (1 - fz) +
+    var sampled = (c00 * (1 - fy) + c10 * fy) * (1 - fz) +
            (c01 * (1 - fy) + c11 * fy) * fz;
+    /* deep-local-104: a NaN field cell (direct field write) made
+     * every sample NaN and poisoned advection; unknown reads 0.
+     * Finite fields are bit-identical. */
+    return Number.isFinite(sampled) ? sampled : 0;
   }
   /* World position -> each field's index space (centres at (i+0.5)*h). */
   function sampleU(x, y, z) {
@@ -412,7 +432,7 @@ function createFluidSolver(options) {
    * (zero-gradient) pressure boundaries, then u -= grad(p). Returns
    * divergence RMS before/after so callers/tests can verify the solve. */
   function project(iterations) {
-    var iters = Math.max(1, Math.round(num(iterations, params.jacobiIterations)));
+    var iters = clamp(Math.round(num(iterations, params.jacobiIterations)), 1, 512); /* deep-local-104 hang bound, see params */
     enforceBoundary();
     var before = divergenceStats();
     pressure.fill(0);
@@ -560,7 +580,10 @@ function createFluidSolver(options) {
    * not). Returns projection/divergence stats for HUDs and tests. */
   function step(dt, stepOptions) {
     var so = opts(stepOptions);
-    var stepDt = clamp(num(dt, 0), 0, num(so.maxDt, 0.1));
+    /* deep-local-104: a negative maxDt made clamp() return the
+     * negative bound, so step() advected backwards in time and
+     * reported dt<0; maxDt is a ceiling, never below zero. */
+    var stepDt = clamp(num(dt, 0), 0, Math.max(0, num(so.maxDt, 0.1)));
     if (stepDt === 0) {
       var idle = divergenceStats();
       return { dt: 0, divergenceBefore: idle, divergenceAfter: idle,
@@ -571,8 +594,14 @@ function createFluidSolver(options) {
     applyBuoyancy(stepDt);
     applyVorticityConfinement(stepDt);
     applyViscosity(stepDt);
-    var sources = so.sources || (so.source ? [so.source] : []);
-    for (var n = 0; n < sources.length; n++) injectSource(sources[n], stepDt);
+    /* deep-local-104: sources was any truthy value with a length —
+     * a 20k-char string ran 20k full-grid source scans in one
+     * step. Real emitters are <=5 (launch) / <=8 (worker slice);
+     * cap at 64, non-arrays read as no sources. */
+    var sources = Array.isArray(so.sources) ? so.sources
+      : (so.source ? [so.source] : []);
+    var sourceCount = Math.min(sources.length, 64);
+    for (var n = 0; n < sourceCount; n++) injectSource(sources[n], stepDt);
     var proj = project(so.jacobiIterations);
     return {
       dt: stepDt, iterations: proj.iterations,
@@ -587,6 +616,54 @@ function createFluidSolver(options) {
     u.fill(0); v.fill(0); w.fill(0);
     density.fill(0); temperature.fill(0);
     pressure.fill(0); divergence.fill(0);
+  }
+
+  /* deep-local-90 checkpoint/restore: respawn (worker death, GPU
+   * loss, local<->worker handover) used to restart velocity /
+   * temperature / pressure from zero and even lost solver
+   * density (only the packed display bytes survived). The full
+   * state is plain Float32 fields, so it can be checkpointed
+   * honestly: snapshotState copies every field (transferable
+   * buffers), restoreState validates grid + exact lengths and
+   * sanitises non-finite values to 0 (counted, never silently
+   * propagated — a NaN field poisons every later step). A grid
+   * mismatch restores nothing and says so; callers record the
+   * loss instead of faking continuity. Divergence/scratch are
+   * derived and recomputed by the next step, not checkpointed. */
+  function snapshotState() {
+    return {
+      nx: nx, ny: ny, nz: nz,
+      u: Float32Array.from(u), v: Float32Array.from(v),
+      w: Float32Array.from(w),
+      density: Float32Array.from(density),
+      temperature: Float32Array.from(temperature),
+      pressure: Float32Array.from(pressure)
+    };
+  }
+  function restoreState(state) {
+    var s = opts(state);
+    if (s.nx !== nx || s.ny !== ny || s.nz !== nz) {
+      return { restored: false, reason: 'grid-mismatch', sanitized: 0 };
+    }
+    var fields = [['u', u], ['v', v], ['w', w], ['density', density],
+      ['temperature', temperature], ['pressure', pressure]];
+    for (var f = 0; f < fields.length; f++) {
+      var src = s[fields[f][0]];
+      if (!src || src.length !== fields[f][1].length) {
+        return { restored: false, reason: 'field-length-' + fields[f][0], sanitized: 0 };
+      }
+    }
+    var sanitized = 0;
+    for (var g = 0; g < fields.length; g++) {
+      var from = s[fields[g][0]], to = fields[g][1];
+      for (var n = 0; n < to.length; n++) {
+        var val = Number(from[n]);
+        if (Number.isFinite(val)) to[n] = val;
+        else { to[n] = 0; sanitized++; }
+      }
+    }
+    divergence.fill(0);
+    return { restored: true, reason: 'checkpoint', sanitized: sanitized };
   }
 
   return {
@@ -607,6 +684,7 @@ function createFluidSolver(options) {
     computeDivergence: computeDivergence, divergenceStats: divergenceStats,
     project: project, injectSource: injectSource,
     injectExhaust: injectExhaust, step: step, reset: reset,
+    snapshotState: snapshotState, restoreState: restoreState,
     totalDensity: totalDensity, maxSpeed: maxSpeed,
     kineticEnergy: kineticEnergy,
     /* Self-shadowing against this solver's density grid. */
@@ -624,6 +702,16 @@ function createFluidSolver(options) {
   };
 }
 
+/* deep-local-105: byte estimators returned Infinity for absurd
+ * finite dimensions (1e308^3 cells), which poisons budget
+ * comparisons and serialises as null. Saturate at
+ * Number.MAX_SAFE_INTEGER: still larger than any real budget
+ * (admission semantics unchanged), always finite. Every sane
+ * size is bit-identical. */
+function saturateBytes(v) {
+  return v > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : v;
+}
+
 /* CPU memory actually allocated by createFluidSolver (Float32 fields:
  * 3 face fields + their advection scratch, 14 cell fields). */
 function solverMemoryBytes(nx, ny, nz) {
@@ -637,7 +725,7 @@ function solverMemoryBytes(nx, ny, nz) {
    * temperatureNext, pressureNext, uc, vc, wc, curlX, curlY, curlZ,
    * forceX, forceY, forceZ */
   var cellFields = 16;
-  return (2 * faces + cellFields * cells) * 4;
+  return saturateBytes((2 * faces + cellFields * cells) * 4);
 }
 
 /* ======================================================================
@@ -772,7 +860,7 @@ function plumeExpansion(options) {
  * roughly 1.0-1.3 depending on definition of D_jet; adjustable). This
  * is an estimate for placing diamond visuals, not a shock solve. */
 function shockCellSpacingM(jetDiameterM, jetMach, coefficient) {
-  var c = num(coefficient, 1.1);
+  var c = Math.max(0, num(coefficient, 1.1)); /* deep-local-104: negative coefficient gave negative spacing */
   /* Empirical fit range is roughly Mach 1.5-6; clamp rather than
    * extrapolate the sqrt(M^2-1) growth into near-vacuum Mach numbers. */
   var m = clamp(num(jetMach, 1), 1, 6);
@@ -793,8 +881,13 @@ function shockDiamondSpacing(options) {
 function plumeRadiusAt(plumeOrOptions, distanceM) {
   var plume = plumeOrOptions && plumeOrOptions.expansionHalfAngleDeg !== undefined
     ? plumeOrOptions : plumeExpansion(plumeOrOptions);
-  var exitRadius = plume.exitDiameterM / 2;
-  return exitRadius + Math.tan(plume.expansionHalfAngleDeg * D2R) *
+  /* deep-local-104: a caller-built plume record with NaN angle
+   * returned NaN radius and >90 deg a negative radius; real
+   * plumeExpansion records carry angle 2..80 and diameter >=0,
+   * bit-identical under these guards. */
+  var exitRadius = Math.max(0, num(plume.exitDiameterM, 0)) / 2;
+  return exitRadius +
+    Math.tan(clamp(num(plume.expansionHalfAngleDeg, 0), 0, PLUME_CAPS.halfAngleDeg) * D2R) *
     Math.max(0, num(distanceM, 0));
 }
 
@@ -854,6 +947,11 @@ function opticalDepthAlongRay(options) {
   var nx = Math.max(1, Math.round(num(o.nx, 1)));
   var ny = Math.max(1, Math.round(num(o.ny, nx)));
   var nz = Math.max(1, Math.round(num(o.nz, 1)));
+  /* deep-local-104: grid dims larger than the density field
+   * sampled past its end (undefined -> tau NaN -> transmittance
+   * NaN brightness poison). A mismatched grid is unknown: no
+   * shadowing claimed, never NaN. */
+  if (nx * ny * nz > density.length) return 0;
   var h = Math.max(1e-6, num(o.cellSize, 1));
   var extinction = Math.max(0, num(o.extinction, 1));
   var origin = o.origin || [0, 0, 0];
@@ -906,8 +1004,12 @@ function sampleDensityGrid(field, nx, ny, nz, x, y, z) {
   var c10 = at(x0, y1, z0) * (1 - fx) + at(x1, y1, z0) * fx;
   var c01 = at(x0, y0, z1) * (1 - fx) + at(x1, y0, z1) * fx;
   var c11 = at(x0, y1, z1) * (1 - fx) + at(x1, y1, z1) * fx;
-  return (c00 * (1 - fy) + c10 * fy) * (1 - fz) +
+  var sampled = (c00 * (1 - fy) + c10 * fy) * (1 - fz) +
          (c01 * (1 - fy) + c11 * fy) * fz;
+  /* deep-local-104: NaN density gave tau NaN; negative density
+   * gave tau<0 and transmittance ~5e8 (brightness explosion).
+   * Density is a physical quantity: finite and >=0, else 0. */
+  return Number.isFinite(sampled) ? Math.max(0, sampled) : 0;
 }
 function lightTransmittance(options) {
   return Math.exp(-opticalDepthAlongRay(options));
@@ -1218,12 +1320,25 @@ var FLUID_SHADER_META = {
     'uSmokeColor', 'uSunColor', 'uExtinction', 'uDensityScale', 'uSteps'],
   note: 'Shader compile is browser-only; Node validates structure only.'
 };
+/* deep-local-104: exported meta was mutable shared state. */
+Object.keys(FLUID_SHADER_META).forEach(function (k) {
+  var v = FLUID_SHADER_META[k];
+  if (Array.isArray(v)) {
+    v.forEach(function (e) { if (e && typeof e === 'object') Object.freeze(e); });
+    Object.freeze(v);
+  }
+});
+Object.freeze(FLUID_SHADER_META);
 
 /* Pure capability selector. Signals are booleans the caller probed
  * ({ webgpu, webgl2, webgl, mobile, deviceMemory }); no navigator access
  * here, so the decision is deterministic and testable. */
 function selectFluidBackend(signals) {
-  var s = opts(signals); if(s.constrained)s.mobile=true; /* batch152 weak desktop fluid caps */
+  var s = opts(signals);
+  /* batch152 weak desktop fluid caps; deep-local-104: read the
+   * constrained flag without mutating the caller's signals
+   * object (a shared probe record gained mobile:true forever). */
+  var mobile = !!(s.mobile || s.constrained);
   var forced = s.forceBackend || s.backend;
   var memory = num(s.deviceMemory, 4);
   function result(backend, gridSize, jacobiIterations, raymarchSteps, reason) {
@@ -1234,23 +1349,23 @@ function selectFluidBackend(signals) {
   if (forced === 'webgpu-compute' || forced === 'webgl2-raymarch' ||
       forced === 'sprite-fallback' || forced === 'cpu') {
     if (forced === 'webgpu-compute') {
-      return result(forced, s.mobile ? 64 : 96, 40, 64, 'forced');
+      return result(forced, mobile ? 64 : 96, 40, 64, 'forced');
     }
     if (forced === 'webgl2-raymarch') {
-      return result(forced, s.mobile ? 24 : 32, 40, 48, 'forced');
+      return result(forced, mobile ? 24 : 32, 40, 48, 'forced');
     }
     if (forced === 'sprite-fallback') return result(forced, 0, 0, 0, 'forced');
     return result(forced, 24, 40, 0, 'forced');
   }
   if (s.webgpu) {
-    if (s.mobile || memory <= 2) {
+    if (mobile || memory <= 2) {
       return result('webgpu-compute', 64, 32, 48,
         'WebGPU compute, reduced grid for mobile/memory');
     }
     return result('webgpu-compute', 96, 40, 64, 'WebGPU compute available');
   }
   if (s.webgl2) {
-    return result('webgl2-raymarch', s.mobile ? 24 : 32, 40, 48,
+    return result('webgl2-raymarch', mobile ? 24 : 32, 40, 48,
       'no WebGPU; CPU solver feeding a WebGL2 ray-march volume');
   }
   if (s.webgl) {
@@ -1264,9 +1379,8 @@ function selectFluidBackend(signals) {
  * Performance helpers
  * ======================================================================
  * Adaptive quality controller: frame-time EMA drives tier steps.
- * Tier ids/grid sizes mirror universe-gfx.js QUALITY_MODES fluidGrid
- * intent but sized for a 3D volume (gfx fluidGrid is cells per side for
- * any grid solve; 512^3 is not a thing, so cinematic caps at 128^3 GPU
+ * Tier ids/grid sizes follow the retired gfx QUALITY_MODES fluidGrid
+ * intent but sized for a 3D volume (512^3 is not a thing, so cinematic caps at 128^3 GPU
  * / and CPU use should stay at the low tiers). Hysteresis: step down
  * only when the EMA stays above downFrameMs, step up only when it stays
  * below upFrameMs (up < down, the gap is the dead band), plus a
@@ -1280,11 +1394,21 @@ var FLUID_QUALITY_TIERS = [
   { id: 'ultra', gridSize: 96, jacobiIterations: 48, raymarchSteps: 72 },
   { id: 'cinematic', gridSize: 128, jacobiIterations: 64, raymarchSteps: 96 }
 ];
+/* deep-local-104: exported tier table was mutable — one poisoned
+ * entry (gridSize/jacobiIterations) repriced every later
+ * controller. Freeze entries + table (vehicles catalog rule). */
+FLUID_QUALITY_TIERS.forEach(function (t) { Object.freeze(t); });
+Object.freeze(FLUID_QUALITY_TIERS);
 
 function createAdaptiveQualityController(options) {
   var o = opts(options);
-  var tiers = (Array.isArray(o.tiers) && o.tiers.length)
-    ? o.tiers : FLUID_QUALITY_TIERS;
+  /* deep-local-104: tiers:[null] threw on t.id in findIndex, and
+   * an unbounded tier array was retained whole. Keep at most 64
+   * object entries; none valid reads as the default table. */
+  var tiers = Array.isArray(o.tiers)
+    ? o.tiers.filter(function (t) { return t && typeof t === 'object'; }).slice(0, 64)
+    : [];
+  if (!tiers.length) tiers = FLUID_QUALITY_TIERS;
   var minIndex = clamp(Math.round(num(o.minTierIndex, 0)), 0, tiers.length - 1);
   var maxIndex = clamp(Math.round(num(o.maxTierIndex, tiers.length - 1)),
     minIndex, tiers.length - 1);
@@ -1292,7 +1416,7 @@ function createAdaptiveQualityController(options) {
   var index = clamp(Math.round(num(o.initialTierIndex,
     namedIndex >= 0 ? namedIndex : 2)), minIndex, maxIndex);
   var targetFrameMs = Math.max(1, num(o.targetFrameMs, 1000 / 60));
-  var downFrameMs = num(o.downFrameMs, targetFrameMs * 1.2);
+  var downFrameMs = Math.max(1, num(o.downFrameMs, targetFrameMs * 1.2)); /* deep-local-104: negative down inverted the dead band */
   var upFrameMs = num(o.upFrameMs, targetFrameMs * 0.72);
   if (upFrameMs >= downFrameMs) upFrameMs = downFrameMs * 0.8;
   var emaTauMs = Math.max(1, num(o.emaTauMs, 500));
@@ -1398,7 +1522,17 @@ function createGpuMemoryBudget(options) {
       return Object.assign({ ok: false, id: id, bytes: size,
         reason: 'over-budget' }, usage());
     }
-    allocations.set(id, { bytes: size, kind: ao.kind || 'buffer' });
+    /* deep-local-104: zero-byte allocations never hit the byte
+     * budget, so distinct ids grew the Map unbounded (100k ids
+     * retained, list() O(n) each call). Cap entries at 4096 —
+     * real buffer names are a handful; resizing an existing id
+     * is always allowed, excess new ids shed honestly. */
+    if (!existing && allocations.size >= 4096) {
+      return Object.assign({ ok: false, id: id, bytes: size,
+        reason: 'too-many-allocations' }, usage());
+    }
+    allocations.set(id, { bytes: size,
+      kind: typeof ao.kind === 'string' && ao.kind ? ao.kind.slice(0, 64) : 'buffer' });
     usedBytes += delta;
     return Object.assign({ ok: true, id: id, bytes: size }, usage());
   }
@@ -1445,11 +1579,10 @@ function fluidBufferBytes(nx, ny, nz, options) {
   nz = Math.max(1, Math.round(num(nz, nx)));
   var cells = nx * ny * nz;
   var perCell = 76 + Math.max(0, num(o.textureBytesPerCell, 0));
-  return cells * perCell + 96;
+  return saturateBytes(cells * perCell + 96);
 }
 
-/* Context-loss recovery state machine (pure; wire it to
- * UniverseGfx.attachContextLossRecovery or canvas events):
+/* Context-loss recovery state machine (pure; wire it to canvas events):
  *   active --onContextLost--> lost --beginRebuild--> rebuilding
  *   rebuilding --onRebuildSuccess--> restored --markActive--> active
  *   rebuilding --onRebuildFailure--> lost (retry) or failed (attempts
@@ -1464,9 +1597,13 @@ var CONTEXT_LOSS_TRANSITIONS = {
   restored: ['active', 'lost'],
   failed: []
 };
+Object.keys(CONTEXT_LOSS_TRANSITIONS).forEach(function (k) {
+  Object.freeze(CONTEXT_LOSS_TRANSITIONS[k]);
+});
+Object.freeze(CONTEXT_LOSS_TRANSITIONS); /* deep-local-104 */
 function createContextLossStateMachine(options) {
   var o = opts(options);
-  var maxAttempts = Math.max(1, Math.round(num(o.maxRebuildAttempts, 3)));
+  var maxAttempts = clamp(Math.round(num(o.maxRebuildAttempts, 3)), 1, 100); /* deep-local-104: finite-huge attempts retried effectively forever */
   var rebuildTimeoutMs = Math.max(0, num(o.rebuildTimeoutMs, 10000));
   var state = 'active';
   var attempts = 0;
@@ -1479,7 +1616,10 @@ function createContextLossStateMachine(options) {
   function transition(next, nowMs, reason) {
     var from = state;
     state = next;
-    history.push({ from: from, to: next, atMs: nowMs, reason: reason || '' });
+    /* deep-local-104: retained history (64 entries) kept caller
+     * reason strings whole; bound each to 128 chars. */
+    history.push({ from: from, to: next, atMs: nowMs,
+      reason: typeof reason === 'string' ? reason.slice(0, 128) : '' });
     if (history.length > 64) history.shift();
     return { state: state, changed: true, from: from, attempts: attempts };
   }

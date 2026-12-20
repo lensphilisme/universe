@@ -41,6 +41,311 @@
  */
 (function (root) {
   'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 
   var DIMS = {
     stackHeightM: 70,
@@ -76,7 +381,7 @@
     var cores = (snap && Array.isArray(snap.cores)) ? snap.cores : [];
     var plan = { cores: {}, upper: { engines: 0, throttle: 0 },
       totalMerlinPlumes: 0, vehicle: (snap && snap.vehicle) || 'falcon9' };
-    cores.forEach(function (core) {
+    cores.slice(0, 64).forEach(function (core) { /* deep-local-98 bounded scan */
       if (!core || CORE_IDS.indexOf(core.id) < 0) return;
       var engines = Math.max(0, Math.min(9,
         Math.floor(Number(core.enginesLit) || 0)));
@@ -88,8 +393,12 @@
         altitudeM: Number.isFinite(core.altitude) ? core.altitude : 0,
         speedRelMps: Number.isFinite(core.speedRel) ? core.speedRel : 0 /* batch104 */
       };
-      plan.totalMerlinPlumes += engines;
     });
+    /* deep-local-98: duplicate core ids overwrote plan.cores but
+       still added to the total (100 centre copies read 900 plumes).
+       The total is the sum of the final per-core plan. */
+    plan.totalMerlinPlumes = 0;
+    for (var cid in plan.cores) plan.totalMerlinPlumes += plan.cores[cid].engines;
     if (snap && snap.phase === 'ascent-s2' && clamp01(snap.throttle) > 0.02) {
       plan.upper = { engines: 1, throttle: clamp01(snap.throttle) };
     }
@@ -107,8 +416,14 @@
   var HEAVY_PROVEN_FLOWN_KG = 38030;
   function liftWarning(input) {
     var inp = input || {};
-    var flown = Number(inp.flownMassKg) || 0;
-    var kit = Number(inp.kitKg) || 0;
+    var flown = Number.isFinite(Number(inp.flownMassKg)) ? Number(inp.flownMassKg) : 0;
+    var kit = Number.isFinite(Number(inp.kitKg)) ? Number(inp.kitKg) : 0;
+    /* deep-local-98: Infinity flown printed 'Infinity kg' in the
+       warning; a non-finite mass with a kit aboard warns honestly. */
+    if (!Number.isFinite(Number(inp.flownMassKg)) && kit > 0) {
+      return { warn: true, text: 'capsule mass flown is not a finite ' +
+        'number including declared kit; physics decides' };
+    }
     if (isHeavyVehicle(inp.vehicle)) {
       if (flown > HEAVY_PROVEN_FLOWN_KG) {
         return { warn: true, text: 'capsule mass flown ' +
@@ -122,7 +437,7 @@
           Math.round(flown).toLocaleString('en-US') +
           ' kg including declared kit; Heavy lifts this mass to ' +
           'parking orbit in the model at Reserve 30 t/core (the ' +
-          '37,530 kg flown round-trip Moon ship reaches orbit)' };
+          '37,987 kg flown round-trip Moon ship reaches orbit)' };
       }
       return { warn: false, text: null };
     }
@@ -191,6 +506,11 @@
    * droneship stations at the centre core's modelled downrange
    * site, which the caller maps through the scene compression. */
   function padSitePositions(padPos, dirH) {
+    if (!padPos || !dirH || !Number.isFinite(padPos.x) ||
+        !Number.isFinite(padPos.y) || !Number.isFinite(padPos.z) ||
+        !Number.isFinite(dirH.x) || !Number.isFinite(dirH.z))
+      return { 'LZ-1': { x: 0, y: 0, z: 0, downrangeM: -DIMS.padSeparationM / 2 },
+        'LZ-2': { x: 0, y: 0, z: 0, downrangeM: DIMS.padSeparationM / 2 } }; /* deep-local-98 */
     function at(downrangeM) {
       return {
         x: padPos.x + dirH.x * downrangeM,
@@ -205,28 +525,66 @@
 
   /* ---------------- THREE construction (browser) ---------------- */
 
+  /* deep-local-97 cyclic-graph bounds: collectResources walked
+     via THREE traverse (plain recursion), so a cyclic/shared
+     graph hung this residency report and a deep chain overflowed
+     it. Iterative preorder now, same order and counts on a sane
+     tree, each node once per call (re-encounters counted in
+     sharedSkipped), capped at MAX_COLLECT_NODES with the excess
+     counted in truncated. Material key/uniform scans are capped
+     per material too (collectionTruncated): a corrupt material
+     with a million keys must not hang the report either. */
+  var MAX_COLLECT_NODES = 250000, MAX_MATERIAL_KEYS = 4096;
   function collectResources(obj, into) {
     into = into || { geometries: new Set(), materials: new Set(),
       textures: new Set(), meshes: 0, nodes: 0 };
-    if (!obj || typeof obj.traverse !== 'function') return into;
-    obj.traverse(function (o) {
+    if (into.truncated == null) into.truncated = 0;
+    if (into.sharedSkipped == null) into.sharedSkipped = 0;
+    if (into.collectionTruncated == null) into.collectionTruncated = 0;
+    if (!obj || typeof obj !== 'object') return into;
+    var seen = new Set(), stack = [obj], walked = 0;
+    while (stack.length) {
+      var o = stack.pop();
+      if (!o || typeof o !== 'object') continue;
+      if (seen.has(o)) { into.sharedSkipped++; continue; }
+      if (walked >= MAX_COLLECT_NODES) { into.truncated += 1 + stack.length; break; }
+      seen.add(o); walked++;
       into.nodes++;
       if (o.isMesh) into.meshes++;
       if (o.geometry) into.geometries.add(o.geometry);
       var materials = Array.isArray(o.material) ? o.material
         : o.material ? [o.material] : [];
+      if (materials.length > MAX_MATERIAL_KEYS) {
+        into.collectionTruncated += materials.length - MAX_MATERIAL_KEYS;
+        materials = materials.slice(0, MAX_MATERIAL_KEYS);
+      }
       materials.forEach(function (m) {
+        if (!m || typeof m !== 'object') return;
         into.materials.add(m);
-        Object.keys(m).forEach(function (k) {
+        var keys = Object.keys(m);
+        if (keys.length > MAX_MATERIAL_KEYS) {
+          into.collectionTruncated += keys.length - MAX_MATERIAL_KEYS;
+          keys = keys.slice(0, MAX_MATERIAL_KEYS);
+        }
+        keys.forEach(function (k) {
           var v = m[k];
           if (v && v.isTexture) into.textures.add(v);
         });
-        if (m.uniforms) Object.keys(m.uniforms).forEach(function (k) {
-          var v = m.uniforms[k] && m.uniforms[k].value;
-          if (v && v.isTexture) into.textures.add(v);
-        });
+        if (m.uniforms && typeof m.uniforms === 'object') {
+          var ukeys = Object.keys(m.uniforms);
+          if (ukeys.length > MAX_MATERIAL_KEYS) {
+            into.collectionTruncated += ukeys.length - MAX_MATERIAL_KEYS;
+            ukeys = ukeys.slice(0, MAX_MATERIAL_KEYS);
+          }
+          ukeys.forEach(function (k) {
+            var v = m.uniforms[k] && m.uniforms[k].value;
+            if (v && v.isTexture) into.textures.add(v);
+          });
+        }
       });
-    });
+      var kids = Array.isArray(o.children) ? o.children : [];
+      for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+    }
     return into;
   }
 
@@ -238,8 +596,11 @@
    * it, which is exactly the Heavy sharing claim. */
   function residencyEstimate(roots) {
     var res = { geometries: new Set(), materials: new Set(),
-      textures: new Set(), meshes: 0, nodes: 0 };
-    (roots || []).forEach(function (r) { collectResources(r, res); });
+      textures: new Set(), meshes: 0, nodes: 0,
+      truncated: 0, sharedSkipped: 0, collectionTruncated: 0 };
+    var rootList = Array.isArray(roots) ? roots : [];
+    if (rootList.length > 1024) { res.truncated += rootList.length - 1024; rootList = rootList.slice(0, 1024); }
+    rootList.forEach(function (r) { collectResources(r, res); });
     var geometryBytes = 0;
     res.geometries.forEach(function (g) {
       var attrs = g.attributes || {};
@@ -255,8 +616,10 @@
     res.textures.forEach(function (t) {
       if (Array.isArray(t.mipmaps) && t.mipmaps.length &&
           t.mipmaps[0] && t.mipmaps[0].data) {
-        t.mipmaps.forEach(function (m) {
-          if (m.data && m.data.byteLength) textureBytes += m.data.byteLength;
+        var mips = t.mipmaps;
+        if (mips.length > 64) { res.collectionTruncated += mips.length - 64; mips = mips.slice(0, 64); }
+        mips.forEach(function (m) {
+          if (m && m.data && m.data.byteLength) textureBytes += m.data.byteLength;
         });
         return;
       }
@@ -270,7 +633,9 @@
       textures: res.textures.size,
       geometryMiB: geometryBytes / 1048576,
       textureMiB: textureBytes / 1048576,
-      totalMiB: (geometryBytes + textureBytes) / 1048576
+      totalMiB: (geometryBytes + textureBytes) / 1048576,
+      truncated: res.truncated, sharedSkipped: res.sharedSkipped,
+      collectionTruncated: res.collectionTruncated
     };
   }
 
@@ -282,12 +647,16 @@
    * transforms (legs, grid fins, gimbals) from the original. */
   function cloneBoosterCore(boosterRoot, id) {
     if (!boosterRoot || typeof boosterRoot.clone !== 'function') return null;
-    var clone = boosterRoot.clone(true);
+    /* deep-local-98: Object3D.clone(true) recurses; clone98 is the
+     * iterative replica (clone(false) per node, preorder attach) and
+     * fills both node lists in the same traversal order the mirror
+     * indices assume. Shared/cyclic/over-cap source nodes are
+     * skipped once and counted, never hung on. */
+    var sourceNodes = [], cloneNodes = [], cloneStats = {};
+    var clone = clone98(boosterRoot, cloneStats, sourceNodes, cloneNodes);
+    if (!clone) return null;
     clone.name = 'Falcon Heavy ' + id + ' core (shared V60 booster)';
     clone.userData.heavyCoreId = id;
-    var sourceNodes = [], cloneNodes = [];
-    boosterRoot.traverse(function (o) { sourceNodes.push(o); });
-    clone.traverse(function (o) { cloneNodes.push(o); });
     /* InstancedMesh.clone() is the one place Object3D.clone does NOT
      * share: it copies the instanceMatrix (and instanceColor) arrays,
      * minting a second CPU array and a second GPU buffer per side
@@ -305,7 +674,9 @@
       }
     }
     return { root: clone, sourceNodes: sourceNodes,
-      cloneNodes: cloneNodes, id: id };
+      cloneNodes: cloneNodes, id: id,
+      cloneSharedSkipped: cloneStats.sharedSkipped || 0,
+      cloneTruncated: cloneStats.truncated || 0 };
   }
 
   /* Mirror the original booster's clip-posed node transforms onto a
@@ -749,7 +1120,7 @@
     padSitePositions: padSitePositions,
     collectResources: collectResources,
     residencyEstimate: residencyEstimate,
-    cloneBoosterCore: cloneBoosterCore,
+    cloneBoosterCore: cloneBoosterCore, walkStats98: walkStats98,
     mirrorTransforms: mirrorTransforms,
     LOD: LOD,
     classifyBoosterMesh: classifyBoosterMesh,

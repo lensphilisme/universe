@@ -56,6 +56,311 @@
   if (root) root.UniverseSceneLOD = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function () {
   'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 
   /* The eye-icon camera cycle (universe-launch-cam.js). Only these
      views put the camera inside the Dragon cabin. */
@@ -72,6 +377,7 @@
      5-25 m: a 20 m tree at 1500 m spans ~11 px — kept until then. */
   var SITE_RANGE = { tree: 1500, fence: 1500, mash: 1500, vehicle: 1500, grass: 600, detail: 600 };
   var SITE_HYSTERESIS = 1.1; // hide beyond range*1.1, show again inside range
+  Object.freeze(SITE_RANGE); /* deep-local-100: exported shared table was caller-mutable across every controller */
 
   var CABIN_RE = /DragonCabin_Interior/i;
   var SEAT_RE = /Four_independent_seat_assemblies/i;
@@ -91,20 +397,84 @@
   /* Screen pixels spanned by a sphere of radius r at distance d,
      given the vertical focal length in pixels. */
   function pixelsFor(radius, dist, focal) {
-    if (!(radius > 0) || !(dist > 0) || !(focal > 0)) return Infinity;
+    /* deep-local-100: radius/focal Infinity gave NaN px, and every
+     * px<threshold hide comparison is false for NaN — detail failed
+     * OPEN. Unknown size reads Infinity (show), as invalid always
+     * did; dist Infinity is the true 0 px limit and still hides. */
+    if (!(radius > 0) || !(dist > 0) || !(focal > 0) ||
+        !isFinite(radius) || !isFinite(focal)) return Infinity;
     return 2 * radius * focal / Math.max(1, dist - radius);
   }
   function focalPx(viewportH, fovDeg) {
-    var h = Math.max(1, viewportH || 780), fov = (fovDeg || 60) * Math.PI / 360;
+    /* deep-local-100: fov 360/negative gave a huge negative focal
+     * (negative px hid everything); viewport Infinity gave
+     * Infinity focal. Out-of-range reads the documented defaults;
+     * legit viewport/fov arithmetic is identical. */
+    var h = (isFinite(viewportH) && viewportH > 0) ? Math.min(65536, Math.max(1, viewportH)) : 780;
+    var fovDegOk = (isFinite(fovDeg) && fovDeg > 0 && fovDeg < 180) ? fovDeg : 60;
+    var fov = fovDegOk * Math.PI / 360;
     return h / (2 * Math.tan(fov));
   }
 
-  function named(root, name) {
-    if (!root) return null;
-    if (typeof root.getObjectByName === 'function') return root.getObjectByName(name);
+  /* deep-local-97 cyclic-graph bounds: classify() walked via
+     THREE traverse/getObjectByName (plain recursion) plus a raw
+     parent-chain walk per mesh (pathHas/siteKind), so a cyclic
+     graph hung classify, a shared graph re-walked exponentially,
+     and a deep chain overflowed the stack / cost O(n x depth).
+     walkBounded is iterative preorder — same visit order, same
+     records on a sane tree — each node once per walk, capped at
+     MAX_WALK_NODES with truncation counted in stats and surfaced
+     in report(). fn(o, ctx, depth) returns the ctx its children
+     inherit, WALK_PRUNE to skip the subtree, or WALK_STOP to end
+     the walk. Path predicates (cabin/seat/console/merlin/site
+     kind) ride in ctx instead of re-walking parents per mesh. */
+  var MAX_WALK_NODES = 250000;
+  var WALK_PRUNE = {}, WALK_STOP = {};
+  function walkBounded(root, ctx, fn, stats) {
+    if (!root || typeof root !== 'object') return;
+    var seen = new Set(), stack = [{ o: root, ctx: ctx, depth: 0 }], walked = 0;
+    while (stack.length) {
+      var item = stack.pop(), o = item.o;
+      if (!o || typeof o !== 'object') continue;
+      if (seen.has(o)) { if (stats) stats.sharedSkipped++; continue; }
+      if (walked >= MAX_WALK_NODES) {
+        if (stats) stats.truncated += 1 + stack.length;
+        break;
+      }
+      seen.add(o); walked++;
+      if (stats && item.depth > stats.maxDepth) stats.maxDepth = item.depth;
+      var childCtx = fn(o, item.ctx, item.depth);
+      if (childCtx === WALK_STOP) return;
+      if (childCtx === WALK_PRUNE) continue;
+      var kids = Array.isArray(o.children) ? o.children : [];
+      for (var i = kids.length - 1; i >= 0; i--) {
+        stack.push({ o: kids[i], ctx: childCtx, depth: item.depth + 1 });
+      }
+    }
+  }
+  function named(root, name, stats) {
     var hit = null;
-    root.traverse(function (o) { if (!hit && o.name === name) hit = o; });
+    walkBounded(root, null, function (o) {
+      if (o.name === name) { hit = o; return WALK_STOP; }
+      return null;
+    }, stats);
     return hit;
+  }
+  /* THREE Box3.setFromObject recurses internally; only hand it a
+     subtree proven acyclic/shared-free and shallow enough. A
+     skipped box degrades to the existing no-sphere fallbacks and
+     is counted as truncation, never a hang. */
+  function boxSane(root, stats) {
+    var st = { truncated: 0, sharedSkipped: 0, maxDepth: 0 };
+    walkBounded(root, null, function () { return null; }, st);
+    if (st.truncated || st.sharedSkipped || st.maxDepth > 2000) {
+      if (stats) {
+        stats.truncated += st.truncated + (st.maxDepth > 2000 ? 1 : 0);
+        stats.sharedSkipped += st.sharedSkipped;
+      }
+      return false;
+    }
+    return true;
   }
 
   function createController(T, opts) {
@@ -123,8 +493,15 @@
       (typeof navigator !== 'undefined' &&
         (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '') ||
          (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4)));
-    var revealBudget = opts.revealBudget || (constrained ? 16 : Infinity);
-    var revealIntervalMs = opts.revealIntervalMs || 100;
+    /* deep-local-100: negative budgets/caps were truthy and kept —
+     * a negative reveal budget pending-held every mesh forever, a
+     * negative tri cap hid wholesale, an Infinity interval froze
+     * reveals after the first batch. Invalid reads the default for
+     * the device class; Infinity stays the desktop "unbudgeted". */
+    function budgetOpt(v, dflt) { return (v === Infinity || (isFinite(v) && v > 0)) ? v : dflt; }
+    var revealBudget = budgetOpt(opts.revealBudget, constrained ? 16 : Infinity);
+    var revealIntervalMs = (isFinite(opts.revealIntervalMs) && opts.revealIntervalMs > 0) ?
+      Math.min(5000, opts.revealIntervalMs) : 100;
     /* Screens/cabin storm (owner log 2026-12-13, session 03:39Z):
        liftoff survived, then entering the LCD/screens view at ~16 km
        wanted all 842 cabin meshes at once. Visibility was sequenced
@@ -136,7 +513,7 @@
        load. Cabin reveals therefore get their own much smaller
        sub-budget, screens/console first, and a wanted-but-pending
        mesh stays cold-owned until the frame it actually reveals. */
-    var cabinRevealBudget = opts.cabinRevealBudget || (constrained ? 4 : Infinity);
+    var cabinRevealBudget = budgetOpt(opts.cabinRevealBudget, constrained ? 4 : Infinity);
     /* View-cycle residency (owner log 2026-12-14, session 08:14Z):
        eye-cycling all views at the pad accumulated residency —
        textures 131->259, geometries 460->1142, programs 73->188 —
@@ -150,13 +527,13 @@
        backdates exclusive-scope (cabin/Merlin) cold history so
        the cold manager releases that view's detail in ~2 s instead
        of the full 8 s grace the owner cycled inside of. */
-    var merlinRevealBudget = opts.merlinRevealBudget || (constrained ? 4 : Infinity);
+    var merlinRevealBudget = budgetOpt(opts.merlinRevealBudget, constrained ? 4 : Infinity);
     /* Site sub-budget (owner phone log 2026-12-14 18:53Z): selecting
        top view at ~2.3 km flipped 1,131 LOD transitions and the
        context was lost 0.3 s later. Site scenery reveals now get the
        cabin/Merlin treatment — own small sub-budget per interval —
        so a view switch can never demand a scenery re-upload burst. */
-    var siteRevealBudget = opts.siteRevealBudget || (constrained ? 4 : Infinity);
+    var siteRevealBudget = budgetOpt(opts.siteRevealBudget, constrained ? 4 : Infinity);
     var restoreCooldownUntil = -Infinity;
     /* Cabin residency ceiling (owner log 2026-12-14, entry-pad-1):
        cabin at 2,998,016 m revealed 883 meshes over ~34 s at
@@ -170,21 +547,22 @@
        proving cabin residency directly. Cap sits well above the
        measured 107k cabin total: no visual change today, tier-0
        console/LCD always reveals first. Desktop unchanged. */
-    var cabinTriCap = opts.cabinTriCap || (constrained ? 300000 : Infinity);
-    var revealTriBudget = opts.revealTriBudget || (constrained ? 200000 : Infinity);
-    var merlinTriCap = opts.merlinTriCap || (constrained ? 600000 : Infinity);
+    var cabinTriCap = budgetOpt(opts.cabinTriCap, constrained ? 300000 : Infinity);
+    var revealTriBudget = budgetOpt(opts.revealTriBudget, constrained ? 200000 : Infinity);
+    var merlinTriCap = budgetOpt(opts.merlinTriCap, constrained ? 600000 : Infinity);
     /* Corrective: perf30 site/detail tri caps removed — they deferred
      * real detail into a cartoon read (owner verdict) for no fps win.
      * Merlin/cabin caps (pre-perf30, proven) stay. Recorder fields kept. */
-    var siteTriCap = opts.siteTriCap || Infinity;
-    var detailTriCap = opts.detailTriCap || Infinity;
-    var lastScanAt=-Infinity,lastScanView=null,lastScanPos=null,scansSkipped=0;
+    var siteTriCap = budgetOpt(opts.siteTriCap, Infinity);
+    var detailTriCap = budgetOpt(opts.detailTriCap, Infinity);
+    var lastScanAt=-Infinity,scansSkipped=0;
     var lastRevealAt = -Infinity, pendingShowCount = 0, cabinPendingCount = 0, merlinPendingCount = 0, sitePendingCount = 0;
     var revealedTotal = 0, cabinRevealedTotal = 0, merlinRevealedTotal = 0;
     var lastView = null, viewSwitches = 0, contextRestores = 0;
     var nowFn = opts.now || function () { return (typeof performance !== 'undefined' ? performance.now() : Date.now()); };
     var records = []; // {o, kind, center:V3 local, radius, scaleRef, static, world:V3|null, baseVisible, hidden, range}
     var classified = false, rootsKey = null;
+    var _keyLunx = null, _keyPad = null, _keyLayer = null, _keyRev = null, _keyGrass = null; /* deep-local-101 scalar classify identity */
     var cabinRoots = [], cabinOwner = null, cabinLocal = null;
     var bayCenter = null, bayRadius = 0, bayOwner = null;
     /* Visibility ownership via accessor capture (2026-12-12): each
@@ -202,6 +580,7 @@
     var byMesh = new WeakMap(); // mesh -> record (authoredVisible lookup, duplicate guard)
     var transitions = 0; // cumulative LOD hide/show transitions (diagnostic)
     var stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
+    var classifyWalk = { truncated: 0, sharedSkipped: 0, maxDepth: 0 }; /* deep-local-97 */
     var lastReport = null;
 
     function installAccessor(rec) {
@@ -233,6 +612,7 @@
        accessor cannot be installed fail closed (never managed,
        never hidden). */
     function registerRecord(rec) {
+      if (records.length >= 65536) return false; /* deep-local-100: scan cost bounded (real sets ~5k) */
       if (byMesh.has(rec.o)) return false;
       if (!installAccessor(rec)) return false;
       byMesh.set(rec.o, rec);
@@ -251,7 +631,11 @@
       if (g.index && g.index.count) n = g.index.count / 3;
       else if (g.attributes && g.attributes.position) n = (g.attributes.position.count || 0) / 3;
       if (o.isInstancedMesh && o.count > 1) n *= o.count;
-      return Math.round(n) || 0;
+      /* deep-local-100: Infinity/NaN counts poisoned every tri cap
+       * sum they joined. Unknown reads 0 (mesh budgets still bind);
+       * absurd finite counts clamp instead of overflowing sums. */
+      if (!isFinite(n) || n < 0) return 0;
+      return Math.min(2147483647, Math.round(n)) || 0;
     }
 
     function localSphere(o) {
@@ -262,7 +646,8 @@
         try { if (g.computeBoundingSphere) g.computeBoundingSphere(); } catch (e) { return null; }
       }
       var s = g.boundingSphere;
-      if (!s || !isFinite(s.radius) || !(s.radius > 0) || !s.center) return null;
+      if (!s || !isFinite(s.radius) || !(s.radius > 0) || !s.center ||
+          !isFinite(s.center.x) || !isFinite(s.center.y) || !isFinite(s.center.z)) return null; /* deep-local-100: NaN centre -> NaN dist -> px Infinity -> shown */
       return s;
     }
 
@@ -270,6 +655,56 @@
        static records use their precomputed world centre; dynamic ones
        transform the local centre by the live matrixWorld. */
     var _v = null;
+    /* Per-scan ancestor-refresh memo (deep-local-94 perf audit):
+       worldCenter used updateWorldMatrix(true,false) per dynamic
+       record, so shared ancestors (booster/upper roots and every
+       intermediate group) recomposed + remultiplied their matrices
+       once per descendant record — thousands of identical refreshes
+       per scan on desktop (unthrottled) and per 60 ms scan on
+       constrained. Nothing mutates transforms inside one synchronous
+       scan (setHidden flips flags only), so each ancestor refreshes
+       exactly once per scan generation and every record still
+       refreshes its own matrix against the fresh parent. Results
+       are bit-identical to the repeated refresh. WeakMap keys let
+       dead ancestors collect; the generation counter makes a
+       mid-scan exception harmless (next scan is a new generation). */
+    var _refreshGen = 0, _refreshed = new WeakMap(), _inScan = false;
+    var _wantShow = []; // pooled: internal only, cleared per scan
+    /* deep-local-101 perf: refreshWorld allocated a chain array
+     * plus a visited Set per dynamic record per scan (thousands
+     * of records, every frame on desktop, every 60 ms scan on
+     * constrained) even when the memo made the chain length 1.
+     * Pooled chain/seen, cleared on exit; a re-entrant call
+     * (poison parent/matrixWorld getter) falls back to fresh
+     * scratch so the outer chain is never clobbered. Same
+     * collect order, same top-down refresh, bit-identical. */
+    var _chainPool = [], _seenPool = new Set(), _refreshDepth = 0;
+    function refreshWorld(o) {
+      /* deep-local-97: was recursion up the parent chain (deep
+         chain overflowed, parent cycle relied on the memo to
+         terminate). Collect the unrefreshed ancestor chain
+         iteratively — visited set ends a parent cycle — then
+         refresh top-down, exactly the old order and memo. */
+      var pooled = _refreshDepth === 0;
+      var chain = pooled ? _chainPool : [], seen = pooled ? _seenPool : new Set(), p = o;
+      if (pooled) { chain.length = 0; seen.clear(); }
+      _refreshDepth++;
+      try {
+        while (p && !seen.has(p)) {
+          if (_inScan && _refreshed.get(p) === _refreshGen) break;
+          seen.add(p);
+          if (_inScan) _refreshed.set(p, _refreshGen);
+          chain.push(p);
+          p = p.parent;
+        }
+        for (var i = chain.length - 1; i >= 0; i--) {
+          if (chain[i].matrixWorld) updateWorldMatrix98(chain[i],false, false); /* deep-local-98: guard on matrix, helper does the walk */
+        }
+      } finally {
+        _refreshDepth--;
+        if (pooled) { chain.length = 0; seen.clear(); }
+      }
+    }
     /* Returns a scratch vector (or the static world centre): callers
        read x/y/z immediately and never retain it. Previously this
        allocated a fresh {x,y,z} per dynamic record per frame. */
@@ -283,7 +718,7 @@
          kilometres per frame, so px vs the stale centre read ~0,
          detail hid wholesale, then trickle-revealed (pendingShow)
          until the next scan hid it again. Refresh ancestors. */
-      if (rec.o.updateWorldMatrix) rec.o.updateWorldMatrix(true, false);
+      refreshWorld(rec.o);
       return _v.copy(rec.center).applyMatrix4(rec.o.matrixWorld);
     }
     function worldRadius(rec) {
@@ -291,7 +726,8 @@
       var m = rec.o.matrixWorld ? rec.o.matrixWorld.elements : null;
       if (!m) return rec.radius;
       var sx = m[0]*m[0]+m[1]*m[1]+m[2]*m[2], sy = m[4]*m[4]+m[5]*m[5]+m[6]*m[6], sz = m[8]*m[8]+m[9]*m[9]+m[10]*m[10];
-      return rec.radius * Math.sqrt(Math.max(sx, sy, sz, 1e-16));
+      var wr = rec.radius * Math.sqrt(Math.max(sx, sy, sz, 1e-16));
+      return isFinite(wr) ? wr : rec.radius; /* deep-local-100: NaN matrix scale -> NaN px -> fail-open show */
     }
 
     function addRecord(o, kind, range, isStatic, cabinTier) {
@@ -312,7 +748,7 @@
       };
       if (isStatic) {
         try {
-          o.updateWorldMatrix(true, false);
+          refreshWorld(o); /* deep-local-97 iterative ancestors, same refresh order */
           var w = rec.center.clone ? rec.center.clone() : { x: rec.center.x, y: rec.center.y, z: rec.center.z };
           if (w.applyMatrix4) w.applyMatrix4(o.matrixWorld);
           rec.world = w;
@@ -322,17 +758,6 @@
       return registerRecord(rec);
     }
 
-    function hasAncestor(o, re, stopAt) {
-      var p = o.parent;
-      while (p && p !== stopAt) { if (re.test(p.name || '')) return true; p = p.parent; }
-      return false;
-    }
-    function pathHas(o, re, stopAt) {
-      var p = o;
-      while (p && p !== stopAt) { if (re.test(p.name || '')) return true; p = p.parent; }
-      return false;
-    }
-
     /* Build the LOD sets from the launch surface L. L is the app.js
        launch object: { lunxRoot, importedPad, siteGrade, padPos }.
        Returns the number of managed meshes. Safe to call repeatedly:
@@ -340,8 +765,24 @@
     function classify(L) {
       if (!L || !T) return 0;
       var layer = L.siteGrade && L.siteGrade.realism ? L.siteGrade.realism.layer : null;
-      var key = [L.lunxRoot, L.importedPad, layer].map(function (x) { return x ? (x.uuid || x.name || '?') : '-'; }).join('|')+'|'+(L.siteLodRevision||0)+'|'+(L.siteGrade?.realism?.grassTiles?.length||0);
-      if (classified && key === rootsKey) return records.length;
+      /* classify() runs every frame before update(); the roots key
+         was an array + map closure + join per call, then a scalar
+         concat. deep-local-101: compare the five components
+         directly — no string built on the steady-state path.
+         Component equality is stricter than the joined key (a
+         '|' inside a name could collide two root sets into one
+         key and skip a needed rebuild); rebuild decisions are
+         otherwise identical. The joined key is still recorded
+         on rebuild for diagnostics. */
+      var kLunx = L.lunxRoot ? (L.lunxRoot.uuid || L.lunxRoot.name || '?') : '-';
+      var kPad = L.importedPad ? (L.importedPad.uuid || L.importedPad.name || '?') : '-';
+      var kLayer = layer ? (layer.uuid || layer.name || '?') : '-';
+      var kRev = L.siteLodRevision || 0;
+      var kGrass = L.siteGrade?.realism?.grassTiles?.length || 0;
+      if (classified && kLunx === _keyLunx && kPad === _keyPad &&
+          kLayer === _keyLayer && kRev === _keyRev && kGrass === _keyGrass)
+        return records.length;
+      var key = kLunx + '|' + kPad + '|' + kLayer + '|' + kRev + '|' + kGrass;
       /* Rebuild: uninstall every accessor before discarding records,
          so no mesh keeps a getter closing over a dead record and a
          reclassified mesh recaptures its authored base cleanly. */
@@ -349,8 +790,9 @@
       records = []; byMesh = new WeakMap();
       stats = { cabin: 0, merlin: 0, site: 0, detail: 0 };
       cabinRoots = []; cabinOwner=null;cabinLocal=null;bayCenter = null; bayRadius = 0; bayOwner = null;
-      var booster = named(L.lunxRoot, BOOSTER_NAME);
-      var upper = named(L.lunxRoot, UPPER_NAME);
+      classifyWalk = { truncated: 0, sharedSkipped: 0, maxDepth: 0 };
+      var booster = named(L.lunxRoot, BOOSTER_NAME, classifyWalk);
+      var upper = named(L.lunxRoot, UPPER_NAME, classifyWalk);
       var bayMin = null, bayMax = null;
 
       function considerCabin(o) {
@@ -360,19 +802,19 @@
         }
         return false;
       }
-      function visitVehicle(o, root) {
+      function visitVehicle(o, root, flags) {
         if (!o.isMesh && !o.isInstancedMesh) return;
         if (EFFECT_RE.test(o.name || '')) return;
         var fin = o.userData && o.userData.v60Finish;
-        var inCabin = pathHas(o, CABIN_RE, root) || pathHas(o, SEAT_RE, root) || pathHas(o, CONSOLE_RE, root);
+        var inCabin = flags.cabin || flags.seat || flags.console;
         if (inCabin) {
           /* Reveal order inside the cabin: flight-display console /
              LCD screens first (the point of the screens view, never
              subpixel-culled), then seats, then everything else by
              size. Tier is classify-time only; nothing is retextured. */
-          var tier = (pathHas(o, CONSOLE_RE, root) ||
+          var tier = (flags.console ||
             /screen|display|console|lcd|monitor/i.test(o.name || '')) ? 0
-            : pathHas(o, SEAT_RE, root) ? 1 : 2;
+            : flags.seat ? 1 : 2;
           addRecord(o, 'cabin', 0, false, tier); return;
         }
         if (fin?.bellExterior || fin?.kind === 'bell' || fin?.region === 'vacuum' || /nozzle|bell/i.test(o.name || '')) return;
@@ -395,7 +837,7 @@
            classified (no v60Finish kind): a classified bell/nozzle
            exterior must never be reclassified as interior. */
         else if ((!fin || !fin.kind) && root === booster && !/nozzle|bell/i.test(o.name || '') &&
-            pathHas(o, /merlin|octaweb/i, root) && ENGINE_NAME_RE.test((o.name || '') + ' ' + ((o.material && o.material.name) || ''))) isMerlin = true;
+            flags.merlin && ENGINE_NAME_RE.test((o.name || '') + ' ' + ((o.material && o.material.name) || ''))) isMerlin = true;
         if (isMerlin) {
           if (addRecord(o, 'merlin', 0, false) && (!fin || fin.kind === 'engine')) {
             /* Engine-bay sphere: union of the Merlin engine internals
@@ -404,10 +846,10 @@
                but do not enlarge it, so the 14/18 px calibration is
                unchanged from the engine-only rule. */
             try {
-              o.updateWorldMatrix(true, false);
-              var b = new T.Box3().setFromObject(o);
+              refreshWorld(o);
+              var b = boxSane(o, classifyWalk) ? box98(new T.Box3(),o) : null;
               if (b && !b.isEmpty()) {
-                var lo = booster.worldToLocal(b.min.clone()), hi = booster.worldToLocal(b.max.clone());
+                var lo = worldToLocal98(booster,b.min.clone()), hi = worldToLocal98(booster,b.max.clone());
                 if (!bayMin) { bayMin = lo; bayMax = hi; }
                 else { bayMin.min(lo); bayMax.max(hi); }
               }
@@ -418,8 +860,25 @@
         /* Everything else in the vehicle: subpixel detail gating. */
         addRecord(o, 'detail', 0, false);
       }
-      if (booster) booster.traverse(function (o) { considerCabin(o); visitVehicle(o, booster); });
-      if (upper) upper.traverse(function (o) { considerCabin(o); visitVehicle(o, upper); });
+      /* Flags = pathHas(o, RE, root) carried down: the root's own
+         name never counts (pathHas stopped at root), every node
+         below adds its own name for itself and its subtree. */
+      function walkVehicle(root) {
+        walkBounded(root, { cabin: false, seat: false, console: false, merlin: false },
+          function (o, inherited) {
+            considerCabin(o);
+            var flags = o === root ? inherited : {
+              cabin: inherited.cabin || CABIN_RE.test(o.name || ''),
+              seat: inherited.seat || SEAT_RE.test(o.name || ''),
+              console: inherited.console || CONSOLE_RE.test(o.name || ''),
+              merlin: inherited.merlin || /merlin|octaweb/i.test(o.name || '')
+            };
+            visitVehicle(o, root, flags);
+            return flags;
+          }, classifyWalk);
+      }
+      if (booster) walkVehicle(booster);
+      if (upper) walkVehicle(upper);
       /* Cabin interior sphere in UPPER-local space (computed once):
          the cabin rides the upper stack, so per frame it costs one
          matrix transform, not a subtree traversal. A camera inside
@@ -430,11 +889,12 @@
         try {
           var cbox = null;
           for (var ci = 0; ci < cabinRoots.length; ci++) {
-            var cb = new T.Box3().setFromObject(cabinRoots[ci]);
+            if (!boxSane(cabinRoots[ci], classifyWalk)) continue;
+            var cb = box98(new T.Box3(),cabinRoots[ci]);
             if (cb && !cb.isEmpty()) { if (!cbox) cbox = cb; else cbox.union(cb); }
           }
           if (cbox) {
-            var lmin = upper.worldToLocal(cbox.min.clone()), lmax = upper.worldToLocal(cbox.max.clone());
+            var lmin = worldToLocal98(upper,cbox.min.clone()), lmax = worldToLocal98(upper,cbox.max.clone());
             cabinLocal = { center: lmin.clone().add(lmax).multiplyScalar(0.5), radius: Math.max(0.5, lmax.clone().sub(lmin).length() / 2) };
             cabinOwner = upper;
           }
@@ -446,10 +906,10 @@
         bayOwner = booster;
       } else if (booster) {
         try {
-          var bb = new T.Box3().setFromObject(booster);
+          var bb = boxSane(booster, classifyWalk) ? box98(new T.Box3(),booster) : null;
           if (bb && !bb.isEmpty()) {
             var bc = bb.getCenter(new T.Vector3()), bs = bb.getSize(new T.Vector3());
-            bayCenter = booster.worldToLocal(new T.Vector3(bc.x, bb.min.y + 2, bc.z));
+            bayCenter = worldToLocal98(booster,new T.Vector3(bc.x, bb.min.y + 2, bc.z));
             bayRadius = Math.max(0.5, Math.max(bs.x, bs.z) / 2);
             bayOwner = booster;
           }
@@ -460,42 +920,54 @@
          centres are precomputed once. Plants, fences, scatter,
          MASH reproductions and staged vehicles all share the same
          distance rule; the range differs by kind. */
-      function siteKind(o) {
-        for (var p=o; p&&p!==L.importedPad; p=p.parent) {
-          if(p.userData?.siteKind)return p.userData.siteKind;
-          var n=p.name||'';
-          if (FENCE_RE.test(n)||/^perimeter-fence-panel/i.test(n)) return 'fence';
-          if (PLANT_RE.test(n)||/^CommonTree/i.test(n)) return 'tree';
-          if (SCATTER_RE.test(n)) return 'detail';
-          if (MASH_RE.test(n)) return 'mash';
-          if (VEHICLE_RE.test(n)) return 'vehicle';
-        }
+      function ownSiteKind(o) {
+        /* deep-local-100: siteKind 'constructor'/'__proto__' read an
+         * inherited SITE_RANGE value (a function/object) as the
+         * range, lim went NaN and the mesh never hid. Only known
+         * kinds are honoured; anything else falls to the name. */
+        var sk = o.userData?.siteKind;
+        if (typeof sk === 'string' &&
+            Object.prototype.hasOwnProperty.call(SITE_RANGE, sk)) return sk;
+        var n = o.name || '';
+        if (FENCE_RE.test(n) || /^perimeter-fence-panel/i.test(n)) return 'fence';
+        if (PLANT_RE.test(n) || /^CommonTree/i.test(n)) return 'tree';
+        if (SCATTER_RE.test(n)) return 'detail';
+        if (MASH_RE.test(n)) return 'mash';
+        if (VEHICLE_RE.test(n)) return 'vehicle';
         return null;
       }
       // The original V60 tower/site is separate from the imported pad.
       // Include its small leaves too, respecting moving arm transforms.
-      if (L.lunxRoot) L.lunxRoot.traverse(function(o){
-        if(!o.isMesh&&!o.isInstancedMesh)return;
-        if(EFFECT_RE.test(o.name||'')||o.isSkinnedMesh||o.morphTargetInfluences)return;
-        var p=o;while(p&&p!==L.lunxRoot){if(p===booster||p===upper)return;p=p.parent;}
-        if(p!==L.lunxRoot)return;
-        addRecord(o,'detail',0,false);
-      });
-      if (L.importedPad) L.importedPad.traverse(function (o) {
-        if (!o.isMesh && !o.isInstancedMesh) return;
-        if (EFFECT_RE.test(o.name || '')) return;
-        var k = siteKind(o);
-        if (k) { addRecord(o, 'site', SITE_RANGE[k] || 1500, true); return; }
-        /* Unnamed pad dressing: subpixel detail gating (static). */
-        addRecord(o, 'detail', 0, true);
-      });
+      // Booster/upper subtrees are pruned whole (the old parent walk
+      // excluded exactly those nodes); the root itself never is.
+      if (L.lunxRoot) walkBounded(L.lunxRoot, null, function (o) {
+        if (o !== L.lunxRoot && (o === booster || o === upper)) return WALK_PRUNE;
+        if ((o.isMesh || o.isInstancedMesh) &&
+            !EFFECT_RE.test(o.name || '') && !o.isSkinnedMesh && !o.morphTargetInfluences) {
+          addRecord(o, 'detail', 0, false);
+        }
+        return null;
+      }, classifyWalk);
+      if (L.importedPad) walkBounded(L.importedPad, null, function (o, inheritedKind) {
+        /* Nearest self-or-ancestor kind wins; the pad root's own
+           name/userData never counted (siteKind stopped at it). */
+        var k = o === L.importedPad ? null : (ownSiteKind(o) || inheritedKind);
+        if (o.isMesh || o.isInstancedMesh) {
+          if (!EFFECT_RE.test(o.name || '')) {
+            if (k) addRecord(o, 'site', SITE_RANGE[k] || 1500, true);
+            /* Unnamed pad dressing: subpixel detail gating (static). */
+            else addRecord(o, 'detail', 0, true);
+          }
+        }
+        return k;
+      }, classifyWalk);
       /* Rebuilt site layers (realism layer): instanced grass, leaf
          clusters, trunks — gated by camera distance to the pad, since
          one InstancedMesh spans the whole site. */
-      if (layer) layer.traverse(function (o) {
-        if (!o.isMesh && !o.isInstancedMesh) return;
-        if (o.userData && o.userData.rigidBatched) return;
-        if (EFFECT_RE.test(o.name || '')) return;
+      if (layer) walkBounded(layer, null, function (o) {
+        if (!o.isMesh && !o.isInstancedMesh) return null;
+        if (o.userData && o.userData.rigidBatched) return null;
+        if (EFFECT_RE.test(o.name || '')) return null;
         var n = (o.name || '').toLowerCase();
         var range = /grass|leaf|trunk|branch|detail|shoulder|ground/.test(n) ? SITE_RANGE.grass : SITE_RANGE.detail;
         /* Instanced layers have no per-instance sphere; gate the whole
@@ -507,9 +979,11 @@
           padGated: true, coldSince: null, tris: triCount(o)
         };
         registerRecord(rec);
-      });
+        return null;
+      }, classifyWalk);
 
       rootsKey = key; classified = true;
+      _keyLunx = kLunx; _keyPad = kPad; _keyLayer = kLayer; _keyRev = kRev; _keyGrass = kGrass;
       return records.length;
     }
 
@@ -519,10 +993,11 @@
       if (!cam || !cam.position || !cabinLocal || !cabinOwner) return false;
       try {
         if (!_cabinScratch) _cabinScratch = cabinLocal.center.clone();
-        var wc = cabinOwner.localToWorld(_cabinScratch.copy(cabinLocal.center));
+        var wc = localToWorld98(cabinOwner,_cabinScratch.copy(cabinLocal.center));
         var e = cabinOwner.matrixWorld ? cabinOwner.matrixWorld.elements : null;
         var s = 1;
         if (e) s = Math.sqrt(Math.max(e[0]*e[0]+e[1]*e[1]+e[2]*e[2], e[4]*e[4]+e[5]*e[5]+e[6]*e[6], e[8]*e[8]+e[9]*e[9]+e[10]*e[10], 1e-16));
+        if (!isFinite(s)) s = 1; /* deep-local-100 */
         var d = Math.hypot(cam.position.x - wc.x, cam.position.y - wc.y, cam.position.z - wc.z);
         return d <= cabinLocal.radius * s;
       } catch (err) { return false; }
@@ -546,8 +1021,18 @@
        null; viewportH: CSS viewport height in px. Never moves,
        rescales or retextures anything. */
     function update(cam, view, padPos, viewportH, nowMs) {
+      _inScan = false; /* deep-local-100: a scan that threw left the ancestor memo latched; a fresh call is never inside that scan */
       if (!classified || !cam || !cam.position) return report();
-      if (nowMs == null) nowMs = nowFn();
+      /* deep-local-100: a NaN camera made every distance NaN, px
+       * Infinity and site hide false — the whole managed set
+       * revealed in one frame (the upload storm this module exists
+       * to prevent). Unknown camera: keep the last decision. */
+      if (!isFinite(cam.position.x) || !isFinite(cam.position.y) ||
+          !isFinite(cam.position.z)) return report();
+      if (padPos && (!isFinite(padPos.x) || !isFinite(padPos.y) ||
+          !isFinite(padPos.z))) padPos = null;
+      if (nowMs == null || !isFinite(nowMs)) nowMs = nowFn();
+      if (!isFinite(nowMs)) nowMs = lastScanAt === -Infinity ? 0 : lastScanAt;
       /* Scan throttle (next batch, owner MAX-Q kill): the full
          4,875-record scan + visible-tri recount ran every frame on
          constrained devices inside a 57 ms median frame. Same-view
@@ -563,7 +1048,9 @@
        * immediately below); detail bands are hysteresis-guarded,
        * so this sheds churn, not visible detail. */
       var anticipateScan = globalThis.__anticipateAdmission?.scanIntervalMs;
-      if (Number.isFinite(anticipateScan)) scanInterval = Math.max(scanInterval, anticipateScan);
+      /* deep-local-100: anticipate's own ceiling is 1000 ms; a
+       * finite-huge value throttled same-view scans forever. */
+      if (Number.isFinite(anticipateScan)) scanInterval = Math.max(scanInterval, Math.min(1000, anticipateScan));
       /* anticipate-4 audit: pending reveals used to defeat this
          throttle — full 4,875-record scan + recount + sort EVERY
          frame for ~20 s of cabin reveal. Reveal cadence is
@@ -571,7 +1058,8 @@
          View switches (view!==lastView) still scan immediately. */
       if (constrained && view === lastView &&
           nowMs - lastScanAt < Math.max(scanInterval, pendingShowCount > 0 ? 100 : 0)) { scansSkipped++; return report(); }
-      lastScanAt = nowMs; lastScanView = view;
+      lastScanAt = nowMs;
+      _refreshGen++; _inScan = true; // ancestor memo scope (above)
       var focal = focalPx(viewportH, cam.fov);
       if (view !== lastView) {
         if (lastView !== null) {
@@ -599,7 +1087,11 @@
         }
         lastView = view;
       }
-      var sceneryScale=globalThis.UniverseRuntime?.effects()?.sceneryScale||1;
+      var sceneryScale=globalThis.UniverseRuntime?.effects()?.sceneryScale;
+      /* deep-local-100: NaN/Infinity scenery scale made lim
+       * NaN/Infinity and site dressing never hid. Runtime only
+       * ever sends 0.65 or 1. */
+      if (!(sceneryScale > 0) || !isFinite(sceneryScale)) sceneryScale = 1;
       var cabinVisible = isCabinView(view);
       if (!cabinVisible) cabinVisible = cameraInCabin(cam);
       /* Engine-bay screen size (world space, live: the booster moves). */
@@ -607,18 +1099,19 @@
       if (bayCenter && bayOwner) {
         try {
           if (!_bayScratch) _bayScratch = bayCenter.clone();
-          var bp = bayOwner.localToWorld(_bayScratch.copy(bayCenter));
+          var bp = localToWorld98(bayOwner,_bayScratch.copy(bayCenter));
           var bd = Math.hypot(cam.position.x - bp.x, cam.position.y - bp.y, cam.position.z - bp.z);
           var bs = 1;
           if (bayOwner.matrixWorld) {
             var e = bayOwner.matrixWorld.elements;
             bs = Math.sqrt(Math.max(e[0]*e[0]+e[1]*e[1]+e[2]*e[2], e[4]*e[4]+e[5]*e[5]+e[6]*e[6], e[8]*e[8]+e[9]*e[9]+e[10]*e[10], 1e-16));
+            if (!isFinite(bs)) bs = 1; /* deep-local-100: NaN bay scale -> NaN bayPx -> Merlin fail-open */
           }
           bayPx = pixelsFor(bayRadius * bs, bd, focal);
         } catch (e) { bayPx = Infinity; }
       }
       var hidden = { cabin: 0, merlin: 0, site: 0, detail: 0 };
-      var wantShow = [];
+      var wantShow = _wantShow; wantShow.length = 0;
       for (var i = 0; i < records.length; i++) {
         var rec = records[i];
         if (rec.o.userData && rec.o.userData.rigidBatched) { rec.coldSince = null; rec.pendingShow = false; continue; }
@@ -795,6 +1288,7 @@
         }
         if (revealed > 0) lastRevealAt = nowMs;
       }
+      wantShow.length = 0; /* pooled: release record refs between scans */
       /* Cap enforcement, not just reveal gating (owner ascent log
        * 2026-12-14 09:51Z, pre-cap build: bottom view at bay 18.6 px
        * drew 11.16M tris, Merlin hidden only 218/1834, context lost):
@@ -842,6 +1336,8 @@
       }
       lastReport = {
         managed: records.length, sets: stats,
+        classifyTruncated: classifyWalk.truncated,
+        classifySharedSkipped: classifyWalk.sharedSkipped,
         hidden: hidden, cabinVisible: cabinVisible, engineBayPx: bayPx === Infinity ? null : +bayPx.toFixed(2),
         visibilityTransitions: transitions, pendingShow: pendingShowCount,
         cabinPending: cabinPendingCount, revealedTotal: revealedTotal,
@@ -861,6 +1357,7 @@
           contextRestores: contextRestores
         }
       };
+      _inScan = false;
       return lastReport;
     }
 
@@ -893,7 +1390,7 @@
 
     function report() {
       if (lastReport) return lastReport;
-      return { managed: records.length, sets: stats, hidden: { cabin: 0, merlin: 0, site: 0, detail: 0 }, cabinVisible: null, engineBayPx: null, visibilityTransitions: transitions };
+      return { managed: records.length, sets: stats, hidden: { cabin: 0, merlin: 0, site: 0, detail: 0 }, cabinVisible: null, engineBayPx: null, visibilityTransitions: transitions, classifyTruncated: classifyWalk.truncated, classifySharedSkipped: classifyWalk.sharedSkipped };
     }
 
     /* WebGL context restored (owner log 2026-12-14: lost+restored
@@ -907,7 +1404,8 @@
     function contextRestored(nowMs) {
       contextRestores++;
       if (!constrained) return 0;
-      if (nowMs == null) nowMs = nowFn();
+      if (nowMs == null || !isFinite(nowMs)) nowMs = nowFn();
+      if (!isFinite(nowMs)) nowMs = 0; /* deep-local-100: NaN clock latched coldSince/lastRevealAt and reveals stopped */
       var rehidden = 0;
       for (var i = 0; i < records.length; i++) {
         var rec = records[i];
@@ -934,7 +1432,10 @@
          are still hidden, so their GPU resources must remain
          released/owned by the cold manager, not wholesale-restored
          the moment they are wanted (screens storm, 2026-12-13). */
-      coldRoots:function(now,grace=8000){return records.filter(r=>r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!(r.o.userData&&r.o.userData.rigidBatched)).map(r=>r.o);},
+      /* Single loop: filter+map built an intermediate record array
+         plus two closures over ~4,875 records per cold scan. Same
+         predicate, same order, same returned roots. */
+      coldRoots:function(now,grace=8000){if(!isFinite(now))return[];if(!(grace>=0)||!isFinite(grace))grace=8000;var out=[];for(var i=0;i<records.length;i++){var r=records[i];if(r.hidden&&r.coldSince!==null&&now-r.coldSince>=grace&&(r.kind==='cabin'||r.kind==='merlin'||r.kind==='site'||(constrained&&r.kind==='detail'))&&!(r.o.userData&&r.o.userData.rigidBatched))out.push(r.o);}return out;}, /* deep-local-100: negative grace released cold detail instantly; NaN clock/grace never released */
       isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx,
       CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX,
       MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX,
@@ -942,5 +1443,5 @@
     };
   }
 
-  return { createController: createController, isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx, CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX, MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX, DETAIL_SHOW_PX: DETAIL_SHOW_PX, SITE_RANGE: SITE_RANGE };
+  return { createController: createController, isCabinView: isCabinView, pixelsFor: pixelsFor, focalPx: focalPx, CABIN_VIEWS: CABIN_VIEWS.slice(), MERLIN_HIDE_PX: MERLIN_HIDE_PX, MERLIN_SHOW_PX: MERLIN_SHOW_PX, DETAIL_HIDE_PX: DETAIL_HIDE_PX, DETAIL_SHOW_PX: DETAIL_SHOW_PX, SITE_RANGE: SITE_RANGE, walkStats98: walkStats98 };
 });

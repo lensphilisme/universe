@@ -43,6 +43,311 @@
   if (root) root.UniverseLaunchCam = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function () {
   'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 
   /* The cycle, in the order the user specified. Ground is the start
      state (standing on the pad); the first tap goes to top, and after
@@ -89,6 +394,223 @@
     var i = DESTINATION_VIEWS.indexOf(current);
     return DESTINATION_VIEWS[(i < 0 ? 0 : i + 1) % DESTINATION_VIEWS.length];
   }
+  /* deep-local-61 yaw/pitch carry across eye stops: first entry to a
+   * destination view kind seeds its orbit from the kind the owner
+   * was just looking through (same sight line, owner rule), instead
+   * of snapping to centre. A kind already dragged keeps its own
+   * preserved state exactly (polish39 per-kind persistence). */
+  /* deep-local-62 observer sightline solver: yaw = azimuth of the
+   * look direction around up, pitch = elevation change from base.
+   * observerLookDir is exactly the old applyAxisAngle sequence when
+   * base is not parallel to up, and stays defined at the pole
+   * (base = -up, ship looking at Earth centre) where the old
+   * right-vector collapsed and pitch/yaw were silently dropped. */
+  function _norm3(v){if(!v||!Number.isFinite(v[0])||!Number.isFinite(v[1])||!Number.isFinite(v[2]))return [0,0,0];var l=Math.hypot(v[0],v[1],v[2])||1;if(!Number.isFinite(l)){var m=Math.max(Math.abs(v[0]),Math.abs(v[1]),Math.abs(v[2]));return _norm3([v[0]/m,v[1]/m,v[2]/m]);}return [v[0]/l,v[1]/l,v[2]/l];} /* deep-local-98: NaN vector normalised to NaN yaw/pitch */
+  function _perpDir(b,u){
+   var bu=b[0]*u[0]+b[1]*u[1]+b[2]*u[2];
+   var p=[b[0]-bu*u[0],b[1]-bu*u[1],b[2]-bu*u[2]];
+   if(Math.hypot(p[0],p[1],p[2])<1e-9){
+    var a=Math.abs(u[0])<0.9?[1,0,0]:[0,0,1];
+    var au=a[0]*u[0]+a[1]*u[1]+a[2]*u[2];
+    p=[a[0]-au*u[0],a[1]-au*u[1],a[2]-au*u[2]];
+   }
+   return _norm3(p);
+  }
+  /* deep-local-75 scalar Into form: identical arithmetic to the
+   * _norm3/_perpDir array form, no per-frame arrays. The exported
+   * observerLookDir keeps its fresh-array contract. */
+  function observerLookDirInto(base,up,yaw,pitch,out){
+   /* deep-local-98: the transport form guards finite yaw/pitch and
+      vectors; this form wrote NaN into out for any of them. */
+   if(!base||!Number.isFinite(base[0])||!Number.isFinite(base[1])||!Number.isFinite(base[2]))base=[0,0,0];
+   if(!up||!Number.isFinite(up[0])||!Number.isFinite(up[1])||!Number.isFinite(up[2]))up=[0,1,0];
+   if(!Number.isFinite(yaw))yaw=0;
+   if(!Number.isFinite(pitch))pitch=0;
+   var bl=Math.hypot(base[0],base[1],base[2])||1;
+   var bx=base[0]/bl,by=base[1]/bl,bz=base[2]/bl;
+   var ul=Math.hypot(up[0],up[1],up[2])||1;
+   if(!Number.isFinite(bl)){var bm=Math.max(Math.abs(base[0]),Math.abs(base[1]),Math.abs(base[2]));base=[base[0]/bm,base[1]/bm,base[2]/bm];bl=Math.hypot(base[0],base[1],base[2])||1;}
+   if(!Number.isFinite(ul)){var um=Math.max(Math.abs(up[0]),Math.abs(up[1]),Math.abs(up[2]));up=[up[0]/um,up[1]/um,up[2]/um];ul=Math.hypot(up[0],up[1],up[2])||1;}
+   var ux=up[0]/ul,uy=up[1]/ul,uz=up[2]/ul;
+   var bu=clamp(bx*ux+by*uy+bz*uz,-1,1);
+   var buRaw=bx*ux+by*uy+bz*uz;
+   var px=bx-buRaw*ux,py=by-buRaw*uy,pz=bz-buRaw*uz;
+   if(Math.hypot(px,py,pz)<1e-9){
+    var ax=Math.abs(ux)<0.9?1:0,az=Math.abs(ux)<0.9?0:1;
+    var au=ax*ux+az*uz;
+    px=ax-au*ux;py=-au*uy;pz=az-au*uz;
+   }
+   var pl=Math.hypot(px,py,pz)||1;
+   var ex=px/pl,ey=py/pl,ez=pz/pl;
+   var cy=Math.cos(yaw||0),sy=Math.sin(yaw||0);
+   /* Rot(up,yaw) e = e cos yaw + (up x e) sin yaw */
+   var cxx=uy*ez-uz*ey,cxy=uz*ex-ux*ez,cxz=ux*ey-uy*ex;
+   var epx=ex*cy+cxx*sy,epy=ey*cy+cxy*sy,epz=ez*cy+cxz*sy;
+   var elev=Math.asin(bu)+(pitch||0);
+   var ce=Math.cos(elev),se=Math.sin(elev);
+   out[0]=ux*se+epx*ce;out[1]=uy*se+epy*ce;out[2]=uz*se+epz*ce;
+   return out;
+  }
+  function observerLookDir(base,up,yaw,pitch){
+   return observerLookDirInto(base,up,yaw,pitch,[0,0,0]);
+  }
+  function lookFromDirection(desired,base,up){
+   var d=_norm3(desired),b=_norm3(base),u=_norm3(up);
+   var bu=clamp(b[0]*u[0]+b[1]*u[1]+b[2]*u[2],-1,1);
+   var du=clamp(d[0]*u[0]+d[1]*u[1]+d[2]*u[2],-1,1);
+   var e=_perpDir(b,u),ed=_perpDir(d,u);
+   var cx=[u[1]*e[2]-u[2]*e[1],u[2]*e[0]-u[0]*e[2],u[0]*e[1]-u[1]*e[0]];
+   var yaw=Math.atan2(ed[0]*cx[0]+ed[1]*cx[1]+ed[2]*cx[2],
+                      ed[0]*e[0]+ed[1]*e[1]+ed[2]*e[2]);
+   return {yaw:yaw,pitch:Math.asin(du)-Math.asin(bu)};
+  }
+  /* deep-local-78 observer parallel transport. Recomputing the
+   * reference tangent e from base/up every frame (observerLookDir)
+   * is discontinuous at the pole: as base crosses up, e flips
+   * 180 deg and asin(base.up) cusps, so a fixed yaw/pitch sightline
+   * jumped ~2*pitch in one frame (measured 35 deg at pitch 0.3),
+   * yaw was dropped outright at the exact pole, and app.js flipping
+   * camera up at |target.y|>.98 snapped roll before the pole.
+   * Instead the (e, up) reference frame is seeded once from
+   * base/up (identical sightline to observerLookDir at seed) and
+   * then parallel-transported along the base path: each frame e/up
+   * rotate by the minimal rotation taking the previous base to the
+   * new base (no twist about base). Angle(look, base), yaw and
+   * pitch in the transported frame are preserved exactly, the
+   * sightline and screen-up are continuous through either pole,
+   * and at the pitch pole yaw rotates screen-up (roll) instead of
+   * being dropped. Screen-up is the pitch tangent
+   * cos(elev)*up - sin(elev)*e_yawed: equal to the old lookAt
+   * screen-up whenever cos(elev)>0, continuous where the old one
+   * flipped 180 deg. Reseed only on a new state object, an explicit
+   * reset/seed, or a key change (body / horizon-vs-centre switch:
+   * intentional re-aim). The up argument after seeding is ignored,
+   * so an artificial up flip cannot snap the sightline. Transport
+   * state lives in a WeakMap keyed by the yaw/pitch state object
+   * (observerCam / lookOrbit), never on the object itself, so
+   * spreads/recorders never serialize it. */
+  var _observerTransports = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+  var _observerTransportFallback = null;
+  function _seedTransport(t, base, up, key) {
+    var u = _norm3(up && up.every(Number.isFinite) ? up : [0, 1, 0]);
+    if (!(Math.hypot(u[0], u[1], u[2]) > 0)) u = [0, 1, 0];
+    var b = _norm3(base && base.every(Number.isFinite) ? base : [0, 0, 0]);
+    if (!(Math.hypot(b[0], b[1], b[2]) > 0)) b = [-u[0], -u[1], -u[2]];
+    t.key = key == null ? null : key;
+    t.base = b; t.up = u; t.e = _perpDir(b, u);
+    t.elev = Math.asin(clamp(b[0] * u[0] + b[1] * u[1] + b[2] * u[2], -1, 1));
+    t.valid = true;
+    return t;
+  }
+  function _transportFor(state, base, up, key, force) {
+    var keyed = state && (typeof state === 'object' || typeof state === 'function') && _observerTransports;
+    var t = keyed ? _observerTransports.get(state) : _observerTransportFallback;
+    if (!t) {
+      t = { key: null, base: [0, 0, 0], e: [1, 0, 0], up: [0, 1, 0], elev: 0, valid: false };
+      if (keyed) _observerTransports.set(state, t); else _observerTransportFallback = t;
+    }
+    if (force || !t.valid || t.key !== (key == null ? null : key)) _seedTransport(t, base, up, key);
+    return t;
+  }
+  /* Rotate v in place by the minimal rotation a->b (unit a, b,
+   * d=a.b, c=a x b): v + c x v + c x (c x v)/(1+d). Exact for
+   * every d > -1; the caller handles the antipodal step. */
+  function _rotateMinimalInto(v, cx, cy, cz, d) {
+    var x = v[0], y = v[1], z = v[2];
+    var px = cy * z - cz * y, py = cz * x - cx * z, pz = cx * y - cy * x;
+    var s = 1 / (1 + d);
+    v[0] = x + px + (cy * pz - cz * py) * s;
+    v[1] = y + py + (cz * px - cx * pz) * s;
+    v[2] = z + pz + (cx * py - cy * px) * s;
+  }
+  function _transportAdvance(t, base) {
+    if (!base || !base.every(Number.isFinite)) return;
+    var bl = Math.hypot(base[0], base[1], base[2]);
+    if (!(bl > 0)) return;
+    var bx = base[0] / bl, by = base[1] / bl, bz = base[2] / bl;
+    var a = t.base;
+    var d = clamp(a[0] * bx + a[1] * by + a[2] * bz, -1, 1);
+    if (d < 1 - 1e-15) {
+      if (d <= -1 + 1e-12) {
+        /* Antipodal base jump: minimal-rotation axis is undefined.
+         * Rotate pi about the transported e (deterministic, defined,
+         * no NaN); continuity across an exact antipode jump is
+         * impossible for any convention. */
+        var k = t.e, ke = k[0] * t.e[0] + k[1] * t.e[1] + k[2] * t.e[2],
+            ku = k[0] * t.up[0] + k[1] * t.up[1] + k[2] * t.up[2];
+        for (var i = 0; i < 3; i++) {
+          t.e[i] = 2 * ke * k[i] - t.e[i];
+          t.up[i] = 2 * ku * k[i] - t.up[i];
+        }
+      } else {
+        var cx = a[1] * bz - a[2] * by, cy = a[2] * bx - a[0] * bz, cz = a[0] * by - a[1] * bx;
+        _rotateMinimalInto(t.e, cx, cy, cz, d);
+        _rotateMinimalInto(t.up, cx, cy, cz, d);
+      }
+      /* Renormalize and re-orthogonalize against drift; elev is a
+       * transport invariant (base.up is preserved by the rotation)
+       * and is deliberately not recomputed, avoiding the asin cusp. */
+      var ul = Math.hypot(t.up[0], t.up[1], t.up[2]) || 1;
+      t.up[0] /= ul; t.up[1] /= ul; t.up[2] /= ul;
+      var eu = t.e[0] * t.up[0] + t.e[1] * t.up[1] + t.e[2] * t.up[2];
+      t.e[0] -= eu * t.up[0]; t.e[1] -= eu * t.up[1]; t.e[2] -= eu * t.up[2];
+      var el = Math.hypot(t.e[0], t.e[1], t.e[2]);
+      if (el > 1e-12) { t.e[0] /= el; t.e[1] /= el; t.e[2] /= el; }
+      else t.e = _perpDir([bx, by, bz], t.up);
+    }
+    a[0] = bx; a[1] = by; a[2] = bz;
+  }
+  function observerTransportLookInto(state, base, up, yaw, pitch, out, outUp, key) {
+    var t = _transportFor(state, base, up, key, false);
+    _transportAdvance(t, base);
+    var yw = Number.isFinite(yaw) ? yaw : 0, pt = Number.isFinite(pitch) ? pitch : 0;
+    var e = t.e, u = t.up;
+    var cy = Math.cos(yw), sy = Math.sin(yw);
+    /* e_yawed = Rot(up, yaw) e */
+    var fx = u[1] * e[2] - u[2] * e[1], fy = u[2] * e[0] - u[0] * e[2], fz = u[0] * e[1] - u[1] * e[0];
+    var ex = e[0] * cy + fx * sy, ey = e[1] * cy + fy * sy, ez = e[2] * cy + fz * sy;
+    var elev = t.elev + pt, ce = Math.cos(elev), se = Math.sin(elev);
+    out[0] = u[0] * se + ex * ce; out[1] = u[1] * se + ey * ce; out[2] = u[2] * se + ez * ce;
+    if (outUp) {
+      outUp[0] = u[0] * ce - ex * se; outUp[1] = u[1] * ce - ey * se; outUp[2] = u[2] * ce - ez * se;
+    }
+    return out;
+  }
+  function transportLookFromDirection(state, desired, base, up, key) {
+    var t = _transportFor(state, base, up, key, false);
+    _transportAdvance(t, base);
+    var d = _norm3(desired && desired.every(Number.isFinite) ? desired : t.base);
+    var u = t.up, e = t.e;
+    var du = clamp(d[0] * u[0] + d[1] * u[1] + d[2] * u[2], -1, 1);
+    var px = d[0] - du * u[0], py = d[1] - du * u[1], pz = d[2] - du * u[2];
+    var yaw = 0;
+    if (Math.hypot(px, py, pz) > 1e-9) {
+      var fx = u[1] * e[2] - u[2] * e[1], fy = u[2] * e[0] - u[0] * e[2], fz = u[0] * e[1] - u[1] * e[0];
+      yaw = Math.atan2(px * fx + py * fy + pz * fz, px * e[0] + py * e[1] + pz * e[2]);
+    }
+    return { yaw: yaw, pitch: Math.asin(du) - t.elev };
+  }
+  function seedObserverTransport(state, base, up, key) {
+    _transportFor(state, base, up, key, true);
+    return true;
+  }
+  function resetObserverTransport(state) {
+    if (state && (typeof state === 'object' || typeof state === 'function') && _observerTransports)
+      _observerTransports.delete(state);
+    else _observerTransportFallback = null;
+    return true;
+  }
+  function carryOrbit(from, to) {
+    if (!from || !to) return to;
+    var untouched = !to.yaw && !to.pitch && (to.zoom === 1 || to.zoom == null);
+    /* deep-local-93: Infinity yaw/pitch carried verbatim made
+     * sin/cos NaN — camera lost for the flight. Finite only. */
+    if (untouched && (from.yaw || from.pitch)) {
+      to.yaw = Number.isFinite(from.yaw) ? from.yaw : 0;
+      to.pitch = Number.isFinite(from.pitch) ? from.pitch : 0;
+    }
+    return to;
+  }
   /* Destination zoom semantics, one rule for every view: pinch out /
      wheel up decreases zoom and zooms IN. Chase zoom multiplies the
      camera offset distance, cabin/observer zoom multiplies the
@@ -97,7 +619,7 @@
      pinch travel past saturation: observer 60*zoom spans the full
      18..90 deg clamp, cabin spans 24..100 at any base fov 55..70). */
   var DESTINATION_ZOOM_LIMITS = { chase: [0.65, 20], cabin: [0.24, 1.82], observer: [0.3, 1.5] };
-  function destinationZoomLimits(kind) { return DESTINATION_ZOOM_LIMITS[kind] || DESTINATION_ZOOM_LIMITS.chase; }
+  function destinationZoomLimits(kind) { return Object.prototype.hasOwnProperty.call(DESTINATION_ZOOM_LIMITS, kind) ? DESTINATION_ZOOM_LIMITS[kind] : DESTINATION_ZOOM_LIMITS.chase; } /* deep-local-93: 'constructor' returned the Object constructor as limits */
   function observerFov(zoom) { return clamp(60 * (zoom > 0 ? zoom : 1), 18, 90); }
   /* Handoff mapping (polish39): the view the owner chose before
      SECO is the view after handoff, translated to the destination
@@ -113,31 +635,38 @@
     var v = viewState || {};
     if (isCabin(launchMode)) {
       return { kind: 'cabin', cabinMode: launchMode, chase: true, cabinView: true,
-        cabinOrbit: { yaw: v.yaw || 0, pitch: clamp(v.pitch || 0, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT),
+        cabinOrbit: { yaw: Number.isFinite(v.yaw) ? v.yaw : 0, /* deep-local-93 Infinity yaw */ pitch: clamp(v.pitch || 0, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT),
           zoom: clamp((v.fov || DEFAULTS[launchMode].fov) / DEFAULTS[launchMode].fov,
             DESTINATION_ZOOM_LIMITS.cabin[0], DESTINATION_ZOOM_LIMITS.cabin[1]) } };
     }
     if (isOrbit(launchMode)) {
       var dist = v.dist > 0 ? v.dist : DEFAULTS[launchMode].dist;
       return { kind: 'dragon', cabinMode: null, chase: true, cabinView: false,
-        cameraOrbit: { yaw: v.yaw || 0, pitch: clamp(v.pitch || 0, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT),
+        cameraOrbit: { yaw: Number.isFinite(v.yaw) ? v.yaw : 0, pitch: clamp(v.pitch || 0, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT), fov: clamp(v.fov || DEFAULTS[launchMode].fov, FOV_LIMITS[0], FOV_LIMITS[1]), /* deep-local-58 shared camera: chosen fov crosses handoff, no 60->55 snap */
           zoom: clamp(dist / 24.25, /* deep-local-44 preserve chosen metres: destination chase base is 24.25 m */
             DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1]) } };
     }
     /* takeover-8 */
-    return { kind: 'dragon', cabinMode: null, chase: true, cabinView: false,
-      cameraOrbit: { yaw: 0.7, pitch: 0.18, zoom: 1 } };
+    return { kind: 'observer', cabinMode: null, chase: false, cabinView: false,
+      lookOrbit: { yaw: Number.isFinite(v.yaw) ? v.yaw : 0, pitch: clamp(v.pitch || 0, -Math.PI, Math.PI), zoom: clamp((v.fov || 74) / 60, DESTINATION_ZOOM_LIMITS.observer[0], DESTINATION_ZOOM_LIMITS.observer[1]) } }; /* deep-local-47 ground observer eye; deep-local-58 surface fov carried; deep-local-61 ground surfYaw/surfPitch carried, not reset to centre */
   }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   /* Eye-direction continuity solver. */
   function orbitFromDirection(dir, base) {
+    /* deep-local-98: a NaN direction/base returned NaN yaw/pitch,
+       which the handoff then carried into the camera orbit. */
+    var ok = function (v) { return v && Number.isFinite(v[0]) &&
+      Number.isFinite(v[1]) && Number.isFinite(v[2]); };
+    if (!ok(dir) || !ok(base)) return { yaw: 0, pitch: 0 };
     var phi = function (v) { return Math.atan2(v[2], v[0]); };
     var theta = function (v) { var r = Math.hypot(v[0], v[1], v[2]) || 1; return Math.acos(clamp(v[1] / r, -1, 1)); };
     var yaw = phi(base) - phi(dir);
     while (yaw > Math.PI) yaw -= Math.PI * 2;
     while (yaw < -Math.PI) yaw += Math.PI * 2;
-    return { yaw: yaw, pitch: clamp(theta(base) - theta(dir), -3, 3) };
+    var pitch = clamp(theta(base) - theta(dir), -3, 3);
+    return { yaw: Number.isFinite(yaw) ? yaw : 0,
+      pitch: Number.isFinite(pitch) ? pitch : 0 };
   }
   function freshViews() {
     var o = {};
@@ -177,7 +706,10 @@
     state.views = freshViews();
     state.anchors = null;
     state.anchorsFor = null;
+    state.anchorsMissAt = 0;
     state.anchorInfo = null;
+    state.directReport = null;
+    _anchorCacheFor = null; _anchorCacheRoot = null; _anchorCacheAt = 0;
     state._T = null;
     state._L = null;
     state.lastPos = null;
@@ -191,13 +723,20 @@
   /* Drag in screen pixels: orbit views swing the camera around the
      vehicle; cabin views turn the head. Both are live every frame. */
   function drag(dx, dy) {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false; /* deep-local-91: NaN yaw/pitch never recovers */
     var v = state.views[state.mode];
     if (!v) return false;
     if (isOrbit(state.mode)) {
       v.yaw -= dx * 0.009; /* 698px/full 360 */
+      /* Flight-route audit: yaw accumulated unbounded — a long
+       * drag session (or one huge dx) left yaw at millions of
+       * radians, where sin/cos lose the angle. Wrap to [-pi,pi];
+       * the view is identical. */
+      v.yaw = Math.atan2(Math.sin(v.yaw), Math.cos(v.yaw));
       v.pitch = clamp(v.pitch + dy * 0.009, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT);
     } else if (isCabin(state.mode)) {
       v.yaw -= dx * 0.007;
+      v.yaw = Math.atan2(Math.sin(v.yaw), Math.cos(v.yaw)); /* wrap, as orbit */
       v.pitch = clamp(v.pitch - dy * 0.007, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT);
     } else return false;
     return true;
@@ -205,6 +744,7 @@
   /* Wheel down (positive deltaY) zooms out: a longer orbit distance,
      or a wider field of view inside the cabin. */
   function zoomWheel(deltaY) {
+    if (!Number.isFinite(deltaY)) return false; /* deep-local-91 */
     var v = state.views[state.mode];
     if (!v) return false;
     if (isOrbit(state.mode)) {
@@ -245,9 +785,15 @@
   /* Spherical offset of the camera from its target: yaw around the
      vertical, pitch above the horizon, distance out. Pure math, so
      the top view is +Y and the bottom view is -Y by construction. */
-  function orbitOffset(yaw, pitch, dist) {
+  function orbitOffsetInto(yaw, pitch, dist, out) {
     var cp = Math.cos(pitch);
-    return [Math.sin(yaw) * cp * dist, Math.sin(pitch) * dist, Math.cos(yaw) * cp * dist];
+    out[0] = Math.sin(yaw) * cp * dist;
+    out[1] = Math.sin(pitch) * dist;
+    out[2] = Math.cos(yaw) * cp * dist;
+    return out;
+  }
+  function orbitOffset(yaw, pitch, dist) {
+    return orbitOffsetInto(yaw, pitch, dist, [0, 0, 0]);
   }
 
   /* --- Cabin anchors: the original V60 interior, live ---
@@ -263,21 +809,80 @@
      union of the two boxes puts the camera in empty sky. */
   var CABIN_RE = /DragonCabin_Interior/i, CONSOLE_RE = /Flight_display_console/i, SEAT_RE = /Four_independent_seat_assemblies/i;
   var UPPER_NAME = 'V26_Upper_stack_visual_ROOT';
+  /* deep-local-97 cyclic-graph bounds: anchor search, topmost
+     filtering and inspect() walked via THREE traverse /
+     getObjectByName / raw parent loops — all unbounded recursion
+     or iteration on a cyclic/shared graph, and inspect() paid a
+     full parent-chain walk per mesh. The walks below are
+     iterative preorder (same order/results on a sane tree), each
+     node once, capped at MAX_WALK_NODES with truncation counted
+     in stats (surfaced via debug().anchorWalk and inspect()).
+     Parent chains are walked with a visited set, so a parent
+     cycle terminates; getWorldPosition is skipped when the
+     parent chain cycles (THREE would recurse forever inside
+     updateWorldMatrix) and the skip is counted. */
+  var MAX_WALK_NODES = 250000;
+  function walkBounded(root, fn, stats) {
+    if (!root || typeof root !== 'object') return;
+    var seen = new Set(), stack = [{ o: root, depth: 0 }], walked = 0;
+    while (stack.length) {
+      var item = stack.pop(), o = item.o;
+      if (!o || typeof o !== 'object') continue;
+      if (seen.has(o)) { if (stats) stats.sharedSkipped++; continue; }
+      if (walked >= MAX_WALK_NODES) { if (stats) stats.truncated += 1 + stack.length; break; }
+      seen.add(o); walked++;
+      if (fn(o, item.depth) === false) return;
+      var kids = Array.isArray(o.children) ? o.children : [];
+      for (var i = kids.length - 1; i >= 0; i--) stack.push({ o: kids[i], depth: item.depth + 1 });
+    }
+  }
+  function findNamedBounded(root, name, stats) {
+    var hit = null;
+    walkBounded(root, function (o) {
+      if (o.name === name) { hit = o; return false; }
+    }, stats);
+    return hit;
+  }
+  /* {visible, cyclic}: visibility of the whole parent chain. */
+  function chainState(o) {
+    var p = o, vis = true, seen = new Set();
+    while (p) {
+      if (seen.has(p)) return { visible: vis, cyclic: true };
+      seen.add(p);
+      if (p.visible === false) vis = false;
+      p = p.parent;
+    }
+    return { visible: vis, cyclic: false };
+  }
   function findAnchors(L) {
-    if (!L || !L.lunxRoot || typeof L.lunxRoot.traverse !== 'function') return null;
+    if (!L || !L.lunxRoot || typeof L.lunxRoot !== 'object') return null;
     if (state.anchors && state.anchorsFor === L.lunxRoot) return state.anchors;
-    var scope = (typeof L.lunxRoot.getObjectByName === 'function' && L.lunxRoot.getObjectByName(UPPER_NAME)) || L.lunxRoot;
+    /* deep-local-91: a not-yet-loaded cabin (anchors null) was
+     * re-searched with a full upper-stack traverse + getObjectByName
+     * on EVERY frame in a cabin view until the model landed.
+     * Negative searches retry at most every 500 ms; a found anchor
+     * set is cached exactly as before. */
+    var nowMs = Date.now();
+    if (state.anchorsFor === L.lunxRoot && state.anchorsMissAt &&
+        nowMs - state.anchorsMissAt < 500) return null;
+    var walkStats = { truncated: 0, sharedSkipped: 0 };
+    var scope = findNamedBounded(L.lunxRoot, UPPER_NAME, walkStats) || L.lunxRoot;
     var found = { cabin: [], console: [], seat: [] };
-    scope.traverse(function (o) {
-      if (!o || !o.name) return;
+    walkBounded(scope, function (o) {
+      if (!o.name) return;
       if (CABIN_RE.test(o.name)) found.cabin.push(o);
       else if (CONSOLE_RE.test(o.name)) found.console.push(o);
       else if (SEAT_RE.test(o.name)) found.seat.push(o);
-    });
+    }, walkStats);
+    state.anchorWalk = walkStats;
     function topmost(list) {
+      var inList = new Set(list);
       return list.filter(function (o) {
-        var p = o.parent;
-        while (p) { if (list.indexOf(p) > -1) return false; p = p.parent; }
+        var p = o.parent, seen = new Set();
+        while (p && !seen.has(p)) {
+          if (inList.has(p)) return false;
+          seen.add(p); p = p.parent;
+        }
         return true;
       });
     }
@@ -286,51 +891,170 @@
       : null;
     state.anchors = a;
     state.anchorsFor = L.lunxRoot;
+    state.anchorsMissAt = a ? 0 : nowMs;
     return a;
   }
-  function boxOf(T, objects) {
+  /* deep-local-75 cabin-anchor pooling: boxes/vectors/return object
+   * and anchorInfo are reused across frames (apply() copies
+   * middle/console out immediately; debug() readers consume
+   * anchorInfo synchronously). Names are cached with the anchor
+   * search. Box3.setFromObject resets via makeEmpty, so a pooled
+   * box carries no stale bounds. */
+  var _anchorT=null,_tmpBox=null,_cabinBox=null,_consoleBox=null,_seatBox=null;
+  var _cc=null,_cs=null,_fc=null,_sc=null,_forward=null,_lateral=null,
+      _middle=null,_sizeTmp=null,_upTmp=null;
+  var _anchorOut=null,_anchorInfo=null;
+  /* deep-local-93: the pooled boxes removed allocation but
+   * cabinAnchors still ran Box3.setFromObject over the whole
+   * cabin/console/seat subtrees EVERY frame in a cabin view
+   * (traverse + per-mesh boundingBox transform). The interior is
+   * rigid in lunxRoot space between model changes, so the exact
+   * world boxes are refreshed at most every 500 ms and stored
+   * root-local; each frame only transforms the three cached
+   * boxes by the root matrix. Box centres transform exactly
+   * under any affine root matrix, so eye/look/forward are
+   * unchanged; the world AABB (minY/maxY clamp, anchorInfo) is
+   * the AABB of the local AABB, which can only widen the clamp
+   * between refreshes. Streaming/reflow changes self-heal at
+   * the next refresh; an empty cabin (geometry not landed yet)
+   * retries on the same cadence instead of every frame. */
+  var _localCabin=null,_localConsole=null,_localSeat=null,_invRoot=null;
+  var _cabinInfo=null,_consoleInfo=null,_seatInfo=null;
+  var _anchorCacheFor=null,_anchorCacheRoot=null,_anchorCacheAt=0,
+      _anchorCacheEmpty=false,_anchorCacheHasConsole=false,
+      _anchorCacheHasSeat=false;
+  function _ensureAnchorScratch(T){
+   if(_anchorT===T)return;
+   _anchorT=T;
+   _tmpBox=new T.Box3();_cabinBox=new T.Box3();
+   _consoleBox=new T.Box3();_seatBox=new T.Box3();
+   _cc=new T.Vector3();_cs=new T.Vector3();_fc=new T.Vector3();
+   _sc=new T.Vector3();_forward=new T.Vector3();_lateral=new T.Vector3();
+   _middle=new T.Vector3();_sizeTmp=new T.Vector3();_upTmp=new T.Vector3();
+   _anchorOut={center:_cc,size:_cs,console:_fc,seats:_sc,middle:_middle,
+    forward:_forward,lateral:_lateral,minY:0,maxY:0};
+   _localCabin=new T.Box3();_localConsole=new T.Box3();_localSeat=new T.Box3();
+   _invRoot=new T.Matrix4();
+   _anchorCacheFor=null;_anchorCacheRoot=null;_anchorCacheAt=0;
+   /* Persistent info objects: a missing console/seat used to null
+    * its info, so the next frame allocated a fresh {min,max,size}
+    * object plus three arrays -- per frame, forever. */
+   _cabinInfo={min:[0,0,0],max:[0,0,0],size:[0,0,0]};
+   _consoleInfo={min:[0,0,0],max:[0,0,0],size:[0,0,0]};
+   _seatInfo={min:[0,0,0],max:[0,0,0],size:[0,0,0]};
+   _anchorInfo={cabinNames:[],consoleNames:[],seatNames:[],
+    cabinBox:_cabinInfo,consoleBox:_consoleInfo,seatBox:_seatInfo,
+    middle:[0,0,0],console:[0,0,0],seats:[0,0,0]};
+  }
+  function boxOf(T, objects, outBox) {
     var box = null;
     for (var i = 0; i < objects.length; i++) {
       var o = objects[i];
-      if (o.updateWorldMatrix) o.updateWorldMatrix(true, false);
-      var b = new T.Box3().setFromObject(o);
+      /* deep-local-97: setFromObject/updateWorldMatrix recurse in
+         THREE; skip a cyclic/shared/over-deep anchor subtree (or
+         cyclic parent chain) and count it, never hang the frame. */
+      var stats = { truncated: 0, sharedSkipped: 0 }, maxDepth = 0;
+      walkBounded(o, function (n, depth) { if (depth > maxDepth) maxDepth = depth; }, stats);
+      if (stats.truncated || stats.sharedSkipped || maxDepth > 2000 || chainState(o).cyclic) {
+        if (!state.anchorWalk) state.anchorWalk = { truncated: 0, sharedSkipped: 0 };
+        state.anchorWalk.truncated += stats.truncated + (maxDepth > 2000 ? 1 : 0);
+        state.anchorWalk.sharedSkipped += stats.sharedSkipped;
+        continue;
+      }
+      if (o.updateWorldMatrix) updateWorldMatrix98(o,true, false);
+      var b = box98(_tmpBox,o);
       if (!b || b.isEmpty()) continue;
-      if (!box) box = b;
+      if (!box) { outBox.copy(b); box = outBox; }
       else box.union(b);
     }
     return box;
   }
+  function _fillBoxInfo(info, b) {
+    if (!b) return null;
+    info.min[0]=b.min.x;info.min[1]=b.min.y;info.min[2]=b.min.z;
+    info.max[0]=b.max.x;info.max[1]=b.max.y;info.max[2]=b.max.z;
+    b.getSize(_sizeTmp);
+    info.size[0]=_sizeTmp.x;info.size[1]=_sizeTmp.y;info.size[2]=_sizeTmp.z;
+    return info;
+  }
+  function _fillNames(dst, list) {
+    dst.length = list.length;
+    for (var i = 0; i < list.length; i++) dst[i] = list[i].name;
+  }
   /* Same anchor math as the QA interior inspection (seats -> console
-     midpoint, forward from seats to console, lateral across it), but
-     in live world space, recomputed every frame. The boxes are also
-     recorded (state.anchorInfo) so a live drive can show whether the
-     anchors sit on the flying capsule or on a stray display. */
+     midpoint, forward from seats to console, lateral across it), in
+     live world space. Exact subtree boxes refresh at most every
+     500 ms (deep-local-93 cache above); the world transform is
+     applied every frame so the camera tracks the capsule exactly.
+     The boxes are also recorded (state.anchorInfo) so a live drive
+     can show whether the anchors sit on the flying capsule or on a
+     stray display. */
   function cabinAnchors(T, L) {
     var found = findAnchors(L);
     if (!found) return null;
-    var cabinBox = boxOf(T, found.cabin);
-    if (!cabinBox) return null;
-    var consoleBox = found.console.length ? boxOf(T, found.console) : null;
-    var seatBox = found.seat.length ? boxOf(T, found.seat) : null;
-    var cc = cabinBox.getCenter(new T.Vector3()), cs = cabinBox.getSize(new T.Vector3());
-    var fc = consoleBox ? consoleBox.getCenter(new T.Vector3()) : cc.clone();
-    var sc = seatBox ? seatBox.getCenter(new T.Vector3()) : cc.clone();
-    var forward = fc.clone().sub(sc);
-    forward.y = 0;
-    if (forward.length() < 0.05) forward.set(0, 0, 1);
-    forward.normalize();
-    var lateral = new T.Vector3().crossVectors(forward, new T.Vector3(0, 1, 0)).normalize();
-    var middle = sc.clone().lerp(fc, 0.48);
-    middle.y = Math.max(cabinBox.min.y + 0.65, Math.min(cabinBox.max.y - 0.65, middle.y + 0.48));
-    var boxInfo = function (b) { return b ? { min: b.min.toArray(), max: b.max.toArray(), size: b.getSize(new T.Vector3()).toArray() } : null; };
-    state.anchorInfo = {
-      cabinNames: found.cabin.map(function (o) { return o.name; }),
-      consoleNames: found.console.map(function (o) { return o.name; }),
-      seatNames: found.seat.map(function (o) { return o.name; }),
-      cabinBox: boxInfo(cabinBox), consoleBox: boxInfo(consoleBox), seatBox: boxInfo(seatBox),
-      middle: middle.toArray(), console: fc.toArray(), seats: sc.toArray()
-    };
-    return { center: cc, size: cs, console: fc, seats: sc, middle: middle, forward: forward, lateral: lateral, minY: cabinBox.min.y, maxY: cabinBox.max.y };
+    _ensureAnchorScratch(T);
+    var rootM = L.lunxRoot && L.lunxRoot.matrixWorld;
+    var cabinBox, consoleBox, seatBox;
+    if (!rootM || !rootM.elements) {
+      /* No root matrix to cache against (test doubles): old path. */
+      cabinBox = boxOf(T, found.cabin, _cabinBox);
+      if (!cabinBox) return null;
+      consoleBox = found.console.length ? boxOf(T, found.console, _consoleBox) : null;
+      seatBox = found.seat.length ? boxOf(T, found.seat, _seatBox) : null;
+    } else {
+      var nowMs = Date.now();
+      if (_anchorCacheFor !== found || _anchorCacheRoot !== L.lunxRoot ||
+          nowMs - _anchorCacheAt >= 500) {
+        if (L.lunxRoot.updateWorldMatrix && !chainState(L.lunxRoot).cyclic) updateWorldMatrix98(L.lunxRoot,true, false); /* deep-local-97 parent cycle */
+        var cabinWorld = boxOf(T, found.cabin, _cabinBox);
+        _anchorCacheFor = found; _anchorCacheRoot = L.lunxRoot;
+        _anchorCacheAt = nowMs; _anchorCacheEmpty = !cabinWorld;
+        _anchorCacheHasConsole = false; _anchorCacheHasSeat = false;
+        if (cabinWorld) {
+          _invRoot.copy(rootM).invert();
+          _localCabin.copy(cabinWorld).applyMatrix4(_invRoot);
+          var consoleWorld = found.console.length ? boxOf(T, found.console, _consoleBox) : null;
+          if (consoleWorld) {
+            _anchorCacheHasConsole = true;
+            _localConsole.copy(consoleWorld).applyMatrix4(_invRoot);
+          }
+          var seatWorld = found.seat.length ? boxOf(T, found.seat, _seatBox) : null;
+          if (seatWorld) {
+            _anchorCacheHasSeat = true;
+            _localSeat.copy(seatWorld).applyMatrix4(_invRoot);
+          }
+        }
+      }
+      if (_anchorCacheEmpty) return null;
+      if (L.lunxRoot.updateWorldMatrix && !chainState(L.lunxRoot).cyclic) updateWorldMatrix98(L.lunxRoot,true, false); /* deep-local-97 parent cycle */
+      cabinBox = _cabinBox.copy(_localCabin).applyMatrix4(rootM);
+      consoleBox = _anchorCacheHasConsole
+        ? _consoleBox.copy(_localConsole).applyMatrix4(rootM) : null;
+      seatBox = _anchorCacheHasSeat
+        ? _seatBox.copy(_localSeat).applyMatrix4(rootM) : null;
+    }
+    cabinBox.getCenter(_cc); cabinBox.getSize(_cs);
+    if (consoleBox) consoleBox.getCenter(_fc); else _fc.copy(_cc);
+    if (seatBox) seatBox.getCenter(_sc); else _sc.copy(_cc);
+    _forward.copy(_fc).sub(_sc);
+    _forward.y = 0;
+    if (_forward.length() < 0.05) _forward.set(0, 0, 1);
+    _forward.normalize();
+    _lateral.crossVectors(_forward, _upTmp.set(0, 1, 0)).normalize();
+    _middle.copy(_sc).lerp(_fc, 0.48);
+    _middle.y = Math.max(cabinBox.min.y + 0.65, Math.min(cabinBox.max.y - 0.65, _middle.y + 0.48));
+    _fillNames(_anchorInfo.cabinNames, found.cabin);
+    _fillNames(_anchorInfo.consoleNames, found.console);
+    _fillNames(_anchorInfo.seatNames, found.seat);
+    _anchorInfo.cabinBox = _fillBoxInfo(_cabinInfo, cabinBox);
+    _anchorInfo.consoleBox = consoleBox ? _fillBoxInfo(_consoleInfo, consoleBox) : null;
+    _anchorInfo.seatBox = seatBox ? _fillBoxInfo(_seatInfo, seatBox) : null;
+    _anchorInfo.middle[0]=_middle.x;_anchorInfo.middle[1]=_middle.y;_anchorInfo.middle[2]=_middle.z;
+    _anchorInfo.console[0]=_fc.x;_anchorInfo.console[1]=_fc.y;_anchorInfo.console[2]=_fc.z;
+    _anchorInfo.seats[0]=_sc.x;_anchorInfo.seats[1]=_sc.y;_anchorInfo.seats[2]=_sc.z;
+    state.anchorInfo = _anchorInfo;
+    _anchorOut.minY = cabinBox.min.y; _anchorOut.maxY = cabinBox.max.y;
+    return _anchorOut;
   }
 
   function setCamFov(cam, fov, near) {
@@ -340,6 +1064,33 @@
     if (changed && cam.updateProjectionMatrix) cam.updateProjectionMatrix();
   }
 
+  /* deep-local-75 apply() scratches: target/q/tmp/centre/rel/axis/
+   * eye/look are consumed within the frame (lookAt/copy read them
+   * synchronously); lastPos/lastTarget keep their state vectors
+   * and copy in place after the first frame. */
+  var _directReport=null;
+  var _applyT=null,_applyTarget=null,_applyQ=null,_applyTmp=null,
+      _applyCentre=null,_applyRel=null,_applyAxis=null,
+      _applyEye=null,_applyLook=null,_applyOff=[0,0,0];
+  function _ensureApplyScratch(T){
+   if(_applyT===T)return;
+   _applyT=T;
+   _applyTarget=new T.Vector3();_applyQ=new T.Quaternion();
+   _applyTmp=new T.Vector3();_applyCentre=new T.Vector3();
+   _applyRel=new T.Vector3();_applyAxis=new T.Vector3();
+   _applyEye=new T.Vector3();_applyLook=new T.Vector3();
+  }
+  function _liftToSurface(p,centre,rel,R,minAlt){
+   rel.copy(p).sub(centre);
+   var r=rel.length();
+   if(r>0&&r<R+minAlt)p.copy(centre).addScaledVector(rel,(R+minAlt)/r);
+  }
+  function _rememberPose(cam,target){
+   if(state.lastPos&&state.lastPos.copy)state.lastPos.copy(cam.position);
+   else state.lastPos=cam.position.clone();
+   if(state.lastTarget&&state.lastTarget.copy)state.lastTarget.copy(target);
+   else state.lastTarget=target.clone();
+  }
   /* Drive the launch camera for this frame. Returns true when the
      camera was positioned (every non-ground view), false for ground —
      there the surface scene keeps its own drag-look camera. */
@@ -353,7 +1104,8 @@
     }
     if (!L || !cam || !T) return false;
     var v = state.views[m];
-    var target = new T.Vector3(), q = new T.Quaternion(), tmp = new T.Vector3();
+    _ensureApplyScratch(T);
+    var target = _applyTarget, q = _applyQ, tmp = _applyTmp;
     if (isOrbit(m)) {
       var tracked = (st && st.trackPos) ? st.trackPos : (L.falcon ? L.falcon.position : null);
       if (!tracked) return false;
@@ -362,14 +1114,14 @@
         /* Falcon Heavy: follow the selected core (side-left /
          * centre / side-right); centre is the default anchor. */
         var anchor=(st&&st.followCore&&L.heavyAnchors&&L.heavyAnchors[st.followCore])||L.s1;
-        anchor.getWorldQuaternion(q);anchor.getWorldPosition(target);
+        getWorldQuaternion98(anchor,q);getWorldPosition98(anchor,target);
         target.add(tmp.set(0,22.25,0).applyQuaternion(q));
       }else if(m==='dragon'&&L.s2){
-        if(L.s2.updateWorldMatrix)L.s2.updateWorldMatrix(true,false);
+        if(L.s2.updateWorldMatrix)updateWorldMatrix98(L.s2,true,false);
         var body=L.model?.returnVisual?.body;
-        if(body&&body.updateWorldMatrix)body.updateWorldMatrix(true,false);
-        if(body&&L.model.returnVisual.capsuleCenter)body.localToWorld(target.copy(L.model.returnVisual.capsuleCenter));
-        else{L.s2.getWorldQuaternion(q);L.s2.getWorldPosition(target);target.add(tmp.set(0,20.3,0).applyQuaternion(q));}
+        if(body&&body.updateWorldMatrix)updateWorldMatrix98(body,true,false);
+        if(body&&L.model.returnVisual.capsuleCenter)localToWorld98(body,target.copy(L.model.returnVisual.capsuleCenter));
+        else{getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,target);target.add(tmp.set(0,20.3,0).applyQuaternion(q));}
         /* Framing guard (owner 2026-12-15, T+7:29 199 km: trail only,
            no spacecraft): the capsule anchor must agree with the
            tracked upper-stack point. A stale return-visual body
@@ -379,7 +1131,7 @@
            sits within ~30 m of trackPos (s2 + 12 m); beyond 200 m
            of disagreement, frame the s2 anchor itself. */
         if(st&&st.trackPos&&target.distanceTo(st.trackPos)>200){
-          L.s2.getWorldQuaternion(q);L.s2.getWorldPosition(target);
+          getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,target);
           target.add(tmp.set(0,20.3,0).applyQuaternion(q));
         }
       }
@@ -390,14 +1142,13 @@
          in the continuous-Earth frame. */
       var CE=(typeof UniverseContinuousEarth!=='undefined')?UniverseContinuousEarth:null;
       if(CE&&L.continuous&&L.continuous.origin){
-        var centre=tmp.set(L.continuous.origin.x,L.continuous.origin.y-CE.R,L.continuous.origin.z).clone();
-        var lift=function(p,minAlt){var rel=p.clone().sub(centre),r=rel.length();if(r>0&&r<CE.R+minAlt)p.copy(centre).addScaledVector(rel,(CE.R+minAlt)/r);};
-        if(st&&st.done)lift(target,4);
-        var off2 = orbitOffset(v.yaw, v.pitch, v.dist);
+        var centre=_applyCentre.set(L.continuous.origin.x,L.continuous.origin.y-CE.R,L.continuous.origin.z);
+        if(st&&st.done)_liftToSurface(target,centre,_applyRel,CE.R,4);
+        var off2 = orbitOffsetInto(v.yaw, v.pitch, v.dist, _applyOff);
         cam.position.copy(target).add(tmp.set(off2[0], off2[1], off2[2]));
-        lift(cam.position,3);
+        _liftToSurface(cam.position,centre,_applyRel,CE.R,3);
       }else{
-        var off = orbitOffset(v.yaw, v.pitch, v.dist);
+        var off = orbitOffsetInto(v.yaw, v.pitch, v.dist, _applyOff);
         cam.position.copy(target).add(tmp.set(off[0], off[1], off[2]));
       }
       /* Vehicle collision (polish39): at the +-83 deg pitch limit a
@@ -411,9 +1162,9 @@
          by at most the push. */
       var axisObj = m === 'booster' ? (L.s1 || L.falcon) : (L.s2 || L.falcon);
       if (axisObj && axisObj.getWorldQuaternion) {
-        axisObj.getWorldQuaternion(q);
-        var axis = tmp.set(0, 1, 0).applyQuaternion(q).clone();
-        var rel = cam.position.clone().sub(target);
+        getWorldQuaternion98(axisObj,q);
+        var axis = _applyAxis.set(0, 1, 0).applyQuaternion(q);
+        var rel = _applyRel.copy(cam.position).sub(target);
         var axial = rel.dot(axis);
         var halfLen = m === 'booster' ? 24 : m === 'dragon' ? 8 : 40;
         var minRadial = m === 'booster' || m === 'dragon' ? 3 : 4;
@@ -447,24 +1198,33 @@
         if (cam.position.y < minY) cam.position.y = minY;
       }
       cam.up.set(0, 1, 0);
-      cam.lookAt(target);
+      lookAt98(cam,target);
       setCamFov(cam, 60, 0.3);
-      state.lastPos = cam.position.clone();
-      state.lastTarget = target.clone();
+      _rememberPose(cam, target);
       return true;
     }
     /* Cabin views: inside the Dragon. */
     var body = L.s2 || L.falcon;
     if (!body) return false;
-    body.getWorldPosition(target);
-    body.getWorldQuaternion(q);
-    var eye = new T.Vector3(), look = new T.Vector3();
+    getWorldPosition98(body,target);
+    getWorldQuaternion98(body,q);
+    var eye = _applyEye.set(0,0,0), look = _applyLook.set(0,0,0); /* fresh-zero semantics of the old per-frame vectors */
     const hero=typeof window!=='undefined'?window.UniverseCabinHero:globalThis.UniverseCabinHero;
     const direct=m!=='cabin'&&hero?.applyDirectCamera(T,L.lunxRoot,cam,m);
     if(direct){
       cam.rotateY(v.yaw);cam.rotateX(v.pitch);
       setCamFov(cam,clamp(direct.baseFov*v.fov/DEFAULTS[m].fov,24,100),.025);
-      state.lastPos=cam.position.clone();state.lastTarget=direct.target.clone();state.directReport={...direct,target:direct.target.toArray()};return true;
+      _rememberPose(cam,direct.target);
+      /* deep-local-93: pooled report (was a spread + toArray()
+       * allocation every frame in screens/window views);
+       * debug() readers consume it synchronously. */
+      if(!_directReport)_directReport={target:[0,0,0]};
+      _directReport.mode=direct.mode;_directReport.baseFov=direct.baseFov;
+      _directReport.visible=direct.visible;_directReport.total=direct.total;
+      _directReport.meshes=direct.meshes;_directReport.localEye=direct.localEye;
+      _directReport.localTarget=direct.localTarget;_directReport.normal=direct.normal;
+      direct.target.toArray(_directReport.target);
+      state.directReport=_directReport;return true;
     }
     // Never substitute an external view and label it a window view.
     state.directReport=null;
@@ -475,7 +1235,7 @@
       else {eye.copy(a.middle);look.copy(a.console);}
       cam.position.copy(eye);
       cam.up.set(0, 1, 0);
-      cam.lookAt(look);
+      lookAt98(cam,look);
     } else {
       /* No V60 cabin in the scene: the legacy cockpit pose on the
          Stage 2 stack, the same pose the old cockpit mode used. */
@@ -488,8 +1248,7 @@
     cam.rotateY(v.yaw);
     cam.rotateX(v.pitch);
     setCamFov(cam, v.fov, 0.1);
-    state.lastPos = cam.position.clone();
-    state.lastTarget = look.clone();
+    _rememberPose(cam, look);
     return true;
   }
 
@@ -499,7 +1258,7 @@
      mode()==='ground'), so the two never fight. */
   function isActive() {
     return (typeof document !== 'undefined') && document.body &&
-      document.body.classList.contains('launching') && state.mode !== 'ground';
+      document.body.classList.contains('launching') && !document.body.classList.contains('mission-orbit') && state.mode !== 'ground'; /* deep-local-49 destination owns drag after handoff */
   }
   var attachedCanvas = null, pointers = {}, pinchLast = 0;
   function attach(canvas) {
@@ -557,6 +1316,7 @@
       yaw: v ? v.yaw : null, pitch: v ? v.pitch : null,
       dist: v ? v.dist : null, fov: v ? v.fov : null,
       anchors: !!state.anchors,
+      anchorWalk: state.anchorWalk || null,
       anchorInfo: state.anchorInfo || null,
       direct:state.directReport||null,
       lastPos: state.lastPos ? state.lastPos.toArray() : null,
@@ -571,36 +1331,50 @@
   function inspect() {
     var T = state._T, L = state._L;
     if (!T || !L) return null;
-    function chainVisible(o) {
-      var p = o, vis = true;
-      while (p) { if (p.visible === false) vis = false; p = p.parent; }
-      return vis;
-    }
-    function describe(list) {
-      return (list || []).map(function (o) {
-        var meshes = 0, visMeshes = 0;
-        if (o.traverse) o.traverse(function (c) {
-          if (c.isMesh) { meshes++; if (c.visible !== false && chainVisible(c)) visMeshes++; }
-        });
-        var p = new T.Vector3();
-        if (o.getWorldPosition) o.getWorldPosition(p);
-        return { name: o.name, visible: o.visible, chainVisible: chainVisible(o), world: p.toArray(), meshes: meshes, visMeshes: visMeshes };
-      });
-    }
+    var walkStats = { truncated: 0, sharedSkipped: 0, cyclicChains: 0 };
     function worldPos(o) {
       if (!o || !o.getWorldPosition) return null;
+      if (chainState(o).cyclic) { walkStats.cyclicChains++; return null; }
       var p = new T.Vector3();
-      o.getWorldPosition(p);
+      getWorldPosition98(o,p);
       return p.toArray();
     }
+    function describe(list) {
+      if (list && list.length > 1024) walkStats.truncated += list.length - 1024;
+      return (list || []).slice(0, 1024).map(function (o) {
+        var meshes = 0, visMeshes = 0;
+        /* Visibility carried down the walk (anchor chain once),
+           not re-walked per mesh: same visMeshes on a sane tree,
+           O(n) instead of O(n x depth) on a deep one. */
+        var anchorChain = chainState(o);
+        if (anchorChain.cyclic) walkStats.cyclicChains++;
+        var seen = new Set(), stack = [{ o: o, vis: anchorChain.visible }], walked = 0;
+        while (stack.length) {
+          var item = stack.pop(), c = item.o;
+          if (!c || typeof c !== 'object') continue;
+          if (seen.has(c)) { walkStats.sharedSkipped++; continue; }
+          if (walked >= MAX_WALK_NODES) { walkStats.truncated += 1 + stack.length; break; }
+          seen.add(c); walked++;
+          var vis = item.vis && c.visible !== false;
+          if (c.isMesh) { meshes++; if (vis) visMeshes++; }
+          var kids = Array.isArray(c.children) ? c.children : [];
+          for (var i = kids.length - 1; i >= 0; i--) stack.push({ o: kids[i], vis: vis });
+        }
+        var p = worldPos(o);
+        return { name: o.name, visible: o.visible, chainVisible: anchorChain.visible,
+          world: p || [0, 0, 0], meshes: meshes, visMeshes: visMeshes };
+      });
+    }
     var a = state.anchors || {};
+    var upper = L.lunxRoot ? findNamedBounded(L.lunxRoot, UPPER_NAME, walkStats) : null;
     return {
       cabin: describe(a.cabin), console: describe(a.console), seat: describe(a.seat),
       s2: L.s2 ? { pos: worldPos(L.s2), visible: L.s2.visible } : null,
       falcon: L.falcon ? { pos: worldPos(L.falcon) } : null,
-      upperVisible: L.lunxRoot && typeof L.lunxRoot.getObjectByName === 'function'
-        ? (function () { var u = L.lunxRoot.getObjectByName(UPPER_NAME); return u ? { visible: u.visible, chainVisible: chainVisible(u), pos: worldPos(u) } : null; })()
-        : null
+      upperVisible: upper
+        ? { visible: upper.visible, chainVisible: chainState(upper).visible, pos: worldPos(upper) }
+        : null,
+      walk: walkStats
     };
   }
 
@@ -610,17 +1384,20 @@
     ORBIT_PITCH_LIMIT: ORBIT_PITCH_LIMIT, CABIN_PITCH_LIMIT: CABIN_PITCH_LIMIT,
     DESTINATION_VIEWS: DESTINATION_VIEWS, destinationEyeNext: destinationEyeNext,
     DESTINATION_ZOOM_LIMITS: DESTINATION_ZOOM_LIMITS,
-    destinationZoomLimits: destinationZoomLimits, observerFov: observerFov,
+    destinationZoomLimits: destinationZoomLimits, observerFov: observerFov, carryOrbit: carryOrbit, observerLookDir: observerLookDir, observerLookDirInto: observerLookDirInto, lookFromDirection: lookFromDirection,
+    observerTransportLookInto: observerTransportLookInto, transportLookFromDirection: transportLookFromDirection,
+    seedObserverTransport: seedObserverTransport, resetObserverTransport: resetObserverTransport,
     handoffView: handoffView, orbitFromDirection: orbitFromDirection,
     clamp: clamp, next: next, mode: mode, set: set, cycle: cycle,
     reset: reset, cockpitPanelOn: cockpitPanelOn,
     drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch, setDist: setDist,
-    orbitOffset: orbitOffset, cabinAnchors: cabinAnchors,
+    orbitOffset: orbitOffset, orbitOffsetInto: orbitOffsetInto, cabinAnchors: cabinAnchors,
     apply: apply, attach: attach, debug: debug, isActive: isActive, inspect: inspect,
     /* Polish37: blur/hidden/context-loss can swallow pointerup —
        clear every tracked pointer so the next move cannot drag
        the camera with no finger down. */
     clearPointers: function () { pointers = {}; pinchLast = 0; },
-    pointerCount: function () { return Object.keys(pointers).length; }
+    pointerCount: function () { return Object.keys(pointers).length; },
+    walkStats98: walkStats98
   };
 });

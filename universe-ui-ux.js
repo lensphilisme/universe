@@ -77,21 +77,21 @@
         return;
       }
       if (e.key !== 'Escape') return;
+      if (window.__UNIVERSE_ENTRY_LOCK === 'simulation') return; /* deep-local-48 */
       if (document.body.classList.contains('search-open') ||
-          document.body.classList.contains('dist-open') ||
-          document.body.classList.contains('cockpit-open')) {
+          document.body.classList.contains('dist-open')) { /* deep-local-78 dead cockpit retired */
         /* If focus is inside the panel being closed (search input is
            the common case), return it to that panel's rail bubble
            instead of dropping it to <body>. */
-        var panelIds = ['searchInput', 'telemetry', 'cockpitMount'];
-        var openCls = ['search-open', 'dist-open', 'cockpit-open'];
+        var panelIds = ['searchInput', 'telemetry'];
+        var openCls = ['search-open', 'dist-open'];
         var focusIdx = -1;
         for (var i = 0; i < openCls.length; i++) {
           var p = document.getElementById(panelIds[i]);
           if (document.body.classList.contains(openCls[i]) && p &&
               p.contains(document.activeElement)) focusIdx = i;
         }
-        document.body.classList.remove('search-open', 'dist-open', 'cockpit-open');
+        document.body.classList.remove('search-open', 'dist-open');
         if (window.UniverseUIUX && window.UniverseUIUX.syncBubbles) {
           window.UniverseUIUX.syncBubbles();
         }
@@ -197,6 +197,7 @@
       });
     });
 
+    if (window.__UNIVERSE_ENTRY_LOCK === 'simulation') return; /* deep-local-48: Observation bubbles/panels never created in Simulation */
     /* Round 3: Distance / Cockpit / Search live as right-side bubbles.
        Click a bubble -> its panel takes its position back; click again
        (or open another panel / pick a search result) -> back to bubble.
@@ -206,8 +207,7 @@
     rail.setAttribute('aria-label', 'Panel shortcuts');
     var bubbles = [
       { cls: 'search-open', icon: '🔍', label: 'Search' },
-      { cls: 'dist-open', icon: '↔', label: 'Distances' },
-      { cls: 'cockpit-open', icon: '🎛', label: 'Cockpit' }
+      { cls: 'dist-open', icon: '↔', label: 'Distances' } /* deep-local-63 no cockpit bubble in Observation */
     ];
     function closeBubbles(except) {
       bubbles.forEach(function (b) {
@@ -248,11 +248,6 @@
         document.body.classList.toggle(b.cls, opening);
         if (opening && b.cls === 'search-open' && searchInput) {
           searchInput.focus();
-        }
-        if (opening && b.cls === 'cockpit-open') {
-          var mount = document.getElementById('cockpitMount');
-          var exp = mount && mount.querySelector('.ucp-collapse[aria-expanded="false"]');
-          if (exp) exp.click();
         }
         syncBubbles();
       });
