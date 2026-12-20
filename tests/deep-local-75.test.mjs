@@ -136,10 +136,10 @@ test('75 shared: startup QA Simulation-only, clock UI + measureLabelClear Observ
   assert.ok(!m[1].includes('"'),m[1]);
  for(const name of ['_surfRestStripped','_generatedMoonSurfStripped','_startupQaStripped','_clockBindStripped','_speedSelBindStripped'])
   assert.ok(app.includes('var '+name+'=true;'),name);
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-108'));
- assert.ok(read('index.html').includes('2026-12-20-deep-local-108'));
- assert.ok(read('simulation.html').includes('2026-12-20-deep-local-108'));
- assert.ok(read('observation.html').includes('2026-12-20-deep-local-108'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('index.html').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('simulation.html').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('observation.html').includes('2026-12-20-deep-local-109'));
 });
 
 test('75 shared tranche2: 104->123 markers (+5 deep-local-80 +7 deep-local-82 =135), obs helpers out of Simulation, sim helpers out of Observation',()=>{
@@ -147,7 +147,7 @@ test('75 shared tranche2: 104->123 markers (+5 deep-local-80 +7 deep-local-82 =1
  assert.equal((app.match(/@\/world/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */);
  new vm.Script(sim);new vm.Script(obs);new vm.Script(app);
  /* Observation-only bodies absent from Simulation, stubs present */
- for(const body of ['function saveSettings()','function fmtAU(x)','function dispDist(aAU)','function localOrbitR(','function uniLy(ly)','function oortR(au)','function parseLy(s)','function focusDist(ud)','function orbitPoints(el,parent)','function restoreObservatoryHires()','function observatoryBootLoad(fn)','function entryBootLoad(fn)','function register(name,obj,ud)','function escapePosAU(cr,ms)','function craftAU(cr,d)','function setTel(id,v)','function voyagerVector(id,ms)','function dirvOf(cr','function easeInOut(t)','function inSolarMode()','function visRadius(o)'])
+ for(const body of ['function saveSettings()','function fmtAU(x)','function dispDist(aAU)','function localOrbitR(','function uniLy(ly)','function oortR(au)','function parseLy(s)','function focusDist(ud)','function orbitPoints(el,parent)','function restoreObservatoryHires()','function observatoryBootLoad(fn)','function entryBootLoad(fn)','function register(name,obj,ud)','function escapePosAU(cr,ms)','function craftAU(cr,d)','function voyagerVector(id,ms)','function dirvOf(cr','function easeInOut(t)','function inSolarMode()','function visRadius(o)'])
   assert.ok(!sim.includes(body),'sim leak '+body);
  for(const body of ['function saveSettings()','function uniLy(ly)','function register(name,obj,ud)','function escapePosAU(cr,ms)','function setTel(id,v)','function inSolarMode()','function visRadius(o)'])
   assert.ok(obs.includes(body),'obs missing '+body);

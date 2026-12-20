@@ -48,6 +48,6 @@ test('deep-local-59 one scene wiring + census + stamp',()=>{
  assert.deepEqual(adds.sort(),['destRoot','surfRoot'],'only roots scene-level');
  assert.ok(read('universe-cinematic.js').includes("os.write('surf',props)"),'cinematic routes surf slot');
  assert.ok(read('universe-continuous-earth.js').includes("_os.state('surf')"),'continuous earth routes surf slot');
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-108'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-109'));
  for(const b of ['simulation-app.js','observation-app.js']){const src=read(b);assert.ok(src.includes('UniverseOneScene'),b);new vm.Script(src);}
 });

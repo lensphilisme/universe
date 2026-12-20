@@ -8,8 +8,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 
 test('takeover-9 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-20-deep-local-108/);
-  assert.match(read('index.html'), /universe-build" content="2026-12-20-deep-local-108"/);
+  assert.match(read('universe-build.js'), /2026-12-20-deep-local-109/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-20-deep-local-109"/);
 });
 
 test('SECO visibility: ground handoff keeps observer eye (deep-local-47)', () => {
@@ -71,7 +71,7 @@ test('terminal clock: stop advances time, travel-step throw requeues', () => {
 test('interactive: chute command anytime, physics decides; change destination rebuilds', () => {
   const p = read('universe-physics.js')+read('universe-guidance.js');
   assert.match(p, /canopy destroyed/);
-  assert.match(p, /manual request deploys at any altitude/);
+  assert.match(p, /manual request queues above 12 km/);
   assert.match(app, /simDestChooser/);
   assert.match(app, /simDestChooser/);
   const P = globalThis.UniversePhysics;
