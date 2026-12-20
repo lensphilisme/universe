@@ -2,31 +2,67 @@
 (function (root) {
   'use strict';
   var $ = function (id) { return typeof document === 'undefined' ? null : document.getElementById(id); };
-  var fmt = function (n) { return Math.round(n).toLocaleString('en-US'); };
+  /* deep-local-88: finite-but-absurd field values (1e308 kg)
+   * must never throw or print a 309-digit wall / NaN. */
+  var fmt = function (n) { return !isFinite(n) ? '—'
+    : Math.abs(n) >= 1e15 ? n.toExponential(2)
+    : Math.round(n).toLocaleString('en-US'); };
   var num = function (id, d) { var v = parseFloat(($(id) || {}).value); return isFinite(v) ? v : d; };
   var val = function (id) { var e = $(id); return e ? e.value : ''; };
 
   function fuelPlan() {
-    var id=val('lcSpacecraft')||'crew-dragon',craft=root.UniverseVehicles.get(id);
-    var shield=root.UniversePhysics.heatShield(val('lcHeatShield')||'leo');
+    var id=val('lcSpacecraft')||'crew-dragon';
+    /* deep-local-93: a stale/tampered select value ('constructor'
+     * reads an inherited member in the catalog lookup) priced a
+     * NaN ship. Unknown spacecraft falls back to Crew Dragon,
+     * named as such everywhere the plan is shown. */
+    /* Tranche C: vehicles module absent/not yet loaded (or plan()
+     * returning nothing) threw inside summary(), killing sheet
+     * navigation. Degrade to an unpriceable plan: summary warns,
+     * cards print dashes, nothing throws. */
+    var veh=root.UniverseVehicles||{};
+    var ids=veh.ids||[];
+    if(ids.indexOf(id)<0)id='crew-dragon';
+    var craft=Object.assign({name:'Crew Dragon',engine:'—',note:''},
+      (veh.get&&veh.get(id))||{});
+    if(!isFinite(craft.ispS))craft.ispS='—'; /* cards print Isp raw */
+    /* deep-local-54: physics module may be absent in card-only contexts */
+    var shield=root.UniversePhysics?.heatShield(val('lcHeatShield')||'leo');
+    if(!shield||typeof shield!=='object'||!shield.id)shield=(val('lcHeatShield')==='lunar'?{id:'lunar',ablativeKg:850,extraDryKg:530,capacityJm2:850*1e7/(Math.PI*1.85*1.85)}:{id:'leo',ablativeKg:320,extraDryKg:0,capacityJm2:320*1e7/(Math.PI*1.85*1.85)});
     var capsule=num('lcPayload',12519),dest=val('lcMissionDestination')||'earth';
-    var plan=root.UniverseVehicles.plan(num('lcDragonFuel',0),capsule,dest,shield.id,id);
-    return {craft:craft,shield:shield,capsule:capsule,flown:plan.flownMassKg,dry:plan.dryKg,
+    var plan=(root.UniverseVehicles&&root.UniverseVehicles.plan?
+      root.UniverseVehicles.plan(num('lcDragonFuel',0),capsule,dest,shield.id,id):null)||{};
+    return {craft:craft,shield:shield,capsule:plan.capsuleKg!=null?plan.capsuleKg:capsule,
+      capsuleInput:plan.capsuleInputKg!=null?plan.capsuleInputKg:capsule,
+      belowDryFloor:!!plan.belowDryFloor,capsuleWarning:plan.capsuleWarning||null,
+      dryFloorKg:plan.dryFloorKg,capsuleFloorKg:plan.capsuleFloorKg,
+      flown:plan.flownMassKg,dry:plan.dryKg,
       fuel:plan.fuelKg,onboard:plan.onboardKg,kit:plan.declaredKg,dv:plan.dvMps,req:plan.requiredDvMps,
       reqKg:plan.requiredFuelKg,dest:dest,vehicle:val('lcVehicle'),reserveT:num('lcReserve',30),
-      spacecraft:id,targetAltKm:num('lcTargetAlt',200)};
+      spacecraft:id,targetAltKm:num('lcTargetAlt',200),
+      /* flight-route audit: summary must judge these too —
+       * circular lunar orbit, parking inclination and manual
+       * guidance all read clean at the owner preset before. */
+      lunarOrbitKm:num('lcLunarOrbit',0),
+      targetIncDeg:num('lcTargetInc',28.6084),
+      guidance:val('lcGuidance')||'autopilot'};
   }
-  function orbitSpeed(altKm) { var mu = 3.986004418e14, r = 6371000 + altKm * 1000; return Math.sqrt(mu / r); }
+  function orbitSpeed(altKm) { var a = isFinite(altKm) ? Math.max(0, Math.min(1e7, altKm)) : 200;
+    var mu = 3.986004418e14, r = 6371000 + a * 1000; return Math.sqrt(mu / r); } /* deep-local-88: alt<=-6371 km gave NaN cards */
 
   /* Teaching copy: first line child-simple, then the real science
    * with live numbers. Assumptions stated where the model assumes. */
   var INFO = {
     lcVehicle: ['Pick your rocket. One booster, or three strapped together for heavy trips.',
       function () { return val('lcVehicle') === 'falcon-heavy'
-        ? 'Falcon Heavy = 3 Falcon 9 cores, 27 Merlin engines. The two side boosters land back at LZ-1/LZ-2, the centre core on a droneship. It can lift the heavy fuel load a Crew Dragon Moon trip needs at Reserve 30 t/core (proven for Crew Dragon: 27,000 kg declared one-way, 27,500 kg + lunar shield round trip, all cores land) — at 34–36 t/core the same ship misses parking orbit, physics decides. It is the only vehicle here that even approaches a Mars declaration.'
+        ? 'Falcon Heavy = 3 Falcon 9 cores, 27 Merlin engines. The two side boosters land back at LZ-1/LZ-2, the centre core on a droneship. It can lift the heavy fuel load a Crew Dragon Moon trip needs at Reserve 30 t/core (proven for Crew Dragon: 27,000 kg declared one-way, 27,500 kg + lunar shield round trip, all cores land) — at the 37,987 kg flown round-trip mass, 33 t/core reaches only an 88 km periapsis and 34+ t/core misses parking orbit, physics decides. It is the only vehicle here that even approaches a Mars declaration.'
         : 'Falcon 9 = 1 core, 9 Merlin engines, booster lands back for reuse. Enough for Earth orbit; a Moon- or Mars-orbit ship with honest fuel is too heavy for it in this model (the 36,500 kg flown Crew Dragon Moon ship never reaches orbit on Falcon 9) — physics will show you.'; }],
-    lcSpacecraft: ['Small jets push gently. A service module gives a stronger push but adds weight.',
-      function(){var p=fuelPlan(),f=p.craft.thrustN;return p.craft.engine+' · '+fmt(f)+' N. Initial acceleration a = F/m = '+(f/p.flown).toFixed(3)+' m/s². Flow = F/(Isp × g₀) = '+(f/(p.craft.ispS*9.80665)).toFixed(3)+' kg/s.';}],
+    lcSpacecraft: ['Pick your spacecraft from the dropdown.',
+      function () { var p = fuelPlan(); var mdot = p.craft.thrustN / (p.craft.ispS * 9.80665);
+        /* Tranche C: mdot/flown NaN or 0 printed NaN/Infinity via
+         * raw toFixed (fmt guards elsewhere, toFixed does not). */
+        var burn = p.fuel > 0 && isFinite(mdot) && mdot > 0 && isFinite(p.flown) && p.flown > 0 ? ' Burning all ' + fmt(p.fuel) + ' kg of fuel aboard at full thrust: mass flow ṁ = F/(Isp·g₀) = ' + mdot.toFixed(3) + ' kg/s, so burn time t = (m₀−m_f)/ṁ = ' + fmt(p.fuel / mdot) + ' s (the ship gets lighter as it burns, so Δv/a with the starting acceleration would overstate it). Starting acceleration a = F/m = ' + (p.craft.thrustN / p.flown).toFixed(3) + ' m/s².' : p.fuel > 0 ? ' No priced burn time to compute yet (thrust or flown mass missing).' : ' No fuel aboard yet, so no burn time to compute.';
+        return p.craft.name + ': ' + p.craft.engine + ', thrust ' + fmt(p.craft.thrustN) + ' N, Isp ' + p.craft.ispS + ' s, dry floor ' + fmt(p.craft.dryFloorKg) + ' kg.' + burn + ' ' + (p.craft.note || '') + ' Fuel aboard gives ' + fmt(p.dv) + ' m/s by the rocket equation.' + (p.spacecraft !== 'crew-dragon' ? ' The proven Moon declarations in these cards are Crew Dragon settings — they do not transfer to this spacecraft, and no flight with it is proven yet.' : ''); }],
     lcFollowCore: ['Which booster you ride with and steer by hand.',
       function () { return 'Manual guidance flies the selected core; the other cores stay on guidance and land themselves. Each landing is its own physics body — never a copy-paste.'; }],
     lcGuidance: ['Autopilot flies the maths for you. Manual puts the stick in your hand.',
@@ -35,23 +71,39 @@
       function () { return 'Thrust = throttle × max thrust. Real Falcon throttles down near Max-Q (peak air pressure, q = ½ρv²) so the rocket is not crushed by its own speed. Now: ' + fmt(num('lcThrottle', 100)) + '%.'; }],
     lcPitch: ['How much the rocket leans over as it climbs.',
       function () { var a = num('lcTargetAlt', 200); return 'A rocket goes up first, then leans sideways — orbit is falling around Earth faster than the ground curves away. At your ' + fmt(a) + ' km target you need about ' + fmt(orbitSpeed(a)) + ' m/s sideways (v = √(μ/r); at the proven 200 km parking orbit, ' + fmt(orbitSpeed(200)) + ' m/s). Now: ' + fmt(num('lcPitch', 0)) + '° from vertical.'; }],
-    lcMissionDestination: ['Choose where to go after you circle Earth.',
-      function(){var p=fuelPlan();return p.dest==='manual'?'You decide when to leave. No automatic arrival burn.':p.dest==='earth'?'Stay around Earth. Circular speed v = √(μ/r) ≈ '+fmt(orbitSpeed(p.targetAltKm))+' m/s.':'From a 200 km orbit, departure alone needs at least '+fmt(p.req)+' m/s in this model. Braking on arrival needs more fuel.';}],
-    lcDragonFuel: ['Extra fuel lets you change speed more. The rocket must lift every extra kilogram.',
-      function(){var p=fuelPlan();return (p.onboard?fmt(p.onboard)+' kg aboard + '+fmt(p.kit)+' kg added. ':'')+'Δv = Isp × g₀ × ln(wet/dry) = '+p.craft.ispS+' × 9.81 × ln('+fmt(p.flown)+'/'+fmt(p.dry)+') ≈ '+fmt(p.dv)+' m/s.';}],
-    lcPayload: ['The scale counts the capsule, its fuel and any extra gear.',
-      function(){var p=fuelPlan();return 'Wet mass = dry mass + fuel = '+fmt(p.dry)+' + '+fmt(p.fuel)+' = '+fmt(p.flown)+' kg. '+(p.onboard?'Onboard fuel is inside the capsule mass. Extra kit fuel adds weight.':'Service module mass is included in the dry floor.');}],
+    lcMissionDestination: ['Where are we going after Earth orbit?',
+      function () { var p = fuelPlan(); return 'Earth orbit: parking orbit is the destination, no departure burn. Manual: you fly arrival yourself, guidance will not capture. Every other trip starts in Earth parking orbit. Leaving needs extra speed (Δv): Moon departure ≥ ' + fmt(3132) + ' m/s, Mars escape ≥ ' + fmt(3226) + ' m/s from 200 km — lower bounds, capture costs more. Moon ORBIT (not just departure) needs ~3,600 m/s total in the model (weeks of perigee burns, phasing and capture): declare ≥24,000 kg to capture, ~27,000 kg for reserve (total fuel aboard; on Crew Dragon the kit entry is that total minus 2,562 kg onboard). Moon orbit total is ~3,600 m/s flown (27,000 kg total proven one-way on Falcon Heavy at Reserve 30 t/core); the round trip home needs ~3,870 m/s flown (27,500 kg total + lunar shield + Reserve 30, proven). Your fuel aboard gives ' + fmt(p.dv) + ' m/s. Mars ORBIT (not just departure) needs ~5,350 m/s total ideal in the closing Dec 2026 window (Lambert departure + elliptical capture; flown low-thrust losses add ~700-1,500 m/s): that is ~49,100 kg total fuel aboard / ~58,600 kg flown, beyond Falcon Heavy lift in this model even expendable (~50,000 kg flown maximum, ~5,170 m/s, all cores crash; all-core recovery caps at ~37,500 kg flown, ~4,040 m/s). Headless attempt at 45,500 kg declared exhausted its fuel in the departure campaign and missed Mars by ~103M km — warn-and-allow, physics decides. Dragon life support, radiation and power for a ~7-month cruise are not modelled. Those Moon/Mars declarations are Crew Dragon numbers. ' + (p.dest && p.dest !== 'earth' && p.dest !== 'manual' && p.dest !== 'moon' && p.dest !== 'mars' ? destinationFor(p.dest).note : ''); }],
+    lcDragonFuel: ['This is how much fuel you promise the ship before launch.',
+      function () { var p = fuelPlan(); return 'Rocket equation: Δv = Isp·g₀·ln(m₀/m_f). Your spacecraft: ' + p.craft.name + ', Isp ' + p.craft.ispS + ' s, ' + p.craft.engine + ' (' + (isFinite(p.craft.thrustN) ? p.craft.thrustN / 1000 : '—') + ' kN). ' + (p.onboard ? fmt(p.onboard) + ' kg onboard + ' + fmt(p.kit) + ' kg kit = ' + fmt(p.fuel) + ' kg total fuel' : fmt(p.fuel) + ' kg fuel') + ' on a ' + fmt(p.dry) + ' kg dry ship → Δv ' + fmt(p.dv) + ' m/s, flown mass ' + fmt(p.flown) + ' kg the Falcon must lift.' + (p.req > 0 ? ' ' + destinationFor(p.dest).name + ' departure alone needs ≥ ' + fmt(p.req) + ' m/s from the proven 200 km parking orbit' + (p.targetAltKm !== 200 ? ' (priced at 200 km, not your ' + fmt(p.targetAltKm) + ' km target)' : '') + ' (declare ≥ ' + fmt(p.reqKg) + ' kg just to leave — that minimum does NOT capture' + (p.dest === 'moon' && p.spacecraft === 'crew-dragon' ? ': 20,000 kg reaches the Moon and runs dry in capture' : '') + ').' : '') + (p.dest === 'moon' && p.spacecraft === 'crew-dragon' ? ' Moon orbit total ~3,600 m/s flown: declare ≥24,000 kg total to capture, 27,000 kg total proven one-way (Falcon Heavy, Reserve 30 t/core, 178×204 km parking orbit, all cores land). Round trip home ~3,870 m/s flown: 27,500 kg total + lunar shield + Reserve 30 proven (180×203 km, splashdown home, thin fuel margin); 27,000 kg with the lunar shield captures but cannot fund the return burn. More is not always better: 32,000 kg declared is too heavy to reach parking orbit at all.' : '') + (p.dest === 'mars' && p.spacecraft === 'crew-dragon' ? ' Mars orbit total ~5,350 m/s ideal: ~49,100 kg total fuel aboard, beyond Falcon Heavy lift in this model even expendable — capture is proven headless from transfer state, a full flight at a liftable declaration is not.' : '') + (p.dest === 'moon' && p.spacecraft !== 'crew-dragon' ? ' The proven Moon declarations (27,000 / 27,500 kg) are Crew Dragon settings and do not transfer to this spacecraft.' : '') + ' Declared fuel is honoured exactly, never silently capped.'; }],
+    lcPayload: ['How heavy the capsule is when it leaves the ground.',
+      function () { var p = fuelPlan(); return 'Heavier ship, same fuel = less Δv (rocket equation). Capsule ' + fmt(p.capsule) + ' kg; with fuel aboard the flown mass is ' + fmt(p.flown) + ' kg (dry ' + fmt(p.dry) + ' + fuel ' + fmt(p.fuel) + ').' + (p.belowDryFloor ? ' ⚠ Capsule entry ' + fmt(p.capsuleInput) + ' kg is below this spacecraft’s floor (' + fmt(p.capsuleFloorKg) + ' kg capsule, dry floor ' + fmt(p.dryFloorKg) + ' kg) — priced at the floor, never below it.' : '') + ' If the Falcon cannot lift it to orbit, physics says so — nothing is faked.'; }],
     lcTargetAlt: ['How high your parking orbit circles above Earth.',
-      function () { var a = num('lcTargetAlt', 200); return 'Circular orbit speed v = √(μ/r), μ = 3.986×10¹⁴ m³/s². At ' + fmt(a) + ' km: r = ' + fmt(6371 + a) + ' km, v = ' + fmt(orbitSpeed(a)) + ' m/s, one lap ≈ ' + (2 * Math.PI * (6371 + a) / (orbitSpeed(a) / 1000) / 60).toFixed(1) + ' minutes.'; }],
+      function () { var a = Math.max(0, Math.min(1e7, num('lcTargetAlt', 200))); return 'Circular orbit speed v = √(μ/r), μ = 3.986×10¹⁴ m³/s². At ' + fmt(a) + ' km: r = ' + fmt(6371 + a) + ' km, v = ' + fmt(orbitSpeed(a)) + ' m/s, one lap ≈ ' + (2 * Math.PI * (6371 + a) / (orbitSpeed(a) / 1000) / 60).toFixed(1) + ' minutes.'; }],
     lcTargetInc: ['How tilted your orbit ring is versus the equator.',
-      function () { var i = num('lcTargetInc', 28.6084), v = orbitSpeed(num('lcTargetAlt', 200));
+      function () { var i = Math.max(-180, Math.min(180, num('lcTargetInc', 28.6084))), v = orbitSpeed(num('lcTargetAlt', 200)); /* deep-local-93: 1e308 printed a 309-digit wall and NaN plane-change */
         return 'LC-39A sits at 28.6° latitude, so Earth rotation already gives ≈408 m/s east and a due-east launch (azimuth 90°) flies a 28.6° inclination — the minimum directly reachable. Launch azimuth sets inclination: cos(i) = cos(lat)·sin(azimuth); ISS 51.6° needs azimuth ≈45.0°. Below 28.6° needs an expensive plane change Δv = 2·v·sin(Δi/2) (≈' + fmt(2 * v * Math.sin(Math.max(0, 28.6084 - i) * Math.PI / 360)) + ' m/s for ' + i.toFixed(1) + '°). The parking-orbit plane is inclined to the Moon plane, so phasing/plane-alignment burns are part of the Moon budget.'; }],
-    lcHeatShield: ['The shield loses material so heat stays out of the cabin.',
-      function(){var p=fuelPlan();return 'Kinetic energy = ½mv². Twice the speed means four times the energy. This shield has '+p.shield.ablativeKg+' kg of material, about '+fmt(p.shield.capacityJm2/1e6)+' MJ/m² in the model.';}],
-    lcLunarOrbit: ['An oval orbit is cheaper to enter. A circle keeps you at the same height.',
-      function(){var h=num('lcLunarOrbit',0);return h?'Circular speed = √(μ/r) ≈ '+fmt(Math.sqrt(4.9049e12/(1737400+h*1000)))+' m/s at '+h+' km.':'On an ellipse you move fastest near the Moon. Orbital speed v = √[μ(2/r − 1/a)], where a is half the long axis.';}],
-    lcReserve: ['The booster saves some fuel for landing. Saving more leaves less for the climb.',
-      function(){var p=fuelPlan(),n=p.vehicle==='falcon-heavy'?3:1;return 'Reserve = '+n+' × '+p.reserveT+' tonnes = '+fmt(n*p.reserveT*1000)+' kg across the first stage.';}],
+    lcHeatShield: ['The shield that burns away so the crew does not.',
+      function () { var p = fuelPlan(); var where = p.dest === 'moon' ? 'Coming home from the Moon you hit air at ~11.0 km/s'
+        : p.dest === 'mars' ? 'The shield matters for coming back to Earth; no Mars return guidance is modelled yet, and a Mars return could arrive faster than a lunar one'
+        : p.dest === 'earth' || p.dest === 'manual' ? 'Coming home from Earth orbit you hit air at ~7.8 km/s'
+        : 'No return guidance from ' + destinationFor(p.dest).name.replace(/ orbit$/, '') + ' is modelled, so no entry speed is claimed for it; for reference, Earth-orbit entry is ~7.8 km/s and lunar return ~11.0 km/s';
+        return where + '; kinetic energy ½mv² becomes heat. ' + ((p.shield && typeof p.shield === 'object' ? p.shield.id : p.shield) === 'lunar' /* deep-local-101 */
+        ? 'Lunar-return shield: 850 kg ablative, ~790 MJ/m² capacity, +530 kg dry mass — proven to survive lunar entry in this model. The shield alone is not the round trip: with it fitted on Crew Dragon, declare kit 24,938 kg (27,500 kg total fuel incl. 2,562 kg onboard) at Reserve 30 t/core (37,987 kg flown) so the return burn is funded too; 27,000 kg captures but cannot come home. Those declarations do not transfer to the other spacecraft. On an Earth-orbit or Mars flight it is mass you may not need.'
+        : 'LEO shield: 320 kg ablative, ~300 MJ/m² capacity — enough from Earth orbit, NOT enough from the Moon; it breaks up, physics decides. With this shield a Crew Dragon Moon flight is one-way: fit the lunar shield and declare ~27,500 kg total to come home.'); }],
+    lcLunarOrbit: ['The shape of your loop around the Moon.',
+      function () { return 'Elliptical capture is the fuel-optimal proven round trip. A low circular orbit (100 km, Apollo-style) costs far more: capture + circularise + return needs ~61,000 kg declared in this model — beyond Heavy lift. Warn-and-allow: pick it and physics decides.'; }],
+    lcReserve: ['Fuel the booster keeps in its pocket to fly home and land.',
+      function () { var p = fuelPlan(); var judge = p.vehicle !== 'falcon-heavy' && p.flown > 20000
+        ? ' ⚠ Falcon 9 cannot lift ' + fmt(p.flown) + ' kg to orbit at any reserve — select Falcon Heavy or declare less fuel.'
+        : p.vehicle === 'falcon-heavy' && p.flown > 27000
+        ? (p.reserveT > 32 ? ' ⚠ At ' + fmt(p.flown) + ' kg flown this reserve is beyond the proven setting: at 37,987 kg flown (round-trip mass), 33 t/core → periapsis 88 km and 34–36 t/core reaches no parking orbit — the ship falls back. Proven is 30.'
+          : p.reserveT === 29 ? ' At 37,987 kg flown, 29 t/core orbits (178×204 km) and all cores land in the model; 30 is still the proven setting.'
+          : p.reserveT < 30 ? ' ⚠ At ' + fmt(p.flown) + ' kg flown this reserve is below the proven setting: at 37,987 kg flown, 28 t/core reaches orbit but the side cores separate too hot and crash in the model — proven recovery is 30.'
+          : p.reserveT === 30 ? ' ✓ This is the proven recovery reserve for the Crew Dragon Moon ship.'
+          : p.reserveT === 32 ? ' ⚠ At 37,987 kg flown, 32 t/core reaches 175×202 km and all cores land, but misses the cutoff target — borderline; 30 is the proven setting.'
+          : ' 31 t/core still orbits and lands at Crew Dragon round-trip mass in the model; 30 is the proven setting.')
+        : '';
+        return 'Reserve is per core. More reserve = safer landing, less lift for the ship. Proven Heavy Crew Dragon Moon settings: 30 t/core with 27,000 kg total fuel (one-way) or 27,500 kg total + lunar shield (round trip, 37,987 kg flown) — parking orbit ~180×203 km, all three cores land. At that round-trip mass 29 and 31 t/core also orbit and land, 32 t/core is borderline (175×202 km, cutoff target missed), 33 t/core reaches only an 88 km periapsis, 34+ t/core no parking orbit; 28 t/core orbits but crashes the side cores. A Mars declaration heavy enough to matter leaves no recovery margin in this model. Now: ' + fmt(p.reserveT) + ' t/core.' + judge; }],
     lcFreeLanding: ['Let the booster come down wherever physics takes it.',
       function () { return 'Off: guidance targets the landing zone. On: untargeted descent — watch the real trajectory, drag and landing burn decide the spot.'; }],
     lcLandDown: ['How far downrange the booster aims to land.',
@@ -63,7 +115,7 @@
     lcAbortBtn: ['In an emergency, Dragon fires its big side engines to get away from the rocket.',
       function(){return val('lcSpacecraft')==='crew-dragon'?'8 × 71 kN = 568 kN before cant. The angled jets push mostly upward. Flow ≈ 247 kg/s at the model’s 235 s Isp. The smaller jets share this fuel.':'This vehicle uses the ordinary thrust cutoff. The Dragon escape model is for Crew Dragon.';}],
     lcClip: ['Inspect a moving part on the pad.',function(){return 'Choose Mission mode to return to the live flight.';}],
-    lcChuteRequest: ['Ask for the parachutes to slow you down.',function(){return 'Drag ≈ ½ρv²CdA. Doubling speed gives four times the drag at the same air density.';}],
+    lcChuteRequest: ['Ask for the parachutes to slow you down.',function(){return 'One press queues the full sequence — drogues then mains fire when speed/pressure enter the envelope, even if you press early. Drag ≈ ½ρv²CdA. Doubling speed gives four times the drag at the same air density.';}],
     lcBenchmark: ['Measure how smoothly your device draws the flight.',function(){return 'FPS = frames ÷ seconds. At 30 FPS each frame has about 33 milliseconds.';}],
     lcThrottleAuto: ['Give the gas pedal back to the autopilot.',
       function () { return 'Auto throttle manages Max-Q and engine limits; your slider overrides it until you hand it back.'; }],
@@ -74,13 +126,13 @@
     lcDomain: ['How big the simulated smoke volume around the pad is.',
       function () { return 'A bigger box holds more of the launch cloud before it leaves the simulation; it costs memory. Visual only.'; }],
     lcWind: ['Wind at the pad, pushing smoke and the rocket.',
-      function () { return 'Wind adds drag force F = ½ρv²C_dA sideways; guidance leans into it. Now: ' + (val('lcWind') || '—') + ' m/s.'; }],
+      function () { var w = parseFloat(val('lcWind')); return 'Wind adds drag force F = ½ρv²C_dA sideways; guidance leans into it. Now: ' + (isFinite(w) ? w : '—') + ' m/s.'; }], /* Tranche C: raw value printed 'Infinity'/a wall */
     lcPadScale: ['Width of the launch pad in the scene.',
       function () { return 'Scene scale for the pad dressing; vehicle physics uses real metres regardless.'; }],
     lcPadOffset: ['Pad height offset in the scene.',
       function () { return 'Visual seating of the pad on the terrain; physics altitude is measured from the real surface.'; }],
     lcEntryProfile: ['How steep the capsule dives back into the air.',
-      function () { return 'Shallow: longer, gentler heating, risk of skipping back out. Steep: shorter, hotter, more g. Entry speed from the Moon ~11.0 km/s vs ~7.8 km/s from Earth orbit; Mars return entry is not modelled yet.'; }],
+      function () { return 'Shallow: longer, gentler heating, risk of skipping back out. Steep: shorter, hotter, more g. Entry speed from the Moon ~11.0 km/s vs ~7.8 km/s from Earth orbit; Mars return entry is modelled the same way (guidance return + venting + chutes); life support, radiation and power for the cruise are not.'; }],
     lcEntryDensity: ['How thick the air is on entry day.',
       function () { return 'Drag and heating scale with air density ρ (q = ½ρv²). Thin air = deeper penetration before slowing; dense air = earlier, harder deceleration.'; }],
     lcEntryCondition: ['How worn the heat shield is.',
@@ -90,7 +142,7 @@
     lcReturnBurn: ['A small burn to drop out of orbit toward home.',
       function () { return 'Deorbit needs only ~100 m/s backwards: lower the far side of the orbit into the atmosphere and drag does the rest.'; }],
     lcChuteMode: ['When the parachutes are allowed to open.',
-      function () { return 'Drogues first to stabilise, then mains — opening too fast tears canopies (dynamic pressure q = ½ρv² again). Automatic respects the limits; Hold makes you call it. Model windows: drogues at ≤5,486 m and ≤160 m/s, mains at ≤1,829 m and ≤55 m/s.'; }]
+      function () { return 'Drogues first to stabilise, then mains. A Deploy press queues the full drogue→main sequence and each canopy fires only inside its speed/pressure envelope (q = ½ρv²) — pressing early never tears a canopy; only a canopy actually deployed over-envelope can be destroyed. Automatic respects the limits; Hold makes you call it, and one queued press still flies the whole sequence. Model windows: drogues at ≤5,486 m and ≤180 m/s, mains at ≤1,829 m and ≤80 m/s (the solver gates; dynamic-pressure limits also apply).'; }]
   };
 
   /* Destination-aware arrival step (owner correction 2026-12-14:
@@ -98,17 +150,24 @@
    * go). Step 4's name, note and controls follow the destination
    * chosen in Step 2, with each destination's proven/honest status. */
   var DESTINATIONS = {
-    earth:{name:'Earth orbit',arrivalTitle:'Earth return',note:'Use the heat shield to come home.'},
-    moon:{name:'Moon orbit',arrivalTitle:'Moon approach',note:'For Earth return, use the lunar shield.'},
-    mars:{name:'Mars orbit',arrivalTitle:'Mars approach',note:'A Mars launch is still experimental.'},
-    manual:{name:'Manual',arrivalTitle:'Manual flight',note:'You control the arrival burn.'}
+    earth: { name: 'Earth orbit', arrivalTitle: 'Shield & Earth orbit',
+      note: 'Earth orbit is the destination — no departure or capture burn. Target altitude and inclination were set in the Destination step. The LEO shield is enough for coming home; the lunar shield only adds 530 kg here.' },
+    moon: { name: 'Moon orbit', arrivalTitle: 'Shield & lunar orbit',
+      note: 'Elliptical capture is the proven recoverable round trip at 27,500 kg declared + lunar shield + Reserve 30 t/core on Falcon Heavy (180×203 km parking orbit, all cores land, splashdown home; 27,500 kg is total fuel aboard = 24,938 kg kit + 2,562 kg onboard). One-way proven: 27,000 kg + Reserve 30. A low circular orbit is warn-and-allow: capture + return needs ~61,000 kg declared, beyond Heavy lift in this model.' },
+    mars: { name: 'Mars orbit', arrivalTitle: 'Shield & Mars capture',
+      note: 'Elliptical Mars capture is proven headless from transfer state. Getting there in the closing Dec 2026 window needs ~49,100 kg declared — beyond Heavy lift (49,100 kg is total fuel aboard); Mars return guidance is modelled (window wait, escape, corrections, entry, venting, chutes) but no flown trajectory arrives with the fuel to use it, and life support, radiation and power are not modelled.' },
+    manual: { name: 'Manual', arrivalTitle: 'Arrival & shield',
+      note: 'Manual: guidance will not capture for you — arrival is flown by hand and physics decides. The shield choice still decides whether an Earth entry survives.' }
   };
   function destinationFor(id) {
-    if (DESTINATIONS[id]) return DESTINATIONS[id];
+    /* deep-local-93: 'constructor'/'__proto__' returned inherited
+     * members — name/arrivalTitle/note undefined in every card. */
+    if (Object.prototype.hasOwnProperty.call(DESTINATIONS, id)) return DESTINATIONS[id];
     var opt = null, sel = $('lcMissionDestination');
-    if (sel && sel.options) for (var i = 0; i < sel.options.length; i++)
+    if (sel && sel.options) for (var i = 0; i < Math.min(sel.options.length,4096); i++) /* deep-local-101: unbounded option scan */
       if (sel.options[i].value === id) opt = sel.options[i].textContent;
-    var name = opt || (id ? id.charAt(0).toUpperCase() + id.slice(1) + ' orbit' : 'Earth orbit');
+    var sid = id ? String(id).slice(0, 64) : ''; /* deep-local-98: unbounded destination id built unbounded cards */
+    var name = opt || (sid ? sid.charAt(0).toUpperCase() + sid.slice(1) + ' orbit' : 'Earth orbit');
     var body = name.replace(/ orbit$/, '');
     return { name: name, arrivalTitle: 'Shield & ' + body + ' arrival',
       note: body + ' is not a proven flight in this model: no capture guidance, return guidance, life support, radiation or power is modelled for it. The fuel card prices Earth escape only (a lower bound from the proven 200 km parking orbit) — capture at ' + body + ' costs more and is not proven. Warn-and-allow: declare fuel and physics decides.' };
@@ -136,34 +195,319 @@
     {title:'Recovery',ids:['lcChuteRequest','lcReturnPreview']},
     {title:'Device performance',ids:['lcBenchmark','lcBenchmarkCopy','lcBenchmarkStatus']}
   ];
-  var mainSteps=8,radioGroups=[];
+  var mainSteps=8;
   function stepTitle(i){return i===3?destination().arrivalTitle:STEPS[i].title;}
-  function syncRadios(){
-    document.querySelectorAll('.wt-step input[type=checkbox]').forEach(el=>el.closest('label')?.classList.toggle('wt-checked',el.checked));
-    var cont=$('lcContinueDragon');if(cont){var on=root.__lcContinueArmed!==false;cont.setAttribute('aria-pressed',String(on));cont.classList.toggle('on',on);}
+  /* Radio option groups (owner bug 2026-12-15, restored deep-local-54):
+   * native dropdowns gave no persistent visible selected state on the
+   * phone. Short fixed lists render as radios: filled dot + accent
+   * fill + bold, aria-checked, roving tabindex, arrows skip disabled.
+   * The native select stays (hidden) as source of truth app.js reads;
+   * a tap sets it and fires input+change. Justified dropdowns keep
+   * native a11y (labelled, selected value visible when closed):
+   * lcSpacecraft (owner: pick from dropdown, not listed radios),
+   * lcMissionDestination (app.js appends every registry body at pad
+   * entry — a radio grid built earlier would hide those bodies),
+   * lcClip (single mission-mode option). */
+  var RADIO_SHORT = {
+    lcVehicle: { falcon9: 'Falcon 9', 'falcon-heavy': 'Falcon Heavy' },
+    lcFollowCore: { centre: 'Centre', 'side-left': 'Left', 'side-right': 'Right', dragon: 'Crew Dragon' },
+    lcGuidance: { autopilot: 'Autopilot', manual: 'Manual' },
+    lcHeatShield: { leo: 'LEO shield', lunar: 'Lunar shield' },
+    lcLunarOrbit: { 0: 'Elliptical', 100: 'Circular 100 km', 300: 'Circular 300 km', 1000: 'Circular 1,000 km', 2000: 'Circular 2,000 km' }
+  };
+  var DROPDOWN_LABEL = { lcSpacecraft: 'Spacecraft', lcMissionDestination: 'Destination', lcClip: 'Clip' };
+  var radioGroups = []; /* {ctl, buttons:[{btn,value,opt}]} */
+  function syncRadios() {
+    radioGroups.forEach(function (g) {
+      g.buttons.forEach(function (o) {
+        if (o.opt) {
+          o.btn.disabled = !!o.opt.disabled;
+          if (o.opt.disabled) o.btn.setAttribute('aria-disabled', 'true');
+          else o.btn.removeAttribute('aria-disabled');
+        }
+        var on = g.ctl.value === o.value;
+        o.btn.classList.toggle('on', on);
+        o.btn.setAttribute('aria-checked', on ? 'true' : 'false');
+        o.btn.tabIndex = on ? 0 : -1;
+      });
+    });
+    document.querySelectorAll('.wt-step input[type=checkbox]').forEach(function (el) {
+      var lab = el.closest('label'); if (lab) lab.classList.toggle('wt-checked', el.checked);
+    });
+    var cont = $('lcContinueDragon');
+    if (cont) {
+      var on = root.__lcContinueArmed !== false;
+      cont.setAttribute('aria-pressed', on ? 'true' : 'false');
+      cont.classList.toggle('on', on);
+    }
   }
-  function enhanceSelect(ctl){
-    if(ctl.tagName!=='SELECT')return;
-    ctl.classList.add('wt-dropdown');
-    var labels={lcSpacecraft:{'crew-dragon':'Crew Dragon','dragon-sm':'Dragon + module','orion-esm':'Orion + ESM'},
-     lcLunarOrbit:{0:'Elliptical',100:'100 km circle',300:'300 km circle',1000:'1,000 km circle',2000:'2,000 km circle'},
-     lcHeatShield:{leo:'Earth shield',lunar:'Lunar shield'},lcMissionDestination:{manual:'Manual'},
-     lcFollowCore:{centre:'Centre',dragon:'Dragon','side-left':'Left','side-right':'Right'}};
-    for(const o of ctl.options){if(labels[ctl.id]?.[o.value]){o.title=o.textContent;o.textContent=labels[ctl.id][o.value];}}
+  /* Tranche C: pills snapshot the option list; app.js mutates
+   * selects after build (destination bodies appended at pad entry,
+   * options disabled/renamed), so a signature check rebuilds the
+   * pills whenever value/label/disabled set changes. */
+  function radioSig(ctl) {
+    return Array.prototype.map.call(ctl.options || [], function (o) {
+      return o.value + '|' + o.textContent + '|' + (o.disabled ? 1 : 0);
+    }).join('\n');
   }
-  function summaryText(p){
-    var warn=p.dv<p.req||p.dest==='mars'||p.flown>38030||(p.vehicle==='falcon9'&&p.flown>20000);
-    var line=fmt(p.flown)+' kg · Δv '+fmt(p.dv)+' m/s';
-    if(p.dest==='mars')line+=' · experimental';
-    else if(p.dv<p.req)line+=' · short of departure';
-    else if(warn)line+=' · check lift';
-    else if(p.dest==='moon'&&p.shield.id!=='lunar')line+=' · one way';
-    return {line:line,warn:warn};
+  function refreshRadios() {
+    radioGroups.forEach(function (entry) {
+      if (entry.sig !== radioSig(entry.ctl)) fillRadios(entry);
+    });
+  }
+  function fillRadios(entry) {
+    var ctl = entry.ctl, group = entry.group;
+    entry.sig = radioSig(ctl);
+    entry.buttons = [];
+    group.innerHTML = '';
+    Array.prototype.forEach.call(ctl.options, function (opt) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wt-radio';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', 'false');
+      b.dataset.value = opt.value;
+      b.title = opt.textContent;
+      b.setAttribute('aria-label', opt.textContent);
+      if (opt.disabled) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
+      var shortMap = Object.prototype.hasOwnProperty.call(RADIO_SHORT, ctl.id) ? RADIO_SHORT[ctl.id] : null;
+      var short = shortMap && Object.prototype.hasOwnProperty.call(shortMap, opt.value) ? shortMap[opt.value] : null; /* deep-local-98: inherited radio labels */
+      b.innerHTML = '<span class="wt-radio-dot" aria-hidden="true"></span><span></span>';
+      b.lastChild.textContent = short || opt.textContent;
+      b.addEventListener('click', function () {
+        if (opt.disabled) return;
+        if (ctl.value !== opt.value) {
+          ctl.value = opt.value;
+          ctl.dispatchEvent(new Event('input', { bubbles: true }));
+          ctl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        syncRadios();
+        /* app.js handlers may revert the value during change;
+         * re-sync after they settle so the pill shows truth. */
+        setTimeout(syncRadios, 0);
+      });
+      b.addEventListener('keydown', function (e) {
+        var idx = entry.buttons.findIndex(function (o) { return o.btn === b; });
+        var next = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % entry.buttons.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + entry.buttons.length) % entry.buttons.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = entry.buttons.length - 1;
+        if (next === null) return;
+        e.preventDefault();
+        var dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
+        if (e.key === 'Home') dir = 1;
+        if (e.key === 'End') dir = -1;
+        var target = null;
+        for (var k = 0; k < entry.buttons.length; k++) {
+          var cand = entry.buttons[(next + dir * k + entry.buttons.length) % entry.buttons.length];
+          if (!cand.btn.disabled) { target = cand; break; }
+        }
+        if (target) { target.btn.focus(); target.btn.click(); }
+      });
+      group.appendChild(b);
+      entry.buttons.push({ btn: b, value: opt.value, opt: opt });
+    });
+  }
+  function enhanceSelect(ctl) {
+    if (!ctl || ctl.tagName !== 'SELECT') return;
+    if (Object.prototype.hasOwnProperty.call(DROPDOWN_LABEL, ctl.id)) { /* deep-local-98: id 'constructor' read inherited label and skipped radios */
+      ctl.classList.add('wt-dropdown');
+      ctl.setAttribute('aria-label', DROPDOWN_LABEL[ctl.id]);
+      return;
+    }
+    var existing = radioGroups.filter(function (g) { return g.ctl === ctl; })[0];
+    if (existing) { refreshRadios(); return; }
+    var host = ctl.closest('label') || ctl.parentElement;
+    if (!host) return;
+    ctl.dataset.wtRadio = '1';
+    var stale = host.querySelector && host.querySelector('.wt-radios');
+    if (stale) stale.remove();
+    var group = document.createElement('div');
+    group.className = 'wt-radios';
+    group.setAttribute('role', 'radiogroup');
+    var labelText = '';
+    host.childNodes.forEach(function (n) {
+      if (n.nodeType === 3) labelText += n.textContent;
+    });
+    group.setAttribute('aria-label', labelText.trim() || ctl.id);
+    group.dataset.for = ctl.id;
+    var entry = { ctl: ctl, group: group, buttons: [], sig: null };
+    host.appendChild(group);
+    ctl.classList.add('wt-native-hidden');
+    ctl.setAttribute('aria-hidden', 'true');
+    ctl.tabIndex = -1;
+    radioGroups.push(entry);
+    fillRadios(entry);
+  }
+  /* Pure summary judgement: totals are mission totals, never
+   * departure alone (capture-but-cannot-return must not read
+   * acceptable); proven settings are Crew Dragon settings, claimed
+   * only for Crew Dragon; unproven destinations never read enough. */
+  function summaryText(p) {
+      p = p || {};
+      var destName = destinationFor(p.dest || 'earth').name;
+      var crew = p.spacecraft === 'crew-dragon';
+      var line = destName + ' · fuel ' + fmt(p.fuel) + ' kg' +
+        (p.onboard ? ' total (' + fmt(p.kit) + ' kit + ' + fmt(p.onboard) + ' onboard)' : '') +
+        ' → Δv ' + fmt(p.dv) + ' m/s';
+      var shieldId = p.shield && typeof p.shield === 'object' ? p.shield.id : p.shield; /* deep-local-101: summary mutated its input (frozen plan threw); a bare 'lunar' string also priced as LEO */
+      var totalReq = p.dest === 'moon' ? (shieldId === 'lunar' ? 3780 : 3600) /* deep-local-83: tank Δv of proven round trip (kit 24,938 + 2,562 onboard = 27,500 total, dry 10,487) is 3,787 m/s; 3,870 flown-effective includes trunk jettison, so judging tank Δv against 3,870 flagged the proven setting short. 27,000 total + lunar = 3,748, still short. */
+        : p.dest === 'mars' ? 5350 : 0;
+      var warn = false;
+      if (totalReq > 0) line += p.dv >= totalReq * 1.02 ? ' · enough for the total, with margin ✓'
+        : p.dv >= totalReq ? ' · enough for the total, thin margin — fly the proven setting exactly'
+        : p.dv >= p.req ? ' · departure only — capture total short ⚠'
+        : ' · short: declare ≥ ' + fmt(p.reqKg) + ' kg just to depart ⚠';
+      if (totalReq > 0 && p.dv < totalReq) warn = true;
+      if (!totalReq && p.req > 0) {
+        line += p.dv >= p.req
+          ? ' · Earth escape priced (≥ ' + fmt(p.req) + ' m/s from 200 km) — capture at ' + destName.replace(/ orbit$/, '') + ' is not proven or priced ⚠'
+          : ' · short of Earth escape: declare ≥ ' + fmt(p.reqKg) + ' kg just to leave ⚠';
+        warn = true;
+      }
+      /* deep-local-101: an unproven destination with a missing/
+       * zero departure price read clean (Jupiter, req 0, no
+       * warning at all). Capture there is never proven here. */
+      if (!totalReq && !(p.req > 0) && p.dest && p.dest !== 'earth' &&
+          p.dest !== 'manual' && p.dest !== 'moon' && p.dest !== 'mars') {
+        line += ' · capture at ' + destName.replace(/ orbit$/, '') +
+          ' is not proven or priced ⚠';
+        warn = true;
+      }
+      line += ' · flown ' + fmt(p.flown) + ' kg';
+      if (p.dest === 'mars') { line += crew
+        ? ' · Mars capture needs ~5,350 m/s total (~49,100 kg declared on Crew Dragon) — beyond Heavy lift this decade ⚠'
+        : ' · Mars capture needs ~5,350 m/s total; the ~49,100 kg figure is the Crew Dragon declaration and does not transfer to this spacecraft ⚠';
+        warn = true; }
+      if (p.dest === 'moon') {
+        line += !crew
+          ? ' · proven Moon settings are Crew Dragon settings — not proven for this spacecraft ⚠'
+          : shieldId === 'lunar'
+          ? ' · round trip proven: Falcon Heavy + kit 24,938 kg (27,500 kg total incl. 2,562 onboard) + lunar shield + Reserve 30 t/core (180×203 km, all cores land)'
+          : ' · one-way proven: Falcon Heavy + kit 24,438 kg (27,000 kg total incl. onboard) + Reserve 30 t/core; LEO shield cannot survive lunar return — round trip needs lunar shield + kit 24,938 kg (27,500 kg total)';
+        if (!crew) warn = true;
+        if (crew && p.fuel > 28000) {
+          line += ' · ⚠ over-declared: beyond the heaviest proven recoverable declaration (28,000 kg); 29,000 kg+ misses stable parking orbit in the model'; warn = true;
+        }
+      }
+      /* Flight-route audit (owner preset exact stays clean):
+       * the summary judged fuel/reserve only, so three settings
+       * that break the proven flight read clean — circular
+       * lunar orbit (capture+return ~61,000 kg declared, beyond
+       * Heavy lift, per the arrival note), a parking target or
+       * inclination away from the proven 200 km / 28.6 deg at
+       * heavy flown mass (headless at 37,987 kg, Reserve 30:
+       * target 350 km misses parking orbit, 150 km leaves a
+       * 33 km periapsis, inclination 51.6 deg misses orbit and
+       * 35 deg crashes the centre core), and manual guidance
+       * on a Moon/Mars flight (every proven flight is
+       * autopilot). Warn-and-allow: nothing is refused. */
+      if (p.dest === 'moon' && p.lunarOrbitKm > 0) {
+        line += ' · ⚠ circular lunar orbit ' + fmt(p.lunarOrbitKm) +
+          ' km is not the proven round trip — elliptical capture is; low circular capture + return needs ~61,000 kg declared, beyond Heavy lift';
+        warn = true;
+      }
+      if (p.vehicle === 'falcon-heavy' && p.flown > 27000 &&
+          isFinite(p.targetAltKm) && p.targetAltKm !== 200) {
+        line += ' · ⚠ parking target ' + fmt(p.targetAltKm) +
+          ' km is not the proven 200 km setting at this flown mass (at 37,987 kg: 350 km misses parking orbit, 150 km leaves a 33 km periapsis)';
+        warn = true;
+      }
+      if (p.vehicle === 'falcon-heavy' && p.flown > 27000 &&
+          isFinite(p.targetIncDeg) &&
+          Math.abs(p.targetIncDeg - 28.6084) > 0.5) {
+        line += ' · ⚠ inclination ' + fmt(p.targetIncDeg) +
+          '° is not the proven 28.6° setting at this flown mass (at 37,987 kg: 51.6° misses parking orbit, 35° crashes the centre core)';
+        warn = true;
+      }
+      if (p.guidance === 'manual' &&
+          (p.dest === 'moon' || p.dest === 'mars')) {
+        line += ' · ⚠ manual guidance — every proven ' +
+          destName + ' flight is autopilot; you fly departure, capture and return by hand';
+        warn = true;
+      }
+      /* deep-local-88 lift/reserve judged for every destination:
+       * Earth/manual/Mars/other previously read clean at masses
+       * the vehicle cannot lift (Falcon 9, 37,987 kg flown,
+       * Reserve 30, Earth orbit: no warning at all), and Heavy
+       * Reserve 32 (borderline: 175x202 km, cutoff missed at
+       * 37,987 kg) warned nowhere in the summary. Owner preset
+       * (Heavy, 37,987 kg, Reserve 30) stays clean; 29/31 also
+       * orbit and land at that mass, so they stay clean too. */
+      if (p.belowDryFloor || p.capsuleWarning) {
+        line += ' · ⚠ ' + (p.capsuleWarning || 'capsule below the dry floor — priced at the floor'); warn = true;
+      }
+      if (p.vehicle !== 'falcon-heavy' && p.flown > 20000) {
+        line += ' · ⚠ Falcon 9 cannot lift ' + fmt(p.flown) + ' kg to orbit — select Falcon Heavy'; warn = true;
+      } else if (p.vehicle === 'falcon-heavy' && p.flown > 27000 && p.reserveT > 32) {
+        line += ' · ⚠ Reserve ' + fmt(p.reserveT) + ' t/core misses stable parking orbit at this mass — proven 30'; warn = true;
+      } else if (p.vehicle === 'falcon-heavy' && p.flown > 27000 && p.reserveT === 32) {
+        line += ' · ⚠ Reserve 32 t/core is borderline at this mass (175×202 km, cutoff target missed at 37,987 kg flown) — proven 30'; warn = true;
+      } else if (p.vehicle === 'falcon-heavy' && p.flown > 27000 && p.reserveT < 30 && !(p.reserveT === 29 && p.flown <= 37987)) { /* re-probe at 37,987 kg: 29 orbits+lands, 28 side-cores crash */
+        line += ' · ⚠ Reserve ' + fmt(p.reserveT) + ' t/core orbits but side cores crash in the model — proven 30'; warn = true;
+      }
+      if (p.vehicle === 'falcon-heavy' && p.flown > 38030 && p.dest !== 'moon') {
+        line += ' · ⚠ flown mass beyond the heaviest proven recoverable ship (38,030 kg flown); 42,030 kg flown cannot reach parking orbit in the model'; warn = true;
+      }
+      /* deep-local-101: negative fuel/Δv/flown, an absurd
+       * reserve/target/inclination/lunar-orbit, or an unknown
+       * vehicle/spacecraft/guidance all read clean on Earth
+       * (Reserve 100 t/core on Falcon 9, target -100 km).
+       * Absent fields stay silent (older callers); present-
+       * but-invalid fields warn. Owner Earth gate (Falcon 9,
+       * 12,519 kg, Reserve 15, target 200, autopilot) and the
+       * Moon preset stay clean. Warn-and-allow throughout. */
+      var invalid = [];
+      if (isFinite(p.fuel) && p.fuel < 0) invalid.push('fuel below zero');
+      if (isFinite(p.dv) && p.dv < 0) invalid.push('Δv below zero');
+      if (isFinite(p.flown) && p.flown <= 0) invalid.push('flown mass not positive');
+      if (p.onboard != null && (!isFinite(p.onboard) || p.onboard < 0)) invalid.push('onboard fuel invalid');
+      if (p.kit != null && (!isFinite(p.kit) || p.kit < 0)) invalid.push('kit fuel invalid');
+      if (p.reserveT != null && (!isFinite(p.reserveT) || p.reserveT < 0 || p.reserveT > 32))
+        invalid.push('Reserve ' + fmt(p.reserveT) + ' t/core is outside every proven setting (Falcon 9 Earth 15, Heavy Moon 30)');
+      if (p.targetAltKm != null && (!isFinite(p.targetAltKm) || p.targetAltKm <= 0 || p.targetAltKm > 1e7))
+        invalid.push('parking target ' + fmt(p.targetAltKm) + ' km is not a flyable orbit altitude');
+      if (p.targetIncDeg != null && (!isFinite(p.targetIncDeg) || Math.abs(p.targetIncDeg) > 180))
+        invalid.push('inclination ' + fmt(p.targetIncDeg) + '° is outside -180..180°');
+      if (p.dest === 'moon' && p.lunarOrbitKm != null &&
+          (!isFinite(p.lunarOrbitKm) || p.lunarOrbitKm < 0))
+        invalid.push('lunar orbit ' + fmt(p.lunarOrbitKm) + ' km is invalid — elliptical capture is the proven round trip');
+      if (p.vehicle != null && p.vehicle !== '' &&
+          p.vehicle !== 'falcon9' && p.vehicle !== 'falcon-heavy')
+        invalid.push('unknown vehicle — priced as Falcon 9');
+      if (p.spacecraft != null && p.spacecraft !== '' &&
+          ['crew-dragon','dragon-sm','orion-esm'].indexOf(p.spacecraft) < 0)
+        invalid.push('unknown spacecraft — proven settings are Crew Dragon settings');
+      if (p.guidance != null && p.guidance !== '' &&
+          p.guidance !== 'autopilot' && p.guidance !== 'manual')
+        invalid.push('unknown guidance mode');
+      if (invalid.length) { line += ' · ⚠ ' + invalid.join('; '); warn = true; }
+      /* deep-local-93: NaN fuel/Δv/flown on Earth read clean
+       * (warn=false, 'no departure burn needed') — every NaN
+       * comparison is false, so no warning branch fired. A plan
+       * that cannot be priced always warns. Owner preset finite. */
+      if (!isFinite(p.fuel) || !isFinite(p.dv) || !isFinite(p.flown) ||
+          /* Tranche C: NaN departure requirement on a priced
+           * destination read 'enough, thin margin' clean — every
+           * NaN comparison is false, so no short branch fired. */
+          (p.dest !== 'earth' && p.dest !== 'manual' && !isFinite(p.req))) {
+        line += ' · ⚠ fuel/Δv/flown mass could not be priced — check the entries'; warn = true;
+      }
+      if (p.dest === 'earth') line += ' · no departure burn needed';
+      if (p.dest === 'manual') line += ' · manual arrival — guidance will not capture';
+      if (p.req > 0 && p.targetAltKm && p.targetAltKm !== 200)
+        line += ' · departure priced at the proven 200 km parking orbit, not your ' + fmt(p.targetAltKm) + ' km target';
+      return { line: line, warn: warn };
   }
 
   function build() {
     var grid = document.querySelector('.lcFlightGrid');
-    if (!grid || $('wtSheet')) return;
+    if ($('wtSheet')) { /* already built: refresh, never duplicate */
+      if (root.UniverseWalkthrough && root.UniverseWalkthrough.refresh)
+        root.UniverseWalkthrough.refresh();
+      return true;
+    }
+    if (!grid) return false; /* caller watches for the grid, retries */
     /* Paragraph walls out: every <small> explanation in Flight control
      * is replaced by the per-control info cards. Warning elements stay
      * in the DOM (app.js writes them) but are summarised, not shown raw. */
@@ -193,26 +537,42 @@
       var el = document.createElement('div');
       el.className = 'wt-step'; el.dataset.step = i; el.hidden = i !== 0;
       $('wtBody').appendChild(el);
-      step.ids.forEach(function (id) {
-        var ctl = $(id); if (!ctl) return;
-        var host = ctl.closest('label') || ctl;
-        el.appendChild(host);
-        addInfo(host, id);
-        enhanceSelect(ctl);
-      });
       return el;
     });
     /* Arrival note: honest per-destination status inside Step 4. */
     var arrivalNote = document.createElement('p');
     arrivalNote.id = 'wtArrivalNote'; arrivalNote.className = 'wt-note';
     stepEls[3].appendChild(arrivalNote);
-
-    // Move original controls with their listeners, without duplicate IDs.
-    ['lcFx','lcReturnLab'].forEach(function(id){var old=$(id);if(old)old.hidden=true;});
+    /* Tranche C: adopt every step control not yet in its step.
+     * Build was one-shot: a control absent at load (or moved back
+     * out by app wiring) was missing from the sheet forever, with
+     * no tiny i. Refresh re-adopts; originals move with their
+     * listeners, without duplicate IDs. */
+    function adoptControls() {
+      var g = document.querySelector('.lcFlightGrid');
+      if (g) g.querySelectorAll('small').forEach(function (s) { s.style.display = 'none'; });
+      STEPS.forEach(function (step, i) {
+        step.ids.forEach(function (id) {
+          var ctl = $(id); if (!ctl) return;
+          if (!stepEls[i].contains(ctl)) {
+            var host = ctl.closest('label') || ctl;
+            stepEls[i].appendChild(host);
+            addInfo(host, id);
+          }
+          enhanceSelect(ctl);
+          if (id === 'lcAbortBtn' && !ctl.dataset.wtAbort) {
+            ctl.dataset.wtAbort = '1';
+            ctl.addEventListener('click', function () { close(); });
+          }
+        });
+      });
+      if (!stepEls[3].contains(arrivalNote)) stepEls[3].appendChild(arrivalNote);
+      ['lcFx','lcReturnLab'].forEach(function(id){var old=$(id);if(old)old.hidden=true;});
+    }
+    adoptControls();
     $('wtTools').onclick=function(){show(cur<mainSteps?mainSteps:0);};
-    $('lcAbortBtn')?.addEventListener('click',function(){close();});
     function addInfo(host, id) {
-      if (!INFO[id] || host.querySelector('.wt-i')) return;
+      if (!Object.prototype.hasOwnProperty.call(INFO, id) || host.querySelector('.wt-i')) return; /* deep-local-98: INFO['constructor'] inherited */
       /* A button host (Stage / Abort / Auto throttle / Continue) must
          not contain the i button: nested interactive elements are
          invalid and screen readers drop one of them. Wrap it. */
@@ -238,9 +598,10 @@
       });
       wrap.appendChild(b);
     }
-    var infoReturnFocus = null;
+    var infoReturnFocus = null, infoId = null;
     function openInfo(id, fromBtn) {
-      var info = INFO[id]; if (!info) return;
+      var info = Object.prototype.hasOwnProperty.call(INFO, id) ? INFO[id] : null; if (!info) return;
+      infoId = id;
       $('wtInfoSimple').textContent = info[0];
       $('wtInfoScience').textContent = info[1]();
       card.hidden = false; document.body.classList.add('wt-info-open');
@@ -248,8 +609,17 @@
       var closeBtn = $('wtInfoClose');
       if (closeBtn) closeBtn.focus({ preventScroll: true });
     }
+    /* Tranche C: science was computed once at tap time; a
+     * destination/vehicle/settings change under the open card
+     * (preset, chooser, restore) left stale numbers on screen. */
+    function refreshInfo() {
+      if (card.hidden || !infoId || !Object.prototype.hasOwnProperty.call(INFO, infoId)) return;
+      $('wtInfoSimple').textContent = INFO[infoId][0];
+      $('wtInfoScience').textContent = INFO[infoId][1]();
+    }
     function closeInfo() {
       if (card.hidden) return;
+      infoId = null;
       card.hidden = true; document.body.classList.remove('wt-info-open');
       if (infoReturnFocus && document.contains(infoReturnFocus))
         infoReturnFocus.focus({ preventScroll: true });
@@ -267,7 +637,10 @@
       $('wtSummary').classList.toggle('wt-warn', r.warn);
     }
     function show(i) {
-      cur = Math.max(0, Math.min(STEPS.length - 1, i));
+      /* deep-local-93: show(NaN) set cur=NaN, hid every step and
+       * threw on STEPS[NaN].title — sheet dead until reload. */
+      if (!isFinite(i)) i = cur;
+      cur = Math.max(0, Math.min(STEPS.length - 1, Math.floor(i)));
       stepEls.forEach(function (el, j) { el.hidden = j !== cur; });
       var tools=cur>=mainSteps,first=tools?mainSteps:0,last=tools?STEPS.length:mainSteps;
       $('wtTitle').textContent=stepTitle(cur);
@@ -280,6 +653,7 @@
       $('wtNext').textContent = cur === mainSteps - 1 || cur === STEPS.length - 1 ? 'Done ✓' : 'Next ›';
       arrivalNote.textContent = destination().note;
       arrivalNote.hidden=cur!==3;
+      refreshRadios();
       syncRadios();
       /* Lunar orbit choice only matters for the Moon; other
        * destinations get their own arrival title/note above. */
@@ -297,13 +671,29 @@
      * fresh prelaunch setup when Simulation is entered again. No
      * flight phase ever redisplays it. */
     var dismissedForFlight = false;
+    /* Tranche C refresh: structural sync (late controls adopted,
+     * radio pills rebuilt on option change, ✈/eye attached if
+     * they arrived late) + live re-price (title, arrival note,
+     * lunar visibility, summary, open info card all recomputed
+     * from current inputs). Runs on open, sheet change, external
+     * change, Simulation re-entry (via open) and API call — so
+     * programmatic destination/vehicle/settings rewrites (Moon
+     * preset, settings restore, chooser) never show stale. */
+    function refresh(step) {
+      adoptControls();
+      attachLab();
+      attachEye();
+      show(typeof step === 'number' ? step : cur);
+      refreshInfo();
+    }
     function open(step) {
       sheet.hidden = false;
       document.body.classList.add('wt-open');
-      show(typeof step === 'number' ? step : cur);
+      refresh(typeof step === 'number' ? step : cur);
     }
     function close() {
       dismissedForFlight = true;
+      infoId = null;
       sheet.hidden = true; card.hidden = true; document.body.classList.remove('wt-info-open');
       document.body.classList.remove('wt-open');
     }
@@ -318,30 +708,46 @@
       if (!card.hidden) { e.preventDefault(); e.stopPropagation(); closeInfo(); }
       else if (!sheet.hidden) { e.preventDefault(); close(); }
     }, true);
-    sheet.addEventListener('input', function () { summary(); syncRadios(); });
-    sheet.addEventListener('change', function () { show(cur); setTimeout(syncRadios, 0); });
+    sheet.addEventListener('input', function () { summary(); syncRadios(); refreshInfo(); });
+    sheet.addEventListener('change', function () { refresh(); setTimeout(syncRadios, 0); });
 
     /* The ✈️ flight-control icon opens the walkthrough instead of the
      * old scrolling panel. The details element stays for app wiring;
-     * its grid is now empty and never shown. */
-    var lab = $('lcFlightLab');
-    if (lab) {
+     * its grid is now empty and never shown. Tranche C: attach is
+     * retryable from refresh() if the lab/eye arrive after build. */
+    var labAttached = false, eyeAttached = false;
+    function attachLab() {
+      var lab = $('lcFlightLab');
+      if (!lab || labAttached) return;
+      labAttached = true;
       lab.addEventListener('click', function (e) {
         e.preventDefault(); e.stopPropagation();
         sheet.hidden ? open(dismissedForFlight ? mainSteps : 0) : close();
       }, true);
     }
+    attachLab();
 
     /* Eye-cycle position dots: icon only, no view name. */
+    function attachEye() {
     var eye = $('lcCamEye');
-    if (eye && root.UniverseLaunchCam) {
+    if (eye && root.UniverseLaunchCam && !eyeAttached) {
+      eyeAttached = true;
       var dots = document.createElement('span');
       dots.className = 'wt-eye-dots'; dots.setAttribute('aria-hidden', 'true');
       eye.appendChild(dots);
+      var dotsKey = '';
       var syncDots = function () {
         var inOrbit = document.body.classList.contains('mission-orbit');
         var views = inOrbit ? (root.UniverseLaunchCam.DESTINATION_VIEWS || root.UniverseLaunchCam.VIEWS) : root.UniverseLaunchCam.VIEWS;
+        if (!views || !views.length) return; /* Tranche C: no view list, no throw in launchingTick */
         var mode = inOrbit ? (root.__destinationEyeStop || 'observer') : root.UniverseLaunchCam.mode(); /* batch68 dots follow destination cycle after handoff */
+        /* deep-local-91: launchingTick runs on every body-class
+         * mutation; rebuilding the dots' innerHTML + aria-label
+         * each time churned DOM through flight for an unchanged
+         * view. Same dots, written only when view/mode changes. */
+        var key = (inOrbit ? 'o:' : 'l:') + mode + ':' + views.length;
+        if (key === dotsKey) return;
+        dotsKey = key;
         dots.innerHTML = views.map(function (v) {
           return '<span class="wt-eye-dot' + (v === mode ? ' on' : '') + '"></span>';
         }).join('');
@@ -351,6 +757,8 @@
       root.__syncEyeDots = syncDots; /* batch128 programmatic resync */
       syncDots();
     }
+    }
+    attachEye();
 
     /* Prelaunch setup only: entering Simulation opens step 1 once.
      * Flight phases (separation, parking/departure, capture, entry)
@@ -370,10 +778,21 @@
     if (typeof MutationObserver !== 'undefined') {
       new MutationObserver(launchingTick).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     } else setInterval(launchingTick, 1000);
-    document.addEventListener('change', function(){ if(!sheet.hidden) syncRadios(); });
+    /* Tranche C: a change fired outside the sheet (destination
+     * chooser, Moon preset, settings restore dispatching change)
+     * refreshes the open sheet/info card; sheet-internal changes
+     * already refresh via the sheet listener above. */
+    document.addEventListener('change', function (e) {
+      if ((!sheet.hidden || !card.hidden) && !(e.target && sheet.contains(e.target))) refresh();
+    });
+    document.addEventListener('input', function (e) {
+      if ((!sheet.hidden || !card.hidden) && !(e.target && sheet.contains(e.target))) {
+        summary(); syncRadios(); refreshInfo();
+      }
+    });
 
     root.UniverseWalkthrough = {
-      open: open, close: close, show: show, summary: summary,
+      open: open, close: close, show: show, summary: summary, refresh: refresh, build: build,
       step: function () { return cur; }, steps: STEPS.length,
       infoIds: Object.keys(INFO), fuelPlan: fuelPlan, stepTitle: stepTitle,
       destination: function () { return destination().name; },
@@ -391,10 +810,17 @@
       }
     };
     show(0);launchingTick();
+    return true;
   }
 
   /* Pure teaching core, exported so tests execute the production
    * card builders per destination/spacecraft (polish34). */
+  /* deep-local-101: exported INFO/DESTINATIONS were mutable —
+   * one poisoned entry repriced every card/summary. */
+  Object.keys(INFO).forEach(function (k) { Object.freeze(INFO[k]); });
+  Object.freeze(INFO);
+  Object.keys(DESTINATIONS).forEach(function (k) { Object.freeze(DESTINATIONS[k]); });
+  Object.freeze(DESTINATIONS);
   var core = { INFO: INFO, DESTINATIONS: DESTINATIONS, destinationFor: destinationFor,
     fuelPlan: fuelPlan, summaryText: summaryText, orbitSpeed: orbitSpeed,
     infoIds: Object.keys(INFO) };
@@ -402,7 +828,20 @@
   root.UniverseWalkthroughCore = core;
 
   if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build);
-    else build();
+    /* Tranche C: build was one-shot — a grid absent at script
+     * time (dynamic load order) meant no walkthrough ever. Watch
+     * for the grid and build when it appears; disconnect after.
+     * Observation has no flight grid by design: the observer
+     * simply never fires a build there. */
+    var buildWhenReady = function () {
+      if (build()) return;
+      if (typeof MutationObserver === 'undefined' || !document.body) return;
+      var mo = new MutationObserver(function () { if (build()) mo.disconnect(); });
+      mo.observe(document.body, { childList: true, subtree: true });
+      var cap = setTimeout(function () { mo.disconnect(); }, 60000);
+      if (cap && cap.unref) cap.unref();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildWhenReady);
+    else buildWhenReady();
   }
 })(typeof window !== 'undefined' ? window : globalThis);

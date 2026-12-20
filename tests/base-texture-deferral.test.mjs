@@ -21,7 +21,7 @@ import { readFileSync, statSync } from 'node:fs';
 import R from '../universe-runtime.js';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../tools/shell.html', import.meta.url), 'utf8');
 
 const UPFRONT = ['sun', 'earth', 'moon'];
 const PLANETS = ['mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
@@ -33,7 +33,8 @@ const DEFERRED = ['ceres', 'pluto', 'titan', 'charon', 'phobos', 'deimos',
 function texEntries() {
   const m = app.match(/var TEX=\{([\s\S]*?)\};/);
   assert.ok(m, 'TEX table found');
-  return [...m[1].matchAll(/([a-z0-9_]+):BASE\+'([^']+)'/g)]
+  const rest = app.match(/Object\.assign\(TEX,\{([\s\S]*?)\}\);/); /* deep-local-82 TEX rest Observation-only */
+  return [...(m[1] + (rest ? rest[1] : '')).matchAll(/([a-z0-9_]+):BASE\+'([^']+)'/g)]
     .map((x) => [x[1], x[2]]);
 }
 
@@ -224,26 +225,24 @@ test('app wiring: loadTex registers with scheduler, neutral colour, fail-open', 
   assert.match(app, /lowUrl:baseTexLowUrl\(id\)/, 'planet/dwarf LOD entries use the gated lowUrl');
 });
 
-test('script diet: preloads present, only the two provably-safe scripts deferred', () => {
+test('script diet: preloads present, defer-all preserves order (deep-local-73)', () => {
   assert.match(html, /<link rel="preload" href="style\.css\?v=[^"]+" as="style">/);
   assert.match(html, /<link rel="preload" href="lib\/three\.min\.js" as="script">/);
   assert.match(html, /<link rel="preload" href="app\.js\?v=[^"]+" as="script">/);
   const deferred = [...html.matchAll(/<script defer src="([^"]+?)\?v=[^"]+"/g)].map((m) => m[1]);
-  assert.deepEqual(deferred.sort(),
-    ['universe-cinematic.js'],
-    'only scripts with guarded optional reads and no other referents are deferred');
+  assert.ok(deferred.length >= 50 && deferred.includes('renderer-bootstrap.js'), /* deep-local-78 dead stack out */
+    'all module scripts deferred in document order, bootstrap last');
   // Everything app.js or another boot script reads at eval time stays
   // synchronous and ahead of the bootstrap that injects app.js.
   const boot = html.indexOf('src="renderer-bootstrap.js?');
   assert.ok(boot > 0);
-  for (const src of ['lib/three.min.js', 'universe-runtime.js', 'universe-realism.js',
-    'universe-observer.js', 'universe-integration.js', 'universe-cockpit.js',
-    'universe-fluid.js', 'universe-missions.js', 'universe-cockpit3d.js',
-    'universe-scene.js', 'universe-stream.js', 'lunx-model.js', 'universe-cabin-hero.js',
+  for (const src of ['lib/three.min.js', 'universe-state.js', 'universe-runtime.js', 'universe-realism.js',
+    'universe-observer.js', 'universe-integration.js', 'universe-orbital-env.js',
+    'universe-fluid.js', 'lunx-model.js', 'universe-cabin-hero.js',
     'universe-surface-passes.js', 'universe-flight-recorder.js']) {
     const tag = html.indexOf(`src="${src}`);
-    assert.ok(tag > 0 && tag < boot, `${src} loads synchronously before bootstrap`);
-    assert.ok(!html.includes(`<script defer src="${src}`), `${src} is not deferred`);
+    assert.ok(tag > 0 && tag < boot, `${src} deferred before bootstrap in order`);
+    assert.ok(html.includes(`<script defer src="${src}`), `${src} is deferred`);
   }
   // Bootstrap is the last script: preloaded app.js cannot outrun the
   // synchronous globals it reads at eval time.
@@ -253,7 +252,8 @@ test('script diet: preloads present, only the two provably-safe scripts deferred
   // synchronous before bootstrap so it restructures Flight control DOM
   // before app.js binds controls by id). Was 57 with universe-heavy.js,
   // universe-observation.js and universe-flight-recorder.js.
-  assert.equal(scripts.length, 60, 'no script added or dropped'); // 61 since universe-anticipate.js (predictive resilience watchdog, synchronous before app.js reads it); 60 since universe-benchmark.js
+  assert.ok(!scripts.includes('universe-transit.js') && !scripts.includes('universe-retarget.js'), 'deep-local-98 dead transit/retarget stay deleted');
+  assert.equal(scripts.length, 65, 'no script added or dropped'); // 65 since deep-local-99 retired sim-observation (66 since deep-local-98 transit+retarget) (68 since deep-local-85 augments)
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

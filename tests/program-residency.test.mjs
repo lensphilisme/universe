@@ -79,7 +79,8 @@ test('destination prebuild ids: only chosen flight, Moon change prebuilds Moon',
   assert.deepEqual(A.destinationPrebuildIds('mars', ['earth', 'sun'], valid), ['mars']);
   assert.match(app, /destinationPrebuildIds\(dest,\[\.\.\.destinationPrebuilt\]/);
   const onchange = app.slice(app.indexOf("lcBind('lcMissionDestination'"));
-  assert.match(onchange.slice(0, 900), /prebuildDestinationAtPadIdle\(\)/, 'pad destination change retriggers prebuild');
+  const handler = onchange.slice(0, onchange.indexOf("lcBind('lcTargetAlt'"));
+  assert.match(handler, /prebuildDestinationAtPadIdle\(\)/, 'pad destination change retriggers prebuild');
 });
 
 test('warmup needed-only: speculative back-side variants skipped, baseline count evidence', () => {
@@ -151,7 +152,7 @@ test('pad-only materials release budgeted at separation, staged recompile on ret
   const shared = { isMaterial: true, disposals: 0, dispose() { this.disposals++; } };
   const coldNodes = [...mats.map((m) => node(null, m)), node(null, shared)];
   const liveNode = node(null, shared);
-  const scope = { traverse(fn) { for (const n of [...coldNodes, liveNode]) fn(n); } };
+  const scope = { children: [...coldNodes, liveNode] }; /* deep-local-98 */
   const mgr = createColdResourceManager(scope,
     { geometries: new Set(), textures: new Set(), materials: new Set([...mats, shared]) },
     { disposeBudget: 2, restoreCap: 2 });

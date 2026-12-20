@@ -145,24 +145,7 @@ kbd{background:#1e293b;border:1px solid rgba(255,255,255,.2);border-bottom-width
 /* ===== Surface mode, atmosphere entry & spacecraft flight ===== */
 #scene{touch-action:none}
 body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
-#flightHud{position:fixed;left:50%;transform:translateX(-50%);bottom:186px;z-index:9;display:none;flex-direction:column;align-items:flex-start;gap:9px;background:transparent;border:0;color:#e0f2fe;border-radius:0;padding:7px 8px 7px 14px;font-size:12.5px;font-weight:600;max-width:calc(100vw - 20px);text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
-#flightHud.show{display:flex}
-#flightHud .pulse{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulseDot 1.2s ease-in-out infinite;flex:none}
-#flightHud .flbar{width:110px;height:6px;background:transparent;border-radius:99px;overflow:hidden;flex:none}
-#flightHud #flHudBar{height:100%;width:100%;background:var(--accent);border-radius:99px;transform:scaleX(0);transform-origin:left;transition:transform .3s linear}
-#flightHud button{background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 11px;font-size:12px;font-weight:700;min-height:32px}
-#flightHud button.stop{background:var(--gold);color:#451a03;border-color:var(--gold)}
-/* The two row wrappers vanish on desktop (display:contents) so the HUD keeps */
-#flightHud .fl-row{display:contents}
 @media(max-width:700px){
- /* FIX3 — flight/arrival HUD must NEVER cover the centre of the screen. */
- #flightHud{top:auto;bottom:calc(var(--ctlH,84px) + 10px);left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));transform:none;width:auto;max-width:none;flex-direction:column;align-items:stretch;gap:6px;padding:8px 10px;border-radius:14px;flex-wrap:nowrap}
- #flightHud .fl-row{display:flex;align-items:center;gap:8px;min-width:0}
- #flightHud #flHudTxt{flex:1 1 auto;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
- #flightHud .flbar{flex:1 1 auto;width:auto}
- #flightHud button{flex:none}
- /* While either HUD is up, the bottom sheets (destination picker / info */
- body:has(#flightHud.show) .side,body:has(#flightHud.show) .info,
  body:has(#followHud.show) .side,body:has(#followHud.show) .info{bottom:calc(var(--ctlH,84px) + var(--hudH,0px) + 18px);max-height:min(44dvh,calc(100dvh - var(--topH,150px) - var(--ctlH,84px) - var(--hudH,0px) - 16px))}
 }
 #surfHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(360px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:none;max-height:54dvh;overflow-y:auto}
@@ -183,7 +166,7 @@ body.surfacing #surfBar{display:flex}
 #walkBtn{background:#0f172a;color:#fff;border:1px solid var(--line);user-select:none;-webkit-user-select:none;touch-action:none}
 #walkBtn:active{background:var(--accent);color:#082f49}
 #surfExit{background:var(--gold);color:#451a03;border:1px solid var(--gold)}
-body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfacing .side,body.surfacing .info,body.surfacing #telemetry,body.surfacing .legend,body.surfacing .hint,body.surfacing #followHud,body.surfacing #flightHud,body.surfacing #labels,body.surfacing #eclipseBanner,body.surfacing #fpsBadge{display:none!important}
+body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfacing .side,body.surfacing .info,body.surfacing #telemetry,body.surfacing .legend,body.surfacing .hint,body.surfacing #followHud,body.surfacing #labels,body.surfacing #eclipseBanner,body.surfacing #fpsBadge{display:none!important}
 #atmoEntry{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:transparent}
 #atmoEntry.show{display:flex}
 .atmo-card{background:transparent;border:0;border-radius:0;padding:20px 22px;width:min(430px,calc(100vw - 32px));text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
@@ -246,7 +229,7 @@ body.launching:not(.launch-hud-open) #launchHud,body.launching:not(.launch-hud-o
 #launchBtns summary.icon-btn{width:44px;padding:9px 0;font-size:16px;justify-content:center}
 #lcIgnite.flying{box-shadow:0 0 0 2px #fff,0 0 14px #38bdf8;animation:lcIgniteFly 1.2s ease-in-out infinite}
 @keyframes lcIgniteFly{0%,100%{opacity:1}50%{opacity:.82}}
-body.launching .top,body.launching .topstack,body.launching .controls,body.launching .side,body.launching .info,body.launching #telemetry,body.launching .legend,body.launching .hint,body.launching #followHud,body.launching #flightHud,body.launching #labels,body.launching #eclipseBanner,body.launching #fpsBadge,body.launching #loadIssue{display:none!important}
+body.launching .top,body.launching .topstack,body.launching .controls,body.launching .side,body.launching .info,body.launching #telemetry,body.launching .legend,body.launching .hint,body.launching #followHud,body.launching #labels,body.launching #eclipseBanner,body.launching #fpsBadge,body.launching #loadIssue{display:none!important}
 body.launching #surfHud,body.launching #surfBar{display:none!important}
 @media(max-width:700px){
  #launchHud{top:auto;bottom:calc(118px + env(safe-area-inset-bottom));left:8px;right:8px;width:auto;max-height:30dvh;padding:9px 12px}
@@ -283,7 +266,6 @@ body.launch-open #launchMsg{display:block}
 
 #lcCockpit[hidden]{display:none}body:not(.launching) #lcCockpit{display:none}#lcCockpit{position:fixed;bottom:calc(145px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(420px,calc(100vw - 26px));z-index:28;background:transparent;border:0;border-radius:0;padding:12px 16px;color:#e2e8f0;font:12px ui-monospace,monospace;box-shadow:none;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}#lcCockpit .lcCpHead,#lcCockpit .lcCpClock{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-bottom:8px}#lcCockpit small{font-size:10px;color:#93b1c9}#lcCockpit .lcCpMetrics{display:grid;grid-template-columns:1fr;gap:6px}#lcCockpit .lcCpMetrics div{display:flex;flex-direction:column;gap:5px;border-top:1px solid #426075;padding-top:8px}#lcCockpit .lcCpMetrics b{font-size:14px;color:#f8fafc}@media(max-width:600px){#lcFx .lcFxGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(160px + env(safe-area-inset-bottom));max-height:48vh;overflow:auto}#lcCockpit{bottom:calc(180px + env(safe-area-inset-bottom));padding:9px 10px}}@media(max-height:500px){#lcCockpit{top:8px;bottom:auto;left:auto;right:8px;transform:none;width:min(310px,45vw)}#lcFx .lcFxGrid{max-height:52vh;bottom:48px}}
 
-#transitHud[hidden]{display:none}#transitHud{position:fixed;z-index:31;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - 24px));padding:12px 15px;border:0;background:transparent;color:#e2e8f0;border-radius:0;font:13px Inter,sans-serif;line-height:1.45;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}#transitHud strong{display:block;color:#7dd3fc;font-size:14px;margin-bottom:5px}#transitHud small{color:#94a3b8;font-size:11px}#transitMetrics{white-space:pre-line}
 
 /* ===== UI/UX pass: nothing hides the view ===== */
 .brand p{display:none}
@@ -328,12 +310,11 @@ body.surfacing:not(.surf-open) #surfHud #surfSub,body.surfacing:not(.surf-open) 
 body:not(.launch-open) #launchHud .tnote{display:none}
 #atmoEntry{pointer-events:none}
 #cinemaVeil.on{opacity:.16}
-#followHud,#flightHud{bottom:calc(var(--ctlH,84px) + 10px);max-width:calc(100vw - 16px)}
-#followHud button,#flightHud button{min-height:40px}
+#followHud{bottom:calc(var(--ctlH,84px) + 10px);max-width:calc(100vw - 16px)}
+#followHud button{min-height:40px}
 #fpsBadge{left:calc(12px + env(safe-area-inset-left));right:auto;bottom:calc(var(--ctlH,84px) + 54px);top:auto}
 #eclipseBanner{top:calc(var(--topH,150px) + 8px)}
 #err{bottom:calc(var(--ctlH,84px) + 10px);max-height:30dvh;overflow-y:auto;cursor:pointer}
-body.surfacing #cockpitMount{display:none!important}
 button:disabled{opacity:.45;cursor:not-allowed}
 /* Package A — the launch bar wraps instead of scrolling sideways: with
    icon-only buttons it fits a 390px phone in two rows, nothing clipped. */
@@ -350,7 +331,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
  .side .item{min-height:44px}
  .sheetTgl,#surfToggle{min-height:44px}
  #surfSights .chip{min-height:44px}
- #followHud button,#flightHud button{min-height:44px}
+ #followHud button{min-height:44px}
  .setrow select{min-height:44px;font-size:16px}
  .tgl{width:56px;height:44px;min-height:44px}
  .tgl::after{top:11px}
@@ -360,7 +341,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
  #telemetry{left:auto;right:calc(8px + env(safe-area-inset-right));width:min(240px,calc(100vw - 16px))}
  #launchHud{bottom:calc(118px + env(safe-area-inset-bottom));max-height:34dvh}
  #lcCockpit{bottom:calc(150px + env(safe-area-inset-bottom))}
- #cockpitMount{max-height:38dvh}
 }
 body:has(.info.show) #telemetry,body:has(.side.show) .legend{display:none}
 .ucp-is-collapsed .ucp-summary,.ucp-is-collapsed .ucp-actions{display:none}
@@ -401,13 +381,10 @@ body.search-open .searchbar{display:block;position:fixed;right:calc(64px + env(s
 body.dist-open #telemetry{display:block;right:calc(64px + env(safe-area-inset-right));z-index:55}
 #telemetry .trow,#telemetry .tnote{display:flex}
 #telemetry .tnote{display:block}
-#cockpitMount{display:none}
-body.cockpit-open #cockpitMount{display:block;right:calc(64px + env(safe-area-inset-right));z-index:55}
 .info{z-index:50}
 @media(max-width:700px){
  body.search-open .searchbar{right:calc(60px + env(safe-area-inset-right));width:min(280px,calc(100vw - 72px))}
  body.dist-open #telemetry{right:calc(60px + env(safe-area-inset-right));width:min(240px,calc(100vw - 72px))}
- body.cockpit-open #cockpitMount{right:calc(60px + env(safe-area-inset-right));width:min(320px,calc(100vw - 72px))}
  .topstack.open .modes{max-height:min(52dvh,calc(100dvh - var(--topH,120px) - var(--ctlH,84px) - 24px))}
 }
 .info.min .actions{display:flex}
@@ -474,7 +451,7 @@ body.surfacing #loadIssue{top:auto;bottom:calc(470px + env(safe-area-inset-botto
  #destPicker{left:8px;right:8px;top:auto;width:auto;max-height:82dvh}
 }
 #lcReturnLab{position:relative}#lcReturnLab summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px;display:flex;align-items:center;cursor:pointer}#lcReturnLab .lcReturnGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(330px,86vw);box-shadow:0 8px 28px #0008}#lcReturnLab label{display:flex;flex-direction:column;gap:3px;color:#cbd5e1;font-size:11px}#lcReturnLab select{min-height:35px;padding:6px 8px;width:100%;font-size:11px}#lcReturnLab small,#lcChuteRequest{grid-column:1/-1}#lcReturnLab small{font-size:11px;color:#b9c7d5;line-height:1.4}#lcReturnLab #lcChuteRequest{min-height:32px;font-size:11px;padding:6px 10px}#lcChuteRequest:disabled{opacity:.45}@media(max-width:600px){#lcReturnLab .lcReturnGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(155px + env(safe-area-inset-bottom));width:min(330px,86vw)}}@media(max-height:500px){#lcReturnLab .lcReturnGrid{bottom:48px;max-height:70vh;overflow:auto}}
-#lcFlightLab{position:relative}#lcFlightLab summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px;display:flex;align-items:center;cursor:pointer}#lcFlightLab .lcFlightGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(330px,86vw);box-shadow:0 8px 28px #0008}#lcFlightLab label{display:flex;flex-direction:column;gap:3px;color:#cbd5e1;font-size:11px}#lcFlightLab select,#lcFlightLab input{min-height:35px;padding:6px 8px;width:100%;font-size:11px;background:#0f172a;color:#fff;border:1px solid var(--line);border-radius:8px}#lcFlightLab small{grid-column:1/-1;font-size:11px;color:#b9c7d5;line-height:1.4}#lcFlightLab #lcDvWarn{color:#fca5a5}#lcFlightLab #lcMissionWarn{color:#fca5a5;font-weight:700}#lcReturnLab #lcReturnPreview{color:#fde68a}#lcFlightLab button{min-height:32px;font-size:11px;padding:6px 10px}#lcAbortBtn{background:#7f1d1d;border-color:#7f1d1d}@media(max-width:600px){#lcFlightLab .lcFlightGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(155px + env(safe-area-inset-bottom));width:min(330px,86vw);max-height:48vh;overflow:auto}}@media(max-height:500px){#lcFlightLab .lcFlightGrid{bottom:48px;max-height:70vh;overflow:auto}}
+#lcFlightLab{position:relative}#lcFlightLab summary{min-height:44px;padding:9px 12px;border:1px solid var(--line);background:#0f172a;color:white;border-radius:22px;font-size:12px;display:flex;align-items:center;cursor:pointer}#lcFlightLab .lcFlightGrid{position:absolute;bottom:52px;right:0;background:#0f172a;border:1px solid var(--line);border-radius:14px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px;width:min(330px,86vw);box-shadow:0 8px 28px #0008}#lcFlightLab label{display:flex;flex-direction:column;gap:3px;color:#cbd5e1;font-size:11px}#lcFlightLab select,#lcFlightLab input{min-height:35px;padding:6px 8px;width:100%;font-size:11px;background:#0f172a;color:#fff;border:1px solid var(--line);border-radius:8px}#lcFlightLab small{grid-column:1/-1;font-size:11px;color:#b9c7d5;line-height:1.4}#lcFlightLab #lcDvWarn{color:#fca5a5}#lcReturnLab #lcReturnPreview{color:#fde68a}#lcFlightLab button{min-height:32px;font-size:11px;padding:6px 10px}#lcAbortBtn{background:#7f1d1d;border-color:#7f1d1d}@media(max-width:600px){#lcFlightLab .lcFlightGrid{position:fixed;left:50%;right:auto;transform:translateX(-50%);bottom:calc(155px + env(safe-area-inset-bottom));width:min(330px,86vw);max-height:48vh;overflow:auto}}@media(max-height:500px){#lcFlightLab .lcFlightGrid{bottom:48px;max-height:70vh;overflow:auto}}
 
 /* Launch cues: the launch chrome hides the normal top stack, so its stale */
 body.launching #lcCueBanner{
@@ -506,44 +483,6 @@ body.launching #lcCueBanner{
 }
 body.surfacing #loadIssue[data-scope="orbit"],body.launching #loadIssue[data-scope="orbit"]{display:none!important}
 body.surfacing #loadIssue{top:calc(8px + env(safe-area-inset-top));bottom:auto;left:auto;right:calc(8px + env(safe-area-inset-right));max-width:min(300px,calc(100vw - 16px));font-size:11px}
-
-/* ==== Entry homepage (owner 2026-12-14, hero-ring reference): one */
-#entryPicker{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:#010208;overflow:hidden}
-#entryHeroCanvas{position:absolute;inset:0;pointer-events:none}
-.entry-shell{position:relative;z-index:1;width:min(760px,100%);max-height:100%;display:flex;flex-direction:column;align-items:center;text-align:center;box-sizing:border-box}
-.entry-head{text-align:center}
-.entry-kicker{margin:0 0 14px;color:rgba(226,232,240,.72);font:600 11px/1.4 Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}
-#entryPicker h2{margin:0;font:900 clamp(44px,11vw,96px)/1.02 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.14em;text-indent:.14em;color:#f8fafc;text-shadow:0 0 44px rgba(99,102,241,.55),0 2px 22px rgba(1,2,8,.95)}
-.entry-sub{margin:16px auto 0;max-width:520px;color:rgba(226,232,240,.86);font:500 clamp(14px,2.4vw,17px)/1.5 Inter,system-ui,sans-serif;text-shadow:0 1px 12px rgba(1,2,8,.95)}
-.entry-choices{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:34px;width:min(720px,100%)}
-.entry-choice{text-decoration:none;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:64px;flex:1 1 280px;max-width:350px;padding:13px 24px 12px;border-radius:999px;cursor:pointer;color:#f8fafc;background:rgba(2,6,23,.55);border:1px solid rgba(226,232,240,.45);box-shadow:0 18px 50px rgba(0,0,0,.55),inset 0 0 24px rgba(99,102,241,.12);font:400 15px/1.4 Inter,system-ui,sans-serif;transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease,background .25s ease}
-.entry-choice b{font:700 19px/1.15 Orbitron,Inter,system-ui,sans-serif;letter-spacing:.1em}
-.entry-choice small{color:rgba(203,213,225,.82);font-size:11.5px;line-height:1.4;letter-spacing:.02em}
-.entry-obs{border-color:rgba(56,189,248,.65)}
-.entry-sim{border-color:rgba(255,90,60,.6)}
-.entry-choice:hover,.entry-choice:focus-visible{transform:translateY(-3px);background:rgba(15,23,42,.78);outline:none}
-.entry-obs:hover,.entry-obs:focus-visible{border-color:#38bdf8;box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 36px rgba(56,189,248,.45)}
-.entry-sim:hover,.entry-sim:focus-visible{border-color:#ff7a59;box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 36px rgba(255,90,60,.4)}
-.entry-choice:active{transform:translateY(-1px) scale(.99)}
-.entry-foot{position:absolute;z-index:1;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));margin:0;padding:0 16px 0 84px;text-align:center;color:rgba(203,213,225,.55);font:400 11px/1.5 Inter,system-ui,sans-serif;letter-spacing:.06em;text-shadow:0 1px 8px rgba(1,2,8,.95);pointer-events:none}
-@media(max-width:700px){
- #entryPicker{padding:12px}
- .entry-choices{flex-direction:column;align-items:center;gap:12px;margin-top:28px}
- .entry-choice{flex:none;width:min(308px,100%);min-height:64px;padding:12px 20px 11px}
- #entryPicker h2{font-size:clamp(40px,12.5vw,54px)}
- .entry-sub{max-width:300px}
- .entry-foot{display:none} /* phone: cut noise, ring owns the bottom */
-}
-@media(max-height:820px){.entry-foot{display:none}}
-@media(max-height:560px){.entry-foot{display:none}.entry-choices{margin-top:20px}#entryPicker h2{font-size:38px}.entry-sub{margin-top:10px}}
-@media(prefers-reduced-motion:reduce){.entry-choice{transition:none}}
-/* Polish36 entry watchdog status/escapes/pending choice. */
-.entry-load-status{margin:18px auto 0;max-width:520px;color:rgba(186,230,253,.85);font:500 12.5px/1.5 Inter,system-ui,sans-serif;text-shadow:0 1px 10px rgba(1,2,8,.95);font-variant-numeric:tabular-nums}
-.entry-load-status[hidden]{display:none}
-.entry-load-actions{display:flex;gap:10px;justify-content:center;margin-top:12px}
-.entry-load-actions button{padding:11px 20px;min-height:44px;border-radius:999px;border:1px solid rgba(125,211,252,.55);background:rgba(6,14,30,.85);color:#f0f9ff;font:700 13.5px Inter,system-ui,sans-serif;cursor:pointer}
-.entry-load-actions button[hidden]{display:none}
-.entry-choice[aria-pressed="true"]{background:rgba(14,42,72,.92);border-color:#7dd3fc;box-shadow:0 22px 60px rgba(0,0,0,.6),0 0 36px rgba(56,189,248,.5)}
 
 /* ==== Launch loading gate: orbit ring + named stages, real progress ==== */
 #launchAssetGate{position:fixed;inset:0;z-index:210;display:flex;align-items:center;justify-content:center;padding:24px;overflow:hidden;
@@ -610,7 +549,6 @@ body.sim-clock-context .controls #simClock{flex-basis:100%;font-size:12px}
 body.sim-clock-context .controls #speedEffective{flex-basis:100%;font-size:12px;color:var(--gold,#fbbf24)}
 body.sim-clock-context .controls button:disabled,body.sim-clock-context .controls input:disabled{opacity:.45}
 body.sim-clock-context .controls input[type=datetime-local]{max-width:100%}
-body.sim-clock-context #entryPicker:not([hidden])~#launchHudBubble{ /* entry picker remains above existing controls */ }
 @media(max-width:700px){body.sim-clock-context.launch-hud-open .controls{max-height:30dvh}}
 
 
@@ -672,7 +610,7 @@ body.sim-clock-context .hint,body.sim-clock-context .legend{display:none!importa
  body.sim-clock-context.launch-hud-open .controls{width:min(310px,calc(100vw - 24px))}
 }
 
-@media(prefers-reduced-motion:reduce){#followHud .pulse,#flightHud .pulse,#lcCueBanner,#lcIgnite.flying{animation:none}}
+@media(prefers-reduced-motion:reduce){#followHud .pulse,#lcCueBanner,#lcIgnite.flying{animation:none}}
 
 /* ==== UI/UX polish (2026-12-12): touch targets, panel scroll, edges ==== */
 
@@ -690,8 +628,8 @@ body.sim-clock-context .hint,body.sim-clock-context .legend{display:none!importa
  #controlsHide,.info .actions button,#telemetry h4,#lcCueBanner button{min-width:44px;min-height:44px}
  .mode-btn,.sc,.chip,.controls button,.controls select,.controls input,
  .side .item,.presetRow button,.searchres button,.sheetTgl,#surfToggle,
- #followHud button,#flightHud button,.setrow select{min-height:44px}
- .setrow input[type=range],#cockpitMount input[type=range]{min-height:44px}
+ #followHud button,.setrow select{min-height:44px}
+ .setrow input[type=range]{min-height:44px}
  #lcReturnLab select,#lcFlightLab select,#lcFlightLab input{min-height:44px;font-size:16px}
  #lcReturnLab #lcChuteRequest,#lcFlightLab button{min-height:44px}
  .tgl{width:56px;height:44px;min-height:44px}
@@ -701,21 +639,20 @@ body.sim-clock-context .hint,body.sim-clock-context .legend{display:none!importa
 
 /* Panel scroll: contained (no chaining to the canvas/page behind), */
 .side,.info,#telemetry,.legend.open,.searchres,#surfHud,#launchHud,
-#cockpitMount,#destList,#orbitCtl,#physicalViewCtl,.topstack.open .modes,
-#entryPicker,.controls .row,.modes,#err,
+#destList,#orbitCtl,#physicalViewCtl,.topstack.open .modes,
 body.sim-clock-context.launch-hud-open .controls,
 #lcFx .lcFxGrid,#lcReturnLab .lcReturnGrid,#lcFlightLab .lcFlightGrid{
  overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .side,.info,#telemetry,.legend.open,.searchres,#destList,#surfHud,
-#launchHud,#cockpitMount{touch-action:pan-y}
-.side,.info,#telemetry,.legend,#cockpitMount,#destList,.searchres{
+#launchHud{touch-action:pan-y}
+.side,.info,#telemetry,.legend,#destList,.searchres{
  scrollbar-width:thin;scrollbar-color:rgba(125,211,252,.45) transparent}
 .side::-webkit-scrollbar,.info::-webkit-scrollbar,#telemetry::-webkit-scrollbar,
-.legend::-webkit-scrollbar,#cockpitMount::-webkit-scrollbar,
+.legend::-webkit-scrollbar,
 #destList::-webkit-scrollbar,.searchres::-webkit-scrollbar{width:6px}
 .side::-webkit-scrollbar-thumb,.info::-webkit-scrollbar-thumb,
 #telemetry::-webkit-scrollbar-thumb,.legend::-webkit-scrollbar-thumb,
-#cockpitMount::-webkit-scrollbar-thumb,#destList::-webkit-scrollbar-thumb,
+#destList::-webkit-scrollbar-thumb,
 .searchres::-webkit-scrollbar-thumb{background:rgba(125,211,252,.4);border-radius:3px}
 
 /* Focus ring must survive inside horizontally scrolling rows: an */
@@ -728,7 +665,6 @@ body.sim-clock-context.launch-hud-open .controls,
  #destPicker{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right))}
 }
 #launchBtns,#surfBar{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
-#entryPicker{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
 
 /* Landscape phone: hint/legend have no room above the control bar
    and would print over the scene/rail — hide them like portrait. */
@@ -831,7 +767,7 @@ body.wt-open #lcCueBanner,body.wt-open #lcCockpit{display:none!important}
 #wtSheet{background:rgba(5,10,22,.97)}
 body.wt-info-open #wtSheet{visibility:hidden}
 /* ===== Mode separation (owner 2026-12-14) ===== */
-body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #flightHud,body.entry-simulation #labels,body.entry-simulation #eclipseBanner,body.entry-simulation #bubbleRail,body.entry-simulation #cockpitMount{display:none!important}
+body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #labels,body.entry-simulation #eclipseBanner,body.entry-simulation #bubbleRail{display:none!important}
 body.entry-simulation .controls{display:none!important} /* deep-local-15 no Observation clock panel in Simulation, HUD open or not; warp lives in icon row */
 body.entry-simulation .controls .row.jumps{display:none!important}
 body.entry-simulation #timeToggle{display:none!important} /* batch67 no dead toggle: date jumps banned in Simulation */
@@ -859,7 +795,7 @@ input[type=number],input[type=datetime-local],input[type=search],
 input[type=text],input[type=file],input[type=range]{min-height:44px}
 .mode-btn,.sc,.chip,.controls button,.controls select,.controls input,
 .side .item,.presetRow button,.searchres button,.sheetTgl,#surfToggle,
-#followHud button,#flightHud button,.setrow select,#telemetry h4,
+#followHud button,.setrow select,#telemetry h4,
 #lcCueBanner button,#controlsHide,.info .actions button{min-height:44px}
 #controlsHide,.info .actions button,#lcCueBanner button,
 .controls .row.jumps button{min-width:44px}
@@ -922,8 +858,8 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 
 /* Transparent HUDs must not swallow scene drag: only their controls
    take pointers (same rule the launch HUD already had). */
-#followHud,#flightHud{pointer-events:none}
-#followHud button,#flightHud button{pointer-events:auto}
+#followHud{pointer-events:none}
+#followHud button{pointer-events:auto}
 #hint,#fpsBadge,#eclipseBanner{pointer-events:none}
 #fpsBadge{bottom:calc(var(--ctlH,84px) + 78px)} /* clear of the 62px legend strip + its toggle */
 .legend{pointer-events:none}
@@ -931,7 +867,7 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 .legend.open{pointer-events:auto}
 
 /* Contrast over bright Earth/white: panels already pass AA (muted */
-#launchHud,#lcCueBanner,#followHud,#flightHud,#transitHud,#lcCockpit,
+#launchHud,#lcCueBanner,#followHud,#lcCockpit,
 #travelTxt,.atmo-card{text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.9),0 0 16px rgba(0,0,0,.75)}
 .legend{background:rgba(2,6,23,.85)}
 .hint{background:rgba(2,6,23,.8)}
@@ -944,14 +880,11 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 /* Focus ring visible on bright backgrounds too: amber outline plus
    a dark halo (invisible on the dark UI, decisive over white). */
 :focus-visible{outline:3px solid var(--accent2);outline-offset:2px;box-shadow:0 0 0 6px rgba(2,6,23,.85)}
-.entry-choice:focus-visible{outline:3px solid var(--accent2);outline-offset:3px}
 .gate-actions button:focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
 
 /* Landscape phone + 200% zoom: overlays scroll internally instead of */
 #wtSheet,#wtInfo{left:calc(8px + env(safe-area-inset-left));right:calc(8px + env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));padding-bottom:10px;max-height:calc(100dvh - 70px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
 @media(min-width:701px){#wtSheet,#wtInfo{left:auto;right:calc(16px + env(safe-area-inset-right))}}
-#entryPicker{overflow-y:auto;overscroll-behavior:contain;align-items:flex-start}
-.entry-shell{margin:auto}
 #launchAssetGate{overflow-y:auto;overscroll-behavior:contain;align-items:flex-start;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .controls{width:min(940px,calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
 #surfHud{left:calc(12px + env(safe-area-inset-left))}
@@ -960,20 +893,20 @@ body.launching #lcCueBanner{top:calc(64px + env(safe-area-inset-top));right:calc
 
 /* Reduced motion: OS preference AND the in-app Settings toggle */
 @media(prefers-reduced-motion:reduce){
- .motion .dot,#followHud .pulse,#flightHud .pulse,#telemetry h4 .tdot,
+ .motion .dot,#followHud .pulse,#telemetry h4 .tdot,
  #lcCueBanner,#lcIgnite.flying,.gate-halo,.gate-ringwrap.indeterminate svg,
  #launchStages li.active::before{animation:none}
- .entry-choice,#cinemaVeil,.tgl::after,.atmo-layer,#flightHud #flHudBar,
+ #cinemaVeil,.tgl::after,.atmo-layer,
  #launchRingArc,.gate-halo,#launchStages li{transition:none}
 }
 body.reduce-motion .motion .dot,body.reduce-motion #followHud .pulse,
-body.reduce-motion #flightHud .pulse,body.reduce-motion #telemetry h4 .tdot,
+body.reduce-motion #telemetry h4 .tdot,
 body.reduce-motion #lcCueBanner,body.reduce-motion #lcIgnite.flying,
 body.reduce-motion .gate-halo,body.reduce-motion .gate-ringwrap.indeterminate svg,
 body.reduce-motion #launchStages li.active::before{animation:none}
-body.reduce-motion .entry-choice,body.reduce-motion #cinemaVeil,
+body.reduce-motion #cinemaVeil,
 body.reduce-motion .tgl::after,body.reduce-motion .atmo-layer,
-body.reduce-motion #flightHud #flHudBar,body.reduce-motion #launchRingArc,
+body.reduce-motion #launchRingArc,
 body.reduce-motion .gate-halo,body.reduce-motion #launchStages li{transition:none}
 /* route-audit: mid-flight streaming restore is a compact banner, never an opaque full-screen black panel over the flight; cue clears the open time panel */
 #launchAssetGate[data-state="streaming"]{inset:auto 8px 118px 8px;background:rgba(2,6,18,.72);border:1px solid rgba(125,211,252,.35);border-radius:14px;padding:10px 14px;pointer-events:none}
@@ -1026,7 +959,7 @@ body.entry-simulation.sim-clock-context.launch-hud-open .controls{width:min(260p
 body.entry-simulation .controls{display:none!important}
 #lcWarp{width:auto;min-height:40px}
 /* deep-local-10 separation: Observation chrome never in Simulation, incl. after handoff drops .launching */
-body.entry-simulation .controls,body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #flightHud,body.entry-simulation #labels,body.entry-simulation #modeBadge,body.entry-simulation .searchbar,body.entry-simulation #eclipseBanner{display:none!important}
+body.entry-simulation .controls,body.entry-simulation .top,body.entry-simulation .topstack,body.entry-simulation .side,body.entry-simulation .info,body.entry-simulation #telemetry,body.entry-simulation .legend,body.entry-simulation .hint,body.entry-simulation #followHud,body.entry-simulation #labels,body.entry-simulation #modeBadge,body.entry-simulation .searchbar,body.entry-simulation #eclipseBanner{display:none!important}
 
 /* deep-local-17 live trajectory map bubble + panel (Simulation only) */
 #trajectoryMapBubble{position:fixed;top:calc(64px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));z-index:83;width:44px;height:44px;min-width:44px;min-height:44px;border-radius:50%;background:rgba(8,12,28,.85);color:#fff;border:1px solid var(--line);font-size:20px;display:none;align-items:center;justify-content:center;cursor:pointer}
@@ -1095,3 +1028,5 @@ body.launching.wt-open #launchBtns,body.launching.wt-open #flightRecorderUI{disp
 @media(max-width:365px){
  body.launching #launchBtns #lcDetails{position:fixed;left:calc(110px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top))}
 }
+
+body.entry-simulation #bubbleRail,body.entry-simulation .panel-show-tab{display:none!important}

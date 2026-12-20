@@ -84,7 +84,8 @@ test('global DEM seam and poles are continuous / single-valued', () => {
 });
 
 test('every landable body: real DEM file, sane relief/slopes, site = SURF_SITE', () => {
-  const siteBlock = app.match(/var SURF_SITE=\{([\s\S]*?)\n\};/)[1];
+  const siteBlock = app.match(/var SURF_SITE=\{([\s\S]*?)\n\};/)[1]
+    + (app.match(/Object\.assign\(SURF_SITE,\{([\s\S]*?)\n\}\);/)?.[1] || ''); /* deep-local-82 SURF_SITE rest */
   for (const id of LANDABLE) {
     const d = json(`assets/terrain/${id}.json`);
     assert.ok(d.source && d.resolution && d.site, id + ' source/resolution/site stated');

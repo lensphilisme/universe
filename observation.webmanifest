@@ -1,0 +1,29 @@
+{
+  "background_color": "#02030a",
+  "categories": [
+    "education",
+    "entertainment"
+  ],
+  "description": "Observation bypass: teleport or fly anywhere, no fuel or cost.",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone",
+    "minimal-ui"
+  ],
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "assets/ds/andromeda-icon-512.jpg",
+      "type": "image/jpeg"
+    }
+  ],
+  "id": "./observation.html",
+  "name": "Universe \u2014 Observation",
+  "orientation": "any",
+  "scope": "./",
+  "short_name": "Universe Observation",
+  "start_url": "./observation.html",
+  "theme_color": "#02030a"
+}

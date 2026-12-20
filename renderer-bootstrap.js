@@ -1,7 +1,21 @@
 // Native renderer is opt-in until device QA. WebGL stays the safe default.
 (async function(){
+ /* deep-local-88 fail closed: a missing/unknown entry lock must load
+  * NOTHING. The old fallback loaded shared app.js, i.e. both worlds'
+  * code on a page that never declared which world it is — exactly
+  * the Observation-in-Simulation leak class. No lock, no program. */
+ const lock=window.__UNIVERSE_ENTRY_LOCK;
+ if(lock!=='simulation'&&lock!=='observation'){
+  const msg='Universe entry lock missing or unknown ('+String(lock)+') — refusing to load a world program. Open Universe from its entry page.';
+  console.error(msg);
+  document.documentElement.dataset.entryLock='invalid';
+  try{window.UniverseEntryWatch?.fail(msg);}catch(e){}
+  const banner=document.getElementById('err');
+  if(banner){banner.style.display='block';banner.textContent=msg;}
+  return;
+ }
  let started=false;
- const start=()=>{if(started)return;started=true;const s=document.createElement('script');s.src='app.js'+(window.UniverseBuild?.stamp?'?v='+window.UniverseBuild.stamp:'');s.onerror=()=>{window.UniverseEntryWatch?.fail('The main Universe program (app.js) failed to load.');};document.body.appendChild(s);};
+ const start=()=>{if(started)return;started=true;try{window.UniverseObserver?.syncPhysics();}catch(e){} /* deep-local-72 defer-all: sync after deferred Observer */const s=document.createElement('script');s.src=(lock==='simulation'?'simulation-app.js':'observation-app.js')+(window.UniverseBuild?.stamp?'?v='+window.UniverseBuild.stamp:'');s.onerror=()=>{window.UniverseEntryWatch?.fail('The main Universe program failed to load.');}; /* deep-local-53 own app per world; deep-local-88 no app.js fallback */document.body.appendChild(s);};
  /* Polish36: 15 s bound on opt-in WebGPU; late success ignored. */
  const gpuDeadline=setTimeout(()=>{if(!started){console.warn('Native renderer initialization timed out; using original WebGL');document.documentElement.dataset.renderer='webgl-fallback';start();}},15000);
  if(new URLSearchParams(location.search).get('renderer')!=='webgpu'||!navigator.gpu){clearTimeout(gpuDeadline);start();return;}
@@ -16,7 +30,7 @@
  // transparent where the WebGL one is opaque. All three parameters are
  // supported by the vendored three r180 WebGPUBackend (powerPreference
  // is forwarded to requestAdapter). Fallback below is unchanged: any
- // init failure still lands in the catch and app.js builds WebGL.
+ // init failure still lands in the catch and the world app builds WebGL.
  const renderer=new T.WebGPURenderer({antialias:true,alpha:false,stencil:false,powerPreference:'high-performance'});await renderer.init();
  if(!renderer.backend.isWebGPUBackend){renderer.dispose();throw Error('Native WebGPU unavailable');}
  function shell(opts){const m=new T.MeshBasicNodeMaterial({transparent:true,blending:opts.blending,side:opts.side,depthWrite:false});const a=S.uniform(opts.uniforms.a.value),c=S.uniform(opts.uniforms.c.value);const rim=S.float(1).sub(S.abs(S.dot(S.normalView,S.positionViewDirection))).pow(2.6);m.colorNode=c;m.opacityNode=rim.mul(.9).add(.035).mul(a);m.uniforms={a,c};return m;}
@@ -27,6 +41,13 @@
  function surfaceSky(opts){const m=new T.MeshBasicNodeMaterial({side:T.BackSide,depthWrite:false,fog:false,toneMapped:false});const u={};for(const [k,v] of Object.entries(opts.uniforms))u[k]=S.uniform(v.value);const d=S.positionLocal.normalize(),el=d.y.clamp(-1,1).asin(),mu=S.dot(d,u.uSunDir.normalize()).max(0);let col=S.mix(u.uHor,u.uZen,el.div(1.5708).clamp(0,1).pow(.55));col=S.mix(col,u.uHor.mul(.82),S.smoothstep(-.12,0,el).oneMinus());col=col.add(u.uHaloCol.mul(mu.pow(6).mul(.28).add(mu.pow(32).mul(.30))).mul(u.uHalo));col=S.mix(col,u.uNightCol,u.uNight);const tc=S.mix(S.vec3(.85,.16,.018),S.vec3(.025,.22,.72),u.uMars);const glow=mu.pow(S.mix(S.float(6),S.float(18),u.uMars)).mul(u.uTwilight).mul(u.uMars.max(u.uEarth));m.colorNode=S.mix(col,tc,glow.mul(.96).clamp(0,1)).mul(u.uDarken.oneMinus()).mul(u.uAirless.oneMinus());m.uniforms=u;return m;}
  function Material(opts){if(opts.uniforms?.uZen)return surfaceSky(opts);if(opts.uniforms?.vol)return volume(opts);if(opts.uniforms?.sun)return sky(opts);if(opts.uniforms?.c&&opts.uniforms?.a)return shell(opts);throw Error('Unported custom shader');}
  if(started)return;clearTimeout(gpuDeadline);
+ /* deep-local-100: patch the WebGPU module's Object3D/Material/
+  * WebGPURenderer prototypes before the world app loads, so objects
+  * created pre-bootstrap (renderer internals included; prototype
+  * patching is retroactive) get the same add/attach prevention,
+  * children-mutation epoch and render-callback validation as the
+  * WebGL prototype universe-runtime.js patched at load. */
+ try{window.UniverseRenderGuard100?.install(T);}catch(e){}
  window.THREE={...T,OrbitControls,ShaderMaterial:Material};
  window.UniverseGPU={renderer,GLTFLoader,tsl:S,deviceLost:false};document.documentElement.dataset.renderer='webgpu';
  // A GPU reset can occur long after initialization. Do not leave a frozen

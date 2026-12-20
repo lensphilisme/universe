@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const A = require('../universe-anticipate.js');
 const app = readFileSync('app.js', 'utf8');
-const index = readFileSync('index.html', 'utf8');
+const index = readFileSync('tools/shell.html', 'utf8');
 
 /* Owner mandate 2026-12-15: anticipate failure, stop crashing.
  * Each test replays a recorded owner-log state and proves the
@@ -67,7 +67,7 @@ test('warp churn + tiles at cap + wantedCold: critical, admission minimum, shed 
   assert.equal(a.level, 'critical', a.reasons.join(','));
   assert.ok(a.actions.includes('shed-far-detail'));
   const adm = A.admission(state);
-  assert.equal(adm.tileAdmission, 3);
+  assert.equal(adm.tileAdmission, 1); /* deep-local-20: warp>=86400 churn minimum is 1 (critical also caps at 1) */
   assert.equal(adm.holdPlanetIdle, true);
   assert.equal(adm.deferHeavy, true);
 });
@@ -124,14 +124,14 @@ test('desktop capsule route unchanged', () => {
 });
 
 test('wiring: module loaded, watchdog samples snapshots, preflights, shed paths', () => {
-  assert.match(index, /universe-anticipate\.js\?v=2026-12-17-deep-local-10/);
+  assert.match(index, /universe-anticipate\.js\?v=2026-12-19-deep-local-106/);
   assert.match(app, /createWatchdog/);
   assert.match(app, /snapshotState\.anticipation=anticipateSample/);
   assert.match(app, /anticipatePreflight\('ignition'\)/);
   assert.match(app, /anticipatePreflight\('separation'\)/);
   assert.match(app, /anticipatePreflight\('handoff'\)/);
   assert.doesNotMatch(app, /action:'defer-capsule-load'/); /* takeover-9 */
-  assert.match(readFileSync('universe-earth-tiles.js', 'utf8'), /__anticipateAdmission/);
+  assert.match((readFileSync('universe-earth-tiles.js','utf8')+readFileSync('universe-earth-tiles-flight.js','utf8')), /__anticipateAdmission/);
   assert.match(readFileSync('universe-scene-lod.js', 'utf8'), /__anticipateAdmission/);
   assert.match(readFileSync('universe-runtime.js', 'utf8'), /holdPlanetIdle/);
   // No quality cut anywhere in the guard: no resolution/texture-tier writes.
@@ -151,7 +151,7 @@ function harness({ queue, warmup, phase }) {
   ctx.window = ctx; ctx.self = ctx;
   Object.assign(ctx, {
     destinationReturnModel: null, destinationReturnLoad: null,
-    physicalTransfer: null, renderer: {}, launchState: { t: 140 },
+    S: { flight: { physicalTransfer: null } }, renderer: {}, launchState: { t: 140 }, /* deep-local-65 UniverseState store */
     launchTelemetry: { phase },
     location: { search: '' },
     document: { hidden: false, getElementById: () => ({ value: 'moon' }) },
@@ -268,7 +268,7 @@ test('anticipate-2 wiring: handoff sheds BEFORE startPhysicalTransfer; far resid
   assert.match(app, /function anticipateShed\(moment\)/);
   assert.match(app, /anticipation-shed/);
   assert.match(readFileSync('lunx-model.js', 'utf8'), /releaseFarResidency/);
-  assert.match(readFileSync('universe-earth-tiles.js', 'utf8'), /shedResident\(anticipateTarget\)/);
+  assert.match((readFileSync('universe-earth-tiles.js','utf8')+readFileSync('universe-earth-tiles-flight.js','utf8')), /shedResident\(anticipateTarget\)/);
 });
 
 /* ---- anticipate-3: owner log 2026-12-16 04:21Z replay ----
@@ -303,7 +303,7 @@ test('anticipate-3 wiring: staged steps in order, sample between, release before
     .map(n => fn.indexOf("name:'" + n + "'"));
   assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), 'steps ordered: ' + order);
   assert.ok(fn.indexOf("anticipatePreflight('handoff')") < fn.indexOf('startPhysicalTransfer(target'), 'release precedes activation');
-  assert.ok(fn.indexOf('startPhysicalTransfer(target') < fn.indexOf('ensureCapsuleChase(physicalTransfer'), 'chase after activation, separate frame');
+  assert.ok(fn.indexOf('startPhysicalTransfer(target') < fn.indexOf('ensureCapsuleChase(S.flight.physicalTransfer'), 'chase after activation, separate frame');
   assert.match(app, /function anticipateStageHandoff\(steps,onAbort,shouldContinue,onStale\)/);
   assert.match(app, /anticipateNextFrame\(run\)/);
   assert.match(app, /anticipation-stage/);

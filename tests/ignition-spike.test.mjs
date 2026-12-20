@@ -8,7 +8,7 @@ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
    the first ignition frame, exhaust-light visibility toggle in reset,
    GPU release/restore churn through terminal count. */
 test('shader warmup falls back to synchronous compile without parallel-compile extension',()=>{
- const src=read('universe-runtime.js');
+ const src=read('universe-runtime-flight.js'); /* deep-local-82 sim augment */
  assert.ok(src.includes('metrics.parallel'),'parallel capability recorded');
  assert.ok(src.includes('renderer.compile(o,camera,scene)'),'sync compile fallback, one material per pump');
  assert.ok(!src.includes("getExtension?.('KHR_parallel_shader_compile')){metrics.unsupported=true"),'no longer unsupported on iOS');

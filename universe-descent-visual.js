@@ -1,42 +1,89 @@
 /* Close terrain and fictional generic lander render adapters. SI metres.
    Geometry uses measured global DEM samples, not invented local obstacles. */
 (function(root){'use strict';
-const rad=Math.PI/180,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
-function dir(lat,lon){const a=lat*rad,b=(lon+180)*rad;return [-Math.cos(b)*Math.cos(a),Math.sin(a),Math.sin(b)*Math.cos(a)];}
-function geo(p){return {lat:Math.asin(clamp(p[1],-1,1))/rad,lon:((Math.atan2(p[2],-p[0])/rad+360)%360)-180};}
-function surface(id,dem,lat,lon){
- const R=root.UniverseRealism,b=R.BODIES[id],u=dir(lat,lon),eq=(b.equatorialRadiusKm||b.radiusKm)*1000,pol=(b.polarRadiusKm||b.radiusKm)*1000;
+const rad=Math.PI/180,clamp=(x,a,b)=>x!==x?a:Math.max(a,Math.min(b,x)); /* deep-local-100: clamp(NaN) was NaN — NaN thrust/port/stain wrote NaN into exhaust scale, door position and TPS colour; NaN now reads the low end (off/closed/clean), finite values identical */
+function dir(lat,lon){if(!Number.isFinite(lat)||!Number.isFinite(lon))return [0,0,0];lat=Math.max(-90,Math.min(90,lat));const a=lat*rad,b=(lon+180)*rad;return [-Math.cos(b)*Math.cos(a),Math.sin(a),Math.sin(b)*Math.cos(a)];} /* deep-local-100: lat beyond the pole wrapped the direction while the DEM sampler clamps — surface and height disagreed */
+function geo(p){if(!p||![p[0],p[1],p[2]].every(Number.isFinite))return {lat:0,lon:0};return {lat:Math.asin(clamp(p[1],-1,1))/rad,lon:((Math.atan2(p[2],-p[0])/rad+360)%360)-180};} /* deep-local-98 */
+/* deep-local-85: surfaceInto writes into a caller scratch so the
+ * per-frame footTerrain scan and the 65x65 patchData grid stop
+ * allocating a dir array + result array per sample. Arithmetic and
+ * operand order are unchanged (dir() components inlined). */
+function surfaceInto(id,dem,lat,lon,out){
+ const R=root.UniverseRealism;
+ const b=R&&typeof id==='string'&&Object.prototype.hasOwnProperty.call(R.BODIES,id)?R.BODIES[id]:null;
+ if(!b||!Number.isFinite(lat)||!Number.isFinite(lon)||!out)return null; /* deep-local-98: unknown id threw, 'constructor' returned NaN surface */
+ lat=Math.max(-90,Math.min(90,lat)); /* deep-local-100 pole clamp, as dir() */
+ /* deep-local-100: Infinity equatorial radius / NaN axes produced
+  * an Infinity/NaN contact surface. Invalid optional fields fall
+  * back to the mean radius / oblate datum. */
+ const posKm=v=>Number.isFinite(v*1000)&&v>0?v:b.radiusKm;
+ const eq=posKm(b.equatorialRadiusKm)*1000,pol=posKm(b.polarRadiusKm)*1000;
+ if(!(eq>0)||!(pol>0)||!Number.isFinite(eq)||!Number.isFinite(pol))return null;
+ const axesOk=Array.isArray(b.axesKm)&&b.axesKm.length>=3&&Number.isFinite(b.axesKm[0]*1000)&&b.axesKm[0]>0&&Number.isFinite(b.axesKm[1]*1000)&&b.axesKm[1]>0&&Number.isFinite(b.axesKm[2]*1000)&&b.axesKm[2]>0 /* scalar: no per-sample slice/closure */;
+ const a=lat*rad,bb=(lon+180)*rad,u0=-Math.cos(bb)*Math.cos(a),u1=Math.sin(a),u2=Math.sin(bb)*Math.cos(a);
  /* Triaxial datum [a,c,b] on (x,y,z), same frame as clearance:
     an oblate formula would put the contact surface up to a/b too
     far out along z on Haumea/Amalthea-class bodies. */
- const r=b.axesKm?1/Math.sqrt((u[0]/(b.axesKm[0]*1000))**2+(u[1]/(b.axesKm[2]*1000))**2+(u[2]/(b.axesKm[1]*1000))**2)
-  :1/Math.sqrt((u[0]**2+u[2]**2)/eq**2+u[1]**2/pol**2),raw=R.sampleGlobalDem(dem,lat,lon);
- if(!Number.isFinite(raw))return null;
- const h=id==='earth'?Math.max(0,raw):raw;return u.map(v=>v*(r+h));
+ const r=axesOk?1/Math.sqrt((u0/(b.axesKm[0]*1000))**2+(u1/(b.axesKm[2]*1000))**2+(u2/(b.axesKm[1]*1000))**2)
+  :1/Math.sqrt((u0**2+u2**2)/eq**2+u1**2/pol**2),raw=R.sampleGlobalDem(dem,lat,lon);
+ if(!Number.isFinite(raw)||!(r>0)||!Number.isFinite(r))return null;
+ const h=id==='earth'?Math.max(0,raw):raw,rh=r+h;
+ const ox=u0*rh,oy=u1*rh,oz=u2*rh;
+ if(!Number.isFinite(ox)||!Number.isFinite(oy)||!Number.isFinite(oz))return null; /* deep-local-100: never write a poisoned surface into the caller's scratch */
+ out[0]=ox;out[1]=oy;out[2]=oz;return out;
 }
+function surface(id,dem,lat,lon){return surfaceInto(id,dem,lat,lon,[0,0,0]);}
+const _ground=[0,0,0],_patchP=[0,0,0];
 // Sample each foot in the same body-fixed datum as the contact solver.
  // The stroke estimate is kinematic, not a load-bearing suspension solver.
 function footTerrain(id,dem,contact,feet,strokeM=.22){
- const length=Math.hypot(...contact);if(!(length>0)||!dem||!feet?.length)return null;
- const up=contact.map(x=>x/length),dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0),heights=[];
- for(const off of feet){
-  const p=contact.map((x,i)=>x+off[i]),r=Math.hypot(...p),g=geo(p.map(x=>x/r)),ground=surface(id,dem,g.lat,g.lon);
-  if(!ground)return null;
-  heights.push(dot(ground.map((x,i)=>x-p[i]),up));
+ /* deep-local-85: per-frame during powered descent; scalar form of
+  * the map/reduce/geo-object version, identical arithmetic (geo()
+  * lat/lon expressions inlined, dot reduce order kept with the
+  * leading 0+). heights/strokes stay fresh: retained as suspension. */
+ if(!contact||!Number.isFinite(contact[0])||!Number.isFinite(contact[1])||!Number.isFinite(contact[2]))return null; /* deep-local-98 scalar guard: no per-frame array alloc (85-alloc pin) */
+ if(!Number.isFinite(strokeM)||strokeM<0)strokeM=.22;
+ const length=Math.hypot(contact[0],contact[1],contact[2]);if(!(length>0)||!dem||!feet?.length||feet.length>64)return null; /* deep-local-98 bounded feet scan */
+ const up0=contact[0]/length,up1=contact[1]/length,up2=contact[2]/length,heights=[],strokes=[];
+ let withinStroke=true;
+ for(let fi=0;fi<feet.length;fi++){
+  const off=feet[fi];
+  if(!off||!Number.isFinite(off[0])||!Number.isFinite(off[1])||!Number.isFinite(off[2]))return null;
+  const p0=contact[0]+off[0],p1=contact[1]+off[1],p2=contact[2]+off[2],r=Math.hypot(p0,p1,p2);
+  const lat=Math.asin(clamp(p1/r,-1,1))/rad,lon=((Math.atan2(p2/r,-(p0/r))/rad+360)%360)-180;
+  if(!surfaceInto(id,dem,lat,lon,_ground))return null;
+  const h=0+(_ground[0]-p0)*up0+(_ground[1]-p1)*up1+(_ground[2]-p2)*up2;
+  if(!Number.isFinite(h))return null; /* deep-local-100: overflowed foot offset read withinStroke=true on NaN */
+  heights.push(h);strokes.push(clamp(h,-strokeM,strokeM));
+  if(Math.abs(h)>strokeM)withinStroke=false;
  }
- const strokes=heights.map(h=>clamp(h,-strokeM,strokeM));
- return {heightsM:heights,strokesM:strokes,strokeLimitM:strokeM,withinStroke:heights.every(h=>Math.abs(h)<=strokeM),method:'kinematic foot contact sampled from available DEM; obstacle clearance and load dynamics unverified'};
+ return {heightsM:heights,strokesM:strokes,strokeLimitM:strokeM,withinStroke,method:'kinematic foot contact sampled from available DEM; obstacle clearance and load dynamics unverified'};
 }
 function patchData(id,dem,lat,lon,span=100000,n=65){
- const b=root.UniverseRealism.BODIES[id],center=surface(id,dem,lat,lon);if(!center)return null;
- const radius=b.radiusKm*1000,a=lat*rad,o=lon*rad,positions=[],uv=[],indices=[];
+ /* deep-local-98: n/span unbounded allocated n*n*3 before any budget */
+ if(!Number.isInteger(n)||n<2||n>512||!Number.isFinite(span)||span<=0||
+    !Number.isFinite(lat)||!Number.isFinite(lon))return null;
+ const R=root.UniverseRealism;
+ const b=R&&typeof id==='string'&&Object.prototype.hasOwnProperty.call(R.BODIES,id)?R.BODIES[id]:null;
+ if(!b||!(b.radiusKm>0)||!Number.isFinite(b.radiusKm))return null;
+ /* deep-local-100: span was unbounded above — a finite-huge span
+  * wrapped the patch around the planet many times (uv far outside
+  * [0,1]). A near-ground patch wider than the body is invalid;
+  * shipped spans are 680 m-120 km. */
+ if(span>8*b.radiusKm*1000)return null;
+ const center=surface(id,dem,lat,lon);if(!center)return null;
+ /* deep-local-85: pre-sized retained arrays + scratch sample point;
+  * was push(...map) growth reallocations over the whole grid. */
+ const radius=b.radiusKm*1000,a=lat*rad,o=lon*rad,positions=new Array(n*n*3),uv=new Array(n*n*2),indices=new Array((n-1)*(n-1)*6);
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const x=(i/(n-1)-.5)*span,z=(j/(n-1)-.5)*span,d=Math.hypot(x,z)/radius,bearing=Math.atan2(x,-z);
   const la=Math.asin(clamp(Math.sin(a)*Math.cos(d)+Math.cos(a)*Math.sin(d)*Math.cos(bearing),-1,1)),lo=o+Math.atan2(Math.sin(bearing)*Math.sin(d)*Math.cos(a),Math.cos(d)-Math.sin(a)*Math.sin(la));
-  const p=surface(id,dem,la/rad,lo/rad);if(!p)return null;
-  positions.push(...p.map((v,k)=>v-center[k]));uv.push((lo/rad+180)/360,la/rad/180+.5);
+  if(!surfaceInto(id,dem,la/rad,lo/rad,_patchP))return null;
+  const k=(j*n+i)*3;positions[k]=_patchP[0]-center[0];positions[k+1]=_patchP[1]-center[1];positions[k+2]=_patchP[2]-center[2];
+  const m=(j*n+i)*2;uv[m]=(lo/rad+180)/360;uv[m+1]=la/rad/180+.5;
  }
- for(let j=0;j<n-1;j++)for(let i=0;i<n-1;i++){const a=j*n+i,b=a+1,c=a+n,d=c+1;indices.push(a,c,b,b,c,d);}
+ let ii=0;
+ for(let j=0;j<n-1;j++)for(let i=0;i<n-1;i++){const a=j*n+i,b=a+1,c=a+n,d=c+1;indices[ii++]=a;indices[ii++]=c;indices[ii++]=b;indices[ii++]=b;indices[ii++]=c;indices[ii++]=d;}
  return {center,positions,uv,indices,span,n,lat,lon};
 }
 function makeTerrain(T,data,sourceMaterial){
@@ -63,6 +110,7 @@ function makeTerrain(T,data,sourceMaterial){
  function syncMaterial(id,currentMaterial=sourceMaterial){
   // The destination material can be replaced when the native atlas arrives.
   // Keep the original UV convention and refresh already-resident patches.
+  if(!currentMaterial)currentMaterial=sourceMaterial||{}; /* deep-local-100: explicit null threw */
   const incoming=currentMaterial.map;
   if(incoming!==sourceMap){
    releaseBoundMap();sourceMap=incoming;
@@ -73,7 +121,7 @@ function makeTerrain(T,data,sourceMaterial){
   }
   // Earth imagery already includes natural albedo; avoid an extra 62%
   // attenuation unique to the local patch. Keep other bodies unchanged.
-  if(m.color){if(m.map)m.color.copy(currentMaterial.color).multiplyScalar(id==='earth'?1:.38);else m.color.set(id==='mars'?0x8d6550:0x777674).multiplyScalar(.6);}
+  if(m.color){if(m.map&&currentMaterial.color)m.color.copy(currentMaterial.color).multiplyScalar(id==='earth'?1:.38);else if(!m.map)m.color.set(id==='mars'?0x8d6550:0x777674).multiplyScalar(.6);}
   m.emissive.set(0x000000);
  }
  m.map=null;syncMaterial('moon');
@@ -91,7 +139,7 @@ async function makeRegisteredPhoto(T,id,dem,sourceMaterial){
  try{
   /* Polish32: same registered photo file the surface ground binds
    * — one shared GPU copy between descent patch and surface cache. */
-  const loadPhoto=()=>root.UniverseRuntime?root.UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)),root.UniverseRuntime.BASE_TEX_PRIORITY.approach):new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad));
+  const loadPhoto=()=>root.UniverseRuntime?root.UniverseRuntime.queueTexture(()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)),root.UniverseRuntime.BASE_TEX_PRIORITY.approach,root.UniverseRuntime.sharedTextures?{key:'shared:'+(root.UniverseRuntime.sharedTextureKey?.('assets/terrain/'+image)??('assets/terrain/'+image))}:{disposeLate:t=>t.dispose?.()}):new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/'+image,ok,undefined,bad)); /* deep-local-87 registry-owned key */
   const tex=root.UniverseRuntime?.sharedTextures
    ?await root.UniverseRuntime.sharedTextures.acquire('assets/terrain/'+image,'descent-photo:'+id,loadPhoto)
    :await loadPhoto();
@@ -112,7 +160,10 @@ function makeLander(T){
  const group=new T.Group();group.name='Universe generic powered lander (fictional)';
  const metal=new T.MeshStandardMaterial({color:0xadb1b5,metalness:.72,roughness:.32}),dark=new T.MeshStandardMaterial({color:0x272c32,metalness:.55,roughness:.45}),foil=new T.MeshStandardMaterial({color:0xb69a54,metalness:.65,roughness:.48}),white=new T.MeshStandardMaterial({color:0xe3e4df,metalness:.18,roughness:.55}),glass=new T.MeshStandardMaterial({color:0x172c3d,metalness:.65,roughness:.15});
  function mesh(g,m,x,y,z){const o=new T.Mesh(g,m);o.position.set(x,y,z);group.add(o);o.castShadow=true;o.receiveShadow=true;return o;}
- function rod(a,b,r,m=metal){const A=new T.Vector3(...a),B=new T.Vector3(...b),d=B.clone().sub(A),c=A.clone().add(B).multiplyScalar(.5);const q=mesh(new T.CylinderGeometry(r,r,d.length(),8),m,c.x,c.y,c.z);q.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());return q;}
+ const _rodD=new T.Vector3(),_rodUp=new T.Vector3(0,1,0);
+ /* deep-local-85: scalar rod (three's length() is sqrt(x*x+y*y+z*z),
+    kept literally); was 5 Vector3 allocations per rod. */
+ function rod(a,b,r,m=metal){const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.sqrt(dx*dx+dy*dy+dz*dz);const q=mesh(new T.CylinderGeometry(r,r,len,8),m,(a[0]+b[0])*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5);q.quaternion.setFromUnitVectors(_rodUp,_rodD.set(dx,dy,dz).normalize());return q;}
  mesh(new T.CylinderGeometry(1.85,2.1,1.3,24),foil,0,1.25,0);
  mesh(new T.CylinderGeometry(1.2,1.6,2.0,32),white,0,2.9,0);mesh(new T.CylinderGeometry(.65,1.2,.55,32),white,0,4.17,0);
  const frame=new T.MeshStandardMaterial({color:0x68737e,metalness:.45,roughness:.48}),insulation=new T.MeshStandardMaterial({color:0xc2a665,metalness:.43,roughness:.58});
@@ -150,8 +201,8 @@ function makeLander(T){
  const layers=[];for(let i=0;i<18;i++){const t=i/18,r=.25+.21*Math.sin(Math.PI*t)+.17*t,m=new T.MeshBasicMaterial({color:i<3?0xffefd2:i<9?0xffae72:0x9bb4ff,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending});const o=new T.Mesh(new T.CylinderGeometry(r,r*.98,1/18,24,1,true),m);o.position.y=-(i+.5)/18;exhaust.add(o);layers.push({o,t});}
  const coreMat=new T.MeshBasicMaterial({color:0xfffff2,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending});
  const core=new T.Mesh(new T.CylinderGeometry(.19,.065,.35,20,1,true),coreMat);core.position.y=-.175;exhaust.add(core);
- function pose(l,profile,stopped=false){const throttle=stopped?0:clamp((l.thrustN||0)/profile.thrustN,0,1);exhaust.visible=throttle>.001;const length=(l.id==='moon'?5:3)*Math.sqrt(throttle);exhaust.scale.set((l.id==='moon'?1.6:1)+throttle*.35,Math.max(.001,length), (l.id==='moon'?1.6:1)+throttle*.35);
-  for(const {o,t} of layers)o.material.opacity=throttle*.20*Math.pow(1-t,1.7);
+ function pose(l,profile,stopped=false){l=l||{};const throttle=stopped||!(profile&&profile.thrustN>0)?0:clamp((l.thrustN||0)/profile.thrustN,0,1); /* deep-local-100 null/zero profile */exhaust.visible=throttle>.001;const length=(l.id==='moon'?5:3)*Math.sqrt(throttle);exhaust.scale.set((l.id==='moon'?1.6:1)+throttle*.35,Math.max(.001,length), (l.id==='moon'?1.6:1)+throttle*.35);
+  for(let li=0;li<layers.length;li++){const layer=layers[li];layer.o.material.opacity=throttle*.20*Math.pow(1-layer.t,1.7);}
   coreMat.opacity=throttle*.45;
   return {throttle,exhaustVisible:exhaust.visible,meshCount:group.children.length,geometry:'fictional realtime mesh; not a flight-qualified design',plume:'translucent visual proxy, not CFD'};}
  return {group,pose};
@@ -168,7 +219,8 @@ function makeDragonXModule(T,radius){
  function mesh(g,m,x,y,z,parent=group){const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
  function ring(r,y,m=metal,t=.035){const o=mesh(new T.TorusGeometry(r,t,8,64),m,0,y,0);o.rotation.x=Math.PI/2;return o;}
  function link(r,m=metal){return mesh(new T.CylinderGeometry(r,r,1,12),m,0,0,0);}
- function setLink(o,a,b){const d=b.clone().sub(a);o.position.copy(a).addScaledVector(d,.5);o.scale.y=d.length();o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());}
+ const _linkD=new T.Vector3(),_upY=new T.Vector3(0,1,0),_foot=new T.Vector3(),_knee=new T.Vector3(),_lower=new T.Vector3(),_lockA=new T.Vector3(),_stTop=new T.Vector3(),_stBot=new T.Vector3(),_pTop=new T.Vector3(),_pBot=new T.Vector3(),_axis=new T.Vector3(),_axisY=new T.Vector3(),_axisX=new T.Vector3(),_axisZ=new T.Vector3(),_basisM=new T.Matrix4(),_scorchCol=new T.Color();
+ function setLink(o,a,b){const d=_linkD.copy(b).sub(a);o.position.copy(a).addScaledVector(d,.5);o.scale.y=d.length();o.quaternion.setFromUnitVectors(_upY,d.normalize());}
  mesh(new T.CylinderGeometry(R*.72,R*.78,1.65,64),white,0,1.79,0);
  mesh(new T.CylinderGeometry(R*.78,R*.69,.38,64),dark,0,.78,0);
  // The original capsule heat shield remains above this module. A new
@@ -200,7 +252,7 @@ function makeDragonXModule(T,radius){
   const pad=mesh(new T.CylinderGeometry(.27,.40,.16,32),dark,0,0,0);
   const cap=mesh(new T.CylinderGeometry(.30,.30,.035,24),metal,0,0,0,pad);cap.position.y=.095;
   const lock=link(.064,pink),pin=mesh(new T.SphereGeometry(.105,12,8),dark,0,0,0);
-  legs.push({at,hinge,upper,main,sleeve,brace,joint,pad,lock,pin});
+  legs.push({at,c,z,hinge,upper,main,sleeve,brace,joint,pad,lock,pin});
   // Curved, tapered petals are the outer body panels when stowed.
   // When extended, each panel follows the existing telescoping strut.
   // A continuous sculpted panel replaces the visible spider-leg silhouette.
@@ -241,18 +293,22 @@ function makeDragonXModule(T,radius){
  }
  // Explicitly articulated telescoping legs; no baked change of flight state.
  function pose(l,profile,stopped=false){
-  const f=clamp(l.legFraction||0,0,1),s=f*f*(3-2*f),port=clamp(l.tps?.portFraction??1,0,1),portEase=port*port*(3-2*port),throttle=stopped||l.tps?.engineInhibited?0:clamp((l.thrustN||0)/profile.thrustN,0,1);
+  l=l||{}; /* deep-local-100 */
+  const f=clamp(l.legFraction||0,0,1),s=f*f*(3-2*f),port=clamp(l.tps?.portFraction??1,0,1),portEase=port*port*(3-2*port),throttle=stopped||l.tps?.engineInhibited||!(profile&&profile.thrustN>0)?0:clamp((l.thrustN||0)/profile.thrustN,0,1);
   for(const p of portDoors){p.door.position.set(p.ex+p.dx*(portR+.035)*portEase,.315+.13*portEase,p.ez+p.dz*(portR+.035)*portEase);}
   
-  const scorch=clamp(l.tps?.stain||0,0,1);tps.color.set(0x352d2a).lerp(new T.Color(0x1b1918),scorch);tps.emissive.setRGB(.22,.035,.005).multiplyScalar((l.tps?.glow||0)**2);
-  for(const [i,leg] of legs.entries()){
+  const scorch=clamp(l.tps?.stain||0,0,1);tps.color.set(0x352d2a).lerp(_scorchCol.set(0x1b1918),scorch);tps.emissive.setRGB(.22,.035,.005).multiplyScalar(clamp(l.tps?.glow||0,0,1)**2); /* deep-local-100: glow Infinity/NaN poisoned emissive */
+  for(let i=0;i<legs.length;i++){const leg=legs[i];
    const stroke=stopped&&f>.999?clamp(l.suspension?.strokesM?.[i]||0,-.22,.22):0;
-   const foot=leg.at(R*.66+(R+2-R*.66)*s,1.04-.96*s+stroke),knee=leg.hinge.clone().lerp(foot,.48);
-   setLink(leg.main,leg.hinge,foot);setLink(leg.sleeve,leg.hinge,knee);setLink(leg.brace,leg.upper,knee);leg.joint.position.copy(knee);leg.pad.position.copy(foot);const lower=knee.clone().lerp(foot,.62);setLink(leg.lock,leg.upper.clone().lerp(leg.hinge,.35),lower);leg.pin.position.copy(lower);
-   const p=bayCovers[i],stowedTop=leg.at(R*.985,2.53),stowedBottom=leg.at(R*.91,.99),panelTop=stowedTop.lerp(leg.hinge,s),panelBottom=stowedBottom.lerp(foot,s),axis=panelTop.clone().sub(panelBottom),y=axis.clone().normalize(),x=new T.Vector3(Math.sin(p.a),0,-Math.cos(p.a)),z=x.clone().cross(y).normalize();
-   p.bay.position.copy(panelTop).add(panelBottom).multiplyScalar(.5);p.bay.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z));p.bay.scale.set(1,axis.length(),1);
+   const footR=R*.66+(R+2-R*.66)*s;
+   const foot=_foot.set(footR*leg.c,1.04-.96*s+stroke,footR*leg.z),knee=_knee.copy(leg.hinge).lerp(foot,.48);
+   setLink(leg.main,leg.hinge,foot);setLink(leg.sleeve,leg.hinge,knee);setLink(leg.brace,leg.upper,knee);leg.joint.position.copy(knee);leg.pad.position.copy(foot);const lower=_lower.copy(knee).lerp(foot,.62);setLink(leg.lock,_lockA.copy(leg.upper).lerp(leg.hinge,.35),lower);leg.pin.position.copy(lower);
+   const p=bayCovers[i];
+   _stTop.set(R*.985*leg.c,2.53,R*.985*leg.z);_stBot.set(R*.91*leg.c,.99,R*.91*leg.z);
+   const panelTop=_pTop.copy(_stTop).lerp(leg.hinge,s),panelBottom=_pBot.copy(_stBot).lerp(foot,s),axis=_axis.copy(panelTop).sub(panelBottom),y=_axisY.copy(axis).normalize(),x=_axisX.set(Math.sin(p.a),0,-Math.cos(p.a)),z=_axisZ.copy(x).cross(y).normalize();
+   p.bay.position.copy(panelTop).add(panelBottom).multiplyScalar(.5);p.bay.quaternion.setFromRotationMatrix(_basisM.makeBasis(x,y,z));p.bay.scale.set(1,axis.length(),1);
   }
-  for(const e of engines){e.plume.visible=throttle>.001;e.plume.scale.set(l.id==='moon'?1.5:1,Math.max(.001,(l.id==='moon'?4:2.5)*Math.sqrt(throttle)),l.id==='moon'?1.5:1);for(const {mat,f} of e.slices)mat.opacity=throttle*.22*(1-f)**1.7;}
+  for(let ei=0;ei<engines.length;ei++){const e=engines[ei];e.plume.visible=throttle>.001;e.plume.scale.set(l.id==='moon'?1.5:1,Math.max(.001,(l.id==='moon'?4:2.5)*Math.sqrt(throttle)),l.id==='moon'?1.5:1);for(let si=0;si<e.slices.length;si++){const slice=e.slices[si];slice.mat.opacity=throttle*.22*(1-slice.f)**1.7;}}
   return {throttle,exhaustVisible:throttle>.001,legFraction:f,legCount:legs.length,engineCount:engines.length,heatShield:'external V61 TPS plus retained original capsule shield',shieldPortFraction:port,shieldPortCount:4,shieldRemaining:l.tps?.shieldRemaining??1,entryLock:!!l.tps?.entryLock,engineInhibited:!!l.tps?.engineInhibited,footPlaneM:1.04-.96*s-.08,suspension:l.suspension||null,meshCount:group.children.length,geometry:'V61 fictional integrated landing module; engineering validation outstanding'};
  }
  function makeLegClip(){
@@ -274,7 +330,13 @@ function makeDragonXModule(T,radius){
   pose({id:'moon',legFraction:0,thrustN:0,tps:{portFraction:0,engineInhibited:true}},{thrustN:1},true);
   return new T.AnimationClip('V61_Heat_Shield_Engine_Port_Opening',2,tracks);
  }
- return {group,baseY,radius:R,pose,makeLegClip,makeShieldClip,footOffsets:()=>legs.map(l=>l.at(R+2,0))};
+ /* deep-local-85: footOffsets() runs per descent frame; the sole
+    caller applyQuaternion-mutates each point and copies components
+    out synchronously, so pool the array + Vector3s and reset them
+    to the authored offsets on every call. */
+ const _footPts=legs.map(l=>l.at(R+2,0));
+ function footOffsets(){for(let i=0;i<legs.length;i++)_footPts[i].set((R+2)*legs[i].c,0,(R+2)*legs[i].z);return _footPts;}
+ return {group,baseY,radius:R,pose,makeLegClip,makeShieldClip,footOffsets};
 }
 root.UniverseDescentVisual={dir,geo,surface,footTerrain,patchData,makeTerrain,makeRegisteredPhoto,makeLander,makeDragonXModule};
 })(typeof window==='undefined'?globalThis:window);

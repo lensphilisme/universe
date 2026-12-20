@@ -20,6 +20,7 @@ function loadCinematic(quality) {
   };
   sandbox.window.window = sandbox.window;
   vm.createContext(sandbox);
+  vm.runInContext(readFileSync(new URL('../universe-orbital-env.js', import.meta.url), 'utf8'), sandbox); /* deep-local-78 split */
   vm.runInContext(readFileSync(new URL('../universe-cinematic.js', import.meta.url), 'utf8'), sandbox);
   return sandbox.window.UniverseCinematic;
 }

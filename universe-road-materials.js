@@ -1,35 +1,450 @@
 /* Photograph-based asphalt with metre-scaled UVs, separate road markings.
  * Existing painted markings and other site objects are retained. */
 (function(){'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
+/* deep-local-106: bounded auto-retry. The only caller
+ * (universe-site-grade install) calls apply() once, so a shed /
+ * decode failure used to leave the plain authored road forever:
+ * deep-local-105 cleared the promise for a caller retry that
+ * never comes. Now a failed attempt schedules its own retry —
+ * at most ROAD_MAX_ATTEMPTS attempts per chain, backoff
+ * ROAD_RETRY_DELAYS_MS between them, then it stops (a later
+ * explicit apply() starts a fresh chain). No fake material is
+ * substituted while waiting and no quality is cut on retry:
+ * the same three real maps at the same tier. Explicit cancel
+ * (cancelRetry, or an upload cancelled by tag) is never
+ * resurrected; deterministic faults (missing road, non-finite
+ * road length) do not burn retries. State is per-site in a
+ * WeakMap, so a rebuilt site gets a fresh budget and a stale
+ * timer for a replaced road no-ops. */
+var ROAD_MAX_ATTEMPTS=3;
+var ROAD_RETRY_DELAYS_MS=[1000,3000];
+var roadRetryStates=new WeakMap();
+function roadRetryState(s){
+ var st=roadRetryStates.get(s);
+ if(!st){st={attempts:0,timer:null,delayMs:0,cancelled:false,exhausted:false,generation:0};roadRetryStates.set(s,st);}
+ return st;
+}
+function clearRoadTimer(st){
+ if(st.timer!==null&&typeof clearTimeout==='function')clearTimeout(st.timer);
+ st.timer=null;st.delayMs=0;
+}
+function roadRetryReport(s){
+ if(!s||typeof s!=='object')return null;
+ var st=roadRetryStates.get(s);
+ if(!st)return {attempts:0,maxAttempts:ROAD_MAX_ATTEMPTS,pending:false,delayMs:0,cancelled:false,exhausted:false};
+ return {attempts:st.attempts,maxAttempts:ROAD_MAX_ATTEMPTS,pending:st.timer!==null,delayMs:st.delayMs,cancelled:st.cancelled,exhausted:st.exhausted};
+}
+/* Cancel a pending retry and any queued road upload. An attempt
+ * still decoding settles as cancelled at its next checkpoint
+ * (before upload / before material assignment) and disposes its
+ * maps; it is not retried. A later explicit apply() overrides. */
+function cancelRoadRetry(s){
+ if(!s||typeof s!=='object')return false;
+ var st=roadRetryState(s);
+ st.cancelled=true;st.generation++;clearRoadTimer(st);
+ try{window.UniverseCancelTextureUpload?.(job=>typeof job?.tag==='string'&&job.tag.startsWith('road:'));}catch(_){}
+ return true;
+}
+function roadCancelledError(k){
+ var e=new Error('Road texture upload cancelled: road:'+k);e.roadCancelled=true;return e;
+}
 async function apply(T,L,group,obj,s){
+ if(!s||typeof s!=='object')return;
  if(s.roadMaterialPromise)return s.roadMaterialPromise;
- s.roadMaterialPromise=(async()=>{
+ var st=roadRetryState(s);
+ /* Explicit caller call: run now instead of waiting out the
+  * backoff; after exhaustion/cancel it starts a fresh chain. */
+ clearRoadTimer(st);st.generation++;
+ if(st.cancelled||st.exhausted){st.attempts=0;st.cancelled=false;st.exhausted=false;}
+ st.attempts++;
+ var roadRef=s.road;
+ let roadP;roadP=(async()=>{
+  /* Deterministic geometry fault: retrying cannot heal a
+   * missing road or a non-finite length, and dressing with a
+   * NaN length used to claim success with NaN repeats and no
+   * markings. Fail closed before any load or mutation. */
+  var roadLen=s.road?.geometry?.parameters?.depth;
+  if(!s.road||!Number.isFinite(roadLen)||roadLen<=0){
+   var badRoad=new Error('Road geometry unavailable');badRoad.roadNonRetryable=true;throw badRoad;
+  }
   /* Bounded decode: three pad-scenery maps used to decode in
      parallel outside every queue. Essential priority (launch scene),
      one at a time through the texture queue, uploads released under
      the per-frame budget before the material is used. */
-  const load=async(k,srgb)=>{const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.essential):await run();
+  const load=async(k,srgb)=>{if(st.cancelled)throw roadCancelledError(k);
+  const run=()=>new Promise((ok,bad)=>new T.TextureLoader().load('assets/terrain/road-'+k+'.jpg',ok,undefined,bad));const t=window.UniverseRuntime?await UniverseRuntime.queueTexture(run,UniverseRuntime.BASE_TEX_PRIORITY.essential,{disposeLate:t=>t.dispose?.()}):await run(); /* deep-local-87 exclusive */
+  let disposed=false;const disposeOnce=()=>{if(disposed)return;disposed=true;try{t.dispose?.();}catch(_){}};
+  try{
+  if(st.cancelled)throw roadCancelledError(k);
+  /* Corrupt decode (missing / NaN / infinite dimensions) fails
+   * closed and disposes instead of uploading a broken map. */
+  var iw=t.image?.width,ih=t.image?.height;
+  if(!Number.isFinite(iw)||!Number.isFinite(ih)||iw<=0||ih<=0)throw new Error('Road texture decode invalid: road:'+k);
   /* Phone tier: the same real asphalt maps at 1024px instead of
      2048px (48 MiB decoded -> 12 MiB) — pad scenery detail beyond
      phone resolution, capped before the upload queue releases it. */
-  if(window.UniverseRuntime?.constrained&&t.image&&Math.max(t.image.width,t.image.height)>1024){const c=document.createElement('canvas'),sc=1024/Math.max(t.image.width,t.image.height);c.width=Math.round(t.image.width*sc);c.height=Math.round(t.image.height*sc);c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image.close?.();t.image=c;t.needsUpdate=true;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=Math.min(16,window.UniverseRuntime?.effects()?.anisotropy??16);if(srgb)t.colorSpace=T.SRGBColorSpace;if(window.UniverseQueueTextureUpload)await new Promise(done=>window.UniverseQueueTextureUpload(t,done));return t;};
-  const map=await load('albedo',true),normal=await load('normal',false),roughness=await load('roughness',false);
+  if(window.UniverseRuntime?.constrained&&Math.max(iw,ih)>1024){const c=document.createElement('canvas'),sc=1024/Math.max(iw,ih);c.width=Math.max(1,Math.round(iw*sc));c.height=Math.max(1,Math.round(ih*sc));c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image.close?.();t.image=c;t.needsUpdate=true;}
+  t.wrapS=t.wrapT=T.RepeatWrapping;
+  /* NaN anisotropy must not reach the texture; fall back to the
+   * same 16 cap a sane report would give, never a quality cut. */
+  var aniso=window.UniverseRuntime?.effects()?.anisotropy;
+  t.anisotropy=Number.isFinite(aniso)&&aniso>0?Math.min(16,aniso):16;
+  if(srgb)t.colorSpace=T.SRGBColorSpace;
+  /* deep-local-105: essential upload with a settle path. This await
+     used to pass no opts, so a handler-less shed at the upload
+     queue's hard ceiling (deep-local-104) could never settle it:
+     roadMaterialPromise hung forever and the decoded map leaked.
+     Now essential + tag road:<k>; onError (shed / assignment
+     failure) and onSettle(false) (cancel by tag) reject and
+     dispose the decoded texture exactly once (guarded, so the
+     pump's onLoad + onSettle(true) pair and any duplicate settle
+     are no-ops). Success is unchanged: same texture returned,
+     never disposed. deep-local-106: a settle with no error is
+     an explicit cancel — marked so auto-retry never resurrects
+     it; a shed/assignment error stays retryable (bounded). */
+  if(window.UniverseQueueTextureUpload)await new Promise((done,fail)=>{let settled=false;const ok=()=>{if(settled)return;settled=true;done();};const bad=e=>{if(settled)return;settled=true;disposeOnce();fail(e&&typeof e==='object'?e:roadCancelledError(k));};try{window.UniverseQueueTextureUpload(t,ok,{essential:true,tag:'road:'+k,onError:bad,onSettle:uploaded=>{if(uploaded)ok();else bad();}});}catch(e){bad(e);}});
+  }catch(e){disposeOnce();throw e;}
+  return t;};
+  /* Sequential as before; if a later map fails/sheds, the maps
+     already uploaded are disposed instead of leaking (the shed
+     map itself is disposed by load's settle handler, and is not
+     in loaded, so each texture is disposed exactly once). */
+  let map,normal,roughness;const loaded=[];
+  try{map=await load('albedo',true);loaded.push(map);normal=await load('normal',false);loaded.push(normal);roughness=await load('roughness',false);loaded.push(roughness);
+   if(st.cancelled)throw roadCancelledError('apply');}
+  catch(e){for(const t of loaded)try{t.dispose?.();}catch(_){}throw e;}
   const mat=new T.MeshStandardMaterial({map,normalMap:normal,roughnessMap:roughness,normalScale:new T.Vector2(.65,.65),roughness:1,metalness:0,color:0xd6d6d6});
   let count=0;const p=new T.Vector3();
   function surface(o,force=false){
-   if(!o.isMesh||!o.geometry?.attributes?.position||Array.isArray(o.material)||o.material.transparent)return;
-   const n=(o.name+' '+(o.material.name||'')).toLowerCase();
+   if(!o.isMesh||!o.geometry?.attributes?.position||!o.material||Array.isArray(o.material)||o.material.transparent)return;
+   const n=((o.name||'')+' '+(o.material.name||'')).toLowerCase();
    if(/stripe|marking|paint|line|curb|barrier|guard|post|sign|bollard|lamp/.test(n))return;
    if(!force&&!/asphalt|tarmac|road|pavement/.test(n))return;
-   const g=o.geometry.clone(),pos=g.attributes.position,uv=new T.Float32BufferAttribute(new Float32Array(pos.count*2),2);
-   o.updateWorldMatrix(true,false);
-   for(let i=0;i<pos.count;i++){p.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);uv.setXY(i,p.x/3,p.z/3);}
+   const pos=o.geometry.attributes.position;
+   /* NaN / fractional vertex count or non-finite world position
+    * skips this mesh untouched instead of assigning NaN UVs. */
+   if(!Number.isInteger(pos.count)||pos.count<=0)return;
+   const g=o.geometry.clone(),uv=new T.Float32BufferAttribute(new Float32Array(pos.count*2),2);
+   updateWorldMatrix98(o,true,false);
+   for(let i=0;i<pos.count;i++){p.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.z)){try{g.dispose?.();}catch(_){}return;}
+    uv.setXY(i,p.x/3,p.z/3);}
    g.setAttribute('uv',uv);o.geometry=g;o.material=mat;o.receiveShadow=true;count++;
   }
-  surface(s.road,true);const ring=obj.getObjectByName('env_asphalt_ring');ring?.traverse(o=>surface(o,true));obj.getObjectByName('env_roads')?.traverse(o=>surface(o));
+  surface(s.road,true);const ring=find98(obj,'env_asphalt_ring');walk98(ring,o=>surface(o,true));walk98(find98(obj,'env_roads'),o=>surface(o));
+  /* Nothing dressed (e.g. NaN vertices skipped every mesh):
+   * do not cache a hollow success or add markings to a plain
+   * road. Dispose the maps; deterministic, so no auto-retry. */
+  if(!count){for(const t of loaded)try{t.dispose?.();}catch(_){}try{mat.dispose?.();}catch(_){}
+   var noSurface=new Error('Road surface unavailable');noSurface.roadNonRetryable=true;throw noSurface;}
   s.roadMaterials=count;dressRoad(T,s);
   // Matte edge paint, with dashed centreline on the authored service road.
-  const len=s.road.geometry.parameters.depth,paint=new T.MeshStandardMaterial({color:0xbab9ab,roughness:.95,metalness:0});
+  const len=roadLen,paint=new T.MeshStandardMaterial({color:0xbab9ab,roughness:.95,metalness:0});
   function strip(x,z,w,l){const m=new T.Mesh(new T.BoxGeometry(w,.008,l),paint);m.position.set(x,.096,z);m.name='Service road marking';s.road.add(m);}
   strip(-2.72,0,.10,len-1);strip(2.72,0,.10,len-1);
   for(let z=-len/2+4;z<len/2-4;z+=9)strip(0,z,.10,3);
@@ -38,8 +453,35 @@ async function apply(T,L,group,obj,s){
      instance counts; nothing rewrites road transforms). Freeze the
      markings; the road root stays live like the pad root. */
   if(window.LunxModel?.freezeStaticPad)s.roadFrozenTransforms=LunxModel.freezeStaticPad(s.road);
-  
- })().catch(e=>{console.warn('Asphalt PBR unavailable',e.message);s.roadMaterials=0;});
+  st.attempts=0;st.exhausted=false;
+ })().catch(e=>{/* deep-local-105: clear only our own failed promise
+     (identity check, so a replacement is never clobbered) so a
+     later apply() can retry after a shed/decode failure; success
+     stays cached as before. deep-local-106: if we cleared it
+     (nobody replaced us), the failure is retryable and the
+     attempt budget remains, schedule the bounded backoff retry
+     ourselves — the caller never re-calls. A replaced promise,
+     an explicit cancel and a deterministic fault schedule
+     nothing. */
+    var ours=s.roadMaterialPromise===roadP;
+    if(s.roadMaterialPromise===roadP)s.roadMaterialPromise=null;
+    console.warn('Asphalt PBR unavailable',e?.message);s.roadMaterials=0;
+    if(!ours||st.cancelled||e?.roadCancelled||e?.roadNonRetryable)return;
+    if(st.attempts>=ROAD_MAX_ATTEMPTS){st.exhausted=true;return;}
+    if(typeof setTimeout!=='function'){st.exhausted=true;return;}
+    var delay=ROAD_RETRY_DELAYS_MS[Math.min(st.attempts-1,ROAD_RETRY_DELAYS_MS.length-1)];
+    if(!Number.isFinite(delay)||delay<0)delay=1000;
+    var generation=++st.generation;
+    st.delayMs=delay;
+    st.timer=setTimeout(()=>{
+     if(st.generation!==generation)return;
+     st.timer=null;st.delayMs=0;
+     if(st.cancelled||s.roadMaterialPromise||s.road!==roadRef)return;
+     apply(T,L,group,obj,s);
+    },delay);
+    st.timer?.unref?.();
+  });
+ s.roadMaterialPromise=roadP;
  return s.roadMaterialPromise;
 }
 
@@ -85,8 +527,10 @@ function concreteMaps(T){
 }
 // Gravel shoulders and irregular translucent tire/dirt traces on the new service road.
 function dressRoad(T,s){
- const road=s.road;if(!road||road.userData.dressed)return;road.userData.dressed=true;
- const len=road.geometry.parameters.depth,r=random(6482),n=256,c=document.createElement('canvas');c.width=c.height=n;
+ const road=s.road;if(!road||road.userData.dressed)return;
+ const len=road.geometry?.parameters?.depth;
+ if(!Number.isFinite(len)||len<=0)return; /* NaN length: no NaN repeats, dressed stays unset for a valid retry */
+ road.userData.dressed=true;const r=random(6482),n=256,c=document.createElement('canvas');c.width=c.height=n;
  const ctx=c.getContext('2d'),im=ctx.createImageData(n,n);
  for(let i=0;i<n*n;i++){const v=94+r()*62;im.data.set([v+17,v+9,v,255],i*4);}ctx.putImageData(im,0,0);
  const map=texture(T,c,true);map.repeat.set(1,Math.max(1,len/2));
@@ -102,7 +546,7 @@ function dressRoad(T,s){
 }
 function metreUV(T,o,scale){
  const g=o.geometry.clone(),p=g.attributes.position,uv=new T.Float32BufferAttribute(new Float32Array(p.count*2),2),v=new T.Vector3();
- o.updateWorldMatrix(true,false);
+ updateWorldMatrix98(o,true,false);
  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);uv.setXY(i,v.x/scale,v.z/scale);}
  g.setAttribute('uv',uv);o.geometry=g;
 }
@@ -204,7 +648,7 @@ function shoulders(T,L,layer,group,s,report){
  if(!s.road)return;const r=random(31337);
  const maps=detailMaps(T,1207,[152,146,136],[98,95,90],242);
  const mat=new T.MeshStandardMaterial({...maps,vertexColors:true,roughness:1,metalness:0,normalScale:new T.Vector2(.9,.9),polygonOffset:true,polygonOffsetFactor:-2});
- s.road.updateWorldMatrix(true,false);
+ updateWorldMatrix98(s.road,true,false);
  const len=s.road.geometry.parameters.depth,halfW=3;
  report.shoulderMeshes=0;
  for(const side of[-1,1]){
@@ -228,7 +672,7 @@ function shoulders(T,L,layer,group,s,report){
 }
 function enhance(T,L,group,obj,s){
  if(s.realism?.root===obj)return s.realism.report;
- if(s.realism?.layer){const old=s.realism.layer;old.removeFromParent();old.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});}
+ if(s.realism?.layer){const old=s.realism.layer;old.removeFromParent();walk98(old,o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});}
  const layer=new T.Group();layer.name='Launch site detail — metres';group.add(layer);
  const report={concreteMeshes:0,vehicleMeshes:0,vehiclesScaled:0,vehiclesHidden:0,vegetationMeshes:0,treesRebuilt:0,treesExcluded:0,leafClusters:0,grassClumps:0,grassSpecies:{},maskViolations:0,grassReady:false};
  s.realism={root:obj,layer,report};
@@ -255,17 +699,17 @@ function enhance(T,L,group,obj,s){
  const acceptedTrees=[];
  const safeVehicle=(x,z,rad)=>!G.overlaps({minX:x-rad,maxX:x+rad,minZ:z-rad,maxZ:z+rad},s.clutter.landing,3)&&Math.hypot(x-L.padPos.x,z-L.padPos.z)>55;
 
- obj.updateMatrixWorld(true);
- obj.traverse(o=>{
+ updateMatrixWorld98(obj,true);
+ walk98(obj,o=>{
   if(!o.visible)return;const name=o.name.toLowerCase();
   if(plantNode.test(name)){
-   const b=new T.Box3().setFromObject(o),center=b.getCenter(new T.Vector3()),radius=footprint(b);
+   const b=box98(new T.Box3(),o),center=b.getCenter(new T.Vector3()),radius=footprint(b);
    if(G.vegetationExcluded(s,center.x,center.z,radius,true)){o.visible=false;report.treesExcluded++;return;}
    if(/^env_dl_(?:tree2?|liveoak(?:_landmark)?|birch|pine)_\d+$/.test(name))treeNodes.push(o);
   }
   if(vehicleNode.test(name))vehicleNodes.push(o);
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;
-  let ancestry='',p=o;while(p&&p!==obj){if(!p.visible)return;ancestry+=' '+p.name.toLowerCase();p=p.parent;}
+  let ancestry='',p=o,_ad=0;while(p&&p!==obj&&_ad++<512){if(!p.visible)return;ancestry+=' '+p.name.toLowerCase();p=p.parent;} /* deep-local-98 */
   const n=name+' '+(o.material.name||'').toLowerCase();
   const vehicle=/(?:^|[^a-z])(?:car|cars|truck|pickup|suv|van|vehicle|sedan|bus)(?:[^a-z]|$)/.test(ancestry+' '+n);
   const plant=/env_dl_(?:tree2?|pine|birch|dead|palm(?:_big)?|bush|liveoak(?:_landmark)?|horizon_jungle|horizon_pine|cattail|agave)_\d+/.test(ancestry);
@@ -287,7 +731,7 @@ function enhance(T,L,group,obj,s){
    o.castShadow=true;o.receiveShadow=true;report.vegetationMeshes++;
   }else if(/concrete|cement/.test(n+' '+ancestry)&&!/paint|stripe|marking|sign|bolt|pipe|grate/.test(n)&&!o.material.transparent&&o.geometry?.attributes?.position){
    // Only horizontal concrete; preserve tower, equipment, vertical faces and markings.
-   const b=new T.Box3().setFromObject(o),v=b.getSize(new T.Vector3());
+   const b=box98(new T.Box3(),o),v=b.getSize(new T.Vector3());
    if(v.x>1&&v.z>1&&v.y<Math.min(v.x,v.z)*.22){metreUV(T,o,3.5);o.material=concrete;o.receiveShadow=true;report.concreteMeshes++;}
   }
  });
@@ -295,14 +739,14 @@ function enhance(T,L,group,obj,s){
  // not on the landing envelope or in the immediate launch safety space.
  const vehicles=new Set(vehicleNodes);
  for(const o of vehicleNodes){
-  let ancestor=o.parent,names='';while(ancestor&&ancestor!==obj){if(vehicles.has(ancestor))break;names+=' '+ancestor.name;ancestor=ancestor.parent;}if(ancestor&&vehicles.has(ancestor))continue;
-  const b=new T.Box3().setFromObject(o),v=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3()),length=Math.max(v.x,v.z);
+  let ancestor=o.parent,names='',_and=0;while(ancestor&&ancestor!==obj&&_and++<512){if(vehicles.has(ancestor))break;names+=' '+ancestor.name;ancestor=ancestor.parent;}if(ancestor&&vehicles.has(ancestor))continue;
+  const b=box98(new T.Box3(),o),v=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3()),length=Math.max(v.x,v.z);
   if(!Number.isFinite(length)||length<.5||v.y<.3)continue;
   const target=/truck|bus/i.test(o.name)?6.4:4.7;
-  if(length<target*.72||length>target*1.28){o.scale.multiplyScalar(target/length);o.updateWorldMatrix(true,true);
-   const after=new T.Box3().setFromObject(o),ac=after.getCenter(new T.Vector3()),wp=o.getWorldPosition(new T.Vector3());
-   wp.add(new T.Vector3(c.x-ac.x,b.min.y-after.min.y,c.z-ac.z));o.position.copy(o.parent.worldToLocal(wp));o.updateWorldMatrix(true,true);report.vehiclesScaled++;}
-  const bb=new T.Box3().setFromObject(o),center=bb.getCenter(new T.Vector3()),radius=footprint(bb);
+  if(length<target*.72||length>target*1.28){o.scale.multiplyScalar(target/length);updateWorldMatrix98(o,true,true);
+   const after=box98(new T.Box3(),o),ac=after.getCenter(new T.Vector3()),wp=getWorldPosition98(o,new T.Vector3());
+   wp.add(new T.Vector3(c.x-ac.x,b.min.y-after.min.y,c.z-ac.z));o.position.copy(worldToLocal98(o.parent,wp));updateWorldMatrix98(o,true,true);report.vehiclesScaled++;}
+  const bb=box98(new T.Box3(),o),center=bb.getCenter(new T.Vector3()),radius=footprint(bb);
   const staged=/parking|service|staging|garage/i.test(names+' '+o.name);
   const roadside=G.segmentHits(s.clutter.roadA,s.clutter.roadB,{minX:center.x-radius,maxX:center.x+radius,minZ:center.z-radius,maxZ:center.z+radius},14);
   const onRoad=G.segmentHits(s.clutter.roadA,s.clutter.roadB,{minX:center.x-radius,maxX:center.x+radius,minZ:center.z-radius,maxZ:center.z+radius},3.1);
@@ -313,8 +757,8 @@ function enhance(T,L,group,obj,s){
  function branch(from,to,radius){dir.subVectors(to,from);const len=dir.length();if(len<.05)return;branches.push({p:from.clone().add(to).multiplyScalar(.5),q:new T.Quaternion().setFromUnitVectors(up,dir.normalize()),s:new T.Vector3(radius,len,radius),c:new T.Color().setRGB(.78+r()*.19,.76+r()*.20,.70+r()*.22)});}
  // Preserve authored tree locations, replace only close-range broadleaf/pine silhouettes.
  for(const o of treeNodes){
-  if(seen.has(o)||!o.visible)continue;let parent=o.parent,visible=true;while(parent&&parent!==obj){if(!parent.visible||seen.has(parent)){visible=false;break;}parent=parent.parent;}if(!visible)continue;
-  const box=new T.Box3().setFromObject(o),size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3()),h=size.y*(.78+r()*.48),w=Math.max(size.x,size.z)*(.75+r()*.50);
+  if(seen.has(o)||!o.visible)continue;let parent=o.parent,visible=true,_pvd=0;while(parent&&parent!==obj){if(!parent.visible||seen.has(parent)||_pvd++>=512){visible=false;break;}parent=parent.parent;}if(!visible)continue;
+  const box=box98(new T.Box3(),o),size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3()),h=size.y*(.78+r()*.48),w=Math.max(size.x,size.z)*(.75+r()*.50);
   if(!Number.isFinite(h+w)||h<1.8||h>28||w<.65||Math.hypot(center.x-L.padPos.x,center.z-L.padPos.z)>300||report.treesRebuilt>=180)continue;
   // Break authored rows using bounded deterministic offsets and reject overlaps.
   const old=center.clone();center.x+=(r()-.5)*8;center.z+=(r()-.5)*8;
@@ -394,13 +838,18 @@ function grassFraction(projectedPixels,quality){
  * cell is near, so its fraction is 1 or 1/2 and the loss is bounded;
  * cells across the pad still order correctly from that viewpoint. */
 function sortGrassNearFar(list,ref){
- const rx=ref?.x??0,rz=ref?.z??0;
- return list.sort((a,b)=>((a.p.x-rx)**2+(a.p.z-rz)**2)-((b.p.x-rx)**2+(b.p.z-rz)**2));
+ const rx=Number.isFinite(ref?.x)?ref.x:0,rz=Number.isFinite(ref?.z)?ref.z:0;
+ const dist=v=>{const d=(v.p.x-rx)**2+(v.p.z-rz)**2;return Number.isFinite(d)?d:Infinity;};
+ return list.sort((a,b)=>{const da=dist(a),db=dist(b);return da<db?-1:da>db?1:0;});
 }
 function updateGrassLOD(L,camera,viewportH,quality){
  const st=L?.siteGrade?.realism,tiles=st?.grassTiles;
  if(!tiles||!camera)return null;
- const focal=Math.max(1,viewportH)/(2*Math.tan((camera.fov||60)*Math.PI/360));
+ /* Invalid viewport/fov leaves counts untouched (full quality)
+  * instead of a NaN focal length silently truncating grass. */
+ if(!Number.isFinite(viewportH)||viewportH<=0)return null;
+ const fov=Number.isFinite(camera.fov)&&camera.fov>0&&camera.fov<180?camera.fov:60;
+ const focal=Math.max(1,viewportH)/(2*Math.tan(fov*Math.PI/360));
  const report={total:0,submitted:0,tiles:tiles.length,active:0};
  for(const tile of tiles){
   const p=camera.position,b=tile.bounds;
@@ -408,6 +857,7 @@ function updateGrassLOD(L,camera,viewportH,quality){
   const px=tile.maxSize*focal/d,desired=grassFraction(px,quality);
   const fraction=desired;
   tile.lastPx=px;tile.fraction=fraction;
+  if(!Number.isFinite(tile.count)||tile.count<0)continue;
   tile.mesh.count=Math.min(tile.count,Math.ceil(tile.count*fraction));report.total+=tile.count;report.submitted+=tile.mesh.count;if(tile.mesh.count)report.active++;
  }
  st.report.grassLOD=report;return report;
@@ -415,6 +865,7 @@ function updateGrassLOD(L,camera,viewportH,quality){
 function grass(T,group){
  const s=group.userData.siteGrade,st=s?.realism,cfg=group.userData.surfaceConfig,hd=group.userData.siteImagery,G=window.UniverseSiteGrade;
  if(!st||st.grassReady||!cfg?.realDem||!hd?.map?.image||!window.UniverseTerrain)return;
+ if(!Number.isFinite(hd.span)||hd.span<=0)return; /* NaN span sampled nothing yet marked grass ready */
  const canvas=document.createElement('canvas');canvas.width=canvas.height=1024;const ctx=canvas.getContext('2d',{willReadFrequently:true});let pixels;
  try{ctx.drawImage(hd.map.image,0,0,1024,1024);pixels=ctx.getImageData(0,0,1024,1024).data;}catch(e){console.warn('Grass imagery sampling unavailable',e.message);return;}
  const r=random(87212),items=species.map(()=>[]),patch=(x,z)=>.5+.23*Math.sin(x*.072+Math.sin(z*.11))+.18*Math.cos(z*.088-x*.027)+.09*Math.sin(x*.37+z*.28);
@@ -458,5 +909,5 @@ function grass(T,group){
  
 }
 
-window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD,sortGrassNearFar};
+window.UniverseRoadMaterials={apply,enhance,grass,grassFraction,updateGrassLOD,sortGrassNearFar,walkStats98,cancelRoadRetry,roadRetryReport};
 })();

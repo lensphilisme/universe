@@ -255,8 +255,11 @@ test('cruise corrections and elliptical capture from transfer state, stable drif
 });
 
 test('panel prices Mars total mission and states the wall', () => {
-  assert.match(app, /Mars ORBIT \(not just departure\) needs ~5,350 m\/s total ideal/);
-  assert.match(app, /beyond Falcon Heavy lift in this model even expendable/);
-  assert.match(app, /missed Mars by ~103M km/);
-  assert.match(app, /life support, radiation and power for a ~7-month cruise are not modelled/);
+  // Total-mission copy lives in the walkthrough teaching cards
+  // (deep-local-54), not app.js panel strings.
+  const wt = readFileSync(new URL('../universe-walkthrough.js', import.meta.url), 'utf8');
+  assert.match(wt, /Mars ORBIT \(not just departure\) needs ~5,350 m\/s total ideal/);
+  assert.match(wt, /beyond Falcon Heavy lift in this model even expendable/);
+  assert.match(wt, /missed Mars by ~103M km/);
+  assert.match(wt, /life support, radiation and power for a ~7-month cruise are not modelled/);
 });

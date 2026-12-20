@@ -271,16 +271,16 @@ test('sonic boom detector: descending Mach-1 crossing only, re-arms', () => {
 });
 
 test('production wiring: script loaded, physics fed, release on exit', () => {
-  const index = read('index.html');
+  const index = read('tools/shell.html');
   assert.ok(!index.includes('universe-audio.js'),
     'audio module stays out of the cold entry shell (polish31 budget)');
   const app = read('app.js');
-  assert.ok(app.includes("sc.src='universe-audio.js?v='"),
+  assert.ok(app.includes("UniverseBuild.versionedUrl('universe-audio.js'"),
     'audio module lazy-loads on first gesture');
-  assert.ok(app.includes('lcAudioFrame(st,st._audioSources||[],t)'),
+  assert.ok(app.includes('lcAudioFrame(st,st._audioSources||_EMPTY_SOURCES,t)'),
     'launch frame feeds solver sources');
-  assert.ok(app.includes('thrustN:snap.actualThrustN'), 'live thrust, not script');
-  assert.ok(app.includes('qPa:snap.q'), 'live q for aero roar');
+  assert.ok(app.includes("_audioSource(st,0,'main',snap.actualThrustN||0"), 'live thrust, not script');
+  assert.ok(app.includes('snap.downrangeM,snap.q||0'), 'live q for aero roar');
   assert.ok(app.includes('lcBoomCheck(st,\'booster\''), 'booster boom wired');
   assert.ok(app.includes("lcThump(_rev.type,_rev.altitude,0)"),
     'chute events wired');
@@ -291,5 +291,5 @@ test('production wiring: script loaded, physics fed, release on exit', () => {
   assert.ok(!app.includes('lcAudioSet('), 'old fixed-level path gone');
   assert.ok(!app.includes('0.14+0.3*Math.max(thrust'), 'old gain formula gone');
   const integration = read('universe-integration.js');
-  assert.ok(integration.includes('onSound'), 'cockpit sound button wired');
+  assert.ok(!integration.includes('onSound'), 'cockpit panel removed deep-local-64');
 });

@@ -3,7 +3,8 @@ const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const model=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
 test('deep-local-37 impact judged in body-relative frame, not frozen centre',()=>{
  assert.match(app,/deep-local-37: impact in body-relative frame/);
- assert.match(app,/const rel0=P\.sub\(previous,x\.p\),rel1=P\.sub\(state\.p,endC\)/);
+ assert.match(app,/rel0\[0\]=previous\[0\]-x\.p\[0\]/); /* deep-local-74 impact scratches, same body-relative rel0/rel1 */
+ assert.match(app,/rel1\[0\]=state\.p\[0\]-endC\[0\]/);
  // Geometry proof: 195 km orbit, ds=20 s, Earth heliocentric 29.8 km/s.
  // Old frozen-centre segment crosses Earth disc; relative segment does not.
  const R=6371000,r=R+195000,w=7800/r,ds=20,V=29800;

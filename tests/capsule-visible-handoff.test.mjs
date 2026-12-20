@@ -22,7 +22,7 @@ test('takeover-9: no duplicate preload; launch capsule adopted', () => {
 
 test('handoff engages chase through retrying ensure, not a bare click', () => {
   const cont = app.match(/function lcContinueDragon\(st\)\{([\s\S]*?)\n\}/)[1];
-  assert.match(cont, /ensureCapsuleChase\(physicalTransfer,chase\)/);
+  assert.match(cont, /ensureCapsuleChase\(S\.flight\.physicalTransfer,chase\)/);
   assert.match(app, /function ensureCapsuleChase\(f,btn,attempt=0\)/);
   assert.match(app, /attempt<3/);
   assert.match(app, /capsuleChaseWanted/);
@@ -47,7 +47,7 @@ test('ensureCapsuleChase: ready model chases now; slow load chases on resolve; f
   ctx.window = ctx; ctx.self = ctx;
   Object.assign(ctx, {
     destinationReturnModel: null, destinationReturnLoad: null,
-    physicalTransfer: null, renderer: {},
+    S: { flight: { physicalTransfer: null } }, renderer: {}, /* deep-local-65 UniverseState store */
     location: { search: '' },
     document: { getElementById: () => ({ value: 'moon' }) },
     UniverseFlightRecorder: { event: (t, d) => events.push([t, d]) },
@@ -64,7 +64,7 @@ test('ensureCapsuleChase: ready model chases now; slow load chases on resolve; f
   let resolveLoad;
   loadImpl = () => new Promise(r => { resolveLoad = r; });
   const f = { chase: false };
-  ctx.physicalTransfer = f;
+  ctx.S.flight.physicalTransfer = f;
   ctx.ensureCapsuleChase(f, null);
   assert.equal(f.chase, false, 'not chasing before model ready');
   assert.equal(f.capsuleChaseWanted, true);
@@ -77,7 +77,7 @@ test('ensureCapsuleChase: ready model chases now; slow load chases on resolve; f
 
   // Already-ready model: immediate chase (preloaded route).
   const f2 = { chase: false };
-  ctx.physicalTransfer = f2;
+  ctx.S.flight.physicalTransfer = f2;
   ctx.ensureCapsuleChase(f2, null);
   assert.equal(f2.chase, true, 'preloaded capsule chases immediately at handoff');
 });

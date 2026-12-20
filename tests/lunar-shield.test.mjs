@@ -6,7 +6,7 @@ import '../universe-physics.js';
 
 const P = globalThis.UniversePhysics;
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const index = readFileSync(new URL('../tools/shell.html', import.meta.url), 'utf8');
 const RE = P.bodies.earth[0], muE = P.bodies.earth[1];
 const muM = P.bodies.moon[1], RM = P.bodies.moon[0];
 const earth = { id: 'earth', p: [0, 0, 0], v: [0, 0, 0], mu: muE, radius: RE };

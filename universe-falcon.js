@@ -324,15 +324,22 @@
   // Sutton-Graves heat flux; broadside flight exposes the tank side,
   // so the flux grows with sin^2(alpha). Simulator calibration.
   function boosterHeatFlux(rho, speed, alphaDeg) {
-    var f = 1 + 2 * Math.pow(Math.sin(alphaDeg * DEG), 2);
-    return BOOSTER_HEAT_COEFF * Math.sqrt(Math.max(0, rho) / 1.8) *
-      Math.pow(Math.max(0, speed), 3) * f;
+    /* deep-local-98: Math.max(0, NaN) is NaN, so a poisoned density/
+       speed/alpha read as NaN flux and every heating comparison
+       against it was false (no damage ever). Non-finite reads 0. */
+    var r = Number.isFinite(rho) ? Math.max(0, rho) : 0;
+    var v = Number.isFinite(speed) ? Math.max(0, speed) : 0;
+    var al = Number.isFinite(alphaDeg) ? alphaDeg : 0;
+    var f = 1 + 2 * Math.pow(Math.sin(al * DEG), 2);
+    return BOOSTER_HEAT_COEFF * Math.sqrt(r / 1.8) *
+      Math.pow(v, 3) * f;
   }
   // Propellant the landing burn needs from the drag-limited terminal
   // velocity at sea level, plus a margin for gravity losses and the
   // horizontal correction. Used to keep the entry burn from spending
   // the landing reserve.
   function boosterLandingReserveKg(massKg) {
+    if (!(massKg > 0) || !Number.isFinite(massKg)) return 0; /* deep-local-98 */
     var vTerm = Math.sqrt(2 * massKg * 9.80665 /
       (1.225 * 1.5 * VEHICLE.referenceAreaM2));
     var dv = vTerm + 200;
@@ -355,7 +362,8 @@
     var landingKg = boosterLandingReserveKg(
       VEHICLE.stage1.dryMassKg + 5500);
     var entryDvMps = clamp(
-      0.32 * ((separationSpeedRelMps || 0) - 1300), 140, 480);
+      0.32 * ((Number.isFinite(separationSpeedRelMps) ?
+        separationSpeedRelMps : 0) - 1300), 140, 480); /* deep-local-98 */
     var floorMassKg = VEHICLE.stage1.dryMassKg + landingKg;
     var entryKg = floorMassKg *
       (1 - Math.exp(-entryDvMps / (VEHICLE.stage1.ispVacuumS * G0)));
@@ -374,6 +382,7 @@
    * 35 t/core and the nominal 60% at 60 t/core; the Max-Q floor
    * tracks 5 points under the factor, capped at the nominal 55%. */
   function centreThrottleFactorForReserve(reserveKg) {
+    if (!Number.isFinite(reserveKg)) reserveKg = 60000; /* deep-local-98: NaN clamp was NaN throttle */
     var f = HEAVY.centreThrottleMinFactor +
       (reserveKg - 35000) / 25000 *
       (HEAVY.centreThrottleFactor - HEAVY.centreThrottleMinFactor);
@@ -389,7 +398,8 @@
       HEAVY.centreThrottleFloor);
   }
   function centreRecoveryMinKg(separationSpeedRelMps) {
-    var ratio = (separationSpeedRelMps || 3900) / 3900;
+    var ratio = (Number.isFinite(separationSpeedRelMps) &&
+      separationSpeedRelMps > 0 ? separationSpeedRelMps : 3900) / 3900; /* deep-local-98 */
     return clamp(HEAVY.centreRecoveryMinPropellantKg * ratio * ratio,
       10000, 30000);
   }
@@ -398,13 +408,75 @@
   // pitch/yaw (about Y/Z) are the large transverse values.
   // Sim.inertiaCylinder assumes the axis is body Z; permute it.
   function boosterInertia(massKg) {
-    var c = Sim.inertiaCylinder(massKg, BOOSTER_RADIUS_M, BOOSTER_LENGTH_M);
-    return [c[2], c[0], c[1]];
+    var iz = 0.5 * massKg * BOOSTER_RADIUS_M * BOOSTER_RADIUS_M;
+    var ix = massKg * (3 * BOOSTER_RADIUS_M * BOOSTER_RADIUS_M +
+      BOOSTER_LENGTH_M * BOOSTER_LENGTH_M) / 12;
+    return [iz, ix, ix];
+  }
+  function dot3(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function norm3(a) { return Math.hypot(a[0], a[1], a[2]); }
+  // unitInto(out, a): Sim.vUnit(a) written into out.
+  function unitInto(out, a) {
+    var n = norm3(a);
+    if (n > 0) { var s = 1 / n; out[0] = a[0] * s; out[1] = a[1] * s; out[2] = a[2] * s; }
+    else { out[0] = 0; out[1] = 0; out[2] = 0; }
+    return out;
+  }
+  function quatRotateInto(out, q, v) {
+    var t0 = (q[1] * v[2] - q[2] * v[1]) * 2;
+    var t1 = (q[2] * v[0] - q[0] * v[2]) * 2;
+    var t2 = (q[0] * v[1] - q[1] * v[0]) * 2;
+    out[0] = v[0] + (t0 * q[3] + (q[1] * t2 - q[2] * t1));
+    out[1] = v[1] + (t1 * q[3] + (q[2] * t0 - q[0] * t2));
+    out[2] = v[2] + (t2 * q[3] + (q[0] * t1 - q[1] * t0));
+    return out;
+  }
+  function quatMultiplyInto(out, a, b) {
+    var a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3];
+    var b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
+    out[0] = a3 * b0 + a0 * b3 + a1 * b2 - a2 * b1;
+    out[1] = a3 * b1 - a0 * b2 + a1 * b3 + a2 * b0;
+    out[2] = a3 * b2 + a0 * b1 - a1 * b0 + a2 * b3;
+    out[3] = a3 * b3 - a0 * b0 - a1 * b1 - a2 * b2;
+    return out;
+  }
+  function quatConjugateInto(out, q) {
+    out[0] = -q[0]; out[1] = -q[1]; out[2] = -q[2]; out[3] = q[3]; return out;
+  }
+  function quatNormalizeInto(out, q) {
+    var n = Math.hypot(q[0], q[1], q[2], q[3]);
+    if (n > 0) { out[0] = q[0] / n; out[1] = q[1] / n; out[2] = q[2] / n; out[3] = q[3] / n; }
+    else { out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1; }
+    return out;
+  }
+  var _quatAxis = [0, 0, 0];
+  var X_AXIS = [1, 0, 0], Y_AXIS = [0, 1, 0], Z_AXIS = [0, 0, 1], ZERO_DIR = [0, 0, 0];
+  function quatFromAxisAngleInto(out, axis, angle) {
+    unitInto(_quatAxis, axis);
+    var s = Math.sin(angle / 2);
+    out[0] = _quatAxis[0] * s; out[1] = _quatAxis[1] * s;
+    out[2] = _quatAxis[2] * s; out[3] = Math.cos(angle / 2);
+    return out;
+  }
+  function enginesLitFor(corePhase, coreThrottle) {
+    if (!(coreThrottle > 0.01)) return 0;
+    if (corePhase === 'attached') return 9;
+    if (corePhase === 'boostback' || corePhase === 'entryburn') return 3;
+    if (corePhase === 'landingburn') return 1;
+    return 0;
   }
 
   /* ---------------- small helpers ---------------- */
   function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
   function wrapPi(a) {
+    /* deep-local-98: a non-finite angle hung forever (Infinity
+       minus 2pi is still Infinity) and a huge finite angle needed
+       ~a/2pi iterations — reachable via a manual-pitch option of
+       1e999 from the numeric input. Small angles keep the exact
+       repeated-subtraction result; large ones reduce modulo first
+       (at most one correction loop), non-finite stays NaN-honest. */
+    if (!Number.isFinite(a)) return NaN;
+    if (a > 8 * Math.PI || a < -8 * Math.PI) a %= 2 * Math.PI;
     while (a > Math.PI) a -= 2 * Math.PI;
     while (a <= -Math.PI) a += 2 * Math.PI;
     return a;
@@ -412,13 +484,25 @@
   function smoothstep(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
   // Local frame at an inertial position: up = radial out, east = prograde
   // horizontal (direction of Earth rotation / downrange).
-  function localFrame(pos) {
-    var up = Sim.vUnit(pos);
-    var horizontal=Math.hypot(up[0],up[1]);
-    var east=horizontal>1e-12?[-up[1]/horizontal,up[0]/horizontal,0]:[0,1,0];
-    return { up: up, east: east, north: Sim.vUnit(Sim.vCross(up,east)) };
+  function localFrameInto(out, pos) {
+    var up = out.up, east = out.east, north = out.north;
+    unitInto(up, pos);
+    var horizontal = Math.hypot(up[0], up[1]);
+    if (horizontal > 1e-12) {
+      east[0] = -up[1] / horizontal; east[1] = up[0] / horizontal; east[2] = 0;
+    } else { east[0] = 0; east[1] = 1; east[2] = 0; }
+    var nx = up[1] * east[2] - up[2] * east[1];
+    var ny = up[2] * east[0] - up[0] * east[2];
+    var nz = up[0] * east[1] - up[1] * east[0];
+    var nn = Math.hypot(nx, ny, nz);
+    if (nn > 0) { var s = 1 / nn; north[0] = nx * s; north[1] = ny * s; north[2] = nz * s; }
+    else { north[0] = 0; north[1] = 0; north[2] = 0; }
+    return out;
   }
-  function altitudeOf(pos) { var a = Sim.vNorm(pos) - R_EARTH; return Math.abs(a) < 1e-6 ? 0 : a; }
+  function localFrame(pos) {
+    return localFrameInto({ up: [0, 0, 0], east: [0, 0, 0], north: [0, 0, 0] }, pos);
+  }
+  function altitudeOf(pos) { var a = norm3(pos) - R_EARTH; return Math.abs(a) < 1e-6 ? 0 : a; }
   // Geographic site at arc distance downrangeM east of the pad along
   // the pad's east great circle, rotating with the Earth. At t=0 the
   // pad is R*[cos(lat), 0, sin(lat)]; east is +Y.
@@ -431,18 +515,24 @@
   }
   function sitePositionAt(t, downrangeM) {
     var d = (downrangeM || 0) / R_EARTH;
-    var p0 = Sim.vScale(Sim.vAdd(Sim.vScale(PAD_UP0, Math.cos(d)),
-      Sim.vScale(PAD_EAST0, Math.sin(d))), R_EARTH);
-    return rotateZ(p0, OMEGA * t);
+    var cd = Math.cos(d), sd = Math.sin(d);
+    var x = (PAD_UP0[0] * cd + PAD_EAST0[0] * sd) * R_EARTH;
+    var y = (PAD_UP0[1] * cd + PAD_EAST0[1] * sd) * R_EARTH;
+    var z = (PAD_UP0[2] * cd + PAD_EAST0[2] * sd) * R_EARTH;
+    var a = OMEGA * t, c = Math.cos(a), s = Math.sin(a);
+    return [c * x - s * y, s * x + c * y, z];
   }
   // Signed arc distance east of the pad along its east great circle:
   // decompose the position direction on the rotating pad/east basis.
   function downrangeOf(pos, t) {
-    var hat = Sim.vUnit(pos);
-    var padHat = rotateZ(PAD_UP0, OMEGA * t);
-    var eastHat = rotateZ(PAD_EAST0, OMEGA * t);
-    return Math.atan2(Sim.vDot(hat, eastHat),
-      Sim.vDot(hat, padHat)) * R_EARTH;
+    var n = norm3(pos), hs = n > 0 ? 1 / n : 0;
+    var hx = n > 0 ? pos[0] * hs : 0, hy = n > 0 ? pos[1] * hs : 0,
+        hz = n > 0 ? pos[2] * hs : 0;
+    var a = OMEGA * t, c = Math.cos(a), s = Math.sin(a);
+    var px = c * PAD_UP0[0] - s * PAD_UP0[1], py = s * PAD_UP0[0] + c * PAD_UP0[1];
+    var ex = c * PAD_EAST0[0] - s * PAD_EAST0[1], ey = s * PAD_EAST0[0] + c * PAD_EAST0[1];
+    return Math.atan2(hx * ex + hy * ey + hz * PAD_EAST0[2],
+      hx * px + hy * py + hz * PAD_UP0[2]) * R_EARTH;
   }
   function arcErrorTo(pos, t, siteDownrangeM) {
     return wrapPi((siteDownrangeM - downrangeOf(pos, t)) / R_EARTH) *
@@ -454,30 +544,43 @@
   // circle (the ascent plane at latitude 28.6 deg leaves it), so
   // stationing iterates on the full direction.
   function siteHat0FromDownrange(downrangeM) {
-    return Sim.vUnit(sitePositionAt(0, downrangeM || 0));
+    return unitInto([0, 0, 0], sitePositionAt(0, downrangeM || 0));
+  }
+  function sitePositionFromHatInto(out, t, hat0) {
+    var a = OMEGA * t, c = Math.cos(a), s = Math.sin(a);
+    out[0] = (c * hat0[0] - s * hat0[1]) * R_EARTH;
+    out[1] = (s * hat0[0] + c * hat0[1]) * R_EARTH;
+    out[2] = hat0[2] * R_EARTH;
+    return out;
   }
   function sitePositionFromHat(t, hat0) {
-    return Sim.vScale(rotateZ(hat0, OMEGA * t), R_EARTH);
+    return sitePositionFromHatInto([0, 0, 0], t, hat0);
   }
   // Air-relative velocity: atmosphere co-rotates with the Earth.
   function airRelativeVelocity(pos, vel) {
     return [vel[0] + OMEGA * pos[1], vel[1] - OMEGA * pos[0], vel[2]];
   }
   function dynamicPressure(pos, vel) {
-    var rho = Sim.airDensity(EARTH, Math.max(0, altitudeOf(pos)));
-    var v = Sim.vNorm(airRelativeVelocity(pos, vel));
+    if (!pos || !vel) return 0; /* deep-local-98 */
+    var rho = Sim.airDensity(EARTH, Math.max(0, altitudeOf(pos) || 0));
+    var v = Math.hypot(vel[0] + OMEGA * pos[1], vel[1] - OMEGA * pos[0], vel[2]);
     return 0.5 * rho * v * v;
   }
   // Merlin thrust/Isp interpolate sea-level -> vacuum with ambient
   // pressure ratio (US76 pressure table, anticipate-4 math audit).
-  function merlinAt(altitude, engines) {
-    var pRatio = clamp(Sim.airPressureRatio ? Sim.airPressureRatio(EARTH, Math.max(0, altitude)) : Sim.airDensity(EARTH, Math.max(0, altitude)) / EARTH.rho0, 0, 1);
+  function merlinInto(out, altitude, engines) {
+    var altM = Number.isFinite(altitude) ? Math.max(0, altitude) : 0; /* deep-local-98: NaN altitude gave NaN thrust/Isp */
+    var pRatio = clamp(Sim.airPressureRatio ? Sim.airPressureRatio(EARTH, altM) : Sim.airDensity(EARTH, altM) / EARTH.rho0, 0, 1);
+    if (!Number.isFinite(pRatio)) pRatio = 1;
+    if (!Number.isFinite(engines) || engines < 0) engines = 0;
     var s1 = VEHICLE.stage1;
-    return {
-      thrustN: engines * (s1.thrustVacuumPerEngineN -
-        (s1.thrustVacuumPerEngineN - s1.thrustSeaLevelPerEngineN) * pRatio),
-      ispS: s1.ispVacuumS - (s1.ispVacuumS - s1.ispSeaLevelS) * pRatio
-    };
+    out.thrustN = engines * (s1.thrustVacuumPerEngineN -
+      (s1.thrustVacuumPerEngineN - s1.thrustSeaLevelPerEngineN) * pRatio);
+    out.ispS = s1.ispVacuumS - (s1.ispVacuumS - s1.ispSeaLevelS) * pRatio;
+    return out;
+  }
+  function merlinAt(altitude, engines) {
+    return merlinInto({ thrustN: 0, ispS: 0 }, altitude, engines);
   }
 
   /* ---------------- guidance programmes (pure, exported) ----------------
@@ -489,6 +592,7 @@
     [1400, 58], [1750, 65], [2100, 71], [2500, 76], [3200, 80]
   ];
   function pitchProgrammeDeg(speed) {
+    if (!Number.isFinite(speed)) speed = 0; /* deep-local-98: NaN speed fell through to max pitch */
     if (speed <= PITCH_TABLE[0][0]) return PITCH_TABLE[0][1];
     for (var i = 1; i < PITCH_TABLE.length; i++) {
       if (speed <= PITCH_TABLE[i][0]) {
@@ -505,7 +609,11 @@
    * bucket band, and returns to 1 as q falls past the peak. */
   function throttleBucket(q, qRate, altitude) {
     if (altitude > 30000) return 1;
-    var qPredicted = Math.max(q, q + Math.max(0, qRate) * 4);
+    /* deep-local-98: NaN q/qRate gave NaN throttle, which then
+       poisoned the throttle state for the rest of the flight. */
+    var qq = Number.isFinite(q) ? q : 0;
+    var qr = Number.isFinite(qRate) ? Math.max(0, qRate) : 0;
+    var qPredicted = Math.max(qq, qq + qr * 4);
     return 1 - 0.38 * smoothstep((qPredicted - 14000) / 14000);
   }
 
@@ -561,6 +669,34 @@
    * The remaining figure is continuous at side separation by construction:
    * with side usable = 0, burn A vanishes and burn B is exactly the
    * post-separation centre-only figure. */
+  function heavyFirstStageDv(sideKg, centreKg, upperKg, ispB, f, reserveKg) {
+    var s1DryKg = VEHICLE.stage1.dryMassKg;
+    var sideUsable = Math.max(0, sideKg - reserveKg);
+    var centreUsable = Math.max(0, centreKg - reserveKg);
+    var massNow = 3 * s1DryKg + 2 * sideKg + centreKg + upperKg;
+    var centreBurnA = Math.min(centreUsable, f * sideUsable);
+    // If the centre would hit its reserve first (manual equal
+    // throttling), burn A is centre-limited and the sides keep the
+    // rest; approximate by scaling the side burn to match.
+    var sideBurnA = centreBurnA < f * sideUsable && f > 0
+      ? centreBurnA / f : sideUsable;
+    var massAEnd = massNow - (2 * sideBurnA + centreBurnA);
+    var dv = ispB * G0 * Math.log(massNow / massAEnd);
+    var massBStart = massAEnd - 2 * (s1DryKg + (sideKg - sideBurnA));
+    var centreBurnB = centreUsable - centreBurnA;
+    if (centreBurnB > 0 && massBStart - centreBurnB > 0) {
+      dv += VEHICLE.stage1.ispVacuumS * G0 *
+        Math.log(massBStart / (massBStart - centreBurnB));
+    }
+    return dv;
+  }
+  function heavyCorePhase(cores, id) {
+    if (!cores) return null;
+    for (var i = 0; i < cores.length; i++) {
+      if (cores[i].id === id) return cores[i].phase;
+    }
+    return null;
+  }
   function heavyDeltaVFromSnapshot(snap, dragonKg, s2Kg, reserveKg) {
     var s1DryKg = VEHICLE.stage1.dryMassKg;
     var s1CapKg = VEHICLE.stage1.propellantKg;
@@ -569,43 +705,15 @@
     var isp1 = stage1EffectiveIspS(snap.altitude), isp2 = VEHICLE.stage2.ispVacuumS;
     var f = centreThrottleFactorForReserve(reserveKg);
     var dryUpperKg = dragonKg + s2DryKg;
-    function firstStageDv(sideKg, centreKg, upperKg, ispUse) {
-      var ispB = ispUse || isp1;
-      var sideUsable = Math.max(0, sideKg - reserveKg);
-      var centreUsable = Math.max(0, centreKg - reserveKg);
-      var massNow = 3 * s1DryKg + 2 * sideKg + centreKg + upperKg;
-      var centreBurnA = Math.min(centreUsable, f * sideUsable);
-      // If the centre would hit its reserve first (manual equal
-      // throttling), burn A is centre-limited and the sides keep the
-      // rest; approximate by scaling the side burn to match.
-      var sideBurnA = centreBurnA < f * sideUsable && f > 0
-        ? centreBurnA / f : sideUsable;
-      var massAEnd = massNow - (2 * sideBurnA + centreBurnA);
-      var dv = ispB * G0 * Math.log(massNow / massAEnd);
-      var massBStart = massAEnd - 2 * (s1DryKg + (sideKg - sideBurnA));
-      var centreBurnB = centreUsable - centreBurnA;
-      if (centreBurnB > 0 && massBStart - centreBurnB > 0) {
-        dv += VEHICLE.stage1.ispVacuumS * G0 *
-          Math.log(massBStart / (massBStart - centreBurnB));
-      }
-      return dv;
-    }
     var budget = isp2 * G0 * Math.log((dryUpperKg + s2CapKg) / dryUpperKg) +
-      firstStageDv(s1CapKg, s1CapKg, dryUpperKg + s2CapKg,
-        stage1EffectiveIspS(0));
+      heavyFirstStageDv(s1CapKg, s1CapKg, dryUpperKg + s2CapKg,
+        stage1EffectiveIspS(0), f, reserveKg);
     var remaining = snap.phase === 'dragon-coast' || snap.spentUpper ? 0
       : isp2 * G0 * Math.log((dryUpperKg + s2Kg) / dryUpperKg);
     var cores = Array.isArray(snap.cores) ? snap.cores : null;
-    function corePhase(id) {
-      if (!cores) return null;
-      for (var i = 0; i < cores.length; i++) {
-        if (cores[i].id === id) return cores[i].phase;
-      }
-      return null;
-    }
-    var centreAttached = cores ? corePhase('centre') === 'attached'
+    var centreAttached = cores ? heavyCorePhase(cores, 'centre') === 'attached'
       : !!(snap.booster && snap.booster.phase === 'attached');
-    var sidesAttached = cores ? corePhase('side-left') === 'attached'
+    var sidesAttached = cores ? heavyCorePhase(cores, 'side-left') === 'attached'
       : typeof snap.propellant.sideKg === 'number' &&
         snap.propellant.sideKg > reserveKg && centreAttached;
     if (centreAttached && sidesAttached) {
@@ -613,7 +721,7 @@
       var centreKg = typeof snap.propellant.centreKg === 'number'
         ? snap.propellant.centreKg : snap.propellant.stage1Kg;
       if (!(sideKg >= 0) || !(centreKg >= 0)) return null;
-      remaining += firstStageDv(sideKg, centreKg, dryUpperKg + s2Kg);
+      remaining += heavyFirstStageDv(sideKg, centreKg, dryUpperKg + s2Kg, isp1, f, reserveKg);
     } else if (centreAttached) {
       var centreOnlyKg = typeof snap.propellant.centreKg === 'number'
         ? snap.propellant.centreKg : snap.propellant.stage1Kg;
@@ -632,15 +740,15 @@
   }
   function deltaVFromSnapshot(snap) {
     if (!snap || !snap.propellant) return null;
-    var dragonKg = typeof snap.dragonMassKg === 'number'
-      ? snap.dragonMassKg : VEHICLE.dragonMassKg;
+    var dragonKg = Number.isFinite(snap.dragonMassKg) && snap.dragonMassKg > 0
+      ? snap.dragonMassKg : VEHICLE.dragonMassKg; /* deep-local-98 */
     var s2DryKg = VEHICLE.stage2.dryMassKg;
     var s2CapKg = VEHICLE.stage2.propellantKg;
     var s2Kg = snap.propellant.stage2Kg;
-    if (!(s2Kg >= 0)) return null;
+    if (!(s2Kg >= 0) || !Number.isFinite(s2Kg)) return null;
     if (snap.vehicle === 'falcon-heavy') {
       return heavyDeltaVFromSnapshot(snap, dragonKg, s2Kg,
-        typeof snap.stage1ReserveKg === 'number'
+        Number.isFinite(snap.stage1ReserveKg)
           ? snap.stage1ReserveKg : VEHICLE.stage1ReserveKg);
     }
     var dryUpperKg = dragonKg + s2DryKg;
@@ -652,7 +760,7 @@
     var s1DryKg = VEHICLE.stage1.dryMassKg;
     var s1CapKg = VEHICLE.stage1.propellantKg;
     var isp1 = stage1EffectiveIspS(snap.altitude);
-    var reserveKg = typeof snap.stage1ReserveKg === 'number'
+    var reserveKg = Number.isFinite(snap.stage1ReserveKg)
       ? snap.stage1ReserveKg : VEHICLE.stage1ReserveKg;
     var massFullKg = s1DryKg + s1CapKg + dryUpperKg + s2CapKg;
     var usableFullKg = Math.max(0, s1CapKg - reserveKg);
@@ -671,7 +779,7 @@
     return { remainingMps: remaining, budgetMps: budget, usedMps: budget - remaining };
   }
   function deltaVRequiredFromSnapshot(snap) {
-    if (!snap || !snap.target || typeof snap.target.altitudeM !== 'number') return null;
+    if (!snap || !snap.target || !Number.isFinite(snap.target.altitudeM)) return null; /* deep-local-98 */
     var rt = R_EARTH + snap.target.altitudeM;
     var r = R_EARTH + Math.max(0, snap.altitude || 0);
     if (snap.phase === 'dragon-coast' || snap.spentUpper) return 0;
@@ -703,18 +811,32 @@
     if (pos && vel) {
       var frame = localFrame(pos);
       var az = launchAzimuthDeg(incTarget) * DEG;
-      var horiz0 = Sim.vAdd(Sim.vScale(PAD_EAST0, Math.sin(az)),
-        Sim.vScale(PAD_NORTH0, Math.cos(az)));
-      var normal = Sim.vUnit(Sim.vCross(PAD_UP0, horiz0));
-      var hRaw = Sim.vCross(normal, frame.up);
-      var hPlane = Sim.vNorm(hRaw) > 1e-9
-        ? Sim.vUnit(hRaw) : frame.east;
+      var sinAz = Math.sin(az), cosAz = Math.cos(az);
+      var h00 = PAD_EAST0[0] * sinAz + PAD_NORTH0[0] * cosAz;
+      var h01 = PAD_EAST0[1] * sinAz + PAD_NORTH0[1] * cosAz;
+      var h02 = PAD_EAST0[2] * sinAz + PAD_NORTH0[2] * cosAz;
+      var nx = PAD_UP0[1] * h02 - PAD_UP0[2] * h01;
+      var ny = PAD_UP0[2] * h00 - PAD_UP0[0] * h02;
+      var nz = PAD_UP0[0] * h01 - PAD_UP0[1] * h00;
+      var nn = Math.hypot(nx, ny, nz), ns = nn > 0 ? 1 / nn : 0;
+      var nm0 = nn > 0 ? nx * ns : 0, nm1 = nn > 0 ? ny * ns : 0,
+          nm2 = nn > 0 ? nz * ns : 0;
+      var hr0 = nm1 * frame.up[2] - nm2 * frame.up[1];
+      var hr1 = nm2 * frame.up[0] - nm0 * frame.up[2];
+      var hr2 = nm0 * frame.up[1] - nm1 * frame.up[0];
+      var hNorm = Math.hypot(hr0, hr1, hr2);
+      var hp0, hp1, hp2;
+      if (hNorm > 1e-9) {
+        var hS = 1 / Math.hypot(hr0, hr1, hr2);
+        hp0 = hr0 * hS; hp1 = hr1 * hS; hp2 = hr2 * hS;
+      } else { hp0 = frame.east[0]; hp1 = frame.east[1]; hp2 = frame.east[2]; }
       var vhDes = rt * vCirc / r;
       var vrDes = clamp((snap.target.altitudeM -
         (snap.altitude || 0)) / 90, 0, 550);
-      var vDes = Sim.vAdd(Sim.vScale(hPlane, vhDes),
-        Sim.vScale(frame.up, vrDes));
-      vgo = Sim.vNorm(Sim.vSub(vDes, vel));
+      vgo = Math.hypot(
+        (hp0 * vhDes + frame.up[0] * vrDes) - vel[0],
+        (hp1 * vhDes + frame.up[1] * vrDes) - vel[1],
+        (hp2 * vhDes + frame.up[2] * vrDes) - vel[2]);
     } else {
       var epsTarget = -MU / (2 * rt);
       var vNeed = Math.sqrt(Math.max(0, 2 * (epsTarget + MU / r)));
@@ -758,10 +880,13 @@
   // Two bodies share one pre-release velocity. Their relative speed
   // is prescribed by the mechanism model; momentum is conserved.
   function separationVelocities(v,axis,forwardMass,aftMass,relativeSpeed){
-    if(!(forwardMass>0&&aftMass>0&&relativeSpeed>=0))throw Error('Invalid separation mass or speed');
-    var total=forwardMass+aftMass,dir=Sim.vUnit(axis);
-    return {forward:Sim.vAdd(v,Sim.vScale(dir,relativeSpeed*aftMass/total)),
-      aft:Sim.vAdd(v,Sim.vScale(dir,-relativeSpeed*forwardMass/total)),
+    if(!(forwardMass>0&&aftMass>0&&relativeSpeed>=0)||
+       !Number.isFinite(forwardMass+aftMass+relativeSpeed)||!v||!axis)
+      throw Error('Invalid separation mass or speed'); /* deep-local-98 */
+    var total=forwardMass+aftMass,dir=unitInto([0,0,0],axis);
+    var fS=relativeSpeed*aftMass/total,aS=-relativeSpeed*forwardMass/total;
+    return {forward:[v[0]+dir[0]*fS,v[1]+dir[1]*fS,v[2]+dir[2]*fS],
+      aft:[v[0]+dir[0]*aS,v[1]+dir[1]*aS,v[2]+dir[2]*aS],
       inherited:v.slice(),forwardMass:forwardMass,aftMass:aftMass,relativeSpeed:relativeSpeed};
   }
 
@@ -770,16 +895,29 @@
   // Four equally spaced feet on a flat plane form a square; the conservative
   // incircle is used because foot clocking and local relief are unverified.
   function assessTouchdown(state,model) {
+    if (!state || !state.position || !state.axis ||
+        !state.relativeVelocity || !state.angularVelocityRadS ||
+        !Number.isFinite(state.massKg) || state.massKg < 0)
+      return { status: 'outside-assumed-support', tiltDeg: NaN,
+        angularRateDegS: NaN, verticalSpeedMps: NaN, lateralSpeedMps: NaN,
+        translationalEnergyJ: NaN, verticalImpactEnergyJ: NaN,
+        assumedFootRadiusM: 9, assumedComHeightM: 20,
+        conservativeSupportMarginM: null,
+        geometrySource: 'provisional four-foot flat-plane model',
+        surfaceSlopeVerified: false, individualLegContactVerified: false,
+        dynamicSurvivalVerified: false }; /* deep-local-98: NaN mass read within-support */
     model=model||{};
     var radius=Number.isFinite(model.footRadiusM)&&model.footRadiusM>0?model.footRadiusM:9;
     var com=Number.isFinite(model.comHeightM)&&model.comHeightM>0?model.comHeightM:20;
-    var up=Sim.vUnit(state.position),axis=Sim.vUnit(state.axis);
-    var cos=clamp(Sim.vDot(up,axis),-1,1),tilt=Math.acos(cos);
-    var normalSpeed=Sim.vDot(state.relativeVelocity,up);
-    var lateral=Sim.vSub(state.relativeVelocity,Sim.vScale(up,normalSpeed));
-    var lateralSpeed=Sim.vNorm(lateral),omega=Sim.vNorm(state.angularVelocityRadS);
+    var up=unitInto([0,0,0],state.position),axis=unitInto([0,0,0],state.axis);
+    var cos=clamp(dot3(up,axis),-1,1),tilt=Math.acos(cos);
+    var normalSpeed=dot3(state.relativeVelocity,up);
+    var rv=state.relativeVelocity;
+    var lateralSpeed=Math.hypot(rv[0]-up[0]*normalSpeed,
+      rv[1]-up[1]*normalSpeed,rv[2]-up[2]*normalSpeed);
+    var omega=norm3(state.angularVelocityRadS);
     var margin=cos>0?radius/Math.sqrt(2)-com*Math.tan(tilt):null;
-    var energy=0.5*state.massKg*Sim.vDot(state.relativeVelocity,state.relativeVelocity);
+    var energy=0.5*state.massKg*dot3(state.relativeVelocity,state.relativeVelocity);
     var verticalEnergy=0.5*state.massKg*Math.min(0,normalSpeed)**2;
     var unstable=margin===null||margin<0;
     return {status:unstable?'outside-assumed-support':'within-assumed-support-unverified',
@@ -799,90 +937,171 @@
     var radius=positive(model.footRadiusM,9),com=positive(model.comHeightM,20);
     var k=positive(model.springNPerM,1200000),c=positive(model.dampingNsPerM,110000);
     var stroke=positive(model.strokeM,.5),mu=Number.isFinite(model.frictionCoefficient)?clamp(model.frictionCoefficient,0,2):.55;
-    var up=Sim.vUnit(state.position),normal=Sim.vUnit(state.surfaceNormal||up);
-    var gravity=Sim.vScale(up,-Sim.gravityAtAltitude(EARTH,Math.max(0,altitudeOf(state.position))));
-    var q=Sim.quatNormalize(state.quaternion),mass=state.massKg;
-    var feet=Array.from({length:4},function(_,i){var a=i*Math.PI/2;return [-com,radius*Math.cos(a),radius*Math.sin(a)];});
+    var up=unitInto([0,0,0],state.position);
+    var normal=unitInto([0,0,0],state.surfaceNormal||up);
+    var gS=-Sim.gravityAtAltitude(EARTH,Math.max(0,altitudeOf(state.position)));
+    var gravity=[up[0]*gS,up[1]*gS,up[2]*gS];
+    var q=quatNormalizeInto([0,0,0,0],state.quaternion),mass=state.massKg;
+    var feet=[];
+    for(var fi=0;fi<4;fi++){var fa=fi*Math.PI/2;feet.push([-com,radius*Math.cos(fa),radius*Math.sin(fa)]);}
     // Anchor earliest hypothetical foot to tangent plane, diagnostic only.
-    var offset=-Math.min.apply(null,feet.map(function(f){return Sim.vDot(Sim.quatRotate(q,f),normal);}));
-    var body=Sim.createRigidBody({mass:mass,position:Sim.vScale(normal,offset),velocity:state.relativeVelocity,
+    var rotScratch=[0,0,0],minFoot=Infinity;
+    for(var fj=0;fj<4;fj++){
+      var footDot=dot3(quatRotateInto(rotScratch,q,feet[fj]),normal);
+      if(footDot<minFoot)minFoot=footDot;
+    }
+    var offset=-minFoot;
+    var body=Sim.createRigidBody({mass:mass,position:[normal[0]*offset,normal[1]*offset,normal[2]*offset],velocity:state.relativeVelocity,
       quaternion:q,angularVelocity:state.angularVelocityRadS,inertia:boosterInertia(mass)});
-    var stats=feet.map(function(_,i){return {leg:i+1,firstContactS:null,peakCompressionM:0,peakNormalLoadN:0,peakFrictionN:0,strokeExceeded:false};});
-    var initialGaps=feet.map(function(f){return Math.max(0,Sim.vDot(Sim.vAdd(body.position,Sim.quatRotate(q,f)),normal));});
+    var stats=[],initialGaps=[];
+    for(var fk=0;fk<4;fk++){
+      stats.push({leg:fk+1,firstContactS:null,peakCompressionM:0,peakNormalLoadN:0,peakFrictionN:0,strokeExceeded:false});
+      quatRotateInto(rotScratch,q,feet[fk]);
+      initialGaps.push(Math.max(0,
+        (body.position[0]+rotScratch[0])*normal[0]+
+        (body.position[1]+rotScratch[1])*normal[1]+
+        (body.position[2]+rotScratch[2])*normal[2]));
+    }
     var dt=.002,duration=2,maxTilt=0,maxLoad=0,everContact=false,maxActive=0,stopReason=null;
     var step=0,acc=0;
     var frame=localFrame(state.position);
-    function enu(v){return [Sim.vDot(v,frame.east),Sim.vDot(v,frame.north),Sim.vDot(v,frame.up)];}
-    function base(){return Sim.vSub(body.position,Sim.quatRotate(body.quaternion,[com,0,0]));}
-    var initialBase=base();
+    function enu(v){return [dot3(v,frame.east),dot3(v,frame.north),dot3(v,frame.up)];}
+    var baseScratch=[0,0,0],comAxis=[com,0,0];
+    function baseInto(out){
+      quatRotateInto(rotScratch,body.quaternion,comAxis);
+      out[0]=body.position[0]-rotScratch[0];
+      out[1]=body.position[1]-rotScratch[1];
+      out[2]=body.position[2]-rotScratch[2];
+      return out;
+    }
+    var initialBase=baseInto([0,0,0]);
     var initialPosition=state.position.slice();
+    var forceArr=[0,0,0],torqueArr=[0,0,0],torqueBodyArr=[0,0,0];
+    var omegaScratch=[0,0,0],rScratch=[0,0,0],qConjScratch=[0,0,0,0];
+    var rigidInput={gravityAccel:gravity,forceWorld:forceArr,torqueBody:torqueBodyArr};
     function finished(){return !!stopReason||step>=duration/dt;}
+    function contactStatus(){return stopReason||(!finished()?'integrating-contact':everContact?'modeled-loads-unverified':'no-foot-load-in-window');}
     function advance(seconds){
       if(!(seconds>0)||finished())return;
       acc+=seconds;
       while(acc+1e-10>=dt&&!finished()){
       acc=Math.max(0,acc-dt);
-      var force=[0,0,0],torque=[0,0,0],active=0,omega=Sim.quatRotate(body.quaternion,body.angularVelocity);
-      feet.forEach(function(foot,i){
-        var r=Sim.quatRotate(body.quaternion,foot),point=Sim.vAdd(body.position,r);
-        var gap=Sim.vDot(point,normal),compression=Math.max(0,-gap);
-        var vel=Sim.vAdd(body.velocity,Sim.vCross(omega,r)),vn=Sim.vDot(vel,normal);
-        if(gap>1e-8)return;
+      forceArr[0]=0;forceArr[1]=0;forceArr[2]=0;
+      torqueArr[0]=0;torqueArr[1]=0;torqueArr[2]=0;
+      var active=0;
+      quatRotateInto(omegaScratch,body.quaternion,body.angularVelocity);
+      for(var i=0;i<4;i++){
+        quatRotateInto(rScratch,body.quaternion,feet[i]);
+        var gap=(body.position[0]+rScratch[0])*normal[0]+
+          (body.position[1]+rScratch[1])*normal[1]+
+          (body.position[2]+rScratch[2])*normal[2];
+        var compression=Math.max(0,-gap);
+        var vel0=body.velocity[0]+(omegaScratch[1]*rScratch[2]-omegaScratch[2]*rScratch[1]);
+        var vel1=body.velocity[1]+(omegaScratch[2]*rScratch[0]-omegaScratch[0]*rScratch[2]);
+        var vel2=body.velocity[2]+(omegaScratch[0]*rScratch[1]-omegaScratch[1]*rScratch[0]);
+        var vn=vel0*normal[0]+vel1*normal[1]+vel2*normal[2];
+        if(gap>1e-8)continue;
         var record=stats[i];
         if(compression>stroke)record.strokeExceeded=true;
         var fn=Math.max(0,k*compression-c*vn);
-        if(fn<=0)return;
+        if(fn<=0)continue;
         active++;everContact=true;
-        var tangent=Sim.vSub(vel,Sim.vScale(normal,vn)),speed=Sim.vNorm(tangent);
+        var tan0=vel0-normal[0]*vn,tan1=vel1-normal[1]*vn,tan2=vel2-normal[2]*vn;
+        var speed=Math.hypot(tan0,tan1,tan2);
         var ft=Math.min(mu*fn,mu*fn*speed/.1);
-        var f=Sim.vAdd(Sim.vScale(normal,fn),Sim.vScale(Sim.vUnit(tangent),-ft));
-        force=Sim.vAdd(force,f);torque=Sim.vAdd(torque,Sim.vCross(r,f));
+        var tanN=speed>0?1/speed:0;
+        var f0=normal[0]*fn+(speed>0?tan0*tanN:0)*-ft;
+        var f1=normal[1]*fn+(speed>0?tan1*tanN:0)*-ft;
+        var f2=normal[2]*fn+(speed>0?tan2*tanN:0)*-ft;
+        forceArr[0]+=f0;forceArr[1]+=f1;forceArr[2]+=f2;
+        torqueArr[0]+=rScratch[1]*f2-rScratch[2]*f1;
+        torqueArr[1]+=rScratch[2]*f0-rScratch[0]*f2;
+        torqueArr[2]+=rScratch[0]*f1-rScratch[1]*f0;
         if(record.firstContactS===null)record.firstContactS=step*dt;
         record.peakCompressionM=Math.max(record.peakCompressionM,compression);
         record.peakNormalLoadN=Math.max(record.peakNormalLoadN,fn);
         record.peakFrictionN=Math.max(record.peakFrictionN,ft);
-      });
-      maxActive=Math.max(maxActive,active);maxLoad=Math.max(maxLoad,Sim.vDot(force,normal));
-      var tilt=Math.acos(clamp(Sim.vDot(Sim.quatRotate(body.quaternion,[1,0,0]),up),-1,1))/DEG;
+      }
+      maxActive=Math.max(maxActive,active);
+      maxLoad=Math.max(maxLoad,dot3(forceArr,normal));
+      quatRotateInto(rotScratch,body.quaternion,X_AXIS);
+      var tilt=Math.acos(clamp(dot3(rotScratch,up),-1,1))/DEG;
       maxTilt=Math.max(maxTilt,tilt);
-      if(stats.some(function(x){return x.strokeExceeded;})){stopReason='assumed-stroke-exceeded';break;}
+      var anyStroke=false;
+      for(var si=0;si<4;si++)if(stats[si].strokeExceeded)anyStroke=true;
+      if(anyStroke){stopReason='assumed-stroke-exceeded';break;}
       if(tilt>=60){stopReason='large-tilt-model-limit';break;}
-      Sim.stepRigidBody(body,dt,{gravityAccel:gravity,forceWorld:force,torqueBody:Sim.quatRotate(Sim.quatConjugate(body.quaternion),torque)});
+      quatConjugateInto(qConjScratch,body.quaternion);
+      quatRotateInto(torqueBodyArr,qConjScratch,torqueArr);
+      Sim.stepRigidBody(body,dt,rigidInput);
       step++;
-      if(!body.position.concat(body.velocity,body.quaternion,body.angularVelocity).every(Number.isFinite)){stopReason='numerical-limit';break;}
+      if(!(Number.isFinite(body.position[0])&&Number.isFinite(body.position[1])&&
+          Number.isFinite(body.position[2])&&Number.isFinite(body.velocity[0])&&
+          Number.isFinite(body.velocity[1])&&Number.isFinite(body.velocity[2])&&
+          Number.isFinite(body.quaternion[0])&&Number.isFinite(body.quaternion[1])&&
+          Number.isFinite(body.quaternion[2])&&Number.isFinite(body.quaternion[3])&&
+          Number.isFinite(body.angularVelocity[0])&&
+          Number.isFinite(body.angularVelocity[1])&&
+          Number.isFinite(body.angularVelocity[2]))){stopReason='numerical-limit';break;}
       }
     }
-    function report(){return {status:stopReason||(!finished()?'integrating-contact':everContact?'modeled-loads-unverified':'no-foot-load-in-window'),elapsedS:step*dt,
-      initialFootGapsM:initialGaps.slice(),legs:stats.map(function(x){return Object.assign({},x);}),maxSimultaneousLoadedFeet:maxActive,peakCombinedNormalLoadN:maxLoad,
-      peakTiltDeg:maxTilt,finalSpeedMps:Sim.vNorm(body.velocity),finalAngularRateDegS:Sim.vNorm(body.angularVelocity)/DEG,
-      assumedSurfaceSlopeDeg:Math.acos(clamp(Sim.vDot(normal,up),-1,1))/DEG,
+    function report(){var legs=[];
+      for(var i=0;i<stats.length;i++)legs.push(Object.assign({},stats[i]));
+      return {status:contactStatus(),elapsedS:step*dt,
+      initialFootGapsM:initialGaps.slice(),legs:legs,maxSimultaneousLoadedFeet:maxActive,peakCombinedNormalLoadN:maxLoad,
+      peakTiltDeg:maxTilt,finalSpeedMps:norm3(body.velocity),finalAngularRateDegS:norm3(body.angularVelocity)/DEG,
+      assumedSurfaceSlopeDeg:Math.acos(clamp(dot3(normal,up),-1,1))/DEG,
       assumedSpringNPerM:k,assumedDampingNsPerM:c,assumedStrokeM:stroke,assumedFrictionCoefficient:mu,
       diagnosticOnly:true,individualGeometryVerified:false,dynamicSurvivalVerified:false};}
+    var poseAxis=[0,0,0],poseOmega=[0,0,0],poseScratch=[0,0,0],poseQuatScratch=[0,0,0,0];
     function pose(){
       if(stopReason==='numerical-limit')return null;
-      var axis=Sim.quatRotate(body.quaternion,[1,0,0]);
-      var omega=Sim.quatRotate(body.quaternion,body.angularVelocity);
-      var baseVelocity=Sim.vSub(body.velocity,Sim.vCross(omega,Sim.vScale(axis,com)));
-      return {elapsedS:step*dt,active:!finished(),baseOffsetENU:enu(Sim.vSub(base(),initialBase)),
-        axisENU:enu(axis),bodyYENU:enu(Sim.quatRotate(body.quaternion,[0,1,0])),bodyZENU:enu(Sim.quatRotate(body.quaternion,[0,0,1])),
-        relativeVelocityENU:enu(baseVelocity),comVelocityENU:enu(body.velocity),angularRateDegS:Sim.vNorm(body.angularVelocity)/DEG,
-        status:report().status,provisional:true};
+      quatRotateInto(poseAxis,body.quaternion,X_AXIS);
+      quatRotateInto(poseOmega,body.quaternion,body.angularVelocity);
+      var bv0=body.velocity[0]-(poseOmega[1]*(poseAxis[2]*com)-poseOmega[2]*(poseAxis[1]*com));
+      var bv1=body.velocity[1]-(poseOmega[2]*(poseAxis[0]*com)-poseOmega[0]*(poseAxis[2]*com));
+      var bv2=body.velocity[2]-(poseOmega[0]*(poseAxis[1]*com)-poseOmega[1]*(poseAxis[0]*com));
+      baseInto(baseScratch);
+      poseScratch[0]=baseScratch[0]-initialBase[0];
+      poseScratch[1]=baseScratch[1]-initialBase[1];
+      poseScratch[2]=baseScratch[2]-initialBase[2];
+      var baseOffsetENU=enu(poseScratch),axisENU=enu(poseAxis);
+      quatRotateInto(poseScratch,body.quaternion,Y_AXIS);
+      var bodyYENU=enu(poseScratch);
+      quatRotateInto(poseScratch,body.quaternion,Z_AXIS);
+      var bodyZENU=enu(poseScratch);
+      poseScratch[0]=bv0;poseScratch[1]=bv1;poseScratch[2]=bv2;
+      return {elapsedS:step*dt,active:!finished(),baseOffsetENU:baseOffsetENU,
+        axisENU:axisENU,bodyYENU:bodyYENU,bodyZENU:bodyZENU,
+        relativeVelocityENU:enu(poseScratch),comVelocityENU:enu(body.velocity),angularRateDegS:norm3(body.angularVelocity)/DEG,
+        status:contactStatus(),provisional:true};
     }
     function worldState(seconds,referencePosition){
       var local=pose();if(!local)return null;
       var spin=OMEGA*seconds,cs=Math.cos(spin),sn=Math.sin(spin);
-      function rotate(v){return [cs*v[0]-sn*v[1],sn*v[0]+cs*v[1],v[2]];}
-      var offset=rotate(Sim.vSub(base(),initialBase));
-      var reference=referencePosition||rotate(initialPosition);
-      var p=Sim.vAdd(reference,offset);
+      baseInto(baseScratch);
+      var od0=baseScratch[0]-initialBase[0],od1=baseScratch[1]-initialBase[1],
+          od2=baseScratch[2]-initialBase[2];
+      var offset=[cs*od0-sn*od1,sn*od0+cs*od1,od2];
+      var reference=referencePosition||
+        [cs*initialPosition[0]-sn*initialPosition[1],
+         sn*initialPosition[0]+cs*initialPosition[1],initialPosition[2]];
+      var p=[reference[0]+offset[0],reference[1]+offset[1],reference[2]+offset[2]];
       // When the bounded contact model stops, the stored motion remains a
       // terminal sample; its velocity is not extrapolated past that window.
-      var relative=rotate(Sim.vSub(body.velocity,Sim.vCross(Sim.quatRotate(body.quaternion,body.angularVelocity),Sim.quatRotate(body.quaternion,[com,0,0]))));
-      var q=Sim.quatNormalize(Sim.quatMultiply(Sim.quatFromAxisAngle([0,0,1],spin),body.quaternion));
-      var velocity=Sim.vAdd(relative,[-OMEGA*p[1],OMEGA*p[0],0]);
+      quatRotateInto(poseOmega,body.quaternion,body.angularVelocity);
+      quatRotateInto(rotScratch,body.quaternion,comAxis);
+      var rd0=body.velocity[0]-(poseOmega[1]*rotScratch[2]-poseOmega[2]*rotScratch[1]);
+      var rd1=body.velocity[1]-(poseOmega[2]*rotScratch[0]-poseOmega[0]*rotScratch[2]);
+      var rd2=body.velocity[2]-(poseOmega[0]*rotScratch[1]-poseOmega[1]*rotScratch[0]);
+      var relative=[cs*rd0-sn*rd1,sn*rd0+cs*rd1,rd2];
+      quatFromAxisAngleInto(qConjScratch,Z_AXIS,spin);
+      var q=quatNormalizeInto([0,0,0,0],
+        quatMultiplyInto(poseQuatScratch,qConjScratch,body.quaternion));
+      var velocity=[relative[0]+-OMEGA*p[1],relative[1]+OMEGA*p[0],relative[2]+0];
       return {positionM:p,velocityMps:velocity,relativeVelocityMps:relative,quaternion:q,
         angularVelocityBodyRadS:body.angularVelocity.slice(),referencePositionM:reference.slice(),offsetM:offset,
-        altitudeM:altitudeOf(p),speedRelativeMps:Sim.vNorm(relative),sampleElapsedS:local.elapsedS,
+        altitudeM:altitudeOf(p),speedRelativeMps:norm3(relative),sampleElapsedS:local.elapsedS,
         active:local.active,terminalSample:!local.active,provisional:true};
     }
     return {advance:advance,report:report,pose:pose,worldState:worldState,get done(){return finished();}};
@@ -895,14 +1114,89 @@
   /* ---------------- mission ---------------- */
   function createMission(options) {
     var opts = Object.assign({}, DEFAULTS, options || {});
+    /* deep-local-98 option sanitation: the command API already
+       rejects non-finite fields, but creation options did not —
+       a numeric input of 1e999 (Infinity) for manual pitch hung
+       wrapPi after liftoff, dt/maxTime NaN froze the clock and
+       the watchdog, thrustScale/dragonMass NaN poisoned every
+       derived quantity. Finite in-range values are untouched
+       (owner preset exact); invalid reads the default, finite
+       out-of-range clamps to the command API's own ranges. */
+    (function sanitizeOpts() {
+      var fin = function (v, d) { return Number.isFinite(v) ? v : d; };
+      opts.dt = Math.min(5, Math.max(1e-4, fin(opts.dt, DEFAULTS.dt)));
+      if (!(opts.dt > 0)) opts.dt = DEFAULTS.dt;
+      opts.maxTime = Math.min(86400 * 30,
+        Math.max(1, fin(opts.maxTime, DEFAULTS.maxTime)));
+      opts.maxSteps = Math.min(400000, Math.max(1,
+        Math.floor(fin(opts.maxSteps, DEFAULTS.maxSteps))));
+      opts.targetAltitudeM = clamp(fin(opts.targetAltitudeM,
+        DEFAULTS.targetAltitudeM), 1000, 100000000);
+      opts.targetInclinationDeg = clamp(fin(opts.targetInclinationDeg,
+        DEFAULTS.targetInclinationDeg), 0, 180);
+      if (opts.manualPitchDeg != null)
+        opts.manualPitchDeg = clamp(fin(opts.manualPitchDeg, 0), -30, 120);
+      if (opts.manualThrottle != null)
+        opts.manualThrottle = clamp(fin(opts.manualThrottle, 1), 0, 1);
+      opts.manualYawDeg = clamp(fin(opts.manualYawDeg, 0), -90, 90);
+      opts.manualRollDeg = clamp(fin(opts.manualRollDeg, 0), -180, 180);
+      opts.stage1ReserveKg = clamp(fin(opts.stage1ReserveKg,
+        DEFAULTS.stage1ReserveKg), 0, VEHICLE.stage1.propellantKg);
+      if (opts.landingSiteDownrangeM != null)
+        opts.landingSiteDownrangeM = clamp(
+          fin(opts.landingSiteDownrangeM, 0), -1000000, 1000000);
+      opts.landingSiteRadiusM = clamp(fin(opts.landingSiteRadiusM,
+        DEFAULTS.landingSiteRadiusM), 1, 100000);
+      opts.thrustScale = clamp(fin(opts.thrustScale, 1), 0, 100);
+      opts.dragonMassKg = Number.isFinite(opts.dragonMassKg) &&
+        opts.dragonMassKg > 0
+        ? Math.min(opts.dragonMassKg, 10000000) : VEHICLE.dragonMassKg;
+      if (opts.dragonFuelKg != null)
+        opts.dragonFuelKg = clamp(fin(opts.dragonFuelKg, 0), 0, 10000000);
+      opts.towerClearAltitudeM = clamp(fin(opts.towerClearAltitudeM,
+        DEFAULTS.towerClearAltitudeM), 0, 100000);
+      opts.sepCoastS = clamp(fin(opts.sepCoastS, DEFAULTS.sepCoastS), 0, 86400);
+      opts.sesDelayS = clamp(fin(opts.sesDelayS, DEFAULTS.sesDelayS), 0, 86400);
+      opts.dragonSepDelayS = clamp(fin(opts.dragonSepDelayS,
+        DEFAULTS.dragonSepDelayS), 0, 86400);
+    })();
     // Use the same geographic grid sampler as the Dragon solver; resolve
     // lazily because browsers load the Falcon script before Dragon.
     var surface=opts.surface||null;
     var geoApi=(surface||opts.weather?.enabled)?(typeof module!=='undefined'&&module.exports?require('./universe-dragon-return.js'):globalThis.UniverseDragonReturn):null;
     var weather=opts.weather?.enabled&&geoApi?.createAtmosphericWeather?geoApi.createAtmosphericWeather(Object.assign({},opts.weather,{rotationRateRadS:OMEGA,frame:surface?.frame?Object.assign({},surface.frame,{rotationRateRadS:OMEGA,referenceElevationM:surface.referenceElevationM}):null})):null;
+    /* deep-local-76 pooled scratch for per-step paths. Weather/geo/air
+     * results here are consumed immediately; derived()/snapshot keep
+     * fresh weather objects because snapshots expose them by reference. */
+    var weatherOut={windMps:[0,0,0]},geoOut={latitudeDeg:0,longitudeDeg:0};
+    var airScratch={ground:[0,0,0],relative:[0,0,0],weather:null};
     function weatherAt(pos,at){return weather?weather.sample(pos,at):null;}
-    function airState(pos,vel,at){var ground=airRelativeVelocity(pos,vel),w=weatherAt(pos,at);return {ground:ground,relative:w?Sim.vSub(ground,w.windMps):ground,weather:w};}
-    function missionPressure(pos,vel,at){if(!weather)return dynamicPressure(pos,vel);var a=airState(pos,vel,at),speed=Sim.vNorm(a.relative);return .5*Sim.airDensity(EARTH,Math.max(0,altitudeOf(pos)))*a.weather.densityMultiplier*speed*speed;}
+    function weatherInto(pos,at){return weather?weather.sampleInto(weatherOut,pos,at):null;}
+    function airStateInto(out,pos,vel,at){
+      out.ground[0]=vel[0]+OMEGA*pos[1];
+      out.ground[1]=vel[1]-OMEGA*pos[0];
+      out.ground[2]=vel[2];
+      var w=weatherInto(pos,at);out.weather=w;
+      if(w){
+        out.relative[0]=out.ground[0]-w.windMps[0];
+        out.relative[1]=out.ground[1]-w.windMps[1];
+        out.relative[2]=out.ground[2]-w.windMps[2];
+      }else{
+        out.relative[0]=out.ground[0];
+        out.relative[1]=out.ground[1];
+        out.relative[2]=out.ground[2];
+      }
+      return out;
+    }
+    function missionPressure(pos,vel,at){
+      if(!weather)return dynamicPressure(pos,vel);
+      var w=weatherInto(pos,at);
+      var speed=Math.hypot(
+        (vel[0]+OMEGA*pos[1])-w.windMps[0],
+        (vel[1]-OMEGA*pos[0])-w.windMps[1],
+        vel[2]-w.windMps[2]);
+      return .5*Sim.airDensity(EARTH,Math.max(0,altitudeOf(pos)))*w.densityMultiplier*speed*speed;
+    }
     var geoFrame=surface&&surface.frame?Object.assign({},surface.frame,{rotationRateRadS:OMEGA}):null;
     function sampleTerrain(pos,at){
       var geo=geoApi&&geoApi.projectedGeography(pos,at,geoFrame);
@@ -917,26 +1211,45 @@
       sample.clearanceM=altitudeOf(pos)-sample.heightM;
       return sample;
     }
+    function terrainElevationAt(pos,at){
+      if(!geoApi||!surface)return null;
+      var geo=geoApi.projectedGeographyInto
+        ?geoApi.projectedGeographyInto(geoOut,pos,at,geoFrame)
+        :geoApi.projectedGeography(pos,at,geoFrame);
+      return geoApi.terrainAt(surface.dem,geo);
+    }
+    function groundHeight(pos,at){
+      var elevationM=terrainElevationAt(pos,at);
+      return elevationM===null?0:elevationM-datum;
+    }
+    function groundClearance(pos,at){return altitudeOf(pos)-groundHeight(pos,at);}
     // Grid-scale slope, NOT a pad/foot-scale measurement.
+    var gradPos=[0,0,0];
     function coarseNormal(pos,at){
       if(!surface?.dem||!Number.isFinite(surface.dem.spacingDegrees)||surface.dem.spacingDegrees<=0)return null;
       var f=localFrame(pos),delta=Math.max(1000,surface.dem.spacingDegrees*DEG*R_EARTH*.5);
       function gradient(dir){
-        var a=sampleTerrain(Sim.vAdd(pos,Sim.vScale(dir,delta)),at).elevationM;
-        var b=sampleTerrain(Sim.vSub(pos,Sim.vScale(dir,delta)),at).elevationM;
+        gradPos[0]=pos[0]+dir[0]*delta;gradPos[1]=pos[1]+dir[1]*delta;gradPos[2]=pos[2]+dir[2]*delta;
+        var a=terrainElevationAt(gradPos,at);
+        gradPos[0]=pos[0]-dir[0]*delta;gradPos[1]=pos[1]-dir[1]*delta;gradPos[2]=pos[2]-dir[2]*delta;
+        var b=terrainElevationAt(gradPos,at);
         return a===null||b===null?null:(a-b)/(2*delta);
       }
       var e=gradient(f.east),n=gradient(f.north);
       if(e===null||n===null)return null;
-      return Sim.vUnit(Sim.vSub(Sim.vSub(f.up,Sim.vScale(f.east,e)),Sim.vScale(f.north,n)));
+      return unitInto([0,0,0],[
+        (f.up[0]-f.east[0]*e)-f.north[0]*n,
+        (f.up[1]-f.east[1]*e)-f.north[1]*n,
+        (f.up[2]-f.east[2]*e)-f.north[2]*n]);
     }
     function targetGroundPosition(at,downrange,hat0){
       var p=hat0?sitePositionFromHat(at,hat0):sitePositionAt(at,downrange);
-      return Sim.vScale(p,(R_EARTH+ground(p,at).heightM)/R_EARTH);
+      var s=(R_EARTH+groundHeight(p,at))/R_EARTH;
+      p[0]*=s;p[1]*=s;p[2]*=s;
+      return p;
     }
     var targetRadius = R_EARTH + opts.targetAltitudeM;
     var vCircTarget = Sim.circularVelocity(MU, targetRadius);
-    var targetEnergy = -MU / (2 * targetRadius);
 
     var t = 0;
     var events = [];
@@ -975,7 +1288,6 @@
     function isHeavy() { return vehicle === 'falcon-heavy'; }
     var sideProp = VEHICLE.stage1.propellantKg;
     var sidesAttached = false;
-    var sideSepTime = null;
     var forceSideSep = false, forceCentreMeco = false;
     var centreThrottle = 0, sideThrottle = 0;
     var lastMdotSide = 0, lastMdotCentre = 0;
@@ -1053,7 +1365,6 @@
         ? [makeSideCore('side-left'), makeSideCore('side-right')] : [];
       sidesAttached = isHeavy();
       sideProp = VEHICLE.stage1.propellantKg;
-      sideSepTime = null;
       forceSideSep = false; forceCentreMeco = false;
     }
     initSideCores();
@@ -1061,7 +1372,7 @@
     var dragonSeparated = false, spentUpper = null;
     var secoTime = null, sepTime = null, mecoTime = null;
     var secoSuccess = null, secoFailureReason = null;
-    var s2ThrustDvMps = 0, s2UsefulDvMps = 0, s2StartVelocity = null, s2StartTime = null;
+    var s2ThrustDvMps = 0, s2UsefulDvMps = 0, s2StartVelocity = null;
     var ascentThrustDvMps = 0; // integral of thrust accel, whole ascent
     var boostbackIgnited = false, entryIgnited = false, landingIgnited = false;
     var maxQ = { q: 0, t: 0, altitude: 0, velocity: 0 };
@@ -1083,6 +1394,16 @@
     var controlBoosterExplicit = false;         // user named a booster to fly
     function manualFor(id) {
       return guidanceMode === 'manual' && controlBooster === id;
+    }
+    function copy3(dst, src) { dst[0]=src[0];dst[1]=src[1];dst[2]=src[2]; }
+    function sideCoresDone() {
+      for (var i = 0; i < sideCores.length; i++) {
+        var phase = sideCores[i].phase;
+        if (phase !== 'landed' && phase !== 'crashed' && phase !== 'aborted') {
+          return false;
+        }
+      }
+      return true;
     }
 
     function warn(text) {
@@ -1129,34 +1450,49 @@
     var boosterDesiredPitch = Math.PI / 2; // slew-limited desired pitch (rad)
 
     // Rotation taking body +X (thrust axis) onto a world direction.
-    function quatFromThrustDir(dir) {
-      var c = clamp(Sim.vDot([1, 0, 0], dir), -1, 1);
-      if (c > 0.999999) return [0, 0, 0, 1];
-      if (c < -0.999999) return Sim.quatFromAxisAngle([0, 0, 1], Math.PI);
-      return Sim.quatFromAxisAngle(
-        Sim.vUnit(Sim.vCross([1, 0, 0], dir)), Math.acos(c));
+    var quatScratchA=[0,0,0,0],quatScratchB=[0,0,0,0],dirScratch=[0,0,0],axisScratch=[0,0,0];
+    function quatFromThrustDirInto(out, dir) {
+      var c = clamp(1 * dir[0] + 0 * dir[1] + 0 * dir[2], -1, 1);
+      if (c > 0.999999) { out[0]=0;out[1]=0;out[2]=0;out[3]=1;return out; }
+      if (c < -0.999999) return quatFromAxisAngleInto(out, Z_AXIS, Math.PI);
+      unitInto(axisScratch, [0 * dir[2] - 0 * dir[1],
+        0 * dir[0] - 1 * dir[2], 1 * dir[1] - 0 * dir[0]]);
+      return quatFromAxisAngleInto(out, axisScratch, Math.acos(c));
     }
-    function desiredBoosterQuat(desiredPitch, frame, yawDeg, rollDeg) {
-      var dir=Sim.vUnit(dirOfPitch(desiredPitch, frame));
-      var q = quatFromThrustDir(dir);
+    function desiredBoosterQuatInto(out, desiredPitch, frame, yawDeg, rollDeg) {
+      var dir = unitInto(dirScratch, dirOfPitch(desiredPitch, frame));
+      quatFromThrustDirInto(out, dir);
       if (rollDeg) {
-        q = Sim.quatMultiply(q, Sim.quatFromAxisAngle([1, 0, 0], rollDeg * DEG));
+        quatFromAxisAngleInto(quatScratchA, X_AXIS, rollDeg * DEG);
+        quatMultiplyInto(quatScratchB, out, quatScratchA);
+        out[0]=quatScratchB[0];out[1]=quatScratchB[1];
+        out[2]=quatScratchB[2];out[3]=quatScratchB[3];
       }
       if (yawDeg) {
         // Rotate toward local north, perpendicular to the radial/east plane.
         // The old global-Z axis only changed in-plane pitch on equatorial flights.
-        var yawAxis=Sim.vUnit(Sim.vCross(dir,frame.north));
-        q = Sim.quatMultiply(Sim.quatFromAxisAngle(yawAxis, yawDeg * DEG), q);
+        var yawAxis = unitInto(axisScratch, [
+          dir[1] * frame.north[2] - dir[2] * frame.north[1],
+          dir[2] * frame.north[0] - dir[0] * frame.north[2],
+          dir[0] * frame.north[1] - dir[1] * frame.north[0]]);
+        quatFromAxisAngleInto(quatScratchA, yawAxis, yawDeg * DEG);
+        quatMultiplyInto(quatScratchB, quatScratchA, out);
+        out[0]=quatScratchB[0];out[1]=quatScratchB[1];
+        out[2]=quatScratchB[2];out[3]=quatScratchB[3];
       }
-      return Sim.quatNormalize(q);
+      return quatNormalizeInto(out, out);
     }
-    function quatAngleAxis(q) {
-      if (q[3] < 0) q = [-q[0], -q[1], -q[2], -q[3]]; // shortest arc, no unwinding
-      var w = clamp(q[3], -1, 1);
+    function quatAngleAxisInto(out, q) {
+      var sign = q[3] < 0 ? -1 : 1; // shortest arc, no unwinding
+      var w = clamp(sign * q[3], -1, 1);
       var angle = 2 * Math.acos(w);
       var s = Math.sqrt(Math.max(0, 1 - w * w));
-      if (s < 1e-9) return { axis: [1, 0, 0], angle: 0 };
-      return { axis: [q[0] / s, q[1] / s, q[2] / s], angle: angle };
+      if (s < 1e-9) { out.axis[0]=1;out.axis[1]=0;out.axis[2]=0;out.angle=0;return out; }
+      out.axis[0] = sign * q[0] / s;
+      out.axis[1] = sign * q[1] / s;
+      out.axis[2] = sign * q[2] / s;
+      out.angle = angle;
+      return out;
     }
 
     /* Live command API. Every field is optional; unknown fields are
@@ -1276,6 +1612,21 @@
           secoTime = Math.min(secoTime, t - opts.dragonSepDelayS); /* batch96 separate now */
           applied.stage = true;
           notes.push('Dragon separation commanded.');
+        } else if (phase === 'sep-coast') {
+          /* deep-local-89 manual stage between MECO and
+           * separation was ignored while the button claimed
+           * MECO: expedite stage separation now. Distinct
+           * from abort escape — stack stays on its trajectory,
+           * booster recovery proceeds. */
+          mecoTime = Math.min(mecoTime, t - opts.sepCoastS);
+          applied.stage = true;
+          notes.push('Manual staging — stage separation now.');
+        } else if (phase === 'ses-coast') {
+          /* deep-local-89 manual stage between separation and
+           * SES: ignite stage 2 now, not a silent no-op. */
+          sepTime = Math.min(sepTime, t - opts.sepCoastS - opts.sesDelayS);
+          applied.stage = true;
+          notes.push('Manual staging — stage 2 ignition now.');
         } else {
           notes.push('Stage command ignored — not in first-stage ascent (phase ' + phase + ')');
         }
@@ -1284,7 +1635,6 @@
         opts.targetAltitudeM = clamp(cmd.targetAltitudeM, 100000, 100000000);
         targetRadius = R_EARTH + opts.targetAltitudeM;
         vCircTarget = Sim.circularVelocity(MU, targetRadius);
-        targetEnergy = -MU / (2 * targetRadius);
         applied.targetAltitudeM = opts.targetAltitudeM;
       }
       if (typeof cmd.targetInclinationDeg === 'number' &&
@@ -1341,7 +1691,7 @@
         escape={mode:'off',power:0,initialKg:tank,fuelKg:tank,spentKg:0,elapsed:0,
           onPad,stackMass,thrustN:0};
         if(boosterPhase==='attached'){
-          booster.pos=main.pos.slice();booster.vel=main.vel.slice();booster.pitch=main.pitch;
+          copy3(booster.pos,main.pos);copy3(booster.vel,main.vel);booster.pitch=main.pitch;
           boosterPhase='aborted';
         }
         for(const c of sideCores)if(c.phase==='attached')c.phase='aborted';
@@ -1356,8 +1706,12 @@
         main.throttle = 0;
         if (phase === 'prelaunch') {
           phase = 'aborted'; boosterPhase = 'aborted'; done = true;
-        } else if (cmd.dragonReturn && !dragonSeparated &&
+        } else if ((cmd.dragonReturn || cmd.dragonEscape) && !dragonSeparated &&
             (phase === 'orbit' || phase === 'ascent-s2' || phase === 'ses-coast')) {
+          /* deep-local-89 abort in orbit (dragonEscape) is this
+           * separation path, not a SuperDraco escape burn and
+           * not flag-only: Dragon separates from stage 2 now.
+           * Escape burn remains the ascent/pad path above. */
           /* deep-local-38: Dragon return commanded above the atmosphere
              after SECO failed (periapsis below ground). The uncommanded
              path keeps Dragon attached on an impact trajectory and the
@@ -1383,7 +1737,7 @@
         applied.abort = true;
         notes.push('Abort commanded — thrust cut; the vehicle falls ballistically.');
       }
-      notes.forEach(function (n) { warn(n); });
+      for (var ni = 0; ni < notes.length; ni++) warn(notes[ni]);
       return { applied: applied, warnings: notes };
     }
 
@@ -1400,50 +1754,85 @@
       var ev = {
         type: type, t: t,
         altitude: altitudeOf(pos),
-        velocity: Sim.vNorm(vel)
+        velocity: norm3(vel)
       };
       if (extra) Object.assign(ev, extra);
       events.push(ev);
       return ev;
     }
-    function derived(pos, vel, at=t) {
-      var frame = localFrame(pos),a=airState(pos,vel,at);
-      var vRel = a.relative;
-      return {
-        frame: frame, altitude: altitudeOf(pos),
-        vr: Sim.vDot(vel, frame.up), vt: Sim.vDot(vel, frame.east),
-        vn: Sim.vDot(vel, frame.north),
-        vrRel: Sim.vDot(a.ground, frame.up), vtRel: Sim.vDot(a.ground, frame.east),
-        vnRel: Sim.vDot(a.ground, frame.north),
-        vrAir:Sim.vDot(vRel,frame.up),vtAir:Sim.vDot(vRel,frame.east),groundSpeed:Sim.vNorm(a.ground),weather:a.weather,
-        speedRel: Sim.vNorm(vRel), vRel: vRel,
-        angle: Math.atan2(pos[1], pos[0])
-      };
+    function derivedInto(out, pos, vel, at, freshWeather) {
+      var frame = localFrameInto(out.frame, pos);
+      var g0 = vel[0] + OMEGA * pos[1], g1 = vel[1] - OMEGA * pos[0], g2 = vel[2];
+      var w = freshWeather ? weatherAt(pos, at) : weatherInto(pos, at);
+      var vRel = out.vRel;
+      if (w) {
+        vRel[0] = g0 - w.windMps[0]; vRel[1] = g1 - w.windMps[1]; vRel[2] = g2 - w.windMps[2];
+      } else { vRel[0] = g0; vRel[1] = g1; vRel[2] = g2; }
+      var altRaw = norm3(pos) - R_EARTH;
+      out.altitude = Math.abs(altRaw) < 1e-6 ? 0 : altRaw;
+      out.vr = dot3(vel, frame.up); out.vt = dot3(vel, frame.east);
+      out.vn = dot3(vel, frame.north);
+      out.vrRel = g0 * frame.up[0] + g1 * frame.up[1] + g2 * frame.up[2];
+      out.vtRel = g0 * frame.east[0] + g1 * frame.east[1] + g2 * frame.east[2];
+      out.vnRel = g0 * frame.north[0] + g1 * frame.north[1] + g2 * frame.north[2];
+      out.vrAir = dot3(vRel, frame.up); out.vtAir = dot3(vRel, frame.east);
+      out.groundSpeed = Math.hypot(g0, g1, g2); out.weather = w;
+      out.speedRel = norm3(vRel);
+      out.angle = Math.atan2(pos[1], pos[0]);
+      return out;
     }
+    function newDerived() {
+      return { frame: { up: [0,0,0], east: [0,0,0], north: [0,0,0] },
+        altitude: 0, vr: 0, vt: 0, vn: 0, vrRel: 0, vtRel: 0, vnRel: 0,
+        vrAir: 0, vtAir: 0, groundSpeed: 0, weather: null, speedRel: 0,
+        vRel: [0,0,0], angle: 0 };
+    }
+    function derived(pos, vel, at=t) {
+      return derivedInto(newDerived(), pos, vel, at, true);
+    }
+    var predictDerived = newDerived();
     function pitchOfDir(dir, frame) {
-      return Math.atan2(Sim.vDot(dir, frame.up), Sim.vDot(dir, frame.east));
+      return Math.atan2(dot3(dir, frame.up), dot3(dir, frame.east));
     }
     function dirOfPitch(pitch, frame) {
-      return Sim.vAdd(Sim.vScale(frame.east, Math.cos(pitch)),
-                      Sim.vScale(frame.up, Math.sin(pitch)));
+      var c = Math.cos(pitch), s = Math.sin(pitch);
+      return [frame.east[0] * c + frame.up[0] * s,
+              frame.east[1] * c + frame.up[1] * s,
+              frame.east[2] * c + frame.up[2] * s];
     }
     // Inertial ascent plane fixed by pad position and launch-azimuth
     // horizontal direction. hPlane is its horizontal direction at the
     // current position; pitch is measured from it, not from east.
+    var ascentNormalCache = null, ascentNormalInc = null;
     function ascentPlaneNormal() {
+      if (ascentNormalCache && ascentNormalInc === opts.targetInclinationDeg) {
+        return ascentNormalCache;
+      }
       var az = launchAzimuthDeg(opts.targetInclinationDeg) * DEG;
-      var horiz0 = Sim.vAdd(Sim.vScale(PAD_EAST0, Math.sin(az)),
-        Sim.vScale(PAD_NORTH0, Math.cos(az)));
-      return Sim.vUnit(Sim.vCross(PAD_UP0, horiz0));
+      var sinAz = Math.sin(az), cosAz = Math.cos(az);
+      var h0 = PAD_EAST0[0] * sinAz + PAD_NORTH0[0] * cosAz;
+      var h1 = PAD_EAST0[1] * sinAz + PAD_NORTH0[1] * cosAz;
+      var h2 = PAD_EAST0[2] * sinAz + PAD_NORTH0[2] * cosAz;
+      ascentNormalCache = unitInto([0, 0, 0], [
+        PAD_UP0[1] * h2 - PAD_UP0[2] * h1,
+        PAD_UP0[2] * h0 - PAD_UP0[0] * h2,
+        PAD_UP0[0] * h1 - PAD_UP0[1] * h0]);
+      ascentNormalInc = opts.targetInclinationDeg;
+      return ascentNormalCache;
     }
     function hPlaneOf(frame) {
-      var h = Sim.vCross(ascentPlaneNormal(), frame.up);
-      var n = Sim.vNorm(h);
-      return n > 1e-9 ? Sim.vScale(h, 1 / n) : frame.east;
+      var normal = ascentPlaneNormal();
+      var h0 = normal[1] * frame.up[2] - normal[2] * frame.up[1];
+      var h1 = normal[2] * frame.up[0] - normal[0] * frame.up[2];
+      var h2 = normal[0] * frame.up[1] - normal[1] * frame.up[0];
+      var n = Math.hypot(h0, h1, h2);
+      return n > 1e-9 ? [h0 * (1 / n), h1 * (1 / n), h2 * (1 / n)] : frame.east;
     }
     function dirOfPitchPlane(pitch, frame) {
-      var dir = Sim.vAdd(Sim.vScale(hPlaneOf(frame), Math.cos(pitch)),
-                      Sim.vScale(frame.up, Math.sin(pitch)));
+      var hp = hPlaneOf(frame), c = Math.cos(pitch), s = Math.sin(pitch);
+      var dir = [hp[0] * c + frame.up[0] * s,
+                 hp[1] * c + frame.up[1] * s,
+                 hp[2] * c + frame.up[2] * s];
       /* deep-local-40 audit P0: Earth-rotation credit (408 m/s east)
          is out of the ascent plane for any non-east/west target and
          1-DOF pitch steering never removed it — inc 51.6 missed by
@@ -1451,10 +1840,11 @@
          thrust component along -planeNormal proportional to the
          out-of-plane velocity, capped at sin(15 deg). */
       var normal = ascentPlaneNormal();
-      var vNormal = Sim.vDot(main.vel, normal);
+      var vNormal = dot3(main.vel, normal);
       var yaw = clamp(-vNormal / 1500, -0.259, 0.259);
       if (Math.abs(yaw) > 1e-6) {
-        dir = Sim.vUnit(Sim.vAdd(dir, Sim.vScale(normal, yaw)));
+        dir = unitInto(dir, [dir[0] + normal[0] * yaw,
+          dir[1] + normal[1] * yaw, dir[2] + normal[2] * yaw]);
       }
       return dir;
     }
@@ -1467,71 +1857,120 @@
     /* RK4 integration of one vehicle for one fixed step. Thrust force and
      * direction and any grid-fin force are held constant across the step
      * (sampled guidance); gravity and drag are re-evaluated at each RK4
-     * substage; mass decreases linearly at mdot. */
+     * substage; mass decreases linearly at mdot.
+     * deep-local-76: scalar/pooled form — no closures, state objects or
+     * vector arrays per substage. veh.pos/vel are still replaced with
+     * fresh arrays (callers may hold the previous state), and every
+     * arithmetic expression keeps its original order, including the
+     * Sim.aeroForces drag for velocityBody=[speed,0,0] (q=1/2 rho v^2,
+     * drag=q*area*cd, zero when rho is zero) and Sim.gravityAccel. */
+    var rkP=[0,0,0],rkV=[0,0,0],rkA=[0,0,0];
+    var k1p=[0,0,0],k1v=[0,0,0],k2p=[0,0,0],k2v=[0,0,0];
+    var k3p=[0,0,0],k3v=[0,0,0],k4p=[0,0,0],k4v=[0,0,0];
+    function nonGravityInto(out,pos,vel,tau,cfg,mass0,at){
+      var mass=Math.max(cfg.dryMassFloor,mass0-cfg.mdot*tau);
+      var a0=0,a1=0,a2=0;
+      if(cfg.thrustN>0){
+        var tS=cfg.thrustN/mass;
+        a0=0+cfg.thrustDir[0]*tS;a1=0+cfg.thrustDir[1]*tS;a2=0+cfg.thrustDir[2]*tS;
+      }
+      if(cfg.extraForce){
+        var eS=1/mass;
+        a0=a0+cfg.extraForce[0]*eS;a1=a1+cfg.extraForce[1]*eS;a2=a2+cfg.extraForce[2]*eS;
+      }
+      var alt=Math.max(0,altitudeOf(pos));
+      var w=weatherInto(pos,at+tau);
+      var vr0=vel[0]+OMEGA*pos[1],vr1=vel[1]-OMEGA*pos[0],vr2=vel[2];
+      if(w){vr0-=w.windMps[0];vr1-=w.windMps[1];vr2-=w.windMps[2];}
+      var speed=Math.hypot(vr0,vr1,vr2);
+      if(speed>0){
+        var rho=Sim.airDensity(EARTH,alt);
+        var qDyn=0.5*rho*speed*speed;
+        var area=cfg.referenceAreaM2||VEHICLE.referenceAreaM2;
+        var cd=cfg.cd!=null?cfg.cd:0;
+        var drag=rho===0?0:qDyn*area*cd;
+        if(drag>0){
+          var dS=-drag*(w?w.densityMultiplier:1)/(mass*speed);
+          a0=a0+vr0*dS;a1=a1+vr1*dS;a2=a2+vr2*dS;
+        }
+      }
+      out[0]=a0;out[1]=a1;out[2]=a2;
+      return out;
+    }
+    function rkStage(kp,kv,pos,vel,tau,cfg,mass0,at){
+      nonGravityInto(rkA,pos,vel,tau,cfg,mass0,at);
+      var r=norm3(pos),gS=r>0?-MU/(r*r*r):0;
+      kp[0]=vel[0];kp[1]=vel[1];kp[2]=vel[2];
+      kv[0]=(r>0?pos[0]*gS:0)+rkA[0];
+      kv[1]=(r>0?pos[1]*gS:0)+rkA[1];
+      kv[2]=(r>0?pos[2]*gS:0)+rkA[2];
+    }
     function integrate(veh, dt, cfg, at=t) {
       var mass0 = cfg.mass;
-      function nonGravityAccel(pos, vel, tau) {
-        var mass = Math.max(cfg.dryMassFloor, mass0 - cfg.mdot * tau);
-        var a = [0,0,0];
-        if (cfg.thrustN > 0) {
-          a = Sim.vAdd(a, Sim.vScale(cfg.thrustDir, cfg.thrustN / mass));
-        }
-        if (cfg.extraForce) a = Sim.vAdd(a, Sim.vScale(cfg.extraForce, 1 / mass));
-        var alt = Math.max(0, altitudeOf(pos));
-        var air=airState(pos,vel,at+tau),vRel=air.relative;
-        var speed = Sim.vNorm(vRel);
-        if (speed > 0) {
-          var aero = Sim.aeroForces({
-            body: EARTH, altitude: alt, velocityBody: [speed, 0, 0],
-            referenceArea: cfg.referenceAreaM2 || VEHICLE.referenceAreaM2, cd: cfg.cd
-          });
-          if (aero.drag > 0) {
-            a = Sim.vAdd(a, Sim.vScale(vRel, -aero.drag * (air.weather?.densityMultiplier??1) / (mass * speed)));
-          }
-        }
-        return a;
-      }
-      function accel(pos,vel,tau){return Sim.vAdd(Sim.gravityAccel(pos,MU),nonGravityAccel(pos,vel,tau));}
-      function deriv(state, tau) {
-        return state.vel.concat(accel(state.pos, state.vel, tau));
-      }
-      var y0 = { pos: veh.pos.slice(), vel: veh.vel.slice() };
-      var flat = y0.pos.concat(y0.vel);
-      function stateAt(k, f) {
-        var s = flat.map(function (v, i) { return v + k[i] * f; });
-        return { pos: s.slice(0, 3), vel: s.slice(3, 6) };
-      }
-      var k1 = deriv(y0, 0);
-      var k2 = deriv(stateAt(k1, dt / 2), dt / 2);
-      var k3 = deriv(stateAt(k2, dt / 2), dt / 2);
-      var k4 = deriv(stateAt(k3, dt), dt);
-      var out = flat.map(function (v, i) {
-        return v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]);
-      });
-      veh.pos = out.slice(0, 3);
-      veh.vel = out.slice(3, 6);
+      var p0=veh.pos[0],p1=veh.pos[1],p2=veh.pos[2];
+      var v0=veh.vel[0],v1=veh.vel[1],v2=veh.vel[2];
+      rkStage(k1p,k1v,veh.pos,veh.vel,0,cfg,mass0,at);
+      rkP[0]=p0+k1p[0]*(dt/2);rkP[1]=p1+k1p[1]*(dt/2);rkP[2]=p2+k1p[2]*(dt/2);
+      rkV[0]=v0+k1v[0]*(dt/2);rkV[1]=v1+k1v[1]*(dt/2);rkV[2]=v2+k1v[2]*(dt/2);
+      rkStage(k2p,k2v,rkP,rkV,dt/2,cfg,mass0,at);
+      rkP[0]=p0+k2p[0]*(dt/2);rkP[1]=p1+k2p[1]*(dt/2);rkP[2]=p2+k2p[2]*(dt/2);
+      rkV[0]=v0+k2v[0]*(dt/2);rkV[1]=v1+k2v[1]*(dt/2);rkV[2]=v2+k2v[2]*(dt/2);
+      rkStage(k3p,k3v,rkP,rkV,dt/2,cfg,mass0,at);
+      rkP[0]=p0+k3p[0]*dt;rkP[1]=p1+k3p[1]*dt;rkP[2]=p2+k3p[2]*dt;
+      rkV[0]=v0+k3v[0]*dt;rkV[1]=v1+k3v[1]*dt;rkV[2]=v2+k3v[2]*dt;
+      rkStage(k4p,k4v,rkP,rkV,dt,cfg,mass0,at);
+      veh.pos=[
+        p0+dt/6*(k1p[0]+2*k2p[0]+2*k3p[0]+k4p[0]),
+        p1+dt/6*(k1p[1]+2*k2p[1]+2*k3p[1]+k4p[1]),
+        p2+dt/6*(k1p[2]+2*k2p[2]+2*k3p[2]+k4p[2])];
+      veh.vel=[
+        v0+dt/6*(k1v[0]+2*k2v[0]+2*k3v[0]+k4v[0]),
+        v1+dt/6*(k1v[1]+2*k2v[1]+2*k3v[1]+k4v[1]),
+        v2+dt/6*(k1v[2]+2*k2v[2]+2*k3v[2]+k4v[2])];
       veh.actualThrustN=cfg.thrustN;veh.massFlowKgS=cfg.mdot;
-      veh.feltG=Sim.vNorm(nonGravityAccel(veh.pos,veh.vel,dt))/G0;
+      veh.feltG=norm3(nonGravityInto(rkA,veh.pos,veh.vel,dt,cfg,mass0,at))/G0;
       veh.forceSource='integrated thrust and aerodynamic force';
     }
 
     // Build a thrust config, clamping the burn so propellant (above any
-    // floor) is never overdrawn in one step.
-    function thrustConfig(dir, thrustN, ispS, propAvailable, dt, mass, dryFloor, cd) {
+    // floor) is never overdrawn in one step. deep-local-76: one pooled
+    // config per mission — every caller consumes it (integrate, then
+    // mdot/thrust reads) before the next thrustConfig call; the
+    // prediction scans run before their caller's cfg exists.
+    function newCfg(){return {thrustDir:null,thrustN:0,mdot:0,mass:0,
+      dryMassFloor:0,cd:0,extraForce:null,landingDirLag:null,
+      referenceAreaM2:undefined};}
+    var cfgOut=newCfg();
+    // Prediction/ignite scans get their own pooled configs: they run
+    // while a caller may already hold cfgOut for this step (the centre
+    // descent-correction burn is set before predictedIgniteAlt runs).
+    var cfgPredict=newCfg(),cfgIgnite=newCfg();
+    var extraForceArr=[0,0,0];
+    var extraForcePredict=[0,0,0]; // prediction must not clobber live guidance force
+    function thrustConfigInto(out, dir, thrustN, ispS, propAvailable, dt, mass, dryFloor, cd) {
       var mdot = thrustN > 0 ? Sim.propellantFlowRate(thrustN, ispS) : 0;
       if (mdot * dt > propAvailable) {
         var scale = propAvailable > 0 ? propAvailable / (mdot * dt) : 0;
         thrustN *= scale; mdot *= scale;
       }
-      return {
-        thrustDir: dir, thrustN: thrustN, mdot: mdot, mass: mass,
-        dryMassFloor: dryFloor, cd: cd, extraForce: null
-      };
+      out.thrustDir=dir;out.thrustN=thrustN;out.mdot=mdot;
+      out.mass=mass;out.dryMassFloor=dryFloor;out.cd=cd;
+      out.extraForce=null;out.landingDirLag=null;
+      out.referenceAreaM2=undefined;
+      return out;
+    }
+    function thrustConfig(dir, thrustN, ispS, propAvailable, dt, mass, dryFloor, cd) {
+      return thrustConfigInto(cfgOut,dir,thrustN,ispS,propAvailable,dt,mass,dryFloor,cd);
     }
 
     function step(dt) {
       if (done) return snapshot();
-      if (!(dt > 0)) dt = opts.dt;
+      /* deep-local-98: dt=Infinity passed !(dt>0) and integrated
+         the live state to NaN in one step; a huge finite dt is one
+         meaningless RK4 leap. Non-finite/<=0 reads the mission dt,
+         finite caps at 5 s (callers step 0.1/0.2/0.5 s). */
+      if (!Number.isFinite(dt) || !(dt > 0)) dt = opts.dt;
+      else if (dt > 5) dt = 5;
       var d = derived(main.pos, main.vel);
       var mass = mainMass();
       var cfg = null;
@@ -1566,7 +2005,7 @@
         // Side-booster separation: physics-driven criterion — side
         // propellant has reached the recovery reserve (or the user
         // commanded staging).
-        sidesAttached = false; sideSepTime = t; forceSideSep = false;
+        sidesAttached = false; forceSideSep = false;
         // Each side booster gets its own separation impulse (aft and
         // crossrange, slightly different per core) and attitude
         // offset; the centre stack takes the momentum-conserving
@@ -1575,22 +2014,29 @@
         var sideMassKg = VEHICLE.stage1.dryMassKg + sideProp;
         var centreStackMassKg = mainMass();
         var reaction = [0, 0, 0];
-        sideCores.forEach(function (core) {
-          var a = core.asymmetry;
+        for (var sci = 0; sci < sideCores.length; sci++) {
+          var core = sideCores[sci], a = core.asymmetry;
           core.phase = 'flip';
           core.pos = main.pos.slice();
-          core.vel = Sim.vAdd(main.vel, Sim.vAdd(
-            Sim.vScale(sepAxis, -a.sepAftImpulseMps),
-            Sim.vScale(d.frame.north, a.sepNorthImpulseMps)));
-          reaction = Sim.vAdd(reaction, Sim.vScale(
-            Sim.vSub(core.vel, main.vel), -sideMassKg / centreStackMassKg));
+          core.vel = [
+            main.vel[0] + (sepAxis[0] * -a.sepAftImpulseMps +
+              d.frame.north[0] * a.sepNorthImpulseMps),
+            main.vel[1] + (sepAxis[1] * -a.sepAftImpulseMps +
+              d.frame.north[1] * a.sepNorthImpulseMps),
+            main.vel[2] + (sepAxis[2] * -a.sepAftImpulseMps +
+              d.frame.north[2] * a.sepNorthImpulseMps)];
+          var reactS = -sideMassKg / centreStackMassKg;
+          reaction[0] += (core.vel[0] - main.vel[0]) * reactS;
+          reaction[1] += (core.vel[1] - main.vel[1]) * reactS;
+          reaction[2] += (core.vel[2] - main.vel[2]) * reactS;
           core.pitch = main.pitch + a.attitudeOffsetDeg * DEG;
           core.desiredPitch = core.pitch;
           core.propellantKg = sideProp; core.throttle = 0;
           core.sepTime = t;
           core.returnFloorKg = recoveryFloorKg(d.speedRel);
-        });
-        main.vel = Sim.vAdd(main.vel, reaction);
+        }
+        main.vel = [main.vel[0] + reaction[0], main.vel[1] + reaction[1],
+          main.vel[2] + reaction[2]];
         emit('side-booster-separation', main.pos, main.vel, {
           core: 'side-left+side-right',
           sidePropellantKg: sideProp, centrePropellantKg: s1Prop
@@ -1629,7 +2075,7 @@
           propellantMass: s1Prop,
           inertia: boosterInertia(VEHICLE.stage1.dryMassKg + s1Prop),
           position: booster.pos.slice(), velocity: booster.vel.slice(),
-          quaternion: quatFromThrustDir(axis)
+          quaternion: quatFromThrustDirInto([0,0,0,1], axis)
         });
         boosterDesiredPitch = main.pitch;
         prevDesiredQuat = null; prevDesiredOmega = [0, 0, 0];
@@ -1688,18 +2134,21 @@
         var targetAlt = opts.targetAltitudeM;
         var incErrDeg = Math.abs(el.inclination / DEG -
           flownInclinationDeg(opts.targetInclinationDeg));
-        /* deep-local-39: owner light F9 reserve 15t — altitude
-           pinned ~174 km, periapsis rose to altitude at T+464
-           (174 x 265 km, vr -1) then apoapsis exploded past the
-           old +-25 km window in seconds and stage 2 burned dry
-           at 152 x 5,414 km labelled SECO failed. Predictive
-           cutoff at the circularisation point is real guidance:
-           periapsis near target with apoapsis still bounded. */
+        /* deep-local-39 widened this window (-35/+90 km) after
+           the owner light F9 reserve 15t apoapsis runaway, but
+           the widened window cuts SECO as soon as periapsis
+           crosses target-35 km: default F9 inserted 172 x 196 km
+           instead of 186 x 201 km. The runaway itself is fixed
+           by the vis-viva vhDes cap in the steering law below
+           (light F9 reserve 15t now inserts 188 x 199 km,
+           reserve 30t 178 x 197 km, both inside the original
+           window), so the original +-25 km element window is
+           restored: SECO only on the commanded orbit. */
         var elementsOnTarget =
-          el.periapsisAltitude > targetAlt - 35000 &&
-          el.apoapsisAltitude < targetAlt + 90000 &&
-          Math.abs(d.altitude - targetAlt) < 45000 &&
-          Math.abs(d.vr) < 80 && incErrDeg < 1.5;
+          el.periapsisAltitude > targetAlt - 25000 &&
+          el.apoapsisAltitude < targetAlt + 25000 &&
+          Math.abs(d.altitude - targetAlt) < 30000 &&
+          Math.abs(d.vr) < 60 && incErrDeg < 1.5;
         var orbitGood = elementsOnTarget;
         if (elementsOnTarget || s2Prop <= 0) {
           phase = 'orbit'; secoTime = t; main.throttle = 0;
@@ -1763,7 +2212,7 @@
            manualThrottle !== undefined ? manualThrottle : 1);
         main.throttle += clamp(padTarget - main.throttle, -0.8 * dt, 0.8 * dt);
         main.throttle = clamp(main.throttle, 0, 1);
-        var eng = merlinAt(0, isHeavy() ? HEAVY.engines : VEHICLE.stage1.engines);
+        var eng = merlinInto(engScratchA,0, isHeavy() ? HEAVY.engines : VEHICLE.stage1.engines);
         var thrustN = eng.thrustN * main.throttle * opts.thrustScale;
         var weightN = mass * Sim.gravityAtAltitude(EARTH, 0);
         var mdotPad = Sim.propellantFlowRate(thrustN, eng.ispS);
@@ -1792,20 +2241,21 @@
         } else if (t > 12 && burnEnabled) {
           phase = 'aborted'; boosterPhase = 'aborted'; aborted = true; done = true;
           main.throttle = 0;main.actualThrustN=0;main.massFlowKgS=0;
-          sideCores.forEach(function (core) { core.phase = 'aborted'; core.throttle = 0; });
+          for (var abi = 0; abi < sideCores.length; abi++) { sideCores[abi].phase = 'aborted'; sideCores[abi].throttle = 0; }
         }
-        booster.pos = main.pos.slice(); booster.vel = main.vel.slice();
+        copy3(booster.pos, main.pos); copy3(booster.vel, main.vel);
         if (isHeavy()) {
           booster.throttle = centreThrottle;
           booster.propellantKg = s1Prop;
         }
-        sideCores.forEach(function (core) {
-          if (core.phase === 'attached') {
-            core.pos = main.pos.slice(); core.vel = main.vel.slice();
-            core.pitch = main.pitch; core.throttle = sideThrottle;
-            core.propellantKg = sideProp;
+        for (var ati = 0; ati < sideCores.length; ati++) {
+          var atCore = sideCores[ati];
+          if (atCore.phase === 'attached') {
+            copy3(atCore.pos, main.pos); copy3(atCore.vel, main.vel);
+            atCore.pitch = main.pitch; atCore.throttle = sideThrottle;
+            atCore.propellantKg = sideProp;
           }
-        });
+        }
         return snapshot();
       }
 
@@ -1828,7 +2278,7 @@
           var bucket = throttleBucket(main.q, main.qRate, d.altitude);
           // G-limit against the effective engine count: with the
           // centre throttled, Heavy thrust is (2 + factor) cores' worth.
-          var eng1b = merlinAt(d.altitude,
+          var eng1b = merlinInto(engScratchA,d.altitude,
             isHeavy() && sidesAttached
               ? VEHICLE.stage1.engines *
                 (2 + centreThrottleFactorForReserve(opts.stage1ReserveKg))
@@ -1841,13 +2291,13 @@
           if (!burnEnabled) throttleTarget = 0;
         }
         main.pitch = slewPitch(main.pitch, desiredPitch, 2.0, dt);
-        var eng1 = merlinAt(d.altitude, VEHICLE.stage1.engines);
+        var eng1 = merlinInto(engScratchA,d.altitude, VEHICLE.stage1.engines);
         main.throttle += clamp(throttleTarget - main.throttle, -2 * dt, 2 * dt);
         main.throttle = clamp(main.throttle, 0, 1);
         // Angle of attack between thrust axis and air-relative velocity.
         var axis1 = dirOfPitchPlane(main.pitch, d.frame);
         var cosAlpha = d.speedRel > 1 ?
-          clamp(Sim.vDot(axis1, d.vRel) / d.speedRel, -1, 1) : 1;
+          clamp(dot3(axis1, d.vRel) / d.speedRel, -1, 1) : 1;
         var cd1 = 0.28 + 1.4 * (1 - cosAlpha * cosAlpha);
         if (isHeavy()) {
           // main.throttle is the side-booster throttle. Autopilot
@@ -1926,7 +2376,7 @@
         } else {
           var rNow = R_EARTH + d.altitude;
           var hPlane = hPlaneOf(d.frame);
-          var vh = Sim.vDot(main.vel, hPlane);
+          var vh = dot3(main.vel, hPlane);
           // Predicted-element steering: the desired velocity is
           // the target orbit's angular momentum transported to
           // this radius, plus a radial profile that raises the
@@ -1949,9 +2399,6 @@
              circular orbit at this radius: v = sqrt(mu(2/r-1/aT)). */
           var vhDes = Math.min(targetRadius * vCircTarget / rNow,
             Math.sqrt(Math.max(0, MU * (2 / rNow - 1 / targetRadius))));
-          var accel2 = thrustMax2 / Math.max(1, mass);
-          var vgoEst = Math.hypot(Math.max(0, vhDes - vh), d.vr);
-          var tGo2 = clamp(vgoEst / Math.max(2, accel2 * 0.8), 5, 600);
           var vrDes = clamp((opts.targetAltitudeM - d.altitude) /
             (isHeavy() ? (opts.targetAltitudeM>250000?220:HEAVY.s2VrDesDivisor) : 90) /* deep-local-28: high target loft wasted s2 prop, peri<0 crash T+24 */, 0, 550) *
             clamp((vCircTarget - vh) / 2500, 0.12, 1);
@@ -1963,16 +2410,23 @@
             // horizontal/down to raise periapsis instead.
             vrDes = Math.min(vrDes, clamp(apoErr / 400, -250, 0));
           }
-          /* deep-local-38: owner light F9 (12,519 kg, reserve 30 t)
-             SECO-failed at periapsis -508 km / apoapsis 196 km while
-             headless inserted — guidance margin too thin on device.
-             When periapsis is still below ground and apoapsis is near
-             target, or stage-2 propellant is running low, stop
-             lofting entirely: every remaining m/s goes horizontal to
-             raise periapsis, which is what makes an orbit. */
-          if ((elNow.periapsisAltitude < 0 && apoErr < 30000) || s2Prop < 8000) {
-            vrDes = Math.min(vrDes, 0);
-          }
+          /* deep-local-38 clamped vrDes <= 0 whenever periapsis
+             was below ground with apoapsis within 30 km of
+             target (or S2 propellant under 8 t), intending to
+             stop lofting and raise periapsis. That condition is
+             true from SES on the Heavy Moon ship (apoapsis
+             176 km vs 200 km target, periapsis -5,761 km,
+             vr +956 m/s): the clamp pitched the stage flat,
+             altitude pinned at ~180 km, pitch then rose to
+             27 deg fighting gravity to hold it, steering loss
+             doubled and S2 burned dry at 89 x 183 km. Periapsis
+             below ground is the normal state until
+             circularisation; the radial profile above already
+             vanishes at the target and the apoErr < -10 km
+             branch stops lofting on a real apoapsis overshoot.
+             Clamp removed: Moon ship inserts 178 x 201 km,
+             light F9 reserve 15/30 t inserts 188/178 km
+             periapsis. */
           var gRadial = Sim.gravityAtAltitude(EARTH,
             Math.max(0, d.altitude)) - vh * vh / rNow;
           /* deep-local-40 audit: use vis-viva vhDes (was dead) and
@@ -2011,13 +2465,13 @@
           thrustMax2 * throttle2, VEHICLE.stage2.ispVacuumS,
           s2Prop, dt, mass, mass - s2Prop, 0.3);
         if (!s2StartVelocity) {
-          s2StartVelocity = main.vel.slice(); s2StartTime = t;
+          s2StartVelocity = main.vel.slice();
         }
         s2ThrustDvMps += cfg.thrustN / Math.max(1, mass) * dt;
-        var speedNow2 = Sim.vNorm(main.vel);
+        var speedNow2 = norm3(main.vel);
         if (speedNow2 > 1) {
           s2UsefulDvMps += cfg.thrustN / Math.max(1, mass) * dt *
-            Sim.vDot(cfg.thrustDir, main.vel) / speedNow2;
+            dot3(cfg.thrustDir, main.vel) / speedNow2;
         }
         ascentThrustDvMps += cfg.thrustN / Math.max(1, mass) * dt;
         s2Prop = Math.max(0, s2Prop - cfg.mdot * dt);
@@ -2030,7 +2484,7 @@
         ascentThrustDvMps += cfg.thrustN / Math.max(1, mass) * dt;
       }
       integrate(main, dt, cfg);
-      if(spentUpper)integrate(spentUpper,dt,thrustConfig([0,0,0],0,300,0,dt,spentUpper.mass,spentUpper.mass,.3));
+      if(spentUpper)integrate(spentUpper,dt,thrustConfig(ZERO_DIR,0,300,0,dt,spentUpper.mass,spentUpper.mass,.3));
 
       /* Uncontrolled return to terrain: a stack that never reaches orbit
        * (manual burn cut short, a retarget the propellant cannot afford,
@@ -2041,23 +2495,30 @@
            phase === 'sep-coast' || phase === 'ses-coast' ||
            phase === 'orbit' || phase === 'aborted') &&
           altitudeOf(main.pos) <= 0) {
-        var impactSpeed = Sim.vNorm(airRelativeVelocity(main.pos, main.vel));
+        var impactSpeed = Math.hypot(main.vel[0] + OMEGA * main.pos[1],
+          main.vel[1] - OMEGA * main.pos[0], main.vel[2]);
         /* deep-local-37: owner Earth-orbit F9 37,530kg T+13:24
          * capsule inside stretched terrain alt0. Impact step had
          * penetrated below surface (warp dt x ~7km/s); wreck must
-         * rest ON surface, camera never inside Earth. */
-        var _r=Sim.vNorm(main.pos)||1;
-        main.pos=main.pos.map(function(x){return x/_r*R_EARTH;});
-        main.vel=[0,0,0];
-        if(boosterPhase==='attached'){booster.pos=main.pos.slice();booster.vel=[0,0,0];}
-        sideCores.forEach(function(core){if(core.phase==='attached'){core.pos=main.pos.slice();core.vel=[0,0,0];}});
+         * rest ON surface, camera never inside Earth. Clamp the
+         * position only: zeroing velocity made the impact
+         * snapshot report vr 0 / speedRel 408 m/s (inertial
+         * rest vs rotating air), so the consequence engine
+         * evaluated an abort splashdown at 0 m/s and called a
+         * 362 m/s stack impact 'safe'. done=true stops further
+         * integration, so the retained velocity is the honest
+         * impact state the snapshot and debris inherit. */
+        var _r=norm3(main.pos)||1;
+        main.pos=[main.pos[0]/_r*R_EARTH,main.pos[1]/_r*R_EARTH,main.pos[2]/_r*R_EARTH];
+        if(boosterPhase==='attached'){copy3(booster.pos,main.pos);copy3(booster.vel,main.vel);}
+        for(var ici=0;ici<sideCores.length;ici++){var icCore=sideCores[ici];if(icCore.phase==='attached'){copy3(icCore.pos,main.pos);copy3(icCore.vel,main.vel);}}
         emit('impact', main.pos, main.vel, { speed: impactSpeed });
         phase = 'crashed';
         done = true;
         if (boosterPhase === 'attached') boosterPhase = 'crashed';
-        sideCores.forEach(function (core) {
-          if (core.phase === 'attached') core.phase = 'crashed';
-        });
+        for (var cri = 0; cri < sideCores.length; cri++) {
+          if (sideCores[cri].phase === 'attached') sideCores[cri].phase = 'crashed';
+        }
         t += dt;
         return snapshot();
       }
@@ -2082,7 +2543,7 @@
           }finally{t=outerT;}
         }else stepBooster(dt);
       } else if (boosterPhase === 'attached') {
-        booster.pos = main.pos.slice(); booster.vel = main.vel.slice();
+        copy3(booster.pos, main.pos); copy3(booster.vel, main.vel);
         booster.pitch = main.pitch;
         booster.throttle = isHeavy() ? centreThrottle : main.throttle;
         booster.propellantKg = s1Prop;
@@ -2092,9 +2553,10 @@
       }
 
       /* ----- side boosters (Heavy): independent state machines ----- */
-      sideCores.forEach(function (core) {
+      for (var sdi = 0; sdi < sideCores.length; sdi++) {
+        var core = sideCores[sdi];
         if (core.phase === 'attached') {
-          core.pos = main.pos.slice(); core.vel = main.vel.slice();
+          copy3(core.pos, main.pos); copy3(core.vel, main.vel);
           core.pitch = main.pitch; core.throttle = sideThrottle;
           core.propellantKg = sideProp;
           core.q = main.q;
@@ -2116,7 +2578,7 @@
             } finally { t = outerT2; }
           } else stepSideCore(core, dt);
         }
-      });
+      }
 
       t += dt;
 
@@ -2125,7 +2587,7 @@
       if (phase === 'ascent-s1' || phase === 'sep-coast') {
         if (qNow > maxQ.q) {
           maxQ = { q: qNow, t: t, altitude: altitudeOf(main.pos),
-                   velocity: Sim.vNorm(main.vel) };
+                   velocity: norm3(main.vel) };
         } else if (!maxQEmitted && maxQ.q > 5000 && qNow < 0.85 * maxQ.q) {
           maxQEmitted = true;
           events.push({
@@ -2138,10 +2600,7 @@
       if ((dragonSeparated || phase === 'crashed') && /* batch79 abort in orbit: capsule unresolved, never freeze */
           (boosterPhase === 'landed' || boosterPhase === 'crashed' ||
            boosterPhase === 'aborted') && (!contactSession||contactSession.done) &&
-          sideCores.every(function (core) {
-            return core.phase === 'landed' || core.phase === 'crashed' ||
-              core.phase === 'aborted';
-          })) {
+          sideCoresDone()) {
         done = true;
       }
       if (t >= opts.maxTime && (guidanceMode==='manual'||phase==='prelaunch'||phase==='crashed'||dragonSeparated)) done = true; /* bounded mission clock (manual watchdog); batch79 autopilot clock must not freeze ascent/orbit */
@@ -2156,16 +2615,25 @@
      * base-first aerodynamic moment and the restoring grid-fin torque,
      * and integrates the attitude with Sim.stepRigidBody. Returns the
      * world thrust direction (body +X rotated by the quaternion). */
+    var attQDes=[0,0,0,0],attDq=[0,0,0,0],attQErr=[0,0,0,0],attQConj=[0,0,0,0];
+    var attDaa={axis:[0,0,0],angle:0},attErrAA={axis:[0,0,0],angle:0};
+    var attOmegaDesWorld=[0,0,0],attOmegaDesBody=[0,0,0];
+    var attVBody=[0,0,0],attVHat=[0,0,0],attTiltAxis=[0,0,0];
+    var attTauDemand=[0,0,0],attTauTotal=[0,0,0];
+    var attRigidInput={torqueBody:attTauTotal};
     function stepBoosterAttitude(dt, desiredPitch, frame, thrustN, controlEnabled, guidanceYawDeg) {
       if (!boosterBody) return dirOfPitch(desiredPitch, frame);
       var bMass = VEHICLE.stage1.dryMassKg + booster.propellantKg;
-      boosterBody.inertia = boosterInertia(bMass);
+      var inertia = boosterInertia(bMass);
+      boosterBody.inertia[0]=inertia[0];
+      boosterBody.inertia[1]=inertia[1];
+      boosterBody.inertia[2]=inertia[2];
       boosterBody.dryMass = VEHICLE.stage1.dryMassKg;
       boosterBody.propellantMass = booster.propellantKg;
       boosterBody.mass = bMass;
       var yawDeg = manualFor('centre') ? (manualYawDeg || 0) : (guidanceYawDeg || 0);
       var rollDeg = manualFor('centre') ? (manualRollDeg || 0) : 0;
-      var qDes = desiredBoosterQuat(desiredPitch, frame, yawDeg, rollDeg);
+      var qDes = desiredBoosterQuatInto(attQDes, desiredPitch, frame, yawDeg, rollDeg);
       // Desired angular velocity from the change in the desired
       // quaternion, low-pass filtered so a step in the commanded
       // attitude does not spike the feedforward. (An acceleration
@@ -2174,112 +2642,144 @@
       // servo and rings it into a spin. The velocity feedforward in
       // the PD damping term already gives zero steady-state lag for a
       // constant-rate slew.)
-      var omegaDesWorld = [0, 0, 0];
+      var omegaDesWorld = attOmegaDesWorld;
+      omegaDesWorld[0]=0;omegaDesWorld[1]=0;omegaDesWorld[2]=0;
       if (prevDesiredQuat) {
-        var dq = Sim.quatMultiply(qDes, Sim.quatConjugate(prevDesiredQuat));
-        var daa = quatAngleAxis(dq);
-        omegaDesWorld = Sim.vScale(daa.axis, daa.angle / dt);
-        var omMag = Sim.vNorm(omegaDesWorld);
-        if (omMag > 0.5) omegaDesWorld = Sim.vScale(omegaDesWorld, 0.5 / omMag);
+        quatConjugateInto(attQConj, prevDesiredQuat);
+        quatMultiplyInto(attDq, qDes, attQConj);
+        quatAngleAxisInto(attDaa, attDq);
+        var daaS = attDaa.angle / dt;
+        omegaDesWorld[0]=attDaa.axis[0]*daaS;
+        omegaDesWorld[1]=attDaa.axis[1]*daaS;
+        omegaDesWorld[2]=attDaa.axis[2]*daaS;
+        var omMag = norm3(omegaDesWorld);
+        if (omMag > 0.5) {
+          var omS = 0.5 / omMag;
+          omegaDesWorld[0]*=omS;omegaDesWorld[1]*=omS;omegaDesWorld[2]*=omS;
+        }
       }
-      prevDesiredQuat = qDes.slice();
+      if (!prevDesiredQuat) prevDesiredQuat = [0,0,0,0];
+      prevDesiredQuat[0]=qDes[0];prevDesiredQuat[1]=qDes[1];
+      prevDesiredQuat[2]=qDes[2];prevDesiredQuat[3]=qDes[3];
       var smoothK = 1 - Math.exp(-dt / 0.3);
-      prevDesiredOmega = [
-        prevDesiredOmega[0] + (omegaDesWorld[0] - prevDesiredOmega[0]) * smoothK,
-        prevDesiredOmega[1] + (omegaDesWorld[1] - prevDesiredOmega[1]) * smoothK,
-        prevDesiredOmega[2] + (omegaDesWorld[2] - prevDesiredOmega[2]) * smoothK
-      ];
-      omegaDesWorld = prevDesiredOmega.slice();
-      var q = boosterBody.quaternion.slice();
-      var omega = boosterBody.angularVelocity.slice();
-      var qErr = Sim.quatMultiply(Sim.quatConjugate(q), qDes);
-      var errAA = quatAngleAxis(qErr);
-      var errBody = Sim.vScale(errAA.axis, errAA.angle);
-      var omegaDesBody = Sim.quatRotate(Sim.quatConjugate(q), omegaDesWorld);
+      prevDesiredOmega[0] = prevDesiredOmega[0] + (omegaDesWorld[0] - prevDesiredOmega[0]) * smoothK;
+      prevDesiredOmega[1] = prevDesiredOmega[1] + (omegaDesWorld[1] - prevDesiredOmega[1]) * smoothK;
+      prevDesiredOmega[2] = prevDesiredOmega[2] + (omegaDesWorld[2] - prevDesiredOmega[2]) * smoothK;
+      omegaDesWorld[0]=prevDesiredOmega[0];
+      omegaDesWorld[1]=prevDesiredOmega[1];
+      omegaDesWorld[2]=prevDesiredOmega[2];
+      var q = boosterBody.quaternion;
+      var omega = boosterBody.angularVelocity;
+      quatConjugateInto(attQConj, q);
+      quatMultiplyInto(attQErr, attQConj, qDes);
+      quatAngleAxisInto(attErrAA, attQErr);
+      var err0 = attErrAA.axis[0] * attErrAA.angle;
+      var err1 = attErrAA.axis[1] * attErrAA.angle;
+      var err2 = attErrAA.axis[2] * attErrAA.angle;
+      quatRotateInto(attOmegaDesBody, attQConj, omegaDesWorld);
       var I = boosterBody.inertia;
       // Feedforward torque: gyroscopic term only (see the note above
-      // on the removed acceleration feedforward).
-      var tauFF = [
-        (I[2] - I[1]) * omega[1] * omega[2],
-        (I[0] - I[2]) * omega[2] * omega[0],
-        (I[1] - I[0]) * omega[0] * omega[1]
-      ];
-      // PD torque on the attitude error.
-      var tauPD = [
-        I[0] * ATT_WN * ATT_WN * errBody[0] +
-          2 * ATT_ZETA * ATT_WN * I[0] * (omegaDesBody[0] - omega[0]),
-        I[1] * ATT_WN * ATT_WN * errBody[1] +
-          2 * ATT_ZETA * ATT_WN * I[1] * (omegaDesBody[1] - omega[1]),
-        I[2] * ATT_WN * ATT_WN * errBody[2] +
-          2 * ATT_ZETA * ATT_WN * I[2] * (omegaDesBody[2] - omega[2])
-      ];
-      var tauDemand = [tauFF[0] + tauPD[0], tauFF[1] + tauPD[1], tauFF[2] + tauPD[2]];
+      // on the removed acceleration feedforward). PD torque on the
+      // attitude error.
+      attTauDemand[0] = (I[2] - I[1]) * omega[1] * omega[2] +
+        (I[0] * ATT_WN * ATT_WN * err0 +
+          2 * ATT_ZETA * ATT_WN * I[0] * (attOmegaDesBody[0] - omega[0]));
+      attTauDemand[1] = (I[0] - I[2]) * omega[2] * omega[0] +
+        (I[1] * ATT_WN * ATT_WN * err1 +
+          2 * ATT_ZETA * ATT_WN * I[1] * (attOmegaDesBody[1] - omega[1]));
+      attTauDemand[2] = (I[1] - I[0]) * omega[0] * omega[1] +
+        (I[2] * ATT_WN * ATT_WN * err2 +
+          2 * ATT_ZETA * ATT_WN * I[2] * (attOmegaDesBody[2] - omega[2]));
       // Aerodynamic state: deviation of the falling direction from the
       // air-relative velocity (0 = falling engines-first along the
       // velocity, 90 = broadside). The falling direction is body -X:
       // the thrust axis points up while the vehicle falls, so the
       // deviation is measured from -X, not +X — measuring from +X
       // would make the fins drive the vehicle nose-first into a flip.
-      var vRel = airState(booster.pos,booster.vel,t).relative;
-      var vBody = Sim.quatRotate(Sim.quatConjugate(q), vRel);
-      var vHat = Sim.vUnit(vBody);
-      var fwd = [-1, 0, 0]; // falling direction in the body frame
-      var cross = Sim.vCross(fwd, vHat);
-      var crossMag = Sim.vNorm(cross);
+      var vRel = airStateInto(airScratch, booster.pos, booster.vel, t).relative;
+      quatRotateInto(attVBody, attQConj, vRel);
+      unitInto(attVHat, attVBody);
+      // cross([-1,0,0], vHat), component for component.
+      var cr0 = 0 * attVHat[2] - 0 * attVHat[1];
+      var cr1 = 0 * attVHat[0] - -1 * attVHat[2];
+      var cr2 = -1 * attVHat[1] - 0 * attVHat[0];
+      var crossMag = Math.hypot(cr0, cr1, cr2);
       var sinTilt = clamp(crossMag, 0, 1);
-      var tiltAxis = crossMag > 1e-9 ? Sim.vScale(cross, 1 / crossMag) : [0, 1, 0];
-      var tiltDeg = Math.acos(clamp(Sim.vDot(fwd, vHat), -1, 1)) / DEG; // [0,180]: nose-first is 180, not 0
-      var aero = Sim.aeroForces({
-        body: EARTH, altitude: Math.max(0, altitudeOf(booster.pos)),
-        velocityBody: vBody, referenceArea: VEHICLE.referenceAreaM2, cd: 1.5
-      });
-      var qDyn = aero.dynamicPressure;
-      var aeroTorque = [0, 0, 0];
+      if (crossMag > 1e-9) {
+        var taS = 1 / crossMag;
+        attTiltAxis[0]=cr0*taS;attTiltAxis[1]=cr1*taS;attTiltAxis[2]=cr2*taS;
+      } else { attTiltAxis[0]=0;attTiltAxis[1]=1;attTiltAxis[2]=0; }
+      var tiltDeg = Math.acos(clamp(
+        -1 * attVHat[0] + 0 * attVHat[1] + 0 * attVHat[2], -1, 1)) / DEG;
+      // Sim.aeroForces q/beta for velocityBody=vBody, cd=1.5, scalarised.
+      var rhoA = Sim.airDensity(EARTH, Math.max(0, altitudeOf(booster.pos)));
+      var speedBody = norm3(attVBody);
+      var qDyn = 0.5 * rhoA * speedBody * speedBody;
+      var betaRad = speedBody > 0
+        ? Math.asin(clamp(attVBody[1] / speedBody, -1, 1)) : 0;
+      var at0 = 0, at1 = 0, at2 = 0;
       if (qDyn > 0 && sinTilt > 0) {
         var mScale = qDyn * VEHICLE.referenceAreaM2 * BOOSTER_LENGTH_M;
         // Destabilising base-first moment: rotates the falling
         // direction away from the velocity. Grid fins restore toward
         // it, in the air. A torque along fwd x v rotates fwd toward v.
-        aeroTorque = Sim.vScale(tiltAxis, -mScale * AERO_MOMENT_COEFF * sinTilt);
+        var aeroS = -mScale * AERO_MOMENT_COEFF * sinTilt;
+        at0 = attTiltAxis[0] * aeroS;
+        at1 = attTiltAxis[1] * aeroS;
+        at2 = attTiltAxis[2] * aeroS;
         if (altitudeOf(booster.pos) < 45000 &&
             (boosterPhase === 'coast' || boosterPhase === 'descent')) {
           var finMag = Math.min(FIN_MAX_TORQUE_NM,
             mScale * FIN_MOMENT_COEFF * sinTilt);
-          aeroTorque = Sim.vAdd(aeroTorque, Sim.vScale(tiltAxis, finMag));
+          at0 = at0 + attTiltAxis[0] * finMag;
+          at1 = at1 + attTiltAxis[1] * finMag;
+          at2 = at2 + attTiltAxis[2] * finMag;
         }
       }
-      var tauApplied = [0, 0, 0], saturated = false, gimbalDeg = 0;
+      var ta0 = 0, ta1 = 0, ta2 = 0, saturated = false, gimbalDeg = 0;
       if (controlEnabled) {
         // TVC: gimbal supplies the transverse part of the demand while
         // the engines burn; the remainder (and all of it when unpowered)
         // comes from the RCS, clamped to its authority.
-        var tauTvc = [0, 0, 0];
+        var tv0 = 0, tv1 = 0, tv2 = 0;
         if (thrustN > 0) {
           var tvcMax = thrustN * Math.sin(TVC_GIMBAL_MAX_RAD) * TVC_LEVER_M;
-          for (var ax = 1; ax < 3; ax++) {
-            tauTvc[ax] = clamp(tauDemand[ax], -tvcMax, tvcMax);
-            if (tauTvc[ax] !== tauDemand[ax]) saturated = true;
-          }
-          var g = Math.max(Math.abs(tauTvc[1]), Math.abs(tauTvc[2])) /
+          tv1 = clamp(attTauDemand[1], -tvcMax, tvcMax);
+          if (tv1 !== attTauDemand[1]) saturated = true;
+          tv2 = clamp(attTauDemand[2], -tvcMax, tvcMax);
+          if (tv2 !== attTauDemand[2]) saturated = true;
+          var g = Math.max(Math.abs(tv1), Math.abs(tv2)) /
             Math.max(1, thrustN * TVC_LEVER_M);
           gimbalDeg = Math.asin(clamp(g, 0, Math.sin(TVC_GIMBAL_MAX_RAD))) / DEG;
         }
-        var tauRem = Sim.vSub(tauDemand, tauTvc);
-        var rcs = Sim.rcsTorque(tauRem, RCS_MAX_TORQUE_NM);
-        if (rcs.saturated) saturated = true;
-        tauApplied = Sim.vAdd(tauTvc, rcs.torque);
+        // Sim.rcsTorque(demand - tvc, RCS_MAX_TORQUE_NM), scalarised.
+        var rem0 = attTauDemand[0] - tv0;
+        var rem1 = attTauDemand[1] - tv1;
+        var rem2 = attTauDemand[2] - tv2;
+        var rc0 = Math.max(-RCS_MAX_TORQUE_NM[0], Math.min(RCS_MAX_TORQUE_NM[0], rem0));
+        var rc1 = Math.max(-RCS_MAX_TORQUE_NM[1], Math.min(RCS_MAX_TORQUE_NM[1], rem1));
+        var rc2 = Math.max(-RCS_MAX_TORQUE_NM[2], Math.min(RCS_MAX_TORQUE_NM[2], rem2));
+        if (rc0 !== rem0 || rc1 !== rem1 || rc2 !== rem2) saturated = true;
+        ta0 = tv0 + rc0; ta1 = tv1 + rc1; ta2 = tv2 + rc2;
       }
-      var tauTotal = Sim.vAdd(tauApplied, aeroTorque);
-      Sim.stepRigidBody(boosterBody, dt, { torqueBody: tauTotal });
-      boosterAtt.quaternion = boosterBody.quaternion.slice();
-      boosterAtt.angularVelocity = boosterBody.angularVelocity.slice();
+      attTauTotal[0] = ta0 + at0;
+      attTauTotal[1] = ta1 + at1;
+      attTauTotal[2] = ta2 + at2;
+      Sim.stepRigidBody(boosterBody, dt, attRigidInput);
+      boosterAtt.quaternion[0]=boosterBody.quaternion[0];
+      boosterAtt.quaternion[1]=boosterBody.quaternion[1];
+      boosterAtt.quaternion[2]=boosterBody.quaternion[2];
+      boosterAtt.quaternion[3]=boosterBody.quaternion[3];
+      boosterAtt.angularVelocity[0]=boosterBody.angularVelocity[0];
+      boosterAtt.angularVelocity[1]=boosterBody.angularVelocity[1];
+      boosterAtt.angularVelocity[2]=boosterBody.angularVelocity[2];
       boosterAtt.alphaDeg = tiltDeg;
-      boosterAtt.betaDeg = aero.beta / DEG;
-      boosterAtt.attitudeErrorDeg = errAA.angle / DEG;
+      boosterAtt.betaDeg = betaRad / DEG;
+      boosterAtt.attitudeErrorDeg = attErrAA.angle / DEG;
       boosterAtt.controlSaturated = saturated;
       boosterAtt.gimbalDeg = gimbalDeg;
       boosterAtt.desiredPitchDeg = (Math.PI / 2 - desiredPitch) / DEG;
-      return Sim.quatRotate(boosterBody.quaternion, [1, 0, 0]);
+      return quatRotateInto([0,0,0], boosterBody.quaternion, X_AXIS);
     }
 
     /* Booster reentry heating: Sutton-Graves flux, one-node temperature
@@ -2320,6 +2820,33 @@
     // Generalised for the Heavy side cores: same prediction, any
     // core state, per-core cache. The legacy wrapper below keeps the
     // centre/Falcon 9 path (and its cache globals) exactly as before.
+    var engScratchA={thrustN:0,ispS:0},engScratchB={thrustN:0,ispS:0};
+    // Prediction/ignite scans get their own pair: they run while the
+    // caller holds engL1/engL in A/B for the landing-burn command.
+    var engScratchC={thrustN:0,ispS:0},engScratchD={thrustN:0,ispS:0};
+    var igniteVeh={pos:null,vel:null},predictVeh={pos:null,vel:null};
+    var sitePosScratch=[0,0,0],cmdScratch=[0,0,0],thrustAccelArr=[0,0,0];
+    var frameScratch={up:[0,0,0],east:[0,0,0],north:[0,0,0]};
+    var predictDirState=[0,0,0],predictDirValid=false;
+    // Thrust-direction lag for predictions: the real core slews its
+    // attitude, so thrust never points exactly where guidance asks.
+    function lagDir(cmd, rateDegS, dtStep) {
+      if (!predictDirValid) {
+        predictDirState[0]=cmd[0];predictDirState[1]=cmd[1];predictDirState[2]=cmd[2];
+        predictDirValid=true;return predictDirState;
+      }
+      var cosA = clamp(dot3(predictDirState, cmd), -1, 1);
+      var angDeg = Math.acos(cosA) / DEG;
+      if (angDeg < 1e-6) return predictDirState;
+      var f = Math.min(1, rateDegS * dtStep / angDeg);
+      var x=predictDirState[0]*(1-f)+cmd[0]*f;
+      var y=predictDirState[1]*(1-f)+cmd[1]*f;
+      var z=predictDirState[2]*(1-f)+cmd[2]*f;
+      var n=Math.hypot(x,y,z);
+      if(n>0){var s=1/n;predictDirState[0]=x*s;predictDirState[1]=y*s;predictDirState[2]=z*s;}
+      else{predictDirState[0]=0;predictDirState[1]=0;predictDirState[2]=0;}
+      return predictDirState;
+    }
     function predictedIgniteAltFor(pos0, vel0, propellantKg, cache) {
       if (t - cache.t < 0.5 && cache.alt !== null) return cache.alt;
       cache.t = t;
@@ -2328,15 +2855,16 @@
       var lastSafe = null, timeToIgnite = null;
       for (var i = 0; i < 150; i++) {
         var alt = altitudeOf(pos);
-        var clearance=ground(pos,t+i).clearanceM;
+        var clearance=groundClearance(pos,t+i);
         if (clearance <= 0) break;
-        var air=airState(pos,vel,t+i),vRel=air.relative;
-        var speed = Sim.vNorm(vRel);
+        var air=airStateInto(airScratch,pos,vel,t+i),vRel=air.relative;
+        var speed = norm3(vRel);
         var rho = Sim.airDensity(EARTH, Math.max(0, alt))*(air.weather?.densityMultiplier??1);
         var qq = 0.5 * rho * speed * speed;
         var aDrag = qq * 1.5 * VEHICLE.referenceAreaM2 / mass;
-        var vr = Sim.vDot(vRel, Sim.vUnit(pos));
-        var aMax1 = merlinAt(alt, 1).thrustN * opts.thrustScale / mass;
+        var posN=norm3(pos),posS=posN>0?1/posN:0;
+        var vr = posN>0?vRel[0]*(pos[0]*posS)+vRel[1]*(pos[1]*posS)+vRel[2]*(pos[2]*posS):0;
+        var aMax1 = merlinInto(engScratchC,alt, 1).thrustN * opts.thrustScale / mass;
         var aMax = aMax1 < 1.6 *
           Sim.gravityAtAltitude(EARTH, Math.max(0, alt))
           ? 3 * aMax1 : aMax1;
@@ -2352,17 +2880,19 @@
         // "ignite altitude" in US76 air and lit the landing
         // burn in the stratosphere.
         if (stopDist <= clearance) { lastSafe = alt; timeToIgnite = i; }
-        var veh = { pos: pos, vel: vel };
-        integrate(veh, 1, thrustConfig([1, 0, 0], 0, 300, 0, 1, mass, mass, 1.5),t+i);
-        pos = veh.pos; vel = veh.vel;
+        igniteVeh.pos=pos;igniteVeh.vel=vel;
+        integrate(igniteVeh, 1, thrustConfigInto(cfgIgnite,X_AXIS, 0, 300, 0, 1, mass, mass, 1.5),t+i);
+        pos = igniteVeh.pos; vel = igniteVeh.vel;
       }
       cache.alt = lastSafe !== null ? lastSafe + 300 : null;
       cache.timeToIgnite = timeToIgnite;
       return cache.alt;
     }
+    var igniteCache={t:-1,alt:null,timeToIgnite:null};
     function predictedIgniteAlt() {
-      var cache = { t: lastPredictT, alt: lastIgniteAltPredictM,
-        timeToIgnite: lastTimeToIgniteS };
+      var cache = igniteCache;
+      cache.t=lastPredictT;cache.alt=lastIgniteAltPredictM;
+      cache.timeToIgnite=lastTimeToIgniteS;
       var alt = predictedIgniteAltFor(booster.pos, booster.vel,
         booster.propellantKg, cache);
       lastPredictT = cache.t;
@@ -2406,22 +2936,7 @@
       var hat0 = siteHat0 || siteHat0FromDownrange(siteDownrangeM);
       var pos = pos0.slice(), vel = vel0.slice(), prop = prop0;
       var phaseP = 'coast', entryDone = false, tau = 0;
-      var dirState = null;
-      // Thrust-direction lag: the real core slews its attitude
-      // (desired-pitch slew plus servo tracking), so thrust never
-      // points exactly where the guidance law asks. Modelling the
-      // lag keeps the prediction from crediting correction
-      // authority the vehicle does not have.
-      function lagDir(cmd, rateDegS, dtStep) {
-        if (!dirState) { dirState = cmd.slice(); return dirState; }
-        var cosA = clamp(Sim.vDot(dirState, cmd), -1, 1);
-        var angDeg = Math.acos(cosA) / DEG;
-        if (angDeg < 1e-6) return dirState;
-        var f = Math.min(1, rateDegS * dtStep / angDeg);
-        dirState = Sim.vUnit(Sim.vAdd(
-          Sim.vScale(dirState, 1 - f), Sim.vScale(cmd, f)));
-        return dirState;
-      }
+      predictDirValid = false;
       var droneship = mode === 'droneship';
       var igniteAltPred = null, igniteTimePred = null; // forward scan, below
       var landingEnginesPred = null;
@@ -2433,11 +2948,13 @@
         // the trajectory); coast above the entry interface is
         // smooth ballistic flight and steps coarser.
         var dtP = phaseP === 'coast' && alt > 90000 ? 0.5 : 0.05;
-        var d = derived(pos, vel, t + tau);
+        var d = derivedInto(predictDerived, pos, vel, t + tau, false);
         var mass = VEHICLE.stage1.dryMassKg + prop;
         var arcError = arcErrorTo(pos, t + tau, siteDownrangeM);
-        var sitePosP = sitePositionFromHat(t + tau, hat0);
-        var northErr = Sim.vDot(Sim.vSub(sitePosP, pos), d.frame.north);
+        var sitePosP = sitePositionFromHatInto(sitePosScratch, t + tau, hat0);
+        var northErr = (sitePosP[0]-pos[0])*d.frame.north[0]+
+          (sitePosP[1]-pos[1])*d.frame.north[1]+
+          (sitePosP[2]-pos[2])*d.frame.north[2];
         var gLocal = Sim.gravityAtAltitude(EARTH, Math.max(0, alt));
         var cfg = null;
         if (phaseP === 'coast' || phaseP === 'descent') {
@@ -2456,30 +2973,35 @@
               alt <= 12000 || prop <= boosterLandingReserveKg(mass) * (droneship ? 1.35 : 1)) {
             phaseP = 'descent'; entryDone = true;
           } else {
-            var retroDir = Sim.vScale(d.vRel,
-              -1 / Math.max(1, d.speedRel));
-            var retro = droneship
-              ? Sim.vUnit(Sim.vAdd(
-                  Sim.vScale(d.frame.up, entryUpBlend || 0),
-                  Sim.vScale(retroDir, 1 - (entryUpBlend || 0))))
-              : Sim.vUnit(Sim.vAdd(Sim.vScale(d.frame.up, 0.9),
-                  Sim.vScale(d.vRel, -0.35 / Math.max(1, d.speedRel))));
-            var engP = merlinAt(alt, 3);
-            cfg = thrustConfig(lagDir(retro, 8, dtP),
+            var rdS = -1 / Math.max(1, d.speedRel);
+            if (droneship) {
+              var upW = entryUpBlend || 0, rdW = 1 - (entryUpBlend || 0);
+              cmdScratch[0]=d.frame.up[0]*upW+(d.vRel[0]*rdS)*rdW;
+              cmdScratch[1]=d.frame.up[1]*upW+(d.vRel[1]*rdS)*rdW;
+              cmdScratch[2]=d.frame.up[2]*upW+(d.vRel[2]*rdS)*rdW;
+            } else {
+              var vrS = -0.35 / Math.max(1, d.speedRel);
+              cmdScratch[0]=d.frame.up[0]*0.9+d.vRel[0]*vrS;
+              cmdScratch[1]=d.frame.up[1]*0.9+d.vRel[1]*vrS;
+              cmdScratch[2]=d.frame.up[2]*0.9+d.vRel[2]*vrS;
+            }
+            var retro = unitInto(cmdScratch, cmdScratch);
+            var engP = merlinInto(engScratchC, alt, 3);
+            cfg = thrustConfigInto(cfgPredict,lagDir(retro, 8, dtP),
               engP.thrustN * opts.thrustScale,
               engP.ispS, prop, dtP, mass,
               VEHICLE.stage1.dryMassKg, cd);
           }
         }
         if (phaseP === 'descent' || phaseP === 'landingburn') {
-          var engL1 = merlinAt(alt, 1);
+          var engL1 = merlinInto(engScratchC, alt, 1);
           if (phaseP === 'landingburn' &&
               landingEnginesPred === null) {
             landingEnginesPred =
               engL1.thrustN * opts.thrustScale / mass < 1.6 * gLocal
                 ? 3 : 1;
           }
-          var engL = merlinAt(alt, landingEnginesPred !== null
+          var engL = merlinInto(engScratchD, alt, landingEnginesPred !== null
             ? landingEnginesPred
             : (engL1.thrustN * opts.thrustScale / mass < 1.6 * gLocal
                 ? 3 : 1));
@@ -2506,31 +3028,37 @@
               for (var si = 0; si < 150; si++) {
                 var sAlt = altitudeOf(scanPos);
                 if (sAlt <= 0) break;
-                var sAir = airState(scanPos, scanVel, t + tau + si);
-                var sSpeed = Sim.vNorm(sAir.relative);
+                var sAir = airStateInto(airScratch, scanPos, scanVel, t + tau + si);
+                var sSpeed = norm3(sAir.relative);
                 var sRho = Sim.airDensity(EARTH, Math.max(0, sAlt)) *
                   (sAir.weather?.densityMultiplier ?? 1);
                 var sDrag = 0.5 * sRho * sSpeed * sSpeed * 1.5 *
                   VEHICLE.referenceAreaM2 / mass;
-                var sVr = Sim.vDot(sAir.relative, Sim.vUnit(scanPos));
+                var scanN=norm3(scanPos),scanS=scanN>0?1/scanN:0;
+                var sVr = scanN>0?sAir.relative[0]*(scanPos[0]*scanS)+
+                  sAir.relative[1]*(scanPos[1]*scanS)+
+                  sAir.relative[2]*(scanPos[2]*scanS):0;
                 var sBrake = Math.max(3, 0.8 * aMax -
                   Sim.gravityAtAltitude(EARTH, Math.max(0, sAlt)) +
                   0.45 * sDrag * Math.max(0, -sVr / Math.max(1, sSpeed)));
                 if ((sVr * sVr) / (2 * sBrake) * 0.98 + 20 <= sAlt) {
                   lastSafe = sAlt; igniteTimePred = tau + si;
                 }
-                var scanVeh = { pos: scanPos, vel: scanVel };
-                integrate(scanVeh, 1,
-                  thrustConfig([1, 0, 0], 0, 300, 0, 1, mass, mass, cd),
+                predictVeh.pos=scanPos;predictVeh.vel=scanVel;
+                integrate(predictVeh, 1,
+                  thrustConfigInto(cfgPredict,X_AXIS, 0, 300, 0, 1, mass, mass, cd),
                   t + tau + si);
-                scanPos = scanVeh.pos; scanVel = scanVeh.vel;
+                scanPos = predictVeh.pos; scanVel = predictVeh.vel;
               }
               igniteAltPred = lastSafe !== null
                 ? (lastSafe + 300) * (droneship ? 1.35 : (isCentre ? 1.15 : 1)) : alt;
             }
             if (alt <= igniteAltPred) {
               phaseP = 'landingburn';
-              dirState = d.frame.up.slice();
+              predictDirState[0]=d.frame.up[0];
+              predictDirState[1]=d.frame.up[1];
+              predictDirState[2]=d.frame.up[2];
+              predictDirValid=true;
             }
           }
           if (phaseP === 'landingburn') {
@@ -2557,23 +3085,29 @@
               ? aDrag * (-d.vnRel / d.speedRel) : 0;
             var aDesNorth = clamp(clamp((vnDes - d.vnRel) * 1.0, -9, 9),
               -tiltLimit, tiltLimit);
-            var thrustAccel = Sim.vAdd(Sim.vAdd(
-              Sim.vScale(d.frame.up,
-                Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax)),
-              Sim.vScale(d.frame.east, aDesEast - aDragEast)),
-              Sim.vScale(d.frame.north, aDesNorth - aDragNorth));
-            var aThrust = Sim.vNorm(thrustAccel);
+            var upAcc = Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax);
+            var eastAcc = aDesEast - aDragEast, northAcc = aDesNorth - aDragNorth;
+            thrustAccelArr[0]=(d.frame.up[0]*upAcc+d.frame.east[0]*eastAcc)+d.frame.north[0]*northAcc;
+            thrustAccelArr[1]=(d.frame.up[1]*upAcc+d.frame.east[1]*eastAcc)+d.frame.north[1]*northAcc;
+            thrustAccelArr[2]=(d.frame.up[2]*upAcc+d.frame.east[2]*eastAcc)+d.frame.north[2]*northAcc;
+            var aThrust = norm3(thrustAccelArr);
             var aCmd = aDesUp <= 0 ? 0
               : clamp(aThrust, 0.4 * aMax / (engL.thrustN / engL1.thrustN), aMax);
-            var dirP = aThrust > 0
-              ? Sim.vScale(thrustAccel, 1 / aThrust) : d.frame.up;
-            cfg = thrustConfig(lagDir(dirP, 12, dtP), aCmd * mass,
+            var dirP;
+            if (aThrust > 0) {
+              var dirS = 1 / aThrust;
+              cmdScratch[0]=thrustAccelArr[0]*dirS;
+              cmdScratch[1]=thrustAccelArr[1]*dirS;
+              cmdScratch[2]=thrustAccelArr[2]*dirS;
+              dirP = cmdScratch;
+            } else dirP = d.frame.up;
+            cfg = thrustConfigInto(cfgPredict,lagDir(dirP, 12, dtP), aCmd * mass,
               engL.ispS, prop,
               dtP, mass, VEHICLE.stage1.dryMassKg, cd);
           }
         }
         if (!cfg) {
-          cfg = thrustConfig([1, 0, 0], 0, 300, 0, dtP, mass, mass, cd);
+          cfg = thrustConfigInto(cfgPredict,X_AXIS, 0, 300, 0, dtP, mass, mass, cd);
           if ((phaseP === 'descent' || phaseP === 'coast') &&
               alt < 45000 && d.vrRel < 0) {
             var aGridMax = Math.min(10,
@@ -2593,29 +3127,33 @@
               (gridBiasNorthMps || 0);
             var aGridNorth = clamp(gridGain * (vnDesGrid - d.vnRel),
               -aGridMax, aGridMax);
-            cfg.extraForce = Sim.vAdd(
-              Sim.vScale(d.frame.east, aGrid * mass),
-              Sim.vScale(d.frame.north, aGridNorth * mass));
+            extraForcePredict[0]=d.frame.east[0]*(aGrid*mass)+d.frame.north[0]*(aGridNorth*mass);
+            extraForcePredict[1]=d.frame.east[1]*(aGrid*mass)+d.frame.north[1]*(aGridNorth*mass);
+            extraForcePredict[2]=d.frame.east[2]*(aGrid*mass)+d.frame.north[2]*(aGridNorth*mass);
+            cfg.extraForce = extraForcePredict;
           }
         }
-        var veh = { pos: pos, vel: vel };
-        integrate(veh, dtP, cfg, t + tau);
-        pos = veh.pos; vel = veh.vel;
+        predictVeh.pos=pos;predictVeh.vel=vel;
+        integrate(predictVeh, dtP, cfg, t + tau);
+        pos = predictVeh.pos; vel = predictVeh.vel;
         prop = Math.max(0, prop - cfg.mdot * dtP);
         tau += dtP;
       }
       var downrangeM = downrangeOf(pos, t + tau);
-      var siteFinal = sitePositionFromHat(t + tau, hat0);
-      var frameFinal = localFrame(pos);
+      var siteFinal = sitePositionFromHatInto(sitePosScratch, t + tau, hat0);
+      var frameFinal = localFrameInto(frameScratch, pos);
+      var unitPos = unitInto(cmdScratch, pos);
       return {
         downrangeM: downrangeM,
         errorM: downrangeM - siteDownrangeM,
-        northErrorM: Sim.vDot(Sim.vSub(pos, siteFinal),
-          frameFinal.north),
-        touchdownHat0: rotateZ(Sim.vUnit(pos), -OMEGA * (t + tau)),
+        northErrorM: (pos[0]-siteFinal[0])*frameFinal.north[0]+
+          (pos[1]-siteFinal[1])*frameFinal.north[1]+
+          (pos[2]-siteFinal[2])*frameFinal.north[2],
+        touchdownHat0: rotateZ(unitPos, -OMEGA * (t + tau)),
         tGoS: tau,
         propellantLeftKg: prop,
-        touchdownSpeedMps: Sim.vNorm(airRelativeVelocity(pos, vel))
+        touchdownSpeedMps: Math.hypot(vel[0]+OMEGA*pos[1],
+          vel[1]-OMEGA*pos[0], vel[2])
       };
     }
 
@@ -2626,7 +3164,7 @@
      * passes because the grid/landing correction authority is small
      * against the downrange distance. */
     function predictCentreTouchdownDownrange(pos0, vel0, propellantKg) {
-      var d0 = derived(pos0, vel0);
+      var d0 = derivedInto(predictDerived, pos0, vel0, t, false);
       var gLocal = Sim.gravityAtAltitude(EARTH,
         Math.max(0, d0.altitude));
       var tFall = (d0.vrRel + Math.sqrt(Math.max(0,
@@ -2661,7 +3199,7 @@
      * the integrated state at contact, never scripted. */
     function stepSideCore(core, dt) {
       var b = derived(core.pos, core.vel);
-      var clearance = ground(core.pos, t).clearanceM;
+      var clearance = groundClearance(core.pos, t);
       var bMass = VEHICLE.stage1.dryMassKg + core.propellantKg;
       core.q = missionPressure(core.pos, core.vel, t);
       var arcError = arcErrorTo(core.pos, t, core.landingSiteDownrangeM);
@@ -2684,7 +3222,9 @@
       // the separation impulse and wind push it out of plane, its
       // own fins and landing burn correct it back.
       var sitePosNow = targetGroundPosition(t, core.landingSiteDownrangeM);
-      var northErr = Sim.vDot(Sim.vSub(sitePosNow, core.pos), b.frame.north);
+      var northErr = (sitePosNow[0]-core.pos[0])*b.frame.north[0]+
+        (sitePosNow[1]-core.pos[1])*b.frame.north[1]+
+        (sitePosNow[2]-core.pos[2])*b.frame.north[2];
       var vnRel = b.vnRel;
       var vnDesRel = clamp(1.15 * northErr / Math.max(30, tFall), -650, 650);
 
@@ -2723,7 +3263,7 @@
             }
             core.phase = 'coast';
           } else {
-            var engB = merlinAt(b.altitude, 3);
+            var engB = merlinInto(engScratchA,b.altitude, 3);
             core.throttle = core.asymmetry.boostbackThrottle *
               manualThrottleScale;
             thrustN = engB.thrustN * core.throttle * opts.thrustScale;
@@ -2735,9 +3275,12 @@
             // north component the old planar law never flew.
             var boostYaw = Math.atan2(vnDesRel - vnRel,
               Math.max(50, b.vtRel - vtDesRel));
-            landingDir = Sim.vUnit(Sim.vAdd(
-              dirOfPitch(desiredPitch, b.frame),
-              Sim.vScale(b.frame.north, Math.tan(boostYaw))));
+            var boostDir = dirOfPitch(desiredPitch, b.frame);
+            var tanYaw = Math.tan(boostYaw);
+            landingDir = unitInto(boostDir, [
+              boostDir[0] + b.frame.north[0] * tanYaw,
+              boostDir[1] + b.frame.north[1] * tanYaw,
+              boostDir[2] + b.frame.north[2] * tanYaw]);
           }
         }
       }
@@ -2798,14 +3341,18 @@
                 10, dt);
               if (Math.abs(wrapPi(corrTarget - core.pitch)) <
                   25 * DEG) {
-                var engCorr = merlinAt(b.altitude, 3);
+                var engCorr = merlinInto(engScratchA,b.altitude, 3);
                 core.throttle = core.asymmetry.boostbackThrottle;
                 thrustN = engCorr.thrustN * core.throttle *
                   opts.thrustScale;
                 thrustIsp = engCorr.ispS;
-                landingDir = Sim.vUnit(Sim.vAdd(
-                  Sim.vScale(b.frame.east, core.correctionDvMps),
-                  Sim.vScale(b.frame.north, core.correctionDvNorthMps)));
+                landingDir = unitInto([0,0,0], [
+                  b.frame.east[0] * core.correctionDvMps +
+                    b.frame.north[0] * core.correctionDvNorthMps,
+                  b.frame.east[1] * core.correctionDvMps +
+                    b.frame.north[1] * core.correctionDvNorthMps,
+                  b.frame.east[2] * core.correctionDvMps +
+                    b.frame.north[2] * core.correctionDvNorthMps]);
               }
             }
           }
@@ -2819,8 +3366,11 @@
         }
       }
       if (core.phase === 'entryburn') {
-        var retro = Sim.vUnit(Sim.vAdd(Sim.vScale(b.frame.up, 0.9),
-          Sim.vScale(b.vRel, -0.35 / Math.max(1, b.speedRel))));
+        var retroS = -0.35 / Math.max(1, b.speedRel);
+        var retro = unitInto([0,0,0], [
+          b.frame.up[0] * 0.9 + b.vRel[0] * retroS,
+          b.frame.up[1] * 0.9 + b.vRel[1] * retroS,
+          b.frame.up[2] * 0.9 + b.vRel[2] * retroS]);
         var entryTarget = manual
           ? manualPitch : pitchOfDir(retro, b.frame);
         desiredPitch = slewPitch(core.desiredPitch, entryTarget, 10, dt);
@@ -2828,7 +3378,7 @@
             core.propellantKg <= boosterLandingReserveKg(bMass)) {
           core.phase = 'descent';
         } else {
-          var engE = merlinAt(b.altitude, 3);
+          var engE = merlinInto(engScratchA,b.altitude, 3);
           core.throttle = core.asymmetry.entryThrottle *
             manualThrottleScale;
           thrustN = engE.thrustN * core.throttle * opts.thrustScale;
@@ -2837,14 +3387,14 @@
         }
       }
       if (core.phase === 'descent' || core.phase === 'landingburn') {
-        var engL1 = merlinAt(b.altitude, 1);
+        var engL1 = merlinInto(engScratchA,b.altitude, 1);
         if (core.phase === 'landingburn' &&
             core.landingEngines == null) {
           core.landingEngines =
             engL1.thrustN * opts.thrustScale / bMass < 1.6 * gLocal
               ? 3 : 1;
         }
-        var engL = merlinAt(b.altitude, core.landingEngines != null
+        var engL = merlinInto(engScratchB,b.altitude, core.landingEngines != null
           ? core.landingEngines
           : (engL1.thrustN * opts.thrustScale / bMass < 1.6 * gLocal
               ? 3 : 1));
@@ -2892,16 +3442,18 @@
           var aDesNorth = clamp((vtDesNorth - vnRel) * 1.0, -9, 9);
           aDesNorth = clamp(aDesNorth, -tiltLimitS, tiltLimitS);
           var aDragNorth = b.speedRel > 1
-            ? aDrag * (-Sim.vDot(b.vRel, b.frame.north) / b.speedRel) : 0;
-          var thrustAccel = Sim.vAdd(Sim.vAdd(
-            Sim.vScale(b.frame.up,
-              Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax)),
-            Sim.vScale(b.frame.east, aDesEast - aDragEast)),
-            Sim.vScale(b.frame.north, aDesNorth - aDragNorth));
-          var aThrust = Sim.vNorm(thrustAccel);
+            ? aDrag * (-dot3(b.vRel, b.frame.north) / b.speedRel) : 0;
+          var upAccS = Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax);
+          thrustAccelArr[0]=(b.frame.up[0]*upAccS+b.frame.east[0]*(aDesEast-aDragEast))+b.frame.north[0]*(aDesNorth-aDragNorth);
+          thrustAccelArr[1]=(b.frame.up[1]*upAccS+b.frame.east[1]*(aDesEast-aDragEast))+b.frame.north[1]*(aDesNorth-aDragNorth);
+          thrustAccelArr[2]=(b.frame.up[2]*upAccS+b.frame.east[2]*(aDesEast-aDragEast))+b.frame.north[2]*(aDesNorth-aDragNorth);
+          var aThrust = norm3(thrustAccelArr);
           var aCmd = clamp(aThrust, 0.4 * aMax / (engL.thrustN / engL1.thrustN), aMax);
-          var dir = aThrust > 0 ? Sim.vScale(thrustAccel, 1 / aThrust)
-                                : b.frame.up;
+          var dir = aThrust > 0
+            ? [thrustAccelArr[0] * (1 / aThrust),
+               thrustAccelArr[1] * (1 / aThrust),
+               thrustAccelArr[2] * (1 / aThrust)]
+            : b.frame.up;
           if (aDesUp <= 0) {
             aCmd = 0;
             desiredPitch = core.desiredPitch;
@@ -2923,8 +3475,11 @@
       if (manual && manualYawDeg) {
         // Manual yaw tilts the thrust out of plane (roll about the
         // thrust axis has no translational effect in this model).
-        thrustDir = Sim.vUnit(Sim.vAdd(thrustDir,
-          Sim.vScale(b.frame.north, Math.tan(manualYawDeg * DEG))));
+        var tanManualYaw = Math.tan(manualYawDeg * DEG);
+        thrustDir = unitInto(thrustDir, [
+          thrustDir[0] + b.frame.north[0] * tanManualYaw,
+          thrustDir[1] + b.frame.north[1] * tanManualYaw,
+          thrustDir[2] + b.frame.north[2] * tanManualYaw]);
       }
       var cfg = thrustConfig(thrustDir, thrustN, thrustIsp,
         core.propellantKg, dt, bMass, VEHICLE.stage1.dryMassKg, cd);
@@ -2945,19 +3500,20 @@
         var vtDesGridNorth = clamp(northErr / tGoGrid, -100, 100);
         var aGridNorth = clamp(core.asymmetry.gridGain *
           (vtDesGridNorth - vnRel), -aGridMax, aGridMax);
-        cfg.extraForce = Sim.vAdd(
-          Sim.vScale(b.frame.east, aGrid * bMass),
-          Sim.vScale(b.frame.north, aGridNorth * bMass));
+        extraForceArr[0]=b.frame.east[0]*(aGrid*bMass)+b.frame.north[0]*(aGridNorth*bMass);
+        extraForceArr[1]=b.frame.east[1]*(aGrid*bMass)+b.frame.north[1]*(aGridNorth*bMass);
+        extraForceArr[2]=b.frame.east[2]*(aGrid*bMass)+b.frame.north[2]*(aGridNorth*bMass);
+        cfg.extraForce = extraForceArr;
       }
       core.propellantKg = Math.max(0, core.propellantKg - cfg.mdot * dt);
       integrate(core, dt, cfg);
       // Reentry heating, same Sutton-Graves model as the centre core;
       // planar attitude, so alpha is the pitch/velocity deviation.
-      var thermalAir = airState(core.pos, core.vel, t + dt);
+      var thermalAir = airStateInto(airScratch, core.pos, core.vel, t + dt);
       var rhoNow = Sim.airDensity(EARTH,
         Math.max(0, altitudeOf(core.pos))) *
         (thermalAir.weather?.densityMultiplier ?? 1);
-      var speedNow = Sim.vNorm(thermalAir.relative);
+      var speedNow = norm3(thermalAir.relative);
       var heat = boosterHeatFlux(rhoNow, speedNow, 0);
       core.peakHeatWm2 = Math.max(core.peakHeatWm2, heat);
       if (altitudeOf(core.pos) < 120000) {
@@ -2977,18 +3533,19 @@
         warn(core.failureReason);
       }
       // Contact: same success criteria as the centre core.
-      if (ground(core.pos, t + dt).clearanceM <= 0 &&
+      if (groundClearance(core.pos, t + dt) <= 0 &&
           core.phase !== 'attached') {
         var bt = derived(core.pos, core.vel, t + dt);
         var vTouch = airRelativeVelocity(core.pos, core.vel);
-        var speedTouch = Sim.vNorm(vTouch);
+        var speedTouch = norm3(vTouch);
         core.touchdownVelocity = vTouch.slice();
         core.touchdownSpeed = speedTouch;
         core.touchdownDownrangeErrorM =
           arcErrorTo(core.pos, t + dt, core.landingSiteDownrangeM);
         var sitePos = targetGroundPosition(t + dt,
           core.landingSiteDownrangeM);
-        core.touchdownMissM = Sim.vNorm(Sim.vSub(core.pos, sitePos));
+        core.touchdownMissM = Math.hypot(core.pos[0]-sitePos[0],
+          core.pos[1]-sitePos[1],core.pos[2]-sitePos[2]);
         var success = core.phase !== 'uncontrolled' && speedTouch < 5 &&
           core.touchdownMissM <= opts.landingSiteRadiusM;
         if (!success && !core.failureReason) {
@@ -3001,16 +3558,16 @@
         }
         core.phase = success ? 'landed' : 'crashed';
         core.throttle = 0;
-        var rHat = Sim.vUnit(core.pos);
-        core.pos = Sim.vScale(rHat, R_EARTH +
-          ground(core.pos, t + dt).heightM);
+        var rHat = unitInto([0,0,0], core.pos);
+        var restR = R_EARTH + groundHeight(core.pos, t + dt);
+        core.pos = [rHat[0]*restR, rHat[1]*restR, rHat[2]*restR];
         var airVel = airRelativeVelocity(core.pos, [0, 0, 0]);
         core.vel = [-airVel[0], -airVel[1], 0];
         core.actualThrustN = 0; core.massFlowKgS = 0;
         events.push({
           type: 'touchdown', t: t + dt, core: core.id,
           altitude: altitudeOf(core.pos),
-          velocity: Sim.vNorm(core.vel),
+          velocity: norm3(core.vel),
           touchdownSpeed: speedTouch, success: success,
           downrangeErrorM: core.touchdownDownrangeErrorM,
           missDistanceM: core.touchdownMissM,
@@ -3021,7 +3578,7 @@
 
     function stepBooster(dt) {
       var b = derived(booster.pos, booster.vel);
-      var clearance=ground(booster.pos,t).clearanceM;
+      var clearance=groundClearance(booster.pos,t);
       var bMass = VEHICLE.stage1.dryMassKg + booster.propellantKg;
       booster.q = missionPressure(booster.pos, booster.vel,t);
       // Landing-site geometry in the rotating frame.
@@ -3030,7 +3587,9 @@
       var centreSitePos = targeted
         ? targetGroundPosition(t, centreSiteDownrangeM, centreSiteHat0) : null;
       var northErrC = centreSitePos
-        ? Sim.vDot(Sim.vSub(centreSitePos, booster.pos), b.frame.north) : 0;
+        ? (centreSitePos[0]-booster.pos[0])*b.frame.north[0]+
+          (centreSitePos[1]-booster.pos[1])*b.frame.north[1]+
+          (centreSitePos[2]-booster.pos[2])*b.frame.north[2] : 0;
       var gLocal = Sim.gravityAtAltitude(EARTH, Math.max(0, b.altitude));
       var tFall = (b.vrRel + Math.sqrt(Math.max(0,
         b.vrRel * b.vrRel + 2 * gLocal * Math.max(0, clearance)))) / gLocal;
@@ -3076,7 +3635,8 @@
         // Keep the inherited separation attitude until the independent
         // reference points have diverged enough for the interstage/nozzle.
         // This works for manual or automatic staging at any mission time.
-        var separationGapM = Sim.vNorm(Sim.vSub(main.pos, booster.pos));
+        var separationGapM = Math.hypot(main.pos[0]-booster.pos[0],
+          main.pos[1]-booster.pos[1],main.pos[2]-booster.pos[2]);
         var clearForFlip = boosterPhase !== 'flip' || separationGapM >= 12;
         desiredPitch = clearForFlip ? slewPitch(boosterDesiredPitch, targetPitch, 8, dt) : boosterDesiredPitch;
         var aligned = Math.abs(wrapPi(targetPitch - booster.pitch)) < 20 * DEG;
@@ -3113,7 +3673,7 @@
             }
             boosterPhase = 'coast';
           } else {
-            var engB = merlinAt(b.altitude, 3);
+            var engB = merlinInto(engScratchA,b.altitude, 3);
             booster.throttle = manualThrottleScale;
             thrustN = engB.thrustN * booster.throttle * opts.thrustScale;
             thrustIsp = engB.ispS;
@@ -3135,12 +3695,14 @@
           // tumble), and Sutton-Graves heating grows with sin^2
           // alpha. Real grid-fin descent is velocity-aligned.
           var alignW = clamp((b.speedRel - 120) / 280, 0, 1);
-          var alignDir = Sim.vUnit(Sim.vAdd(
-            Sim.vScale(b.frame.up, 1 - alignW),
-            Sim.vScale(b.vRel, -alignW / b.speedRel)));
+          var alignS = -alignW / b.speedRel;
+          var alignDir = unitInto(cmdScratch, [
+            b.frame.up[0] * (1 - alignW) + b.vRel[0] * alignS,
+            b.frame.up[1] * (1 - alignW) + b.vRel[1] * alignS,
+            b.frame.up[2] * (1 - alignW) + b.vRel[2] * alignS]);
           coastTarget = pitchOfDir(alignDir, b.frame);
           desiredYawDeg = Math.asin(clamp(
-            Sim.vDot(alignDir, b.frame.north), -1, 1)) / DEG;
+            dot3(alignDir, b.frame.north), -1, 1)) / DEG;
         }
         if (manual) {
           coastTarget = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
@@ -3199,7 +3761,7 @@
                 corrTargetC, 10, dt);
               if (Math.abs(wrapPi(corrTargetC - booster.pitch)) <
                   25 * DEG) {
-                var engCorrC = merlinAt(b.altitude, 3);
+                var engCorrC = merlinInto(engScratchA,b.altitude, 3);
                 booster.throttle = 1;
                 thrustN = engCorrC.thrustN * opts.thrustScale;
                 thrustIsp = engCorrC.ispS;
@@ -3281,18 +3843,20 @@
             // instead of waiting for a slew to horizontal, and a
             // single engine stretches the burn over the attitude
             // servo's response time.
-            var corrDirD = Sim.vUnit(Sim.vAdd(
-              Sim.vScale(b.vRel, -1 / Math.max(1, b.speedRel)),
-              Sim.vScale(b.frame.north, clamp(
-                boosterDescentCorrDvNorthMps / 20, -1, 1))));
+            var corrS = -1 / Math.max(1, b.speedRel);
+            var corrNorthW = clamp(boosterDescentCorrDvNorthMps / 20, -1, 1);
+            var corrDirD = unitInto(cmdScratch, [
+              b.vRel[0] * corrS + b.frame.north[0] * corrNorthW,
+              b.vRel[1] * corrS + b.frame.north[1] * corrNorthW,
+              b.vRel[2] * corrS + b.frame.north[2] * corrNorthW]);
             var corrTargetD = pitchOfDir(corrDirD, b.frame);
             desiredYawDeg = Math.asin(clamp(
-              Sim.vDot(corrDirD, b.frame.north), -1, 1)) / DEG;
+              dot3(corrDirD, b.frame.north), -1, 1)) / DEG;
             desiredPitch = slewPitch(boosterDesiredPitch, corrTargetD,
               10, dt);
             if (Math.abs(wrapPi(corrTargetD - booster.pitch)) <
                 25 * DEG) {
-              var engCorrD = merlinAt(b.altitude, 1);
+              var engCorrD = merlinInto(engScratchA,b.altitude, 1);
               booster.throttle = 1;
               thrustN = engCorrD.thrustN * opts.thrustScale;
               thrustIsp = engCorrD.ispS;
@@ -3347,16 +3911,21 @@
         // Entry burn: thrust mostly up / retrograde blend, so vertical
         // speed is killed without erasing the return horizontal velocity.
         // Droneship centre: fully retrograde, shedding total speed.
-        var retro = droneshipRecovery
-          ? Sim.vUnit(Sim.vAdd(
-              Sim.vScale(b.frame.up, boosterEntryUpBlend),
-              Sim.vScale(b.vRel,
-                -(1 - boosterEntryUpBlend) / Math.max(1, b.speedRel))))
-          : Sim.vUnit(Sim.vAdd(Sim.vScale(b.frame.up, 0.9),
-              Sim.vScale(b.vRel, -0.35 / Math.max(1, b.speedRel))));
+        if (droneshipRecovery) {
+          var retroBlendS = -(1 - boosterEntryUpBlend) / Math.max(1, b.speedRel);
+          cmdScratch[0]=b.frame.up[0]*boosterEntryUpBlend+b.vRel[0]*retroBlendS;
+          cmdScratch[1]=b.frame.up[1]*boosterEntryUpBlend+b.vRel[1]*retroBlendS;
+          cmdScratch[2]=b.frame.up[2]*boosterEntryUpBlend+b.vRel[2]*retroBlendS;
+        } else {
+          var retroS2 = -0.35 / Math.max(1, b.speedRel);
+          cmdScratch[0]=b.frame.up[0]*0.9+b.vRel[0]*retroS2;
+          cmdScratch[1]=b.frame.up[1]*0.9+b.vRel[1]*retroS2;
+          cmdScratch[2]=b.frame.up[2]*0.9+b.vRel[2]*retroS2;
+        }
+        var retro = unitInto(cmdScratch, cmdScratch);
         var entryTarget = pitchOfDir(retro, b.frame);
         desiredYawDeg = Math.asin(clamp(
-          Sim.vDot(retro, b.frame.north), -1, 1)) / DEG;
+          dot3(retro, b.frame.north), -1, 1)) / DEG;
         if (manual) {
           entryTarget = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
         }
@@ -3368,7 +3937,7 @@
             booster.propellantKg <= boosterLandingReserveKg(bMass) * (droneshipRecovery ? 1.35 : 1)) {
           boosterPhase = 'descent';
         } else {
-          var engE = merlinAt(b.altitude, 3);
+          var engE = merlinInto(engScratchA,b.altitude, 3);
           booster.throttle = manualThrottleScale;
           thrustN = engE.thrustN * booster.throttle * opts.thrustScale;
           thrustIsp = engE.ispS;
@@ -3384,7 +3953,7 @@
         // (90 t aboard: aMax 7.3 m/s^2 < g), so the landing burn
         // lights three engines when one cannot brake the mass —
         // the same 3-engine option real Falcon landing burns use.
-        var engL1 = merlinAt(b.altitude, 1);
+        var engL1 = merlinInto(engScratchA,b.altitude, 1);
         // Latch the engine count at ignition: recomputing it as
         // propellant burns flipped a heavy core 3->1 engines
         // mid-burn and collapsed its braking authority.
@@ -3398,7 +3967,7 @@
           ? boosterLandingEngines
           : (engL1.thrustN * opts.thrustScale / bMass < 1.6 * gLocal
               ? 3 : 1);
-        var engL = merlinAt(b.altitude, landingEngines);
+        var engL = merlinInto(engScratchB,b.altitude, landingEngines);
         var aMax = engL.thrustN * opts.thrustScale / bMass;
         // Drag is a major brake at descent speeds; ignition timing and
         // the descent profile must credit it (discounted, as it fades
@@ -3407,7 +3976,6 @@
         var aDrag = booster.q * cd * VEHICLE.referenceAreaM2 / bMass;
         var aDragUp = b.speedRel > 1 ? aDrag * (-b.vrAir / b.speedRel) : 0;
         var aDragEast = b.speedRel > 1 ? aDrag * (-b.vtAir / b.speedRel) : 0;
-        var brakeAccel = Math.max(3, 0.8 * aMax - gLocal + 0.45 * aDragUp);
         var profileBrake = Math.min(15, Math.max(3, 0.75 * (aMax - gLocal) + 0.2 * aDragUp));
         var igniteAlt = predictedIgniteAlt();
         lastIgniteAltM = igniteAlt; // cue hook: landing-burn window
@@ -3444,7 +4012,7 @@
           var vtDes = clamp(clamp(
               arcError / Math.max(6, tGoLand * 0.25), -45, 45),
             -vtCap, vtCap);
-          // Feedforward brakeAccel tracks the suicide-burn profile;
+          // Feedforward profileBrake tracks the suicide-burn profile;
           // PD term corrects profile error.
           var aDesUp = clamp(profileBrake + 1.1 * (vrDes - b.vrRel),
             -2, aMax);
@@ -3465,15 +4033,17 @@
             ? aDrag * (-b.vnRel / b.speedRel) : 0;
           var aDesNorth = clamp(clamp((vnDes - b.vnRel) * 1.0, -9, 9),
             -tiltLimit, tiltLimit);
-          var thrustAccel = Sim.vAdd(Sim.vAdd(
-            Sim.vScale(b.frame.up,
-              Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax)),
-            Sim.vScale(b.frame.east, aDesEast - aDragEast)),
-            Sim.vScale(b.frame.north, aDesNorth - aDragNorth));
-          var aThrust = Sim.vNorm(thrustAccel);
+          var upAccS = Math.max(aDesUp + gLocal - Math.min(aDragUp, profileBrake), 0.25 * aMax);
+          thrustAccelArr[0]=(b.frame.up[0]*upAccS+b.frame.east[0]*(aDesEast-aDragEast))+b.frame.north[0]*(aDesNorth-aDragNorth);
+          thrustAccelArr[1]=(b.frame.up[1]*upAccS+b.frame.east[1]*(aDesEast-aDragEast))+b.frame.north[1]*(aDesNorth-aDragNorth);
+          thrustAccelArr[2]=(b.frame.up[2]*upAccS+b.frame.east[2]*(aDesEast-aDragEast))+b.frame.north[2]*(aDesNorth-aDragNorth);
+          var aThrust = norm3(thrustAccelArr);
           var aCmd = clamp(aThrust, 0.4 * aMax / (engL.thrustN / engL1.thrustN), aMax);
-          var dir = aThrust > 0 ? Sim.vScale(thrustAccel, 1 / aThrust)
-                                : b.frame.up;
+          var dir = aThrust > 0
+            ? [thrustAccelArr[0] * (1 / aThrust),
+               thrustAccelArr[1] * (1 / aThrust),
+               thrustAccelArr[2] * (1 / aThrust)]
+            : b.frame.up;
           // Never command a downward thrust: when the vehicle is
           // slower than the profile (drag already braking harder than
           // the profile wants) the engine cuts and the vehicle falls
@@ -3493,7 +4063,7 @@
             desiredPitch = slewPitch(boosterDesiredPitch,
               pitchOfDir(dir, b.frame), 10, dt);
             desiredYawDeg = Math.asin(clamp(
-              Sim.vDot(dir, b.frame.north), -1, 1)) / DEG;
+              dot3(dir, b.frame.north), -1, 1)) / DEG;
           }
           if (manual) {
             desiredPitch = Math.PI / 2 - (manualPitchDeg || 0) * DEG;
@@ -3515,13 +4085,19 @@
             if (!boosterLandingDirLag) {
               boosterLandingDirLag = dir.slice();
             } else {
-              var cosLag = clamp(Sim.vDot(boosterLandingDirLag, dir), -1, 1);
+              var cosLag = clamp(dot3(boosterLandingDirLag, dir), -1, 1);
               var angLag = Math.acos(cosLag);
               var fLag = angLag > 1e-6
                 ? Math.min(1, 12 * DEG * dt / angLag) : 1;
-              boosterLandingDirLag = Sim.vUnit(Sim.vAdd(
-                Sim.vScale(boosterLandingDirLag, 1 - fLag),
-                Sim.vScale(dir, fLag)));
+              var lagX=boosterLandingDirLag[0]*(1-fLag)+dir[0]*fLag;
+              var lagY=boosterLandingDirLag[1]*(1-fLag)+dir[1]*fLag;
+              var lagZ=boosterLandingDirLag[2]*(1-fLag)+dir[2]*fLag;
+              var lagN=Math.hypot(lagX,lagY,lagZ);
+              if(lagN>0){var lagS=1/lagN;
+                boosterLandingDirLag[0]=lagX*lagS;
+                boosterLandingDirLag[1]=lagY*lagS;
+                boosterLandingDirLag[2]=lagZ*lagS;
+              }else{boosterLandingDirLag[0]=0;boosterLandingDirLag[1]=0;boosterLandingDirLag[2]=0;}
             }
             cfg.landingDirLag = boosterLandingDirLag;
           }
@@ -3562,20 +4138,21 @@
             boosterGridBiasNorthMps;
           var aGridNorth = clamp(0.5 * (vnDesGrid - b.vnRel),
             -aGridMax, aGridMax);
-          cfg.extraForce = Sim.vAdd(
-            Sim.vScale(b.frame.east, aGrid * bMass),
-            Sim.vScale(b.frame.north, aGridNorth * bMass));
+          extraForceArr[0]=b.frame.east[0]*(aGrid*bMass)+b.frame.north[0]*(aGridNorth*bMass);
+          extraForceArr[1]=b.frame.east[1]*(aGrid*bMass)+b.frame.north[1]*(aGridNorth*bMass);
+          extraForceArr[2]=b.frame.east[2]*(aGrid*bMass)+b.frame.north[2]*(aGridNorth*bMass);
+          cfg.extraForce = extraForceArr;
         }
       }
-      var beforeContact={pos:booster.pos.slice(),vel:booster.vel.slice()};
+      var beforeContactPos=booster.pos,beforeContactVel=booster.vel;
       booster.propellantKg = Math.max(0, booster.propellantKg - cfg.mdot * dt);
       integrate(booster, dt, cfg);
       // Booster pitch is the actual attitude now, read from the quaternion.
       booster.pitch = pitchOfDir(thrustDir, b.frame);
       // Reentry heating from the live state and attitude.
-      var thermalAir=airState(booster.pos,booster.vel,t+dt);
+      var thermalAir=airStateInto(airScratch,booster.pos,booster.vel,t+dt);
       var rhoNow = Sim.airDensity(EARTH, Math.max(0, altitudeOf(booster.pos)))*(thermalAir.weather?.densityMultiplier??1);
-      var speedNow = Sim.vNorm(thermalAir.relative);
+      var speedNow = norm3(thermalAir.relative);
       stepBoosterThermal(dt, rhoNow, speedNow, boosterAtt.alphaDeg);
 
       // Loss of control / thermal failure: the return is over, the
@@ -3602,7 +4179,7 @@
           });
           warn(boosterFailureReason);
         }
-        var omegaMag = Sim.vNorm(boosterAtt.angularVelocity);
+        var omegaMag = norm3(boosterAtt.angularVelocity);
         // A tumble is an aerodynamic loss of control: it only counts
         // where there is air to tumble in. Above the atmosphere the
         // axis legitimately rotates through 90° to the flow (the flip).
@@ -3633,34 +4210,36 @@
       }
 
       // Resolve contact against the same elevation used for burn prediction.
-      if (ground(booster.pos,t+dt).clearanceM <= 0 && boosterPhase !== 'attached') {
+      if (groundClearance(booster.pos,t+dt) <= 0 && boosterPhase !== 'attached') {
         // Resolve surface crossing inside the final integrator interval.
         // The endpoint may already be below ground; evaluating that
         // endpoint overstates impact and misses the actual contact time.
-        var impactLo=0,impactHi=dt,impactState;
+        var impactLo=0,impactHi=dt,impactPos=null,impactVel=null;
         for(var j=0;j<20;j++){
           var tau=(impactLo+impactHi)/2;
-          var sample={pos:beforeContact.pos.slice(),vel:beforeContact.vel.slice()};
-          integrate(sample,tau,cfg);
-          if(ground(sample.pos,t+tau).clearanceM>0)impactLo=tau;else{impactHi=tau;impactState=sample;}
+          predictVeh.pos=beforeContactPos;predictVeh.vel=beforeContactVel;
+          integrate(predictVeh,tau,cfg);
+          if(groundClearance(predictVeh.pos,t+tau)>0)impactLo=tau;
+          else{impactHi=tau;impactPos=predictVeh.pos;impactVel=predictVeh.vel;}
         }
         var contactDt=impactHi;
-        if(impactState){booster.pos=impactState.pos;booster.vel=impactState.vel;}
+        if(impactPos){booster.pos=impactPos;booster.vel=impactVel;}
         booster.propellantKg+=cfg.mdot*(dt-contactDt);
         var site=ground(booster.pos,t+contactDt);
         var bt = derived(booster.pos, booster.vel,t+contactDt);
         var vTouch = airRelativeVelocity(booster.pos,booster.vel); // ground-relative velocity, excludes wind
-        var speedTouch = Sim.vNorm(vTouch);
+        var speedTouch = norm3(vTouch);
         booster.touchdownVelocity = vTouch.slice();
         booster.touchdownSpeed = speedTouch;
         booster.touchdownDownrangeErrorM = targeted ? arcErrorTo(booster.pos, t + contactDt, centreSiteDownrangeM) : null;
         var sitePos = targeted?targetGroundPosition(t + contactDt, centreSiteDownrangeM, centreSiteHat0):null;
-        booster.touchdownMissM = sitePos?Sim.vNorm(Sim.vSub(booster.pos, sitePos)):null;
+        booster.touchdownMissM = sitePos?Math.hypot(booster.pos[0]-sitePos[0],
+          booster.pos[1]-sitePos[1],booster.pos[2]-sitePos[2]):null;
         booster.contact={positionM:booster.pos.slice(),velocityMps:booster.vel.slice(),downrangeM:downrangeOf(booster.pos,t+contactDt),targeted:targeted,terrainUnverified:true,projectedGeography:site.geo,terrainElevationM:site.elevationM,terrainSource:site.elevationM===null?null:surface.dem.source||'provided elevation grid',referenceElevationM:datum,contactAltitudeM:site.heightM,terrainCollisionMode:site.elevationM===null?'reference-sphere':'coarse-geographic-elevation'};
         // Position is judged by the 3D miss distance from the site
         // (downrange error plus any out-of-plane drift from a yawed
         // attitude); in-plane it equals the downrange error.
-        var stability=assessTouchdown({position:booster.pos,axis:Sim.quatRotate(boosterAtt.quaternion,[1,0,0]),
+        var stability=assessTouchdown({position:booster.pos,axis:quatRotateInto([0,0,0],boosterAtt.quaternion,X_AXIS),
           relativeVelocity:vTouch,angularVelocityRadS:boosterAtt.angularVelocity,massKg:VEHICLE.stage1.dryMassKg+booster.propellantKg},opts.touchdownModel);
         booster.contact.stability=stability;
         var localNormal=coarseNormal(booster.pos,t+contactDt);
@@ -3700,14 +4279,15 @@
         boosterPhase = success ? 'landed' : 'crashed';
         booster.throttle = 0;
         // Rest on the surface, co-rotating.
-        var rHat = Sim.vUnit(booster.pos);
-        booster.pos = Sim.vScale(rHat, R_EARTH+site.heightM);
+        var rHat = unitInto([0,0,0], booster.pos);
+        var restRB = R_EARTH+site.heightM;
+        booster.pos = [rHat[0]*restRB, rHat[1]*restRB, rHat[2]*restRB];
         var airVel = airRelativeVelocity(booster.pos, [0, 0, 0]);
         booster.vel = [-airVel[0], -airVel[1], 0];
         booster.actualThrustN=0;booster.massFlowKgS=0;
         events.push({
           type: 'touchdown', t: t + contactDt, altitude: site.heightM,
-          velocity: Sim.vNorm(booster.vel),
+          velocity: norm3(booster.vel),
           touchdownSpeed: speedTouch, success: success,
           downrangeErrorM: booster.touchdownDownrangeErrorM,
           missDistanceM: booster.touchdownMissM,
@@ -3724,6 +4304,7 @@
       var d = derived(main.pos, main.vel);
       var b = derived(booster.pos, booster.vel);
       var el = Sim.orbitalElements(main.pos, main.vel, MU, R_EARTH);
+      var qMain = missionPressure(main.pos, main.vel, t);
       var snap = {
         t: t, phase: phase, done: done, aborted: aborted,
         vehicle: vehicle,
@@ -3732,15 +4313,15 @@
         centreThrottleFactor: isHeavy()
           ? centreThrottleFactorForReserve(opts.stage1ReserveKg) : null,
         position: main.pos.slice(), velocity: main.vel.slice(),
-        altitude: d.altitude, speed: Sim.vNorm(main.vel),
+        altitude: d.altitude, speed: norm3(main.vel),
         speedRel: d.speedRel, groundSpeedMps:d.groundSpeed,weather:d.weather, vr: d.vr, vt: d.vt,
         flightPathAngleDeg: Math.atan2(d.vr, d.vt) / DEG,
         downrangeM: downrangeOf(main.pos, t),
         pitchRad: main.pitch, pitchDeg: main.pitch / DEG,
         throttle: main.throttle,
         actualThrustN:main.actualThrustN,massFlowKgS:main.massFlowKgS,feltG:main.feltG,forceSource:main.forceSource,
-        q: missionPressure(main.pos, main.vel,t),
-        dynamicPressure: missionPressure(main.pos, main.vel,t),
+        q: qMain,
+        dynamicPressure: qMain,
         massKg: mainMass(),
         guidance: guidanceMode,
         manual: {
@@ -3789,7 +4370,7 @@
         booster: {
           phase: boosterPhase,
           position: booster.pos.slice(), velocity: booster.vel.slice(),
-          altitude: b.altitude, clearanceM:Math.max(0,ground(booster.pos,t).clearanceM), speed: Sim.vNorm(booster.vel),
+          altitude: b.altitude, clearanceM:Math.max(0,groundClearance(booster.pos,t)), speed: norm3(booster.vel),
           speedRel: b.speedRel, groundSpeedMps:b.groundSpeed,weather:b.weather, vrRel: b.vrRel, vtRel: b.vtRel, vnRel: b.vnRel,
           downrangeM: downrangeOf(booster.pos, t),
           pitchRad: booster.pitch, pitchDeg: booster.pitch / DEG,
@@ -3811,7 +4392,9 @@
           landingSiteRadiusM: opts.landingSiteRadiusM,
           attitude: {
             quaternion: boosterAtt.quaternion.slice(),
-            angularVelocityDegS: boosterAtt.angularVelocity.map(function (w) { return w / DEG; }),
+            angularVelocityDegS: [boosterAtt.angularVelocity[0] / DEG,
+              boosterAtt.angularVelocity[1] / DEG,
+              boosterAtt.angularVelocity[2] / DEG],
             alphaDeg: boosterAtt.alphaDeg,
             betaDeg: boosterAtt.betaDeg,
             tumble: boosterAtt.tumble,
@@ -3839,13 +4422,6 @@
        * an independent state machine. pitchDeg follows the legacy
        * convention (degrees above local horizontal; 90 = vertical).
        * landingSite.name: 'LZ-1' | 'LZ-2' | 'droneship' | 'expended'. */
-      function enginesLitFor(corePhase, coreThrottle) {
-        if (!(coreThrottle > 0.01)) return 0;
-        if (corePhase === 'attached') return 9;
-        if (corePhase === 'boostback' || corePhase === 'entryburn') return 3;
-        if (corePhase === 'landingburn') return 1;
-        return 0;
-      }
       var centreSiteName = centreRecoveryMode === 'droneship'
         ? 'droneship'
         : centreRecoveryMode === 'expendable' ? 'expended' : 'LZ-1';
@@ -3873,11 +4449,13 @@
         missDistanceM: snap.booster.missDistanceM,
         failureReason: boosterFailureReason
       };
-      snap.cores = isHeavy()
-        ? [sideCores[0], null, sideCores[1]].map(function (core) {
-            if (!core) return centreCore;
-            var cd2 = derived(core.pos, core.vel);
-            return {
+      if (isHeavy()) {
+        snap.cores = [];
+        for (var coreIdx = 0; coreIdx < 3; coreIdx++) {
+          var core = coreIdx === 1 ? null : sideCores[coreIdx === 0 ? 0 : 1];
+          if (!core) { snap.cores.push(centreCore); continue; }
+          var cd2 = derivedInto(predictDerived, core.pos, core.vel, t, false);
+          snap.cores.push({
               id: core.id, phase: core.phase,
               position: core.pos.slice(), velocity: core.vel.slice(),
               pitchDeg: core.pitch / DEG,
@@ -3887,7 +4465,7 @@
               throttle: core.throttle,
               enginesLit: enginesLitFor(core.phase, core.throttle),
               propellantKg: core.propellantKg,
-              altitude: cd2.altitude, speed: Sim.vNorm(core.vel), speedRel: cd2.speedRel, q: missionPressure(core.pos, core.vel, t), /* batch63 side-core q for audio wind; batch104 airspeed */
+              altitude: cd2.altitude, speed: norm3(core.vel), speedRel: cd2.speedRel, q: missionPressure(core.pos, core.vel, t), /* batch63 side-core q for audio wind; batch104 airspeed */
               downrangeM: downrangeOf(core.pos, t),
               landed: core.phase === 'landed',
               landingSite: {
@@ -3901,9 +4479,9 @@
               missDistanceM: core.touchdownMissM,
               failureReason: core.failureReason,
               thermalRemaining: core.thermalRemaining
-            };
-          })
-        : [centreCore];
+          });
+        }
+      } else snap.cores = [centreCore];
       /* Delta-v telemetry + warnings (live, every step). A shortfall is
        * a warning, never a refusal: the flight proceeds to whatever
        * physical outcome follows. */
@@ -3919,7 +4497,10 @@
         shortfallMps: shortfall,
         affordable: shortfall <= 0
       } : null;
-      var warns = commandWarnings.map(function (w) { return w.text; });
+      var warns = [];
+      for (var wi = 0; wi < commandWarnings.length; wi++) {
+        warns.push(commandWarnings[wi].text);
+      }
       if (dv && shortfall > 0) {
         warns.push('Delta-v shortfall ' + Math.round(shortfall) +
           ' m/s — target needs at least ' + Math.round(required) +
@@ -4060,7 +4641,7 @@
               boosterPhase === 'entryburn' || boosterPhase === 'landingburn' ||
               boosterPhase === 'expendable') &&
             (Math.abs(boosterAtt.alphaDeg) > 30 ||
-             Sim.vNorm(boosterAtt.angularVelocity) > 15 * DEG),
+             norm3(boosterAtt.angularVelocity) > 15 * DEG),
           secondsToWindow: null,
           label: 'Booster attitude — angle of attack / rotation approaching loss of control'
         }
@@ -4088,11 +4669,18 @@
     /* Timed live commands: script = [{t, cmd}] applied when the
      * mission clock reaches t. Lets headless tests drive the same
      * command API the UI uses, mid-flight. */
+    /* deep-local-98: maxSteps Infinity/NaN with a mission that
+       never finishes (dt 0) looped forever; the script list was
+       copied+sorted unbounded. Caps match createMission's. */
+    if (!Number.isFinite(opts.maxSteps)) opts.maxSteps = DEFAULTS.maxSteps;
+    opts.maxSteps = Math.min(400000, Math.max(1, Math.floor(opts.maxSteps)));
     var script = Array.isArray(opts.script)
-      ? opts.script.slice().sort(function (a, b) { return a.t - b.t; }) : [];
+      ? opts.script.slice(0, 10000).sort(function (a, b) {
+          return (a && a.t || 0) - (b && b.t || 0); }) : [];
     var scriptIdx = 0;
     while (!mission.done && steps < opts.maxSteps) {
-      while (scriptIdx < script.length && mission.t >= script[scriptIdx].t) {
+      while (scriptIdx < script.length && script[scriptIdx] &&
+             mission.t >= script[scriptIdx].t) {
         mission.command(script[scriptIdx].cmd);
         scriptIdx++;
       }
@@ -4103,7 +4691,9 @@
     }
     var events = mission.events;
     var byType = {};
-    events.forEach(function (e) { if (!byType[e.type]) byType[e.type] = e; });
+    for (var ei = 0; ei < events.length; ei++) {
+      if (!byType[events[ei].type]) byType[events[ei].type] = events[ei];
+    }
     var orbitGood = snap.orbit.periapsisAltitude > 150000 &&
       snap.orbit.apoapsisAltitude < 400000;
     var boosterOk = snap.booster.phase === 'landed';

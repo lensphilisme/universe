@@ -2,6 +2,311 @@
  * textures and flight physics. Added rings are cosmetic simulator dressing,
  * not engineering dimensions or verified SpaceX hardware. */
 (function(root){'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 function maps(T,kind){
  const n=(typeof navigator!=='undefined'&&(/iPhone|iPad|Android/i.test(navigator.userAgent)||(navigator.deviceMemory>0&&navigator.deviceMemory<=4)))?128:512,r=(()=>{let s=91243;return()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);})();
  const make=()=>{const c=document.createElement('canvas');c.width=c.height=n;return c;};
@@ -27,7 +332,7 @@ function legacyCabin(T,booster,upper,stage2){
  function visit(o,part){
   if(!o.isMesh||!o.geometry?.attributes?.position||!o.material||Array.isArray(o.material))return;
   const m=o.material;if(!m.isMeshStandardMaterial||m.transparent||m.transmission>0)return;
-  let path='',p=o;while(p){path+=' '+p.name;if(p===booster||p===upper)break;p=p.parent;}
+  let path='';ancestors98(o,function(p){path+=' '+p.name;if(p===booster||p===upper)return false;}); /* deep-local-98 */
   const name=o.name+' '+m.name,lower=name.toLowerCase();
   if(/logo|decal|letter|text|emissive|screen|display|glass|window|visor|solar|flame|exhaust|plume|rubber|tire|astronaut/i.test(lower))return;
   const cabin=/DragonCabin_Interior/i.test(path);if(!cabin)return;
@@ -50,14 +355,18 @@ function legacyCabin(T,booster,upper,stage2){
   o.material=n;o.castShadow=true;o.receiveShadow=true;report[cabin?'cabin':kind]++;
   if(!cabin&&/nozzle|bell|tank.*(?:skin|shell|barrel)|(?:skin|shell).*tank|interstage.*(?:shell|skin)|(?:stage|booster).*body/i.test(o.name))candidates.push({o,part});
  }
- booster.traverse(o=>visit(o,'stage1'));upper.traverse(o=>visit(o,stage2===o||stage2.getObjectById(o.id)?'stage2':'dragon'));
- booster.updateWorldMatrix(true,true);upper.updateWorldMatrix(true,true);
+ walk98(booster,o=>visit(o,'stage1'));
+ /* deep-local-98: was getObjectById (recursive) per upper node;
+  * one bounded stage2 id set gives the same classification. */
+ const _stage2Ids=new Set();walk98(stage2,function(n){_stage2Ids.add(n.id);});
+ walk98(upper,o=>visit(o,stage2===o||_stage2Ids.has(o.id)?'stage2':'dragon'));
+ updateWorldMatrix98(booster,true,true);updateWorldMatrix98(upper,true,true);
  // Cosmetic narrow rings follow the existing surface's sampled radius.
  // Reject non-axisymmetric meshes, short fittings, and duplicate bands.
  const bands=[],mat=new T.MeshStandardMaterial({color:0x747b80,metalness:.65,roughness:.52}),paintMat=new T.MeshStandardMaterial({color:0xa5a6a3,metalness:.18,roughness:.73});
  for(const {o,part} of candidates){
   if(report.details>=95)break;
-  const b=new T.Box3().setFromObject(o),s=b.getSize(new T.Vector3()),center=b.getCenter(new T.Vector3());
+  const b=box98(new T.Box3(),o),s=b.getSize(new T.Vector3()),center=b.getCenter(new T.Vector3());
   if(!Number.isFinite(s.x+s.y+s.z)||s.y<.45||Math.min(s.x,s.z)<.40||Math.abs(s.x-s.z)>Math.max(s.x,s.z)*.15)continue;
   const engine=/nozzle|bell/i.test(o.name),r0=Math.max(s.x,s.z)/2;
   if(!engine&&s.y<1.2)continue;
@@ -90,9 +399,20 @@ const FINISH={
  engine:[0x777d80,.56,.68,.68,.14],bell:[0x62615d,.65,.65,.58,.15],
  vacuum:[0x64676a,.64,.70,.61,.13],structure:[0x737a7c,.66,.38,.48,.12]
 };
+/* deep-local-104: exported FINISH was mutable — one poisoned
+ * preset repriced every later finish. Freeze entries + table. */
+for(const k of Object.keys(FINISH))Object.freeze(FINISH[k]);
+Object.freeze(FINISH);
+/* deep-local-106: Symbol name/material threw on concat, and a
+ * multi-MB name/path was lowercased + regex-scanned whole per
+ * mesh. Coerce safely and cap each input at 4096 chars (real
+ * mesh/material/path names are tens of chars; keywords past the
+ * cap are corrupt input, classification falls through as before
+ * for every sane name). */
+function _name106(v){if(v==null)return '';try{return String(v).slice(0,4096);}catch(e){return '';}}
 // A specific mesh/material name takes priority over its assembly ancestry.
 function classify(name,material,path,part){
- const n=(name+' '+material).toLowerCase(),a=path.toLowerCase();
+ const n=(_name106(name)+' '+_name106(material)).toLowerCase(),a=_name106(path).toLowerCase(); /* deep-local-104: null path threw */
  if(/astronaut|dragoncabin_interior|exhaust|flame|plume|smoke|particle|collision|helper|logo|decal|letter|(?:^|[ _])text(?:[ _]|$)|emissive|indicator|display|screen|parachute/.test(a+' '+n))return null;
  if(/heat.?shield|pica|ablator|ablative/.test(n))return 'ablator';
  if(/thermal.?shield/.test(n))return 'thermal';
@@ -163,7 +483,10 @@ function textureSet(T,kind){
 const ROUGHNESS_VARIANTS=16;
 function roughnessVariant(maps,h){
  const cache=maps._roughnessVariants||(maps._roughnessVariants=new Map());
- const bucket=h%ROUGHNESS_VARIANTS;
+ /* deep-local-104: negative h gave buckets -15..15 (31 GPU
+  * variants, breaking the 16-variant promise) and NaN/Infinity
+  * a NaN bucket. Normalise into 0..15; sane h>=0 bit-identical. */
+ const bucket=Number.isFinite(h)?((Math.trunc(h)%ROUGHNESS_VARIANTS)+ROUGHNESS_VARIANTS)%ROUGHNESS_VARIANTS:0;
  let tex=cache.get(bucket);
  if(!tex){tex=maps.roughnessMap.clone();tex.offset.set(((bucket*613)%997)/997,(((bucket*389)+197)%991)/991);tex.needsUpdate=true;cache.set(bucket,tex);}
  return tex;
@@ -177,8 +500,17 @@ function roughnessVariant(maps,h){
 // Non-repeating 3D finish layered on authored maps, in mesh coordinates.
 // Heat staining is visual only and never driven by unverified flight loads.
 function shaderFinish(T,m,kind,bounds,section=null){
- if(!m.onBeforeCompile||!bounds||!T.Vector3)return;
+ if(!m||!m.onBeforeCompile||!bounds||!T.Vector3)return;
  const size=bounds.getSize(new T.Vector3()),min=bounds.min.clone();
+ /* deep-local-106: NaN/Infinity bounds (corrupt geometry) passed
+  * Math.max(NaN,.0001)=NaN straight into the finish uniforms —
+  * every fragment of the mesh divided by NaN. No finish beats a
+  * poisoned one; sane bounds unchanged. */
+ if(!Number.isFinite(size.x)||!Number.isFinite(size.y)||!Number.isFinite(size.z)||
+    !Number.isFinite(min.x)||!Number.isFinite(min.y)||!Number.isFinite(min.z))return;
+ if(section&&(!Number.isFinite(section.y)||!section.center||
+    !Number.isFinite(section.center.x)||!Number.isFinite(section.center.y)||
+    !Number.isFinite(section.center.z)))section=null;
  size.set(Math.max(size.x,.0001),Math.max(size.y,.0001),Math.max(size.z,.0001));
  const heat=['bell','vacuum','draco','thermal','ablator'].includes(kind),skin=['tank','ceramic','radiator','insulation'].includes(kind);
  const strength=kind==='ablator'?.13:heat?.14:kind==='tank'?.13:skin?.095:.065;
@@ -212,7 +544,14 @@ function shaderFinish(T,m,kind,bounds,section=null){
 // No plumbing topology, moving hinge, or engine geometry is redesigned.
 function collars(T,o,material){
  const p=o.geometry.attributes.position,b=o.geometry.boundingBox;if(!b||p.count<24||!T.TorusGeometry)return 0;
+ /* deep-local-106: NaN bounds slipped every comparison below and
+  * built NaN-radius torus rings; a huge/fake position count
+  * pushed one radii entry per vertex without bound. Cosmetic
+  * collars only — fail closed past 262,144 vertices (real tube
+  * sections are thousands). */
+ if(!Number.isFinite(p.count)||p.count>262144)return 0;
  const s=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3()),keys=['x','y','z'],d=[s.x,s.y,s.z],axis=d.indexOf(Math.max(...d)),cross=[0,1,2].filter(i=>i!==axis),r=(d[cross[0]]+d[cross[1]])/4;
+ if(!d.every(Number.isFinite)||!Number.isFinite(c.x)||!Number.isFinite(c.y)||!Number.isFinite(c.z))return 0;
  if(r<.004||r>.20||d[axis]<r*7||Math.abs(d[cross[0]]-d[cross[1]])>r*.25)return 0;
  const v=new T.Vector3(),bins=Array(12).fill(0),radii=[];
  for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);const f=(v[keys[axis]]-b.min[keys[axis]])/d[axis];if(f<.10||f>.90)continue;
@@ -230,10 +569,10 @@ function collars(T,o,material){
 // Establish a visual section plane from the actual capsule mesh and outer
 // bounds. This is an inspection partition, not an engineering interface.
 function dragonSection(T,upper){
- const root=upper.getObjectByName('Falcon9Crew_DragonExterior');if(!root)return null;
- upper.updateWorldMatrix(true,true);
+ const root=find98(upper,'Falcon9Crew_DragonExterior');if(!root)return null;
+ updateWorldMatrix98(upper,true,true);
  const frame=root.matrixWorld.clone(),inv=frame.clone().invert(),all=new T.Box3(),capsule=new T.Box3(),join=new T.Box3(),samples=[];
- root.traverse(o=>{
+ walk98(root,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;
   if(!/dragon_(?:outer|capsule)_surface|nose_cone_surface|side_hatch_surface|crew_adapter_join/i.test(o.name))return;
   const p=o.geometry.attributes.position,v=new T.Vector3(),matrix=inv.clone().multiply(o.matrixWorld),b=new T.Box3();
@@ -241,11 +580,14 @@ function dragonSection(T,upper){
   if(b.isEmpty())return;all.union(b);
   if(/dragon_capsule_surface/i.test(o.name))capsule.union(b);
   if(/crew_adapter_join/i.test(o.name))join.union(b);
-  samples.push({name:o.name,bounds:[b.min.toArray(),b.max.toArray()]});
+  if(samples.length<128)samples.push({name:o.name,bounds:[b.min.toArray(),b.max.toArray()]}); /* deep-local-106: retained per matching mesh without bound (walk cap 250k) */
  });
  if(all.isEmpty())return null;
  const s=all.getSize(new T.Vector3()),c=all.getCenter(new T.Vector3());
- if(s.y<2)return null;
+ /* deep-local-106: NaN size passed s.y<2 (false) and returned a
+  * section with y/center NaN, poisoning visualShield/trunkTiles. */
+ if(!Number.isFinite(s.x)||!Number.isFinite(s.y)||!Number.isFinite(s.z)||
+    !Number.isFinite(c.x)||!Number.isFinite(c.y)||!Number.isFinite(c.z)||s.y<2)return null;
  const plausible=y=>Number.isFinite(y)&&y>all.min.y+s.y*.25&&y<all.min.y+s.y*.70;
  const capY=capsule.isEmpty()?NaN:capsule.min.y,joinY=join.isEmpty()?NaN:join.getCenter(new T.Vector3()).y;
  const source=plausible(capY)?'capsule mesh minimum':plausible(joinY)?'adapter join center':'visual midpoint fallback';
@@ -258,6 +600,16 @@ function dragonSection(T,upper){
 // The radius is obtained from the existing exterior mesh intersection.
 // No pressure vessel, flight physics, or operational heat-shield model.
 function visualDisc(cx,cz,y,radius,N=128,R=12){
+ /* deep-local-106: N/R were unbounded allocation (N=2e6 built a
+  * 6M-number array; N=Infinity threw RangeError) and NaN centre/
+  * radius returned NaN geometry. Clamp to 1024x256 (defaults
+  * 128x12, the only production call), non-finite N/R read as the
+  * defaults, non-finite centre/radius or negative radius is an
+  * empty disc. Sane inputs bit-identical. */
+ if(!Number.isFinite(cx)||!Number.isFinite(cz)||!Number.isFinite(y)||
+    !Number.isFinite(radius)||radius<0)return {positions:[],uv:[],indices:[]};
+ N=Number.isFinite(N)?Math.min(1024,Math.max(3,Math.floor(N))):128;
+ R=Number.isFinite(R)?Math.min(256,Math.max(1,Math.floor(R))):12;
  const positions=[cx,y+.004,cz],uv=[.5,.5],indices=[];
  for(let j=1;j<=R;j++){
   const f=j/R,r=radius*f,py=y+.004+.040*f*f;
@@ -277,6 +629,12 @@ function visualDisc(cx,cz,y,radius,N=128,R=12){
 // It does not represent actual Orion/Dragon TPS construction or mechanics.
 function shieldTileLayout(cx,cz,y,radius){
  const positions=[],uv=[],indices=[],colors=[],normals=[],tiles=[];
+ /* deep-local-106: radius 0/NaN made every normal NaN
+  * (.08*x/0=Infinity, Infinity/Infinity) and positions NaN.
+  * Empty layout instead; shieldDecor is only called with the
+  * measured ~1.85 m rim radius. */
+ if(!Number.isFinite(cx)||!Number.isFinite(cz)||!Number.isFinite(y)||
+    !Number.isFinite(radius)||radius<=0)return {positions,uv,indices,normals,colors,tiles,rings:0};
  const rings=[.009,.19,.36,.54,.72,.88,.994],counts=[4,10,16,22,28,34];
  const tau=2*Math.PI,hash=(a,b)=>{const x=Math.sin(a*127.1+b*311.7+41.3)*43758.5453;return x-Math.floor(x);};
  const boundary=(j,a)=>rings[j]+(j===0||j===6?0:.004*Math.sin(a*5+j*.9)+.002*Math.sin(a*13-j*1.4));
@@ -296,7 +654,12 @@ function shieldTileLayout(cx,cz,y,radius){
    const py=y+.004+.040*r*r-(edge?.003:.007);
    const x=Math.cos(a)*r,z=Math.sin(a)*r;
    positions.push(cx+x*radius,py,cz+z*radius);
-   const len=Math.hypot(.08*x/radius,1,.08*z/radius);normals.push(.08*x/radius/len,-1/len,.08*z/radius/len);
+   /* deep-local-106: radius<0.01 overflowed .08*x/radius toward
+    * Infinity/NaN normals; the same direction scaled by radius
+    * (.08x,-radius,.08z) is finite at any positive radius. The
+    * production-radius formula above is untouched. */
+   if(radius<.01){const len=Math.hypot(.08*x,radius,.08*z);normals.push(.08*x/len,-radius/len,.08*z/len);}
+   else{const len=Math.hypot(.08*x/radius,1,.08*z/radius);normals.push(.08*x/radius/len,-1/len,.08*z/radius/len);}
    // Independent texture phase and rotation per tile.
    const rot=hash(j+9,k)*tau,du=(t-.5)*.52,dv=(f-.5)*.52;
    uv.push(.5+(du*Math.cos(rot)-dv*Math.sin(rot))+hash(j,k+44)*.30,.5+(du*Math.sin(rot)+dv*Math.cos(rot))+hash(j+44,k)*.30);
@@ -357,9 +720,15 @@ function shieldDecor(T,root,cx,cz,y,radius){
 function visualShield(T,section,texture){
  if(!section||section.source==='visual midpoint fallback')return {created:false,reason:'No named capsule or adapter boundary'};
  const {root,inv,y,center,bounds}=section;
- const bins=Array.from({length:48},()=>[]),v=[new T.Vector3(),new T.Vector3(),new T.Vector3()];
+ /* deep-local-106: bins retained one radius per triangle-edge
+  * crossing without bound, then Math.max(...bin) spread a huge
+  * bin onto the call stack (RangeError on a dense shell). Only
+  * each bin's max is ever read — keep the running max, plus a
+  * NaN latch so a NaN radius still poisons its bin and fails
+  * closed below exactly as Math.max did. Samples identical. */
+ const bins=Array.from({length:48},()=>null),binNaN=Array.from({length:48},()=>false),v=[new T.Vector3(),new T.Vector3(),new T.Vector3()];
  const plane=y+.016,span=bounds.getSize(new T.Vector3()),rMax=Math.min(span.x,span.z)*.5;
- root.traverse(o=>{
+ walk98(root,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position||!/dragon_(?:outer|capsule)_surface/i.test(o.name))return;
   const a=o.geometry.attributes.position,ix=o.geometry.index,matrix=inv.clone().multiply(o.matrixWorld);
   const count=ix?ix.count:a.count;
@@ -371,15 +740,16 @@ function visualShield(T,section,texture){
     const f=(plane-u.y)/(w.y-u.y);if(f<0||f>1)continue;
     const x=u.x+(w.x-u.x)*f-center.x,z=u.z+(w.z-u.z)*f-center.z,r=Math.hypot(x,z);
     if(r<rMax*.40||r>rMax*1.1)continue;
-    const a=(Math.atan2(z,x)+Math.PI)/(2*Math.PI),j=Math.min(bins.length-1,Math.floor(a*bins.length));bins[j].push(r);
+    const a=(Math.atan2(z,x)+Math.PI)/(2*Math.PI),j=Math.min(bins.length-1,Math.floor(a*bins.length));
+    if(Number.isNaN(r))binNaN[j]=true;else if(bins[j]===null||r>bins[j])bins[j]=r;
    }
   }
  });
- const samples=bins.map(v=>v.length?Math.max(...v):null).filter(v=>v!==null).sort((a,b)=>a-b);
+ const samples=bins.map((v,j)=>binNaN[j]?NaN:v).filter(v=>v!==null).sort((a,b)=>a-b);
  // Fail closed for sparse or non-circular cross-sections. Do not create an
  // unsupported component extending beyond the source shell.
  if(samples.length<30)return {created:false,reason:'Incomplete measured underside rim',angularBins:samples.length};
- const low=samples[Math.floor(samples.length*.12)],median=samples[Math.floor(samples.length*.5)],high=samples[Math.floor(samples.length*.88)];
+ const low=samples[Math.floor(samples.length*.12)],high=samples[Math.floor(samples.length*.88)];
  if(!Number.isFinite(low)||low<rMax*.45||high/low>1.28)return {created:false,reason:'Non-circular measured interface',angularBins:samples.length};
  const radius=low*.965;
  const {positions,uv,indices}=visualDisc(center.x,center.z,y,radius);
@@ -415,8 +785,8 @@ function trunkTiles(T,section){
  const r=Math.min(bounds.max.x-bounds.min.x,bounds.max.z-bounds.min.z)*.5;
  const low=bounds.min.y+.22,high=y-.20;
  if(high-low<.5)return {created:0,reason:'Insufficient lower shell'};
- root.updateWorldMatrix(true,true);
- root.traverseVisible(o=>{
+ updateWorldMatrix98(root,true,true);
+ walkVisible98(root,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position||!/Dragon_outer_surface_[AB]_panel/i.test(o.name)||Array.isArray(o.material))return;
   const m=new T.Mesh(o.geometry,probeMat);m.matrixAutoUpdate=false;m.matrix.multiplyMatrices(inv,o.matrixWorld);m.matrixWorld.copy(m.matrix);m.userData.source=o;probes.push(m);
  });diagnostics.probes=probes.length;
@@ -424,7 +794,7 @@ function trunkTiles(T,section){
   diagnostics.rays++;if(!inSolarRegion(a,axis)){diagnostics.regionRejected++;return null;}
   const x=Math.cos(a),z=Math.sin(a);c.set(center.x+x*r*1.35,h,center.z+z*r*1.35);dir.set(-x,0,-z);
   ray.set(c,dir);ray.near=0;ray.far=r*.95;
-  const hits=ray.intersectObjects(probes,false);if(!hits.length){diagnostics.miss++;return null;}
+  const hits=intersectObjects98(ray,probes,false);if(!hits.length){diagnostics.miss++;return null;}
   for(const hit of hits){
    if(!hit.face)continue;
    normal.copy(hit.face.normal).applyMatrix3(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
@@ -500,7 +870,9 @@ const LUNX_PAINT={
  goldColor:'#e0ae00',referenceGold:'#ffd500',blackColor:'#0b0c10',
  bounds:{x:252,y:95,width:408,height:1154},gap:{top:601,bottom:743}
 };
-const isStage1PaintSkin=name=>/^Booster_skin_panel_\d+_V38_compact_topology(?:_\d+)?$/i.test(name);
+/* deep-local-106: Symbol name threw in RegExp.test; an absurdly
+ * long name cannot be a paint skin (pattern is ~50 chars). */
+const isStage1PaintSkin=name=>typeof name==='string'&&name.length<=512&&/^Booster_skin_panel_\d+_V38_compact_topology(?:_\d+)?$/i.test(name);
 // Original SPACEX lettering band on the first stage, measured live from the
 // rendered booster (fix4-lunx-spacex-phone.png): the dark vertical SPACEX
 // text runs down the lower body on the LUNX axis meridian, spanning lh
@@ -524,7 +896,12 @@ function stage1LiveryLayout(radius,height,cableAngle,seam=.569){
  // further around the cylinder and the halfAngle/clearance guards are
  // unchanged.
  const heightFraction=.30,widthFraction=.21,logoHeight=height*heightFraction,halfAngle=height*widthFraction*(LUNX_PAINT.bounds.width/LUNX_PAINT.bounds.height)/(2*radius);
- if(!Number.isFinite(halfAngle)||radius<=0||height<=0||halfAngle>1.13)return null;
+ /* deep-local-106: NaN cableAngle returned a layout with axis
+  * NaN (cos/sin NaN in the caller); Infinity seam reported
+  * seamHeight Infinity. Non-finite seam reads as the default. */
+ if(!Number.isFinite(halfAngle)||!Number.isFinite(radius)||!Number.isFinite(height)||
+    !Number.isFinite(cableAngle)||radius<=0||height<=0||halfAngle>1.13)return null;
+ if(!Number.isFinite(seam))seam=.569;
  const offset=1.37,axis=cableAngle+offset;
  // Raised above the original SPACEX band: the wordmark rect is now
  // lh .23-.53 (centre .38), so the gold X (bottom of the artwork) sits at
@@ -567,6 +944,18 @@ const STAGE1_PHOTO='assets/tex/falcon_s1.jpg';
 const STAGE1_PHOTO_ENABLED=false; // photo overlay OFF — LUNX paint is the livery (user correction 2026-12-09)
 let stage1PhotoTex=null,stage1PhotoFailed=false,stage1PhotoLoading=false;
 const stage1PhotoTargets=[]; // {uniforms} (WebGL) or {photoTex,photoOn} (WebGPU) per skin material
+/* deep-local-104: every onBeforeCompile (recompile, context
+ * restore) and every native re-apply pushed a new retained
+ * entry, so stale shader uniforms/textures accumulated for the
+ * session and stage1PhotoUniforms() scanned them all. One entry
+ * per skin mesh, replaced in place on re-register; first-compile
+ * order/count bit-identical. */
+const stage1PhotoTargetByMesh=new WeakMap();
+function registerStage1PhotoTarget(mesh,entry){
+ const prev=stage1PhotoTargetByMesh.get(mesh);
+ if(prev){for(const k of Object.keys(prev))delete prev[k];Object.assign(prev,entry);return prev;}
+ stage1PhotoTargetByMesh.set(mesh,entry);stage1PhotoTargets.push(entry);return entry;
+}
 function loadStage1Photo(T){
  if(!STAGE1_PHOTO_ENABLED)return; // overlay off: never load the photo, lunxPhotoOn stays 0
  if(stage1PhotoTex||stage1PhotoFailed||stage1PhotoLoading||typeof document==='undefined'||!T.TextureLoader)return;
@@ -594,8 +983,8 @@ function stage1PhotoUniforms(){
 }
 function stage1Livery(T,booster){
  const skins=[],tunnels=[],bands=[],report={applied:0,source:'reference contours on original V60 skin',originalGeometryPreserved:true,cableTunnelPreserved:true,stage1Photo:stage1PhotoState()};
- booster.updateWorldMatrix(true,true);const inv=booster.matrixWorld.clone().invert(),box=new T.Box3(),p=new T.Vector3();
- booster.traverse(o=>{
+ updateWorldMatrix98(booster,true,true);const inv=booster.matrixWorld.clone().invert(),box=new T.Box3(),p=new T.Vector3();
+ walk98(booster,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;
   if(/^Falcon_stage_one_primary_cable_tunnel/i.test(o.name))tunnels.push(o);
   if(/V38[ _]+decorative[ _]+sectional[ _]+band/i.test(o.name))bands.push(o);
@@ -671,7 +1060,7 @@ function stage1Livery(T,booster){
    const mask=S.step(0,u).mul(S.step(u,1)).mul(S.step(0,v)).mul(S.step(v,1)).mul(outer);
    const art=S.texture(tex,S.vec2(S.clamp(u,0,1),S.clamp(v,0,1)));
    const photoTexUniform=S.uniform(stage1PhotoTex||tex),photoOnUniform=S.uniform(stage1PhotoTex?1:0);
-   stage1PhotoTargets.push({photoTex:photoTexUniform,photoOn:photoOnUniform});
+   registerStage1PhotoTarget(o,{photoTex:photoTexUniform,photoOn:photoOnUniform});
    const pAxisAng=S.atan2(S.uniform(axis).y,S.uniform(axis).x);
    const pAng=S.atan2(d.y,d.x);
    const pu=S.fract(pAxisAng.sub(pAng).div(6.283185307179586).add(.45));
@@ -690,7 +1079,7 @@ function stage1Livery(T,booster){
      lunxHalf:{value:layout.halfAngle},lunxCenterH:{value:layout.centerHeight},lunxHeightFrac:{value:layout.heightFraction},lunxPaint:{value:basePaint},lunxArtwork:{value:tex},
      lunxPhoto:{value:stage1PhotoTex},lunxPhotoOn:{value:stage1PhotoTex?1:0}
     });
-    m.userData.lunxUniforms=shader.uniforms;stage1PhotoTargets.push({uniforms:shader.uniforms});
+    m.userData.lunxUniforms=shader.uniforms;registerStage1PhotoTarget(o,{uniforms:shader.uniforms});
     shader.vertexShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform mat4 lunxMatrix;\nuniform mat3 lunxNormalMatrix;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlunxPosition=(lunxMatrix*vec4(position,1.0)).xyz;\nlunxNormal=lunxNormalMatrix*normal;');
     shader.fragmentShader='varying vec3 lunxPosition;\nvarying vec3 lunxNormal;\nuniform vec2 lunxOrigin,lunxAxis,lunxTangent,lunxCable;\nuniform float lunxY,lunxHeight,lunxRadius,lunxHalf,lunxCenterH,lunxHeightFrac;\nuniform vec3 lunxPaint;\nuniform sampler2D lunxArtwork;\nuniform sampler2D lunxPhoto;\nuniform float lunxPhotoOn;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n'+
@@ -713,7 +1102,7 @@ function stage1Livery(T,booster){
 // Shared optical finish, independent of camera or flight mode.
 // Retain all authored tint, alpha, transmission, thickness and map data.
 // Dielectric Fresnel is evaluated by the renderer, not painted onto glass.
-function authoredDragonPaint(name){return /V44\s+(?:LunX painted front shell|wraparound satin gradient)/i.test(name||'');}
+function authoredDragonPaint(name){return /V44\s+(?:LunX painted front shell|wraparound satin gradient)/i.test(_name106(name));} /* deep-local-106 Symbol/huge name */
 function dragonPaintFinish(m){
  // Preserve authored color, maps and gradient. A satin dielectric surface
  // uses bounded authored normal detail instead of generated panel noise.
@@ -733,8 +1122,8 @@ function dragonGlassFinish(m){
  return m;
 }
 function apply(T,booster,upper,stage2,options={}){
- const dragonOnly=options.dragonOnly===true;
- if(typeof document==='undefined'||!T.DataTexture||!T.Box3||(!booster&&!dragonOnly)||dragonOnly&&!upper)return null;
+ const dragonOnly=!!options&&options.dragonOnly===true; /* deep-local-106: apply(...,null) threw */
+ if(typeof document==='undefined'||!T||!T.DataTexture||!T.Box3||(!booster&&!dragonOnly)||dragonOnly&&!upper)return null;
  const full=!!(upper&&(stage2||dragonOnly));
  const prior=full&&!dragonOnly?(legacyCabin(T,booster,upper,stage2)||{}):{},section=full?dragonSection(T,upper):null;
  const report={paint:0,metal:0,cabin:prior.cabin||0,details:0,assemblies:{},preservedAlbedo:0,authoredNormal:0,materialMaps:0,inventory:[],dragonSection:section?{y:section.y,source:section.source,bounds:[section.bounds.min.toArray(),section.bounds.max.toArray()],samples:section.samples}:null};
@@ -743,7 +1132,7 @@ function apply(T,booster,upper,stage2,options={}){
  function visit(o,part,root){
   if(!o.isMesh||!o.geometry?.attributes?.position||!o.material||Array.isArray(o.material)||seen.has(o))return;
   seen.add(o);const original=o.material;if(!original.isMeshStandardMaterial)return;
-  let p=o,names=[];while(p){names.push(p.name);if(p===root)break;p=p.parent;}const path=names.join(' / ');
+  let names=[];ancestors98(o,function(p){names.push(p.name);if(p===root)return false;});const path=names.join(' / '); /* deep-local-98 */
   if(/DragonCabin_Interior|Astronaut/i.test(path))return;
   const region=part==='dragon'&&/trunk/i.test(path)?'trunk':part==='stage1'&&/merlin|engine|octaweb/i.test(path)?'merlin':part==='stage2'&&/merlin|engine|nozzle|bell/i.test(path)?'vacuum':part;
   // Inner sectional liners must not compete with the visible paint shell
@@ -826,10 +1215,10 @@ function apply(T,booster,upper,stage2,options={}){
   if(preset[2]>.3)report.metal++;else report.paint++;
   if(kind==='pipe'&&/^(?!.*(?:bend|elbow|flex|hose|cable)).*(?:pipe|tube|feedline)/i.test(o.name))candidates.push({o,stats});
  }
- if(!dragonOnly){booster.traverse(o=>visit(o,'stage1',booster));report.stage1Livery=stage1Livery(T,booster);}
+ if(!dragonOnly){walk98(booster,o=>visit(o,'stage1',booster));report.stage1Livery=stage1Livery(T,booster);}
  if(full){
- if(!dragonOnly)stage2.traverse(o=>visit(o,'stage2',stage2));
- upper.traverse(o=>{if(dragonOnly&&stage2){for(let p=o;p&&p!==upper;p=p.parent)if(p===stage2)return;}visit(o,'dragon',upper);});
+ if(!dragonOnly)walk98(stage2,o=>visit(o,'stage2',stage2));
+ walk98(upper,o=>{if(dragonOnly&&stage2){let _inStage2=false;ancestors98(o,function(p){if(p===upper)return false;if(p===stage2){_inStage2=true;return false;}});if(_inStage2)return;}visit(o,'dragon',upper);}); /* deep-local-98 */
  report.trunkTiles=dragonOnly?{created:0}:trunkTiles(T,section);
  if(report.trunkTiles.created){report.assemblies.trunk={meshes:report.trunkTiles.panels,classes:{solar:report.trunkTiles.panels},details:report.trunkTiles.created};report.details+=report.trunkTiles.created;report.paint+=report.trunkTiles.panels;}
  report.heatshield=visualShield(T,section,textures.ablator||(textures.ablator=textureSet(T,'ablator')));
@@ -841,8 +1230,8 @@ function apply(T,booster,upper,stage2,options={}){
 
 // Shared cosmetic capsule TPS, usable without modifying the booster.
 function ensureCapsuleShield(T,section){
- if(section?.root?.getObjectByName('V60_visual_heatshield_surface'))return {created:false,existing:true};
+ if(find98(section?.root,'V60_visual_heatshield_surface'))return {created:false,existing:true};
  return visualShield(T,section,textureSet(T,'ablator'));
 }
-root.UniverseVehicleDetail={apply,roughnessVariant,ROUGHNESS_VARIANTS,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms};
+root.UniverseVehicleDetail={apply,roughnessVariant,ROUGHNESS_VARIANTS,dragonGlassFinish,dragonPaintFinish,authoredDragonPaint,classify,FINISH,dragonSection,ensureCapsuleShield,visualDisc,inSolarRegion,shieldTileLayout,isStage1PaintSkin,stage1LiveryLayout,LUNX_PAINT,SPACEX_BAND,STAGE1_PHOTO,STAGE1_PHOTO_ENABLED,stage1PhotoState,stage1PhotoUniforms,walkStats98};
 })(typeof window!=='undefined'?window:globalThis);

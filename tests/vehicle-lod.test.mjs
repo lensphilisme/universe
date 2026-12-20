@@ -9,7 +9,7 @@ class FakeWorker{
  postMessage(m){this.input=m;}
  terminate(){this.terminated=true;}
 }
-const sandbox={window:{},console,Worker:FakeWorker,URL,location:{href:'https://example.test/'},performance};
+const sandbox={window:{UniverseBuild:{versionedUrl:n=>n+'?v=test'}},console,Worker:FakeWorker,URL,location:{href:'https://example.test/'},performance};
 vm.createContext(sandbox);
 for(const f of ['lunx-model.js','universe-scenery-lod.js'])vm.runInContext(readFileSync(new URL('../'+f,import.meta.url),'utf8'),sandbox);
 const api=sandbox.window.UniverseSceneryLOD;
@@ -67,17 +67,22 @@ test('hidden booster skips world updates and leaves unrelated assembly untouched
  booster.name='V26_Booster_visual_ROOT';root.add(booster,other);
  const g=new T.SphereGeometry(1,64,32);g.clearGroups();
  const o=new T.Mesh(g,new T.MeshStandardMaterial());o.position.z=-100;booster.add(o);
- let otherCalls=0,boosterCalls=0;
- const original=booster.updateWorldMatrix.bind(booster);
- booster.updateWorldMatrix=(...args)=>{boosterCalls++;return original(...args);};
- other.updateWorldMatrix=()=>{otherCalls++;};
+ /* deep-local-98: evaluation refreshes via bounded helpers;
+  * walkStats98.walks counts them, other.matrixWorld must stay stale. */
+ const walks=()=>api.walkStats98.walks;
+ other.position.x=777;
  const controller=api.createVehicle(T,root,true);
  try{
-  booster.visible=false;controller.prepare(cam,780,'auto',1000);
-  assert.equal(boosterCalls,0);assert.equal(otherCalls,0);assert.equal(controller.report().active,0);
+  booster.visible=false;const w0=walks();controller.prepare(cam,780,'auto',1000);
+  assert.equal(walks(),w0,'hidden booster: no evaluation walk');
+  assert.equal(other.matrixWorld.elements[12],0,'unrelated assembly untouched');
+  assert.equal(controller.report().active,0);
   booster.visible=true;controller.prepare(cam,780,'auto',1500);
-  assert.equal(boosterCalls,1);assert.equal(otherCalls,0);assert.equal(controller.report().pending,true);
-  booster.visible=false;controller.prepare(cam,780,'auto',1600);
-  assert.equal(boosterCalls,1);assert.equal(controller.report().active,0);
+  assert.ok(walks()>w0,'visible booster evaluates');
+  assert.equal(other.matrixWorld.elements[12],0,'unrelated assembly untouched');
+  assert.equal(controller.report().pending,true);
+  booster.visible=false;const w1=walks();controller.prepare(cam,780,'auto',1600);
+  assert.equal(walks(),w1,'hidden again: no evaluation walk');
+  assert.equal(controller.report().active,0);
  }finally{controller.dispose();}
 });

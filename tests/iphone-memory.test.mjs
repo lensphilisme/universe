@@ -36,7 +36,7 @@ function tex(width, height, extra = {}) {
 function gltf(materials, hashes) {
   const textures = hashes.map((_, i) => ({ source: i }));
   const associations = new Map();
-  const nodes = materials.map((material) => ({ material }));
+  const nodes = materials.map((material) => ({ material, children: [] }));
   // Each material slot texture registers its texture-def index.
   let next = 0;
   for (const m of materials)
@@ -45,7 +45,7 @@ function gltf(materials, hashes) {
   return {
     __imageHashes: hashes,
     parser: { associations, json: { textures } },
-    scene: { traverse(fn) { for (const n of nodes) fn(n); } },
+    scene: { children: nodes }, /* deep-local-98 bounded walk reads children */
   };
 }
 
@@ -100,6 +100,8 @@ test('phone scenery tiers are pinned; spacecraft maps are never capped here', ()
     'identical-texture sharing runs on memory-constrained devices');
   assert.match(code, /DATA_SLOTS=new Set\(\['normalMap','roughnessMap','metalnessMap','aoMap'/,
     'vehicle data maps tier on constrained devices; base colour stays full 4K');
-  assert.match(road, /UniverseRuntime\?\.constrained&&t\.image&&Math\.max\(t\.image\.width,t\.image\.height\)>1024/,
+  assert.match(road, /Number\.isFinite\(iw\)\|\|!Number\.isFinite\(ih\)/,
+    'road decode dimensions validated before tiering (deep-local-106)');
+  assert.match(road, /UniverseRuntime\?\.constrained&&Math\.max\(iw,ih\)>1024/,
     'road maps tier to 1024px on mobile');
 });

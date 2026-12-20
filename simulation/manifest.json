@@ -4,9 +4,35 @@
   "rule": "Simulation only: real physics, fuel, guidance. Observation travel code is never loaded on this page.",
   "excludeScripts": [
     "universe-observation.js",
-    "universe-transit.js"
+    "universe-labels.js",
+    "universe-ui-ux.js",
+    "universe-integration.js",
+    "lib/satellite.min.js",
+    "universe-realism-observation.js",
+    "universe-env-library.js",
+    "universe-env-observation.js",
+    "universe-lod-observation.js"
   ],
   "includeScripts": [
     "universe-trajectory-map.js"
-  ]
+  ],
+  "excludeDomIds": [
+    "atmoEntry",
+    "travelOv",
+    "destPicker",
+    "topstack",
+    "modeBadge",
+    "sidePanel",
+    "infoPanel",
+    "telemetry",
+    "followHud",
+    "surfaceHudControls",
+    "legend",
+    "hint",
+    "eclipseBanner",
+    "labels",
+    "controlsBar"
+  ],
+  "pwaManifest": "simulation.webmanifest",
+  "excludeStyles": []
 }

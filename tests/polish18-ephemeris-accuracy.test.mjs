@@ -37,10 +37,12 @@ const dOf = iso => (Date.parse(iso) - J2000) / 86400000;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 function grab(name) {
-  const i = app.indexOf('var ' + name + '=[');
-  return eval(app.slice(i + 4 + name.length + 1, app.indexOf('];', i) + 1));
+  const i = app.indexOf('\nvar ' + name + '=['); /* deep-local-73: skip @world stub var DWARFS=[] in marker comment */
+  return eval(app.slice(i + 5 + name.length + 1, app.indexOf('];', i) + 1));
 }
-const PLANETS = grab('PLANETS'), DWARFS = grab('DWARFS'), CRAFT = grab('CRAFT');
+const PLANETS = (() => { let p = grab('PLANETS'); const i = app.indexOf('\nPLANETS=[');
+  if (i >= 0) { let PLANETS = p; eval(app.slice(i + 1, app.indexOf('}]);', i) + 4)); p = PLANETS; }
+  return p; })(), DWARFS = grab('DWARFS'), CRAFT = grab('CRAFT'); /* deep-local-82 PLANETS rest concat */
 const HALLEY = eval('(' + app.slice(app.indexOf('var HALLEY=') + 11,
   app.indexOf(';', app.indexOf('var HALLEY='))) + ')');
 
@@ -305,7 +307,7 @@ test('Voyager fallback direction matches its Horizons cache', () => {
 
 test('wiring: SPICE-first drawn path, centre systems, SBDB elements', () => {
   assert.doesNotMatch(app, /z\*s\*0\.999/, 'z flattening gone');
-  assert.match(app, /function keplerPos\(el,d\)\{[\s\S]{0,800}?UniverseEphemeris\?\.get\('spice-'\+el\.id/);
+  assert.match(app, /function keplerPos\(el,d\)\{[\s\S]{0,800}?UniverseEphemeris\?\.getInto\?\.\('spice-'\+el\.id/);
   assert.match(app, /JD 2461200\.5 TDB/);
   assert.match(app, /rates:\[/);
   assert.match(ephSrc, /const CENTER_SYSTEMS=\{/);

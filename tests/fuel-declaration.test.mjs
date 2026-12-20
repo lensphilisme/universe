@@ -13,15 +13,16 @@ const ctx=vm.createContext({console});
 ctx.window=ctx;ctx.self=ctx;
 vm.runInContext(readFileSync('lib/three.min.js','utf8'),ctx);
 vm.runInContext(readFileSync('universe-physics.js','utf8'),ctx);
+vm.runInContext(readFileSync('universe-state.js','utf8'),ctx); /* deep-local-65 S store */
 const P=ctx.UniversePhysics,T=ctx.THREE;
 const app=readFileSync('app.js','utf8');
 const start=app.indexOf('function lcMinimumDepartureDv('),end=app.indexOf('function startLaunch()',start);
 assert.ok(start>=0&&end>start);
 let handoff;
-Object.assign(ctx,{D2R:Math.PI/180,simMs:200000,canonicalBodyOrientation:()=>new T.Quaternion(),
+Object.assign(ctx,{D2R:Math.PI/180,S:(()=>{const S=ctx.UniverseState.create({simMs:200000});S.flight.physicalTransfer={chase:true};return S;})(),canonicalBodyOrientation:()=>new T.Quaternion(),
  physicalBody:(_id,ms)=>[1e11,ms*30,0],UniverseRealism:{BODIES:{earth:{radiusKm:6371}}},
  lcSetMsg:()=>{},startPhysicalTransfer:(target,opts)=>{handoff={target,...opts};return true;},
- exitLaunch:()=>{},skyReturnAll:()=>{},document:{body:{classList:{remove(){}}},getElementById:()=>({title:'',click(){}})},physicalTransfer:{chase:true}});
+ exitLaunch:()=>{},skyReturnAll:()=>{},document:{body:{classList:{remove(){}}},getElementById:()=>({title:'',click(){}})}});
 vm.runInContext(app.slice(start,end),ctx);
 const snap=(dragonMassKg)=>({phase:'dragon-coast',t:100,position:[6571000,0,0],velocity:[0,7800,0],altitude:200000,orbit:{periapsisAltitude:195000},dragonMassKg});
 
@@ -110,7 +111,7 @@ test('in-orbit top-up declaration adds fuel and delta-v honestly',()=>{
 });
 
 test('panel defaults are valid and fuel range admits Mars',()=>{
-  const html=readFileSync('index.html','utf8');
+  const html=readFileSync('tools/shell.html','utf8');
   const input=(id)=>{const m=html.match(new RegExp(`id="${id}"[^>]*`));assert.ok(m,id);const attrs={};for(const a of m[0].matchAll(/(\w+)="([^"]*)"/g))attrs[a[1]]=a[2];return attrs;};
   for(const id of ['lcDragonFuel','lcPayload']){
     const a=input(id),min=+a.min,max=+a.max,step=+a.step,value=+a.value;

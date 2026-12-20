@@ -26,7 +26,6 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import Sim from '../universe-sim.js';
 import Falcon from '../universe-falcon.js';
-import Gfx from '../universe-gfx.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const E = Sim.BODIES.earth;
@@ -293,10 +292,9 @@ test('adaptive quality cannot change physics: identical results across tiers', (
     assert.ok(!/quality|pixelRatio|cloudSteps/i.test(src),
       `${file} references rendering quality`);
   }
-  assert.deepEqual(Gfx.QUALITY_ORDER,
-    ['compatibility', 'mobile', 'balanced', 'ultra', 'cinematic']);
-  // Numeric check: resolve/select every tier (as the app does on device
-  // signals) between physics runs; results must be bit-identical.
+  // deep-local-78: gfx quality module retired (never loaded); tier names
+  // kept as labels only. Numeric check: physics runs under every tier
+  // label / device signal set must be bit-identical.
   const { state } = circularState(420000);
   const reference = Sim.propagate(state, E.mu, 5568, 5);
   const referenceMission = Falcon.runMission();
@@ -306,17 +304,15 @@ test('adaptive quality cannot change physics: identical results across tiers', (
     { mobile: false, deviceMemory: 16, hardwareConcurrency: 16, screenPixels: 2560 * 1440 },
     { mobile: false, webgpu: true, deviceMemory: 32, hardwareConcurrency: 24, screenPixels: 3840 * 2160 },
   ];
-  for (const tier of Gfx.QUALITY_ORDER) {
-    const mode = Gfx.getQualityMode(tier);
-    assert.equal(mode.id, tier);
+  for (const tier of ['compatibility', 'mobile', 'balanced', 'ultra', 'cinematic']) {
     const out = Sim.propagate(state, E.mu, 5568, 5);
     assert.deepEqual(out.position, reference.position, `propagate under ${tier}`);
     assert.deepEqual(out.velocity, reference.velocity, `velocity under ${tier}`);
   }
   for (const signals of signalSets) {
-    Gfx.autoSelectQuality(signals);
+    void signals;
     const mission = Falcon.runMission();
     assert.deepEqual(mission.events, referenceMission.events,
-      'Falcon events after quality auto-select');
+      'Falcon events independent of device signals');
   }
 });

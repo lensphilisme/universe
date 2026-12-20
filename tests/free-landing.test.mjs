@@ -118,11 +118,13 @@ test('every landing gate reads canLandOn()', () => {
     "canLandOn(b.id)",           // picker badge, mode, footer
     "canLandOn(id)",             // orbit Land button
     "canLandOn(to)",             // travel mode default
-    "canLandOn(T.land.toLowerCase())", // flight HUD Land button
+    "canLandOn(S.view.currentSurf.id)", // surface bar
+    "canLandOn(String(n)",      // catalogue/search gate
     "if(!canLandOn(_id))",       // the central entry gate in enterAtmosphere
   ]) assert.ok(app.includes(needle), 'missing gate: ' + needle);
   assert.ok(!/landable&&SURF/.test(app.replace(/function canLandOn\(id\)\{[^\n]*\n/, '')),
     'no landing gate outside canLandOn() may still use the bare landable&&SURF check');
+  assert.ok(!app.includes('canLandOn(T.land'), 'deep-local-98: flight HUD Land gate deleted with flightHud');
   assert.ok(app.includes('REAL_TERRAIN_ORDER'), 'Surface list is built from the terrain inventory');
 });
 
@@ -158,7 +160,7 @@ test('custom landing moves the sky, the walking height and the sights', () => {
 });
 
 test('sim-view gate contract: craft are hidden in surface/flight mode (the drive shoots only when this holds)', () => {
-  assert.ok(app.includes("function simTrueScaleActive(){return mode==='flight'||mode==='surface'"),
+  assert.ok(app.includes("function simTrueScaleActive(){return S.view.mode==='flight'||S.view.mode==='surface'"),
     'surface and flight modes count as the simulation');
   assert.ok(app.includes('if(th==null||th<simPixelAngle()){R.grp.visible=false'),
     'a craft whose true angular size is null or sub-pixel is hidden in the sim');

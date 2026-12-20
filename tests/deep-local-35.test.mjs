@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import '../universe-physics.js';
-const P=globalThis.UniversePhysics,app=readFileSync(new URL('../app.js',import.meta.url),'utf8'),phys=readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8');
+const P=globalThis.UniversePhysics,app=readFileSync(new URL('../app.js',import.meta.url),'utf8'),phys=readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8')+readFileSync(new URL('../universe-guidance.js',import.meta.url),'utf8');
 test('deep-local-35 phasing adjust not 30d, watchdog sustained',()=>{
  assert.match(phys,/pred\.dist>5e7\?2:5/);assert.match(phys,/_depWatchdogUntil=s\.elapsed\+600/);
  const muE=P.bodies.earth[1],muM=P.bodies.moon[1],md=384400000,rate=Math.sqrt(muE/md**3);
@@ -12,6 +12,6 @@ test('deep-local-35 phasing adjust not 30d, watchdog sustained',()=>{
 test('deep-local-35 camera 360 drag + no observatory controls in Simulation',()=>{
  assert.match(app,/window\.addEventListener\(name,e=>\{dcPointers\.delete/);
  assert.match(app,/const _pl=Math\.PI/);assert.match(app,/destinationCameraKind\(\)==='chase'\?\.009:\.007/);
- assert.match(app,/observatory OrbitControls never own drag in Simulation/);
+ assert.match(app,/no OrbitControls constructed in Simulation/);assert.match(app,/createControls\(THREE\)/);
  assert.doesNotMatch(app,/controls\.enabled=true/);
 });

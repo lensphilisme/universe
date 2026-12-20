@@ -31,7 +31,7 @@ test('governor transmission matrix across preset and device',()=>{
  assert.equal(weak.get().step,2);
  assert.equal(weak.get().transmission,false,'degraded auto step 2 gates transmission off');
  // Stored deep level decays one step per session; seed one above.
- const stored=level=>R.createGovernor({mobile:false},{getItem:()=>String(level)});
+ const stored=level=>R.createGovernor({mobile:false},{getItem:()=>String(level)},'simulation'); /* deep-local-90 per-world key */
  assert.equal(stored(3).get().transmission,false,'auto step 2 off');
  assert.equal(stored(2).get().transmission,true,'auto step 1 on');
 });

@@ -103,11 +103,11 @@ test('proven flights carry no large false delta-v shortfall warning', () => {
 
 test('walkthrough teaches only flown settings for Moon one-way and round trip', () => {
   for (const frag of [
-    'round trip proven: Falcon Heavy + 27,500 kg + lunar shield + Reserve 30 t/core',
-    'one-way proven: Falcon Heavy + 27,000 kg + Reserve 30 t/core',
+    'round trip proven: Falcon Heavy + kit 24,938 kg (27,500 kg total incl. 2,562 onboard) + lunar shield + Reserve 30 t/core',
+    'one-way proven: Falcon Heavy + kit 24,438 kg (27,000 kg total incl. onboard) + Reserve 30 t/core',
     'LEO shield cannot survive lunar return',
-    '34–36 t/core the same ship misses parking orbit',
-    'Falcon 9 cannot lift this Moon mass to orbit',
+    '33 t/core reaches only an 88 km periapsis and 34+ t/core misses parking orbit',
+    "Falcon 9 cannot lift ' + fmt(p.flown) + ' kg to orbit",
     'misses stable parking orbit at this mass — proven 30',
     'orbits but side cores crash in the model — proven 30',
     '27,000 kg with the lunar shield captures but cannot fund the return burn',
@@ -121,20 +121,26 @@ test('walkthrough teaches only flown settings for Moon one-way and round trip', 
   assert.ok(!app.includes('up to ~32,000 kg when'),
     'panel no longer recommends an unliftable declaration');
   assert.ok(app.includes('32,000 kg declared is too heavy to reach parking orbit'));
-  assert.ok(app.includes('needs ~3,870 m/s flown'),
-    'panel round-trip total matches flown 3,870 m/s, not ~4,000');
+  // Panel copy lives in the walkthrough cards/summary now
+  // (deep-local-54); round-trip total is flown 3,870, not ~4,000.
+  assert.ok(wt.includes('needs ~3,870 m/s flown'),
+    'walkthrough round-trip total matches flown 3,870 m/s, not ~4,000');
 });
 
 test('Moon preset loads proven setting only from untouched default', () => {
   assert.ok(app.includes('function lcMoonPresetIfUntouched()'));
-  assert.ok(app.includes("lcNumInput('lcDragonFuel',0)!==0"),
+  // Untouched defaults only (0 or the 25,000 shell default,
+  // deep-local-52); typed declarations are never overwritten.
+  assert.ok(app.includes('![0,25000].includes(lcNumInput(\'lcDragonFuel\',0))'),
     'typed declarations are never overwritten');
   assert.ok(app.includes("lcVal('lcSpacecraft')!=='crew-dragon'"),
     'non-Dragon spacecraft is not preset with Dragon numbers');
   assert.ok(app.includes("set('lcVehicle','falcon-heavy')"));
   assert.ok(app.includes("set('lcHeatShield','lunar')"));
-  assert.ok(app.includes("set('lcDragonFuel','27500')"));
-  assert.ok(app.includes('Moon preset loaded — proven round trip'));
+  assert.ok(app.includes("set('lcDragonFuel','24938')"));
+  // Preset message states kit+onboard accounting honestly and does
+  // not claim the round trip before it is flown (deep-local-52).
+  assert.ok(app.includes('Moon setup · 24,938 kg kit + 2,562 kg onboard = 27,500 kg total fuel'));
   // Preset runs through the destination handler, before the
   // reserve correction and fuel-plan sync that judge it.
   const handler = app.slice(app.indexOf("lcBind('lcMissionDestination'"));

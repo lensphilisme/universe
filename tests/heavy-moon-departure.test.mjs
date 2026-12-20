@@ -91,6 +91,9 @@ test('total mission: 27,000 kg captures with reserve, panel says so', () => {
   assert.ok(r.s.propulsion.fuelKg > 500,
     `fuel remaining ${Math.round(r.s.propulsion.fuelKg)} kg`);
   assert.ok(r.minEarthAlt > 150000, 'periapsis held, no Earth impact');
-  assert.match(app, /Moon ORBIT \(not just departure\) needs ~3,600 m\/s/);
-  assert.match(app, /declare ≥24,000 kg to capture, ~27,000 kg for reserve/);
+  // Total-mission copy lives in the walkthrough teaching cards
+  // (deep-local-54), not app.js panel strings.
+  const wt = readFileSync(new URL('../universe-walkthrough.js', import.meta.url), 'utf8');
+  assert.match(wt, /Moon ORBIT \(not just departure\) needs ~3,600 m\/s/);
+  assert.match(wt, /declare ≥24,000 kg to capture, ~27,000 kg for reserve/);
 });

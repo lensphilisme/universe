@@ -9,7 +9,7 @@
  *
  * Defence in depth:
  *  1. vercel.json serves HTML/JS/CSS with no-cache (revalidate).
- *  2. Every script URL in index.html carries ?v=<stamp>, so a fresh
+ *  2. Every script URL in tools/shell.html + picker assets in index.html carries ?v=<stamp>, so a fresh
  *     index can never pair with heuristically-cached old scripts.
  *  3. This module (loaded first) fetches index.html no-store and
  *     compares its <meta name="universe-build"> stamp with the
@@ -18,7 +18,7 @@
  *  4. The flight recorder stamps the build into every session
  *     header, so an owner log proves which build actually ran.
  *
- * Bump STAMP (and the matching meta + ?v= values in index.html) on
+ * Bump STAMP + index meta/picker ?v= + tools/shell.html meta/all ?v=, regenerate worlds, on
  * every release merge. tests/pad-fps.test.mjs pins all three equal.
  */
 (function (root, factory) {
@@ -28,8 +28,20 @@
   if (root) root.UniverseBuild = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null), function (root) {
   'use strict';
-  var STAMP = '2026-12-19-deep-local-46';
+  var STAMP = '2026-12-19-deep-local-106';
 
+  function currentStamp() {
+    if (STAMP) return STAMP;
+    try { var m=root.document&&root.document.querySelector('meta[name="universe-build"]');return m&&m.content||null; } catch(e){ return null; }
+  }
+  /* Single versioning path for workers/lazy scripts: never fall back to
+     an unversioned or hard-coded old URL (mixed-version solver/protocol).
+     Throws when no stamp is knowable; every caller has a local fallback. */
+  function versionedUrl(name, base) {
+    var stamp=currentStamp();
+    if (!stamp) throw new Error('Universe build stamp unavailable for '+name);
+    return new URL(name+'?v='+encodeURIComponent(stamp), base||(root.location&&root.location.href));
+  }
   function parseStamp(html) {
     var m = /<meta\s+name="universe-build"\s+content="([^"]+)"/.exec(String(html || ''));
     return m ? m[1] : null;
@@ -42,9 +54,22 @@
     if (urlBuildParam === fetched) return 'already-tried';
     return 'reload';
   }
+  /* deep-local-91: the reload guard is per page/world. One shared
+   * sessionStorage key leaked across worlds in the same tab: a
+   * Simulation reload for stamp X set the guard, then a stale
+   * Observation page (running Y, fetched X) read guard===X and
+   * skipped its own reload, staying on the old build. The entry
+   * lock is not set yet when this module loads (it precedes the
+   * inline lock script), so the page basename is the world key:
+   * simulation.html / observation.html / index.html each guard
+   * only themselves. */
+  function guardKeyFor(pathname) {
+    var page = String(pathname || '').split('/').pop() || 'index.html';
+    return 'universe.buildReloadFor.' + page;
+  }
   function check() {
     if (!root || typeof root.fetch !== 'function' || !root.location) return Promise.resolve('unavailable');
-    var guardKey = 'universe.buildReloadFor';
+    var guardKey = guardKeyFor(root.location.pathname);
     var tried = null;
     try { tried = root.sessionStorage && root.sessionStorage.getItem(guardKey); } catch (e) { /* private mode */ }
     var urlBuild = null;
@@ -52,7 +77,7 @@
     /* Bounded 10 s: never linger against entry loads. */
     var signal;
     try { signal = AbortSignal.timeout(10000); } catch (e) { signal = undefined; }
-    return root.fetch('index.html', { cache: 'no-store', signal: signal })
+    return root.fetch(root.location.pathname.split('/').pop()||'index.html', { cache: 'no-store', signal: signal })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         var fetched = parseStamp(html);
@@ -72,5 +97,5 @@
      * reloads within the first moments, before Simulation entry. */
     check();
   }
-  return { stamp: STAMP, parseStamp: parseStamp, decide: decide, check: check };
+  return { stamp: STAMP, versionedUrl: versionedUrl, parseStamp: parseStamp, decide: decide, check: check, guardKeyFor: guardKeyFor };
 });

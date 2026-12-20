@@ -1,6 +1,311 @@
 /* Cabin-only visual refinement. Original V60 layout, screen artwork, animation
  * and simulation remain intact. Added details are decorative, not certified hardware. */
 (function(root){'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 const VIEWS=['pilot','aisle','beauty','rear-to-front','overhead','seats','console'];
 const cabinName='Falcon9Crew_DragonCabin_Interior_V4';
 function classification(name,mat=''){
@@ -86,14 +391,14 @@ function opticalPane(T,o){
 // Fit furniture in a persistent cabin-relative frame. Coordinates are visual
 // simulator metres, not certified pressure-vessel or human-factors dimensions.
 function furniture(T,cabin){
- const consoleNode=cabin.getObjectByName('Flight_display_console'),deck=cabin.getObjectByName('Cabin_deck'),liner=cabin.getObjectByName('Segmented_curved_cabin_liner');
- const seats=['01','02','03','04'].map(n=>cabin.getObjectByName('Seat_'+n));
+ const consoleNode=find98(cabin,'Flight_display_console'),deck=find98(cabin,'Cabin_deck'),liner=find98(cabin,'Segmented_curved_cabin_liner');
+ const seats=['01','02','03','04'].map(n=>find98(cabin,'Seat_'+n));
  if(!consoleNode||!deck||!liner||seats.some(o=>!o))throw Error('Missing original furniture/liner anchors');
  return {consoleNode,deck,liner,seats};
 }
 function framePoints(T,node,inv,step=1){
  const points=[],q=new T.Vector3(),m=new T.Matrix4();
- node.traverse(o=>{
+ walk98(node,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh)return;
   m.multiplyMatrices(inv,o.matrixWorld);const p=o.geometry.attributes.position;
   // Sample actual surface vertices (not rotated world AABB corners).
@@ -106,8 +411,8 @@ function pointBounds(T,pts){
  const b=new T.Box3(),q=new T.Vector3();for(const p of pts)b.expandByPoint(q.fromArray(p));return b;
 }
 function makeFrame(T,cabin,f){
- cabin.updateWorldMatrix(true,true);
- const box=o=>new T.Box3().setFromObject(o);
+ updateWorldMatrix98(cabin,true,true);
+ const box=o=>box98(new T.Box3(),o);
  const center=box(f.liner).getCenter(new T.Vector3()),F=box(f.consoleNode).getCenter(new T.Vector3());
  const A=f.seats.reduce((v,o)=>v.add(box(o).getCenter(new T.Vector3())),new T.Vector3()).multiplyScalar(.25);
  const z=F.clone().sub(A);z.y=0;
@@ -142,8 +447,6 @@ function linerProfile(T,liner,inv,deckNode){
  return {b,pts:pts.length,radius,floorTop,floorBottom,floorRadius};
 }
 function gapFor(pts,profile){let g=Infinity;for(const p of pts)g=Math.min(g,profile.radius(p[1])-Math.hypot(p[0],p[2]));return g;}
-function inFrame(p,plan){return [(p[0]-plan.cx)*plan.sx+plan.x,p[1]+(plan.dy||0),(p[2]-plan.cz)*plan.sz+plan.z];}
-function planPoints(pts,plan){return pts.map(p=>inFrame(p,plan));}
 // Fast early-out for the search; the final audit still measures all vertices.
 function fitGap(pts,plan,profile,required){
  let g=Infinity;
@@ -157,7 +460,7 @@ function cacheRadius(pts,profile){for(const p of pts)p[3]=profile.radius(p[1]);}
 
 function measureLayout(T,cabin){
  const f=furniture(T,cabin),local=cabin.userData.heroLayoutFrame;if(!local)return {error:'No stable cabin reference frame'};
- cabin.updateWorldMatrix(true,true);
+ updateWorldMatrix98(cabin,true,true);
  const frame=cabin.matrixWorld.clone().multiply(new T.Matrix4().fromArray(local)),inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv,f.deck);
  const seatPts=f.seats.map(o=>framePoints(T,o,inv)),consolePts=framePoints(T,f.consoleNode,inv),seatBoxes=seatPts.map(p=>pointBounds(T,p)),cb=pointBounds(T,consolePts);
  const floor=pointBounds(T,framePoints(T,f.deck,inv));
@@ -168,20 +471,20 @@ function measureLayout(T,cabin){
  // Radial profile is conservative for the circular liner. Also raycast
  // actual liner triangles at a deterministic sample of console vertices.
  const wallMat=new T.MeshBasicMaterial({side:T.DoubleSide}),walls=[];
- f.liner.traverse(o=>{if(!o.isMesh||!o.geometry)return;const m=new T.Mesh(o.geometry,wallMat);m.matrixAutoUpdate=false;m.matrix.multiplyMatrices(inv,o.matrixWorld);m.matrixWorld.copy(m.matrix);walls.push(m);});
+ walk98(f.liner,o=>{if(!o.isMesh||!o.geometry)return;const m=new T.Mesh(o.geometry,wallMat);m.matrixAutoUpdate=false;m.matrix.multiplyMatrices(inv,o.matrixWorld);m.matrixWorld.copy(m.matrix);walls.push(m);});
  const ray=new T.Raycaster(),origin=new T.Vector3(),dir=new T.Vector3();
  let rayGap=Infinity,hits=0,misses=0;
  const stride=Math.max(1,Math.floor(consolePts.length/360));
  // Include the lateral extremes of the full bank as well as sampled vertices.
  const extremes=consolePts.slice().sort((a,b)=>a[0]-b[0]);
  const samples=consolePts.filter((p,i)=>i%stride===0).concat(extremes.slice(0,8),extremes.slice(-8));
- for(const p of samples){const r=Math.hypot(p[0],p[2]);if(r<.01)continue;origin.set(0,p[1],0);dir.set(p[0]/r,0,p[2]/r);ray.set(origin,dir);ray.near=.01;ray.far=8;const hit=ray.intersectObjects(walls,false)[0];if(hit){hits++;rayGap=Math.min(rayGap,hit.distance-r);}else misses++;}
+ for(const p of samples){const r=Math.hypot(p[0],p[2]);if(r<.01)continue;origin.set(0,p[1],0);dir.set(p[0]/r,0,p[2]/r);ray.set(origin,dir);ray.near=.01;ray.far=8;const hit=intersectObjects98(ray,walls,false)[0];if(hit){hits++;rayGap=Math.min(rayGap,hit.distance-r);}else misses++;}
  wallMat.dispose();
  return {seatCount:4,seatDeckOffsets,linerY:[profile.b.min.y,profile.b.max.y],deckY:[floor.min.y,floor.max.y],seatBounds:seatBoxes.map(b=>[b.min.toArray(),b.max.toArray()]),consoleBounds:[cb.min.toArray(),cb.max.toArray()],clearances:[ranges[1][0]-ranges[0][1],ranges[2][0]-ranges[1][1]],aisle,consoleWallGap:gapFor(consolePts,profile),seatWallGaps:seatPts.map(p=>gapFor(p,profile)),rayWallGap:Number.isFinite(rayGap)?rayGap:null,rayHits:hits,rayMisses:misses,consoleWidth:cb.max.x-cb.min.x,consoleDepth:cb.max.z-cb.min.z,linerVertices:profile.pts,ranges,frame:'cabin-relative actual mesh vertices'};
 }
 function reflow(T,cabin){
  let f;try{f=furniture(T,cabin);}catch(e){return {error:e.message};}
- cabin.updateWorldMatrix(true,true);
+ updateWorldMatrix98(cabin,true,true);
  const local=makeFrame(T,cabin,f),frame=cabin.matrixWorld.clone().multiply(local),inv=frame.clone().invert();
  cabin.userData.heroLayoutFrame=local.toArray();
  const profile=linerProfile(T,f.liner,inv,f.deck),deck=pointBounds(T,framePoints(T,f.deck,inv));
@@ -232,16 +535,16 @@ function reflow(T,cabin){
  // Store real TRS on wrappers, not a manually frozen matrix. Preserve all
  // original node names/TRS for the existing animation mixer and ray controls.
  function wrap(o,plan){
-  const parent=o.parent;parent.updateWorldMatrix(true,false);
+  const parent=o.parent;updateWorldMatrix98(parent,true,false);
   const xf=new T.Matrix4().makeTranslation(plan.x,plan.dy||0,plan.z).multiply(new T.Matrix4().makeScale(plan.sx,1,plan.sz)).multiply(new T.Matrix4().makeTranslation(-plan.cx,0,-plan.cz));
   const world=frame.clone().multiply(xf).multiply(inv),m=parent.matrixWorld.clone().invert().multiply(world).multiply(parent.matrixWorld);
-  const wrapper=new T.Group();wrapper.name='V60 fitted '+o.name;wrapper.matrixAutoUpdate=false;wrapper.matrix.copy(m);parent.add(wrapper);wrapper.add(o);wrapper.matrixWorldNeedsUpdate=true;wrapper.updateMatrixWorld(true);
+  const wrapper=new T.Group();wrapper.name='V60 fitted '+o.name;wrapper.matrixAutoUpdate=false;wrapper.matrix.copy(m);parent.add(wrapper);wrapper.add(o);wrapper.matrixWorldNeedsUpdate=true;updateMatrixWorld98(wrapper,true);
  }
- const crew=[];cabin.traverse(o=>{if(!/^Astronaut_\d+_ROOT$/i.test(o.name))return;let a=o.parent;while(a&&a!==cabin){if(f.seats.includes(a))return;a=a.parent;}
-  const c=new T.Box3().setFromObject(o).getCenter(new T.Vector3()).applyMatrix4(inv);const p=best.plans.slice().sort((a,b)=>a.a.c.distanceToSquared(c)-b.a.c.distanceToSquared(c))[0];crew.push({o,plan:p.plan});
+ const crew=[];walk98(cabin,o=>{if(!/^Astronaut_\d+_ROOT$/i.test(o.name))return;let _seated=false;ancestors98(o.parent,function(a){if(a===cabin)return false;if(f.seats.includes(a)){_seated=true;return false;}});if(_seated)return; /* deep-local-98 */
+  const c=box98(new T.Box3(),o).getCenter(new T.Vector3()).applyMatrix4(inv);const p=best.plans.slice().sort((a,b)=>a.a.c.distanceToSquared(c)-b.a.c.distanceToSquared(c))[0];crew.push({o,plan:p.plan});
  });
  wrap(f.consoleNode,best.plan);best.plans.forEach(({a,plan})=>wrap(a.o,plan));crew.forEach(({o,plan})=>wrap(o,plan));
- cabin.updateWorldMatrix(true,true);
+ updateWorldMatrix98(cabin,true,true);
  const supportCount=consoleSupports(T,cabin,f,frame);
  const after=measureLayout(T,cabin);
  return {...after,before,diagnostic,supportCount,consoleScale:[best.plan.sx,best.plan.sz],seatScales:best.plans.map(v=>[v.plan.sx,v.plan.sz]),crewAligned:crew.length,plannedWallGap:best.cg};
@@ -250,10 +553,10 @@ function reflow(T,cabin){
 // added support is inside the fitted console envelope and sampled liner.
 function consoleSupports(T,cabin,f,frame){
  if(!T.CylinderGeometry||!T.BoxGeometry)return 0;
- cabin.updateWorldMatrix(true,true);
+ updateWorldMatrix98(cabin,true,true);
  const inv=frame.clone().invert(),profile=linerProfile(T,f.liner,inv,f.deck);
  const cb=pointBounds(T,framePoints(T,f.consoleNode,inv)),db=pointBounds(T,framePoints(T,f.deck,inv)),size=cb.getSize(new T.Vector3()),c=cb.getCenter(new T.Vector3());
- const housing=f.consoleNode.getObjectByName('V37_sculpted_control_fascia');
+ const housing=find98(f.consoleNode,'V37_sculpted_control_fascia');
  if(!housing)return 0;
  const hb=pointBounds(T,framePoints(T,housing,inv)),hc=hb.getCenter(new T.Vector3());
  const upperY=Math.max(cb.min.y+.08,hb.min.y+.045);
@@ -267,7 +570,7 @@ function consoleSupports(T,cabin,f,frame){
  const add=(geometry,material,position,rotation,name)=>{
   const m=new T.Mesh(geometry,material);m.name='V60 fitted console '+name;m.position.copy(position);if(rotation)m.quaternion.copy(rotation);m.updateMatrix();
   const transform=f.consoleNode.matrixWorld.clone().invert().multiply(frame).multiply(m.matrix);
-  transform.decompose(m.position,m.quaternion,m.scale);m.updateMatrix();f.consoleNode.add(m);m.castShadow=true;m.receiveShadow=true;f.consoleNode.updateWorldMatrix(true,true);
+  transform.decompose(m.position,m.quaternion,m.scale);m.updateMatrix();f.consoleNode.add(m);m.castShadow=true;m.receiveShadow=true;updateWorldMatrix98(f.consoleNode,true,true);
   const pts=framePoints(T,m,inv),b=pointBounds(T,pts);
   if(b.min.z<cb.min.z-.005||b.max.z>cb.max.z+.005||b.min.x<cb.min.x||b.max.x>cb.max.x||gapFor(pts,profile)<.055){f.consoleNode.remove(m);geometry.dispose();return false;}
   parts.push(m);count++;return true;
@@ -292,8 +595,8 @@ const km=v=>value(finite(v)?v/1000:null,2,' km');
 const speed=v=>value(v,0,' m/s');
 const clock=v=>finite(v)?(v<0?'T−':'T+')+Math.floor(Math.abs(v)/3600).toString().padStart(2,'0')+':'+Math.floor(Math.abs(v)/60%60).toString().padStart(2,'0')+':'+Math.floor(Math.abs(v)%60).toString().padStart(2,'0'):'—';
 function displayIndex(o,cabin){
- for(let n=o;n&&n!==cabin;n=n.parent){const m=n.name?.match(/(?:display|screen)[_ -]*0?([123])(?:\D|$)/i);if(m)return +m[1];}
- return null;
+ let idx=null;ancestors98(o,function(n){if(n===cabin)return false;const m=n.name?.match(/(?:display|screen)[_ -]*0?([123])(?:\D|$)/i);if(m){idx=+m[1];return false;}}); /* deep-local-98 */
+ return idx;
 }
 function launchData(st){
  const s=st?.snap,r=st?.returnSnap,active=r||s,detached=s?.phase==='dragon-coast'||!!s?.spentUpper;
@@ -351,16 +654,19 @@ function screenTexture(T,index,source){
 }
 function updateTelemetry(upper,data,now=performance.now()){
  let bank=upper&&bankByUpper.get(upper);
- if(!bank){const cabin=upper?.getObjectByName(cabinName);bank=cabin&&liveBanks.get(cabin);if(bank&&upper)bankByUpper.set(upper,bank);}
+ if(!bank){const cabin=find98(upper,cabinName);bank=cabin&&liveBanks.get(cabin);if(bank&&upper)bankByUpper.set(upper,bank);}
  if(!bank)return null;
  if(now-bank.last<200)return bank.report; /* throttle before page build/JSON: was full traversal+pages+stringify every frame */
  const d=data||{},pg=pages(d),key=JSON.stringify([clock(d.elapsed),d.source,pg]);
- if(key===bank.key)return bank.report;
+ /* deep-local-91: re-arm the throttle even when unchanged —
+  * bank.last only moved on a redraw, so a steady pad state
+  * rebuilt pages + JSON on every call past the first 200 ms. */
+ if(key===bank.key){bank.last=now;return bank.report;}
  bank.key=key;bank.last=now;
  for(const [index,entry] of bank.screens)drawScreen(entry,pg[index-1],d);
  bank.report.updates++;bank.report.lastData={...d};bank.report.pages=pg;return bank.report;
 }
-function telemetryReport(upper){return (upper&&bankByUpper.get(upper))?.report||(()=>{const cabin=upper?.getObjectByName(cabinName);return cabin&&liveBanks.get(cabin)?.report||null;})();}
+function telemetryReport(upper){return (upper&&bankByUpper.get(upper))?.report||(()=>{const cabin=find98(upper,cabinName);return cabin&&liveBanks.get(cabin)?.report||null;})();}
 
 // Cabin-only light budget. The same original interior gets this finish
 // in launch, orbit and reentry. No global exposure or exterior material edits.
@@ -368,7 +674,7 @@ const CABIN_LIGHTING=Object.freeze({diffuseScale:.68,maxDiffuseLuminance:.43,env
 function balanceCabinLighting(T,cabin){
  const policy=CABIN_LIGHTING,report={materials:0,screenMaterials:0,lights:0,lightTypes:{},emissionReduced:0,maxDiffuseLuminance:0,policy:{...policy}};
  const materials=new Map(),lights=[];
- cabin.traverse(o=>{
+ walk98(cabin,o=>{
   if(o.isLight){lights.push(o);return;}
   if(!o.isMesh||!o.material||o.userData.spacecraftGlazing)return;
   const name=o.name||'';
@@ -424,12 +730,12 @@ function bakeCabinOcclusion(T,cabin,options={}){
  const budget=options.vertexBudget??85000,maxSamples=options.sampleBudget??720,radius=options.radius??.34;
  const report={method:'short-range hemisphere geometry AO',receivers:0,occluders:0,vertices:0,samples:0,rays:0,bytes:0,minVisibility:1,meanVisibility:1,skippedExistingAO:0};
  if(!T.BufferGeometry||!T.DataTexture||!T.Raycaster||!cabin?.updateWorldMatrix)return report;
- cabin.updateWorldMatrix(true,true);
+ updateWorldMatrix98(cabin,true,true);
  const inv=cabin.matrixWorld.clone().invert(),occluders=[],receivers=[],seen=new Set();
- cabin.traverse(o=>{
+ walk98(cabin,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh||o.userData?.spacecraftGlazing||Array.isArray(o.material)||!o.material)return;
   if(o.material.transparent||o.material.opacity===0||o.material.name?.includes('matte simulator display'))return;
-  let path='';for(let n=o;n&&n!==cabin;n=n.parent)path+=' '+n.name;
+  let path='';ancestors98(o,function(n){if(n===cabin)return false;path+=' '+n.name;}); /* deep-local-98 */
   // Dynamic people and articulated hatch parts cannot contribute to a
   // static bake. Lamps and displays must remain independently readable.
   if(/astronaut|crew_\d|hatch|nose_cone|parachute|light[_ -]?(?:panel|strip|diffuser)|luminaire|display_\d/i.test(path))return;
@@ -480,7 +786,7 @@ function bakeCabinOcclusion(T,cabin,options={}){
      // The raycaster's own geometry bounds plus this cabin-local AABB
      // prevent scanning unrelated high-poly meshes.
      if(!ray.ray.intersectsBox(q.bounds))continue;
-     ray.far=closest;const hit=ray.intersectObject(q.proxy,false)[0];if(hit)closest=Math.min(closest,hit.distance);
+     ray.far=closest;const hit=intersect98(ray,q.proxy,false)[0];if(hit)closest=Math.min(closest,hit.distance);
     }
     obscured+=Math.pow(Math.max(0,1-closest/radius),1.4);report.rays++;
    }
@@ -518,14 +824,14 @@ function panelVariant(t,hashName){
 }
 function apply(T,upper){
  if(!T.DataTexture||!T.MeshStandardMaterial)return null;
- const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
+ const cabin=find98(upper,cabinName);if(!cabin)return null;if(cabin.userData.heroReport)return cabin.userData.heroReport;
  const report={classes:{},originalMeshes:0,decorativeDetails:0,layout:reflow(T,cabin),upholstery:{count:0,minLuminance:1,maxLuminance:0},glazing:{count:0,maxSpecular:0,maxClearcoat:0,minTransmission:1,normalAdjustedPanes:0,normalAdjustedVertices:0,closedPaneFrontSide:0,framebufferBlendPanes:0,minOpticalThroughput:1},surfaceMaps:{},linerPalette:{},design:{theme:'Aurora / warm ivory, eucalyptus and midnight teal',panelFinishes:0,patternedInserts:0,seatTones:{},accentStitch:0}};const textures={},cache=new Map(),anchors=[];
  const bank={screens:new Map(),last:-Infinity,key:null,report:{bound:0,ids:[],meshes:[],updates:0,lastData:null,pages:null}};
  liveBanks.set(cabin,bank);bankByUpper.set(upper,bank);
- cabin.traverse(o=>{
+ walk98(cabin,o=>{
   if(!o.isMesh||!o.material||Array.isArray(o.material))return;report.originalMeshes++;
   const m=o.material;if(!m.isMeshStandardMaterial&&!m.isMeshPhysicalMaterial)return;
-  let parent=o;while(parent&&parent!==cabin){if(/Astronaut_\d+_ROOT/i.test(parent.name))return;parent=parent.parent;}
+  let parent=o,_pd=0;while(parent&&parent!==cabin&&_pd++<512){if(/Astronaut_\d+_ROOT/i.test(parent.name))return;parent=parent.parent;} /* deep-local-98 parent cycle */
   const k=classification(o.name,m.name||'');if(!k)return;
   const insert=k==='fabric'&&/seat_cushion|back_padding|lumbar_pad/i.test(o.name);
   const hashName=Array.from(o.name).reduce((h,ch)=>(Math.imul(h,31)+ch.charCodeAt(0))>>>0,2166136261);
@@ -674,7 +980,7 @@ async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up
  const target=focus.getCenter(new T.Vector3()),candidates=[];
  const original=clones.map(a=>a.m);
  function project(p,fov){
-  camera.position.copy(p);camera.fov=fov;camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  camera.position.copy(p);camera.fov=fov;lookAt98(camera,target);camera.updateProjectionMatrix();updateMatrixWorld98(camera,true);
   const bounds=[Infinity,Infinity,-Infinity,-Infinity];let behind=false;
   for(const c of corners){q.copy(c).applyMatrix4(camera.matrixWorldInverse);if(q.z>=-.035)behind=true;v.copy(c).project(camera);bounds[0]=Math.min(bounds[0],v.x);bounds[1]=Math.min(bounds[1],v.y);bounds[2]=Math.max(bounds[2],v.x);bounds[3]=Math.max(bounds[3],v.y);}
   return {bounds,behind,max:Math.max(...bounds.map(Math.abs))};
@@ -731,13 +1037,13 @@ async function solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up
 }
 
 async function capture(T,renderer,source,L,view){
- const cabin=L.lunxRoot?.getObjectByName(cabinName);if(!cabin)throw Error('Original V60 cabin missing');if(!VIEWS.includes(view))throw Error('Unknown cabin hero view '+view);
- cabin.updateWorldMatrix(true,true);
+ const cabin=find98(L.lunxRoot,cabinName);if(!cabin)throw Error('Original V60 cabin missing');if(!VIEWS.includes(view))throw Error('Unknown cabin hero view '+view);
+ updateWorldMatrix98(cabin,true,true);
  const scene=new T.Scene();scene.background=new T.Color(view==='seats'?0x777e84:view==='overhead'?0x85898e:0x343a40);
  const all=[],B=new T.Box3();const by=(regex)=>{const b=new T.Box3();for(const a of all)if(regex.test(a.name))b.union(a.b);return b;};
- cabin.traverseVisible(o=>{
+ walkVisible98(cabin,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position||o.isSkinnedMesh||o.isInstancedMesh)return;
-  const path=[];let p=o;while(p){path.push(p.name);if(p===cabin)break;p=p.parent;}const name=path.join(' / ');
+  const path=[];let p=o;while(p&&path.length<512){path.push(p.name);if(p===cabin)break;p=p.parent;}const name=path.join(' / ');
   if(/Astronaut_\d+_ROOT/i.test(name))return; // Empty-cabin inspection only; original crew is unchanged.
   if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
   const b=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);if(b.isEmpty()||!Number.isFinite(b.min.x+b.max.y+b.max.z))return;
@@ -751,7 +1057,7 @@ async function capture(T,renderer,source,L,view){
  for(const a of all){if(!seatPath.test(a.name))continue;if(/seat_cushion|back_padding|thigh_support/i.test(a.o.name))cushion.union(a.b);if(/headrest/i.test(a.o.name))head.union(a.b);}
  const missing=Object.entries({seats,consoleBox,seat1,cushion,head}).filter(([,b])=>b.isEmpty()).map(([name])=>name);
  if(missing.length)throw Error('Original cabin anchors incomplete: '+missing.join(', ')+'; observed names: '+all.filter(a=>/seat|console/i.test(a.name)).slice(0,12).map(a=>a.name).join('; '));
- const C=B.getCenter(new T.Vector3()),S=B.getSize(new T.Vector3()),F=consoleBox.getCenter(new T.Vector3()),A=seats.getCenter(new T.Vector3()),P=seat1.getCenter(new T.Vector3()),H=head.getCenter(new T.Vector3());
+ const C=B.getCenter(new T.Vector3()),S=B.getSize(new T.Vector3()),F=consoleBox.getCenter(new T.Vector3()),A=seats.getCenter(new T.Vector3()),H=head.getCenter(new T.Vector3());
  const up=new T.Vector3(0,1,0),front=F.clone().sub(A);front.y=0;if(front.length()<.05)front.set(0,0,1);front.normalize();const right=new T.Vector3().crossVectors(front,up).normalize();
  const cut=view==='overhead'||view==='beauty'||view==='seats';
  // An explicit furniture-only cutaway removes backing sectors as well as
@@ -806,7 +1112,7 @@ async function capture(T,renderer,source,L,view){
   for(const x of [visibleBounds.min.x,visibleBounds.max.x])for(const y of [visibleBounds.min.y,visibleBounds.max.y])for(const z of [visibleBounds.min.z,visibleBounds.max.z]){const q=new T.Vector3(x,y,z).sub(target);distance=Math.max(distance,q.dot(dir)+1.12*Math.max(Math.abs(q.dot(r))/h,Math.abs(q.dot(u))/v));}
   pos.copy(target).addScaledVector(dir,distance);targetType='seat';
  }
- scene.updateMatrixWorld(true);
+ updateMatrixWorld98(scene,true);
  // Select a nearby candidate when the original cabin geometry blocks the
  // center line. Prefer a clear console/seat target and no near-plane obstruction.
  let clearance=null,score=0,screenVisibility=null;
@@ -829,7 +1135,7 @@ async function capture(T,renderer,source,L,view){
    for(const point of points){
     const dir=point.clone().sub(q),distance=dir.length();if(distance<.20)continue;
     ray.set(q,dir.normalize());ray.near=.02;ray.far=Math.max(.02,distance-.035);
-    const hit=ray.intersectObjects(nonConsole,false)[0];
+    const hit=intersectObjects98(ray,nonConsole,false)[0];
     if(!hit)visible++;minDist=Math.min(minDist,hit?.distance??distance);
    }
    const ratio=visible/points.length;
@@ -840,14 +1146,14 @@ async function capture(T,renderer,source,L,view){
   if(best){pos.copy(best.q);clearance=best.nearest;screenVisibility=best.ratio;score=best.ratio>=.8?1:0;}else limit(pos);
   if(view==='pilot'){target.copy(pos).addScaledVector(front,1);target.y-=.08;}
  }
- camera.position.copy(pos);camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+ camera.position.copy(pos);lookAt98(camera,target);camera.updateProjectionMatrix();updateMatrixWorld98(camera,true);
  let consoleFrame=null,consoleOcclusion=null,pilotYaw=null;
  if(view==='pilot'){
   const d=target.clone().sub(pos);d.y=0;d.normalize();pilotYaw=Math.acos(Math.max(-1,Math.min(1,d.dot(front))))*180/Math.PI;
  }
  if(view==='console'){
   const shot=await solveConsole(T,renderer,scene,camera,clones,consoleBox,F,front,up,right,B);
-  pos.copy(shot.position);target.copy(shot.target);camera.position.copy(pos);camera.fov=shot.fov;camera.lookAt(target);camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  pos.copy(shot.position);target.copy(shot.target);camera.position.copy(pos);camera.fov=shot.fov;lookAt98(camera,target);camera.updateProjectionMatrix();updateMatrixWorld98(camera,true);
   consoleFrame={contained:shot.contained,fov:shot.fov,scope:'display bank, end pods and fascia; floor mounts not required in close-up'};consoleOcclusion={...shot.metrics,attempts:shot.attempts,passed:shot.passed};
   clearance=pos.distanceTo(target);screenVisibility=shot.metrics.visibleFraction;score=shot.passed?1:0;
  }
@@ -924,16 +1230,28 @@ async function capture(T,renderer,source,L,view){
 const directCameraCache=new WeakMap();
 function directCamera(T,upper,mode,aspect=16/9){
  if(!upper||!['screens','window-fwd','window-side'].includes(mode))return null;
- const cabin=upper.getObjectByName(cabinName);if(!cabin)return null;
- const aspectKey=Math.round(Math.max(.2,aspect)*100)/100;
+ const cabin=find98(upper,cabinName);if(!cabin)return null;
+ /* deep-local-91: a null pose (screens not yet revealed/ready)
+  * was never cached, so applyDirectCamera re-ran the full cabin
+  * traverse + per-vertex clones + raycast search EVERY frame in
+  * a cabin view until it succeeded; and the aspect-keyed cache
+  * grew without bound across window resizes. Negative results
+  * retry at most every 500 ms, the cache caps at 16 entries
+  * (oldest evicted), and a non-finite aspect falls back to 16/9
+  * instead of keying 'NaN' and solving with NaN fit. */
+ const aspectKey=Math.round(Math.max(.2,Number.isFinite(aspect)?aspect:16/9)*100)/100;
  let cache=directCameraCache.get(cabin);if(!cache){cache=new Map();directCameraCache.set(cabin,cache);}
- const key=mode+':'+aspectKey;if(cache.has(key))return cache.get(key);
- cabin.updateWorldMatrix(true,true);
+ const key=mode+':'+aspectKey;
+ const hit=cache.get(key);
+ if(hit&&(hit.pose||Date.now()-hit.at<500)){cache.delete(key);cache.set(key,hit);return hit.pose;}
+ const remember=pose=>{cache.delete(key);cache.set(key,{pose,at:Date.now()});
+  while(cache.size>16)cache.delete(cache.keys().next().value);return pose;};
+ updateWorldMatrix98(cabin,true,true);
  const inverse=cabin.matrixWorld.clone().invert(),localUp=new T.Vector3(0,1,0);
  const box=new T.Box3(),surfaces=[],opaque=[];
- cabin.traverse(o=>{
+ walk98(cabin,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;
-  let n=o;while(n&&n!==cabin){if(!n.visible)return;n=n.parent;}
+  let n=o,_nd=0;while(n&&n!==cabin&&_nd++<512){if(!n.visible)return;n=n.parent;}
   const matrix=inverse.clone().multiply(o.matrixWorld),p=o.geometry.attributes.position;
   const name=o.name||'',kind=classification(name,o.material?.name||'');
   const screen=kind==='displayGlass'&&displayIndex(o,cabin);
@@ -960,15 +1278,15 @@ function directCamera(T,upper,mode,aspect=16/9){
   const center=bounds.getCenter(new T.Vector3());surfaces.push({name,screen,pane,center,normal,points});box.union(bounds);
  });
  const cabinCenter=new T.Vector3();
- const seat=cabin.getObjectByName('Four_independent_seat_assemblies');
- if(seat){seat.updateWorldMatrix(true,true);new T.Box3().setFromObject(seat).getCenter(cabinCenter).applyMatrix4(inverse);}
- else{const liner=cabin.getObjectByName('Segmented_curved_cabin_liner')||cabin;new T.Box3().setFromObject(liner).getCenter(cabinCenter).applyMatrix4(inverse);}
+ const seat=find98(cabin,'Four_independent_seat_assemblies');
+ if(seat){updateWorldMatrix98(seat,true,true);box98(new T.Box3(),seat).getCenter(cabinCenter).applyMatrix4(inverse);}
+ else{const liner=find98(cabin,'Segmented_curved_cabin_liner')||cabin;box98(new T.Box3(),liner).getCenter(cabinCenter).applyMatrix4(inverse);}
  const screens=surfaces.filter(s=>s.screen).sort((a,b)=>a.screen-b.screen),panes=surfaces.filter(s=>s.pane).sort((a,b)=>a.name.localeCompare(b.name));
  const chosen=mode==='screens'?screens:panes.length?[panes[mode==='window-side'?1:0]].filter(Boolean):[];
- if(!chosen.length||mode==='screens'&&new Set(chosen.map(s=>s.screen)).size!==3)return null;
+ if(!chosen.length||mode==='screens'&&new Set(chosen.map(s=>s.screen)).size!==3)return remember(null);
  const center=chosen.reduce((v,s)=>v.add(s.center),new T.Vector3()).multiplyScalar(1/chosen.length),toward=cabinCenter.clone().sub(center),normal=new T.Vector3();
  for(const s of chosen){const n=s.normal.clone();if(n.dot(toward)<0)n.negate();normal.add(n);}
- if(normal.lengthSq()<1e-12)return null;normal.normalize();
+ if(normal.lengthSq()<1e-12)return remember(null);normal.normalize();
  const up=localUp.clone().addScaledVector(normal,-localUp.dot(normal));if(up.lengthSq()<1e-8)up.set(0,0,1).addScaledVector(normal,-normal.z);up.normalize();
  const right=new T.Vector3().crossVectors(up,normal).normalize();
  let halfW=0,halfH=0,depth=0;
@@ -978,7 +1296,7 @@ function directCamera(T,upper,mode,aspect=16/9){
  function blocked(eye,point,extra=0){
   dir.copy(point).sub(eye);const distance=dir.length();if(distance<1e-8)return true;
   ray.set(eye,dir.normalize());ray.near=.004;ray.far=Math.max(.004,distance-.008+extra);
-  return ray.intersectObjects(opaque,false).some(h=>h.distance<ray.far);
+  return intersectObjects98(ray,opaque,false).some(h=>h.distance<ray.far);
  }
  let pose=null;
  if(mode==='screens'){
@@ -1001,17 +1319,31 @@ function directCamera(T,upper,mode,aspect=16/9){
   }
   if(best)pose={eye:best.eye,target:center.clone().addScaledVector(normal,-Math.max(.2,d)),up,fov:65,visible:best.clear?1:0,total:1,normal};
  }
- if(pose){pose.cabin=cabin;pose.meshes=chosen.map(s=>s.name);pose.mode=mode;cache.set(key,pose);}
- return pose;
+ if(pose){pose.cabin=cabin;pose.meshes=chosen.map(s=>s.name);pose.mode=mode;}
+ return remember(pose);
 }
+/* deep-local-93: applyDirectCamera runs every frame in screens/
+ * window views and allocated two Vector3 clones, a result object
+ * and three toArray() arrays per call. Scratch vectors, the
+ * result object and its arrays are pooled (keyed by T); callers
+ * (launch-cam apply, app destinationCabinCamera) copy the fields
+ * into their own pooled reports synchronously, and tests that
+ * need a retained target clone it themselves. */
+let _directT=null,_directEye=null,_directTarget=null,_directOut=null;
 function applyDirectCamera(T,upper,cam,mode){
  const p=directCamera(T,upper,mode,cam.aspect);if(!p)return null;
- p.cabin.updateWorldMatrix(true,false);
- cam.position.copy(p.cabin.localToWorld(p.eye.clone()));
- const target=p.cabin.localToWorld(p.target.clone());
- cam.up.copy(p.up).transformDirection(p.cabin.matrixWorld);cam.lookAt(target);
+ if(_directT!==T){_directT=T;_directEye=new T.Vector3();_directTarget=new T.Vector3();
+  _directOut={mode:null,baseFov:0,target:_directTarget,visible:0,total:0,meshes:null,localEye:[0,0,0],localTarget:[0,0,0],normal:[0,0,0]};}
+ updateWorldMatrix98(p.cabin,true,false);
+ cam.position.copy(localToWorld98(p.cabin,_directEye.copy(p.eye)));
+ const target=localToWorld98(p.cabin,_directTarget.copy(p.target));
+ cam.up.copy(p.up).transformDirection(p.cabin.matrixWorld);lookAt98(cam,target);
  cam.fov=p.fov;
- return {mode,baseFov:p.fov,target,visible:p.visible,total:p.total,meshes:p.meshes,localEye:p.eye.toArray(),localTarget:p.target.toArray(),normal:p.normal.toArray()};
+ _directOut.mode=mode;_directOut.baseFov=p.fov;_directOut.target=target;
+ _directOut.visible=p.visible;_directOut.total=p.total;_directOut.meshes=p.meshes;
+ p.eye.toArray(_directOut.localEye);p.target.toArray(_directOut.localTarget);
+ p.normal.toArray(_directOut.normal);
+ return _directOut;
 }
-root.UniverseCabinHero={apply,panelVariant,PANEL_VARIANTS,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera,balanceCabinLighting,CABIN_LIGHTING,bakeCabinOcclusion};
+root.UniverseCabinHero={apply,panelVariant,PANEL_VARIANTS,capture,VIEWS,classification,measureLayout,reflow,updateTelemetry,telemetryReport,launchData,orbitalData,pages,displayIndex,directCamera,applyDirectCamera,balanceCabinLighting,CABIN_LIGHTING,bakeCabinOcclusion,walkStats98};
 })(typeof window!=='undefined'?window:globalThis);

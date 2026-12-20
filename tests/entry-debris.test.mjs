@@ -164,10 +164,10 @@ test('app transfer loop: auto-armed decay arms f.deorbit, breakup waits for debr
   const { readFileSync } = await import('node:fs');
   const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
   assert.ok(!app.includes('failedAt>=8'), 'no failedAt+8 freeze/stop in transfer loop');
-  assert.match(app, /if\(!f\.deorbit&&state\.returnVehicle\?\.autoArmedEntry\)\{/,
-    'auto-armed entry arms descent bookkeeping');
-  assert.match(app, /f\.deorbit=\{remaining:0,burned:0\};f\.parking=false;f\.look='horizon';if\(state\.propulsion\)state\.propulsion\.guidancePhase='earth-entry';/,
-    'decaying departure retargets to Earth');
+  assert.match(app, /if\(!f\.deorbit&&state\.returnVehicle\?\.autoArmedEntry&&state\.propulsion\?\.guidancePhase!=='return-deorbit'\)\{/,
+    'auto-armed entry arms descent bookkeeping (deep-local-41: never overwrites return-deorbit)');
+  assert.match(app, /f\.deorbit=\{remaining:0,burned:0\};f\.parking=false;\/\* deep-local-44 keep chosen view \*\/if\(state\.propulsion&&!state\.propulsion\.guidancePhase\?\.startsWith\('return-'\)\)state\.propulsion\.guidancePhase='earth-entry';/,
+    'decaying departure retargets to Earth, chosen view kept');
   assert.match(app, /state\.returnVehicle\.debris\?\.resolved\)\{const ds2=/,
     'breakup stop waits for debris resolved');
   assert.match(app, /rvBreak==='structural-breakup'/, 'structural breakup stops too, not only thermal');

@@ -1,7 +1,8 @@
 // Meshoptimizer 0.25: MIT, see lib/meshoptimizer/LICENSE.md.
-import {MeshoptSimplifier as S} from './lib/meshoptimizer/meshopt_simplifier.module.js';
+let S=null;
 self.onmessage=async({data:m})=>{
  try{
+  if(!S)S=(await import('./lib/meshoptimizer/meshopt_simplifier.module.js'+(self.location?.search||''))).MeshoptSimplifier;
   await S.ready;
   const {position,index,attributes,stride,weights}=m;
   if(!S.supported||position.length%3||index.length%3||position.length>450000||index.length>600000)throw Error('Unsupported scenery geometry');

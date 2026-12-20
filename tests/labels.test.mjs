@@ -78,9 +78,15 @@ test('labels: flat terrain never occludes, a hill between camera and tag does', 
 test('labels: tagSprite registers every site tag; culler runs after updateLaunch', () => {
   assert.match(app, /s\.userData\.isSiteTag=true;\(g\.userData\.siteTags=g\.userData\.siteTags\|\|\[\]\)\.push\(s\)/);
   assert.match(app, /function updateSiteTags\(\)\{/);
-  assert.match(app, /updateSurface\(dt\); if\(launchActive\)updateLaunch\(dt\); updateSiteTags\(\);/);
-  assert.match(app, /labelRectVisible\(tmpV\.x,tmpV\.y,tmpV\.z,half\.halfW,half\.halfH,vw,vh,4\)/);
-  assert.match(app, /terrainOccluded\(cam\.x,cam\.y,cam\.z,wx,wy,wz,function\(x,z\)\{return surfHeight\(currentSurf,x,z\);\},5\)/);
+  assert.match(app, /updateSurface\(dt\); if\(S\.flight\.launchActive\)updateLaunch\(dt\); updateSiteTags\(\);/);
+  // deep-local-97: the (still unreachable) culler loop moved to
+  // UniverseLabels.cullSiteTags with pooled scratch; app.js wires the
+  // pooled view/scratch and the one height closure.
+  assert.match(app, /window\.UniverseLabelCull=L\.cullSiteTags\(tags,_tagCullView,_tagCullScratch\);/);
+  assert.match(app, /heightAt:function\(x,z\)\{return surfHeight\(_tagCullView\._surf,x,z\);\}/);
+  const labelsSrc = read('universe-labels.js');
+  assert.match(labelsSrc, /labelRectVisible\(vec\.x,vec\.y,vec\.z,\s*half\.halfW,half\.halfH,v\.vw,v\.vh,4\)/);
+  assert.match(labelsSrc, /terrainOccluded\(v\.camX,v\.camY,v\.camZ,wx,wy,wz,\s*v\.heightAt,5\)/);
 });
 
 // fix3 — the isKsc switch-off is gone. Site tags belong to the preset
@@ -90,8 +96,11 @@ test('labels: tagSprite registers every site tag; culler runs after updateLaunch
 // _tagOff=false. In the sim itself every tag is hidden outright
 // (simNoLabels) — the culler below is kept for an observatory preview.
 test('labels: culler respects the labels toggle and the preset-site switch-off', () => {
-  assert.match(app, /if\(!labelsOn\)\{if\(s\.visible\)s\.visible=false;s\.userData\._culled=true;dbg\.push\(\{labelsOff:true\}\);return\}/);
-  assert.match(app, /if\(s\.userData\._tagOff\)\{if\(s\.visible\)s\.visible=false;dbg\.push\(\{off:true\}\);return\}/);
+  // deep-local-97: off/labels-off decisions now in cullSiteTags
+  // (golden-tested in deep-local-97-tag-culler.test.mjs).
+  const labelsSrc2 = read('universe-labels.js');
+  assert.match(labelsSrc2, /if\(rec\.off\)\{/);
+  assert.match(labelsSrc2, /if\(!v\.labelsOn\)\{/);
   // Custom landing: site tags hide, _tagOff set, prior visibility saved.
   assert.match(app, /function _hideForCustom\(o\)\{if\(!o\|\|o\.userData\._visBeforeCustom!==undefined\)return;o\.userData\._visBeforeCustom=o\.visible;o\.visible=false;\}/);
   assert.match(app, /\(grp\.userData\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{_hideForCustom\(o\);o\.userData\._tagOff=true\}\)/);
@@ -101,7 +110,9 @@ test('labels: culler respects the labels toggle and the preset-site switch-off',
   assert.match(app, /\(grp\.userData\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{_showAfterCustom\(o\);o\.userData\._tagOff=false\}\)/);
   assert.match(app, /\(L\.siteTags\|\|\[\]\)\.forEach\(function\(o\)\{_showAfterCustom\(o\);o\.userData\._tagOff=false\}\)/);
   // In the sim every site tag is hidden outright, and the run reports it.
-  assert.match(app, /tags\.forEach\(function\(s\)\{if\(s\.visible\)s\.visible=false;s\.userData\._culled=true\}\)/);
+  // deep-local-97: pooled for-loop hide-all (no forEach closure).
+  assert.match(app, /for\(var _ti=0;_ti<tags\.length;_ti\+\+\)\{var _s=tags\[_ti\];/);
+  assert.match(app, /if\(_s\.visible\)_s\.visible=false;/);
   assert.match(app, /simNoLabels:true/);
 });
 
@@ -163,7 +174,7 @@ test('labels: fade wiring — cached rects, no layout reads per frame, change-on
 });
 
 test('labels: module is loaded before app.js', () => {
-  const html = read('index.html');
+  const html = read('tools/shell.html');
   assert.ok(html.indexOf('universe-labels.js') !== -1, 'script tag missing');
   // app.js is injected dynamically by renderer-bootstrap.js, so the
   // labels module must precede that bootstrap script.
@@ -176,8 +187,9 @@ test('labels: module is loaded before app.js', () => {
 // even though mode stays 'solar' while they run; a mode-only check left
 // the name tags on during an orbit or a voyage.
 test('labels: simViewActive is the true-scale predicate plus launch', () => {
-  assert.match(app, /function simViewActive\(\)\{return mode==='launch'\|\|simTrueScaleActive\(\)\}/);
-  assert.match(app, /function simTrueScaleActive\(\)\{return mode==='flight'\|\|mode==='surface'\|\|!!simOrbit\|\|!!travelAnim\|\|\(typeof flight!=='undefined'&&flight\.active\)\|\|surfaceActive;\}/);
+  assert.match(app, /function simViewActive\(\)\{return S\.view\.mode==='launch'\|\|simTrueScaleActive\(\)\}/);
+  assert.match(app, /function simTrueScaleActive\(\)\{return S\.view\.mode==='flight'\|\|S\.view\.mode==='surface'\|\|!!S\.flight\.simOrbit\|\|!!S\.flight\.travelAnim\|\|S\.view\.surfaceActive;\}/); /* deep-local-101 dead flight.active term excised */
+  assert.doesNotMatch(app, /typeof flight!=='undefined'&&flight\.active/);
 });
 
 test('labels: updateLabels hides everything while the sim is active', () => {
@@ -185,10 +197,11 @@ test('labels: updateLabels hides everything while the sim is active', () => {
 });
 
 test('labels: the info card can only open outside the sim', () => {
-  assert.match(app, /if\(!simViewActive\(\)\)\{infoPanel\.classList\.add\('show'\)/);
+  assert.match(app, /if\(!simViewActive\(\)\)\{infoPanel\?\.classList\.add\('show'\);armSheet\(infoPanel\);if\(window\.innerWidth<=700\)sidePanel\?\.classList\.remove\('show'\)\}/); /* split-DOM guards */
 });
 
-test('labels: launch-only and dive-transit frames hide labels too', () => {
-  assert.match(app, /else if\(launchActive\)\{updateLaunch\(dt\);hideAllLabels\(\);hideInfoPanel\(\);renderer\.render\(scene,camera\)\}/);
-  assert.match(app, /UniverseTransit\.frame\(renderer,frameDt\)\)\{hideAllLabels\(\);hideInfoPanel\(\)\}/);
+test('labels: launch-only frames hide labels; dive-transit deleted', () => {
+  assert.match(app, /else if\(S\.flight\.launchActive\)\{S\.frame\.route='launch';updateLaunch\(dt\);hideAllLabels\(\);hideInfoPanel\(\);if\(typeof isSimulationEntry==='function'&&isSimulationEntry\(\)\)\{if\(S\.view\.destinationView\)renderDestinationFrame\(\);[\s\S]*?\}else renderer\.render\(scene,camera\)\}/); /* deep-local-34: observatory scene never renders in Simulation */
+  assert.doesNotMatch(app, /UniverseTransit|S\.frame\.route='transit'/, 'deep-local-98: transit frame deleted both worlds');
+  assert.match(app, /function startObserverTransit\(from,to,opts\)/, 'live Observation fly preserved');
 });

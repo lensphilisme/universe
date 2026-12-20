@@ -8,15 +8,15 @@ const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 test('travel-step never dies: always requeued, no 3-attempt kill',()=>{
   assert.ok(!app.includes('__attempts=(_ts.__attempts||0)+1)<=3'));
   assert.match(app,/deep-local-21: bounded retry killed departure/);
-  assert.match(app,/if\(typeof physicalTransfer!=='undefined'&&physicalTransfer&&!travelStep\)queueTravelStep\(_ts\)/);
+  assert.match(app,/if\(typeof S\.flight\.physicalTransfer!=='undefined'&&S\.flight\.physicalTransfer&&!S\.flight\.travelStep\)queueTravelStep\(_ts\)/);
 });
 test('stage2 retire runs after blanket-visible',()=>{
-  const i=app.indexOf('group.children.forEach(c=>c.visible=true);destinationReturnModel.stage2Separation');
+  const i=app.indexOf('for(const c of group.children)c.visible=true;destinationReturnModel.stage2Separation');
   assert.ok(i>0);
 });
 test('cabin selector and Return-to-observer hidden fromLaunch',()=>{
   assert.match(app,/physicalDragonCabinView'\);if\(_cabinSel\)_cabinSel\.hidden=cabinButton\.hidden/);
-  assert.match(app,/if\(physicalTransfer\.fromLaunch\)chaseBtn\.hidden=true/);
+  assert.match(app,/if\(S\.flight\.physicalTransfer\.fromLaunch\)chaseBtn\.hidden=true/);
 });
 test('departure watchdog burns after stall, apoapsis rises',()=>{
   const muE=P.bodies.earth[1],muM=P.bodies.moon[1];

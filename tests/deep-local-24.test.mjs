@@ -7,7 +7,7 @@ const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
 test('stop pin cannot silence departure guidance; route proves stop',()=>{
   assert.match(app,/deep-local-24: owner desktop deep-local-23/);
   assert.match(app,/if\(f\.stop\)\{f\.stop=null;f\._stopLocal=null;\}/);
-  assert.match(app,/stop:!!f\.stop/);
+  assert.match(app,/_route\.stop=!!f\.stop/); /* deep-local-75 reused route object */
   assert.match(app,/handoff frame jump is not a trajectory segment/);
 });
 test('exact owner state burns: apo268 dv29 lastBurn674 fuel27133 elapsed183777',()=>{

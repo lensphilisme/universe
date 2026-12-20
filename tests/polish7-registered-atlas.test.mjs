@@ -108,7 +108,7 @@ test('DEM site longitudes are true east-positive angles (Venus/Mimas/Tethys corr
 test('sync path reads the registered metadata and replaces hash speckle', () => {
   const seg = app.slice(app.indexOf('function syncRegisteredSurfaceAtlas'),
     app.indexOf('function applySharedGroundAtlas'));
-  assert.match(seg, /fetch\('assets\/tex\/registered-atlas\.json'\)/);
+  assert.match(seg, /fetchBounded89\('assets\/tex\/registered-atlas\.json'\)/);
   assert.ok(!seg.includes('hires/manifest.json'),
     'hires manifest is not the registration authority (Venus clouds / no Ceres-Pluto tier)');
   assert.match(seg, /mesh\.material\.vertexColors=false/,
@@ -119,7 +119,7 @@ test('sync path reads the registered metadata and replaces hash speckle', () => 
     'reapply after custom-landing restore, not stranded on speckle');
   assert.match(app, /window\.UniverseBaseTextures\?\.trigger\(cfg\.id\);/,
     'surface entry triggers the body base map');
-  assert.match(app, /_regTex\|\|skyRealObj\(currentSurf\.id\)\?\.material\?\.map/,
+  assert.match(app, /_regTex\|\|skyRealObj\(S\.view\.currentSurf\.id\)\?\.material\?\.map/, /* deep-local-65 */
     'tile shell samples the registered ground atlas');
   assert.match(read('universe-terrain.js'), /!map\.userData\?\.ownedGroundAtlas/,
     'owned ground atlas disposes with its surface group');
@@ -140,6 +140,7 @@ test('sync runtime: Europa shares the globe atlas, Venus loads the surface map',
   const ctx = vm.createContext({
     console, performance: { now: () => 1000 },
     fetch: async () => ({ ok: true, json: async () => meta }),
+    fetchBounded89: async () => ({ ok: true, json: async () => meta }), /* deep-local-89 bounded fetch */
     THREE: { RepeatWrapping: 1, ClampToEdgeWrapping: 2, SRGBColorSpace: 'srgb',
       BufferAttribute: class { constructor(a, n) { this.array = a; this.count = a.length / n; }
         setXY(i, x, y) { this.array[i * 2] = x; this.array[i * 2 + 1] = y; } } },

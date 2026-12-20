@@ -6,12 +6,10 @@
    of teleporting to eye height. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
-const transit = readFileSync(new URL('../universe-transit.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
-const cockpitCss = readFileSync(new URL('../universe-cockpit.css', import.meta.url), 'utf8');
 
 /* Pull the real helper definitions out of app.js and evaluate them. */
 function extractFn(src, name) {
@@ -72,9 +70,14 @@ test('observation landing/rising teleports; no preview descent to reverse', () =
   assert.match(app, /enterOrbit\(cfgC\.id,makeOrbitState\(cfgC\.id,pickedC\)\.distanceKm,0\)/);
 });
 
-test('transit scene honours reduced motion like the continuous descent', () => {
-  assert.match(transit, /window\.reducedMotion\?3\.6:0/,
-    'reduced-motion pace gives the same 2.5 s as preview descent');
+test('dead transit scene deleted; live fly honours reduced motion', () => {
+  assert.equal(existsSync(new URL('../universe-transit.js', import.meta.url)), false,
+    'deep-local-98: transit module deleted both worlds');
+  assert.doesNotMatch(app, /UniverseTransit/);
+  assert.match(app, /if\(reducedMotion\|\|\(SETTINGS\.flight===0&&!forceAnim\)\)durMs=Math\.min\(durMs\|\|0,120\)/,
+    'Observation fly capped at 120 ms under reduced motion');
+  assert.match(app, /function startObserverTransit\(from,to,opts\)/,
+    'live Observation fly preserved');
 });
 
 test('exit is clean: no atmosphere climb/entry animation anywhere', () => {
@@ -86,19 +89,16 @@ test('exit is clean: no atmosphere climb/entry animation anywhere', () => {
 test('UI animation cost: no layout-property transitions, no backdrop blur', () => {
   assert.doesNotMatch(css, /transition:(?:\s*|[^;}]*,\s*)(width|height|top|left|margin|all)\b/,
     'style.css transitions animate transform/opacity only');
-  assert.doesNotMatch(cockpitCss, /transition:\s*width/,
-    'cockpit gauge animates transform, not width');
   const cssNoSupports = css.replace(/@supports[^}]*}/g, '');
   assert.doesNotMatch(cssNoSupports, /backdrop-filter:\s*blur/,
     'panels are >=85% opaque; backdrop blur over the live canvas is pure cost');
-  assert.doesNotMatch(cockpitCss, /backdrop-filter:\s*blur/);
 });
 
 test('single rAF chain: travel steps are driven by the main loop', () => {
   const rafSites = app.match(/requestAnimationFrame\(/g) || [];
   /* main loop re-register + pageshow restart + boot + one-shot double-rAF
      paint deferral at Simulation entry; travel callbacks
-     register into the travelStep slot instead of their own chain. */
+     register into the S.flight.travelStep slot instead of their own chain. */
   assert.ok(rafSites.length <= 5, `requestAnimationFrame sites: ${rafSites.length}`);
-  assert.match(app, /if\(travelStep\)\{var _ts=travelStep;travelStep=null;try\{_ts\(now\)\}/); /* takeover-8: throw requeues, clock never halts */
+  assert.match(app, /if\(S\.flight\.travelStep\)\{var _ts=S\.flight\.travelStep;S\.flight\.travelStep=null;try\{_ts\(now\);_ts\.__attempts=0\}catch\(_tse\)\{[\s\S]*?queueTravelStep\(_ts\)/); /* deep-local-21: success resets attempts; throw always requeues, physics step never dies */
 });

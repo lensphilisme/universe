@@ -177,13 +177,13 @@ test('app wiring: held only for hands-off motion, released on pagehide', () => {
   assert.ok(sync, 'per-frame wake sync present in animate');
   const want = sync[0];
   assert.match(want, /UniverseEntry\?\.chosen/, 'never at the entry picker');
-  assert.match(want, /!paused/, 'released while paused');
+  assert.match(want, /!S\.clock\.paused/, 'released while paused'); /* deep-local-65 */
   assert.match(want, /!document\.hidden/, 'never requested while hidden');
-  assert.match(want, /launchActive&&launchState&&\(!launchState\.done/,
+  assert.match(want, /S\.flight\.launchActive&&launchState&&\(!launchState\.done/,
     'held through ascent/cruise/return until the mission is done');
-  assert.match(want, /physicalTransfer\|\|observerTransit\|\|travelAnim/,
+  assert.match(want, /S\.flight\.physicalTransfer\|\|observerTransit\|\|S\.flight\.travelAnim/,
     'held through transfers and Observation voyages');
-  assert.match(want, /flight\.active&&!flight\.arrived/, 'held through spacecraft flight');
+  assert.doesNotMatch(want, /flight\.active/, 'deep-local-101 dead spacecraft-flight term excised');
   assert.doesNotMatch(want, /surfaceActive|simOrbit/,
     'idle surface/orbit viewing does not hold the screen (battery)');
   assert.match(app, /wakeLockGuard\?\.release\('pagehide'\)/,

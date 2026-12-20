@@ -13,7 +13,7 @@
  *    e=0.70 drawn as a circle; cosmic-web filler at scene radii
  *    spanning 63 ly..2.5B ly and 380-880 (inside Neptune's orbit).
  *  - Observer transit threw under reverse timelapse.
- * Tests execute production functions/data extracted from app.js. */
+ * Tests execute production functions/data extracted from observation-app.js. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +22,12 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+/* deep-local-54 markers: app.js carries @world:observation stub strings
+   (empty catalogues, inert radecVec) before the real blocks, so naive
+   extraction finds the stub. Read the generated Observation bundle,
+   which ships the real blocks; Simulation bundle must ship stubs only. */
+const app = fs.readFileSync(path.join(ROOT, 'observation-app.js'), 'utf8');
+const simApp = fs.readFileSync(path.join(ROOT, 'simulation-app.js'), 'utf8');
 const D2R = Math.PI / 180, EPS = 23.439281 * D2R;
 const CEPS = Math.cos(EPS), SEPS = Math.sin(EPS);
 const AU_KM = 149597870.7;
@@ -229,7 +234,7 @@ test('observer transit: reverse timelapse intercept is valid', () => {
   });
   assert.equal(r.arrivalEpochMs, 10000000 - 3600000);
   assert.ok(Math.abs(r.arrivalKm[0] - (targetAt(r.arrivalEpochMs)[0] + 7000)) < 1e-6);
-  assert.match(app, /var simDurMs=paused\?0:durMs\*speed\*dirSign;/);
+  assert.match(app, /var simDurMs=S\.clock\.paused\?0:durMs\*S\.clock\.speed\*S\.clock\.dirSign;/); /* deep-local-65 */
 });
 
 test('mode separation + connected travel pins intact', () => {
@@ -237,10 +242,20 @@ test('mode separation + connected travel pins intact', () => {
   assert.match(app, /if\(_simTS\)\{T\.stars=0;T\.deep=0;T\.milky=0;T\.cosmic=0;/);
   /* Observation teleport creates no propulsion/fuel state. */
   assert.match(app, /function observationTeleport\(to,opts\)/);
-  assert.match(app, /simOrbit=null;physicalTransfer=null;observerTransit=null;simLocationId=to;\s*\n\s*enterOrbit/);
+  assert.match(app, /S\.flight\.simOrbit=null;S\.flight\.physicalTransfer=null;observerTransit=null;simLocationId=to;\s*\n\s*enterOrbit/);
   /* Simulation never degrades into cinematic travel. */
   assert.match(app, /never degrade into/);
-  /* Voyage distances are catalogue values, no hidden compression. */
-  assert.match(app, /ly:40\.66/); assert.match(app, /ly:26670/);
+  /* deep-local-98: voyage table deleted with dead flight stack;
+   * connected travel is teleport/fly, no voyage distances. */
+  assert.doesNotMatch(app, /var VOYAGES=/); /* inert name deleted */
+  assert.doesNotMatch(app, /ly:40\.66/);
+  assert.match(app, /function startObserverTransit\(from,to,opts\)/);
   assert.doesNotMatch(app, /If the honest duration at that speed exceeds/);
+});
+
+test('simulation bundle ships observatory stubs only (deep-local-54 markers)', () => {
+  assert.match(simApp, /var TRAPPIST=\[\];var DEEP=\[\];/);
+  assert.match(simApp, /function radecVec\(\)\{return new THREE\.Vector3\(\)\}/);
+  assert.doesNotMatch(simApp, /1\.511,1\.12/);
+  assert.match(app, /var TRAPPIST=\[\['b',1\.511,1\.12/);
 });

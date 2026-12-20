@@ -372,7 +372,7 @@ test('apply() cabin falls back to the Stage 2 pose when the V60 cabin is absent'
 });
 
 test('wiring: one eye icon cycles every view; no labelled camera or zoom buttons (owner 2026-12-14)', () => {
-  const html = read('index.html'), css = read('style.css'), app = read('app.js'), fx = read('lunx-launch.js');
+  const html = read('tools/shell.html'), css = read('style.css'), app = read('app.js'), fx = read('lunx-launch.js');
   assert.match(html, /id="lcCamEye"[^>]*class="icon-btn"[^>]*aria-label="Camera — switch view"[^>]*>👁<\/button>/);
   assert.doesNotMatch(html, /id="lcCam"/);
   assert.doesNotMatch(html, /id="lcView"/);
@@ -384,7 +384,7 @@ test('wiring: one eye icon cycles every view; no labelled camera or zoom buttons
   assert.doesNotMatch(fx, /getElementById\('lcCam'\)/);
   assert.doesNotMatch(app, /getElementById\('lcView'\)/);
   assert.doesNotMatch(app, /getElementById\('lcCam'\)/);
-  assert.match(app, /getElementById\('lcCamEye'\)\.onclick=/); assert.match(app, /mission-orbit'\)&&f&&f\.fromLaunch/);
+  assert.match(app, /lcBind\('lcCamEye','onclick',/); /* lcBind delegation: absent in Observation shell, no crash */ assert.match(app, /mission-orbit'\)&&f&&f\.fromLaunch/);
   assert.match(app,/getElementById\('lcCamScreens'\)\?\.addEventListener/);
   assert.match(app, /UniverseLaunchCam\.attach\(renderer\.domElement\)/);
   assert.match(app, /function lcCamGround\(\)/);

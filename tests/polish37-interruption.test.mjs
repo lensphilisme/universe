@@ -10,11 +10,11 @@ const app = read('app.js');
 const Anticipate = require('../universe-anticipate.js');
 const Recorder = require('../universe-flight-recorder.js');
 const Audio = require('../universe-audio.js');
-const Gfx = require('../universe-gfx.js');
+const UniverseState = require('../universe-state.js'); /* deep-local-65 S store */
 
 /* Polish37 interruption/recovery: synthetic context-lost/restore,
  * visibility, freeze, clock jumps and pointer-cancel injected into
- * the production handlers (guard, recorder, audio engine, gfx net,
+ * the production handlers (guard, recorder, audio engine,
  * and the app.js interruption block extracted verbatim). */
 
 test('frame credit: one bounded 100 ms credit for every clock', () => {
@@ -112,29 +112,11 @@ test('recorder snapshot: legacy unsealed valid record kept, sealed on next flush
   assert.match(st._m[Recorder.STORAGE_KEY], /"checksum":"[0-9a-f]{8}"/);
 });
 
-test('gfx context net: synthetic lost preventDefaults, restore only on real event', () => {
-  const handlers = {};
-  const canvas = {
-    addEventListener: (n, fn) => { handlers[n] = fn; },
-    removeEventListener: n => { delete handlers[n]; } };
-  let lost = 0, restored = 0, prevented = 0;
-  const detach = Gfx.attachContextLossRecovery(canvas,
-    () => { restored++; }, { onLost: () => { lost++; } });
-  handlers.webglcontextlost({ preventDefault: () => { prevented++; } });
-  assert.equal(prevented, 1, 'preventDefault allows restore to fire');
-  assert.equal(lost, 1);
-  assert.equal(restored, 0, 'no fake restore');
-  handlers.webglcontextrestored({});
-  assert.equal(restored, 1);
-  detach();
-  assert.equal(handlers.webglcontextlost, undefined);
-});
-
 /* Extract the production app.js interruption block verbatim and
  * drive it with synthetic events. */
 function appInterruptionContext() {
   const start = app.indexOf('var interruptionGuard=');
-  const end = app.indexOf('var controls=new THREE.OrbitControls');
+  const end = app.indexOf('var controls=_simWorld?'); /* deep-local-50 Simulation own controls factory */
   assert.ok(start > 0 && end > start, 'interruption block found');
   const block = app.slice(start, end);
   const restoredStart = app.indexOf("try{renderer.domElement.addEventListener('webglcontextrestored'");
@@ -169,8 +151,8 @@ function appInterruptionContext() {
       addEventListener: (n, fn) => { canvasHandlers[n] = fn; } } },
     lcSurf: () => null,
     lcAudioStop: () => { ctx._audioStopped = (ctx._audioStopped || 0) + 1; },
-    launchActive: true, launchState: { snap: { phase: 'ascent' } },
-    physicalTransfer: null, simOrbit: null, surfaceActive: false,
+    S: (() => { const S = UniverseState.create(); S.flight.launchActive = true; return S; })(),
+    launchState: { snap: { phase: 'ascent' } },
     observerTransit: null, lastT: 0,
     downPos: [1, 2], lookDrag: { x: 1, y: 2 }, pinchD: 42, walking: true,
     dcPointers: new Map([[7, [0, 0]]]), dcPinch: 9,
@@ -239,11 +221,11 @@ test('app wiring: animate holds pause, credited dt everywhere, lifecycle + input
   assert.match(app, /UniverseGPU\?\.deviceLost&&interruptionGuard&&!interruptionGuard\.has\('webgpu-lost'\)/,
     'WebGPU loss holds the same pause');
   assert.match(app, /UniverseAnticipate\.frameCredit\(gapMs\)/);
-  assert.match(app, /simMs\+=\(\(launchActive&&launchState\?\.handoffStaging\)\?0:poweredLaunch\?launchClockStep\(dt\):dt\*speed\*dirSign\)\*1000/,
-    'warp clock uses credited dt, not min(gap,2 s)');
+  assert.match(app, /S\.clock\.simMs\+=\(poweredLaunch\?launchClockStep\(dt\):dt\*S\.clock\.speed\*S\.clock\.dirSign\)\*1000; \/\* deep-local-25: staging froze clock/,
+    'warp clock uses credited dt and never pauses for staging (one space)');
   assert.doesNotMatch(app, /Math\.min\(rawDt,2\)/, 'no 2 s catch-up remains');
-  assert.match(app, /UniverseTransit\.frame\(renderer,frameDt\)/,
-    'descent transit credited + pause-aware');
+  assert.doesNotMatch(app, /UniverseTransit/,
+    'deep-local-98: descent transit deleted, nothing to credit');
   assert.match(app, /tr\.elapsedMs\+=_credit\.creditMs/,
     'observer transit accumulates credited time');
   assert.doesNotMatch(app, /now-tr\.t0/, 'observer transit no longer wall-clock');

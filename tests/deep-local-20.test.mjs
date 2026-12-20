@@ -39,5 +39,5 @@ test('critical reveal cap is one, warmup pumps in calm departure', () => {
   const lod = readFileSync('universe-scene-lod.js', 'utf8');
   assert.match(lod, /__anticipateLevel === 'critical'\) \{\n(?:.*\n)*?\s*revealCap = Math\.min\(revealCap, 1\);/);
   const app = readFileSync('app.js', 'utf8');
-  assert.match(app, /launchState\.handedOff&&speed<=10000/);
+  assert.match(app, /launchState\.handedOff&&S\.clock\.speed<=10000/);
 });

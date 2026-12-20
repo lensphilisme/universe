@@ -36,7 +36,7 @@ class FakeWorker{
  postMessage(m){this.input=m;}
  terminate(){this.terminated=true;}
 }
-const sandbox={window:{},console,Worker:FakeWorker,URL,location:{href:'https://example.test/'},performance};
+const sandbox={window:{UniverseBuild:{versionedUrl:n=>n+'?v=test'}},console,Worker:FakeWorker,URL,location:{href:'https://example.test/'},performance};
 vm.createContext(sandbox);
 for(const f of ['lunx-model.js','universe-scenery-lod.js'])vm.runInContext(readFileSync(new URL('../'+f,import.meta.url),'utf8'),sandbox);
 const api=sandbox.window.UniverseSceneryLOD;
@@ -122,7 +122,7 @@ test('build stamp: index meta, script ?v= values and module stamp all agree; sta
  vm.createContext(buildSandbox);
  vm.runInContext(readFileSync(new URL('../universe-build.js',import.meta.url),'utf8'),buildSandbox);
  const Build=buildSandbox.window.UniverseBuild;
- const index=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const index=readFileSync(new URL('../tools/shell.html',import.meta.url),'utf8');
  assert.equal(Build.parseStamp(index),Build.stamp);
  const versioned=[...index.matchAll(/(?:src|href)="([A-Za-z0-9_.-]+\.(?:js|css))\?v=([^"]+)"/g)];
  assert.ok(versioned.length>=55,'script/style URLs versioned, got '+versioned.length);
@@ -138,7 +138,7 @@ test('build stamp: index meta, script ?v= values and module stamp all agree; sta
  const shell=vercel.headers.find(h=>h.source.includes('html'));
  assert.equal(shell.headers[0].value,'no-cache');
  assert.match(vercel.headers[0].source,/assets/);
- assert.match(vercel.headers[0].headers[0].value,/immutable/);
+ assert.equal(vercel.headers[0].headers[0].value,'no-cache');assert.match(vercel.headers[1].headers[0].value,/immutable/);
 });
 
 test('flight recorder stamps the build into the session header',()=>{
@@ -163,7 +163,7 @@ test('cold manager: orphaned released resources stay released; used restores are
  const texes=Array.from({length:10},mkTex);
  const nodes=texes.map(node);
  let inScope=nodes;
- const scope={traverse(fn){for(const n of inScope)fn(n);}};
+ const scope={get children(){return inScope;}}; /* deep-local-98 */
  const eligible={geometries:new Set(),materials:new Set(),textures:new Set(texes)};
  const mgr=create(scope,eligible,{restoreCap:3});
  // All cold: all released.

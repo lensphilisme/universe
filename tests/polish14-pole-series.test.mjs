@@ -173,8 +173,10 @@ test('one evaluator wired into every view; no base-as-pole consumer remains', ()
   assert.match(app, /spinBasisQuat\(poleAtDeg\(_mid2,d,null,ttSec\),mr\.spinQuat\)/, 'every moon triad pole (polish15/16)');
   assert.match(app, /_spinQ\.copy\(planetRecs\.mars\.spinG\.quaternion\)/,
     'rovers ride the live Mars triad');
-  assert.match(app, /return spinPoleAppVec\(poleAtDeg\(target,/,
-    'skyPoleApp uses its ms argument');
+  /* deep-local-83: skyPoleApp deleted (zero call sites). */
+  assert.ok(!app.includes('function skyPoleApp('), 'dead skyPoleApp stays deleted');
+  assert.match(app, /spinPoleAppVec\(poleAtDeg\(/,
+    'pole consumers pass ms through poleAtDeg');
   /* No consumer reads the base tables as a pole any more, and the
    * SURF_SPIN/SURF_POLE pole copies are gone (single source). */
   assert.doesNotMatch(app, /spinBasisQuat\(SPIN_POLE|spinPoleAppVec\(MOON_POLE|surfPoleVec\(sp|SURF_MOON_POLE\[|SURF_POLE\[/);

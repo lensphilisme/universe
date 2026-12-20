@@ -1,4 +1,309 @@
 (function(){'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 /* LUNX V60 scene/animation integration: physics drives legacy stage groups, follow() pins V60 roots after mixer poses clips; full notes in git history (trimmed for shell budget, route-audit). */
 
 const clamp01=v=>Math.max(0,Math.min(1,v));
@@ -186,9 +491,9 @@ function collectResources(obj,into){
  * touchdown can never resurrect disposed geometry beside the V60. */
 function disposeLegacy(parent,roots){
  const legacy=new Set();
- for(const root of roots)if(root&&root.traverse)root.traverse(o=>legacy.add(o));
+ for(const root of roots)if(root&&root.traverse)walk98(root,o=>legacy.add(o));
  const inUse={geometries:new Set(),materials:new Set(),textures:new Set()};
- if(parent&&parent.traverse)parent.traverse(o=>{if(!legacy.has(o))collectResources(o,inUse);});
+ if(parent&&parent.traverse)walk98(parent,o=>{if(!legacy.has(o))collectResources(o,inUse);});
  const own={geometries:new Set(),materials:new Set(),textures:new Set()};
  for(const obj of legacy){obj.visible=false;collectResources(obj,own);}
  const stats={nodes:legacy.size,geometries:0,materials:0,textures:0,retainedShared:0};
@@ -245,30 +550,60 @@ function createColdResourceManager(scope,eligible,opts={}){
   * again before its turn is cancelled, never disposed under
   * the camera. Default Infinity keeps desktop/QA synchronous. */
  const disposeBudget=opts.disposeBudget>0?opts.disposeBudget:Infinity;
- const disposeQueue=[],disposeQueued=new Set();
+ const disposeMaxMs=opts.disposeMaxMs>0?opts.disposeMaxMs:Infinity; /* deep-local-73 wall-clock bound beside item budget */
+ let disposeQueue=[],disposeHead=0;const disposeQueued=new Set();
+ const disposeSize=()=>disposeQueue.length-disposeHead;
  let disposeMaterials=!!opts.disposeMaterials; /* program-residency: toggled on only for retired site/pad/booster at separation/handoff, off on return */
- let disposeScheduled=false,disposeCancelled=0,lastUsed=null;
- function recordDispose(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'cold-resources',action,queued:disposeQueue.length,disposeBudget:disposeBudget===Infinity?null:disposeBudget,...extra},true);}catch(e){}}
+ let disposeScheduled=false,disposeCancelled=0,disposeErrors=0,lastUsed=null;
+ /* deep-local-89 tranche C: O(1) queued-bytes counter (estimate
+  * at enqueue, decremented as each job leaves the queue for any
+  * reason) so census/admission read backlog bytes without
+  * walking the queue. */
+ let disposeQueuedBytes=0;
+ function resourceBytes(resource,kind){
+  try{
+   if(kind==='geometries'){const arrays=new Set([...Object.values(resource.attributes||{}).map(a=>a?.array),resource.index?.array].filter(Boolean));let n=0;for(const a of arrays)n+=a.byteLength||0;return n;}
+   if(kind==='textures'){if(resource.mipmaps?.length){let n=0;for(const m of resource.mipmaps)n+=m?.data?.byteLength||m?.data?.length||0;if(n)return n;}const img=resource.image||resource.source?.data;return img?.width>0&&img?.height>0?Math.round(img.width*img.height*4*(resource.generateMipmaps===false?1:4/3)):0;}
+  }catch(e){}
+  return 0;
+ }
+ function recordDispose(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'cold-resources',action,queued:disposeSize(),disposeBudget:disposeBudget===Infinity?null:disposeBudget,...extra},true);}catch(e){}}
+ /* Perf audit, mirroring universe-anticipate createBudgetQueue:
+  * head index, not shift() (O(n^2) element moves draining a
+  * 1,436-deep backlog in the frames the budget protects);
+  * cancelled/already-released jobs count toward the pump bound
+  * (before, an all-cancelled backlog scanned entire in one pump,
+  * item budget bypassed); one throwing dispose is isolated,
+  * counted and recorded, the drain continues and the reschedule
+  * arm below always runs (before, poison aborted the pump,
+  * propagated into update()/animate housekeeping and killed the
+  * scheduled drain). A throwing wanted-check cancels: never
+  * dispose a resource whose wanted-check failed. */
  function pumpDispose(){
-  let ran=0;
-  while(disposeQueue.length&&ran<disposeBudget){
-   const {resource,kind}=disposeQueue.shift();disposeQueued.delete(resource);
-   if(lastUsed&&lastUsed[kind].has(resource)){disposeCancelled++;continue;}
+  let ran=0,processed=0,cancelledHere=0;const _started=typeof performance!=='undefined'?performance.now():Date.now();
+  while(disposeSize()&&processed<disposeBudget){
+   if((ran>0||processed>=48)&&(typeof performance!=='undefined'?performance.now():Date.now())-_started>=disposeMaxMs)break; /* deep-local-73 maxMs: slow disposes cannot stack a frame */
+   const {resource,kind,bytes:jobBytes}=disposeQueue[disposeHead++];disposeQueued.delete(resource);disposeQueuedBytes=Math.max(0,disposeQueuedBytes-(jobBytes||0));processed++;
+   let wanted=false;
+   try{wanted=!!(lastUsed&&lastUsed[kind].has(resource));}catch(e){disposeErrors++;disposeCancelled++;cancelledHere++;recordDispose('error',{phase:'stillWanted',error:String(e&&e.message||e)});continue;}
+   if(wanted){disposeCancelled++;cancelledHere++;continue;}
    if(released.has(resource))continue;
-   resource.dispose();released.add(resource);counts[kind]++;ran++;
+   try{resource.dispose();}catch(e){disposeErrors++;recordDispose('error',{phase:'dispose',error:String(e&&e.message||e)});continue;}
+   released.add(resource);counts[kind]++;ran++;
   }
-  if(!disposeQueue.length&&ran)recordDispose('drained',{cancelled:disposeCancelled});
-  if(disposeQueue.length&&!disposeScheduled&&typeof setTimeout==='function'){
+  if(disposeHead&&(disposeHead===disposeQueue.length||(disposeHead>1024&&disposeHead*2>=disposeQueue.length))){disposeQueue=disposeQueue.slice(disposeHead);disposeHead=0;}
+  if(!disposeSize()&&(ran||cancelledHere))recordDispose('drained',{cancelled:disposeCancelled,errors:disposeErrors});
+  if(disposeSize()&&!disposeScheduled&&typeof setTimeout==='function'){
    disposeScheduled=true;
    setTimeout(()=>{disposeScheduled=false;pumpDispose();},16);
   }
   return ran;
  }
  function update(roots){
-  const cold=new Set();for(const root of roots)root.traverse(o=>cold.add(o));
+  const cold=new Set();for(const root of roots)walk98(root,o=>cold.add(o));
   const owned={geometries:new Set(),materials:new Set(),textures:new Set()};
   const used={geometries:new Set(),materials:new Set(),textures:new Set()};
-  scope.traverse(o=>collectResources(o,cold.has(o)?owned:used));
+  walk98(scope,o=>collectResources(o,cold.has(o)?owned:used));
   lastUsed=used;
   /* Cap is per 100 ms window, not per scan: the preview/no-snapshot
    * path can call update([]) every frame. */
@@ -308,13 +643,13 @@ function createColdResourceManager(scope,eligible,opts={}){
    if(!eligible[kind]?.has(resource)||!resource.dispose||released.has(resource)||disposeQueued.has(resource))continue;
    if(used[kind].has(resource)){counts.retainedShared++;continue;}
    if(kind==='textures'&&(resource.isRenderTargetTexture||resource.isVideoTexture||resource.isCanvasTexture||resource.isDepthTexture))continue;
-   disposeQueue.push({resource,kind});disposeQueued.add(resource);enqueued++;
+   const _bytes=resourceBytes(resource,kind);disposeQueue.push({resource,kind,bytes:_bytes});disposeQueued.add(resource);disposeQueuedBytes+=_bytes;enqueued++;
   }
   if(enqueued&&disposeBudget!==Infinity)recordDispose('enqueue',{added:enqueued});
   pumpDispose();
-  return {...counts,residentReleased:released.size,disposeQueued:disposeQueue.length,disposeCancelled};
+  return {...counts,residentReleased:released.size,disposeQueued:disposeSize(),disposeQueuedBytes,disposeCancelled,disposeErrors};
  }
- return {update,pumpDispose,setDisposeMaterials(v){disposeMaterials=!!v;return disposeMaterials;},report:()=>({...counts,residentReleased:released.size,disposeQueued:disposeQueue.length,disposeCancelled,disposeBudget:disposeBudget===Infinity?null:disposeBudget,disposeMaterials})};
+ return {update,pumpDispose,setDisposeMaterials(v){disposeMaterials=!!v;return disposeMaterials;},report:()=>({...counts,residentReleased:released.size,disposeQueued:disposeSize(),disposeQueuedBytes,disposeCancelled,disposeErrors,disposeBudget:disposeBudget===Infinity?null:disposeBudget,disposeMaterials})};
 }
 // CPU geometry residency: only immutable, source-addressable, ordinary
 // geometry from streamed packages is eligible. Object identities, bounds,
@@ -327,6 +662,18 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
  // or invisible assembly restore queued earlier.
  const cold=new Map(),coldImages=new Map(),pending=new Map(),retryAfter=new Map(),consecutiveFailures=new Map(),pendingSince=new Map(),restoreQueue=[],restoredAt=new Map();
  let lastWantedGeometries=new Set(),lastWantedImages=new Set();
+ /* deep-local-91: isCold/coldIn are called per frame from
+  * applyRenderBudget for every visible assembly, and each call
+  * traversed the whole subtree (no early exit) allocating a
+  * materials array + Object.values(material) per node whenever
+  * any cold payload existed — a full-scene walk + thousands of
+  * throwaway arrays per frame through ascent once the first
+  * eviction landed. Results are memoised per root against a
+  * version bumped at every cold/coldImages/wanted mutation
+  * below, with a 5 s TTL (the mobile coldScan cadence) bounding
+  * staleness if a subtree gains a cold-referencing node without
+  * a residency mutation. Same boolean, same exclusions. */
+ let coldVersion=0;const coldMemo=new WeakMap();
  const retiredAssemblies=new Set(); /* anticipate-3: launch residency retired at handoff — never counted wanted, never restored */
  let restoreRunning=false,lastRestoreError=null;
  /* Budgeted eviction queue (deferred-crash item 2): CPU
@@ -336,26 +683,53 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   * wanted again before its turn cancels. Recorder events on
   * enqueue/drain. Default Infinity: desktop/QA synchronous. */
  const evictBudget=opts.evictBudget>0?opts.evictBudget:Infinity;
- const evictQueue=[],evictQueued=new Set();
- let evictScheduled=false,evictCancelled=0;
- function recordEvict(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'geometry-eviction',action,queued:evictQueue.length,evictBudget:evictBudget===Infinity?null:evictBudget,...extra},true);}catch(e){}}
+ const evictMaxMs=opts.evictMaxMs>0?opts.evictMaxMs:Infinity; /* deep-local-73 */
+ let evictQueue=[],evictHead=0;const evictQueued=new Set();
+ const evictSize=()=>evictQueue.length-evictHead;
+ let evictScheduled=false,evictCancelled=0,evictErrors=0;
+ /* deep-local-89 tranche C: report() was O(cold) per call —
+  * coldByAssembly and wantedCold filtered every cold entry and
+  * pendingAgeMs spread pendingSince — while evictionPending()
+  * (admission probes, census) calls report() constantly.
+  * Counters are maintained at the mutation points instead:
+  * evictQueuedBytes, per-assembly cold counts, cached
+  * wantedCold (recomputed in scan, where the wanted sets are
+  * rebuilt anyway; dirtied by retire/clear), oldest pending. */
+ let evictQueuedBytes=0,wantedColdCount=0,wantedColdDirty=true,oldestPendingSince=0;
+ const coldCounts=new Map();
+ const coldCountAdd=(id,delta)=>{const n=(coldCounts.get(id)||0)+delta;if(n>0)coldCounts.set(id,n);else coldCounts.delete(id);};
+ function recomputeWantedCold(){let n=0;for(const [g,e] of cold)if(lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly))n++;for(const [src,e] of coldImages)if(lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly))n++;wantedColdCount=n;wantedColdDirty=false;return n;}
+ function recordEvict(action,extra){try{window.UniverseFlightRecorder?.event('dispose-queue',{label:'geometry-eviction',action,queued:evictSize(),evictBudget:evictBudget===Infinity?null:evictBudget,...extra},true);}catch(e){}}
+ /* Perf audit, same mirror as pumpDispose above: head index not
+  * shift(), cancellations count toward the pump bound, one
+  * throwing eviction (dispose/computeBoundingBox inside run) is
+  * isolated/counted/recorded with the drain and reschedule arm
+  * continuing, and a throwing stillWanted() cancels — never
+  * evict a payload whose wanted-check failed. stillWanted()
+  * true means the payload is still cold-wanted, so eviction
+  * proceeds; false cancels. */
  function pumpEvict(){
-  let ran=0;
-  while(evictQueue.length&&ran<evictBudget){
-   const job=evictQueue.shift();evictQueued.delete(job.key);
-   if(job.stillWanted&&!job.stillWanted()){evictCancelled++;continue;}
-   job.run();ran++;
+  let ran=0,processed=0,cancelledHere=0;const _started=typeof performance!=='undefined'?performance.now():Date.now();
+  while(evictSize()&&processed<evictBudget){
+   if((ran>0||processed>=48)&&(typeof performance!=='undefined'?performance.now():Date.now())-_started>=evictMaxMs)break; /* deep-local-73 maxMs */
+   const job=evictQueue[evictHead++];evictQueued.delete(job.key);evictQueuedBytes=Math.max(0,evictQueuedBytes-(job.bytes||0));processed++;
+   let evictWanted=false;
+   try{evictWanted=!job.stillWanted||job.stillWanted();}catch(e){evictErrors++;evictCancelled++;cancelledHere++;recordEvict('error',{phase:'stillWanted',error:String(e&&e.message||e)});continue;}
+   if(!evictWanted){evictCancelled++;cancelledHere++;continue;}
+   try{job.run();ran++;}catch(e){evictErrors++;recordEvict('error',{phase:'run',error:String(e&&e.message||e)});}
   }
-  if(!evictQueue.length&&ran)recordEvict('drained',{cancelled:evictCancelled});
-  if(evictQueue.length&&!evictScheduled&&typeof setTimeout==='function'){
+  if(evictHead&&(evictHead===evictQueue.length||(evictHead>1024&&evictHead*2>=evictQueue.length))){evictQueue=evictQueue.slice(evictHead);evictHead=0;}
+  if(!evictSize()&&(ran||cancelledHere))recordEvict('drained',{cancelled:evictCancelled,errors:evictErrors});
+  if(evictSize()&&!evictScheduled&&typeof setTimeout==='function'){
    evictScheduled=true;
    setTimeout(()=>{evictScheduled=false;pumpEvict();},16);
   }
   return ran;
  }
- function enqueueEvict(key,run,stillWanted){
+ function enqueueEvict(key,run,stillWanted,bytes){
   if(evictQueued.has(key))return false;
-  evictQueue.push({key,run,stillWanted});evictQueued.add(key);return true;
+  const b=Number.isFinite(bytes)&&bytes>0?bytes:0;
+  evictQueue.push({key,run,stillWanted,bytes:b});evictQueued.add(key);evictQueuedBytes+=b;return true;
  }
  const MAX_AUTO_RETRIES=3;
  const stats={evicted:0,restored:0,bytesReleased:0,imagesEvicted:0,imagesRestored:0,imageBytesEstimateReleased:0,compressedEvicted:0,compressedRestored:0,compressedBytesReleased:0,cacheBytesRead:0,selectiveRestores:0,fullAssemblyRestores:0,selectivePayloadBytes:0,rangeRestores:0,rangeChunkReads:0,rangeVerifiedBytes:0,rangeRequestedBytes:0,failures:0};
@@ -388,16 +762,16 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   if(queued){queued.priority=Math.max(queued.priority,priority);return;}
   if(pending.has(id))return; // already running; cannot preempt safely
   let settle;const p=new Promise(resolve=>{settle=resolve;});
-  pending.set(id,p);pendingSince.set(id,Date.now());
+  pending.set(id,p);const _since=Date.now();pendingSince.set(id,_since);if(!oldestPendingSince||_since<oldestPendingSince)oldestPendingSince=_since;
   restoreQueue.push({id,priority,run:async()=>{
    try{
     const result=await reload(id,geometries,images,compressed);
     for(const g of geometries.values())if(!g.attributes.position)throw Error('Missing restored position');
     for(const source of images.values())if(!source.data)throw Error('Missing restored image');
     for(const {source,textures} of compressed.values())if(!source.data||[...textures].some(t=>!t.mipmaps?.length))throw Error('Missing restored compressed image');
-    for(const g of geometries.values()){cold.delete(g);restoredAt.set(g,Date.now());stats.restored++;}
-    for(const source of images.values()){for(const t of coldImages.get(source)?.textures||[])t.needsUpdate=true;coldImages.delete(source);restoredAt.set(source,Date.now());stats.imagesRestored++;}
-    for(const {source,textures} of compressed.values()){for(const t of textures)t.needsUpdate=true;coldImages.delete(source);stats.compressedRestored++;}
+    for(const g of geometries.values()){const _e=cold.get(g);if(_e&&cold.delete(g))coldCountAdd(_e.assembly,-1);restoredAt.set(g,Date.now());stats.restored++;}wantedColdDirty=true;
+    for(const source of images.values()){const _e=coldImages.get(source);for(const t of _e?.textures||[])t.needsUpdate=true;if(_e&&coldImages.delete(source))coldCountAdd(_e.address.assembly,-1);restoredAt.set(source,Date.now());stats.imagesRestored++;}
+    for(const {source,textures} of compressed.values()){const _e=coldImages.get(source);for(const t of textures)t.needsUpdate=true;if(_e&&coldImages.delete(source))coldCountAdd(_e.address.assembly,-1);stats.compressedRestored++;}coldVersion++; /* deep-local-91 memo invalidation */
     stats.cacheBytesRead+=result?.cachedBytes||0;if(result?.selective){stats.selectiveRestores++;stats.selectivePayloadBytes+=result.payloadBytes||0;}else stats.fullAssemblyRestores++;if(result?.range){stats.rangeRestores++;stats.rangeChunkReads+=result.range.chunkReads;stats.rangeVerifiedBytes+=result.range.verifiedBytes;stats.rangeRequestedBytes+=result.range.requestedBytes;}
     retryAfter.delete(id);consecutiveFailures.delete(id);lastRestoreError=null;
    }catch(e){
@@ -408,21 +782,24 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     retryAfter.set(id,n>=MAX_AUTO_RETRIES?Infinity:Date.now()+3000);
     stats.failures++;lastRestoreError={assembly:id,message:String(e?.message||e).slice(0,300),attempts:n,at:Date.now()};
     console.warn('V60 assembly reload',e.message);
-   }finally{pending.delete(id);pendingSince.delete(id);settle();}
+   }finally{pending.delete(id);const _was=pendingSince.get(id);pendingSince.delete(id);if(_was&&_was===oldestPendingSince){oldestPendingSince=0;for(const v of pendingSince.values())if(!oldestPendingSince||v<oldestPendingSince)oldestPendingSince=v;}settle();}
   }});
   pumpRestores();
  }
  function imageUses(o,fn){
-  const materials=Array.isArray(o.material)?o.material:o.material?[o.material]:[];
-  for(const m of materials){for(const v of Object.values(m))if(v?.isTexture&&v.source)fn(v.source,v);
-   for(const u of Object.values(m.uniforms||{}))if(u?.value?.isTexture&&u.value.source)fn(u.value.source,u.value);}
+  /* deep-local-91: no materials array / Object.values allocs —
+   * this runs per node in scan() and (via isCold) per frame. */
+  const mat=o.material;if(!mat)return;
+  const one=m=>{if(!m)return;for(const k in m){const v=m[k];if(v?.isTexture&&v.source)fn(v.source,v);}
+   const u=m.uniforms;if(u)for(const k in u){const v=u[k]?.value;if(v?.isTexture&&v.source)fn(v.source,v);}};
+  if(Array.isArray(mat))for(const m of mat)one(m);else one(mat);
  }
  // demanded: null restores every cold assembly not in roots (pad /
  // preview / reset). A Map<assemblyId,priority> restores ONLY demanded
  // assemblies — mid-flight, an invisible cold tower/upper stack must
  // never queue ahead of the booster the user just asked to follow.
  function scan(roots,allowEviction=true,demanded=null,opts={}){
-  const coldNodes=new Set();for(const r of roots)r.traverse(o=>coldNodes.add(o));
+  const coldNodes=new Set();for(const r of roots)walk98(r,o=>coldNodes.add(o));
   /* Detail-level CPU eviction (owner kill above): assembly culling
    * is subpixel-only, so the site assembly (radius hundreds of m)
    * never culls during ascent and its decoded images/geometry CPU
@@ -432,10 +809,10 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
    * payload too, restricted to named assemblies (site scenery;
    * never the flown vehicle/cabin), shared payload protected by
    * the used sets exactly as assembly eviction. */
-  const detailNodes=new Set();for(const r of opts.detailRoots||[])r.traverse(o=>detailNodes.add(o));
+  const detailNodes=new Set();for(const r of opts.detailRoots||[])walk98(r,o=>detailNodes.add(o));
   const detailAssemblies=opts.detailAssemblies||null;
   const wanted=new Set(),used=new Set(),wantedImages=new Map(),usedImages=new Set(),usedData=new Set(),mipOwners=new Map(),assemblyWantedGeometry=new Set(),assemblyWantedImages=new Set();
-  scope.traverse(o=>{
+  walk98(scope,o=>{
    const isCold=coldNodes.has(o)||detailNodes.has(o);
    if(o.geometry){(isCold?wanted:used).add(o.geometry);if(coldNodes.has(o))assemblyWantedGeometry.add(o.geometry);}
    if(imageEligible.size)imageUses(o,(source,texture)=>{
@@ -446,7 +823,7 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
   });
   for(const g of used)wanted.delete(g);
   for(const source of wantedImages.keys())if(usedImages.has(source)||usedData.has(source.data))wantedImages.delete(source);
-  lastWantedGeometries=wanted;lastWantedImages=new Set(wantedImages.keys());
+  lastWantedGeometries=wanted;lastWantedImages=new Set(wantedImages.keys());coldVersion++;
   const restores=new Map();
   const bucket=id=>{if(!restores.has(id))restores.set(id,{geometries:new Map(),images:new Map(),compressed:new Map()});return restores.get(id);};
   /* A DEMANDED assembly's cold payload restores even if it also sits
@@ -491,8 +868,8 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     const arrays=new Set([...Object.values(g.attributes).map(a=>a.array),g.index?.array].filter(Boolean));
     const bytes=[...arrays].reduce((n,a)=>n+a.byteLength,0);
     g.dispose();g.attributes={};g.index=null;
-    cold.set(g,source);stats.evicted++;stats.bytesReleased+=bytes;
-   },()=>lastWantedGeometries.has(g)))evictEnqueued++;
+    cold.set(g,source);coldVersion++;coldCountAdd(source.assembly,1);wantedColdDirty=true;stats.evicted++;stats.bytesReleased+=bytes;
+   },()=>lastWantedGeometries.has(g),(()=>{const arrays=new Set([...Object.values(g.attributes||{}).map(a=>a?.array),g.index?.array].filter(Boolean));let n=0;for(const a of arrays)n+=a.byteLength||0;return n;})()))evictEnqueued++;
   }
   if(allowEviction)for(const [source,textures] of wantedImages){
    const address=source.v60StreamSource,data=source.data;
@@ -510,38 +887,70 @@ function createGeometryResidency(scope,eligible,reload,allowSource=(g,source)=>s
     if([...buffers].some(b=>mipOwners.get(b)?.size!==1))return;
     const released=[...buffers].reduce((n,b)=>n+b.byteLength,0);
     for(const t of all){t.dispose?.();t.mipmaps=[];}
-    source.data=null;coldImages.set(source,{address,textures});
+    source.data=null;coldImages.set(source,{address,textures});coldCountAdd(address.assembly,1);wantedColdDirty=true;coldVersion++;
     stats.compressedEvicted++;stats.compressedBytesReleased+=released;return;
    }
    // Do not close an ImageBitmap: another source may reference the same image.
    // Dropping this exclusive source's decoded reference makes it collectable.
    for(const t of textures)t.dispose?.();
-   source.data=null;coldImages.set(source,{address,textures});stats.imagesEvicted++;
+   source.data=null;coldImages.set(source,{address,textures});coldCountAdd(address.assembly,1);wantedColdDirty=true;coldVersion++;stats.imagesEvicted++;
    stats.imageBytesEstimateReleased+=data.width*data.height*4;
-   },()=>lastWantedImages.has(source)))evictEnqueued++;
+   },()=>lastWantedImages.has(source),address.compressed?(()=>{const mips=[...textures][0]?.mipmaps||[];const buffers=new Set(mips.map(m=>m.data?.buffer).filter(Boolean));let n=0;for(const b of buffers)n+=b.byteLength||0;return n;})():data.width*data.height*4))evictEnqueued++;
   }
   if(evictEnqueued&&evictBudget!==Infinity)recordEvict('enqueue',{added:evictEnqueued});
-  pumpEvict();
+  pumpEvict();recomputeWantedCold(); /* deep-local-89 cache for O(1) report */
  }
  /* Cold payload that sits only under a culled eviction root (last
     scan's wanted set) must not hide/gate a visible assembly that
     merely shares the assembly id — that hiding is what forced the
     restore half of the churn loop. It renders as absent dressing
     until a target/pad demand restores it. */
- function isCold(root,excludeWanted=false){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(cold.has(o.geometry)&&!(excludeWanted&&lastWantedGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source)))found=true;});});return found;}
+ /* deep-local-91: early-exit stack walk (first cold hit wins,
+  * no traverse callback over the whole subtree) + per-root
+  * memo keyed by coldVersion with a 5 s TTL. Boolean semantics
+  * identical to the old full traverse, exclusions included. */
+ function coldWalk(root,excludeGeometries,excludeImages,excludeWanted){
+  const stack=[root];
+  while(stack.length){
+   const o=stack.pop();if(!o)continue;
+   const g=o.geometry;
+   if(g&&cold.has(g)&&!(excludeWanted&&lastWantedGeometries.has(g))&&!(excludeGeometries&&excludeGeometries.has(g)))return true;
+   if(coldImages.size){
+    let hit=false;
+    imageUses(o,source=>{if(!hit&&coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source))&&!(excludeImages&&excludeImages.has(source)))hit=true;});
+    if(hit)return true;
+   }
+   const kids=o.children;if(kids)for(let i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+  return false;
+ }
+ function coldMemoised(root,slot,excludeGeometries,excludeImages,excludeWanted){
+  if(!cold.size&&!coldImages.size)return false;
+  if(!root||typeof root!=='object')return coldWalk(root,excludeGeometries,excludeImages,excludeWanted);
+  const now=Date.now();let memo=coldMemo.get(root);
+  if(memo&&memo.version===coldVersion&&now-memo.at<5000){
+   const hit=memo[slot];
+   if(hit&&hit.eg===excludeGeometries&&hit.ei===excludeImages&&hit.ew===!!excludeWanted)return hit.result;
+  }else memo={version:coldVersion,at:now};
+  const result=coldWalk(root,excludeGeometries,excludeImages,excludeWanted);
+  memo[slot]={eg:excludeGeometries,ei:excludeImages,ew:!!excludeWanted,result};
+  coldMemo.set(root,memo);
+  return result;
+ }
+ function isCold(root,excludeWanted=false){return coldMemoised(root,'isCold',null,null,excludeWanted);}
  // Cold payload inside root EXCLUDING named geometry/image sets: the
  // retired second stage's cold propulsion geometry lives inside the
  // upper assembly, but the capsule the cabin camera sits in is
  // resident — that cold payload must never gate/hide the capsule.
- function coldIn(root,excludeGeometries=null,excludeImages=null,excludeWanted=false){if(!cold.size&&!coldImages.size)return false;let found=false;root.traverse(o=>{if(o.geometry&&cold.has(o.geometry)&&!(excludeWanted&&lastWantedGeometries.has(o.geometry))&&!(excludeGeometries&&excludeGeometries.has(o.geometry)))found=true;if(coldImages.size)imageUses(o,source=>{if(coldImages.has(source)&&!(excludeWanted&&lastWantedImages.has(source))&&!(excludeImages&&excludeImages.has(source)))found=true;});});return found;}
- function coldByAssembly(){const out={};for(const entry of cold.values()){out[entry.assembly]=(out[entry.assembly]||0)+1;}for(const entry of coldImages.values()){const id=entry.address.assembly;out[id]=(out[id]||0)+1;}return out;}
- async function restoreAll(){evictQueue.length=0;evictQueued.clear();retiredAssemblies.clear();retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
- function retireAssemblies(ids){for(const id of ids||[])retiredAssemblies.add(id);
-   for(let i=restoreQueue.length-1;i>=0;i--)if(retiredAssemblies.has(restoreQueue[i].id)){const j=restoreQueue.splice(i,1)[0];pending.delete(j.id);pendingSince.delete(j.id);}
+ function coldIn(root,excludeGeometries=null,excludeImages=null,excludeWanted=false){return coldMemoised(root,'coldIn',excludeGeometries,excludeImages,excludeWanted);}
+ function coldByAssembly(){return Object.fromEntries(coldCounts);} /* deep-local-89 O(assemblies), maintained counters */
+ async function restoreAll(){evictQueue=[];evictHead=0;evictQueued.clear();evictQueuedBytes=0;retiredAssemblies.clear();wantedColdDirty=true;retryAfter.clear();consecutiveFailures.clear();for(let n=0;n<3&&(cold.size||coldImages.size);n++){scan([],false);await Promise.all([...pending.values()]);if(!pending.size&&retryAfter.size)break;}return cold.size===0&&coldImages.size===0;}
+ function retireAssemblies(ids){for(const id of ids||[])retiredAssemblies.add(id);wantedColdDirty=true;
+   for(let i=restoreQueue.length-1;i>=0;i--)if(retiredAssemblies.has(restoreQueue[i].id)){const j=restoreQueue.splice(i,1)[0];pending.delete(j.id);const _was=pendingSince.get(j.id);pendingSince.delete(j.id);if(_was&&_was===oldestPendingSince){oldestPendingSince=0;for(const v of pendingSince.values())if(!oldestPendingSince||v<oldestPendingSince)oldestPendingSince=v;}}
    return [...retiredAssemblies];}
- return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,clearRetired(){retiredAssemblies.clear();},pumpEvict,report:()=>({...stats,evictQueued:evictQueue.length,evictCancelled,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:pendingSince.size?Date.now()-Math.min(...pendingSince.values()):0,wantedCold:[...cold.entries()].filter(([g,e])=>lastWantedGeometries.has(g)&&!retiredAssemblies.has(e.assembly)).length+[...coldImages.entries()].filter(([src,e])=>lastWantedImages.has(src)&&!retiredAssemblies.has(e.address.assembly)).length,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
+ return {scan,isCold,coldIn,coldByAssembly,restoreAll,retireAssemblies,clearRetired(){retiredAssemblies.clear();wantedColdDirty=true;},pumpEvict,report:()=>({...stats,evictQueued:evictSize(),evictQueuedBytes,evictCancelled,evictErrors,evictBudget:evictBudget===Infinity?null:evictBudget,coldGeometries:cold.size,coldImages:coldImages.size,coldByAssembly:coldByAssembly(),loading:[...pending.keys()],queued:restoreQueue.map(j=>j.id),pendingAgeMs:oldestPendingSince?Date.now()-oldestPendingSince:0,wantedCold:wantedColdDirty?recomputeWantedCold():wantedColdCount,retiredAssemblies:[...retiredAssemblies],lastError:lastRestoreError})};
 }
-function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o;});return hit;}
+function named(root,name){return find98(root,name);} /* deep-local-98: first preorder match, early exit */
 
 /* Align a flame sprite (child of a legacy stage group) under the V60
  * visual root's base centre. The stage-group-to-visual-root offset is
@@ -551,7 +960,7 @@ function named(root,name){let hit;root.traverse(o=>{if(!hit&&o.name===name)hit=o
 function alignFlame(T,stage,flame,visualRoot,baseY,drop){
  if(!stage||!flame||!visualRoot||!T.Box3||!Number.isFinite(baseY))return false;
  try{
-  const box=new T.Box3().setFromObject(visualRoot);
+  const box=box98(new T.Box3(),visualRoot);
   if(!box||!Number.isFinite(box.min.y+box.max.y))return false;
   const center=box.getCenter(new T.Vector3());
   /* Bounds give the stage axis (x/z centre); height uses the known
@@ -559,8 +968,8 @@ function alignFlame(T,stage,flame,visualRoot,baseY,drop){
    * and would skew box.min.y. */
   const base=new T.Vector3(center.x,baseY,center.z);
   if(!Number.isFinite(base.x+base.y+base.z))return false;
-  stage.updateWorldMatrix(true,false);
-  const local=stage.worldToLocal(base.clone());
+  updateWorldMatrix98(stage,true,false);
+  const local=worldToLocal98(stage,base.clone());
   if(!Number.isFinite(local.x+local.y+local.z))return false;
   local.y-=drop; /* stage groups yaw only at load: local y is world y */
   flame.position.copy(local);
@@ -578,7 +987,7 @@ function alignFlame(T,stage,flame,visualRoot,baseY,drop){
  // matrices remain automatic: moving any ancestor propagates normally.
 function freezeStaticPad(root){
  let frozen=0;
- root.traverse(o=>{
+ walk98(root,o=>{
   if(o===root||o.matrixAutoUpdate!==true||typeof o.updateMatrix!=='function'||o.isSkinnedMesh||o.isBone)return;
   o.updateMatrix();o.matrixAutoUpdate=false;frozen++;
  });
@@ -621,10 +1030,10 @@ function freezeRigid(T,root,clips,protectedNodes=[]){
   }
  }catch(e){return stats;}
  const excluded=new Set();
- root.traverse(o=>{
-  if(/^V60_return_(effects|original_geometry_fragments)$/.test(o.name||''))o.traverse(n=>excluded.add(n));
+ walk98(root,o=>{
+  if(/^V60_return_(effects|original_geometry_fragments)$/.test(o.name||''))walk98(o,n=>excluded.add(n));
  });
- root.traverse(o=>{
+ walk98(root,o=>{
   if(keep.has(o)){stats.protected++;return;}
   if(targets.has(o)){stats.clipTargets++;return;}
   if(excluded.has(o)||o.matrixAutoUpdate!==true||typeof o.updateMatrix!=='function'||o.isSkinnedMesh||o.isBone){stats.skipped++;return;}
@@ -692,7 +1101,7 @@ function dedupeMaterials(T,root,clips,allow=()=>true){
   if(node)targets.add(node);
  }}catch(e){return stats;}
  const canonical=new Map();
- root.traverse(o=>{
+ walk98(root,o=>{
   if(!allow(o)||targets.has(o)||!o.isMesh||Array.isArray(o.material)||!o.material)return;
   const sig=materialSignature(o.material);if(!sig)return;
   stats.materials++;
@@ -717,12 +1126,12 @@ function batchRigid(T,root,clips,protectedNodes=[],allow=()=>true,classify=null)
   if(p.objectName||!['position','quaternion','scale','rotation','visible','morphTargetInfluences'].includes(p.propertyName)){targets.add(node);anchors.add(node);continue;}
   targets.add(node);anchors.add(node);
  }}catch(e){return stats;}
- root.updateWorldMatrix(true,true);
+ updateWorldMatrix98(root,true,true);
  const sets=new Map();
- root.traverse(o=>{
+ walk98(root,o=>{
   if(!allow(o)||!batchEligible(o)||targets.has(o)||!o.visible)return;
-  let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}
-  if(!p||!p.visible)return;
+  let p=null,_badAnc=false;ancestors98(o.parent,function(q){if(anchors.has(q)){p=q;return false;}if(!q.visible){_badAnc=true;return false;}}); /* deep-local-98 */
+  if(_badAnc||!p||!p.visible)return;
   const matrix=new T.Matrix4().copy(p.matrixWorld);
   if(Math.abs(matrix.determinant())<1e-12)return;
   matrix.invert().multiply(o.matrixWorld);
@@ -776,13 +1185,13 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
  for(const clip of clips)for(const tr of clip.tracks){
   try{const p=T.PropertyBinding.parseTrackName(tr.name),node=T.PropertyBinding.findNode(root,p.nodeName);if(node){anchors.add(node);targets.add(node);}}catch(e){return stats;}
  }
- root.updateWorldMatrix(true,true);
+ updateWorldMatrix98(root,true,true);
  const sets=new Map();
- root.traverse(o=>{
+ walk98(root,o=>{
   const g=o.geometry,m=o.material;
   if(!allow(o)||!batchEligible(o)||targets.has(o)||!o.visible)return;
   if(!g.attributes.position||g.attributes.position.count>60000||Object.values(g.attributes).some(a=>a.isInterleavedBufferAttribute)||['position','normal','tangent'].some(k=>g.attributes[k]&&(g.attributes[k].normalized||!(g.attributes[k].array instanceof Float32Array))))return;
-  let p=o.parent;while(p&&!anchors.has(p)){if(!p.visible)return;p=p.parent;}if(!p||!p.visible)return;
+  let p=null,_badAnc=false;ancestors98(o.parent,function(q){if(anchors.has(q)){p=q;return false;}if(!q.visible){_badAnc=true;return false;}});if(_badAnc||!p||!p.visible)return; /* deep-local-98 */
   const matrix=new T.Matrix4().copy(p.matrixWorld);if(Math.abs(matrix.determinant())<1e-12)return;
   matrix.invert().multiply(o.matrixWorld);if(!(matrix.determinant()>0)||!matrix.elements.every(Number.isFinite))return;
   const schema=Object.keys(g.attributes).sort().map(k=>{const a=g.attributes[k];return [k,a.itemSize,a.normalized,a.array.constructor.name].join('/');}).join(',');
@@ -877,7 +1286,7 @@ async function mergeRigid(T,root,clips,protectedNodes=[],allow=()=>true,maxBytes
 const transmissionAuthored=new WeakMap();
 function applyTransmissionGate(root,allowed){
  const seen=new Set();let changed=0;
- root?.traverse?.(o=>{
+ walk98(root,o=>{
   for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[]){
    if(!m||seen.has(m))continue;seen.add(m);
    let authored=transmissionAuthored.get(m);
@@ -896,22 +1305,22 @@ function applyTransmissionGate(root,allowed){
  return {materials,changed,allowed:!!allowed};
 }
 
-window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid};
+window.LunxModel={freezeStaticPad,freezeRigid,batchEligible,applyTransmissionGate,createGeometryResidency,createColdResourceManager,dedupeMaterials,materialSignature,createPoseCache,landingExhaustEngine,physicalReturnSnapshot,clipFractions,boosterPitchAngle,splashRadius,splashState,disposeLegacy,MISSION_CLIPS,batchRigid,mergeRigid,walkStats98};
 
 /* Broaden only the static ground supports. Do not scale the vehicle,
  * tower shaft, access arm, or any animated attachment point. */
 function widenFoundations(T,root,L,parent){
  const platform=named(root,'Launch_platform'),tower=named(root,'Launch_tower');
  if(!platform||!tower||!T.Box3||!T.BoxGeometry)return null;
- root.updateMatrixWorld(true);
- const pb=new T.Box3().setFromObject(platform),tb=new T.Box3(),limit=root.position.y+8;
- tower.traverse(o=>{if(!o.isMesh||!o.geometry)return;const b=new T.Box3().setFromObject(o);if(!b.isEmpty()&&b.max.y<=limit&&b.min.y>=root.position.y-1)tb.union(b);});
+ updateMatrixWorld98(root,true);
+ const pb=box98(new T.Box3(),platform),tb=new T.Box3(),limit=root.position.y+8;
+ walk98(tower,o=>{if(!o.isMesh||!o.geometry)return;const b=box98(new T.Box3(),o);if(!b.isEmpty()&&b.max.y<=limit&&b.min.y>=root.position.y-1)tb.union(b);});
  if(tb.isEmpty())return null;
- let mat;platform.traverse(o=>{if(!mat&&o.isMesh&&o.material?.isMeshStandardMaterial&&/concrete/i.test(o.material.name))mat=o.material;});
+ let mat;walk98(platform,o=>{if(!mat&&o.isMesh&&o.material?.isMeshStandardMaterial&&/concrete/i.test(o.material.name))mat=o.material;});
  mat=mat||new T.MeshStandardMaterial({color:0x777b7e,roughness:.93,metalness:0});
  const make=(name,b,f,y,h)=>{
   const size=b.getSize(new T.Vector3()),center=b.getCenter(new T.Vector3());
-  const m=new T.Mesh(new T.BoxGeometry(size.x*f,h,size.z*f),mat);m.name=name;m.position.copy(parent.worldToLocal(new T.Vector3(center.x,y+h/2,center.z)));m.receiveShadow=true;m.castShadow=true;parent.add(m);
+  const m=new T.Mesh(new T.BoxGeometry(size.x*f,h,size.z*f),mat);m.name=name;m.position.copy(worldToLocal98(parent,new T.Vector3(center.x,y+h/2,center.z)));m.receiveShadow=true;m.castShadow=true;parent.add(m);
   return {mesh:m,before:[size.x,size.z],after:[size.x*f,size.z*f],factor:f};
  };
  const p=make('V60 widened launch foundation',pb,1.2,L.padDeckY+.015,.38);
@@ -920,11 +1329,11 @@ function widenFoundations(T,root,L,parent){
 }
 function alignLandingZone(T,L,lz){
  if(!lz)return null;
- lz.updateWorldMatrix(true,true);const b=new T.Box3().setFromObject(lz),center=b.getCenter(new T.Vector3());
+ updateWorldMatrix98(lz,true,true);const b=box98(new T.Box3(),lz),center=b.getCenter(new T.Vector3());
  const y=(L.siteGrade?.cap??(L.lzPos.y-.35))+.04;
- const from=lz.parent.worldToLocal(center.clone()),to=lz.parent.worldToLocal(new T.Vector3(L.lzPos.x,center.y+y-b.min.y,L.lzPos.z));
- lz.position.add(to.sub(from));lz.updateMatrixWorld(true);
- const after=new T.Box3().setFromObject(lz),c=after.getCenter(new T.Vector3());
+ const from=worldToLocal98(lz.parent,center.clone()),to=worldToLocal98(lz.parent,new T.Vector3(L.lzPos.x,center.y+y-b.min.y,L.lzPos.z));
+ lz.position.add(to.sub(from));updateMatrixWorld98(lz,true);
+ const after=box98(new T.Box3(),lz),c=after.getCenter(new T.Vector3());
  L.lzPos.y=after.max.y;L.landingVisual=lz;return {center:c.toArray(),bottom:after.min.y,deck:after.max.y};
 }
 
@@ -940,9 +1349,9 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  if(!upper||!clip)throw Error('Original V60 return assembly or parachute clip missing');
  const group=new T.Group();group.name='Original V60 physical return';group.add(model);
  // Hide siblings on the ancestry path while retaining original transforms.
- for(let n=upper;n&&n!==model;n=n.parent)for(const sibling of n.parent.children)if(sibling!==n)sibling.visible=false;
+ ancestors98(upper,function(n){if(n===model)return false;if(n.parent)for(const sibling of n.parent.children)if(sibling!==n)sibling.visible=false;}); /* deep-local-98 */
  const stage2=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));if(stage2)stage2.visible=false;
- group.updateMatrixWorld(true);
+ updateMatrixWorld98(group,true);
  const finishReport=window.UniverseVehicleDetail?.apply(T,null,upper,stage2,{dragonOnly:true});
  if(!finishReport?.assemblies?.dragon?.meshes)throw Error('Original Dragon exterior finish unavailable');
  // Apply the same authored cabin/window refinement used by the launch loader.
@@ -959,8 +1368,8 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
   if(clean&&poseKey==='cold')return {...visual.report(),variant,clip:clip.name,clipFraction:0,drogueFraction:0,mainFraction:0};
   poseKey=clean?'cold':null;
   action.time=fraction*clip.duration;mixer.update(0);
-  model.position.copy(initial);group.updateWorldMatrix(true,true);visual.set(snapshot);
-  visual.body.localToWorld(center.copy(visual.capsuleCenter));group.worldToLocal(center);model.position.sub(center);group.updateWorldMatrix(true,true);
+  model.position.copy(initial);updateWorldMatrix98(group,true,true);visual.set(snapshot);
+  localToWorld98(visual.body,center.copy(visual.capsuleCenter));worldToLocal98(group,center);model.position.sub(center);updateWorldMatrix98(group,true,true);
   return {...visual.report(),variant,clip:clip.name,clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
  }
  /* Static local matrices (see freezeRigid): the only writers into this
@@ -972,7 +1381,7 @@ window.LunxModel.loadPhysicalReturn=async function(T,variant=window.LunxAssets.D
  const frozenTransforms=freezeRigid(T,model,[clip]);
  group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.userData.assetVariant=variant;group.userData.landingKit=false;
  // Keep the actual authored camera under the original animated capsule hierarchy.
- const cabinCamera=upper.getObjectByName('V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
+ const cabinCamera=find98(upper,'V33_Cabin_camera')||gltf.cameras.find(c=>/V33.*cabin/i.test(c.name));
  group.visible=false;return {group,pose,draco:visual.draco,variant,finishReport,cabinHeroReport,frozenTransforms,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
 };
 
@@ -984,9 +1393,9 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
  const model=gltf.scene,upper=named(model,'V26_Upper_stack_visual_ROOT');
  if(!upper)throw Error('Original V60 upper assembly missing');
  const group=new T.Group();group.name='LUNX Dragon X V61';group.add(model);
- for(let n=upper;n&&n!==model;n=n.parent)for(const sibling of n.parent.children)if(sibling!==n)sibling.visible=false;
+ ancestors98(upper,function(n){if(n===model)return false;if(n.parent)for(const sibling of n.parent.children)if(sibling!==n)sibling.visible=false;}); /* deep-local-98 */
  const stage2=upper.children.find(o=>o.name.toLowerCase().replace(/[^a-z0-9]/g,'').includes('secondstage'));if(stage2)stage2.visible=false;
- group.updateMatrixWorld(true);
+ updateMatrixWorld98(group,true);
  const section=window.UniverseVehicleDetail?.dragonSection(T,upper);
  if(!section||section.source==='visual midpoint fallback')throw Error('V60 capsule interface not verified');
  const {root:body,inv,center,y,bounds,frame}=section;
@@ -996,7 +1405,7 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
  // Fit the interface to the painted pressure-shell exterior, not the
  // overall bounding box (which includes protruding vehicle hardware).
  const envelopeRadius=diameter*Math.min(scale.x,scale.z)*.5,shellRadii=[],point=new T.Vector3();
- body.traverse(o=>{
+ walk98(body,o=>{
   if(!o.isMesh||!/Dragon_outer_surface_A_panel/i.test(o.name)||!o.geometry?.attributes?.position)return;
   const pos=o.geometry.attributes.position;
   for(let i=0;i<pos.count;i++){
@@ -1009,11 +1418,11 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
  const sampledRadius=shellRadii.length>=24?shellRadii[Math.floor((shellRadii.length-1)*.97)]:null;
  const radius=sampledRadius!==null&&sampledRadius>=1&&sampledRadius<=envelopeRadius?sampledRadius:envelopeRadius;
  const module=window.UniverseDescentVisual.makeDragonXModule(T,radius);
- const capsuleShield=window.UniverseVehicleDetail.ensureCapsuleShield(T,section);group.updateMatrixWorld(true);
+ const capsuleShield=window.UniverseVehicleDetail.ensureCapsuleShield(T,section);updateMatrixWorld98(group,true);
  const keep=new Set();let clipped=0,hidden=0,cabin=0,exterior=0,refinished=0,originalShieldMeshes=0;
  // Preserve authored V60 exterior paint, logos, glass and all PBR maps.
  // The dormant landing kit must not alter original capsule materials.
- body.traverse(o=>{
+ walk98(body,o=>{
   if(!o.isMesh||!o.geometry?.attributes?.position)return;keep.add(o);
   if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
   const matrix=inv.clone().multiply(o.matrixWorld),b=o.geometry.boundingBox.clone().applyMatrix4(matrix);
@@ -1025,15 +1434,15 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   }
   if(o.visible){exterior++;o.castShadow=true;o.receiveShadow=true;}
  });
- upper.traverse(o=>{
+ walk98(upper,o=>{
   if(!o.isMesh)return;
-  let n=o,names=[];while(n&&n!==upper){names.push(n.name);n=n.parent;}const path=names.join('/');
+  let names=[];ancestors98(o,function(n){if(n===upper)return false;names.push(n.name);});const path=names.join('/'); /* deep-local-98 */
   if(/DragonCabin_Interior/i.test(path)){cabin++;return;}
   if(keep.has(o))return;
   if(/trunk|crew_adapter_join|V13_visual_junction_trim|solar/i.test(path)){o.visible=false;hidden++;}
  });
  if(!exterior||!cabin)throw Error('Original V60 exterior or cabin geometry unavailable');
- model.position.add(new T.Vector3(-base.x,module.baseY-base.y,-base.z));group.add(module.group);group.updateMatrixWorld(true);
+ model.position.add(new T.Vector3(-base.x,module.baseY-base.y,-base.z));group.add(module.group);updateMatrixWorld98(group,true);
  const clips=gltf.animations.filter(c=>/V26_Dragon_(?:nose_cone_open|hatch_open_close)|V26_Parachute_compartment_and_deployment/.test(c.name));
  const mixer=new T.AnimationMixer(model),actions=new Map();
  for(const c of clips){const a=mixer.clipAction(c);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;a.play();a.paused=true;a.time=0;actions.set(c.name,a);}mixer.update(0);
@@ -1065,14 +1474,14 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
   const {GLTFExporter}=await import('./lib/three-r180/examples/jsm/exporters/GLTFExporter.js');
   const saved={visible:group.visible,position:group.position.clone(),quaternion:group.quaternion.clone(),scale:group.scale.clone()};
   group.visible=true;group.position.set(0,0,0);group.quaternion.identity();group.scale.setScalar(1);
-  const legClip=module.makeLegClip(),shieldClip=module.makeShieldClip();group.updateMatrixWorld(true);
+  const legClip=module.makeLegClip(),shieldClip=module.makeShieldClip();updateMatrixWorld98(group,true);
   let decodeRenderer=null,decodeGeometry=null,decodeMaterial=null,decodeScene=null,decodeCamera=null;
   const decoded=new Map(),dataMaps=new Map(),restoredMaps=[];
   try{
    // GLTFExporter merges roughness and metalness with a 2D canvas.
    // The rim-derived original shield uses authored Uint8 DataTextures;
    // convert those exact pixels for export, then restore live materials.
-   group.traverse(o=>{if(!o.isMesh)return;for(const m of (Array.isArray(o.material)?o.material:[o.material])){
+   walk98(group,o=>{if(!o.isMesh)return;for(const m of (Array.isArray(o.material)?o.material:[o.material])){
     if(!m)continue;for(const key of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','alphaMap']){
      const t=m[key],im=t?.image;if(!t?.isDataTexture||!im?.data||!(im.data instanceof Uint8Array||im.data instanceof Uint8ClampedArray)||im.data.length!==im.width*im.height*4)continue;
      let c=dataMaps.get(t);if(!c){const cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(im.data),im.width,im.height),0,0);c=new T.CanvasTexture(cv);c.name=t.name;c.colorSpace=t.colorSpace;c.flipY=t.flipY;c.wrapS=t.wrapS;c.wrapT=t.wrapT;c.minFilter=t.minFilter;c.magFilter=t.magFilter;c.offset.copy(t.offset);c.repeat.copy(t.repeat);c.rotation=t.rotation;c.center.copy(t.center);c.channel=t.channel;c.userData={...t.userData,mimeType:'image/png'};dataMaps.set(t,c);}
@@ -1104,7 +1513,7 @@ window.LunxModel.loadDragonX=async function(T,variant=window.LunxAssets.DRAGON_S
    }
    return await exporter.parseAsync(group,{binary:true,onlyVisible:true,trs:true,animations:[...clips,legClip,shieldClip],maxTextureSize:2048});
   }
-  finally{for(const {m,key,t} of restoredMaps)m[key]=t;for(const t of dataMaps.values())t.dispose();for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);group.updateMatrixWorld(true);}
+  finally{for(const {m,key,t} of restoredMaps)m[key]=t;for(const t of dataMaps.values())t.dispose();for(const t of decoded.values())t.dispose();decodeGeometry?.dispose();decodeMaterial?.dispose();if(decodeRenderer){decodeRenderer.dispose();decodeRenderer.forceContextLoss();}group.visible=saved.visible;group.position.copy(saved.position);group.quaternion.copy(saved.quaternion);group.scale.copy(saved.scale);updateMatrixWorld98(group,true);}
  }
  group.visible=false;return {group,pose,returnPose,variant,vehicle:'dragon-x',module,original:model,clips:[...actions.keys()],frozenTransforms,exportGLB};
 };
@@ -1116,14 +1525,14 @@ window.loadLunxAsset=async function(T,L,parent,file){
  const stage=async label=>{try{window.UniverseLaunchProgress?.({label,detail:'Binding original materials, animations and physics.'});}catch(e){}await new Promise(r=>typeof setTimeout==='function'?setTimeout(r,0):r());};
  const gltf=file.parsedGLTF||await window.LunxAssets.load(file,T);
  const root=gltf.scene;const booster=named(root,'V26_Booster_visual_ROOT'),upper=named(root,'V26_Upper_stack_visual_ROOT');if(!booster||!upper)throw Error('Expected LUNX V26+ assembly');
- let towerMeshes=0,vehicleMeshes=0;root.traverse(o=>{if(o.isMesh){vehicleMeshes++;let p=o;while(p){if(/tower|strongback|crew.?access/i.test(p.name)){towerMeshes++;break;}p=p.parent;}}});
+ let towerMeshes=0,vehicleMeshes=0;walk98(root,o=>{if(o.isMesh){vehicleMeshes++;ancestors98(o,function(p){if(/tower|strongback|crew.?access/i.test(p.name)){towerMeshes++;return false;}});}}); /* deep-local-98 */
  if(!towerMeshes||!vehicleMeshes||!gltf.animations?.length)throw Error('Original tower, vehicle or animation assembly missing');
- const originalResources={geometries:new Set(),materials:new Set(),textures:new Set()};root.traverse(o=>collectResources(o,originalResources));
+ const originalResources={geometries:new Set(),materials:new Set(),textures:new Set()};walk98(root,o=>collectResources(o,originalResources));
  L.lunxRoot=root;root.visible=false;L.originalAssembly={towerMeshes,vehicleMeshes,clips:gltf.animations.length,partitioned:!!gltf.partitioned,ownedNodes:gltf.ownerCount||null};
  // Verified V60 local bounds: booster bottom 4.008 m; tower foundation y≈0, platform bottom -0.24 m.
- const baseY=L.padDeckY ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);parent.updateMatrixWorld(true);
+ const baseY=L.padDeckY ?? (L.padPos.y-1.4);root.position.set(L.padPos.x-14,baseY+.24,L.padPos.z);parent.add(root);L.padPos.y=root.position.y+4.008;L.falcon.position.copy(L.padPos);updateMatrixWorld98(parent,true);
  const lz=named(root,'V26_Landing_zone_visual_ASSEMBLY');
- if(lz&&L.siteGrade&&T.BoxGeometry)L.landingReport=alignLandingZone(T,L,lz);else if(lz){const lp=lz.parent.worldToLocal(L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
+ if(lz&&L.siteGrade&&T.BoxGeometry)L.landingReport=alignLandingZone(T,L,lz);else if(lz){const lp=worldToLocal98(lz.parent,L.lzPos.clone());lz.position.copy(lp);lz.position.y+=.25;}
  if(L.siteGrade)L.foundationReport=widenFoundations(T,root,L,parent);
  L.lunxRoot=root;root.userData.foundationY=root.position.y;
  // Water's transmission causes an extra whole-scene opaque submission
@@ -1144,7 +1553,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // site, never the booster, capsule, articulated objects or inspection meshes.
  const production=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  if(production&&typeof T.InstancedMesh==='function'){
-  const siteStatic=o=>{let p=o;while(p&&p!==root){if(p===booster||p===upper||p===lz||/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section/i.test(p.name))return false;p=p.parent;}return p===root;};
+  const siteStatic=o=>{let ok=false,bad=false;ancestors98(o,function(p){if(p===root){ok=true;return false;}if(p===booster||p===upper||p===lz||/hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section/i.test(p.name)){bad=true;return false;}});return ok&&!bad;}; /* deep-local-98 */
   if(productionConstrained){batchStats.materialDedupe=dedupeMaterials(T,root,gltf.animations,siteStatic);
    /* Vehicle exterior exact-material dedupe (programs 212 in owner
       corrective log): identical signature => identical program and
@@ -1153,7 +1562,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
       engine internals, glazing, hatch/arm and animated targets are
       excluded — anything mutated per-mesh later stays distinct.
       No material is disposed: zero churn. */
-   const vehicleStatic=o=>{let p=o,veh=false;while(p&&p!==root){if(p===booster||p===upper)veh=true;if(/cabin|interior|seat|console|window|glass|hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|merlin|engine/i.test(p.name))return false;p=p.parent;}return veh&&p===root;};
+   const vehicleStatic=o=>{let veh=false,ok=false,bad=false;ancestors98(o,function(p){if(p===root){ok=true;return false;}if(p===booster||p===upper)veh=true;if(/cabin|interior|seat|console|window|glass|hatch|arm|elevator|hinge|water|exhaust|flame|crew|cutaway|section|merlin|engine/i.test(p.name)){bad=true;return false;}});return veh&&ok&&!bad;}; /* deep-local-98 */
    batchStats.vehicleMaterialDedupe=dedupeMaterials(T,root,gltf.animations,vehicleStatic);}
   const inst=batchRigid(T,root,gltf.animations,[booster,upper,lz,stage2Visual],siteStatic);
   batchStats.batches+=inst.batches;batchStats.instances+=inst.instances;batchStats.savedDraws+=inst.savedDraws;
@@ -1192,12 +1601,12 @@ window.loadLunxAsset=async function(T,L,parent,file){
   const a=mixer.clipAction(clip);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;actions[name]=a;
  }
  const offset=(stage,obj)=>stage.matrixWorld.clone().invert().multiply(obj.matrixWorld),b=offset(L.s1,booster),u=offset(L.s2,upper),tmp=new T.Matrix4();
- function follow(o,s,off){s.updateWorldMatrix(true,false);o.parent.updateWorldMatrix(true,false);tmp.copy(o.parent.matrixWorld).invert().multiply(s.matrixWorld).multiply(off);tmp.decompose(o.position,o.quaternion,o.scale);o.updateMatrix?.();o.updateWorldMatrix(true,false);o.matrixWorldNeedsUpdate=true;} /* batch125 root-only; scene update propagates children once */
+ function follow(o,s,off){updateWorldMatrix98(s,true,false);updateWorldMatrix98(o.parent,true,false);tmp.copy(o.parent.matrixWorld).invert().multiply(s.matrixWorld).multiply(off);tmp.decompose(o.position,o.quaternion,o.scale);o.updateMatrix?.();updateWorldMatrix98(o,true,false);o.matrixWorldNeedsUpdate=true;} /* batch125 root-only; scene update propagates children once */
  const poseCache=createPoseCache();let mixerEvaluations=0,mixerSkipped=0;
  function pose(name,f){const a=actions[name];if(!a||!poseCache.changed(name,clamp01(f)))return false;a.enabled=true;a.play();a.paused=true;a.time=clamp01(f)*a.getClip().duration;return true;}
  /* Flame sprites to the V60 stage bases (see header for exhaust
   * lights / smoke, which lunx-launch.js owns). */
- L.s2.updateWorldMatrix(true,false);
+ updateWorldMatrix98(L.s2,true,false);
  const s2BaseY=new T.Vector3().setFromMatrixPosition(L.s2.matrixWorld).y;
  const flameAligned={
   booster:alignFlame(T,L.s1,L.flame,booster,L.padPos.y,4),
@@ -1207,8 +1616,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // when the source pivots cannot be validated.
  if(flameAligned.booster&&window.UniverseFlame?.setNozzleAnchors&&L.flame?.worldToLocal){
   const markers=new Map();
-  booster.traverse(o=>{const m=String(o.name||'').match(/^V20_Merlin_(\d{2})_Ignition_Core(?:_\d+)?$/i);if(m&&!markers.has(+m[1])&&o.getWorldPosition)markers.set(+m[1],o);});
-  if(markers.size===9){L.flame.updateWorldMatrix(true,false);const points=Array.from(markers.values(),o=>L.flame.worldToLocal(o.getWorldPosition(new T.Vector3())));window.UniverseFlame.setNozzleAnchors(L.flame,points);}
+  walk98(booster,o=>{const m=String(o.name||'').match(/^V20_Merlin_(\d{2})_Ignition_Core(?:_\d+)?$/i);if(m&&!markers.has(+m[1])&&o.getWorldPosition)markers.set(+m[1],o);});
+  if(markers.size===9){updateWorldMatrix98(L.flame,true,false);const points=Array.from(markers.values(),o=>worldToLocal98(L.flame,getWorldPosition98(o,new T.Vector3())));window.UniverseFlame.setNozzleAnchors(L.flame,points);}
  }
  /* Legacy geometry: hidden + GPU-released only now that the V60 has
   * loaded and validated. The old arrays contain transform anchors only;
@@ -1244,15 +1653,37 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const entry={o,kind,local:knownSphere.local.clone(),radius:knownSphere.radius,culled:false};
    renderAssemblies.push(entry);return entry;
   }
-  const box=new T.Box3().setFromObject(o),sphere=box.getBoundingSphere(new T.Sphere());
+  const box=box98(new T.Box3(),o),sphere=box.getBoundingSphere(new T.Sphere());
   if(!Number.isFinite(sphere.radius)||sphere.radius<=0)return null;
-  const local=o.worldToLocal(sphere.center.clone()),scale=o.getWorldScale(new T.Vector3());
+  const local=worldToLocal98(o,sphere.center.clone()),scale=getWorldScale98(o,new T.Vector3());
   const radius=sphere.radius/Math.max(scale.x,scale.y,scale.z,1e-8);
   const entry={o,kind,local,radius,culled:false};
   renderAssemblies.push(entry);return entry;
  }
- function collectSite(o){if(o===booster||o===upper)return;let containsVehicle=false;o.traverse(n=>{if(n===booster||n===upper)containsVehicle=true;});if(containsVehicle){for(const c of o.children)collectSite(c);}else registerAssembly(o,'site');}
- for(const c of root.children)collectSite(c);
+ /* deep-local-98: collectSite was hand recursion plus a full
+  * subtree traverse per node (O(n^2), stack-bound on a deep tree).
+  * A node contains the vehicle iff it is an ancestor of booster or
+  * upper, so one bounded ancestor set replaces every subtree scan;
+  * the site walk itself is iterative preorder, same registration
+  * order on a sane tree, each node once, capped. */
+ const _vehicleAncestors=new Set();
+ ancestors98(booster,function(n){_vehicleAncestors.add(n);});
+ ancestors98(upper,function(n){_vehicleAncestors.add(n);});
+ {const _seenSite=new Set(),_stackSite=[];let _walkedSite=0;
+  const _kids0=Array.isArray(root.children)?root.children:[];
+  for(let i=_kids0.length-1;i>=0;i--)_stackSite.push(_kids0[i]);
+  while(_stackSite.length){
+   const o=_stackSite.pop();
+   if(!o||typeof o!=='object')continue;
+   if(_seenSite.has(o)){walkStats98.sharedSkipped++;continue;}
+   if(_walkedSite>=MAX_WALK98){walkStats98.truncated+=1+_stackSite.length;break;}
+   _seenSite.add(o);_walkedSite++;
+   if(o===booster||o===upper)continue;
+   if(_vehicleAncestors.has(o)){
+    const kids=Array.isArray(o.children)?o.children:[];
+    for(let i=kids.length-1;i>=0;i--)_stackSite.push(kids[i]);
+   }else registerAssembly(o,'site');
+  }}
  const boosterAssembly=registerAssembly(booster,'booster');registerAssembly(upper,'upper');registerAssembly(L.importedPad,'pad');
  /* Falcon Heavy side cores (universe-heavy.js): clones of the V60
   * booster sharing its geometry/materials/textures — one GPU copy
@@ -1271,7 +1702,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  function ensureHeavyCores(){
   const H=window.UniverseHeavy;
   if(heavyState.created||!H)return heavyState.created;
-  const sourceNodes=[];booster.traverse(o=>sourceNodes.push(o));
+  const sourceNodes=[];walk98(booster,o=>sourceNodes.push(o));
   const indexOf=new Map(sourceNodes.map((o,i)=>[o,i]));
   const clipIndices=new Set();
   try{
@@ -1329,7 +1760,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     * per-mesh intersectsFrustum shim LunxAssets.adopt installed on
     * the originals; the renderer calls that method on every culled
     * mesh. Re-home the clone exactly as adopt re-homed the source. */
-   core.root.traverse(o=>{
+   walk98(core.root,o=>{
     const proto=(v,C)=>{if(v&&C&&C.prototype)Object.setPrototypeOf(v,C.prototype);};
     proto(o.position,T.Vector3);proto(o.scale,T.Vector3);
     proto(o.quaternion,T.Quaternion);proto(o.rotation,T.Euler);
@@ -1356,7 +1787,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     if(dst.isMesh&&!exhaustSet.has(i)&&H.classifyBoosterMesh){
      const fin=src.userData?.v60Finish||null;
      let path=null;
-     if(!fin||!fin.kind){path=[];for(let p=src.parent;p&&p!==booster;p=p.parent)path.push(p.name||'');}
+     if(!fin||!fin.kind){path=[];ancestors98(src.parent,function(p){if(p===booster)return false;path.push(p.name||'');});} /* deep-local-98 */
      const kind=H.classifyBoosterMesh({name:src.name,path,fin,
       materialName:Array.isArray(src.material)?'':(src.material?.name||'')});
      const sphere=dst.geometry?.boundingSphere||
@@ -1396,7 +1827,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    core.root.matrixAutoUpdate=true;
    const anchor=L.heavyAnchors?.[id];
    if(anchor)follow(core.root,anchor,b);
-   core.root.updateMatrix();core.root.updateMatrixWorld(true);
+   core.root.updateMatrix();updateMatrixWorld98(core.root,true);
    freezeRigid(T,core.root,[],[core.root]);
    core.assembly=registerAssembly(core.root,'booster',
     boosterAssembly?{local:boosterAssembly.local,radius:boosterAssembly.radius}:null);
@@ -1407,7 +1838,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     for(const rec of core.lodRecords){
      if(rec.kind!=='merlin')continue;
      const wc=rec.center.clone().applyMatrix4(rec.o.matrixWorld);
-     const lc=core.root.worldToLocal(wc);
+     const lc=worldToLocal98(core.root,wc);
      if(!bay)bay={min:lc.clone(),max:lc.clone()};
      else{bay.min.min(lc);bay.max.max(lc);}
     }
@@ -1428,9 +1859,9 @@ window.loadLunxAsset=async function(T,L,parent,file){
   try{
    const anchor=L.heavyAnchors?.['side-left'];
    if(anchor&&L.heavyCones){
-    booster.updateWorldMatrix(true,true);anchor.updateWorldMatrix(true,false);
-    const box=new T.Box3().setFromObject(booster);
-    const anchorY=anchor.getWorldPosition(new T.Vector3()).y;
+    updateWorldMatrix98(booster,true,true);updateWorldMatrix98(anchor,true,false);
+    const box=box98(new T.Box3(),booster);
+    const anchorY=getWorldPosition98(anchor,new T.Vector3()).y;
     const topM=box.max.y-anchorY;
     if(Number.isFinite(topM)&&topM>10){
      heavyState.coneBaseM=topM-0.3;
@@ -1458,7 +1889,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     core.root.matrixAutoUpdate=true;
     const anchor=L.heavyAnchors?.[id];
     if(anchor)follow(core.root,anchor,b);
-    core.root.updateMatrix();core.root.updateMatrixWorld(true);
+    core.root.updateMatrix();updateMatrixWorld98(core.root,true);
     core.root.visible=true;
    }
    else{core.root.visible=false;core.root.removeFromParent();}
@@ -1536,7 +1967,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  function heavyReport(includeResidency=false){
   const H=window.UniverseHeavy;
   const clones=Object.values(heavyState.cores).map(c=>c.root);
-  const wp=o=>{try{return o.getWorldPosition(new T.Vector3()).toArray().map(v=>+v.toFixed(2));}catch(e){return null;}};
+  const wp=o=>{try{return getWorldPosition98(o,new T.Vector3()).toArray().map(v=>+v.toFixed(2));}catch(e){return null;}};
   const report={vehicle:heavyState.vehicle,created:heavyState.created,
    cores:Object.fromEntries(Object.entries(heavyState.cores).map(([id,c])=>[id,{nodes:c.cloneNodes.length,inScene:!!c.root.parent,visible:c.root.visible,legFraction:c.legFraction??null,finFraction:c.finFraction??null,
     culled:!!c.assembly?.culled,rootWorld:wp(c.root),
@@ -1684,22 +2115,22 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // Include imported pad GPU allocations and any site instancing buffers.
  // Only source-addressable original V60 buffers qualify for CPU eviction.
  const gpuResources={geometries:new Set(),materials:new Set(),textures:new Set()};
- root.traverse(o=>collectResources(o,gpuResources));
- L.importedPad?.traverse(o=>collectResources(o,gpuResources));
- const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?32:Infinity,disposeBudget:productionConstrained?48:Infinity /* deferred-crash item 2: handoff dispose budgeted per frame, recorder dispose-queue */}); /* corrective: material dispose off — 2547 disposed/1981 restored = recompile storm, programs still 273 */
+ walk98(root,o=>collectResources(o,gpuResources));
+ walk98(L.importedPad,o=>collectResources(o,gpuResources));
+ const coldManager=createColdResourceManager(parent,gpuResources,{restoreCap:productionConstrained?32:Infinity,disposeBudget:productionConstrained?48:Infinity,disposeMaxMs:productionConstrained?4:Infinity /* deferred-crash item 2 + deep-local-73 maxMs */}); /* corrective: material dispose off — 2547 disposed/1981 restored = recompile storm, programs still 273 */
  const productionPaging=typeof location!=='undefined'&&!new URLSearchParams(location.search).has('launchqa');
  let detailColdRoots=0;
  // The propulsion stage is a distinct authored subtree. Never infer it
  // from altitude, material names or the capsule's visual bounds.
  const stage2Nodes=new Set(),stage2Only=new Set(),stage2Shared=new Set();
  if(stage2Visual&&stage2Visual!==upper){
-  stage2Visual.traverse(o=>stage2Nodes.add(o));
+  walk98(stage2Visual,o=>stage2Nodes.add(o));
   const overlapsCapsule=returnVisual?.body&&stage2Nodes.has(returnVisual.body);
   let containsCapsule=false;
-  if(returnVisual?.body)returnVisual.body.traverse(o=>{if(o===stage2Visual)containsCapsule=true;});
+  if(returnVisual?.body)walk98(returnVisual.body,o=>{if(o===stage2Visual)containsCapsule=true;});
   if(!overlapsCapsule&&!containsCapsule){
-   stage2Visual.traverse(o=>{if(o.geometry)stage2Only.add(o.geometry);});
-   parent.traverse(o=>{if(!stage2Nodes.has(o)&&o.geometry&&stage2Only.has(o.geometry))stage2Shared.add(o.geometry);});
+   walk98(stage2Visual,o=>{if(o.geometry)stage2Only.add(o.geometry);});
+   walk98(parent,o=>{if(!stage2Nodes.has(o)&&o.geometry&&stage2Only.has(o.geometry))stage2Shared.add(o.geometry);});
    for(const g of stage2Shared)stage2Only.delete(g);
   }
  }
@@ -1707,7 +2138,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  let upperDuplicateReleased=false;const stage2Policy=(g,source)=>upperDuplicateReleased||source.assembly!=='upper'||stage2Only.has(g);
  const stage2Images=new Set(),stage2ProtectedImages=new Set(),protectedData=new Set();
  if(stage2Only.size){
-  parent.traverse(o=>{
+  walk98(parent,o=>{
    const res={geometries:new Set(),materials:new Set(),textures:new Set()};collectResources(o,res);
    for(const t of res.textures){
     const source=t.source;
@@ -1724,7 +2155,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  // propulsion-only policy, so Dragon, heatshield and parachutes stay intact.
  const streamImages=new Set(stage2Images);
  for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource&&['site','booster'].includes(s.v60StreamSource.assembly))streamImages.add(s);}
- const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images,compressed)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images,compressed),stage2Policy,streamImages,{evictBudget:productionConstrained?48:Infinity}):null;
+ const geometryResidency=gltf.partitioned?createGeometryResidency(parent,originalResources.geometries,(id,targets,images,compressed)=>LunxAssets.reloadAssemblyGeometry(T,id,targets,images,compressed),stage2Policy,streamImages,{evictBudget:productionConstrained?48:Infinity,evictMaxMs:productionConstrained?4:Infinity} /* deep-local-73 maxMs */):null;
  const hasColdPayload=()=>{const r=geometryResidency?.report();return !!(r&&(r.coldGeometries||r.coldImages));};
  let stage2RetiredAt=null,stage2Cold=false,stage2WasRetired=false,qaResidencyHold=false;
  const stage2Report=()=>({identified:!!stage2Visual,exclusiveGeometries:stage2Only.size,exclusiveImageSources:stage2Images.size,sharedProtected:stage2Shared.size,retired:stage2WasRetired,cold:stage2Cold,awaitingRestore:!!(stage2Visual&&geometryResidency?.isCold(stage2Visual)),policy:'retired propulsion stage only; capsule, heat shield, cabin and parachute remain resident'});
@@ -1884,7 +2315,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    // user follows the booster) are not demanded and must not block
    // the restore gate; effective LOD hiding still uses distance below.
    if(!authoredVisible(o)){a.culled=true;a.pixels=0;culled++;if(a.coldSince===undefined&&(a.kind==='site'||a.kind==='pad'))a.coldSince=now;a.predictSample=null;continue;}
-   o.localToWorld(center.copy(a.local));o.getWorldScale(scale);
+   localToWorld98(o,center.copy(a.local));getWorldScale98(o,scale);
    const radius=a.radius*Math.max(Math.abs(scale.x),Math.abs(scale.y),Math.abs(scale.z));
    const d=center.distanceTo(cam.position),near=Math.max(0,d-radius);
    const pixels=2*radius*focal/Math.max(near,1);a.pixels=pixels;
@@ -1951,7 +2382,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }),{demanded:waitingIds});
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
- const exhaustNodes=[];booster.traverse(o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
+ const exhaustNodes=[];walk98(booster,o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
  let landingExhaustReport=null;
  let splashRing=null;
  function showSplash(x,y,z,speedMps){
@@ -1964,7 +2395,19 @@ window.loadLunxAsset=async function(T,L,parent,file){
  }
  function update(st){
   if(qaResidencyHold)return;
-  const H=window.UniverseCabinHero,_now=performance.now();if(H&&_now-(update._cabinAt||0)>=200){update._cabinAt=_now;H.updateTelemetry(upper,H.launchData(st),_now);} /* 5Hz screens, not per-frame alloc */
+  /* deep-local-91: cabin screens redraw 3x 1024x512 canvases +
+   * texture re-uploads on every changed key (clock/altitude
+   * change constantly in flight). At 5 Hz in exterior views —
+   * where the screens are inside the sealed capsule and cannot
+   * be seen — that was ~30 MB/s of upload through ascent for
+   * nothing. Mirror the destination path's batch194 gate:
+   * 200 ms in cabin-family views, 2 s outside (screens still
+   * fresh within 2 s, and entering a cabin view redraws within
+   * 200 ms because _cabinAt is already stale). */
+  const H=window.UniverseCabinHero,_now=performance.now();
+  if(H){const _camMode=window.UniverseLaunchCam?.mode?.()||'ground';
+   const _cabinMs=['cabin','screens','window-fwd','window-side'].includes(_camMode)?200:2000;
+   if(_now-(update._cabinAt||0)>=_cabinMs){update._cabinAt=_now;H.updateTelemetry(upper,H.launchData(st),_now);}}
   restoreVisibility();sceneLodRestore(true);
   for(const q of exhaustNodes)if(q.prior!==null){q.o.visible=q.prior;q.prior=null;}
   if(previewAction&&!st){
@@ -1989,7 +2432,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    if(sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
   }
   if(returnVisual){
-   if(st?.returnSnap){const wanted=L.s2.getWorldPosition(new T.Vector3()),actual=returnVisual.body.localToWorld(returnVisual.capsuleCenter.clone());const delta=upper.parent.worldToLocal(wanted).sub(upper.parent.worldToLocal(actual));upper.position.add(delta);upper.updateMatrixWorld(true);}
+   if(st?.returnSnap){const wanted=getWorldPosition98(L.s2,new T.Vector3()),actual=localToWorld98(returnVisual.body,returnVisual.capsuleCenter.clone());const delta=worldToLocal98(upper.parent,wanted).sub(worldToLocal98(upper.parent,actual));upper.position.add(delta);updateMatrixWorld98(upper,true);}
    returnVisual.set(st?.returnSnap||null);
    returnVisual.draco?.update(st?.returnSnap?globalThis.UniverseDraco?.command(st.returnSnap.propulsion):st?.snap?.escape,st?.returnSnap?.t??st?.snap?.t??0);
   }
@@ -2004,8 +2447,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
   previewAction=mixer.clipAction(clip);previewAction.reset();previewAction.paused=false;previewAction.enabled=true;previewAction.setLoop(T.LoopRepeat,Infinity);previewAction.clampWhenFinished=false;previewAction.play();
   return true;
  }
- const lights=[];if(mobile||productionConstrained)root.traverse /* batch124 weak desktop 6-light cull too (26 GLTF lights) */(o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light')lights.push(o);}); /* batch110 plasma light constant-count, never culled */let lastLight=0;
- function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:o.getWorldPosition(p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
+ const lights=[];if(mobile||productionConstrained)walk98(root,o=>{if(o.isPointLight&&o.name!=='V60_return_plasma_light')lights.push(o);}); /* batch110 plasma light constant-count, never culled */let lastLight=0;
+ function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:getWorldPosition98(o,p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  let adoptedCapsule=null; /* takeover-9 */
  L.model={
   update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
@@ -2017,7 +2460,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   splashAt:function(x,y,z,speedMps){return showSplash(x,y,z,speedMps);},
   heavy:{setVehicle:setHeavyVehicle,report:heavyReport,vehicle:()=>heavyState.vehicle,cores:()=>heavyState.cores},
   disposeSceneryLOD(){sceneryLOD?.dispose();},
-  pumpDisposeQueues(){const a=coldManager.pumpDispose();const b=geometryResidency?.pumpEvict?.()||0;return {disposed:a,evicted:b,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},
+  pumpDisposeQueues(){const a=coldManager.pumpDispose();const b=geometryResidency?.pumpEvict?.()||0;return {disposed:a,evicted:b,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},evictionPending(){return (coldManager.report().disposeQueued||0)+(geometryResidency?.report().evictQueued||0);}, /* deep-local-71 pure read, no pump */
   /* anticipate-2: after separation/handoff the site and landed
    * boosters are far/subpixel; release their GPU/CPU residency
    * immediately instead of waiting out the 12 s cold grace
@@ -2060,12 +2503,13 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['site','booster']):[];
    coldManager.setDisposeMaterials?.(true); /* program residency: see releaseFarResidency */
    lastColdScan=0;coldScan(now,true,new Map());
-   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},releaseUpperDuplicate(keep){if(upperDuplicateReleased)return{already:true};upperDuplicateReleased=true;let imgs=0,shared=0;for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource?.assembly==='upper'){/* takeover-8 */if(keep&&keep.has(s.data))shared++;streamImages.add(s);imgs++;}}for(const a of renderAssemblies)if(a.kind==='upper'){a.culled=true;a.coldSince=performance.now()-12001;if(a.o)a.o.visible=false;}const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['upper']):[];coldManager.setDisposeMaterials?.(true);lastColdScan=0;coldScan(performance.now(),true,new Map());return{upperImagesEligible:imgs,sharedImagesReleased:shared,retiredAssemblies:retired,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},adoptCapsule(){ /* takeover-9: the destination capsule IS the launch capsule — reparent the flown upper stack, no second parse, no duplicate residency. Returned to the launch hierarchy on reset. */
+   return {moment:moment||null,assembliesReleased:released,stage2Retired:!!stage2WasRetired,retiredAssemblies:retired,kept:'capsule-visual',disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},releaseUpperDuplicate(keep){if(upperDuplicateReleased)return{already:true};upperDuplicateReleased=true;let imgs=0,shared=0;for(const t of originalResources.textures){const s=t.source;if(s?.v60StreamSource?.assembly==='upper'){/* takeover-8 */if(keep&&keep.has(s.data))shared++;streamImages.add(s);imgs++;}}for(const a of renderAssemblies)if(a.kind==='upper'){a.culled=true;a.coldSince=performance.now()-12001;if(a.o)a.o.visible=false;}const retired=geometryResidency?.retireAssemblies?geometryResidency.retireAssemblies(['upper']):[];coldManager.setDisposeMaterials?.(true);lastColdScan=0;coldScan(performance.now(),true,new Map());return{upperImagesEligible:imgs,sharedImagesReleased:shared,retiredAssemblies:retired,disposeQueued:coldManager.report().disposeQueued,evictQueued:geometryResidency?.report().evictQueued||0};},canAdoptCapsule(){return !!adoptedCapsule||!!(returnVisual&&upper.parent);}, /* deep-local-73 adoption success keying */
+  adoptCapsule(){ /* takeover-9: the destination capsule IS the launch capsule — reparent the flown upper stack, no second parse, no duplicate residency. Returned to the launch hierarchy on reset. */
    if(adoptedCapsule)return adoptedCapsule.wrapper;
    if(!returnVisual||!upper.parent)return null;
    restoreVisibility();sceneLodRestore();heavyLodRestore();
    const parent=upper.parent,local={p:upper.position.clone(),q:upper.quaternion.clone(),s:upper.scale.clone()};
-   upper.updateWorldMatrix(true,false);const world=upper.matrixWorld.clone();
+   updateWorldMatrix98(upper,true,false);const world=upper.matrixWorld.clone();
    const group=new T.Group();group.name='Original V60 physical return (launch capsule adopted)';group.add(upper);
    world.decompose(upper.position,upper.quaternion,upper.scale);
    if(stage2Visual)stage2Visual.visible=false;upper.visible=true;
@@ -2077,11 +2521,11 @@ window.loadLunxAsset=async function(T,L,parent,file){
     if(clean&&poseKey==='cold')return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
     poseKey=clean?'cold':null;
     if(clip){clip.enabled=true;clip.play();clip.paused=true;clip.time=fraction*clip.getClip().duration;mixer.update(0);}
-    upper.position.copy(base);group.updateWorldMatrix(true,true);returnVisual.set(snapshot);
-    returnVisual.body.localToWorld(center.copy(returnVisual.capsuleCenter));group.worldToLocal(center);upper.position.sub(center);group.updateWorldMatrix(true,true);
+    upper.position.copy(base);updateWorldMatrix98(group,true,true);returnVisual.set(snapshot);
+    localToWorld98(returnVisual.body,center.copy(returnVisual.capsuleCenter));worldToLocal98(group,center);upper.position.sub(center);updateWorldMatrix98(group,true,true);
     return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
    }
-   const cabinCamera=upper.getObjectByName('V33_Cabin_camera');
+   const cabinCamera=find98(upper,'V33_Cabin_camera');
    const s2Home=stage2Visual?stage2Visual.position.clone():null;
    const stage2Separation=function(ageS){ /* batch155 visible S2 separation */
     if(!stage2Visual||!s2Home)return false;
@@ -2092,7 +2536,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const wrapper={group,draco:returnVisual.draco,pose,stage2Separation,variant:'launch-adopted',adopted:true,finishReport:detailReport,cabinHeroReport,cabinCamera:cabinCamera?.isPerspectiveCamera?cabinCamera:null,updateCockpit:data=>window.UniverseCabinHero?.updateTelemetry(upper,data),cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper)};
    group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.visible=true; /* deep-local-32 adopted capsule never hidden */
    adoptedCapsule={wrapper,parent,local};return wrapper;},
-  releaseAdoptedCapsule(){if(!adoptedCapsule)return false;const{parent,local}=adoptedCapsule;adoptedCapsule=null;parent.add(upper);upper.position.copy(local.p);upper.quaternion.copy(local.q);upper.scale.copy(local.s);if(stage2Visual)stage2Visual.visible=true;upper.updateMatrixWorld(true);return true;},
+  releaseAdoptedCapsule(){if(!adoptedCapsule)return false;const{parent,local}=adoptedCapsule;adoptedCapsule=null;parent.add(upper);upper.position.copy(local.p);upper.quaternion.copy(local.q);upper.scale.copy(local.s);if(stage2Visual)stage2Visual.visible=true;updateMatrixWorld98(upper,true);return true;},
   reset(){this.releaseAdoptedCapsule();streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();upperDuplicateReleased=false;for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
@@ -2102,8 +2546,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
    const target=assembly==='upper'?stage2Visual:booster;
    if(!target||assembly==='upper'&&!stage2Only.size)throw Error('Unverified independent '+assembly+' geometry');
    const candidates=new Set(),protectedGeometries=new Map();
-   target.traverse(o=>{const g=o.geometry;if(g?.userData?.v60StreamSource?.assembly===assembly&&originalResources.geometries.has(g)&&g.attributes.position&&stage2Policy(g,g.userData.v60StreamSource))candidates.add(g);});
-   if(assembly==='upper')upper.traverse(o=>{if(o.geometry?.attributes?.position&&!stage2Nodes.has(o))protectedGeometries.set(o.geometry,o.geometry.attributes.position);});
+   walk98(target,o=>{const g=o.geometry;if(g?.userData?.v60StreamSource?.assembly===assembly&&originalResources.geometries.has(g)&&g.attributes.position&&stage2Policy(g,g.userData.v60StreamSource))candidates.add(g);});
+   if(assembly==='upper')walk98(upper,o=>{if(o.geometry?.attributes?.position&&!stage2Nodes.has(o))protectedGeometries.set(o.geometry,o.geometry.attributes.position);});
    async function digest(g){
     const parts=Object.entries(g.attributes).sort(([a],[b])=>a.localeCompare(b));if(g.index)parts.push(['index',g.index]);
     const out=[];for(const [key,a] of parts){const buf=a.array;const hash=await crypto.subtle.digest('SHA-256',new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength));out.push([key,a.itemSize,a.normalized,Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')]);}return JSON.stringify(out);
@@ -2114,7 +2558,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     const out=[];for(const m of t.mipmaps||[]){const a=m.data;const hash=await crypto.subtle.digest('SHA-256',new Uint8Array(a.buffer,a.byteOffset,a.byteLength));out.push([m.width,m.height,Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')]);}return JSON.stringify(out);
    }
    const textureCandidates=new Set();
-   target.traverse(o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const t of Object.values(m))if(t?.isCompressedTexture&&t.source?.v60StreamSource?.compressed&&streamImages.has(t.source))textureCandidates.add(t);});
+   walk98(target,o=>{for(const m of Array.isArray(o.material)?o.material:o.material?[o.material]:[])for(const t of Object.values(m))if(t?.isCompressedTexture&&t.source?.v60StreamSource?.compressed&&streamImages.has(t.source))textureCandidates.add(t);});
    for(const t of textureCandidates)if(t.mipmaps?.length)mipFingerprints.set(t,await mipDigest(t));
    const before=geometryResidency.report(),fingerprints=new Map();
    for(const g of [...candidates].slice(0,8))fingerprints.set(g,await digest(g));

@@ -14,19 +14,37 @@ class Vec{
  set(x,y,z){this.x=x;this.y=y;this.z=z;return this;}
  copy(v){this.x=v.x;this.y=v.y;this.z=v.z;return this;}
  clone(){return new Vec(this.x,this.y,this.z);}
+ /* deep-local-98: bounded helpers use real vector/matrix math. */
+ add(v){this.x+=v.x;this.y+=v.y;this.z+=v.z;return this;}
+ sub(v){this.x-=v.x;this.y-=v.y;this.z-=v.z;return this;}
+ multiplyScalar(s){this.x*=s;this.y*=s;this.z*=s;return this;}
+ min(v){this.x=Math.min(this.x,v.x);this.y=Math.min(this.y,v.y);this.z=Math.min(this.z,v.z);return this;}
+ max(v){this.x=Math.max(this.x,v.x);this.y=Math.max(this.y,v.y);this.z=Math.max(this.z,v.z);return this;}
+ applyMatrix4(m){const e=m.elements,x=this.x,y=this.y,z=this.z;
+  this.x=e[0]*x+e[4]*y+e[8]*z+e[12];this.y=e[1]*x+e[5]*y+e[9]*z+e[13];
+  this.z=e[2]*x+e[6]*y+e[10]*z+e[14];return this;}
  setFromMatrixPosition(){this.set(0,150,0);return this;}
 }
 class Mat{
- clone(){return new Mat();}
- copy(){return this;}
- invert(){return this;}
+ constructor(){this.elements=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];}
+ clone(){const m=new Mat();m.elements=this.elements.slice();return m;}
+ copy(m){this.elements=m.elements.slice();return this;}
+ invert(){const e=this.elements,r=[e[0],e[4],e[8],0,e[1],e[5],e[9],0,e[2],e[6],e[10],0,0,0,0,1];
+  r[12]=-(r[0]*e[12]+r[4]*e[13]+r[8]*e[14]);r[13]=-(r[1]*e[12]+r[5]*e[13]+r[9]*e[14]);
+  r[14]=-(r[2]*e[12]+r[6]*e[13]+r[10]*e[14]);this.elements=r;return this;}
  multiply(){return this;}
- decompose(pos){pos.set(0,0,0);}
+ multiplyMatrices(a,b){const ae=a.elements,be=b.elements,r=new Array(16);
+  for(let c=0;c<4;c++)for(let row=0;row<4;row++){let s=0;
+   for(let k=0;k<4;k++)s+=ae[k*4+row]*be[c*4+k];r[c*4+row]=s;}
+  this.elements=r;return this;}
+ decompose(pos,quat,scale){pos.set(0,0,0);if(scale)scale.set(1,1,1);}
 }
 class Obj{
  constructor(name=''){this.name=name;this.children=[];this.parent=null;
-  this.position=new Vec();this.quaternion={};this.scale=new Vec(1,1,1);
-  this.visible=true;this.userData={};this.matrixWorld=new Mat();}
+  this.position=new Vec();this.quaternion={x:0,y:0,z:0,w:1,clone(){return{x:0,y:0,z:0,w:1};}};this.scale=new Vec(1,1,1);
+  this.visible=true;this.userData={};this.matrixWorld=new Mat();this.matrix=new Mat();
+  this.matrixAutoUpdate=true;this.matrixWorldAutoUpdate=true;this.matrixWorldNeedsUpdate=false;}
+ updateMatrix(){}
  add(...objs){for(const o of objs){o.parent=this;this.children.push(o);}return this;}
  traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);}
  updateMatrixWorld(){}
@@ -35,7 +53,9 @@ class Obj{
  getWorldScale(v){return v.set(1,1,1);}
 }
 function disposable(extra={}){return{disposed:0,dispose(){this.disposed++;},...extra};}
-function mesh(name,material){const o=new Obj(name);o.isMesh=true;o.geometry=disposable();o.material=material;return o;}
+function mesh(name,material){const o=new Obj(name);o.isMesh=true;o.geometry=disposable();
+ /* bounds centre (10,35,20), height 70: flame alignment asserted in world coords */
+ o.geometry.boundingBox={min:new Vec(9,0,19),max:new Vec(11,70,21)};o.material=material;return o;}
 
 function fakeAction(clip){
  return{clip,enabled:false,paused:false,playing:false,time:0,
@@ -45,10 +65,19 @@ function fakeAction(clip){
 const fakeTHREE={
  LoopOnce:1,LoopRepeat:2,Vector3:Vec,Matrix4:Mat,Sphere:class{constructor(){this.center=new Vec();this.radius=1;}},
  Box3:class{
-  setFromObject(obj){this.min={y:0};this.max={y:70};
-   this.center=obj.userData.boxCenter||{x:0,z:0};return this;}
-  getCenter(v){v.set(this.center.x,0,this.center.z);return v;}
-  getBoundingSphere(s){s.center.set(this.center.x,35,this.center.z);s.radius=35;return s;}
+  constructor(){this.min=new Vec(Infinity,Infinity,Infinity);this.max=new Vec(-Infinity,-Infinity,-Infinity);}
+  makeEmpty(){this.min.set(Infinity,Infinity,Infinity);this.max.set(-Infinity,-Infinity,-Infinity);return this;}
+  isEmpty(){return this.max.x<this.min.x;}
+  copy(b){this.min.copy(b.min);this.max.copy(b.max);return this;}
+  union(b){this.min.min(b.min);this.max.max(b.max);return this;}
+  expandByPoint(p){this.min.min(p);this.max.max(p);return this;}
+  applyMatrix4(m){const mn=this.min.clone(),mx=this.max.clone();this.makeEmpty();
+   for(const x of[mn.x,mx.x])for(const y of[mn.y,mx.y])for(const z of[mn.z,mx.z])
+    this.expandByPoint(new Vec(x,y,z).applyMatrix4(m));return this;}
+  getCenter(v){return v.copy(this.min).add(this.max).multiplyScalar(.5);}
+  getSize(v){return v.copy(this.max).sub(this.min);}
+  getBoundingSphere(s){this.getCenter(s.center);
+   s.radius=this.isEmpty()?0:this.max.clone().sub(this.min).multiplyScalar(.5).x*0+35;return s;}
  },
  AnimationMixer:class{
   constructor(root){this.root=root;this.stopped=0;}

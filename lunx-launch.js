@@ -1,5 +1,310 @@
 (function(){
 'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 // Browser GPU visual fluid: density, heat, velocity; not validated CFD.
 const wgsl=`
 struct Cell { v:vec4f, q:vec4f, }
@@ -185,33 +490,86 @@ class Volume{
   this.packer=await createDensityPacker(d,this.n,this.params,this.buf);if(this.dead){this.release();return;}
   this.read=d.createBuffer({size:this.packer.size,usage:U.COPY_DST|U.MAP_READ});
   this.readbackBytes=0;this.readbackSteps=0;this.ready=true;
-  d.lost.then(()=>{if(this.dead)return;this.ready=false;this.failed=true;this.mesh.visible=false;});
+  d.lost.then(()=>{if(this.dead)return;this.ready=false;this.mesh.visible=false;
+   /* deep-local-89 tranche C: device loss killed the volume for
+    * the session; fall back to the CPU solver (worker first)
+    * exactly like a WebGPU init failure. Same density field. */
+   this.release();this.initCPU();});
+ }
+ /* deep-local-90 fluid state carry: checkpoint (full solver
+  * state, from the worker every 8 steps or snapshotted from a
+  * local solver at handover) survives respawn; where state
+  * genuinely cannot be restored (GPU velocity/heat never leave
+  * the GPU, grid shrink, no checkpoint yet) the loss is
+  * recorded on this.fluidStateLoss + a recorder event, and
+  * density is seeded from the packed field instead of zero. */
+ recordFluidLoss(loss){
+  this.fluidStateLoss=loss;
+  try{window.UniverseFlightRecorder?.event('fluid-state',loss,true);}catch(e){}
+ }
+ seedSolver(solver,source){
+  if(this.fluidCheckpoint){
+   const r=solver.restoreState(this.fluidCheckpoint);
+   if(r.restored){this.recordFluidLoss({kind:source,restored:['velocity','density','temperature','pressure'],lost:[],checkpointAgeSteps:this.fluidCheckpointAgeSteps||0,sanitized:r.sanitized});return true;}
+  }
+  let peak=0;for(let i=0;i<this.data.length;i++)if(this.data[i]>peak)peak=this.data[i];
+  if(peak>0&&solver.density.length===this.data.length){
+   for(let i=0;i<this.data.length;i++)solver.density[i]=this.data[i]/255*3;
+   this.recordFluidLoss({kind:source,restored:['density-packed'],lost:['velocity','temperature','pressure']});
+   return true;
+  }
+  if(this.fluidCheckpoint||peak>0)this.recordFluidLoss({kind:source,restored:[],lost:['velocity','density','temperature','pressure'],reason:this.fluidCheckpoint?'grid-mismatch':'density-grid-mismatch'});
+  return false;
  }
  initCPU(forceLocal=false){
   if(this.dead)return false;
   if(!window.UniverseFluid?.createFluidSolver){this.failed=true;return false;}
-  this.n=Math.min(16,this.n);this.data=new Uint8Array(this.n**3);this.tex.image={data:this.data,width:this.n,height:this.n,depth:this.n};this.tex.needsUpdate=true;
+  const prevN=this.n,prevData=this.data;
+  this.n=Math.min(16,this.n);if(!this.data||this.data.length!==this.n**3)this.data=new Uint8Array(this.n**3); /* deep-local-89 respawn keeps the live density field */this.tex.image={data:this.data,width:this.n,height:this.n,depth:this.n};this.tex.needsUpdate=true;
+  if(prevN!==this.n&&prevData&&prevData.some(v=>v>0)&&!this.fluidCheckpoint)this.recordFluidLoss({kind:'grid-shrink',restored:[],lost:['velocity','density','temperature','pressure'],from:prevN,to:this.n});
   this.cpuOptions={nx:this.n,ny:this.n,nz:this.n,cellSize:this.extent/this.n,boundary:'open',jacobiIterations:this.pressureIterations??window.UniverseRuntime?.effects()?.pressureIterations??16,buoyancy:1.3,smokeWeight:.1,confinement:.4,densityDissipation:.12,temperatureDissipation:.22};
   if(!forceLocal&&typeof Worker==='function'){
    try{
-    const worker=this.cpuWorker=new Worker(new URL('universe-fluid-worker.js',location.href));
-    this.ready=false;this.failed=false;this.cpuJob=0;
-    const fail=()=>{if(this.dead||this.cpuWorker!==worker)return;clearTimeout(this.cpuTimer);worker.terminate();this.cpuWorker=null;this.busy=false;this.initCPU(true);};
+    /* Local carry hands its exact state to the respawned worker. */
+    if(this.cpu){this.fluidCheckpoint=this.cpu.snapshotState();this.fluidCheckpointAgeSteps=0;}
+    const worker=this.cpuWorker=new Worker(window.UniverseBuild.versionedUrl('universe-fluid-worker.js',location.href));
+    this.ready=false;this.failed=false;this.cpuJob=0;this.cpuWorkerSuccesses=0;
+    const fail=()=>{if(this.dead||this.cpuWorker!==worker)return;clearTimeout(this.cpuTimer);worker.terminate();this.cpuWorker=null;this.busy=false;
+     /* deep-local-89: one worker failure used to pin the solver
+      * to the synchronous main-thread path for the session.
+      * Local solver carries the volume meanwhile; the worker
+      * respawns bounded (3 attempts, 5/10/15 s backoff), then
+      * local is final — a broken worker script cannot loop.
+      * deep-local-90: failures reset only after 100 successful
+      * steps (below) — one success then death used to reset the
+      * counter and respawn-storm for the whole session. */
+     this.cpuWorkerFailures=(this.cpuWorkerFailures||0)+1;
+     this.initCPU(true);
+     if(this.cpuWorkerFailures<=3&&!this.dead){clearTimeout(this.cpuRespawnTimer);this.cpuRespawnTimer=setTimeout(()=>{this.cpuRespawnTimer=null;if(!this.dead&&!this.cpuWorker)this.initCPU();},5000*this.cpuWorkerFailures);}};
     this.failCPUWorker=fail;
     worker.onerror=fail;
     worker.onmessage=({data:m})=>{
      if(this.dead||this.cpuWorker!==worker)return;
      if(m.error){fail();return;}
-     if(m.type==='ready'){clearTimeout(this.cpuTimer);this.ready=true;return;}
+     if(m.type==='ready'){clearTimeout(this.cpuTimer);this.ready=true;
+      /* State now lives in the worker; drop the local solver
+       * instead of retaining its fields unused (checkpoint is
+       * the carry if this worker dies). */
+      this.cpu=null;
+      if(this.fluidCheckpoint)this.recordFluidLoss(m.restored?{kind:'worker-respawn',restored:['velocity','density','temperature','pressure'],lost:[],checkpointAgeSteps:this.fluidCheckpointAgeSteps||0,sanitized:m.sanitized||0}:{kind:'worker-respawn',restored:[],lost:['velocity','density','temperature','pressure'],reason:m.restoreReason||'not-restored'});
+      return;}
      if(m.epoch!==this.epoch||m.id!==this.cpuJob)return;
      clearTimeout(this.cpuTimer);this.busy=false;
      if(!(m.density instanceof ArrayBuffer)||m.density.byteLength!==this.data.length){fail();return;}
+     if(++this.cpuWorkerSuccesses>=100)this.cpuWorkerFailures=0;
+     if(m.checkpoint){this.fluidCheckpoint=m.checkpoint;this.fluidCheckpointAgeSteps=0;}
+     else this.fluidCheckpointAgeSteps=(this.fluidCheckpointAgeSteps||0)+1;
      this.data.set(new Uint8Array(m.density));this.publishDensity();
     };
-    this.cpuTimer=setTimeout(fail,10000);worker.postMessage({type:'init',options:this.cpuOptions,epoch:this.epoch});return true;
+    this.cpuTimer=setTimeout(fail,10000);worker.postMessage({type:'init',options:this.cpuOptions,epoch:this.epoch,checkpoint:this.fluidCheckpoint||null});return true;
    }catch(e){this.cpuWorker?.terminate();this.cpuWorker=null;clearTimeout(this.cpuTimer);}
   }
-  try{this.cpu=UniverseFluid.createFluidSolver(this.cpuOptions);this.failed=false;this.ready=true;return true;}catch(e){this.failed=true;this.ready=false;console.warn('CPU volume unavailable',e);return false;}
+  try{this.cpu=UniverseFluid.createFluidSolver(this.cpuOptions);this.seedSolver(this.cpu,forceLocal?'worker-death-local-carry':'cpu-fallback');this.failed=false;this.ready=true;return true;}catch(e){this.failed=true;this.ready=false;console.warn('CPU volume unavailable',e);return false;}
  }
  runCPU(dt,pos,thrust,vent,amount,wind){
   const c=pos.clone().sub(this.origin),sources=[],h=this.extent/this.n;
@@ -228,11 +586,18 @@ class Volume{
   this.publishDensity();
  }
  publishDensity(){const b=densityBounds(this.data,this.n);this.densitySupport=b;this.mat.uniforms.densityMin.value.set(...b.min);this.mat.uniforms.densityMax.value.set(...b.max);this.tex.needsUpdate=true;this.mesh.visible=b.peak>2;}
- release(){clearTimeout(this.cpuTimer);this.cpuWorker?.terminate();this.cpuWorker=null;if(this.packer){this.packer.dispose();this.packer=null;}if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();this.buf=null;this.read=null;this.params=null;this.groups=null;this.cpu=null;}
- reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.publishDensity();if(this.cpuWorker){clearTimeout(this.cpuTimer);this.busy=false;this.cpuWorker.postMessage({type:'reset',epoch:this.epoch});if(!this.ready)this.cpuTimer=setTimeout(this.failCPUWorker,10000);return;}if(this.cpu){this.cpu.reset();return;}if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
+ release(){clearTimeout(this.cpuTimer);clearTimeout(this.cpuRespawnTimer);this.cpuRespawnTimer=null;this.cpuWorker?.terminate();this.cpuWorker=null;if(this.packer){this.packer.dispose();this.packer=null;}if(this.projection){this.projection.dispose();this.projection=null;}for(const b of [...(this.buf||[]),this.read,this.params])if(b)b.destroy();this.buf=null;this.read=null;this.params=null;this.groups=null;this.cpu=null;}
+ reset(){this.epoch++;this.acc=0;this.time=0;this.data.fill(0);this.fluidCheckpoint=null;this.fluidCheckpointAgeSteps=0;this.fluidStateLoss=null;this.publishDensity();if(this.cpuWorker){clearTimeout(this.cpuTimer);this.busy=false;this.cpuWorker.postMessage({type:'reset',epoch:this.epoch});if(!this.ready)this.cpuTimer=setTimeout(this.failCPUWorker,10000);return;}if(this.cpu){this.cpu.reset();return;}if(this.ready){const e=this.d.createCommandEncoder();for(const b of this.buf)e.clearBuffer(b);this.d.queue.submit([e.finish()]);}}
  dispose(){this.dead=true;this.epoch++;this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mat.dispose();this.tex.dispose();if(this.cpuWorker||!this.busy)this.release();}
- async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.pressureIterations??(this.n<=24?16:24));this.packer.encode(e,this.i);e.copyBufferToBuffer(this.packer.buffer,0,this.read,0,this.packer.size);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Uint8Array(this.read.getMappedRange(),0,this.data.length);if(!this.dead&&epoch===this.epoch){this.readbackBytes+=this.packer.size;this.readbackSteps++;this.data.set(x);this.publishDensity();}this.read.unmap();}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('LUNX fluid step failed',e);}finally{this.busy=false;if(this.dead)this.release();}}
- update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;cam.getWorldPosition(eye);this.mesh.updateMatrixWorld(true);this.mesh.worldToLocal(eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
+ async run(p){this.busy=true;const epoch=this.epoch,d=this.d;try{d.queue.writeBuffer(this.params,0,p);const e=d.createCommandEncoder(),pass=e.beginComputePass();pass.setPipeline(this.pipe);pass.setBindGroup(0,this.groups[this.i]);pass.dispatchWorkgroups(Math.ceil(this.n/4),Math.ceil(this.n/4),Math.ceil(this.n/4));pass.end();this.i=1-this.i;this.projection.encode(e,this.i,this.pressureIterations??(this.n<=24?16:24));this.packer.encode(e,this.i);e.copyBufferToBuffer(this.packer.buffer,0,this.read,0,this.packer.size);d.queue.submit([e.finish()]);await this.read.mapAsync(GPUMapMode.READ);const x=new Uint8Array(this.read.getMappedRange(),0,this.data.length);if(!this.dead&&epoch===this.epoch){this.readbackBytes+=this.packer.size;this.readbackSteps++;this.data.set(x);this.publishDensity();}this.read.unmap();}catch(e){console.warn('LUNX fluid step failed',e);
+  /* deep-local-90: a GPU step failure (mapAsync/device) used to
+   * kill the volume for the session, unlike init failure and
+   * device loss which fall back. Same fallback here: density
+   * seeds the CPU solver from the last readback; GPU velocity/
+   * heat were never read back and are recorded lost. */
+  if(!this.dead){this.release();this.initCPU();}
+ }finally{this.busy=false;if(this.dead)this.release();}}
+ update(dt,pos,thrust,vent,amount,wind,cam){if(!this.ready)return false;this.acc=Math.min(.2,this.acc+dt);const eye=this.mat.uniforms.eye.value;getWorldPosition98(cam,eye);updateMatrixWorld98(this.mesh,true);worldToLocal98(this.mesh,eye);eye.addScalar(.5);const side=(eye.x>0&&eye.x<1&&eye.y>0&&eye.y<1&&eye.z>0&&eye.z<1)?this.T.BackSide:this.T.FrontSide;if(!window.UniverseGPU&&side!==this.mat.side){this.mat.side=side;this.mat.needsUpdate=true;}this.mat.uniforms.glow.value.copy(pos).sub(this.origin).multiplyScalar(1/this.extent);this.mat.uniforms.power.value=thrust;
  const quality=window.UniverseRuntime?.effects();this.mat.uniforms.samples.value=quality?.smokeSteps||56;this.mat.uniforms.adaptiveSteps.value=quality&&quality.name!=='high'?1:0;this.mat.uniforms.flatLighting.value=quality?.name==='low'?1:0;this.pressureIterations=quality?.pressureIterations;
  if(!this.busy&&this.acc>=Math.max((this.cpu||this.cpuWorker) ? .12 : .08,quality?.fluidInterval||0)&&(this.mesh.visible||thrust>0||vent>0)){const step=this.acc;this.acc=0;this.time+=step;if(this.cpu||this.cpuWorker){try{this.runCPU(step,pos,thrust,vent,amount,wind);return true;}catch(e){this.failed=true;this.ready=false;this.mesh.visible=false;console.warn('CPU volume failed',e);return false;}}const v=pos.clone().sub(this.origin);this.run(new Float32Array([this.n,step,this.extent/this.n,this.time,wind,1,0,0,v.x,v.y,v.z,thrust*amount,vent*amount,0,0,0]));}return true;}
 }
@@ -301,7 +666,7 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
     ignition overlapping boostback, seconds after separation — the
     compile storm behind the separation tab kill (2026-12-12).
     Intensity alone carries thrust; 0 lights nothing. */
- L.s1.getWorldPosition(L.exhaust.position);L.exhaust.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(L.s1.getWorldQuaternion(L._exQ??=new T.Quaternion()))); /* batch117 light below bells along vehicle axis, tilted entry too */
+ getWorldPosition98(L.s1,L.exhaust.position);L.exhaust.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(getWorldQuaternion98(L.s1,L._exQ??=new T.Quaternion()))); /* batch117 light below bells along vehicle axis, tilted entry too */
  /* batch60 booster entry glow from live thermal flux (physics already
     computed it; visual was missing). Sprite pre-created at pad. */
  var _heat=st?.snap?.booster?.thermal?.heatWm2||0;
@@ -311,7 +676,7 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
      touchdown speed, decays over ~4 s sim time. */
   if(st?.snap?.booster?.phase==='crashed'){if(L._crashT==null)L._crashT=st.snap.t;var _age=Math.max(0,st.snap.t-L._crashT);var _sp=Math.min(1,(st.snap.booster.touchdownSpeed||30)/60);var _fb=_sp*Math.exp(-_age/1.4);L.boosterGlow.material.opacity=Math.max(L.boosterGlow.material.opacity,_fb);L.boosterGlow.scale.setScalar(9+42*(1-Math.exp(-_age/0.8))*_sp);_glow=Math.max(_glow,_fb);}
   else{L._crashT=null;L.boosterGlow.scale.setScalar(9);}}
- var _fl=0.85+0.15*Math.sin((st?.t||0)*47.3)+0.08*Math.sin((st?.t||0)*113.7);var _eng=(st?.vehicle==='falcon-heavy'&&!st.sideSep)?27:9;L.exhaust.intensity=(280*thrust*(0.35+0.65*_eng/9))*_fl+_glow*_glow*160; /* batch111 Heavy 27 engines light pad brighter (flame lightFactor) */ /* batch83 exhaust light flickers with plume */L.s2.getWorldPosition(L.exhaust2.position);L.exhaust2.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(L.s2.getWorldQuaternion(L._exQ??=new T.Quaternion())));L.exhaust2.intensity=100*thrust2*_fl;
+ var _fl=0.85+0.15*Math.sin((st?.t||0)*47.3)+0.08*Math.sin((st?.t||0)*113.7);var _eng=(st?.vehicle==='falcon-heavy'&&!st.sideSep)?27:9;L.exhaust.intensity=(280*thrust*(0.35+0.65*_eng/9))*_fl+_glow*_glow*160; /* batch111 Heavy 27 engines light pad brighter (flame lightFactor) */ getWorldPosition98(/* batch83 exhaust light flickers with plume */L.s2,L.exhaust2.position);L.exhaust2.position.add((L._exTmp??=new T.Vector3()).set(0,-2,0).applyQuaternion(getWorldQuaternion98(L.s2,L._exQ??=new T.Quaternion())));L.exhaust2.intensity=100*thrust2*_fl;
  if(!st||st.t<0){
   /* Countdown pre-warm (owner liftoff kill, 2026-12-13): allocate the
      pad fluid domain, spawn its worker and compile its volume shader
@@ -333,7 +698,7 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
   try{window.UniverseFlightRecorder?.event('fluid-prewarm',{domain:'land',phase:fxPhase,grid:n},true);}catch(e){}
  }
  function pageDomain(id,pos,thrust,vent){
-  const active=amount>0&&(thrust>0||vent>0),world=parent.localToWorld(pos.clone()),distance=cam.getWorldPosition(new T.Vector3()).distanceTo(world);
+  const active=amount>0&&(thrust>0||vent>0),world=localToWorld98(parent,pos.clone()),distance=getWorldPosition98(cam,new T.Vector3()).distanceTo(world);
   f.idle[id]=active?0:f.idle[id]+Math.max(0,dt);
   let action=window.UniverseRuntime?.volumeResidency({active,visible:!!f[id]?.mesh.visible,distance,extent,idle:f.idle[id]})||'retain';
   /* A prewarmed landing domain is retained through descent
@@ -351,7 +716,7 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
  // Keep the billboards for initial fill, retired domains and failed solvers.
  const focal=(cam.userData.renderViewportHeight||innerHeight)/(2*Math.tan(cam.fov*Math.PI/360));
  const eye=L.effectEye??=new T.Vector3();
- parent.worldToLocal(cam.getWorldPosition(eye));
+ worldToLocal98(parent,getWorldPosition98(cam,eye));
  for(const id of ['pad','land']){
   const cloud=id==='pad'?L.smokeCloud:L.smokeCloudLZ;
   const domain=f[id],distance=eye.distanceTo(id==='pad'?L.padPos:L.lzPos);
@@ -362,5 +727,5 @@ if(L.model)L.model.update(st);/* Package C: follow() must refresh the V60 capsul
  if(ui.status.textContent!==status)ui.status.textContent=status;
  if(r1&&r2)L.smoke.forEach(s=>{s.visible=false;s.material.opacity=0;});return r1&&r2;}
 function reset(L){/* Owner 2026-12-15: chosen camera (walkthrough Follow / eye cycle) must persist through countdown and liftoff. resetSurfaceFalcon() calls this at ignition, so it must NOT reset the launch camera to ground; explicit exitLaunch() owns that reset. */if(L.lunxSky)L.lunxSky.visible=false;if(L.legacyClouds)L.legacyClouds.forEach(o=>o.visible=true);const hud=document.getElementById('lcCockpit');if(hud)hud.hidden=true;if(L.fx){L.fx.pad?.reset();L.fx.land?.reset();}for(const light of [L.exhaust,L.exhaust2])if(light){light.intensity=0;light.visible=true;/* never visibility-toggle: point-light count is baked into program keys (see update) */}if(L.model)L.model.reset();}
-window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds,effectiveGrid,fluidGridDecision,landingPrewarmDecision};
+window.Lunx={update,reset,buildSky,projectionWGSL,createProjection,createDensityPacker,groundEmission,densityBounds,effectiveGrid,fluidGridDecision,landingPrewarmDecision,walkStats98};
 })();

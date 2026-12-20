@@ -24,6 +24,7 @@ class V3 {
   length(){return Math.hypot(this.x,this.y,this.z);}
   applyMatrix4(m){const e=m.elements,x=this.x,y=this.y,z=this.z;
     this.x=e[0]*x+e[4]*y+e[8]*z+e[12];this.y=e[1]*x+e[5]*y+e[9]*z+e[13];this.z=e[2]*x+e[6]*y+e[10]*z+e[14];return this;}
+  setFromMatrixPosition(m){const e=m.elements;this.x=e[12];this.y=e[13];this.z=e[14];return this;}
 }
 const IDENTITY=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
 class Box3{
@@ -39,15 +40,31 @@ class Box3{
   getCenter(t){return t.copy(this.min).add(this.max).multiplyScalar(0.5);}
   getSize(t){return t.copy(this.max).sub(this.min);}
   clone(){const b=new Box3();b.min.copy(this.min);b.max.copy(this.max);return b;}
+  makeEmpty(){this.min=new V3(Infinity,Infinity,Infinity);this.max=new V3(-Infinity,-Infinity,-Infinity);return this;}
+  copy(b){this.min.copy(b.min);this.max.copy(b.max);return this;}
+  expandByPoint(p){this.min.min(p);this.max.max(p);return this;}
+  applyMatrix4(m){const mn=this.min.clone(),mx=this.max.clone();this.makeEmpty();
+    for(const x of[mn.x,mx.x])for(const y of[mn.y,mx.y])for(const z of[mn.z,mx.z])
+      this.expandByPoint(new V3(x,y,z).applyMatrix4(m));return this;}
 }
-const T={Vector3:V3,Box3,Matrix4:class{constructor(){this.elements=IDENTITY.slice();}}};
+class M4{constructor(){this.elements=IDENTITY.slice();}
+ copy(m){this.elements=m.elements.slice();return this;}
+ multiplyMatrices(a,b){const ae=a.elements,be=b.elements,r=new Array(16);
+  for(let c=0;c<4;c++)for(let row=0;row<4;row++){let s=0;for(let k=0;k<4;k++)s+=ae[k*4+row]*be[c*4+k];r[c*4+row]=s;}
+  this.elements=r;return this;}
+ invert(){const e=this.elements,r=[e[0],e[4],e[8],0,e[1],e[5],e[9],0,e[2],e[6],e[10],0,0,0,0,1];
+  r[12]=-(r[0]*e[12]+r[4]*e[13]+r[8]*e[14]);r[13]=-(r[1]*e[12]+r[5]*e[13]+r[9]*e[14]);
+  r[14]=-(r[2]*e[12]+r[6]*e[13]+r[10]*e[14]);this.elements=r;return this;}}
+const T={Vector3:V3,Box3,Matrix4:M4}; /* deep-local-98 real matrix fakes */
 function loadApi(){const sandbox={module:{exports:{}},console};sandbox.window=sandbox;
   vm.createContext(sandbox);vm.runInContext(src,sandbox,{filename:'universe-scene-lod.js'});
   return sandbox.module.exports;}
 const LOD=loadApi();
 let uid=0;
 function obj(name,extra={}){return{uuid:'u'+(++uid),name,children:[],parent:null,visible:true,userData:{},
-  matrixWorld:{elements:IDENTITY.slice()},updateWorldMatrix(){},worldToLocal(v){return v;},localToWorld(v){return v;},
+  position:new V3(),quaternion:{x:0,y:0,z:0,w:1},scale:new V3(1,1,1),
+  matrix:new M4(),matrixWorld:new M4(),matrixAutoUpdate:true,matrixWorldAutoUpdate:true,matrixWorldNeedsUpdate:false,
+  updateMatrix(){this.matrix.elements=[1,0,0,0,0,1,0,0,0,0,1,0,this.position.x,this.position.y,this.position.z,1];this.matrixWorldNeedsUpdate=true;},
   traverse(fn){fn(this);for(const c of this.children)c.traverse(fn);},
   getObjectByName(n){let h=null;this.traverse(x=>{if(!h&&x.name===n)h=x;});return h;},
   add(c){c.parent=this;this.children.push(c);return this;},...extra};}
@@ -56,6 +73,7 @@ function mesh(name,radius,tris=4,extra={}){
     geometry:{attributes:{position:{count:12}},index:{count:tris*3},
       boundingSphere:{center:new V3(0,0,0),radius}},...extra});
   m._bounds={min:new V3(-radius,-radius,-radius),max:new V3(radius,radius,radius)};
+  m.geometry.boundingBox={min:m._bounds.min.clone(),max:m._bounds.max.clone()};
   return m;}
 function scene(){const lunxRoot=obj('Scene');const booster=obj('V26_Booster_visual_ROOT');
   const upper=obj('V26_Upper_stack_visual_ROOT');lunxRoot.add(booster);lunxRoot.add(upper);
@@ -71,6 +89,7 @@ test('constrained bottom view: Merlin reveals sequenced, triangle-capped, never 
     m.userData.v60Finish={kind:'engine',region:'merlin'};
     // Spread bounds so the engine bay spans ~123 px at 29 m (owner log: 98 px).
     m._bounds={min:new V3(-2.8,-0.4,-0.4),max:new V3(2.8,0.4,0.4)};
+    m.geometry.boundingBox={min:m._bounds.min.clone(),max:m._bounds.max.clone()};
     booster.add(m);inners.push(m);
   }
   api.classify({lunxRoot,importedPad:pad,padPos:new V3()});
@@ -112,6 +131,7 @@ test('bottom view during ascent: bay shrinking to ~18px re-hides every revealed 
     const m=mesh('V20_Merlin_'+i+'_turbopump',0.4,100000);
     m.userData.v60Finish={kind:'engine',region:'merlin'};
     m._bounds={min:new V3(-2.8,-0.4,-0.4),max:new V3(2.8,0.4,0.4)};
+    m.geometry.boundingBox={min:m._bounds.min.clone(),max:m._bounds.max.clone()};
     booster.add(m);inners.push(m);
   }
   api.classify({lunxRoot,importedPad:pad,padPos:new V3()});

@@ -184,7 +184,7 @@ test('earth tiles: shed budget is per-call, cap reported, build-queued deduped',
     delete globalThis.UniverseRuntime;
     delete globalThis.UniverseAnticipate;
   }
-  const src = read('universe-earth-tiles.js');
+  const src = (read('universe-earth-tiles.js')+read('universe-earth-tiles-flight.js'));
   assert.match(src, /n\.buildQueued=true/, 'build-queued tile marked');
   assert.match(src, /!c\.mesh&&!c\.loading&&!c\.buildQueued/, 'never re-requested while build queued');
   assert.match(src, /resident\+stats\.loading\+buildQueue\.length>=maxResident/,
@@ -209,8 +209,8 @@ test('wiring: drain step, capsule visible at activate, central heavy gate', () =
   /* Polish39: chosen view maps across handoff instead of forced
      chase; capsule still visible at activate when that view shows it. */
   assert.match(activate, /capsuleChaseWanted=_hv\.chase/);
-  assert.match(activate, /physicalTransfer\.chase=_hv\.chase/);
-  assert.match(activate, /handoffView\(_lc\.mode\(\),_lc\.debug\(\)\)/);
+  assert.match(activate, /S\.flight\.physicalTransfer\.chase=_hv\.chase/); /* deep-local-65 */
+  assert.match(activate, /handoffView\(_lc\.mode\(\),Object\.assign\(\{\},_lc\.debug\(\)/);
   assert.match(activate, /destinationReturnModel\.group\.visible=true/,
     'ready capsule visible from first destination frame');
   assert.match(app, /transfer\?\.chase\|\|transfer\?\.capsuleChaseWanted/,
@@ -230,8 +230,8 @@ test('wiring: drain step, capsule visible at activate, central heavy gate', () =
   /* Destination: duplicate build defers, abort releases. */
   assert.match(app, /\(heavyWindow&&heavyWindow\.holder\(\)\)\)\{/,
     'any holder (incl. same-kind building) defers a second build');
-  assert.match(app, /anticipateStaged\('destination-prebuild',steps,\(\)=>launchActive,abortBuild\)/);
-  assert.match(app, /anticipateStaged\('destination-precompile',compileSteps,\(\)=>launchActive,abortBuild\)/);
+  assert.match(app, /anticipateStaged\('destination-prebuild',steps,\(\)=>S\.flight\.launchActive&&!terminalOrAscent\(\),abortBuild\)/);
+  assert.match(app, /anticipateStaged\('destination-precompile',compileSteps,\(\)=>S\.flight\.launchActive&&!terminalOrAscent\(\),abortBuild\)/);
   /* No quality cut in the sequencing policy. */
   assert.doesNotMatch(read('universe-anticipate.js'),
     /setPixelRatio|textureLimit|pixelRatio\s*=/);

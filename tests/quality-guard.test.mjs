@@ -97,8 +97,8 @@ test('globe LOD resumes after a launch freeze and re-upgrades on approach', () =
 
 test('spacecraft textures are untouched by tiering/capping', () => {
   for (const f of ['lunx-assets.js', 'lunx-model.js', 'lunx-launch.js',
-    'universe-falcon.js', 'universe-falcon-tex.js', 'universe-cockpit.js',
-    'universe-cockpit3d.js', 'universe-cinematic.js', 'universe-dragon-return.js']) {
+    'universe-falcon.js', 'universe-cinematic.js', 'universe-orbital-env.js',
+    'universe-dragon-return.js']) { /* deep-local-78 falcon-tex/cockpit retired */
     const src = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /capStartupTexture|selectTextureTier|hiresTextureFile|effectiveTextureLimit/,
       f + ' must not tier or cap spacecraft textures');

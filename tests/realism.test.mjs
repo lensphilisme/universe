@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 const R=createRequire(import.meta.url)('../universe-realism.js');
 const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
-const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const html=readFileSync(new URL('../tools/shell.html',import.meta.url),'utf8');
 
 test('same registry: Earth from Moon apparent size ~1.9deg',()=>{
  const d=R.separationKm('moon','earth');assert.equal(d,384400);
@@ -159,9 +159,9 @@ test('sky fixes: Saturn true ring span, true Sun disc, Venus star gate, Titan/Pl
  assert.match(app,/if\(!canLandOn\(_id\)\)\{openDestinationPicker/);
  assert.match(app,/lb\.style\.display=canLandOn\(_lid\)\?'':'none'/);
  assert.match(app,/var badge=canLandOn\(b\.id\)\?'LAND':'ORBIT';/);
- assert.match(app,/europa:\{name:'Europa'/);
- assert.match(app,/triton:\{name:'Triton'/);
- assert.match(app,/pluto:\{name:'Pluto'/);
+ assert.match(app,/SURF\.europa=\{name:'Europa'/); /* deep-local-75 SURF rest Observation-only assignments */
+ assert.match(app,/SURF\.triton=\{name:'Triton'/); /* deep-local-75 SURF rest Observation-only assignments */
+ assert.match(app,/SURF\.pluto=\{name:'Pluto'/); /* deep-local-75 SURF rest Observation-only assignments */
  assert.ok(R.BODIES.europa.landable&&R.BODIES.triton.landable&&R.BODIES.pluto.landable);
 });
 

@@ -32,15 +32,15 @@ test('Dragon visibility/tracking pins (owner 2026-12-14)',()=>{
  assert.ok(app.includes('viewSwitch:window.__lcViewSwitch'),'recorder viewSwitch field');
  const cam=readFileSync(new URL('../universe-launch-cam.js',import.meta.url),'utf8');
  assert.ok(cam.includes("m==='dragon'&&state.views.dragon.dist>60"),'dragon view reframes capsule');
- assert.ok(cam.includes('lift(cam.position,3)'),'camera never inside globe texture');
- assert.ok(cam.includes('if(st&&st.done)lift(target,4)'),'crash end-state target on surface');
+ assert.ok(cam.includes('_liftToSurface(cam.position,centre,_applyRel,CE.R,3)'),'camera never inside globe texture');
+ assert.ok(cam.includes('if(st&&st.done)_liftToSurface(target,centre,_applyRel,CE.R,4)'),'crash end-state target on surface');
 });
 
 test('constrained plumbing: scene LOD, tiles, restore cap; tile prune parent guard',()=>{
  const lunx=readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
  assert.ok(lunx.includes('createController(T,{constrained:productionConstrained})'));
  assert.ok(lunx.includes('restoreCap:productionConstrained?32:Infinity'));
- const tiles=readFileSync(new URL('../universe-earth-tiles.js',import.meta.url),'utf8');
+ const tiles=(readFileSync(new URL('../universe-earth-tiles.js',import.meta.url),'utf8')+readFileSync(new URL('../universe-earth-tiles-flight.js',import.meta.url),'utf8'));
  assert.ok(tiles.includes('UniverseRuntime?.constrained'),'weak desktop tile caps (level/resident)');
  assert.ok(tiles.includes('n.mesh&&n.mesh.visible'),'prune never holes: parent visible first');
 });

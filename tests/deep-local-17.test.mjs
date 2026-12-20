@@ -53,7 +53,7 @@ test('bubble opens anytime in Simulation only, 250ms live recompute', () => {
   assert.ok(sim.includes('universe-trajectory-map.js'));
   assert.ok(!obs.includes('universe-trajectory-map.js'));
   assert.match(app, /trajectoryMapBubble/);
-  assert.match(app, /lcLiveMapState\(simMs\)/);
+  assert.match(app, /lcLiveMapState\(S\.clock\.simMs\)/);
   assert.match(app, /lcShipPlaneDeg/);
   assert.match(app, /lcMoonPlaneDegAt\(epochMs,inc\)/);
   assert.match(app, /\},250\)/);

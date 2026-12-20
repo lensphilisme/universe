@@ -5,10 +5,12 @@ const app = readFileSync('app.js', 'utf8');
 const model = readFileSync('lunx-model.js', 'utf8');
 
 test('Change destination in powered Simulation never opens Observation picker', () => {
-  assert.match(app, /retarget\.onclick=\(\)=>\{if\(physicalTransfer\?\.state\.propulsion&&!physicalTransfer\.stop\)openSimDestinationChooser\(viewCtl\);\}/);
+  assert.match(app, /retarget\.onclick=\(\)=>\{if\(S\.flight\.physicalTransfer\?\.state\.propulsion&&!S\.flight\.physicalTransfer\.stop\)openSimDestinationChooser\(viewCtl\);\}/); /* deep-local-65 */
   assert.doesNotMatch(app, /retarget\.onclick=[^\n]*openDestinationPicker/);
   // Guard: any stray call during powered flight routes to sim chooser.
-  assert.match(app, /function openDestinationPicker\(from\)\{\s*\n if\(typeof physicalTransfer!=='undefined'&&physicalTransfer\?\.state\.propulsion&&!physicalTransfer\.stop\)return openSimDestinationChooser\(\);/);
+  /* deep-local-54: powered Simulation chooser BEFORE lock refusal;
+     unpowered Simulation still refused the Observation picker. */
+  assert.match(app, /function openDestinationPicker\(from\)\{ \/\* deep-local-54: powered Simulation chooser before lock refusal \*\/\s*\n if\(typeof S\.flight\.physicalTransfer!=='undefined'&&S\.flight\.physicalTransfer\?\.state\.propulsion&&!S\.flight\.physicalTransfer\.stop\)return openSimDestinationChooser\(\);\s*\n if\(window\.__UNIVERSE_ENTRY_LOCK==='simulation'\)return false;/);
 });
 
 test('sim destination chooser is frozen Earth/Moon/Mars, same physical state', () => {
@@ -55,9 +57,9 @@ test('departure actually burns toward Moon from inclined parking orbit', () => {
   assert.ok(s.propulsion.fuelKg < 27500, 'fuel consumed');
 });
 
-test('Observation components removed from DOM in Simulation, not hidden', () => {
-  assert.match(app, /function removeObservationComponents\(\)\{[\s\S]*?'destPicker','orbitWhere','orbitObservable','surfWhere'/);
-  assert.match(app, /replaceChild\(marker,el\)/);
-  assert.match(app, /if\(kind==='simulation'\)\{removeObservationComponents\(\);/);
-  assert.match(app, /restoreObservationComponents\(\);/);
+test('Observation components absent from Simulation page, not hidden/detached', () => {
+  const sim = readFileSync('simulation.html', 'utf8');
+  for (const id of ['destPicker','orbitWhere','orbitObservable','surfWhere','modeBadge','telemetry'])
+    assert.ok(!sim.includes('id="' + id + '"'), id + ' absent at build');
+  assert.ok(!app.includes('removeObservationComponents'), 'deep-local-61 detached machinery deleted');
 });

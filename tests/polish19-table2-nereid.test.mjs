@@ -40,7 +40,9 @@ function grab(name) {
   const i = app.indexOf('var ' + name + '=[');
   return eval(app.slice(i + 4 + name.length + 1, app.indexOf('];', i) + 1));
 }
-const PLANETS = grab('PLANETS');
+const PLANETS = (() => { let p = grab('PLANETS'); const i = app.indexOf('\nPLANETS=[');
+  if (i >= 0) { let PLANETS = p; eval(app.slice(i + 1, app.indexOf('}]);', i) + 4)); p = PLANETS; }
+  return p; })(); /* deep-local-82 PLANETS rest concat */
 const OUTER = ['jupiter', 'saturn', 'uranus', 'neptune'];
 const elOf = id => PLANETS.find(x => x.id === id);
 
@@ -112,7 +114,7 @@ const segK = app.slice(app.indexOf('var ASTRO_BODY={'),
   app.indexOf('function fmtKm'));
 const segB = app.slice(app.indexOf('var SURF_SPIN={'),
   app.indexOf('function surfAltAz'));
-const segM = app.slice(app.indexOf('var ECC_FALLBACK={') /* polish21: data-driven table precedes moonOffsetKm */,
+const segM = app.slice(app.indexOf('\nvar ECC_FALLBACK={') + 1 /* deep-local-82 skip stub */ /* polish21: data-driven table precedes moonOffsetKm */,
   app.indexOf('function addKm'));
 function buildF(window, astro) {
   return new Function('D2R', 'CEPS', 'SEPS', 'J2000', 'bodyPositionKm',
@@ -278,7 +280,7 @@ test('Nereid fallback is the real eccentric orbit, not a circle', () => {
 
 test('centre correction extrapolates on the Kepler arc, stays physical', () => {
   assert.match(ephSrc,
-    /const arc=keplerArc\(p,v,muTot,\(jd-edge\[0\]\)\*86400\);/);
+    /keplerArcInto\(_edgeP,_edgeV,muTot,\(jd-rows\[eo\]\)\*86400,out\)/ /* deep-local-102 Into form, bit-identical */);
   /* Continuity across the legacy window edge (arc starts exactly
    * on the edge state). */
   const edgeMs = (2461515.5 - 2440587.5) * 86400000 - 69184;

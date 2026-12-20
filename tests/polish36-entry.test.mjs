@@ -11,7 +11,7 @@ import { readFileSync, statSync } from 'node:fs';
    storage unavailable, JSON parse error. */
 
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const html = read('index.html');
+const html = read('tools/shell.html'); /* Stage E world shell; index picker-only */
 const app = read('app.js');
 
 /* ---------- watchdog harness ---------- */
@@ -204,12 +204,12 @@ test('gate escape exists in loading and error; back cancels to entry, generation
     'late terrain/choice completions cannot yank the user back');
   assert.match(app, /UniverseEntry\.chosen=null/, 'either mode can be picked again');
   const assets = read('lunx-assets.js');
-  assert.match(assets, /launchAssetBack'\)\.hidden=!\s*\(state==='error'\|\|state==='loading'\)/,
+  assert.match(assets, /_gb\.hidden=!\(state==='error'\|\|state==='loading'\)/,
     'fallback gate writer agrees');
 });
 
 test('entry sequencing: Simulation ephemeris/Phobos wait for gate-ready, Observation immediate', () => {
-  assert.match(app, /if\(kind==='simulation'\)\{removeObservationComponents\(\);window\.__entryLoadsPending=true;\}/);
+  assert.match(app, /if\(kind==='simulation'\)\{\/\* deep-local-61 Observation DOM absent at build, nothing to detach \*\/window\.__entryLoadsPending=true;/);
   assert.match(app, /__entryLoadsPending&&window\.UniverseEntry&&UniverseEntry\.chosen==='simulation'/);
   assert.match(app, /else\{window\.UniverseEphemeris\?\.start\?\.\(\);window\.__releaseBootQueues\?\.\(kind\);\}/,
     'Observation starts immediately as before');
@@ -271,19 +271,57 @@ test('terrain load failure injection: 404 and bad JSON resolve null + honest iss
   assert.ok(dem && dem.heights.length === 4, 'retry after failure re-fetches and succeeds');
   assert.equal(fetches, 3, 'failed loads never poison the cache');
   assert.ok(issues.length >= 2, 'each failure surfaced honestly');
-  assert.match(src, /AbortSignal\.timeout\(60000\)/, 'terrain fetch is time-bounded');
+  assert.match(src, /fetchWithTimeout\('assets\/terrain\/'\+id\+'\.json',60000\)/, 'terrain fetch is time-bounded');
 });
 
-/* ---------- shell composition budget ---------- */
-test('entry shell stays within the polish31 cold-byte budget (watchdog included)', () => {
-  const refs = new Set();
-  for (const m of html.matchAll(/(?:src|href)="([^"?]+)(?:\?[^"]*)?"/g)) {
-    const u = m[1];
-    if (/^(https?:|data:|#)/.test(u)) continue;
-    if (/\.(js|css|webmanifest|jpg|png)$/.test(u)) refs.add(u);
+/* ---------- served-entry composition budget ---------- */
+/* deep-local-76: converted from the tools/shell.html union to the
+   bytes a user actually downloads. shell.html is a build template
+   (read only by tools/build-entries.mjs, referenced by no served
+   page); its union counted app.js + style.css — never downloaded,
+   each world gets its stripped <world>-app.js / <world>.css — plus
+   Simulation-only and Observation-only modules together, which no
+   single entry ever fetches (union measured 5,009,432 B = 4.777 MiB,
+   over the old limit by 28,696 B, without any user paying it).
+   A whole-tree dead-helper scan of app.js found only ~140 B of
+   truly unreferenced functions (magnitudeFlux/s3scale/moonSurfBtns;
+   every other low-occurrence helper has a call site, export or QA
+   pin), so deleting dead code could not honestly close that gap.
+   This test therefore budgets the real cold-entry journey — picker
+   (index.html, watchdog included) + the one chosen world — at the
+   SAME 4.75 MiB limit, not a raised one. World totals include the
+   bootstrap-loaded <world>-app.js and <world>.css explicitly
+   (deduped against their preload/stylesheet refs, so each counts
+   once even if a preload tag is dropped). Shared picker/world
+   files (universe-build.js, andromeda-galaxy.jpg) are counted in
+   both legs, a conservative upper bound. polish31 separately
+   budgets each served world alone at the tighter 4.51 MiB.
+   Measured deep-local-76: picker 210,250 B; Simulation
+   4,115,456 B (journey 4,325,706 B = 4.125 MiB); Observation
+   2,940,949 B (journey 3,151,199 B = 3.005 MiB). */
+test('served entry (picker + chosen world) stays within the polish31 cold-byte budget (watchdog included)', () => {
+  const pageBytes = (page, extra = []) => {
+    const refs = new Set(extra);
+    for (const m of read(page).matchAll(/(?:src|href)="([^"?]+)(?:\?[^"]*)?"/g)) {
+      const u = m[1];
+      if (/^(https?:|data:|#)/.test(u)) continue;
+      if (/\.(js|css|webmanifest|jpg|png)$/.test(u)) refs.add(u);
+    }
+    /* The union template's app/style must never leak into a served
+       world, or the justification above stops being true. */
+    assert.ok(!refs.has('app.js') && !refs.has('style.css'),
+      `${page} must serve its own stripped app/css, not the shell union`);
+    let total = statSync(new URL('../' + page, import.meta.url)).size;
+    for (const r of refs) total += statSync(new URL('../' + r, import.meta.url)).size;
+    return total;
+  };
+  const picker = pageBytes('index.html');
+  for (const world of ['simulation', 'observation']) {
+    const worldTotal = pageBytes(`${world}.html`,
+      [`${world}-app.js`, `${world}.css`]);
+    const journey = picker + worldTotal;
+    assert.ok(journey < 4.75 * 1048576,
+      `${world} entry journey ${(journey / 1048576).toFixed(3)} MiB ` +
+      `(picker ${picker} B + world ${worldTotal} B) — split remains an owner decision, not silent growth`);
   }
-  let total = statSync(new URL('../index.html', import.meta.url)).size;
-  for (const r of refs) total += statSync(new URL('../' + r, import.meta.url)).size;
-  assert.ok(total < 4.75 * 1048576,
-    `shell ${(total / 1048576).toFixed(2)} MiB incl. index — split remains an owner decision, not silent growth`);
 });

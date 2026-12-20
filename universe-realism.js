@@ -131,18 +131,23 @@ function destinations(){
  groups.other.sort(function(a,b){return a.name.localeCompare(b.name)});
  return groups;
 }
-function heliocentricKm(b){
- if(!b)return null;if(b.id==='sun')return 0;
- if(b.parent==='sun')return b.distParentKm;
- const p=BODIES[b.parent];return p?heliocentricKm(p):b.distParentKm;
+const ownBody=id=>typeof id==='string'&&
+ Object.prototype.hasOwnProperty.call(BODIES,id)?BODIES[id]:null; /* deep-local-98 inherited ids ('constructor') resolved to Object members and NaN'd every derived quantity */
+function heliocentricKm(b,depth){
+ if(!b||typeof b!=='object')return null;if(b.id==='sun')return 0;
+ if(b.parent==='sun')return Number.isFinite(b.distParentKm)?b.distParentKm:null;
+ if((depth||0)>16)return null; /* cyclic parent chain */
+ const p=ownBody(b.parent);return p?heliocentricKm(p,(depth||0)+1):
+  (Number.isFinite(b.distParentKm)?b.distParentKm:null);
 }
 /* Mean separation fallback. If positions (km, heliocentric scene axes) are
    supplied for both bodies, this is the current calculated separation. */
 function separationKm(a,b,positions){
  if(a===b)return 0;
- const A=BODIES[a],B=BODIES[b];if(!A||!B)return null;
+ const A=ownBody(a),B=ownBody(b);if(!A||!B)return null;
  if(positions&&positions[a]&&positions[b]){
   const p=positions[a],q=positions[b];
+  if(![p[0],p[1],p[2],q[0],q[1],q[2]].every(Number.isFinite))return null;
   return Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
  }
  if(A.parent===b)return A.distParentKm;
@@ -158,47 +163,36 @@ function angularDiameterDeg(radiusKm,distKm){
  return 2*Math.asin(Math.min(1,radiusKm/distKm))*180/Math.PI;
 }
 function apparentPx(angularDeg,viewportH,fovDeg){
- if(!(angularDeg>0)||!(viewportH>0))return 0;
- const fov=(fovDeg||60)*Math.PI/180;
+ if(!(angularDeg>0)||!(viewportH>0)||!Number.isFinite(angularDeg)||
+    !Number.isFinite(viewportH))return 0;
+ const fovDegC=Number.isFinite(fovDeg)&&fovDeg>0?Math.min(179,fovDeg):60; /* deep-local-98 fov 360/negative gave huge/negative px */
+ const fov=fovDegC*Math.PI/180;
  return Math.tan(Math.min(179,angularDeg)*Math.PI/360)/Math.tan(fov/2)*viewportH;
-}
-function phaseAngleDeg(observerKm,targetKm,sunKm){
- if(!observerKm||!targetKm)return null;
- const sun=sunKm||[0,0,0];
- const a=[sun[0]-targetKm[0],sun[1]-targetKm[1],sun[2]-targetKm[2]];
- const b=[observerKm[0]-targetKm[0],observerKm[1]-targetKm[1],observerKm[2]-targetKm[2]];
- const na=Math.hypot(a[0],a[1],a[2]),nb=Math.hypot(b[0],b[1],b[2]);
- if(!na||!nb)return null;
- const c=Math.max(-1,Math.min(1,(a[0]*b[0]+a[1]*b[1]+a[2]*b[2])/(na*nb)));
- return Math.acos(c)*180/Math.PI;
 }
 function illuminatedFraction(phaseDeg){
  if(phaseDeg==null||!isFinite(phaseDeg))return null;
  return (1+Math.cos(phaseDeg*Math.PI/180))/2;
 }
-function gravityAt(id,altitudeKm){
- const b=BODIES[id];if(!b)return null;
- if(b.muKm3S2&&b.radiusKm){
-  const r=b.radiusKm+Math.max(0,altitudeKm||0);
-  return b.muKm3S2/(r*r)*1000;
- }
- return b.gravity;
-}
+/* deep-local-91: gravityAt deleted (dead export, no caller tree-wide). */
 /* Largest semi-axis: the clearance every orbit/zoom floor must
    clear. Mean radius alone put the minimum orbit INSIDE Amalthea
    (86 km floor vs 125 km long axis) and Haumea (821 vs 1161 km). */
 function maxRadiusKm(b){
- if(!b)return 0;
- return Math.max(b.radiusKm,b.equatorialRadiusKm||0,b.polarRadiusKm||0,
-  ...(b.axesKm||[]));
+ if(!b||typeof b!=='object')return 0;
+ let m=0; /* deep-local-98: spread of a huge axesKm threw; NaN radius poisoned bounds */
+ for(const v of [b.radiusKm,b.equatorialRadiusKm,b.polarRadiusKm])
+  if(Number.isFinite(v)&&v>m)m=v;
+ const axes=Array.isArray(b.axesKm)?b.axesKm.slice(0,16):[];
+ for(const v of axes)if(Number.isFinite(v)&&v>m)m=v;
+ return m;
 }
 function orbitBounds(id){
- const b=BODIES[id];if(!b)return null;
+ const b=ownBody(id);if(!b)return null;
  const maxR=maxRadiusKm(b);
  const min=b.minOrbitKm||Math.max(maxR+Math.max(2,maxR*0.03),maxR*1.03);
  let max=b.maxOrbitKm||Math.max(min*2,b.radiusKm*20);
  let def=b.defaultOrbitKm||Math.min(max,Math.max(min,b.radiusKm*3));
- const parent=BODIES[b.parent];
+ const parent=ownBody(b.parent);
  if(b.muKm3S2&&parent&&parent.muKm3S2&&b.distParentKm){
   /* A moon orbit must stay well inside its Hill sphere or the parent
      planet's gravity, not the moon's, runs the trajectory. */
@@ -208,15 +202,16 @@ function orbitBounds(id){
  return{minKm:min,maxKm:max,defaultKm:def};
 }
 function orbitState(id,distanceKm,opts){
- const b=BODIES[id];if(!b)return null;opts=opts||{};
+ const b=ownBody(id);if(!b)return null;opts=opts||{};
  const bounds=orbitBounds(id);
  const dist=Math.max(bounds.minKm,Math.min(bounds.maxKm,
   isFinite(distanceKm)?distanceKm:bounds.defaultKm));
  let mu=b.muKm3S2,dynRadius=dist,dynamics=b.name+' gravity',rendezvous=false;
  if(!mu){
-  const parent=BODIES[b.dynamicsParent||b.parent];
+  const parent=ownBody(b.dynamicsParent||b.parent);
   mu=parent?parent.muKm3S2:null;
-  dynRadius=opts.dynamicsRadiusKm||b.dynamicsRadiusKm||heliocentricKm(b)||dist;
+  dynRadius=(Number.isFinite(opts.dynamicsRadiusKm)&&opts.dynamicsRadiusKm>0?
+   opts.dynamicsRadiusKm:0)||b.dynamicsRadiusKm||heliocentricKm(b)||dist;
   dynamics=parent?parent.name+' gravity · rendezvous offset':'rendezvous offset';
   rendezvous=true;
  }
@@ -229,91 +224,28 @@ function orbitState(id,distanceKm,opts){
   dynamics:dynamics,dynamicsRadiusKm:dynRadius,rendezvous:rendezvous,
   minKm:bounds.minKm,maxKm:bounds.maxKm};
 }
-/* Continuous travel. distanceKm is centre-to-centre at departure;
-   arrivalDistanceKm is the centre distance where approach ends (orbit
-   radius, or surface/transit handoff for landing). Remaining never jumps. */
-function travelPlan(from,to,pace,opts){
- opts=opts||{};
- const dist=isFinite(opts.distanceKm)?opts.distanceKm:separationKm(from,to,opts.positions);
- if(dist==null||!(dist>=0))return null;
- const target=BODIES[to],bounds=target?orbitBounds(to):null;
- const arrival=Math.max(0,Math.min(dist,
-  isFinite(opts.arrivalDistanceKm)?opts.arrivalDistanceKm:(bounds?bounds.defaultKm:0)));
- const cruiseKmS=isFinite(opts.cruiseKmS)&&opts.cruiseKmS>0?opts.cruiseKmS:30;
- const durationSec=Math.max(0,(dist-arrival))/cruiseKmS;
- return{from:from,to:to,distanceKm:dist,arrivalDistanceKm:arrival,durationSec:durationSec,cruiseKmS:cruiseKmS,
-  teleport:false,landable:!!(target&&target.landable),source:opts.source||(opts.positions?'current calculated positions':'mean separation'),
-  sample:function(t01){
-   const t=Math.max(0,Math.min(1,t01));
-   const remaining=Math.max(this.arrivalDistanceKm,dist-(dist-this.arrivalDistanceKm)*t);
-   const apparent=target?angularDiameterDeg(target.radiusKm,Math.max(remaining,target.radiusKm*1.001)):0;
-   return{t:t,remainingKm:remaining,surfaceRemainingKm:target?Math.max(0,remaining-target.radiusKm):remaining,
-    travelledKm:Math.max(0,dist-remaining),apparentDeg:apparent,
-    phase:t<0.08?'depart':t<0.75?'cruise':t<1?'approach':'arrive'};
-  },
-  sampleElapsed:function(sec){return this.sample(this.durationSec>0?sec/this.durationSec:1)}};
-}
 /* Gravity floor: eye/body height can never go below terrain surface. */
 function clampAltitude(terrainM,altitudeM,eyeM){
- const floor=terrainM+(eyeM==null?1.7:eyeM);
- return Math.max(floor,altitudeM);
+ const eye=eyeM==null?1.7:(Number.isFinite(eyeM)?eyeM:1.7);
+ const floor=Number.isFinite(terrainM)?terrainM+eye:null;
+ if(floor===null)return Number.isFinite(altitudeM)?altitudeM:eye; /* deep-local-98 NaN terrain NaN'd the eye height */
+ return Number.isFinite(altitudeM)?Math.max(floor,altitudeM):floor;
 }
 function jumpStep(g,h,v,dt){
- if(!(g>0))return{h:Math.max(0,h),v:0,grounded:true};
+ const hh=Number.isFinite(h)?Math.max(0,h):0;
+ if(!(g>0)||!Number.isFinite(g)||!Number.isFinite(v)||
+    !Number.isFinite(dt)||dt<0)
+  return{h:hh,v:0,grounded:hh<=0}; /* deep-local-98: NaN/Infinity dt returned NaN airborne forever */
  let nh=h+v*dt-0.5*g*dt*dt,nv=v-g*dt;
- if(nh<=0)return{h:0,v:0,grounded:true};
+ if(!(nh>0)||!Number.isFinite(nh)||!Number.isFinite(nv))
+  return{h:0,v:0,grounded:true};
  return{h:nh,v:nv,grounded:false};
 }
-function jumpApex(g,v0){return g>0?v0*v0/(2*g):0;}
-function jumpAirtime(g,v0){return g>0?2*v0/g:0;}
-/* Swept segment/sphere collision: returns the earliest point on prev->next
-   that is outside every sphere, so a fast camera cannot tunnel through a
-   moon between frames. bodies: [{center:[x,y,z],radius}] in scene units. */
-function resolveSegmentCollision(prev,next,bodies){
- let p=prev.slice(),hit=null;
- for(let iter=0;iter<3;iter++){
-  let moved=false;
-  for(const b of bodies||[]){
-   const c=b.center,r=b.radius;
-   const d=[next[0]-p[0],next[1]-p[1],next[2]-p[2]];
-   const f=[p[0]-c[0],p[1]-c[1],p[2]-c[2]];
-   const A=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
-   const C=f[0]*f[0]+f[1]*f[1]+f[2]*f[2]-r*r;
-   if(C<=0){
-    const dist=Math.sqrt(Math.max(1e-12,f[0]*f[0]+f[1]*f[1]+f[2]*f[2]));
-    const dir=dist>1e-9?f.map(function(x){return x/dist}):[0,1,0];
-    p=c.map(function(x,i){return x+dir[i]*r});hit=b;moved=true;continue;
-   }
-   if(A<1e-12)continue;
-   const B=2*(f[0]*d[0]+f[1]*d[1]+f[2]*d[2]);
-   const disc=B*B-4*A*C;if(disc<0)continue;
-   const t=(-B-Math.sqrt(disc))/(2*A);
-   if(t>=0&&t<=1){
-    p=p.map(function(x,i){return x+d[i]*Math.max(0,t-1e-6)});hit=b;moved=true;
-   }
-  }
-  if(!moved)break;
- }
- // No sphere touched: the whole segment is clear, so the camera reaches
- // `next`. Returning `prev` here pinned the camera to its previous frame
- // position and undid every flight/follow motion (fixed 2026-12-08).
- return{position:hit?p:next.slice(),hit:hit};
-}
-/* Earth landing places: real coordinates. Terrain from bundled global DEM. */
-const PLACES=[
- {id:'ksc',name:'Kennedy Space Center',lat:28.5729,lon:-80.6490},
- {id:'sydney',name:'Sydney, Australia',lat:-33.8688,lon:151.2093},
- {id:'jacksonville',name:'Jacksonville, Florida',lat:30.3322,lon:-81.6557},
- {id:'zagreb',name:'Zagreb, Croatia',lat:45.8150,lon:15.9819},
- {id:'uluru',name:'Uluru, Australia',lat:-25.3444,lon:131.0369},
- {id:'grandcanyon',name:'Grand Canyon',lat:36.1069,lon:-112.1129},
- {id:'reykjavik',name:'Reykjavík',lat:64.1466,lon:-21.9426},
- {id:'sahara',name:'Sahara',lat:23.4162,lon:12.0}
-];
+function jumpApex(g,v0){return g>0&&Number.isFinite(g)&&Number.isFinite(v0)?v0*v0/(2*g):0;}
 // A registered local survey contributes only inside its measured bounds.
 // Blend to the global datum over the outer 15% of the survey extent.
 function localSurveyCoverage(dem,lat,lon){
- const q=dem?.localSurvey;if(!q||!Number.isFinite(q.latitude)||!Number.isFinite(q.longitude)||!(q.span>0&&q.n>1)||q.heights?.length!==q.n*q.n)return null;
+ const q=dem?.localSurvey;if(!q||!Number.isFinite(lat)||!Number.isFinite(lon)||!Number.isFinite(q.latitude)||!Number.isFinite(q.longitude)||!(q.span>0&&Number.isInteger(q.n)&&q.n>1&&q.n<=4096)||q.heights?.length!==q.n*q.n)return null;
  const rad=Math.PI/180,R=q.radiusM,a=q.latitude*rad,b=lat*rad,L=((lon-q.longitude+540)%360-180)*rad;
  if(!(R>0))return null;
  const cos=Math.max(-1,Math.min(1,Math.sin(a)*Math.sin(b)+Math.cos(a)*Math.cos(b)*Math.cos(L))),arc=Math.acos(cos);
@@ -348,8 +280,13 @@ function localSurveyCoverage(dem,lat,lon){
    row's longitude variation is the small circle around it. */
 const _poleRowMean=new WeakMap();
 function sampleGlobalDem(dem,lat,lon){
- if(!dem||!dem.heights)return null;
+ /* deep-local-98: NaN lat/lon or a malformed grid returned NaN
+    heights (not null), so callers' finite checks were the only
+    defence and several wrote the NaN into geometry. */
+ if(!dem||!dem.heights||!Number.isFinite(lat)||!Number.isFinite(lon))return null;
  const w=dem.width,h=dem.height,spacing=dem.spacingDegrees;
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<2||h<2||
+    dem.heights.length<w*h)return null;
  const cellCentred=spacing>0&&Math.abs(h*spacing-180)<1e-6;
  const clat=Math.max(-90,Math.min(90,lat));
  let u=((lon+180)%360+360)%360/360*w-(cellCentred?0.5:0);
@@ -364,14 +301,17 @@ function sampleGlobalDem(dem,lat,lon){
   const t=(Math.abs(clat)-(90-spacing/2))/(spacing/2);
   global=global*(1-t)+means[clat>0?0:1]*t;
  }
+ if(!Number.isFinite(global))return null;
  const survey=localSurveyCoverage(dem,lat,lon);
- return survey?global+(survey.heightM-global)*survey.weight:global;
+ const out=survey?global+(survey.heightM-global)*survey.weight:global;
+ return Number.isFinite(out)?out:null;
 }
 // Shared geodesic registration for local relief AND global imagery.
 // Keep longitude unwrapped near the site so a patch straddling the
 // antimeridian does not interpolate across the entire planet.
 function surfaceGeo(bodyId,lat,lon,x,z){
- const radiusM=BODIES[bodyId]?.radiusKm*1000;if(!(radiusM>0))return null;
+ const radiusM=ownBody(bodyId)?.radiusKm*1000;
+ if(!(radiusM>0)||![lat,lon,x,z].every(Number.isFinite))return null;
  const a=lat*Math.PI/180,b=lon*Math.PI/180,sigma=Math.hypot(x,z)/radiusM,bearing=Math.atan2(x,-z);
  const qlat=Math.asin(Math.max(-1,Math.min(1,Math.sin(a)*Math.cos(sigma)+Math.cos(a)*Math.sin(sigma)*Math.cos(bearing))));
  const qlon=b+Math.atan2(Math.sin(bearing)*Math.sin(sigma)*Math.cos(a),Math.cos(sigma)-Math.sin(a)*Math.sin(qlat));
@@ -379,17 +319,25 @@ function surfaceGeo(bodyId,lat,lon,x,z){
 }
 function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
  n=n||33;spanM=spanM||4000;
+ /* deep-local-98: n was unbounded (n*n allocation before any
+    budget, cf. earth-tiles patchGrid) and an inherited/unknown
+    bodyId crashed on surfaceGeo's null. */
+ if(!Number.isInteger(n)||n<2||n>512||!Number.isFinite(spanM)||
+    spanM<=0||!ownBody(bodyId))return null;
  const base=sampleGlobalDem(dem,lat,lon);if(base==null)return null;
- const radiusM=(BODIES[bodyId]?.radiusKm||6371)*1000;
- const lat0=lat*Math.PI/180,lon0=lon*Math.PI/180;
+ const radiusM=ownBody(bodyId).radiusKm*1000;
  const heights=new Array(n*n);
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const dx=(i/(n-1)-0.5)*spanM,dz=(j/(n-1)-0.5)*spanM;
   const q=surfaceGeo(bodyId,lat,lon,dx,dz);
-  heights[j*n+i]=sampleGlobalDem(dem,q.lat,q.lon)-base;
+  if(!q)return null;
+  const sampled=sampleGlobalDem(dem,q.lat,q.lon);
+  if(sampled==null)return null;
+  heights[j*n+i]=sampled-base;
  }
  return{lat:lat,lon:lon,spanM:spanM,n:n,bodyId,radiusM,baseElevationM:base,heights:heights,
   sample:function(x,z){
+   if(!Number.isFinite(x)||!Number.isFinite(z))return NaN;
    const u=Math.max(0,Math.min(n-1,(x/spanM+0.5)*(n-1))),v=Math.max(0,Math.min(n-1,(z/spanM+0.5)*(n-1)));
    const i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;
    const at=(xx,yy)=>heights[yy*n+xx];
@@ -397,28 +345,20 @@ function localPatch(dem,lat,lon,spanM,n,bodyId='earth'){
   }};
 }
 
-/* DEM-scale screening, not lidar. A coarse grid must never certify that
-   the landing footprint is obstacle-free. Native horizontal spacing is
-   reported separately from interpolation spacing. */
-function landingHazards(dem,lat,lon,id,footprintM=25){
- if(!dem?.heights||!(dem.width>1&&dem.height>1))return {status:'unavailable',obstacles:'unknown'};
- const radius=(BODIES[id]?.radiusKm||6371)*1000,cell=dem.spacingDegrees>0?dem.spacingDegrees*Math.PI/180*radius:null,dy=cell||Math.PI*radius/(dem.height-1),dx=cell?cell*Math.max(.001,Math.cos(lat*Math.PI/180)):2*Math.PI*radius*Math.max(.001,Math.cos(lat*Math.PI/180))/(dem.width-1);
- const survey=localSurveyCoverage(dem,lat,lon),native=survey?.weight===1&&Number.isFinite(survey.nativeSpacingM)?survey.nativeSpacingM:Math.max(dx,dy);
- const span=Math.max(footprintM*2,native*2),patch=localPatch(dem,lat,lon,span,9,id);
- if(!patch||!patch.heights.every(Number.isFinite))return {status:'unavailable',obstacles:'unknown'};
- const d=span/8,h=patch.heights;let maxSlope=0;
- for(let j=1;j<8;j++)for(let i=1;i<8;i++){const sx=(h[j*9+i+1]-h[j*9+i-1])/(2*d),sz=(h[(j+1)*9+i]-h[(j-1)*9+i])/(2*d);maxSlope=Math.max(maxSlope,Math.atan(Math.hypot(sx,sz))*180/Math.PI);}
- const centerSlope=Math.atan(Math.hypot((h[41]-h[39])/(2*d),(h[49]-h[31])/(2*d)))*180/Math.PI;
- const resolved=native<=footprintM/4;
- return {status:maxSlope>12?'steep terrain':resolved?'footprint sampled; obstacles unverified':'coarse terrain only',obstacles:'unknown',nativeSpacingM:native,screeningSpanM:span,centerSlopeDeg:centerSlope,maxSlopeDeg:maxSlope,reliefM:Math.max(...h)-Math.min(...h),footprintResolved:resolved,source:survey?.weight===1?survey.source:dem.source||'global DEM',localSurveyWeight:survey?.weight||0};
-}
-const api={BODIES:BODIES,PLACES:PLACES,AU_KM:AU_KM,destinations:destinations,
+const api={BODIES:BODIES,AU_KM:AU_KM,destinations:destinations,
  separationKm:separationKm,angularDiameterDeg:angularDiameterDeg,apparentPx:apparentPx,
- phaseAngleDeg:phaseAngleDeg,illuminatedFraction:illuminatedFraction,
- gravityAt:gravityAt,maxRadiusKm:maxRadiusKm,orbitBounds:orbitBounds,orbitState:orbitState,travelPlan:travelPlan,
- clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,jumpAirtime:jumpAirtime,
- resolveSegmentCollision:resolveSegmentCollision,sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,landingHazards:landingHazards,
- MODES:{OBSERVABLE:'observable',SIMULATION:'simulation'}};
+ illuminatedFraction:illuminatedFraction,
+ maxRadiusKm:maxRadiusKm,orbitBounds:orbitBounds,orbitState:orbitState,
+ clampAltitude:clampAltitude,jumpStep:jumpStep,jumpApex:jumpApex,
+ sampleGlobalDem:sampleGlobalDem,localSurveyCoverage:localSurveyCoverage,localPatch:localPatch,surfaceGeo:surfaceGeo,
+ /* deep-local-81/85: PLACES/collision/phaseAngleDeg/travelPlan in
+    universe-realism-observation.js (Observation only; sole app caller
+    startRealTravel is @world:observation-marked). */
+ _registerObservation(factory){Object.assign(api,factory(api));return api;},
+ /* deep-local-84: landingHazards in universe-realism-flight.js (Simulation only). */
+ _registerFlight(factory){Object.assign(api,factory(api));return api;}};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.UniverseRealism=api;
+/* Node: auto-load sibling augment for full API (guidance pattern). */
+if(typeof require==='function'&&typeof module!=='undefined'&&module.exports!==undefined){try{require('./universe-realism-observation.js');require('./universe-realism-flight.js');}catch(e){if(!e||e.code!=='MODULE_NOT_FOUND')throw e;}}
 })(typeof window!=='undefined'?window:globalThis);

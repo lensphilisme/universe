@@ -45,8 +45,10 @@ function makeSandbox(chosen) {
     _clockPhysical: null,
     lcHudBubbleSync: () => { sandbox.hudSyncs++; },
     hudSyncs: 0,
-    physicalTransfer: null, flight: { active: false }, launchActive: false,
-    launchState: null, dirSign: 1,
+    /* deep-local-65 UniverseState: clock/view/flight globals moved into S */
+    S: { clock: { dirSign: 1 }, view: { mode: 'solar', surfaceActive: false },
+      flight: { launchActive: false, simOrbit: null, physicalTransfer: null, travelAnim: null } },
+    flight: { active: false }, launchState: null,
     syncMotionUI: () => {}, syncClockUI: () => {},
     classes,
   };
@@ -95,13 +97,12 @@ test('exact Simulation entry route: click -> choose -> syncClockProfile flip -> 
    * (profile overview->mission, _clockPhysical null->changed) and
    * only afterwards schedules setMode('launch'). The bare-body throw
    * at the flip aborted choose() before any launch setup ran. */
-  assert.match(app, /entryPickSimulation'\)[\s\S]{0,200}choose\('simulation'\)/,
-    'Simulation pill click routes to choose(simulation)');
-  const chooseStart = app.indexOf('function choose(kind){');
+  assert.match(app, /__entryPendingChoice[\s\S]{0,200}choose\(_pending\)/,
+    'locked Simulation page routes pending choice to choose(simulation)');
+  const chooseStart = app.indexOf('function choose(kind,qa){') /* deep-local-89 */;
   const choose = app.slice(chooseStart, app.indexOf('UniverseEntry.choose=choose;', chooseStart));
   const order = [
     "UniverseEntry.chosen=kind",
-    "picker.style.display='none'",
     "syncClockProfile()",
     "setLaunchAssetGate('loading'",
     "setMode('launch')",

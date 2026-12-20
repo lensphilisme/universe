@@ -51,19 +51,9 @@ test('plane change: 1 degree at LEO speed costs ~134 m/s', () => {
   near(Sim.planeChangeDeltaV(7660, Math.PI), 15320, 1); // full reversal
 });
 
-test('maneuver node: prograde burn raises apoapsis, radial/normal frame sane', () => {
-  const a = E.radius + 400000, vc = Sim.circularVelocity(E.mu, a);
-  const state = { position: [a, 0, 0], velocity: [0, vc, 0] };
-  const burned = Sim.applyManeuverNode(state, { prograde: 100 });
-  const el = Sim.orbitalElements(burned.position, burned.velocity, E.mu, E.radius);
-  assert.ok(el.apoapsisAltitude > 500000, `apo ${el.apoapsisAltitude}`);
-  near(el.periapsisAltitude, 400000, 2000);
-  assert.deepEqual(state.velocity, [0, vc, 0]); // input not mutated
-  const radial = Sim.applyManeuverNode(state, { radial: 50 });
-  assert.ok(radial.velocity[0] > 49); // radial-out is +x here
-  const normal = Sim.applyManeuverNode(state, { normal: 50 });
-  assert.ok(normal.velocity[2] > 49);
-});
+/* deep-local-98: applyManeuverNode retired with universe-sim-observation.js
+   (zero callers in either world after universe-retarget.js deleted);
+   Node-only test coverage does not keep a dead browser API alive. */
 
 test('propagation: quarter period rotates a circular orbit 90 degrees', () => {
   const a = E.radius + 420000, vc = Sim.circularVelocity(E.mu, a);
@@ -155,8 +145,13 @@ test('RCS torque clamps to authority; TVC gimbal produces steering torque', () =
 });
 
 test('rocket equation and propellant bookkeeping', () => {
-  near(Sim.rocketDeltaV(300, 1500, 1000), 1193, 2);
-  near(Sim.propellantForDeltaV(300, 1500, Sim.rocketDeltaV(300, 1500, 1000)), 500, 1e-6);
+  /* rocketDeltaV retired (see above); kept core inverse is exact:
+     propellant for the Tsiolkovsky dv of 1500->1000 kg at Isp 300
+     (1192.876... m/s) is the 500 kg burned. */
+  assert.equal(Sim.rocketDeltaV, undefined);
+  assert.equal(Sim.applyManeuverNode, undefined);
+  assert.equal(Sim._registerObservation, undefined);
+  near(Sim.propellantForDeltaV(300, 1500, 1192.876320728679), 500, 1e-6);
   near(Sim.propellantFlowRate(10000, 300), 3.399, 0.001);
 });
 

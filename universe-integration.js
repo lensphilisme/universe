@@ -1,17 +1,30 @@
-/* Universe integration glue (Dec 6 upgrade): mounts the cockpit panel
-   and wires its controls to the app's real simulation clock. Time
+/* Universe integration glue: state API for the app's real simulation clock. Time
    acceleration and velocity scale are separate controls: time scale
    drives the app's `speed` global (sim seconds per real second);
    velocity scale is stored for flight modes and does not touch time.
    Telemetry fed to the panel comes from live app state only. */
+/* deep-local-89 tranche C: bounded fetch (ephemeris 15 s pattern) —
+ * race settles the caller even if fetch ignores the signal; the
+ * armed abort covers a stalled body read. Failure lands in the
+ * caller's existing catch: no fake fallback data. */
+function fetchBounded89(url,init){
+ const ctl=typeof AbortController!=='undefined'?new AbortController():null;
+ let timer=null;
+ const timeout=new Promise((resolve,reject)=>{timer=setTimeout(()=>{try{ctl&&ctl.abort();}catch(e){}reject(Error('Fetch timed out: '+url));},15000);if(timer&&timer.unref)timer.unref();});
+ const run=Promise.resolve().then(()=>fetch(url,ctl?{...init,signal:ctl.signal}:init));
+ run.catch(()=>{});
+ return Promise.race([run,timeout]); /* timer stays armed through the body read; abort after consumption is a no-op */
+}
 
 /* UniverseState: real app state API for the cockpit gauges.
  *
- * The app keeps its simulation state in closures (launchState, flight),
- * so this module captures the live state objects at the factory calls
- * the app itself makes — UniverseFalcon.createMission,
- * UniversePhysics.start (the Newtonian ship), and
+ * The app keeps its simulation state in closures (launchState), so
+ * this module captures the live state objects at the factory calls
+ * the app itself makes — UniverseFalcon.createMission and
  * UniverseDragonReturn.create when present — and reads them back.
+ * deep-local-100: the dead Newtonian-ship capture is excised with
+ * UniverseStatus flight/flightElapsed/flightG (constants since 98;
+ * fillFlight could never run), so gauges dash exactly as before.
  * Wrapping only records the returned object; arguments, return values
  * and stepping are untouched. Mode/clock come from the app's own
  * window.UniverseStatus() snapshot and DOM readouts it writes.
@@ -29,26 +42,17 @@
  *           delta-v = Tsiolkovsky capability from live propellant,
  *           published dry masses and vacuum Isp (stage-1 reserve for
  *           booster recovery excluded, so it is continuous at MECO).
- *   flight  velocity/g = captured ship state (|v|, load in g);
- *           attitude pitch/heading from the velocity vector in the
- *           ecliptic frame the physics uses (+Y ecliptic north);
- *           roll has no state in the point-mass model, so it dashes.
- *           The ship model carries no propellant, so fuel/delta-v dash.
- *           Cinematic (non-physical) flight captures nothing and the
- *           captured ship is identity-checked against UniverseStatus,
- *           so scripted flight never feeds the gauges.
  *   surface body gravity from UniversePhysics.gravity(surfaceId, 0);
  *           gForce is that gravity in Earth g (standing load).
- *   cabin   always dashes: universe-human.js / universe-cockpit3d.js
- *           are model factories with no live cabin instance in the
- *           app; instantiating one here would script the values.
+ *   cabin   always dashes: no live cabin instance exists in the app;
+ *           instantiating a model here would script the values.
  * Absent values are explicit nulls every tick so stale gauges clear
  * when the mode changes instead of freezing on the last flight. */
 (function () {
   'use strict';
   var G0 = 9.80665;
   var velocityScale = 1;
-  var captured = { mission: null, ship: null, dragonReturn: null };
+  var captured = { mission: null, dragonReturn: null }; /* deep-local-100 dead ship capture excised */
   var gHistory = []; /* recent Falcon samples {t, vel, pos} for dv/dt */
   var lastG = null;
 
@@ -83,9 +87,6 @@
       gHistory = [];
       lastG = null;
       seedGSample(mission);
-    });
-    wrapFactory(window.UniversePhysics, 'start', function (ship) {
-      captured.ship = ship;
     });
     if (window.UniverseDragonReturn) {
       wrapFactory(window.UniverseDragonReturn, 'create', function (ret) {
@@ -124,17 +125,25 @@
   /* Proper acceleration from successive Falcon snapshots: felt load is
    * the non-gravitational part of dv/dt, so it reads ~1 g on the pad,
    * thrust+drag in ascent, and ~0 in orbit coast. */
+  /* deep-local-105 audit C: a snapshot vector with a NaN/Infinity
+   * component poisoned gHistory and lastG (magnitude NaN/Infinity
+   * was stored and republished as gForce). Only finite vectors
+   * enter the derivative; a corrupt sample returns the last good
+   * value untouched. Finite snapshots: identical arithmetic. */
+  function finiteVec(v) {
+    return !!v && num(v[0]) !== null && num(v[1]) !== null && num(v[2]) !== null;
+  }
   function seedGSample(mission) {
     try {
       var snap = mission.snapshot();
-      if (snap && num(snap.t) !== null) {
+      if (snap && num(snap.t) !== null && finiteVec(snap.velocity) && finiteVec(snap.position)) {
         gHistory.push({ t: snap.t, vel: snap.velocity.slice(), pos: snap.position.slice() });
       }
     } catch (e) { /* first tick will seed instead */ }
   }
   function properG(snap) {
     var t = num(snap.t);
-    if (t === null || !snap.velocity || !snap.position) return lastG;
+    if (t === null || !finiteVec(snap.velocity) || !finiteVec(snap.position)) return lastG;
     var latest = gHistory[gHistory.length - 1];
     if (!latest || t > latest.t) {
       gHistory.push({ t: t, vel: snap.velocity.slice(), pos: snap.position.slice() });
@@ -174,7 +183,7 @@
       (snap.position[2] + base.pos[2]) / 2
     ];
     var r = Math.sqrt(mid[0] * mid[0] + mid[1] * mid[1] + mid[2] * mid[2]);
-    if (!(r > 0)) return lastG;
+    if (!(r > 0) || !isFinite(r)) return lastG; /* deep-local-105: finite-but-huge position overflowed r to Infinity, gScale collapsed to 0 */
     var gScale = -mu / (r * r * r);
     var proper = [0, 1, 2].map(function (axis) {
       var accel = (snap.velocity[axis] - base.vel[axis]) / dt;
@@ -182,6 +191,7 @@
     });
     var magnitude = Math.sqrt(
       proper[0] * proper[0] + proper[1] * proper[1] + proper[2] * proper[2]);
+    if (!isFinite(magnitude)) return lastG; /* deep-local-105: overflowed dv/dt must not store Infinity g */
     lastG = magnitude / G0;
     return lastG;
   }
@@ -196,11 +206,12 @@
     if (snap && snap.deltaV &&
         num(snap.deltaV.remainingMps) !== null &&
         num(snap.deltaV.budgetMps) !== null) {
+      var usedSnap = snap.deltaV.budgetMps - snap.deltaV.remainingMps;
       return {
         remainingMps: snap.deltaV.remainingMps,
         budgetMps: snap.deltaV.budgetMps,
         requiredMps: num(snap.deltaV.requiredMps),
-        usedMps: snap.deltaV.budgetMps - snap.deltaV.remainingMps
+        usedMps: num(usedSnap) /* deep-local-105: finite extremes overflowed used to Infinity */
       };
     }
     var dragonKg = num(vehicle.dragonMassKg);
@@ -210,7 +221,14 @@
     var isp2 = num(vehicle.stage2.ispVacuumS);
     if (dragonKg === null || s2DryKg === null || s2CapKg === null ||
         s2Kg === null || isp2 === null) return null;
+    /* deep-local-105 audit C: num() admits negative/zero masses
+     * and Isp; log of a negative/zero ratio published NaN/Infinity
+     * delta-v. Physical inputs only, else dash (null). The real
+     * vehicle constants and propellant are positive: goldens
+     * identical. */
+    if (!(dragonKg >= 0 && s2DryKg > 0 && s2CapKg >= 0 && s2Kg >= 0 && isp2 > 0)) return null;
     var dryUpperKg = dragonKg + s2DryKg;
+    if (!isFinite(dryUpperKg)) return null;
     var remaining = isp2 * G0 * Math.log((dryUpperKg + s2Kg) / dryUpperKg);
     var budget = isp2 * G0 * Math.log((dryUpperKg + s2CapKg) / dryUpperKg);
     if (attached) {
@@ -224,6 +242,7 @@
       if (s1DryKg === null || s1CapKg === null || s1Kg === null || isp1 === null) {
         return null;
       }
+      if (!(s1DryKg > 0 && s1CapKg >= 0 && s1Kg >= 0 && isp1 > 0)) return null; /* deep-local-105 */
       var massNowKg = s1DryKg + s1Kg + dryUpperKg + s2Kg;
       var usableKg = Math.max(0, s1Kg - reserveKg);
       remaining += isp1 * G0 * Math.log(massNowKg / (massNowKg - usableKg));
@@ -231,6 +250,7 @@
       var usableFullKg = Math.max(0, s1CapKg - reserveKg);
       budget += isp1 * G0 * Math.log(massFullKg / (massFullKg - usableFullKg));
     }
+    if (!isFinite(remaining) || !isFinite(budget) || !isFinite(budget - remaining)) return null; /* deep-local-105: overflow dash, never Infinity gauges */
     return {
       remainingMps: remaining,
       budgetMps: budget,
@@ -299,7 +319,9 @@
         var capacityKg = attached
           ? (s1CapKg === null || s2CapKg === null ? null : s1CapKg + s2CapKg)
           : s2CapKg;
-        if (massKg !== null && capacityKg !== null && capacityKg > 0) {
+        /* deep-local-105: finite stage masses can sum to Infinity;
+         * fraction then NaN (Inf/Inf) and percent NaN. Dash instead. */
+        if (num(massKg) !== null && num(capacityKg) !== null && capacityKg > 0) {
           state.fuel.massKg = massKg;
           state.fuel.capacityKg = capacityKg;
           state.fuel.fraction = clamp(massKg / capacityKg, 0, 1);
@@ -308,37 +330,6 @@
         var deltaV = falconDeltaV(snap, vehicle, attached);
         if (deltaV) state.deltaV = deltaV;
       }
-    }
-    return true;
-  }
-
-  function shipIsLive(status, ship) {
-    if (!ship || !ship.v) return false;
-    if (status && num(status.flightElapsed) !== null) {
-      /* Same object the app is stepping: elapsed and load match exactly.
-       * A stale capture from an earlier physical flight (now cinematic)
-       * does not, because the app nulls its physical state. */
-      return Math.abs(status.flightElapsed - (num(ship.elapsed) || 0)) < 1e-6 &&
-        Math.abs((num(status.flightG) || 0) - (num(ship.load) || 0)) < 1e-9;
-    }
-    var hud = elText('flHudTxt');
-    return !!hud && hud.indexOf('g felt') !== -1;
-  }
-
-  function fillFlight(state, status) {
-    var ship = captured.ship;
-    if (!shipIsLive(status, ship)) return false;
-    var v = ship.v;
-    var speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    state.velocityMps = speed;
-    state.gForce = num(ship.load);
-    if (speed > 0) {
-      /* Physics frame is ecliptic (x, z_ecl, -y_ecl): +Y is ecliptic
-       * north, so pitch is elevation above the ecliptic plane and
-       * heading is azimuth within it. Roll is not modelled: dash. */
-      state.attitude.pitchDeg = Math.asin(clamp(v[1] / speed, -1, 1)) * 180 / Math.PI;
-      state.attitude.headingDeg =
-        (Math.atan2(-v[2], v[0]) * 180 / Math.PI + 360) % 360;
     }
     return true;
   }
@@ -362,27 +353,24 @@
         document.body.classList && document.body.classList.contains(name);
     };
     var launchActive = status ? !!status.launch : bodyClass('launching');
-    var flightActive = status ? !!status.flight
-      : !!(el('flightHud') && el('flightHud').classList &&
-           el('flightHud').classList.contains('show'));
     if (status && !status.launch) {
       captured.mission = null;
       captured.dragonReturn = null;
       gHistory = [];
       lastG = null;
     }
-    if (status && !status.flight) captured.ship = null;
     if (launchActive && fillLaunch(state)) return state;
     var observer=window.UniverseSimulation?.observerState?.();
     if(observer){
       state.phase=observer.id+' · '+observer.kind;
-      state.velocityMps=observer.relativeSpeedMps;
-      state.bodyGravityMps2=observer.gravityMps2;
-      state.gForce=observer.feltG;
+      /* deep-local-105: observer values were republished unchecked;
+       * NaN/Infinity gauges dash like every other absent value. */
+      state.velocityMps=num(observer.relativeSpeedMps);
+      state.bodyGravityMps2=num(observer.gravityMps2);
+      state.gForce=num(observer.feltG);
       // Do not infer spacecraft attitude from velocity or confuse gravity with felt load.
       return state;
     }
-    if (flightActive && fillFlight(state, status)) return state;
     if (status && status.surface && window.UniversePhysics &&
         typeof UniversePhysics.gravity === 'function') {
       var gravity = num(UniversePhysics.gravity(status.surface, 0));
@@ -395,178 +383,16 @@
   }
 
   ensureWraps();
-  window.UniverseState = { getState: getState, version: 1 };
+  window.UniverseState = Object.assign(window.UniverseState || {}, { getState: getState, version: 1 }); /* deep-local-65 merge gauge adapter onto shared store, never overwrite */
   window.UniverseVelocityScale = function () { return velocityScale; };
 })();
 
-(function () {
-  'use strict';
-  function mount() {
-    var host = document.getElementById('cockpitMount');
-    if (!host || !window.UniverseCockpit) return;
-    /* Only wired controls get hooks: time scale drives the real bottom
-       speed control (the app's speed lives in a closure, not on window).
-       Abort/autopilot/velocity have no app API yet, so their
-       buttons render disabled instead of pretending to work. Sound
-       is wired (polish35) to the launch sound toggle. */
-    var cockpit = window.UniverseCockpit.mount(host, {
-      onSound: function () {
-        return window.__lcSoundToggle ? window.__lcSoundToggle() : false;
-      },
-      onTimeScale: function (scale) {
-        if (!(scale > 0)) return false;
-        if (window.UniverseSpeed) return window.UniverseSpeed.set(scale);
-        var sel = document.getElementById('speedSel');
-        var custom = document.getElementById('speedCustom');
-        if (!sel) return false;
-        var match = Array.prototype.some.call(sel.options, function (o) {
-          return parseFloat(o.value) === scale;
-        });
-        if (match) {
-          sel.value = String(scale);
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-        } else if (custom) {
-          custom.value = String(scale);
-          custom.dispatchEvent(new Event('change', { bubbles: true }));
-        } else { return false; }
-        return true;
-      }
-    }, { title: 'Cockpit', collapsed: true });
-    window.UniverseCockpitInstance = cockpit;
-    function tick() {
-      if (document.hidden || !document.body.classList.contains('cockpit-open')) return;
-      /* Full state with explicit nulls: gauges clear on mode change
-         instead of freezing on the last flight's values. */
-      cockpit.update(window.UniverseState
-        ? window.UniverseState.getState()
-        : { velocityScale: 1 });
-    }
-    tick();
-    document.addEventListener('universe-speed', tick);
-    setInterval(tick, 1000);
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mount);
-  } else { mount(); }
-})();
+/* deep-local-64 cockpit mount IIFE deleted (cockpit out of Observation, native lcCockpit in Simulation) */
 
-/* Phase 2 glue: context-loss recovery (the UniverseGfx quality table
-   is reference-only and deliberately NOT auto-selected or stored —
-   its tier names collide with the live app.js SETTINGS presets;
-   see QUALITY_APPLIED in universe-gfx.js),
-   live launch-site weather (Open-Meteo, no key; null on failure —
-   never fabricated), floating-origin + altitude-band state exposed
-   for the renderer. Scientific accuracy is independent of quality. */
-(function () {
-  'use strict';
-  function boot() {
-    /* quality stays null: UniverseGfx.autoSelectQuality is not applied
-       anywhere and storing its answer here only invited confusion with
-       the live SETTINGS presets of the same names. */
-    var state = { quality: null, qualityApplied: false, weather: null, band: null,
-      contextLost: false, contextLostCount: 0, contextRestored: false };
-    /* Context-loss safety net. Bind to the ACTUAL renderer canvas:
-       UniverseGPU.renderer on the WebGPU path; on WebGL app.js's
-       renderer is closure-scoped inside its IIFE, so the canvas in
-       #scene (the only canvas in the document) is the renderer
-       element — verified live 2026-12-12. Three r180 rebuilds its
-       GPU resources itself on
-       webglcontextrestored (fresh properties/program cache in
-       initGLContext), so the app's job is honest state, not a fake
-       rebuild: record the loss, surface it, and clear it only when
-       the browser actually restores the context. A GPU process death
-       (the separation tab kill, 2026-12-12) reloads the page before
-       any of this can run; prevention lives in the light-count fix,
-       this net only covers survivable context loss. The renderer
-       canvas may not exist yet when this glue boots (app.js is
-       appended by renderer-bootstrap.js), so retry briefly. */
-    if (window.UniverseGfx && UniverseGfx.attachContextLossRecovery) {
-      var attachContextNet = function (tries) {
-        var renderer = (window.UniverseGPU && UniverseGPU.renderer) || null;
-        var canvas = (renderer && renderer.domElement) ||
-          document.querySelector('#scene canvas') || document.querySelector('canvas');
-        if (!canvas) {
-          if (tries > 0) setTimeout(function () { attachContextNet(tries - 1); }, 250);
-          return;
-        }
-        try {
-          UniverseGfx.attachContextLossRecovery(canvas, function () {
-            state.contextLost = false;
-            state.contextRestored = true;
-            if (window.UniverseClearLoadIssue) UniverseClearLoadIssue('Graphics context');
-            if (window.console) console.warn('Universe: graphics context restored; renderer rebuilt its GPU resources.');
-          }, { onLost: function () {
-            state.contextLost = true;
-            state.contextLostCount++;
-            state.contextRestored = false;
-            if (window.UniverseLoadIssue) UniverseLoadIssue('Graphics context', 'lost — waiting for the browser to restore it');
-            if (window.console) console.warn('Universe: graphics context lost.');
-          } });
-        } catch (e) { /* recovery is best-effort */ }
-      };
-      attachContextNet(40);
-    }
-    if (window.UniverseCore && UniverseCore.createAltitudeBandMachine) {
-      state.bandMachine = UniverseCore.createAltitudeBandMachine(0);
-      state.origin = UniverseCore.createFloatingOrigin
-        ? UniverseCore.createFloatingOrigin() : null;
-    }
-    /* Kennedy Space Center LC-39A coordinates (published pad location). */
-    if (window.UniverseHuman && UniverseHuman.fetchOpenMeteo) {
-      UniverseHuman.fetchOpenMeteo(28.6084, -80.6043)
-        .then(function (w) { state.weather = w; })
-        .catch(function () { state.weather = null; if (window.UniverseLoadIssue) UniverseLoadIssue('Launch-site weather', 'no live weather shown'); });
-    }
-    window.UniversePhase2 = state;
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else { boot(); }
-})();
-
-/* Phase 3 integration: single-scene registry, tile streamer, fluid
-   backend selection, 3D cockpit description, mission consequence
-   engine. All guarded — a missing module never breaks boot. */(function () {
-  'use strict';
-  function boot3() {
-    var p3 = { scene: null, stream: null, fluidBackend: null,
-               cockpit3d: null, missions: null };
-    try {
-      if (window.UniverseScene && UniverseScene.createScene) {
-        p3.scene = UniverseScene.createScene();
-      }
-    } catch (e) { p3.scene = null; }
-    try {
-      if (window.UniverseStream && UniverseStream.createTileStreamer) {
-        p3.stream = UniverseStream.createTileStreamer({
-          load: UniverseStream.createFetchLoader({})
-        });
-      }
-    } catch (e) { p3.stream = null; }
-    try {
-      if (window.UniverseFluid && UniverseFluid.selectFluidBackend) {
-        p3.fluidBackend = UniverseFluid.selectFluidBackend({
-          webgpu: !!navigator.gpu,
-          webgl2: !!window.WebGL2RenderingContext, mobile: !!window.UniverseRuntime?.mobile, constrained: !!window.UniverseRuntime?.constrained /* batch152 */
-        });
-      }
-    } catch (e) { p3.fluidBackend = null; }
-    try {
-      if (window.UniverseCockpit3D && UniverseCockpit3D.createCockpitScene) {
-        p3.cockpit3d = UniverseCockpit3D.createCockpitScene();
-      }
-    } catch (e) { p3.cockpit3d = null; }
-    try {
-      if (window.UniverseMissions && UniverseMissions.createConsequenceEngine) {
-        p3.missions = UniverseMissions.createConsequenceEngine();
-      }
-    } catch (e) { p3.missions = null; }
-    window.UniversePhase3 = p3;
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot3);
-  } else { boot3(); }
-})();
+/* deep-local-78: Phase 2/3 glue deleted. Every branch was guarded on
+   UniverseGfx/Core/Human/Scene/Stream/Cockpit3D/Missions/Fluid, none
+   of which load in Observation (the only world loading this file), so
+   UniversePhase2/3 were always inert nulls. Dead stack retired. */
 
 /* Package C — simulation presence live check: every object the
    observable scene shows must also exist in the Newtonian simulation.
@@ -636,7 +462,38 @@
               var loader = new THREE.TextureLoader();
               var done=function (t) {
                 try { if (t && THREE.SRGBColorSpace !== undefined) t.colorSpace = THREE.SRGBColorSpace; } catch (e) {}
-                if (window.UniverseQueueTextureUpload) window.UniverseQueueTextureUpload(t, function () { onLoad(t); });
+                if (!t) { if (onError) onError(new Error('texture load resolved empty')); return; } /* deep-local-105: never queue/bind a null map */
+                /* deep-local-105 audit C: onLoad is awaited by the
+                 * LOD controller (high: loadingHi latch; low: the
+                 * restore that replaces the released hires map),
+                 * so this job is essential — handler-less it was
+                 * "protected" and a shed at the 256 hard ceiling
+                 * settled nothing: loadingHi latched forever (no
+                 * retry, low tier stuck) and the acquired
+                 * globe:<id> shared ref (or private texture)
+                 * leaked unbound. essential:true preserves the
+                 * prior protected admission (displace cancellable,
+                 * counted overflow) and onCancel — the shed/cancel
+                 * settle path, deliberately not onError so a pump
+                 * assignment throw keeps its old semantics —
+                 * releases the ref exactly once (settled guard;
+                 * never when the same object is already bound on
+                 * the material, mirroring disposeTexture's
+                 * high-band-drop exception) and settles the
+                 * controller via onError, which clears loadingHi
+                 * and re-arms its bounded retry. Success unchanged. */
+                var settled=false;
+                if (window.UniverseQueueTextureUpload) window.UniverseQueueTextureUpload(t, function () {
+                  if (settled) return; settled=true; onLoad(t);
+                }, { essential: true, onCancel: function (err) {
+                  if (settled) return; settled=true;
+                  if (!(body && body.material && body.material.map === t)) {
+                    if (window.UniverseRuntime && UniverseRuntime.sharedTextures && body && body.id)
+                      UniverseRuntime.sharedTextures.release(t, 'globe:' + body.id);
+                    else if (t.dispose) t.dispose();
+                  }
+                  if (onError) onError(err || new Error('texture upload cancelled'));
+                } });
                 else onLoad(t);
               };
               /* Every LOD texture decodes through the bounded queue:
@@ -651,7 +508,7 @@
                  detail / continuous Earth hold. */
               var prio=/\/hires\//.test(url)?(window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.hires:30):(window.UniverseRuntime?UniverseRuntime.BASE_TEX_PRIORITY.approach:1);
               var run=()=>new Promise((resolve,reject)=>loader.load(url,resolve,undefined,reject));
-              var load=()=>window.UniverseRuntime?UniverseRuntime.queueTexture(run,prio):run();
+              var load=()=>window.UniverseRuntime?UniverseRuntime.queueTexture(run,prio,(UniverseRuntime.sharedTextures&&body&&body.id)?{key:'shared:'+(UniverseRuntime.sharedTextureKey?.(url)??url)}:{disposeLate:function(t){if(t&&t.dispose)t.dispose();}}):run(); /* deep-local-87: key only when registry-owned */
               if(window.UniverseRuntime&&UniverseRuntime.sharedTextures&&body&&body.id)
                 UniverseRuntime.sharedTextures.acquire(url,'globe:'+body.id,load).then(done,onError);
               else load().then(done,onError);
@@ -672,7 +529,7 @@
           },
           fetchJson: function (url, onOk, onErr) {
             try {
-              fetch(url).then(function (r) {
+              fetchBounded89(url).then(function (r) {
                 if (!r.ok) throw new Error(String(r.status));
                 return r.json();
               }).then(onOk, onErr);
@@ -690,3 +547,11 @@
   } else { setTimeout(boot, 1000); }
   window.UniverseLODCheck = tick;
 })();
+
+/* Context-loss net (deep-local-79 restore): bind actual renderer canvas. */
+(function(){'use strict';var state={contextLost:false,contextRestored:false,contextLostCount:0};window.UniverseContextNet=state;
+function bind(){var renderer=(window.UniverseGPU && UniverseGPU.renderer)||null;var canvas=(renderer && renderer.domElement)||document.querySelector('#scene canvas');if(!canvas||canvas.__universeContextNet)return !!canvas;canvas.__universeContextNet=true;
+canvas.addEventListener('webglcontextlost',function(e){try{e.preventDefault();}catch(_){}state.contextLostCount++;state.contextLost = true;state.contextRestored=false;if(UniverseLoadIssue)UniverseLoadIssue('Graphics context'+' lost — waiting for restore');});
+canvas.addEventListener('webglcontextrestored',function(){state.contextLost = false;
+    state.contextRestored = true;});return true;}
+if(!bind())document.addEventListener('DOMContentLoaded',function(){setTimeout(bind,1000);});})();

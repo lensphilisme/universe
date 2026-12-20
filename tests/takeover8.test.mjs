@@ -8,13 +8,13 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 
 test('takeover-9 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-17-deep-local-10/);
-  assert.match(read('index.html'), /universe-build" content="2026-12-17-deep-local-10"/);
+  assert.match(read('universe-build.js'), /2026-12-19-deep-local-106/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-19-deep-local-106"/);
 });
 
-test('SECO visibility: ground handoff frames capsule', () => {
+test('SECO visibility: ground handoff keeps observer eye (deep-local-47)', () => {
   const g = Cam.handoffView('ground', {});
-  assert.equal(g.kind, 'dragon'); assert.equal(g.chase, true);
+  assert.equal(g.kind, 'observer'); assert.equal(g.chase, false);
 });
 
 test('camera follow: return chase not gated on view.id, recorder uses destination camera', () => {
@@ -43,7 +43,7 @@ test('exit sequencing: staged jobs serial, capsule compile deferred in restore b
 });
 
 test('departure: wider perigee/node arcs, progress label, earlier phasing adjust', () => {
-  const p = read('universe-physics.js');
+  const p = read('universe-physics.js')+read('universe-guidance.js');
   assert.match(p, /_departureProgress/);
   assert.match(p, /warp|_departureProgress/);
   assert.match(p, /_departureProgress=\{phase/);
@@ -69,7 +69,7 @@ test('terminal clock: stop advances time, travel-step throw requeues', () => {
 });
 
 test('interactive: chute command anytime, physics decides; change destination rebuilds', () => {
-  const p = read('universe-physics.js');
+  const p = read('universe-physics.js')+read('universe-guidance.js');
   assert.match(p, /canopy destroyed/);
   assert.match(p, /manual request deploys at any altitude/);
   assert.match(app, /simDestChooser/);
@@ -79,5 +79,9 @@ test('interactive: chute command anytime, physics decides; change destination re
   P.beginEarthReturn(s);
   s.air={id:'earth',h:3000,speed:300,q:20000,relative:[-300,0,0],up:[1,0,0]};
   assert.equal(P.commandDragonReturn(s,'main'), true, 'accepted, not locked');
-  assert.match(s.returnVehicle.chuteFailure, /canopy destroyed/);
+  /* deep-local-45: early Deploy queues whole sequence; canopy is
+     destroyed only on actual out-of-envelope deployment, not request. */
+  assert.match(s.returnVehicle.chuteFailure, /Deploy queued/);
+  assert.equal(s.returnVehicle.mainRequested, true);
+  assert.equal(s.returnVehicle.drogueRequested, true);
 });
