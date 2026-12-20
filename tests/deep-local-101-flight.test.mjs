@@ -101,8 +101,8 @@ test('101 owner preset exact and clean, stamp deep-local-101', () => {
     vehicle: 'falcon9', reserveT: 15, targetAltKm: 200 });
   assert.equal(earth.warn, false, earth.line);
   assert.match(read('universe-build.js'),
-    /STAMP = '2026-12-19-deep-local-107'/);
-  assert.match(read('tools/shell.html'), /2026-12-19-deep-local-107/);
+    /STAMP = '2026-12-20-deep-local-108'/);
+  assert.match(read('tools/shell.html'), /2026-12-20-deep-local-108/);
 });
 
 test('101 physics: dt=0 and invalid propulsion/limit/beta never NaN state', () => {

@@ -119,5 +119,5 @@ test('98 live Observation teleport/fly + owner preset + stamp intact', () => {
   const walkthrough = read('universe-walkthrough.js');
   assert.match(walkthrough, /24,938/);
   assert.match(walkthrough, /Reserve 30/);
-  assert.match(read('universe-build.js'), /2026-12-19-deep-local-107/);
+  assert.match(read('universe-build.js'), /2026-12-20-deep-local-108/);
 });

@@ -273,7 +273,8 @@ test('3 separation-watch single predicate at every handoff site', () => {
   assert.equal(off({ dragonSepT: 0, t: 100 }, snap(100)), false,
     'continue disarmed');
   assert.equal(off({ dragonSepT: 0, t: 100 },
-    snap(100, { escape: true })), true, 'escape bypasses continue');
+    snap(100, { escape: true })), false,
+    'deep-local-108 escape never orbit-handoffs, auto return instead');
   assert.equal(ready(true, { __lcContinueArmed: true })(
     { dragonSepT: 0, t: 100 }, snap(100)), false, 'qa excluded');
   assert.equal(on({ dragonSepT: 0, t: 100 },

@@ -1692,9 +1692,19 @@
           onPad,stackMass,thrustN:0};
         if(boosterPhase==='attached'){
           copy3(booster.pos,main.pos);copy3(booster.vel,main.vel);booster.pitch=main.pitch;
+          booster.propellantKg=s1Prop;
           boosterPhase='aborted';
         }
-        for(const c of sideCores)if(c.phase==='attached')c.phase='aborted';
+        /* deep-local-108 owner abort: Dragon separates from the
+         * whole Falcon — stage 2/trunk becomes the spent upper
+         * and keeps flying/falling on its own state, stage 1
+         * (and Heavy side cores) likewise. Before this the
+         * upper stage had no state at all and the booster froze
+         * as 'aborted', so the first stage vanished and the
+         * capsule hung immobile after the 6 s burn. */
+        if(!spentUpper)spentUpper={pos:main.pos.slice(),vel:main.vel.slice(),
+          mass:VEHICLE.stage2.dryMassKg+s2Prop,propellantKg:s2Prop};
+        for(const c of sideCores)if(c.phase==='attached'){copy3(c.pos,main.pos);copy3(c.vel,main.vel);c.propellantKg=sideProp;c.phase='aborted';}
         if(onPad)main.pitch=Math.PI/2;
         phase='dragon-escape';applied.abort=true;applied.dragonEscape=true;
         emit('dragon-escape',main.pos,main.vel,{onPad});
@@ -1963,6 +1973,16 @@
       return thrustConfigInto(cfgOut,dir,thrustN,ispS,propAvailable,dt,mass,dryFloor,cd);
     }
 
+    /* deep-local-108: aborted stack pieces (stage 1, Heavy side
+     * cores, spent upper) fly ballistically to their own impact,
+     * clamped on the surface — never frozen, never under Earth. */
+    function integrateAbortedStack(dt,axis,includeUpper=true){
+      const fall=(veh,mass,cd)=>{if(altitudeOf(veh.pos)>0)integrate(veh,dt,thrustConfig(axis,0,300,0,dt,mass,mass,cd));
+        if(altitudeOf(veh.pos)<=0){const r=norm3(veh.pos)||1;veh.pos=[veh.pos[0]/r*R_EARTH,veh.pos[1]/r*R_EARTH,veh.pos[2]/r*R_EARTH];return true;}return false;};
+      if(boosterPhase==='aborted'&&fall(booster,VEHICLE.stage1.dryMassKg+(booster.propellantKg||0),.35))boosterPhase='crashed';
+      for(const c of sideCores)if(c.phase==='aborted'&&fall(c,VEHICLE.stage1.dryMassKg+(c.propellantKg||0),.35))c.phase='crashed';
+      if(includeUpper&&spentUpper)fall(spentUpper,spentUpper.mass,.3);
+    }
     function step(dt) {
       if (done) return snapshot();
       /* deep-local-98: dt=Infinity passed !(dt>0) and integrated
@@ -1986,14 +2006,17 @@
         if(dt>h+1e-9)integrate(main,dt-h,thrustConfig(axis,0,300,0,dt-h,mass-burn.spent,mass-burn.spent,.54),t+h);
         escape.elapsed+=dt;escape.fuelKg=remaining;escape.spentKg=escape.initialKg-remaining;
         escape.thrustN=burn.thrustN;escape.power=burn.power;escape.mode=burn.mode;
-        if(boosterPhase==='aborted'&&!escape.onPad&&altitudeOf(booster.pos)>0){
-          integrate(booster,dt,thrustConfig(axis,0,300,0,dt,escape.stackMass,escape.stackMass,.35));
-        }
+        if(!escape.onPad)integrateAbortedStack(dt,axis);
         t+=dt;
         if(altitudeOf(main.pos)<0){phase='crashed';done=true;emit('impact',main.pos,main.vel);}
         else if(escape.elapsed>=6-1e-8||remaining<=1e-8){
           escape.mode='off';escape.thrustN=escape.power=0;
-          phase='dragon-coast';dragonSeparated=true;done=true;
+          /* deep-local-108: NOT done — capsule, booster and
+           * upper stage keep integrating ballistically until
+           * the return solver takes the capsule (auto drogue/
+           * main) or physics resolves impact. done=true here
+           * froze mission t and the capsule in the sky. */
+          phase='dragon-coast';dragonSeparated=true;
           emit('dragonsep',main.pos,main.vel,{abortReturn:true,spentKg:escape.spentKg});
         }
         return snapshot();
@@ -2478,7 +2501,8 @@
       } else {
         main.throttle = 0;
         cfg = thrustConfig(dirOfPitchPlane(main.pitch, d.frame), 0, 300, 0, dt,
-          mass, mass, 0.3);
+          mass, mass, escape?0.54:0.3);
+        if(escape)cfg.referenceAreaM2=10.75; /* capsule, not stack */
       }
       if (phase === 'ascent-s1' && cfg) {
         ascentThrustDvMps += cfg.thrustN / Math.max(1, mass) * dt;
@@ -2493,7 +2517,7 @@
        * reported. */
       if ((phase === 'ascent-s1' || phase === 'ascent-s2' ||
            phase === 'sep-coast' || phase === 'ses-coast' ||
-           phase === 'orbit' || phase === 'aborted') &&
+           phase === 'orbit' || phase === 'aborted' || phase === 'dragon-coast') &&
           altitudeOf(main.pos) <= 0) {
         var impactSpeed = Math.hypot(main.vel[0] + OMEGA * main.pos[1],
           main.vel[1] - OMEGA * main.pos[0], main.vel[2]);
@@ -2523,6 +2547,7 @@
         return snapshot();
       }
 
+      if(escape&&phase==='dragon-coast')integrateAbortedStack(dt,ZERO_DIR,false); /* upper already integrated above */
       /* ----- booster ----- */
       if (boosterPhase !== 'attached' && boosterPhase !== 'landed' &&
           boosterPhase !== 'crashed' && boosterPhase !== 'aborted') {
@@ -2600,7 +2625,7 @@
       if ((dragonSeparated || phase === 'crashed') && /* batch79 abort in orbit: capsule unresolved, never freeze */
           (boosterPhase === 'landed' || boosterPhase === 'crashed' ||
            boosterPhase === 'aborted') && (!contactSession||contactSession.done) &&
-          sideCoresDone()) {
+          sideCoresDone() && (!escape || phase === 'crashed')) {
         done = true;
       }
       if (t >= opts.maxTime && (guidanceMode==='manual'||phase==='prelaunch'||phase==='crashed'||dragonSeparated)) done = true; /* bounded mission clock (manual watchdog); batch79 autopilot clock must not freeze ascent/orbit */
