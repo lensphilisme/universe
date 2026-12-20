@@ -1711,12 +1711,12 @@ function loadTexHiAllowed(key){
      destination/orbit approach (not launch) still streams hires. */
   if(window.UniverseLaunchHold)return false;
   if(window.UniverseRuntime&&!UniverseRuntime.promotionAllowed())return false;
-  var L=window.UniverseLOD,S=window.UniverseLODSource;
-  if(!L||typeof L.bandFor!=='function'||!S||typeof S.bodies!=='function'||typeof S.cameraPosition!=='function')return true;
-  var bs=S.bodies(),b=null;
+  var L=window.UniverseLOD,LS=window.UniverseLODSource; /* deep-local-107 LS not S: never shadow global state (owner pad crash S.flight) */
+  if(!L||typeof L.bandFor!=='function'||!S||typeof LS.bodies!=='function'||typeof LS.cameraPosition!=='function')return true;
+  var bs=LS.bodies(),b=null;
   for(var i=0;i<bs.length;i++){if(bs[i].id===key){b=bs[i];break;}}
   if(!b||!(b.radius>0)||typeof b.position!=='function')return true;
-  var p=b.position(),c=S.cameraPosition();
+  var p=b.position(),c=LS.cameraPosition();
   var d=Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)+(p.z-c.z)*(p.z-c.z));
   return L.bandFor(d,b.radius)>=2;
  }catch(e){return true;}
@@ -2064,13 +2064,13 @@ function baseTexTick(){
  if(!baseTexScheduler)return;
  var bands={};
  try{
-  var L=window.UniverseLOD,S=window.UniverseLODSource;
-  if(L&&typeof L.bandFor==='function'&&S&&typeof S.bodies==='function'&&typeof S.cameraPosition==='function'){
-   var c=S.cameraPosition();
-   S.bodies().forEach(function(b){
+  var L=window.UniverseLOD,LS=window.UniverseLODSource; /* deep-local-107 LS not S: never shadow global state (owner pad crash S.flight) */
+  if(L&&typeof L.bandFor==='function'&&S&&typeof LS.bodies==='function'&&typeof LS.cameraPosition==='function'){
+   var c=LS.cameraPosition();
+   LS.bodies().forEach(function(b){
     if(!b||!(b.radius>0)||typeof b.position!=='function')return;
     var d=null;
-    if(typeof S.distanceOverride==='function'){try{d=S.distanceOverride(b);}catch(e){d=null;}}
+    if(typeof LS.distanceOverride==='function'){try{d=LS.distanceOverride(b);}catch(e){d=null;}}
     if(d==null){var p=b.position();d=Math.sqrt((p.x-c.x)*(p.x-c.x)+(p.y-c.y)*(p.y-c.y)+(p.z-c.z)*(p.z-c.z));}
     bands[b.id]=L.bandFor(d,b.radius);
    });
