@@ -354,9 +354,11 @@
             document.body.classList.contains('launching')) {
           document.body.classList.remove('launch-hud-open');
           var bub = document.getElementById('launchHudBubble');
-          /* Same collapsed state as tapping the bubble itself: icon,
-             aria and label clear must agree, whichever path closed it. */
-          if (bub) {
+          /* deep-local-112: lcHudBubbleSync is the single owner of
+             bubble icon/aria/title for the launch-hud-open state;
+             delegate instead of duplicating its strings here. */
+          if (typeof window.lcHudBubbleSync === 'function') window.lcHudBubbleSync();
+          else if (bub) {
             bub.textContent = '🎛️';
             bub.setAttribute('aria-expanded', 'false');
             bub.setAttribute('aria-label', 'Flight data — show HUD');

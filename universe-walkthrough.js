@@ -38,6 +38,9 @@
       dryFloorKg:plan.dryFloorKg,capsuleFloorKg:plan.capsuleFloorKg,
       flown:plan.flownMassKg,dry:plan.dryKg,
       fuel:plan.fuelKg,onboard:plan.onboardKg,kit:plan.declaredKg,dv:plan.dvMps,req:plan.requiredDvMps,
+      capacityKg:plan.capacityKg,capacityExceededKg:plan.capacityExceededKg,
+      kitTankDryKg:plan.kitTankDryKg,architecture:plan.architecture,
+      capacityWarning:plan.capacityWarning||null,
       reqKg:plan.requiredFuelKg,dest:dest,vehicle:val('lcVehicle'),reserveT:num('lcReserve',30),
       spacecraft:id,targetAltKm:num('lcTargetAlt',200),
       /* flight-route audit: summary must judge these too —
@@ -437,6 +440,9 @@
       if (p.belowDryFloor || p.capsuleWarning) {
         line += ' · ⚠ ' + (p.capsuleWarning || 'capsule below the dry floor — priced at the floor'); warn = true;
       }
+      if (p.capacityWarning && p.kitTankDryKg > 0) { /* deep-local-118: SM/Orion kit tank priced = warn; Crew Dragon kit is the proven architecture, already labelled kit+onboard in the fuel line — warning there made the owner preset read dirty */
+        line += ' · ⚠ ' + p.capacityWarning; warn = true;
+      }
       if (p.vehicle !== 'falcon-heavy' && p.flown > 20000) {
         line += ' · ⚠ Falcon 9 cannot lift ' + fmt(p.flown) + ' kg to orbit — select Falcon Heavy'; warn = true;
       } else if (p.vehicle === 'falcon-heavy' && p.flown > 27000 && p.reserveT > 32) {
@@ -567,7 +573,19 @@
         });
       });
       if (!stepEls[3].contains(arrivalNote)) stepEls[3].appendChild(arrivalNote);
-      ['lcFx','lcReturnLab'].forEach(function(id){var old=$(id);if(old)old.hidden=true;});
+      syncLabVisibility();
+    }
+    /* deep-local-115 panel reachable: lab bubbles are hidden ONLY
+     * while the sheet is open (their controls live in the steps
+     * then). adoptControls() runs on every refresh — including
+     * external-change/API refreshes after Done — and unconditionally
+     * re-hid lcFx/lcReturnLab, stranding the Return panel hidden
+     * for the rest of the flight with no way back. Sheet state is
+     * the single owner now: closed sheet => bubbles reachable. */
+    function syncLabVisibility() {
+      ['lcFx','lcReturnLab'].forEach(function(id){
+        var el=$(id); if(el) el.hidden = !sheet.hidden;
+      });
     }
     adoptControls();
     $('wtTools').onclick=function(){show(cur<mainSteps?mainSteps:0);};
@@ -689,17 +707,19 @@
     function open(step) {
       sheet.hidden = false;
       document.body.classList.add('wt-open');
+      syncLabVisibility(); /* deep-local-115 */
       refresh(typeof step === 'number' ? step : cur);
     }
     function close() {
       dismissedForFlight = true;
       infoId = null;
       sheet.hidden = true; card.hidden = true; document.body.classList.remove('wt-info-open');
+      syncLabVisibility(); /* deep-local-111/115 return bubble live after Done, refresh-proof */
       document.body.classList.remove('wt-open');
     }
     $('wtBack').onclick = function () { show(cur - 1); };
     $('wtNext').onclick = function () {
-      if(cur===mainSteps-1||cur===STEPS.length-1){close();if(!document.body.classList.contains('launch-hud-open'))$('launchHudBubble')?.click();}
+      if(cur===mainSteps-1||cur===STEPS.length-1){close();} /* deep-local-111 Done preserves HUD state */
       else show(cur+1);
     };
     $('wtClose').onclick = close;

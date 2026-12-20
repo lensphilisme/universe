@@ -244,7 +244,63 @@ function formatPreview(pred,sourceNote){
   text='⚠ Predicted '+pred.failure.slice(0,64)+' — '+text;
  return text;
 }
+/* deep-local-115: the return target is the LIVE ship state, every
+ * frame. The preview used launchState.snap.position, which freezes
+ * at orbit handoff (deep-local-109: owner t583/alt197 while guidance
+ * elapsed 15681) — so "from current orbit" priced the handoff orbit
+ * forever, however far the ship had since flown, burned or decayed.
+ * liveReturnTarget() prefers the physical-transfer state converted
+ * to Earth-relative coordinates at call time, falls back to the
+ * mission snapshot only pre-handoff, then to the reference orbit.
+ * Pure + allocation-light: safe to call per frame; the solver
+ * preview itself stays throttled by previewDue(). */
+function _vec3(a){return Array.isArray(a)&&a.length===3&&a.every(Number.isFinite)?a:null;}
+function liveReturnTarget(input){
+ input=input||{};
+ var st=input.transferState||null;
+ var p=st?_vec3(st.p):null,v=st?_vec3(st.v):null;
+ var ep=_vec3(input.earthPosition),ev=_vec3(input.earthVelocity);
+ if(p&&v&&ep&&ev){
+  var rel=[p[0]-ep[0],p[1]-ep[1],p[2]-ep[2]];
+  var relV=[v[0]-ev[0],v[1]-ev[1],v[2]-ev[2]];
+  if(Math.hypot(rel[0],rel[1],rel[2])>0)
+   return {initial:{position:rel,velocity:relV},source:'from current orbit',
+    live:true,elapsedS:Number.isFinite(st.elapsed)?st.elapsed:null};
+ }
+ var snap=input.snap||null;
+ if(snap&&_vec3(snap.position)&&_vec3(snap.velocity)&&
+    Math.hypot(snap.position[0],snap.position[1],snap.position[2])>0)
+  return {initial:{position:snap.position.slice(),velocity:snap.velocity.slice()},
+   source:'from current orbit',live:false,
+   elapsedS:Number.isFinite(snap.t)?snap.t:null};
+ var ref=input.reference||null;
+ if(ref&&_vec3(ref.position)&&_vec3(ref.velocity))
+  return {initial:{position:ref.position.slice(),velocity:ref.velocity.slice()},
+   source:'200 km circular reference orbit',live:false,elapsedS:null};
+ return null;
+}
+/* Material-change key for throttling the solver preview while the
+ * target itself refreshes every frame: 25 km position / 25 m/s
+ * velocity buckets plus the settings string. A burn, decay or
+ * plane change crosses a bucket and reprices; coasting in a stable
+ * orbit does not rerun a 40k-step solver every frame. */
+function returnTargetKey(target,settingsKey){
+ if(!target||!target.initial)return null;
+ var p=target.initial.position,v=target.initial.velocity;
+ return [target.source,settingsKey||'',
+  Math.round(p[0]/25000),Math.round(p[1]/25000),Math.round(p[2]/25000),
+  Math.round(v[0]/25),Math.round(v[1]/25),Math.round(v[2]/25)].join('|');
+}
+function previewDue(prevKey,nextKey,nowMs,lastRunMs,panelOpen,hasPreview){
+ if(!nextKey)return false;
+ if(prevKey===nextKey&&hasPreview)return false;
+ if(!panelOpen&&hasPreview)return false; /* closed panel: target tracked, solver not rerun */
+ if(Number.isFinite(lastRunMs)&&Number.isFinite(nowMs)&&nowMs-lastRunMs<2000&&hasPreview)return false;
+ return true;
+}
 var api={predictReturn:predictReturn,predictReturnAsync:predictReturnAsync,
+ liveReturnTarget:liveReturnTarget,returnTargetKey:returnTargetKey,
+ previewDue:previewDue,
  createPreviewScheduler:createPreviewScheduler,
  startPreview:function(solver,initial,opts,control){
   return sharedScheduler.start(solver,initial,opts,control);

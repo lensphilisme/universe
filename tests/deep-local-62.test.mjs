@@ -13,12 +13,12 @@ test('deep-local-62 observer sightline solver round-trip incl pole',()=>{
  const app=read('app.js');
  assert.ok(app.includes('lookFromDirection(_desired.toArray()'),'ground sightline solver wired');
  assert.ok(app.includes('observerLookDirInto(_destBaseArr,_destUpArr'),'spherical observer application');
- assert.ok(app.includes("S.flight.physicalTransfer.eyeStop=_hv.kind"),'eyeStop set at handoff'); /* deep-local-65 UniverseState */
- assert.ok(app.includes("for(const _k of ['cameraOrbit','cabinOrbit','lookOrbit'])"),'all orbits populated');
+ assert.ok(app.includes('_tf.eyeStop=_hv.eyeStop'),'eyeStop set at handoff'); /* deep-local-114 all stops */
+ assert.ok(app.includes('_tf.eyeOrbits=_hv.eyeOrbits'),'all stop orbits populated'); /* deep-local-114 */
  assert.ok(app.includes("if(f.eyeStop)return f.eyeStop==='observer'"),'drag routes by eye intent');
  assert.ok(app.includes('kitAttached'),'kit cabin cycle sync');
  /* return camera velocity basis, not anti-flow group nose */
- assert.ok(app.includes('_camNose=_poseCamNose.set(flow[0],flow[1],flow[2])'));
+ assert.ok(app.includes('_camAxis=_poseCamNose.set(flow[0],flow[1],flow[2])')); /* deep-local-114 flow axis, transported side */
  assert.ok(app.includes('multiplyScalar(20.6*unit/1000)'));
  assert.ok(app.includes('20.6/24.25*_ld'),'lander direction unified');
 });
@@ -49,5 +49,5 @@ test('deep-local-62 shared tranches + stamp',()=>{
  assert.ok(obs.includes('destinationPrebuilt=new Set()'),'shared Set stub in obs');
  assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */); /* deep-local-65 tranches */
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
 });

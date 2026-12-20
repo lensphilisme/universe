@@ -341,10 +341,25 @@ if (new Set(shellScripts).size !== shellScripts.length)
  * script srcs + same-origin stylesheet/preload links + the one
  * dynamically appended world bundle. */
 function expectedTotal(page) {
-  const scripts = [...page.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)]
+  /* deep-local-116: count what the watchdog can actually count —
+   * real DOM resource elements, not tag-shaped text inside
+   * comments or inline script/style bodies (a commented-out
+   * <script src> inflated TOTAL and progress never reached the
+   * denominator), and only elements the watchdog's note() accepts:
+   * same-origin (non-http) src/href present, link rel token
+   * stylesheet|preload. +1 = dynamically appended world bundle. */
+  const dom = page.replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/(<script\b[^>]*>)[\s\S]*?(<\/script>)/g, '$1$2')
+    .replace(/(<style\b[^>]*>)[\s\S]*?(<\/style>)/g, '$1$2');
+  const scripts = [...dom.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)]
     .filter(m => !/^https?:/.test(m[1])).length;
-  const links = [...page.matchAll(/<link\b[^>]*>/g)]
-    .filter(m => /rel="[^"]*(?:stylesheet|preload)/.test(m[0]) && !/href="https?:/.test(m[0])).length;
+  const links = [...dom.matchAll(/<link\b[^>]*>/g)]
+    .filter(m => {
+      const rel = /\brel="([^"]*)"/.exec(m[0]);
+      const href = /\bhref="([^"]+)"/.exec(m[0]);
+      return rel && href && !/^https?:/.test(href[1]) &&
+        rel[1].split(/\s+/).some(t => t === 'stylesheet' || t === 'preload');
+    }).length;
   return scripts + links + 1;
 }
 {
@@ -574,6 +589,13 @@ for (const mode of ['simulation', 'observation']) {
   if (Number(/var TOTAL=(\d+),/.exec(page)[1]) !== expectedTotal(page))
     throw new Error(`${mode}: TOTAL does not match watchdog-countable resources ${expectedTotal(page)}`);
   if (!page.includes('<div id="appLoading"')) throw new Error(mode + ': anchor missing');
+  /* deep-local-116: watchdog UI must ship in BOTH worlds exactly
+   * once — it was absent everywhere, so paint() returned early and
+   * a stall/failure showed only the static ring forever. */
+  for (const id of ['entryLoadStatus', 'entryLoadReload', 'entryLoadWait']) {
+    const n = (page.match(new RegExp('id="' + id + '"', 'g')) || []).length;
+    if (n !== 1) throw new Error(`${mode}: watchdog UI #${id} count ${n} — entry stall/failure UI must ship exactly once`);
+  }
   page = page.replace('<div id="appLoading"', `<script>window.__UNIVERSE_ENTRY_LOCK='${mode}';window.__entryPendingChoice='${mode}';</script>\n<div id="appLoading"`);
   /* deep-local-101: exactly one literal lock/pending assignment,
    * naming this world. A second assignment later in the shell

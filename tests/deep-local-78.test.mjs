@@ -1,13 +1,13 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 const r=f=>fs.readFileSync(f,'utf8');
-test('stamp 78 + generated bundles fresh',()=>{for(const f of['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])assert.ok(r(f).includes('2026-12-20-deep-local-109'),f);
+test('stamp 78 + generated bundles fresh',()=>{for(const f of['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])assert.ok(r(f).includes('2026-12-20-deep-local-125'),f);
  for(const f of['app.js','simulation-app.js','observation-app.js']){assert.ok(r(f).includes('isDataOnlyCraft'),f);assert.ok(!/\.dataOnly/.test(r(f)),f+' dead dataOnly read');}});
 test('worker/lazy versioning single path',()=>{const files=fs.readdirSync('.').filter(f=>f.endsWith('.js')&&!['simulation-app.js','observation-app.js'].includes(f));
  for(const f of files){const s=r(f);if(s.includes('new Worker'))assert.ok(s.includes('versionedUrl'),f);assert.ok(!/'2026-12-19-deep-local-41'/.test(s),f);}
  assert.match(r('universe-build.js'),/function versionedUrl/);assert.match(r('vercel.json'),/mjs/);});
 test('surfBasis null guard + altaz normalize + pitch wrap',()=>{const s=r('app.js');
  assert.match(s,/if\(!Number\.isFinite\(ms\)\|\|\(id!=='earth'&&!SURF_SPIN\[id\]\)\)return null/);
- assert.match(s,/eqVec=\[eqVec\[0\]\/_el/);assert.match(s,/c\.pitch=\(\(c\.pitch\+/);});
+ assert.match(s,/eqVec=\[eqVec\[0\]\/_el/);assert.match(s,/c\.pitch=_kind==='cabin'/); /* deep-local-114 kind resolved once */});
 test('eye sync + observer reset + cinematic generation',()=>{const s=r('app.js'),c=r('universe-cinematic.js');
  assert.match(s,/function syncDestinationEyeStop/);assert.ok((s.match(/syncDestinationEyeStop\(/g)||[]).length>=8);
  assert.match(s,/startObserverTransit[\s\S]{0,200}observerCam=\{yaw:0/);

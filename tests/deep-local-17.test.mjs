@@ -22,12 +22,12 @@ test('live frame is inertial: Moon dot moves counterclockwise with time', () => 
 
 test('bad launch misses target orbit, good launch intercepts, captured phase honest', () => {
   const miss = M.liveGeometry({ planeDeg: 51.9, moonNowRel: at(0), moonArrivalRel: at(247), shipRel: at(40, 7000e3), phase: 'departure', parkingAltKm: 200, targetLunarOrbitKm: 300 });
-  assert.equal(miss.verdict, 'MISS — no lunar orbit');
+  assert.equal(miss.verdict, 'MISS — plane misaligned, no lunar orbit');
   assert.equal(miss.targetLunarOrbitKm, 300);
   assert.ok(miss.ship && miss.ship.frac > 0 && miss.ship.frac < 0.5);
   assert.ok(miss.shipMoonKm > 300000);
   const hit = M.liveGeometry({ planeDeg: 1.0, moonNowRel: at(0), moonArrivalRel: at(247), shipRel: at(40, 7000e3), phase: 'departure', parkingAltKm: 200, targetLunarOrbitKm: 100 });
-  assert.equal(hit.verdict, 'INTERCEPT');
+  assert.equal(hit.verdict, 'INTERCEPT — plane only, Δv unpriced'); /* deep-local-124 */
   const cap = M.liveGeometry({ planeDeg: 40, moonNowRel: at(0), moonArrivalRel: at(247), phase: 'lunar-orbit', parkingAltKm: 200, targetLunarOrbitKm: 0 });
   assert.equal(cap.verdict, 'IN LUNAR ORBIT');
 });
@@ -45,7 +45,7 @@ test('drawLive labels: clean top labels only, wedge angle', () => {
   });
   const g = M.liveGeometry({ planeDeg: 51.9, moonNowRel: at(0), moonArrivalRel: at(247), shipRel: at(40, 7000e3), phase: 'departure', parkingAltKm: 200, targetLunarOrbitKm: 300 });
   M.drawLive(ctx, 390, 300, g);
-  for (const s of ['Earth', 'Moon', '✕ MISS — no lunar orbit', '51.9°'])
+  for (const s of ['Earth', 'Moon', '✕ MISS — plane misaligned, no lunar orbit', '51.9°'])
     assert.ok(texts.some((x) => x.includes(s)), `label ${s}: ${texts.join('|')}`);
 });
 

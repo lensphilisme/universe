@@ -30,10 +30,10 @@ test('deep-local-61 yaw/pitch carry',()=>{
  const kept={yaw:.9,pitch:0,zoom:1};Cam.carryOrbit({yaw:.5,pitch:.1},kept);
  assert.equal(kept.yaw,.9,'dragged kind preserved');
  const app=read('app.js');
- assert.ok(app.includes("surfYawT"),'ground surf yaw passed to handoff');
- assert.ok(app.includes('carryOrbit?.(_fromOrbit,f[_toKey])'),'eye switch seeds');
+ assert.ok(app.includes('surfYaw:0'),'ground rendered surf yaw passed to handoff'); /* deep-local-114 not drag target */
+ assert.ok(app.includes('carryOrbit?.(_fromOrbit,_toOrbit)'),'eye switch seeds fresh stop only'); /* deep-local-114 */
  /* return base = clean chase base exactly */
- assert.ok(app.includes('multiplyScalar(20.6*unit/1000).addScaledVector(up,8*unit/1000).addScaledVector(_camNose,10*unit/1000)')); /* deep-local-62 velocity basis */
+ assert.ok(app.includes('multiplyScalar(20.6*unit/1000).addScaledVector(up,8*unit/1000).addScaledVector(_camAxis,10*unit/1000).setLength(24.256*unit/1000)')); /* deep-local-62/114 flow axis, transported side, exact distance */
  assert.ok(!app.includes('distance*.9066'),'old return direction gone');
 });
 test('deep-local-61 separation: capsule chain, detached DOM, tranches',()=>{
@@ -59,5 +59,5 @@ test('deep-local-61 separation: capsule chain, detached DOM, tranches',()=>{
  assert.ok(!tiles.includes('window.LunxAssets.load(b,T)'),'no unguarded LunxAssets tile load');
  assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */,'marker count deep-local-65');
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
 });

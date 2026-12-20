@@ -10,7 +10,7 @@ test('deep-local-50 own DOM/manifests, observatory construction skipped, factory
  assert.ok(app.includes('Simulation registers no catalogue pickables/labels'));
  assert.ok(app.includes('baseMaterial:mesh.isMesh?mesh.material:null'));
  assert.ok(app.includes('dispose Simulation-owned clones'));
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
  for(const g of ['exo builder skipped','deep builder skipped','milky builder skipped','nearby-stars builder skipped','cosmic builder skipped','exo systems skipped','helio/oort/ism builders skipped','no OrbitControls constructed in Simulation','Simulation own scene','Simulation own camera'])assert.ok(app.includes(g),g);
  for(const f of ['universe-labels.js','universe-human.js','universe-cockpit.js','universe-cockpit3d.js','universe-missions.js','universe-cockpit.css'])assert.ok(!sim.includes(f),f);
  assert.ok(sim.includes('universe-simulation-world.js')&&!obs.includes('universe-simulation-world.js'));

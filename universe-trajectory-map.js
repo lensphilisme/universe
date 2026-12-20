@@ -312,6 +312,31 @@
    * plane verdict decides. Same for non-finite parking/target/
    * orbit-speed fields echoed into the result. */
   var _shipScratch = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+  /* deep-local-124 planner verdict: INTERCEPT used to mean
+   * plane<=5 deg alone — a ship that could reach the Moon but
+   * not capture/return, or already returning, read INTERCEPT.
+   * One verdict law: Moon state, captured, returning, fuel
+   * reach, round-trip dv margin, plane — in that order. */
+  function plannerVerdict(o) {
+    var inp = (o && typeof o === 'object') ? o : {};
+    var phase = typeof inp.phase === 'string' ? inp.phase : 'pad';
+    var planeDeg = planeDegOf(inp.planeDeg);
+    var dvAvail = typeof inp.dvAvailableMps === 'number' && Number.isFinite(inp.dvAvailableMps) ? Math.max(0, inp.dvAvailableMps) : null;
+    var dvReq = typeof inp.dvRequiredMps === 'number' && Number.isFinite(inp.dvRequiredMps) && inp.dvRequiredMps > 0 ? inp.dvRequiredMps : null;
+    var margin = dvAvail != null && dvReq != null ? dvAvail - dvReq : null;
+    var returning = phase.indexOf('return-') === 0 || phase === 'earth-entry';
+    var verdict, intercept = false;
+    if (!inp.moonValid) verdict = 'MISS — no Moon state';
+    else if (inp.captured) { verdict = 'IN LUNAR ORBIT'; intercept = true; }
+    else if (returning) verdict = 'RETURNING — Earth entry ahead';
+    else if (inp.fuelShort) verdict = 'FUEL SHORT — falls back';
+    else if (margin != null && margin < 0) verdict = 'INSUFFICIENT Δv — cannot complete round trip';
+    else if (planeDeg > 5) verdict = 'MISS — plane misaligned, no lunar orbit';
+    else { verdict = dvAvail == null ? 'INTERCEPT — plane only, Δv unpriced' : 'INTERCEPT'; intercept = true; }
+    return { verdict: verdict, intercept: intercept, planeOk: planeDeg <= 5,
+      fuelOk: !inp.fuelShort && (margin == null || margin >= 0),
+      dvMarginMps: margin, dvRequiredMps: dvReq, returning: returning };
+  }
   function liveGeometry(input, out) {
     var inp = (input && typeof input === 'object') ? input : {};
     var moonDeg = angleOfRel(inp.moonNowRel);
@@ -329,7 +354,10 @@
     var apoKm = reachableApoKm(dvAvailableMps, parkingAltKm);
     var moonDistKm0 = moonDistM / 1000;
     var fuelShort = !captured && dvAvailableMps != null && apoKm < moonDistKm0;
-    var intercept = moonValid && !fuelShort && (captured || planeDeg <= 5); /* deep-local-101 */
+    var planner = plannerVerdict({ moonValid: moonValid, captured: captured,
+      fuelShort: fuelShort, planeDeg: planeDeg, phase: phase,
+      dvAvailableMps: dvAvailableMps, dvRequiredMps: inp.dvRequiredMps });
+    var intercept = planner.intercept; /* deep-local-124 */
     var r = (out && typeof out === 'object') ? out : {};
     var ship = null;
     if (inp.shipRel) {
@@ -348,7 +376,10 @@
     r.phase = phase;
     r.planeDeg = planeDeg;
     r.intercept = intercept;
-    r.verdict = !moonValid ? 'MISS — no Moon state' : captured ? 'IN LUNAR ORBIT' : fuelShort ? 'FUEL SHORT — falls back' : intercept ? 'INTERCEPT' : 'MISS — no lunar orbit'; /* deep-local-101 */
+    r.verdict = planner.verdict; /* deep-local-124 one planner law */
+    r.planner = planner;
+    r.dvRequiredMps = planner.dvRequiredMps;
+    r.dvMarginMps = planner.dvMarginMps;
     r.moonStateValid = moonValid;
     r.fuelPriced = dvAvailableMps != null; /* deep-local-101: dv-unknown INTERCEPT is plane-only */
     r.fuelShort = fuelShort;
@@ -511,6 +542,7 @@
     schematicFrac: schematicFrac,
     reachableApoKm: reachableApoKm,
     liveGeometry: liveGeometry,
+    plannerVerdict: plannerVerdict,
     drawLive: drawLive
   };
 });

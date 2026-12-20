@@ -234,7 +234,7 @@ test('105 continuous update: NaN/Infinity camera fails closed, goldens identical
   const camOk = camAt(h.T, 30000); camOk.near = NaN;
   assert.equal(h.state.update(camOk, 100), 30000);
   assert.equal(h.scene.fog.near, 16000);
-  assert.equal(h.scene.fog.far, 660000);
+  assert.ok(Math.abs(h.scene.fog.far-Math.max(660000,1.2*Math.sqrt(2*6371000*30000)))<1e-6); /* deep-local-111 horizon fog */
   assert.ok(fogColor.length && fogColor[0].every(Number.isFinite), 'fog colour finite');
   assert.equal(camOk.near, 8, 'near healed to depthNear(30000,100)');
   await tick(); /* promotion acquire settles direct-assign (no queue) */
@@ -436,6 +436,6 @@ test('105 source pins: annotations present, stamp 105', () => {
   assert.match(integ, /\{ essential: true, onCancel: function \(err\)/);
   assert.doesNotMatch(integ, /UniverseQueueTextureUpload\(t, function \(\) \{ onLoad\(t\); \}\)/,
     'no handler-less integration upload remains');
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-20-deep-local-109'/,
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-20-deep-local-125'/,
     'stamp not bumped by tranche C');
 });
