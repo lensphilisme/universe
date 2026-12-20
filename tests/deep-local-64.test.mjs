@@ -7,5 +7,5 @@ test('deep-local-64 remaining tranches',()=>{
  assert.ok(obs.includes('var lcSurf=function(){return null}'));
  assert.ok(!read('universe-integration.js').includes('UniverseCockpit.mount'));
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-19-deep-local-106'));
+ assert.ok(read('universe-build.js').includes('2026-12-19-deep-local-107'));
 });

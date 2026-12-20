@@ -10,6 +10,6 @@ test('deep-local-52 simulation boots without observation DOM, dead construction 
  assert.ok(app.includes('idleAllowed:entered&&!hold&&!isSimulationEntry()'));
  assert.ok(app.includes('evictDestination(id);cached=null'));
  assert.ok(phys.includes('candidate scored at 60'));
- assert.ok(read('universe-build.js').includes('2026-12-19-deep-local-106'));
- assert.ok(read('simulation.html').includes('2026-12-19-deep-local-106')); /* exact current stamp, stronger than substring era pin */
+ assert.ok(read('universe-build.js').includes('2026-12-19-deep-local-107'));
+ assert.ok(read('simulation.html').includes('2026-12-19-deep-local-107')); /* exact current stamp, stronger than substring era pin */
 });
