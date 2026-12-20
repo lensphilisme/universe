@@ -4,6 +4,311 @@
  * Body coordinates: +Z aft. Map to V60 with (x,y,z) -> (x,-z,y). */
 (function(root){
 'use strict';
+/* deep-local-98: bounded mutation/render/warmup scene-graph walks.
+ * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
+ * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
+ * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
+ * all recurse (subtree or parent chain): a cyclic graph hangs them, a
+ * shared graph re-walks exponentially and a deep chain overflows the
+ * stack. The *98 helpers are iterative replicas: same preorder, same
+ * arithmetic (the same Matrix4/Box3 methods on the same values), same
+ * results on a sane tree. Each node is visited once, walks cap at
+ * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
+ * walkStats98 (and in a caller stats object when one is passed). No
+ * quality cut: on a sane tree nothing is skipped or reordered.
+ * Children are read after the callback, as THREE traverse does. */
+var MAX_WALK98=250000;
+var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
+function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
+function walk98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function walkVisible98(root,fn,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(o.visible===false){seen.add(o);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  fn(o);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+}
+function findByProperty98(root,prop,value,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object')return undefined;
+ var seen=new Set(),stack=[root],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  if(o[prop]===value)return o;
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+ }
+ return undefined;
+}
+function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
+function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
+/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
+ * Camera/SkinnedMesh post-steps their overrides perform. Returns the
+ * force flag children inherit. */
+function _matrixNode98(o,force){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldNeedsUpdate||force){
+  if(o.matrixWorldAutoUpdate===true){
+   if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+   else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+  }
+  o.matrixWorldNeedsUpdate=false;force=true;
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+ else if(o.isSkinnedMesh&&o.bindMatrixInverse){
+  if(o.bindMode==='attached')o.bindMatrixInverse.copy(o.matrixWorld).invert();
+  else if(o.bindMode==='detached')o.bindMatrixInverse.copy(o.bindMatrix).invert();
+ }
+ return force;
+}
+function updateMatrixWorld98(root,force,stats){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'){if(root!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ var seen=new Set(),stack=[{o:root,force:force}],walked=0;
+ while(stack.length){
+  var item=stack.pop(),o=item.o;
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var childForce=_matrixNode98(o,item.force);
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
+ }
+}
+/* One node of Object3D.updateWorldMatrix (always recomputes, never
+ * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
+ * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+function _worldMatrixNode98(o){
+ if(o.matrixAutoUpdate)o.updateMatrix();
+ if(o.matrixWorldAutoUpdate===true){
+  if(o.parent===null||o.parent===undefined)o.matrixWorld.copy(o.matrix);
+  else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld,o.matrix);
+ }
+ if(o.isCamera&&o.matrixWorldInverse)o.matrixWorldInverse.copy(o.matrixWorld).invert();
+}
+function updateWorldMatrix98(o,updateParents,updateChildren,stats){
+ walkStats98.walks++;
+ if(!o||typeof o!=='object'){if(o!=null)_walkCount98(stats,'invalidSkipped',1);return;}
+ if(updateParents===true&&o.parent){
+  var chain=[],seenAnc=new Set([o]),p=o.parent;
+  while(p&&typeof p==='object'){
+   if(seenAnc.has(p)){_walkCount98(stats,'sharedSkipped',1);break;}
+   if(chain.length>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+   seenAnc.add(p);chain.push(p);p=p.parent;
+  }
+  for(var i=chain.length-1;i>=0;i--){_worldMatrixNode98(chain[i]);_walkCount98(stats,'walked',1);}
+ }
+ _worldMatrixNode98(o);_walkCount98(stats,'walked',1);
+ if(updateChildren===true){
+  var seen=new Set([o]),stack=[],walked=0;
+  var kids0=Array.isArray(o.children)?o.children:[];
+  for(var j=kids0.length-1;j>=0;j--)stack.push(kids0[j]);
+  while(stack.length){
+   var c=stack.pop();
+   if(!c||typeof c!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+   if(seen.has(c)){_walkCount98(stats,'sharedSkipped',1);continue;}
+   if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+   seen.add(c);walked++;_walkCount98(stats,'walked',1);
+   _worldMatrixNode98(c);
+   var kids=Array.isArray(c.children)?c.children:[];
+   for(var k=kids.length-1;k>=0;k--)stack.push(kids[k]);
+  }
+ }
+}
+function getWorldPosition98(o,target){updateWorldMatrix98(o,true,false);return target.setFromMatrixPosition(o.matrixWorld);}
+function getWorldQuaternion98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),target,o.scale.clone());return target;}
+function getWorldScale98(o,target){updateWorldMatrix98(o,true,false);o.matrixWorld.decompose(o.position.clone(),o.quaternion.clone(),target);return target;}
+function getWorldDirection98(o,target){
+ updateWorldMatrix98(o,true,false);
+ var e=o.matrixWorld.elements;
+ target.set(e[8],e[9],e[10]).normalize();
+ if(o.isCamera)target.negate();
+ return target;
+}
+function localToWorld98(o,vector){updateWorldMatrix98(o,true,false);return vector.applyMatrix4(o.matrixWorld);}
+function worldToLocal98(o,vector){
+ updateWorldMatrix98(o,true,false);
+ var m=new o.matrixWorld.constructor();
+ return vector.applyMatrix4(m.copy(o.matrixWorld).invert());
+}
+function lookAt98(o,x,y,z){
+ var target=o.position.clone();
+ if(x&&x.isVector3)target.copy(x);else target.set(x,y,z);
+ var parent=o.parent;
+ updateWorldMatrix98(o,true,false);
+ var pos=o.position.clone().setFromMatrixPosition(o.matrixWorld);
+ var m=new o.matrixWorld.constructor();
+ if(o.isCamera||o.isLight)m.lookAt(pos,target,o.up);
+ else m.lookAt(target,pos,o.up);
+ o.quaternion.setFromRotationMatrix(m);
+ if(parent){
+  m.extractRotation(parent.matrixWorld);
+  var q=o.quaternion.clone();q.setFromRotationMatrix(m);
+  o.quaternion.premultiply(q.invert());
+ }
+}
+function attach98(parent,object){
+ updateWorldMatrix98(parent,true,false);
+ var m=new parent.matrixWorld.constructor();
+ m.copy(parent.matrixWorld).invert();
+ if(object.parent!==null&&object.parent!==undefined){
+  updateWorldMatrix98(object.parent,true,false);
+  m.multiply(object.parent.matrixWorld);
+ }
+ object.applyMatrix4(m);
+ object.removeFromParent();
+ object.parent=parent;
+ parent.children.push(object);
+ updateWorldMatrix98(object,false,true);
+ if(object.dispatchEvent)object.dispatchEvent({type:'added'});
+ if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
+ return parent;
+}
+/* Box3.setFromObject/expandByObject replica: same per-node
+ * updateWorldMatrix(false,false), same geometry/object boundingBox
+ * handling, same precise vertex path, iterative preorder. */
+function expandBox98(box,object,precise,stats){
+ walkStats98.walks++;
+ if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
+ var seen=new Set(),stack=[object],walked=0;
+ var tmpBox=new box.constructor(),tmpVec=box.min.clone();
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  updateWorldMatrix98(o,false,false);
+  var geometry=o.geometry;
+  if(geometry!==undefined&&geometry!==null){
+   var positionAttribute=geometry.getAttribute?geometry.getAttribute('position'):undefined;
+   if(precise===true&&positionAttribute!==undefined&&o.isInstancedMesh!==true){
+    for(var i=0,l=positionAttribute.count;i<l;i++){
+     if(o.isMesh===true)o.getVertexPosition(i,tmpVec);
+     else tmpVec.fromBufferAttribute(positionAttribute,i);
+     tmpVec.applyMatrix4(o.matrixWorld);
+     box.expandByPoint(tmpVec);
+    }
+   }else{
+    if(o.boundingBox!==undefined){
+     if(o.boundingBox===null)o.computeBoundingBox();
+     tmpBox.copy(o.boundingBox);
+    }else{
+     if(geometry.boundingBox===null)geometry.computeBoundingBox();
+     tmpBox.copy(geometry.boundingBox);
+    }
+    tmpBox.applyMatrix4(o.matrixWorld);
+    box.union(tmpBox);
+   }
+  }
+  var kids=Array.isArray(o.children)?o.children:[];
+  for(var j=kids.length-1;j>=0;j--)stack.push(kids[j]);
+ }
+ return box;
+}
+function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
+/* Raycaster.intersectObject(s) replica: same layers test, same
+ * raycast() leaf call, propagate=false prunes children, same
+ * distance-ascending sort, iterative preorder. */
+function _intersectWalk98(ray,object,recursive,intersects,stats){
+ var seen=new Set(),stack=[object],walked=0;
+ while(stack.length){
+  var o=stack.pop();
+  if(!o||typeof o!=='object'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(o)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(o);walked++;_walkCount98(stats,'walked',1);
+  var propagate=true;
+  if(o.layers&&ray.layers&&o.layers.test(ray.layers)&&typeof o.raycast==='function'){
+   if(o.raycast(ray,intersects)===false)propagate=false;
+  }
+  if(propagate&&recursive){
+   var kids=Array.isArray(o.children)?o.children:[];
+   for(var i=kids.length-1;i>=0;i--)stack.push(kids[i]);
+  }
+ }
+}
+function intersect98(ray,object,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ _intersectWalk98(ray,object,recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+function intersectObjects98(ray,objects,recursive,intersects,stats){
+ walkStats98.walks++;
+ intersects=intersects||[];
+ var list=Array.isArray(objects)?objects:[];
+ if(list.length>MAX_WALK98){_walkCount98(stats,'truncated',list.length-MAX_WALK98);list=list.slice(0,MAX_WALK98);}
+ for(var i=0;i<list.length;i++)_intersectWalk98(ray,list[i],recursive===undefined?true:recursive,intersects,stats);
+ intersects.sort(function(a,b){return a.distance-b.distance;});
+ return intersects;
+}
+/* Object3D.clone(true) replica: clone(false) per node (same
+ * polymorphic copy, shared geometry/material), children attached in
+ * preorder. Optional source/clone arrays fill in traversal order. */
+function clone98(root,stats,sourceNodes,cloneNodes){
+ walkStats98.walks++;
+ if(!root||typeof root!=='object'||typeof root.clone!=='function'){
+  if(root!=null)_walkCount98(stats,'invalidSkipped',1);return null;
+ }
+ var seen=new Set(),stack=[{src:root,parentClone:null}],walked=0,rootClone=null;
+ while(stack.length){
+  var item=stack.pop(),src=item.src;
+  if(!src||typeof src!=='object'||typeof src.clone!=='function'){_walkCount98(stats,'invalidSkipped',1);continue;}
+  if(seen.has(src)){_walkCount98(stats,'sharedSkipped',1);continue;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1+stack.length);break;}
+  seen.add(src);walked++;_walkCount98(stats,'walked',1);
+  var c=src.clone(false);
+  if(item.parentClone)item.parentClone.add(c);else rootClone=c;
+  if(sourceNodes)sourceNodes.push(src);
+  if(cloneNodes)cloneNodes.push(c);
+  var kids=Array.isArray(src.children)?src.children:[];
+  for(var i=kids.length-1;i>=0;i--)stack.push({src:kids[i],parentClone:c});
+ }
+ return rootClone;
+}
+/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
+ * node once, capped; fn returning false stops early. */
+function ancestors98(o,fn,stats){
+ walkStats98.walks++;
+ var seen=new Set(),n=o,walked=0;
+ while(n&&typeof n==='object'){
+  if(seen.has(n)){_walkCount98(stats,'sharedSkipped',1);break;}
+  if(walked>=MAX_WALK98){_walkCount98(stats,'truncated',1);break;}
+  seen.add(n);walked++;_walkCount98(stats,'walked',1);
+  if(fn(n)===false)break;
+  n=n.parent;
+ }
+}
 const G=9.80665, CAPACITY=2562, CG=2.18821655;
 const quadAngles=[45,135,225,315], ports=[];
 const scale=(v,k)=>v.map(x=>x*k),sum=(a,b)=>a.map((x,i)=>x+b[i]);
@@ -28,10 +333,21 @@ for(const [i,angle] of quadAngles.entries()){
 const sets={aft:[2,8,14,20],fore:[3,9,15,21],rollPlus:[4,16],rollMinus:[5,17],
  pitchPlus:[2,15],pitchMinus:[3,14],yawPlus:[8,21],yawMinus:[9,20],
  abort:[0,1,6,7,12,13,18,19],off:[]};
+/* deep-local-101: ports/sets are exported; one poisoned entry
+ * (forceN, an extra abort index in aft) repriced every wrench,
+ * pulse and plume. Freeze the catalogue like vehicles (98).
+ * Own-property mode lookup: sets['constructor'] is the
+ * inherited Object function — wrench/pulse threw iterating it
+ * and the plume update threw on firing.forEach. */
+for(const port of ports){Object.freeze(port.position);Object.freeze(port.exhaust);Object.freeze(port.thrust);Object.freeze(port);}
+Object.freeze(ports);
+for(const k of Object.keys(sets))Object.freeze(sets[k]);
+Object.freeze(sets);
+const setFor=mode=>Object.prototype.hasOwnProperty.call(sets,mode)?sets[mode]:null;
 function wrench(mode,power=1){
  let force=[0,0,0],torque=[0,0,0],rated=0;
- for(const i of sets[mode]||[]){
-  const p=ports[i],n=p.forceN*Math.min(1,Math.max(0,power)),f=scale(p.thrust,n);
+ for(const i of setFor(mode)||[]){ /* deep-local-101 */
+  const p=ports[i],n=p.forceN*(Number.isFinite(power)?Math.min(1,Math.max(0,power)):0),f=scale(p.thrust,n); /* deep-local-91 NaN power poisoned force/torque */
   force=sum(force,f);torque=sum(torque,cross(p.position,f));rated+=n;
  }
  return {force,torque,rated};
@@ -40,6 +356,10 @@ function wrench(mode,power=1){
 // Flow follows gross chamber thrust. RK4 gets the net axial component.
 const escape=wrench('abort');
 function abortStep(remaining,dt,fuel){
+ /* deep-local-91: dt=Infinity gave power 0 / thrust 0 while
+  * still debiting `spent`; non-finite inputs burn nothing. */
+ if(!Number.isFinite(remaining)||!Number.isFinite(dt)||!Number.isFinite(fuel)||!(dt>0))
+  return {mode:'off',power:0,thrustN:0,spent:0};
  const span=Math.min(Math.max(0,remaining),dt,Math.max(0,fuel)*G*235/escape.rated);
  const power=dt>0?span/dt:0;
  return {mode:power?'abort':'off',power,thrustN:-escape.force[2]*power,spent:span*escape.rated/(G*235)};
@@ -48,20 +368,29 @@ function inventory(capsule,declared,shield=0){
  // Baseline wet mass includes the entire onboard supply; do not add it twice.
  if(!Number.isFinite(capsule)||capsule<=CAPACITY)throw new RangeError('Invalid Dragon wet mass');
  const base=capsule,onboardKg=CAPACITY;
- const dryKg=base-onboardKg+shield,kitKg=Math.max(0,declared),fuelKg=onboardKg+kitKg;
- return {onboardKg,kitKg,dryKg,fuelKg,flownMassKg:dryKg+fuelKg};
+ /* deep-local-101: a negative shield extra priced dry mass
+  * below zero; flown mass overflowed to Infinity at finite
+  * 1e308 inputs. Shield extra is a mass, never negative. */
+ const dryKg=base-onboardKg+(Number.isFinite(shield)&&shield>0?shield:0),kitKg=Number.isFinite(declared)?Math.max(0,declared):0,fuelKg=Math.min(Number.MAX_VALUE,onboardKg+kitKg); /* deep-local-91 NaN declared/shield made fuel/dry NaN */
+ return {onboardKg,kitKg,dryKg,fuelKg,flownMassKg:Math.min(Number.MAX_VALUE,dryKg+fuelKg)};
 }
 // Reconcile from total after each integrator debit, including terminal
 // partial steps. Kit is consumed first to preserve the onboard reserve.
 function sync(p){
- if(!p||p.spacecraft!=='crew-dragon')return;
- p.onboardKg=Math.min(p.onboardKg??CAPACITY,p.fuelKg);
+ if(!p||p.spacecraft!=='crew-dragon'||!Number.isFinite(p.fuelKg)||!Number.isFinite(p.dryKg))return; /* deep-local-91 */
+ /* deep-local-101: onboard NaN poisoned kitKg; negative fuel
+  * made onboard negative; onboard above the 2,562 kg tank
+  * hid kit fuel in the reserve. Reconcile inside the tank. */
+ if(p.fuelKg<0)p.fuelKg=0;
+ const onboardIn=Number.isFinite(p.onboardKg)?p.onboardKg:CAPACITY;
+ p.onboardKg=Math.max(0,Math.min(CAPACITY,onboardIn,p.fuelKg));
  p.kitKg=Math.max(0,p.fuelKg-p.onboardKg);
  p.massKg=p.dryKg+p.fuelKg;
 }
 function pulse(p,mode,seconds){
- if(!p||p.spacecraft!=='crew-dragon'||!sets[mode]||mode==='abort'||mode==='off'||!(seconds>0)||!(p.fuelKg>0))return null;
- const w=wrench(mode),dt=Math.min(seconds,p.fuelKg*G*300/w.rated),m=p.dryKg+p.fuelKg;
+ if(!p||p.spacecraft!=='crew-dragon'||!setFor(mode)||mode==='abort'||mode==='off'||!Number.isFinite(seconds)||!(seconds>0)||!Number.isFinite(p.fuelKg)||!(p.fuelKg>0)||!Number.isFinite(p.dryKg)||!(p.dryKg>0))return null; /* deep-local-91: seconds=Infinity debited full fuel at power 0; deep-local-101: dry NaN debited fuel for NaN dv, inherited mode threw */
+ const w=wrench(mode);if(!(w.rated>0))return null; /* deep-local-101 */
+ const dt=Math.min(seconds,p.fuelKg*G*300/w.rated),m=p.dryKg+p.fuelKg;
  p.fuelKg=Math.max(0,p.fuelKg-w.rated*dt/(G*300));sync(p);
  const k=G*300/w.rated*Math.log(m/p.massKg);
  return {mode,power:dt/seconds,dt,dv:scale(w.force,k),angularImpulse:scale(w.torque,dt)};
@@ -70,9 +399,18 @@ function pulse(p,mode,seconds){
 // approximation: solid cylinder inertia, paired valve impulses, 120 ms max
 // on-time per control tick. Integrate residual spin even when out of fuel.
 function steer(p,rv,dt,maxRate){
+ if(!p||!rv)return; /* deep-local-101: null state threw */
  delete p.attitudeJet;
- const delta=rv.bankCommandRad-rv.bankRad,rate=rv.rollRate||0;
- if(!(dt>0)||(!delta&&!rate))return;
+ const delta=rv.bankCommandRad-rv.bankRad,rate=Number.isFinite(rv.rollRate)?rv.rollRate:0;
+ if(!Number.isFinite(dt)||!(dt>0)||!Number.isFinite(delta)||!Number.isFinite(rv.bankRad))return; /* deep-local-91: dt=Infinity wrote bankRad=Infinity */
+ /* deep-local-101: a negative maxRate steered the bank the
+  * wrong way; NaN maxRate silently froze steering; a huge
+  * finite dt integrated bankRad to ~1e308 in one tick. The
+  * flown cadence is the return substep (<=5 s); cap the
+  * integration span there, pulse already caps at 120 ms. */
+ if(!Number.isFinite(maxRate)||!(maxRate>0))return;
+ dt=Math.min(dt,5);
+ if(!Number.isFinite(p.dryKg)||!(p.dryKg>0)||!Number.isFinite(p.fuelKg)||p.fuelKg<0)return;
  const inertia=.5*(p.dryKg+p.fuelKg)*1.85**2;
  const accel=wrench('rollPlus').torque[2]/inertia;
  const desired=Math.sign(delta)*Math.min(maxRate,Math.sqrt(2*accel*Math.abs(delta)),Math.abs(delta)/dt);
@@ -90,7 +428,7 @@ function steer(p,rv,dt,maxRate){
 // torn-down assemblies, and service engines cannot leave a latched plume.
 function command(prop){
  if(!prop||prop.spacecraft!=='crew-dragon')return null;
- if(!(prop.actualThrustN>0))return prop.attitudeJet||null;
+ if(!Number.isFinite(prop.actualThrustN)||!(prop.actualThrustN>0))return prop.attitudeJet||null; /* deep-local-101 */
  return {mode:prop.jetMode==='fore'?'fore':'aft',power:Math.min(1,prop.actualThrustN/1600)};
 }
 // All nozzle origins are at their exit plane. +Z of each mesh points
@@ -152,7 +490,7 @@ function matrices(T){
   new T.Vector3().setScalar(p.radius)));
 }
 function mount(T,i){
- const a=quadAngles[i]*Math.PI/180;
+ const a=(quadAngles[i]||0)*Math.PI/180; /* deep-local-101: out-of-range quad NaN matrix */
  return new T.Matrix4().makeRotationY(Math.PI/2-a).setPosition(0,-CG,0);
 }
 // One pooled, depth-tested plume pass. Transparent side walls carry
@@ -237,7 +575,7 @@ function attach(T,section){
  }
  if(box.isEmpty())return;
  box.getCenter(group.position);group.position.y=section.y+CG;body.add(group);
- body.traverse(o=>{if(o.isMesh&&/dragon_(?:capsule|outer)_surface/i.test(o.name)){if(o.geometry?.index)o.geometry.computeVertexNormals();const ms=Array.isArray(o.material)?o.material:[o.material];for(const m of ms)if(m&&'flatShading' in m){m.flatShading=false;if('roughness' in m)m.roughness=Math.min(m.roughness??.45,.42);m.needsUpdate=true;}}});
+ walk98(body,o=>{if(o.isMesh&&/dragon_(?:capsule|outer)_surface/i.test(o.name)){if(o.geometry?.index)o.geometry.computeVertexNormals();const ms=Array.isArray(o.material)?o.material:[o.material];for(const m of ms)if(m&&'flatShading' in m){m.flatShading=false;if('roughness' in m)m.roughness=Math.min(m.roughness??.45,.42);m.needsUpdate=true;}}});
  const {bell,housing,saddle}=geometry(T),matricesLocal=matrices(T);
  const nozzles=new T.InstancedMesh(bell,new T.MeshStandardMaterial({vertexColors:true,metalness:.82,roughness:.34,flatShading:false,envMapIntensity:.85,side:T.DoubleSide}),24);
  const pods=new T.InstancedMesh(housing,new T.MeshStandardMaterial({vertexColors:true,roughness:.4,metalness:.06,flatShading:false,envMapIntensity:.7,side:T.DoubleSide}),4);
@@ -251,14 +589,19 @@ function attach(T,section){
  });
  const skirts=saddles(T,saddle);
  const rails=new T.Mesh(skirts,pods.material);rails.name='Quad mounting saddles';
- group.add(pods,nozzles,rails);group.updateMatrix();group.updateMatrixWorld(true);
+ group.add(pods,nozzles,rails);group.updateMatrix();updateMatrixWorld98(group,true);
  let plumes,lastKey='',m=new T.Matrix4(),k=new T.Vector3();
  function update(state,time){
-  const firing=sets[state?.mode]||[],power=Math.max(0,Math.min(1,state?.power||0));
+  const firing=setFor(state?.mode)||[],power=Number.isFinite(state?.power)?Math.max(0,Math.min(1,state.power)):0; /* deep-local-101: inherited mode threw in render */
   if(!power||!firing.length||!group.visible){if(plumes)plumes.mesh.visible=false;return;}
   if(!plumes){plumes=makePlumes(T);group.add(plumes.mesh);}
   const {mesh,clock,hot,gain}=plumes,abort=state.mode==='abort';
-  mesh.visible=true;clock.value=time%300;hot.value=+abort;gain.value=Math.sqrt(power);
+  mesh.visible=true;
+  /* deep-local-93: time%300 with NaN/undefined/Infinity time wrote
+   * NaN into the shader clock uniform (plume maths all NaN).
+   * Keep the last finite clock instead of poisoning it. */
+  if(Number.isFinite(time))clock.value=time%300;
+  hot.value=+abort;gain.value=Math.sqrt(power);
   if(lastKey!==state.mode){
    lastKey=state.mode;mesh.count=firing.length;
    firing.forEach((i,j)=>{
@@ -271,8 +614,8 @@ function attach(T,section){
  const rig={group,update};rigs.set(body,rig);return rig;
 }
 function pose(model,state,time){
- const body=model?.getObjectByName('Falcon9Crew_DragonExterior');if(body)rigs.get(body)?.update(state,time);
+ const body=find98(model,'Falcon9Crew_DragonExterior');if(body)rigs.get(body)?.update(state,time);
 }
-const api={CAPACITY,ports,sets,wrench,abortStep,inventory,sync,pulse,steer,command,attach,pose,geometry,matrices,mount,saddles,CG};
+const api={CAPACITY,ports,sets,wrench,abortStep,inventory,sync,pulse,steer,command,attach,pose,geometry,matrices,mount,saddles,CG,walkStats98};
 root.UniverseDraco=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis==='undefined'?window:globalThis);

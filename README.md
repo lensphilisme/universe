@@ -139,12 +139,13 @@ New computed modules, each with node tests (`node --test tests/*.test.mjs`):
   reference data, Sutton-Graves entry heating, sound delay/Doppler/attenuation
   (vacuum is silent), terrain material classification and friction, plume
   expansion regimes and deluge steam estimate.
-- `universe-cockpit.js` / `.css` — cockpit panel (navball, separate simulation
-  time and velocity scale controls, delta-v/fuel gauges, G-force warnings,
-  cabin readouts, mission log, jump calculator). Readouts show only live
-  state; absent values render as a dash.
-- `universe-integration.js` — mounts the cockpit and wires time acceleration
-  to the app simulation clock.
+- `universe-integration.js` — Observation state API (UniverseState gauges)
+  from live app state; absent values render as a dash.
+- Retired deep-local-78 (loaded in neither world, deleted): the Phase 2/3
+  `universe-core/gfx/human/scene/stream/missions/cockpit/cockpit3d` stack,
+  `universe-cockpit.css` and the embedded `universe-falcon-tex.js` texture
+  set (~1.04 MB). Orbital reflection split to `universe-orbital-env.js`
+  (both worlds); launch-site cinematic stack is Simulation-only.
 - `docs/coverage-audit.md` — per-area audit with evidence and gaps.
 
 Phase 2 adds `universe-core.js` (floating origin, reference frames,
