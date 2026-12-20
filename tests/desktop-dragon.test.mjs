@@ -31,7 +31,7 @@ test('Dragon visibility/tracking pins (owner 2026-12-14)',()=>{
  assert.ok(app.includes("['chase','orbit','top','bottom'].includes(view))lcTrackS2=true"),'post-sep chase/orbit follow Dragon');
  assert.ok(app.includes('viewSwitch:window.__lcViewSwitch'),'recorder viewSwitch field');
  const cam=readFileSync(new URL('../universe-launch-cam.js',import.meta.url),'utf8');
- assert.ok(cam.includes("m==='dragon'&&state.views.dragon.dist>60"),'dragon view reframes capsule');
+ assert.ok(!cam.includes("state.views.dragon.dist=DEFAULTS.dragon.dist"),'deep-local-114 dragon distance preserved on select');
  assert.ok(cam.includes('_liftToSurface(cam.position,centre,_applyRel,CE.R,3)'),'camera never inside globe texture');
  assert.ok(cam.includes('if(st&&st.done)_liftToSurface(target,centre,_applyRel,CE.R,4)'),'crash end-state target on surface');
 });

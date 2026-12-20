@@ -67,7 +67,7 @@ test('deep-local-60 one camera wiring + recorder frame + stamp',()=>{
  assert.ok(app.includes('UniverseSharedFrame?.publish(unit,view.rangeKm)'),'live unit published');
  assert.ok(app.includes("var _frame=window.UniverseOneScene?window.UniverseOneScene.active:'surf'"),'recorder active frame');
  assert.ok(app.includes('multiplyScalar(20.6*unit/1000)'),'return offset true 24.25m, deep-local-61 same base as clean chase');
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
  for(const b of ['simulation-app.js','observation-app.js']){const src=read(b);assert.ok(src.includes('destinationCamera=surfCamera'),b);new vm.Script(src);}
  /* separation: wrong-world chrome removed at build, launch objects
   * Simulation-only on Earth surface */

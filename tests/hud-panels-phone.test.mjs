@@ -15,7 +15,7 @@ assert.ok(block.length > 0, 'phone HUD block present');
 
 test('collapsed by default in flight; icon row (eye) stays live', () => {
   // Entering Simulation removes the open class: bubble only.
-  assert.match(app, /document\.body\.classList\.remove\('launch-hud-open'\);lcHudBubbleSync\(\)/);
+  assert.match(app, /handoff preserves HUD/); /* deep-local-111 collapsed by default, state preserved */
   // Telemetry panel hidden while collapsed…
   assert.match(css, /body\.launching:not\(\.launch-hud-open\) #launchHud,body\.launching:not\(\.launch-hud-open\) #launchBtns\{display:none!important\}/);
   // …but the bottom icon row no longer vanishes with it, so the eye

@@ -85,7 +85,7 @@ test('82 relief TTL: idle Moon expires, Earth/bound/fresh kept, topology release
 test('82 EarthTiles dispose + group-keyed attach + catalogue sharing wiring',()=>{
  const tiles=(read('universe-earth-tiles.js')+read('universe-earth-tiles-flight.js'));
  assert.ok(tiles.includes('function dispose(){'));
- assert.ok(tiles.includes('return {update,stats,parent,shedResident,dispose,'));
+ assert.ok(tiles.includes('return {update,stats,parent,shedResident,setHolderActive,dispose,')); /* deep-local-112 holder shed gate */
  assert.ok(tiles.includes('if(disposed)return;'),'update no-op after dispose');
  const cont=read('universe-continuous-earth.js');
  assert.ok(cont.includes('group.userData.continuous'),'attach keyed by group');

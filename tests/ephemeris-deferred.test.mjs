@@ -204,7 +204,7 @@ test('deferred: entry choice and picker-skipping paths trigger start()', () => {
   assert.match(app, /__entryLoadsPending&&window\.UniverseEntry&&UniverseEntry\.chosen==='simulation'[\s\S]*?UniverseEphemeris\?\.start/,
     'gate-ready starts the deferred Simulation ephemeris');
   // QA/deep-link URLs that remove the picker have already entered.
-  assert.match(app, /\['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'\]/,
+  assert.match(app, /\['launchqa','surfaceqa','destinationqa','altitudeqa'\][\s\S]*?\['surfaceqa','farqa'\]/, /* deep-local-117 per-world QA entry */
     'picker-skipping QA params are the known capture paths');
   /* deep-local-89 tranche A: QA params pin choose(lock) — ephemeris
      still starts immediately on the QA path (inside choose's qa

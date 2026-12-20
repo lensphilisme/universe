@@ -12,7 +12,7 @@ test('deep-local-52 Stage D simulation own bodies/scenes, no catalogue registry'
  assert.ok(app.includes('no catalogue boot positioning Simulation'));
  assert.ok(world.includes('createBody')&&world.includes('createSun'));
  assert.ok(!/register|pickables|labelItems|orbitPoints|solarGroup|OrbitControls\(/.test(world));
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-109'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
  assert.ok(sim.includes('deep-local-98'));
 });
 test('deep-local-52 Moon capture dry: preset mass, adjust closure, drain gates',()=>{

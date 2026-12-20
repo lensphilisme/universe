@@ -140,13 +140,13 @@ function dragonRun(initial, opts, controls) {
 test('76-alloc golden: Dragon nominal return bit-identical', () => {
   const { steps, snap } = dragonRun(
     { position: [R + 400000, 0, 0], velocity: [0, 7660, 0] }, {});
-  assert.equal(steps, 6526);
+  assert.equal(steps, 6514); /* deep-local-121 smooth reef+dwell */
   assert.equal(snap.phase, 'sea-level-contact');
-  assert.equal(snap.t, 3262.795345336199);
-  assert.deepEqual(snap.position, [-6314533.562729936, -846349.1508574762, 0]);
-  assert.deepEqual(snap.velocity, [69.05291137980848, -459.48059364399296, 0]);
-  assert.equal(snap.contact.speedMps, 7.401650687958491);
-  assert.equal(snap.contact.downrangeM, 19348113.682962082);
+  assert.equal(snap.t, 3256.9634526371956);
+  assert.deepEqual(snap.position, [-6314892.759392036, -843664.884523488, 0]);
+  assert.deepEqual(snap.velocity, [68.85753171340285, -459.5099128085921, 0]);
+  assert.equal(snap.contact.speedMps, 7.401593345873119);
+  assert.equal(snap.contact.downrangeM, 19348114.8746688);
 });
 
 test('76-alloc golden: Dragon steep/fragile breakup debris bit-identical', () => {
@@ -181,14 +181,14 @@ test('76-alloc golden: Dragon weather return + snapshot isolation', () => {
     s = m.step(0.5);
     n++;
   }
-  assert.equal(n, 5658);
+  assert.equal(n, 5646); /* deep-local-121 */
   assert.equal(s.phase, 'impact');
   assert.deepEqual(s.position,
-    [-6061640.010552495, 1960073.00724894, -65384.92733981296]);
+    [-6060800.119024885, 1962666.438432709, -65447.44974249249]);
   assert.deepEqual(s.weather, {
-    eastMps: 3.201980790875285, northMps: 13.958208497700019,
-    densityMultiplier: 1.025812688403521,
-    windMps: [-1.1214617031040766, -3.0025864978730104, 13.95747338960963],
+    eastMps: 3.422391206816519, northMps: 14.064781970809916,
+    densityMultiplier: 1.025712330816687,
+    windMps: [-1.1918220649267348, -3.211416697922592, 14.06403983273556],
     source: 'synthetic weather', observed: false,
   });
   /* Pooled internal weather must not rewrite a held snapshot. */

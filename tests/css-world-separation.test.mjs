@@ -42,7 +42,7 @@ test('live rules survive in both worlds (structural evidence)',()=>{
  /* Simulation: optional-call classList.add?.('mission-orbit'),
   * concat 'launch-cam-'+view, world-locked entry class, gate
   * keyframes referenced by kept rules, walkthrough classes. */
- for(const sel of ['body.mission-orbit #lcIgnite','body.launch-cam-screens #lcCockpit',
+ for(const sel of ['body.wt-open #launchHud','body.launch-cam-screens #lcCockpit', /* deep-local-112 mission-orbit force-hide removed */
   'body.entry-simulation #trajectoryMapBubble','#launchHud','.wt-open','@keyframes gateSpin','@keyframes lcCuePulse'])
   assert.ok(simCss.includes(sel),'simulation.css keeps '+sel);
  /* Observation: observatory chrome, ui-ux dynamic creation

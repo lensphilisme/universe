@@ -202,7 +202,7 @@ async function attachInner(T,L,group,scene,state){
   * (~1 rev/30 d prevailing flow) about the polar axis through Earth
   * centre (0,-R,0) in tangent frame; pivot-compensated position. */
  if(Number.isFinite(simSeconds)&&clouds.visible){
-  const ang=simSeconds*2*Math.PI/(30*86400);
+  const ang=simSeconds*2*Math.PI/(30*86400);state._cloudAng=ang;state._cloudSimSeconds=simSeconds;
   clouds.quaternion.setFromAxisAngle(_cloudAxis,ang);
   _cloudQc.copy(_cloudC).applyQuaternion(clouds.quaternion);
   clouds.position.copy(origin).add(_cloudC).sub(_cloudQc);
@@ -227,7 +227,7 @@ async function attachInner(T,L,group,scene,state){
   * update runs while dest renders; never mutate dest bg/fog. */
  const _os=root.UniverseOneScene,_slot=_os&&_os.scene===scene?_os.state('surf'):scene,_bg=_slot.background,_fog=_slot.fog;
  if(state.atmosphere){_bg?.setRGB?.(.002,.003,.008);state.atmosphere.update(camera);}else _bg?.setRGB?.(.42*(1-mix)+.003*mix,.65*(1-mix)+.005*mix,.9*(1-mix)+.012*mix);
- if(_fog){_fog.near=1000+h*.5;_fog.far=60000+h*20;const _sa=group.userData.sky?.sunAlt,a=Number.isFinite(_sa)?_sa:30,day=Math.max(0,Math.min(1,(a+6)/16));_fog.color.setRGB(.42*day*(1-mix)+.003,.58*day*(1-mix)+.004,.76*day*(1-mix)+.008);} /* deep-local-105: NaN sunAlt gave NaN fog colour */
+ if(_fog){_fog.near=1000+h*.5;_fog.far=Math.max(60000+h*20,1.2*Math.sqrt(2*6371000*Math.max(0,h))); /* deep-local-111 horizon not fogged out */const _sa=group.userData.sky?.sunAlt,a=Number.isFinite(_sa)?_sa:30,day=Math.max(0,Math.min(1,(a+6)/16));_fog.color.setRGB(.42*day*(1-mix)+.003,.58*day*(1-mix)+.004,.76*day*(1-mix)+.008);} /* deep-local-105: NaN sunAlt gave NaN fog colour */
  if(L.lunxSky)L.lunxSky.visible=false;state.tiles?.update(camera);
  const a=state.atlas; /* batch183 */
  if(!a.high&&!a.pending&&h>25000&&root.UniverseRuntime?.quality()?.name!=='low'&&Date.now()-a.attemptedAt>30000){
@@ -254,7 +254,100 @@ async function attachInner(T,L,group,scene,state){
  }
  if(camera.far!==40000000){camera.far=40000000;camera.updateProjectionMatrix();}
  return h;};
+ state.updateDest=(h,simMs)=>{ /* deep-local-111 same clouds/atlas in destination holder, no surf bg/fog/camera mutation */
+  if(!Number.isFinite(h))return h;
+  if(clouds.visible&&Number.isFinite(simMs)){
+   if(state._destCloudMs0==null){state._destCloudMs0=simMs;state._destCloudAng0=state._cloudAng||0;}
+   const ang=state._destCloudAng0+(simMs-state._destCloudMs0)/1000*2*Math.PI/(30*86400);state._cloudAng=ang;
+   clouds.quaternion.setFromAxisAngle(_cloudAxis,ang);
+   _cloudQc.copy(_cloudC).applyQuaternion(clouds.quaternion);
+   clouds.position.copy(_cloudC).sub(_cloudQc); /* holder form: centre at holder origin */
+  }
+  const wantCoarse=cloudIsCoarse?h<30000:h<25000;
+  if(wantCoarse!==cloudIsCoarse){cloudIsCoarse=wantCoarse;if(wantCoarse&&!cloudCoarse)cloudCoarse=cloudGeometry(180,90);clouds.geometry=wantCoarse?cloudCoarse:cloudFine;}
+  const wantSide=h>6500?T.FrontSide:T.BackSide;
+  if(clouds.material.side!==wantSide){clouds.material.side=wantSide;clouds.material.needsUpdate=true;}
+  const a=state.atlas;
+  if(!a.high&&!a.pending&&h>25000&&root.UniverseRuntime?.quality()?.name!=='low'&&Date.now()-a.attemptedAt>30000){
+   a.pending=true;a.attemptedAt=Date.now();const tierFile=root.UniverseRuntime?root.UniverseRuntime.hiresTextureFile('earth'):'earth.jpg';acquireShared('assets/tex/hires/'+tierFile,'continuous-earth',root.UniverseRuntime?.BASE_TEX_PRIORITY.hires).then(({tex:hi,shared:hiShared})=>{
+    hi.colorSpace=T.SRGBColorSpace;const wantAniso=Math.min(8,root.UniverseRuntime?.quality?.().anisotropy||8);if((hi.anisotropy||1)<wantAniso){hi.anisotropy=wantAniso;hi.needsUpdate=true;}
+    let settled=false;
+    const assign=()=>{if(settled)return;settled=true;try{state.tiles?.setAtlas(hi);if(globe){globe.material.map=hi;globe.material.needsUpdate=true;}try{root.UniverseSimulationWorld?.getEarthWrapper().syncAtlas(hi);}catch(e){}
+    const old=a.texture,oldShared=a.shared;a.texture=hi;a.shared=hiShared;a.high=true;a.width=Number.isFinite(hi.image?.width)&&hi.image.width>0?hi.image.width:a.width;if(old&&old!==hi)releaseShared(old,'continuous-earth',oldShared);}finally{a.pending=false;}};
+    const cancel=()=>{if(settled)return;settled=true;try{if(a.texture!==hi)releaseShared(hi,'continuous-earth',hiShared);}finally{a.pending=false;}};
+    try{if(root.UniverseQueueTextureUpload)root.UniverseQueueTextureUpload(hi,assign,{onCancel:cancel});else assign();}catch(e){cancel();}
+   }).catch(()=>{a.pending=false;});
+  }
+  return h;};
  return state;
 }
-const api={R,local,position,altitude,depthNear,sample,attach,returnFrame,oceanCutoutPlanes};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
+function tangentBasisGlobe(){return {east:[-Math.sin(LON),0,-Math.cos(LON)],up:[Math.cos(LAT)*Math.cos(LON),Math.sin(LAT),-Math.cos(LAT)*Math.sin(LON)],south:[Math.sin(LAT)*Math.cos(LON),-Math.cos(LAT),-Math.sin(LAT)*Math.sin(LON)]};} /* deep-local-111 holder basis geo->globe-local */
+/* deep-local-112 Earth holder ownership helpers. The 111 holder
+ * borrowed tiles/clouds/atmosphere into the destination root, but
+ * the depth-partition pass then (a) overwrote the holder group
+ * visibility in its top-level loop, so the atmosphere pass never
+ * drew, and (b) left the nested surf/clouds/atmosphere visibility
+ * at whatever the last partition mode set, so a following
+ * single-scene frame could show no Earth at all. Borrow also
+ * restored only pos/quat/vis/layers/renderOrder — scale (the
+ * atmosphere update rescales its mesh), matrixAutoUpdate and
+ * frustumCulled leaked back into the launch scene. These helpers
+ * are the single owner for holder kid state: borrow saves/restores
+ * exactly, partition selection is applied AFTER the top-level loop
+ * and nested visibility is snapshotted/restored around the pass. */
+function holderKids(cont){
+ if(!cont)return [];
+ const kids=[cont.tiles?.parent||cont.globe,cont.clouds,cont.atmosphere?.mesh].filter(Boolean);
+ return kids.filter((o,i)=>kids.indexOf(o)===i);
+}
+const _vecArr=v=>v?(typeof v.toArray==='function'?v.toArray():[v.x,v.y,v.z,...(v.w!==undefined?[v.w]:[])]):null;
+const _vecSet=(v,a)=>{if(!v||!a)return;if(typeof v.fromArray==='function')v.fromArray(a);else{v.x=a[0];v.y=a[1];v.z=a[2];if(a.length>3)v.w=a[3];}};
+function saveHolderState(kids){
+ return (kids||[]).map(o=>({o,parent:o.parent||null,pos:_vecArr(o.position),quat:_vecArr(o.quaternion),
+  scale:_vecArr(o.scale),vis:o.visible,layers:o.layers?o.layers.mask:undefined,
+  renderOrder:o.renderOrder,matrixAutoUpdate:o.matrixAutoUpdate,frustumCulled:o.frustumCulled}));
+}
+function restoreHolderState(saved,home){
+ for(const sv of saved||[]){
+  const o=sv.o;if(!o)continue;
+  const parent=sv.parent||home||null;
+  if(parent&&o.parent!==parent)parent.add(o);
+  _vecSet(o.position,sv.pos);_vecSet(o.quaternion,sv.quat);_vecSet(o.scale,sv.scale);
+  o.visible=sv.vis;if(o.layers&&sv.layers!==undefined)o.layers.mask=sv.layers;
+  o.renderOrder=sv.renderOrder;o.matrixAutoUpdate=sv.matrixAutoUpdate;o.frustumCulled=sv.frustumCulled;
+  if(o.updateMatrix)o.updateMatrix();
+ }
+}
+/* Partition modes: 0 distant, 1 atmosphere, 2 foreground,
+ * 3 patches, 4 foreground-patches. Holder surface/clouds belong
+ * to the distant pass, its atmosphere to the atmosphere pass;
+ * foreground/patch passes hide the whole holder. baseVisible is
+ * the holder group's pre-partition visibility: a holder hidden
+ * before the pass stays hidden in every mode. Clouds without an
+ * alphaMap never show (borrow already hides them; mode 0 must not
+ * resurrect an untextured shell). */
+function selectHolderPartition(holder,mode,baseVisible){
+ if(!holder||!holder.active||!holder.group)return false;
+ const base=baseVisible===undefined?true:!!baseVisible;
+ holder.group.visible=base&&(mode===0||mode===1);
+ const c=holder.cont;if(!c)return true;
+ const surf=c.tiles?.parent||c.globe;
+ if(surf)surf.visible=base&&mode===0;
+ if(c.clouds)c.clouds.visible=base&&mode===0&&!!c.clouds.material?.alphaMap;
+ if(c.atmosphere?.mesh)c.atmosphere.mesh.visible=base&&mode===1;
+ return true;
+}
+/* Nested visibility snapshot/restore around a partition pass.
+ * Reuse arrays are caller-owned scratch (no per-frame allocation);
+ * returns the filled [objs,vis] pair. */
+function snapshotHolderVisibility(holder,objs,vis){
+ objs=objs||[];vis=vis||[];objs.length=0;vis.length=0;
+ if(holder&&holder.active)for(const o of holderKids(holder.cont)){objs.push(o);vis.push(o.visible);}
+ return [objs,vis];
+}
+function restoreHolderVisibility(objs,vis){
+ if(!objs||!vis)return;
+ for(let i=0;i<objs.length;i++)objs[i].visible=vis[i];
+}
+const api={R,LAT,LON,local,position,altitude,depthNear,sample,attach,returnFrame,oceanCutoutPlanes,tangentBasisGlobe,holderKids,saveHolderState,restoreHolderState,selectHolderPartition,snapshotHolderVisibility,restoreHolderVisibility};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.UniverseContinuousEarth=api;
 })(typeof window!=='undefined'?window:globalThis);

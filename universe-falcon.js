@@ -1153,6 +1153,12 @@
         ? Math.min(opts.dragonMassKg, 10000000) : VEHICLE.dragonMassKg;
       if (opts.dragonFuelKg != null)
         opts.dragonFuelKg = clamp(fin(opts.dragonFuelKg, 0), 0, 10000000);
+      /* deep-local-122 onboard/kit split: escape burns only the
+       * onboard tank; the external kit separates with the trunk. */
+      if (opts.dragonOnboardKg != null)
+        opts.dragonOnboardKg = clamp(fin(opts.dragonOnboardKg, 0), 0, 10000000);
+      if (opts.dragonKitKg != null)
+        opts.dragonKitKg = clamp(fin(opts.dragonKitKg, 0), 0, 10000000);
       opts.towerClearAltitudeM = clamp(fin(opts.towerClearAltitudeM,
         DEFAULTS.towerClearAltitudeM), 0, 100000);
       opts.sepCoastS = clamp(fin(opts.sepCoastS, DEFAULTS.sepCoastS), 0, 86400);
@@ -1657,6 +1663,8 @@
         }
       }
       if(Number.isFinite(cmd.dragonFuelKg)&&!escape)opts.dragonFuelKg=Math.max(0,cmd.dragonFuelKg);
+      if(Number.isFinite(cmd.dragonOnboardKg)&&!escape)opts.dragonOnboardKg=Math.max(0,cmd.dragonOnboardKg);
+      if(Number.isFinite(cmd.dragonKitKg)&&!escape)opts.dragonKitKg=Math.max(0,cmd.dragonKitKg);
       if (!escape && typeof cmd.dragonMassKg === 'number' && isFinite(cmd.dragonMassKg)) {
         opts.dragonMassKg = clamp(cmd.dragonMassKg, 1000,
           isHeavy() ? 100000 : 50000);
@@ -1686,10 +1694,20 @@
          ['prelaunch','ascent-s1','sep-coast','ses-coast','ascent-s2'].includes(phase)){
         const onPad=phase==='prelaunch';
         aborted=true;burnEnabled=false;main.throttle=0;booster.throttle=0;
-        const tank=Math.min(opts.dragonMassKg,Math.max(0,opts.dragonFuelKg??jets.CAPACITY));
+        /* deep-local-122: SuperDraco/Draco draw the shared
+         * onboard tank only (CAPACITY 2,562 kg) — the declared
+         * external kit is not escape propellant and separates
+         * with the trunk/upper. Before: tank=min(flown,fuel)
+         * priced all 27,500 kg as escape fuel and the capsule
+         * escaped at full flown mass incl. kit. */
+        const kitKg=Math.min(opts.dragonMassKg,Math.max(0,opts.dragonKitKg??Math.max(0,(opts.dragonFuelKg??0)-jets.CAPACITY)));
+        const onboardKg=Math.min(jets.CAPACITY,Math.max(0,opts.dragonOnboardKg??Math.min(opts.dragonFuelKg??jets.CAPACITY,jets.CAPACITY)));
+        const tank=Math.min(onboardKg,Math.max(0,opts.dragonMassKg-kitKg));
+        const capsuleMassKg=Math.max(0,opts.dragonMassKg-kitKg);
         const stackMass=mainMass()-opts.dragonMassKg;
         escape={mode:'off',power:0,initialKg:tank,fuelKg:tank,spentKg:0,elapsed:0,
-          onPad,stackMass,thrustN:0};
+          onPad,stackMass,thrustN:0,onboardKg,kitKg,kitSeparated:kitKg>0,
+          capsuleMassKg,fuelRemainingKg:tank};
         if(boosterPhase==='attached'){
           copy3(booster.pos,main.pos);copy3(booster.vel,main.vel);booster.pitch=main.pitch;
           booster.propellantKg=s1Prop;
@@ -1703,7 +1721,7 @@
          * as 'aborted', so the first stage vanished and the
          * capsule hung immobile after the 6 s burn. */
         if(!spentUpper)spentUpper={pos:main.pos.slice(),vel:main.vel.slice(),
-          mass:VEHICLE.stage2.dryMassKg+s2Prop,propellantKg:s2Prop};
+          mass:VEHICLE.stage2.dryMassKg+s2Prop+kitKg,propellantKg:s2Prop,kitKg}; /* deep-local-122 kit rides the spent upper */
         for(const c of sideCores)if(c.phase==='attached'){copy3(c.pos,main.pos);copy3(c.vel,main.vel);c.propellantKg=sideProp;c.phase='aborted';}
         if(onPad)main.pitch=Math.PI/2;
         phase='dragon-escape';applied.abort=true;applied.dragonEscape=true;
@@ -1752,7 +1770,7 @@
     }
 
     function mainMass() {
-      if(escape)return opts.dragonMassKg-escape.spentKg;
+      if(escape)return escape.capsuleMassKg-escape.spentKg; /* deep-local-122 capsule only, kit separated */
       var m = opts.dragonMassKg + (dragonSeparated ? 0 : VEHICLE.stage2.dryMassKg + s2Prop);
       if (boosterPhase === 'attached') m += VEHICLE.stage1.dryMassKg + s1Prop;
       if (isHeavy() && sidesAttached) {
@@ -2004,7 +2022,7 @@
         if(h>0)integrate(main,h,{thrustDir:axis,thrustN:burn.thrustN/burn.power,mdot:burn.spent/h,
           mass,dryMassFloor:mass-escape.fuelKg,cd:.54,referenceAreaM2:10.75});
         if(dt>h+1e-9)integrate(main,dt-h,thrustConfig(axis,0,300,0,dt-h,mass-burn.spent,mass-burn.spent,.54),t+h);
-        escape.elapsed+=dt;escape.fuelKg=remaining;escape.spentKg=escape.initialKg-remaining;
+        escape.elapsed+=dt;escape.fuelKg=remaining;escape.fuelRemainingKg=remaining;escape.spentKg=escape.initialKg-remaining;
         escape.thrustN=burn.thrustN;escape.power=burn.power;escape.mode=burn.mode;
         if(!escape.onPad)integrateAbortedStack(dt,axis);
         t+=dt;
@@ -4367,7 +4385,7 @@
           rotationCreditMps: ROTATION_CREDIT_MPS
         },
         stage1ReserveKg: opts.stage1ReserveKg,
-        dragonMassKg: opts.dragonMassKg-(escape?.spentKg||0),
+        dragonMassKg: escape?escape.capsuleMassKg-escape.spentKg:opts.dragonMassKg,
         escape:escape?{...escape}:null,
         spentUpper:spentUpper?{position:spentUpper.pos.slice(),velocity:spentUpper.vel.slice(),massKg:spentUpper.mass,propellantKg:spentUpper.propellantKg}:null,
         propellant: {

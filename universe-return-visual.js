@@ -502,7 +502,7 @@ void main(){
  const wakes=new T.InstancedMesh(new T.ConeGeometry(1,1,10,1,true),wakeMat,wakeMax);
  wakes.name='V60_return_individual_fragment_wakes';wakes.count=0;wakes.visible=false;wakes.frustumCulled=false;wakes.renderOrder=7;fragmentRoot.add(wakes);
  const dummy=new T.Object3D(),rotation=new T.Matrix4(),shift=new T.Matrix4(),euler=new T.Euler(),color=new T.Color(),tail=new T.Vector3(),flow=new T.Vector3(0,1,0),debrisDir=new T.Vector3();
- let wasActive=false,built=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
+ let wasActive=false,built=false,_fragHeat=0,_debrisBound=false,activeCount=0,activeWakes=0,originalHidden=0,counts={},sourceTriangles=0,omittedInterior=0,maxTravel=0;
  let fine=null;const fineAge={value:0},fineHeat={value:0},fineCount=mobile?4096:24576;
  function build(){
   if(built)return;built=true;updateWorldMatrix98(body,true,true);
@@ -532,12 +532,12 @@ void main(){
    if(!pieces.length)continue;sources.push(s);
    for(const piece of pieces){
     const id=fragments.length+1,material=Array.isArray(s.o.material)?s.o.material[piece.materialIndex]:s.o.material;if(!material){piece.geometry.dispose();continue;}
-    const mesh=new T.Mesh(piece.geometry,material);mesh.name='V60_return_fragment_'+s.kind+'_'+id+'_'+s.o.name;
+    const _fm=material.clone?material.clone():material;if(_fm.emissive){_fm.emissiveIntensity=1;_fm.emissiveMap=null;} /* deep-local-111 normalize kind emissive */const mesh=new T.Mesh(piece.geometry,_fm); /* deep-local-110 fragment own material for emissive burning, source capsule untouched */mesh.name='V60_return_fragment_'+s.kind+'_'+id+'_'+s.o.name;
     mesh.matrixAutoUpdate=false;mesh.frustumCulled=false;mesh.castShadow=s.kind!=='shield';mesh.receiveShadow=true;mesh.visible=false;
     mesh.userData.returnFragment={source:s.o.name,kind:s.kind,triangles:piece.triangles};fragmentRoot.add(mesh);
     const center=piece.center,radial=new T.Vector3(center.x-frame.x,0,center.z-frame.z);if(radial.lengthSq()<1e-8)radial.set(Math.cos(id),0,Math.sin(id));radial.normalize();
     const release=s.kind==='shield'?.03+hash(id,4)*.65:s.kind==='shell'?.25+hash(id,4)*1.30:s.kind==='hardware'?.65+hash(id,4)*1.15:1.05+hash(id,4)*1.20;
-    fragments.push({...piece,mesh,source:s,kind:s.kind,release,radial,seed:id,position:center.clone()});
+    fragments.push({...piece,mesh,source:s,kind:s.kind,release,radial,seed:id,position:center.clone(),baseColor:_fm.color?.clone?.()||null});
     counts[s.kind]=(counts[s.kind]||0)+1;sourceTriangles+=piece.triangles;
    }
   }
@@ -581,8 +581,11 @@ void main(){
   /* batch130 flow clock integrates real dt (sim t strobes at warp); constrained ceiling 24 steps */
   const _now=(typeof performance!=='undefined'?performance.now():Date.now());const _dt=Math.min(.05,Math.max(0,(_now-(set._lastMs??_now))/1000));set._lastMs=_now;if(active&&u.glow.value>.01)clock.value+=_dt*(2+6*u.glow.value);
   const quality=root.UniverseRuntime?.quality()?.name;volumeQuality.value=Math.min(quality==='low'?20:quality==='balanced'?32:48,root.UniverseRuntime?.constrained?24:48);
+  const phys=snapshot?.debris?.fragments||null;let fragHeat=0;
+  if(broken&&phys)for(const pf of phys)fragHeat=Math.max(fragHeat,pf.phase==='falling'?clamp(pf.glow||0):wakeStrength(clamp(pf.glow||0),age,1));
+  _fragHeat=fragHeat;_debrisBound=!!phys;const heatLight=broken?Math.max(fragHeat,wakeStrength(u.glow.value,age,1)):u.glow.value;
   group.visible=active&&!broken&&u.glow.value>.01;plasma.visible=group.visible;
-  light.intensity=group.visible?u.glow.value*u.glow.value*24:0;
+  light.intensity=active&&heatLight>.01?heatLight*heatLight*24*(broken?.65:1):0; /* deep-local-111 plasma light while broken */
   fragmentRoot.visible=!!broken;wakes.visible=false;wakes.count=0;activeCount=0;activeWakes=0;originalHidden=0;maxTravel=0;
   if(broken){
    build();if(!fine&&!gpu)buildFine();
@@ -590,7 +593,6 @@ void main(){
    // At t=0 the source-derived pieces occupy their original locations.
    // Their independent release/tumble is driven by simulation elapsed time,
    // with different visually tuned inertia and cooling for different sizes.
-   const phys=snapshot?.debris?.fragments||null;
    for(const f of fragments){
     const pf=phys?phys[f.seed%phys.length]:null;
     if(pf&&pf.phase==='burned'&&age>f.release){f.mesh.visible=false;continue;}
@@ -606,7 +608,8 @@ void main(){
     rotation.makeRotationFromEuler(euler);
     f.mesh.matrix.makeTranslation(f.position.x,f.position.y,f.position.z).multiply(rotation).multiply(shift.makeTranslation(-f.center.x,-f.center.y,-f.center.z)).multiply(f.source.matrix);
     f.mesh.matrixWorldNeedsUpdate=true;f.mesh.visible=true;maxTravel=Math.max(maxTravel,f.position.distanceTo(f.center));if(dt>.0001)activeCount++;
-    const heat=pf?clamp(pf.glow||0):wakeStrength(u.glow.value,dt,f.size); /* per-fragment physics glow, not capsule glow */
+    const heat=pf?.phase==='impact'?wakeStrength(clamp(pf.glow||0),dt,f.size):pf?clamp(pf.glow||0):wakeStrength(u.glow.value,dt,f.size);
+    const _ke=fragmentEmissive(f.kind,heat,dt);if(f.mesh.material?.emissive)f.mesh.material.emissive.setRGB(_ke[0],_ke[1],_ke[2]);else if(f.mesh.material?.color&&f.baseColor)f.mesh.material.color.copy(f.baseColor).lerp(color.setRGB(1,.35,.05),heat*heat*.8); /* deep-local-111 kind emissive */
     if(dt>.015&&heat>.025&&activeWakes<wakeMax&&f.size>.035){
      const w=Math.min(r*.21,Math.max(.014,f.size*.17)),length=Math.min(height*1.3,Math.max(w*2.2,f.size*(.7+heat*3.3)));
      tail.copy(f.position).addScaledVector(flow,length*.5);
@@ -616,12 +619,14 @@ void main(){
    }
    wakes.count=activeWakes;wakes.visible=activeWakes>0;wakes.instanceMatrix.needsUpdate=true;if(wakes.instanceColor)wakes.instanceColor.needsUpdate=true;
   }else if(built){for(const f of fragments)f.mesh.visible=false;}
-  fineAge.value=age;fineHeat.value=u.glow.value;if(fine)fine.visible=!!broken&&age>.1;
+  fineAge.value=age;fineHeat.value=broken?Math.max(u.glow.value,fragHeat):u.glow.value;if(fine)fine.visible=!!broken&&age>.1;
   wasActive=active;return report();
  }
- const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
+ const report=()=>({surfaceMeshes:entries.length,clippedMeshes:cut.filter(a=>a.clipped&&a.clipped.geometry!==a.original).length,hiddenTrunkMeshes:hidden.length,plasmaVisible:plasma.visible&&group.visible,plasmaLightIntensity:light.intensity,fragmentHeat:_fragHeat,debrisBound:_debrisBound,fragmentCount:fragmentRoot.visible?fragments.length:0,detachedFragments:activeCount,fragmentKinds:fragmentRoot.visible?{...counts}:{},sourceTriangles:fragmentRoot.visible?sourceTriangles:0,originalHidden,wakeCount:activeWakes,fineDebrisCount:fine?.visible?fineCount:0,maxTravel,omittedInterior,plasmaModel:gpu?'thermal opacity fallback':'ray-integrated turbulent plasma volume',plasmaSamples:gpu?0:volumeQuality.value,shader:gpu?'uniform color fallback':'spatial weathering',stain:u.burn.value,glow:u.glow.value,loss:u.loss.value});
  const draco=root.UniverseDraco?.attach(T,section);
  return {set,report,section,body,draco,capsuleCenter,reset:()=>set(null)};
 }
-root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength,walkStats98};
+const KIND_HEAT={shield:[1.25,.36,.05],shell:[1.05,.25,.03],hardware:[.80,.15,.02],interior:[.65,.11,.015]};
+function fragmentEmissive(kind,heat,dt){const exposure=kind==='interior'?clamp(dt/1.5):kind==='hardware'?clamp(.3+dt/.7):1;const k=KIND_HEAT[kind]||KIND_HEAT.hardware,s=clamp(heat)**2*exposure;return [k[0]*s,k[1]*s,k[2]*s];}
+root.UniverseReturnVisual={attach,clipVisualGeometry,partitionGeometry,fragmentAge,wakeStrength,fragmentEmissive,walkStats98};
 })(typeof window!=='undefined'?window:globalThis);

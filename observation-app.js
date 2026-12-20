@@ -1502,7 +1502,7 @@ function fitFov(){var a=innerWidth/innerHeight;return a<0.7?80:a<1.2?66:55}
 function framePos(){var a=innerWidth/innerHeight;return a<0.7?[0,720,1980]:a<1.2?[0,560,1640]:[0,470,1420]}
 var camera=_simWorld?_simWorld.createCamera(THREE,fitFov(),innerWidth/innerHeight):new THREE.PerspectiveCamera(fitFov(),innerWidth/innerHeight,0.05,24000); /* deep-local-50 Simulation own camera */
 var _fp=framePos(); camera.position.set(_fp[0],_fp[1],_fp[2]);
-var renderer;try{renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true /* corrective: MSAA restored, perf30-off made edges cartoon at 0.5 ratio */,alpha:false,stencil:false,powerPreference:'high-performance',logarithmicDepthBuffer:new URLSearchParams(location.search).get('realearth')==='1'});}catch(_glErr){window.UniverseEntryWatch?.fail('WebGL could not start on this device ('+(_glErr&&_glErr.message||_glErr)+'). Universe needs WebGL to render.');throw _glErr;} displayGovernor=window.UniverseRuntime?.configure(renderer,SETTINGS.quality); renderer.setPixelRatio(Math.min(devicePixelRatio,effectivePixelCap())); renderer.setSize(innerWidth,innerHeight); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.06; container.appendChild(renderer.domElement);window.LunxAssets?.setRenderer(renderer);
+var renderer;try{renderer=window.UniverseGPU?UniverseGPU.renderer:new THREE.WebGLRenderer({antialias:true /* corrective: MSAA restored, perf30-off made edges cartoon at 0.5 ratio */,alpha:false,stencil:false,powerPreference:'high-performance',logarithmicDepthBuffer:new URLSearchParams(location.search).get('realearth')==='1'});}catch(_glErr){window.UniverseEntryWatch?.fail('WebGL could not start on this device ('+(_glErr&&_glErr.message||_glErr)+'). Universe needs WebGL to render.');throw _glErr;} displayGovernor=window.UniverseRuntime?.configure(renderer,SETTINGS.quality); renderer.setPixelRatio(Math.min(devicePixelRatio,effectivePixelCap())); renderer.setSize(innerWidth,innerHeight); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=window.UniverseEnv?.skyRig?UniverseEnv.skyRig({}).exposure:1.06; /* deep-local-125 shared sky rig owns exposure */ container.appendChild(renderer.domElement);window.LunxAssets?.setRenderer(renderer);
 wrapRenderer98(renderer); /* deep-local-98 render cycle guard: every render/compile path through this one renderer validates its roots first */
 /* Context-restore sequencing (owner log 2026-12-14): after a WebGL context restore, managed detail re-reveals under the scene-LOD budgets instead of re-uploading wholesale in one frame. */
 try{renderer.domElement.addEventListener('webglcontextrestored',function(){
@@ -4471,7 +4471,7 @@ if(window.UniverseFlightRecorder){
      submitMs:(typeof lastSurfaceRenderStats!=='undefined'&&lastSurfaceRenderStats)?Math.round(lastSurfaceRenderStats.submitMs*10)/10:null}},
    governor:window.UniverseRuntime?(()=>{var q=UniverseRuntime.quality();return {step:q.step,preset:q.preset,launchCap:q.launchCap,fireSteps:q.fireSteps,nozzleSteps:q.nozzleSteps,smokeSteps:q.smokeSteps,gridCap:q.gridCap};})():null,
    fluid:L&&L.fx?{pad:!!L.fx.pad,prewarmed:!!L.fxPrewarmed,allocations:L.fx.allocations,releases:L.fx.releases}:null,
-   earthTiles:L&&L.continuous&&L.continuous.tiles?{...L.continuous.tiles.stats,atlas:L.continuous.atlas?(L.continuous.atlas.high?'hi':'2K'):null}:null,
+   earthTiles:L&&L.continuous&&L.continuous.tiles?{...L.continuous.tiles.stats,atlas:L.continuous.atlas?(L.continuous.atlas.high?'hi':'2K'):null}:null,earthHolder:typeof earthTileHolder!=='undefined'?{active:earthTileHolder.active,altKm:earthTileHolder.altKm,resident:L?.continuous?.tiles?.stats?.resident??null,globeVisible:destinationMeshes?.get?.('earth')?.mesh?.visible??null}:null, /* deep-local-111 */
    evictionPending:(window.__evictionPending?window.__evictionPending():0), /* deep-local-72 geometry evictions counted */
    heavyWindow:(typeof heavyWindow!=='undefined'&&heavyWindow&&heavyWindow.report)?heavyWindow.report():null,
    resolution:{width:renderer.domElement.width,height:renderer.domElement.height,pixelRatio:renderer.getPixelRatio()},
@@ -4530,7 +4530,16 @@ var UniverseEntry={chosen:null,choose:function(kind){}};
   return;
  }
  var params=new URLSearchParams(location.search);
- var _qaEntry=['launchqa','surfaceqa','destinationqa','altitudeqa','farqa'].some(function(k){return params.has(k)});
+ /* deep-local-117 QA parity: QA entry is per-world, matching the
+  * captures each bundle actually ships (farqa Observation-only;
+  * launch/destination/altitude Simulation-only; surface both).
+  * A wrong-world QA param on a direct URL no longer skips the pad
+  * gate / normal boot. startupqa is forwarded to Simulation but
+  * deliberately NOT a QA entry: its captures drive the gated
+  * launch scene. Parity-pinned with picker.js allowlist. */
+ var _qaEntry=(_lock==='simulation'
+   ?['launchqa','surfaceqa','destinationqa','altitudeqa']
+   :['surfaceqa','farqa']).some(function(k){return params.has(k)});
  function choose(kind,qa){ /* deep-local-26 complete separation: entry lock is absolute */
   if(kind!==_lock)return;
   if(UniverseEntry.chosen||!['observation','simulation'].includes(kind))return;
@@ -4690,7 +4699,7 @@ function syncClockProfile(){var profile=currentClockProfile();if(profile!==clock
   * that changes only on profile flips. */
  var changed=_clockPhysical!==physical;
  if(changed){_clockPhysical=physical;document.body.classList.toggle('sim-clock-context',physical);}
- if(changed){document.body.classList.remove('launch-hud-open');lcHudBubbleSync();}
+ if(changed){lcHudBubbleSync();} /* deep-local-111 HUD state owner-only, no force-close */
  // An active integrated flight cannot rewind or jump epochs without restoring its state.
  var locked=!!(S.flight.physicalTransfer||(S.flight.launchActive&&launchState&&((launchState.t>=0&&!launchState.handedOff)||(launchState.returnMission&&!launchState.returnMission.done)))); /* batch137 ignition→handoff */
  if(locked&&S.clock.dirSign<0){S.clock.dirSign=1;syncMotionUI();syncClockUI();}
@@ -6430,7 +6439,7 @@ function surfSkyCompute(cfg,ms){
    }else if(sky.sunLight){
     sky.sunLight.position.copy(sd.clone().multiplyScalar(120));
     sky.sunLight.intensity=(cfg.sunI==null?2.4:cfg.sunI)*s01(aa.altDeg/3)*eclipseF;
-    const bounce=(.035+.965*s01((aa.altDeg+12)/20))*(.05+.95*eclipseF);
+    const bounce=(.16+.84*s01((aa.altDeg+12)/20)) /* deep-local-111 night bounce floor */*(.05+.95*eclipseF);
     for(const light of g.children)if(light.userData.skyBase!=null)light.intensity=light.userData.skyBase*bounce;
    }
    if(g.userData.launch&&g.userData.launch.lunxSky)g.userData.launch.lunxSky.material.uniforms.sun.value.copy(sd);
@@ -7075,7 +7084,7 @@ renderer.domElement.addEventListener('wheel',function(e){if(S.view.surfaceActive
    Zoom limits are per kind from UniverseLaunchCam so pinch travel
    never saturates into a dead zone. */
 /* deep-local-54: simulation-only block stripped from observation bundle; stub keeps names inert */
-var destinationCraftCameraKind=function(){return null};var destinationCraftCameraControl=function(){return null};
+var destinationCraftCameraKind=function(){return null};var destinationCraftCameraControl=function(){return null};var syncDestinationStopAliases=function(){};
 
 function destinationCameraKind(){
  const f=S.flight.physicalTransfer||S.flight.simOrbit;
@@ -7092,10 +7101,10 @@ function destinationCameraControl(){
  const craft=destinationCraftCameraControl(f,kind);if(craft)return craft;
  return f.lookOrbit||(f.lookOrbit={yaw:0,pitch:0,zoom:1});
 }
-function changeDestinationCameraZoom(factor){const c=destinationCameraControl();if(!c)return;const lim=window.UniverseLaunchCam?UniverseLaunchCam.destinationZoomLimits(destinationCameraKind()):[.65,20];c.zoom=Math.max(lim[0],Math.min(lim[1],c.zoom*factor));}
+function changeDestinationCameraZoom(factor){if(!(Number.isFinite(factor)&&factor>0))return;const c=destinationCameraControl();if(!c)return;const lim=window.UniverseLaunchCam?UniverseLaunchCam.destinationZoomLimits(destinationCameraKind()):[.65,20];if(!(Number.isFinite(c.zoom)&&c.zoom>0))c.zoom=1;c.zoom=Math.max(lim[0],Math.min(lim[1],c.zoom*factor));} /* deep-local-114 non-finite zoom never poisons the stop */
 const dcPointers=new Map();let dcPinch=0;
 window.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('button,input,select,a,summary,label'))return;if(!destinationCameraControl())return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);try{renderer.domElement.setPointerCapture(e.pointerId);}catch{}if(dcPointers.size===2){const [a,b]=dcPointers.values();dcPinch=Math.hypot(a[0]-b[0],a[1]-b[1]);}});
-window.addEventListener('pointermove',e=>{const c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old)return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){c.yaw=(c.yaw-(e.clientX-old[0])*(destinationCameraKind()==='chase'?.009:.007))%(Math.PI*2); /* deep-local-35: same drag rate as launch orbit/cabin *//* Polish39: pitch sign by kind — chase is an orbit camera (drag down, camera rises, as launch orbit), cabin/observer are a head (drag down, look down, as ground/cabin). The old single sign made observer/cabin yaw head-look but pitch grab-the-world. */const _ps=destinationCameraKind()==='chase'?1:-1;const _pl=Math.PI; /* deep-local-35: full 360 pitch travel, no clamp stop */c.pitch=((c.pitch+_ps*(e.clientY-old[1])*(destinationCameraKind()==='chase'?.009:.007)+_pl)%(2*_pl)+2*_pl)%(2*_pl)-_pl /* owner: drag felt stuck — pitch was clamped at 69deg (83.1deg now); yaw already wraps full 360 */;}});
+window.addEventListener('pointermove',e=>{const _kind=destinationCameraKind(),c=destinationCameraControl(),old=dcPointers.get(e.pointerId);if(!c||!old||!Number.isFinite(e.clientX)||!Number.isFinite(e.clientY))return;dcPointers.set(e.pointerId,[e.clientX,e.clientY]);if(dcPointers.size===2){const [a,b]=dcPointers.values(),d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(d>0&&dcPinch>0)changeDestinationCameraZoom(dcPinch/d);dcPinch=d;}else if(dcPointers.size===1){if(!Number.isFinite(c.yaw))c.yaw=0;if(!Number.isFinite(c.pitch))c.pitch=0;c.yaw=Math.atan2(Math.sin(c.yaw-(e.clientX-old[0])*(_kind==='chase'?.009:.007)),Math.cos(c.yaw-(e.clientX-old[0])*(_kind==='chase'?.009:.007))); /* deep-local-35/114: same drag rate as launch orbit/cabin, yaw wrapped, kind/control resolved once so drag writes the exact object render reads *//* Polish39: pitch sign by kind — chase is an orbit camera (drag down, camera rises, as launch orbit), cabin/observer are a head (drag down, look down, as ground/cabin). */const _ps=_kind==='chase'?1:-1;const _pl=Math.PI;c.pitch=_kind==='cabin'?Math.max(-1.2,Math.min(1.2,c.pitch+_ps*(e.clientY-old[1])*.007)):((c.pitch+_ps*(e.clientY-old[1])*(_kind==='chase'?.009:.007)+_pl)%(2*_pl)+2*_pl)%(2*_pl)-_pl /* deep-local-111 cabin pitch clamp, chase 360 */;}});
 for(const name of ['pointerup','pointercancel','lostpointercapture']){renderer.domElement.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});window.addEventListener(name,e=>{dcPointers.delete(e.pointerId);if(dcPointers.size<2)dcPinch=0;});} /* deep-local-35: release over HUD must not leave stale pointer hijacking 360 drag (destination twin of deep-local-27) */
 window.addEventListener('blur',()=>{dcPointers.clear();dcPinch=0;});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){dcPointers.clear();dcPinch=0;}});
@@ -7441,7 +7450,7 @@ function makeOrbitState(id,km){
 // and materials, and evaluate the camera and target in kilometres. All
 // rendering coordinates are eye-relative; a single frame scale is chosen
 // from the target range. No CSS planet disc or navigation-size enlargement.
-var destinationScene=null,destRoot=null,destinationCamera=null,destinationSun=null,destinationStars=null; /* deep-local-56 destRoot identity root in destinationScene */
+var destinationScene=null,destRoot=null,destinationCamera=null,destinationSun=null,destinationBounce=null,destinationStars=null; /* deep-local-56 destRoot identity root in destinationScene */
 var destinationReturnModel=null,destinationReturnLoad=null,destinationLanderModel=null,destinationDragonX=null,destinationDragonXLoad=null;
 /* deep-local-54: simulation-only block stripped from observation bundle; stub keeps names inert */
 var lastCockpitObservation=0,lastCockpitFlight=null;
@@ -7575,6 +7584,103 @@ function prepareEarthCloudAtlas(){
 }
 window.UniverseCloudAtlas={prepare:prepareEarthCloudAtlas,report:()=>{const mat=planetRecs.earth?.clouds?.material,rec=destinationMeshes.get('earth');let destinationWidth=0,destinationVisible=false,truncated=0,sharedSkipped=0;if(rec&&rec.mesh){/* deep-local-97 bounded iterative walk (was THREE traverse recursion): same last-match preorder result on a sane tree, cycle/shared/deep counted */const seen=new Set(),stack=[rec.mesh];let walked=0;while(stack.length){const o=stack.pop();if(!o||typeof o!=='object')continue;if(seen.has(o)){sharedSkipped++;continue;}if(walked>=250000){truncated+=1+stack.length;break;}seen.add(o);walked++;if(o.isMesh&&o.material===mat){destinationWidth=o.material.alphaMap?.image?.width||0;destinationVisible=o.visible;}const kids=Array.isArray(o.children)?o.children:[];for(let i=kids.length-1;i>=0;i--)stack.push(kids[i]);}}return {...cloudAtlasState,actualWidth:mat?.alphaMap?.image?.width||0,destinationWidth,destinationVisible,truncated,sharedSkipped};}};
 let destinationDetail=null,destinationDetailManifest=null;const destinationNearBand=new Map();function destinationNear(id,altKm){const was=destinationNearBand.get(id)===true;const near=was?altKm<3200:altKm<2500;destinationNearBand.set(id,near);return near;}
+/* deep-local-111 Earth tile holder continuity: same continuous
+ * tiles/clouds/atmosphere climbing -> orbit -> entry while Earth
+ * altitude <2500 km (exit 3200), globe hidden near, swap only far.
+ * Holder frame = launch tangent frame translated to Earth centre,
+ * posed by canonical Earth orientation ∘ tangent basis. */
+var earthTileHolder={group:null,active:false,cont:null,home:null,saved:null,savedDestAtmo:null,basisQ:null,altKm:null,proxy:null,_nestedObj:[],_nestedVis:[],_q:new THREE.Quaternion(),_m:new THREE.Matrix4(),_v:new THREE.Vector3()};
+function earthHolderEligible(cont){
+ /* deep-local-112: every borrowed kid must be where the holder
+  * expects it — home group before borrow, holder group while
+  * active. The 111 check passed for any parent while active, so a
+  * kid reparented away (scene rebuild) stayed "eligible" and the
+  * holder drew a partial Earth. Atmosphere included: a mesh
+  * parented elsewhere is never stolen. */
+ if(!(typeof isSimulationEntry==='function'&&isSimulationEntry()&&cont?.ready&&(cont.tiles?.parent||cont.globe)&&cont.clouds&&typeof surfCache!=='undefined'&&surfCache.earth))return false;
+ const want=earthTileHolder.active&&earthTileHolder.cont===cont?earthTileHolder.group:surfCache.earth;
+ return !!want&&UniverseContinuousEarth.holderKids(cont).every(o=>o.parent===want);
+}
+function borrowEarthTileHolder(cont){
+ if(earthTileHolder.active&&earthTileHolder.cont===cont){
+  /* deep-local-112: re-assert ownership each drive — destRoot or a
+   * kid may have been reparented under us; heal the group, and if
+   * a kid is gone, return + re-borrow cleanly instead of drawing
+   * a partial Earth. */
+  ensureDestinationScene();
+  if(earthTileHolder.group&&earthTileHolder.group.parent!==destRoot)destRoot.add(earthTileHolder.group);
+  if(earthHolderEligible(cont))return true;
+  returnEarthTileHolder('kid-reparented');
+ }
+ if(earthTileHolder.active)returnEarthTileHolder('cont-change');
+ if(!earthHolderEligible(cont))return false;
+ ensureDestinationScene();
+ if(!earthTileHolder.group){earthTileHolder.group=new THREE.Group();earthTileHolder.group.name='Earth tile holder (continuous)';}
+ if(earthTileHolder.group.parent!==destRoot)destRoot.add(earthTileHolder.group);
+ const kids=UniverseContinuousEarth.holderKids(cont);
+ earthTileHolder.saved=UniverseContinuousEarth.saveHolderState(kids); /* deep-local-112 exact borrow state */
+ earthTileHolder.home=surfCache.earth;earthTileHolder.cont=cont;cont._destCloudMs0=null;
+ for(const o of kids){earthTileHolder.group.add(o);o.scale.setScalar(1);} /* deep-local-112 holder metre frame; saved scale restored on return */
+ const surf=cont.tiles?.parent||cont.globe;surf.position.set(0,UniverseContinuousEarth.R,0);surf.quaternion.identity();surf.visible=true;surf.updateMatrix();
+ cont.clouds.visible=!!cont.clouds.material.alphaMap;
+ if(cont.atmosphere?.mesh){cont.atmosphere.mesh.position.set(0,0,0);cont.atmosphere.mesh.quaternion.identity();cont.atmosphere.mesh.layers.set(0);cont.atmosphere.mesh.renderOrder=8;cont.atmosphere.mesh.visible=true;cont.atmosphere.setGroundOccluded?.(false);}
+ /* deep-local-112: a destination Earth atmosphere built before
+  * the holder borrowed would double-draw beside the holder
+  * atmosphere (single-scene and partition). Hide it for the
+  * borrow, restore its exact visibility on return. */
+ earthTileHolder.savedDestAtmo=null;
+ try{const da=typeof destinationAtmospheres!=='undefined'?destinationAtmospheres.get('earth'):null;
+  if(da?.mesh&&da.mesh!==cont.atmosphere?.mesh){earthTileHolder.savedDestAtmo={mesh:da.mesh,vis:da.mesh.visible};da.mesh.visible=false;}}catch(e){}
+ cont.tiles?.setHolderActive?.(true); /* deep-local-112 gate every tile shed while holder */
+ if(!earthTileHolder.basisQ){const b=UniverseContinuousEarth.tangentBasisGlobe();earthTileHolder.basisQ=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...b.east),new THREE.Vector3(...b.up),new THREE.Vector3(...b.south)));}
+ earthTileHolder.group.visible=true;earthTileHolder.active=true;return true;
+}
+function returnEarthTileHolder(reason){
+ if(!earthTileHolder.active)return;
+ const cont=earthTileHolder.cont;
+ UniverseContinuousEarth.restoreHolderState(earthTileHolder.saved,earthTileHolder.home); /* deep-local-112 parent/pos/quat/scale/vis/layers/renderOrder/matrixAutoUpdate/frustumCulled */
+ cont?.atmosphere?.setGroundOccluded?.(true);if(cont)cont._destCloudMs0=null;
+ if(earthTileHolder.savedDestAtmo){earthTileHolder.savedDestAtmo.mesh.visible=earthTileHolder.savedDestAtmo.vis;earthTileHolder.savedDestAtmo=null;}
+ cont?.tiles?.setHolderActive?.(false); /* deep-local-112 sheds resume only once tiles are home */
+ earthTileHolder.active=false;earthTileHolder.cont=null;earthTileHolder.saved=null;if(earthTileHolder.group)earthTileHolder.group.visible=false;
+}
+function driveEarthTileHolder(view,unit){
+ /* Pre-loop every dest frame: Earth culled far in body loop, holder must not hang stale. */
+ const cont=(typeof lcSurf==='function'?lcSurf():null)?.continuous;
+ const pm=physicalBodyInto('earth',S.clock.simMs,_pbScratch);if(!pm){returnEarthTileHolder('no-earth');return false;}
+ const proj=[pm[0]-_destOriginM[0],pm[1]-_destOriginM[1],pm[2]-_destOriginM[2]];
+ const rangeKm=Math.hypot(proj[0],proj[1],proj[2])/1000,altKm=rangeKm-(UniverseRealism.BODIES.earth.equatorialRadiusKm||UniverseRealism.BODIES.earth.radiusKm);
+ earthTileHolder.altKm=altKm;
+ const near=destinationNear('earth',altKm);
+ if(!near||!earthHolderEligible(cont)){if(earthTileHolder.active)returnEarthTileHolder(near?'ineligible':'far');return false;}
+ if(!borrowEarthTileHolder(cont))return false;
+ const q=(view.id==='earth'&&view.bodyQuaternion)?earthTileHolder._q.copy(view.bodyQuaternion):canonicalBodyOrientation('earth',S.clock.simMs,earthTileHolder._q);
+ if(!q){returnEarthTileHolder('no-orientation');return false;}
+ earthTileHolder.group.position.set(proj[0],proj[1],proj[2]);
+ earthTileHolder.group.quaternion.copy(q).multiply(earthTileHolder.basisQ);
+ earthTileHolder.group.scale.setScalar(1);earthTileHolder.group.visible=true;
+ cont.updateDest?.(Math.max(0,altKm*1000),S.clock.simMs);
+ return true;
+}
+function updateEarthHolderTiles(unit){
+ const cont=earthTileHolder.cont;if(!earthTileHolder.active||!cont?.tiles)return;
+ if(!earthTileHolder.proxy)earthTileHolder.proxy={position:new THREE.Vector3(),projectionMatrix:null,matrix:new THREE.Matrix4(),matrixWorld:new THREE.Matrix4(),matrixWorldInverse:new THREE.Matrix4(),matrixAutoUpdate:false,parent:null,coordinateSystem:undefined,userData:{renderViewportHeight:undefined}};
+ const proxy=earthTileHolder.proxy;
+ updateWorldMatrix98(destinationCamera,true,false);
+ const camRel=earthTileHolder._v.copy(destinationCamera.position).multiplyScalar(1000/unit).sub(earthTileHolder.group.position);
+ camRel.applyQuaternion(earthTileHolder._q.copy(earthTileHolder.group.quaternion).invert());
+ proxy.position.copy(cont.origin).add(camRel);proxy.position.y-=UniverseContinuousEarth.R;
+ proxy.projectionMatrix=destinationCamera.projectionMatrix;
+ proxy.matrix.copy(destinationCamera.matrixWorld);proxy.matrixWorld.copy(destinationCamera.matrixWorld);proxy.matrixWorldInverse.copy(destinationCamera.matrixWorld).invert();
+ proxy.coordinateSystem=destinationCamera.coordinateSystem;proxy.userData.renderViewportHeight=destinationCamera.userData?.renderViewportHeight;
+ try{cont.tiles.update(proxy);}catch(e){}
+ /* deep-local-112: update holder atmosphere uniforms whenever the
+  * holder is active, not only while its mesh happens visible —
+  * partition modes hide the nested mesh, and the atmosphere pass
+  * must never draw with stale sun/eye uniforms. */
+ if(cont.atmosphere?.mesh){const ek=bodyPositionKmInto('earth',null,_destTargetKm);const sd=_destSdir.set(ek[0],ek[1],ek[2]).negate().normalize();cont.atmosphere.setSun(sd,1);cont.atmosphere.update(destinationCamera,unit);}
+}
+
 function releaseDestinationDetail(){const d=destinationDetail;if(!d)return;destinationDetail=null;cancelTextureUploads('destination:'+d.id); /* deep-local-89 queued detail upload must not assign after release */if(d.rec.mesh.material===d.material)d.rec.mesh.material=d.rec.baseMaterial||d.rec.src.material; /* deep-local-50 Simulation factory material, never observatory */d.material?.dispose();if(d.texture)releaseSharedTexture(d.texture,'destination:'+d.id); /* Polish32: hires map may be shared with globe/continuous — dispose at zero refs */}
 function prepareDestinationDetail(id,rangeKm){
  const b=UniverseRealism.BODIES[id],rec=destinationMeshes.get(id);if(!b||!rec?.mesh.isMesh||Array.isArray(rec.src.material)||Array.isArray(rec.baseMaterial)||rangeKm-b.radiusKm>2500)return Promise.resolve(false);
@@ -7591,7 +7697,7 @@ function prepareDestinationDetail(id,rangeKm){
   try{if(!destinationDetailManifest)destinationDetailManifest=loadHiresManifest().catch(e=>{destinationDetailManifest=null;throw e;});
    const manifest=await destinationDetailManifest,item=manifest[id];if(!item){d.retryAt=performance.now()+30000;return false;}
    const tier=window.UniverseRuntime?UniverseRuntime.selectTextureTier(item,{renderer}):{...item,limit:Math.min(renderer.capabilities?.maxTextureSize||8192,/iPhone|iPad|Android/i.test(navigator.userAgent)?4096:8192)},limit=tier.limit;
-   if(rec.src.material.map?.image?.width>=Math.min(limit,tier.width))return true;
+   if(rec.mesh.material?.map?.image?.width>=Math.min(limit,tier.width))return true; /* deep-local-110 check drawn mesh map, src atlas promoted left grey 2K mesh */
    /* Polish32: acquire the hires map shared by URL — the globe LOD
     * loop / continuous Earth may already hold this exact file, and
     * loading a second copy cost a full hires GPU texture (42.7 MiB
@@ -7809,7 +7915,7 @@ function ensureDestinationScene(){
   destRoot=new THREE.Group();destRoot.name='destRoot (metre, root-scaled)';destinationScene.add(destRoot); /* deep-local-56 one-scene step 1 */destRoot.visible=window.UniverseOneScene?.active==='dest'; /* deep-local-59 hidden until dest frame */
   destinationSun=new THREE.DirectionalLight(0xffffff,3.2);destRoot.add(destinationSun,destinationSun.target);
   // A small exposure floor for the existing stylized metallic craft models.
-  destRoot.add(new THREE.AmbientLight(0xdfeaff,.38)); /* deep-local-6 earthshine fill: capsule read as black rock at .12 */
+  destinationBounce=new THREE.AmbientLight(0xdfeaff,.16);destRoot.add(destinationBounce); /* deep-local-111 retained night bounce, modulated per pass */ /* deep-local-6 earthshine fill: capsule read as black rock at .12 */
  }
  return destinationScene;
 }
@@ -7894,6 +8000,15 @@ function _destSelect(mode){
     _destForeground.has(o)&&!_destPatchSet.has(o));
   o.visible=_destSavedVis[i]&&show;
  }
+ /* deep-local-112: holder selection AFTER the top-level loop.
+  * 111 ran it first and the loop overwrote the holder group in
+  * mode 1 (group not in the atmosphere set), so the holder
+  * atmosphere pass drew nothing. Base visibility is the group's
+  * pre-partition saved state. */
+ if(typeof earthTileHolder!=='undefined'&&earthTileHolder.active&&earthTileHolder.group){
+  var gi=_destSavedObj.indexOf(earthTileHolder.group);
+  UniverseContinuousEarth.selectHolderPartition(earthTileHolder,mode,gi>=0?_destSavedVis[gi]:earthTileHolder.group.visible);
+ }
 }
 function _destBodyIds(targetId){/* [target, ...catalogue] deduped, cached:
    Object.keys+Set+spread rebuilt this identical list every frame. */
@@ -7961,7 +8076,7 @@ function renderDestinationFrame(){
  if(destinationDragonX)destinationDragonX.group.visible=false;
  destinationCloseTerrain.forEach(_hideDestMesh);
  const unit=100/view.rangeKm;window.UniverseSharedFrame?.publish(unit,view.rangeKm);window.UniverseSharedFrame?.applyDestRoot(destRoot,destinationStars); /* deep-local-80 single root/star writer (was inline destRoot unit/1000 + stars 1000/unit); deep-local-63 metre Step B: children metre-authored, world=eye-relative, stars counter-scaled catalogue; invalid publish keeps last good scale */ /* deep-local-60 live unit contract */ // common floating-origin conversion for EVERY object; no independent distance compression
- _destOriginM[0]=origin[0]*1000;_destOriginM[1]=origin[1]*1000;_destOriginM[2]=origin[2]*1000; /* deep-local-75 inline worldFrame(origin*1000,1): no frame object/slice/closures or map arrays per frame; exact arithmetic below */
+ _destOriginM[0]=origin[0]*1000;_destOriginM[1]=origin[1]*1000;_destOriginM[2]=origin[2]*1000;driveEarthTileHolder(view,unit); /* deep-local-111 */ /* deep-local-75 inline worldFrame(origin*1000,1): no frame object/slice/closures or map arrays per frame; exact arithmetic below */
  var targetPoint=null,far=12000,near=Infinity;
  const unique=_destBodyIds(view.id); /* pre-sorted target,earth,moon,catalogue */
  for(const id of unique){
@@ -7982,10 +8097,10 @@ function renderDestinationFrame(){
    if(id===view.id&&(isDataOnlyCraft(id)||id==='halley')){targetPoint=_destTargetPoint.set(projected[0],projected[1],projected[2]).multiplyScalar(unit/1000); /* Step B camera-space target */near=Math.min(near,Math.max(.000001,range*unit*.00001));far=Math.max(far,range*unit*2);}
    continue;
   }
-  if(r.src.isMesh){const near=destinationNear(id,range-(b.equatorialRadiusKm||b.radiusKm));if(near&&(id==='earth'||id==='moon'||id==='mars')&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);if(near&&terrain)touchDestinationRelief(id);r.mesh.geometry=near&&terrain?terrain.geometry:(r.baseGeometry||r.src.geometry); /* deep-local-34: never swap back to observatory geometry in Simulation */}
+  if(r.src.isMesh){const near=destinationNear(id,range-(b.equatorialRadiusKm||b.radiusKm));const _holderEarth=id==='earth'&&earthTileHolder.active;if(near&&!_holderEarth&&(id==='earth'||id==='moon'||id==='mars')&&!destinationTerrainReady.has(id)&&!destinationRelief.has(id))prepareDestinationRelief(id).then(t=>{if(t)destinationTerrainReady.set(id,t);});const terrain=destinationTerrainReady.get(id);if(near&&terrain)touchDestinationRelief(id);r.mesh.geometry=near&&terrain&&!_holderEarth?terrain.geometry:(r.baseGeometry||r.src.geometry); /* deep-local-34: never swap back to observatory geometry in Simulation */}
   var scale=unit;far=Math.max(far,(range+(b.equatorialRadiusKm||b.radiusKm)*3)*unit*1.1);/* Polish39 depth: near was 5% of the scaled clearance to the nearest body — 20x smaller than any visible surface requires (the 1.02R term already clears the atmosphere shell), costing 20x depth precision at the target (Earth/Moon shell-vs-surface z-fighting range). 40% of clearance keeps a 2.5x margin to the nearest possible surface and buys 8x precision. */near=Math.min(near,Math.max(.000001,(range-(b.equatorialRadiusKm||b.radiusKm)*1.02)*unit*.4));
   r.mesh.position.set(...projected);r.mesh.quaternion.copy(id===view.id&&view.bodyQuaternion?view.bodyQuaternion:canonicalBodyOrientation(id,S.clock.simMs,_qScratch())||r.src.quaternion); /* deep-local-73 orientation out scratch, copy retains values */
-  r.mesh.scale.setScalar(r.ratio*1000); /* Step B metre local */r.mesh.visible=true;
+  r.mesh.scale.setScalar(r.ratio*1000); /* Step B metre local */r.mesh.visible=!(id==='earth'&&earthTileHolder.active); /* deep-local-111 globe hidden near, tiles shown */
   /* Quality guard: a body actually visible in the destination scene
      (the target, or a parent planet above a few pixels) is being
      approached — restore its real base map at approach priority if
@@ -7993,13 +8108,13 @@ function renderDestinationFrame(){
      observatory band poller measures the parked observatory camera
      and would never trigger this during flight. Trigger is a no-op
      unless the map is deferred/evicted. */
-  if(id===view.id||angle>0.002)window.UniverseBaseTextures?.trigger(id);
+  if(id===view.id||angle>0.002)window.UniverseBaseTextures?.trigger(id); if(id==='earth'&&range-b.radiusKm<2500&&!earthTileHolder.active)prepareDestinationDetail('earth',range); /* deep-local-110 Earth hires in orbit even when target Moon/return, same atlas climbing */
   if(id===view.id)targetPoint=_destTargetPoint.copy(r.mesh.position).multiplyScalar(unit/1000); /* Step B world target */
  }
  if(!targetPoint)return false;
  if(destinationDetail&& (destinationDetail.id!==view.id||view.rangeKm-UniverseRealism.BODIES[view.id].radiusKm>3200))releaseDestinationDetail();
  if(destStageFrames>=(destBudget.detailFrame||1)){
-  if(view.id==='earth'||view.id==='moon'||view.id==='mars')prepareDestinationDetail(view.id,view.rangeKm);
+  if((view.id==='moon'||view.id==='mars'||(view.id==='earth'&&!earthTileHolder.active)))prepareDestinationDetail(view.id,view.rangeKm);
   if(view.id==='earth'&&view.rangeKm-UniverseRealism.BODIES.earth.radiusKm<2500)prepareEarthCloudAtlas();
  }
  // Curved eye-relative near-ground meshes use the same DEM and ellipsoid
@@ -8048,7 +8163,7 @@ function renderDestinationFrame(){
  if(sdir.lengthSq()<.1)sdir.set(1,0,0);
  destinationSun.position.copy(sdir).multiplyScalar(200);destinationSun.color.set(0xffffff);destinationSun.castShadow=false;
  const targetBody=UniverseRealism.BODIES[view.id],targetRec=destinationMeshes.get(view.id),profile=UniversePhysicalAtmosphere.profiles[view.id];
- if(profile&&targetRec){const localR=view.surfaceRadiusKm||targetBody.radiusKm,key=view.id;let atmosphere=destinationAtmospheres.get(view.id);if(atmosphere&&atmosphere.key!==key){atmosphere.mesh.removeFromParent();queueDispose(atmosphere.mesh.geometry);queueDispose(atmosphere.mesh.material);destinationAtmospheres.delete(view.id);atmosphere=null;}if(!atmosphere&&destStageFrames>=(destBudget.atmosphereFrame||1)){atmosphere=UniversePhysicalAtmosphere.attach(THREE,destRoot,targetPoint,{id:view.id,radiusKm:localR,unitsPerKm:1,centered:true,fastLookup:!qaMode});if(atmosphere){atmosphere.key=key;destinationAtmospheres.set(view.id,atmosphere);}}if(atmosphere){atmosphere.mesh.position.copy(targetPoint).multiplyScalar(1000/unit); /* Step B local metres */atmosphere.mesh.visible=true;atmosphere.setRadius(localR);atmosphere.setSun(sdir,Math.max(0.02,Math.min(6.7,1/Math.pow(Math.max(.1,Math.hypot(...targetKm)/149597870.7),2))));atmosphere.update(destinationCamera,unit); /* polish28: sky radiance scales with true 1/r^2 sunlight (floor 0.02 disclosed; ground exposure stays normalised) */}}
+ if(profile&&targetRec&&!(view.id==='earth'&&earthTileHolder.active)){const localR=view.surfaceRadiusKm||targetBody.radiusKm,key=view.id;let atmosphere=destinationAtmospheres.get(view.id);if(atmosphere&&atmosphere.key!==key){atmosphere.mesh.removeFromParent();queueDispose(atmosphere.mesh.geometry);queueDispose(atmosphere.mesh.material);destinationAtmospheres.delete(view.id);atmosphere=null;}if(!atmosphere&&destStageFrames>=(destBudget.atmosphereFrame||1)){atmosphere=UniversePhysicalAtmosphere.attach(THREE,destRoot,targetPoint,{id:view.id,radiusKm:localR,unitsPerKm:1,centered:true,fastLookup:!qaMode});if(atmosphere){atmosphere.key=key;destinationAtmospheres.set(view.id,atmosphere);}}if(atmosphere){atmosphere.mesh.position.copy(targetPoint).multiplyScalar(1000/unit); /* Step B local metres */atmosphere.mesh.visible=true;atmosphere.setRadius(localR);atmosphere.setSun(sdir,Math.max(0.02,Math.min(6.7,1/Math.pow(Math.max(.1,Math.hypot(...targetKm)/149597870.7),2))));atmosphere.update(destinationCamera,unit); /* polish28: sky radiance scales with true 1/r^2 sunlight (floor 0.02 disclosed; ground exposure stays normalised) */}}
  // The daylight eye is not dark adapted; faint stars must not shine through dense air.
  if(destinationStars){const altitude=Math.max(0,view.rangeKm-(view.surfaceRadiusKm||targetBody.radiusKm)),sunAltitude=sdir.x*view.offset[0]+sdir.y*view.offset[1]+sdir.z*view.offset[2];
   /* Polish28: per-magnitude limiting magnitude from local Sun
@@ -8120,7 +8235,7 @@ function renderDestinationFrame(){
   if(_camAltM<2)destinationCamera.position.addScaledVector(_up,(2-_camAltM)*unit/1000);
  }
  // Update with the final chase camera rather than the previous frame's eye.
- const activeAtmosphere=destinationAtmospheres.get(view.id);if(activeAtmosphere?.mesh.visible)activeAtmosphere.update(destinationCamera,unit);
+ const activeAtmosphere=destinationAtmospheres.get(view.id);if(activeAtmosphere?.mesh.visible)activeAtmosphere.update(destinationCamera,unit);updateEarthHolderTiles(unit); /* deep-local-111 */
  destinationCamera.updateProjectionMatrix();
  const previousShadow=renderer.shadowMap?.enabled;
  const closePatches=_destClosePatches;closePatches.length=0;for(const p of destinationCloseTerrain.values())if(p.mesh.visible)closePatches.push(p);const foreground=_destForeground;foreground.clear();for(const p of closePatches)foreground.add(p.mesh); /* deep-local-72 no per-frame arrays/Set */
@@ -8137,12 +8252,18 @@ function renderDestinationFrame(){
  if(tf?.visualReport)tf.visualReport.depthPartition=partition?'near-ground depth pass':'single scene pass';
  try{
   if(destinationSun.castShadow&&renderer.shadowMap)renderer.shadowMap.enabled=true;
-  if(!partition){renderer.render(destinationScene,destinationCamera);trace.push('single-scene');}
+  if(!partition){if(destinationBounce)destinationBounce.intensity=.16+.39*Math.max(0,Math.min(1,(targetBody.radiusKm/view.rangeKm)**2))*(view.id==='earth'?1:.5);renderer.render(destinationScene,destinationCamera);trace.push('single-scene');}
   else{
    const savedObj=_destSavedObj,savedVis=_destSavedVis;savedObj.length=0;savedVis.length=0;for(const o of destRoot.children){savedObj.push(o);savedVis.push(o.visible);}const background=destinationScene.background,autoClear=renderer.autoClear,farPlane=destinationCamera.far,nearPlane=destinationCamera.near;
-   const atmosphereObjects=_destAtmoSet;atmosphereObjects.clear();for(const a of destinationAtmospheres.values())atmosphereObjects.add(a.mesh);
-   const atmosphereWasVisible=!!activeAtmosphere?.mesh.visible;
+   /* deep-local-112: nested holder visibility is part of the
+    * partition snapshot — modes mutate surf/clouds/atmosphere, and
+    * the finally must restore them, not only destRoot children. */
+   UniverseContinuousEarth.snapshotHolderVisibility(earthTileHolder,earthTileHolder._nestedObj,earthTileHolder._nestedVis);
+   const atmosphereObjects=_destAtmoSet;atmosphereObjects.clear();for(const [aid,a] of destinationAtmospheres){if(aid==='earth'&&earthTileHolder.active)continue;atmosphereObjects.add(a.mesh);} /* deep-local-112 holder owns Earth atmosphere */
+   const holderAtmoVisible=!!(earthTileHolder.active&&earthTileHolder.cont?.atmosphere?.mesh?.visible);
+   const atmosphereWasVisible=holderAtmoVisible||!!(activeAtmosphere?.mesh.visible&&!(earthTileHolder.active&&view.id==='earth')); /* deep-local-112 */
    try{
+    if(destinationBounce)destinationBounce.intensity=.08; /* deep-local-111 globe night stays night */
     _destSelect(0);
     destinationCamera.near=Math.max(nearPlane,Math.min(near,5));destinationCamera.updateProjectionMatrix();
     renderer.autoClear=true;renderer.render(destinationScene,destinationCamera);trace.push('distant-world');
@@ -8156,7 +8277,7 @@ function renderDestinationFrame(){
     // Retain completed planetary color, reset only depth for metre-scale craft.
     renderer.clearDepth();trace.push('clear-depth');
     _destSelect(2);
-    destinationCamera.far=Math.min(farPlane,(closePatches.length?200:.30)*unit);destinationCamera.near=cabinView?.025*unit/1000:Math.max(.15*unit/1000,Math.min(nearPlane,.5*unit/1000));
+    destinationCamera.far=Math.min(farPlane,(closePatches.length?200:Math.max(.30,((S.flight.physicalTransfer||S.flight.simOrbit)?.['camera'+'Orbit']?.zoom||1)*24.25/1000*1.2))*unit); /* deep-local-111 */destinationCamera.near=cabinView?.025*unit/1000:Math.max(.15*unit/1000,Math.min(nearPlane,.5*unit/1000));
     // Near-field scene is evaluated in metres, not sub-millimetre scene
     // units. Keep the same angular projection and camera pose. Normalize
     // the light and shadow frustum with the same uniform change of units.
@@ -8191,6 +8312,7 @@ function renderDestinationFrame(){
       const eclipseFactor=shadowFactorAtKm(craftKm,view.id);
       const eclipse=eclipseFactor<=0.02;
       destinationSun.intensity=2.65*solar*eclipseFactor;
+      if(destinationBounce){const _phase=.5+.5*(sdir.x*view.offset[0]+sdir.y*view.offset[1]+sdir.z*view.offset[2]),_solid=Math.max(0,Math.min(1,(targetBody.radiusKm/view.rangeKm)**2)),_alb=view.id==='earth'?1:view.id==='moon'?.35:view.id==='mars'?.5:.5;destinationBounce.intensity=.16+.39*_phase*_solid*_alb;if(cabinView)destinationBounce.intensity*=.45;if(tf?.visualReport)tf.visualReport.bounceIntensity=destinationBounce.intensity;} /* deep-local-111 night floor .16 */
       // Interior observation: attenuate the near-field lighting only.
       // The distant world and atmosphere were already rendered at their
       // original exposure. Avoid unshadowed exterior light flooding cabin.
@@ -8214,7 +8336,7 @@ function renderDestinationFrame(){
       try{
        window.UniverseSharedFrame.setDestRootMode(destRoot,'eye');updateMatrixWorld98(destRoot,true); /* deep-local-80 Step B eye frame for atmosphere */
        destinationCamera.position.copy(camPos);destinationCamera.near=Math.max(nearPlane,Math.min(near,5));destinationCamera.far=farPlane;destinationCamera.updateProjectionMatrix();
-       _destSelect(1);activeAtmosphere.update(destinationCamera,unit);renderer.render(destinationScene,destinationCamera);trace.push('distant-atmosphere-after-terrain');
+       _destSelect(1);if(earthTileHolder.active)updateEarthHolderTiles(unit);if(activeAtmosphere&&!(earthTileHolder.active&&view.id==='earth'))activeAtmosphere.update(destinationCamera,unit);renderer.render(destinationScene,destinationCamera);trace.push('distant-atmosphere-after-terrain'); /* deep-local-112 holder atmosphere updated even beside a destination atmosphere */
       }finally{window.UniverseSharedFrame.setDestRootMode(destRoot,'metre');updateMatrixWorld98(destRoot,true);destinationCamera.position.copy(camPos).multiplyScalar(metreScale); /* deep-local-80 */destinationCamera.near=metreNear;destinationCamera.far=metreFar;destinationCamera.updateProjectionMatrix();}
       _destSelect(4);
      }
@@ -8234,7 +8356,7 @@ function renderDestinationFrame(){
     }
     // Never draw the distant atmosphere over the metre-scale foreground.
     // Local entry heating/plasma remains attached to the actual vehicle.
-   }finally{for(let i=0;i<savedObj.length;i++)savedObj[i].visible=savedVis[i];destinationScene.background=background; /* deep-local-75 P0: saved pairs were split into savedObj/savedVis in deep-local-72; iterating undefined saved threw in finally, masking the partition render and skipping visibility/background/camera restore */renderer.autoClear=autoClear;destinationCamera.far=farPlane;destinationCamera.near=nearPlane;destinationCamera.updateProjectionMatrix();}
+   }finally{for(let i=0;i<savedObj.length;i++)savedObj[i].visible=savedVis[i];UniverseContinuousEarth.restoreHolderVisibility(earthTileHolder._nestedObj,earthTileHolder._nestedVis);destinationScene.background=background; /* deep-local-112 nested holder visibility restored with top-level; deep-local-75 P0: saved pairs were split into savedObj/savedVis in deep-local-72; iterating undefined saved threw in finally, masking the partition render and skipping visibility/background/camera restore */renderer.autoClear=autoClear;destinationCamera.far=farPlane;destinationCamera.near=nearPlane;destinationCamera.updateProjectionMatrix();}
   }
  }finally{if(renderer.shadowMap)renderer.shadowMap.enabled=previousShadow;}
  return true;

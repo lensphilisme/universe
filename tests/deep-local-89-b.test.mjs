@@ -257,9 +257,10 @@ test('2 TEI re-click rebases wait/correction timers, ages preserved', () => {
 
 test('3 separation-watch single predicate at every handoff site', () => {
   const m = app.match(/function lcSeparationHandoffReady\(st,snap\)\{[\s\S]*?\n\}/);
-  assert.ok(m, 'predicate present');
+  const h = app.match(/function lcDragonSepEpoch\(st,snap\)\{[\s\S]*?\n\}/);
+  assert.ok(m && h, 'predicate + epoch helper present');
   const ready = new Function('qaMode', 'window',
-    m[0] + ';return lcSeparationHandoffReady;');
+    h[0] + m[0] + ';return lcSeparationHandoffReady;'); /* deep-local-113 */
   const snap = (t, extra) => Object.assign(
     { phase: 'dragon-coast', t }, extra);
   const on = ready(false, { __lcContinueArmed: true });
@@ -268,7 +269,10 @@ test('3 separation-watch single predicate at every handoff site', () => {
   assert.equal(on({ dragonSepT: 100, t: 130 }, snap(130)), true);
   assert.equal(on({ dragonSepT: 100, t: 135 }, snap(120)), true,
     'launch clock through clip counts');
-  assert.equal(on({ t: 0 }, snap(10)), true, 'no sep epoch: no deadlock');
+  const missed = { t: 10 };
+  assert.equal(on(missed, snap(10)), false,
+    'deep-local-113 missed event: epoch derived, watch starts, no bypass');
+  assert.equal(on(missed, snap(40)), true, 'derived watch elapses: no deadlock');
   const off = ready(false, { __lcContinueArmed: false });
   assert.equal(off({ dragonSepT: 0, t: 100 }, snap(100)), false,
     'continue disarmed');
@@ -291,7 +295,7 @@ test('3 terminal-count identity capture, stale cues disarmed', () => {
   assert.match(app, /launchState\.identity=Object\.freeze\(\{vehicle:launchState\.vehicle,/);
   assert.match(app, /var _id=st\.identity\|\|st;/);
   assert.match(app, /var _fuelPlan=lcFuelPlan\(_id\.declaredDragonFuel,_id\.payloadKg,_id\.missionDestination,_id\.heatShield,_id\.spacecraftId\);/);
-  assert.match(app, /dragonFuelKg:_fuelPlan\.fuelKg,\s*\n\s*dragonMassKg:_fuelPlan\.flownMassKg,/);
+  assert.match(app, /dragonFuelKg:_fuelPlan\.fuelKg,dragonOnboardKg:_fuelPlan\.onboardKg,dragonKitKg:_fuelPlan\.kitKg,/); /* deep-local-122 abort split */
   assert.doesNotMatch(app,
     /dragonMassKg:lcFuelPlan\(lcNumInput\('lcDragonFuel'/);
   assert.match(app, /if\(launchState!==preparingLaunch\)return; \/\* deep-local-89 stale cue/);

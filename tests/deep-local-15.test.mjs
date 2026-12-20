@@ -13,7 +13,7 @@ test('SECO coast capped watchable, separation 5x', () => {
   /* deep-local-44: separation watched 30 sim-s in launch scene at 5x
      (no minute-long apparent stop); orbit coast 20x, ascent 60x. */
   assert.ok(app.includes("const _cap=_ph==='dragon-coast'?5:_ph==='orbit'?20:60"));
-  assert.ok(app.includes('snap.t>=st.dragonSepT+30'));
+  assert.ok(app.includes('snap.t>=epoch+30')); /* deep-local-113 epoch derived if event missed */
 });
 test('chase eye true scale: 24 m, FOV 55, capsule intact in frame', () => {
   const d = Math.hypot(20.6, 8, 10);

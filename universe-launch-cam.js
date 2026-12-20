@@ -385,11 +385,17 @@ function ancestors98(o,fn,stats){
      the airframe. 1.45 rad = 83.1 deg everywhere an orbit camera is
      dragged; top/bottom defaults (77.3 deg) are unchanged. */
   var ORBIT_PITCH_LIMIT = 1.45, CABIN_PITCH_LIMIT = 1.2;
-  /* Destination (post-handoff) eye cycle: every destination view is
-     reachable from the one eye icon, in the same relative order as
-     the launch cycle — observer (ground equivalent), capsule chase
-     (dragon equivalent), then the four cabin stops. */
-  var DESTINATION_VIEWS = ['observer', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side'];
+  /* Destination (post-handoff) eye cycle, deep-local-114: EVERY
+     launch stop survives handoff in the same order — observer is
+     the ground equivalent, then top/bottom/chase/orbit/booster/
+     dragon as distinct external stops (each with its own preserved
+     yaw/pitch/distance/fov around the capsule; the booster itself
+     is not modelled destination-side, so that stop keeps its
+     framing state on the capsule, the feasible preservation),
+     then the four cabin stops. */
+  var DESTINATION_VIEWS = ['observer', 'top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side'];
+  var DESTINATION_EXTERNAL_VIEWS = ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon'];
+  function isDestinationExternal(m) { return DESTINATION_EXTERNAL_VIEWS.indexOf(m) > -1; }
   function destinationEyeNext(current) {
     var i = DESTINATION_VIEWS.indexOf(current);
     return DESTINATION_VIEWS[(i < 0 ? 0 : i + 1) % DESTINATION_VIEWS.length];
@@ -618,7 +624,7 @@ function ancestors98(o,fn,stats){
      limits are exactly the range its clamp can express (no dead
      pinch travel past saturation: observer 60*zoom spans the full
      18..90 deg clamp, cabin spans 24..100 at any base fov 55..70). */
-  var DESTINATION_ZOOM_LIMITS = { chase: [0.65, 20], cabin: [0.24, 1.82], observer: [0.3, 1.5] };
+  var DESTINATION_ZOOM_LIMITS = { chase: [7/24.25, 2000/24.25], /* deep-local-111/114 preserve chosen distance, dragon 7 m minimum included */ cabin: [0.24, 1.82], observer: [0.3, 1.5] };
   function destinationZoomLimits(kind) { return Object.prototype.hasOwnProperty.call(DESTINATION_ZOOM_LIMITS, kind) ? DESTINATION_ZOOM_LIMITS[kind] : DESTINATION_ZOOM_LIMITS.chase; } /* deep-local-93: 'constructor' returned the Object constructor as limits */
   function observerFov(zoom) { return clamp(60 * (zoom > 0 ? zoom : 1), 18, 90); }
   /* Handoff mapping (polish39): the view the owner chose before
@@ -649,6 +655,332 @@ function ancestors98(o,fn,stats){
     /* takeover-8 */
     return { kind: 'observer', cabinMode: null, chase: false, cabinView: false,
       lookOrbit: { yaw: Number.isFinite(v.yaw) ? v.yaw : 0, pitch: clamp(v.pitch || 0, -Math.PI, Math.PI), zoom: clamp((v.fov || 74) / 60, DESTINATION_ZOOM_LIMITS.observer[0], DESTINATION_ZOOM_LIMITS.observer[1]) } }; /* deep-local-47 ground observer eye; deep-local-58 surface fov carried; deep-local-61 ground surfYaw/surfPitch carried, not reset to centre */
+  }
+
+  /* deep-local-114 parallel-transport camera frames.
+   *
+   * The destination chase basis was rebuilt every frame as
+   * side = nose x up: as the nose crossed local up (vertical
+   * ascent/descent, thrust along up, drogue/main nose = up exactly)
+   * side collapsed, the arbitrary-axis fallback engaged, and side
+   * reversed on the far side — ship roll flipped 180 deg and the
+   * camera base teleported across the capsule in one frame (the
+   * nose-up snap). The chase drag had the twin fault: yaw around
+   * radial up, pitch around offset x up, lookAt with radial up —
+   * pitch through the pole (destination pitch wraps 360) put the
+   * view direction parallel to up and roll snapped.
+   *
+   * Instead every camera reference is parallel-transported along
+   * its own path (minimal rotation, no twist), seeded identically
+   * to the old basis away from the pole:
+   * - chaseFrameInto: orthonormal (side, up, nose) transported as
+   *   the nose moves; seed side = nose x upHint.
+   * - orbitPoseInto: drag yaw/pitch applied around a transported
+   *   reference up that follows the base-offset direction; camera
+   *   up is that reference rotated by the same yaw/pitch, so roll
+   *   is continuous through either pole, a 360 deg pitch loop is
+   *   the identity, yaw at the pole rolls the frame instead of
+   *   being dropped, and |offset| = |base| * zoom exactly.
+   * - transportUpInto: lookAt up transported along the look
+   *   direction (launch orbit + cabin anchors).
+   * Transport state lives in WeakMaps keyed by the state object
+   * the eye/drag/render already share (orbit object, view object,
+   * flight object), never on the object, so spreads/recorders
+   * never serialize it and identity is the continuity. Reseed only
+   * on a new object, explicit seed/reset, or key change. */
+  var _chaseFrames = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+  var _orbitPoses = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+  var _transportUps = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+  var _chaseFrameFallback = null, _orbitPoseFallback = null, _transportUpFallback = null;
+  var _opYawed=[0,0,0],_opRight=[0,0,0],_opOffset=[0,0,0],_opUpYawed=[0,0,0],_opCross=[0,0,0]; /* pooled per-frame */
+  function _finite3(v) { return v && Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]); }
+  function _unit3(v, fallback) {
+    var n = _finite3(v) ? _norm3(v) : [0, 0, 0];
+    return Math.hypot(n[0], n[1], n[2]) > 0 ? n : (fallback || [0, 1, 0]).slice();
+  }
+  function _cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function _dot3(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  /* Any unit vector perpendicular to unit a, deterministic. */
+  function _anyPerp(a) {
+    var axis = Math.abs(a[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1];
+    var d = _dot3(axis, a);
+    return _unit3([axis[0] - d * a[0], axis[1] - d * a[1], axis[2] - d * a[2]], [1, 0, 0]);
+  }
+  /* Rotate unit-ish v by the minimal rotation taking unit a to
+   * unit b, in place; antipodal a->b rotates pi about v itself
+   * when v is perpendicular to a (v unchanged, the rest of the
+   * frame flips deterministically) — no NaN, no arbitrary axis. */
+  function _transportVec(v, a, b) {
+    var d = clamp(_dot3(a, b), -1, 1);
+    if (d >= 1 - 1e-15) return v;
+    if (d <= -1 + 1e-12) {
+      var k = _unit3(v, _anyPerp(a)), kd = _dot3(k, v);
+      v[0] = 2 * kd * k[0] - v[0]; v[1] = 2 * kd * k[1] - v[1]; v[2] = 2 * kd * k[2] - v[2];
+      return v;
+    }
+    var c = _cross3(a, b);
+    _rotateMinimalInto(v, c[0], c[1], c[2], d);
+    return v;
+  }
+  /* Re-orthogonalize v against unit a and renormalize; a collapsed
+   * v (drift) falls back to a deterministic perpendicular. */
+  function _orthonormalize(v, a) {
+    var d = _dot3(v, a);
+    v[0] -= d * a[0]; v[1] -= d * a[1]; v[2] -= d * a[2];
+    var l = Math.hypot(v[0], v[1], v[2]);
+    if (!(l > 1e-12)) { var p = _anyPerp(a); v[0] = p[0]; v[1] = p[1]; v[2] = p[2]; return v; }
+    v[0] /= l; v[1] /= l; v[2] /= l;
+    return v;
+  }
+  function _transportSlot(map, fallbackName, state, make) {
+    var keyed = state && (typeof state === 'object' || typeof state === 'function') && map;
+    var t = keyed ? map.get(state) : (fallbackName === 'chase' ? _chaseFrameFallback
+      : fallbackName === 'orbit' ? _orbitPoseFallback : _transportUpFallback);
+    if (!t) {
+      t = make();
+      if (keyed) map.set(state, t);
+      else if (fallbackName === 'chase') _chaseFrameFallback = t;
+      else if (fallbackName === 'orbit') _orbitPoseFallback = t;
+      else _transportUpFallback = t;
+    }
+    return t;
+  }
+  function _seedChaseFrame(t, nose, upHint, key) {
+    var n = _unit3(nose, [0, 1, 0]);
+    var u = _unit3(upHint, [0, 1, 0]);
+    var side = _cross3(n, u);
+    if (Math.hypot(side[0], side[1], side[2]) < 1e-9) side = _anyPerp(n);
+    else side = _unit3(side, _anyPerp(n));
+    t.key = key == null ? null : key;
+    t.nose = n; t.side = side; t.valid = true;
+    return t;
+  }
+  function chaseFrameInto(state, nose, upHint, out, key) {
+    var t = _transportSlot(_chaseFrames, 'chase', state,
+      function () { return { key: null, nose: [0, 1, 0], side: [1, 0, 0], valid: false }; });
+    if (!t.valid || t.key !== (key == null ? null : key)) _seedChaseFrame(t, nose, upHint, key);
+    var n = _unit3(nose, t.nose);
+    _transportVec(t.side, t.nose, n);
+    _orthonormalize(t.side, n);
+    t.nose = n;
+    var up = _cross3(t.side, n);
+    out.side[0] = t.side[0]; out.side[1] = t.side[1]; out.side[2] = t.side[2];
+    out.up[0] = up[0]; out.up[1] = up[1]; out.up[2] = up[2];
+    out.nose[0] = n[0]; out.nose[1] = n[1]; out.nose[2] = n[2];
+    return out;
+  }
+  function seedChaseFrame(state, nose, upHint, key) {
+    var t = _transportSlot(_chaseFrames, 'chase', state,
+      function () { return { key: null, nose: [0, 1, 0], side: [1, 0, 0], valid: false }; });
+    _seedChaseFrame(t, nose, upHint, key);
+    return true;
+  }
+  function resetChaseFrame(state) {
+    if (state && (typeof state === 'object' || typeof state === 'function') && _chaseFrames)
+      _chaseFrames.delete(state);
+    else _chaseFrameFallback = null;
+    return true;
+  }
+  /* Rodrigues rotation of v around unit axis, into out. */
+  function _rotateAxisInto(v, axis, angle, out) {
+    var c = Math.cos(angle), s = Math.sin(angle);
+    var cr = _opCross;
+    cr[0]=axis[1]*v[2]-axis[2]*v[1];cr[1]=axis[2]*v[0]-axis[0]*v[2];cr[2]=axis[0]*v[1]-axis[1]*v[0];
+    var d = _dot3(axis, v) * (1 - c);
+    out[0] = v[0] * c + cr[0] * s + axis[0] * d;
+    out[1] = v[1] * c + cr[1] * s + axis[1] * d;
+    out[2] = v[2] * c + cr[2] * s + axis[2] * d;
+    return out;
+  }
+  function _seedOrbitPose(t, baseDir, upHint, key) {
+    /* Seed refUp = upHint itself: yaw axis and roll identical to
+     * the old radial-up convention at seed. Transport preserves
+     * the base/refUp angle, so yawed base can only parallel refUp
+     * if it did at seed — the exact-pole seed picks a deterministic
+     * perpendicular instead, and transport carries it from there. */
+    var ref = _unit3(upHint, [0, 1, 0]);
+    if (Math.abs(_dot3(baseDir, ref)) > 1 - 1e-12) ref = _anyPerp(baseDir);
+    t.key = key == null ? null : key;
+    t.baseDir = baseDir.slice(); t.refUp = ref; t.valid = true;
+    return t;
+  }
+  function _orbitPoseTransport(state, base, upHint, key) {
+    var t = _transportSlot(_orbitPoses, 'orbit', state,
+      function () { return { key: null, baseDir: [0, 0, 1], refUp: [0, 1, 0], valid: false }; });
+    var baseDir = _unit3(base, t.valid ? t.baseDir : [0, 0, 1]);
+    if (!t.valid || t.key !== (key == null ? null : key)) _seedOrbitPose(t, baseDir, upHint, key);
+    else {
+      _transportVec(t.refUp, t.baseDir, baseDir);
+      var rl = Math.hypot(t.refUp[0], t.refUp[1], t.refUp[2]) || 1;
+      t.refUp[0] /= rl; t.refUp[1] /= rl; t.refUp[2] /= rl;
+      t.baseDir = baseDir;
+    }
+    /* Reference up is the caller's up hint (radial up destination-
+     * side: Earth stays down as the base moves around the ship),
+     * refreshed every frame; the transported reference above is
+     * the pole fallback for the one configuration where the hint
+     * is parallel to the base and yaw axis is undefined. Drag
+     * pole continuity comes from rotating this reference through
+     * yaw/pitch into outUp, never leaving lookAt with an up
+     * parallel to the view direction. */
+    var hint = _unit3(upHint, t.refUp);
+    if (Math.abs(_dot3(baseDir, hint)) <= 1 - 1e-9) t.refUp = hint;
+    return t;
+  }
+  /* Drag pose: yaw around the transported reference up, pitch
+   * around the yawed right vector — the same convention the old
+   * applyAxisAngle(up,yaw)/applyAxisAngle(right,pitch) pair used,
+   * with the reference up transported instead of rebuilt from
+   * radial up every frame. outUp is the reference up carried
+   * through the same rotations: perpendicular to the offset by
+   * construction, so lookAt never meets its pole. */
+  function orbitPoseInto(state, base, upHint, yaw, pitch, zoom, outPos, outUp, key) {
+    var t = _orbitPoseTransport(state, base, upHint, key);
+    var baseLen = _finite3(base) ? Math.hypot(base[0], base[1], base[2]) : 0;
+    if (!(baseLen > 0)) baseLen = 1;
+    var yw = Number.isFinite(yaw) ? yaw : 0, pt = Number.isFinite(pitch) ? pitch : 0;
+    var zm = (Number.isFinite(zoom) && zoom > 0) ? zoom : 1;
+    var u = t.refUp, b = t.baseDir;
+    var yawed = _rotateAxisInto(b, u, yw, _opYawed);
+    var right = _opRight;
+    right[0]=yawed[1]*u[2]-yawed[2]*u[1];right[1]=yawed[2]*u[0]-yawed[0]*u[2];right[2]=yawed[0]*u[1]-yawed[1]*u[0];
+    var rl = Math.hypot(right[0], right[1], right[2]);
+    if (rl < 1e-12) { var rp = _anyPerp(yawed); right[0]=rp[0];right[1]=rp[1];right[2]=rp[2]; }
+    else { right[0]/=rl;right[1]/=rl;right[2]/=rl; }
+    var offset = _rotateAxisInto(yawed, right, pt, _opOffset);
+    var scale = baseLen * zm;
+    outPos[0] = offset[0] * scale; outPos[1] = offset[1] * scale; outPos[2] = offset[2] * scale;
+    if (outUp) {
+      var upYawed = _rotateAxisInto(u, u, yw, _opUpYawed);
+      _rotateAxisInto(upYawed, right, pt, outUp);
+      var ul = Math.hypot(outUp[0], outUp[1], outUp[2]) || 1;
+      outUp[0] /= ul; outUp[1] /= ul; outUp[2] /= ul;
+    }
+    return outPos;
+  }
+  /* Inverse of orbitPoseInto for handoff: yaw/pitch that put the
+   * eye in the desired direction from the same base/reference.
+   * At the pole (desired parallel to reference up) azimuth is
+   * undefined, so the previous yaw is returned — it becomes pure
+   * roll there, preserved instead of dropped. */
+  function orbitSolveInto(state, desired, base, upHint, prevYaw, out, key) {
+    var t = _orbitPoseTransport(state, base, upHint, key);
+    var u = t.refUp, b = t.baseDir;
+    var d = _unit3(desired, b);
+    var bu = clamp(_dot3(b, u), -1, 1), du = clamp(_dot3(d, u), -1, 1);
+    var e = [b[0] - bu * u[0], b[1] - bu * u[1], b[2] - bu * u[2]];
+    var el = Math.hypot(e[0], e[1], e[2]);
+    var yaw = Number.isFinite(prevYaw) ? prevYaw : 0;
+    if (el > 1e-12 && Math.abs(du) < 1 - 1e-12) {
+      e = [e[0] / el, e[1] / el, e[2] / el];
+      var f = _cross3(u, e);
+      yaw = Math.atan2(_dot3(d, f), _dot3(d, e));
+    }
+    out.yaw = yaw;
+    out.pitch = Math.acos(bu) - Math.acos(du);
+    return out;
+  }
+  function seedOrbitPose(state, base, upHint, key) {
+    var t = _transportSlot(_orbitPoses, 'orbit', state,
+      function () { return { key: null, baseDir: [0, 0, 1], refUp: [0, 1, 0], valid: false }; });
+    _seedOrbitPose(t, _unit3(base, [0, 0, 1]), upHint, key);
+    return true;
+  }
+  function resetOrbitPose(state) {
+    if (state && (typeof state === 'object' || typeof state === 'function') && _orbitPoses)
+      _orbitPoses.delete(state);
+    else _orbitPoseFallback = null;
+    return true;
+  }
+  /* lookAt up transported along the look direction: seeded from
+   * the hint (identical to the old fixed up away from the pole),
+   * then minimal-rotation transported, always perpendicular to
+   * the look direction so lookAt never meets its singularity. */
+  function transportUpInto(state, lookDir, upHint, outUp, key) {
+    var t = _transportSlot(_transportUps, 'up', state,
+      function () { return { key: null, dir: [0, 0, -1], up: [0, 1, 0], valid: false }; });
+    var dir = _unit3(lookDir, t.valid ? t.dir : [0, 0, -1]);
+    if (!t.valid || t.key !== (key == null ? null : key)) {
+      t.key = key == null ? null : key;
+      t.up = _unit3(upHint, [0, 1, 0]);
+      var seedUp = t.up.slice();
+      _orthonormalize(t.up, dir);
+      t.dir = dir; t.valid = true;
+      /* Seed frame returns the hint verbatim (lookAt orthogonalizes
+       * it exactly as the old fixed-up code did, bit-identical);
+       * transported frames return the perpendicular up. At the
+       * exact pole the hint is parallel, so the perpendicular
+       * seed is returned instead. */
+      if (Math.abs(_dot3(seedUp, dir)) <= 1 - 1e-12) {
+        outUp[0] = seedUp[0]; outUp[1] = seedUp[1]; outUp[2] = seedUp[2];
+        return outUp;
+      }
+    } else {
+      _transportVec(t.up, t.dir, dir);
+      _orthonormalize(t.up, dir);
+      t.dir = dir;
+    }
+    outUp[0] = t.up[0]; outUp[1] = t.up[1]; outUp[2] = t.up[2];
+    return outUp;
+  }
+  function resetTransportUp(state) {
+    if (state && (typeof state === 'object' || typeof state === 'function') && _transportUps)
+      _transportUps.delete(state);
+    else _transportUpFallback = null;
+    return true;
+  }
+  /* deep-local-114 all-stops handoff: every launch stop's state
+   * crosses, not only the current one. External stops keep
+   * yaw/pitch, distance as zoom on the 24.25 m destination base
+   * (metres preserved exactly within the zoom limits, which now
+   * span the full 7..2000 m launch range) and fov; cabin stops
+   * keep head yaw/pitch and fov as zoom on their own base fov;
+   * ground becomes the observer look. cameraOrbit/cabinOrbit are
+   * aliases (same objects) of the current external/cabin stop, so
+   * eye, drag and render share one state object per stop. */
+  function handoffStops(launchMode, views, ground) {
+    var vs = views || {}, g = ground || {};
+    var eyeOrbits = {}, cabinOrbits = {};
+    for (var i = 0; i < DESTINATION_EXTERNAL_VIEWS.length; i++) {
+      var m = DESTINATION_EXTERNAL_VIEWS[i], v = vs[m] || DEFAULTS[m];
+      var dist = (Number.isFinite(v.dist) && v.dist > 0) ? v.dist : DEFAULTS[m].dist;
+      eyeOrbits[m] = {
+        yaw: Number.isFinite(v.yaw) ? v.yaw : 0,
+        pitch: clamp(Number.isFinite(v.pitch) ? v.pitch : 0, -ORBIT_PITCH_LIMIT, ORBIT_PITCH_LIMIT),
+        fov: clamp(Number.isFinite(v.fov) && v.fov > 0 ? v.fov : DEFAULTS[m].fov, FOV_LIMITS[0], FOV_LIMITS[1]),
+        zoom: clamp(dist / 24.25, DESTINATION_ZOOM_LIMITS.chase[0], DESTINATION_ZOOM_LIMITS.chase[1])
+      };
+    }
+    for (var j = 0; j < CABIN_VIEWS.length; j++) {
+      var cm = CABIN_VIEWS[j], cv = vs[cm] || DEFAULTS[cm];
+      cabinOrbits[cm] = {
+        yaw: Number.isFinite(cv.yaw) ? cv.yaw : 0,
+        pitch: clamp(Number.isFinite(cv.pitch) ? cv.pitch : 0, -CABIN_PITCH_LIMIT, CABIN_PITCH_LIMIT),
+        zoom: clamp((Number.isFinite(cv.fov) && cv.fov > 0 ? cv.fov : DEFAULTS[cm].fov) / DEFAULTS[cm].fov,
+          DESTINATION_ZOOM_LIMITS.cabin[0], DESTINATION_ZOOM_LIMITS.cabin[1])
+      };
+    }
+    var lookOrbit = {
+      yaw: Number.isFinite(g.yaw) ? g.yaw : 0,
+      pitch: clamp(Number.isFinite(g.pitch) ? g.pitch : 0, -Math.PI, Math.PI),
+      zoom: clamp((Number.isFinite(g.fov) && g.fov > 0 ? g.fov : 74) / 60,
+        DESTINATION_ZOOM_LIMITS.observer[0], DESTINATION_ZOOM_LIMITS.observer[1])
+    };
+    var eyeStop = launchMode === 'ground' ? 'observer'
+      : (isDestinationExternal(launchMode) || isCabin(launchMode)) ? launchMode : 'dragon';
+    var cabinMode = isCabin(launchMode) ? launchMode : null;
+    return {
+      eyeStop: eyeStop,
+      kind: eyeStop === 'observer' ? 'observer' : isCabin(eyeStop) ? 'cabin' : 'dragon',
+      chase: eyeStop !== 'observer',
+      cabinView: isCabin(eyeStop),
+      cabinMode: cabinMode,
+      eyeOrbits: eyeOrbits,
+      cabinOrbits: cabinOrbits,
+      lookOrbit: lookOrbit,
+      cameraOrbit: eyeOrbits[isDestinationExternal(eyeStop) ? eyeStop : 'dragon'],
+      cabinOrbit: cabinOrbits[cabinMode || 'cabin']
+    };
   }
 
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -688,11 +1020,10 @@ function ancestors98(o,fn,stats){
     if (VIEWS.indexOf(m) < 0) m = 'ground';
     state.mode = m;
     state.directReport=null;
-    /* Framing reset (owner logs 2026-12-14): a stale zoomed-out
-       distance left the 8 m capsule subpixel in dragon view.
-       Selecting dragon/booster reframes unless already close. */
-    if(m==='dragon'&&state.views.dragon.dist>60)state.views.dragon.dist=DEFAULTS.dragon.dist;
-    if(m==='booster'&&state.views.booster.dist>400)state.views.booster.dist=DEFAULTS.booster.dist;
+    /* deep-local-114: selecting a stop never rewrites its preserved
+       distance/fov/head state (the old dragon/booster reframing
+       reset discarded the owner's chosen zoom on every cycle back).
+       Pinch/wheel is the only distance writer. */
     /* Polish39: cabin head yaw/pitch/fov are the owner's, per view —
        cycling away and back must not snap the head to centre. The
        first entry still starts centred (freshViews defaults). */
@@ -1072,6 +1403,7 @@ function ancestors98(o,fn,stats){
   var _applyT=null,_applyTarget=null,_applyQ=null,_applyTmp=null,
       _applyCentre=null,_applyRel=null,_applyAxis=null,
       _applyEye=null,_applyLook=null,_applyOff=[0,0,0];
+  var _applyLookArr=[0,0,0],_applyUpArr=[0,1,0],_applyHintArr=[0,1,0]; /* deep-local-114 pooled transport arrays */
   function _ensureApplyScratch(T){
    if(_applyT===T)return;
    _applyT=T;
@@ -1197,9 +1529,15 @@ function ancestors98(o,fn,stats){
         var minY = L.padPos.y + 2;
         if (cam.position.y < minY) cam.position.y = minY;
       }
-      cam.up.set(0, 1, 0);
+      /* deep-local-114: up parallel-transported along the look
+       * direction (top/bottom stops near the pole no longer swing
+       * roll with yaw), fov is the stop's preserved fov. */
+      _applyLookArr[0]=target.x-cam.position.x;_applyLookArr[1]=target.y-cam.position.y;_applyLookArr[2]=target.z-cam.position.z;
+      var _upArr=_applyUpArr;
+      transportUpInto(v,_applyLookArr,_applyHintArr,_upArr,m);
+      cam.up.set(_upArr[0],_upArr[1],_upArr[2]);
       lookAt98(cam,target);
-      setCamFov(cam, 60, 0.3);
+      setCamFov(cam, clamp(Number.isFinite(v.fov)&&v.fov>0?v.fov:60,FOV_LIMITS[0],FOV_LIMITS[1]), 0.3);
       _rememberPose(cam, target);
       return true;
     }
@@ -1234,7 +1572,13 @@ function ancestors98(o,fn,stats){
       else if (m === 'screens') { eye.copy(a.middle).lerp(a.console, 0.35); look.copy(a.console); }
       else {eye.copy(a.middle);look.copy(a.console);}
       cam.position.copy(eye);
-      cam.up.set(0, 1, 0);
+      /* deep-local-114: cabin look direction goes vertical as the
+       * nose pitches up; fixed world up snapped roll at that pole.
+       * Transported up follows the look direction instead. */
+      _applyLookArr[0]=look.x-eye.x;_applyLookArr[1]=look.y-eye.y;_applyLookArr[2]=look.z-eye.z;
+      var _cUp=_applyUpArr;
+      transportUpInto(v,_applyLookArr,_applyHintArr,_cUp,m);
+      cam.up.set(_cUp[0],_cUp[1],_cUp[2]);
       lookAt98(cam,look);
     } else {
       /* No V60 cabin in the scene: the legacy cockpit pose on the
@@ -1309,6 +1653,22 @@ function ancestors98(o,fn,stats){
     }, { passive: false });
   }
 
+  /* deep-local-114: every stop's preserved state, finite-guarded,
+   * for the all-stops handoff. Fresh objects: the destination
+   * stops are new state objects seeded from these values. */
+  function viewsSnapshot() {
+    var o = {};
+    for (var k in DEFAULTS) {
+      var v = state.views[k] || DEFAULTS[k];
+      o[k] = {
+        yaw: Number.isFinite(v.yaw) ? v.yaw : DEFAULTS[k].yaw,
+        pitch: Number.isFinite(v.pitch) ? v.pitch : DEFAULTS[k].pitch,
+        dist: (Number.isFinite(v.dist) && v.dist > 0) ? v.dist : DEFAULTS[k].dist,
+        fov: (Number.isFinite(v.fov) && v.fov > 0) ? v.fov : DEFAULTS[k].fov
+      };
+    }
+    return o;
+  }
   function debug() {
     var v = state.views[state.mode];
     return {
@@ -1382,12 +1742,18 @@ function ancestors98(o,fn,stats){
     VIEWS: VIEWS, ORBIT_VIEWS: ORBIT_VIEWS, CABIN_VIEWS: CABIN_VIEWS,
     DEFAULTS: DEFAULTS, DIST_LIMITS: DIST_LIMITS, FOV_LIMITS: FOV_LIMITS,
     ORBIT_PITCH_LIMIT: ORBIT_PITCH_LIMIT, CABIN_PITCH_LIMIT: CABIN_PITCH_LIMIT,
-    DESTINATION_VIEWS: DESTINATION_VIEWS, destinationEyeNext: destinationEyeNext,
+    DESTINATION_VIEWS: DESTINATION_VIEWS, DESTINATION_EXTERNAL_VIEWS: DESTINATION_EXTERNAL_VIEWS,
+    isDestinationExternal: isDestinationExternal, destinationEyeNext: destinationEyeNext,
     DESTINATION_ZOOM_LIMITS: DESTINATION_ZOOM_LIMITS,
     destinationZoomLimits: destinationZoomLimits, observerFov: observerFov, carryOrbit: carryOrbit, observerLookDir: observerLookDir, observerLookDirInto: observerLookDirInto, lookFromDirection: lookFromDirection,
     observerTransportLookInto: observerTransportLookInto, transportLookFromDirection: transportLookFromDirection,
     seedObserverTransport: seedObserverTransport, resetObserverTransport: resetObserverTransport,
-    handoffView: handoffView, orbitFromDirection: orbitFromDirection,
+    handoffView: handoffView, handoffStops: handoffStops, orbitFromDirection: orbitFromDirection,
+    chaseFrameInto: chaseFrameInto, seedChaseFrame: seedChaseFrame, resetChaseFrame: resetChaseFrame,
+    orbitPoseInto: orbitPoseInto, orbitSolveInto: orbitSolveInto,
+    seedOrbitPose: seedOrbitPose, resetOrbitPose: resetOrbitPose,
+    transportUpInto: transportUpInto, resetTransportUp: resetTransportUp,
+    viewsSnapshot: viewsSnapshot,
     clamp: clamp, next: next, mode: mode, set: set, cycle: cycle,
     reset: reset, cockpitPanelOn: cockpitPanelOn,
     drag: drag, zoomWheel: zoomWheel, zoomPinch: zoomPinch, setDist: setDist,

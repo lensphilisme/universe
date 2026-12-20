@@ -12,7 +12,7 @@ test('deep-local-6 Moon launch window aligns parking plane',()=>{
 });
 test('deep-local-6 departure throughput + compact panel + capsule fill',()=>{
  assert.match(app,/dsNearEarth:20/);
- assert.match(app,/AmbientLight\(0xdfeaff,\.38\)/);
+ assert.match(app,/AmbientLight\(0xdfeaff,\.16\)/);
  assert.match(css,/deep-local-6: clock panel compact/);
 });
 test('deep-local-6 SECO separation clock cap',()=>{
@@ -42,7 +42,7 @@ test('deep-local-13 panel DOM-removed, warp capped, stage2 hidden',()=>{
  const html=readFileSync(new URL('../tools/shell.html',import.meta.url),'utf8');
  assert.ok(!app.includes('removeObservationComponents')); /* deep-local-61 DOM absent at build, detached machinery deleted (was deep-local-13 removal) */
  assert.match(app,/entry-simulation'\)\)v=Math\.min\(v,86400\)/);
- assert.match(app,/stage2SeparationLaunch\(Math\.max\(0,snap\.t-st\.dragonSepT\)\)/); /* deep-local-44: spent stage2 drifts clear in launch scene, not pinned/hidden */
+ assert.match(app,/stage2SeparationLaunch\(Math\.max\(0,snap\.t-_sepEpoch\)\)/); /* deep-local-44/113: stage2 drifts clear, epoch derived if event missed */
  assert.match(app,/stage2 stays visible through disconnect/);
  assert.doesNotMatch(html,/id="lcWarp"[^>]*>(?:(?!<\/select>).)*604800/s);
 });

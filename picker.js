@@ -5,6 +5,7 @@
    frame-throttled, pauses when hidden or once a mode is chosen, and
    reduced-motion draws a single static ring. */
 (function(){
+ if(typeof document==='undefined')return; /* deep-local-117 node-testable allowlist below */
  var cv=document.getElementById('entryHeroCanvas');if(!cv||!cv.getContext)return;
  var ctx=cv.getContext('2d'),picker=document.getElementById('entryPicker');
  var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -81,4 +82,36 @@
  document.addEventListener('visibilitychange',function(){
   if(!document.hidden&&!reduced&&!raf&&document.body.contains(picker)&&picker.style.display!=='none')raf=requestAnimationFrame(frame);});
 })();
-(function(){document.querySelectorAll('.entry-choice').forEach(function(a){try{var u=new URL(a.getAttribute('href'),location.href);u.search=location.search;/* deep-local-89 tranche A: never forward a resume param naming the OTHER world (index.html?resume=simulation + Observation tap used to land on observation.html?resume=simulation; the lock refused it, but the URL must not even ask). QA params forward as-is: the locked page pins choose(lock) regardless. */var _target=u.pathname.split('/').pop().replace('.html','');if(u.searchParams.get('resume')&&u.searchParams.get('resume')!==_target)u.searchParams.delete('resume');if(window.UniverseBuild?.stamp)u.searchParams.set('build',UniverseBuild.stamp);u.hash=location.hash;a.href=u.pathname.split('/').pop()+u.search+u.hash;}catch(e){} a.addEventListener('click',function(){document.querySelectorAll('.entry-choice').forEach(function(x){x.setAttribute('aria-pressed',x===a?'true':'false')});});});})();
+/* deep-local-117 QA picker param allowlist/parity: the picker used
+ * to forward EVERY query param (and the hash) to BOTH worlds —
+ * index.html?launchqa + Observation tap landed in Observation with
+ * qaMode/cinematic forced and QA entry (no normal boot), and
+ * ?farqa + Simulation tap QA-entered Simulation with no pad gate,
+ * although far captures ship only in Observation. Unknown params
+ * (tracking/injected) rode along too. Now only params the target
+ * world actually reads are forwarded, per world; resume only ever
+ * names Simulation (the only resume the app honours); build is set
+ * by the picker, never inherited; the unread hash is dropped.
+ * Lists are parity-pinned against app.js QA entry + param reads by
+ * tests/deep-local-117-qa-picker.test.mjs. */
+var PICKER_PARAMS={
+ common:['renderer','realearth'],
+ simulation:['launchqa','startupqa','assetparity','destinationqa','dragonqa',
+  'altitudeqa','surfaceqa','v60','v60batch','v60stream','v60gpu',
+  'vehiclelod','vehiclebatch','cinematic','fresh'],
+ observation:['surfaceqa','farqa']
+};
+function pickerHref(href,search,stamp){
+ var u=new URL(href,location.href);
+ var target=u.pathname.split('/').pop().replace('.html','');
+ var allowed=PICKER_PARAMS.common.concat(PICKER_PARAMS[target]||[]);
+ var incoming=new URLSearchParams(String(search||'').split('#')[0]); /* hash never rides into a param value */
+ var out=new URLSearchParams();
+ allowed.forEach(function(k){if(incoming.has(k))out.set(k,incoming.get(k));});
+ if(target==='simulation'&&incoming.get('resume')==='simulation')out.set('resume','simulation');
+ if(stamp)out.set('build',stamp);
+ var qs=out.toString();
+ return u.pathname.split('/').pop()+(qs?'?'+qs:'');
+}
+if(typeof module!=='undefined'&&module.exports)module.exports={PICKER_PARAMS:PICKER_PARAMS,pickerHref:pickerHref};
+if(typeof document!=='undefined')document.querySelectorAll('.entry-choice').forEach(function(a){try{a.href=pickerHref(a.getAttribute('href'),location.search,window.UniverseBuild&&UniverseBuild.stamp);}catch(e){} a.addEventListener('click',function(){document.querySelectorAll('.entry-choice').forEach(function(x){x.setAttribute('aria-pressed',x===a?'true':'false')});});});

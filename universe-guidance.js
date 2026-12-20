@@ -128,15 +128,105 @@ function returnAerodynamicsInto(s,air,dt,out){
   r.chuteFailure='main canopy destroyed over its envelope ('+
    Math.round(air.speed)+' m/s, '+Math.round(air.q/100)/10+
    ' kPa; cap 80 m/s, 3.5 kPa)';}
- if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;} /* destroyed drogue: mains alone, physics decides */
+ if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;r.mainStartCdA=baseArea;} /* destroyed drogue: mains alone from capsule area, physics decides */
  if(air.id==='earth'&&r.phase==='capsule'&&!r.drogueDestroyed&&!r.drogueSpent&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&air.h<=12000&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* deep-local-109 manual request queues above 12 km drogue / 6 km main — never in orbit/pre-entry */
- if(air.id==='earth'&&r.phase==='drogue'&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&r.phaseTime>=5&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;}
+ /* deep-local-121 sequence: mains only after the drogue has
+  * reefed (drogueReefS dwell) in EVERY path — manual queued
+  * presses fired drogue+mains in the same call when slow/low,
+  * so the drogue never opened and area jumped capsule->62.
+  * Main reef starts from the drogue area actually reached,
+  * not a fixed 62, so opening load is continuous. */
+ if(air.id==='earth'&&r.phase==='drogue'&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&r.phaseTime>=dragonReturn.drogueReefS&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.mainStartCdA=baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS);r.phase='main';r.phaseTime=0;r.drogueSpent=true;}
  r.phaseTime+=dt;
- const area=r.phase==='main'?dragonReturn.drogueCdA+(dragonReturn.mainCdA-dragonReturn.drogueCdA)*_smooth01(r.phaseTime/dragonReturn.mainReefS):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS):baseArea;
+ const _mainStart=Number.isFinite(r.mainStartCdA)&&r.mainStartCdA>0?r.mainStartCdA:dragonReturn.drogueCdA;
+ const area=r.phase==='main'?_mainStart+(dragonReturn.mainCdA-_mainStart)*_smooth01(r.phaseTime/dragonReturn.mainReefS):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS):baseArea;
  r.cdA=area;out.beta=mass/area;out.phase=r.phase;return out;
+}
+/* deep-local-123 one entry step law for flown guidance, the
+ * dragon-return lab solver and the preview: in atmosphere
+ * (<=130 km) or under canopy the step is 0.5 s — the cadence
+ * the preview/lab always used. Flown guidance capped return
+ * at 5 s, sampling heating/reef/chute gates 10x coarser than
+ * the preview that predicted survival. Above the atmosphere
+ * return coast/deorbit keeps 5 s; cruise is uncapped here. */
+function entryStepCapS(o){
+ const phase=o&&typeof o.phase==='string'?o.phase:null;
+ const h=o&&Number.isFinite(o.altM)?o.altM:null;
+ if(o&&o.canopy)return 0.5;
+ if(phase==='earth-entry')return 0.5;
+ if(phase&&phase.indexOf('return-')===0&&phase!=='return-mars')
+  return h!==null&&h>130000?5:0.5;
+ return Infinity;
 }
 function returnAerodynamics(s,air,dt){
  return returnAerodynamicsInto(s,air,dt,{});}
+/* deep-local-119 drag beta in ALL phases: aeroBeta returned null
+ * without a returnVehicle, so parking/departure/phasing/transfer/
+ * cruise/entry-arming all dragged at the generic beta 350 kg/m2 —
+ * a 37,987 kg kit ship (true beta ~1,900-2,700) decayed 5-8x too
+ * fast in parking orbit and paid phantom drag on every perigee
+ * pass. Beta is ship mass over its architecture CdA in every
+ * phase: capsule 14 m2, external kit 20 m2, SM/Orion stack
+ * 21 m2 (5.2 m ESM diameter). Canopy phases keep the reefed
+ * returnAerodynamics beta above. */
+function shipBeta(s){
+ const prop=s&&s.propulsion,rv=s&&s.returnVehicle;
+ if(rv&&rv.kitAttached)return (Number.isFinite(rv.massKg)&&rv.massKg>0?rv.massKg:dragonReturn.massKg)/20;
+ if(prop){
+  const mass=(Number.isFinite(prop.dryKg)?prop.dryKg:0)+(Number.isFinite(prop.fuelKg)?prop.fuelKg:0);
+  const area=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?21:
+   ((Number.isFinite(prop.kitKg)&&prop.kitKg>0)?20:dragonReturn.capsuleCdA);
+  if(mass>0)return mass/area;
+ }
+ if(rv)return (Number.isFinite(rv.massKg)&&rv.massKg>0?rv.massKg:dragonReturn.massKg)/dragonReturn.capsuleCdA;
+ return dragonReturn.betaKgM2;
+}
+/* deep-local-119 parking maintenance: an Earth-parking ship with
+ * fuel aboard station-keeps its arrival energy/periapsis with
+ * small prograde burns (fuel honestly burned), instead of the
+ * old return-null generic pursuit / app coast that let drag
+ * decay it into entry with fuel still aboard. Dry ship: zero
+ * command, decay and entry physics decide. Target is captured
+ * on first parking guidance call and never ratchets down. */
+/* deep-local-120 handoff epoch skew: the launch snapshot is a
+ * state AT ignition+snap.t, but buildHandoff placed it around
+ * Earth's centre/velocity at S.clock.simMs and startPhysicalTransfer
+ * stamped the transfer epoch with the clock. During staged handoff
+ * at warp the clock races ahead of the frozen snapshot (days at
+ * 86400x over a few frames), so ship, Earth, Moon plane and
+ * guidance epoch were mutually skewed by the whole staging warp.
+ * The handoff epoch is the STATE epoch; the clock is set to it at
+ * activation (one continuous space/time), and skew is reported. */
+function handoffEpoch(input){
+ input=input||{};
+ const snapT=Number.isFinite(input.snapT)?Math.max(0,input.snapT):0;
+ const clockMs=Number.isFinite(input.clockMs)?input.clockMs:null;
+ const ignitionMs=Number.isFinite(input.launchEpochMs)?input.launchEpochMs:
+  (clockMs!==null?clockMs-snapT*1000:null);
+ if(ignitionMs===null)return null;
+ const epochMs=ignitionMs+snapT*1000;
+ return {epochMs,ignitionMs,snapT,
+  skewS:clockMs!==null?(clockMs-epochMs)/1000:0};
+}
+function parkingMaintenanceCmd(s,earth){
+ const prop=s.propulsion,mu=bodies.earth[1];
+ const rVec=_subInto(s.p,earth.p,_guidR),vVec=_subInto(s.v,earth.v||_guidZero,_guidV);
+ const r=norm(rVec),v=norm(vVec);
+ if(!(r>0)||!(v>0)||!Number.isFinite(r+v))return _cmdZero();
+ const eps=v*v/2-mu/r;
+ const h=_crossInto(rVec,vVec,_guidH),eVec=_eccInto(vVec,h,mu,r,rVec,_guidE),e=norm(eVec);
+ const rPeri=eps<0?(-mu/(2*eps))*(1-e):r;
+ if(prop._parkingEpsTarget===undefined||!Number.isFinite(prop._parkingEpsTarget)){
+  prop._parkingEpsTarget=eps;prop._parkingPeriTarget=rPeri;
+ }
+ prop.guidancePhase='parking';
+ if(!(prop.fuelKg>0))return _cmdZero();
+ if(eps>=0)return _cmdUnitScaled(vVec,-1e6); /* hyperbolic in parking: kill excess */
+ const alt=r-bodies.earth[0];
+ const decayed=eps<prop._parkingEpsTarget-25||rPeri<prop._parkingPeriTarget-2000;
+ if(decayed&&alt<1000000)return _cmdUnitScaled(vVec,1e6);
+ return _cmdZero();
+}
 // The bank angle rotates the lift vector around the relative wind. A
 // lift-up default reduces peak load; signed bank commands allow crossrange.
 // These are point-mass approximations, not a six-DOF attitude solution.
@@ -1794,7 +1884,7 @@ function marsGuidanceCmd(s,earth,mars){
    prop.guidancePhase='mars-departure';
   else{
    /* Parking-orbit station-keeping: at ~200 km the model's
-    * drag (beta 350) decays the orbit ~3 km/day and an
+    * drag at the ship's true beta (deep-local-119; was generic 350) decays the orbit and an
     * unpowered wait re-enters inside a week (headless proof
     * 2026-12-13). Small prograde burns hold orbital energy;
     * the fuel is honestly burned. */
@@ -2934,7 +3024,7 @@ function finitePropulsionCmd(s,target,points){
    (prop.guidancePhase==='lunar-orbit'||prop.guidancePhase==='arrival'||
     prop.guidancePhase==='lunar-circularise')&&
    shipMoonDist0<1.2e8);
- if(targetEarthDist<2e7&&!returnMode)return null; // Earth parking target
+ if(targetEarthDist<2e7&&!returnMode)return parkingMaintenanceCmd(s,earth); /* deep-local-119 station-keeping, never generic pursuit/coast decay */
  /* batch98 dry guidance escape: burning phases never stick dry */
  if(prop.noFuel){
   if(prop.guidancePhase==='return-deorbit')prop.guidancePhase='return-coast';
@@ -3596,6 +3686,7 @@ function finitePropulsionCmd(s,target,points){
     * alignment never fired (proof: phasing 140 days, plane
     * angle growing). Burning at the node near perigee also
     * pulls a drifted perigee back toward the node. */
+   if(_planeAngle>0.61&&rApo<bodies.earth[0]+2e7){prop._planeWait=true;return _cmdZero();} /* deep-local-110 plane>35deg: coast nodal regression, no prograde campaign (owner 52.9->56.1, 624m/s apo2735) */ prop._planeWait=false;
    const nodeArc=!_moonNormal||_planeAngle<=0.05||
     Math.abs(_dotUnit(rVec,_moonNormal))<0.15; /* takeover-8 */
    const perigeeSide=_planeAngle<=0.05||e<0.1||dot(rVec,eVec)>0;
@@ -3674,12 +3765,12 @@ function finitePropulsionCmd(s,target,points){
    /* deep-local-35: watchdog was one guidance step (20 s, <1 m/s)
     * then reset its own clock — owner apo267/dv29/lastBurn2568
     * looped. Sustain the perigee-half burn up to 600 s. */
-   if(prop._depWatchdogUntil!==undefined&&s.elapsed<prop._depWatchdogUntil&&
+   if(prop._depWatchdogUntil!==undefined&&s.elapsed<prop._depWatchdogUntil&&(_planeAngle<=0.61||(nodeArc&&apsisArc&&perigeeSide))&& /* deep-local-110 watchdog node-gated: off-node spiral wasted 624m/s plane52.9 */
       prop.fuelKg>0&&rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200&&cosNu>0.5){ /* deep-local-46 watchdog perigee-only: off-perigee sustained burns spiralled circularly and drained Moon fuel (owner apo50k dry) */
     prop._depLastBurnAt=s.elapsed;
     return _cmdUnitScaled(vVec,1e6);
    }
-   if(s.elapsed-prop._depLastBurnAt>10000&&prop.fuelKg>0&& /* deep-local-51 watchdog only true stall, perigee arc */
+   if(s.elapsed-prop._depLastBurnAt>10000&&(_planeAngle<=0.61||(nodeArc&&apsisArc&&perigeeSide))&&prop.fuelKg>0&& /* deep-local-51/110 watchdog node+apsis gated */
       rApo<bodies.earth[0]+1.4e8&&r<3e7&&vr>=-200&&cosNu>0.5){
     prop._depWatchdogUntil=s.elapsed+600;
     prop._depLastBurnAt=s.elapsed;
@@ -4346,7 +4437,7 @@ return {hooks:{
     s.returnVehicle.massKg=(s.propulsion.dryKg||dragonReturn.massKg)+(s.propulsion.fuelKg||0);jettisonTrunk(s);
     s.returnVehicle.autoArmedEntry=true;}}
   {const _f0=atmosphericFlowInto(s.p,s.v,points,350,_ctlFlow);if(_f0&&_f0.id==='earth'&&_f0.h<130000&&dot(_f0.relative,_f0.up)<0)jettisonTrunk(s);}},
- aeroBeta(s,air,dt,out){const aero=returnAerodynamicsInto(s,air,dt,out);return aero?aero.beta:null;},
+ aeroBeta(s,air,dt,out){const aero=returnAerodynamicsInto(s,air,dt,out);return aero?aero.beta:shipBeta(s);}, /* deep-local-119 beta every phase */
  bankStep(s,dt,rv){if(rv?.phase==='capsule'&&Number.isFinite(dt)&&dt>=0){ /* deep-local-101 */
   if(!Number.isFinite(rv.bankRad))rv.bankRad=0;
   if(!Number.isFinite(rv.bankCommandRad))rv.bankCommandRad=rv.bankRad;
@@ -4370,12 +4461,9 @@ return {hooks:{
    if(!rv.failure&&s.air?.id==='earth'&&s.air.h<=0&&s.air.speed>15){rv.failure='impact-destruction';rv.failedAt=s.elapsed;rv.phase='impact';rv.destroyed=true;rv.impactSpeedMps=s.air.speed;}}
   updateDragonXThermal(s,dt);
   if(s.lander?.tps?.failure&&!s.lander.debris)s.lander.debris=breakupDebris(s.p,s.v,s.lander.massKg,s.elapsed);},
- stepCapExtra(s){const _gp=typeof s?.propulsion?.guidancePhase==='string'?s.propulsion.guidancePhase:null; /* deep-local-101: numeric phase threw on indexOf */
-  const _canopy=s.returnVehicle&&(s.returnVehicle.phase==='drogue'||s.returnVehicle.phase==='main');
-  /* deep-local-89: return-mars is a months-long heliocentric
-   * cruise; the 5 s return cap would crawl it. Near-body caps
-   * in stepCapS still bind at Mars/Earth. */
-  return _canopy?0.5:(_gp==='earth-entry'||(_gp&&_gp.indexOf('return-')===0&&_gp!=='return-mars'))?5:Infinity;},
+ stepCapExtra(s){const _gp=typeof s?.propulsion?.guidancePhase==='string'?s.propulsion.guidancePhase:null; /* deep-local-101 */
+  const _canopy=!!(s.returnVehicle&&(s.returnVehicle.phase==='drogue'||s.returnVehicle.phase==='main'));
+  return entryStepCapS({phase:_gp,altM:s.air&&Number.isFinite(s.air.h)?s.air.h:null,canopy:_canopy});}, /* deep-local-123 shared entry step law */
  burnRemain(prop){if(!prop)return Infinity;const gp=prop.guidancePhase;let remain=Infinity; /* deep-local-101 */
   if(gp==='return-tei'&&prop._teiDv)remain=prop._teiDv-(Number.isFinite(prop._teiBurned)?prop._teiBurned:0);
   else if(gp==='return-correction'&&prop._retCorrDv)remain=Math.abs(prop._retCorrDv)-(Number.isFinite(prop._retCorrBurned)?prop._retCorrBurned:0);
@@ -4393,6 +4481,6 @@ return {hooks:{
    let ref=null;if(Array.isArray(points))for(const b of points)if(b&&b.id==='earth'){ref=b;break;} /* deep-local-101 */
    prop.jetMode=dv>0&&!prop.returnToEarth&&ref?.v&&thrust[0]*(s.v[0]-ref.v[0])+thrust[1]*(s.v[1]-ref.v[1])+thrust[2]*(s.v[2]-ref.v[2])<0?'fore':'aft';
    if(s.returnVehicle&&!s.returnVehicle.kitAttached){const _capDry=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?Math.max(dragonReturn.massKg,(prop.dryKg||0)-6185):dragonReturn.massKg;s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?_capDry+prop.fuelKg:prop.massKg;}}}
-},exports:{liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,rebaseReturnTimers}};
+},exports:{liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,rebaseReturnTimers,shipBeta,parkingMaintenanceCmd,handoffEpoch,entryStepCapS}};
 });
 })(typeof window==='undefined'?globalThis:window);

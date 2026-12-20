@@ -91,12 +91,13 @@ test('polish39 eye cycle: every launch view reachable, order stable, wraps', () 
   const seen = [];
   for (let i = 0; i < Cam.VIEWS.length; i++) seen.push(Cam.cycle());
   assert.deepEqual(seen, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'ground']);
-  // Destination cycle reaches screens/windows too (was observer/
-  // chase/cabin only).
+  // Destination cycle reaches every preserved stop in launch
+  // order (deep-local-114: top/bottom/chase/orbit/booster/dragon
+  // distinct, then cabin stops).
   const dest = [];
   let cur = 'observer';
   for (let i = 0; i < Cam.DESTINATION_VIEWS.length; i++) { cur = Cam.destinationEyeNext(cur); dest.push(cur); }
-  assert.deepEqual(dest, ['dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'observer']);
+  assert.deepEqual(dest, ['top', 'bottom', 'chase', 'orbit', 'booster', 'dragon', 'cabin', 'screens', 'window-fwd', 'window-side', 'observer']);
   assert.match(app, /destinationEyeNext\(cur\)/);
   Cam.reset();
 });
@@ -107,7 +108,7 @@ test('polish39 pitch limits: launch orbit +-83.1deg, cabin 68.8deg, destination 
   Cam.reset(); Cam.set('chase');
   Cam.drag(0, 100000); near(Cam.debug().pitch, 1.45, 1e-9, 'orbit pitch high');
   Cam.drag(0, -100000); near(Cam.debug().pitch, -1.45, 1e-9, 'orbit pitch low');
-  assert.match(app, /const _pl=Math\.PI; \/\* deep-local-35: full 360 pitch travel, no clamp stop \*\/c\.pitch=\(\(c\.pitch\+/);
+  assert.match(app, /cabin pitch clamp, chase 360/);
   // Ground look pitch range (disclosed asymmetric): -71.6..+77.3.
   assert.match(app, /surfPitchT=Math\.max\(-1\.25,Math\.min\(1\.35,/);
   Cam.reset();
@@ -142,13 +143,13 @@ test('polish39 handoff mapping: chosen view persists, drag/distance carried', ()
   near(dragon.cameraOrbit.zoom, 24 / 24.25, 1e-9, 'dragon zoom preserves chosen metres (deep-local-44, base 24.25 m)');
   const chase = Cam.handoffView('chase', { yaw: 3.5, pitch: 0.18, dist: 300, fov: 60 });
   near(chase.cameraOrbit.zoom, 300 / 24.25, 1e-9, 'chase zoom preserves metres');
-  assert.equal(Cam.handoffView('chase', { dist: 1000, fov: 60 }).cameraOrbit.zoom, 20, 'chase zoom clamps to chase limit');
+  assert.ok(Math.abs(Cam.handoffView('chase', { dist: 1000, fov: 60 }).cameraOrbit.zoom-1000/24.25)<1e-9, 'deep-local-111 chosen distance preserved');
   // deep-local-47: ground stays the observer eye at the ship (chosen
   // view persists; no under-ship chase forced at handoff).
   const ground = Cam.handoffView('ground', {});
   assert.equal(ground.kind, 'observer'); assert.equal(ground.chase, false);
   // App wiring uses the mapping; engage-chase gated on chosen view.
-  assert.match(app, /_lc\.handoffView\(_lc\.mode\(\),Object\.assign\(\{\},_lc\.debug\(\)/);
+  assert.match(app, /_lc\.handoffStops\(_lc\.mode\(\),_lc\.viewsSnapshot\(\)/); /* deep-local-114 all stops */
   assert.match(app, /S\.flight\.physicalTransfer&&S\.flight\.physicalTransfer\.capsuleChaseWanted&&!S\.flight\.physicalTransfer\.chase/); /* deep-local-65 */
   assert.doesNotMatch(app, /physicalTransfer\.capsuleChaseWanted=true;\s*\n\s*if\(typeof destinationReturnModel/);
 });
@@ -186,7 +187,7 @@ test('polish39 destination zoom: one direction rule, no dead travel, no zoom but
   assert.ok(Cam.observerFov(0.8) < Cam.observerFov(1), 'pinch out zooms in');
   assert.deepEqual(Cam.destinationZoomLimits('observer'), [0.3, 1.5]);
   assert.deepEqual(Cam.destinationZoomLimits('cabin'), [0.24, 1.82]);
-  assert.deepEqual(Cam.destinationZoomLimits('chase'), [0.65, 20]);
+  assert.deepEqual(Cam.destinationZoomLimits('chase'), [7/24.25,2000/24.25]); /* deep-local-114 dragon 7 m preserved */
   // Cabin zoom range reaches both fov clamps at any base 55..70.
   for (const base of [55, 65, 70]) {
     assert.ok(base * 0.24 <= 24, 'cabin min fov reachable ' + base);
@@ -205,7 +206,7 @@ test('polish39 destination zoom: one direction rule, no dead travel, no zoom but
 });
 
 test('polish39 drag direction: head views drag-down look-down, chase orbit rises', () => {
-  assert.match(app, /const _ps=destinationCameraKind\(\)==='chase'\?1:-1/);
+  assert.match(app, /const _ps=_kind==='chase'\?1:-1/); /* deep-local-114 kind once */
   // Launch cabin: drag down (dy>0) decreases pitch (look down);
   // launch orbit: drag down increases pitch (camera rises).
   Cam.reset(); Cam.set('cabin'); Cam.drag(0, 100);
@@ -327,5 +328,5 @@ test('one continuous space at handoff: clock, state epoch, camera direction, cap
   assert.match(app, /var launchStep=st\.handoffStaging\?0:launchClockStep\(dt\)/);
   assert.match(app, /handoff=buildHandoff\(\);availableDv=/);
   assert.match(app, /name:'capsule-ready',maxWaitMs:1500/); /* deep-local-32 adopt in activate frame, parse-only staging */
-  assert.match(app, /orbitFromDirection\(\[_d\.dot\(_side\),_d\.dot\(_up\),_d\.dot\(_e3\)\],\[20\.6,8,-10\]\)/); /* 24.25 m chase base (deep-local-15/44) */
+  assert.match(app, /orbitSolveInto\(_hv\.cameraOrbit,_desired\.toArray\(\),_base\.toArray\(\),_upR\.toArray\(\)/); /* deep-local-114 pole-safe handoff solver on the stop object */
 });

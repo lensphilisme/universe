@@ -63,7 +63,7 @@ test('deep-local-55 remaining scene derefs null-safe; flight scenes kept',()=>{
  // via the Simulation world factory in the Simulation bundle.
  assert.ok(sim.includes('_simF.createScene(THREE,{background:0x000000,fog:null})'));
  assert.ok(sim.includes('destinationScene=surfScene;')); /* deep-local-60 one scene replaces second createScene */
- assert.ok(sim.includes('destRoot.add(new THREE.AmbientLight(0xdfeaff,.38))')); // flight lighting kept
+ assert.ok(sim.includes('destinationBounce=new THREE.AmbientLight(0xdfeaff,.16)')); // flight lighting kept
  // Animate still never renders the catalogue scene in Simulation.
  assert.ok(app.includes('hold last Simulation frame — observatory scene/camera never render in Simulation'));
  // Observation keeps its catalogue groups/render path.

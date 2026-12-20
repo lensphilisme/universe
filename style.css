@@ -193,8 +193,9 @@ body.surfacing .top,body.surfacing .topstack,body.surfacing .controls,body.surfa
 #launchHud{background:linear-gradient(180deg,rgba(2,6,16,.42),rgba(2,6,16,.18) 70%,transparent);border-radius:14px}
 #launchHud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;z-index:30;width:min(350px,calc(100vw - 24px));background:transparent;border:0;border-radius:0;padding:13px 15px;display:none;max-height:52dvh;overflow-y:auto;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.7)}
 body.launching #launchHud{display:block}
-/* Orbit handoff: mission continues in parking/departure — pad-only */
-body.mission-orbit #lcIgnite,body.mission-orbit #lcSkip,body.mission-orbit #lcFx{display:none!important}
+/* deep-local-112: no mission-orbit force-hide — the full icon row
+   (ignite/restart, skip, lab) stays live after handoff; each
+   button's own handler owns what it does in orbit. */
 #launchHud h3{font-family:Orbitron,sans-serif;margin:0 0 3px;font-size:16px}
 #launchHud .lphase{color:var(--accent2);font-weight:800;font-size:13px;margin:2px 0 6px}
 #launchTel{display:grid;grid-template-columns:1fr;gap:5px 12px;margin:8px 0}
@@ -356,7 +357,8 @@ body:has(.info.show) #telemetry,body:has(.side.show) .legend{display:none}
 .badge{display:none}
 
 body.launch-open #launchHud .lmini{display:none}
-body.launch-cockpit-cam #launchHud{display:none!important}
+/* deep-local-112: no cabin force-hide — HUD visibility is owned
+   solely by the launch-hud-open bubble state, cabin included. */
 /* Package C — instrument screens view: the cabin panel docks at the top */
 body.launch-cam-screens #lcCockpit{top:calc(12px + env(safe-area-inset-top));bottom:auto}
 
@@ -973,7 +975,10 @@ body.wt-open #wtSheet,body.wt-info-open #wtInfo{
  padding:12px 14px;border:1px solid #ffffff30;border-radius:23px;background:linear-gradient(135deg,#111e32fa,#060e1bfa);
  box-shadow:0 8px 28px #0006;box-sizing:border-box;
 }
-body.wt-open #launchBtns,body.wt-open .controls,body.wt-open #launchHudBubble,body.wt-open #flightRecorderUI,body.wt-open #launchHud{display:none!important}
+/* deep-local-112: walkthrough sheet yields panels/row that would
+   overlap it, but the HUD bubble stays live (top corner, no
+   overlap) so HUD state has one owner even while setup is open. */
+body.wt-open #launchBtns,body.wt-open .controls,body.wt-open #flightRecorderUI,body.wt-open #launchHud{display:none!important}
 #wtTitle{flex:1;font-size:18px;line-height:1.1;color:white;letter-spacing:-.3px}
 #wtStepTitle{margin:0 0 11px;font-size:12px;font-weight:650;color:#9fbbd3}
 #wtSheet #wtDots{display:none}
@@ -1023,7 +1028,8 @@ body.launching #launchBtns #lcExit,body.launching #launchBtns #lcSound{
 }
 body.launching #launchBtns #lcSound{left:calc(60px + env(safe-area-inset-left))}
 body.launching #lcWarp{width:68px;min-width:60px;padding:7px 3px;text-align:center;font-size:15px}
-body.wt-open #trajectoryMapBubble,body.launching.launch-hud-open #trajectoryMapBubble{display:none!important}
+/* deep-local-112: map bubble stays live whole flight — neither
+   walkthrough nor open HUD force-hides it. */
 body.launching.wt-open #launchBtns,body.launching.wt-open #flightRecorderUI{display:none!important}
 @media(max-width:365px){
  body.launching #launchBtns #lcDetails{position:fixed;left:calc(110px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top))}

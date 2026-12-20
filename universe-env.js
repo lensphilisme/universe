@@ -620,6 +620,37 @@ function starVisibility(magnitude, limitMag) {
 /* Representative magnitude of each HYG display bin (app.js bins:
  * <0, 0-1.5, 1.5-3, 3-4.5, 4.5-6.5). */
 var STAR_BIN_MAG = [-0.5, 0.75, 2.25, 3.75, 5.5];
+/* deep-local-125 one sky rig for both worlds: exposure, limiting
+ * magnitude and deep-sky (Milky Way/catalogue) visibility from
+ * Sun elevation + altitude + body kind. Before, exposure was a
+ * fixed 1.06 mutated ad-hoc (cabin x0.78, QA captures set 1 /
+ * 0.96 and never restored), Simulation sky was full opacity in
+ * daylight at the pad, and surface/destination skies each had
+ * their own altitude fade. Above the atmosphere (alt>=80 km
+ * Earth-like, or airless) the full catalogue shows regardless
+ * of Sun elevation — eye adaptation, not sky brightness. */
+var SKY_BASE_EXPOSURE = 1.06;
+function skyRig(o) {
+  o = opts(o);
+  var sunAlt = num(o.sunElevationDeg, -90);
+  var altM = Math.max(0, num(o.altitudeM, 0));
+  var kind = typeof o.kind === 'string' ? o.kind : 'earth';
+  var cabin = !!o.cabin;
+  var mLim = limitingMagnitude(sunAlt, kind);
+  if (kind !== 'airless') {
+    var topM = kind === 'mars' ? 60000 : 80000;
+    mLim = Math.max(mLim, -2 + 8.5 * smoothstep(0.3, 1, altM / topM));
+  }
+  mLim = clamp(mLim, -2, 6.5);
+  return {
+    exposure: SKY_BASE_EXPOSURE * (cabin ? 0.78 : 1),
+    baseExposure: SKY_BASE_EXPOSURE,
+    limitingMag: mLim,
+    deepSkyOpacity: starVisibility(5.5, mLim),
+    starOpacity: starVisibility(2.25, mLim),
+    daylight: sunAlt > 0 && altM < 80000 && kind !== 'airless'
+  };
+}
 
 /* Direct-beam atmospheric transmittance per RGB channel (680/550/
  * 440 nm) at a Sun elevation: exp(-tau * airmass). Earth tau is the
@@ -721,6 +752,8 @@ var UniverseEnv = {
   limitingMagnitude: limitingMagnitude,
   starVisibility: starVisibility,
   STAR_BIN_MAG: STAR_BIN_MAG,
+  skyRig: skyRig,
+  SKY_BASE_EXPOSURE: SKY_BASE_EXPOSURE,
   sunTransmittanceRgb: sunTransmittanceRgb,
   skyTintFactors: skyTintFactors,
   umbraRadiusAt: umbraRadiusAt,

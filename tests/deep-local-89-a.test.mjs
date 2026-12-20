@@ -59,7 +59,7 @@ function runEntry({ lock, search = '', pending = null }) {
 }
 
 test('89A QA param pins choose(lock): simulation.html never boots Observation', () => {
-  for (const qa of ['launchqa', 'surfaceqa', 'destinationqa', 'altitudeqa', 'farqa']) {
+  for (const qa of ['launchqa', 'surfaceqa', 'destinationqa', 'altitudeqa']) { /* deep-local-117 farqa is Observation-only QA */
     const r = runEntry({ lock: 'simulation', search: `?${qa}=1&resume=observation`, pending: 'observation' });
     assert.equal(r.window.UniverseEntry.chosen, 'simulation', qa);
     assert.ok(r.classes.has('entry-simulation'), qa);
@@ -74,7 +74,7 @@ test('89A QA param pins choose(lock): simulation.html never boots Observation', 
 });
 
 test('89A QA param pins choose(lock): observation.html never boots Simulation', () => {
-  for (const qa of ['launchqa', 'destinationqa', 'farqa']) {
+  for (const qa of ['surfaceqa', 'farqa']) { /* deep-local-117 launch/destination QA are Simulation-only */
     const r = runEntry({ lock: 'observation', search: `?${qa}=1&resume=simulation`, pending: 'simulation' });
     assert.equal(r.window.UniverseEntry.chosen, 'observation', qa);
     assert.ok(r.classes.has('entry-observation'), qa);
@@ -110,7 +110,8 @@ test('89A normal locked boot unchanged; mismatched resume cannot override', () =
 });
 
 test('89A picker never forwards a resume param naming the other world', () => {
-  assert.match(picker, /u\.searchParams\.get\('resume'\)&&u\.searchParams\.get\('resume'\)!==_target\)u\.searchParams\.delete\('resume'\)/);
+  assert.match(picker, /PICKER_PARAMS/); /* deep-local-117 allowlist: resume only simulation */
+  assert.match(picker, /target==='simulation'&&incoming\.get\('resume'\)==='simulation'/);
 });
 
 /* ---------- (2) per-world storage keys ---------- */

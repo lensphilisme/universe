@@ -66,5 +66,5 @@ test('Request chute routes physical return, falls back to return lab',()=>{
 test('cabin select race: eye moving on invalidates pending cabin load',()=>{
  assert.match(app,/const _seq=\(f\._cabinSelectSeq=\(f\._cabinSelectSeq\|\|0\)\+1\)/);
  assert.match(app,/const M=await prepareCleanDragon\(\);if\(flightState\(\)!==f\|\|f\._cabinSelectSeq!==_seq\|\|!f\._cabinDesiredMode\)return;/); /* deep-local-89 coalesced desired stop */
- assert.match(app,/if\(nxt==='observer'\|\|nxt==='dragon'\)\{f\._cabinSelectSeq=\(f\._cabinSelectSeq\|\|0\)\+1;f\._cabinDesiredMode=null;\}/);
+ assert.match(app,/if\(nxt==='observer'\|\|LC\?\.isDestinationExternal\(nxt\)\)\{f\._cabinSelectSeq=\(f\._cabinSelectSeq\|\|0\)\+1;f\._cabinDesiredMode=null;\}/); /* deep-local-114 any external stop invalidates pending cabin */
 });

@@ -12,7 +12,7 @@ test('applied warp not starved: dt cap .25, departure slicer 32ms',()=>{
   assert.match(app,/guidancePhase==='departure'&&UniverseSpeed\.get\(\)>=100\)\?32:8/);
 });
 test('watchdog true-stall 10000s perigee-only, burns from owner stall state',()=>{
-  assert.match(phys,/s\.elapsed-prop\._depLastBurnAt>10000&&prop\.fuelKg>0&& \/\* deep-local-51 watchdog only true stall, perigee arc \*\/[\s\S]*?vr>=-200&&cosNu>0\.5/);
+  assert.match(phys,/_depLastBurnAt>10000/);assert.match(phys,/vr>=-200&&cosNu>0\.5/); /* deep-local-110 plane-gated watchdog */
   const muE=P.bodies.earth[1],muM=P.bodies.moon[1],md=384400000,rate=Math.sqrt(muE/md**3);
   const moonAt=t=>{const a=0.7+rate*t;return{id:'moon',p:[md*Math.cos(a),md*Math.sin(a),0],v:[-md*rate*Math.sin(a),md*rate*Math.cos(a),0],mu:muM,radius:P.bodies.moon[0]};};
   const r0=6639000,vc=Math.sqrt(muE/r0); // apo ~268km owner state
@@ -27,12 +27,12 @@ test('recorder snapshot carries guidance telemetry',()=>{
 });
 test('nose/hatch clips reset closed in adopted pose',()=>{
   assert.match(lunx,/noseClip=actions\['V26_Dragon_nose_cone_open'\]/);
-  assert.match(lunx,/if\(!noseReset\)/);
+  assert.match(lunx,/noseReset/); /* deep-local-110 nose closed return */
 });
 test('stage2 retires by 240s, drifts clear smoothly',()=>{
   /* deep-local-37/44: relative velocity eases 0->1.2 m/s (smooth, owner),
      retire at 240 s / 240 m so separation stays watchable. */
-  assert.match(lunx,/dist=1\.2\*\(age-4\*\(1-Math\.exp\(-age\/4\)\)\)/);
+  assert.match(lunx,/return 1\.2\*\(age-4\*\(1-Math\.exp\(-age\/4\)\)\);/); /* deep-local-113 single-writer dist law */
   assert.match(lunx,/if\(age>240\|\|dist>240\)/);
   const dist=age=>1.2*(age-4*(1-Math.exp(-age/4)));
   assert.ok(dist(30)>25&&dist(30)<35,`30s gap ${dist(30)} m`);

@@ -8,8 +8,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 
 test('takeover-9 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-20-deep-local-109/);
-  assert.match(read('index.html'), /universe-build" content="2026-12-20-deep-local-109"/);
+  assert.match(read('universe-build.js'), /2026-12-20-deep-local-125/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-20-deep-local-125"/);
 });
 
 test('SECO visibility: ground handoff keeps observer eye (deep-local-47)', () => {
@@ -57,9 +57,9 @@ test('entry appearance: shell stain capped to lower shell', () => {
   assert.match(v, /a\.isShield\?\.45:\.30/);
 });
 
-test('panels collapse at handoff/departure/entry', () => {
+test('panels preserve HUD state at handoff/departure/entry', () => {
   assert.match(app, /phaseNow==='earth-entry'\|\|phaseNow==='departure'/);
-  assert.ok((app.match(/classList\.remove\('launch-hud-open'\)/g)||[]).length >= 3);
+  assert.ok((app.match(/classList\.remove\('launch-hud-open'\)/g)||[]).length <= 1); /* deep-local-111 no force-close, exitLaunch only */
 });
 
 test('terminal clock: stop advances time, travel-step throw requeues', () => {
