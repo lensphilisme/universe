@@ -8,7 +8,7 @@ test('deep-local-41 chute deploy in orbit queues, not silent false',()=>{
  assert.equal(P.commandDragonReturn(s,'chutes-auto'),true);
 });
 test('deep-local-41 entry interface 130km, auto-arm keeps deorbit, return warp fast',()=>{
- const phys=fs.readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8');
+ const phys=fs.readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8')+fs.readFileSync(new URL('../universe-guidance.js',import.meta.url),'utf8');
  assert.match(phys,/earthAlt<130000&&vr<0/);
  assert.doesNotMatch(phys,/earthAlt<250000&&vr<0/);
  assert.match(app,/auto-arm must not overwrite return-deorbit/);

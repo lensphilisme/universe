@@ -34,7 +34,9 @@ test('Simulation globe identity: continuous NASA atlas, tagged, recorder proves'
   assert.match(app,/simulationGlobe:_simGlobe/);
   assert.match(app,/simulation-continuous/);
 });
-test('flown capsule always visible fromLaunch; compile chunk 1 constrained',()=>{
-  assert.match(app,/transfer\?\.fromLaunch\)&&!transfer\.state\.lander/);
+test('flown capsule visible when chase wanted; observer stop never forces chase; compile chunk 1 constrained',()=>{
+  /* deep-local-46: fromLaunch alone must not force chase (observer leak);
+     visibility follows chase/capsuleChaseWanted, no lander/returnVehicle. */
+  assert.match(app,/\(transfer\?\.chase\|\|transfer\?\.capsuleChaseWanted\)&&!transfer\.state\.lander[\s\S]*?&&!transfer\.state\.returnVehicle/);
   assert.match(app,/_chunkN=\(typeof constrainedDevice==='function'&&constrainedDevice\(\)\)\?1:4/);
 });

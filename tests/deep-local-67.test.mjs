@@ -1,0 +1,9 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';
+const sim=fs.readFileSync('simulation-app.js','utf8'),obs=fs.readFileSync('observation-app.js','utf8'),app=fs.readFileSync('app.js','utf8');
+test('T1/T3/T5 tranches',()=>{assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */);new vm.Script(sim);new vm.Script(obs);
+for(const s of ['function openDestinationPicker','function renderSettings','function syncFollowHud','function jumpSurface','function advancePhysical','function updateVoyage',"getElementById('destGo')"])assert.ok(!sim.includes(s),s+' in sim');
+for(const s of ['function openDestinationPicker',"getElementById('destGo')",'speedCustom','goDate','labelsBtn'])assert.ok(obs.includes(s),s+' missing obs');
+/* deep-local-98: advancePhysical/updateVoyage names deleted in BOTH worlds */
+for(const b of [sim,obs]){assert.ok(!b.includes('function advancePhysical')&&!b.includes('function updateVoyage'));assert.ok(!b.includes('var advancePhysical=')&&!b.includes('var updateVoyage='));}
+assert.ok(sim.includes('Selected descent vehicle has not loaded'));assert.ok(!obs.includes('Selected descent vehicle has not loaded'));assert.ok(obs.includes('var poseDestinationVehicle=function(){return true}'));
+for(const pg of ['simulation.html','observation.html','tools/shell.html']){const h=fs.readFileSync(pg,'utf8');assert.ok(!h.includes('src="universe-retarget.js')&&!h.includes('src="universe-transit.js'),pg+' no dead script');assert.ok(h.includes('deep-local-98 dead stack retired'),pg+' retirement comment');}});

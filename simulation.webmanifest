@@ -1,0 +1,29 @@
+{
+  "background_color": "#02030a",
+  "categories": [
+    "education",
+    "entertainment"
+  ],
+  "description": "Real physics simulation: Falcon, Crew Dragon, fuel and guidance.",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone",
+    "minimal-ui"
+  ],
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "assets/ds/andromeda-icon-512.jpg",
+      "type": "image/jpeg"
+    }
+  ],
+  "id": "./simulation.html",
+  "name": "Universe \u2014 Simulation",
+  "orientation": "any",
+  "scope": "./",
+  "short_name": "Universe Simulation",
+  "start_url": "./simulation.html",
+  "theme_color": "#02030a"
+}

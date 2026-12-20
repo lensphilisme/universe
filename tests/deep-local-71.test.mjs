@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
+const r=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
+test('deep-local-73 perf/separation',()=>{assert.match(r('universe-runtime.js'),/:60;}/);assert.match(r('universe-runtime.js'),/ema>17\.5/);assert.match(r('app.js'),/censusAgeMs/);assert.doesNotMatch(r('observation.html'),/universe-(continuous-earth|descent-visual)\.js/);assert.match(r('universe-benchmark.js'),/opts\.targetFps>0\?opts\.targetFps:60/); /* deep-local-85 validated target */assert.match(r('universe-build.js'),/deep-local-91/);});
