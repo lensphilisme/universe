@@ -109,7 +109,7 @@ test('batch55 phasing stall gates',()=>{
 });
 test('batch56 capsule compile in place at pad idle',()=>{
  assert.match(app,/model\.inPlace/);assert.match(app,/upperRoot\?\.\(\)/);
- assert.match(app,/name:'capsule-compile'/);
+ assert.match(app,/capsule-compile.*deferred-until-seco|deferred-until-seco/); /*153 pad residency: no destination compile on pad*/
  const lm=fs.readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
  assert.match(lm,/upperRoot:\(\)=>upper/);
 });

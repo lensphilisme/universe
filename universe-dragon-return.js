@@ -352,6 +352,10 @@ function createAtmosphericWeather(config={}){
  function sample(pos,seconds,altitudeM){return sampleInto({windMps:[0,0,0]},pos,seconds,altitudeM);}
  return {sample,sampleInto,enabled};
 }
+const Components=root.UniverseComponents||
+ (typeof require==='function'?require('./universe-components.js'):null);
+const Draco=root.UniverseDraco||
+ (typeof require==='function'?require('./universe-draco.js'):null);
 function create(initial,opts={}){
  if(!opts||typeof opts!=='object')opts={}; /* deep-local-101: null opts threw on .profile */
  if(!initial||!Array.isArray(initial.position)||!Array.isArray(initial.velocity)||initial.position.length!==3||initial.velocity.length!==3||![...initial.position,...initial.velocity].every(Number.isFinite))throw Error('Invalid orbital state'); /* deep-local-101 */
@@ -382,7 +386,20 @@ function create(initial,opts={}){
  const onboardCap=root.UniverseDraco?.CAPACITY??2562;
  const onboardKg0=Number.isFinite(prop.onboardKg)?Math.max(0,Math.min(onboardCap,prop.onboardKg)):nominal; /* deep-local-101: NaN/over-cap onboard in snapshot */
  let remainingDv=dv,burnedDv=0,burnEnabled=true,actualThrustN=0,massFlowKgS=0,contact=null,waterSession=null,waterStartT=null,waterDirection=null,waterNorth=null,waterTerminalPhase=null;
- let trunkJettisoned=false;const mass=()=>trunkJettisoned?Math.min(dryKg,9500)+fuelKg:dryKg+fuelKg; /* deep-local-83: jettison never adds mass to a lighter-than-capsule ship */ /* deep-local-45 trunk jettison like physics solver */
+ let trunkJettisoned=false;
+ const componentHolder={...prop,spacecraft:prop.spacecraft||'crew-dragon',
+  dryKg,fuelKg,thrustN,ispS};
+ const capsuleAssembly=Components?Components.createAssembly('capsule','capsule'):null;
+ const trunkAssembly=Components?Components.createAssembly('trunk','trunk'):null;
+ if(capsuleAssembly){
+  const summaries=initial.componentSummaries||prop.componentSummaries;
+  if(summaries?.capsule)Components.restoreSummary(capsuleAssembly,summaries.capsule);
+  if(summaries?.trunk&&trunkAssembly)Components.restoreSummary(trunkAssembly,summaries.trunk);
+  componentHolder.capsuleAssembly=capsuleAssembly;
+  Draco?.ensureState(componentHolder);
+ }
+ let dracoAllocation=null,availableThrustN=thrustN;
+ const mass=()=>trunkJettisoned?Math.min(dryKg,9500)+fuelKg:dryKg+fuelKg; /* deep-local-83: jettison never adds mass to a lighter-than-capsule ship */ /* deep-local-45 trunk jettison like physics solver */
  /* deep-local-93 heavy-entry venting, same law as
   * universe-guidance.js: entry mass above 85% of the mass
   * whose capsule terminal q equals the drogue q cap
@@ -500,6 +517,23 @@ function create(initial,opts={}){
   out.speed=speed;out.vr[0]=vr0;out.vr[1]=vr1;out.vr[2]=vr2;
   out.q=q;out.heat=heatIndicator(rho,speed);out.g=q*area(t)/mass()/G;return out;
  }
+ function stepComponents(dt,contact=false,water=false){
+  if(!Components||!(dt>0))return;
+  const m=metricsInto(metricsOut1);
+  const descending=dot(p,v)<0;
+  const env={altitudeM:m.h,densityKgM3:m.rho,speedMps:m.speed,
+   qPa:m.q,heatWm2:m.heat,loadG:m.g,aoaDeg:contact?0:12,
+   orientation:contact?'axial':m.speed>500&&descending?'shield':'axial',
+   propellantKg:fuelKg,contact,waterContact:water};
+  if(capsuleAssembly)Components.stepAssembly(capsuleAssembly,env,dt);
+  if(trunkAssembly&&!trunkJettisoned)
+   Components.stepAssembly(trunkAssembly,{...env,aoaDeg:62,
+    orientation:m.speed>2500&&descending?'tumbling':'axial'},dt);
+  componentHolder.fuelKg=fuelKg;
+  if(Draco?.capability)availableThrustN=
+   Draco.capability(componentHolder,'aft',
+    Components.ambient(m.h).pressurePa).actualThrustN;
+ }
  function snapshot(){const m=metricsInto(metricsOut0),surfaceState=ground(p,t);
   const upS=1/Math.max(1e-12,norm(p));
   const radialSpeed=0+m.vr[0]*(p[0]*upS)+m.vr[1]*(p[1]*upS)+m.vr[2]*(p[2]*upS);
@@ -508,7 +542,7 @@ function create(initial,opts={}){
    for(const f of debris.fragments)fragments.push({positionM:f.positionM.slice(),velocityMps:f.velocityMps.slice(),massKg:f.massKg,beta:f.beta,phase:f.phase,altitudeM:Math.max(0,norm(f.positionM)-R),speedMps:groundSpeed(f.positionM,f.velocityMps),heatLoadJm2:f.heatLoadJm2,peakHeatWm2:f.peakHeatWm2,glow:f.glow,impactSpeedMps:f.impactSpeedMps});
    debrisSnap={falling:sum.falling,burned:sum.burned,impacted:sum.impacted,total:sum.total,spawnedAt:debris.spawnedAt,fragments};}
   const eventsSnap=[];for(const e of events)eventsSnap.push({...e});
-  return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed,flightPathAngleDeg:Math.asin(clamp(radialSpeed/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{spacecraft:prop.spacecraft||'crew-dragon',jetMode:'aft',dryKg,fuelKg,onboardKg:Math.min(onboardKg0,fuelKg),kitKg:Math.max(0,fuelKg-Math.min(onboardKg0,fuelKg)),ispS,thrustN,actualThrustN,massFlowKgS,fuelSource} /* deep-local-101 */,massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure?.includes('breakup')?0:smooth01((t-mainAt)/VEHICLE.mainReefS),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:smooth01((t-drogueAt)/VEHICLE.drogueReefS) /* visual canopy = reefed CdA fraction */,chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',deployQueued:commandChute&&mainAt===null&&!chuteFailed&&!done&&!failure, /* deep-local-101 */ventedKg,entryMassKg:entryMassKg(),entryMassWarning,failure,failedAt,destroyed,debris:debrisSnap,events:eventsSnap};}
+  return {t,phase,done,suborbital,position:p.slice(),velocity:v.slice(),altitude:Math.max(0,m.h),clearanceM:Math.max(0,surfaceState.clearanceM),surfaceElevationM:surfaceState.elevationM,referenceElevationM:datum,waterMotion:waterSession?{...waterSession.report(),active:!waterSession.done,provisional:true}:null,speedRel:m.speed,groundSpeedMps:m.groundSpeed,relativeVelocityMps:m.vr.slice(),weather:{...m.weather,windMps:m.weather.windMps.slice()},speedInertial:norm(v),radialSpeed,flightPathAngleDeg:Math.asin(clamp(radialSpeed/Math.max(1,m.speed),-1,1))*180/Math.PI,downrangeM:(angle-W*(t+epoch))*R,deltaV:dv,remainingDeorbitDv:remainingDv,burnedDeltaV:burnedDv,propulsion:{spacecraft:prop.spacecraft||'crew-dragon',jetMode:'aft',dryKg,fuelKg,onboardKg:Math.min(onboardKg0,fuelKg),kitKg:Math.max(0,fuelKg-Math.min(onboardKg0,fuelKg)),ispS,thrustN,availableThrustN,actualThrustN,massFlowKgS,fuelSource,dracoAllocation,ports:dracoAllocation?.ports||Draco?.portSummary(componentHolder)||[]} /* deep-local-101 */,massKg:mass(),contact:contact?{...contact,projectedGeography:contact.projectedGeography?{...contact.projectedGeography}:null,surfaceClass:contact.surfaceClass?{...contact.surfaceClass}:null,waterEntry:contact.waterEntry?{...contact.waterEntry,flotation:contact.waterEntry.flotation?{...contact.waterEntry.flotation}:null,rotation:contact.waterEntry.rotation?{...contact.waterEntry.rotation}:null,ocean:contact.waterEntry.ocean?{...contact.waterEntry.ocean}:null}:null,positionM:contact.positionM.slice(),velocityMps:contact.velocityMps.slice()}:null,q:m.q,g:m.g,peakG,heatWm2:m.heat,peakHeatWm2:peak,heatLoadJm2:dose,entryElapsed:entryAt===null?0:t-entryAt,hotSeconds,temperatureK:temp,peakTemperatureK:peakTemp,stain,glow,shieldRemaining,damage,bank,bankCommand,burnEnabled,profile,densityScale,condition,mainFraction:mainAt===null||chuteFailed||failure?.includes('breakup')?0:smooth01((t-mainAt)/VEHICLE.mainReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),drogueFraction:drogueAt===null||chuteFailed||mainAt!==null?0:smooth01((t-drogueAt)/VEHICLE.drogueReefS)*(1-(capsuleAssembly?.canopyCollapse||0)),canopyCollapse:capsuleAssembly?.canopyCollapse||0,floating:!!capsuleAssembly?.floating,components:Components?{capsule:Components.summary(capsuleAssembly),trunk:Components.summary(trunkAssembly)}:null /* visual canopy = reefed CdA fraction */,chuteStatus:chuteFailed?'failed':mainAt!==null?'main':drogueAt!==null?'drogue':chuteMode==='hold'?'held':'armed',deployQueued:commandChute&&mainAt===null&&!chuteFailed&&!done&&!failure, /* deep-local-101 */ventedKg,entryMassKg:entryMassKg(),entryMassWarning,failure,failedAt,destroyed,debris:debrisSnap,events:eventsSnap};}
  function failChute(){if(chuteFailed)return;chuteFailed=true;failure=failure||'parachute-failure';phase='chute-failure';emit('parachute-failure');}
  /* Breakup debris, same model as UniversePhysics.breakupDebris
   * (this solver also runs standalone in the flight worker, so it
@@ -688,7 +722,8 @@ function create(initial,opts={}){
    waterStartT=t;waterDirection=east;waterNorth=north;waterTerminalPhase=phase;
    contact.waterEntry=waterSession.report();done=false;phase='water-entry';
   }
-  actualThrustN=0;massFlowKgS=0;emit(phase);
+  stepComponents(.1,true,!!waterSession);
+  actualThrustN=0;massFlowKgS=0;dracoAllocation=Draco?.allocate({prop:componentHolder,mode:'off',power:0,dt:.1,ambientPressurePa:101325,debit:false})||null;emit(phase);
   /* Debris keeps falling/burning after the tracked fragment
    * contacts; the mission is not done (and fragments are not
    * frozen) until every fragment has burned or impacted. */
@@ -712,7 +747,7 @@ function create(initial,opts={}){
      ((rd1*-w.finalVerticalSpeedMps+e1*w.finalEastSpeedMps)+n1*w.finalNorthSpeedMps)+W*p[0],
      ((rd2*-w.finalVerticalSpeedMps+e2*w.finalEastSpeedMps)+n2*w.finalNorthSpeedMps)+0];
   const aNow=Math.atan2(p[1],p[0]);angle+=Math.atan2(Math.sin(aNow-lastAngle),Math.cos(aNow-lastAngle));lastAngle=aNow;
-  contact.waterEntry=w;
+  contact.waterEntry=w;stepComponents(w.elapsedS-prior,true,true);
   glow*=Math.exp(-(w.elapsedS-prior)/1.8);
   if(waterSession.done){done=true;phase=waterTerminalPhase;emit('water-entry-model-complete');emit(phase);}
   return snapshot();
@@ -726,7 +761,7 @@ function create(initial,opts={}){
   if(!(dt>0&&dt<=5))throw Error('Return step must be 0–5 s');
   if(dt>.5){let rem=dt,snap=snapshot();while(rem>1e-12&&!done){const h=Math.min(.5,rem);snap=step(h);rem-=h;}return snap;}
   if(waterSession)return advanceWater(dt);
-  if(contact&&debris&&!debris.resolved){advanceDebris(dt);t+=dt;glow*=Math.exp(-dt/1.8);
+  if(contact&&debris&&!debris.resolved){advanceDebris(dt);stepComponents(dt,true,!!waterSession);t+=dt;glow*=Math.exp(-dt/1.8);
    if(debris.resolved||t>18000){done=true;emit('debris-resolved');}return snapshot();}
   // An initial surface state is contact now, not after a synthetic free-fall step.
   const clearance=groundClearance(p,t);
@@ -748,7 +783,10 @@ function create(initial,opts={}){
   const dotVUp=0+v[0]*lu0+v[1]*lu1+v[2]*lu2;
   const lt0=v[0]+lu0*-dotVUp,lt1=v[1]+lu1*-dotVUp,lt2=v[2]+lu2*-dotVUp;
   const mStart=mass();
-  const burnKg=phase==='deorbit'&&m0.h>120000&&burnEnabled&&remainingDv>1e-8?Math.min(fuelKg,thrustN*dt/ve,mStart*(-Math.expm1(-remainingDv/ve))):0;
+  componentHolder.fuelKg=fuelKg;
+  if(Draco?.capability&&Components)availableThrustN=
+   Draco.capability(componentHolder,'aft',Components.ambient(m0.h).pressurePa).actualThrustN;
+  const burnKg=phase==='deorbit'&&m0.h>120000&&burnEnabled&&remainingDv>1e-8?Math.min(fuelKg,Math.min(thrustN,availableThrustN)*dt/ve,mStart*(-Math.expm1(-remainingDv/ve))):0;
   const delivered=burnKg>0?ve*Math.log(mStart/(mStart-burnKg)):0;
   const ltS=1/Math.max(1e-12,Math.hypot(lt0,lt1,lt2)),baS=-delivered/dt;
   const ba0=lt0*ltS*baS,ba1=lt1*ltS*baS,ba2=lt2*ltS*baS;
@@ -816,6 +854,13 @@ function create(initial,opts={}){
   if(phase==='deorbit'&&remainingDv>1e-8&&fuelKg<=1e-9){phase='coast';emit('deorbit-fuel-exhausted');}
   const aNow=Math.atan2(p[1],p[0]);angle+=Math.atan2(Math.sin(aNow-lastAngle),Math.cos(aNow-lastAngle));lastAngle=aNow;
   thermal(m0,metricsInto(metricsOut1),dt);advanceDebris(dt);
+  stepComponents(dt,false,false);
+  componentHolder.fuelKg=fuelKg;
+  dracoAllocation=Draco?.allocate({prop:componentHolder,
+   mode:actualThrustN>0?'aft':'off',
+   power:actualThrustN>0?Math.min(1,actualThrustN/1600):0,dt,
+   altitudeM:m0.h,ambientPressurePa:Components?Components.ambient(m0.h).pressurePa:0,
+   debit:false})||null;
   /* route-audit standing rule: breakup debris inherits velocity and keeps integrating gravity+drag+heating to contact — never frozen at failedAt+8 */
   if(!done&&(crossed||clearanceAfter<=0))finishContact();
   if(!done&&t>18000){done=true;phase='timeout';emit(phase);}

@@ -80,7 +80,7 @@ test('destination prebuild ids: only chosen flight, Moon change prebuilds Moon',
   assert.match(app, /destinationPrebuildIds\(dest,\[\.\.\.destinationPrebuilt\]/);
   const onchange = app.slice(app.indexOf("lcBind('lcMissionDestination'"));
   const handler = onchange.slice(0, onchange.indexOf("lcBind('lcTargetAlt'"));
-  assert.match(handler, /prebuildDestinationAtPadIdle\(\)/, 'pad destination change retriggers prebuild');
+  assert.doesNotMatch(handler, /prebuildDestinationAtPadIdle\(\)/, '153 pad destination choice does not prebuild duplicate destination');
 });
 
 test('warmup needed-only: speculative back-side variants skipped, baseline count evidence', () => {
@@ -174,7 +174,7 @@ test('pad-only materials release budgeted at separation, staged recompile on ret
   const lunx = read('lunx-model.js');
   assert.match(lunx, /releaseFarResidency\(moment\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
   assert.match(lunx, /releaseLaunchResidency\(moment\)\{[\s\S]*?setDisposeMaterials\?\.\(true\)/);
-  assert.match(lunx, /reset\(\)\{this\.releaseAdoptedCapsule\(\);streamLoading\(false\);coldManager\.setDisposeMaterials\?\.\(false\)/);
+  assert.match(lunx, /reset\(\)\{resetComponentRegistry\(\);this\.releaseAdoptedCapsule\(\);streamLoading\(false\);coldManager\.setDisposeMaterials\?\.\(false\)/);
   assert.match(app, /padEffectMaterialsQueued=queueDisposeBatch/, 'deluge/pad-fluid materials queued at separation');
   assert.match(app, /effectWarmup\.enqueue\(L\.effectWarmupObjects,\{force:true\}\)/,
     'return-to-pad warmup re-enqueue recompiles staged');

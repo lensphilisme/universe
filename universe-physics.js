@@ -455,7 +455,8 @@ function step(s,dt,target,points,limit,cruise,_depth=0){ /* deep-local-75 _depth
   // Constant force during a substep gives mdot=F/ve. Integrate
   // the exact rocket-equation impulse with changing mass rather
   // than treating starting mass as constant or granting free thrust.
-  const maxBurn=Math.min(prop.fuelKg,prop.thrustN*dt/ve);
+  const availableThrustN=Number.isFinite(prop.availableThrustN)?Math.max(0,Math.min(prop.thrustN,prop.availableThrustN)):prop.thrustN; /*153 damaged ports/engine honestly cap trajectory thrust*/
+  const maxBurn=Math.min(prop.fuelKg,availableThrustN*dt/ve);
   const maxDv=ve*Math.log1p(maxBurn/(mass-maxBurn));
   cap=Math.max(0,Math.min(cap,maxDv/dt));
   /* Exact-dv burns shut down mid-substep: guidance only
@@ -477,7 +478,7 @@ function step(s,dt,target,points,limit,cruise,_depth=0){ /* deep-local-75 _depth
   prop.massKg=prop.dryKg+prop.fuelKg;
   prop.massFlowKgS=burned/dt;
   prop.actualThrustN=prop.massFlowKgS*prop.ispS*G0;
-  if(_hooks.propulsionSync)_hooks.propulsionSync(s,prop,thrust,dv,points);
+  if(_hooks.propulsionSync)_hooks.propulsionSync(s,prop,thrust,dv,points,dt);
   prop.usedDeltaVMps=(Number.isFinite(prop.usedDeltaVMps)?prop.usedDeltaVMps:0)+dv;
  }else if(prop){prop.actualThrustN=0;prop.massFlowKgS=0;} /* deep-local-101 */
  if(useControlled)controlled(s,dt,points,thrust);else{

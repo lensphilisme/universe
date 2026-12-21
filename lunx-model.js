@@ -359,10 +359,11 @@ function eventTime(st,type){
 function physicalReturnSnapshot(s){
  const r=s?.returnVehicle;if(r?.type!=='dragon-earth')return null;
  const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
- const drogueFraction=r.phase==='main'?1:r.phase==='drogue'?smooth(r.phaseTime/5):0;
- const mainFraction=r.phase==='main'?smooth(r.phaseTime/12):0;
+ const collapse=Math.max(0,Math.min(1,r.canopyCollapse||0));
+ const drogueFraction=(r.phase==='main'?1:r.phase==='drogue'?smooth(r.phaseTime/5):0)*(1-collapse);
+ const mainFraction=(r.phase==='main'?smooth(r.phaseTime/12):0)*(1-collapse);
  return {t:s.elapsed,phase:r.phase,drogueFraction,mainFraction,bank:r.bankRad*180/Math.PI,heatWm2:(s.air?.heat||0),heatLoadJm2:r.heatLoadJm2||0,
-  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null}; /* deep-local-111 debris passthrough destination breakup */
+  speedRel:s.air?.speed||0,altitude:s.air?.h??null,g:s.load,shieldRemaining:r.shieldRemaining??1,stain:r.stain||0,glow:r.glow||0,temperatureK:r.temperatureK,peakTemperatureK:r.peakTemperatureK,failure:r.failure,failedAt:r.failedAt,destroyed:!!r.destroyed,position:s.p,debris:r.debris||null,canopyCollapse:collapse,floating:!!r.floating,components:s.componentSummaries||r.componentSummaries||null,propulsion:s.propulsion||null}; /* deep-local-111 debris passthrough destination breakup */
 }
 function clipFractions(st){
  const t=st&&Number.isFinite(st.t)?st.t:-10;
@@ -2420,6 +2421,121 @@ window.loadLunxAsset=async function(T,L,parent,file){
   }),{demanded:waitingIds});
   renderBudget={registered:renderAssemblies.length,culled,visible:renderAssemblies.length-culled,policy:'full-resolution; subpixel and far-plane culling only'};
  }
+
+ /* deep-local-153 GLB component registry. Owner pad census
+  * 2026-12-21 (11,103 nodes, 3,023 materials, 2,876 geometries,
+  * 604.5 MiB texture, 158 programs, 484 draws, ~30-34 fps pad):
+  * damage reuses existing nodes/materials/geometries/programs.
+  * No duplicate spacecraft, no new geometry/texture; at most one
+  * lazy material clone per component group on first char/glow,
+  * restored/disposed on reset so relaunch cannot accumulate. */
+ const componentRegistry={groups:{},audit:{mapped:0,excluded:0,unmapped:[]},
+  clonedMaterials:0,registeredRoots:new Set(),lastKey:''};
+ function registerComponentRoot(rootNode,assemblyKey,kind,splitUpper=false){
+  if(!rootNode||componentRegistry.registeredRoots.has(assemblyKey))return;
+  componentRegistry.registeredRoots.add(assemblyKey);
+  const C=window.UniverseComponents;if(!C)return;
+  const stack=[{o:rootNode,path:rootNode.name||'',inStage2:rootNode===stage2Visual}];
+  const seen=new Set();
+  while(stack.length){
+   const {o,path,inStage2}=stack.pop();
+   if(!o||seen.has(o))continue;seen.add(o);
+   const here=path+'/'+(o.name||'');
+   const childInStage2=inStage2||o===stage2Visual;
+   if(o!==rootNode&&(o.isMesh||o.isPoints||o.isSprite)){
+    let aKey=assemblyKey,aKind=kind;
+    if(splitUpper){
+     if(childInStage2){aKey='stage2';aKind='stage2';}
+     else if(/trunk|solar.*fin|photovoltaic/i.test(here)){aKey='trunk';aKind='trunk';}
+     else{aKey='capsule';aKind='capsule';}
+    }
+    const id=C.classifyNode(o.name,here,aKind);
+    if(!id){componentRegistry.audit.unmapped.push({name:o.name,path:here});}
+    else if(id.startsWith('exclude:'))componentRegistry.audit.excluded++;
+    else{
+     componentRegistry.audit.mapped++;
+     const key=aKey+':'+id;
+     (componentRegistry.groups[key] ||= []).push({o,mesh:!!o.isMesh,
+      material:Array.isArray(o.material)?o.material[0]:o.material,
+      geometry:o.geometry||null,visible:o.visible!==false,
+      scale:o.scale?.clone?.()||null,originalMaterial:o.material,
+      clone:null,skipVisual:/exhaust|plume|ignition|flame/i.test(o.name||'')});
+    }
+   }
+   const kids=Array.isArray(o.children)?o.children:[];
+   for(let i=kids.length-1;i>=0;i--)
+    stack.push({o:kids[i],path:here,inStage2:childInStage2});
+  }
+ }
+ registerComponentRoot(booster,'center','core');
+ registerComponentRoot(upper,'upper','capsule',true);
+ function componentRegistryReport(){
+  const C=window.UniverseComponents;
+  const budget=C?.registryBudget?C.registryBudget(componentRegistry):{};
+  return {...budget,audit:{mapped:componentRegistry.audit.mapped,
+   excluded:componentRegistry.audit.excluded,
+   unmapped:componentRegistry.audit.unmapped.slice(0,20),
+   ok:componentRegistry.audit.unmapped.length===0},
+   baselinePad151:{programs:158,textureMiB:604.5,geometryMiB:99.5,
+    cpuImageMiB:447,drawCalls:484,triangles:750869,nodes:11103,
+    flightNodes:10350,materials:3023,geometries:2876,padFps:'30-34'},
+   delta:{newNodes:0,newGeometries:0,newTextures:0,
+    clonedMaterials:componentRegistry.clonedMaterials,
+    newProgramsExpected:0}};
+ }
+ function resetComponentRegistry(){
+  for(const list of Object.values(componentRegistry.groups))
+   for(const rec of list){
+    if(rec.clone){rec.o.material=rec.originalMaterial;
+     rec.clone.dispose?.();rec.clone=null;}
+    if(!rec.skipVisual)rec.o.visible=rec.visible;
+    if(rec.scale&&rec.o.scale)rec.o.scale.copy(rec.scale);
+   }
+  componentRegistry.clonedMaterials=0;componentRegistry.lastKey='';
+ }
+ function applyComponentSummaries(summaries){
+  if(!summaries)return;
+  for(const [id,core] of Object.entries(heavyState.cores||{}))
+   if(core?.root)registerComponentRoot(core.root,id,'core');
+  const byAssembly={center:summaries.center,core:summaries.center,
+   'side-left':summaries.sideLeft,'side-right':summaries.sideRight,
+   stage2:summaries.stage2,trunk:summaries.trunk,
+   capsule:summaries.capsule,service:summaries.service};
+  for(const [key,list] of Object.entries(componentRegistry.groups)){
+   const [assembly,id]=key.split(':');
+   const summary=byAssembly[assembly];if(!summary)continue;
+   const c=(summary.components||[]).find(x=>x.id===id);if(!c)continue;
+   const hide=!!(c.detached||c.destroyed);
+   for(const rec of list){
+    if(rec.skipVisual)continue;
+    if(hide&&rec.o.visible!==false)rec.o.visible=false;
+    else if(!hide&&rec.o.visible===false&&rec.visible)rec.o.visible=true;
+    if(rec.scale&&rec.o.scale&&['grid-fins','legs','solar','mains','drogue'].includes(id)){
+     const k=1-.25*Math.max(0,Math.min(1,c.deformation||0));
+     rec.o.scale.set(rec.scale.x,rec.scale.y*k,rec.scale.z);
+    }
+   }
+   /* One representative material per group: char/glow without
+    * cloning thousands of GLB materials or minting programs. */
+   const rec=list.find(r=>r.mesh&&r.material&&!Array.isArray(r.originalMaterial)&&
+    r.material.emissive&&r.material.color);
+   if(rec&&(c.char>.01||c.glow>.01)){
+    if(!rec.clone&&rec.material.clone){
+     rec.clone=rec.material.clone();rec.o.material=rec.clone;
+     componentRegistry.clonedMaterials++;
+    }
+    if(rec.clone){
+     const char=Math.max(0,Math.min(1,c.char||0));
+     const base=rec.material.color;
+     rec.clone.color.setRGB(base.r*(1-.72*char),base.g*(1-.72*char),
+      base.b*(1-.72*char));
+     const glow=Math.max(0,Math.min(1,c.glow||0));
+     rec.clone.emissive.setRGB(glow,glow*.32,glow*.06);
+     if('emissiveIntensity' in rec.clone)rec.clone.emissiveIntensity=1+2*glow;
+    }
+   }
+  }
+ }
  const exhaustNodes=[];walk98(booster,o=>{const engine=landingExhaustEngine(o.name);if(engine!==null)exhaustNodes.push({o,engine,prior:null});});
  let landingExhaustReport=null;
  let splashRing=null;
@@ -2459,7 +2575,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(poseChanged){mixer.update(0);mixerEvaluations++;}else mixerSkipped++;
   const central=st?.sep&&st?.snap?.booster?.phase==='landingburn';
   const liveExhaust=L.flame?.userData?.isFlamePlume&&L.flame.userData.glbLoaded;
-  for(const q of exhaustNodes){if(!st||st.t<0||st.done||!(st.sep?st.snap?.booster?.throttle>.02:st.snap?.throttle>.02)||liveExhaust||(central&&q.engine!==1)){q.prior=q.o.visible;q.o.visible=false;}}
+  for(const q of exhaustNodes){const _eng=st?.snap?.components?.center?.components?.find(c=>c.id==='merlin-'+q.engine);const _dead=_eng&&(_eng.shutdown||_eng.destroyed||_eng.detached||_eng.actualThrottle<=0);if(!st||st.t<0||st.done||!(st.sep?st.snap?.booster?.throttle>.02:st.snap?.throttle>.02)||liveExhaust||(central&&q.engine!==1)||_dead){q.prior=q.o.visible;q.o.visible=false;}} /*153 per-Merlin fire*/
   landingExhaustReport={landingBurn:!!central,centerEngine:1,matchedNodes:exhaustNodes.length,outerNodesHidden:central?exhaustNodes.filter(q=>q.engine!==1&&!q.o.visible).length:0};
   /* Physics driver wins over any clip root motion (see header). */
   follow(booster,L.s1,b);follow(upper,L.s2,u);heavyFollow(st);
@@ -2477,6 +2593,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    var sp=splashState(st.returnSnap);
    if(sp.visible)showSplash(L.s2.position.x,L.s2.position.y,L.s2.position.z,st.returnSnap.speedRel||0);
   }
+  applyComponentSummaries(st?.snap?.components||st?.returnSnap?.components||st?.physicalState?.componentSummaries||null);
   if(returnVisual){
    if(st?.returnSnap){const wanted=getWorldPosition98(L.s2,new T.Vector3()),actual=localToWorld98(returnVisual.body,returnVisual.capsuleCenter.clone());const delta=worldToLocal98(upper.parent,wanted).sub(worldToLocal98(upper.parent,actual));upper.position.add(delta);updateMatrixWorld98(upper,true);}
    returnVisual.set(st?.returnSnap||null);
@@ -2497,7 +2614,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
  function updateLighting(cam,force=false){if(!lights.length||!cam)return;const now=performance.now();if(!force&&now-lastLight<500)return;lastLight=now;const p=new T.Vector3();const sorted=lights.map(o=>({o,d:getWorldPosition98(o,p).distanceToSquared(cam.position)})).sort((a,b)=>a.d-b.d);sorted.forEach(({o},i)=>{o.visible=i<6;});}
  let adoptedCapsule=null; /* takeover-9 */
  L.model={
-  update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
+  update,preview,upperRoot:()=>upper, /* batch56 compile flown capsule in place, no adoption at pad */ restoreInspectionDetail(){restoreVisibility();sceneLodRestore();heavyLodRestore();sceneryLOD?.restore();},contextRestored(){try{return sceneLod?.contextRestored?.()||0;}catch(e){return 0;}},cockpitReport:()=>window.UniverseCabinHero?.telemetryReport(upper),applyRenderBudget,renderBudget:()=>({...renderBudget,mixerEvaluations,mixerSkipped,sceneLod:sceneLodReport(),sceneryLOD:sceneryLOD?.report()||null,gpuRelease:{...coldManager.report(),detailColdRoots},geometryStreaming:geometryResidency?.report()||null,streamGate:{...streamGateInfo},predictivePaging:{requests:prefetchRequests,active:prefetchAssembly?.kind||null},upperStage:stage2Report()}),landingExhaustReport:()=>landingExhaustReport,componentRegistryReport,applyComponentSummaries,flameAligned,batchStats,updateLighting,detailReport,cabinHeroReport,returnVisual,
   /* deep-local-44: separation watched in launch scene before handoff */
   stage2SeparationLaunch(ageS){return s2Sep.apply(ageS,'separating');}, /* deep-local-113 */
   stage2SeparationReport(){return s2Sep.report();},
@@ -2570,7 +2687,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
     if(clean&&poseKey==='cold')return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:0,drogueFraction:0,mainFraction:0};
     poseKey=clean?'cold':null;
     if(clip){clip.enabled=true;clip.play();clip.paused=true;clip.time=fraction*clip.getClip().duration;mixer.update(0);}
-    upper.position.copy(base);updateWorldMatrix98(group,true,true);returnVisual.set(snapshot);
+    upper.position.copy(base);updateWorldMatrix98(group,true,true);applyComponentSummaries(snapshot.components);returnVisual.set(snapshot);returnVisual.draco?.update(state.propulsion?.dracoAllocation||globalThis.UniverseDraco?.command(state.propulsion),state.elapsed||0);
     localToWorld98(returnVisual.body,center.copy(returnVisual.capsuleCenter));worldToLocal98(group,center);upper.position.sub(center);updateWorldMatrix98(group,true,true);
     return {...returnVisual.report(),variant:'launch-adopted',clip:'V26_Parachute_compartment_and_deployment',clipFraction:fraction,drogueFraction:snapshot.drogueFraction,mainFraction:snapshot.mainFraction,heatWm2:snapshot.heatWm2,speedRel:snapshot.speedRel,temperatureK:snapshot.temperatureK};
    }
@@ -2580,7 +2697,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
    group.userData.vehicleIdentity='LUNX-Crew-Dragon-V60';group.visible=true; /* deep-local-32 adopted capsule never hidden */
    adoptedCapsule={wrapper,parent,local};return wrapper;},
   releaseAdoptedCapsule(){if(!adoptedCapsule)return false;const{parent,local}=adoptedCapsule;adoptedCapsule=null;parent.add(upper);upper.position.copy(local.p);upper.quaternion.copy(local.q);upper.scale.copy(local.s);s2Sep.reset();updateMatrixWorld98(upper,true);return true;}, /* deep-local-113 */
-  reset(){this.releaseAdoptedCapsule();streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();upperDuplicateReleased=false;for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();s2Sep.reset();update(null);}
+  reset(){resetComponentRegistry();this.releaseAdoptedCapsule();streamLoading(false);coldManager.setDisposeMaterials?.(false); /* return: staged recompile via capped restore, no dispose churn */sceneryLOD?.restore();upperDuplicateReleased=false;for(const t of originalResources.textures)if(t.source?.v60StreamSource?.assembly==='upper')streamImages.delete(t.source);geometryResidency?.clearRetired?.();stage2RetiredAt=null;stage2Cold=false;stage2WasRetired=false;if(hasColdPayload())geometryResidency.scan([],false);/* No coldManager.update([]) here: reset runs at ignition (resetSurfaceFalcon) and restoring every GPU-released detail resource (1,254 on owner's iPhone) forced mass re-upload into the liftoff frames. Released detail stays released while LOD-hidden; coldScan restores it when its band shows again. */previewAction=null;if(clipSelect)clipSelect.value='';mixer.stopAllAction();poseCache.reset();s2Sep.reset();update(null);}
  };
  // Explicit native QA only: verify actual source package restoration
  // with the same live geometry object and exact attribute bytes.

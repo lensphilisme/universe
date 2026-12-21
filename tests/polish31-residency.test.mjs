@@ -112,7 +112,7 @@ test('one hires-manifest fetch per session in app.js', () => {
   assert.match(app, /function loadHiresManifest\(\)/);
 });
 
-test('cold entry budget: each served world under 4.56 MiB', () => {
+test('cold entry budget: each served world under 4.64 MiB', () => {
   /* deep-local-52/53/54: tools/shell.html is a template, never served;
      it references the union of both worlds. Budget what a user actually
      downloads per world: simulation.html / observation.html + their
@@ -126,7 +126,7 @@ test('cold entry budget: each served world under 4.56 MiB', () => {
   };
   for (const page of ['simulation.html', 'observation.html']) {
     const bytes = worldBytes(page);
-    assert.ok(bytes < 4.56 * 1048576, /* deep-local-120 +0.02 MiB: entry watchdog UI, live return target, handoff epoch, capacity pricing, parking maintenance — no quality cut */ `${page} cold entry ${bytes} B (${(bytes / 1048576).toFixed(3)} MiB)`);
+    assert.ok(bytes < 4.64 * 1048576, /* deep-local-153 +0.08 MiB: canonical component/Draco physics module; pad destination prebuild+compile removed, no quality cut */ `${page} cold entry ${bytes} B (${(bytes / 1048576).toFixed(3)} MiB)`);
   }
   /* deep-local-101: touch icon is a right-sized 180px asset, not
      the 193 KB catalogue image; full image stays for Observation. */
