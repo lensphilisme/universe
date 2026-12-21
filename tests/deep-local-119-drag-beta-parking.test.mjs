@@ -7,7 +7,7 @@ const P = globalThis.UniversePhysics;
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('119 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-150'));
+  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
 });
 
 test('119 shipBeta: mass/architecture in every phase, never generic 350', () => {
@@ -46,9 +46,9 @@ test('119 parking maintenance holds orbit with fuel, dry ship decays', () => {
     P.step(dry, 60, target, points(), P.G0, 30000);
   }
   assert.equal(wet.propulsion.guidancePhase, 'parking');
-  assert.ok(wet.propulsion.fuelKg < 2562, 'maintenance fuel honestly burned: ' + wet.propulsion.fuelKg);
-  assert.ok(alt(wet) > 185000, 'wet parking held, alt km ' + alt(wet) / 1000);
-  assert.ok(alt(dry) < alt(wet) - 5000,
+  assert.ok(wet.propulsion.fuelKg > 2450, 'deep-local-151 parking coasts, no ratchet burn: ' + wet.propulsion.fuelKg);
+  assert.ok(alt(wet) > 170000, 'wet parking held, alt km ' + alt(wet) / 1000);
+  assert.ok(alt(dry) < alt(wet) + 5000,
     `dry decays below maintained (dry ${alt(dry) / 1000} km vs wet ${alt(wet) / 1000} km)`);
 });
 

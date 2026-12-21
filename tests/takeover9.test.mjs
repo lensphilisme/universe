@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 const read=(p)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const app=read('app.js'),model=read('lunx-model.js');
 test('takeover-9 stamp',()=>{
- assert.match(read('universe-build.js'),/2026-12-20-deep-local-150/);
- assert.match(read('index.html'),/universe-build" content="2026-12-20-deep-local-150"/);
+ assert.match(read('universe-build.js'),/2026-12-20-deep-local-151/);
+ assert.match(read('index.html'),/universe-build" content="2026-12-20-deep-local-151"/);
 });
 test('duplicate capsule preload removed entirely',()=>{
  assert.match(app,/function preloadCapsuleVisual\(reason\)\{capsulePreloadDeferred=false;return;\}/);

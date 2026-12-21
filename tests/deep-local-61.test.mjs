@@ -59,5 +59,5 @@ test('deep-local-61 separation: capsule chain, detached DOM, tranches',()=>{
  assert.ok(!tiles.includes('window.LunxAssets.load(b,T)'),'no unguarded LunxAssets tile load');
  assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */,'marker count deep-local-65');
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-150'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
 });

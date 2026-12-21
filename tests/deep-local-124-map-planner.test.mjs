@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {createRequire} from 'node:module';
 const M=createRequire(import.meta.url)('../universe-trajectory-map.js');
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
-const STAMP='2026-12-20-deep-local-150';
+const STAMP='2026-12-20-deep-local-151';
 const moon=[384400000,0,0];
 test('124 planner verdict order',()=>{
  assert.equal(M.plannerVerdict({moonValid:false,planeDeg:0}).verdict,'MISS — no Moon state');
@@ -25,5 +25,5 @@ test('124 liveGeometry carries planner, returning ship never INTERCEPT',()=>{
 test('124 app prices window + live verdicts',()=>{
  assert.match(app,/_mapWindowInput\.dvAvailableMps=_wp\.dvMps/);
  assert.match(app,/_mapLiveInput\.dvRequiredMps=/);
- assert.equal(STAMP,'2026-12-20-deep-local-150');
+ assert.equal(STAMP,'2026-12-20-deep-local-151');
 });
