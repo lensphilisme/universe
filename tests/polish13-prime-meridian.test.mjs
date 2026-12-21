@@ -194,7 +194,7 @@ test('sync moons: prime meridian is the mean sub-parent meridian by definition',
 });
 
 test('Earth clouds ride locked to the surface (no 198 deg/day lap)', () => {
-  assert.match(app, /if\(rec\.clouds\)rec\.clouds\.rotation\.y=0/);
+  assert.match(app, /rec\.clouds\.rotation\.y=id==='earth'/);
   assert.doesNotMatch(app, /clouds\.rotation\.y=\(d\*24\/rec\.el\.rotH\)\*0\.55/);
 });
 

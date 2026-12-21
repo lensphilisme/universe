@@ -202,7 +202,7 @@ async function attachInner(T,L,group,scene,state){
   * (~1 rev/30 d prevailing flow) about the polar axis through Earth
   * centre (0,-R,0) in tangent frame; pivot-compensated position. */
  if(Number.isFinite(simSeconds)&&clouds.visible){
-  const ang=simSeconds*2*Math.PI/(30*86400);state._cloudAng=ang;state._cloudSimSeconds=simSeconds;
+  const ang=simSeconds*2*Math.PI/(30*86400);state._cloudAng=ang;state._cloudSimSeconds=simSeconds;root.__UniverseCloudAng=ang; /* deep-local-147 far globe inherits */
   clouds.quaternion.setFromAxisAngle(_cloudAxis,ang);
   _cloudQc.copy(_cloudC).applyQuaternion(clouds.quaternion);
   clouds.position.copy(origin).add(_cloudC).sub(_cloudQc);
@@ -258,10 +258,10 @@ async function attachInner(T,L,group,scene,state){
   if(!Number.isFinite(h))return h;
   if(clouds.visible&&Number.isFinite(simMs)){
    if(state._destCloudMs0==null){state._destCloudMs0=simMs;state._destCloudAng0=state._cloudAng||0;}
-   const ang=state._destCloudAng0+(simMs-state._destCloudMs0)/1000*2*Math.PI/(30*86400);state._cloudAng=ang;
+   const ang=state._destCloudAng0+(simMs-state._destCloudMs0)/1000*2*Math.PI/(30*86400);state._cloudAng=ang;root.__UniverseCloudAng=ang;
    clouds.quaternion.setFromAxisAngle(_cloudAxis,ang);
    _cloudQc.copy(_cloudC).applyQuaternion(clouds.quaternion);
-   clouds.position.copy(_cloudC).sub(_cloudQc); /* holder form: centre at holder origin */
+   clouds.position.copy(_cloudQc).multiplyScalar(-1); /* deep-local-126 holder: geometry centre C=(0,-R,0), position=-Q*C puts centre at holder origin (Earth centre); old C-Q*C displaced shell by R */
   }
   const wantCoarse=cloudIsCoarse?h<30000:h<25000;
   if(wantCoarse!==cloudIsCoarse){cloudIsCoarse=wantCoarse;if(wantCoarse&&!cloudCoarse)cloudCoarse=cloudGeometry(180,90);clouds.geometry=wantCoarse?cloudCoarse:cloudFine;}

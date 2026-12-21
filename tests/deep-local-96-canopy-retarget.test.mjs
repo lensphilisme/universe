@@ -117,7 +117,7 @@ test('destruction only at actual envelope crossing, one canopy', () => {
     relative: [-150, 0, 0] }), 0.1);
   let r = s.returnVehicle;
   assert.equal(r.drogueDestroyed, true);
-  assert.equal(r.phase, 'capsule');
+  assert.equal(r.phase, 'main'); /* deep-local-131 main-alone deploys, overload next step */
   assert.ok(!r.mainDestroyed, 'mains untouched by drogue loss');
   assert.equal(r.chuteStatus, 'armed', 'mains still available');
   assert.match(r.chuteFailure, /drogue canopy destroyed/);

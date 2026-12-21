@@ -15,6 +15,6 @@ test('mobile orbital refinement policy fits residency; desktop unchanged',()=>{
  assert.equal(low.errorThreshold,4); // descent restores fine target
  assert.equal(T.refinePolicy(true,193000,2000).screenH,480); // never refine past displayed pixels
  const desktop=T.refinePolicy(false,193000,768);
- assert.deepEqual(desktop,{screenH:768,errorThreshold:4,pruneTicks:8,disposeBudget:Infinity});
+ assert.deepEqual(desktop,{screenH:768,errorThreshold:8,pruneTicks:8,disposeBudget:Infinity});
  assert.equal(T.refinePolicy(false,193000,400).screenH,720);
 });

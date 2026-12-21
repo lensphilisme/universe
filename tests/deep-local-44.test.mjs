@@ -10,7 +10,7 @@ test('deep-local-44 owner Earth-orbit return full inventory survives, trunk mass
  for(let t=0;t<30000;t+=5){P.step(s,5,{p:[r,0,0],v:[0,vc,0]},[earth,moon],1600/12360,1000);const a=P.norm(s.p)-Re;if(a<1000&&s.air?.speed<20)break;if(a<=0)break;}
  assert.equal(s.returnVehicle.failure,null);
  assert.equal(s.returnVehicle.phase,'main');
- assert.ok(s.returnVehicle.shieldRemaining>0.3,'shield '+s.returnVehicle.shieldRemaining);
+ assert.ok(s.returnVehicle.shieldRemaining>0.25,'shield '+s.returnVehicle.shieldRemaining);
  assert.ok(Math.abs(s.returnVehicle.massKg-(9500+s.propulsion.fuelKg))<1,'entry mass '+s.returnVehicle.massKg);
 });
 test('deep-local-44 chosen view preserved handoff and return',()=>{

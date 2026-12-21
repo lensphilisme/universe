@@ -2191,7 +2191,7 @@ function bvColor(bv,out){
 // reflected x,declination,y convention with the topocentric quaternion.
 function catalogueDirection(ra,dec){ra*=Math.PI/180;dec*=Math.PI/180;return [Math.cos(dec)*Math.cos(ra),Math.cos(dec)*Math.sin(ra),Math.sin(dec)];}
 function starBucket(m){return m<0?0:m<1.5?1:m<3?2:m<4.5?3:4;}
-var skyBins=null;
+var skyBins=null,skyBandGeometry=null; /* deep-local-143 shared band geometry */
 function makeCatalogueBins(arr){
  var bins=Array.from({length:5},()=>({p:[],c:[],n:0})),c=new THREE.Color();
  for(const row of arr){
@@ -2214,7 +2214,7 @@ function fillSimulationSky(root){
  if(skyMap&&!root.userData.mapReady){
   // NASA plate carree: RA=0 at center, increases left. SphereGeometry
   // has RA=0 at u=.5 after rotation; reverse u to match NASA's handedness.
-  const g=new THREE.SphereGeometry(11200,64,32);g.rotateX(Math.PI/2);
+  const g=skyBandGeometry||(skyBandGeometry=(()=>{const _g=new THREE.SphereGeometry(11200,64,32);_g.rotateX(Math.PI/2);return _g;})());
   const p=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:skyMap,color:0xffffff,side:THREE.BackSide,transparent:true,opacity:root.userData.opacity*(root.userData.isSurfStars?.045:.10) /* deep-local-109 real-eye faint Milky Way, was .38 additive fake backdrop */,depthWrite:false,fog:false,blending:THREE.AdditiveBlending,toneMapped:false}));
   p.name='NASA SVS 4851 Milky Way background';p.renderOrder=-80;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);freezeObsNode(p);root.userData.mapReady=true;
  }
@@ -3361,7 +3361,7 @@ function updatePositions(){
      and Saturn's ring plane included. Borrowed meshes are not
      children of spinG, so a surface-sky borrow is untouched. */
   spinBasisQuat(poleAtDeg(id,d,null,ttSec),rec.spinG.quaternion);
-  if(!(id==='earth'&&S.flight.launchActive)&&!borrowed){rec.mesh.rotation.y=primeMeridianDeg(id,d,ttSec)*D2R;rec._shadowW=rec.mesh.rotation.y/D2R; if(rec.clouds)rec.clouds.rotation.y=0;}
+  if(!(id==='earth'&&S.flight.launchActive)&&!borrowed){rec.mesh.rotation.y=primeMeridianDeg(id,d,ttSec)*D2R;rec._shadowW=rec.mesh.rotation.y/D2R; if(rec.clouds)rec.clouds.rotation.y=id==='earth'?(window.__UniverseCloudAng||0):0; /* deep-local-147 */}
   else rec._shadowW=primeMeridianDeg(id,d,ttSec); /* polish25: canonical W for the shadow frame, stored even when borrowed/held */});
  if(!skyBorrowedHas(sun))sun.rotation.y=primeMeridianDeg('sun',d,ttSec)*D2R; /* Carrington W = 84.176 + 14.1844d about the true pole in sunG — polish12 fixed the rate/axis, polish13 the phase (was zero at J2000) */
  /* fix3 — the Sun in the simulation: its TRUE angular size from the camera
@@ -5499,7 +5499,7 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    const cabinPass=launchCabinPass(name);
    const exposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
    const localWaterCutout=name==='surface'&&!renderer.isWebGPURenderer&&launchState?.waterVisual?.cutoutActive;
-   try{if(localWaterCutout)renderer.localClippingEnabled=true;if(cabinPass)renderer.toneMappingExposure=exposure*.78;renderer.render(surfScene,surfCamera);}
+   try{if(localWaterCutout)renderer.localClippingEnabled=true;if(cabinPass)renderer.toneMappingExposure=window.UniverseEnv?.skyRig?UniverseEnv.skyRig({cabin:true}).exposure:exposure*.78; /* deep-local-141 */renderer.render(surfScene,surfCamera);}
    finally{if(localWaterCutout)renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=exposure;}
   }finally{/* Vehicle-LOD swaps persist between throttled evaluations
     (universe-scenery-lod.js); restore only when this draw did not
@@ -8301,7 +8301,7 @@ function borrowEarthTileHolder(cont){
   if(da?.mesh&&da.mesh!==cont.atmosphere?.mesh){earthTileHolder.savedDestAtmo={mesh:da.mesh,vis:da.mesh.visible};da.mesh.visible=false;}}catch(e){}
  cont.tiles?.setHolderActive?.(true); /* deep-local-112 gate every tile shed while holder */
  if(!earthTileHolder.basisQ){const b=UniverseContinuousEarth.tangentBasisGlobe();earthTileHolder.basisQ=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...b.east),new THREE.Vector3(...b.up),new THREE.Vector3(...b.south)));}
- earthTileHolder.group.visible=true;earthTileHolder.active=true;return true;
+ earthTileHolder.group.visible=true;earthTileHolder.active=true;try{const _eg=destinationMeshes?.get?.('earth');if(_eg?.mesh)_eg.mesh.visible=false;}catch(e){} /* deep-local-150 one Earth: globe hidden at borrow, not only body loop */return true;
 }
 function returnEarthTileHolder(reason){
  if(!earthTileHolder.active)return;
@@ -9211,7 +9211,7 @@ function renderDestinationFrame(){
   /* Polish28: per-magnitude limiting magnitude from local Sun
      elevation and air column above the camera (was one uniform
      day factor for every star). Airless bodies: full catalogue. */
-  if(profile&&window.UniverseEnv){const sunAltDeg=Math.asin(Math.max(-1,Math.min(1,sunAltitude)))*180/Math.PI;const mLim=Math.max(UniverseEnv.limitingMagnitude(sunAltDeg,view.id==='mars'?'mars':'earth'),-2+8.5*s01(altitude/(3*profile.hr)));_destSkyOpts.limitingMag=mLim;setSkyOpacity(destinationStars,SETTINGS.stars?1:0,_destSkyOpts);}
+  if(profile&&window.UniverseEnv){const sunAltDeg=Math.asin(Math.max(-1,Math.min(1,sunAltitude)))*180/Math.PI;const mLim=UniverseEnv.skyRig({sunElevationDeg:sunAltDeg,altitudeM:altitude,kind:view.id==='mars'?'mars':'earth'}).limitingMag; /* deep-local-141 one sky owner */_destSkyOpts.limitingMag=mLim;setSkyOpacity(destinationStars,SETTINGS.stars?1:0,_destSkyOpts);}
   else setSkyOpacity(destinationStars,SETTINGS.stars?1:0);
   /* batch192 band opacity authoritative in setSkyOpacity */}
  var size=renderer.getSize(_destSizeV);
@@ -10071,7 +10071,7 @@ function startPhysicalTransfer(to,opts={}){
  let last=performance.now();
  function step(now,qaBudget){
   const f=S.flight.physicalTransfer;if(!f||f!==descent)return;
-  const dt=Math.max(0,Math.min(.25,(now-last)/1000));last=now; /* deep-local-22: .1 cap at 6fps discarded 40% of warp1000 before guidance saw it */
+  const _rawDt=Math.max(0,(now-last)/1000),dt=Math.min(.25,_rawDt);last=now; /* deep-local-145 applied warp honest denominator */ /* deep-local-22: .1 cap at 6fps discarded 40% of warp1000 before guidance saw it */
   const state=f.state,requested=Math.max(0,UniverseSpeed.simDt(dt)),limitRaw=(step._ft||(step._ft=document.getElementById('flightThrust')))?.value,cruise=Number((step._fc||(step._fc=document.getElementById('flightCruise')))?.value||30000); /* batch167 cached */
   let limit=limitRaw==null||limitRaw==='' ?P.G0:Number(limitRaw);
   if(f.coasting&&!f.parking&&!f.arrived&&(state.propulsion?.fuelKg>1e-8||state.propulsion?.guidancePhase))f.coasting=false; /* top-up re-arms autopilot; batch65 dry guidance too */
@@ -10102,7 +10102,7 @@ function startPhysicalTransfer(to,opts={}){
   _route.to=f.to;_route.stop=!!f.stop;
   const gp=state.propulsion?.guidancePhase||'';
   const fast=!!(state.propulsion&&!f.deorbit&&!state.lander&&gp!=='earth-entry'&&(!state.returnVehicle||_RETURN_FAST_PHASES.includes(gp))&&(gp.indexOf('return-')!==0||_RETURN_FAST_PHASES.includes(gp))); /* batch81/165 return coast fast; deep-local-41 deorbit/coast above entry interface must honour warp — owner warp10000 applied ~20, ship frozen in orbit for minutes */
-  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600),used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ /* deep-local-46 no post-handoff warp cap: separation watched in launch scene, orbit/gravity motion at owner warp */
+  let budget=Math.min(qaBudget===undefined?requested:qaBudget,fast?PT_FAST.budgetCap:3600);if(gp==='earth-entry'||gp.indexOf('return-')===0)budget=Math.min(budget,300); /* deep-local-150 owner warp86400 entry skip/fragment */let used=0,n=0; /* deep-local-29 separation visibility: owner never saw disconnect — handoff at separation then warp raced past 60s stage2 retire. Cap 5x for first 90 sim-s after fromLaunch handoff so drift is watched. */ /* deep-local-46 no post-handoff warp cap: separation watched in launch scene, orbit/gravity motion at owner warp */
   /* takeover-8 */
   if(f.stop&&qaBudget===undefined){used=Math.min(requested,3600);state.elapsed+=used;budget=0;
    /* batch94 contact pin: capsule rides its body (rotating frame),
@@ -10236,7 +10236,7 @@ function startPhysicalTransfer(to,opts={}){
   }
   if(state.propulsion){const p=state.propulsion;_woc(propStatus,(f.parking?'Earth parking coast · ':'')+(p.fuelSource?'Provisional reference fuel ':'Declared maneuver fuel ')+p.fuelKg.toFixed(1)+' kg · remaining Δv '+(p.ispS*P.G0*Math.log((p.dryKg+p.fuelKg)/p.dryKg)).toFixed(0)+' m/s'+(p.fuelKg<=1e-8?' · no powered maneuver available':' · '+((window.UniverseVehicles&&p.spacecraft)?UniverseVehicles.get(p.spacecraft).engine:'provisional Draco configuration'))+(f.departureWarning?' · '+f.departureWarning:''));}
   if(f.stop&&!f._stopLocal){const _ms=f.epoch+state.elapsed*1000;const _sc=physicalBodyInto(f.to,_ms,_stepCenter);if(_sc)f._stopLocal=new THREE.Vector3(state.p[0]-_sc[0],state.p[1]-_sc[1],state.p[2]-_sc[2]).applyQuaternion(bodyOrientation(f.to,_ms).invert()).toArray();} /* deep-local-74 centre scratch + null check, _stopLocal retained fresh */ /* batch94 capture body-fixed contact offset */
-  S.clock.simMs=f.epoch+state.elapsed*1000;f.appliedWarp=dt>0?used/dt:0;
+  S.clock.simMs=f.epoch+state.elapsed*1000;f.appliedWarp=_rawDt>0?used/_rawDt:0; /* deep-local-145 */
   /* Guidance phase interface for the walkthrough/HUD: dispatch on
    * change only, with the full handoff state. */
   const phaseNow=state.propulsion?.guidancePhase||(f.parking?'parking':null);
@@ -10251,7 +10251,7 @@ function startPhysicalTransfer(to,opts={}){
   if(ref&&typeof launchTelemetry!=='undefined'){launchTelemetry.alt=(Math.max(0,ref.altitudeM)/1000).toFixed(1)+' km';launchTelemetry.vel=Math.round(ref.speedRelativeMps*3.6).toLocaleString('en-US')+' km/h';for(const[id,key]of[['lcAlt','alt'],['lcAltM','alt'],['lcVel','vel'],['lcVelM','vel']])setTel(id,launchTelemetry[key]);}
   /* HUD counter stays live after handoff: phase + mission clock fed
      by the transfer step (owner 2026-12-15 — counter vanished). */
-  if(f.fromLaunch&&typeof launchTelemetry!=='undefined'){const met=Math.max(0,(state.missionElapsedOffset||0)+state.elapsed) /* continuous mission clock: handoff carries ascent T+ in missionElapsedOffset; state.elapsed alone reset T+11:11 to T+00:00:07 (owner 2026-12-16) */,d=Math.floor(met/86400),h=Math.floor(met%86400/3600),m=Math.floor(met%3600/60),sec=Math.floor(met%60);launchTelemetry.clock='T+'+(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');launchTelemetry.phase=f.stop||physicalGuidanceLabel(f);for(const[id,key]of[['lcClock','clock'],['lcClockM','clock']])setTel(id,launchTelemetry[key]);const _pp=state.propulsion;if(_pp&&_pp.dryKg>0){launchTelemetry.dvRem=(_pp.ispS*9.80665*Math.log((_pp.dryKg+_pp.fuelKg)/_pp.dryKg)/1000).toFixed(2)+' km/s';setTel('lcDvRem',launchTelemetry.dvRem);}/* Polish39: action shows once for 2 s (owner HUD rule) — the transfer step rewrote lcPhase every frame, pinning the phase name permanently after handoff. Popup only on change; clock/counter stay live. */if(f._phaseShown!==launchTelemetry.phase){f._phaseShown=launchTelemetry.phase;if(typeof lcSetPhase==='function')lcSetPhase(launchTelemetry.phase);}}
+  if(f.fromLaunch&&typeof launchTelemetry!=='undefined'){const met=Math.max(0,(state.missionElapsedOffset||0)+state.elapsed) /* continuous mission clock: handoff carries ascent T+ in missionElapsedOffset; state.elapsed alone reset T+11:11 to T+00:00:07 (owner 2026-12-16) */,d=Math.floor(met/86400),h=Math.floor(met%86400/3600),m=Math.floor(met%3600/60),sec=Math.floor(met%60);launchTelemetry.clock='T+'+(d?d+'d ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');launchTelemetry.phase=f.stop||physicalGuidanceLabel(f);for(const[id,key]of[['lcClock','clock'],['lcClockM','clock']])setTel(id,launchTelemetry[key]);const _pp=state.propulsion;if(_pp&&_pp.dryKg>0){launchTelemetry.dvRem=(_pp.ispS*9.80665*Math.log((_pp.dryKg+_pp.fuelKg)/_pp.dryKg)/1000).toFixed(2)+' km/s';setTel('lcDvRem',launchTelemetry.dvRem);}/* Polish39: action shows once for 2 s (owner HUD rule) — the transfer step rewrote lcPhase every frame, pinning the phase name permanently after handoff. Popup only on change; clock/counter stay live. */launchTelemetry.down='—';launchTelemetry.fuel1='—';launchTelemetry.fuel2='—';launchTelemetry.dvBudget=launchTelemetry.dvRem||'—';for(const[id,key]of[['lcDown','down'],['lcFuel1','fuel1'],['lcFuel2','fuel2'],['lcDvBudget','dvBudget']])setTel(id,launchTelemetry[key]);const _bar=document.getElementById('launchBar');if(_bar)_bar.style.width='0%'; /* deep-local-127 no SECO-frozen secondary HUD */ if(f._phaseShown!==launchTelemetry.phase){f._phaseShown=launchTelemetry.phase;if(typeof lcSetPhase==='function')lcSetPhase(launchTelemetry.phase);}}
   if(f.look==='horizon'){const up=new THREE.Vector3(...P.unit(rel)),_hv=bodyVelocityInto(f.to,S.clock.simMs,_stepVel),v=new THREE.Vector3(state.v[0]-_hv[0],state.v[1]-_hv[1],state.v[2]-_hv[2]).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(0,1,0).projectOnPlane(up);if(v.lengthSq()<1e-6)v.set(1,0,0).projectOnPlane(up);const pitch=-6*Math.PI/180;S.view.destinationView.horizonDirection=v.normalize().multiplyScalar(Math.cos(pitch)).addScaledVector(up,Math.sin(pitch)).toArray();}
   const air=state.air,rv=state.returnVehicle,lander=state.lander;
   const _bankDisp=rv?.phase==='capsule'&&!f.stop?'flex':'none';if(bankCtl.style.display!==_bankDisp)bankCtl.style.display=_bankDisp; /* batch66 */ const _chuteBtn=lcEl('lcChuteRequest');if(_chuteBtn&&rv){const _chuteOff=!!f.stop||rv.phase==='main'||!!rv.failure;if(_chuteBtn.disabled!==_chuteOff)_chuteBtn.disabled=_chuteOff;} /* deep-local-75 audit: chute request live during physical return, off once mains/failure/stop */
@@ -12266,6 +12266,7 @@ function lcContinueDragon(st){
       const _sol={yaw:_hv.cameraOrbit.yaw,pitch:_hv.cameraOrbit.pitch};
       _lc.orbitSolveInto(_hv.cameraOrbit,_desired.toArray(),_base.toArray(),_upR.toArray(),_hv.cameraOrbit.yaw,_sol);
       _hv.cameraOrbit.yaw=_sol.yaw;_hv.cameraOrbit.pitch=_sol.pitch;
+      for(const _m in _hv.eyeOrbits){if(_hv.eyeOrbits[_m]===_hv.cameraOrbit)continue;const _o=_hv.eyeOrbits[_m],_cp=Math.cos(_o.pitch),_des=new THREE.Vector3(_fr.side[0],_fr.side[1],_fr.side[2]).multiplyScalar(Math.sin(_o.yaw)*_cp).addScaledVector(_upR,Math.sin(_o.pitch)).addScaledVector(_axis,Math.cos(_o.yaw)*_cp).normalize();const _s2={yaw:_o.yaw,pitch:_o.pitch};_lc.orbitSolveInto(_o,_des.toArray(),_base.toArray(),_upR.toArray(),_o.yaw,_s2);_o.yaw=_s2.yaw;_o.pitch=_s2.pitch;} /* deep-local-133 every eye stop direction solved, not numbers copied */
      }
     }catch(e){try{window.UniverseFlightRecorder?.event('camera',{mode:_hv.eyeStop,handoffSightlineFallback:String(e.message||e)},true);}catch(_){}}}
     if(_hv.kind==='observer'&&_lc?.lookFromDirection&&_tf.state){try{
@@ -12413,10 +12414,10 @@ function lcMoonWindowData(){
   if(deg!=null&&deg<bestDeg){bestDeg=deg;bestMs=ms;}
  }
  for(let m=-15;m<=15;m++){
-  const ms=bestMs+m*60000,deg=lcMoonPlaneDegAt(ms,inc);
+  const ms=Math.max(S.clock.simMs,bestMs+m*60000),deg=lcMoonPlaneDegAt(ms,inc); /* deep-local-134 window never past */
   if(deg!=null&&deg<bestDeg){bestDeg=deg;bestMs=ms;}
  }
- return{ms:bestMs,nowDeg,bestDeg,waitH:(bestMs-S.clock.simMs)/3600000,inc};
+ bestMs=Math.max(S.clock.simMs,bestMs);return{ms:bestMs,nowDeg,bestDeg,waitH:Math.max(0,(bestMs-S.clock.simMs)/3600000),inc,feasible:bestDeg<=5,planeDvMps:2*7800*Math.sin(bestDeg*Math.PI/360)}; /* deep-local-134 priced feasibility */
 }
 function lcMoonLaunchWindow(){
  const win=lcMoonWindowData();
@@ -12502,13 +12503,13 @@ function lcTrajectoryBubbleInit(){
  b.setAttribute('aria-expanded','false');
  const panel=document.createElement('div');panel.id='trajectoryMapPanel';panel.hidden=true;
  panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b id="lcLiveMapTitle">Live trajectory</b><button id="lcLiveMapClose" type="button" aria-label="Close map" style="min-width:44px">✕</button></div>'
-  +'<canvas id="lcLiveMapCanvas" style="width:100%;height:300px;display:block;border-radius:10px;margin-top:6px"></canvas>'
+  +'<canvas id="lcLiveMapCanvas" style="width:100%;height:min(300px,42dvh);display:block;border-radius:10px;margin-top:6px"></canvas>'
   +'<div id="lcLiveMapText" style="margin-top:6px;font-size:13px"></div>';
  document.body.append(b,panel);
  const canvas=panel.querySelector('#lcLiveMapCanvas'),txt=panel.querySelector('#lcLiveMapText'),title=panel.querySelector('#lcLiveMapTitle');
  const renderLive=()=>{
   const g=lcLiveMapState(S.clock.simMs);if(!g)return;
-  const dpr=Math.min(2,window.devicePixelRatio||1),w=canvas.clientWidth||380,h=300;
+  const dpr=Math.min(2,window.devicePixelRatio||1),w=canvas.clientWidth||380,h=canvas.clientHeight||300; /* deep-local-142 */
   if(canvas.width!==Math.round(w*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
   const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
   window.UniverseTrajectoryMap.drawLive(ctx,w,h,g);
@@ -12618,7 +12619,7 @@ function lcShowWindowChoice(win){
   stopTimer();
   if(mode==='now'){d.remove();lcWindowBypass='now';startLaunch();return;}
   if(lcWindowHolding)return;lcWindowHolding=true;
-  const startMs=S.clock.simMs,span=win.ms-startMs,t0=performance.now(),dur=8000;
+  const startMs=S.clock.simMs,span=Math.max(0,win.ms-startMs), /* deep-local-134 never backward */t0=performance.now(),dur=8000;
   btnHold.disabled=true;btnNow.disabled=true;btnGo.disabled=true;
   const tick=()=>{const f=Math.min(1,(performance.now()-t0)/dur);S.clock.simMs=startMs+span*f;
    mode='now';render();mode='hold';
@@ -13041,7 +13042,7 @@ function lcSeparatedStagePose(L,st,snap,b){
    visible; the assembly pixel culling in the model still protects
    the frame when it is truly subpixel. */
  L.s2.visible=true;
- var _sepEpoch=snap.escape?undefined:lcDragonSepEpoch(st,snap);if(_sepEpoch!==undefined&&L.model?.stage2SeparationLaunch)L.model.stage2SeparationLaunch(Math.max(0,snap.t-_sepEpoch)); /* deep-local-44/113 disconnect visible in launch scene, epoch derived if event missed; escape drift is the model writer's escape mode */
+ var _sepEpoch=snap.escape?undefined:lcDragonSepEpoch(st,snap);if(_sepEpoch!==undefined&&L.model?.stage2SeparationLaunch)L.model.stage2SeparationLaunch(Math.max(0,Math.max(snap.t,st.t||0)-_sepEpoch)) /* deep-local-132 watch clock drives drift */; /* deep-local-44/113 disconnect visible in launch scene, epoch derived if event missed; escape drift is the model writer's escape mode */
  /* Booster pitch from physics — upright when landed, tipped over
     when crashed (LunxModel.boosterPitchAngle, a pure function of
     the live booster phase and pitch). */
@@ -13138,7 +13139,7 @@ function lcDragonSepEpoch(st,snap){
 function lcStage2AgeS(transfer){
  if(transfer&&transfer._handoffElapsed!==undefined&&Number.isFinite(transfer.state?.elapsed))
   return Math.max(0,transfer.state.elapsed-transfer._handoffElapsed);
- return 999;
+ return 0; /* deep-local-132 missing handoff age never retires stage2 */
 }
 function lcSeparationHandoffReady(st,snap){
  var epoch=lcDragonSepEpoch(st,snap);

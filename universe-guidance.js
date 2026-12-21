@@ -128,7 +128,7 @@ function returnAerodynamicsInto(s,air,dt,out){
   r.chuteFailure='main canopy destroyed over its envelope ('+
    Math.round(air.speed)+' m/s, '+Math.round(air.q/100)/10+
    ' kPa; cap 80 m/s, 3.5 kPa)';}
- if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;r.mainStartCdA=baseArea;} /* destroyed drogue: mains alone from capsule area, physics decides */
+ if(air.id==='earth'&&r.phase==='capsule'&&r.drogueDestroyed&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.h<=6000&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.phase='main';r.phaseTime=0;r.drogueSpent=true;r.mainStartCdA=baseArea;} /* deep-local-131 destroyed drogue: mains deploy at altitude/command even over cap (terminal q 6.66kPa > cap made gate unreachable); canopy destruction next step decides */
  if(air.id==='earth'&&r.phase==='capsule'&&!r.drogueDestroyed&&!r.drogueSpent&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.drogueMaxSpeedMps&&air.q<=dragonReturn.drogueMaxQM2&&air.h<=12000&&(r.drogueRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.drogueDeployAltM))){r.phase='drogue';r.phaseTime=0;} /* deep-local-109 manual request queues above 12 km drogue / 6 km main — never in orbit/pre-entry */
  /* deep-local-121 sequence: mains only after the drogue has
   * reefed (drogueReefS dwell) in EVERY path — manual queued
@@ -269,7 +269,7 @@ function capsuleDryKg(s){
   return Math.max(dragonReturn.massKg,
    (s.propulsion.dryKg||0)-6185);
  if(craft&&craft!=='crew-dragon')return null;
- return dragonReturn.massKg;}
+ const sh=heatShield(s.returnVehicle?.shield||s.propulsion?.shieldId||'leo');return dragonReturn.massKg+(sh.extraDryKg||0); /* deep-local-130 lunar shield dry mass stays */}
 function jettisonTrunk(s){const r=s&&s.returnVehicle;if(!r||r.kitAttached)return false; /* deep-local-101 */
  /* deep-local-90: already-jettisoned still enforces capsule
   * mass — skip-out re-entry reset massKg to full stack and
@@ -602,7 +602,7 @@ function advanceDebris(debris,dt,points){
  if(!Array.isArray(debris.fragments)||!debris.fragments.some(f=>f&&f.phase==='falling'&&f.positionM&&f.velocityMps))return; /* deep-local-101 */
  let remaining=Math.min(dt,86400),offset=0;
  while(remaining>1e-9){
-  const h=Math.min(remaining,1),pts=advancePoints(points,offset,1),ptsEnd=advancePoints(points,offset+h,2); /* deep-local-75 layered: pts/ptsEnd live together */ /* deep-local-40: second half-step vs end bodies (Galilean) */
+  const _maxSp=Math.max(1,...debris.fragments.filter(f=>f&&f.phase==='falling'&&f.velocityMps).map(f=>norm(f.velocityMps)));const h=Math.min(remaining,Math.max(.02,Math.min(1,5000/_maxSp))), /* deep-local-139 adaptive debris step */pts=advancePoints(points,offset,1),ptsEnd=advancePoints(points,offset+h,2); /* deep-local-75 layered: pts/ptsEnd live together */ /* deep-local-40: second half-step vs end bodies (Galilean) */
   for(const f of debris.fragments){
    if(!f||f.phase!=='falling'||!f.positionM||!f.velocityMps)continue; /* deep-local-101 */
    f.ageS+=h;
@@ -633,7 +633,7 @@ function advanceDebris(debris,dt,points){
     const dx=f.positionM[0]-b.p[0],dy=f.positionM[1]-b.p[1],
      dz=f.positionM[2]-b.p[2];
     if(Math.sqrt(dx*dx+dy*dy+dz*dz)<=(b.referenceRadius||b.radius)){hit=b;break;}}
-   if(hit){f.phase='impact';
+   if(hit){const _rr=Math.hypot(f.positionM[0]-hit.p[0],f.positionM[1]-hit.p[1],f.positionM[2]-hit.p[2])||1,_rad=hit.referenceRadius||hit.radius;f.positionM=[hit.p[0]+(f.positionM[0]-hit.p[0])/_rr*_rad,hit.p[1]+(f.positionM[1]-hit.p[1])/_rr*_rad,hit.p[2]+(f.positionM[2]-hit.p[2])/_rr*_rad];f.phase='impact'; /* deep-local-139 surface projection */
     const hv=hit.v,om=hit.omega;
     const rx=f.positionM[0]-hit.p[0],ry=f.positionM[1]-hit.p[1],
      rz=f.positionM[2]-hit.p[2];
@@ -1177,7 +1177,7 @@ function predictMoonApproachInto(s,earth,moon,finalBurn,dvAlong,opts,out,sharedP
   const rr=Math.hypot(pp[0],pp[1],pp[2]),
    dx=pp[0]-mp[0],dy=pp[1]-mp[1],dz=pp[2]-mp[2],
    rd=Math.hypot(dx,dy,dz),ce=-mu/(rr*rr*rr),cm=-muM/(rd*rd*rd);
-  let ax=pp[0]*ce+dx*cm,ay=pp[1]*ce+dy*cm,az=pp[2]*ce+dz*cm;
+  let ax=pp[0]*ce+dx*cm,ay=pp[1]*ce+dy*cm,az=pp[2]*ce+dz*cm; /* deep-local-150 flown frame is Earth-centred with Earth fixed at origin: direct terms only, indirect double-counted Moon and broke capture/TEI */
   /* Same J2 as the flown field (M10): prediction without it
    * mis-aimed the final burn by Mm at arrival. */
   const ja=j2AccelInto(pp,mu,J2.earth.eqRadiusM,J2.earth.j2,pole,jaScr);
@@ -1368,7 +1368,7 @@ function predictEarthReturnInto(s,earth,moon,dv,opts,out,sharedPred){
  v[0]=s.v[0]-_ev[0];v[1]=s.v[1]-_ev[1];v[2]=s.v[2]-_ev[2];
  let fuel=prop?prop.fuelKg:0,t=0,burned=0,thrustMag=0;
  const mdot=prop?(Number.isFinite(prop.thrustN)&&prop.thrustN>0?prop.thrustN:1600)/((Number.isFinite(prop.ispS)&&prop.ispS>0?prop.ispS:300)*G0):0;
- let stage=(opts&&opts.toPerilune)?'perilune':(dv?'burn':'coast');
+ let stage=(opts&&opts.toPerilune)?'perilune':(dv?'burn':'coast');let _periluneSkip=Math.max(0,(opts&&opts.periluneSkip)||0); /* deep-local-149 never mutate caller opts */
  let prevVrM=null,prevVrE=null,minR=Infinity,entry=null,prevP=null,prevV=null,prevR=null;
  /* deep-local-74 pooling: ping-pong p/v (prevP/prevV alias the
   * buffer the NEXT step writes; the entry interpolation at the
@@ -1384,7 +1384,7 @@ function predictEarthReturnInto(s,earth,moon,dv,opts,out,sharedPred){
   const rr=Math.hypot(pp[0],pp[1],pp[2]),
    dx=pp[0]-mm.p[0],dy=pp[1]-mm.p[1],dz=pp[2]-mm.p[2],
    rd=Math.hypot(dx,dy,dz),ce=-mu/(rr*rr*rr),cm=-muM/(rd*rd*rd);
-  let ax=pp[0]*ce+dx*cm,ay=pp[1]*ce+dy*cm,az=pp[2]*ce+dz*cm;
+  let ax=pp[0]*ce+dx*cm,ay=pp[1]*ce+dy*cm,az=pp[2]*ce+dz*cm; /* deep-local-150 direct only, matches flown Earth-fixed frame */
   const ja=j2AccelInto(pp,mu,J2.earth.eqRadiusM,J2.earth.j2,pole,jaScr);
   ax+=ja[0];ay+=ja[1];az+=ja[2];
   if(thrustMag){
@@ -1463,17 +1463,17 @@ function predictEarthReturnInto(s,earth,moon,dv,opts,out,sharedPred){
    /* Centre the finite TEI burn on perilune (see
     * timeToPeriluneS): start half a burn early. Skipped
     * perilunes never start the burn. */
-   if(dv&&!(opts&&opts.periluneSkip>0)&&rM<1.6e7&&
+   if(dv&&!(_periluneSkip>0)&&rM<1.6e7&&
       timeToPeriluneS(rMVec,vMVec,muM)<=Math.abs(dv)/2/
       ((Number.isFinite(prop.thrustN)&&prop.thrustN>0?prop.thrustN:1600)/(prop.dryKg+fuel)))stage='burn';
    else if(prevVrM!==null&&prevVrM<0&&vrM>=0&&rM<1.6e7){
     /* periluneSkip: coast through N perilunes before the
      * burn — phase-adjust search prices TEI geometry at
      * future perilunes, not just the next one. */
-    if((opts&&opts.periluneSkip)>0)opts.periluneSkip--;
+    if(_periluneSkip>0)_periluneSkip--;
     else stage=dv?'burn':'coast';
    }
-   else if(t>6*86400&&!(opts&&opts.periluneSkip>0))
+   else if(t>6*86400&&!(_periluneSkip>0))
     stage=dv?'burn':'coast';
    prevVrM=vrM;
   }
@@ -3129,8 +3129,7 @@ function finitePropulsionCmd(s,target,points){
      * apoapsis is not tightened while waiting for the TEI
      * window. It burns real reserve, which is why the TEI
      * candidate grid includes near-available delta-v. */
-    if(prop.guidancePhase==='return-wait'&&apoM>3.5e7&&cosNuM>Math.cos(1.2)&&prop.fuelKg>400)
-     return _cmdUnitScaled(vMVec,-1e6);
+    if(prop.guidancePhase==='return-wait'&&apoM>3.5e7&&cosNuM>Math.cos(1.2)&&prop.fuelKg>Math.max(400,((prop.dryKg||10000)+prop.fuelKg)*(1-Math.exp(-320/((prop.ispS||300)*G0))))){if(prop._retApoMaintBurned===undefined)startBurn(prop,'_retApoMaint');if(trackBurn(prop,'_retApoMaint')<250)return /* deep-local-150 load-bearing maintenance, reserve floor is guard */ _cmdUnitScaled(vMVec,-1e6);} /* deep-local-138 TEI reserve floor + cap */
     /* Periapsis maintenance while waiting: Earth perturbation
      * decays the elliptical capture orbit's perilune every
      * orbit (lunar-shield proof: osculating periapsis 970 km
@@ -3588,7 +3587,7 @@ function finitePropulsionCmd(s,target,points){
      rv.entryBankDeg=Math.max(0,Math.min(105,65+(gammaDeg+6.3)*65));
     if(v<3500)rv.bankCommandRad=0;
     else{
-     let bankDeg=rv.entryBankDeg===undefined?65:rv.entryBankDeg;
+     let bankDeg=rv.entryBankDeg===undefined?(v>9000?65:30):rv.entryBankDeg; /* deep-local-137 LEO bank class, not lunar default */
      if(s.load>5.8)bankDeg=Math.max(0,bankDeg-(s.load-5.8)*60);
      if(gammaDeg>-1.5&&v>6500&&altM>55000)
       bankDeg=Math.min(120,bankDeg+50);
@@ -3686,7 +3685,7 @@ function finitePropulsionCmd(s,target,points){
     * alignment never fired (proof: phasing 140 days, plane
     * angle growing). Burning at the node near perigee also
     * pulls a drifted perigee back toward the node. */
-   if(_planeAngle>0.61&&rApo<bodies.earth[0]+2e7){prop._planeWait=true;return _cmdZero();} /* deep-local-110 plane>35deg: coast nodal regression, no prograde campaign (owner 52.9->56.1, 624m/s apo2735) */ prop._planeWait=false;
+   if(_planeAngle>0.61&&rApo<bodies.earth[0]+2e7){prop._planeWait=true;if(prop._planeWaitSince===undefined)prop._planeWaitSince=s.elapsed;prop._planeWaitS=s.elapsed-prop._planeWaitSince;prop._planeWaitInfeasible=prop._planeWaitS>2*86400; /* deep-local-135 bounded wait, declared infeasible, parking maintained */ if(rPeri<bodies.earth[0]+260000&&prop.fuelKg>250)return parkingMaintenanceCmd(s,earth);return _cmdZero();} prop._planeWait=false;prop._planeWaitSince=undefined;prop._planeWaitInfeasible=false;
    const nodeArc=!_moonNormal||_planeAngle<=0.05||
     Math.abs(_dotUnit(rVec,_moonNormal))<0.15; /* takeover-8 */
    const perigeeSide=_planeAngle<=0.05||e<0.1||dot(rVec,eVec)>0;

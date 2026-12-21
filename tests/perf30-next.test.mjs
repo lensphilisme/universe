@@ -17,7 +17,7 @@ test('tile refinement coarsens with altitude in displayed pixels', () => {
   assert.equal(Tiles.refinePolicy(true, 8000, 416).errorThreshold, 6);
   assert.equal(Tiles.refinePolicy(true, 28000, 416).errorThreshold, 8);
   assert.equal(Tiles.refinePolicy(true, 193000, 416).errorThreshold, 12);
-  assert.equal(Tiles.refinePolicy(false, 28000, 768).errorThreshold, 4);
+  assert.equal(Tiles.refinePolicy(false, 28000, 768).errorThreshold, 6);
 });
 
 test('tile builds stagger and incomplete sets evict under pressure', () => {

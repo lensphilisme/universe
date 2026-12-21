@@ -89,7 +89,7 @@ function detachSharedTileAttrs(g){
  * budget can actually complete; descent restores the fine target.
  * Desktop policy is unchanged. */
 function refinePolicy(mobile,h,bufferHeight){
- if(!mobile)return {screenH:Math.max(720,Math.min(1080,bufferHeight||720)),errorThreshold:4,pruneTicks:8,disposeBudget:Infinity};
+ if(!mobile)return {screenH:Math.max(720,Math.min(1080,bufferHeight||720)),errorThreshold:h>50000?8:h>15000?6:4,pruneTicks:8,disposeBudget:Infinity}; /* deep-local-146 desktop orbital demand fits residency */
  /* Altitude tiers (owner MAX-Q kill 2026-12-15: at 28 km the h<50 km
    fine target demanded deep refinement against 112 slots, queue 38,
    loading 0, fps 3.6-4.2 p95 255 ms, tab killed). Error is in

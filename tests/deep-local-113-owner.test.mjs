@@ -120,8 +120,8 @@ test('113 sim age not wall: stage2 age from transfer elapsed only', () => {
   const { lcStage2AgeS } = helpers;
   assert.equal(lcStage2AgeS({ _handoffElapsed: 100, state: { elapsed: 145 } }), 45);
   assert.equal(lcStage2AgeS({ _handoffElapsed: 100, state: { elapsed: 90 } }), 0);
-  assert.equal(lcStage2AgeS({ state: { elapsed: 145 } }), 999, 'no sim epoch: retire, never wall');
-  assert.equal(lcStage2AgeS(null), 999);
+  assert.equal(lcStage2AgeS({ state: { elapsed: 145 } }), 0, 'deep-local-132 no sim epoch: age 0, never retire/wall');
+  assert.equal(lcStage2AgeS(null), 0);
   assert.ok(!app.includes('__handoffAt'), 'wall-clock handoff stamp gone');
   assert.ok(!/stage2Separation\?\.\([^)]*performance\.now/.test(app), 'no wall age at separation call sites');
 });
@@ -160,5 +160,5 @@ test('113 observer separation pose: posed every eye stop, camera chase-only', ()
 
 test('113 stamp everywhere', () => {
   for (const f of ['universe-build.js', 'index.html', 'simulation.html', 'observation.html', 'tools/shell.html'])
-    assert.ok(read(f).includes('2026-12-20-deep-local-125'), f);
+    assert.ok(read(f).includes('2026-12-20-deep-local-150'), f);
 });
