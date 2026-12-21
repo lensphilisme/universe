@@ -7,7 +7,7 @@ const P = globalThis.UniversePhysics;
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('119 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
+  assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
 });
 
 test('119 shipBeta: mass/architecture in every phase, never generic 350', () => {

@@ -436,6 +436,6 @@ test('105 source pins: annotations present, stamp 105', () => {
   assert.match(integ, /\{ essential: true, onCancel: function \(err\)/);
   assert.doesNotMatch(integ, /UniverseQueueTextureUpload\(t, function \(\) \{ onLoad\(t\); \}\)/,
     'no handler-less integration upload remains');
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-20-deep-local-151'/,
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-21-deep-local-153'/,
     'stamp not bumped by tranche C');
 });

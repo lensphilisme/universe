@@ -29,5 +29,5 @@ test('deep-local-53 split app/style worlds',()=>{
  assert.ok(read('observation-app.js').includes("__UNIVERSE_ENTRY_LOCK='observation'"));
  assert.ok(read('renderer-bootstrap.js').includes('simulation-app.js'));
  assert.ok(read('tools/build-entries.mjs').includes('filterCss'));
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
+ assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
 });

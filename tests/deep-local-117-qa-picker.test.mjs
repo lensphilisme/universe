@@ -8,7 +8,7 @@ const { PICKER_PARAMS, pickerHref } = require('../picker.js');
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('117 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
+  assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
 });
 
 test('117 picker forwards only target-world allowlisted params', () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import '../universe-physics.js';import '../universe-guidance.js';import '../universe-dragon-return.js';
 const P=globalThis.UniversePhysics,D=globalThis.UniverseDragonReturn;
-const STAMP='2026-12-20-deep-local-151';
+const STAMP='2026-12-21-deep-local-153';
 function ship(rv){return {p:[0,0,0],v:[0,0,0],returnVehicle:Object.assign({type:'dragon-earth',phase:'capsule',phaseTime:0,massKg:9500,chutesArmed:true,autoChutes:true},rv)};}
 const air=(h,speed)=>({id:'earth',h,speed,q:0.5*1.0*speed*speed*0.01,relative:[0,0,-speed],up:[0,0,1]});
 test('121 guidance: manual both-requested low/slow fires drogue first, mains after reef dwell',()=>{
@@ -35,4 +35,4 @@ test('121 dragon-return solver: late slow descent still sequences drogue then ma
  assert.equal(s.phase,'sea-level-contact');
  assert.ok(s.speedRel<15);
 });
-test('121 stamp',()=>{assert.equal(STAMP,'2026-12-20-deep-local-151');});
+test('121 stamp',()=>{assert.equal(STAMP,'2026-12-21-deep-local-153');});
