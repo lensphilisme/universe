@@ -5045,7 +5045,7 @@ function animate(now){if(pageSuspended)return;frameRequest=requestAnimationFrame
  syncClockProfile();                 // clamp tab-switch / hiccup jumps
 /* deep-local-98/100: Newtonian advance + dead flight guard retired (flight.active never set) */
  if(!S.clock.paused){if(assetParityEpoch===null&&!S.flight.physicalTransfer){
-  var poweredLaunch=S.flight.launchActive&&launchState&&((!launchState.done&&!launchState.handedOff)||(launchState.returnMission&&!launchState.returnMission.done)); /* deep-local-8: terminal count too — owner warp 86400 at T-5 raced simMs a day/s while mission capped, desync + ascent unseen */ /* batch137 bounded epoch pre-handoff */
+  var poweredLaunch=S.flight.launchActive&&launchState&&((!launchState.done&&!launchState.handedOff)||launchState.handoffStaging||(launchState.returnMission&&!launchState.returnMission.done)); /*151*/ /* deep-local-8: terminal count too — owner warp 86400 at T-5 raced simMs a day/s while mission capped, desync + ascent unseen */ /* batch137 bounded epoch pre-handoff */
   S.clock.simMs+=(poweredLaunch?launchClockStep(dt):dt*S.clock.speed*S.clock.dirSign)*1000; /* deep-local-25: staging froze clock 11:11-11:14 — one space, clock never pauses for load */ /* staging=load, not flight time: no clock jump */ /* polish37: credited dt only — warp never catches up across an interruption */
  } visT+=dt;
   /* Polish28: glare does not pulse — the old sin() breathing of the glow sprite was invented motion. Static disclosed glare, observatory only. */}
