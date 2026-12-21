@@ -296,5 +296,5 @@ test('112 HUD CSS: no force-hide remnants, bubble/map/icon row live, panels yiel
 
 test('112 stamp everywhere', () => {
   for (const f of ['universe-build.js', 'index.html', 'simulation.html', 'observation.html', 'tools/shell.html'])
-    assert.ok(read(f).includes('2026-12-20-deep-local-150'), f);
+    assert.ok(read(f).includes('2026-12-20-deep-local-151'), f);
 });

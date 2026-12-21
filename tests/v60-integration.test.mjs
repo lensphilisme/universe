@@ -169,7 +169,7 @@ test('clipFractions: physics events drive separation, dragon, nose, landing',()=
   mission:{events:[{type:'sep',t:139},{type:'dragonsep',t:593},
    {type:'touchdown',t:535}]}});
  assert.equal(fr['V26_Dragon_separation'],1);
- assert.equal(fr['V26_Dragon_nose_cone_open'],0.5); /* opens after sep clip */
+ assert.equal(fr['V26_Dragon_nose_cone_open'],0); /* deep-local-151 closed, no docking state */
  assert.equal(fr['V26_Landing_leg_deployment'],1);
  assert.equal(fr['V26_First_stage_landing_visual'],1);
  assert.equal(fr['V26_Parachute_compartment_and_deployment'],0,
