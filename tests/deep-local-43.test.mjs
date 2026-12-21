@@ -10,7 +10,7 @@ test('deep-local-43 propulsion real: 2562kg, recessed ports, no central engine',
  assert.equal(D.wrench('abort').rated,568000);
 });
 test('deep-local-43 realism: slim sunk pods, turbulent abort plume, pale Draco',()=>{
- assert.match(src,/1\.878\+depth/);assert.match(src,/hot\*z\*\(\.62\+flutter\)/);
+ assert.match(src,/1\.878\+depth/);assert.match(src,/aHot\*z\*\(\.62\+flutter\)/);
  assert.match(src,/vec3\(\.99,\.96,\.90\)/);assert.match(src,/flatShading:false/);
  assert.doesNotMatch(src,/2\.045/);
 });

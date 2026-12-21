@@ -26,5 +26,5 @@ test('corrective: both exhaust lights restored, no single-light sum',()=>{
  assert.match(read('app.js'),/g\.add\(exhaust,exhaust2\)/);
  assert.match(read('lunx-launch.js'),/L\.exhaust2\.intensity=100\*thrust2/);});
 test('one stamp everywhere',()=>{
- assert.match(read('universe-build.js'),/2026-12-20-deep-local-151/);
+ assert.match(read('universe-build.js'),/2026-12-21-deep-local-153/);
  assert.ok(!read('index.html').includes('perf30-all-1'));});

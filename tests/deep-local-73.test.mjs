@@ -99,8 +99,8 @@ test('73 dead six retired outright (deep-local-78), stamp 78',()=>{
   assert.ok(!page.includes('src="'+f),f);
  assert.ok(page.includes('src="universe-orbital-env.js'),'orbital reflection kept in Observation');
  assert.match(page,/var TOTAL=35,/); /* shell 70 - 35 obs excludes; sim-observation retired */
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
- assert.ok(read('index.html').includes('2026-12-20-deep-local-151'));
- assert.ok(read('simulation.html').includes('2026-12-20-deep-local-151'));
- assert.ok(page.includes('2026-12-20-deep-local-151'));
+ assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('index.html').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('simulation.html').includes('2026-12-21-deep-local-153'));
+ assert.ok(page.includes('2026-12-21-deep-local-153'));
 });

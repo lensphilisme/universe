@@ -253,7 +253,7 @@ test('script diet: preloads present, defer-all preserves order (deep-local-73)',
   // before app.js binds controls by id). Was 57 with universe-heavy.js,
   // universe-observation.js and universe-flight-recorder.js.
   assert.ok(!scripts.includes('universe-transit.js') && !scripts.includes('universe-retarget.js'), 'deep-local-98 dead transit/retarget stay deleted');
-  assert.equal(scripts.length, 65, 'no script added or dropped'); // 65 since deep-local-99 retired sim-observation (66 since deep-local-98 transit+retarget) (68 since deep-local-85 augments)
+  assert.equal(scripts.length, 66, /*153 universe-components Simulation-only*/ 'no script added or dropped'); // 65 since deep-local-99 retired sim-observation (66 since deep-local-98 transit+retarget) (68 since deep-local-85 augments)
 });
 
 test('allocation spot-fix: launch frame loop uses the lcEl cache', () => {

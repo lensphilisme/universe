@@ -37,9 +37,9 @@ test('76-alloc golden: Falcon 9 full mission bit-identical', () => {
 
 test('76-alloc golden: Falcon Heavy cores bit-identical', () => {
   const r = Falcon.runMission({ vehicle: 'falcon-heavy', dragonMassKg: 37530 });
-  assert.equal(r.steps, 10204);
+  assert.equal(r.steps, 10223); /* deep-local-153 component physics */
   assert.deepEqual(r.finalState.position,
-    [3953687.1282897694, 4503823.95242578, 2161843.865118759]);
+    [3955442.6398158963, 4501612.466526092, 2163238.2495562364]);
   assert.deepEqual(r.finalState.cores.map((c) => ({
     id: c.id, phase: c.phase, prop: c.propellantKg,
     td: c.touchdownSpeed, miss: c.missDistanceM,
@@ -143,10 +143,10 @@ test('76-alloc golden: Dragon nominal return bit-identical', () => {
   assert.equal(steps, 6514); /* deep-local-121 smooth reef+dwell */
   assert.equal(snap.phase, 'sea-level-contact');
   assert.equal(snap.t, 3256.9634526371956);
-  assert.deepEqual(snap.position, [-6314892.759392036, -843664.884523488, 0]);
-  assert.deepEqual(snap.velocity, [68.85753171340285, -459.5099128085921, 0]);
-  assert.equal(snap.contact.speedMps, 7.401593345873119);
-  assert.equal(snap.contact.downrangeM, 19348114.8746688);
+  assert.deepEqual(snap.position, [-6314892.759391966, -843664.884524021, 0]);
+  assert.deepEqual(snap.velocity, [68.85753171344167, -459.50991280858625, 0]);
+  assert.equal(snap.contact.speedMps, 7.401593345873189);
+  assert.equal(snap.contact.downrangeM, 19348114.874669336);
 });
 
 test('76-alloc golden: Dragon steep/fragile breakup debris bit-identical', () => {
@@ -160,11 +160,11 @@ test('76-alloc golden: Dragon steep/fragile breakup debris bit-identical', () =>
   assert.equal(snap.debris.impacted, 11);
   const f0 = snap.debris.fragments[0];
   assert.deepEqual(f0.positionM,
-    [-5576983.791808616, 3079995.9414772377, -139.99866441578118]);
+    [-5576983.791808618, 3079995.9414772326, -139.99866441577808]);
   assert.deepEqual(f0.velocityMps,
-    [-148.98765125558398, -448.57677400208945, 0.0019046495427289295]);
-  assert.equal(f0.heatLoadJm2, 70461520.16446052);
-  assert.equal(f0.impactSpeedMps, 86.44121708082687);
+    [-148.98765125558526, -448.57677400208854, 0.0019046495427288471]);
+  assert.equal(f0.heatLoadJm2, 70461520.16446409);
+  assert.equal(f0.impactSpeedMps, 86.44121708082491);
 });
 
 test('76-alloc golden: Dragon weather return + snapshot isolation', () => {
@@ -184,11 +184,11 @@ test('76-alloc golden: Dragon weather return + snapshot isolation', () => {
   assert.equal(n, 5646); /* deep-local-121 */
   assert.equal(s.phase, 'impact');
   assert.deepEqual(s.position,
-    [-6060800.119024885, 1962666.438432709, -65447.44974249249]);
+    [-6060800.119024966, 1962666.4384324611, -65447.44974249344]);
   assert.deepEqual(s.weather, {
-    eastMps: 3.422391206816519, northMps: 14.064781970809916,
-    densityMultiplier: 1.025712330816687,
-    windMps: [-1.1918220649267348, -3.211416697922592, 14.06403983273556],
+    eastMps: 3.42239120681596, northMps: 14.064781970810195,
+    densityMultiplier: 1.0257123308166893,
+    windMps: [-1.1918220649264355, -3.211416697922106, 14.064039832735839],
     source: 'synthetic weather', observed: false,
   });
   /* Pooled internal weather must not rewrite a held snapshot. */

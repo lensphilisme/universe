@@ -217,7 +217,7 @@ test('89A settings keys are per-world; legacy is Observation-only read-fallback'
 
 function runDestHandler({ transfer, value = 'moon', startResult = true }) {
   const start = app.indexOf("lcBind('lcMissionDestination','onchange',function(){");
-  const end = app.indexOf('prebuildDestinationAtPadIdle();});', start);
+  const end = app.indexOf('/*153 pad destination choice records intent only', start);
   assert.ok(start > 0 && end > start, 'destination handler found');
   const body = app.slice(start, end);
   assert.ok(!body.includes('.stop=null'), 'handler never clears the stop pin');
@@ -233,7 +233,7 @@ function runDestHandler({ transfer, value = 'moon', startResult = true }) {
     prebuildDestinationAtPadIdle: () => {},
     lcBind: (id, evt, fn) => { sandbox.__handler = fn; },
   };
-  vm.runInNewContext(body + 'prebuildDestinationAtPadIdle();});', sandbox);
+  vm.runInNewContext(body + '});', sandbox);
   const el = { value, selectedIndex: 1,
     options: [{ textContent: 'Earth orbit' }, { textContent: 'Moon orbit' }] };
   sandbox.__handler.call(el);

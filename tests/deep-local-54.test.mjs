@@ -33,7 +33,7 @@ test('deep-local-54 marker tranche: other-world code stripped to stubs',()=>{
  assert.ok(obs.includes('var launchClockStep=function')&&obs.includes('var launchTelemetry=')) /* deep-local-64 stub */; // shared clock/telemetry kept
  assert.ok(sim.length<app.length-140000,'sim bundle shrinks: '+sim.length+' vs '+app.length);
  assert.ok(obs.length<app.length-180000,'obs bundle shrinks: '+obs.length+' vs '+app.length);
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
+ assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
 });
 test('deep-local-54 lcFuelPlan never undefined/throws without Vehicles',()=>{
  const app=read('app.js');

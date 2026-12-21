@@ -27,7 +27,7 @@ test('deep-local-68 destination/surface tranches + gaps',()=>{
  assert.ok(app.includes('function travelOvHidden()')); /* G6 cache sentinel */
  assert.ok(!app.includes("!document.getElementById('travelOv')?.hidden)||window.UniverseTransit"));
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
+ assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
  assert.equal((sim.match(/S\.view\.mode/g)||[]).length,22); /* deep-local-80 measured-asteroid fetch stripped -1 */ /* deep-local-75 tranche2 inSolarMode stripped -11 */ /* deep-local-75 syncClockUI/measureLabelClear stripped -2 */ /* deep-local-73 chainVisible/groupVisibleFor stripped */
  assert.equal((obs.match(/S\.view\.mode/g)||[]).length,89); /* deep-local-98: -1 dead flight mode read */
 });

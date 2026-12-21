@@ -45,5 +45,5 @@ test('selective restore reads slices in byte-offset order',()=>{
 
 test('leaving launch clears a streaming restore overlay',()=>{
   assert.match(app,/launchAssetGate'\)\?\.dataset\.state==='streaming'\)setLaunchAssetGate\('ready'\)/);
-  assert.match(model,/reset\(\)\{this\.releaseAdoptedCapsule\(\);streamLoading\(false\);/);
+  assert.match(model,/reset\(\)\{resetComponentRegistry\(\);this\.releaseAdoptedCapsule\(\);streamLoading\(false\);/);
 });

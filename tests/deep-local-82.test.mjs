@@ -32,8 +32,8 @@ test('82 Node require env yields full API; library in neither world',()=>{
  assert.ok(read('tools/shell.html').includes('src="universe-env-library.js'));
  for(const m of ['simulation/manifest.json','observation/manifest.json'])
   assert.ok(JSON.parse(read(m)).excludeScripts.includes('universe-env-library.js'),m);
- assert.match(read('tools/shell.html'),/var TOTAL=70,/); /* sim-observation retired */
- assert.match(read('simulation.html'),/var TOTAL=61,/);
+ assert.match(read('tools/shell.html'),/var TOTAL=71,/); /* sim-observation retired */
+ assert.match(read('simulation.html'),/var TOTAL=62,/);
  assert.match(read('observation.html'),/var TOTAL=35,/);
  /* Caller inventory: Simulation bundle UniverseEnv symbols are core;
     Observation may also use its augment (deep-local-85 shadowOccludersFor). */

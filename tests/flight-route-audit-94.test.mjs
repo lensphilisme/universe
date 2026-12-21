@@ -181,7 +181,8 @@ test('guidance: deployed canopy over cap is destroyed by physics', () => {
   P.returnAerodynamics(s,
     { ...air, h: 1500, speed: 60, q: 2000, relative: [-60, 0, 0] }, 0.1);
   assert.equal(r.phase, 'main');
-  // main over cap destroys too
+  // main over cap destroys too (full reef; reefed opening load is 152 law)
+  r.phaseTime=20;
   P.returnAerodynamics(s,
     { ...air, h: 1500, speed: 120, q: 6000, relative: [-120, 0, 0] }, 0.1);
   assert.equal(r.mainDestroyed, true);
