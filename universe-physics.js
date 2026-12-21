@@ -226,7 +226,8 @@ function stepCapS(s,points){
    * r->0 drove it to zero, hanging an impact trajectory
    * in unbounded substeps (Mars cruise proof). */
   const r=Math.max(Number.isFinite(b.radius)&&b.radius>0?b.radius:1,Math.sqrt(dx*dx+dy*dy+dz*dz));
-  cap=Math.min(cap,phaseErrorStepCapS(b.mu,r));}
+  cap=Math.min(cap,phaseErrorStepCapS(b.mu,r));
+  if(b.id==='earth'&&r-(b.radius||6371000)<130000)cap=Math.min(cap,.5); /* deep-local-140 any descent entry cadence */}
  return cap;
 }
 /* Substep body advance: points/target are the state at the

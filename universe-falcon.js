@@ -1720,8 +1720,7 @@
          * upper stage had no state at all and the booster froze
          * as 'aborted', so the first stage vanished and the
          * capsule hung immobile after the 6 s burn. */
-        if(!spentUpper)spentUpper={pos:main.pos.slice(),vel:main.vel.slice(),
-          mass:VEHICLE.stage2.dryMassKg+s2Prop+kitKg,propellantKg:s2Prop,kitKg}; /* deep-local-122 kit rides the spent upper */
+        if(!spentUpper){const _ax=dirOfPitchPlane(main.pitch,derived(main.pos,main.vel).frame),_um=VEHICLE.stage2.dryMassKg+s2Prop+kitKg,_rel=separationVelocities(main.vel,_ax,capsuleMassKg,_um,0.5);spentUpper={pos:main.pos.slice(),vel:_rel.aft.slice(),mass:_um,propellantKg:s2Prop,kitKg};main.vel=_rel.forward;} /* deep-local-136 momentum separation impulse, never coincident */
         for(const c of sideCores)if(c.phase==='attached'){copy3(c.pos,main.pos);copy3(c.vel,main.vel);c.propellantKg=sideProp;c.phase='aborted';}
         if(onPad)main.pitch=Math.PI/2;
         phase='dragon-escape';applied.abort=true;applied.dragonEscape=true;

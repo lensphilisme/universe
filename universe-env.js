@@ -632,7 +632,7 @@ var STAR_BIN_MAG = [-0.5, 0.75, 2.25, 3.75, 5.5];
 var SKY_BASE_EXPOSURE = 1.06;
 function skyRig(o) {
   o = opts(o);
-  var sunAlt = num(o.sunElevationDeg, -90);
+  var sunAlt = num(o.sunElevationDeg, 90); /* deep-local-141 fail closed daylight */
   var altM = Math.max(0, num(o.altitudeM, 0));
   var kind = typeof o.kind === 'string' ? o.kind : 'earth';
   var cabin = !!o.cabin;
@@ -648,7 +648,7 @@ function skyRig(o) {
     limitingMag: mLim,
     deepSkyOpacity: starVisibility(5.5, mLim),
     starOpacity: starVisibility(2.25, mLim),
-    daylight: sunAlt > 0 && altM < 80000 && kind !== 'airless'
+    daylight: sunAlt > 0 && altM < (kind==='mars'?60000:80000) && kind !== 'airless'
   };
 }
 

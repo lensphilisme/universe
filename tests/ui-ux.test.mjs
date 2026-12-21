@@ -349,7 +349,7 @@ test('flight HUD collapses to one small bubble; the bubble opens it, nothing hid
   assert.match(html, /<button id="launchHudBubble" type="button" aria-label="Flight data — show HUD" title="Flight data" aria-expanded="false">🎛️<\/button>/);
   assert.match(css, /#launchHudBubble\{position:fixed;top:calc\(12px \+ env\(safe-area-inset-top\)\);right:calc\(12px \+ env\(safe-area-inset-right\)\);[^}]*width:44px;height:44px;[^}]*border-radius:50%/);
   assert.match(css, /body\.launching #launchHudBubble\{display:flex\}/);
-  assert.match(css, /body\.launching:not\(\.launch-hud-open\) #launchHud,body\.launching:not\(\.launch-hud-open\) #launchBtns\{display:none!important\}/);
+  assert.match(css, /body\.launching:not\(\.launch-hud-open\) #launchHud>\*:not\(\.lmini\)\{display:none!important\}/); /* deep-local-127/150 collapsed live mini-counter */
   // The HUD never gets a background, even where backdrop-filter is
   // unsupported: #launchHud is deliberately excluded from the fallback.
   assert.doesNotMatch(css, /@supports not \(\(backdrop-filter[^}]*#launchHud/);

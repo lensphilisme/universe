@@ -317,13 +317,19 @@
    * not capture/return, or already returning, read INTERCEPT.
    * One verdict law: Moon state, captured, returning, fuel
    * reach, round-trip dv margin, plane — in that order. */
+  function remainingRequiredMps(phase,total){ /* deep-local-128 phase-aware remaining price */
+    if(total==null)return null; var ph=String(phase||'pad');
+    if(ph.indexOf('return-')===0||ph==='earth-entry')return Math.min(total,100);
+    if(ph==='lunar-orbit'||ph==='arrival'||ph==='lunar-circularise'||ph==='return-wait')return Math.min(total,350);
+    if(ph==='departure'||ph==='phasing'||ph==='final'||ph==='transfer'||ph==='phase-adjust')return Math.min(total,950);
+    return total; }
   function plannerVerdict(o) {
     var inp = (o && typeof o === 'object') ? o : {};
     var phase = typeof inp.phase === 'string' ? inp.phase : 'pad';
     var planeDeg = planeDegOf(inp.planeDeg);
     var dvAvail = typeof inp.dvAvailableMps === 'number' && Number.isFinite(inp.dvAvailableMps) ? Math.max(0, inp.dvAvailableMps) : null;
-    var dvReq = typeof inp.dvRequiredMps === 'number' && Number.isFinite(inp.dvRequiredMps) && inp.dvRequiredMps > 0 ? inp.dvRequiredMps : null;
-    var margin = dvAvail != null && dvReq != null ? dvAvail - dvReq : null;
+    var dvReqTotal = typeof inp.dvRequiredMps === 'number' && Number.isFinite(inp.dvRequiredMps) && inp.dvRequiredMps > 0 ? inp.dvRequiredMps : null; var dvReq = remainingRequiredMps(phase,dvReqTotal);
+    var margin = dvAvail != null && dvReq != null ? dvAvail - dvReq : (dvAvail!=null&&['departure','phasing','final','transfer','phase-adjust'].includes(phase)?dvAvail-950:null); /* deep-local-150 underway floor */
     var returning = phase.indexOf('return-') === 0 || phase === 'earth-entry';
     var verdict, intercept = false;
     if (!inp.moonValid) verdict = 'MISS — no Moon state';
@@ -353,7 +359,7 @@
       ? Math.max(0, inp.dvAvailableMps) : null; /* deep-local-98/101: '' coerced to 0 and read FUEL SHORT */
     var apoKm = reachableApoKm(dvAvailableMps, parkingAltKm);
     var moonDistKm0 = moonDistM / 1000;
-    var fuelShort = !captured && dvAvailableMps != null && apoKm < moonDistKm0;
+    var shipDistKm0=inp.shipRel?Math.hypot(fin(inp.shipRel[0]),fin(inp.shipRel[1]),fin(inp.shipRel[2]))/1000:0; var underway=(phase==='departure'||phase==='phasing'||phase==='final'||phase==='transfer'||phase==='phase-adjust'); var fuelShort = !captured && !underway && dvAvailableMps != null && Math.max(apoKm,shipDistKm0) < moonDistKm0; /* deep-local-128 energy already bought counts */
     var planner = plannerVerdict({ moonValid: moonValid, captured: captured,
       fuelShort: fuelShort, planeDeg: planeDeg, phase: phase,
       dvAvailableMps: dvAvailableMps, dvRequiredMps: inp.dvRequiredMps });
@@ -542,7 +548,7 @@
     schematicFrac: schematicFrac,
     reachableApoKm: reachableApoKm,
     liveGeometry: liveGeometry,
-    plannerVerdict: plannerVerdict,
+    plannerVerdict: plannerVerdict, remainingRequiredMps: remainingRequiredMps,
     drawLive: drawLive
   };
 });

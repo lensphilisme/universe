@@ -102,8 +102,10 @@ function plan(declaredFuelKg,capsuleMassKg,destination,shieldId,spacecraftId){
   * this field. `sufficient` kept for callers, now labelled
   * by departureOnly/captureIncluded so a Jupiter/Mars plan
   * can never read as a priced orbit. */
+ const missionExtraDvMps=destination==='moon'?550:0; /* deep-local-148 capture+TEI+corrections estimate */
+ const requiredMissionDvMps=requiredDvMps+missionExtraDvMps;
  const departureOnly=requiredDvMps>0;
- return{spacecraft:craft.id||'crew-dragon',declaredKg,onboardKg,capacityKg,capacityExceededKg,kitTankDryKg,architecture,capacityWarning,thrustN:craft.thrustN,ispS,fuelKg,dryKg,dryFloorKg:dryFloor,capsuleKg,capsuleInputKg,capsuleFloorKg,belowDryFloor,dryFloorEnforced:belowDryFloor,capsuleWarning,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Number.isFinite(kitRaw)?kitRaw:declaredKg,dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps,sufficientForDeparture:dvMps>=requiredDvMps,departureOnly,captureIncluded:false,destination:typeof destination==='string'?destination.slice(0,64):null};
+ return{spacecraft:craft.id||'crew-dragon',declaredKg,onboardKg,capacityKg,capacityExceededKg,kitTankDryKg,architecture,capacityWarning,thrustN:craft.thrustN,ispS,fuelKg,dryKg,dryFloorKg:dryFloor,capsuleKg,capsuleInputKg,capsuleFloorKg,belowDryFloor,dryFloorEnforced:belowDryFloor,capsuleWarning,shield:shield.id,shieldAblativeKg:shield.ablativeKg,shieldExtraDryKg:shield.extraDryKg,flownMassKg,kitKg:Number.isFinite(kitRaw)?kitRaw:declaredKg,dvMps,requiredDvMps,requiredFuelKg,sufficient:dvMps>=requiredDvMps,sufficientForDeparture:dvMps>=requiredDvMps,departureOnly,captureIncluded:destination==='moon',requiredMissionDvMps,missionExtraDvMps,sufficientForMission:dvMps>=requiredMissionDvMps,destination:typeof destination==='string'?destination.slice(0,64):null};
 }
 /* deep-local-98: the exported catalog was mutable — one poisoned
  * entry (thrust/isp) repriced every later plan. Freeze entries,

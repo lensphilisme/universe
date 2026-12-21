@@ -8,7 +8,7 @@ const lunx=readFileSync(new URL('../lunx-model.js',import.meta.url),'utf8');
 const phys=readFileSync(new URL('../universe-physics.js',import.meta.url),'utf8')+readFileSync(new URL('../universe-guidance.js',import.meta.url),'utf8');
 
 test('applied warp not starved: dt cap .25, departure slicer 32ms',()=>{
-  assert.match(app,/Math\.min\(\.25,\(now-last\)\/1000\)/);
+  assert.match(app,/Math\.min\(\.25,_rawDt\)/);
   assert.match(app,/guidancePhase==='departure'&&UniverseSpeed\.get\(\)>=100\)\?32:8/);
 });
 test('watchdog true-stall 10000s perigee-only, burns from owner stall state',()=>{

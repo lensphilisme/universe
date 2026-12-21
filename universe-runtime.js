@@ -106,9 +106,10 @@ function createGovernor(profile,storage,world){
   const step=preset==='auto'?level:preset==='performance'?9:preset==='balanced'?1:0;
   const effects=presets[Math.max(0,2-step)];
   const mobileCap=(profile.mobile||profile.weakDesktop)&&preset!=='cinematic';
-  const pixels=Math.max(0,step-2);
+  const pixels=Math.max(0,step-4); /* deep-local-144 CPU tiers before resolution cuts */
   const scale=resolution[Math.min(3,pixels)]; // corrective: 0.65 floor restored (0.5 read cartoon, owner verdict)
   quality=Object.freeze({...effects,preset,step,scale,
+   ...(step>=3?{tileConcurrency:1,physicsSteps:step>=4?12:16,fluidInterval:Math.max(effects.fluidInterval,step>=4?.4:.32),waterStride:Math.max(effects.waterStride,3)}:{}), /* deep-local-144 */
    // Phone budget (owner ignition death 2026-12-13): raymarch cost caps
    // on mobile-capped presets. Straight plumes preserved; fewer steps.
    ...(mobileCap?{fireSteps:Math.min(effects.fireSteps,8),nozzleSteps:Math.min(effects.nozzleSteps,5),smokeSteps:Math.min(effects.smokeSteps,12),fluidInterval:Math.max(effects.fluidInterval,.28)}:{}),
