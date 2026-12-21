@@ -223,8 +223,9 @@ function parkingMaintenanceCmd(s,earth){
  if(!(prop.fuelKg>0))return _cmdZero();
  if(eps>=0)return _cmdUnitScaled(vVec,-1e6); /* hyperbolic in parking: kill excess */
  const alt=r-bodies.earth[0];
- const decayed=eps<prop._parkingEpsTarget-25||rPeri<prop._parkingPeriTarget-2000;
- if(decayed&&alt<1000000)return _cmdUnitScaled(vVec,1e6);
+ const rApo=eps<0?(-mu/(2*eps))*(1+e):r; /*151*/
+ const periFloor=Math.max(bodies.earth[0]+140000,Math.min(prop._parkingPeriTarget-15000,bodies.earth[0]+165000));
+ if(alt<1000000&&rPeri<periFloor&&r>0.9*rApo)return _cmdUnitScaled(vVec,1e6);
  return _cmdZero();
 }
 // The bank angle rotates the lift vector around the relative wind. A
@@ -4437,7 +4438,8 @@ return {hooks:{
     s.returnVehicle.autoArmedEntry=true;}}
   {const _f0=atmosphericFlowInto(s.p,s.v,points,350,_ctlFlow);if(_f0&&_f0.id==='earth'&&_f0.h<130000&&dot(_f0.relative,_f0.up)<0)jettisonTrunk(s);}},
  aeroBeta(s,air,dt,out){const aero=returnAerodynamicsInto(s,air,dt,out);return aero?aero.beta:shipBeta(s);}, /* deep-local-119 beta every phase */
- bankStep(s,dt,rv){if(rv?.phase==='capsule'&&Number.isFinite(dt)&&dt>=0){ /* deep-local-101 */
+ bankStep(s,dt,rv){if((rv?.phase==='drogue'||rv?.phase==='main')&&Number.isFinite(dt)&&dt>=0){if(!Number.isFinite(rv.bankRad))rv.bankRad=0;const cap=dt*dragonReturn.maxBankRateRadS;rv.bankRad+=Math.max(-cap,Math.min(cap,-rv.bankRad));rv.bankCommandRad=rv.bankRad;return;} /*151*/
+  if(rv?.phase==='capsule'&&Number.isFinite(dt)&&dt>=0){ /* deep-local-101 */
   if(!Number.isFinite(rv.bankRad))rv.bankRad=0;
   if(!Number.isFinite(rv.bankCommandRad))rv.bankCommandRad=rv.bankRad;
   if(s.propulsion?.spacecraft==='crew-dragon'&&globalThis.UniverseDraco){

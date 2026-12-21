@@ -8,8 +8,8 @@ const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const app = read('app.js');
 
 test('takeover-9 stamp', () => {
-  assert.match(read('universe-build.js'), /2026-12-20-deep-local-150/);
-  assert.match(read('index.html'), /universe-build" content="2026-12-20-deep-local-150"/);
+  assert.match(read('universe-build.js'), /2026-12-20-deep-local-151/);
+  assert.match(read('index.html'), /universe-build" content="2026-12-20-deep-local-151"/);
 });
 
 test('SECO visibility: ground handoff keeps observer eye (deep-local-47)', () => {
@@ -63,7 +63,7 @@ test('panels preserve HUD state at handoff/departure/entry', () => {
 });
 
 test('terminal clock: stop advances time, travel-step throw requeues', () => {
-  assert.match(app, /if\(f\.stop&&qaBudget===undefined\)\{used=Math\.min\(requested,3600\);state\.elapsed\+=used/);
+  assert.match(app, /if\(f\.stop&&qaBudget===undefined\)\{used=Math\.min\(requested,budget\);state\.elapsed\+=used/);
   assert.match(app, /where:'travel-step'/);
   assert.match(app, /queueTravelStep\(_ts\)/);
 });

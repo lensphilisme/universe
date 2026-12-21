@@ -355,6 +355,7 @@
     if (g.evictionPending >= 500) frac = Math.min(frac, 0.57);
     else if (g.evictionPending >= 100) frac = Math.min(frac, 0.75);
     if (g.totalMiB >= 1150 && !censusStale(g)) frac = Math.min(frac, 0.45); /* deep-local-72 third tier; deep-local-73 stale census does not shrink target (latch); deep-local-90 partial/deferred likewise */
+    if (!g.handedOff && g.tilesCap && g.tilesResident >= g.tilesCap * 0.85) frac = Math.min(frac, 0.57); /*151*/
     if (a.level === 'critical') frac = Math.min(frac, 0.57);
     else if (a.level === 'pressure') frac = Math.min(frac, 0.75);
     return Math.max(0, Math.min(g.tilesCap, Math.floor(g.tilesCap * frac)));

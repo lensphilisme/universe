@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import Env from '../universe-env.js';
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
-const STAMP='2026-12-20-deep-local-150';
+const STAMP='2026-12-20-deep-local-151';
 test('125 sky rig: daylight pad hides deep sky, night/altitude reveals',()=>{
  const day=Env.skyRig({sunElevationDeg:40,altitudeM:0,kind:'earth'});
  assert.ok(day.limitingMag<0);assert.equal(day.deepSkyOpacity,0);assert.equal(day.daylight,true);
@@ -20,5 +20,5 @@ test('125 exposure one owner, cabin factor, QA restore wired',()=>{
  assert.match(app,/UniverseEnv\.skyRig\(\{\}\)\.exposure/);
  assert.match(app,/renderer\.toneMappingExposure=_qaExposure/);
  assert.match(app,/skyRig\(\{sunElevationDeg:sky\.sunAlt/);
- assert.equal(STAMP,'2026-12-20-deep-local-150');
+ assert.equal(STAMP,'2026-12-20-deep-local-151');
 });

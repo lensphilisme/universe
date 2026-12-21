@@ -49,5 +49,5 @@ test('deep-local-62 shared tranches + stamp',()=>{
  assert.ok(obs.includes('destinationPrebuilt=new Set()'),'shared Set stub in obs');
  assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */); /* deep-local-65 tranches */
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-150'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-151'));
 });

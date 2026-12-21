@@ -435,7 +435,7 @@ function clipFractions(st){
   'V26_First_stage_landing_visual':landing,
   'V26_Dragon_separation':dragonT!==null?clamp01((t-dragonT)/6):0,
   /* Nose cone opens after the separation clip completes. */
-  'V26_Dragon_nose_cone_open':(st?.returnSnap||rs)?0:dragonT!==null?clamp01((t-dragonT-6)/4):0, /* deep-local-110 nose closed for return/entry, open only orbital sep */
+  'V26_Dragon_nose_cone_open':0, /*151*/
   'V26_Parachute_compartment_and_deployment':parachute,
   'V26_Dragon_hatch_open_close':0,
   'V26_Tower_elevator_travel':0,
@@ -1637,6 +1637,7 @@ window.loadLunxAsset=async function(T,L,parent,file){
   if(!clip)continue; /* guard: missing clip leaves that action unposed */
   const a=mixer.clipAction(clip);a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true;actions[name]=a;
  }
+ const authoredUpperQ=upper.quaternion.clone(),authoredUpperS=upper.scale.clone(); /*151*/
  const offset=(stage,obj)=>stage.matrixWorld.clone().invert().multiply(obj.matrixWorld),b=offset(L.s1,booster),u=offset(L.s2,upper),tmp=new T.Matrix4();
  function follow(o,s,off){updateWorldMatrix98(s,true,false);updateWorldMatrix98(o.parent,true,false);tmp.copy(o.parent.matrixWorld).invert().multiply(s.matrixWorld).multiply(off);tmp.decompose(o.position,o.quaternion,o.scale);o.updateMatrix?.();updateWorldMatrix98(o,true,false);o.matrixWorldNeedsUpdate=true;} /* batch125 root-only; scene update propagates children once */
  const poseCache=createPoseCache();let mixerEvaluations=0,mixerSkipped=0;
@@ -2561,6 +2562,8 @@ window.loadLunxAsset=async function(T,L,parent,file){
    upper.visible=true; /* deep-local-113 */
    const base=upper.position.clone(),center=new T.Vector3(),clip=actions['V26_Parachute_compartment_and_deployment'],noseClip=actions['V26_Dragon_nose_cone_open'],hatchClip=actions['V26_Dragon_hatch_open_close'];let poseKey=null,noseReset=false; /* deep-local-22 */
    function pose(state){
+    upper.quaternion.copy(authoredUpperQ);upper.scale.copy(authoredUpperS); /*151*/
+    for(const [n,a] of Object.entries(actions))if(a&&a!==clip&&a!==noseClip&&a!==hatchClip)a.enabled=false; /*151*/
     const snapshot=physicalReturnSnapshot(state);if(!snapshot)return null;
     const fraction=clipFractions({returnSnap:snapshot})['V26_Parachute_compartment_and_deployment'],clean=!snapshot.failure&&!snapshot.stain&&!snapshot.glow&&fraction===0;
     if(!noseReset||['entry','drogue','main','impact','sea-level-contact'].includes(snapshot.phase)){noseReset=true;for(const c of [noseClip,hatchClip])if(c){c.enabled=true;c.play();c.paused=true;c.time=0;}mixer.update(0);} /* deep-local-110 re-close nose every entry pose, launch timeline cannot reopen */ /* deep-local-22 launch timeline opens nose 6s after Dragon sep; adopted pose never reset it — black flap open all departure */
