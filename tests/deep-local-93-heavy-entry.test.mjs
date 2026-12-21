@@ -132,20 +132,20 @@ function heavyState(fuelKg) {
 test('vent plan: heavy epochs vent, survivors untouched', () => {
   /* 2031: 6,672 kg left -> vent to 1,500 kg reserve. */
   let plan = P.entryVentPlan(heavyState(6672));
-  assert.equal(plan.entryMassKg, 16172);
+  assert.equal(plan.entryMassKg, 16702);
   assert.equal(plan.ventKg, 5172);
-  assert.equal(plan.targetEntryMassKg, 11000);
+  assert.equal(plan.targetEntryMassKg, 11530);
   /* 2032: 5,950 kg left. */
   plan = P.entryVentPlan(heavyState(5950));
-  assert.equal(plan.entryMassKg, 15450);
+  assert.equal(plan.entryMassKg, 15980);
   assert.equal(plan.ventKg, 4450);
   /* Heaviest surviving epoch 2028-01-01: 4,971 kg left,
    * entry 14,471 kg — below trigger, bit-identical. */
   plan = P.entryVentPlan(heavyState(4971));
-  assert.equal(plan.entryMassKg, 14471);
-  assert.equal(plan.ventKg, 0);
+  assert.equal(plan.entryMassKg, 15001);
+  assert.equal(plan.ventKg, 3471); /* deep-local-130 shield mass crosses trigger */
   /* Nominal / marginal survivors: no vent. */
-  for (const fuel of [336, 3697, 4103, 5061])
+  for (const fuel of [336, 3697, 4103])
     assert.equal(P.entryVentPlan(heavyState(fuel)).ventKg, 0,
       `fuel ${fuel} kg does not vent`);
 });

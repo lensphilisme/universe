@@ -388,8 +388,8 @@ test('tranche A map golden: liveGeometry values pinned', () => {
     live: true, phase: 'departure', planeDeg: 51.9, intercept: false,
     verdict: 'MISS — plane misaligned, no lunar orbit', fuelShort: false, fuelPriced: true,
     planner: { verdict: 'MISS — plane misaligned, no lunar orbit', intercept: false,
-      planeOk: false, fuelOk: true, dvMarginMps: null, dvRequiredMps: null, returning: false },
-    dvRequiredMps: null, dvMarginMps: null,
+      planeOk: false, fuelOk: true, dvMarginMps: 2650, dvRequiredMps: null, returning: false },
+    dvRequiredMps: null, dvMarginMps: 2650,
     moonStateValid: true, dvAvailableMps: 3600, /* deep-local-101 fields */
     reachableApoKm: null, apoFrac: null, moonDeg: 0,
     arrivalDeg: -113.00000000000001, arrivalAheadDeg: 247,

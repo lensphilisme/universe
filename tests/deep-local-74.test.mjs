@@ -32,7 +32,7 @@ test('74 golden: predictMoonApproach/predictEarthReturn bit-identical',()=>{
  const best=P.predictMoonApproach(
   ship([earth.p[0]+rLEO,earth.p[1],earth.p[2]],[earth.v[0],earth.v[1]+vLEO,earth.v[2]],27000),
   earth,moon,false,3100);
- assert.equal(best.dist,272842747.13326555);
+ assert.equal(best.dist,272842747.13326555); /* deep-local-150 direct-only predictor */
  assert.equal(best.t,953700);assert.equal(best.fuelUsedKg,0);
  assert.deepEqual(best.err,[116536628.24174803,-246703016.19038203,-27273.42672593255]);
  assert.deepEqual(best.moonDir,[-0.8753869161571451,0.4834229483804873,0]);
@@ -141,8 +141,8 @@ test('74 shared core: CRAFT/CRAFT_SIZE_M/craftData Observation-only, MOONS Moon-
  const obsSeg=obs.slice(obs.indexOf('var MOONS=['),obs.indexOf('});',obs.indexOf('MOONS.push('))+3);
  const obsMoons=eval('(()=>{'+obsSeg+';return MOONS;})()');
  assert.equal(obsMoons.length,24);assert.equal(obsMoons[0].n,'Moon');assert.equal(obsMoons[23].n,'Charon');
- assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
- assert.ok(read('index.html').includes('2026-12-20-deep-local-125'));
- assert.ok(read('simulation.html').includes('2026-12-20-deep-local-125'));
- assert.ok(read('observation.html').includes('2026-12-20-deep-local-125'));
+ assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-150'));
+ assert.ok(read('index.html').includes('2026-12-20-deep-local-150'));
+ assert.ok(read('simulation.html').includes('2026-12-20-deep-local-150'));
+ assert.ok(read('observation.html').includes('2026-12-20-deep-local-150'));
 });

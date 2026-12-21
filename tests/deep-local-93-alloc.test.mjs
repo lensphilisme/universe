@@ -233,7 +233,7 @@ test('93 map: NaN dv/plane/input degrade to honest verdict, never poison', () =>
   assert.equal(inf.dvAvailableMps, null);
   /* Real fuel-short still reads fuel-short. */
   assert.equal(M.liveGeometry(liveInput({ planeDeg: 1, dvAvailableMps: 100 }))
-    .verdict, 'FUEL SHORT — falls back');
+    .verdict, 'INSUFFICIENT Δv — cannot complete round trip'); /* deep-local-128/150 underway */
 });
 
 test('93 map: drawLive reuses dash patterns, identical labels across draws', () => {

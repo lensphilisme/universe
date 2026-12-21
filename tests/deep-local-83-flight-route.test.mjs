@@ -103,7 +103,7 @@ test('trunk jettison: crew-only, never adds or vanishes mass', () => {
   P.beginEarthReturn(crew, 1, 'lunar');
   crew.returnVehicle.massKg = 10487 + 100;
   assert.equal(P.jettisonTrunk(crew), true);
-  assert.equal(crew.returnVehicle.massKg, 9500 + 100);
+  assert.equal(crew.returnVehicle.massKg, 10030 + 100 /* deep-local-130 lunar shield */);
 
   const light = { propulsion: { spacecraft: 'crew-dragon', dryKg: 8000, fuelKg: 500 } };
   P.beginEarthReturn(light, 1, 'leo');
