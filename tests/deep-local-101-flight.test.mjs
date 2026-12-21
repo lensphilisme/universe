@@ -101,8 +101,8 @@ test('101 owner preset exact and clean, stamp deep-local-101', () => {
     vehicle: 'falcon9', reserveT: 15, targetAltKm: 200 });
   assert.equal(earth.warn, false, earth.line);
   assert.match(read('universe-build.js'),
-    /STAMP = '2026-12-20-deep-local-125'/);
-  assert.match(read('tools/shell.html'), /2026-12-20-deep-local-125/);
+    /STAMP = '2026-12-20-deep-local-150'/);
+  assert.match(read('tools/shell.html'), /2026-12-20-deep-local-150/);
 });
 
 test('101 physics: dt=0 and invalid propulsion/limit/beta never NaN state', () => {
@@ -207,7 +207,7 @@ test('101 vehicles: departure-only pricing is explicit', () => {
   assert.equal(jup.destination, 'jupiter');
   const moon = Vehicles.plan(24938, 12519, 'moon', 'lunar', 'crew-dragon');
   assert.equal(moon.departureOnly, true);
-  assert.equal(moon.captureIncluded, false);
+  assert.equal(moon.captureIncluded, true); /* deep-local-148 mission stack */
 });
 
 test('101 walkthrough: frozen input, invalid fields warn, frozen tables', () => {

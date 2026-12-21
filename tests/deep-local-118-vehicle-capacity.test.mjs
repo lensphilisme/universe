@@ -8,7 +8,7 @@ const V = (await import('../universe-vehicles.js')).default || globalThis.Univer
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('118 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
+  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-150'));
 });
 
 test('118 proven Crew Dragon Moon preset unchanged, kit labelled external', () => {

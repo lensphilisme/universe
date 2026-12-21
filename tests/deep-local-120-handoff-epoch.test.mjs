@@ -7,7 +7,7 @@ const P = globalThis.UniversePhysics;
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('120 stamp', () => {
-  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-125'));
+  assert.ok(read('universe-build.js').includes('2026-12-20-deep-local-150'));
 });
 
 test('120 handoffEpoch: state epoch wins, skew reported, warp staging cannot skew', () => {
