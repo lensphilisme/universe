@@ -2157,7 +2157,7 @@ function bvColor(bv,out){
 // reflected x,declination,y convention with the topocentric quaternion.
 function catalogueDirection(ra,dec){ra*=Math.PI/180;dec*=Math.PI/180;return [Math.cos(dec)*Math.cos(ra),Math.cos(dec)*Math.sin(ra),Math.sin(dec)];}
 function starBucket(m){return m<0?0:m<1.5?1:m<3?2:m<4.5?3:4;}
-var skyBins=null;
+var skyBins=null,skyBandGeometry=null; /* deep-local-143 shared band geometry */
 function makeCatalogueBins(arr){
  var bins=Array.from({length:5},()=>({p:[],c:[],n:0})),c=new THREE.Color();
  for(const row of arr){
@@ -2180,7 +2180,7 @@ function fillSimulationSky(root){
  if(skyMap&&!root.userData.mapReady){
   // NASA plate carree: RA=0 at center, increases left. SphereGeometry
   // has RA=0 at u=.5 after rotation; reverse u to match NASA's handedness.
-  const g=new THREE.SphereGeometry(11200,64,32);g.rotateX(Math.PI/2);
+  const g=skyBandGeometry||(skyBandGeometry=(()=>{const _g=new THREE.SphereGeometry(11200,64,32);_g.rotateX(Math.PI/2);return _g;})());
   const p=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:skyMap,color:0xffffff,side:THREE.BackSide,transparent:true,opacity:root.userData.opacity*(root.userData.isSurfStars?.045:.10) /* deep-local-109 real-eye faint Milky Way, was .38 additive fake backdrop */,depthWrite:false,fog:false,blending:THREE.AdditiveBlending,toneMapped:false}));
   p.name='NASA SVS 4851 Milky Way background';p.renderOrder=-80;p.frustumCulled=false;p.layers.mask=root.layers.mask;root.add(p);freezeObsNode(p);root.userData.mapReady=true;
  }
@@ -3329,7 +3329,7 @@ function updatePositions(){
      and Saturn's ring plane included. Borrowed meshes are not
      children of spinG, so a surface-sky borrow is untouched. */
   spinBasisQuat(poleAtDeg(id,d,null,ttSec),rec.spinG.quaternion);
-  if(!(id==='earth'&&S.flight.launchActive)&&!borrowed){rec.mesh.rotation.y=primeMeridianDeg(id,d,ttSec)*D2R;rec._shadowW=rec.mesh.rotation.y/D2R; if(rec.clouds)rec.clouds.rotation.y=0;}
+  if(!(id==='earth'&&S.flight.launchActive)&&!borrowed){rec.mesh.rotation.y=primeMeridianDeg(id,d,ttSec)*D2R;rec._shadowW=rec.mesh.rotation.y/D2R; if(rec.clouds)rec.clouds.rotation.y=id==='earth'?(window.__UniverseCloudAng||0):0; /* deep-local-147 */}
   else rec._shadowW=primeMeridianDeg(id,d,ttSec); /* polish25: canonical W for the shadow frame, stored even when borrowed/held */});
  if(!skyBorrowedHas(sun))sun.rotation.y=primeMeridianDeg('sun',d,ttSec)*D2R; /* Carrington W = 84.176 + 14.1844d about the true pole in sunG — polish12 fixed the rate/axis, polish13 the phase (was zero at J2000) */
  /* fix3 — the Sun in the simulation: its TRUE angular size from the camera
@@ -5278,7 +5278,7 @@ function renderSurfaceFrame(frozenComparison=false,allowExperimentalLOD=false){
    const cabinPass=launchCabinPass(name);
    const exposure=renderer.toneMappingExposure,oldClipping=renderer.localClippingEnabled;
    const localWaterCutout=name==='surface'&&!renderer.isWebGPURenderer&&launchState?.waterVisual?.cutoutActive;
-   try{if(localWaterCutout)renderer.localClippingEnabled=true;if(cabinPass)renderer.toneMappingExposure=exposure*.78;renderer.render(surfScene,surfCamera);}
+   try{if(localWaterCutout)renderer.localClippingEnabled=true;if(cabinPass)renderer.toneMappingExposure=window.UniverseEnv?.skyRig?UniverseEnv.skyRig({cabin:true}).exposure:exposure*.78; /* deep-local-141 */renderer.render(surfScene,surfCamera);}
    finally{if(localWaterCutout)renderer.localClippingEnabled=oldClipping;renderer.toneMappingExposure=exposure;}
   }finally{/* Vehicle-LOD swaps persist between throttled evaluations
     (universe-scenery-lod.js); restore only when this draw did not
@@ -7633,7 +7633,7 @@ function borrowEarthTileHolder(cont){
   if(da?.mesh&&da.mesh!==cont.atmosphere?.mesh){earthTileHolder.savedDestAtmo={mesh:da.mesh,vis:da.mesh.visible};da.mesh.visible=false;}}catch(e){}
  cont.tiles?.setHolderActive?.(true); /* deep-local-112 gate every tile shed while holder */
  if(!earthTileHolder.basisQ){const b=UniverseContinuousEarth.tangentBasisGlobe();earthTileHolder.basisQ=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...b.east),new THREE.Vector3(...b.up),new THREE.Vector3(...b.south)));}
- earthTileHolder.group.visible=true;earthTileHolder.active=true;return true;
+ earthTileHolder.group.visible=true;earthTileHolder.active=true;try{const _eg=destinationMeshes?.get?.('earth');if(_eg?.mesh)_eg.mesh.visible=false;}catch(e){} /* deep-local-150 one Earth: globe hidden at borrow, not only body loop */return true;
 }
 function returnEarthTileHolder(reason){
  if(!earthTileHolder.active)return;
@@ -8169,7 +8169,7 @@ function renderDestinationFrame(){
   /* Polish28: per-magnitude limiting magnitude from local Sun
      elevation and air column above the camera (was one uniform
      day factor for every star). Airless bodies: full catalogue. */
-  if(profile&&window.UniverseEnv){const sunAltDeg=Math.asin(Math.max(-1,Math.min(1,sunAltitude)))*180/Math.PI;const mLim=Math.max(UniverseEnv.limitingMagnitude(sunAltDeg,view.id==='mars'?'mars':'earth'),-2+8.5*s01(altitude/(3*profile.hr)));_destSkyOpts.limitingMag=mLim;setSkyOpacity(destinationStars,SETTINGS.stars?1:0,_destSkyOpts);}
+  if(profile&&window.UniverseEnv){const sunAltDeg=Math.asin(Math.max(-1,Math.min(1,sunAltitude)))*180/Math.PI;const mLim=UniverseEnv.skyRig({sunElevationDeg:sunAltDeg,altitudeM:altitude,kind:view.id==='mars'?'mars':'earth'}).limitingMag; /* deep-local-141 one sky owner */_destSkyOpts.limitingMag=mLim;setSkyOpacity(destinationStars,SETTINGS.stars?1:0,_destSkyOpts);}
   else setSkyOpacity(destinationStars,SETTINGS.stars?1:0);
   /* batch192 band opacity authoritative in setSkyOpacity */}
  var size=renderer.getSize(_destSizeV);
