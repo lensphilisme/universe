@@ -12,13 +12,13 @@ test('physics core alone: 31 core exports + register, generic step works',()=>{
  P.step(s,10,{p:[0,0,6771000],v:[7660,0,0]},[earth],0.01,100);
  assert.ok(Number.isFinite(s.p[0])&&s.elapsed>0);
  vm.runInContext(read('universe-guidance.js'),ctx);
- assert.equal(Object.keys(P).length,93); /* deep-local-119/120/123 +4: shipBeta, parkingMaintenanceCmd, handoffEpoch, entryStepCapS */
+ assert.equal(Object.keys(P).length,97); /*153 +4 component assembly exports*/ /* deep-local-119/120/123 +4: shipBeta, parkingMaintenanceCmd, handoffEpoch, entryStepCapS */
  for(const k of ['shipBeta','parkingMaintenanceCmd','handoffEpoch','entryStepCapS'])assert.equal(typeof P[k],'function',k);
  for(const k of ['entryVentPlan','ventExcessPropellant'])assert.equal(typeof P[k],'function',k);
  assert.equal(typeof P.predictMoonApproach,'function');
 });
 test('guidance Simulation-only in generated worlds',()=>{
- assert.match(read('simulation.html'),/src="universe-guidance\.js\?v=2026-12-20-deep-local-151"/);
+ assert.match(read('simulation.html'),/src="universe-guidance\.js\?v=2026-12-21-deep-local-153"/);
  assert.ok(!read('observation.html').includes('universe-guidance.js'));
  assert.ok(read('universe-physics.js').length<40000);
 });

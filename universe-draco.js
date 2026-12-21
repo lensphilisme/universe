@@ -352,17 +352,211 @@ function wrench(mode,power=1){
  }
  return {force,torque,rated};
 }
+
+/* deep-local-153 condition-driven per-port state. The 24 catalogue
+ * ports are individual physical components: health, feed, valve,
+ * temperature, leak/shutdown and plume all derive from actual
+ * commanded throttle, ambient pressure and propellant state.
+ * SuperDraco is eligible only in an explicit abort context. */
+const Components=root.UniverseComponents||
+ (typeof require==='function'?require('./universe-components.js'):null);
+function ensureState(holder){
+ if(!holder||typeof holder!=='object')return null;
+ let a=holder.capsuleAssembly||holder.assembly||null;
+ if(holder.kind==='capsule'&&Array.isArray(holder.components))a=holder;
+ if(!a&&Components){
+  a=Components.createAssembly('capsule','capsule');
+  holder.capsuleAssembly=a;
+ }
+ if(a&&holder!==a)holder.capsuleAssembly=a;
+ let state=holder.dracoState;
+ if(!state||!Array.isArray(state.ports)||state.ports.length!==24){
+  state={ports:ports.map((port,i)=>{
+   const c=a?.byId?.[port.name];
+   if(c){c.index=i;c.ratedThrustN=port.forceN;c.abortOnly=port.abort;return c;}
+   return {id:port.name,index:i,kind:'port',health:1,damage:0,
+    temperatureK:290,peakTemperatureK:290,heatDoseJm2:0,glow:0,char:0,
+    deformation:0,detached:false,destroyed:false,ruptured:false,
+    shutdown:false,leakKgS:0,thrustFactor:1,feedFactor:1,
+    commandedThrottle:0,actualThrottle:0,actualThrustN:0,
+    firingSeconds:0,plume:null,ratedThrustN:port.forceN,
+    abortOnly:port.abort,softK:950,failK:1900};
+  }),allocation:null};
+  holder.dracoState=state;
+ }
+ return state;
+}
+function feedFactorFor(holder,state){
+ const a=holder?.capsuleAssembly||holder?.assembly||
+  (holder?.kind==='capsule'?holder:null);
+ const feed=a?.byId?.feed;
+ let f=Number.isFinite(holder?.feedFactor)?holder.feedFactor:1;
+ if(feed){
+  f*=Math.max(0,Math.min(1,feed.health));
+  if(feed.ruptured)f*=.18;
+  if(feed.destroyed)f=0;
+ }
+ if(holder?.destroyed||a?.byId?.shell?.destroyed)f=0;
+ return Math.max(0,Math.min(1,f));
+}
+function portFactor(c,feed,ambientPressurePa){
+ if(!c||c.shutdown||c.destroyed||c.detached)return 0;
+ const health=Math.max(0,Math.min(1,(c.health-.22)/.78));
+ const pRatio=Math.max(0,Math.min(1,
+  (Number.isFinite(ambientPressurePa)?ambientPressurePa:0)/101325));
+ const ambient=c.abortOnly?1+.06*(1-pRatio):1-.05*pRatio;
+ return health*feed*ambient;
+}
+function allocate(opts={}){
+ const holder=opts.prop||opts.holder||opts.state||{};
+ const state=ensureState(holder);
+ const mode=opts.mode||'off';
+ const power=Math.max(0,Math.min(1,Number.isFinite(opts.power)?opts.power:0));
+ const dt=Math.max(0,Math.min(60,Number.isFinite(opts.dt)?opts.dt:0));
+ const ambientPressurePa=Number.isFinite(opts.ambientPressurePa)?
+  opts.ambientPressurePa:(Components?Components.ambient(opts.altitudeM||0).pressurePa:0);
+ const feed=feedFactorFor(holder,state);
+ const fuel=Number.isFinite(opts.propellantKg)?Math.max(0,opts.propellantKg):
+  Number.isFinite(holder.fuelKg)?Math.max(0,holder.fuelKg):Infinity;
+ const abortContext=opts.abortContext===true||mode==='abort'&&opts.abort===true;
+ const eligible=ports.map((port,i)=>i).filter(i=>
+  abortContext?ports[i].abort:!ports[i].abort);
+ let desiredForce=opts.desiredForce,desiredTorque=opts.desiredTorque;
+ const prior=new Array(24).fill(0);
+ if(!desiredForce&&!desiredTorque){
+  const w=wrench(mode,power);desiredForce=w.force;desiredTorque=w.torque;
+  for(const i of setFor(mode)||[])prior[i]=power;
+ }
+ desiredForce=desiredForce||[0,0,0];desiredTorque=desiredTorque||[0,0,0];
+ const active=power>0||Math.hypot(...desiredForce)>0||
+  Math.hypot(...desiredTorque)>0;
+ const x=new Array(24).fill(0);
+ if(active&&fuel>0&&feed>0){
+  const scaleF=abortContext?71000:400,scaleT=scaleF*2;
+  const cols=eligible.map(i=>{
+   const port=ports[i],c=state.ports[i];
+   const f=scale(port.thrust,port.forceN*portFactor(c,feed,ambientPressurePa));
+   return {i,f,t:cross(port.position,f)};
+  });
+  for(const col of cols)x[col.i]=prior[col.i];
+  const residual=()=>{
+   const r=[desiredForce[0]/scaleF,desiredForce[1]/scaleF,desiredForce[2]/scaleF,
+    desiredTorque[0]/scaleT,desiredTorque[1]/scaleT,desiredTorque[2]/scaleT];
+   for(const col of cols){
+    const v=x[col.i];if(!v)continue;
+    r[0]-=col.f[0]*v/scaleF;r[1]-=col.f[1]*v/scaleF;r[2]-=col.f[2]*v/scaleF;
+    r[3]-=col.t[0]*v/scaleT;r[4]-=col.t[1]*v/scaleT;r[5]-=col.t[2]*v/scaleT;
+   }
+   return r;
+  };
+  // Bounded deterministic coordinate descent: compensation for a
+  // damaged port happens only inside the real wrench limits, with a
+  // small prior penalty so healthy named sets stay the named set.
+  for(let sweep=0;sweep<36;sweep++){
+   let changed=0;
+   for(const col of cols){
+    const a=[col.f[0]/scaleF,col.f[1]/scaleF,col.f[2]/scaleF,
+     col.t[0]/scaleT,col.t[1]/scaleT,col.t[2]/scaleT];
+    const denom=a.reduce((q,v)=>q+v*v,0)+.015;
+    if(!(denom>0))continue;
+    const r=residual();
+    const grad=a.reduce((q,v,j)=>q+v*r[j],0)-.015*(x[col.i]-prior[col.i]);
+    const next=Math.max(0,Math.min(1,x[col.i]+grad/denom));
+    changed=Math.max(changed,Math.abs(next-x[col.i]));x[col.i]=next;
+   }
+   if(changed<1e-7)break;
+  }
+ }
+ for(let i=0;i<24;i++)if(x[i]<1e-4)x[i]=0; /* valve deadband: no decorative micro-plumes */
+ const isp=abortContext?235:300;
+ let mdot=0;
+ const prelim=state.ports.map((c,i)=>{
+  const f=portFactor(c,feed,ambientPressurePa);
+  const thrust=ports[i].forceN*x[i]*f;
+  mdot+=thrust/(isp*G);return thrust;
+ });
+ if(dt>0&&mdot>0&&fuel<mdot*dt){
+  const k=fuel/(mdot*dt);for(let i=0;i<24;i++)x[i]*=k;mdot*=k;
+ }
+ let force=[0,0,0],torque=[0,0,0],actualThrustN=0,spent=0;
+ const portStates=state.ports.map((c,i)=>{
+  const result=Components?Components.stepEngine(c,{
+   throttle:x[i],dt,ratedThrustN:ports[i].forceN,ispS:isp,
+   feedFactor:feed,propellantKg:fuel>0?Infinity:0,
+   environment:{altitudeM:opts.altitudeM||0,ambientPressurePa}
+  }):{actualThrustN:prelim[i],mdotKgS:prelim[i]/(isp*G),plume:null};
+  const f=scale(ports[i].thrust,result.actualThrustN);
+  force=sum(force,f);torque=sum(torque,cross(ports[i].position,f));
+  actualThrustN+=result.actualThrustN;spent+=result.mdotKgS*dt;
+  return {index:i,name:ports[i].name,quad:ports[i].quad,
+   kind:ports[i].kind,abort:ports[i].abort,
+   commandedThrottle:x[i],actualThrottle:c.actualThrottle,
+   actualThrustN:result.actualThrustN,mdotKgS:result.mdotKgS,
+   health:c.health,damage:c.damage,temperatureK:c.temperatureK,
+   shutdown:c.shutdown,destroyed:c.destroyed,detached:c.detached,
+   leakKgS:c.leakKgS||0,plume:result.plume};
+ });
+ if(opts.debit&&spent>0&&Number.isFinite(holder.fuelKg)){
+  holder.fuelKg=Math.max(0,holder.fuelKg-spent);
+  if(holder.spacecraft==='crew-dragon')sync(holder);
+ }
+ const allocation={mode:active?mode:'off',power,
+  abort:abortContext,force,torque,actualThrustN,
+  mdotKgS:dt>0?spent/dt:mdot,spentKg:spent,dt,
+  ambientPressurePa,feedFactor:feed,ports:portStates,
+  residualForce:[desiredForce[0]-force[0],desiredForce[1]-force[1],
+   desiredForce[2]-force[2]],
+  residualTorque:[desiredTorque[0]-torque[0],
+   desiredTorque[1]-torque[1],desiredTorque[2]-torque[2]]};
+ state.allocation=allocation;
+ if(holder&&typeof holder==='object'){
+  holder.dracoAllocation=allocation;
+  if(!opts._capability)holder.availableThrustN=capability(holder,'aft',ambientPressurePa).actualThrustN;
+ }
+ return allocation;
+}
+function capability(holder,mode='aft',ambientPressurePa=0){
+ // Dry allocation at dt=0: no fuel debit, no thermal advance.
+ const state=ensureState(holder);
+ const saved=state.allocation;
+ const a=allocate({prop:holder,mode,power:1,dt:0,
+  ambientPressurePa,abort:mode==='abort',abortContext:mode==='abort',
+  propellantKg:Number.isFinite(holder?.fuelKg)?holder.fuelKg:Infinity,_capability:true});
+ state.allocation=saved;
+ if(holder)holder.dracoAllocation=saved;
+ return a;
+}
+function portSummary(holder){
+ const state=ensureState(holder);
+ return state?state.ports.map((c,i)=>({index:i,name:ports[i].name,
+  abort:ports[i].abort,health:c.health,damage:c.damage,
+  temperatureK:c.temperatureK,shutdown:c.shutdown,
+  destroyed:c.destroyed,detached:c.detached,leakKgS:c.leakKgS||0,
+  actualThrottle:c.actualThrottle,actualThrustN:c.actualThrustN,
+  plume:c.plume})):[]; 
+}
+
 // Universe approximation. Six-second escape window, constant 235 s Isp.
 // Flow follows gross chamber thrust. RK4 gets the net axial component.
 const escape=wrench('abort');
-function abortStep(remaining,dt,fuel){
- /* deep-local-91: dt=Infinity gave power 0 / thrust 0 while
-  * still debiting `spent`; non-finite inputs burn nothing. */
+function abortStep(remaining,dt,fuel,opts={}){
  if(!Number.isFinite(remaining)||!Number.isFinite(dt)||!Number.isFinite(fuel)||!(dt>0))
   return {mode:'off',power:0,thrustN:0,spent:0};
- const span=Math.min(Math.max(0,remaining),dt,Math.max(0,fuel)*G*235/escape.rated);
+ const holder=opts.prop||opts.holder||{fuelKg:fuel};
+ if(!Number.isFinite(holder.fuelKg))holder.fuelKg=fuel;
+ const cap=capability(holder,'abort',opts.ambientPressurePa??101325);
+ const mdot=cap.mdotKgS;
+ const span=mdot>0?Math.min(Math.max(0,remaining),dt,Math.max(0,fuel)/mdot):0;
  const power=dt>0?span/dt:0;
- return {mode:power?'abort':'off',power,thrustN:-escape.force[2]*power,spent:span*escape.rated/(G*235)};
+ const allocation=span>0?allocate({prop:holder,mode:'abort',power:1,
+  dt:span,ambientPressurePa:opts.ambientPressurePa??101325,
+  altitudeM:opts.altitudeM||0,abort:true,abortContext:true,
+  propellantKg:fuel}):allocate({prop:holder,mode:'off',power:0,dt,
+  ambientPressurePa:opts.ambientPressurePa??101325});
+ return {mode:power?'abort':'off',power,
+  thrustN:-allocation.force[2]*power,spent:allocation.spentKg,
+  force:allocation.force,torque:allocation.torque,
+  ports:allocation.ports,allocation};
 }
 function inventory(capsule,declared,shield=0){
  // Baseline wet mass includes the entire onboard supply; do not add it twice.
@@ -389,11 +583,20 @@ function sync(p){
 }
 function pulse(p,mode,seconds){
  if(!p||p.spacecraft!=='crew-dragon'||!setFor(mode)||mode==='abort'||mode==='off'||!Number.isFinite(seconds)||!(seconds>0)||!Number.isFinite(p.fuelKg)||!(p.fuelKg>0)||!Number.isFinite(p.dryKg)||!(p.dryKg>0))return null; /* deep-local-91: seconds=Infinity debited full fuel at power 0; deep-local-101: dry NaN debited fuel for NaN dv, inherited mode threw */
- const w=wrench(mode);if(!(w.rated>0))return null; /* deep-local-101 */
- const dt=Math.min(seconds,p.fuelKg*G*300/w.rated),m=p.dryKg+p.fuelKg;
- p.fuelKg=Math.max(0,p.fuelKg-w.rated*dt/(G*300));sync(p);
- const k=G*300/w.rated*Math.log(m/p.massKg);
- return {mode,power:dt/seconds,dt,dv:scale(w.force,k),angularImpulse:scale(w.torque,dt)};
+ const cap=capability(p,mode,p.ambientPressurePa||0);
+ if(!(cap.actualThrustN>0&&cap.mdotKgS>0))return null;
+ const dt=Math.min(seconds,p.fuelKg/cap.mdotKgS),m=p.dryKg+p.fuelKg;
+ const allocation=allocate({prop:p,mode,power:1,dt,debit:true,
+  ambientPressurePa:p.ambientPressurePa||0,altitudeM:p.altitudeM||0});
+ if(!(allocation.actualThrustN>0))return null;
+ const spent=Math.max(1e-12,m-p.massKg);
+ const dvMag=G*300*Math.log(m/p.massKg);
+ const fMag=Math.hypot(...allocation.force)||1;
+ return {mode,power:dt/seconds,dt,
+  dv:scale(allocation.force,dvMag/fMag),
+  angularImpulse:scale(allocation.torque,dt),
+  force:allocation.force,torque:allocation.torque,
+  ports:allocation.ports,allocation,spentKg:spent};
 }
 // Bank control uses a real couple about the longitudinal axis. Universe
 // approximation: solid cylinder inertia, paired valve impulses, 120 ms max
@@ -412,7 +615,7 @@ function steer(p,rv,dt,maxRate){
  dt=Math.min(dt,5);
  if(!Number.isFinite(p.dryKg)||!(p.dryKg>0)||!Number.isFinite(p.fuelKg)||p.fuelKg<0)return;
  const inertia=.5*(p.dryKg+p.fuelKg)*1.85**2;
- const accel=wrench('rollPlus').torque[2]/inertia;
+ const accel=Math.abs(capability(p,'rollPlus',p.ambientPressurePa||0).torque[2])/inertia;
  const desired=Math.sign(delta)*Math.min(maxRate,Math.sqrt(2*accel*Math.abs(delta)),Math.abs(delta)/dt);
  const diff=desired-rate;
  const fired=Math.abs(diff)>1e-7&&pulse(p,diff>0?'rollPlus':'rollMinus',Math.min(dt,.12,Math.abs(diff)/accel));
@@ -420,7 +623,7 @@ function steer(p,rv,dt,maxRate){
  rv.rollRate=rate+change;
  rv.bankRad+=rv.rollRate*dt-change*(fired?.dt||0)/2;
  if(fired){
-  p.attitudeJet={mode:fired.mode,power:Math.min(1,fired.dt/dt)};
+  p.attitudeJet={mode:fired.mode,power:Math.min(1,fired.dt/dt),ports:fired.ports,allocation:fired.allocation,actualThrustN:fired.allocation.actualThrustN};
   if(!rv.kitAttached)rv.massKg=rv.trunkJettisoned?9500+p.fuelKg:p.massKg; /* deep-local-44 trunk mass must not creep back via steering sync */
  }
 }
@@ -428,8 +631,18 @@ function steer(p,rv,dt,maxRate){
 // torn-down assemblies, and service engines cannot leave a latched plume.
 function command(prop){
  if(!prop||prop.spacecraft!=='crew-dragon')return null;
- if(!Number.isFinite(prop.actualThrustN)||!(prop.actualThrustN>0))return prop.attitudeJet||null; /* deep-local-101 */
- return {mode:prop.jetMode==='fore'?'fore':'aft',power:Math.min(1,prop.actualThrustN/1600)};
+ if(prop.dracoAllocation&&prop.dracoAllocation.actualThrustN>0)
+  return prop.dracoAllocation;
+ if(!Number.isFinite(prop.actualThrustN)||!(prop.actualThrustN>0))
+  return prop.attitudeJet?.actualThrustN>0?prop.attitudeJet:null;
+ // A caller that set actualThrustN without allocating gets a dry
+ // allocation for display; flown paths allocate in propulsionSync.
+ const mode=prop.jetMode==='fore'?'fore':'aft';
+ const cap=capability(prop,mode,prop.ambientPressurePa||0);
+ const power=cap.actualThrustN>0?
+  Math.min(1,prop.actualThrustN/cap.actualThrustN):0;
+ return power>0?allocate({prop,mode,power,dt:0,
+  ambientPressurePa:prop.ambientPressurePa||0}):null;
 }
 // All nozzle origins are at their exit plane. +Z of each mesh points
 // downstream. A single lathed profile supplies all throats, collars and lips.
@@ -500,9 +713,12 @@ function makePlumes(T){
  // Cylinder bottom is the wide downstream end; rotate it toward +Z.
  g.translate(0,-.5,0).rotateX(-Math.PI/2);
  const clock={value:0},hot={value:0},gain={value:0};
+ const powerAttr=new (T.InstancedBufferAttribute||T.Float32BufferAttribute)(new Float32Array(24),1);
+ const hotAttr=new (T.InstancedBufferAttribute||T.Float32BufferAttribute)(new Float32Array(24),1);
+ g.setAttribute?.('aPower',powerAttr);g.setAttribute?.('aHot',hotAttr);
  const material=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
  uniforms:{clock,hot,gain},vertexShader:`
- varying vec3 vPos;varying float seed,edge;uniform float clock,hot;
+ varying vec3 vPos;varying float seed,edge,vHot,vPower;uniform float clock;attribute float aPower;attribute float aHot;
  void main(){
   vec3 dir=normalize(mat3(modelViewMatrix)*instanceMatrix[2].xyz);
   vec3 view=normalize(-(modelViewMatrix*instanceMatrix*vec4(position,1.)).xyz);
@@ -511,11 +727,12 @@ function makePlumes(T){
   vPos=position;seed=instanceMatrix[3].x*7.7+instanceMatrix[3].z*12.87;
   float z=clamp(position.z,0.,1.); float a=atan(position.y,position.x);
   float flutter=sin(a*5.+z*19.-clock*23.+seed)*.16+sin(a*9.-z*27.+clock*31.)*.09+sin(a*17.+z*41.-clock*47.+seed*2.)*.05;
-  vec3 displaced=position; displaced.xy*=1.+hot*z*(.62+flutter)+ (1.-hot)*z*.18;
+  vHot=aHot;vPower=aPower;
+  vec3 displaced=position; displaced.xy*=1.+aHot*z*(.62+flutter)+ (1.-aHot)*z*.18;
   gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(displaced,1.);
  }`,
  fragmentShader:`
- varying vec3 vPos;varying float seed,edge;uniform float clock,hot,gain;
+ varying vec3 vPos;varying float seed,edge,vHot,vPower;uniform float clock;
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
@@ -523,7 +740,7 @@ function makePlumes(T){
   float z=clamp(vPos.z,0.,1.);
   
   float q=abs(edge);
-  float arc=atan(vPos.y,vPos.x),t=clock*(13.+hot*7.);
+  float hot=vHot;float arc=atan(vPos.y,vPos.x),t=clock*(13.+hot*7.);
   float n=noise(vec2(arc*3.+seed,z*10.-t))*.63+noise(vec2(arc*8.+seed,z*28.-t*1.8))*.37;
   float tail=pow(1.-z,mix(2.2,1.45,hot)),streak=.42+.92*n;
   float shock=exp(-5.*z)*(.5+.5*cos(z*45.-n*1.5));
@@ -534,12 +751,12 @@ function makePlumes(T){
   float glow=exp(-q*q/(sigma*sigma));
   float core=exp(-q*q*11.)*exp(-z*5.);
   float shear=noise(vec2(arc*13.+seed,z*42.-t*2.3));
-  float a=tail*streak*(glow*(.57+shock)*mix(.65,1.3,shear)+1.5*core)*gain*(1.-smoothstep(.79,1.,q));
+  float a=tail*streak*(glow*(.57+shock)*mix(.65,1.3,shear)+1.5*core)*sqrt(max(vPower,0.))*(1.-smoothstep(.79,1.,q));
   gl_FragColor=vec4(tint,a*mix(.15,2.15,hot));
  }`});
- const mesh=new T.InstancedMesh(g,material,8);mesh.name='Dragon pooled exhaust';mesh.visible=false;
+ const mesh=new T.InstancedMesh(g,material,24);mesh.name='Dragon pooled exhaust';mesh.visible=false;
  mesh.frustumCulled=false;mesh.renderOrder=4;
- return {mesh,clock,hot,gain};
+ return {mesh,clock,hot,gain,powerAttr,hotAttr};
 }
 const rigs=new WeakMap();
 function saddles(T,saddle){
@@ -590,32 +807,58 @@ function attach(T,section){
  const skirts=saddles(T,saddle);
  const rails=new T.Mesh(skirts,pods.material);rails.name='Quad mounting saddles';
  group.add(pods,nozzles,rails);group.updateMatrix();updateMatrixWorld98(group,true);
- let plumes,lastKey='',m=new T.Matrix4(),k=new T.Vector3();
+ let plumes,m=new T.Matrix4(),k=new T.Vector3(),zeroM=new T.Matrix4();if(zeroM.makeScale)zeroM.makeScale(0,0,0);else if(zeroM.compose)zeroM.compose(new T.Vector3(),new T.Quaternion(),new T.Vector3(0,0,0));
+ const nozzleColor=new T.Color();
  function update(state,time){
-  const firing=setFor(state?.mode)||[],power=Number.isFinite(state?.power)?Math.max(0,Math.min(1,state.power)):0; /* deep-local-101: inherited mode threw in render */
-  if(!power||!firing.length||!group.visible){if(plumes)plumes.mesh.visible=false;return;}
-  if(!plumes){plumes=makePlumes(T);group.add(plumes.mesh);}
-  const {mesh,clock,hot,gain}=plumes,abort=state.mode==='abort';
-  mesh.visible=true;
-  /* deep-local-93: time%300 with NaN/undefined/Infinity time wrote
-   * NaN into the shader clock uniform (plume maths all NaN).
-   * Keep the last finite clock instead of poisoning it. */
-  if(Number.isFinite(time))clock.value=time%300;
-  hot.value=+abort;gain.value=Math.sqrt(power);
-  if(lastKey!==state.mode){
-   lastKey=state.mode;mesh.count=firing.length;
-   firing.forEach((i,j)=>{
-    m.copy(matricesLocal[i]).scale(k.set(abort?1.35:1.15,abort?1.35:1.15,abort?43:23));
-    mesh.setMatrixAt(j,m);
-   });
-   mesh.instanceMatrix.needsUpdate=true;
+  const allocation=state?.ports?state:null;
+  const firing=(allocation?allocation.ports.filter(q=>q.actualThrustN>0&&q.plume):
+   (setFor(state?.mode)||[]).map(i=>({index:i,
+    actualThrustN:ports[i].forceN*(state?.power||0),
+    actualThrottle:state?.power||0,
+    plume:{lengthM:ports[i].abort?6.5:1.0,widthM:ports[i].abort?1.0:.16,
+     brightness:Math.sqrt(Math.max(0,state?.power||0)),hot:ports[i].abort}})))
+   .filter(q=>q.actualThrustN>0&&Number.isFinite(q.plume.brightness));
+  // Nozzle char/glow/detachment from the same port components.
+  const holderPorts=state?.ports||null;
+  if(holderPorts){
+   let dirty=false;
+   for(const q of holderPorts){
+    const c=q;
+    if(c.detached||c.destroyed){nozzles.setMatrixAt(q.index,zeroM);dirty=true;}
+    else nozzles.setMatrixAt(q.index,matricesLocal[q.index]);
+    const char=Math.max(0,Math.min(1,c.damage||0));
+    const glow=Math.max(0,Math.min(1,(c.temperatureK-760)/1250||0));
+    nozzleColor.setRGB(1-char*.75+glow*.9,1-char*.78+glow*.35,
+     1-char*.8+glow*.08);
+    if(nozzles.setColorAt)nozzles.setColorAt(q.index,nozzleColor);
+   }
+   nozzles.instanceMatrix.needsUpdate=true;
+   if(nozzles.instanceColor)nozzles.instanceColor.needsUpdate=true;
   }
+  if(!firing.length||!group.visible){if(plumes)plumes.mesh.visible=false;return;}
+  if(!plumes){plumes=makePlumes(T);group.add(plumes.mesh);}
+  const {mesh,clock,powerAttr,hotAttr}=plumes;
+  mesh.visible=true;mesh.count=firing.length;
+  if(Number.isFinite(time))clock.value=time%300;
+  firing.forEach((q,j)=>{
+   const port=ports[q.index],plume=q.plume;
+   const width=Math.max(.55,Math.min(2.4,
+    (plume.widthM||.16)/Math.max(.01,port.radius)/3.7));
+   const length=Math.max(2,(plume.lengthM||1)/Math.max(.01,port.radius));
+   m.copy(matricesLocal[q.index]).scale(k.set(width,width,length));
+   mesh.setMatrixAt(j,m);
+   powerAttr.array[j]=(Math.max(0,Math.min(1,
+    plume.brightness??q.actualThrottle??0)));
+   hotAttr.array[j]=(plume.hot?1:0);
+  });
+  mesh.instanceMatrix.needsUpdate=true;
+  powerAttr.needsUpdate=true;hotAttr.needsUpdate=true;
  }
  const rig={group,update};rigs.set(body,rig);return rig;
 }
 function pose(model,state,time){
  const body=find98(model,'Falcon9Crew_DragonExterior');if(body)rigs.get(body)?.update(state,time);
 }
-const api={CAPACITY,ports,sets,wrench,abortStep,inventory,sync,pulse,steer,command,attach,pose,geometry,matrices,mount,saddles,CG,walkStats98};
+const api={CAPACITY,ports,sets,wrench,ensureState,allocate,capability,portSummary,abortStep,inventory,sync,pulse,steer,command,attach,pose,geometry,matrices,mount,saddles,CG,walkStats98};
 root.UniverseDraco=api;if(typeof module!=='undefined')module.exports=api;
 })(typeof globalThis==='undefined'?window:globalThis);

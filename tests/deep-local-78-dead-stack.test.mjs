@@ -46,6 +46,6 @@ test('78 shell TOTAL denominator exact',()=>{
  const scripts=[...shell.matchAll(/<script[^>]*\ssrc="[^"]+"/g)].length;
  const links=[...shell.matchAll(/<link[^>]*>/g)].filter(m=>/rel="(stylesheet|preload)"/.test(m[0])&&!m[0].includes('http')).length;
  assert.equal(Number(/var TOTAL=(\d+)/.exec(shell)[1]),scripts+links+1);
- assert.equal(scripts,65); /* deep-local-99: -sim-observation; deep-local-98: -transit/-retarget (68 since deep-local-85 augments) */
+ assert.equal(scripts,66); /*153 universe-components*/ /* deep-local-99: -sim-observation; deep-local-98: -transit/-retarget (68 since deep-local-85 augments) */
  assert.ok(!shell.includes('src="universe-transit.js')&&!shell.includes('src="universe-retarget.js'),'dead transit/retarget stay deleted');
 });

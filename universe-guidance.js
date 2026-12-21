@@ -72,6 +72,197 @@ for(const sh of Object.values(heatShields)){
  * shield with undefined id/ablative/capacity (NaN shield). */
 function heatShield(id){return Object.prototype.hasOwnProperty.call(heatShields,id)?heatShields[id]:heatShields.leo;}
 const _smooth01=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+
+/* deep-local-153 canonical component state. Guidance/Return commands
+ * never enable the atmosphere: assemblies exist from propulsion state
+ * creation and are stepped from the measured air sample in every
+ * phase, including a failed-orbit descent with no Return press. */
+const Components=root.UniverseComponents||
+ (typeof require==='function'?require('./universe-components.js'):null);
+function _componentSummarySource(s){
+ return s?.componentSummaries||s?.propulsion?.componentSummaries||
+  s?.returnVehicle?.componentSummaries||null;
+}
+function ensureComponentAssemblies(s){
+ if(!s||typeof s!=='object'||!Components)return null;
+ if(!s.componentAssemblies)s.componentAssemblies={separated:[]};
+ const box=s.componentAssemblies,summaries=_componentSummarySource(s);
+ const shield=heatShield(s.returnVehicle?.shield||
+  s.propulsion?.heatShield||s.propulsion?.shieldId||'leo');
+ const make=(key,kind,id,opts)=>{
+  if(!box[key]||box[key].kind!==kind){
+   box[key]=Components.createAssembly(kind,id,opts);
+   if(summaries?.[key])Components.restoreSummary(box[key],summaries[key]);
+  }
+  return box[key];
+ };
+ make('capsule','capsule','capsule',
+  {shieldKg:shield.ablativeKg,shieldCapacityJm2:shield.capacityJm2});
+ make('trunk','trunk','trunk');
+ if(s.propulsion?.spacecraft==='dragon-sm'||
+    s.propulsion?.spacecraft==='orion-esm'||summaries?.service)
+  make('service','service','service');
+ if(summaries?.stage2&&!box.stage2){
+  box.stage2=Components.createAssembly('stage2','stage2');
+  Components.restoreSummary(box.stage2,summaries.stage2);
+  box.stage2.state=summaries.stage2.state||'separated';
+ }
+ if(!Array.isArray(box.separated))box.separated=[];
+ if(!box.separated.length&&Array.isArray(summaries?.separated)){
+  for(const saved of summaries.separated.slice(0,24)){
+   const kind=['trunk','service','stage2','core','debris'].includes(saved.kind)?saved.kind:'debris';
+   const assembly=Components.createAssembly(kind,saved.id||kind);
+   if(saved.components)Components.restoreSummary(assembly,saved.components);
+   box.separated.push({id:saved.id||kind,kind,assembly,
+    positionM:saved.positionM?.slice(),velocityMps:saved.velocityMps?.slice(),
+    massKg:saved.massKg,beta:saved.beta,phase:saved.phase||'falling',ageS:0});
+  }
+ }
+ if(s.propulsion){
+  s.propulsion.capsuleAssembly=box.capsule;
+  if(root.UniverseDraco?.ensureState)
+   root.UniverseDraco.ensureState(s.propulsion);
+ }
+ if(s.returnVehicle)s.returnVehicle.componentAssemblies=box;
+ return box;
+}
+function componentSummaries(s){
+ const box=ensureComponentAssemblies(s);if(!box||!Components)return null;
+ const out={};
+ for(const key of ['capsule','trunk','stage2','service','core'])
+  if(box[key])out[key]=Components.summary(box[key]);
+ out.separated=(box.separated||[]).slice(0,24).map(b=>({
+  id:b.id,kind:b.kind,phase:b.phase,massKg:b.massKg,beta:b.beta,
+  positionM:b.positionM?.slice(),velocityMps:b.velocityMps?.slice(),
+  components:b.assembly?Components.summary(b.assembly):null}));
+ return out;
+}
+function _envFromAir(s,air,orientation,aoaDeg,contact=false){
+ return {altitudeM:air?.h??1e9,densityKgM3:air?.rho||0,
+  speedMps:air?.speed||0,qPa:air?.q||0,heatWm2:air?.heat||0,
+  loadG:Number.isFinite(s?.load)?s.load:0,aoaDeg,
+  orientation,propellantKg:s?.propulsion?.fuelKg||0,
+  ventingKgS:s?.propulsion?.ventingKgS||0,contact,
+  waterContact:!!(s?.waterContact||s?.returnVehicle?.waterContact)};
+}
+function stepComponentAssemblies(s,dt,points){
+ if(!s||!Number.isFinite(dt)||dt<=0||!Components)return null;
+ const box=ensureComponentAssemblies(s);if(!box)return null;
+ let air=s.air&&Number.isFinite(s.air.h)?s.air:null;
+ if(!air&&Array.isArray(points)){
+  const flow=_makeFlowScratch();
+  air=atmosphericFlowInto(s.p,s.v,points,shipBeta(s),flow);
+  if(air)air={...air,relative:air.relative.slice(),up:air.up.slice()};
+ }
+ const rv=s.returnVehicle;
+ const descending=air?.relative&&air?.up?dot(air.relative,air.up)<0:false;
+ const contact=!!(air&&air.id==='earth'&&air.h<=0&&air.speed<=15);
+ const capsuleOrientation=rv?.phase==='drogue'||rv?.phase==='main'?'axial':
+  air&&air.speed>500&&descending?'shield':'axial';
+ Components.stepAssembly(box.capsule,
+  _envFromAir(s,air,capsuleOrientation,
+   capsuleOrientation==='shield'?12:8,contact),dt);
+ if(box.trunk&&!rv?.trunkJettisoned&&!box.trunk.detachedBody)
+  Components.stepAssembly(box.trunk,
+   _envFromAir(s,air,air&&air.speed>2500&&descending?'tumbling':'axial',
+    air&&air.speed>2500&&descending?62:8,contact),dt);
+ if(box.service&&!box.service.detachedBody)
+  Components.stepAssembly(box.service,
+   _envFromAir(s,air,air&&air.speed>2500&&descending?'tumbling':'axial',
+    air&&air.speed>2500&&descending?62:8,contact),dt);
+ if(box.stage2?.state==='attached')
+  Components.stepAssembly(box.stage2,
+   _envFromAir(s,air,air&&air.speed>2500&&descending?'tumbling':'axial',
+    air&&air.speed>2500&&descending?62:8,contact),dt);
+ /* Feed/tank rupture honestly drains the shared Dragon inventory. */
+ const leak=(box.capsule.byId.feed?.leakKgS||0)+
+  (box.service?.byId.feed?.leakKgS||0)+
+  (box.service?.byId.tank?.leakKgS||0);
+ if(s.propulsion&&leak>0){
+  const lost=Math.min(Math.max(0,s.propulsion.fuelKg||0),leak*dt);
+  s.propulsion.fuelKg-=lost;
+  s.propulsion.leakedKg=(s.propulsion.leakedKg||0)+lost;
+  if(root.UniverseDraco?.sync)root.UniverseDraco.sync(s.propulsion);
+ }
+ if(rv){
+  rv.canopyCollapse=box.capsule.canopyCollapse||0;
+  rv.floating=!!box.capsule.floating;
+  rv.contactAgeS=box.capsule.contactAgeS||0;
+  rv.componentGlow=box.capsule.glow;rv.componentChar=box.capsule.char;
+  if(!rv.failure&&(box.capsule.failed||
+      box.capsule.byId['heat-shield']?.destroyed)){
+   rv.failure=box.capsule.failed?'component-'+box.capsule.failure:
+    'thermal-breakup';rv.failedAt=s.elapsed;rv.destroyed=true;
+   if(!rv.debris)rv.debris=breakupDebris(s.p,s.v,
+    rv.massKg||dragonReturn.massKg,s.elapsed);
+  }
+  if(box.trunk?.failed&&!rv.trunkJettisoned)jettisonTrunk(s);
+ }
+ if(s.propulsion){
+  const ambient=Components.ambient(air?.h??1e9).pressurePa;
+  if(s.propulsion.spacecraft==='crew-dragon'&&
+     root.UniverseDraco?.capability){
+   s.propulsion.availableThrustN=
+    root.UniverseDraco.capability(s.propulsion,'aft',ambient)
+     .actualThrustN;
+  }else if(box.service){
+   const eng=box.service.byId['main-engine'];
+   s.propulsion.availableThrustN=(s.propulsion.thrustN||0)*
+    (eng?.shutdown||eng?.destroyed?0:
+     Math.max(0,Math.min(1,(eng?.health-.22)/.78||0)));
+  }
+ }
+ const summaries=componentSummaries(s);
+ s.componentSummaries=summaries;
+ if(rv)rv.componentSummaries=summaries;
+ if(s.propulsion)s.propulsion.componentSummaries=summaries;
+ return box;
+}
+function addSeparatedComponentBody(s,kind,assembly,positionM,velocityMps,massKg,beta){
+ const box=ensureComponentAssemblies(s);if(!box)return null;
+ if(box.separated.length>=24)return null;
+ const body={id:kind+'-'+box.separated.length,kind,assembly,
+  positionM:positionM?.slice(),velocityMps:velocityMps?.slice(),
+  massKg,beta:beta||Math.max(20,massKg/12),phase:'falling',ageS:0};
+ box.separated.push(body);return body;
+}
+function advanceSeparatedComponentBodies(s,dt,points){
+ const box=s?.componentAssemblies;if(!box||!Array.isArray(points))return;
+ for(const b of box.separated||[]){
+  if(b.phase!=='falling'||!b.positionM||!b.velocityMps)continue;
+  let remaining=Math.min(dt,3600),offset=0;
+  while(remaining>1e-9&&b.phase==='falling'){
+   const h=Math.min(remaining,1),pts=advancePoints(points,offset,6);
+   const flow=_makeFlowScratch();
+   const air0=atmosphericFlowInto(b.positionM,b.velocityMps,pts,b.beta,flow);
+   const airCopy=air0?{...air0,relative:air0.relative.slice(),
+    up:air0.up.slice()}:null;
+   fieldInto(b.positionM,pts,_kitField);
+   b.velocityMps=[b.velocityMps[0]+_kitField[0]*h,
+    b.velocityMps[1]+_kitField[1]*h,b.velocityMps[2]+_kitField[2]*h];
+   _dragInto(b.positionM,b.velocityMps,pts,b.beta,h,flow);
+   b.positionM=[b.positionM[0]+b.velocityMps[0]*h,
+    b.positionM[1]+b.velocityMps[1]*h,b.positionM[2]+b.velocityMps[2]*h];
+   if(b.assembly&&Components)Components.stepAssembly(b.assembly,
+    {altitudeM:airCopy?.h??1e9,densityKgM3:airCopy?.rho||0,
+     speedMps:airCopy?.speed||0,qPa:airCopy?.q||0,
+     heatWm2:airCopy?.heat||0,loadG:0,aoaDeg:62,
+     orientation:'tumbling'},h);
+   if(b.assembly?.failed&&(airCopy?.h??1e9)>3000)b.phase='burned';
+   for(const body of pts){
+    if(!body?.p||!(body.radius>0))continue;
+    const dx=b.positionM[0]-body.p[0],dy=b.positionM[1]-body.p[1],
+     dz=b.positionM[2]-body.p[2],r=Math.hypot(dx,dy,dz);
+    const rad=body.referenceRadius||body.radius;
+    if(r<=rad){
+     b.positionM=[body.p[0]+dx/(r||1)*rad,body.p[1]+dy/(r||1)*rad,
+      body.p[2]+dz/(r||1)*rad];b.phase='impact';break;
+    }
+   }
+   b.ageS+=h;offset+=h;remaining-=h;
+  }
+ }
+}
 function returnAerodynamicsInto(s,air,dt,out){
  const r=s&&s.returnVehicle;if(!r||r.type!=='dragon-earth'||!out)return null; /* deep-local-101 */
  /* deep-local-101: dt NaN/negative poisoned phaseTime (reef
@@ -116,13 +307,16 @@ function returnAerodynamicsInto(s,air,dt,out){
   * (canopy drag via beta below, destruction at the actual
   * speed/q crossing, other canopy untouched). */
  if(r.phase==='main')r.drogueSpent=true; /* mains out = drogue used/cut away; deep-local-96: without this, a main destroyed by a burn let the spent drogue magically redeploy in envelope (fake survival) */
- if(r.phase==='drogue'&&airOk&&(air.speed>dragonReturn.drogueMaxSpeedMps||air.q>dragonReturn.drogueMaxQM2)){
+ /*152*/
+ const _ms=r.mainStartCdA>0?r.mainStartCdA:dragonReturn.drogueCdA,_reefArea=r.phase==='main'?_ms+(dragonReturn.mainCdA-_ms)*_smooth01(r.phaseTime/dragonReturn.mainReefS):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS):baseArea;
+ const _loadOver=(capSpeed,capQ,fullCdA)=>air.q*_reefArea>capQ*fullCdA||air.speed>capSpeed*Math.sqrt(fullCdA/Math.max(1,_reefArea));
+ if(r.phase==='drogue'&&airOk&&_loadOver(dragonReturn.drogueMaxSpeedMps,dragonReturn.drogueMaxQM2,dragonReturn.drogueCdA)){
   r.drogueDestroyed=true;r.phase='capsule';r.phaseTime=0;
   r.chuteStatus=r.mainDestroyed?'failed':'armed';
   r.chuteFailure='drogue canopy destroyed over its envelope ('+
    Math.round(air.speed)+' m/s, '+Math.round(air.q/100)/10+
    ' kPa; cap 180 m/s, 12 kPa) — mains can still deploy in envelope';}
- if(r.phase==='main'&&airOk&&(air.speed>dragonReturn.mainMaxSpeedMps||air.q>dragonReturn.mainMaxQM2)){
+ if(r.phase==='main'&&airOk&&_loadOver(dragonReturn.mainMaxSpeedMps,dragonReturn.mainMaxQM2,dragonReturn.mainCdA)){
   r.mainDestroyed=true;r.phase='capsule';r.phaseTime=0;
   r.chuteStatus='failed'; /* drogue already spent/destroyed: no canopy left */
   r.chuteFailure='main canopy destroyed over its envelope ('+
@@ -139,7 +333,9 @@ function returnAerodynamicsInto(s,air,dt,out){
  if(air.id==='earth'&&r.phase==='drogue'&&!r.mainDestroyed&&down&&airOk&&aboveGround&&air.speed<=dragonReturn.mainMaxSpeedMps&&air.q<=dragonReturn.mainMaxQM2&&air.h<=6000&&r.phaseTime>=dragonReturn.drogueReefS&&(r.mainRequested||(r.chutesArmed!==false&&r.autoChutes!==false&&air.h<=dragonReturn.mainDeployAltM))){r.mainStartCdA=baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS);r.phase='main';r.phaseTime=0;r.drogueSpent=true;}
  r.phaseTime+=dt;
  const _mainStart=Number.isFinite(r.mainStartCdA)&&r.mainStartCdA>0?r.mainStartCdA:dragonReturn.drogueCdA;
- const area=r.phase==='main'?_mainStart+(dragonReturn.mainCdA-_mainStart)*_smooth01(r.phaseTime/dragonReturn.mainReefS):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS):baseArea;
+ const _collapse=Math.max(0,Math.min(1,Number.isFinite(r.canopyCollapse)?r.canopyCollapse:0));
+ const _reefArea2=r.phase==='main'?_mainStart+(dragonReturn.mainCdA-_mainStart)*_smooth01(r.phaseTime/dragonReturn.mainReefS):r.phase==='drogue'?baseArea+(dragonReturn.drogueCdA-baseArea)*_smooth01(r.phaseTime/dragonReturn.drogueReefS):baseArea;
+ const area=baseArea+(_reefArea2-baseArea)*(1-_collapse); /*153 splashdown canopy slack/collapse*/
  r.cdA=area;out.beta=mass/area;out.phase=r.phase;return out;
 }
 /* deep-local-123 one entry step law for flown guidance, the
@@ -173,9 +369,10 @@ function shipBeta(s){
  const prop=s&&s.propulsion,rv=s&&s.returnVehicle;
  if(rv&&rv.kitAttached)return (Number.isFinite(rv.massKg)&&rv.massKg>0?rv.massKg:dragonReturn.massKg)/20;
  if(prop){
-  const mass=(Number.isFinite(prop.dryKg)?prop.dryKg:0)+(Number.isFinite(prop.fuelKg)?prop.fuelKg:0);
+  const attachedStage2=s.componentAssemblies?.stage2?.state==='attached'?Math.max(0,Number.isFinite(s.attachedStage2MassKg)?s.attachedStage2MassKg:3900):0;
+  const mass=(Number.isFinite(prop.dryKg)?prop.dryKg:0)+(Number.isFinite(prop.fuelKg)?prop.fuelKg:0)+attachedStage2;
   const area=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?21:
-   ((Number.isFinite(prop.kitKg)&&prop.kitKg>0)?20:dragonReturn.capsuleCdA);
+   ((attachedStage2>0||Number.isFinite(prop.kitKg)&&prop.kitKg>0)?20:dragonReturn.capsuleCdA);
   if(mass>0)return mass/area;
  }
  if(rv)return (Number.isFinite(rv.massKg)&&rv.massKg>0?rv.massKg:dragonReturn.massKg)/dragonReturn.capsuleCdA;
@@ -272,11 +469,24 @@ function capsuleDryKg(s){
  if(craft&&craft!=='crew-dragon')return null;
  const sh=heatShield(s.returnVehicle?.shield||s.propulsion?.shieldId||'leo');return dragonReturn.massKg+(sh.extraDryKg||0); /* deep-local-130 lunar shield dry mass stays */}
 function jettisonTrunk(s){const r=s&&s.returnVehicle;if(!r||r.kitAttached)return false; /* deep-local-101 */
- /* deep-local-90: already-jettisoned still enforces capsule
-  * mass — skip-out re-entry reset massKg to full stack and
-  * the no-op jettison left it there (17,032 kg entry). */
  const capsuleDry=capsuleDryKg(s);if(capsuleDry===null)return false;
- r.trunkJettisoned=true;const target=capsuleDry+Math.max(0,s.propulsion?.fuelKg||0);r.massKg=Number.isFinite(r.massKg)&&r.massKg>0?Math.min(r.massKg,target):target;return true;}
+ const was=r.trunkJettisoned;r.trunkJettisoned=true;
+ const target=capsuleDry+Math.max(0,s.propulsion?.fuelKg||0);
+ r.massKg=Number.isFinite(r.massKg)&&r.massKg>0?Math.min(r.massKg,target):target;
+ if(!was&&Array.isArray(s.p)&&Array.isArray(s.v)){
+  const box=ensureComponentAssemblies(s);
+  if(box?.trunk&&!box.trunk.detachedBody){
+   box.trunk.state='separated';box.trunk.detachedBody=true;
+   const kind=s.propulsion?.spacecraft==='dragon-sm'||
+    s.propulsion?.spacecraft==='orion-esm'?'service':'trunk';
+   const assembly=kind==='service'&&box.service?box.service:box.trunk;
+   if(assembly!==box.trunk){assembly.state='separated';assembly.detachedBody=true;}
+   addSeparatedComponentBody(s,kind,assembly,s.p,
+    add(s.v,mul(unit(s.p),-.5)),kind==='service'?6185:920,
+    kind==='service'?6185/21:920/12);
+  }
+ }
+ return true;} /*153 separated trunk/service keeps heating/debris physics*/
 /* deep-local-93 heavy-entry chute limit: real physics, not a
  * gate bug. The canopy block is fixed Crew Dragon hardware
  * (drogue CdA 62 m2, deploy gate <=180 m/s and q<=12 kPa at
@@ -349,7 +559,24 @@ function maybeVentForEntry(s){
  const prop=s&&s.propulsion; /* deep-local-101 */
  if(!prop||prop.ventHold||prop._entryVentDone)return 0;
  return ventExcessPropellant(s);}
-function beginEarthReturn(s,condition=1,shieldId='leo'){if(!s||typeof s!=='object')return s;const sh=heatShield(shieldId); /* deep-local-101 */s.returnVehicle={type:'dragon-earth',phase:'capsule',phaseTime:0,cdA:dragonReturn.capsuleCdA,bankRad:0,bankCommandRad:0,peakG:0,heatLoadJm2:0,peakHeatWm2:0,condition:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),shieldRemaining:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),shield:sh.id,ablativeKg:sh.ablativeKg,shieldCapacityJm2:sh.capacityJm2,shieldCapacityRatio:sh.capacityRatio,temperatureK:290,peakTemperatureK:290,damage:0,stain:0,glow:0,failure:null,failedAt:null};return s;}
+function beginEarthReturn(s,condition=1,shieldId='leo'){
+ if(!s||typeof s!=='object')return s;const sh=heatShield(shieldId);
+ const prior=s.returnVehicle?.type==='dragon-earth'?s.returnVehicle:null;
+ const fresh={type:'dragon-earth',phase:'capsule',phaseTime:0,
+  cdA:dragonReturn.capsuleCdA,bankRad:0,bankCommandRad:0,peakG:0,
+  heatLoadJm2:0,peakHeatWm2:0,
+  condition:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),
+  shieldRemaining:Math.max(.05,Math.min(1,Number.isFinite(condition)?condition:1)),
+  shield:sh.id,ablativeKg:sh.ablativeKg,shieldCapacityJm2:sh.capacityJm2,
+  shieldCapacityRatio:sh.capacityRatio,temperatureK:290,
+  peakTemperatureK:290,damage:0,stain:0,glow:0,failure:null,failedAt:null,
+  autoChutes:true,chutesArmed:true,chuteStatus:'armed',
+  canopyCollapse:0,floating:false,contactAgeS:0};
+ /*153 Return command never resets pre-existing heat/damage/component
+  * state; it only arms guidance/configuration from the actual state. */
+ s.returnVehicle=prior&&(prior.heatLoadJm2>0||prior.damage>0||
+  prior.failure||prior.phase!=='capsule')?Object.assign(fresh,prior):fresh;
+ ensureComponentAssemblies(s);return s;} /*152/153*/
 
 // Separate user-configurable Earth recovery state. The original capsule
 // thermal budget remains untouched until the module is actually released.
@@ -401,9 +628,9 @@ function commandDragonReturn(s,action){
    * s.air is null in vacuum so the command silently returned false.
    * Queue the request: returnAerodynamics deploys it the moment speed
    * and q enter the envelope. Physics still decides the outcome. */
-  if(!air||air.id!=='earth'){r.autoChutes=false;r.drogueRequested=true;r.mainRequested=true;r.chuteFailure=null;return true;} /* deep-local-42: Deploy drogues OR mains queues the whole sequence. Main-only never deployed (mains branch needs drogue first/destroyed) and drogue-only never got mains (auto off) — both impacted at 64-123 m/s in repro. */
-  if(!air.relative||!air.up||!(dot(air.relative,air.up)<0)){ /* deep-local-101: malformed/ascending air queues, never throws/refuses */r.autoChutes=false;r.drogueRequested=true;r.mainRequested=true;r.chuteFailure='Deploy queued — fires when descending in the envelope';return true;} /* deep-local-83: ascending (skip-out apex) Deploy was silently refused, then impact; queue like the vacuum path */
-  r.autoChutes=false;
+  if(!air||air.id!=='earth'){r.chutesArmed=true;r.drogueRequested=true; /*152*/r.mainRequested=true;r.chuteFailure=null;return true;} /* deep-local-42: Deploy drogues OR mains queues the whole sequence. Main-only never deployed (mains branch needs drogue first/destroyed) and drogue-only never got mains (auto off) — both impacted at 64-123 m/s in repro. */
+  if(!air.relative||!air.up||!(dot(air.relative,air.up)<0)){ /* deep-local-101: malformed/ascending air queues, never throws/refuses */r.chutesArmed=true;r.drogueRequested=true;r.mainRequested=true;r.chuteFailure='Deploy queued — fires when descending in the envelope';return true;} /* deep-local-83: ascending (skip-out apex) Deploy was silently refused, then impact; queue like the vacuum path */
+  r.chutesArmed=true;
   const over=action==='drogue'
    ?(air.speed>dragonReturn.drogueMaxSpeedMps||air.q>dragonReturn.drogueMaxQM2)
    :(air.speed>dragonReturn.mainMaxSpeedMps||air.q>dragonReturn.mainMaxQM2);
@@ -418,7 +645,7 @@ function commandDragonReturn(s,action){
   const debrisMass=r.kitDryKg+r.kitFuelKg,capsuleMass=dragonReturn.massKg,total=debrisMass+capsuleMass;
   const axis=norm(s.air?.up||[])>.5?unit(s.air.up):norm(s.v)>1e-8?unit(s.v):[1,0,0];
   const relative=mul(axis,-.5),initialV=s.v.slice();
-  r.separatedKit={massKg:debrisMass,thermal:{...r.kitThermal},positionM:s.p.slice(),velocityMps:add(initialV,mul(relative,capsuleMass/total)),elapsed:s.elapsed,ageS:0,phase:'free-flight'};
+  r.separatedKit={massKg:debrisMass,thermal:{...r.kitThermal},positionM:s.p.slice(),velocityMps:add(initialV,mul(relative,capsuleMass/total)),elapsed:s.elapsed,ageS:0,phase:'free-flight',assembly:ensureComponentAssemblies(s)?.service||null};if(r.separatedKit.assembly){r.separatedKit.assembly.state='separated';r.separatedKit.assembly.detachedBody=true;}
   s.v=sub(initialV,mul(relative,debrisMass/total));
   r.kitAttached=false;r.massKg=dragonReturn.massKg;r.kitFuelKg=0;
   // The exposed capsule starts with its own undamaged condition, not the
@@ -4426,10 +4653,38 @@ function finitePropulsionCmd(s,target,points){
 
 return {hooks:{
  finiteCmd:finitePropulsionCmd,
- advanceAux(s,dt,points){advanceSeparatedKit(s,dt,points);
+ advanceAux(s,dt,points){
+  /*153 committed-entry venting is condition-driven, not Return-gated:
+   * a failed orbit whose periapsis is inside the atmosphere sheds
+   * excess propellant before entry even if Return was never pressed. */
+  if(s.propulsion&&Array.isArray(points)){
+   const earth=points.find(b=>b?.id==='earth'&&b.p);
+   if(earth){
+    const rVec=sub(s.p,earth.p),vVec=sub(s.v,earth.v||[0,0,0]);
+    const r=norm(rVec),v=norm(vVec),mu=bodies.earth[1];
+    const eps=v*v/2-mu/Math.max(1,r);
+    if(eps<0&&r>bodies.earth[0]+130000){
+     const h=cross(rVec,vVec),eVec=sub(mul(cross(vVec,h),1/mu),mul(rVec,1/Math.max(1,r)));
+     const a=-mu/(2*eps),peri=a*(1-norm(eVec)),apo=a*(1+norm(eVec));
+     const phase=s.propulsion.guidancePhase||'';
+     if(!/^mars-/.test(phase)&&(peri<bodies.earth[0]||/return|entry/.test(phase))&&peri<bodies.earth[0]+130000&&
+      (apo<bodies.earth[0]+1000000||/return|entry/.test(phase))) /*153 impact trajectory or committed return only; parking/departure keeps its fuel*/
+      maybeVentForEntry(s);
+    }
+   }
+  }
+  advanceSeparatedKit(s,dt,points);
+  advanceSeparatedComponentBodies(s,dt,points);
+  if(s.returnVehicle?.separatedKit?.assembly&&Components){
+   const k=s.returnVehicle.separatedKit,flow=_makeFlowScratch();
+   const air=atmosphericFlowInto(k.positionM,k.velocityMps,points,k.massKg/12,flow);
+   Components.stepAssembly(k.assembly,{altitudeM:air?.h??1e9,
+    densityKgM3:air?.rho||0,speedMps:air?.speed||0,qPa:air?.q||0,
+    heatWm2:air?.heat||0,loadG:0,aoaDeg:62,orientation:'tumbling'},dt);
+  }
   if(s.returnVehicle?.debris)advanceDebris(s.returnVehicle.debris,dt,points);
   if(s.lander?.debris)advanceDebris(s.lander.debris,dt,points);},
- armEntry(s,points,_ctlFlow){
+ armEntry(s,points,_ctlFlow){ensureComponentAssemblies(s);
   if(!s.returnVehicle&&s.propulsion&&!s.lander){
    const flow0=atmosphericFlowInto(s.p,s.v,points,350,_ctlFlow);
    if(flow0&&flow0.id==='earth'&&flow0.h<130000&&flow0.speed>2500&&dot(flow0.relative,flow0.up)<0){
@@ -4456,7 +4711,7 @@ return {hooks:{
     _ctlRel[0]=_ctlRel[0]*cb+_ctlDir[0]*sb;
     _ctlRel[1]=_ctlRel[1]*cb+_ctlDir[1]*sb;
     _ctlRel[2]=_ctlRel[2]*cb+_ctlDir[2]*sb;}}},
- controlledPost(s,dt,rv){
+ controlledPost(s,dt,rv){stepComponentAssemblies(s,dt);
   if(rv){rv.peakG=Math.max(Number.isFinite(rv.peakG)?rv.peakG:0,Number.isFinite(s.load)?s.load:0);const heat=s.air?.id==='earth'&&Number.isFinite(s.air.heat)&&s.air.heat>0?s.air.heat:0;const doseHeat=(s.air&&s.air.h<130000)||heat>10000?heat:0;if(!Number.isFinite(rv.heatLoadJm2))rv.heatLoadJm2=0;rv.heatLoadJm2+=doseHeat*(Number.isFinite(dt)&&dt>0?dt:0);rv.peakHeatWm2=Math.max(Number.isFinite(rv.peakHeatWm2)?rv.peakHeatWm2:0,heat);returnThermal(rv,doseHeat,s.air?.speed||0,s.load,dt,s.elapsed);if(rv.kitAttached&&rv.kitThermal){for(const k of _KIT_THERMAL_KEYS)rv.kitThermal[k]=rv[k];} /* deep-local-101 */
    if(rv.failure&&rv.failure!=='impact-destruction'&&!rv.debris)rv.debris=breakupDebris(s.p,s.v,rv.massKg||dragonReturn.massKg,s.elapsed);
    if(!rv.failure&&s.air?.id==='earth'&&s.air.h<=0&&s.air.speed>15){rv.failure='impact-destruction';rv.failedAt=s.elapsed;rv.phase='impact';rv.destroyed=true;rv.impactSpeedMps=s.air.speed;}}
@@ -4475,13 +4730,24 @@ return {hooks:{
   else if(gp==='transfer'&&prop._corrDv)remain=Math.abs(prop._corrDv)-(Number.isFinite(prop._corrBurned)?prop._corrBurned:0);
   else if(gp==='phasing'&&prop._phaseAdjustDv)remain=Math.abs(prop._phaseAdjustDv)-(Number.isFinite(prop._phaseAdjustBurned)?prop._phaseAdjustBurned:0);
   return remain;},
- propulsionSync(s,prop,thrust,dv,points){
+ propulsionSync(s,prop,thrust,dv,points,dt=0){
+  ensureComponentAssemblies(s);
   if(prop.spacecraft==='crew-dragon'){
    globalThis.UniverseDraco?.sync(prop);
    prop.thrustUnit=dv>0?unit(thrust):null;
-   let ref=null;if(Array.isArray(points))for(const b of points)if(b&&b.id==='earth'){ref=b;break;} /* deep-local-101 */
+   let ref=null;if(Array.isArray(points))for(const b of points)if(b&&b.id==='earth'){ref=b;break;}
    prop.jetMode=dv>0&&!prop.returnToEarth&&ref?.v&&thrust[0]*(s.v[0]-ref.v[0])+thrust[1]*(s.v[1]-ref.v[1])+thrust[2]*(s.v[2]-ref.v[2])<0?'fore':'aft';
+   const alt=ref?norm(sub(s.p,ref.p))-bodies.earth[0]:1e9;
+   const ambient=Components?Components.ambient(alt).pressurePa:0;
+   if(globalThis.UniverseDraco?.allocate){
+    const power=dv>0?Math.max(0,Math.min(1,(prop.actualThrustN||0)/1600)):0;
+    prop.dracoAllocation=globalThis.UniverseDraco.allocate({
+     prop,mode:power>0?prop.jetMode:'off',power,dt,
+     altitudeM:alt,ambientPressurePa:ambient,debit:false});
+    prop.availableThrustN=globalThis.UniverseDraco.capability(
+     prop,'aft',ambient).actualThrustN;
+   }
    if(s.returnVehicle&&!s.returnVehicle.kitAttached){const _capDry=(prop.spacecraft==='dragon-sm'||prop.spacecraft==='orion-esm')?Math.max(dragonReturn.massKg,(prop.dryKg||0)-6185):dragonReturn.massKg;s.returnVehicle.massKg=s.returnVehicle.trunkJettisoned?_capDry+prop.fuelKg:prop.massKg;}}}
-},exports:{liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,rebaseReturnTimers,shipBeta,parkingMaintenanceCmd,handoffEpoch,entryStepCapS}};
+},exports:{ensureComponentAssemblies,stepComponentAssemblies,componentSummaries,addSeparatedComponentBody,liftDirectionInto,returnAerodynamicsInto,landingFrameInto,landingTargetInto,planeChangeCommandInto,beginEarthReturn,beginDragonXReturn,jettisonTrunk,entryVentPlan,ventExcessPropellant,VENT_TRIGGER_ENTRY_MASS_KG,VENT_RESERVE_FUEL_KG,heatShields,heatShield,commandDragonReturn,returnThermal,breakupDebris,advanceDebris,ABLATION_THRESHOLD_WM2,STRUCTURAL_LIMIT_G,commandReturnBank,liftDirection,returnAerodynamics,dragonReturn,dragonVehicle,landerProfiles,landingProfile,dragonKitMass,beginPoweredLanding,commandDragonX,previewDragonXLanding,dragonXBrakingVertical,landingFrame,landingTarget,poweredLandingStep,dragonXThermalState,dragonXInterlock,updateDragonXThermal,beginPlaneChange,planeChangeCommand,predictPoweredFootprint,planLandingWindow,rotateAxis,retrogradeDeltaV,predictEarthReturn,predictMoonApproach,teiCapturePrice,moonPredictor,keplerPropagate,lambertTransfer,planMarsTransfer,marsCaptureDv,marsDepartureDv,marsTransferPrice,MARS_CAPTURE,returnPhaseFor,rebaseReturnTimers,shipBeta,parkingMaintenanceCmd,handoffEpoch,entryStepCapS}};
 });
 })(typeof window==='undefined'?globalThis:window);

@@ -85,7 +85,7 @@ test('builder succeeds on the clean tree (regen is the shipped worlds)', () => {
   const r = build(stageTree());
   assert.ok(r.ok, r.out);
   assert.match(r.out, /simulation\.html: -9 scripts/); /* deep-local-99: sim-observation deleted too, no longer excluded */
-  assert.match(r.out, /observation\.html: -35 scripts/);
+  assert.match(r.out, /observation\.html: -36 scripts/);
 });
 
 test('unclassified dynamic load in shared code fails the build', () => {

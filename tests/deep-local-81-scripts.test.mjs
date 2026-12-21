@@ -72,11 +72,11 @@ test('81 Node require of each core still yields the full API + behaviour',()=>{
 });
 test('81 augments load only in their world (shell, manifests, generated pages)',()=>{
  const shell=read('tools/shell.html');
- assert.match(shell,/var TOTAL=70,/); /* sim-observation retired */
+ assert.match(shell,/var TOTAL=71,/); /* sim-observation retired */
  const order=f=>shell.indexOf('src="'+f);
  for(const s of SPLITS){
   assert.ok(order(s.core)>=0&&order(s.aug)>order(s.core),s.aug+' after core in shell');
-  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-20-deep-local-151"'),s.aug+' stamp');
+  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-21-deep-local-153"'),s.aug+' stamp');
  }
  const obsMan=JSON.parse(read('observation/manifest.json'));
  const simMan=JSON.parse(read('simulation/manifest.json'));
@@ -100,5 +100,5 @@ test('81 augments load only in their world (shell, manifests, generated pages)',
  for(const f of ['universe-anticipate.js','universe-runtime.js','universe-realism.js','universe-env.js','universe-sim.js'])
   for(const page of [obs,sim])assert.ok(page.includes('src="'+f),'both worlds keep core '+f);
  assert.match(obs,/var TOTAL=35,/);
- assert.match(sim,/var TOTAL=61,/);
+ assert.match(sim,/var TOTAL=62,/);
 });
