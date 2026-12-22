@@ -1,18 +1,15 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
-test('deep-local-53 true one-Earth mesh adoption 5 touchpoints',async()=>{
+test('deep-local-53 Earth adoption deleted in 156, body adopt remains',async()=>{
  const app=read('app.js'),world=read('universe-simulation-world.js');
- assert.ok(world.includes('adopt:function(mesh)'));
- assert.ok(app.includes('true one-Earth mesh adoption (T1->T4->T5)'));
- assert.ok(app.includes('_w.adopt(planetRecs.earth.mesh)'));
- assert.ok(app.includes('adoptedEarth:true'));
- assert.ok(app.includes('if(rec.simulationOwned&&!rec.adoptedBody&&!rec.adoptedEarth)walk98(rec.mesh,')); // evict never disposes adopted base; deep-local-98 bounded walk
- assert.ok(app.includes('!r.adoptedBody&&!r.adoptedEarth&&now-(r.lastUsed||0)>20000')); // prune pin
- assert.ok(app.includes("rec.mesh.userData.adoptedEarth")); // spin/scale guard
- assert.ok(app.includes('simulation-one-earth-mesh')); // recorder proof
- assert.ok(app.includes('_w.layers.tiles')); // LOD layers registered
+ assert.ok(world.includes('adopt:function(mesh)'),'Moon/Mars/Jupiter adopt remains');
+ assert.ok(!app.includes('adoptedEarth'));assert.ok(!app.includes('getEarthWrapper'));
+ assert.ok(app.includes('destination Earth adoption deleted'));
+ assert.ok(app.includes('if(rec.simulationOwned&&!rec.adoptedBody)walk98(rec.mesh,')); // evict guard
+ assert.ok(app.includes('x.r.id!==current&&!x.r.adoptedBody')); // angular prune pin (158)
+ assert.ok(app.includes('simulation-one-earth-group')); // recorder proof
  const {createRequire}=await import('node:module');const W=createRequire(import.meta.url)('../universe-simulation-world.js');
- const w=W.getEarthWrapper();const mesh={userData:{}};
+ const w=W.getBodyWrapper('mars');const mesh={userData:{}};
  assert.equal(w.adopt(mesh),mesh);assert.equal(w.adopt({userData:{}}),mesh); // first wins, identity
  w.bind('destination',{mesh});assert.equal(w.identity().sameMesh,true);
 });
@@ -29,5 +26,5 @@ test('deep-local-53 split app/style worlds',()=>{
  assert.ok(read('observation-app.js').includes("__UNIVERSE_ENTRY_LOCK='observation'"));
  assert.ok(read('renderer-bootstrap.js').includes('simulation-app.js'));
  assert.ok(read('tools/build-entries.mjs').includes('filterCss'));
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
 });

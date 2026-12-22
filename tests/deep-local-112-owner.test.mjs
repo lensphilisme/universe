@@ -60,179 +60,73 @@ function extractFn(src, name) {
   throw new Error('unbalanced ' + name);
 }
 
-function holderHarness() {
-  const home = new Obj('surf-earth'), destRoot = new Obj('destRoot');
-  const surf = new Obj('tiles'), clouds = new Obj('clouds'), atmoMesh = new Obj('atmo');
+function earthHarness() {
+  const group = new Obj('Earth (one group)');
+  const surf = new Obj('tiles'), globeFar = new Obj('far-globe'),
+    clouds = new Obj('clouds'), atmoMesh = new Obj('atmo');
   clouds.material = { alphaMap: { image: {} } };
-  // Distinct pre-borrow state on every kid: borrow/return must
-  // restore each field exactly, scale included.
-  surf.position.set(1, 2, 3); surf.quaternion.set?.(0, 0, 0, 1);
-  surf.quaternion.x = .1; surf.scale.set(2, 2, 2); surf.layers.mask = 4;
-  surf.renderOrder = 5; surf.matrixAutoUpdate = false; surf.frustumCulled = false;
-  clouds.position.set(4, 5, 6); clouds.scale.set(3, 3, 3); clouds.layers.mask = 2; clouds.renderOrder = 3;
-  atmoMesh.position.set(7, 8, 9); atmoMesh.scale.set(.001, .001, .001);
-  atmoMesh.layers.mask = 4; atmoMesh.renderOrder = -100; atmoMesh.visible = true;
-  home.add(surf); home.add(clouds); home.add(atmoMesh);
-  const holderCalls = [];
-  const cont = {
-    ready: true, clouds, _destCloudMs0: 123,
-    tiles: { parent: surf, setHolderActive: v => holderCalls.push(v) },
-    atmosphere: { mesh: atmoMesh, occluded: [], setGroundOccluded(v) { this.occluded.push(v); } },
-  };
-  const destAtmoMesh = new Obj('dest-atmo'); destAtmoMesh.visible = true;
-  const destinationAtmospheres = new Map([['earth', { mesh: destAtmoMesh }]]);
-  const holderDecl = app.match(/var earthTileHolder=\{[^;]*\};/)[0];
-  const code = [
-    holderDecl,
-    extractFn(app, 'earthHolderEligible'),
-    extractFn(app, 'borrowEarthTileHolder'),
-    extractFn(app, 'returnEarthTileHolder'),
-    'return {earthTileHolder, earthHolderEligible, borrowEarthTileHolder, returnEarthTileHolder};',
-  ].join('\n');
-  const api = new Function('THREE', 'isSimulationEntry', 'surfCache', 'ensureDestinationScene',
-    'destRoot', 'UniverseContinuousEarth', 'destinationAtmospheres', code)(
-    THREE, () => true, { earth: home }, () => {}, destRoot, Cont, destinationAtmospheres);
-  return { ...api, home, destRoot, surf, clouds, atmoMesh, cont, destAtmoMesh, holderCalls };
+  group.add(surf); group.add(globeFar); group.add(clouds); group.add(atmoMesh);
+  globeFar.visible = false;
+  const cont = { ready: true, group, surface: surf, globeFar, clouds, lodNear: true,
+    tiles: { parent: surf },
+    atmosphere: { mesh: atmoMesh } };
+  return { group, surf, globeFar, clouds, atmoMesh, cont };
 }
 
-test('112 borrow/return restores exact kid state, dest atmosphere, shed gate', () => {
-  const h = holderHarness();
-  const before = Cont.saveHolderState([h.surf, h.clouds, h.atmoMesh]);
-  assert.equal(h.borrowEarthTileHolder(h.cont), true);
-  const holder = h.earthTileHolder;
-  assert.equal(holder.active, true);
-  for (const kid of [h.surf, h.clouds, h.atmoMesh]) {
-    assert.equal(kid.parent, holder.group);
-    assert.deepEqual(kid.scale.toArray(), [1, 1, 1], 'holder metre scale');
-  }
-  assert.equal(holder.group.parent, h.destRoot);
-  assert.equal(h.surf.visible, true);
-  assert.equal(h.clouds.visible, true);
-  assert.equal(h.atmoMesh.visible, true);
-  assert.equal(h.atmoMesh.layers.mask, 1, 'atmosphere on destination layer 0');
-  assert.equal(h.destAtmoMesh.visible, false, 'stale destination atmosphere hidden, no double draw');
-  assert.deepEqual(h.holderCalls, [true], 'tile sheds gated at borrow');
-  // Simulate a flight in the holder: partition modes + atmosphere
-  // rescale + cloud advection mutate kid state.
-  h.atmoMesh.scale.set(42, 42, 42);
-  h.clouds.position.set(9, 9, 9); h.clouds.visible = false;
-  h.surf.visible = false; h.atmoMesh.visible = false;
-  h.returnEarthTileHolder('test');
-  assert.equal(holder.active, false);
-  assert.equal(holder.group.visible, false);
-  const after = Cont.saveHolderState([h.surf, h.clouds, h.atmoMesh]);
-  assert.deepEqual(after.map(s => ({ ...s, o: undefined })), before.map(s => ({ ...s, o: undefined })),
-    'parent/pos/quat/scale/vis/layers/renderOrder/matrixAutoUpdate/frustumCulled all restored');
-  for (const kid of [h.surf, h.clouds, h.atmoMesh]) assert.equal(kid.parent, h.home);
-  assert.equal(h.destAtmoMesh.visible, true, 'destination atmosphere visibility restored');
-  assert.deepEqual(h.holderCalls, [true, false], 'sheds resume only after return');
-  assert.deepEqual(h.cont.atmosphere.occluded, [false, true]);
+test('112 one Earth group: kids permanent, no borrow/return state', () => {
+  const h = earthHarness();
+  for (const kid of [h.surf, h.globeFar, h.clouds, h.atmoMesh])
+    assert.equal(kid.parent, h.group);
+  assert.equal(Cont.holderKids, undefined);
+  assert.equal(Cont.saveHolderState, undefined);
+  assert.equal(Cont.restoreHolderState, undefined);
+  assert.deepEqual(Cont.earthLayers(h.cont), [h.surf, h.globeFar, h.clouds, h.atmoMesh]);
+  assert.ok(!app.includes('earthTileHolder'));
 });
 
-test('112 stolen kid is ineligible and borrow heals by clean re-borrow', () => {
-  const h = holderHarness();
-  assert.equal(h.borrowEarthTileHolder(h.cont), true);
-  const elsewhere = new Obj('elsewhere');
-  elsewhere.add(h.clouds); // scene rebuild reparents a borrowed kid
-  assert.equal(h.earthHolderEligible(h.cont), false, 'partial Earth is not eligible');
-  assert.equal(h.borrowEarthTileHolder(h.cont), true, 're-borrow heals');
-  assert.equal(h.clouds.parent, h.earthTileHolder.group);
-  assert.equal(h.surf.parent, h.earthTileHolder.group);
-  assert.equal(h.atmoMesh.parent, h.earthTileHolder.group);
-  assert.deepEqual(h.holderCalls, [true, false, true]);
-});
-
-test('112 partition select: holder atmosphere pass draws, nested restore exact', () => {
-  const h = holderHarness();
-  h.borrowEarthTileHolder(h.cont);
-  const holder = h.earthTileHolder;
+test('112 partition select: Earth atmosphere pass draws, nested restore exact', () => {
+  const h = earthHarness();
   const foreground = new Obj('capsule'), patch = new Obj('patch'),
     destAtmo = new Obj('dest-atmo'), distant = new Obj('moon'), light = new Obj('sun');
   light.isLight = true;
-  const children = [holder.group, foreground, patch, destAtmo, distant, light];
+  const children = [foreground, patch, destAtmo, distant, light, h.group];
   const savedObj = [...children], savedVis = children.map(o => o.visible);
   const code = extractFn(app, '_destSelect') + '\nreturn _destSelect;';
   const select = new Function('_destSavedObj', '_destSavedVis', '_destForeground', '_destAtmoSet',
-    '_destPatchSet', 'destinationSun', 'earthTileHolder', 'UniverseContinuousEarth', code)(
+    '_destPatchSet', 'worldSun', 'earthGroupReady', 'earthCont', 'window', code)(
     savedObj, savedVis, new Set([foreground, patch]), new Set([destAtmo]),
-    new Set([patch]), { target: new Obj('target') }, holder, Cont);
-  // Snapshot nested exactly as the partition block does.
-  const [nestedObj, nestedVis] = Cont.snapshotHolderVisibility(holder, holder._nestedObj, holder._nestedVis);
-  select(0); // distant
-  assert.equal(holder.group.visible, true);
-  assert.deepEqual([h.surf.visible, h.clouds.visible, h.atmoMesh.visible], [true, true, false]);
+    new Set([patch]), { target: new Obj('target') }, () => true, () => h.cont,
+    { UniverseContinuousEarth: Cont });
+  const [nestedObj, nestedVis] = Cont.snapshotEarthVisibility(h.cont, [], []);
+  select(0); // distant, near LOD
+  assert.equal(h.group.visible, true);
+  assert.deepEqual([h.surf.visible, h.globeFar.visible, h.clouds.visible, h.atmoMesh.visible],
+    [true, false, true, false]);
   assert.equal(foreground.visible, false); assert.equal(distant.visible, true);
-  select(1); // atmosphere — the 111 bug: top-level loop hid the group here
-  assert.equal(holder.group.visible, true, 'holder group survives atmosphere pass');
-  assert.deepEqual([h.surf.visible, h.clouds.visible, h.atmoMesh.visible], [false, false, true],
-    'only holder atmosphere in atmosphere pass');
+  select(1); // atmosphere — group must survive, only its atmosphere draws
+  assert.equal(h.group.visible, true, 'Earth group survives atmosphere pass');
+  assert.deepEqual([h.surf.visible, h.globeFar.visible, h.clouds.visible, h.atmoMesh.visible],
+    [false, false, false, true]);
   assert.equal(destAtmo.visible, true); assert.equal(distant.visible, false);
-  select(2); // foreground
-  assert.equal(holder.group.visible, false);
-  assert.equal(foreground.visible, true);
-  select(3); // patches
-  assert.equal(holder.group.visible, false);
+  select(2); assert.equal(h.group.visible, false); assert.equal(foreground.visible, true);
+  select(3); assert.equal(h.group.visible, false);
   assert.equal(patch.visible, true); assert.equal(foreground.visible, false);
-  select(4); // foreground-patches
-  assert.equal(holder.group.visible, false);
+  select(4); assert.equal(h.group.visible, false);
   assert.equal(foreground.visible, true); assert.equal(patch.visible, false);
   assert.equal(light.visible, true, 'lights always selected');
-  // Partition finally: top-level + nested restore.
   children.forEach((o, i) => { o.visible = savedVis[i]; });
-  Cont.restoreHolderVisibility(nestedObj, nestedVis);
-  assert.deepEqual([holder.group.visible, h.surf.visible, h.clouds.visible, h.atmoMesh.visible],
-    [true, true, true, true], 'single-scene frame after partition shows full Earth');
-  // Clouds without alphaMap never resurrect in mode 0, and a holder
-  // hidden before the pass stays hidden in every mode.
-  h.clouds.material.alphaMap = null;
-  Cont.snapshotHolderVisibility(holder, holder._nestedObj, holder._nestedVis);
+  Cont.restoreEarthVisibility(nestedObj, nestedVis);
+  assert.deepEqual([h.group.visible, h.surf.visible, h.globeFar.visible, h.clouds.visible, h.atmoMesh.visible],
+    [true, true, false, true, true], 'single-scene frame after partition shows near Earth');
+  // Far LOD in distant pass; clouds without alphaMap never resurrect;
+  // a group hidden before the pass stays hidden in every mode.
+  h.cont.lodNear = false; h.clouds.material.alphaMap = null;
+  Cont.snapshotEarthVisibility(h.cont, nestedObj, nestedVis);
   select(0);
-  assert.equal(h.clouds.visible, false);
-  Cont.restoreHolderVisibility(holder._nestedObj, holder._nestedVis);
-  savedVis[0] = false;
-  for (const mode of [0, 1, 2, 3, 4]) { select(mode); assert.equal(holder.group.visible, false, 'mode ' + mode); }
-});
-
-test('112 shedResident gated while holder, resumes after', async () => {
-  const Tiles = require('../universe-earth-tiles.js');
-  class V3 { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
-    clone() { return new V3(this.x, this.y, this.z); } copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
-    sub(v) { return new V3(this.x - v.x, this.y - v.y, this.z - v.z); } set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; } }
-  class O { constructor() { this.children = []; this.visible = true; this.position = new V3(); this.matrixAutoUpdate = true; }
-    add(c) { this.children.push(c); c.parent = this; } removeFromParent() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
-    updateMatrix() {} updateMatrixWorld() {} updateWorldMatrix() {} }
-  class Mesh extends O { constructor(g, m) { super(); this.geometry = g; this.material = m; this.isMesh = true; } }
-  class Geo { setAttribute() {} setIndex() {} computeVertexNormals() {} computeBoundingSphere() {} dispose() { this.disposed = true; } }
-  const T = { Group: O, Mesh, BufferGeometry: Geo, Float32BufferAttribute: class { constructor(a) { this.array = a; } },
-    MeshStandardMaterial: class { constructor(o) { Object.assign(this, o); } dispose() {} },
-    Vector3: V3, DoubleSide: 2, SRGBColorSpace: 'srgb' };
-  globalThis.UniverseRuntime = { report: () => ({ mobile: true, device: { constrained: true } }),
-    quality: () => ({ tileConcurrency: 4, anisotropy: 4 }),
-    terrainFetch: async () => ({ ok: true, blob: async () => ({}) }),
-    decodePixels: async () => new Uint8ClampedArray(256 * 256 * 4) };
-  const E = { local: (lat, lon) => [Math.cos(lat) * Math.sin(lon) * 6371000, Math.sin(lat) * 6371000, Math.cos(lat) * Math.cos(lon) * 6371000], sample: () => 0 };
-  try {
-    const tiles = Tiles.mount(T, E, new O(), new V3(), {}, null);
-    const cam = { position: new V3(0, 200000, 0), userData: {}, projectionMatrix: null, matrixWorldInverse: null };
-    const realPerf = globalThis.performance; let fakeNow = 0;
-    globalThis.performance = { now: () => fakeNow };
-    try {
-      for (let i = 0; i < 80 && tiles.stats.resident < 38; i++) {
-        fakeNow += 400; tiles.update(cam);
-        await new Promise(r => setTimeout(r, 5));
-      }
-    } finally { globalThis.performance = realPerf; }
-    const before = tiles.stats.resident;
-    assert.ok(before > 24, 'resident grew to ' + before);
-    tiles.setHolderActive(true);
-    const gated = tiles.shedResident(24, 500);
-    assert.equal(gated.gated, 'earth-holder');
-    assert.equal(gated.evicted, 0);
-    assert.equal(tiles.stats.resident, before, 'no drawn tile shed under holder');
-    tiles.setHolderActive(false);
-    const shed = tiles.shedResident(24, 500);
-    assert.ok(shed.after <= 24 && shed.evicted > 0, 'shed resumes after holder return');
-  } finally { delete globalThis.UniverseRuntime; }
+  assert.deepEqual([h.surf.visible, h.globeFar.visible, h.clouds.visible], [false, true, false]);
+  Cont.restoreEarthVisibility(nestedObj, nestedVis);
+  savedVis[savedObj.indexOf(h.group)] = false;
+  for (const mode of [0, 1, 2, 3, 4]) { select(mode); assert.equal(h.group.visible, false, 'mode ' + mode); }
 });
 
 /* Minimal CSS cascade for body-class + #id display rules (desktop
@@ -296,5 +190,5 @@ test('112 HUD CSS: no force-hide remnants, bubble/map/icon row live, panels yiel
 
 test('112 stamp everywhere', () => {
   for (const f of ['universe-build.js', 'index.html', 'simulation.html', 'observation.html', 'tools/shell.html'])
-    assert.ok(read(f).includes('2026-12-21-deep-local-153'), f);
+    assert.ok(read(f).includes('2026-12-22-deep-local-175'), f);
 });

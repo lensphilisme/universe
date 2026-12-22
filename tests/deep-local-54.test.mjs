@@ -2,8 +2,8 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
 test('deep-local-54 marker tranche: other-world code stripped to stubs',()=>{
  const app=read('app.js'),sim=read('simulation-app.js'),obs=read('observation-app.js'),build=read('tools/build-entries.mjs');
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */) /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE markers */ /* deep-local-65 tranches */ /* deep-local-61 tranches */;
- assert.equal((app.match(/@\/world/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */) /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE markers */ /* deep-local-73 */ /* deep-local-65 tranches */ /* deep-local-61 tranches */;
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */) /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE markers */ /* deep-local-65 tranches */ /* deep-local-61 tranches */;
+ assert.equal((app.match(/@\/world/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */) /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE markers */ /* deep-local-73 */ /* deep-local-65 tranches */ /* deep-local-61 tranches */;
  assert.ok(build.includes('function filterApp')&&build.includes('unbalanced @world'));
  for(const b of [sim,obs]){assert.ok(!b.includes('@world:')&&!b.includes('@/world'));new vm.Script(b);} // bundles parse
  // Simulation bundle: no observatory catalogue/builders, stubs keep names
@@ -13,7 +13,7 @@ test('deep-local-54 marker tranche: other-world code stripped to stubs',()=>{
  // Observation bundle: no launch handoff/window/map bodies, stubs keep names
  for(const s of ['function lcContinueDragon(st){','batch53 idempotent latch','function lcShowWindowChoice(win){'])assert.ok(!obs.includes(s),s);
  for(const s of ['function lcContinueDragon(){return false}','function lcMoonWindowData(){return null}'])assert.ok(obs.includes(s),s);
- assert.ok(obs.includes('EXOPLANET VIEW')&&obs.includes('var DESTS=[')); // own code kept
+ assert.ok(obs.includes('function showExoSystem(id,fly){')&&obs.includes('var DESTS=[')); // own code kept (162: bundle comments stripped, anchor on code)
  // Next tranches: SGP4/TLE + observation teleport/land out of Simulation
  for(const s of ['celestrak.org','twoline2satrec','observation bypass (owner','function observationTeleport(to,opts){'])assert.ok(!sim.includes(s),s);
  for(const s of ['var SGP={recs:{},live:false,issAlt:null,issVel:null}','function sgpOffset(){return null}','function observationTeleport(){return false}','function observationLand(){return false}'])assert.ok(sim.includes(s),s);
@@ -33,7 +33,7 @@ test('deep-local-54 marker tranche: other-world code stripped to stubs',()=>{
  assert.ok(obs.includes('var launchClockStep=function')&&obs.includes('var launchTelemetry=')) /* deep-local-64 stub */; // shared clock/telemetry kept
  assert.ok(sim.length<app.length-140000,'sim bundle shrinks: '+sim.length+' vs '+app.length);
  assert.ok(obs.length<app.length-180000,'obs bundle shrinks: '+obs.length+' vs '+app.length);
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
 });
 test('deep-local-54 lcFuelPlan never undefined/throws without Vehicles',()=>{
  const app=read('app.js');
@@ -88,7 +88,7 @@ test('deep-local-54 audit P0/P1 captured-var absent DOM: syncMotionUI/syncClockU
    +(file==='simulation-app.js'
    ? 'var syncMotionUI=function(){};var syncClockUI=function(){};/* deep-local-75 clock UI Observation-only, inert stubs in Simulation */'
    : extract(src,'function syncMotionUI()','\nif(pauseBtn)pauseBtn.onclick')
-   +extract(src,'function syncClockUI()',file==='app.js'?'\n/*@world:observation':'\n/* picking */'));
+   +extract(src,'function syncClockUI()',file==='app.js'?'\n/*@world:observation':'\nvar ray=new THREE.Raycaster()' /*162 code anchor: bundle comments stripped*/));
   const ctx=vm.createContext({console,
    document:{getElementById:()=>null,activeElement:null},
    fmtClock:()=>'2026-12-19 12:00:00 UTC',fmtShortDate:()=>'Dec 19',

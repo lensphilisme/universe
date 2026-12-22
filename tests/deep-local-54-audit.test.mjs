@@ -16,7 +16,7 @@ test('audit: enterOrbit/startRealTravel never deref Observation-only DOM',()=>{
  assert.ok(!simApp.includes('function startRealTravel(from'));
  assert.ok(simApp.includes('var startRealTravel=function(){return false}'));
  assert.ok(obsApp.includes('function startRealTravel(from'));
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */) /* deep-local-65 tranches */; /* deep-local-61 +search +capsule +cabin-bind +lcHud */
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */) /* deep-local-65 tranches */; /* deep-local-61 +search +capsule +cabin-bind +lcHud */
 });
 test('audit: change destination reachable in powered Simulation, picker never',()=>{
  const app=read('app.js');

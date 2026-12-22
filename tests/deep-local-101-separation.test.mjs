@@ -85,7 +85,7 @@ test('101 clean tree builds; each world carries only its own chrome/lock/TOTAL',
   const sim = staged(dir, 'simulation.html'), obs = staged(dir, 'observation.html');
   assert.ok(!sim.includes('<header class="top">') && !sim.includes('id="travelOv"'));
   assert.ok(obs.includes('<header class="top">') && !obs.includes('data-mode="launch"'));
-  for (const [mode, page, total] of [['simulation', sim, 62], ['observation', obs, 35]]) {
+  for (const [mode, page, total] of [['simulation', sim, 69] /*165 sever-debris script*/, ['observation', obs, 35]]) {
     assert.equal(Number(/var TOTAL=(\d+),/.exec(page)[1]), total, `${mode} TOTAL`);
     const locks = [...page.matchAll(/__UNIVERSE_ENTRY_LOCK\s*=\s*'(simulation|observation)'/g)].map(m => m[1]);
     assert.deepEqual(locks, [mode], `${mode} exactly one literal lock`);
@@ -186,9 +186,9 @@ test('101 PWA identity, TOTAL, entry lock and stylesheet rename are pinned', () 
   assert.ok(!r.ok && /pwaManifest id\/start_url/.test(r.out), r.out);
 
   dir = stageTree();
-  replace(dir, 'tools/shell.html', 'var TOTAL=71', 'var TOTAL=999');
+  replace(dir, 'tools/shell.html', 'var TOTAL=78', 'var TOTAL=999');
   r = build(dir);
-  assert.ok(!r.ok && /TOTAL=999 but watchdog-countable resources are 71/.test(r.out), r.out);
+  assert.ok(!r.ok && /TOTAL=999 but watchdog-countable resources are 78/.test(r.out), r.out);
 
   dir = stageTree();
   replace(dir, 'tools/shell.html', '</body>',

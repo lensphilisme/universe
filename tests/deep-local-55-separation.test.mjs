@@ -12,7 +12,7 @@ const read=f=>fs.readFileSync(new URL('../'+f,import.meta.url),'utf8');
  * (2 flight scenes, metre tangent + eye-relative km) — not unified. */
 test('deep-local-55 catalogue scene + lights not constructed in Simulation',()=>{
  const app=read('app.js');
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */) /* deep-local-65 tranches */ /* deep-local-61 tranches */; // marker tranches untouched
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */) /* deep-local-65 tranches */ /* deep-local-61 tranches */; // marker tranches untouched
  const line=pred=>{const l=app.split('\n').find(pred);assert.ok(l,'line found');return l};
  const sceneLine=line(l=>l.startsWith('var scene='));
  const ambientLine=line(l=>l.includes('AmbientLight(0x334155'));
@@ -62,8 +62,8 @@ test('deep-local-55 remaining scene derefs null-safe; flight scenes kept',()=>{
  // Flight scenes untouched: surface + destination still constructed
  // via the Simulation world factory in the Simulation bundle.
  assert.ok(sim.includes('_simF.createScene(THREE,{background:0x000000,fog:null})'));
- assert.ok(sim.includes('destinationScene=surfScene;')); /* deep-local-60 one scene replaces second createScene */
- assert.ok(sim.includes('destinationBounce=new THREE.AmbientLight(0xdfeaff,.16)')); // flight lighting kept
+ assert.ok(sim.includes('var worldScene=_simF?_simF.createScene')); /* deep-local-157 one world scene */
+ assert.ok(sim.includes('worldAmbient=new THREE.AmbientLight')); // one rig ambient kept (157)
  // Animate still never renders the catalogue scene in Simulation.
  assert.ok(app.includes('hold last Simulation frame — observatory scene/camera never render in Simulation'));
  // Observation keeps its catalogue groups/render path.

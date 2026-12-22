@@ -118,8 +118,8 @@ test('113 missed dragonsep event: epoch derived, 30 sim-s watch never bypassed',
 
 test('113 sim age not wall: stage2 age from transfer elapsed only', () => {
   const { lcStage2AgeS } = helpers;
-  assert.equal(lcStage2AgeS({ _handoffElapsed: 100, state: { elapsed: 145 } }), 45);
-  assert.equal(lcStage2AgeS({ _handoffElapsed: 100, state: { elapsed: 90 } }), 0);
+  assert.equal(lcStage2AgeS({ _dragonSepElapsed: 100, state: { elapsed: 145 } }), 45);
+  assert.equal(lcStage2AgeS({ _dragonSepElapsed: 100, state: { elapsed: 90 } }), 0);
   assert.equal(lcStage2AgeS({ state: { elapsed: 145 } }), 0, 'deep-local-132 no sim epoch: age 0, never retire/wall');
   assert.equal(lcStage2AgeS(null), 0);
   assert.ok(!app.includes('__handoffAt'), 'wall-clock handoff stamp gone');
@@ -160,5 +160,5 @@ test('113 observer separation pose: posed every eye stop, camera chase-only', ()
 
 test('113 stamp everywhere', () => {
   for (const f of ['universe-build.js', 'index.html', 'simulation.html', 'observation.html', 'tools/shell.html'])
-    assert.ok(read(f).includes('2026-12-21-deep-local-153'), f);
+    assert.ok(read(f).includes('2026-12-22-deep-local-175'), f);
 });

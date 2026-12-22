@@ -11,12 +11,12 @@ const earthPt={id:'earth',p:[0,0,0],v:[0,0,0],radius:P.bodies.earth[0],
  mu:P.bodies.earth[1],omega:[0,0,7.2921159e-5]};
 
 test('153 stamp, Simulation-only wiring, pad destination deferral',()=>{
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
  assert.match(read('simulation.html'),/universe-components\.js/);
  assert.doesNotMatch(read('observation.html'),/universe-components\.js/);
  const app=read('app.js');
  assert.match(app,/pad-no-destination-prebuild/);
- assert.match(app,/deferred-until-seco/);
+ assert.doesNotMatch(app,/deferred-until-seco|compileCapsuleForDestination/); /* deep-local-158 no destination capsule compile */
  assert.match(app,/flownCapsuleReady/);
  assert.match(app,/componentRegistry/);
  assert.match(read('lunx-model.js'),/baselinePad151/);
@@ -138,7 +138,7 @@ test('153 owner MAX-Q escape: worker solver contract cannot lose step',()=>{
  assert.match(app,/function lcMissionAdvance\(st,seconds\)/);
  assert.match(app,/st\.mission\.advance/);
  assert.doesNotMatch(app,/st\.snap=st\.mission\.step\(0\.1\);st\._escAcc/);
- assert.match(app,/missionElapsedOffset\|\|0\)\+_f\.state\.elapsed/);
+ assert.match(app,/t:Math\.round\(_f\.state\.elapsed\)/); /*154 one clock*/
  for(const ret of [false,true]){
   const m=F.createMission({vehicle:'falcon9',dragonMassKg:12519,
    stage1ReserveKg:15000,targetAltitudeM:200000,guidance:'autopilot'});
@@ -160,7 +160,7 @@ test('153 reset/relaunch warp and handoff clock contracts',()=>{
  assert.match(app,/launchState\?\.mission\?\.dispose/);
  assert.match(app,/launchState\?\.returnMission\?\.dispose/);
  assert.match(read('lunx-model.js'),/resetComponentRegistry\(\)/);
- assert.match(app,/missionElapsedOffset:snap\.t/);
+ assert.match(app,/flightState:liveState/); /*154 same state object*/
  assert.match(app,/_rawDt\*60/);
 });
 

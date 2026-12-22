@@ -47,13 +47,16 @@ function fakeTex(url, w = 2048, h = 1024) {
 function fakeTHREE(loads) {
   class Vec { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
     clone() { return new Vec(this.x, this.y, this.z); }
+    set(x,y,z){this.x=x;this.y=y;this.z=z;return this;} setScalar(v){return this.set(v,v,v);}
+    add(v){return this.set(this.x+v.x,this.y+v.y,this.z+v.z);} multiplyScalar(v){return this.set(this.x*v,this.y*v,this.z*v);} applyQuaternion(){return this;}
     copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
     sub(v) { return new Vec(this.x - v.x, this.y - v.y, this.z - v.z); } }
   class Geo { setAttribute() {} setIndex() {} computeVertexNormals() {} }
   class Mat { constructor(o) { Object.assign(this, o); } }
-  class Mesh { constructor(g, m) { this.geometry = g; this.material = m; this.position = new Vec(); }
+  class Obj { constructor(){this.children=[];this.parent=null;this.visible=true;this.position=new Vec();this.quaternion={identity(){return this;},copy(){return this;},setFromAxisAngle(){return this;}};this.scale=new Vec(1,1,1);this.layers={mask:1,set(n){this.mask=1<<n;}};this.userData={};} add(c){c.parent=this;this.children.push(c);return this;} updateMatrix(){} }
+  class Mesh extends Obj { constructor(g, m) { super(); this.geometry = g; this.material = m; }
     updateMatrix() {} }
-  return { Vector3: Vec, BufferGeometry: Geo, Float32BufferAttribute: class {},
+  return { Vector3: Vec, Group: Obj, Quaternion: class { identity(){return this;} copy(){return this;} setFromAxisAngle(){return this;} }, BufferGeometry: Geo, Float32BufferAttribute: class {},
     Mesh, MeshStandardMaterial: Mat, MeshLambertMaterial: Mat,
     SRGBColorSpace: 'srgb', NoColorSpace: '', DoubleSide: 2, BackSide: 1, FrontSide: 0,
     TextureLoader: class { load(path, ok) { loads.push(path);
@@ -99,7 +102,7 @@ async function attachContinuous({ dayAniso = 1 } = {}) {
   globalThis.__cloudAtlasAssigners = [];
   const L = { padPos: new T.Vector3(0, 0, 0) };
   const group = { userData: {}, add() {} };
-  const scene = { background: { setRGB() {} }, fog: null };
+  const scene = { background: { setRGB() {} }, fog: null, add() {} };
   const state = await CE.attach(T, L, group, scene);
   return { reg, loads, T, globeDay, globeCloud, L, group, scene, state };
 }
@@ -162,9 +165,9 @@ test('105 hires promotion: shed releases acquired ref once, clean retry binds', 
   const q = realQueue();
   q.fillCancellable(64);
   globalThis.UniverseQueueTextureUpload = q.ctx.queueTextureUpload;
-  h.state.update(camAt(h.T, 30000), 100);
+  h.state.updateAltitude(30000, 1766296800000); /* deep-local-157 altitude-only update */
   await tick(); await tick();
-  assert.equal(q.status().shed, 1, 'hires upgrade shed itself at soft cap');
+  assert.equal(q.status().shed, 2, 'hires + 168 night-map upgrades shed at soft cap');
   assert.equal(h.state.atlas.high, false);
   assert.equal(h.state.atlas.texture, h.globeDay, '2K atlas stays bound');
   assert.equal(h.state.atlas.pending, false, 'pending cleared on shed, retry re-armed');
@@ -177,7 +180,7 @@ test('105 hires promotion: shed releases acquired ref once, clean retry binds', 
   /* Retry after drain + throttle: fresh load, assign binds, old released. */
   q.ctx.pumpTextureUploads();
   h.state.atlas.attemptedAt = 0;
-  h.state.update(camAt(h.T, 30000), 100);
+  h.state.updateAltitude(30000, 1766296800000); /* deep-local-157 altitude-only update */
   await tick(); await tick();
   assert.equal(h.loads.filter((p) => /hires/.test(p)).length, 2, 'shed promotion retries cleanly');
   q.ctx.pumpTextureUploads();
@@ -195,12 +198,12 @@ test('105 hires promotion: pending latched while assign queued, no duplicate acq
   const h = await attachContinuous();
   const q = realQueue();
   globalThis.UniverseQueueTextureUpload = q.ctx.queueTextureUpload;
-  h.state.update(camAt(h.T, 30000), 100);
+  h.state.updateAltitude(30000, 1766296800000); /* deep-local-157 altitude-only update */
   await tick(); await tick();
   assert.equal(h.state.atlas.pending, true, 'pending holds until assign settles');
-  assert.equal(q.status().queued, 1);
+  assert.equal(q.status().queued, 2, 'atlas + 168 night-map assigns queued');
   h.state.atlas.attemptedAt = 0; /* throttle would allow a duplicate */
-  h.state.update(camAt(h.T, 30000), 100);
+  h.state.updateAltitude(30000, 1766296800000); /* deep-local-157 altitude-only update */
   await tick();
   assert.equal(h.loads.filter((p) => /hires/.test(p)).length, 1, 'no second acquire while queued');
   q.ctx.pumpTextureUploads();
@@ -219,24 +222,25 @@ test('105 continuous update: NaN/Infinity camera fails closed, goldens identical
   const fogColor = [];
   h.scene.fog = { near: 111, far: 222, color: { setRGB: (...a) => fogColor.push(a) } };
   h.group.userData.sky = { sunAlt: NaN };
+  /* deep-local-157: tangentAltitude is pure arithmetic,
+   * updateAltitude fails closed on non-finite height, and
+   * background/fog belong to driveSceneState, never Earth. */
   const cam = camAt(h.T, NaN);
-  assert.ok(Number.isNaN(h.state.update(cam, 100)), 'NaN height returned, not hidden');
+  assert.ok(Number.isNaN(h.state.tangentAltitude(cam)), 'NaN height returned, not hidden');
+  assert.ok(Number.isNaN(h.state.updateAltitude(NaN, 1766296800000)));
   assert.equal(h.scene.fog.near, 111); assert.equal(h.scene.fog.far, 222);
-  assert.equal(bg.length, 0, 'bg mix not poisoned');
+  assert.equal(bg.length, 0, 'Earth never writes background');
+  assert.equal(fogColor.length, 0, 'Earth never writes fog');
   assert.equal(h.state.atlas.pending, false);
   const camInf = camAt(h.T, Infinity);
-  assert.equal(h.state.update(camInf, 100), Infinity);
+  assert.equal(h.state.tangentAltitude(camInf), Infinity);
+  assert.equal(h.state.updateAltitude(Infinity, 1766296800000), Infinity);
   await tick();
   assert.equal(h.loads.filter((p) => /hires/.test(p)).length, 0,
     'Infinity height does not spuriously trigger hires promotion');
   assert.equal(h.scene.fog.far, 222);
-  /* Valid frame: golden fog, NaN sunAlt falls back to day, NaN near heals. */
-  const camOk = camAt(h.T, 30000); camOk.near = NaN;
-  assert.equal(h.state.update(camOk, 100), 30000);
-  assert.equal(h.scene.fog.near, 16000);
-  assert.ok(Math.abs(h.scene.fog.far-Math.max(660000,1.2*Math.sqrt(2*6371000*30000)))<1e-6); /* deep-local-111 horizon fog */
-  assert.ok(fogColor.length && fogColor[0].every(Number.isFinite), 'fog colour finite');
-  assert.equal(camOk.near, 8, 'near healed to depthNear(30000,100)');
+  assert.equal(h.state.updateAltitude(30000, 1766296800000), 30000);
+  assert.equal(h.state.depthNear(30000, 100), 8, 'depthNear golden');
   await tick(); /* promotion acquire settles direct-assign (no queue) */
   /* Pure goldens bit-identical. */
   assert.deepEqual(CE.local(0.5, -1.4, 1000),
@@ -436,6 +440,6 @@ test('105 source pins: annotations present, stamp 105', () => {
   assert.match(integ, /\{ essential: true, onCancel: function \(err\)/);
   assert.doesNotMatch(integ, /UniverseQueueTextureUpload\(t, function \(\) \{ onLoad\(t\); \}\)/,
     'no handler-less integration upload remains');
-  assert.match(read('universe-build.js'), /STAMP = '2026-12-21-deep-local-153'/,
+  assert.match(read('universe-build.js'), /STAMP = '2026-12-22-deep-local-175'/,
     'stamp not bumped by tranche C');
 });

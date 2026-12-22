@@ -15,8 +15,11 @@ test('deep-local-58 handoff carries fov',async()=>{
 });
 test('deep-local-58 shared frame + no hardcoded chase fov',()=>{
  const app=read('app.js');
- assert.ok(app.includes('window.UniverseSharedFrame='));
- assert.ok(app.includes('frame:(window.UniverseSharedFrame?'));
+ /* deep-local-155: shared eye-relative frame contract deleted;
+  * one floating-origin metre frame descriptor instead. */
+ assert.ok(!app.includes('window.UniverseSharedFrame'));
+ assert.ok(app.includes('window.UniverseMetreFrame='));
+ assert.ok(app.includes('frame:(window.UniverseMetreFrame?'));
  assert.ok(!app.includes('destinationCamera.fov=55'));
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
 });
