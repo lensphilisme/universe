@@ -27,7 +27,7 @@ test('167 audit: tree + cold entry measured, not invented',()=>{
  assert.deepEqual(A.ktx2EncoderTools,[],
   'no toktx/basisu encoder on PATH: encoder gap named');
  assert.equal(A.coldEntry.refs,68);
- assert.equal(A.coldEntry.total,4778168, /*169 catalogue sky*/
+ assert.equal(A.coldEntry.total,4776382, /*169 catalogue sky*/
   '168: photo code offset by identical-segment comment trims');
  assert.ok(A.coldEntry.total<4.70*MiB-150000,
   `cold entry ${A.coldEntry.total} B margin `+
@@ -215,7 +215,7 @@ test('167 separation, stamp, bytes',()=>{
  assert.ok(!r('observation-app.js').includes('textureAdmission'));
  for(const f of ['universe-build.js','index.html',
    'tools/shell.html','simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-178'),f);
+  assert.ok(r(f).includes('2026-12-22-deep-local-179'),f);
  const refs=[...new Set([...sim.matchAll(
    /(?:src|href)="([^"]+)"/g)].map(m=>m[1].split('?')[0])
   .filter(x=>x&&!x.startsWith('http')&&!x.startsWith('data:')))];

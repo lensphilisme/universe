@@ -153,14 +153,14 @@ test('170 separation, stamp, residency unchanged',async()=>{
  assert.match(sim,/var TOTAL=69,/);assert.match(obs,/var TOTAL=35,/);
  for(const f of ['universe-build.js','index.html','tools/shell.html',
   'simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-178'),f);
+  assert.ok(r(f).includes('2026-12-22-deep-local-179'),f);
  const auditTool=await import('../tools/audit-residency.mjs');
  const A=auditTool.audit();
- assert.equal(A.stamp,'2026-12-22-deep-local-178');
+ assert.equal(A.stamp,'2026-12-22-deep-local-179');
  assert.deepEqual(A.ktx2EncoderTools,[],
   'Basis encoder gap named, not faked (audit option a)');
  assert.equal(A.tree.ktx2Files,0);
- assert.equal(A.coldEntry.total,4778168);
+ assert.equal(A.coldEntry.total,4776382);
  assert.ok(A.coldEntry.total<4.70*MiB-150000,
   `cold margin ${Math.floor(4.70*MiB)-A.coldEntry.total} B`);
  const byName=Object.fromEntries(A.scenarios.map(s=>[s.name,s]));

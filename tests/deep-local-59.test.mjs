@@ -19,7 +19,7 @@ test('deep-local-59 one scene wiring + census + stamp',()=>{
  assert.ok(app.includes('oneScene:(window.UniverseWorldScene?'),'census one scene state');
  const adds=[...app.matchAll(/worldScene\.add\(([^)]*)\)/g)].map(x=>x[1]);
  assert.deepEqual([...new Set(adds)],['worldRoot'],'only the one root scene-level');
- assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-178'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-179'));
  for(const b of ['simulation-app.js','observation-app.js']){const src=read(b);
   assert.ok(!src.includes('UniverseOneScene'),b);new vm.Script(src);}
 });
