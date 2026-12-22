@@ -186,8 +186,10 @@ test('source: boot fetches nothing, prefetch exceeds band 1, bundles agree', () 
   assert.ok(prefetch > 50, 'prefetch radius beyond LOD band-1 threshold (50R)');
   /* Edited region is byte-identical in the generated Observation app;
      Simulation keeps only the stub (no globe DEM code ships there). */
-  const seg = s => s.slice(s.indexOf('function globeDemMount(cfg){'), s.indexOf('/* Read-only probe handle'));
-  assert.equal(seg(obs), seg(app), 'observation-app.js mirrors app.js globe DEM block');
+  const seg = s => s.slice(s.indexOf('function globeDemMount(cfg){'), s.indexOf('function globeDemVertexProbe(s){'));
+  /*162 generated bundle strips comments: mirror = same code modulo comments/blank lines*/
+  const norm = s => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ').replace(/\s+/g, ' ').trim();
+  assert.equal(norm(seg(obs)), norm(seg(app)), 'observation-app.js mirrors app.js globe DEM block');
   assert.doesNotMatch(sim, /globeDemBoot|globeDemPending/, 'no globe DEM in Simulation bundle');
   assert.match(sim, /var maybeStartGlobeDem=function\(\)\{\}/, 'Simulation stub intact');
 });

@@ -5,18 +5,8 @@
    Core keeps profiles, read by the both-worlds destination path. */
 (function (root) {
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -69,9 +59,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -103,9 +91,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -192,9 +178,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -235,9 +219,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -272,9 +254,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -296,8 +276,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -315,20 +294,34 @@ function ancestors98(o,fn,stats){
 
 // Spherical optical depth depends on altitude and zenith cosine only.
 // Reference quadrature retained, with dense samples near the horizon.
-function lightOpticalDepth(R,p,h,mu){
+/* 171: third column is the ozone tent-density integral (km at
+ * peak density); bo (env OZONE171) turns it into optical depth.
+ * lightOpticalDepth keeps its 2-column contract for old callers. */
+function ozoneDensity171(p,alt){const pk=p.ozPeakKm??25,wd=p.ozWidthKm??15;
+ return Math.max(0,Math.min(1,1-Math.abs(alt-pk)/wd));}
+function lightOpticalDepth171(R,p,h,mu){
  const r=R+h,top=R+p.top,horizon=-Math.sqrt(Math.max(0,1-(R/r)**2));
- if(mu<horizon-1e-10)return [1e6,1e6];
+ if(mu<horizon-1e-10)return [1e6,1e6,1e6];
  const b=r*mu,end=Math.max(0,-b+Math.sqrt(Math.max(0,b*b-(r-top)*(r+top))));
- let rayleigh=0,mie=0;
- for(let i=0;i<12;i++){const x=(i/12)**2*end,y=((i+1)/12)**2*end,d=(x+y)*.5,alt=Math.max(0,Math.sqrt(r*r+2*b*d+d*d)-R);rayleigh+=Math.exp(-alt/p.hr)*(y-x);mie+=Math.exp(-alt/p.hm)*(y-x);}
- return [rayleigh,mie];
+ let rayleigh=0,mie=0,ozone=0;
+ for(let i=0;i<12;i++){const x=(i/12)**2*end,y=((i+1)/12)**2*end,d=(x+y)*.5,alt=Math.max(0,Math.sqrt(r*r+2*b*d+d*d)-R);rayleigh+=Math.exp(-alt/p.hr)*(y-x);mie+=Math.exp(-alt/p.hm)*(y-x);ozone+=ozoneDensity171(p,alt)*(y-x);}
+ return [rayleigh,mie,ozone];
+}
+function lightOpticalDepth(R,p,h,mu){
+ const d=lightOpticalDepth171(R,p,h,mu);return [d[0],d[1]];
 }
 function opticalDepthTable(R,p,width=256,height=192){
  const data=new Float32Array(width*height*4);
  for(let y=0;y<height;y++){const h=p.top*(y/(height-1))**2,horizon=-Math.sqrt(Math.max(0,1-(R/(R+h))**2));
-  for(let x=0;x<width;x++){const mu=horizon+(1-horizon)*(x/(width-1))**2,d=lightOpticalDepth(R,p,h,mu),i=(y*width+x)*4;data[i]=d[0];data[i+1]=d[1];data[i+3]=1;}
+  for(let x=0;x<width;x++){const mu=horizon+(1-horizon)*(x/(width-1))**2,d=lightOpticalDepth171(R,p,h,mu),i=(y*width+x)*4;data[i]=d[0];data[i+1]=d[1];data[i+2]=d[2];data[i+3]=1; /*171 ozone in free B channel, same table*/}
  }
  return {data,width,height};
+}
+function sampleOpticalDepth171(t,R,p,h,mu){
+ const horizon=-Math.sqrt(Math.max(0,1-(R/(R+h))**2));if(mu<horizon-1e-10)return [1e6,1e6,1e6];
+ const x=Math.sqrt(Math.max(0,Math.min(1,(mu-horizon)/(1-horizon))))*(t.width-1),y=Math.sqrt(Math.max(0,Math.min(1,h/p.top)))*(t.height-1),i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j;
+ const at=(u,v,k)=>t.data[(Math.min(t.height-1,v)*t.width+Math.min(t.width-1,u))*4+k];
+ return [0,1,2].map(k=>(1-b)*((1-a)*at(i,j,k)+a*at(i+1,j,k))+b*((1-a)*at(i,j+1,k)+a*at(i+1,j+1,k)));
 }
 function sampleOpticalDepth(t,R,p,h,mu){
  const horizon=-Math.sqrt(Math.max(0,1-(R/(R+h))**2));if(mu<horizon-1e-10)return [1e6,1e6];
@@ -341,7 +334,7 @@ function attach(T,group,origin,options={}){
  const id=options.id||'earth',p=profiles[id];if(!p)return null;
  const R=options.radiusKm||6371,Ra=R+p.top,k=options.unitsPerKm||1000;
  let opticalTexture=null,lookupRadius=null,attemptedRadius=null;const lookupEnabled=!!options.fastLookup&&!!T.DataTexture&&!!T.FloatType;
- const uniforms={eyeKm:{value:new T.Vector3()},sunDir:{value:new T.Vector3(-.45,.7,.5).normalize()},center:{value:new T.Vector3()},radius:{value:R},top:{value:Ra},toKm:{value:1/k},hr:{value:p.hr},hm:{value:p.hm},br:{value:new T.Vector3(...p.br)},bm:{value:new T.Vector3(...p.bm)},be:{value:new T.Vector3(...p.be)},asym:{value:p.g},solar:{value:1},opticalDepth:{value:null},lookupSize:{value:new T.Vector2(256,192)},useLookup:{value:0},viewSamples:{value:32},groundOccluded:{value:options.groundOccluded?1:0}}; /* batch123 */
+ const uniforms={eyeKm:{value:new T.Vector3()},sunDir:{value:new T.Vector3(-.45,.7,.5).normalize()},center:{value:new T.Vector3()},radius:{value:R},top:{value:Ra},toKm:{value:1/k},hr:{value:p.hr},hm:{value:p.hm},br:{value:new T.Vector3(...p.br)},bm:{value:new T.Vector3(...p.bm)},be:{value:new T.Vector3(...p.be)},bo171:{value:new T.Vector3(...(p.bo||[0,0,0]))},albedo171:{value:new T.Vector3(...[0,1,2].map(i=>Math.max(0,Math.min(1,(p.br[i]+p.bm[i])/Math.max(1e-12,p.br[i]+p.be[i]+((p.bo||[0,0,0])[i]))))))},oz171:{value:new T.Vector2(p.ozPeakKm??25,p.ozWidthKm??15)},ms171:{value:1},asym:{value:p.g},solar:{value:1},opticalDepth:{value:null},lookupSize:{value:new T.Vector2(256,192)},useLookup:{value:0},viewSamples:{value:32},groundOccluded:{value:options.groundOccluded?1:0}}; /* batch123 */
  const vertex=`
  varying vec3 w;
  #include <common>
@@ -352,14 +345,14 @@ function attach(T,group,origin,options={}){
  const fragment=`
  precision highp float;
  varying vec3 w;
- uniform vec3 eyeKm,sunDir,center,br,bm,be;
+ uniform vec3 eyeKm,sunDir,center,br,bm,be,bo171,albedo171;uniform vec2 oz171;uniform float ms171;
  uniform float radius,top,toKm,hr,hm,asym,solar,useLookup,viewSamples,groundOccluded;
  uniform sampler2D opticalDepth;uniform vec2 lookupSize;
  #include <common>
  #include <logdepthbuf_pars_fragment>
  vec2 hit(vec3 p,vec3 d,float r){float b=dot(p,d),c=(length(p)-r)*(length(p)+r),h=b*b-c;if(h<0.)return vec2(1e20,-1e20);h=sqrt(h);return vec2(-b-h,-b+h);}
- vec2 density(vec3 p){float h=max(0.,length(p)-radius);return vec2(exp(-h/hr),exp(-h/hm));}
- vec2 lightDepth(vec3 p,vec3 d){
+ vec3 density171(vec3 p){float h=max(0.,length(p)-radius);return vec3(exp(-h/hr),exp(-h/hm),clamp(1.-abs(h-oz171.x)/oz171.y,0.,1.));}
+ vec3 lightDepth(vec3 p,vec3 d){
  if(useLookup>.5){
   // Polish5: no hit() pair here. The lookup table already encodes
   // the planet shadow (lightOpticalDepth returns 1e6 below the
@@ -370,11 +363,11 @@ function attach(T,group,origin,options={}){
   float r=length(p),alt=max(0.,r-radius),horizon=-sqrt(max(0.,1.-radius*radius/(r*r))),mu=dot(p/r,d);
   vec2 q=sqrt(clamp(vec2((mu-horizon)/(1.-horizon),alt/(top-radius)),0.,1.))*(lookupSize-1.);
   vec2 i=floor(q),f=fract(q),j=min(i+1.,lookupSize-1.);
-  vec2 a=texture2D(opticalDepth,(i+.5)/lookupSize).rg,b=texture2D(opticalDepth,(vec2(j.x,i.y)+.5)/lookupSize).rg,c=texture2D(opticalDepth,(vec2(i.x,j.y)+.5)/lookupSize).rg,d0=texture2D(opticalDepth,(j+.5)/lookupSize).rg;
+  vec3 a=texture2D(opticalDepth,(i+.5)/lookupSize).rgb,b=texture2D(opticalDepth,(vec2(j.x,i.y)+.5)/lookupSize).rgb,c=texture2D(opticalDepth,(vec2(i.x,j.y)+.5)/lookupSize).rgb,d0=texture2D(opticalDepth,(j+.5)/lookupSize).rgb;
   return mix(mix(a,b,f.x),mix(c,d0,f.x),f.y);
  }
- vec2 h=hit(p,d,top),g=hit(p,d,radius);if(g.x>.001&&g.x<h.y)return vec2(1e6);
- float end=max(0.,h.y);vec2 od=vec2(0.);for(int i=0;i<12;i++){float a=float(i)/12.,b=float(i+1)/12.;float x=a*a*end,y=b*b*end;od+=density(p+d*((x+y)*.5))*(y-x);}return od;}
+ vec2 h=hit(p,d,top),g=hit(p,d,radius);if(g.x>.001&&g.x<h.y)return vec3(1e6);
+ float end=max(0.,h.y);vec3 od=vec3(0.);for(int i=0;i<12;i++){float a=float(i)/12.,b=float(i+1)/12.;float x=a*a*end,y=b*b*end;od+=density171(p+d*((x+y)*.5))*(y-x);}return od;}
  void main(){
  #include <logdepthbuf_fragment>
  vec3 d=normalize((w-center)*toKm-eyeKm);
@@ -382,16 +375,16 @@ function attach(T,group,origin,options={}){
  vec2 ground=hit(eyeKm,d,radius);bool groundRay=ground.x>a&&ground.x<b;if(groundRay)b=ground.x;
  if(groundOccluded>.5&&groundRay)discard; /* batch123 opaque Earth overwrites ground haze in launch pass; exact image */
  if(b<=a)discard;
- vec2 viewOD=vec2(0.);vec3 sumR=vec3(0.),sumM=vec3(0.);
+ vec3 viewOD=vec3(0.);vec3 sumR=vec3(0.),sumM=vec3(0.),sumMS171=vec3(0.);
  // Polish5: same midpoint quadrature, cheaper arithmetic. ds is
  // constant along the segment (was two divisions + two mixes per
  // sample); altitude comes from the ray quadratic |eye+d*t|^2
  // instead of length(p) per sample. Sample positions identical.
  float ds=(b-a)/viewSamples,eye2=dot(eyeKm,eyeKm),eyeD=dot(eyeKm,d);
- for(int i=0;i<32;i++){if(float(i)>=viewSamples)break;float t=a+ds*(float(i)+.5);vec3 p=eyeKm+d*t;float alt=max(0.,sqrt(max(0.,eye2+2.*eyeD*t+t*t))-radius);vec2 den=vec2(exp(-alt/hr),exp(-alt/hm)),mid=viewOD+den*ds*.5,light=lightDepth(p,sunDir);vec3 tr=exp(-(br*(mid.x+light.x)+be*(mid.y+light.y)));sumR+=tr*den.x*ds;sumM+=tr*den.y*ds;viewOD+=den*ds;}
+ for(int i=0;i<32;i++){if(float(i)>=viewSamples)break;float t=a+ds*(float(i)+.5);vec3 p=eyeKm+d*t;float alt=max(0.,sqrt(max(0.,eye2+2.*eyeD*t+t*t))-radius);vec3 den=vec3(exp(-alt/hr),exp(-alt/hm),clamp(1.-abs(alt-oz171.x)/oz171.y,0.,1.)),mid=viewOD+den*ds*.5,light=lightDepth(p,sunDir);vec3 eSun171=exp(-(br*light.x+be*light.y+bo171*light.z)),tView171=exp(-(br*mid.x+be*mid.y+bo171*mid.z)),tr=tView171*eSun171;sumR+=tr*den.x*ds;sumM+=tr*den.y*ds;sumMS171+=tView171*albedo171*(1.-eSun171)*sqrt(eSun171)*(br*den.x+bm*den.y)*ds;/*174 aerosol re-scatters too*/viewOD+=den*ds;}
  float mu=dot(d,sunDir),pr=3./(16.*3.14159265)*(1.+mu*mu),g=asym,hg=max(.001,1.+g*g-2.*g*mu),pm=(1.-g*g)/(4.*3.14159265*hg*sqrt(hg));
- vec3 radiance=solar*8.0*(sumR*br*pr+sumM*bm*pm);
- vec3 trans=exp(-(br*viewOD.x+be*viewOD.y));
+ vec3 radiance=solar*8.0*(sumR*br*pr+sumM*bm*pm+ms171*sumMS171*0.0795775); /*171/174 second-order isotropic 1/4pi, labelled approx*/
+ vec3 trans=exp(-(br*viewOD.x+be*viewOD.y+bo171*viewOD.z));
  // Sky rays already represent integrated radiance. Do not multiply
  // by optical opacity a second time over black space (old dark-sky bug).
  // Ground rays blend haze with the surface using mean transmittance.
@@ -412,11 +405,14 @@ function attach(T,group,origin,options={}){
   uniforms.useLookup.value=fast&&opticalTexture&&lookupRadius===uniforms.radius.value?1:0;
   uniforms.viewSamples.value=root.UniverseRuntime?.constrained?16:quality==='low'?16:quality==='balanced'?24:32; /* batch203 */
  }
- return {mesh,profile:p,report:()=>({lookup:!!uniforms.useLookup.value,viewSamples:uniforms.viewSamples.value,referenceLightSamples:12}),setRadius(radiusKm){if(Number.isFinite(radiusKm)&&radiusKm>0){uniforms.radius.value=radiusKm;uniforms.top.value=radiusKm+p.top;}},update(camera,unitsPerKm=k){updateLookup();const _ps=mesh.parent?getWorldScale98(mesh.parent,new T.Vector3()).x:1;mesh.scale.setScalar((unitsPerKm/_ps)/k*uniforms.top.value/Ra); /* deep-local-63 Step B localPerKm */uniforms.toKm.value=1/unitsPerKm;getWorldPosition98(mesh,uniforms.center.value);uniforms.eyeKm.value.copy(camera.position).sub(uniforms.center.value).multiplyScalar(1/unitsPerKm);const side=uniforms.eyeKm.value.length()>uniforms.top.value?T.FrontSide:T.BackSide;if(mat.side!==side){mat.side=side;mat.needsUpdate=true;}},setSun(direction,relativeIrradiance=1){uniforms.sunDir.value.copy(direction).normalize();uniforms.solar.value=relativeIrradiance;},setGroundOccluded(v){uniforms.groundOccluded.value=v?1:0;}}; /* deep-local-111 holder atmosphere */
+ return {mesh,profile:p,report:()=>({lookup:!!uniforms.useLookup.value,viewSamples:uniforms.viewSamples.value,referenceLightSamples:12,ozone171:(p.bo||[]).some(v=>v>0),msStrength171:uniforms.ms171.value,multipleScattering171:'second-order-approx'}),setRadius(radiusKm){if(Number.isFinite(radiusKm)&&radiusKm>0){uniforms.radius.value=radiusKm;uniforms.top.value=radiusKm+p.top;}},update(camera,unitsPerKm=k,eyePosition){updateLookup(); /* deep-local-155 eye may be absolute metres while mesh world is root-offset relative; caller passes the eye in mesh-world metres */const _ps=mesh.parent?getWorldScale98(mesh.parent,new T.Vector3()).x:1;mesh.scale.setScalar((unitsPerKm/_ps)/k*uniforms.top.value/Ra); /* deep-local-63 Step B localPerKm */uniforms.toKm.value=1/unitsPerKm;getWorldPosition98(mesh,uniforms.center.value);uniforms.eyeKm.value.copy(eyePosition||camera.position).sub(uniforms.center.value).multiplyScalar(1/unitsPerKm);uniforms.ms171.value=root.UniverseEnv?.msStrength171?root.UniverseEnv.msStrength171(uniforms.eyeKm.value.length()/uniforms.radius.value):1; /*171 angular LOD, distance only*/const side=uniforms.eyeKm.value.length()>uniforms.top.value?T.FrontSide:T.BackSide;if(mat.side!==side){mat.side=side;mat.needsUpdate=true;}},setSun(direction,relativeIrradiance=1){uniforms.sunDir.value.copy(direction).normalize();uniforms.solar.value=relativeIrradiance;},setGroundOccluded(v){uniforms.groundOccluded.value=v?1:0;}}; /* deep-local-111 holder atmosphere */
 }
 
   return { attach: attach, lightOpticalDepth: lightOpticalDepth,
+           lightOpticalDepth171: lightOpticalDepth171,
+           ozoneDensity171: ozoneDensity171,
            opticalDepthTable: opticalDepthTable,
-           sampleOpticalDepth: sampleOpticalDepth };
+           sampleOpticalDepth: sampleOpticalDepth,
+           sampleOpticalDepth171: sampleOpticalDepth171 };
   });
 })(typeof window !== 'undefined' ? window : globalThis);

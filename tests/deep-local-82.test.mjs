@@ -32,8 +32,8 @@ test('82 Node require env yields full API; library in neither world',()=>{
  assert.ok(read('tools/shell.html').includes('src="universe-env-library.js'));
  for(const m of ['simulation/manifest.json','observation/manifest.json'])
   assert.ok(JSON.parse(read(m)).excludeScripts.includes('universe-env-library.js'),m);
- assert.match(read('tools/shell.html'),/var TOTAL=71,/); /* sim-observation retired */
- assert.match(read('simulation.html'),/var TOTAL=62,/);
+ assert.match(read('tools/shell.html'),/var TOTAL=78,/ /* deep-local-159 spine script */); /* sim-observation retired */
+ assert.match(read('simulation.html'),/var TOTAL=69,/ /* deep-local-159 spine script */);
  assert.match(read('observation.html'),/var TOTAL=35,/);
  /* Caller inventory: Simulation bundle UniverseEnv symbols are core;
     Observation may also use its augment (deep-local-85 shadowOccludersFor). */
@@ -45,18 +45,19 @@ test('82 Node require env yields full API; library in neither world',()=>{
   for(const k of used)assert.notEqual(ctx.UniverseEnv[k],undefined,bundle+' uses loaded symbol '+k);
  }
 });
-test('82 relief TTL: idle Moon expires, Earth/bound/fresh kept, topology released',()=>{
+test('82/158 relief angular eviction: far Moon expires, Earth/bound kept, topology released',()=>{
  const app=read('app.js');
  const start=app.indexOf('function pruneDestinationRelief');
  const end=app.indexOf('// One body-fixed orientation');
  assert.ok(start>0&&end>start);
  const disposed=[];
  const base={id:'base'},reliefGeo={dispose:()=>disposed.push('moon-relief')};
- const sandbox={console,window:{__reliefTopology:{seg:360}},
+ const sandbox={console,window:{__reliefTopology:{seg:360},UniverseRealism:{BODIES:{moon:{radiusKm:1737.4},mars:{radiusKm:3389.5},earth:{radiusKm:6371}}}},
+  UniverseResidency:{decision:o=>(2*Math.atan((o.radiusM||0)/Math.max(1,o.distanceM||Infinity))*180/Math.PI<0.005?'evict':'keep')},
   destinationTerrainReady:new Map([['moon',{geometry:reliefGeo}],['earth',{geometry:{dispose:()=>disposed.push('earth-relief')}}]]),
   destinationRelief:new Map([['moon',Promise.resolve()],['earth',Promise.resolve()]]),
   destinationReliefAccess:new Map([['moon',0],['earth',0]]),
-  destinationMeshes:new Map([['moon',{mesh:{geometry:{id:'other'}},baseGeometry:base}]]),
+  destinationMeshes:new Map([['moon',{mesh:{geometry:{id:'other'}},baseGeometry:base,lastRangeM:1e12}]]),
   queueDispose:r=>r?.dispose?.(),DEST_RELIEF_TTL_MS:15*60*1000};
  vm.createContext(sandbox);
  vm.runInContext(app.slice(start,end),sandbox);
@@ -71,7 +72,7 @@ test('82 relief TTL: idle Moon expires, Earth/bound/fresh kept, topology release
  sandbox.destinationTerrainReady.set('mars',{geometry:boundGeo});
  sandbox.destinationRelief.set('mars',Promise.resolve());
  sandbox.destinationReliefAccess.set('mars',0);
- sandbox.destinationMeshes.set('mars',{mesh:{geometry:boundGeo},baseGeometry:base});
+ sandbox.destinationMeshes.set('mars',{mesh:{geometry:boundGeo},baseGeometry:base,lastRangeM:1e12});
  assert.equal(sandbox.pruneDestinationRelief(now+1000),0);
  assert.equal(sandbox.destinationReliefAccess.get('mars'),now+1000,'bound renews');
  /* Topology released only when both maps empty. */
@@ -85,7 +86,7 @@ test('82 relief TTL: idle Moon expires, Earth/bound/fresh kept, topology release
 test('82 EarthTiles dispose + group-keyed attach + catalogue sharing wiring',()=>{
  const tiles=(read('universe-earth-tiles.js')+read('universe-earth-tiles-flight.js'));
  assert.ok(tiles.includes('function dispose(){'));
- assert.ok(tiles.includes('return {update,stats,parent,shedResident,setHolderActive,dispose,')); /* deep-local-112 holder shed gate */
+ assert.ok(tiles.includes('return {update,stats,parent,shedResident,setDrawnInDestination,dispose,')); /* deep-local-156 shed gate */
  assert.ok(tiles.includes('if(disposed)return;'),'update no-op after dispose');
  const cont=read('universe-continuous-earth.js');
  assert.ok(cont.includes('group.userData.continuous'),'attach keyed by group');

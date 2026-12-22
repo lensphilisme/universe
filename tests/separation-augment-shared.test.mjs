@@ -74,11 +74,11 @@ test('augment: Node require of each core yields full API, golden values',()=>{
 });
 test('augment: shell/manifests/generated pages/TOTAL, stamp deep-local-98',()=>{
  const shell=read('tools/shell.html');
- assert.match(shell,/var TOTAL=71,/); /* sim-observation retired */
+ assert.match(shell,/var TOTAL=78,/ /* deep-local-159 spine script */); /* sim-observation retired */
  const order=f=>shell.indexOf('src="'+f);
  for(const s of SPLITS){
   assert.ok(order(s.aug)>order(s.core),s.aug+' after core in shell');
-  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-21-deep-local-153"'),s.aug+' same stamp, no bump');
+  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-22-deep-local-175"'),s.aug+' same stamp, no bump');
  }
  const simMan=JSON.parse(read('simulation/manifest.json'));
  const obsMan=JSON.parse(read('observation/manifest.json'));
@@ -94,7 +94,7 @@ test('augment: shell/manifests/generated pages/TOTAL, stamp deep-local-98',()=>{
   assert.ok(keepPage.includes('src="'+s.aug),s.world+' page keeps '+s.aug);
   for(const page of [sim,obs])assert.ok(page.includes('src="'+s.core),'both worlds keep core '+s.core);
  }
- assert.match(sim,/var TOTAL=62,/); /* shell 71 - 9 sim excludes */
+ assert.match(sim,/var TOTAL=69,/ /* deep-local-159 spine script */); /* shell 71 - 9 sim excludes */
  assert.match(obs,/var TOTAL=35,/); /* shell 70 - 35 obs excludes */
 });
 test('augment: sole callers are one-world-side (source audit)',()=>{
@@ -103,7 +103,7 @@ test('augment: sole callers are one-world-side (source audit)',()=>{
  assert.ok(!app.includes('EarthTiles.mount('),'app never mounts the quadtree');
  assert.ok(read('universe-continuous-earth.js').includes('UniversePhysicalAtmosphere?.attach('));
  /* the one app attach call sits inside an @world:simulation block */
- const at=app.indexOf('UniversePhysicalAtmosphere.attach(THREE,destRoot,');
+ const at=app.indexOf('UniversePhysicalAtmosphere.attach(THREE,worldRoot,');
  assert.ok(at>0);
  const before=app.slice(0,at);
  assert.ok(before.lastIndexOf('@world:simulation')>before.lastIndexOf('@world:observation')

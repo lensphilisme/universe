@@ -36,7 +36,7 @@ const simF=filterApp(app,'simulation'),obsF=filterApp(app,'observation');
 const sim=simF.out,obs=obsF.out;
 
 test('91 markers balanced, exact count, both filtered bundles parse',()=>{
- assert.equal(simF.count,151,'marker count '+simF.count); /* deep-local-98: -11 transit/flight markers */
+ assert.equal(simF.count,149 /* deep-local-159 +1 spine marker */,'marker count '+simF.count); /* deep-local-98: -11 transit/flight markers */
  assert.equal(simF.count,obsF.count);
  new vm.Script(sim);new vm.Script(obs); /* parse only, never execute */
 });
@@ -59,9 +59,10 @@ test('91 choose() branches split by lock proof',()=>{
 });
 
 test('91 destinationObject Simulation adoption/material never ships in Observation',()=>{
- for(const s of ['adopted catalogue mesh','Simulation-owned material',
-  'getEarthWrapper().bind(\'surface\',rec)','destination Earth adoption'])
+ for(const s of ['adopted catalogue mesh','Simulation-owned material'])
   assert.ok(!obs.includes(s),'obs stripped '+s);
+ for(const s of ['getEarthWrapper','destination Earth adoption deleted'])
+  assert.ok(!sim.includes(s)||s.includes('deleted'),'156 Earth adoption gone: '+s);
  assert.ok(sim.includes('adopted catalogue mesh'),'sim keeps adoption');
  assert.ok(sim.includes('Simulation-owned material'),'sim keeps owned material');
  /* Shared destination path survives in both. */

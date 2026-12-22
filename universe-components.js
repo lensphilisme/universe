@@ -11,6 +11,12 @@
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,Number.isFinite(x)?x:lo));
 const fin=(x,d=0)=>Number.isFinite(x)?x:d;
 const SIGMA=5.670374419e-8;
+/* deep-local-159 spine constants: rated thrusts single-sourced. */
+const SPINE=root.UniverseSpine||(typeof require==='function'?require('./universe-spine.js'):null);
+const SUPERDRACO_N=SPINE.CONSTANTS.superDracoN,DRACO_N=SPINE.CONSTANTS.dracoN;
+/* deep-local-160 shared plume family: per-engine plume state from
+ * actual thrust/mass flow/chamber-vs-ambient, never decorative. */
+const Plumes=root.UniversePlumes||(typeof require==='function'?require('./universe-plumes.js'):null);
 function ambient(altitudeM){
  const h=clamp(fin(altitudeM,0),-500,200000);
  // ISA-like troposphere/stratosphere blend, exponential above 32 km.
@@ -45,6 +51,7 @@ function environment(input={}){
   ambientTemperatureK:fin(input.ambientTemperatureK,amb.temperatureK),
   propellantKg:Math.max(0,fin(input.propellantKg)),
   ventingKgS:Math.max(0,fin(input.ventingKgS)),
+  humidity01:Number.isFinite(input.humidity01)?clamp(input.humidity01,0,1):null,/*161 unknown humidity labelled, never invented*/
   attached:!!input.attached,contact:!!input.contact,
   verticalSpeedMps:fin(input.verticalSpeedMps),
   waterContact:!!input.waterContact
@@ -97,11 +104,11 @@ function dracoPorts(){
  for(const q of quads){
   for(const s of ['a','b'])out.push(component(
    `quad${q}_superdraco_${s}`,'port',`SuperDraco quad ${q}${s}`,90,
-   {ratedThrustN:71000,abortOnly:true}));
-  out.push(component(`quad${q}_draco_axial_aft`,'port',`Draco quad ${q} axial aft`,12,{ratedThrustN:400}));
-  out.push(component(`quad${q}_draco_axial_fore`,'port',`Draco quad ${q} axial fore`,12,{ratedThrustN:400}));
+   {ratedThrustN:SUPERDRACO_N,abortOnly:true}));
+  out.push(component(`quad${q}_draco_axial_aft`,'port',`Draco quad ${q} axial aft`,12,{ratedThrustN:DRACO_N}));
+  out.push(component(`quad${q}_draco_axial_fore`,'port',`Draco quad ${q} axial fore`,12,{ratedThrustN:DRACO_N}));
   for(const s of ['neg','pos'])out.push(component(
-   `quad${q}_draco_tan_${s}`,'port',`Draco quad ${q} tangential ${s}`,12,{ratedThrustN:400}));
+   `quad${q}_draco_tan_${s}`,'port',`Draco quad ${q} tangential ${s}`,12,{ratedThrustN:DRACO_N}));
  }
  return out;
 }
@@ -330,18 +337,14 @@ function stepEngine(c,opts={}){
    c.shutdown=true;c.actualThrottle=0;c.actualThrustN=0;
   }
  }
- const vacuum=1-pRatio;
- c.plume=c.actualThrustN>0?{
-  thrustN:c.actualThrustN,throttle:actual,
-  lengthM:(c.abortOnly?9.5:c.kind==='port'?1.15:c.kind==='mvac'?14:11)*
-   Math.sqrt(actual)*(1+.55*vacuum),
-  widthM:(c.abortOnly?1.25:c.kind==='port'?.16:.9)*
-   Math.sqrt(actual)*(1+1.15*vacuum),
-  brightness:clamp(Math.sqrt(actual)*(c.abortOnly?1:.55),0,1),
-  expansion:clamp(.25+vacuum,0,1.25),
-  turbulence:c.abortOnly?.9:c.kind==='port'?.22:.55,
-  hot:!!c.abortOnly||c.kind!=='port'
- }:null;
+ /* deep-local-160: plume from the shared family — length from mass
+  * flow, expansion/Mach diamonds from chamber vs ambient pressure,
+  * direction nozzle axis + cant/gimbal when the caller supplies it.
+  * Zero thrust (damaged/empty/feed-starved/uncommanded) = null. */
+ c.plume=c.actualThrustN>0&&Plumes?Plumes.plumeState(c,{
+  altitudeM:env.altitudeM,ambientPressurePa:env.ambientPressurePa,
+  ispS:isp,mdotKgS:mdot,gimbalDeg:opts.gimbalDeg,
+  direction:opts.direction}):null;
  return {actualThrustN:c.actualThrustN,mdotKgS:c.actualThrustN/(isp*9.80665),
   throttle:actual,plume:c.plume};
 }
@@ -351,7 +354,8 @@ function summary(a){
   failure:a.failure,glow:a.glow,char:a.char,
   peakHeatWm2:a.peakHeatWm2,heatDoseJm2:a.heatDoseJm2,
   canopyCollapse:a.canopyCollapse||0,floating:!!a.floating,
-  contactAgeS:a.contactAgeS||0,events:a.events.slice(-12),
+  contactAgeS:a.contactAgeS||0,environment:a.environment||null,/*161 spine entry/aero env*/
+  events:a.events.slice(-12),
   components:a.components.map(c=>({id:c.id,kind:c.kind,
    health:c.health,damage:c.damage,temperatureK:c.temperatureK,
    peakTemperatureK:c.peakTemperatureK,heatDoseJm2:c.heatDoseJm2,
@@ -361,6 +365,7 @@ function summary(a){
    thrustFactor:c.thrustFactor,feedFactor:c.feedFactor,
    commandedThrottle:c.commandedThrottle,
    actualThrottle:c.actualThrottle,actualThrustN:c.actualThrustN,
+   ratedThrustN:c.ratedThrustN||null,abortOnly:!!c.abortOnly,
    plume:c.plume}))};
 }
 
@@ -453,8 +458,13 @@ function classifyNode(name,path='',assemblyKind=''){
   return 'shell';
  if(/second_stage|secondstage|stage_?2/.test(s))return 'structure';
  if(/first_stage|firststage|booster|core/.test(s))return 'structure';
+ /* deep-local-164 manifest fault: capsule has no 'structure'
+  * component (shell is its structure), so fallback nodes mapped
+  * to a ComponentState that does not exist and never took
+  * damage/char. Capsule fallback is shell. */
+ if(assemblyKind==='capsule')return 'shell';
  if(assemblyKind==='core'||assemblyKind==='stage2'||assemblyKind==='trunk'||
-    assemblyKind==='capsule'||assemblyKind==='service')return 'structure';
+    assemblyKind==='service')return 'structure';
  return null;
 }
 function auditNodes(nodes,assemblyKind=''){

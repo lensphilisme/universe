@@ -5,18 +5,8 @@
 (function(root){
 'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -69,9 +59,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -103,9 +91,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -192,9 +178,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -235,9 +219,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -272,9 +254,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -296,8 +276,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -309,7 +288,10 @@ function ancestors98(o,fn,stats){
   n=n.parent;
  }
 }
-const G=9.80665, CAPACITY=2562, CG=2.18821655;
+/* deep-local-159 spine constants single-sourced. */
+const SPINE=root.UniverseSpine||(typeof require==='function'?require('./universe-spine.js'):null);
+const G=SPINE.CONSTANTS.g0Mps2, CAPACITY=SPINE.CONSTANTS.dragonOnboardPropellantKg, CG=2.18821655;
+const SUPERDRACO_N=SPINE.CONSTANTS.superDracoN,DRACO_N=SPINE.CONSTANTS.dracoN;
 const quadAngles=[45,135,225,315], ports=[];
 const scale=(v,k)=>v.map(x=>x*k),sum=(a,b)=>a.map((x,i)=>x+b[i]);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -321,7 +303,7 @@ for(const [i,angle] of quadAngles.entries()){
   const position=sum(sum(scale(r,radius),scale(t,offset)),[0,0,CG-height]);
   const abort=kind.startsWith('super');
   ports.push({name:'quad'+(i+1)+'_'+kind,quad:i+1,angle,position,exhaust,thrust:scale(exhaust,-1),
-    radius:size,forceN:abort?71000:400,abort,kind});
+    radius:size,forceN:abort?SUPERDRACO_N:DRACO_N,abort,kind});
  }
  // Paired bells straddle each radial plane. Opposite quads cancel
  // residual moments. Aft exits stand proud of the maximum skirt radius.
@@ -432,7 +414,7 @@ function allocate(opts={}){
   Math.hypot(...desiredTorque)>0;
  const x=new Array(24).fill(0);
  if(active&&fuel>0&&feed>0){
-  const scaleF=abortContext?71000:400,scaleT=scaleF*2;
+  const scaleF=abortContext?SUPERDRACO_N:DRACO_N,scaleT=scaleF*2;
   const cols=eligible.map(i=>{
    const port=ports[i],c=state.ports[i];
    const f=scale(port.thrust,port.forceN*portFactor(c,feed,ambientPressurePa));
@@ -706,57 +688,15 @@ function mount(T,i){
  const a=(quadAngles[i]||0)*Math.PI/180; /* deep-local-101: out-of-range quad NaN matrix */
  return new T.Matrix4().makeRotationY(Math.PI/2-a).setPosition(0,-CG,0);
 }
-// One pooled, depth-tested plume pass. Transparent side walls carry
-// turbulent emission with rapid axial advection and a soft downstream falloff.
+// deep-local-160: one pooled, depth-tested plume pass from the
+// shared plume family (universe-plumes.js) — same program as every
+// other exhaust/vent jet, instanced, created at attach so pad
+// settle precompiles it. Capacity 24 ports + 8 vent/leak jets.
+const Plumes=root.UniversePlumes||
+ (typeof require==='function'?require('./universe-plumes.js'):null);
 function makePlumes(T){
- const g=new T.CylinderGeometry(1,3.7,1,28,16,true);
- // Cylinder bottom is the wide downstream end; rotate it toward +Z.
- g.translate(0,-.5,0).rotateX(-Math.PI/2);
- const clock={value:0},hot={value:0},gain={value:0};
- const powerAttr=new (T.InstancedBufferAttribute||T.Float32BufferAttribute)(new Float32Array(24),1);
- const hotAttr=new (T.InstancedBufferAttribute||T.Float32BufferAttribute)(new Float32Array(24),1);
- g.setAttribute?.('aPower',powerAttr);g.setAttribute?.('aHot',hotAttr);
- const material=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,
- uniforms:{clock,hot,gain},vertexShader:`
- varying vec3 vPos;varying float seed,edge,vHot,vPower;uniform float clock;attribute float aPower;attribute float aHot;
- void main(){
-  vec3 dir=normalize(mat3(modelViewMatrix)*instanceMatrix[2].xyz);
-  vec3 view=normalize(-(modelViewMatrix*instanceMatrix*vec4(position,1.)).xyz);
-  vec3 radial=normalize(mat3(modelViewMatrix)*mat3(instanceMatrix)*vec3(position.xy,0.));
-  edge=dot(radial,normalize(cross(dir,view)+vec3(.000001)));
-  vPos=position;seed=instanceMatrix[3].x*7.7+instanceMatrix[3].z*12.87;
-  float z=clamp(position.z,0.,1.); float a=atan(position.y,position.x);
-  float flutter=sin(a*5.+z*19.-clock*23.+seed)*.16+sin(a*9.-z*27.+clock*31.)*.09+sin(a*17.+z*41.-clock*47.+seed*2.)*.05;
-  vHot=aHot;vPower=aPower;
-  vec3 displaced=position; displaced.xy*=1.+aHot*z*(.62+flutter)+ (1.-aHot)*z*.18;
-  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(displaced,1.);
- }`,
- fragmentShader:`
- varying vec3 vPos;varying float seed,edge,vHot,vPower;uniform float clock;
- float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
- float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
- void main(){
-  float z=clamp(vPos.z,0.,1.);
-  
-  float q=abs(edge);
-  float hot=vHot;float arc=atan(vPos.y,vPos.x),t=clock*(13.+hot*7.);
-  float n=noise(vec2(arc*3.+seed,z*10.-t))*.63+noise(vec2(arc*8.+seed,z*28.-t*1.8))*.37;
-  float tail=pow(1.-z,mix(2.2,1.45,hot)),streak=.42+.92*n;
-  float shock=exp(-5.*z)*(.5+.5*cos(z*45.-n*1.5));
-  vec3 cold=mix(vec3(.58,.55,.50),vec3(.99,.96,.90),exp(-z*15.));
-  vec3 flame=mix(vec3(1.,.22,.045),vec3(1.,.83,.43),tail*streak);
-  vec3 tint=mix(cold,flame,hot);
-  float sigma=mix(.78,.53,hot)-.20*z+(n-.5)*mix(.5,.34,hot);
-  float glow=exp(-q*q/(sigma*sigma));
-  float core=exp(-q*q*11.)*exp(-z*5.);
-  float shear=noise(vec2(arc*13.+seed,z*42.-t*2.3));
-  float a=tail*streak*(glow*(.57+shock)*mix(.65,1.3,shear)+1.5*core)*sqrt(max(vPower,0.))*(1.-smoothstep(.79,1.,q));
-  gl_FragColor=vec4(tint,a*mix(.15,2.15,hot));
- }`});
- const mesh=new T.InstancedMesh(g,material,24);mesh.name='Dragon pooled exhaust';mesh.visible=false;
- mesh.frustumCulled=false;mesh.renderOrder=4;
- return {mesh,clock,hot,gain,powerAttr,hotAttr};
+ const rig=Plumes?Plumes.createInstancedRig(T,32,'Dragon pooled exhaust'):null;
+ return rig;
 }
 const rigs=new WeakMap();
 function saddles(T,saddle){
@@ -807,24 +747,27 @@ function attach(T,section){
  const skirts=saddles(T,saddle);
  const rails=new T.Mesh(skirts,pods.material);rails.name='Quad mounting saddles';
  group.add(pods,nozzles,rails);group.updateMatrix();updateMatrixWorld98(group,true);
- let plumes,m=new T.Matrix4(),k=new T.Vector3(),zeroM=new T.Matrix4();if(zeroM.makeScale)zeroM.makeScale(0,0,0);else if(zeroM.compose)zeroM.compose(new T.Vector3(),new T.Quaternion(),new T.Vector3(0,0,0));
+ /* deep-local-159 precompile audit: plume rig created at attach
+  * (pad settle warmup), not lazily on first firing — first abort/
+  * departure burn must not first-compile the plume program. */
+ let plumes=makePlumes(T);group.add(plumes.mesh);
+ let m=new T.Matrix4(),k=new T.Vector3(),zeroM=new T.Matrix4();if(zeroM.makeScale)zeroM.makeScale(0,0,0);else if(zeroM.compose)zeroM.compose(new T.Vector3(),new T.Quaternion(),new T.Vector3(0,0,0));
  const nozzleColor=new T.Color();
  function update(state,time){
-  const allocation=state?.ports?state:null;
-  const firing=(allocation?allocation.ports.filter(q=>q.actualThrustN>0&&q.plume):
-   (setFor(state?.mode)||[]).map(i=>({index:i,
-    actualThrustN:ports[i].forceN*(state?.power||0),
-    actualThrottle:state?.power||0,
-    plume:{lengthM:ports[i].abort?6.5:1.0,widthM:ports[i].abort?1.0:.16,
-     brightness:Math.sqrt(Math.max(0,state?.power||0)),hot:ports[i].abort}})))
-   .filter(q=>q.actualThrustN>0&&Number.isFinite(q.plume.brightness));
+  /* deep-local-160: only allocated ports fire. The old mode/power
+   * synthesis drew plumes for a bare {mode,power} with no solver
+   * allocation — decorative fire. Escape/abort states carry real
+   * allocation ports (falcon escape.ports); a state without ports
+   * is zero command = no plume. */
+  const allocation=state?.ports?state:(state?.allocation?.ports?state.allocation:null);
+  const firing=(allocation?allocation.ports.filter(q=>q.actualThrustN>0&&q.plume):[])
+   .filter(q=>Number.isFinite(q.plume.brightness));
   // Nozzle char/glow/detachment from the same port components.
-  const holderPorts=state?.ports||null;
+  const holderPorts=allocation?.ports||null;
   if(holderPorts){
-   let dirty=false;
    for(const q of holderPorts){
     const c=q;
-    if(c.detached||c.destroyed){nozzles.setMatrixAt(q.index,zeroM);dirty=true;}
+    if(c.detached||c.destroyed)nozzles.setMatrixAt(q.index,zeroM);
     else nozzles.setMatrixAt(q.index,matricesLocal[q.index]);
     const char=Math.max(0,Math.min(1,c.damage||0));
     const glow=Math.max(0,Math.min(1,(c.temperatureK-760)/1250||0));
@@ -835,26 +778,44 @@ function attach(T,section){
    nozzles.instanceMatrix.needsUpdate=true;
    if(nozzles.instanceColor)nozzles.instanceColor.needsUpdate=true;
   }
-  if(!firing.length||!group.visible){if(plumes)plumes.mesh.visible=false;return;}
-  if(!plumes){plumes=makePlumes(T);group.add(plumes.mesh);}
-  const {mesh,clock,powerAttr,hotAttr}=plumes;
-  mesh.visible=true;mesh.count=firing.length;
-  if(Number.isFinite(time))clock.value=time%300;
-  firing.forEach((q,j)=>{
-   const port=ports[q.index],plume=q.plume;
-   const width=Math.max(.55,Math.min(2.4,
-    (plume.widthM||.16)/Math.max(.01,port.radius)/3.7));
-   const length=Math.max(2,(plume.lengthM||1)/Math.max(.01,port.radius));
-   m.copy(matricesLocal[q.index]).scale(k.set(width,width,length));
-   mesh.setMatrixAt(j,m);
-   powerAttr.array[j]=(Math.max(0,Math.min(1,
-    plume.brightness??q.actualThrottle??0)));
-   hotAttr.array[j]=(plume.hot?1:0);
-  });
-  mesh.instanceMatrix.needsUpdate=true;
-  powerAttr.needsUpdate=true;hotAttr.needsUpdate=true;
+  if(!plumes){return;}
+  let j=0;
+  if(group.visible){
+   for(const q of firing){
+    const port=ports[q.index],plume=q.plume;
+    const width=Math.max(.55,Math.min(2.4,
+     (plume.widthM||.16)/Math.max(.01,port.radius)/3.7));
+    const length=Math.max(2,(plume.lengthM||1)/Math.max(.01,port.radius));
+    m.copy(matricesLocal[q.index]).scale(k.set(width,width,length));
+    plumes.mesh.setMatrixAt(j,m);
+    Plumes.packInstance(plumes,j,plume);j++;
+   }
+   /* Vent/leak jets at their actual port/feed location, rate from
+    * the model; thrust reaction labelled thrustless-unknown in
+    * spine effects (160). Capsule propellant vent uses the feed
+    * quad-1 axial-aft port location as the vent outlet. */
+   const vents=[];
+   if(holderPorts)for(const q of holderPorts)
+    if(q.leakKgS>0&&!q.destroyed)vents.push({index:q.index,rateKgS:q.leakKgS});
+   const ventRate=Number.isFinite(state?.ventRateKgS)?state.ventRateKgS:0;
+   if(ventRate>0)vents.push({index:2,rateKgS:ventRate});
+   for(const v of vents.slice(0,8)){
+    if(j>=plumes.capacity)break;
+    const port=ports[v.index];
+    const vs=Plumes.ventState({id:port.name,leakKgS:v.rateKgS},
+     {rateKgS:v.rateKgS,ambientPressurePa:allocation?.ambientPressurePa});
+    if(!vs)continue;
+    const width=Math.max(.4,Math.min(2.4,vs.widthM/Math.max(.01,port.radius)/3.7));
+    const length=Math.max(1.5,vs.lengthM/Math.max(.01,port.radius));
+    m.copy(matricesLocal[v.index]).scale(k.set(width,width,length));
+    plumes.mesh.setMatrixAt(j,m);
+    Plumes.packInstance(plumes,j,vs);j++;
+   }
+  }
+  Plumes.finishRig(plumes,j,time);
  }
- const rig={group,update};rigs.set(body,rig);return rig;
+ const rig={group,update,precompileObjects:[plumes.mesh,nozzles,pods,rails]}; /* deep-local-159 pad-settle warmup set */
+ rigs.set(body,rig);return rig;
 }
 function pose(model,state,time){
  const body=find98(model,'Falcon9Crew_DragonExterior');if(body)rigs.get(body)?.update(state,time);

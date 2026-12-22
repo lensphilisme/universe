@@ -16,7 +16,7 @@ test('deep-local-68 mode in UniverseState S.view.mode',()=>{
 });
 test('deep-local-68 destination/surface tranches + gaps',()=>{
  const app=read('app.js'),sim=read('simulation-app.js'),obs=read('observation-app.js');
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */);
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */);
  for(const s of ['function buildSurfaceSights','function buildRealismBar','function observerExactKm'])
   {assert.ok(!sim.includes(s),s+' in sim');assert.ok(obs.includes(s),s+' missing obs');}
  for(const s of ['function physicalGuidanceLabel','function openSimDestinationChooser'])
@@ -27,7 +27,7 @@ test('deep-local-68 destination/surface tranches + gaps',()=>{
  assert.ok(app.includes('function travelOvHidden()')); /* G6 cache sentinel */
  assert.ok(!app.includes("!document.getElementById('travelOv')?.hidden)||window.UniverseTransit"));
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
  assert.equal((sim.match(/S\.view\.mode/g)||[]).length,22); /* deep-local-80 measured-asteroid fetch stripped -1 */ /* deep-local-75 tranche2 inSolarMode stripped -11 */ /* deep-local-75 syncClockUI/measureLabelClear stripped -2 */ /* deep-local-73 chainVisible/groupVisibleFor stripped */
  assert.equal((obs.match(/S\.view\.mode/g)||[]).length,89); /* deep-local-98: -1 dead flight mode read */
 });

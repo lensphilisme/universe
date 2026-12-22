@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 const require=createRequire(import.meta.url);
 const sim=fs.readFileSync('simulation-app.js','utf8'),obs=fs.readFileSync('observation-app.js','utf8'),app=fs.readFileSync('app.js','utf8');
 test('deep-local-73 tranches markers 74->92 var stubs',()=>{
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */) /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 markers104->123; earlier +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE markers */;new vm.Script(sim);new vm.Script(obs);new vm.Script(app);
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */) /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 markers104->123; earlier +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE markers */;new vm.Script(sim);new vm.Script(obs);new vm.Script(app);
  for(const s of ['function benchmarkContext','function anticipateState','function bodyVelocityMps(' /* deep-local-73 Into shared for gravity points, wrapper sim-only */,'function clockClampRate'])
   assert.ok(sim.includes(s)&&!obs.includes(s),s+' simulation-only');
  for(const s of ['function buildCraftModel','function freezeObsNode','function craftDataUd','function attachMeasuredMoonShape','function simPixelAngle','function orbitOffset','function chainVisible','function shadowPlanetFrameM4','function fmtLight','function groupVisibleFor','function simCraftTheta'])
@@ -15,7 +15,7 @@ test('deep-local-73 tranches markers 74->92 var stubs',()=>{
  assert.ok(sim.includes('var camAnim=null;')&&obs.includes('var camAnim=null;'),'camAnim var stub both worlds');
  assert.ok(obs.includes('var anticipateSample=function(){return null}'),'anticipate var stub in Observation');
  assert.ok(obs.includes('Device benchmark is Simulation-only'),'benchmark var stub in Observation');
- assert.ok(fs.readFileSync('universe-build.js','utf8').includes('2026-12-21-deep-local-153'));
+ assert.ok(fs.readFileSync('universe-build.js','utf8').includes('2026-12-22-deep-local-175'));
 });
 test('deep-local-73 budget queue object keys do not dedupe distinct resources',()=>{
  const A=require('../universe-anticipate.js');

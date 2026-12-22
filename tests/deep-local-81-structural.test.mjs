@@ -6,8 +6,8 @@ const r=f=>fs.readFileSync(f,'utf8');
    filter strips id rules absent from page+bundle+included scripts. */
 test('deep-local-81 marker count and table rests stripped from Simulation',()=>{
  const app=r('app.js'),obs=r('observation-app.js'),sim=r('simulation-app.js');
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */); /* deep-local-83: +8 scratch markers */
- assert.equal((app.match(/@\/world/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */);
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */); /* deep-local-83: +8 scratch markers */
+ assert.equal((app.match(/@\/world/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */);
  for(const s of ['deep-local-81 PLANETS rest','deep-local-81 TEX rest','deep-local-81 SURF_SITE rest',
   'deep-local-81 SURF_SPIN rest','deep-local-81 ECC_FALLBACK','deep-local-81 keplerPos','deep-local-81 moonDistKm'])
   assert.ok(app.includes(s),s+' marker');

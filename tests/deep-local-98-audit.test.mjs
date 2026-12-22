@@ -318,15 +318,15 @@ test('98 simulation-world factory + frame contract', () => {
   const scene = SW.createScene(THREE, { background: NaN, fogDensity: Infinity });
   assert.ok(Number.isFinite(scene.background.c));
   assert.ok(Number.isFinite(scene.fog.d));
-  assert.equal(SW.getEarthWrapper(), SW.getBodyWrapper('earth'));
+  assert.equal(SW.getEarthWrapper, undefined); /* deep-local-156 Earth unwrapped */
   assert.equal(SW.getBodyWrapper('__proto__').id, '__proto__');
 
-  const fc = SW.createFrameContract();
-  assert.equal(fc.publish(100 / 384400, 384400), true);
-  assert.equal(fc.m2u(1000), 0.00026014568158168577);
-  assert.equal(fc.m2u(1000, Infinity), fc.m2u(1000));
-  assert.deepEqual(fc.vecM2u(null), [0, 0, 0]);
-  assert.deepEqual(fc.vecU2m([Infinity, 0, 0]), [0, 0, 0]);
+  /* deep-local-155: frame contract deleted, metre descriptor only */
+  assert.equal(SW.createFrameContract, undefined);
+  assert.equal(SW.frames, undefined);
+  assert.equal(SW.metreFrame.units, 'm');
+  assert.equal(SW.metreFrame.rootScale, 1);
+  assert.ok(SW.metreFrame.farFloorM > SW.metreFrame.starRadiusM);
 });
 test('98 scale goldens + poison', () => {
   assert.deepEqual(Scale.circularOffset(10, Math.PI / 2, 0),

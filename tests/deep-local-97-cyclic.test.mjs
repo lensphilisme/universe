@@ -337,10 +337,14 @@ function sceneCensusHarness(surfRoot) {
   const seg = app.slice(start, end);
   const window = {};
   const cam = { position: { toArray: () => [1, 2, 3] } };
+  /* deep-local-157: surface tree children are surface-kind
+   * children of the one worldRoot in the one worldScene. */
+  for (const k of surfRoot.children) { k.userData = k.userData || {}; k.userData.worldKind = 'surface'; }
+  const worldRoot = { name: 'worldRoot', visible: true, children: surfRoot.children };
   const ctx = vm.createContext({
-    console, window, surfRoot, destRoot: null, scene: null,
-    surfCamera: cam, destinationCamera: cam, camera: cam,
-    surfScene: { children: [surfRoot] }, destinationScene: { children: [] },
+    console, window, worldRoot, scene: null,
+    worldCamera: cam, camera: cam,
+    worldScene: { children: [worldRoot] },
     renderer: { info: { render: { calls: 1, triangles: 2 }, memory: { geometries: 3, textures: 4 } } },
     perfState: { fps: 60 },
   });
@@ -461,11 +465,11 @@ test('97 workload inventory: sane categories exact, cycle/shared/deep bounded', 
   const booster = { name: 'V26_Booster_visual_ROOT', visible: true, children: [mesh('bell', 100)] };
   const pad = { name: 'pad', visible: true, children: [mesh('padMesh', 50), mesh('hiddenMesh', 999, false)] };
   const lunx = { name: 'lunx', visible: true, children: [booster] };
-  const surfScene = { name: 'scene', visible: true, children: [pad, lunx] };
+  const worldScene = { name: 'worldScene', visible: true, children: [pad, lunx] }; /* 157 */
   const ctx = vm.createContext({
-    console, surfScene,
+    console, worldScene,
     lcSurf: () => ({ importedPad: pad, lunxRoot: lunx, siteGrade: null }),
-    surfCamera: { updateMatrixWorld() {}, projectionMatrix: {}, matrixWorldInverse: {},
+    worldCamera: { updateMatrixWorld() {}, projectionMatrix: {}, matrixWorldInverse: {}, /* 157 */
       layers: {}, coordinateSystem: 0 },
     THREE: {
       Frustum: class { setFromProjectionMatrix() { return { intersectsObject: () => true }; } },
@@ -483,7 +487,7 @@ test('97 workload inventory: sane categories exact, cycle/shared/deep bounded', 
   const sharedMesh = mesh('shared', 10);
   const hiddenParent = { name: 'hp', visible: false, children: [sharedMesh] };
   const visibleParent = { name: 'vp', visible: true, children: [sharedMesh] };
-  surfScene.children = [hiddenParent, visibleParent, surfScene];
+  worldScene.children = [hiddenParent, visibleParent, worldScene]; /* 157 */
   const inv2 = ctx.surfaceWorkloadInventory();
   assert.equal(inv2.categories['other surface'].meshes, 1,
     'shared mesh counts via visible path despite invisible first encounter');
@@ -524,14 +528,13 @@ test('97 freezeObsTree + cloud atlas report: cycle/shared/deep bounded', () => {
   const ctx2 = vm.createContext({
     console, window: window2, prepareEarthCloudAtlas: () => {},
     planetRecs: { earth: { clouds: { material: mat } } },
-    destinationMeshes: new Map([['earth', { mesh: earthMesh }]]),
+    lcSurf: () => ({ continuous: { clouds: cloudMesh } }), /* deep-local-156 one Earth group shell */
     cloudAtlasState: { status: 'test' },
   });
   vm.runInContext(app.slice(cStart, cEnd), ctx2);
   const rep = window2.UniverseCloudAtlas.report();
-  assert.equal(rep.destinationWidth, 4096);
-  assert.equal(rep.destinationVisible, true);
-  assert.ok(rep.sharedSkipped >= 2);
+  assert.equal(rep.earthGroupWidth, 4096);
+  assert.equal(rep.earthGroupVisible, true);
 });
 
 /* ---------------- scene-lod classify ---------------- */

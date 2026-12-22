@@ -226,33 +226,22 @@ test('1 Mars orbit return waits for window, escapes in window; Earth vicinity ha
   assert.equal(pr2.guidancePhase, 'return-deorbit');
 });
 
-test('2 TEI re-click rebases wait/correction timers, ages preserved', () => {
+test('2 TEI re-click preserves same state and absolute timers', () => {
+  /* deep-local-154: retarget no longer copies state/propulsion or
+   * resets elapsed, so return timers need no rebasing. Ages are
+   * preserved because the objects and clock are identical. */
   const oldElapsed = 40 * 86400;
-  const oldProp = { guidancePhase: 'return-wait',
+  const prop = { guidancePhase: 'return-wait',
     _retWaitSince: oldElapsed - 13 * 86400,
     _retFirstWait: oldElapsed - 20 * 86400,
     _retCorrAt: oldElapsed - 3600,
-    _retCheckAt: oldElapsed - 7200,
-    _retFutureCheckedAt: oldElapsed - 40000,
-    _retMarsCorrAt: oldElapsed - 5 * 86400,
     _retMarsArrivalAt: oldElapsed + 200 * 86400,
-    _retMarsDepartAt: oldElapsed + 10 * 86400,
-    _retMarsCorrBurning: true, _retMarsCorrDvVec: [10, 0, 0],
-    _retIncDeg: 12.5 };
-  /* Retarget copy: keep-list deletes the wait timers, then the
-   * rebase restores them into the reset elapsed frame. */
-  const prop = { guidancePhase: 'return-wait' };
-  P.rebaseReturnTimers(prop, oldProp, oldElapsed);
-  assert.equal(0 - prop._retWaitSince, 13 * 86400, 'resonance age kept');
-  assert.equal(0 - prop._retFirstWait, 20 * 86400, 'stuck age kept');
-  assert.equal(0 - prop._retCorrAt, 3600, 'correction cadence kept');
-  assert.equal(0 - prop._retCheckAt, 7200);
-  assert.equal(prop._retMarsArrivalAt, 200 * 86400);
-  assert.equal(prop._retMarsDepartAt, 10 * 86400);
-  assert.equal(prop._retMarsCorrBurning, true);
-  assert.deepEqual(prop._retMarsCorrDvVec, [10, 0, 0]);
-  assert.notEqual(prop._retMarsCorrDvVec, oldProp._retMarsCorrDvVec);
-  assert.match(app, /rebaseReturnTimers\?\.\\?\(initial\.propulsion,old\.state\.propulsion,old\.state\.elapsed\)/);
+    _retMarsCorrBurning: true, _retIncDeg: 12.5 };
+  assert.equal(oldElapsed - prop._retWaitSince, 13 * 86400);
+  assert.equal(oldElapsed - prop._retFirstWait, 20 * 86400);
+  assert.equal(P.rebaseReturnTimers, undefined);
+  assert.match(app, /initial=old\.state/);
+  assert.doesNotMatch(app, /rebaseReturnTimers/);
 });
 
 test('3 separation-watch single predicate at every handoff site', () => {

@@ -6,18 +6,8 @@
 (function (root) {
   'use strict';
 /* deep-local-98: bounded mutation/render/warmup scene-graph walks.
- * THREE traverse/traverseVisible/getObjectByName/Box3.setFromObject/
- * Raycaster.intersectObject/Object3D.clone/updateMatrixWorld/
- * updateWorldMatrix/getWorldX/localToWorld/worldToLocal/attach/lookAt
- * all recurse (subtree or parent chain): a cyclic graph hangs them, a
- * shared graph re-walks exponentially and a deep chain overflows the
- * stack. The *98 helpers are iterative replicas: same preorder, same
- * arithmetic (the same Matrix4/Box3 methods on the same values), same
- * results on a sane tree. Each node is visited once, walks cap at
- * MAX_WALK98 nodes, and shared/truncated/invalid skips are counted in
- * walkStats98 (and in a caller stats object when one is passed). No
- * quality cut: on a sane tree nothing is skipped or reordered.
- * Children are read after the callback, as THREE traverse does. */
+ * Iterative *98 replicas; sane-tree results identical, cyclic/
+ * shared/deep graphs bounded (full rationale in reports). */
 var MAX_WALK98=250000;
 var walkStats98={walks:0,walked:0,sharedSkipped:0,truncated:0,invalidSkipped:0};
 function _walkCount98(stats,key,n){walkStats98[key]+=n;if(stats)stats[key]=(stats[key]||0)+n;}
@@ -70,9 +60,7 @@ function findByProperty98(root,prop,value,stats){
 }
 function find98(root,name,stats){return findByProperty98(root,'name',name,stats);}
 function findById98(root,id,stats){return findByProperty98(root,'id',id,stats);}
-/* One node of Object3D.updateMatrixWorld, verbatim logic, plus the
- * Camera/SkinnedMesh post-steps their overrides perform. Returns the
- * force flag children inherit. */
+/* updateMatrixWorld node, verbatim + Camera/SkinnedMesh post-steps. */
 function _matrixNode98(o,force){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldNeedsUpdate||force){
@@ -104,9 +92,7 @@ function updateMatrixWorld98(root,force,stats){
   for(var i=kids.length-1;i>=0;i--)stack.push({o:kids[i],force:childForce});
  }
 }
-/* One node of Object3D.updateWorldMatrix (always recomputes, never
- * clears matrixWorldNeedsUpdate), plus Camera's inverse post-step.
- * SkinnedMesh does not override updateWorldMatrix, so no bind step. */
+/* updateWorldMatrix node, verbatim + Camera inverse post-step. */
 function _worldMatrixNode98(o){
  if(o.matrixAutoUpdate)o.updateMatrix();
  if(o.matrixWorldAutoUpdate===true){
@@ -193,9 +179,7 @@ function attach98(parent,object){
  if(parent.dispatchEvent)parent.dispatchEvent({type:'childadded',child:object});
  return parent;
 }
-/* Box3.setFromObject/expandByObject replica: same per-node
- * updateWorldMatrix(false,false), same geometry/object boundingBox
- * handling, same precise vertex path, iterative preorder. */
+/* Box3 expandByObject replica, iterative preorder. */
 function expandBox98(box,object,precise,stats){
  walkStats98.walks++;
  if(!object||typeof object!=='object'){if(object!=null)_walkCount98(stats,'invalidSkipped',1);return box;}
@@ -236,9 +220,7 @@ function expandBox98(box,object,precise,stats){
  return box;
 }
 function box98(box,object,precise,stats){box.makeEmpty();return expandBox98(box,object,precise,stats);}
-/* Raycaster.intersectObject(s) replica: same layers test, same
- * raycast() leaf call, propagate=false prunes children, same
- * distance-ascending sort, iterative preorder. */
+/* Raycaster intersect replica, iterative preorder. */
 function _intersectWalk98(ray,object,recursive,intersects,stats){
  var seen=new Set(),stack=[object],walked=0;
  while(stack.length){
@@ -273,9 +255,7 @@ function intersectObjects98(ray,objects,recursive,intersects,stats){
  intersects.sort(function(a,b){return a.distance-b.distance;});
  return intersects;
 }
-/* Object3D.clone(true) replica: clone(false) per node (same
- * polymorphic copy, shared geometry/material), children attached in
- * preorder. Optional source/clone arrays fill in traversal order. */
+/* Object3D.clone(true) replica, iterative preorder. */
 function clone98(root,stats,sourceNodes,cloneNodes){
  walkStats98.walks++;
  if(!root||typeof root!=='object'||typeof root.clone!=='function'){
@@ -297,8 +277,7 @@ function clone98(root,stats,sourceNodes,cloneNodes){
  }
  return rootClone;
 }
-/* Ancestor-chain walk (parent loops): fn(node) leaf-to-root, each
- * node once, capped; fn returning false stops early. */
+/* Ancestor-chain walk, capped, each node once. */
 function ancestors98(o,fn,stats){
  walkStats98.walks++;
  var seen=new Set(),n=o,walked=0;
@@ -323,7 +302,7 @@ function ancestors98(o,fn,stats){
 
 function mount(T,E,group,origin,texture,globalDEM){
  const mobile=(root.UniverseRuntime?.constrained??root.UniverseRuntime?.mobile??root.UniverseRuntime?.report?.().device?.constrained)?? /* batch172/176 */(typeof navigator!=='undefined'&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)),maxZoom=mobile?11:13,maxResident=mobile?112:224,N=32;
- const mat=new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.FrontSide /* batch217 */,fog:false});
+ const mat=E.patchEarthMaterial?E.patchEarthMaterial(new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.FrontSide /* batch217 */,fog:false}),0):new T.MeshStandardMaterial({map:texture,roughness:1,metalness:0,side:T.FrontSide,fog:false}); /*168*/
  const roots=[],nodes=new Map(),parent=new T.Group();parent.name='Earth spherical elevation quadtree';parent.position.copy(origin);group.add(parent);
  /* Static local matrices: parent sits at the origin offset and each tile
   * mesh at its centre, both set once; refinement/eviction write
@@ -360,7 +339,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   if(image){const iuv=tileImageryUv(T,N);stats.sharedImageryUvBytes=iuv.array.byteLength;g.setAttribute('uv',iuv);}
   else g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   g.setIndex(index);g.computeVertexNormals();g.computeBoundingSphere();
-  const m=new T.Mesh(g,image?new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.FrontSide /* batch217 */,fog:false}):mat);m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);freezeTile(m);n.mesh=m;stats.resident++;return m;
+  const m=new T.Mesh(g,image?(E.patchEarthMaterial?E.patchEarthMaterial(new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.FrontSide,fog:false}),0):new T.MeshStandardMaterial({map:image,roughness:1,metalness:0,side:T.FrontSide,fog:false})):mat); /*168 same program*/m.position.set(...center);m.name='Earth DEM '+n.id;m.visible=false;parent.add(m);freezeTile(m);n.mesh=m;stats.resident++;return m;
  }
  for(let y=0;y<4;y++)for(let x=0;x<4;x++){const n=make(2,x,y);geom(n,null);roots.push(n);}
  for(const [y,north,south] of [[-1,PI/2,MAX_LAT],[-2,-MAX_LAT,-PI/2]]){const n=make(-1,0,y,{west:-PI,east:PI,north,south});geom(n,null);roots.push(n);}
@@ -371,15 +350,7 @@ function mount(T,E,group,origin,texture,globalDEM){
  async function fetchImagery(n,signal){
   if(n.z<3||n.z>13)return null;
   /* deep-local-87 hung-bitmap bound: createImageBitmap takes no
-   * AbortSignal, so the 15 s load abort could not settle a wedged
-   * imagery decode — loadTilePair held the DEM result, the loading
-   * slot leaked, and tileConcurrency hung decodes ended quadtree
-   * loading for the session. Race the decode against the load
-   * signal with an ownership token: abort wins => caller rejects
-   * promptly, late bitmap closed, never a Texture. Zombies (timed
-   * out, still decoding) cap admission so retries cannot stack
-   * background decodes; throwing (not null) keeps the 60 s retry
-   * of the same real EOX tile, parent visible meanwhile. */
+ * (trimmed 168; rationale in reports) */
   const conc=root.UniverseRuntime?.quality?.().tileConcurrency||4;
   if(stats.imageryDecodeZombies>=conc)throw Error('EOX decode busy');
   const url='https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/'+n.z+'/'+n.y+'/'+n.x+'.jpg';
@@ -413,10 +384,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   loadTilePair(()=>fetchDEM(n,abort.signal),()=>fetchImagery(n,abort.signal).catch(e=>{if(!abort.signal.aborted)stats.imageryFailures++;return null;})).then(([d,image])=>{
    if(abort.signal.aborted||nodes.get(n.id)!==n){releaseTileImage(image);stats.abandoned++;return;}
    /* Build stagger: geometry construction (33x33 vertices +
-      computeVertexNormals) + imagery upload landing in the load
-      completion callback put multi-ms blocks inside ascent frames
-      (p95 255 ms at MAX-Q). Queue builds; update() drains a bounded
-      number per tick. Parent stays visible meanwhile: no hole. */
+ * (trimmed 168; rationale in reports) */
    n.buildQueued=true;buildQueue.push({n,d,image});stats.buildQueued=buildQueue.length; /* marked: visit/load must not re-request a tile whose build is queued (duplicate fetch + double residency) */
   }).catch(()=>{if(!abort.signal.aborted){n.failedAt=Date.now();stats.failures++;}}).finally(()=>{clearTimeout(timeout);if(n.abort===abort)n.abort=null;n.loading=false;stats.loading=Math.max(0,stats.loading-1);}); /* deep-local-86: dispose() zeroes stats.loading while loads are in flight; their finally used to drive it negative */
   return true;
@@ -434,18 +402,10 @@ function mount(T,E,group,origin,texture,globalDEM){
  function prune(n,budget,pressure,_d98,_seen105){/* deep-local-105: shared-child DAG re-walk — prune recursed per child with no seen set, so a node shared under k parents re-pruned its whole subtree k times per level (exponential in depth, depth cap 64). Seen Map node->shallowest depth pruned this tick: a repeat at same/deeper depth is skipped, a shallower repeat still runs (it may recurse where the deep one could not), so walks are O(65*nodes). Sane quadtree: each node once, order/budget/results bit-identical. */
   const _seenP=_seen105||new Map(),_depthP=_d98||0;
   if(!n||typeof n!=='object'||(_seenP.has(n)&&_seenP.get(n)<=_depthP))return;_seenP.set(n,_depthP);/* Residency pressure (owner log 2026-12-14 21:10Z: resident
-   112/112, requestsQueued 42, loading 0 — the queue starved behind
-   retained children for the 14 s prune grace while ascent demanded
-   new tiles): when requests wait and residency is full, retained
-   non-refining subtrees prune after a short grace, still sequenced
-   by the dispose budget and only under a visible parent. */
+ * (trimmed 168; rationale in reports) */
   const grace=pressure&&!n.refining?4:policy.pruneTicks;
   /* Incomplete-set pressure eviction: a partially resident sibling
-     set (1-3 of 4) can never display (parent stays visible) yet
-     holds resident slots the queue starves behind (112/112,
-     queue 38, loading 0 at MAX-Q). Under pressure, dispose partial
-     sets farthest-first via the same sequenced budget; complete
-     sets and the visible parent are untouched. */
+ * (trimmed 168; rationale in reports) */
   if(pressure&&n.children&&n.mesh&&n.mesh.visible&&tick-n.lastRefine>2){
    /* deep-local-104: these three prune walks had no seen set —
     * a cyclic/shared children graph (the corrupt-graph class
@@ -453,12 +413,7 @@ function mount(T,E,group,origin,texture,globalDEM){
     * disposed shared tiles repeatedly. Each node once; sane
     * quadtree order/results bit-identical. */
    /* deep-local-105: subtreeBusy was re-walked fresh for every
-    * direct child (and again for anyLeft), so shared descendants
-    * were re-scanned per sibling. Memoised postorder computes
-    * each node's busy flag once per prune call; the memo is
-    * cleared after disposal before anyLeft re-checks. A cycle
-    * (postorder cannot resolve it) falls back to the plain
-    * seen-walk result for that child and drops the memo. */
+ * (trimmed 168; rationale in reports) */
    const busyMemo=new Map();
    const subtreeBusy=c=>{
     if(busyMemo.has(c))return busyMemo.get(c);
@@ -474,17 +429,7 @@ function mount(T,E,group,origin,texture,globalDEM){
    const partial=n.children.filter(subtreeBusy);
    if(partial.length&&n.children.some(c=>!c.mesh)){
     /* Perf audit: dispose the partial subtrees WHOLE, deepest
-     * first. The old code disposed only the direct children: a
-     * resident child that had itself refined (complete set shown,
-     * then a sibling evicted) left its grandchildren resident,
-     * loading or build-queued but unreachable once children was
-     * nulled — residency the census still counted, admission
-     * still paid for, and nothing could ever prune, plus a
-     * loading grandchild could still build into an orphan mesh.
-     * Budget bounds every disposal/cancellation (as in
-     * shedResident); whatever the budget cannot reach stays
-     * reachable under n.children for the next prune tick, hidden
-     * under the visible parent so the surface never doubles. */
+ * (trimmed 168; rationale in reports) */
     for(const c of partial)hide(c);
     const stack=[];for(const c of partial)stack.push(c);
     const order=[],seenOrder=new Set();while(stack.length){const c=stack.pop();if(!c||typeof c!=='object'||seenOrder.has(c))continue;seenOrder.add(c);order.push(c);for(const k of c.children||[])stack.push(k);}
@@ -533,11 +478,7 @@ function mount(T,E,group,origin,texture,globalDEM){
     * instead of hidden 1-3-of-4 sets that can never show. */
    const ready=cs.filter(c=>c.mesh||c.buildQueued).length;
    /* deep-local-88: a child inside its 60 s failure cooldown is
-    * not a request. It used to enter requests, win an admission
-    * slot on distance, be refused by load(), and the slot was
-    * never refilled — nearest-failed tiles starved loadable
-    * neighbours for the whole cooldown and inflated pressure.
-    * Parent stays visible; the tile re-requests after cooldown. */
+ * (trimmed 168; rationale in reports) */
    for(const c of sorted)if(!c.mesh&&!c.loading&&!c.buildQueued&&(!c.failedAt||requestNow-c.failedAt>=60000)){c._reqGround=groundDistance(c,lat,lon);c._reqReady=ready;requests.add(c);}
    if(cs.every(c=>c.mesh)){n.mesh.visible=false;for(const c of sorted)visit(c,lat,lon,h,screenH,frustum,(_d98||0)+1,_seenV);return;}}
   /* Display retention: resident children stay on screen through a
@@ -550,31 +491,17 @@ function mount(T,E,group,origin,texture,globalDEM){
  }
  let lastLat=lat0,lastLon=lon0,requestNow=0; /* deep-local-88: one failure-cooldown clock per update tick */
  /* anticipate-2 proactive resident reduction (owner log
-  * 2026-12-16 03:43Z): admission shedding never reduced the
-  * resident set — 110/112 tiles rode through handoff and the
-  * tab died. Evict farthest resident subtrees (parent mesh
-  * stays/becomes visible, so no hole; nearest detail kept,
-  * same textures/terrain, detail by distance only) until
-  * resident <= target. Sequenced budget per call so disposal
-  * itself is not a burst. */
- /* deep-local-112: while the Earth tile holder borrows these tiles
-  * into the destination scene they ARE the drawn Earth — every
-  * shed path (anticipateShed, handoff drain, release-duplicate and
-  * this module's own anticipate-target shed in update) must hold.
-  * The gate lives here, at the single shed entry, so no caller can
-  * bypass it; app borrow/return flips it via setHolderActive. */
- let holderActive=false;
- function setHolderActive(v){holderActive=!!v;stats.holderActive=holderActive;return holderActive;}
+ * (trimmed 168; rationale in reports) */
+ /* deep-local-156: while the one Earth group draws these tiles
+ * (trimmed 168; rationale in reports) */
+ let drawnInDestination=false;
+ function setDrawnInDestination(v){drawnInDestination=!!v;stats.drawnInDestination=drawnInDestination;return drawnInDestination;}
  function shedResident(target,budget){
-  if(holderActive)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0,gated:'earth-holder'}; /* deep-local-112 */
+  if(drawnInDestination)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0,gated:'earth-destination'}; /* deep-local-156 */
   if(!mobile||!Number.isFinite(target)||stats.resident<=target)return {before:stats.resident,after:stats.resident,evicted:0,cancelled:0};
   const before=stats.resident;let left=budget==null?24:budget,evicted=0,cancelled=0;
   /* takeover-seq: the first candidate subtree used to dispose
-   * whole even when it exceeded the budget (disposal burst in
-   * the handoff frame). Now at most `budget` resident tiles
-   * dispose per call, deepest/farthest first; a partially shed
-   * subtree keeps its remaining children hidden under the
-   * visible parent and the next call continues the drain. */
+ * (trimmed 168; rationale in reports) */
   while(stats.resident>target&&left>0){
    let best=null,bestKey=null;
    /* deep-local-98: shed candidate scan + descendant collect were
@@ -663,12 +590,7 @@ function mount(T,E,group,origin,texture,globalDEM){
    * detail and residency ceiling unchanged, no texture cut). */
   const anticipateAdmission=root.__anticipateAdmission?.tileAdmission;
   /* Eviction drain before tile admission (takeover-seq): the
-   * app publishes queued budgeted evictions (app dispose queue
-   * + cold/geometry queues, drained a chunk first); the pure
-   * policy holds admission while they drain at high committed
-   * residency and never admits past the committed ceiling
-   * (resident+loading+buildQueued). Shed/prune above already
-   * ran this tick; this gates NEW loads on the drain. */
+ * (trimmed 168; rationale in reports) */
   stats.evictionPending=evictionPending;stats.heavyHolder=heavyHolder;
   const admissionCap=Math.min(wb.admission,mobile?12:Infinity,Number.isFinite(anticipateAdmission)?anticipateAdmission:Infinity);
   const decision=root.UniverseAnticipate?.tileAdmissionDecision
@@ -703,7 +625,7 @@ function mount(T,E,group,origin,texture,globalDEM){
   stats.resident=0;stats.loading=0;stats.buildQueued=0;stats.visible=0;stats.committed=0;stats.nodes=0;
   return true;
  }
- return {update,stats,parent,shedResident,setHolderActive,dispose,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){/* deep-local-104: ms=Infinity/huge looped settle forever; live callers pass 3500/14000. */const wait=Number.isFinite(ms)?Math.max(0,Math.min(60000,ms)):10000;const end=performance.now()+wait;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
+ return {update,stats,parent,shedResident,setDrawnInDestination,dispose,setAtlas(texture){mat.map=texture;mat.needsUpdate=true;},async settle(camera,ms=10000){/* deep-local-104: ms=Infinity/huge looped settle forever; live callers pass 3500/14000. */const wait=Number.isFinite(ms)?Math.max(0,Math.min(60000,ms)):10000;const end=performance.now()+wait;do{update(camera);await new Promise(r=>setTimeout(r,400));}while(performance.now()<end);update(camera);}};
 }
 
   return { mount: mount };

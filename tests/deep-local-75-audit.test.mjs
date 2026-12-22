@@ -28,9 +28,9 @@ test('return button: lunar orbit arms TEI wait, Earth phases deorbit, returning 
 });
 
 function retargetKeep(phase,to='earth'){
- const m=app.match(/const _keepRet=to==='earth'&&initial\.propulsion\.guidancePhase&&\(initial\.propulsion\.guidancePhase\.startsWith\('return-'\)\|\|initial\.propulsion\.guidancePhase==='earth-entry'\);for\(const _k of Object\.keys\(initial\.propulsion\)\)if\(_k\.startsWith\('_'\)&&!\(_keepRet&&\/\^_\(tei\|retCorr\|retMaint\|retShape\)\/\.test\(_k\)\)\)delete initial\.propulsion\[_k\];/);
+ const m=app.match(/const _keepRet=to==='earth'&&initial\.propulsion\.guidancePhase&&\(initial\.propulsion\.guidancePhase\.startsWith\('return-'\)\|\|initial\.propulsion\.guidancePhase==='earth-entry'\);for\(const _k of Object\.keys\(initial\.propulsion\)\)if\(_k\.startsWith\('_'\)&&!\(_keepRet&&\/\^_\(tei\|ret\)\/\.test\(_k\)\)\)delete initial\.propulsion\[_k\];/);
  assert.ok(m,'retarget keep snippet present');
- const initial={propulsion:{guidancePhase:phase,_teiDv:800,_teiAngle:0.1,_teiBurned:300,_teiBaseDv:1000,_retCorrDv:5,_retMaintBurned:10,_retShapeBurned:3,_alignDir:[1,0,0],_marsPlan:{},fuelKg:500}};
+ const initial={propulsion:{guidancePhase:phase,_teiDv:800,_teiAngle:0.1,_teiBurned:300,_teiBaseDv:1000,_retCorrDv:5,_retMaintBurned:10,_retShapeBurned:3,_retWaitSince:12345,_retMarsPricedDvMps:999,_alignDir:[1,0,0],_marsPlan:{},fuelKg:500}};
  const keep=new Function('initial','to',m[0]+'return _keepRet;')(initial,to);
  return {keep,prop:initial.propulsion};
 }
@@ -39,6 +39,7 @@ test('retarget to Earth preserves return phase burn state, strips stale guidance
  assert.equal(r.keep,true);
  assert.equal(r.prop._teiDv,800);assert.equal(r.prop._teiBurned,300);
  assert.equal(r.prop._retCorrDv,5);assert.equal(r.prop._retMaintBurned,10);
+ assert.equal(r.prop._retWaitSince,12345);assert.equal(r.prop._retMarsPricedDvMps,999); /*154 all _ret* absolute timers/latches kept*/
  assert.equal(r.prop._alignDir,undefined);assert.equal(r.prop._marsPlan,undefined);
  assert.match(app,/if\(!_keepRet\)initial\.propulsion\.guidancePhase=old\.to==='moon'\?'return-wait':old\.to==='mars'\?'return-mars':'return-deorbit'/); /* deep-local-89 */
  const d=retargetKeep('departure');

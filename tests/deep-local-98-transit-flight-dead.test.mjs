@@ -43,7 +43,7 @@ test('98 shell: no transit/retarget/flightHud/transitHud/flight button; TOTAL ex
   assert.doesNotMatch(shell, /src="universe-(transit|retarget)\.js/);
   assert.doesNotMatch(shell, /id="(transitHud|flightHud|flHudTxt|flHudBar|flHudLand|flHudAbort)"/);
   assert.doesNotMatch(shell, /data-mode="flight"/);
-  assert.match(shell, /var TOTAL=71,/); /* 73 - transit - retarget - sim-observation */
+  assert.match(shell, /var TOTAL=78,/ /* deep-local-159 spine script */); /* 73 - transit - retarget - sim-observation */
   /* live connected-travel DOM stays */
   assert.match(shell, /id="destPicker"/);
   assert.match(shell, /id="travelOv"/);
@@ -57,7 +57,7 @@ test('98 manifests: Simulation no longer excludes deleted units; Observation unc
   for (const d of ['transitHud', 'flightHud'])
     assert.equal(simManifest.excludeDomIds.includes(d), false, d);
   assert.equal(simManifest.excludeScripts.length, 9); /* sim-observation exclusion retired with file */
-  assert.equal(obsManifest.excludeScripts.length, 36);
+  assert.equal(obsManifest.excludeScripts.length, 43); /*165 sever-debris excluded*/
 });
 
 test('98 app: no transit/retarget/flight-panel wiring; flight/shipGroup excised in 100', () => {
@@ -102,5 +102,5 @@ test('98 owner preset exact and stamp deep-local-98', () => {
   const walkthrough = read('universe-walkthrough.js');
   assert.match(walkthrough, /24,938/);
   assert.match(walkthrough, /Reserve 30/);
-  assert.match(read('universe-build.js'), /2026-12-21-deep-local-153/);
+  assert.match(read('universe-build.js'), /2026-12-22-deep-local-175/);
 });

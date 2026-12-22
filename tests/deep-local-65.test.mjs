@@ -19,7 +19,7 @@ assert.equal(a.view.surfaceActive,false);
 });
 test('deep-local-65 animate/destination/surface split + state wiring',()=>{
  const app=read('app.js'),sim=read('simulation-app.js'),obs=read('observation-app.js');
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */);
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */ /* deep-local-80 shared +5 */ /* deep-local-75 tranche2 +19 */ /* deep-local-75 +9 SURF/clock/measure/startupQA */ /* deep-local-74 +3 MOONS/CRAFT/CRAFT_SIZE */);
  for(const s of ['function animateObservatoryCamera','function animateObservatoryRender','function updateSiteTags'])assert.ok(!sim.includes(s),s+' in sim');
  assert.ok(!obs.includes('function animateLaunchHousekeeping'));
  assert.ok(sim.includes('function animateLaunchHousekeeping'));
@@ -28,12 +28,12 @@ test('deep-local-65 animate/destination/surface split + state wiring',()=>{
  assert.ok(app.includes("S.frame.route='surface'")&&app.includes("S.frame.route='destination'")&&app.includes("S.frame.route='observatory'"));
  assert.ok(!/\bvar (simMs|speed|paused|surfaceActive|destinationView|launchActive|simOrbit|physicalTransfer)\b/.test(app));
  for(const page of ['simulation.html','observation.html']){
-  const html=read(page);assert.ok(html.includes('universe-state.js?v=2026-12-21-deep-local-153'),page);
+  const html=read(page);assert.ok(html.includes('universe-state.js?v=2026-12-22-deep-local-175'),page);
   assert.ok(html.indexOf('universe-state.js')<html.indexOf('renderer-bootstrap.js'),page+' order');
  }
  for(const m of ['simulation/manifest.json','observation/manifest.json'])
   assert.ok(!read(m).includes('universe-state.js'),m+' must not exclude shared store');
  assert.ok(read('universe-integration.js').includes('Object.assign(window.UniverseState'));
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
 });

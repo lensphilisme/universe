@@ -26,7 +26,7 @@ test('78 cinematic split: orbital reflection both worlds, site stack Simulation-
  const load=files=>{const s={window:{},console,screen:{width:800,height:600},navigator:{},innerWidth:800,location:{search:''}};s.window.window=s.window;vm.createContext(s);for(const f of files)vm.runInContext(r(f),s);return s.window;};
  const both=load(['universe-orbital-env.js','universe-cinematic.js']);
  assert.deepEqual(Object.keys(both.UniverseCinematic).sort(),
-  ['apply','detailNormalClone','disposeShadowMap','endLive','live','orbitalEnvironment','orbitalEnvironmentTarget','planetRadiance','reconcileTransmission','releaseLiveEnvironment','releaseLiveShadowMap','shadowCaster','tuneVehicleSampling','updateLiveShadows','walkStats98']); /* deep-local-98 walk census */
+  ['apply','detailNormalClone','disposeShadowMap','endLive','live','orbitalEnvironment','orbitalEnvironmentTarget','planetRadiance','reconcileTransmission','releaseLiveShadowMap','shadowCaster','tuneVehicleSampling','updateLiveShadows','walkStats98']); /* deep-local-98 walk census */
  const obsOnly=load(['universe-orbital-env.js']);
  assert.deepEqual(Object.keys(obsOnly.UniverseCinematic).sort(),['orbitalEnvironment','orbitalEnvironmentTarget','planetRadiance']);
  assert.deepEqual(Array.from(obsOnly.UniverseCinematic.planetRadiance([0,0,1],[0,0,-1],.5,[0,0,1],[.12,.1,.08],1)),[.12,.1,.08]);
@@ -46,6 +46,6 @@ test('78 shell TOTAL denominator exact',()=>{
  const scripts=[...shell.matchAll(/<script[^>]*\ssrc="[^"]+"/g)].length;
  const links=[...shell.matchAll(/<link[^>]*>/g)].filter(m=>/rel="(stylesheet|preload)"/.test(m[0])&&!m[0].includes('http')).length;
  assert.equal(Number(/var TOTAL=(\d+)/.exec(shell)[1]),scripts+links+1);
- assert.equal(scripts,66); /*153 universe-components*/ /* deep-local-99: -sim-observation; deep-local-98: -transit/-retarget (68 since deep-local-85 augments) */
+ assert.equal(scripts,73); /*165 universe-sever-debris*/ /*164 universe-asset-conditioning*/ /*163 universe-evidence*/ /*162 universe-cutaway*/ /*161 universe-entry-aero*/ /*160 universe-plumes*/ /*159 universe-spine*/ /*153 universe-components*/ /* deep-local-99: -sim-observation; deep-local-98: -transit/-retarget (68 since deep-local-85 augments) */
  assert.ok(!shell.includes('src="universe-transit.js')&&!shell.includes('src="universe-retarget.js'),'dead transit/retarget stay deleted');
 });

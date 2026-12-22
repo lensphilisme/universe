@@ -100,18 +100,18 @@ function loadAudio() {
   };
   const window = { UniverseAudio, UniverseLaunchCam: {
     mode: () => state.mode, CABIN_VIEWS: ['cabin', 'screens'] } };
-  const surfCamera = { position: { distanceTo: () => 300 }, quaternion: {} };
+  const worldCamera = { position: { distanceTo: () => 300 }, quaternion: {} };
   const code = slice('var _lcAudioListener=', '/* Sonic boom')
     + '\nreturn {lcAudioFrame,lcThump,lcAudioListener,lcAudioRangeRate,'
     + '_lcAudioInput,_lcAudioParams,_lcAudioMapped,_lcThumpInput,_lcAudioListener};';
   /* app.js reads bare UniverseLaunchCam (a window prop in browser). */
   const fn = new Function('window', 'UniverseLaunchCam', 'UniverseAudio',
     'lcAudioEngine', 'lcSoundOn', 'lcAudioWarp', 'lcSurf', 'launchState',
-    'THREE', 'surfCamera', 'performance', code);
+    'THREE', 'worldCamera', 'performance', code);
   const api = fn(window, window.UniverseLaunchCam, UniverseAudio, proxy,
     true, () => state.warp,
     () => ({ padPos: {} }), { trackPos: {} }, { Vector3: V3 },
-    surfCamera, { now: () => state.perfNow });
+    worldCamera, { now: () => state.perfNow });
   return { api, state };
 }
 const frame = (h, st, sources, simT) => {

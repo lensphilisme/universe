@@ -365,5 +365,7 @@ test('pricing: source pins (asymptote sign, arc cap, weights)', () => {
   assert.match(src, /2\*Math\.max\(0,vinfArr-4600\)/);
   /* Priced plan latched and survives rebase keep-list. */
   assert.match(src, /_retMarsPricedDvMps=best\.dvCost/);
-  assert.match(src, /'_retMarsPricedDvMps','_retMarsVinfTargetMps'/);
+  /*154: priced latches live on the one propulsion object; retarget
+   * keeps every _ret* key instead of deleting+rebasing. */
+  assert.doesNotMatch(src, /rebaseReturnTimers/);
 });

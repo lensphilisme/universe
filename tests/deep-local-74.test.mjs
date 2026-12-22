@@ -125,8 +125,8 @@ test('74 app pooling: map/positionOf scratches + null checks; flightTarget retir
 });
 
 test('74 shared core: CRAFT/CRAFT_SIZE_M/craftData Observation-only, MOONS Moon-only in Simulation',()=>{
- assert.equal((app.match(/@world:/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
- assert.equal((app.match(/@\/world/g)||[]).length,151 /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
+ assert.equal((app.match(/@world:/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
+ assert.equal((app.match(/@\/world/g)||[]).length,149 /* deep-local-159 +1 spine marker */ /* deep-local-156: -3 Earth adoption/wrapper markers */ /* deep-local-98: -11 transit/flight markers retired with dead stack */ /* deep-local-91 +19 branch/declarator markers */ /* deep-local-83 +8 */ /* deep-local-82 +7 */); /* deep-local-75 tranche2 + deep-local-80 shared markers */
  new vm.Script(sim);new vm.Script(obs);new vm.Script(app);
  assert.ok(sim.includes('var CRAFT=[];')&&!sim.includes("id:'voyager1'"));
  assert.ok(obs.includes("id:'voyager1'")&&obs.includes('var CRAFT=['));
@@ -141,8 +141,8 @@ test('74 shared core: CRAFT/CRAFT_SIZE_M/craftData Observation-only, MOONS Moon-
  const obsSeg=obs.slice(obs.indexOf('var MOONS=['),obs.indexOf('});',obs.indexOf('MOONS.push('))+3);
  const obsMoons=eval('(()=>{'+obsSeg+';return MOONS;})()');
  assert.equal(obsMoons.length,24);assert.equal(obsMoons[0].n,'Moon');assert.equal(obsMoons[23].n,'Charon');
- assert.ok(read('universe-build.js').includes('2026-12-21-deep-local-153'));
- assert.ok(read('index.html').includes('2026-12-21-deep-local-153'));
- assert.ok(read('simulation.html').includes('2026-12-21-deep-local-153'));
- assert.ok(read('observation.html').includes('2026-12-21-deep-local-153'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
+ assert.ok(read('index.html').includes('2026-12-22-deep-local-175'));
+ assert.ok(read('simulation.html').includes('2026-12-22-deep-local-175'));
+ assert.ok(read('observation.html').includes('2026-12-22-deep-local-175'));
 });
