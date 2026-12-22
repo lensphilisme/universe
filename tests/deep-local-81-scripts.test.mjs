@@ -76,7 +76,7 @@ test('81 augments load only in their world (shell, manifests, generated pages)',
  const order=f=>shell.indexOf('src="'+f);
  for(const s of SPLITS){
   assert.ok(order(s.core)>=0&&order(s.aug)>order(s.core),s.aug+' after core in shell');
-  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-22-deep-local-177"'),s.aug+' stamp');
+  assert.ok(shell.includes('src="'+s.aug+'?v=2026-12-22-deep-local-178"'),s.aug+' stamp');
  }
  const obsMan=JSON.parse(read('observation/manifest.json'));
  const simMan=JSON.parse(read('simulation/manifest.json'));
