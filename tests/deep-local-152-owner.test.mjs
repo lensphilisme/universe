@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 await import('../universe-physics.js');await import('../universe-guidance.js');
 const P=globalThis.UniversePhysics,read=p=>fs.readFileSync(new URL('../'+p,import.meta.url),'utf8');
-test('152 stamp+wiring',()=>{assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-177'));
+test('152 stamp+wiring',()=>{assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-178'));
  const app=read('app.js');
  assert.doesNotMatch(app,/destinationPrewarm/); /* no prewarm patch: architectural cause in report */
  assert.match(app,/_rawDt\*60/);assert.match(app,/AUTO ✓/);

@@ -4662,7 +4662,7 @@ if(window.UniverseFlightRecorder){
      S.view.surfaceActive?('surface:'+(S.view.currentSurf&&S.view.currentSurf.id)):('mode:'+S.view.mode),
    mode:S.view.mode,surface:S.view.currentSurf&&S.view.currentSurf.id||null,
    launchActive:typeof S.flight.launchActive!=='undefined'?!!S.flight.launchActive:false,paused:!!S.clock.paused,warp:S.clock.speed, /* pause freezes sim time; render/recorder continue so drag still works — log now says so */
-   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,
+   camera:{mode:camMode,target:camMode,distanceM:dist,padDistanceM:dist,capsuleDistanceM:capsuleDist,viewDistM:(window.UniverseLaunchCam&&UniverseLaunchCam.debug)?UniverseLaunchCam.debug().dist:null,fov:worldCamera?Math.round(worldCamera.fov):null,yaw:typeof surfYaw!=='undefined'?+surfYaw.toFixed(3):null,pitch:typeof surfPitch!=='undefined'?+surfPitch.toFixed(3):null, /* deep-local-178 ground look direction in recorder */
      position:_destCam?worldCamera.position.toArray().map(function(v){return Math.round(v*1000)/1000}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),positionM:_destCam?worldCamera.position.clone().add(worldRoot.position).toArray().map(function(v){return Math.round(v*10)/10}):(worldCamera?worldCamera.position.toArray().map(function(v){return Math.round(v)}):null),worldCamera:_destCam,frame:_frame,units:'m',rootScale:worldRoot.scale.x,frameAudit:{activeFrame:_frame,ok:worldRoot.scale.x===1&&worldRoot.visible,rangeKm:(S.view.destinationView?S.view.destinationView.rangeKm:null),rootScale:worldRoot.scale.x,starScale:(typeof destinationStars!=='undefined'&&destinationStars)?destinationStars.scale.x:null}}, /* deep-local-155 camera pose metres both roots; positionM is root-offset relative, frameAudit ok=false means a root scale left identity */
    residency:Object.assign({
      textures:renderer.info&&renderer.info.memory?renderer.info.memory.textures:null,
@@ -7361,7 +7361,7 @@ function activateSurface(cfg){
  driveSceneState({altitudeM:0,clearanceM:0,backgroundDay:_cfgBgColor.set(cfg.sky),fogColor:_cfgFogColor.set(cfg.fog),fogFarBase:cfg.fogFar,dayMix:1,environmentIntensity:.42}); /* deep-local-157 one background/fog, mutated in place */
  worldHemi.color.set(cfg.hemiSky==null?0xbfd9ff:cfg.hemiSky);worldHemi.groundColor.set(cfg.hemiGnd==null?0x2a2f3a:cfg.hemiGnd);worldSun.color.set(cfg.sunCol||0xfff3d6);
  document.body.classList.remove('entering'); document.body.classList.add('surfacing');
- surfPos.set(cfg.startX||0,0,cfg.startZ||0); /* FIX3 item 14: stand at the world's site when SURF sets startX/startZ (Titan: 50 m from the Huygens probe, facing it); origin otherwise. Custom landings (item 16) still reposition afterwards. */surfSimS=0;jumpHeight=0;jumpVelocity=0;surfGrounded=true;surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;
+ surfPos.set(cfg.startX||0,0,cfg.startZ||0); /* FIX3 item 14: stand at the world's site when SURF sets startX/startZ (Titan: 50 m from the Huygens probe, facing it); origin otherwise. Custom landings (item 16) still reposition afterwards. */surfSimS=0;jumpHeight=0;jumpVelocity=0;surfGrounded=true; /* deep-local-178 anticipation: on cached re-entry this chrome step can run after beginLaunchAtPad snapped the ground camera to the pad; resetting yaw/pitch to the surface sun view then would undo that snap (sky/ground gradient, vehicle out of frame). While a launch is active or preparing, the pad framing owns yaw/pitch; normal Observation/surface entry still gets the entry view. */ if(!(S.flight?.launchActive||(typeof launchState!=='undefined'&&launchState)||(typeof lcPending!=='undefined'&&lcPending))){surfYaw=surfYawT=(cfg.startYaw==null?cfg.sunYaw+2.4:cfg.startYaw); surfPitch=surfPitchT=0.04;}
  /* Surface HUD is inside surfaceHudControls, removed in Simulation;
     launch still enters the surface, so every HUD write is null-safe. */
  var _st=document.getElementById('surfTitle'); if(_st)_st.textContent=cfg.name;
@@ -12817,6 +12817,13 @@ function startLaunch(){
  var _reserveExplicitThisSetup=window.UniverseHeavy?UniverseHeavy.reserveExplicitCurrent(lcReserveExplicitAt,lcLastIgnitionAt):(lcReserveExplicit&&lcReserveExplicitAt>lcLastIgnitionAt);
  lcLastIgnitionAt=Date.now();
  launchState={escapeRequested:padEscape===true,t:padEscape===true?0:-10,evIdx:0,done:false,sep:false,sepPitch:0,sepAltKm:0,sepDown:0,sepH:1,sepS1:new THREE.Vector3(),sepS2:new THREE.Vector3(),trackPos:new THREE.Vector3(),s2dir:new THREE.Vector3(0,1,0),s2pitch:0,s2speed:0,reserveExplicitThisSetup:_reserveExplicitThisSetup};
+ /* deep-local-178 anticipation: trackPos starts at the pad framing point
+    (resetSurfaceFalcon just homed the Falcon on L.padPos; +30 m matches the
+    t>=0 write falcon.position+30). Left at the origin it was first written
+    only at t>=0, so the T-2 auto-track aimed the ground camera at the
+    origin at the viewer's feet (yaw 0, pitch clamped -0.2) through liftoff
+    and lost the Falcon — the 177 failure after the first-frame snap. */
+ launchState.trackPos.copy(assetL.falcon?.position||assetL.padPos);launchState.trackPos.y+=30;
  /* Package 2, item 3 — a fresh cue engine per flight. The "do it"
     inputs call the real commands; nothing here renders prompts. */
  const preparingLaunch=launchState;preparingLaunch.surfacePreparing=true;preparingLaunch.weatherEpochMs=S.clock.simMs;
@@ -12995,6 +13002,13 @@ function beginLaunchAtPad(){
   surfPos.set(vx,0,vz);
  }
  surfYawT=Math.atan2(-(L.padPos.x-surfPos.x),-(L.padPos.z-surfPos.z)); surfPitchT=0.14;
+ /* deep-local-178 owner frame sequence: entry left actual yaw at the
+    surface sun view (clouds/sky, no ground); setting only drag targets
+    made the first live frames damped-swing across a sky/ground gradient
+    with pad/vehicle out of frame. The pad view is the chosen ground
+    framing, so actual yaw/pitch snap to it before the first frame;
+    drag and auto-track still damp from there. */
+ surfYaw=surfYawT; surfPitch=surfPitchT;
  lcUserLookT=0;
  if(!launchState&&L.model)lcSetMsg('Standing fuelled on the pad — on Earth land, under the blue sky, inside the atmosphere. Drag to look around, scroll or pinch to zoom in close. Hit IGNITION when ready.');
  if(lcAutoLaunch&&!L.assetLoading){lcAutoLaunch=false; startLaunch()}
@@ -13332,6 +13346,23 @@ function _audioSource(st,i,key,thrustN,altM,downrangeM,qPa){
  o.key=key;o.thrustN=thrustN;o.altM=altM;o.downrangeM=downrangeM;o.qPa=qPa;
  return o;}
 var _lcNose=null,_lcEast=null,_lcQuat=null,_lcSitePos=null;
+/* deep-local-178 anticipation: one ground auto-track for ascent AND
+   return/abort recovery. It only writes the ground drag targets
+   (surfYawT/surfPitchT), so the chosen view stays chosen — chase/cabin/
+   orbit views pose from trackPos in the launch camera and never read
+   these targets. A user drag suppresses it for 2.6 s (lcUserLookT). */
+function lcGroundAutoTrack(st){
+ if(!st||!st.trackPos||performance.now()-lcUserLookT<=2600)return;
+ var cp=worldCamera.position;
+ var dvx=st.trackPos.x-cp.x,dvy=st.trackPos.y-cp.y,dvz=st.trackPos.z-cp.z;
+ var dh=Math.sqrt(dvx*dvx+dvz*dvz);
+ if(dh>0.01||Math.abs(dvy)>0.01){
+  var yw=Math.atan2(-dvx,-dvz);
+  while(yw-surfYawT>Math.PI)yw-=Math.PI*2;
+  while(yw-surfYawT<-Math.PI)yw+=Math.PI*2;
+  surfYawT=yw;surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dvy,Math.max(0.01,dh))));
+ }
+}
 function updateLaunch(dt){
  var L=lcSurf(); if(!L||!L.model||!L.importedPad||L.assetError)return;
  if(launchParams.get('cinematic')==='1'&&L.model&&!L.cinematicStarted){L.cinematicStarted=true;window.UniverseCinematic?.apply(THREE,renderer,worldScene,surfCache.earth,L).catch(e=>console.warn('Cinematic lighting unavailable',e));}
@@ -13546,17 +13577,7 @@ function updateLaunch(dt){
   if(!st.handedOff&&!st.handoffStaging&&lcSeparationHandoffReady(st,st.snap)&&performance.now()-(st._handoffQueuedAt||0)>2000){st._handoffQueuedAt=performance.now();st._handoffAttempts=(st._handoffAttempts||0)+1;queueMicrotask(()=>{if(launchState===st&&S.flight.launchActive)lcContinueDragon(st);});} /* batch53/deep-local-89 single predicate */
   if(st.snap?.escape&&st.snap.phase==='dragon-coast'&&!st.returnMission&&!st.returnPreparing&&!st._escapeReturnStarted){st._escapeReturnStarted=true;lcSetPhase('Dragon escape · recovery');lcSetMsg('Abort recovery — capsule ballistic, drogues and mains deploy automatically by altitude/speed. Booster and upper stage fall separately.');queueMicrotask(()=>{if(launchState===st&&S.flight.launchActive)lcEl('lcDragonReturn')?.click();});} /* deep-local-108 real abort: no Return press needed */
   lcAudioFrame(st,st._audioSources||_EMPTY_SOURCES,t);
-  if(t>-2&&performance.now()-lcUserLookT>2600&&st.trackPos){
-   var cp=worldCamera.position;
-   var dvx=st.trackPos.x-cp.x,dvy=st.trackPos.y-cp.y,dvz=st.trackPos.z-cp.z;
-   var dh=Math.sqrt(dvx*dvx+dvz*dvz);
-   if(dh>0.01||Math.abs(dvy)>0.01){
-    var yw=Math.atan2(-dvx,-dvz);
-    while(yw-surfYawT>Math.PI)yw-=Math.PI*2;
-    while(yw-surfYawT<-Math.PI)yw+=Math.PI*2;
-    surfYawT=yw;surfPitchT=Math.max(-0.2,Math.min(1.35,Math.atan2(dvy,Math.max(0.01,dh))));
-   }
-  }
+  if(t>-2)lcGroundAutoTrack(st); /* deep-local-178 trackPos valid from startLaunch, so T-2 tracking holds the pad */
   } else if(st&&st.done){thrust=0;
  /* deep-local-5: handoff retry must survive mission-done — the
   * batch53 trigger lives in the !done branch, so once done only
@@ -13618,6 +13639,7 @@ function updateLaunch(dt){
   }else if(rs.waterMotion){nose.copy(YAXIS).addScaledVector(L.dirH,Math.tan(Math.max(-.35,Math.min(.35,visualTiltE)))).addScaledVector(L.axis,Math.tan(Math.max(-.35,Math.min(.35,visualTiltN))));}else if(nose.lengthSq()<1)nose.copy(YAXIS);
   nose.normalize();
   L.s2.quaternion.setFromUnitVectors(YAXIS,nose);L.s2.quaternion.multiply((_lcQuat||(_lcQuat=new THREE.Quaternion())).setFromAxisAngle(YAXIS,(rs.waterMotion?0:rs.bank)*Math.PI/180));st.trackPos.copy(L.s2.position);
+   lcGroundAutoTrack(st); /* deep-local-178 return/abort: ground view follows the falling capsule; before this the done branch updated trackPos but never the ground targets, so the view froze at the last ascent bearing */
   const _domNow=performance.now(),_domDue=_domNow-(st._returnDomAt||0)>=250||st.returnPhaseShown!==rs.phase;if(_domDue)st._returnDomAt=_domNow; /* return HUD 4Hz, not per-frame DOM/string churn */
   _lcDomDue=_domDue;const set=_lcSetDom;
   set('lcAlt',(rs.altitude/1000).toFixed(2)+' km');set('lcVel',Math.round(rs.speedRel*3.6).toLocaleString('en-US')+' km/h');set('lcDown',Math.round(rs.downrangeM/1000)+' km');

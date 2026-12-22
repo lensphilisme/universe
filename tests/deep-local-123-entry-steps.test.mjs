@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import '../universe-physics.js';import '../universe-guidance.js';import '../universe-dragon-return.js';
 const P=globalThis.UniversePhysics,D=globalThis.UniverseDragonReturn;
-const STAMP='2026-12-22-deep-local-177';
+const STAMP='2026-12-22-deep-local-178';
 test('123 shared entry step law',()=>{
  assert.equal(P.entryStepCapS({phase:'earth-entry',altM:80000}),0.5);
  assert.equal(P.entryStepCapS({phase:'return-deorbit',altM:200000}),5);
@@ -23,4 +23,4 @@ test('123 lab solver substeps large dt identically to 0.5 s cadence',()=>{
  assert.deepEqual(sb.events.map(e=>e.type),sa.events.map(e=>e.type));
  assert.throws(()=>b.step(6),/0–5/);
 });
-test('123 stamp',()=>assert.equal(STAMP,'2026-12-22-deep-local-177'));
+test('123 stamp',()=>assert.equal(STAMP,'2026-12-22-deep-local-178'));
