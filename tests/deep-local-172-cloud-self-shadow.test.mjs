@@ -130,7 +130,7 @@ test('172 shader: one family, shared sampler, direct beam only',()=>{
  assert.equal(surf.customProgramCacheKey(),'earth-photo-172');
  assert.equal(cloud.customProgramCacheKey(),'earth-photo-172',
   'one program family, pad-settle warmup unchanged');
- assert.match(src,/precompileObjects=\(\)=>\[state\.globeFar,clouds,globe/,
+ assert.match(src,/precompileObjects=\(\)=>\[state\.globeFar,state\.clouds,\s*state\.globe/,
   'clouds already in pad-settle warmup');
  const Spine=require('../universe-spine.js');
  assert.equal(Spine.PROGRAM_FAMILIES.length,31,'no new family');
@@ -183,11 +183,11 @@ test('172 separation, stamp, residency unchanged',async()=>{
  assert.match(sim,/var TOTAL=69,/);assert.match(obs,/var TOTAL=35,/);
  for(const f of ['universe-build.js','index.html','tools/shell.html',
   'simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-175'),f);
+  assert.ok(r(f).includes('2026-12-22-deep-local-176'),f);
  const auditTool=await import('../tools/audit-residency.mjs');
  const A=auditTool.audit();
- assert.equal(A.stamp,'2026-12-22-deep-local-175');
- assert.equal(A.coldEntry.total,4776117);
+ assert.equal(A.stamp,'2026-12-22-deep-local-176');
+ assert.equal(A.coldEntry.total,4777260);
  assert.ok(A.coldEntry.total<4.70*MiB-150000,
   `cold margin ${Math.floor(4.70*MiB)-A.coldEntry.total} B`);
  const byName=Object.fromEntries(A.scenarios.map(s=>[s.name,s]));

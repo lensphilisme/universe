@@ -15,7 +15,7 @@ test('deep-local-73 tranches markers 74->92 var stubs',()=>{
  assert.ok(sim.includes('var camAnim=null;')&&obs.includes('var camAnim=null;'),'camAnim var stub both worlds');
  assert.ok(obs.includes('var anticipateSample=function(){return null}'),'anticipate var stub in Observation');
  assert.ok(obs.includes('Device benchmark is Simulation-only'),'benchmark var stub in Observation');
- assert.ok(fs.readFileSync('universe-build.js','utf8').includes('2026-12-22-deep-local-175'));
+ assert.ok(fs.readFileSync('universe-build.js','utf8').includes('2026-12-22-deep-local-176'));
 });
 test('deep-local-73 budget queue object keys do not dedupe distinct resources',()=>{
  const A=require('../universe-anticipate.js');

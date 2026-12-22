@@ -303,31 +303,127 @@ function patchEarthMaterial(mat,kind,uniforms){
    .replace('#include <lights_fragment_end>',
     '#include <lights_fragment_end>\n'+PHOTO_FRAG168);};
  return mat;}
+/* deep-local-176 first-frame contract: state is COMPLETE before
+ * publication. Owner 175 first frame ran while attach awaited
+ * DEM/atlas/clouds: group/origin existed, tangentAltitude/pose/
+ * applyLod did not, frame threw. Every field/method frame,
+ * recorder, exit, camera or status callers can touch exists and
+ * is safe from publication; attachInner fills layers in and
+ * replaces pose/applyLod/updateAltitude/setSun/residency with
+ * full versions of the same contract. No caller optional-chain
+ * patch, no second Earth/scene, no quality cut: layers simply
+ * appear in the one group as their real data arrives. */
+function makeState176(T,L,group,scene){
+ const origin=L.padPos.clone();
+ origin.y=group.userData.groundMesh?origin.y-1.7:origin.y;
+ const earthGroup=new T.Group();
+ earthGroup.name='Earth (one group: tiles/globe/clouds/atmosphere)';
+ earthGroup.position.set(origin.x,origin.y-R,origin.z);
+ (scene||group).add(earthGroup);
+ const photoU=makePhotoUniforms168(T);photoUniforms168=photoU;
+ photoU.uCentre168.value.copy(earthGroup.position);
+ const geoLocal=T.Matrix3?new T.Matrix3().set(
+  east[0],up[0],south[0],east[1],up[1],south[1],
+  east[2],up[2],south[2]):null;
+ const m4=T.Matrix4?new T.Matrix4():null,
+  m3=T.Matrix3?new T.Matrix3():null;
+ const state={ready:false,group:earthGroup,origin,
+  lodNear:true,altKm:0,tilesHeld:false,tiles:null,globe:null,
+  clouds:null,surface:null,globeFar:null,atmosphere:null,
+  atlas:null,relief:false,cloudShared:false,_photoU:photoU,
+  photo:{uniforms:photoU,nightOn:false,nightPending:false,
+   nightAttemptedAt:0,maskOn:false,shadowOn:false,
+   oceanFraction:null,strengths:photoState168(0)}};
+ const shed=()=>state.tiles?.setDrawnInDestination?.(
+  state.lodNear&&state.tilesHeld);
+ state.tangentAltitude=(camera)=>{
+  const c=camera?.position;if(!c)return NaN;
+  const x=c.x-origin.x,y=c.y-origin.y,z=c.z-origin.z;
+  /*105 NaN/Infinity propagate, never hidden as 0*/
+  return Math.max(0,Math.hypot(x,y+R,z)-R);};
+ state.depthNear=depthNear;
+ state.pose=(centreM,quaternion,rootOffsetM,altitudeM)=>{
+  const o=rootOffsetM||{};
+  const ox=o.x??o[0]??0,oy=o.y??o[1]??0,oz=o.z??o[2]??0;
+  earthGroup.position.set(centreM[0]+ox,centreM[1]+oy,
+   centreM[2]+oz);
+  if(quaternion)earthGroup.quaternion.copy(quaternion);
+  else earthGroup.quaternion.identity();
+  photoU.uCentre168.value.copy(earthGroup.position);
+  if(m4&&m3&&geoLocal){
+   m4.makeRotationFromQuaternion(earthGroup.quaternion);
+   m3.setFromMatrix4(m4).transpose();
+   photoU.uGeo168.value.copy(geoLocal).multiply(m3);}
+  earthGroup.scale.setScalar(1);earthGroup.visible=true;
+  state.atmosphere?.setGroundOccluded?.(!(altitudeM>120000));
+  shed();return earthGroup;};
+ state.applyLod=(altKm)=>{
+  if(Number.isFinite(altKm)){
+   state.altKm=altKm;
+   state.lodNear=lodNearAltitude(altKm,state.lodNear);}
+  if(state.surface)state.surface.visible=state.lodNear;
+  if(state.globeFar)state.globeFar.visible=!state.lodNear;
+  if(state.clouds)
+   state.clouds.visible=!!state.clouds.material?.alphaMap;
+  if(state.atmosphere?.mesh)state.atmosphere.mesh.visible=true;
+  shed();return state.lodNear;};
+ state.updateAltitude=(h,simMs)=>{
+  if(!Number.isFinite(h))return h;
+  state.applyLod(h/1000);
+  const ps=photoState168(h);state.photo.strengths=ps;
+  photoU.uGlint168.value=ps.glintStrength;
+  photoU.uNightStr168.value=ps.nightStrength;
+  photoU.uCloud168.value=ps.cloudStrength;
+  photoU.uShadow170.value=ps.shadowStrength;
+  return h;};
+ state.setSun=(direction,irradiance)=>{
+  if(direction){photoU.uSunW168.value.copy(direction);
+   photoU.uSunW168.value.normalize?.();}
+  state.atmosphere?.setSun(direction,irradiance);};
+ state.precompileObjects=()=>[state.globeFar,state.clouds,
+  state.globe,state.atmosphere?.mesh].filter(Boolean);
+ state.residency=()=>({tiled:!!state.tiles,
+  globeFar:!!state.globeFar,lodNear:state.lodNear,
+  altKm:state.altKm,
+  tileResident:state.tiles?.stats?.resident??0,
+  tileCap:state.tiles?.stats?.cap??null,
+  reliefSampler:root.UniverseRealism?.sampleGlobalDem?'shared-global-dem':'local-fallback',
+  atlas:state.atlas?(state.atlas.high?
+   Math.round((state.atlas.width||8192)/1024)+'K':'2K'):null,
+  atlasPending:!!state.atlas?.pending,
+  atlasAdmission:state.atlas?.admission||null,
+  atmosphere:state.atmosphere?.report?.()||null,
+  photo:{nightOn:state.photo.nightOn,
+   maskOn:state.photo.maskOn,shadowOn:state.photo.shadowOn,
+   oceanFraction:state.photo.oceanFraction,
+   projectedPx:Math.round(state.photo.strengths.projectedPx),
+   glintStrength:state.photo.strengths.glintStrength,
+   shadowStrength:state.photo.strengths.shadowStrength,
+   selfShadow172:state.photo.shadowOn}});
+ return state;
+}
 async function attach(T,L,group,scene){
  /* deep-local-82: key by group, not holder — QA altitude holder and
   * launch holder on the same Earth group double-mounted tiles. */
  group.userData??={};
  if(group.userData.continuous){L.continuous=group.userData.continuous;return L.continuous;}
  if(L.continuous)return L.continuous;
- const state={ready:false};L.continuous=state;group.userData.continuous=state;
+ const state=makeState176(T,L,group,scene);
+ L.continuous=state;group.userData.continuous=state;
  try{return await attachInner(T,L,group,scene,state);}
  catch(e){ /* partial state must not block retry / leak atlas ref */
   try{state.tiles?.dispose?.();}catch(_){}
+  try{state.group?.parent?.remove?.(state.group);}catch(_){}
   if(L.continuous===state)L.continuous=null;
   if(group.userData.continuous===state)delete group.userData.continuous;
   throw e;
  }
 }
 async function attachInner(T,L,group,scene,state){
- const origin=L.padPos.clone();origin.y=group.userData.groundMesh?origin.y-1.7:origin.y;state.origin=origin;
- /* deep-local-156 one Earth group: tiles/globe/clouds/atmosphere,
- * scene-parented, never borrowed/reparented; LOD by distance. */
- const earthGroup=new T.Group();earthGroup.name='Earth (one group: tiles/globe/clouds/atmosphere)';
- earthGroup.position.set(origin.x,origin.y-R,origin.z);
- (scene||group).add(earthGroup);state.group=earthGroup;state.lodNear=true;state.altKm=0;state.tilesHeld=false;
- const photoU=makePhotoUniforms168(T);photoUniforms168=photoU;
- photoU.uCentre168.value.copy(earthGroup.position);
- state.photo={uniforms:photoU,nightOn:false,nightPending:false,nightAttemptedAt:0,maskOn:false,shadowOn:false,oceanFraction:null,strengths:photoState168(0)}; /*170 shadowOn*/
+ /* deep-local-176: origin/group/photo/methods were created
+  * complete in makeState176 before publication; fill layers. */
+ const origin=state.origin,earthGroup=state.group,
+  photoU=state._photoU;
  /* Polish31: share the one earth-global fetch/parse/heights with the
     globe DEM shell and loadGlobalDem instead of a third copy. */
  let d=null;try{d=root.UniverseTerrain?.loadGlobal?await root.UniverseTerrain.loadGlobal('earth'):await (await fetchBounded89('assets/terrain/earth-global.json')).json();}catch{d=null;}
@@ -350,7 +446,7 @@ async function attachInner(T,L,group,scene,state){
  const daymap=qa?{tex:await loadAtlas('assets/tex/hires/earth.jpg'),shared:false}:await acquireShared('assets/tex/earth_daymap_2k.jpg','continuous-earth');
  const tex=daymap.tex;tex.colorSpace=T.SRGBColorSpace;if(!(tex.anisotropy>=8&&Number.isFinite(tex.anisotropy))){tex.anisotropy=8;tex.needsUpdate=true;} /* deep-local-105: Infinity anisotropy stayed; a shared 16 is still never lowered */
  state.atlas={texture:tex,shared:daymap.shared,high:qa,width:qa?8192:2048,pending:false,attemptedAt:0};
- if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,earthGroup,origin,tex,d);state.tiles.parent.position.set(0,R,0);state.tiles.parent.updateMatrix();}catch(e){console.warn('Global tile fallback',e);}} /* deep-local-156 tiles parent permanent Earth-group local pose; mount origin stays the tangent camera origin for update math */
+ if(root.UniverseEarthTiles){try{state.tiles=root.UniverseEarthTiles.mount(T,api,earthGroup,origin,tex,d);state.tiles.parent.position.set(0,R,0);state.tiles.parent.updateMatrix();state.surface=state.tiles.parent; /*176 publish layer as created*/}catch(e){console.warn('Global tile fallback',e);}} /* deep-local-156 tiles parent permanent Earth-group local pose; mount origin stays the tangent camera origin for update math */
  // Do not allocate a second 260k-vertex globe behind complete tiled coverage.
  let globe=null;
  if(!state.tiles){
@@ -364,7 +460,7 @@ async function attachInner(T,L,group,scene,state){
  }
  for(let j=0;j<rings;j++)for(let i=0;i<seg;i++){let a=j*(seg+1)+i,b=a+seg+1;idx.push(a,a+1,b,a+1,b+1,b);}
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();
- globe=new T.Mesh(g,patchEarthMaterial(new T.MeshStandardMaterial({map:tex,roughness:.82,metalness:0,side:T.DoubleSide,fog:false}),0,photoU)); /*168 photo family; batch149 sun glint*/globe.position.set(0,R,0);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';earthGroup.add(globe);globe.updateMatrix();globe.matrixAutoUpdate=false; /* deep-local-156 permanent Earth-group local pose */
+ globe=new T.Mesh(g,patchEarthMaterial(new T.MeshStandardMaterial({map:tex,roughness:.82,metalness:0,side:T.DoubleSide,fog:false}),0,photoU)); /*168 photo family; batch149 sun glint*/globe.position.set(0,R,0);globe.name='Continuous Earth globe — NASA imagery and coarse surveyed relief';earthGroup.add(globe);globe.updateMatrix();globe.matrixAutoUpdate=false;state.globe=globe;state.surface=globe; /*176 publish layer as created, not after cloud await*/ /* deep-local-156 permanent Earth-group local pose */
  }
  // Existing archived real cloud map, registered to the same geographic UVs as terrain.
  const cloudLoad=await acquireShared('assets/tex/earth_clouds_2k.jpg','continuous-earth-clouds').catch(()=>null);
@@ -380,7 +476,7 @@ async function attachInner(T,L,group,scene,state){
  const _cseg=root.UniverseRuntime?.constrained?240:360;const cloudFine=cloudGeometry(_cseg,_cseg/2); /* batch219 */let cloudCoarse=null,cloudIsCoarse=false;
  /* Lit clouds: terminator applies as on terrain (168 Standard+photo). */
  const clouds=new T.Mesh(cloudFine,patchEarthMaterial(new T.MeshStandardMaterial({color:0xf7f8fa,roughness:1,metalness:0,alphaMap:cloudTex,transparent:true,opacity:.90,depthWrite:false,side:T.BackSide,fog:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),1,photoU)); /*168 lit clouds, no night veil; batch168 cloud scatter*/(clouds.material.userData??={}).sideFlip=true; /* shell side flip precompiled */clouds.position.set(0,R,0);clouds.visible=!!cloudTex;clouds.renderOrder=3;clouds.name='Archived Earth cloud coverage, representative 6.5 km layer';earthGroup.add(clouds); /* deep-local-156 shell centre at Earth-group origin */clouds.updateMatrix();clouds.matrixAutoUpdate=true; /* advected about polar axis in update() */
- const _cloudAxis=new T.Vector3(0,Math.sin(LAT),-Math.cos(LAT)),_cloudC=new T.Vector3(0,-R,0),_cloudQc=new T.Vector3(),_camP=new T.Vector3(); /* deep-local-100 pooled update scratch */
+ const _cloudAxis=new T.Vector3(0,Math.sin(LAT),-Math.cos(LAT)),_cloudC=new T.Vector3(0,-R,0),_cloudQc=new T.Vector3(); /* deep-local-100 pooled update scratch */
  photoU.uCloudOp172.value=clouds.material.opacity; /*172 own-coverage recovery*/
  state.globe=globe;state.clouds=clouds;state.surface=state.tiles?.parent||globe;
  /* deep-local-156 far LOD globe: same atlas object, same tangent
@@ -404,35 +500,8 @@ async function attachInner(T,L,group,scene,state){
  if(root.UniverseCloudAtlas?.report?.().width>2048)root.UniverseCloudAtlas.prepare().then(tex=>root.__cloudAtlasAssigners.forEach(fn=>fn(tex))).catch(()=>{}); /* deep-local-105: a throwing assigner must not surface as an unhandled rejection */
  try{state.atmosphere=root.UniversePhysicalAtmosphere?.attach(T,earthGroup,new T.Vector3(0,0,0),{fastLookup:!qa,groundOccluded:true,centered:true})||null;}catch(e){console.warn('Physical atmosphere fallback',e);} /* deep-local-156 atmosphere centred on Earth group */
  if(state.atmosphere){state.atmosphere.mesh.layers.set(2);state.atmosphere.mesh.renderOrder=-100;}
- state.setSun=(direction,irradiance)=>{if(direction){photoU.uSunW168.value.copy(direction);photoU.uSunW168.value.normalize?.();}state.atmosphere?.setSun(direction,irradiance);};
- state.precompileObjects=()=>[state.globeFar,clouds,globe,state.atmosphere?.mesh].filter(Boolean); /*168+171 pad-settle compile incl atmosphere shell both sides*/ /* deep-local-157 one atmosphere layer/renderOrder in every frame */
- /* deep-local-80/156/167 residency census for the flight recorder. */
- state.residency=()=>({tiled:!!state.tiles,globeFar:!!state.globeFar,lodNear:state.lodNear,altKm:state.altKm,tileResident:state.tiles?.stats?.resident??0,tileCap:state.tiles?.stats?.cap??null,reliefSampler:root.UniverseRealism?.sampleGlobalDem?'shared-global-dem':'local-fallback',atlas:state.atlas.high?Math.round((state.atlas.width||8192)/1024)+'K':'2K',atlasPending:state.atlas.pending,atlasAdmission:state.atlas.admission||null,atmosphere:state.atmosphere?.report?.()||null,photo:{nightOn:state.photo.nightOn,maskOn:state.photo.maskOn,shadowOn:state.photo.shadowOn,oceanFraction:state.photo.oceanFraction,projectedPx:Math.round(state.photo.strengths.projectedPx),glintStrength:state.photo.strengths.glintStrength,shadowStrength:state.photo.strengths.shadowStrength,selfShadow172:state.photo.shadowOn} /*170+172*/}); /* deep-local-156 one Earth group layers; 167 atlas admission */
- /* deep-local-157 one Earth pose() for pad/orbit/departure/return;
- * atmosphere layer/order fixed, ground occlusion by altitude only.
- * tilesHeld is the 158 residency shed gate. */
- const shedGate=()=>state.tiles?.setDrawnInDestination?.(state.lodNear&&state.tilesHeld);
- const _geoLocal168=T.Matrix3?new T.Matrix3().set(east[0],up[0],south[0],east[1],up[1],south[1],east[2],up[2],south[2]):null;
- const _m4_168=T.Matrix4?new T.Matrix4():null,_m3_168=T.Matrix3?new T.Matrix3():null;
- state.pose=(centreM,quaternion,rootOffsetM,altitudeM)=>{
-  earthGroup.position.set(centreM[0]+rootOffsetM.x,centreM[1]+rootOffsetM.y,centreM[2]+rootOffsetM.z);
-  if(quaternion)earthGroup.quaternion.copy(quaternion);else earthGroup.quaternion.identity();
-  photoU.uCentre168.value.copy(earthGroup.position);
-  if(_m4_168&&_m3_168&&_geoLocal168){
-   _m4_168.makeRotationFromQuaternion(earthGroup.quaternion);
-   _m3_168.setFromMatrix4(_m4_168).transpose();
-   photoU.uGeo168.value.copy(_geoLocal168).multiply(_m3_168);}
-  earthGroup.scale.setScalar(1);earthGroup.visible=true;
-  if(state.atmosphere)state.atmosphere.setGroundOccluded?.(!(altitudeM>120000));
-  shedGate();return earthGroup;};
- state.applyLod=(altKm)=>{
-  if(!Number.isFinite(altKm))return state.lodNear;
-  state.altKm=altKm;state.lodNear=lodNearAltitude(altKm,state.lodNear);
-  if(state.surface)state.surface.visible=state.lodNear;
-  if(state.globeFar)state.globeFar.visible=!state.lodNear;
-  clouds.visible=!!clouds.material.alphaMap;
-  if(state.atmosphere)state.atmosphere.mesh.visible=true;
-  shedGate();return state.lodNear;};
+ /*176 pose/applyLod/setSun/residency/precompile: single
+  * complete implementation in makeState176, layers fill in. */
  const updateClouds=(h,simMs)=>{
   /* Cloud advection from the one simulation clock, both frames. */
   if(Number.isFinite(simMs)){
@@ -498,12 +567,6 @@ async function attachInner(T,L,group,scene,state){
   photoU.uCloud168.value=ps.cloudStrength;
   photoU.uShadow170.value=ps.shadowStrength; /*170*/
   return h;};
- /* Tangent-frame camera altitude (pad climb / QA): pure
-  * arithmetic, mutates nothing. */
- state.depthNear=depthNear; /* app launch frame reads state.depthNear (155 dynamic near) */
- state.tangentAltitude=(camera)=>{
-  const p=_camP.copy(camera.position).sub(origin);
-  return Math.max(0,Math.hypot(p.x,p.y+R,p.z)-R);};
  return state;
 }
 function tangentBasis(){return {east:[-Math.sin(LON),0,-Math.cos(LON)],up:[Math.cos(LAT)*Math.cos(LON),Math.sin(LAT),-Math.cos(LAT)*Math.sin(LON)],south:[Math.sin(LAT)*Math.cos(LON),-Math.cos(LAT),-Math.sin(LAT)*Math.sin(LON)]};} /* deep-local-156 tangent frame -> globe-local basis for the one Earth group destination pose */

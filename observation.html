@@ -4,7 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <meta name="color-scheme" content="dark"/>
-<meta name="universe-build" content="2026-12-22-deep-local-175"/>
+<meta name="universe-build" content="2026-12-22-deep-local-176"/>
 <script>
 /* Entry watchdog (polish36): installed before every shell resource.
    Picker pills were dead until observation-app.js evaluated (~4.35 MiB sync
@@ -58,7 +58,7 @@
   report:function(){return{loaded:loaded,total:TOTAL,frac:frac(),ready:ready,failed:failed,pending:pending};}};
 })();
 </script>
-<script src="universe-build.js?v=2026-12-22-deep-local-175"></script>
+<script src="universe-build.js?v=2026-12-22-deep-local-176"></script>
 <!-- PWA (Batch 8): manifest only, deliberately no service worker — -->
 <link rel="manifest" href="observation.webmanifest"/>
 <meta name="theme-color" content="#02030a"/>
@@ -74,10 +74,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <!-- Batch 7 script diet (plan 3.7, safe subset): preload the critical -->
-<link rel="preload" href="observation.css?v=2026-12-22-deep-local-175" as="style">
+<link rel="preload" href="observation.css?v=2026-12-22-deep-local-176" as="style">
 <link rel="preload" href="lib/three.min.js" as="script">
-<link rel="preload" href="observation-app.js?v=2026-12-22-deep-local-175" as="script">
-<link rel="stylesheet" href="observation.css?v=2026-12-22-deep-local-175">
+<link rel="preload" href="observation-app.js?v=2026-12-22-deep-local-176" as="script">
+<link rel="stylesheet" href="observation.css?v=2026-12-22-deep-local-176">
 <style>#appLoading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(90% 90% at 50% 50%,#050914 0%,#010208 72%);color:#e0f2fe;font-family:Inter,system-ui,sans-serif;overflow:hidden}#appLoading .ring{width:min(72vmin,420px);height:min(72vmin,420px);border-radius:50%;background:conic-gradient(from 0deg,#ff5a3c,#ff2e63,#a855f7,#0ea5e9,#22d3ee,#2563eb,#c084fc,#ff5a3c);-webkit-mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);mask:radial-gradient(closest-side,transparent 78%,#000 79%,#000 92%,transparent 93%);filter:drop-shadow(0 0 26px rgba(99,102,241,.65));animation:appOrbit 9s linear infinite;position:absolute;opacity:.9}#appLoading .word,#appLoading .sub{position:relative;z-index:1}#appLoading .word{font:900 26px Orbitron,Inter,system-ui,sans-serif;letter-spacing:.42em;text-indent:.42em}#appLoading .sub{font-size:13px;letter-spacing:.14em;color:#94a3b8}@keyframes appOrbit{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){#appLoading .ring{animation:none}}</style>
 </head>
 <body>
@@ -254,39 +254,39 @@
 <script defer src="lib/three.min.js"></script>
 <script defer src="lib/astronomy.browser.min.js"></script>
 <script defer src="lib/satellite.min.js"></script>
-<script defer src="universe-flight-recorder.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-scale.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-physics.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-sim.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-lod.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-lod-observation.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-state.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-runtime.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-anticipate.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-labels.js?v=2026-12-22-deep-local-175"></script>
+<script defer src="universe-flight-recorder.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-scale.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-physics.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-sim.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-lod.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-lod-observation.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-state.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-runtime.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-anticipate.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-labels.js?v=2026-12-22-deep-local-176"></script>
 <!-- deep-local-78 dead stack retired: gfx/human/missions/core/scene/stream/panel/panel3d/falcon-tex deleted (loaded in neither world) -->
 <!-- deep-local-98 dead stack retired: universe-transit.js (start() had no caller in either world) + universe-retarget.js/flightHud/transitHud/flight mode (flight/voyage unreachable in both worlds) + universe-sim-observation.js (zero callers either world after retarget retired) deleted; Observation teleport/fly connected travel untouched -->
-<script defer src="universe-env.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-env-observation.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-ephemeris.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-regional-tiles.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-terrain.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-earth-tiles.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-physical-atmosphere.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-surface-passes.js?v=2026-12-22-deep-local-175"></script>
+<script defer src="universe-env.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-env-observation.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-ephemeris.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-regional-tiles.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-terrain.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-earth-tiles.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-physical-atmosphere.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-surface-passes.js?v=2026-12-22-deep-local-176"></script>
 <!-- batch41: return-preview lazy-loaded on Return click, not cold shell -->
 <!-- Deferred (Batch 7): UniverseCinematic is read only inside -->
-<script defer src="universe-orbital-env.js?v=2026-12-22-deep-local-175"></script>
+<script defer src="universe-orbital-env.js?v=2026-12-22-deep-local-176"></script>
 <!-- Minified module builds (2026-12-13 iPhone fault): the unminified -->
 <script type="importmap">{"imports":{"three":"./lib/three-r180/build/three.webgpu.min.js","three/webgpu":"./lib/three-r180/build/three.webgpu.min.js","three/tsl":"./lib/three-r180/build/three.tsl.min.js","three/addons/":"./lib/three-r180/examples/jsm/"}}</script>
-<script defer src="universe-integration.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-ui-ux.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-realism.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-realism-observation.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-observer.js?v=2026-12-22-deep-local-175"></script>
-<script defer src="universe-observation.js?v=2026-12-22-deep-local-175"></script>
+<script defer src="universe-integration.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-ui-ux.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-realism.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-realism-observation.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-observer.js?v=2026-12-22-deep-local-176"></script>
+<script defer src="universe-observation.js?v=2026-12-22-deep-local-176"></script>
 <!-- Batch 7: bootstrap last. It appends observation-app.js (preloaded above); -->
-<script defer src="renderer-bootstrap.js?v=2026-12-22-deep-local-175"></script>
+<script defer src="renderer-bootstrap.js?v=2026-12-22-deep-local-176"></script>
 
 </body>
 </html>

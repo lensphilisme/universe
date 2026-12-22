@@ -296,7 +296,7 @@ test('163 separation, load order, stamp, bytes',()=>{
  assert.ok(!r('observation-app.js').includes('__universeGuidedLive'),
   'no guided code in Observation bundle');
  assert.ok(!r('observation-app.js').includes('UniverseEvidence'));
- assert.match(r('universe-build.js'),/2026-12-22-deep-local-175/);
+ assert.match(r('universe-build.js'),/2026-12-22-deep-local-176/);
  assert.match(evSrc,/Visualize \(MIT licence\)/);
  const html=r('simulation.html');
  const refs=[...new Set([...html.matchAll(/(?:src|href)="([^"]+)"/g)]
