@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import '../universe-physics.js';import '../universe-draco.js';import Falcon from '../universe-falcon.js';
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
-const STAMP='2026-12-22-deep-local-176';
+const STAMP='2026-12-22-deep-local-177';
 function kitAbort(){
  const m=Falcon.createMission({vehicle:'falcon-heavy',dragonMassKg:37987,dragonFuelKg:27500,
   dragonOnboardKg:2562,dragonKitKg:24938,stage1ReserveKg:30000,targetAltitudeM:200000,
@@ -35,5 +35,5 @@ test('122 no-kit abort unchanged: capsule mass and tank from declaration',()=>{
 test('122 app wires split and prices return from onboard remainder',()=>{
  assert.match(app,/dragonOnboardKg:_fuelPlan\.onboardKg,dragonKitKg:_fuelPlan\.kitKg/);
  assert.match(app,/snap\.escape\.fuelRemainingKg/);
- assert.equal(STAMP,'2026-12-22-deep-local-176');
+ assert.equal(STAMP,'2026-12-22-deep-local-177');
 });

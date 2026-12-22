@@ -246,7 +246,7 @@ test('159 wiring: recorder/HUD/audio read spine; audit fields recorded',()=>{
 });
 
 test('159 separation + stamp: spine Simulation-only, loaded before consumers',()=>{
- assert.ok(shell.includes('universe-spine.js?v=2026-12-22-deep-local-176'));
+ assert.ok(shell.includes('universe-spine.js?v=2026-12-22-deep-local-177'));
  assert.ok(shell.indexOf('universe-spine.js')<shell.indexOf('universe-components.js'),
   'spine loads before component consumers');
  assert.ok(shell.indexOf('universe-spine.js')<shell.indexOf('universe-walkthrough.js'));
@@ -256,5 +256,5 @@ test('159 separation + stamp: spine Simulation-only, loaded before consumers',()
   'no spine implementation in Observation bundle');
  assert.ok(r('simulation-app.js').includes('programAuditTracker'));
  for(const f of ['universe-build.js','index.html','tools/shell.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-176'),f+' stamp');
+  assert.ok(r(f).includes('2026-12-22-deep-local-177'),f+' stamp');
 });

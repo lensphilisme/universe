@@ -268,6 +268,6 @@ test('97 wiring: still unreachable, Simulation stub/no-labels intact, stamp deep
   assert.ok(!read('simulation.html').includes('universe-labels.js'),
     'universe-labels.js not loaded in Simulation');
   assert.ok(read('observation.html').includes('universe-labels.js'));
-  assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-176'),
+  assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-177'),
     'stamp deep-local-98');
 });
