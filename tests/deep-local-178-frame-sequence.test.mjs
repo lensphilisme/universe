@@ -32,7 +32,7 @@ const helper = app.slice(app.indexOf('function lcGroundAutoTrack(st){'),
   app.indexOf('function updateLaunch(dt){'));
 assert.match(helper, /performance\.now\(\)-lcUserLookT<=2600\)return;/,
   'user drag suppresses auto-track for 2.6 s');
-assert.match(helper, /surfYawT=yw;surfPitchT=Math\.max\(-0\.2,Math\.min\(1\.35,/,
+assert.match(helper, /surfYawT=yw;surfPitchT=Math\.max\(-0\.2,Math\.min\(1\.52,/,
   'helper writes only the ground drag targets (chosen view stays chosen)');
 assert.ok(app.includes('if(t>-2)lcGroundAutoTrack(st);'),
   'ascent auto-track arms at T-2 on the now-valid trackPos');

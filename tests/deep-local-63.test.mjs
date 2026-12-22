@@ -23,5 +23,5 @@ test('deep-local-63 tranches + cockpit out of Observation',()=>{
  assert.ok(!obsH.includes('cockpit'),'no cockpit obs page');
  assert.ok(!obsH.includes('universe-cockpit'));
  new vm.Script(sim);new vm.Script(obs);
- assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-178'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-179'));
 });

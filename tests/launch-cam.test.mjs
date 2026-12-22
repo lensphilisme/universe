@@ -459,7 +459,7 @@ test('spacecraft stays framed: follow choice, separation, stale anchor, culling 
   const good = new T.Group(); good.position.set(0, 199400, 800000); good.updateMatrixWorld(true);
   L.model = { returnVisual: { body: good, capsuleCenter: new T.Vector3(0, 21, 0) } };
   Cam.apply(T, L, cam, st);
-  near(Cam.debug().lastTarget[1], 199421, 1e-6, 'agreeing capsule anchor used as-is');
+  near(Cam.debug().lastTarget[1], 199420.3, 1e-6, '179 attached ascent frames stack anchor, no flip');
   Cam.reset();
 });
 

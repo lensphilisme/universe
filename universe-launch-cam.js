@@ -1484,7 +1484,9 @@ function ancestors98(o,fn,stats){
         {
           getWorldQuaternion98(L.s2,q);getWorldPosition98(L.s2,tmp);
           if(!(st&&st.returnSnap))tmp.add(_applyRel.set(0,20.3,0).applyQuaternion(q));
-          if(target.distanceTo(tmp)>15)target.copy(tmp);
+          /*179 one anchor, no flip*/
+          if(!(st&&st.returnSnap))target.copy(tmp);
+          else if(target.distanceTo(tmp)>15)target.copy(tmp);
         }
       }
       /* Crash/splashdown end state (owner 2026-12-14): altitude 0

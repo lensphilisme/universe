@@ -263,7 +263,7 @@ export function audit(){
   (process.env.PATH||'').split(':').some(d=>{
    try{fs.accessSync(path.join(d,cmd),fs.constants.X_OK);
     return true;}catch{return false;}}));
- return {stamp:'2026-12-22-deep-local-178',targetBytes:TARGET,
+ return {stamp:'2026-12-22-deep-local-179',targetBytes:TARGET,
   tree,coldEntry:{total:cold.total,htmlBytes:cold.htmlBytes,
    refs:cold.refs.length,top:cold.refs.slice(0,8)},
   dynamicImports:dynImports,

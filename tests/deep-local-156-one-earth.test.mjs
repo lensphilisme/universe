@@ -30,7 +30,7 @@ test('156 holder borrow/adoption symbols absent from source and bundles',()=>{
  const W=require('../universe-simulation-world.js');
  assert.equal(W.getEarthWrapper,undefined);
  assert.ok(W.getBodyWrapper('moon'),'Moon/Mars/Jupiter wrapper remains (158 scope)');
- assert.ok(r('universe-build.js').includes("STAMP = '2026-12-22-deep-local-178'"));
+ assert.ok(r('universe-build.js').includes("STAMP = '2026-12-22-deep-local-179'"));
 });
 
 test('156 app wiring: one group, no destination Earth mesh, LOD only',()=>{
@@ -180,5 +180,5 @@ test('156 cloud angle from the one clock in both frames; shed gate',async()=>{
 
 test('156 stamp everywhere required',()=>{
  for(const f of ['universe-build.js','index.html','simulation.html','observation.html','tools/shell.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-178'),f);
+  assert.ok(r(f).includes('2026-12-22-deep-local-179'),f);
 });
