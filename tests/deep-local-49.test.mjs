@@ -7,5 +7,5 @@ test('deep-local-49 same view, no observatory state in simulation',()=>{
  assert.ok(app.includes('cloud shell stays transparent'));
  assert.ok(app.includes('one Earth group')); /* deep-local-156 atlas rebuild/adoption deleted */
  assert.ok(lc.includes("contains('mission-orbit')"));
- assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-175'));
+ assert.ok(read('universe-build.js').includes('2026-12-22-deep-local-176'));
 });

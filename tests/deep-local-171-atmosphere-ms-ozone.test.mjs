@@ -146,7 +146,7 @@ test('171 shader: one family, ozone+MS in shell, pad-settle',()=>{
  /* Pad-settle: atmosphere mesh joins continuous warmup set. */
  const cont=r('universe-continuous-earth.js');
  assert.match(cont,
-  /precompileObjects=\(\)=>\[state\.globeFar,clouds,globe,state\.atmosphere\?\.mesh\]/);
+  /precompileObjects=\(\)=>\[state\.globeFar,state\.clouds,\s*state\.globe,state\.atmosphere\?\.mesh\]/);
  assert.match(cont,/earth-photo-172/);
  globalThis.UniverseComponents=require('../universe-components.js');
  const Spine=require('../universe-spine.js');
@@ -168,11 +168,11 @@ test('171 separation, stamp, residency unchanged',async()=>{
  assert.match(sim,/var TOTAL=69,/);assert.match(obs,/var TOTAL=35,/);
  for(const f of ['universe-build.js','index.html','tools/shell.html',
   'simulation.html','observation.html'])
-  assert.ok(r(f).includes('2026-12-22-deep-local-175'),f);
+  assert.ok(r(f).includes('2026-12-22-deep-local-176'),f);
  const auditTool=await import('../tools/audit-residency.mjs');
  const A2=auditTool.audit();
- assert.equal(A2.stamp,'2026-12-22-deep-local-175');
- assert.equal(A2.coldEntry.total,4776117);
+ assert.equal(A2.stamp,'2026-12-22-deep-local-176');
+ assert.equal(A2.coldEntry.total,4777260);
  assert.ok(A2.coldEntry.total<4.70*MiB-150000,
   `cold margin ${Math.floor(4.70*MiB)-A2.coldEntry.total} B`);
  const byName=Object.fromEntries(A2.scenarios.map(s=>[s.name,s]));
